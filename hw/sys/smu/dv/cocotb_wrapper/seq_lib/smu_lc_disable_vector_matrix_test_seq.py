@@ -85,6 +85,8 @@ from seq_lib.smu_lc_export_seq import (
     IJTAG_SCAN_BITS,
     LANE_DISABLED,
     LANE_ENABLED,
+    STAP_TMS_HOLD_WRITTEN,
+    STAP_TMS_PARKED,
     ExportSpec,
 )
 from seq_lib.smu_lc_sec_dis_over_sigint_prod_test_seq import (
@@ -130,10 +132,10 @@ VECTOR_ALL = DBG_1 | DBG_2 | FUNCTION
 assert VECTOR_ALL == (1 << 64) - 1, "LC_DISABLE fields do not cover the 64-bit register"
 
 #: Word offsets of LC_STATE, SIP_DIS and SYS_DIS in the shadow image, one 32-bit word per line.
-MAP_BASE = _sep("SEP_TOP_SEP_EFUSE_MAP_BASE_ADDR")
-LC_STATE_ADDR = _sep("SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR")
-SIP_DIS_ADDR = _sep("SEP_TOP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR")
-SYS_DIS_ADDR = _sep("SEP_TOP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR")
+MAP_BASE = _sep("SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BASE_ADDR")
+LC_STATE_ADDR = _sep("SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR")
+SIP_DIS_ADDR = _sep("SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR")
+SYS_DIS_ADDR = _sep("SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR")
 
 #: The preload set: image and the (SIP_DIS, SYS_DIS) pair each file is meant to carry. The pair
 #: is read from the file at run time and must equal this row.
@@ -166,7 +168,7 @@ PATHS = tuple(PATH_CASE)
 OPEN = "open"
 SHUT = "shut"
 
-#: A SINGLE_OP read launches one AR and a write one AW and one B (hw/sys/dtp/doc/jtag.adoc).
+#: A JTAG2AXI read launches one AR and a write one AW and one B (hw/sys/dtp/doc/jtag.adoc).
 FABRIC_OPEN_DELTA = (1, 1, 1)
 FABRIC_SHUT_DELTA = (0, 0, 0)
 STEP_CLOCK_GAP = 2
@@ -303,7 +305,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
         parked = (
             obs["sep_edges"] == 0
             and obs["oen_highs"] == 0
-            and sorted(obs["levels"]) == [0]
+            and sorted(obs["levels"]) == [STAP_TMS_PARKED]
             and obs["ptap_edges"] >= MIN_PTAP_TMS_EDGES
         )
         return (SHUT if parked else "neither"), detail
@@ -435,7 +437,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
         await self._tlr()
         sba = smu_dtp_sep_dm_sba_test_seq(self.test)
         jtag = self.jtag
-        await sba._select_sep_stap(jtag)
+        await sba._select_sep_stap(jtag, tms_hold=STAP_TMS_HOLD_WRITTEN)
         win = {"scan_done": False}
         monitor = cocotb.start_soon(
             self._tms_monitor(
@@ -615,7 +617,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
                         obs["oen_highs"],
                         obs["ptap_edges"] >= MIN_PTAP_TMS_EDGES,
                     ),
-                    (0, [0], 0, True),
+                    (0, [STAP_TMS_PARKED], 0, True),
                     evidence="CHK-LCVEC-READBACK",
                 )
                 self._log_grade("CHK-LCVEC-READBACK")

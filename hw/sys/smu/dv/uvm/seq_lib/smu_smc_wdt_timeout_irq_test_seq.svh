@@ -31,13 +31,13 @@ class smu_smc_wdt_timeout_irq_test_seq extends smu_base_test_seq;
   localparam string ChkTimeoutPaths = "CHK-TIMEOUT-PATHS";
 
   localparam bit [63:0] CtrlAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CTRL_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR);
   localparam bit [63:0] CountAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_COUNT_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_BASE_ADDR);
   localparam bit [63:0] KeyAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_KEY_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_KEY_BASE_ADDR);
   localparam bit [63:0] CmpAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR);
 
   // The KEY magic of the watchdog register specification; the generated
   // headers carry no define for it.
@@ -72,7 +72,7 @@ class smu_smc_wdt_timeout_irq_test_seq extends smu_base_test_seq;
   localparam int unsigned MaxIp0Polls = 32;
   localparam int unsigned HoldSamples = 4;
   // Bridge transactions of a pass whose first poll already reads WDOGIP0
-  // set: twenty-five SINGLE_OP accesses. Every further poll adds one.
+  // set: twenty-five System Bus Accesses. Every further poll adds one.
   localparam int unsigned BridgeOpsPerPass = 25;
   // Accesses of a pass outside the poll loop, and the bounded-wait sites
   // beside them: s1_rti and the poll loop.

@@ -1,9 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_beu_csr_access_test: BEU register access over SEP_IN.
+"""smc_beu_csr_access_test: BEU register access, refused on SEP_IN, through the Debug Module.
 
-Sources: hw/sys/smc/regs/blocks/bus_error_unit/bus_error_unit.rdl, hw/sys/smc/doc/cpu.adoc,
-hw/sys/smc/doc/memmap.adoc, hw/sys/smc/doc/fabric.adoc (REGION_SIZE).
+Sources: hw/sys/smc/regs/blocks/bus_error_unit/bus_error_unit.rdl, hw/sys/smc/doc/cpu.adoc
+(Debug Module system bus access), hw/sys/smc/doc/memmap.adoc (the bus-error units lie above the
+fixed 16 MiB local window), hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl
+(REGION_SIZE is read-only at 16 MiB).
+
+SEP_IN reaches no BEU: the bases answer DECERR, a write of 256 MiB to REGION_SIZE leaves it at
+16 MiB and the BEUs stay refused, also with that write in flight next to a BEU access. The
+register checks drive the BEUs from inside the cluster, through the Debug Module's system bus
+access.
 """
 
 from __future__ import annotations
@@ -15,10 +22,13 @@ from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import REGION_SIZE_RESET, smc_addr
 from .smc_decode_probe_utils import AXI_RESP_DECERR, SmcDecodeProbeSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
 OKAY = 0
 FUSE_SENSE_MAX_CYCLES = 200_000
 SAMPLER_CATCHUP_CYCLES = 64
+# 256 MiB would bring the whole documented map, the BEUs included, into the aperture if the
+# write landed; REGION_SIZE is read-only, so it must not.
 REGION_SIZE_256M = 0x1000_0000
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 BEU_COUNT = 4
@@ -62,7 +72,7 @@ STEP_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S10R
 FENCE_TERMS = {
     "S1": "BRINGUP_SENSE_DONE",
     "S2": "DECERR_AT_RESET",
-    "S3": "WIDENED_ENABLE_OKAY",
+    "S3": "WRITE_IGNORED_SBA_ENABLE_OKAY",
     "S4": "ENABLE_RESET_0xE6",
     "S5": "CAUSE_PHYS_EXACT",
     "S6": "ACCRUED_SET_CLEAR",
@@ -70,11 +80,11 @@ FENCE_TERMS = {
     "S8": "RESERVED_BITS_PRINTED",
     "S9": "B2B_EXACT",
     "S10": "INFLIGHT_OVERLAP_MEASURED",
-    "S10R": "REGION_SIZE_RESTORED",
+    "S10R": "REGION_SIZE_AT_RESET",
 }
 CHK_ORDER = (
     ("CHK-BEU-DECERR-RESET", "S2"),
-    ("CHK-BEU-WIDENED-REACH", "S3"),
+    ("CHK-BEU-SBA-REACH", "S3"),
     ("CHK-BEU-ENABLE-RESET", "S4"),
     ("CHK-BEU-CAUSE-PHYS", "S5"),
     ("CHK-BEU-ACCRUED", "S6"),
@@ -84,6 +94,11 @@ CHK_ORDER = (
     ("CHK-BEU-INFLIGHT", "S10"),
     ("CHK-TIMEOUT-PATHS", "S10R"),
 )
+
+
+# System bus accesses the sequence issues at least: S3 4, S4 52, S5 134, S6 4, S7 84, S8 16,
+# S9 8.
+SBA_ACCESS_FLOOR = 4 + 52 + 134 + 4 + 84 + 16 + 8
 
 
 def _beu_addr(n: int, reg: str) -> int:
@@ -145,7 +160,7 @@ class _HandshakeSampler:
 
 
 class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
-    """BEU register access over SEP_IN with REGION_SIZE at reset and widened."""
+    """BEU access: DECERR over SEP_IN at the fixed REGION_SIZE, registers through the system bus."""
 
     def __init__(self, name: str = "smc_beu_csr_access_test_seq") -> None:
         super().__init__(name)
@@ -154,6 +169,7 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         self._chk_order: list[tuple[str, int]] = []
         self._waits: list[tuple[str, str, str]] = []
         self._last_access = "none"
+        self._sba: SmcDmSba | None = None
 
     def _stamp(self, step: str) -> None:
         self._stamps.append((step, int(get_sim_time("ps"))))
@@ -164,20 +180,17 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         self.chk_seen.add(chk_id)
 
     async def _read(self, name: str, addr: int, length: int = 8) -> int:
-        item = SmcSysAxiItem(f"rd_{name}")
-        item.op = SmcSysAxiOp.READ
-        item.addr = addr
-        item.length = length
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        self._last_access = f"{name}@0x{addr:08x} resp={item.resp_code} rdata=0x{item.rdata:x}"
-        assert item.resp_code == OKAY, f"read not OKAY: {self._last_access}"
-        return item.rdata
+        """Read a BEU register through the Debug Module system bus."""
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr, length)
+        self._last_access = self._sba.last
+        return value
 
     async def _write(self, name: str, addr: int, data: int, length: int = 8) -> None:
-        await self.csr_write(name, addr, data, length=length)
-        self._last_access = f"{name}@0x{addr:08x} wdata=0x{data:x} written"
+        """Write a BEU register through the Debug Module system bus."""
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data, length)
+        self._last_access = self._sba.last
 
     async def _read_expect(self, name: str, addr: int, expected: int, mask: int = (1 << 64) - 1):
         got = await self._read(name, addr)
@@ -192,9 +205,11 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         self._last_access = f"{name}@0x{addr:08x} resp={AXI_RESP_DECERR} rdata=0x{rdata:x}"
         return rdata
 
-    async def _write_region_size(self, name: str, value: int) -> None:
-        await self._write(name, REGION_SIZE, value, length=4)
-        await self._read_expect(f"{name}_RB", REGION_SIZE, value, 0xFFFF_FFFF)
+    async def _write_region_size_ignored(self, name: str, value: int) -> None:
+        """Write REGION_SIZE over SEP_IN; it must keep reading its 16 MiB reset."""
+        await self.csr_write(name, REGION_SIZE, value, length=4)
+        await self.csr_read(f"{name}_RB", REGION_SIZE, expected=REGION_SIZE_RESET, length=4)
+        self._last_access = f"{name}@0x{REGION_SIZE:08x} wdata=0x{value:x} read back reset"
 
     async def _run_group(self, name: str, members: list[SmcSysAxiItem]) -> _HandshakeSampler:
         sampler = _HandshakeSampler(cocotb.top)
@@ -215,10 +230,9 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         finally:
             task.cancel()
         self.accesses += len(members)
-        for member in members:
-            assert member.resp_code in (OKAY, AXI_RESP_DECERR), (
-                f"{name} {member.get_name()}: resp={member.resp_code}"
-            )
+        assert members[0].resp_code == AXI_RESP_DECERR, (
+            f"{name}: the BEU access answered {members[0].resp_code}, expected DECERR"
+        )
         assert members[1].resp_code == OKAY, (
             f"{name}: REGION_SIZE write answered {members[1].resp_code}"
         )
@@ -253,7 +267,7 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         )
         decerr_addrs = (_beu_base(0), _beu_base(3), _beu_addr(0, "ENABLE"))
         self.env.axi_monitor.expected_decerr_addrs.update(decerr_addrs)
-        await self._read_expect("REGION_SIZE_RESET", REGION_SIZE, REGION_SIZE_RESET, 0xFFFFFFFF)
+        await self.csr_read("REGION_SIZE_RESET", REGION_SIZE, expected=REGION_SIZE_RESET, length=4)
         self._stamp("S1")
 
         # S2
@@ -269,15 +283,20 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         )
 
         # S3
-        await self._write_region_size("REGION_SIZE_256M", REGION_SIZE_256M)
+        await self._write_region_size_ignored("REGION_SIZE_256M", REGION_SIZE_256M)
+        after_write = await self._read_decerr("BEU0_ENABLE_AFTER_256M", _beu_addr(0, "ENABLE"))
+        self._sba = SmcDmSba(self, "smc_beu_csr_access_sba")
+        await self._sba.open()
         enable_reads = []
         for n in range(BEU_COUNT):
             enable_reads.append(await self._read(f"BEU{n}_ENABLE_REACH", _beu_addr(n, "ENABLE")))
         self._stamp("S3")
         self._chk(
-            "CHK-BEU-WIDENED-REACH",
-            f"with REGION_SIZE 0x{REGION_SIZE_256M:x} the ENABLE register of cores 0 to "
-            f"{BEU_COUNT - 1} answered OKAY, data {[hex(e) for e in enable_reads]}",
+            "CHK-BEU-SBA-REACH",
+            f"a write of 0x{REGION_SIZE_256M:x} left REGION_SIZE at 0x{REGION_SIZE_RESET:x} and "
+            f"core 0 ENABLE still answered DECERR on SEP_IN (data 0x{after_write:x}, measured); "
+            f"through the Debug Module system bus the ENABLE register of cores 0 to "
+            f"{BEU_COUNT - 1} answered sberror 0, data {[hex(e) for e in enable_reads]}",
         )
 
         # S4
@@ -410,12 +429,12 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         self._stamp("S9")
         self._chk(
             "CHK-BEU-ENABLE-B2B",
-            "ENABLE of core 0 read 0xe6 after back-to-back writes 0x00 then 0xe6, 0x00 after "
-            "0xe6 then 0x00, and 0xe6 after the restore",
+            "ENABLE of core 0 read 0xe6 after consecutive system bus writes 0x00 then 0xe6, "
+            "0x00 after 0xe6 then 0x00, and 0xe6 after the restore",
         )
 
         # S10
-        await self._write_region_size("REGION_SIZE_256M_G1", REGION_SIZE_256M)
+        await self._write_region_size_ignored("REGION_SIZE_256M_G1", REGION_SIZE_256M)
         g1 = [
             self._member("beu_read", SmcSysAxiOp.READ, enable, 8),
             self._member("region_write", SmcSysAxiOp.WRITE, REGION_SIZE, 4, REGION_SIZE_RESET),
@@ -424,7 +443,7 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         assert s1.max_outstanding >= 2, f"group 1 not overlapped: {s1.summary()}"
         resp1 = [m.resp_code for m in g1]
         await self._read_decerr("BEU0_ENABLE_AFTER_G1", enable)
-        await self._write_region_size("REGION_SIZE_256M_G2", REGION_SIZE_256M)
+        await self._write_region_size_ignored("REGION_SIZE_256M_G2", REGION_SIZE_256M)
         g2 = [
             self._member("beu_write", SmcSysAxiOp.WRITE, enable, 8, ENABLE_RESET),
             self._member("region_write", SmcSysAxiOp.WRITE, REGION_SIZE, 4, REGION_SIZE_RESET),
@@ -433,7 +452,9 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
         assert s2.max_outstanding >= 2, f"group 2 not overlapped: {s2.summary()}"
         resp2 = [m.resp_code for m in g2]
         await self._read_decerr("BEU0_ENABLE_AFTER_G2", enable)
-        await self._read_expect("REGION_SIZE_AFTER_G2", REGION_SIZE, REGION_SIZE_RESET, 0xFFFFFFFF)
+        await self.csr_read(
+            "REGION_SIZE_AFTER_G2", REGION_SIZE, expected=REGION_SIZE_RESET, length=4
+        )
         self._waits.append(("sep_in_group", f"{axi_bound}ns", self._last_access))
         self._stamp("S10")
         self._chk(
@@ -442,12 +463,23 @@ class smc_beu_csr_access_test_seq(SmcDecodeProbeSeq):
             f"{s1.max_outstanding} overlap cycles {s1.overlap_cycles} handshakes [{s1.summary()}]; "
             f"group 2 (BEU write + REGION_SIZE write) responses {resp2} max outstanding "
             f"{s2.max_outstanding} overlap cycles {s2.overlap_cycles} handshakes [{s2.summary()}]; "
-            "the next BEU access after each group answered DECERR",
+            "the BEU access in each group and the next BEU access after it answered DECERR",
         )
 
         # S10R
-        await self._read_expect("REGION_SIZE_FINAL", REGION_SIZE, REGION_SIZE_RESET, 0xFFFFFFFF)
-        self._waits.append(("sep_in_access", f"{axi_bound}ns", self._last_access))
+        await self.csr_read("REGION_SIZE_FINAL", REGION_SIZE, expected=REGION_SIZE_RESET, length=4)
+        self._waits.append(("sep_in_access", f"{axi_bound}ns", f"{self.accesses} accesses"))
+        self._waits.append(
+            (
+                "system_bus_access",
+                f"{SBBUSY_BOUND}sbcs-reads",
+                f"{self._sba.accesses} accesses, at most {self._sba.max_polls} reads",
+            )
+        )
+        self._waits.append(("debug_module_bringup", OPEN_WAITS, "open returned"))
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S10R")
         self.assert_all_reachable(self.accesses, "BEU")
         cocotb.log.info(

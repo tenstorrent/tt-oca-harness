@@ -54,6 +54,7 @@
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl/trace
 +define+COMMON_CELLS_NO_DEPRECATED_WARNINGS
 +define+TECH_SPECIFIC_EC_RV_ICG
++define+TECH_SPECIFIC_EC_RV_TMR
 +define+EMULATION=1
 +define+CALIPTRA
 +define+SEP_ABR_EN
@@ -672,6 +673,12 @@ vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv
 vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv
 vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi.sv
 vendor/tenstorrent/tt-picorv32/upstream/picorv32_wb.sv
+// Package(riscv-dbg) Target(dtp)
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_pkg.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_csrs.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_sba.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/tdr2axi/dmi_tdr_bridge.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/tdr2axi/tdr2axi.sv
 // Package(tt_dfd) Target(smc)
 vendor/tenstorrent/tt-hw-debug/overlay/prim_shim/generic_clkgate.sv
 vendor/tenstorrent/tt-hw-debug/overlay/prim_shim/generic_clkmux2.sv
@@ -928,13 +935,15 @@ hw/common/axi/tlul_to_axi_lite.sv
 hw/common/ocah_prim/rtl/prim_axi_snoop.sv
 // Package(tt-oca-harness) Target(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_clkmux4.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, prim_axil_addr_demux, sep, smc, system_timer_octs, uart))
+hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
+hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
 hw/common/ocah_prim/rtl/prim_apb_arb.sv
 hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
 hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
-hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
 hw/common/ocah_prim/rtl/prim_axi_user_override.sv
 hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
@@ -1156,17 +1165,17 @@ hw/ip/idma_wrapper/rtl/idma_frontend_wrapper.sv
 hw/ip/idma_wrapper/rtl/idma_request_manager_wrapper.sv
 hw/ip/idma_wrapper/rtl/idma_wrapper.sv
 // Package(tt-oca-harness) Target(dtp)
-hw/ip/jtag/jtag2axi/rtl/jtag2axi.sv
+hw/common/rstgen_bypass.sv
 hw/ip/jtag/jtag_intf_unit/rtl/jtag_intf_unit.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_3dcr_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_byp_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
+hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_inv_byp_reg.sv
-hw/ip/jtag/jtag_ptap/rtl/jtag_jtag2axi_caps_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_ptap.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tap_ctrlr.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tmp.sv

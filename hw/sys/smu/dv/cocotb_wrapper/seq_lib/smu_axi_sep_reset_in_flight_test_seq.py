@@ -32,8 +32,10 @@ S4 SEP_RESET: the first IC_RESET scan stages the override and carries the
    output toward the SEP, the crossbar-driven sep_in VALIDs and the reset
    nets; the last edge before the fall gives the VALIDs pending at the fall.
    These levels are observations (OBS-G2B-ENTRY-EDGE, OBS-G2B-SEP-VALID-LOW,
-   OBS-G2B-SEPIN-VALID). One JTAG2AXI read goes into the SEP aperture during
-   the reset; no checker expects its response (OBS-G2B-RESET-ENDS).
+   OBS-G2B-SEPIN-VALID). No request enters the SEP aperture during the reset
+   (OBS-G2B-RESET-ENDS): the bridge has no access timeout, and only its
+   rst_n_i, the primary reset that this leaf holds high, ends an access the
+   held SEP leaves unanswered.
 S5 NONSEP_DURING_RESET: a JTAG2AXI write and read to ext_out and an ext_in
    write and read to the SMC scratchpad while sep_reset_n is low, each an
    observation window; the term counts the four windows closed, met or run
@@ -104,22 +106,19 @@ from seq_lib.smu_dtp_sep_ic_reset_effect_test_seq import (
     SBA_POLL_LIMIT,
     SEP_HELD,
     SEP_STAGED,
-    WSTRB_FULL,
 )
 from seq_lib.smu_filter_helpers import PASS_ALL_END, PASS_RW_CONFIG
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     DTP_IR_IC_RESET,
-    DTP_IR_SMC_AXI_SINGLE_OP,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
-    SMC_DBG_AXSIZE_8B,
-    SMC_DBG_SINGLE_OP_LEN,
     SMU_IC_RESET_LEN,
-    pack_single_op,
-    unpack_single_op,
+    Jtag2AxiScanPort,
+    jtag2axi_start,
+    jtag2axi_status,
 )
 from seq_lib.smu_sep_reset_inflight_test_seq import (
     AARSIZE_32,
@@ -155,7 +154,6 @@ from seq_lib.smu_sep_reset_inflight_test_seq import (
 from seq_lib.smu_tb_pins import smc_primary_reset
 from seq_lib.smu_xbar_decerr_burst_response_test_seq import _ExtInMonitor, _hx, _rn, _val
 from seq_lib.smu_xbar_reset_held_target_test_seq import (
-    DURING_ADDR,
     LEVEL_BOUND,
     SEP_WIN_BASE,
     SEP_WIN_SIZE,
@@ -249,13 +247,15 @@ FENCE = (
 )
 KINDS = ("j2a", "dmi", "ext_in", "ic_reset")
 # Access budget per term (contract steps S1-S6): JTAG2AXI, DMI/system-bus, ext_in, IC_RESET scans.
+# The SEP aperture takes one system-bus write in S1 and one in S6, SEP_GLOBAL_BASE_ADDR;
+# SEP_REGION_SIZE is read-only and not written.
 BUDGET = {
-    "SETUP": {"j2a": 4, "dmi": 18, "ext_in": 4, "ic_reset": 0},
+    "SETUP": {"j2a": 4, "dmi": 17, "ext_in": 4, "ic_reset": 0},
     "SEP2SMC": {"j2a": 0, "dmi": 9, "ext_in": 0, "ic_reset": 0},
     "LOAD": {"j2a": 2, "dmi": 3, "ext_in": 4, "ic_reset": 0},
-    "SEP_RESET": {"j2a": 1, "dmi": 1, "ext_in": 0, "ic_reset": 2},
+    "SEP_RESET": {"j2a": 0, "dmi": 1, "ext_in": 0, "ic_reset": 2},
     "NONSEP_DURING_RESET": {"j2a": 2, "dmi": 0, "ext_in": 2, "ic_reset": 2},
-    "RELEASE_LIVENESS": {"j2a": 3, "dmi": 28, "ext_in": 5, "ic_reset": 0},
+    "RELEASE_LIVENESS": {"j2a": 3, "dmi": 27, "ext_in": 5, "ic_reset": 0},
 }
 # Planned count per term: routes, SMC-aperture accesses, ext_in requests outstanding plus the armed
 # stub store, edges with sep_reset_n low, observation windows closed during the reset (met or ran out,
@@ -292,21 +292,17 @@ DMA_NOT_DRIVABLE = (
 )
 DTP_NOT_DRIVABLE = (
     "INFO-CELL-NOT-DRIVABLE: LOAD/dtp_dbg JTAG2AXI write and read toward the SEP SRAM outstanding "
-    "at the fall; hw/ip/jtag/jtag_ptap/doc/architecture.adoc, *_JTAG2AXI_CAPS rd_pl_depth and "
-    'wr_pl_depth: "0 indicates only a single outstanding transaction allowed at any given time", '
-    'and *_AXI_SINGLE_OP op: "The latest operation was attempted before the previous operation '
-    "completed; the previous AXI request is still in progress. The operation attempted in this "
-    'access will be ignored"; the bridge drives its own BREADY and RREADY, so the bench cannot '
-    "hold its response as it holds the ext_in ones, and the SEP SRAM answers within the S3 "
-    "captures, so the one operation the port takes completes before the two IC_RESET scans that "
-    "lead to the fall"
+    "at the fall; the bridge's System Bus Access holds one access at a time and refuses a start "
+    "while sbcs.sbbusy is set (vendor/pulp-platform/riscv-dbg/upstream/src/dm_csrs.sv); the "
+    "bridge drives its own BREADY and RREADY, so the bench cannot hold its response as it holds "
+    "the ext_in ones, and the SEP SRAM answers within the S3 samples, so the one access the port "
+    "takes completes before the two IC_RESET scans that lead to the fall"
 )
-BRIDGE_HELD = (
-    "INFO-CELL-NOT-DRIVABLE: SMC_OUT/to-ext-during JTAG2AXI write and read to ext_out while "
-    'sep_reset_n is low; hw/ip/jtag/jtag_ptap/doc/architecture.adoc, *_AXI_SINGLE_OP op: "The '
-    "latest operation was attempted before the previous operation completed; the previous AXI "
-    'request is still in progress. The operation attempted in this access will be ignored"; the '
-    "S4 read into the held SEP stays outstanding (OBS-G2B-RESET-ENDS)"
+HELD_SEP_REQUEST = (
+    "no request enters the SEP aperture while sep_reset_n is low; a JTAG2AXI read the held SEP "
+    "leaves unanswered keeps sbcs.sbbusy set until the bridge's rst_n_i, the primary reset this "
+    "leaf holds high, since the bridge has no access timeout, and no later bridge access starts "
+    "(hw/ip/jtag/jtag_ptap/doc/architecture.adoc, Limits)"
 )
 SMC_APERTURE_ATTRS = (
     "hw/sys/sep/doc/fabric.adoc sep-outbound-attributes-table: SMC aperture, AxUSER the "
@@ -323,7 +319,6 @@ FILTER_ORDER = (
 )
 DMA_CELL = "no bench path drives the SEP secure DMA without firmware (SEP2SMC/secure-DMA)"
 # Required cells, each named link/phase: (cell, status, line or reason, measure).
-# A status of None is OBSERVED when its measure is above zero, else NOT-DRIVABLE (BRIDGE_HELD).
 CELLS = (
     ("SEP_OUT/entry-edge", "OBSERVED", "OBS-G2B-ENTRY-EDGE", "pend_sep_out"),
     ("SMC_OUT/entry-edge", "NOT-DRIVABLE", PRIMARY_LINK, None),
@@ -340,11 +335,11 @@ CELLS = (
     ("SEP_OUT/in-reset", "OBSERVED", "OBS-G2B-SEP-VALID-LOW", "low_sep_out"),
     ("SEP2SMC/in-reset", "OBSERVED", "OBS-G2B-SEP-VALID-LOW", "low_s2s"),
     ("EXT_IN/to-sep", "DRIVEN", "CHK-G2B-NO-PHANTOM", "ext_at_fall"),
-    ("SMC_OUT/to-sep", "DRIVEN", "CHK-G2B-NO-PHANTOM", "s4_read_ar"),
-    ("SMC_OUT/to-ext-during", None, "OBS-G2B-NONSEP-DURING", "s5_j2a_hs"),
+    ("SMC_OUT/to-sep", "NOT-DRIVABLE", HELD_SEP_REQUEST, None),
+    ("SMC_OUT/to-ext-during", "OBSERVED", "OBS-G2B-NONSEP-DURING", "s5_j2a_hs"),
     ("EXT_IN/to-smc-during", "OBSERVED", "OBS-G2B-NONSEP-DURING", "s5_ext"),
     ("all/after", "DRIVEN", "CHK-G2B-LIVENESS", "routes_after"),
-    ("SEP/local-xbar-live", "OBSERVED", "OBS-G2B-RESET-ENDS", "held_ars"),
+    ("SEP/local-xbar-live", "NOT-DRIVABLE", HELD_SEP_REQUEST, None),
     ("JTAG/sep_reset_n", "OBSERVED", "OBS-G2B-RULING-2891", "holds"),
     ("SEP_OUT/aw", "OBSERVED", "OBS-G2B-ATOP-SEP", "aw_xbar_sep_out"),
     ("SEP2SMC/aw", "OBSERVED", "OBS-G2B-ATOP-SEP", "aw_sep_to_smc"),
@@ -378,6 +373,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         super().__init__(test)
         test.declare_evidence(*EVIDENCE)
         self.mem = None
+        self.j2a_held = None
         self.term = "SETUP"
         self.used: dict[str, Counter] = {t: Counter() for t in FENCE}
         self.config = Counter()
@@ -622,7 +618,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             await self._sba_write(addr, data, f"{tag}_egress_{name}")
 
     async def _aperture(self, tag: str) -> dict:
-        self._use("dmi", 2)
+        self._use("dmi")
         return await self._program_sep_aperture(tag)
 
     async def _sba_read_obs(self, addr: int, label: str) -> tuple[int, int | None]:
@@ -830,32 +826,32 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             "issued_id": len(same),
         }
 
-    async def _j2a_obs(self, op: int, addr: int, data: int, label: str, captures: int) -> dict:
-        """A JTAG2AXI operation whose outcome is observed over ``captures`` status captures.
+    def _j2a_port(self) -> Jtag2AxiScanPort:
+        return Jtag2AxiScanPort(self._ptap_scan, self.jtag)
 
-        An operation attempted while the port holds another is ignored by the
-        bridge (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, AXI_SINGLE_OP op
-        field); the issue scan's capture records the state it met.
+    async def _j2a_held_status(self) -> int:
+        """Status of the last ``_j2a_obs`` access, SUCCESS when there is none."""
+        if self.j2a_held is None:
+            return J2A_STATUS_SUCCESS
+        status, _ = await jtag2axi_status(self._j2a_port(), self.j2a_held)
+        return status
+
+    async def _j2a_obs(self, op: int, addr: int, data: int, label: str, captures: int) -> dict:
+        """A JTAG2AXI access whose outcome is observed over ``captures`` status samples.
+
+        System Bus Access refuses a start while another access is outstanding, so
+        an access met by an outstanding one is not started, and the samples
+        observe the outstanding one. ``met`` is the status the attempt met.
         """
         mks = self._marks()
-        wstrb = WSTRB_FULL if op == J2A_OP_WRITE else 0
-        raw = pack_single_op(op, addr, data, wstrb=wstrb, size=SMC_DBG_AXSIZE_8B)
         issued_at = _now()
-        cap, _ = await self._dr(
-            DTP_IR_SMC_AXI_SINGLE_OP, raw, SMC_DBG_SINGLE_OP_LEN, f"{label}_issue"
-        )
+        met = await self._j2a_held_status()
+        if met != J2A_STATUS_BUSY:
+            self.j2a_held = await jtag2axi_start(self._j2a_port(), op, addr, data)
         self._use("j2a")
-        met, _ = unpack_single_op(cap)
         status, rdata, used = J2A_STATUS_BUSY, 0, 0
         for used in range(1, captures + 1):
-            cap, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP,
-                0,
-                SMC_DBG_SINGLE_OP_LEN,
-                f"{label}_c{used}",
-                counted=False,
-            )
-            status, rdata = unpack_single_op(cap)
+            status, rdata = await jtag2axi_status(self._j2a_port(), self.j2a_held)
             if status != J2A_STATUS_BUSY:
                 break
             await ClockCycles(self.dut.clk_smu_i, CAPTURE_POLL_CLK)
@@ -882,14 +878,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         """Bounded: the JTAG2AXI port leaves busy before a graded operation is issued."""
         status, used = J2A_STATUS_BUSY, 0
         while True:
-            cap, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP,
-                0,
-                SMC_DBG_SINGLE_OP_LEN,
-                f"{label}_c{used}",
-                counted=False,
-            )
-            status, _ = unpack_single_op(cap)
+            status = await self._j2a_held_status()
             used += 1
             if status != J2A_STATUS_BUSY or used >= J2A_IDLE_POLLS:
                 break
@@ -1267,10 +1256,6 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         self._responder_stall()
         self._ext_readies(False)
         self.obs["aperture_held"] = self._ports()
-        j = await self._j2a_obs(
-            J2A_OP_READ, DURING_ADDR, 0, "s4_j2a_sep_aperture_rd", J2A_OBS_CAPTURES
-        )
-        self.obs["reset_read"] = j
         await self._until("s4_sep_in_trace", lambda: lv["after"] >= TRACE_SPAN, TRACE_SPAN + 2)
         self._fence(h["low"])
         self.steps["S4"] = True
@@ -1370,8 +1355,6 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             for arid in LOAD_ARIDS:
                 axi_mon.forget_pending_reads(arid)
         self.obs["s5_j2a_hs"] = j2a_hs
-        if j2a_hs == 0 and J2A_STATUS_BUSY in (jw["met"], jr["met"]):
-            self.log.info("%s", BRIDGE_HELD)
         self._fence(len(self.windows) - first_window)
         self.steps["S5"] = True
 
@@ -1383,10 +1366,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             if label is None:
                 await self._tlr()
                 continue
-            cap, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP, 0, SMC_DBG_SINGLE_OP_LEN, label, counted=False
-            )
-            tlr.append(unpack_single_op(cap)[0])
+            tlr.append(await self._j2a_held_status())
         self._use("dmi", 2)
         dmactive = await self._activate_debug_module("s6")
         await self._halt("s6")
@@ -1669,7 +1649,6 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
 
     def _reset_ends_obs(self) -> None:
         h = self.h
-        j = self.obs.get("reset_read", {})
         quiet = {}
         for link in GRADED:
             quiet[link] = "quiet" if not [x for x in h["high"] if x[1] == link] else "VALID high"
@@ -1680,18 +1659,14 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             for e in self.taps["xbar_sep_in"].ev["ar"]
             if fall is not None and e["cyc"] >= fall and (rise is None or e["cyc"] < rise)
         ]
-        fate = self._dtp_fate(j) if j else {"ar": None, "r": []}
-        ar = fate["ar"]
-        before = [e for e in fate["r"] if rise is None or e["cyc"] < rise]
         s5 = [
             (r["label"], r["met"], r["status"]) for r in self.obs.get("nonsep", {}).get("j2a", ())
         ]
         self.log.info(
             "OBS-G2B-RESET-ENDS: sep_reset_n low for %d edges; obs_sep_rst_n_o (rst_ni) and the "
             "primary reset not high on %d of them; from the second edge %s, sep_in %s; "
-            "aperture ports while held %s; JTAG2AXI read at %s during the reset: met=%s status=%s "
-            "rdata=%s captures=%s, dtp_dbg AR %s, sep_in AR handshakes while sep_reset_n low %s, "
-            "R before the release %s, R by the end %s; bridge (met, status) of the S5 operations %s; "
+            "aperture ports while held %s; sep_in AR handshakes while sep_reset_n low %s; bridge "
+            "(met, status) of the S5 operations %s; "
             "observation only; open spec questions: whether a request accepted before a reset "
             "completes or is withdrawn; which SEP-facing link ends each reset reaches; which reset "
             "resets the crossbar, converters and inbound cut",
@@ -1700,26 +1675,9 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             quiet,
             sepin,
             self.obs.get("aperture_held"),
-            _hx(DURING_ADDR),
-            j.get("met"),
-            j.get("status"),
-            _hx(j.get("rdata")),
-            j.get("captures"),
-            f"arid={_hx(ar['arid'])}@{ar['cyc']}" if ar else "none",
             held_ars or "none",
-            [(_hx(e["rid"]), _rn(e["rresp"])) for e in before] or "none",
-            [(_hx(e["rid"]), _rn(e["rresp"])) for e in fate["r"]] or "none",
             s5,
         )
-        if ar is not None and not fate["r"]:
-            self._classify(
-                "unanswered-transaction",
-                "design-side",
-                f"JTAG2AXI read at {_hx(DURING_ADDR)} accepted while sep_reset_n is low, no R to "
-                "the end; no pinned source states an answer (whether a request accepted before a "
-                "reset completes or is withdrawn); graded=no, OBS-G2B-RESET-ENDS",
-                "dtp_dbg",
-            )
 
     def _j2a_read_after_obs(self, rec: dict) -> None:
         fate = self._dtp_fate(rec)
@@ -2103,12 +2061,9 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         vl = self.obs.get("valid_low", {})
         pend = vl.get("pending", [])
         high = vl.get("per_link_high", {})
-        rise = self.h["rise"]
-        fall = self.h["fall"]
         smc = [r for r in self.accesses if r["term"] == "SEP2SMC"] + list(
             self.routes.get("s6_smc", ())
         )
-        fate = self._dtp_fate(self.obs["reset_read"]) if self.obs.get("reset_read") else {}
         nonsep = self.obs.get("nonsep", {})
         return {
             "pend_sep_out": sum(p.startswith("sep_out.") for p in pend),
@@ -2120,17 +2075,9 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             "low_sep_out": high.get("sep_out", 0),
             "low_s2s": high.get("sep_to_smc", 0),
             "ext_at_fall": len(self.load.get("ext_at_fall", {})),
-            "s4_read_ar": int(fate.get("ar") is not None),
             "s5_j2a_hs": self.obs.get("s5_j2a_hs", 0),
             "s5_ext": len(nonsep.get("b", ())) + len(nonsep.get("r", ())),
             "routes_after": len(self.routes.get("s6", {})),
-            "held_ars": len(
-                [
-                    e
-                    for e in self.taps["xbar_sep_in"].ev["ar"]
-                    if fall is not None and e["cyc"] >= fall and (rise is None or e["cyc"] < rise)
-                ]
-            ),
             "holds": len(self.holds),
             "aw_xbar_sep_out": len(self.taps["xbar_sep_out"].ev["aw"]),
             "aw_sep_to_smc": len(self.taps["sep_to_smc"].ev["aw"]),
@@ -2148,8 +2095,6 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         tally: Counter = Counter()
         for cell, status, line, key in CELLS:
             n = got[key] if key else None
-            if status is None:
-                status, line = ("OBSERVED", line) if n else ("NOT-DRIVABLE", BRIDGE_HELD)
             if status == "NOT-DRIVABLE":
                 reason = line.removeprefix("INFO-CELL-NOT-DRIVABLE: ")
                 self.log.info("INFO-CELL-NOT-DRIVABLE: %s: %s", cell, reason)

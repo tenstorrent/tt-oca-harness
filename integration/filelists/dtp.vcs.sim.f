@@ -298,6 +298,12 @@ vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xnor2.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xor2.sv
 // Package(opentitan) Target(any(cross_trigger, drbg, dtp, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
+// Package(riscv-dbg) Target(dtp)
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_pkg.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_csrs.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/dm_sba.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/tdr2axi/dmi_tdr_bridge.sv
+vendor/pulp-platform/riscv-dbg/upstream/src/tdr2axi/tdr2axi.sv
 // Package(tt-oca-harness) Target(all(dtp, not(sep)))
 hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
@@ -325,13 +331,15 @@ hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv
 hw/common/ocah_prim/rtl/prim_axi_snoop.sv
 // Package(tt-oca-harness) Target(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_clkmux4.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, prim_axil_addr_demux, sep, smc, system_timer_octs, uart))
+hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
+hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
 hw/common/ocah_prim/rtl/prim_apb_arb.sv
 hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
 hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
-hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
 hw/common/ocah_prim/rtl/prim_axi_user_override.sv
 hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
@@ -398,17 +406,17 @@ hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_handshake_ctrl.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_pulse_stretcher.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_synchronizer.sv
 // Package(tt-oca-harness) Target(dtp)
-hw/ip/jtag/jtag2axi/rtl/jtag2axi.sv
+hw/common/rstgen_bypass.sv
 hw/ip/jtag/jtag_intf_unit/rtl/jtag_intf_unit.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_3dcr_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_byp_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
+hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_inv_byp_reg.sv
-hw/ip/jtag/jtag_ptap/rtl/jtag_jtag2axi_caps_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_ptap.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tap_ctrlr.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tmp.sv
@@ -417,7 +425,6 @@ hw/ip/jtag/jtag_stap/rtl/jtag_stap.sv
 hw/sys/dtp/rtl/dtp.sv
 
 hw/sys/dtp/dv/tb/dtp_dv_cfg_pkg.sv
-hw/sys/dtp/dv/tb/dtp_j2a_state_flags.sv
 hw/sys/dtp/dv/tb/dtp_stap_host_sva.sv
 hw/sys/dtp/dv/tb/dtp_axi_data_known_sva.sv
 hw/common/dv/vip/ocah_jtag_vip/interface/ocah_jtag_if.sv
@@ -429,8 +436,8 @@ hw/sys/dtp/dv/tb/dtp_tb_if.sv
 hw/sys/dtp/dv/tb/dtp_scan_if.sv
 hw/sys/dtp/dv/tb/dtp_xtrig_if.sv
 hw/sys/dtp/dv/cov/sv/dtp_fcov.sv
-hw/sys/dtp/dv/cov/sv/dtp_jtag2axi_fcov.sv
 hw/sys/dtp/dv/cov/sv/dtp_debug_tdr_fcov.sv
 hw/sys/dtp/dv/cov/sv/dtp_scan_fcov.sv
 hw/sys/dtp/dv/cov/sv/dtp_xtrig_fcov.sv
+hw/sys/dtp/dv/cov/sv/dtp_j2a_fcov.sv
 hw/sys/dtp/dv/tb/tb_top.sv

@@ -68,9 +68,13 @@ The cores support Machine, Supervisor, and User mode privilege levels.
 
 The CPU cold-reset vector is `0xC004_0000`, corresponding to the start of ROM
 memory -- see the SMC's address map above. Each core's `RESET_VECTOR` register,
-part of the CPU Control block, sets the address the core fetches from after a
-per-core reset or reset pulse through `RESET_CTRL`. A warm reset ignores the
-programmed vectors and restarts every core at `0xC004_0000`.
+part of the CPU Control block, sets the address the core first fetches from,
+with bit 0 ignored, each time `RESET_CTRL` releases the core after a per-core
+reset, a reset pulse or a warm reset. A warm reset keeps the programmed vectors,
+so a core restarts at its `RESET_VECTOR`, which software can set to a warm-reset
+vector beforehand. A primary reset returns every `RESET_VECTOR` to
+`0xC004_0000`, so a core released after it starts at that address unless
+software writes its `RESET_VECTOR` before that release.
 
 During early bring-up, it is advised to allow only one core to perform some
 early initialization procedures. Each core's ID can be read from the `mhartid`
@@ -131,7 +135,9 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-pe
 endif::backend-pdf[]
 in the Technical Reference Manual). A different cold-reset vector therefore
 needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
-`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+`RESET_CTRL` next releases core `n`, after a held core reset, a reset pulse or
+a warm reset, unless a primary reset returns the register to `0xC004_0000`
+first.
 Code started at a programmed vector does not run the ROM's start-up code. It
 must not rely on the ROM's early initialization, such as the conditional SRAM
 zeroing and the memory-health checks.
@@ -204,7 +210,7 @@ stored through the cacheable alias and then runs `fence.i`.
 
 ==== SRAM Initialization using Memory Zeroer
 
-The SMC contains a Memory Zeroer unit at `BASE + 0x0003_8200`, which can be used
+The SMC contains a Memory Zeroer unit at `BASE + 0x0001_1000`, which can be used
 to initialize SRAM before use. This can be performed like so:
 
 . Disable interrupts to the core.
@@ -300,15 +306,22 @@ kill
 `__metal_memory_repair_check` performs the following steps:
 
 . Check the `MEM_REPAIR_BYPASS` strap (strap 13, RDL `BYPASS_SRAM_REPAIR`,
-`STRAPS_LO` bit 13). If set, skip memory repair check, otherwise continue.
+`STRAPS_LO` bit 13). If set, record `0x12340001` in scratch register 15 over any
+earlier code, an MBIST failure or abort code included, and skip memory repair
+check; otherwise continue.
 . Read the DFT Control's `STATUS_SMU` register.
 . Check if memory repair was performed (register `STATUS_SMU` bit 0). If unset,
 assume memory repair was not required, and return.
 . Check if memory repair passed (register `STATUS_SMU` bit 1). If set, return --
 memory repair has passed.
-. Memory repair has failed: record `0xBADC0FFE` in scratch register 15. If the
+. Memory repair has failed: record `0xBADC0FFE` in scratch register 15, which
+replaces an earlier MBIST failure, abort or bypass code. If the
 eFuse `SMC_CONFIG.dft_ignore_error` (bit 15) is set, ignore the failure and
-return with that code in place.
+return with that code in place. Because scratch register 15 holds one code, read
+the complete result of both checks from the `STATUS_SMU` register
+(`DFX_CTRL_STATUS_SMU`), whose MBIST and memory-repair bits hold their value
+until reset, the `MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps, and the eFuse
+`SMC_CONFIG.dft_ignore_error`.
 . Park the core in a `wfi` loop.
 
 .SMC Boot ROM `__metal_memory_repair_check`.
@@ -366,6 +379,13 @@ accesses terminate with SLVERR and L2 frontend traffic stalls. An SMC hart
 cannot read the status registers below during an uncore reset, so request and
 monitor these resets from a manager outside the cluster, normally the SEP,
 which reaches `CPU_CTRL` at `0x4003_9000` in its view of the SMC.
+
+Do not access the L2 frontend from any manager while the uncore is held in
+reset. The request waits until the reset is released, and it can block that
+manager's own later accesses, including the `RESET_CTRL` write that releases
+the reset. Accesses to `CPU_CTRL` from other managers complete while the
+request waits, so another manager can read `RESET_TIMEOUT` and write the
+release.
 
 To hold a core in reset, clear its reset bit in `RESET_CTRL`, and set the bit
 again to release it. `RESET_TIMEOUT` does not apply to core resets, and
@@ -1834,7 +1854,7 @@ word and advance the bit address by 32 each time.
 ----
 // eFuse Register addresses.
 // In SMC-local address space.
-#define EFUSE_CTRL_BASE             0xC0008000
+#define EFUSE_CTRL_BASE             0xC0007000
 #define EFUSE_CTRL_REG_PROGRAM_CTRL (EFUSE_CTRL_BASE + 0x4)
 #define EFUSE_CTRL_REG_READ_CTRL    (EFUSE_CTRL_BASE + 0x8)
 #define EFUSE_CTRL_REG_READ_DATA    (EFUSE_CTRL_BASE + 0x10)
@@ -2339,27 +2359,45 @@ CLA.
 [[smc-system-timer]]
 ==== OCTS System Timer
 
+One OCTS timer runs as the primary and sends load and credit pulses to the
+secondary timers on other chiplets, which follow its count.
+
+A secondary receives the primary's load and credit pulses after a delay,
+because of the wire between the chiplets and the synchronizer on each input.
+Delay D is the number of primary clock cycles from the primary raising a
+credit pulse to the secondary updating its count on it. D can differ for each
+secondary.
+
+Account for D when writing a secondary's preset before a START or a load: if
+the primary's preset is M, write M + D to the secondary.
+
 [[smc-octs-setup]]
 ===== Configure and Start
 
 . Release reset on every participating timer and establish its primary or
   secondary role. Keep the synchronization inputs inactive during setup.
 . Program compatible `CTRL` values. Keep `CREDIT_VAL > max(PULSE_WIDTH, 1)`
-  and use a nonzero secondary `STEP`. Choose pulse widths for the receiving
-  clock domains, not just the primary clock.
-. Write both halves of each timer's preset before any load event. For a common
-  initial count, use the same preset on all timers. There is no high-word
-  commit operation; a load event samples the assembled preset.
+  and use a nonzero secondary `STEP`. Keep each pulse, and the low time
+  between two pulses, at least two of the receiving timer's clock periods
+  long, as the
+  xref:ocah-docs:ip:system_timer_octs/doc/index.adoc#octs-pulses[System Timer OCTS pulse generation]
+  section describes. On each secondary, set
+  `LOAD_GUARD` as <<smc-octs-load-guard>> describes.
+. Write each timer's preset, low half first: M to the primary and M + D to
+  each secondary.
 . Enable the GPIO LSIO path with `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1` where
-  used, and establish the required pad ownership and direction.
+  used, and establish the required pad ownership and direction. Do this
+  before writing START. A secondary whose pads are enabled while the load
+  pulse is high takes the load late and stays behind the primary.
 . Write `TIMER_START.START = 1` on the primary only. Its load pulse starts
   the secondaries after propagation and synchronization delay. A secondary
-  ignores the write.
-. Check mode and count progress with a bounded wait. Inspect `CREDIT_EXPIRED`
-  and the synchronization paths; RUNNING alone does not establish alignment.
+  ignores the write, and the primary ignores any later START until reset.
+. With a bounded wait, check each timer's mode and count progress, and
+  `STATUS.SYNCED` on each secondary. Inspect `CREDIT_EXPIRED` and the
+  synchronization paths; RUNNING alone does not establish alignment.
 
-For example, `CTRL = 0x0001020A` selects STEP=1, PULSE_WIDTH=2 and
-CREDIT_VAL=10. These reset settings are an example, not a timing guarantee
+For example, `CTRL = 0x0501020A` selects LOAD_GUARD=5, STEP=1, PULSE_WIDTH=2
+and CREDIT_VAL=10. These reset settings are an example, not a timing guarantee
 for every clock ratio. Use the subsystem memory map for each instance's base.
 
 .Starting a primary timer and its secondaries.
@@ -2380,6 +2418,38 @@ FW -> P : check mode and count progress
 FW -> S : check mode, count progress, CREDIT_EXPIRED
 @enduml
 ----
+
+[[smc-octs-load-guard]]
+===== Choose the Load Guard
+
+A secondary drops credit pulses in the cycle it loads its preset and for the
+next `CTRL.LOAD_GUARD` cycles of its own clock. This window is the load
+guard.
+
+When a secondary joins a running primary (<<smc-octs-resync>>), the primary
+raises a credit pulse with the load pulse, and the two can reach the
+secondary in different cycles. Where that credit pulse arrives determines the
+secondary's preset:
+
+* Before the load or during the load guard: no effect on the count. Write
+  M + D.
+* After the load guard: the count advances by `CREDIT_VAL`. Write
+  M + D - `CREDIT_VAL`.
+
+Size `LOAD_GUARD` so the credit pulse lands in the same case on every load,
+at least two secondary clock cycles from the end of the load guard, more if
+the wire delays vary. Each synchronizer can move a pulse by a cycle, so a
+credit pulse near the end is dropped on some loads and accepted on others,
+leaving the count off by `CREDIT_VAL`. The load guard must also end before
+the next credit pulse, `CREDIT_VAL` primary clock cycles later.
+
+The recommended `LOAD_GUARD` is half the credit interval counted in the
+secondary's clock cycles, which is `CREDIT_VAL` / 2 when the secondary runs at
+the primary's frequency. This ends the load guard midway between the credit
+pulse raised with the load and the next one, and suits secondaries whose load
+and credit pulses arrive within a few cycles of each other. The
+xref:ocah-docs:ip:system_timer_octs/doc/index.adoc#octs-load-guard[System Timer OCTS load guard]
+section shows the timing of each case.
 
 [[smc-octs-read-count]]
 ===== Read a Timestamp
@@ -2430,13 +2500,59 @@ a universal good/warning/error scale would be misleading.
 
 If waiting exceeds the expected interval, check primary operation, pulse
 routing, GPIO ownership and capture width. Clearing the diagnostic does not
-resynchronize the timer. A missed pulse or incompatible presets requires
-coordinated recovery.
+resynchronize the timer. A secondary that missed a credit pulse stays behind
+the primary until <<smc-octs-resync>> synchronizes it again.
 
-Do not treat START as stop/resume. For role, preset or timing changes that
-must preserve a common epoch, coordinate all consumers, reset the timers,
-then repeat <<smc-octs-setup>>. An uncoordinated live change can disrupt pulse
-capture or move secondary timestamps backward.
+START cannot stop, resume or restart a timer: a primary ignores every START
+after the first until reset. For role or
+timing changes that must preserve a common epoch, coordinate all consumers,
+reset the timers, then repeat <<smc-octs-setup>>. An uncoordinated live change
+can disrupt pulse capture or move secondary timestamps backward.
+
+[[smc-octs-resync]]
+===== Synchronize a Secondary to a Running Primary
+
+A secondary with `STATUS.SYNCED = 0`, after reset or a RESYNC, can join a
+running primary without a START. Software writes a future count M to the
+primary's preset, and the primary raises a load pulse when its count reaches
+M. The secondary loads its own preset on that pulse. The primary and the
+secondaries already synchronized are not disturbed.
+
+. On a reset secondary, program `CTRL` to match the primary, with the
+  `LOAD_GUARD` from <<smc-octs-load-guard>>. Reset cleared it.
+. Read the primary's count and choose a later count M for the primary's
+  preset. M must equal the primary's START preset plus a multiple of
+  `CREDIT_VAL`. Leave enough margin for the remaining register writes to
+  finish before the primary reaches M; a larger margin only delays the join.
+  The primary compares its count with M for equality, so it raises no load
+  pulse for an M it has already passed.
+. Write the secondary's preset, M + D or M + D - `CREDIT_VAL` as
+  <<smc-octs-load-guard>> describes, low half first.
+. Let the secondary take the next load pulse. On a reset secondary, set
+  `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1`; reset cleared it. On a secondary that
+  is still running, for example one that missed a credit pulse, write
+  `TIMER_START.RESYNC = 1`; `STATUS.SYNCED` reads 0, and the timer keeps
+  counting until the load. Do this after the secondary's preset write, so
+  that a load pulse cannot arrive between its two halves and load a
+  half-written preset. Do it before the primary's preset write: a secondary
+  whose pads are enabled while the load pulse is high takes the load late
+  and stays behind the primary.
+. Write M to the primary, low half first. The primary starts comparing
+  against M on the `TIMER_PRESET_HI` write, and raises one load pulse when
+  its count reaches M.
+. Wait for `STATUS.SYNCED = 1` on the secondary, with a bounded wait. If it
+  stays 0, the primary had already passed M; choose a later one and repeat
+  from the secondary's preset write.
+. Write `CREDIT_EXPIRED` on the secondary to start a new observation window.
+
+To synchronize several secondaries together, do every step before the
+primary's preset write on each of them, then write M to the primary once. The
+primary holds one preset, so write a new M only after the primary has reached
+the previous one.
+
+Write both halves of the primary's preset, low half first, every time. A low
+half written alone, or the halves written in the other order, leaves the
+primary comparing against a different count than intended.
 
 [[smc-telemetry-receiver]]
 ==== Telemetry Receiver
@@ -2582,3 +2698,18 @@ synchronisation, controller state steps and output register. To meet the bus's
 `t_BUF` on queued transfers, program `TSU_STA` so that this sum is at least the
 required bus free time. The longer `TSU_STA` also lengthens every repeated
 START setup time.
+
+[IMPORTANT]
+====
+A controller read longer than the RX FIFO does not need to be split. While the
+RX FIFO is full, the controller holds SCL low before the ACK or NACK of the
+next read byte until software reads `RDATA`, so no byte is lost (see
+`CTRL.RX_FULL_DROP_EN`). The hold has no time limit of its own. An SMBus or
+PMBus target may reset its interface when SCL stays low longer than its
+tTIMEOUT, 25 ms at the least, and a target that resets mid-read is then read as
+all ones with no error reported. On a bus with such targets, either enable
+`TIMEOUT_CTRL` in bus mode with a `VAL` shorter than 25 ms of the I2C clock, so
+the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
+the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
+is dropped with `INTR_STATE.RX_OVERFLOW` instead.
+====

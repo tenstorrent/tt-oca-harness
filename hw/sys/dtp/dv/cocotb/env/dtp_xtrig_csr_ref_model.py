@@ -9,8 +9,9 @@ register's byte strobes and implemented-bit mask, cleared on every system or
 power-on reset (the TB interface reset counters). Consumes the XTRIG monitor
 stream (``write``) through a ``DtpXtrigCsrModel`` and publishes one
 ``DtpExpectedItem`` per observed transaction so the scoreboard pairs the two
-streams in lockstep. An OKAY read of a hole reads 0 across the full word;
-writes, STATUS reads, unmapped accesses, and non-OKAY completions carry no
+streams in lockstep. An OKAY read of a hole, and every read of the matrix
+aperture past its registers, reads 0 across the full word; writes, STATUS
+reads, other unmapped accesses, and other non-OKAY completions carry no
 contract, and a write to a hole leaves the shadow unchanged.
 ``DTP_XTRIG_CSR_REF_MODEL_NEGATIVE`` flips the lowest implemented bit of
 every predicted readback, so the run must fail. No comparison, no reporting.
@@ -49,25 +50,32 @@ class DtpXtrigCsrRefModel(OcahRefModel):
             )
 
     def write(self, item: OcahAxiItem) -> None:
-        """Shadow an OKAY write; predict an OKAY read from the shadow, a hole read as zero."""
+        """Shadow an OKAY write and predict a read.
+
+        An OKAY read of a shadowed register is predicted from the shadow, and one of a hole
+        as 0; any aperture read is predicted as 0.
+        """
         self._sync_reset()
         kind, mask = xtrig_csr_decode(item.address)
         expected = DtpExpectedItem(compare=False, time_ns=item.end_time_ns)
         context = f"{kind.name} addr=0x{item.address:03x}"
         ok = item.resp == RESP_OKAY and bool(item.data_words)
-        no_contract = kind in (DtpXtrigCsrKind.UNMAPPED, DtpXtrigCsrKind.CTP_STATUS)
-        if no_contract or not ok:
-            self.expected_ap.write(expected)
-            return
-        if kind is DtpXtrigCsrKind.HOLE:
-            if not item.is_write:
-                expected = DtpExpectedItem(
-                    expected=self._corrupt(0, _WORD_MASK),
-                    mask=_WORD_MASK,
-                    context=context,
-                    time_ns=item.end_time_ns,
-                )
-        elif item.is_write:
+        shadowed = ok and kind not in (
+            DtpXtrigCsrKind.CTM_UNMAPPED,
+            DtpXtrigCsrKind.UNMAPPED,
+            DtpXtrigCsrKind.CTP_STATUS,
+            DtpXtrigCsrKind.HOLE,
+        )
+        if not item.is_write and (
+            kind is DtpXtrigCsrKind.CTM_UNMAPPED or (kind is DtpXtrigCsrKind.HOLE and ok)
+        ):
+            expected = DtpExpectedItem(
+                expected=self._corrupt(0, _WORD_MASK),
+                mask=_WORD_MASK,
+                context=context,
+                time_ns=item.end_time_ns,
+            )
+        elif shadowed and item.is_write:
             wstrb = item.strobes[0] if item.strobes else 0xF
             self._model.write(
                 item.address,
@@ -76,7 +84,7 @@ class DtpXtrigCsrRefModel(OcahRefModel):
                 mask=mask,
                 reset_value=xtrig_csr_default(kind),
             )
-        else:
+        elif shadowed:
             expected = DtpExpectedItem(
                 expected=self._corrupt(
                     self._model.read(item.address, mask=mask, reset_value=xtrig_csr_default(kind)),

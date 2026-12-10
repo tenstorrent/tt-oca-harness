@@ -29,6 +29,30 @@ timeout_sec = 900
 tags = ["system_timer_octs", "sync", "cdc"]
 run_modes = ["functional"]
 
+[[tests]]
+name = "system_timer_octs_preset_match_test"
+module = { cocotb = "system_timer_octs_preset_match_test" }
+seed = 1
+timeout_sec = 900
+tags = ["system_timer_octs", "sync"]
+run_modes = ["functional"]
+
+[[tests]]
+name = "system_timer_octs_join_test"
+module = { cocotb = "system_timer_octs_join_test" }
+seed = 1
+timeout_sec = 900
+tags = ["system_timer_octs", "sync"]
+run_modes = ["functional"]
+
+[[tests]]
+name = "system_timer_octs_step_test"
+module = { cocotb = "system_timer_octs_step_test" }
+seed = 1
+timeout_sec = 900
+tags = ["system_timer_octs", "sync"]
+run_modes = ["functional"]
+
 [[groups]]
 name = "smoke"
 tests = ["system_timer_octs_sanity_test"]
@@ -39,4 +63,7 @@ tests = [
   "system_timer_octs_sanity_test",
   "system_timer_octs_sync_test",
   "system_timer_octs_clock_ratio_test",
+  "system_timer_octs_preset_match_test",
+  "system_timer_octs_join_test",
+  "system_timer_octs_step_test",
 ]

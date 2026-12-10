@@ -56,10 +56,6 @@ sensing the bank through the adopter's SHIM.
 |Loads the shadow registers from a hex image. Takes effect only alongside
 `+skip_fuse_sense`.
 
-|`+rom_bin64=<file>`, `+rom_hex=<file>`
-|Preloads `OCAH4CORECluster_rom_ext`, the SMC CPU ROM simulation model. Applies
-only to integrations that use the reference memory swaps.
-
 |`+cdc_instrumentation_enabled=1`
 |Arms every `prim_cdc_rand_delay` and `abr_prim_cdc_rand_delay` instance. On
 each input change, a random
@@ -67,7 +63,14 @@ subset of bits keeps its old value for one more destination cycle. Without the
 plusarg the delay model passes its input through.
 |===
 
-The define also zeroes the RMA and security-disable token and digest bits in
+The SMC CPU ROM image is a parameter, not a plusarg. Set `ROM_INIT_FILE` on
+`smc_wrapper`, or `SMC_ROM_INIT_FILE` on `smu_wrapper`, to a `$readmemh` file;
+`OCAH4CORECluster_rom_ext`, the SMC CPU ROM simulation model, loads it at time
+0. The default `""` loads nothing, and the ROM starts X on four-state
+simulators. The load does not depend on `SIMULATION`. The parameter applies
+only to integrations that use the reference memory swaps.
+
+`SIMULATION` also zeroes the RMA and security-disable token and digest bits in
 `efuse_token_processing` at time 0, which have no reset and otherwise power up
 X, and routes OpenTitan assertion failures in the SEP `prim_assert` shim to
 `$error` on non-UVM runs.
@@ -126,8 +129,8 @@ drop the `#1ps` settle.
 
 |`final` blocks, and plusarg hooks outside the `SIMULATION` set, such as
 `+show_mem_paths`.
-|DPI exports, and the `SIMULATION` plusargs with their ROM and
-shadow-register file preload.
+|DPI exports, and the `SIMULATION` plusargs with their shadow-register file
+preload.
 
 |`$readmemh` initialization from a memory's `MemInitFile` parameter.
 |
@@ -151,9 +154,10 @@ combinational loop. The emulator compile must break or model it, or build with
 the `entropy_rosc_stub` Bender target, which replaces the rings.
 
 The emulation view has no testbench preloads. `OCAH4CORECluster_rom_ext` is a
-`prim_rom` with an empty `MemInitFile`, so load the SMC CPU ROM image through
-the emulator's memory backdoor. Fuse sense reads the bank through the adopter's
-SHIM, which the emulation must model.
+`prim_rom` whose `MemInitFile` is the `ROM_INIT_FILE` parameter, default `""`.
+Set that parameter, or load the SMC CPU ROM image through the emulator's memory
+backdoor. Fuse sense reads the bank through the adopter's SHIM, which the
+emulation must model.
 
 Do not set `SYNTHESIS` in order to keep emulator debug hooks; `SYNTHESIS`
 strips assertions as well. Do not set `PULP_FPGA_EMUL` as a substitute:
@@ -336,8 +340,9 @@ CPU cluster macros, and the i3c-core configuration.
 [[smc-defines-hooks]]
 ==== Simulation hooks
 
-The `SIMULATION` plusargs for the CPU ROM and the eFuse shadow registers are
-listed under <<simulation-define>>. The SMC RTL also reads these view names:
+The `SIMULATION` plusargs for the eFuse shadow registers and the CPU ROM's
+`ROM_INIT_FILE` parameter are described under <<simulation-define>>. The SMC
+RTL also reads these view names:
 `smc_4core_cpu` prints scratch RAM initialization progress when neither
 `SYNTHESIS` nor `EMULATION` is set.
 
@@ -438,15 +443,11 @@ parameter and port lists.
 [[dtp-defines]]
 === DTP
 
-The `dtp` graph reads no define of its own. Two parts of it respond to the view
-names:
-
-* `jtag2axi` asserts AXI valid stability and address and data pairing on its
-  manager port when `OCAH_DEBUG_LIVE` is defined.
-* The `prim_flop_2sync`, `prim_sync3` and `prim_sync4` synchronizers
-  instantiate `prim_cdc_rand_delay` in the simulation view. The Bender
-  `simulation` target adds `prim_cdc_rand_delay.sv` to the `dtp` graph, so
-  generate a simulation filelist with `-t dtp -t simulation`.
+The `dtp` graph reads no define of its own. One part of it responds to the view
+names: the `prim_flop_2sync`, `prim_sync3` and `prim_sync4` synchronizers
+instantiate `prim_cdc_rand_delay` in the simulation view. The Bender
+`simulation` target adds `prim_cdc_rand_delay.sv` to the `dtp` graph, so
+generate a simulation filelist with `-t dtp -t simulation`.
 
 [[sep-defines]]
 === SEP
@@ -499,16 +500,23 @@ its header, not with a command-line `+define+`.
 The snapshot enables user mode (`RV_USER_MODE`), Smepmp (`RV_SMEPMP`) and the
 AXI4 bus interface (`RV_BUILD_AXI4`). It leaves `RV_BUILD_AHB_LITE`,
 `RV_ASSERT_ON`, `RV_FPGA_OPTIMIZE`, `RV_PHYSICAL`, `RV_CLOCKGATE`,
-`RV_LOCKSTEP_ENABLE` and `RV_LOCKSTEP_REGFILE_ENABLE` unset.
+`RV_DCCM_WR_READBACK`, `RV_LOCKSTEP_ENABLE` and `RV_LOCKSTEP_REGFILE_ENABLE`
+unset. With `RV_DCCM_WR_READBACK`, `sep_cpu` reports a DCCM write read-back
+mismatch as a DCCM uncorrectable ECC error, on `sep_ras_o.dccm_ecc_ue`
+and on the DCCM double-bit bit of the debug bus.
 
 `RV_LOCKSTEP_ENABLE` also changes SEP RTL. With it, `sep_cpu` connects
-`lockstep_ctrl_i` and `lockstep_status_o` to the lockstep ports of
-`el2_veer_wrapper`. Without it, `sep_cpu` ignores `lockstep_ctrl_i` and holds
-`lockstep_status_o` at zero. The `sep_cpu` port list is the same either way.
+`lockstep_ctrl_i` and `lockstep_status_o` to the multibit-encoded lockstep
+ports of `el2_veer_wrapper`, and reports any status other than the encoded
+false value as a detected corruption. Without it, `sep_cpu` ignores
+`lockstep_ctrl_i` and holds `lockstep_status_o` at zero. The `sep_cpu` port
+list is the same either way.
 
 The `sep_el2` Bender target sets `TECH_SPECIFIC_EC_RV_ICG`, so `beh_lib.sv`
 uses the snapshot's `user_clock_gate` cell rather than its own behavioural
-clock gate.
+clock gate. It also sets `TECH_SPECIFIC_EC_RV_TMR`, so `beh_lib.sv` does not
+define its behavioural `tmr` voter. Only the core's triple-modular-redundancy
+complex instantiates a voter, and the target does not compile that complex.
 
 The core also reads `GTLSIM`, which zero-initializes its RAM models for
 gate-level simulation, and `DUMP_BTB_ON`, which prints branch predictor

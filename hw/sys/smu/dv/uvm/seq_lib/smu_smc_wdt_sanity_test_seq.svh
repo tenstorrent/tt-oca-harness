@@ -12,8 +12,8 @@
 // (CHK-WDT-CTRL-UNLOCKED); S6 the unlock and CMP programming
 // (CHK-WDT-UNLOCK); S7 the restore of CMP and CTRL to their reset values, so
 // the next pass starts from the reset state (CHK-WDT-RESTORE); TIMEOUT the
-// bounded-wait inventory (CHK-TIMEOUT-PATHS). Every access is a SINGLE_OP
-// whose bridge status is graded SUCCESS under the check of its step.
+// bounded-wait inventory (CHK-TIMEOUT-PATHS). Every access is a System Bus
+// Access whose bridge status is graded SUCCESS under the check of its step.
 // Independently, the embedded DTP's jtag2axi_req and jtag2axi_status features
 // pair every bridge transaction. Each check has its own negative switch of
 // smu_test_cfg that corrupts the expected value of that check only, so the
@@ -32,13 +32,13 @@ class smu_smc_wdt_sanity_test_seq extends smu_base_test_seq;
   localparam string ChkTimeoutPaths = "CHK-TIMEOUT-PATHS";
 
   localparam bit [63:0] CtrlAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CTRL_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR);
   localparam bit [63:0] FeedAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_FEED_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_FEED_BASE_ADDR);
   localparam bit [63:0] KeyAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_KEY_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_KEY_BASE_ADDR);
   localparam bit [63:0] CmpAddr =
-      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR);
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR);
 
   // The KEY magic of the watchdog register specification; the generated
   // headers carry no define for it.
@@ -60,7 +60,7 @@ class smu_smc_wdt_sanity_test_seq extends smu_base_test_seq;
   localparam int unsigned Size8B = 3;
   // Idle TCK cycles after the baseline reset (cocotb: eight TMS=0 steps).
   localparam int unsigned IdleAfterReset = 8;
-  // Bridge transactions of a pass: sixteen SINGLE_OP accesses.
+  // Bridge transactions of a pass: sixteen System Bus Accesses.
   localparam int unsigned BridgeOpsPerPass = 16;
   // Bounded-wait sites: s1_rti and one status poll per access.
   localparam int unsigned ExpectedTimeoutPaths = 17;

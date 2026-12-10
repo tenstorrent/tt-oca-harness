@@ -48,7 +48,11 @@ the STAP's scan input and the SIB.
 
 When not selected, the STAP interface TMS signal is tied to the constant value
 specified by the TMS-Hold bit of the 3DCR, otherwise it follows the PTAP TMS
-signal.
+signal. The 3DCR resets to TMS-Hold 1 with Select 0 at power-on, on TRST, and on
+Test-Logic-Reset while Config-Hold is 0 (IEEE 1838-2019 3DCR rule h), so the
+downstream TAP stays in Test-Logic-Reset until the STAP is selected. The scan
+that selects a parked STAP must go from Update-DR directly to Run-Test/Idle: the
+downstream TAP then enters Run-Test/Idle together with the PTAP.
 
 <<stap-scan-and-control-paths-figure>> shows the scan path, the host TDO path and the
 gating logic of one STAP. Blue lines carry scan data and grey lines carry control. A
@@ -97,8 +101,8 @@ register.
 
 |2
 |TMS-Hold
-|0
-|Defines the parked TMS value when the STAP is disabled. When `stap_sel=0`, the host TMS output is driven with this static value rather than following the client TMS input.
+|1
+|Defines the parked TMS value when the STAP is deselected or disabled: 1 holds the downstream TAP in Test-Logic-Reset, 0 in Run-Test/Idle. When `stap_sel=0`, the host TMS output is driven with this static value rather than following the client TMS input.
 
 |1
 |Select (stap_sel)

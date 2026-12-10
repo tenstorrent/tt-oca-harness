@@ -23,6 +23,8 @@ image::opentitan_i2c.svg[alt="OpenTitan I2C core reference architecture",width=1
 
 * AXI4-Lite register interface in place of the OpenTitan TileLink host port.
 * Wrapper register blocks `i2c_ctrl` and `i2c_wrap` around the OpenTitan register bank.
+* The controller holds SCL low before the ACK or NACK of a read byte while the RX FIFO is full;
+  see <<i2c-controller-rx-hold>>.
 
 [[i2c-wrapper-diagram]]
 .OCAH I2C wrapper and generated register interface
@@ -34,9 +36,9 @@ single clock, `clk_i`; in the SMC that is the gated peripheral clock, and the
 bus reaches it through `smc_peripherals_cdc`. Parentheses after an
 instance name give its module or, for a block taken from another project,
 that project. The demux
-`u_axi_lite_demux`, a PULP `axi_lite_demux`, compares the address against
-the base and size of each register map and selects one of `NUM_I2CS` + 2
-ports: one per instance, the shared control map, and an error slave that
+`u_addr_demux`, a `prim_axil_addr_demux`, compares the address against
+the window of each register map and selects one of `NUM_I2CS` + 1 ports:
+one per instance and the shared control map. At any other address it
 answers DECERR with read data `0xBADCAB1E`. The SMC sets `NUM_I2CS` to 3.
 
 Each instance, `gen_i2cs[i].u_i2c`, is the OpenTitan core `u_i2c_core` with
@@ -79,6 +81,36 @@ holds until the FIFO is cleared or reset; the parity error clears once that
 entry is read. The SMC ORs the instances into `smc_ras_o.i2c_intg_err`.
 Each FIFO's error also drives its own `INTR_STATE.*_FIFO_ERROR` field, so
 the field tells software which FIFO to reset through `FIFO_CTRL`.
+
+[[i2c-controller-rx-hold]]
+== Controller Read Hold on a Full RX FIFO
+
+When a read byte finds the controller RX FIFO full, the controller holds SCL
+low after the byte's eighth SCL falling edge, with the target's SDA already
+released, and before it drives the byte's ACK or NACK. The last byte of a read
+is held too, before its NACK, so the STOP or repeated START that follows waits
+for the hold. As soon as the FIFO has space, the controller stores the byte and
+continues the read. No read byte is lost.
+
+This departs from the OpenTitan theory of operation, under which a full RX
+FIFO does not stop command processing: the byte is dropped and
+`INTR_STATE.RX_OVERFLOW` is raised. Setting `CTRL.RX_FULL_DROP_EN` to 1
+restores that behavior.
+
+A hold ends in one of these ways:
+
+* Software reads `RDATA`, the normal way out.
+* Software writes `FIFO_CTRL.RXRST`. The FIFO empties, and the held byte
+  becomes the first entry of the emptied FIFO.
+* `TIMEOUT_CTRL` is enabled in bus mode and SCL stays low past `VAL`. The
+  controller returns to idle, releases SCL and halts with
+  `CONTROLLER_EVENTS.BUS_TIMEOUT`; the held byte is not stored. The stretch
+  timeout mode does not count a hold.
+* Software clears `CTRL.ENABLEHOST`. The held byte and the rest of the read
+  entry are dropped with `INTR_STATE.RX_OVERFLOW`. No STOP is added: the
+  transfer ends only with a STOP its own entry carries.
+
+Software sees a hold as `STATUS.RXFULL = 1` with `STATUS.HOSTIDLE = 0`.
 
 ifdef::backend-html5[]
 include::partial$i2c/doc/memmap.adoc[]

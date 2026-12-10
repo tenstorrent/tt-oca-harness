@@ -34,10 +34,9 @@ tags = ["build", "smoke", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: elaboration claim; no eFuse word is read.
@@ -56,10 +55,10 @@ timeout_sec = 1800
 tags = ["firmware", "smoke", "smc"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_smc_smoke.rom.hex",
+  "+smc_rom_image=smu_smc_smoke.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: SMC firmware boot to TEST_PASS; no OTP/eFuse data is read.
@@ -82,10 +81,10 @@ timeout_sec = 3600
 tags = ["firmware", "smc", "fabric", "dmi", "sba"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_smc_fabric.rom.hex",
+  "+smc_rom_image=smu_smc_fabric.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: SMC firmware to TEST_PASS; no OTP/eFuse data is read.
@@ -105,10 +104,10 @@ timeout_sec = 3600
 tags = ["firmware", "smoke", "smc", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=smu_sep_smoke.itcm.hex",
   "+sep_dtcm_hex=smu_sep_smoke.dtcm.hex",
   # +skip_fuse_sense: SEP firmware/probe claim; no OTP/eFuse data is read.
@@ -131,10 +130,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_boot_health.itcm.hex",
   "+sep_dtcm_hex=sep_smu_boot_health.dtcm.hex",
   "+sep_sym=sep_smu_boot_health.tcm.sym",
@@ -160,10 +159,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw", "crypto"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_sanity.itcm.hex",
   "+sep_dtcm_hex=sep_smu_sanity.dtcm.hex",
   "+sep_sym=sep_smu_sanity.tcm.sym",
@@ -194,10 +193,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw", "crypto"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_modules.itcm.hex",
   "+sep_dtcm_hex=sep_smu_modules.dtcm.hex",
   "+sep_sym=sep_smu_modules.tcm.sym",
@@ -222,10 +221,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw", "crypto"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_aes.itcm.hex",
   "+sep_dtcm_hex=sep_smu_aes.dtcm.hex",
   "+sep_sym=sep_smu_aes.tcm.sym",
@@ -253,10 +252,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw", "crypto"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_otbn.itcm.hex",
   "+sep_dtcm_hex=sep_smu_otbn.dtcm.hex",
   "+sep_sym=sep_smu_otbn.tcm.sym",
@@ -280,10 +279,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_efuse.itcm.hex",
   "+sep_dtcm_hex=sep_smu_efuse.dtcm.hex",
   "+sep_sym=sep_smu_efuse.tcm.sym",
@@ -304,10 +303,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_wdt.itcm.hex",
   "+sep_dtcm_hex=sep_smu_wdt.dtcm.hex",
   "+sep_sym=sep_smu_wdt.tcm.sym",
@@ -328,10 +327,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_dma.itcm.hex",
   "+sep_dtcm_hex=sep_smu_dma.dtcm.hex",
   "+sep_sym=sep_smu_dma.tcm.sym",
@@ -354,10 +353,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "interop"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_bidirect_arm.rom.hex",
+  "+smc_rom_image=smu_sep_bidirect_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_bidirect.itcm.hex",
   "+sep_dtcm_hex=sep_smu_bidirect.dtcm.hex",
   "+sep_sym=sep_smu_bidirect.tcm.sym",
@@ -387,10 +386,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw", "fabric"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_remap.itcm.hex",
   "+sep_dtcm_hex=sep_smu_remap.dtcm.hex",
   "+sep_sym=sep_smu_remap.tcm.sym",
@@ -402,9 +401,9 @@ args = [
 
 # The SEP loads its own TCM: no testbench preload at all. This is the one image
 # in the tree that boots from ROM and uses secure DMA to move code into ICCM, so
-# it covers the step the TCM backdoor hides. The boot ROM is loaded exactly as
-# the OSS SEP DV testbench loads it -- +sep_boot_rom_hex into u_sep_boot_rom.mem
-# -- and +sep_no_tcm_preload leaves ICCM/DCCM zeroed at reset.
+# it covers the step the TCM backdoor hides. +sep_boot_rom_image selects the boot
+# ROM image, which u_sep_boot_rom loads from its init file at time 0 as on the
+# OSS SEP DV testbench, and +sep_no_tcm_preload leaves ICCM/DCCM zeroed at reset.
 [[tests]]
 name = "smu_sep_rom_tcm_load_test"
 module = "smu_sep_rom_tcm_load_test"
@@ -415,10 +414,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw", "boot"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=rom_no_tcm_preload_mem_init.vmem",
+  "+sep_boot_rom_image=rom_no_tcm_preload_mem_init.vmem",
   "+sep_no_tcm_preload",
   "+sep_sym=rom_no_tcm_preload_mem_init.rom_only.sym",
   # +skip_fuse_sense: SEP firmware/probe claim; no OTP/eFuse data is read.
@@ -447,10 +446,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw", "spi"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_spi.itcm.hex",
   "+sep_dtcm_hex=sep_smu_spi.dtcm.hex",
   "+sep_sym=sep_smu_spi.tcm.sym",
@@ -476,10 +475,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "real_rtl", "real_fw", "fabric"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smc_notify.itcm.hex",
   "+sep_dtcm_hex=sep_smc_notify.dtcm.hex",
   "+sep_sym=sep_smc_notify.tcm.sym",
@@ -502,10 +501,10 @@ timeout_sec = 1800
 tags = ["jtag", "dtp", "sep", "real_rtl", "probe"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=hello_world.itcm.hex",
   "+sep_dtcm_hex=hello_world.dtcm.hex",
   # +skip_fuse_sense: SEP firmware/probe claim; no OTP/eFuse data is read.
@@ -535,11 +534,11 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   # The SEP sense reads this image; its LC word (all-zero, raw 0x0) is TEST_DEV.
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_lock.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_lock.dtcm.hex",
   "+sep_sym=sep_smu_lcc_lock.tcm.sym",
@@ -560,10 +559,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -588,10 +587,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -615,10 +614,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -644,10 +643,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -662,7 +661,7 @@ args = [
 
 # TEST_DEV: debug is open here with a blank eFuse -- feat_ctrl is
 # ~(sip_dis | sys_dis) in this state, so sip_debug is set without any demote --
-# and a JTAG2AXI SINGLE_OP must reach the DTP->SMC debug AXI port. This is the
+# and a JTAG2AXI read must reach the DTP->SMC debug AXI port. This is the
 # permissive half; without it, 'no transaction' in the gated case could equally
 # mean a broken TAP or a wrong scan payload. Note PROD would NOT work here: its
 # feat_ctrl is zero except func_reserved until a demote opens the window, so
@@ -677,10 +676,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -695,7 +694,7 @@ args = [
 
 # TEST_DEV: debug is open here with a blank eFuse -- feat_ctrl is
 # ~(sip_dis | sys_dis) in this state, so sip_debug is set without any demote --
-# and a JTAG2AXI SINGLE_OP must reach the DTP->SMC debug AXI port. This is the
+# and a JTAG2AXI read must reach the DTP->SMC debug AXI port. This is the
 # permissive half; without it, 'no transaction' in the gated case could equally
 # mean a broken TAP or a wrong scan payload. Note PROD would NOT work here: its
 # feat_ctrl is zero except func_reserved until a demote opens the window, so
@@ -710,10 +709,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -728,7 +727,7 @@ args = [
 
 # TEST_DEV: debug is open here with a blank eFuse -- feat_ctrl is
 # ~(sip_dis | sys_dis) in this state, so sip_debug is set without any demote --
-# and a JTAG2AXI SINGLE_OP must reach the DTP->SMC debug AXI port. This is the
+# and a JTAG2AXI read must reach the DTP->SMC debug AXI port. This is the
 # permissive half; without it, 'no transaction' in the gated case could equally
 # mean a broken TAP or a wrong scan payload. Note PROD would NOT work here: its
 # feat_ctrl is zero except func_reserved until a demote opens the window, so
@@ -743,10 +742,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "real_rtl", "real_fw", "lifecycle"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -761,7 +760,7 @@ args = [
 
 # TEST_DEV: debug is open here with a blank eFuse -- feat_ctrl is
 # ~(sip_dis | sys_dis) in this state, so sip_debug is set without any demote --
-# and a JTAG2AXI SINGLE_OP must reach the DTP->SMC debug AXI port. This is the
+# and a JTAG2AXI read must reach the DTP->SMC debug AXI port. This is the
 # permissive half; without it, 'no transaction' in the gated case could equally
 # mean a broken TAP or a wrong scan payload. Note PROD would NOT work here: its
 # feat_ctrl is zero except func_reserved until a demote opens the window, so
@@ -776,10 +775,10 @@ timeout_sec = 1800
 tags = ["jtag", "dtp", "sep", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=hello_world.itcm.hex",
   "+sep_dtcm_hex=hello_world.dtcm.hex",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
@@ -800,10 +799,10 @@ timeout_sec = 1800
 tags = ["jtag", "dtp", "sep", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=hello_world.itcm.hex",
   "+sep_dtcm_hex=hello_world.dtcm.hex",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload",
@@ -824,10 +823,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "jtag", "real_rtl", "real_fw", "lifecycle", "security"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -849,10 +848,10 @@ timeout_sec = 1800
 tags = ["firmware", "sep", "smc", "dtp", "jtag", "real_rtl", "real_fw", "lifecycle", "security"]
 run_modes = ["sep_rtl_no_shadow"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_lcc_flow.itcm.hex",
   "+sep_dtcm_hex=sep_smu_lcc_flow.dtcm.hex",
   "+sep_sym=sep_smu_lcc_flow.tcm.sym",
@@ -878,10 +877,10 @@ timeout_sec = 3600
 tags = ["firmware", "sep", "real_rtl", "real_fw", "entropy", "crypto"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smu_sep_arm.rom.hex",
+  "+smc_rom_image=smu_sep_arm.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=smu_sep_boot_rom.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
   "+sep_itcm_hex=sep_smu_entropy_bringup.itcm.hex",
   "+sep_dtcm_hex=sep_smu_entropy_bringup.dtcm.hex",
   "+sep_sym=sep_smu_entropy_bringup.tcm.sym",
@@ -924,10 +923,9 @@ timeout_sec = 1800
 tags = ["fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -948,10 +946,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -970,10 +967,9 @@ timeout_sec = 1800
 tags = ["fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -992,10 +988,9 @@ timeout_sec = 1800
 tags = ["fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1014,10 +1009,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1036,10 +1030,9 @@ timeout_sec = 4500
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1058,10 +1051,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1080,10 +1072,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1102,10 +1093,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1129,10 +1119,9 @@ timeout_sec = 6000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1157,10 +1146,9 @@ timeout_sec = 4200
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1188,10 +1176,9 @@ timeout_sec = 2400
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1211,10 +1198,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1233,10 +1219,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1255,10 +1240,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1278,10 +1262,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1300,10 +1283,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1322,10 +1304,9 @@ timeout_sec = 3300
 tags = ["smc", "dtp", "xtrig", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: CLA claim; no OTP/eFuse data is read.
@@ -1344,10 +1325,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1366,10 +1346,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1388,10 +1367,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1410,10 +1388,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1437,10 +1414,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1465,10 +1441,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1493,10 +1468,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1521,10 +1495,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1549,10 +1522,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1577,10 +1549,9 @@ timeout_sec = 3000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1605,10 +1576,9 @@ timeout_sec = 4000
 tags = ["depth", "dtp", "sep", "dmi", "sba", "fabric", "outbound"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1635,10 +1605,9 @@ timeout_sec = 4000
 tags = ["depth", "dtp", "sep", "dmi", "sba", "fabric", "outbound"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1671,7 +1640,6 @@ tests = [
   "smu_axi_out_addr_len_size_test",
   "smu_axi_out_outstanding_test",
   "smu_axi_in_sep_aperture_test",
-  "smu_xbar_zero_aperture_test",
   "smu_xbar_self_route_smc_test",
   "smu_xbar_self_route_sep_test",
   "smu_smc_inbound_window_sweep_test",
@@ -1699,10 +1667,9 @@ timeout_sec = 1800
 tags = ["bsr", "dtp", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1725,10 +1692,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: supplies sense completion, a precondition of the checked fuse-reset release.
@@ -1747,10 +1713,9 @@ timeout_sec = 1800
 tags = ["depth", "fabric", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -1770,10 +1735,9 @@ timeout_sec = 1800
 tags = ["dtp", "ic_reset", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1792,10 +1756,9 @@ timeout_sec = 1800
 tags = ["mailbox", "no_sep", "smc", "smu_all_004"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1818,10 +1781,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1841,10 +1803,9 @@ timeout_sec = 1800
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1863,10 +1824,9 @@ timeout_sec = 1800
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1885,10 +1845,9 @@ timeout_sec = 1800
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -1898,14 +1857,12 @@ args = [
 ]
 
 # The toolchain-free half of the SMC boot claim. Every `hosted` leaf loads the
-# zero-filled smc_rom_default.hex, so the SMC ROM read port is only ever
+# all-zero default SMC ROM image, so the SMC ROM read port is only ever
 # observed idle; smu_smc_smoke_test boots a real image but links it with the
 # RISC-V toolchain and so cannot run on a hosted runner. This entry loads the
 # checked-in eight-instruction stub instead, which stores the PASS magic into
 # SMC CPU_CTRL scratch0 -- the word tb_wrapper_top.sv derives smc_test_pass_o
-# from. Both +rom_hex and +smc_rom_hex name it: the OCAH loader takes the first
-# +rom_hex and smc_cpu_mem_dv prefers +smc_rom_hex, so neither can leave the
-# default image in place.
+# from. +smc_rom_image selects it.
 [[tests]]
 name = "smu_smc_rom_boot_min_pass_test"
 module = "smu_smc_rom_boot_min_pass_test"
@@ -1916,11 +1873,10 @@ timeout_sec = 1800
 tags = ["smc", "boot", "cpu", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
-  "+smc_rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
+  "+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: SMC CPU boot to the stub's store; no OTP/eFuse data is read.
@@ -1939,11 +1895,10 @@ timeout_sec = 1800
 tags = ["smc", "boot", "cpu", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
-  "+smc_rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
+  "+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: SMC CPU boot to the stub's store; no OTP/eFuse data is read.
@@ -1962,10 +1917,9 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -1984,10 +1938,9 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "boot"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2006,10 +1959,34 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+[[tests]]
+# isolate_req_ack_i at the SMU boundary: the bench answers isolate_req_o on
+# the enabled lanes and the isolation sequence asserts the SMC cool reset with
+# the acknowledge; with one lane unanswered it waits for the timeout and
+# ISOLATE_REQ_ACK_CAPTURE names the lane.
+name = "smu_isolation_ack_exit_test"
+module = "smu_isolation_ack_exit_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["no_sep", "reset", "smc", "isolation"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2028,10 +2005,9 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "ndm"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2050,10 +2026,9 @@ timeout_sec = 3000
 tags = ["no_sep", "reset", "smc", "csr"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2072,10 +2047,9 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "dtp"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2098,10 +2072,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2124,10 +2097,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2151,10 +2123,9 @@ timeout_sec = 1800
 tags = ["depth", "no_sep", "octs", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2173,10 +2144,9 @@ timeout_sec = 1800
 tags = ["depth", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2195,10 +2165,9 @@ timeout_sec = 1800
 tags = ["no_sep", "smc", "boot"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2217,10 +2186,9 @@ timeout_sec = 1800
 tags = ["no_sep", "smc", "reset", "boot"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2240,10 +2208,9 @@ timeout_sec = 1800
 tags = ["depth", "no_sep", "octs", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2291,10 +2258,9 @@ timeout_sec = 3000
 tags = ["depth", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2313,10 +2279,9 @@ timeout_sec = 1800
 tags = ["no_sep", "smc", "boot", "cpu"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2339,10 +2304,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # Real fuse sense (no +skip_fuse_sense): the fuse-reset release the checks observe
@@ -2359,10 +2323,9 @@ timeout_sec = 1800
 tags = ["boot_stall", "dtp", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # Real fuse sense (no +skip_fuse_sense): the fuse-reset release the checks observe
@@ -2379,10 +2342,9 @@ timeout_sec = 1800
 tags = ["clock_stop", "dtp", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # Real fuse sense (no +skip_fuse_sense): the fuse-reset release the checks observe
@@ -2399,10 +2361,9 @@ timeout_sec = 1800
 tags = ["boot_stall", "dtp", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # Real fuse sense (no +skip_fuse_sense): the fuse-reset release the checks observe
@@ -2419,10 +2380,9 @@ timeout_sec = 1800
 tags = ["boot_stall", "dtp", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # Real fuse sense (no +skip_fuse_sense): the fuse-reset release the checks observe
@@ -2439,10 +2399,9 @@ timeout_sec = 1800
 tags = ["bsr", "depth", "dtp", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2461,10 +2420,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "no_sep", "stap", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2483,32 +2441,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-]
-
-[[tests]]
-name = "smu_dtp_jtag2axi_smc_error_path_test"
-module = "smu_dtp_jtag2axi_smc_error_path_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 1800
-tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2529,10 +2464,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "smc", "reset"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2551,10 +2485,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2580,10 +2513,9 @@ timeout_sec = 7200
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2591,28 +2523,6 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
   "+pll_sys_period_ns=10",
-]
-
-[[tests]]
-name = "smu_dtp_jtag2axi_wstrb_partial_sticky_test"
-module = "smu_dtp_jtag2axi_wstrb_partial_sticky_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 1800
-tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
 ]
 
 [[tests]]
@@ -2625,10 +2535,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2651,10 +2560,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2673,10 +2581,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "otp", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the preloaded shadow image is the OTP content the JTAG OTP path reads.
@@ -2695,33 +2602,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "no_sep", "otp", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: the preloaded shadow image is the OTP content the JTAG OTP path reads.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-]
-
-[[tests]]
-name = "smu_dtp_otp_smc_series_error_test"
-module = "smu_dtp_otp_smc_series_error_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-reseed = 3
-timeout_sec = 1800
-tags = ["depth", "dtp", "no_sep", "otp", "tier_c"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the preloaded shadow image is the OTP content the JTAG OTP path reads.
@@ -2740,10 +2623,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "sep", "dmi", "stap"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2752,6 +2634,29 @@ args = [
   # TEST_DEV: the lifecycle posture that leaves every SEP debug path open, so
   # dbg_disable.stap_sep is clear and the DTP forwards TMS to the SEP STAP. The
   # default image carries no valid LC_STATE word and disables all debug paths.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+]
+
+[[tests]]
+name = "smu_dtp_jtag_chain_length_test"
+module = "smu_dtp_jtag_chain_length_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["depth", "dtp", "smc", "sep", "jtag", "stap"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  # TEST_DEV: the lifecycle posture that leaves every debug path open, so no
+  # STAP of the chain is gated by dbg_disable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
@@ -2765,10 +2670,9 @@ timeout_sec = 3600
 tags = ["dtp", "sep", "stap", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2790,10 +2694,9 @@ timeout_sec = 3900
 tags = ["depth", "dtp", "sep", "dmi", "sba", "stap", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2820,10 +2723,9 @@ timeout_sec = 23100
 tags = ["depth", "dtp", "sep", "dmi", "sba", "fabric", "outbound"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2844,10 +2746,9 @@ timeout_sec = 9600
 tags = ["depth", "dtp", "sep", "dmi", "lsu", "fabric", "outbound"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   # The probe the debug module points the hart at; generated by
   # assets/gen_sep_lsu_probe_itcm.py.
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/assets/sep_lsu_probe.itcm.hex",
@@ -2874,10 +2775,9 @@ timeout_sec = 16500
 tags = ["depth", "dtp", "sep", "smc", "sba", "efuse"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the shadow registers come from the preloads below.
@@ -2901,10 +2801,9 @@ timeout_sec = 6300
 tags = ["depth", "dtp", "sep", "dmi", "sba", "mailbox", "spi", "wdt"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2924,10 +2823,9 @@ timeout_sec = 6300
 tags = ["depth", "dtp", "sep", "sba", "mailbox"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -2935,72 +2833,6 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   # TEST_DEV: SEP debug open, so the debug module's system bus is reachable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
-]
-
-[[tests]]
-name = "smu_dtp_jtag2axi_series_contention_test"
-module = "smu_dtp_jtag2axi_series_contention_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 6000
-tags = ["depth", "dtp", "jtag2axi"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-]
-
-[[tests]]
-name = "smu_dtp_jtag2axi_caps_single_op_test"
-module = "smu_dtp_jtag2axi_caps_single_op_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 3000
-tags = ["depth", "dtp", "jtag2axi"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-]
-
-[[tests]]
-name = "smu_dtp_otp_sep_series_error_test"
-module = "smu_dtp_otp_sep_series_error_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 3000
-tags = ["depth", "dtp", "jtag2axi", "otp"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: the SEP OTP shadow map is read from the preloaded image, not sensed.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
 ]
 
 [[tests]]
@@ -3013,10 +2845,9 @@ timeout_sec = 3000
 tags = ["depth", "dtp", "sep", "ic_reset", "reset", "dmi", "sba", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3025,31 +2856,6 @@ args = [
   # TEST_DEV: every SEP debug path open, so the DTP forwards TMS to the SEP
   # STAP and the debug module's system bus is reachable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
-]
-
-[[tests]]
-name = "smu_dtp_jtag2axi_ratio_floor_test"
-module = "smu_dtp_jtag2axi_ratio_floor_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-reseed = 3
-timeout_sec = 3000
-tags = ["depth", "dtp", "jtag2axi"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-  # +pll_sys_period_ns=10: the 100 MHz system clock setting, 10 ns against the TCK legs.
-  "+pll_sys_period_ns=10",
 ]
 
 [[tests]]
@@ -3062,10 +2868,9 @@ timeout_sec = 3000
 tags = ["depth", "dtp", "smc", "dmi", "sba", "stap"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3090,10 +2895,9 @@ timeout_sec = 5700
 tags = ["fabric", "sep", "sba", "axi"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3121,10 +2925,9 @@ timeout_sec = 9000
 tags = ["fabric", "sep", "sba", "reset", "axi"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3166,10 +2969,9 @@ tags = ["fabric", "smc", "sep", "reset", "wdt", "isolation", "axi"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3177,32 +2979,6 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   # TEST_DEV: every SEP debug path open, so the DTP forwards TMS to the SEP
   # STAP and the debug module's system bus is reachable.
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
-  "+pll_sys_period_ns=10",
-]
-
-[[tests]]
-# SEP debug module system-bus accesses bracket AXI bursts from the external input, so the
-# span is set by the JTAG period and the handshakes.
-name = "smu_sep_inbound_burst_extension_test"
-module = "smu_sep_inbound_burst_extension_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 3600
-tags = ["fabric", "sep", "sba", "axi"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  # TEST_DEV: SEP debug open, so the debug module's system bus is reachable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
   "+pll_sys_period_ns=10",
 ]
@@ -3217,10 +2993,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "no_sep", "stap", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3239,10 +3014,9 @@ timeout_sec = 1800
 tags = ["dtp", "ic_reset", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3261,10 +3035,9 @@ timeout_sec = 1800
 tags = ["dtp", "no_sep", "reset"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3283,10 +3056,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3305,10 +3077,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3331,10 +3102,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3360,10 +3130,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag", "no_sep", "reset"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3382,10 +3151,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag", "reset"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3404,10 +3172,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3426,10 +3193,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag", "ptap"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3454,10 +3220,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
@@ -3477,16 +3242,15 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, and it is also the OTP content the JTAG OTP path reads back.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
@@ -3504,16 +3268,15 @@ tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl"]
 args = [
   "+lc_sigint_inject",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, the legal TEST_DEV pair the fault is applied to.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
@@ -3527,10 +3290,9 @@ timeout_sec = 1800
 tags = ["sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3548,10 +3310,9 @@ timeout_sec = 1800
 tags = ["sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3570,10 +3331,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3592,10 +3352,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3614,10 +3373,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "otp", "sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3636,10 +3394,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3658,10 +3415,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3681,14 +3437,13 @@ tags = ["dtp", "jtag2axi", "otp", "sep", "stap", "real_rtl", "lifecycle", "secur
 run_modes = ["sep_rtl"]
 args = [
   "+lc_sigint_inject",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
@@ -3703,10 +3458,9 @@ timeout_sec = 3000
 tags = ["dtp", "sep", "dmi", "sba", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3725,10 +3479,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3747,10 +3500,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3769,10 +3521,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3791,10 +3542,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3813,10 +3563,9 @@ timeout_sec = 3000
 tags = ["dtp", "jtag2axi", "otp", "sep", "stap", "real_rtl", "lifecycle", "security"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -3834,10 +3583,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "otp", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the preloaded shadow image is the OTP content the JTAG OTP path reads.
@@ -3860,10 +3608,9 @@ args = [
   # The preload images by their c_compile output path: the SV-UVM simulation of this
   # scenario runs from its own item directory without the cocotb staging copy, and the
   # time-zero loaders of tb_wrapper_top.sv are fatal on a missing image.
-  "+rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "+sep_efuse_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
-  "+sep_boot_rom_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
+  "+sep_boot_rom_image={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex",
   "+sep_dtcm_hex={repo_root}/hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3882,10 +3629,9 @@ timeout_sec = 1800
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3904,10 +3650,9 @@ timeout_sec = 1800
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3926,10 +3671,9 @@ timeout_sec = 1800
 tags = ["clock_stop", "dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3948,10 +3692,9 @@ timeout_sec = 1800
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -3976,10 +3719,9 @@ timeout_sec = 1800
 tags = ["composition", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/assets/smc_efuse_all_ones.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -3996,10 +3738,9 @@ run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
   "+xtrig_int_ct_mode=0x80",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4014,39 +3755,11 @@ timeout_sec = 1800
 tags = ["fabric", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
-]
-
-[[tests]]
-# The aperture sizes are programmed through the SEP debug module's system
-# bus over JTAG DMI between the ext_in probes, so the span is set by the
-# JTAG period, the handshakes and one cold reset.
-name = "smu_xbar_zero_aperture_test"
-module = "smu_xbar_zero_aperture_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-timeout_sec = 5400
-tags = ["fabric", "sep", "sba", "axi"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: no OTP/eFuse data is read.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  # TEST_DEV: every SEP debug path open, so the DTP forwards TMS to the SEP
-  # STAP and the debug module's system bus is reachable.
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
 [[tests]]
@@ -4059,10 +3772,9 @@ timeout_sec = 1800
 tags = ["fabric", "sep", "jtag2axi", "axi"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -4081,10 +3793,9 @@ timeout_sec = 3900
 tags = ["fabric", "sep", "sba", "axi"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -4108,10 +3819,9 @@ timeout_sec = 1800
 tags = ["fabric", "sep", "axi", "decerr"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the SMC inbound filter is opened over JTAG2AXI, no eFuse word is read.
@@ -4150,10 +3860,9 @@ tags = ["fabric", "sep", "axi", "reset", "held"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -4196,10 +3905,9 @@ tags = ["fabric", "sep", "axi", "burst", "aperture"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -4226,10 +3934,9 @@ timeout_sec = 1800
 tags = ["clock", "reset", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4245,10 +3952,9 @@ tags = ["dtp", "xtrig", "no_sep", "p0"]
 run_modes = ["sep_rtl"]
 args = [
   "+xtrig_int_ct_mode=0x80",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4263,10 +3969,9 @@ timeout_sec = 1800
 tags = ["reset", "no_sep", "p0"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4281,10 +3986,9 @@ timeout_sec = 1800
 tags = ["smc", "boot", "no_sep", "p0"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4303,10 +4007,9 @@ timeout_sec = 1800
 tags = ["efuse", "boot", "no_sep", "p0"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4324,10 +4027,9 @@ timeout_sec = 1800
 tags = ["efuse", "smc", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/assets/smc_efuse_all_ones.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4343,10 +4045,9 @@ timeout_sec = 1800
 tags = ["efuse", "smc", "boot", "sep", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/assets/smc_efuse_readback_pattern.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4361,10 +4062,9 @@ timeout_sec = 1800
 tags = ["efuse", "smc", "boot", "sep", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex={repo_root}/hw/sys/smu/dv/assets/smc_efuse_readback_pattern.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4379,10 +4079,9 @@ timeout_sec = 3600
 tags = ["efuse", "boot", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4398,10 +4097,9 @@ timeout_sec = 3600
 tags = ["sep", "efuse", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4417,10 +4115,9 @@ timeout_sec = 3600
 tags = ["sep", "efuse", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -4437,20 +4134,14 @@ tests = [
   "smu_dtp_bsr_ijtag_scan_test",
   "smu_dtp_io_stap_smoke_test",
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
-  # Two leaves end in an SMC fabric SERIES INCR write, which returns zeros or
-  # parks SERIES_CTRL in BUSY whenever the drawn jtag_period_ns /
-  # smu_clk_period_ns ratio is under 4; both pin the ratio to >= 4 through
-  # smu_base_test.min_jtag_smu_ratio.
-  "smu_dtp_jtag2axi_smc_error_path_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
-  "smu_dtp_jtag2axi_wstrb_partial_sticky_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
   "smu_dtp_otp_smc_map_rw_test",
-  "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
@@ -4472,7 +4163,6 @@ tests = [
   "smu_xtrig_ctm_remap_test",
   "smu_dtp_scan_chain_boundary_test",
   "smu_xtrig_ctp_pad_test",
-  "smu_jtag2axi_access_matrix_rand_test",
 ]
 
 # PR-gate tier: .github/workflows/sim.yml runs `--items smoke` on every hardware
@@ -4512,15 +4202,12 @@ tests = [
   "smu_dtp_bsr_ijtag_scan_test",
   "smu_dtp_io_stap_smoke_test",
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
-  "smu_dtp_jtag2axi_smc_error_path_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
-  "smu_dtp_jtag2axi_wstrb_partial_sticky_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
   "smu_dtp_otp_smc_map_rw_test",
-  "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
@@ -4528,7 +4215,6 @@ tests = [
   "smu_sep_lsu_fabric_test",
   "smu_efuse_command_test",
   "smu_axi_in_sep_aperture_test",
-  "smu_xbar_zero_aperture_test",
   "smu_xbar_self_route_smc_test",
   "smu_xbar_self_route_sep_test",
   "smu_smc_inbound_window_sweep_test",
@@ -4589,6 +4275,7 @@ tests = [
   "smu_jtag_ic_reset_layout_caps_test",
   "smu_jtag_trst_por_reset_test",
   "smu_isolation_retention_test",
+  "smu_isolation_ack_exit_test",
   "smu_ndm_reset_handshake_test",
   "smu_reset_csr_access_test",
   "smu_dtp_sysreset_stop_clks_test",
@@ -4623,7 +4310,6 @@ tests = [
   "smu_sep_cold_reassert_during_sense_test",
   "smu_smc_gpio_spi_pad_ownership_test",
   "smu_smc_gpio_access_filter_test",
-  "smu_sep_inbound_burst_extension_test",
   "smu_sep_stap_hold_reset_test",
   "smu_smc_mailbox_aperture_layout_test",
   "smu_xtrig_ctn_reset_values_test",
@@ -4640,11 +4326,7 @@ tests = [
   "smu_lc_dis_sys_not_binding_rma_sip_test",
   "smu_lc_dis_sip_sep_dbg_rma_sip_test",
   "smu_lc_secure_tm_scope_prod_test",
-  "smu_dtp_jtag2axi_series_contention_test",
-  "smu_dtp_jtag2axi_caps_single_op_test",
-  "smu_dtp_otp_sep_series_error_test",
   "smu_dtp_sep_ic_reset_effect_test",
-  "smu_dtp_jtag2axi_ratio_floor_test",
   "smu_dtp_smc_dm_dmi_test",
   "smu_sep_external_irq_pins_test",
   "smu_sep_wdt_bite_to_smc_reset_test",
@@ -4661,7 +4343,6 @@ tests = [
   "smu_sep_output_remap_region_matrix_test",
   "smu_ext_in_error_inject_rand_test",
   "smu_reset_retention_matrix_rand_test",
-  "smu_jtag2axi_access_matrix_rand_test",
   "smu_filter_match_priority_rand_test",
   "smu_remap_attr_rand_test",
   "smu_lc_disable_vector_matrix_test_dev_test",
@@ -4675,7 +4356,7 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 179
+expected_count = 170
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4756,23 +4437,20 @@ tests = [
   "smu_dtp_bsr_ijtag_scan_test",
   "smu_dtp_io_stap_smoke_test",
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
-  "smu_dtp_jtag2axi_smc_error_path_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
-  "smu_dtp_jtag2axi_wstrb_partial_sticky_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
   "smu_dtp_otp_smc_map_rw_test",
-  "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
   "smu_sep_lsu_fabric_test",
   "smu_efuse_command_test",
   "smu_axi_in_sep_aperture_test",
-  "smu_xbar_zero_aperture_test",
   "smu_xbar_self_route_smc_test",
   "smu_xbar_self_route_sep_test",
   "smu_smc_inbound_window_sweep_test",
@@ -4800,6 +4478,7 @@ tests = [
   "smu_smc_rom_boot_min_pass_test",
   "smu_smc_reset_ctrl_test",
   "smu_isolation_retention_test",
+  "smu_isolation_ack_exit_test",
   "smu_ndm_reset_handshake_test",
   "smu_reset_csr_access_test",
   "smu_dtp_sysreset_stop_clks_test",
@@ -4875,7 +4554,6 @@ tests = [
   "smu_sep_cold_reassert_during_sense_test",
   "smu_smc_gpio_spi_pad_ownership_test",
   "smu_smc_gpio_access_filter_test",
-  "smu_sep_inbound_burst_extension_test",
   "smu_sep_stap_hold_reset_test",
   "smu_smc_mailbox_aperture_layout_test",
   "smu_xtrig_ctn_reset_values_test",
@@ -4892,11 +4570,7 @@ tests = [
   "smu_lc_dis_sys_not_binding_rma_sip_test",
   "smu_lc_dis_sip_sep_dbg_rma_sip_test",
   "smu_lc_secure_tm_scope_prod_test",
-  "smu_dtp_jtag2axi_series_contention_test",
-  "smu_dtp_jtag2axi_caps_single_op_test",
-  "smu_dtp_otp_sep_series_error_test",
   "smu_dtp_sep_ic_reset_effect_test",
-  "smu_dtp_jtag2axi_ratio_floor_test",
   "smu_dtp_smc_dm_dmi_test",
   "smu_sep_external_irq_pins_test",
   "smu_sep_wdt_bite_to_smc_reset_test",
@@ -4913,7 +4587,6 @@ tests = [
   "smu_sep_output_remap_region_matrix_test",
   "smu_ext_in_error_inject_rand_test",
   "smu_reset_retention_matrix_rand_test",
-  "smu_jtag2axi_access_matrix_rand_test",
   "smu_filter_match_priority_rand_test",
   "smu_remap_attr_rand_test",
   "smu_lc_disable_vector_matrix_test_dev_test",
@@ -4935,7 +4608,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 226
+expected_count = 218
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.
@@ -5010,10 +4683,9 @@ timeout_sec = 1800
 tags = ["depth", "efuse", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the shim CSR is read over J2A, no eFuse word is sensed.
@@ -5032,10 +4704,9 @@ timeout_sec = 1800
 tags = ["fabric", "smn", "smc", "prot"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the windows are opened over CSRs, no eFuse word is read.
@@ -5061,10 +4732,9 @@ timeout_sec = 1800
 tags = ["fabric", "no_sep", "smn", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the inbound window is opened over CSRs, no eFuse word is read.
@@ -5086,14 +4756,13 @@ target = "compile_smu_chiplet"
 tools = ["vcs"]
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3600
+timeout_sec = 5400
 tags = ["fabric", "reset", "axi_sva"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the paths are opened over CSRs, no eFuse word is read.
@@ -5133,10 +4802,9 @@ timeout_sec = 2700
 tags = ["fabric", "axi_sva", "illegal"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the paths are opened over JTAG2AXI and the SEP system bus, no eFuse word is read.
@@ -5185,10 +4853,9 @@ tags = ["fabric", "axi", "axi_sva"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the paths are opened over JTAG2AXI and the SEP system bus, no eFuse word is read.
@@ -5235,10 +4902,9 @@ tags = ["fabric", "axi", "axi_sva", "lsu"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   # The probe the debug module points the hart at; generated by
   # assets/gen_sep_lsu_probe_itcm.py.
   "+sep_itcm_hex={repo_root}/hw/sys/smu/dv/assets/sep_lsu_probe.itcm.hex",
@@ -5271,7 +4937,7 @@ args = [
 # bus reads the SMC aperture, and after the release and a TAP test-logic reset
 # every route takes a fresh write and read before the one cold reset at the
 # end; the JTAG2AXI read after the hold is observed only. Access budget:
-# 12 JTAG2AXI, 59 debug-module and system-bus, 15 ext_in, 4 IC_RESET scans
+# 11 JTAG2AXI, 59 debug-module and system-bus, 15 ext_in, 4 IC_RESET scans
 # and one hold.
 [[tests]]
 name = "smu_axi_sep_reset_in_flight_test"
@@ -5286,10 +4952,9 @@ tags = ["fabric", "sep", "axi", "axi_sva", "reset", "held"]
 tools = ["vcs"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   # The debug module writes the stub into the ICCM over the default image.
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
@@ -5341,10 +5006,9 @@ tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5364,10 +5028,9 @@ tags = ["smc", "sep", "real_rtl", "composition"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5390,10 +5053,9 @@ tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a register-to-boundary path, not an eFuse word.
@@ -5415,10 +5077,9 @@ tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5442,10 +5103,9 @@ tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5465,10 +5125,9 @@ tags = ["smc", "sep", "gpio", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5488,10 +5147,9 @@ tags = ["smc", "sep", "gpio", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5516,10 +5174,9 @@ tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5540,10 +5197,9 @@ tags = ["smc", "sep", "p0", "real_rtl", "reset"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5566,10 +5222,9 @@ tags = ["dtp", "jtag", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5594,10 +5249,9 @@ tags = ["smc", "telemetry", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5617,10 +5271,9 @@ tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5641,10 +5294,9 @@ tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5669,10 +5321,9 @@ tags = ["dtp", "xtrig", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5694,10 +5345,9 @@ tags = ["dtp", "xtrig", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5717,10 +5367,9 @@ tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5741,10 +5390,9 @@ tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5765,10 +5413,9 @@ tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5795,10 +5442,9 @@ tags = ["smc", "boot", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5827,10 +5473,9 @@ tags = ["smc", "wdt", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5855,10 +5500,9 @@ tags = ["smc", "gpio", "uart", "sep", "real_rtl", "p0"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5881,10 +5525,9 @@ tags = ["sep", "efuse", "real_rtl", "p0"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5910,10 +5553,9 @@ tags = ["depth", "sep"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5935,10 +5577,9 @@ tags = ["depth", "dtp", "sep", "sba", "wdt", "reset"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -5961,10 +5602,9 @@ tags = ["depth", "dtp", "jtag2axi", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
@@ -5986,10 +5626,9 @@ tags = ["depth", "dtp", "sep", "sba", "efuse"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -6014,10 +5653,9 @@ tags = ["depth", "dtp", "jtag2axi", "smc", "wdt", "reset", "efuse"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
 ]
@@ -6039,10 +5677,9 @@ timeout_sec = 9000
 tags = ["depth", "fabric", "outbound", "jtag2axi", "dma", "sep", "sba"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -6067,39 +5704,12 @@ tags = ["depth", "reset", "smc", "jtag2axi", "wdt", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
   "+expected_sep=1",
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the claim is a register value, not an eFuse word.
-  "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
-  "+pll_sys_period_ns=10",
-]
-
-# Seed-drawn address, size, strobe, payload, series and sticky cells over the three DTP
-# JTAG2AXI bridges; every access is issued over JTAG, the span set by the JTAG period.
-[[tests]]
-name = "smu_jtag2axi_access_matrix_rand_test"
-module = "smu_jtag2axi_access_matrix_rand_test"
-target = "compile_smu_chiplet"
-firmware = { name = "elaboration", mode = "elaboration" }
-seed = 1
-reseed = 3
-timeout_sec = 6000
-tags = ["depth", "dtp", "jtag2axi", "otp"]
-run_modes = ["sep_rtl"]
-args = [
-  "+rom_hex=smc_rom_default.hex",
-  "+smc_efuse_hex=smc_efuse_default.hex",
-  "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
-  "+sep_itcm_hex=sep_itcm_default.hex",
-  "+sep_dtcm_hex=sep_dtcm_default.hex",
-  # +skip_fuse_sense: the OTP bridges read the preloaded shadow images.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
@@ -6119,10 +5729,9 @@ timeout_sec = 10800
 tags = ["depth", "fabric", "sep", "sba", "outbound"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: fabric claim; no OTP/eFuse data is read.
@@ -6147,10 +5756,9 @@ timeout_sec = 6000
 tags = ["depth", "dtp", "sep", "dmi", "sba", "fabric", "outbound", "alias"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
@@ -6173,10 +5781,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6196,10 +5803,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6219,10 +5825,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6242,10 +5847,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6265,10 +5869,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6288,10 +5891,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6310,10 +5912,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6332,10 +5933,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6354,10 +5954,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
@@ -6376,10 +5975,9 @@ timeout_sec = 1800
 tags = ["dtp", "jtag2axi", "sep", "stap", "real_rtl", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",

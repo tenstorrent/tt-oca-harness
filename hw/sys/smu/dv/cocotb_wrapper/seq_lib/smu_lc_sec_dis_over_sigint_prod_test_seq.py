@@ -17,7 +17,7 @@ The PROD eFuse shadow image is the only stimulus besides the JTAG accesses and
 
 S1, setup: ``+lc_sigint_inject`` armed, ``lc_sigint_inject_i`` low, ``sep_fuse_sense_done_o`` rises.
 S2, closed posture: ``lcc_feat_ctrl_o``, the security-disable net at the SMU and at the SMC, the
-    SEP STAP host TMS, the SMC fabric AW/AR/B counters over one SINGLE_OP read and write, and a
+    SEP STAP host TMS, the SMC fabric AW/AR/B counters over one JTAG2AXI read and write, and a
     SEC_DISABLE_TOKEN_MATCH read over the SEP OTP bridge as the positive control.
 S3, token: eight all-zero token words, TOKEN_EOP with the go bit, a SEC_DISABLE_TOKEN_I[0] read
     and the match read, every access over the SEP OTP bridge.
@@ -26,13 +26,14 @@ S5, feature control: ``lcc_feat_ctrl_o``.
 S6, SEP STAP: selected over the PTAP, its host TMS follows the PTAP TMS.
 S7, other STAPs: the same for the I/O, SMC and extra STAPs.
 S8, SIBs: under SELECT_IJTAG the three SIBs open, capture 1 and their bench cells join the loop.
-S9, fabric: one SINGLE_OP read and write launch AR, AW and B; from Test-Logic-Reset an SMC OTP
-    read of JTAG_PUBLIC_IDENTITY word 0 completes with SUCCESS.
+S9, fabric: one JTAG2AXI read and write launch AR, AW and B; from Test-Logic-Reset an SMC OTP
+    read of JTAG_PUBLIC_IDENTITY word 0 completes with SUCCESS and the word the SMC shadow
+    image holds there.
 S10, injection: ``lc_sigint_inject_i`` raised; ``lc_sigint_err_o`` is 1; feature control, the SEP
     STAP host TMS and the fabric launch hold; the SMC OTP read of JTAG_PUBLIC_IDENTITY is
     refused.
 S11, release: ``lc_sigint_inject_i`` lowered; ``lc_sigint_err_o`` is 0; feature control holds;
-    the SMC OTP read of JTAG_PUBLIC_IDENTITY completes with SUCCESS again.
+    the SMC OTP read of JTAG_PUBLIC_IDENTITY completes with SUCCESS and that word again.
 Every bounded wait reports its bound, the cycles it used and the last observed state.
 
 The inject forces ``u_smu.sep_lc_state``, the pair between the SEP's ``lc_state_o`` and the SMC
@@ -67,16 +68,13 @@ from seq_lib.smu_jtag_helpers import (
     DTP_IR_IDCODE,
     DTP_IR_TAP_3DCR,
     DTP_IR_WIDTH,
+    J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
     PTAP_3DCR_WIDTH,
-    SMC_OTP_AXSIZE_4B,
-    otp_jtag2axi_single_read,
-    pack_otp_single_op,
+    SMC_OTP_ERR_DECODE_DATA,
     ptap_3dcr_value,
-    require_jtag_tdo_resolved,
-    unpack_otp_single_op,
 )
 from seq_lib.smu_lc_export_seq import (
     FEAT_CTRL_ALL_ENABLED,
@@ -87,13 +85,19 @@ from seq_lib.smu_lc_export_seq import (
     LAUNCHED_AR_AW_B,
     NOT_LAUNCHED,
     OTP_POLL_BOUND,
+    STAP_TMS_HOLD_WRITTEN,
+    STAP_TMS_PARKED,
     ExportSpec,
-    _ReadCounter,
     smu_lc_export_seq,
 )
 from seq_lib.smu_lc_sigint_fail_closed_seq import INJECT_TAKE_CYCLES
 from seq_lib.smu_lifecycle_table import LC_RAW, lc_state_word
-from seq_lib.smu_otp_prod_error_resp_seq import REFUSED, SMC_PUBLIC_IDENTITY, _verdict
+from seq_lib.smu_otp_prod_error_resp_seq import (
+    REFUSED,
+    SMC_PUBLIC_IDENTITY,
+    _verdict,
+    smc_public_identity_word_from_preload,
+)
 from seq_lib.smu_sep_sba_peripheral_test_seq import (
     SECURITY_DISABLE_PATH,
     SECURITY_DISABLE_SMC_PATH,
@@ -126,8 +130,6 @@ TOKEN_WORD_VALUE = 0
 #: hw/sys/sep/doc/otp_fuse_controller.adoc: PROD admits the eFuse MMR token block, so each access
 #: completes with the success response (J2A status 0).
 TOKEN_OP_ADMITTED = J2A_STATUS_SUCCESS
-#: Full-word byte strobes of a 32-bit eFuse MMR access (hw/ip/efuse/regs/efuse_mmr.rdl).
-OTP_WRITE_WSTRB = 0xF
 #: Polls of the match read before the wait expires.
 MATCH_POLL_BOUND = 8
 #: hw/sys/smu/dv/tb/tb_wrapper_top.sv, LC_STATE pair fault inject: lc_sigint_err_o while the pair
@@ -185,28 +187,13 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         return self._rd("lcc_feat_ctrl_o")
 
     async def _sep_otp_write(self, addr: int, data: int, name: str) -> int:
-        """One SEP OTP SINGLE_OP write; returns the response status."""
-        await self._ensure_tap()
-        counter = _ReadCounter(self.tap)
-        raw = pack_otp_single_op(
-            J2A_OP_WRITE, addr, data, wstrb=OTP_WRITE_WSTRB, size=SMC_OTP_AXSIZE_4B
-        )
-        await self.tap.write("SEP_OTP_AXI_SINGLE_OP", raw)
-        require_jtag_tdo_resolved(f"SEP OTP J2A WR issue {name}")
-        await ClockCycles(self.dut.clk_smu_i, 32)
-        status = J2A_STATUS_BUSY
-        for _ in range(OTP_POLL_BOUND):
-            capt = await counter.read("SEP_OTP_AXI_SINGLE_OP", shift_value=0)
-            require_jtag_tdo_resolved(f"SEP OTP J2A WR poll {name}")
-            status, _ = unpack_otp_single_op(capt)
-            if status != J2A_STATUS_BUSY:
-                break
-            await ClockCycles(self.dut.clk_smu_i, 16)
+        """One SEP OTP write; returns the response status."""
+        status, _, polls = await self._j2a_op("sep_otp", J2A_OP_WRITE, addr, data)
         last = f"status={status}"
         self._record(
             "otp_write",
             OTP_POLL_BOUND,
-            counter.reads,
+            polls,
             "polls",
             last,
             expired=(status == J2A_STATUS_BUSY),
@@ -237,7 +224,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         )
         await self._scan_dr(sib_word, sib_width, f"open {name} SIB")
         stap_word, stap_width = stap_3dcr_scan_word(
-            name, config_hold=0, stap_sel=1, tms_hold=1, sib_en=0
+            name, config_hold=0, stap_sel=1, tms_hold=STAP_TMS_HOLD_WRITTEN, sib_en=0
         )
         value, width = ptap_prefixed(stap_word, stap_width, config_hold=0)
         await self._scan_dr(value, width, f"write {name} 3DCR select")
@@ -306,18 +293,15 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
             expired=True,
         )
 
-    async def _smc_public_identity_read(self, tag: str) -> int | str:
+    async def _smc_public_identity_read(self, tag: str) -> tuple[int | str, int]:
         """One SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 from Test-Logic-Reset, which clears
-        the PTAP STAP-select bit so the PTAP alone is scanned; returns its verdict."""
+        the PTAP STAP-select bit so the PTAP alone is scanned; returns its verdict and read data."""
         await self._tlr()
-        counter = _ReadCounter(self.tap)
-        status, rdata = await otp_jtag2axi_single_read(
-            counter, SMC_PUBLIC_IDENTITY, poll_limit=OTP_POLL_BOUND
-        )
+        status, rdata, polls = await self._j2a_op("smc_otp", J2A_OP_READ, SMC_PUBLIC_IDENTITY)
         self._record(
             f"smc_otp_public_{tag}",
             OTP_POLL_BOUND,
-            counter.reads,
+            polls,
             "polls",
             f"status={status}",
             expired=(status == J2A_STATUS_BUSY),
@@ -326,7 +310,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
             f"CELL smc_otp_public_identity {tag} status={status} "
             f"rdata=0x{int(rdata) & 0xFFFF_FFFF:08x} lc_sigint_err_o={self._rd('lc_sigint_err_o')}"
         )
-        return _verdict(status)
+        return _verdict(status), int(rdata) & 0xFFFF_FFFF
 
     async def _sigint(self) -> int:
         await RisingEdge(self.dut.clk_smu_i)
@@ -336,6 +320,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         await self._mark(
             "SETUP: PROD shadow image, +lc_sigint_inject armed, wait for sep_fuse_sense_done_o"
         )
+        identity = smc_public_identity_word_from_preload()
         await self._setup()
         assert self._rd("lc_sigint_inject_i") == 0, "lc_sigint_inject_i must start low"
 
@@ -442,7 +427,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
                 *self._follows(sep_obs),
                 sep_obs["sep_edges"] > stap_edges,
             ),
-            ([0], 0, 0, True, True, True, True, True, True),
+            ([STAP_TMS_PARKED], 0, 0, True, True, True, True, True, True),
         )
 
         await self._mark("I/O, SMC and extra STAPs selected over the PTAP")
@@ -494,7 +479,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
             ),
         )
 
-        await self._mark("SMC fabric SINGLE_OP read then write after the match")
+        await self._mark("SMC fabric JTAG2AXI read then write after the match")
         start, end, delta_after = await self._fabric_deltas(launches=True, tag="_open")
         self._check(
             "CHK-LC-SECDIS-FABRIC-LAUNCH-PROD",
@@ -552,11 +537,11 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
             f"(lc_sigint_err_o={sigint_inject} net={net_inject}) released={public_release}",
             (public_before, public_inject, sigint_inject, net_inject, public_release),
             (
-                J2A_STATUS_SUCCESS,
-                REFUSED,
+                (J2A_STATUS_SUCCESS, identity),
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
                 SIGINT_RAISED,
                 (SECURITY_DISABLE_HIGH, SECURITY_DISABLE_HIGH),
-                J2A_STATUS_SUCCESS,
+                (J2A_STATUS_SUCCESS, identity),
             ),
         )
 

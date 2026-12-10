@@ -37,6 +37,8 @@ module el2_dec
     input logic free_clk,                     // Clock always.                  Through two clock headers. For flops without second clock header built in.
     input logic free_l2clk,                   // Clock always.                  Through one clock header.  For flops with    second header built in.
 
+    output logic reset_delayed, // Reset detection
+
     input logic lsu_fastint_stall_any,        // needed by lsu for 2nd pass of dma with ecc correction, stall next cycle
 
     output logic dec_extint_stall,  // Stall on external interrupt
@@ -138,7 +140,7 @@ module el2_dec
     input logic        [pt.BTB_ADDR_HI:pt.BTB_ADDR_LO] ifu_i0_bp_index,  // BP index
     input logic        [          pt.BHT_GHR_SIZE-1:0] ifu_i0_bp_fghr,   // BP FGHR
     input logic        [         pt.BTB_BTAG_SIZE-1:0] ifu_i0_bp_btag,   // BP tag
-    input logic        [      $clog2(pt.BTB_SIZE)-1:0] ifu_i0_fa_index,  // Fully associt btb index
+    input logic        [      $clog2(pt.BTB_SIZE)-1:0] ifu_i0_fa_index,  // Fully associative btb index
 
     input el2_lsu_error_pkt_t lsu_error_pkt_r,           // LSU exception/error packet
     input logic               lsu_single_ecc_error_incr, // LSU inc SB error counter
@@ -280,7 +282,7 @@ module el2_dec
     output logic [pt.BTB_ADDR_HI:pt.BTB_ADDR_LO] i0_predict_index_d,  // DEC predict index
     output logic [pt.BTB_BTAG_SIZE-1:0] i0_predict_btag_d,  // DEC predict branch tag
 
-    output logic [$clog2(pt.BTB_SIZE)-1:0] dec_fa_error_index,  // Fully associt btb error index
+    output logic [$clog2(pt.BTB_SIZE)-1:0] dec_fa_error_index,  // Fully associative btb error index
 
     output logic dec_lsu_valid_raw_d,
 
@@ -313,12 +315,16 @@ module el2_dec
     output logic dec_tlu_external_ldfwd_disable,  // disable external load forwarding
     output logic dec_tlu_sideeffect_posted_disable,  // disable posted stores to side-effect address
     output logic dec_tlu_core_ecc_disable,  // disable core ECC
+    output logic dec_tlu_dccm_wr_readback_disable,  // disable DCCM write-readback check
     output logic dec_tlu_bpred_disable,  // disable branch prediction
     output logic dec_tlu_wb_coalescing_disable,  // disable writebuffer coalescing
     output logic [2:0] dec_tlu_dma_qos_prty,  // DMA QoS priority coming from MFDC [18:16]
 
     // clock gating overrides from mcgc
     output logic dec_tlu_misc_clk_override,   // override misc clock domain gating
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+    output logic dec_tlu_dec_clk_override,  // to and from dec blocks
+`endif
     output logic dec_tlu_ifu_clk_override,    // override fetch clock domain gating
     output logic dec_tlu_lsu_clk_override,    // override load/store clock domain gating
     output logic dec_tlu_bus_clk_override,    // override bus clock domain gating
@@ -330,6 +336,54 @@ module el2_dec
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
     el2_regfile_if.veer_rf_src regfile,
 `endif
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+    input  el2_mubi_pkg::el2_mubi_t recovery_gpr_en,              // Enable the GPR state recovery
+    input  logic                    recovery_gpr_wen,             // GPR recovery backdoor write enable
+    input  logic [ 4:0]             recovery_gpr_wraddr,          // GPR recovery backdoor write address
+    input  logic [31:0]             recovery_gpr_wrdata,          // GPR recovery backdoor write data
+    input  logic [ 4:0]             recovery_gpr_rdaddr,          // GPR recovery backdoor read address
+    output logic [31:0]             recovery_gpr_rddata,          // GPR recovery backdoor read data
+
+    input  el2_mubi_pkg::el2_mubi_t recovery_csr_en,              // Enable the CSR state recovery backdoor
+    input  logic                    recovery_csr_wen,             // CSR recovery backdoor write enable
+    input  logic [11:0]             recovery_csr_wraddr,          // CSR recovery backdoor write address
+    input  logic [31:0]             recovery_csr_wrdata,          // CSR recovery backdoor write data
+    input  logic [11:0]             recovery_csr_rdaddr,          // CSR recovery backdoor read address
+    output logic [31:0]             recovery_csr_rddata,          // CSR recovery backdoor read data
+
+    output logic [31:0]             recovery_pause_rddata,        // Current MCPC register value
+    output logic                    recovery_pause_state_rddata,  // Current MCPC state
+    input  logic                    recovery_pause_write,         // Write to MCPC register
+    input  logic [31:0]             recovery_pause_wrdata,        // MCPC write value
+    input  logic                    recovery_pause_state_wrdata,  // Recoverd MCPC state
+
+    output logic                    recovery_priv_mode_rddata,    // Current privilege mode (1 - user)
+    input  logic                    recovery_priv_mode_write,     // Restore the privilege mode
+    input  logic                    recovery_priv_mode_wrdata,    // Privilege mode to restore
+
+    output logic [31:1]             dec_tlu_npc,         // Next state of the PC register
+
+    output logic        dec_csr_wen_r_mod_tmr,  // csr write enable at wb
+    output logic [11:0] dec_csr_wraddr_r_tmr,   // write address for csr
+    output logic [31:0] dec_csr_wrdata_r_tmr,   // csr write data at wb
+
+    output logic csr_mitctl0_tmr,
+    output logic csr_mitctl1_tmr,
+    output logic csr_mitb0_tmr,
+    output logic csr_mitb1_tmr,
+    output logic csr_mitcnt0_tmr,
+    output logic csr_mitcnt1_tmr,
+
+    output logic dec_pause_state_tmr,          // paused
+    output logic dec_tlu_pmu_fw_halted_tmr,    // pmu/fw halted
+    output logic internal_dbg_halt_timers_tmr, // debug halted
+
+    input  logic [31:0] dec_timer_rddata_d_tmr, // timer csr read data
+    input  logic        dec_timer_read_d_tmr,   // timer csr address match
+    input  logic        dec_timer_t0_pulse_tmr, // timer0 int
+    input  logic        dec_timer_t1_pulse_tmr, // timer1 int
+
+`endif
 
     output logic dec_tlu_i0_commit_cmt,  // committed i0 instruction
     // Excluding scan_mode from coverage as its usage is determined by the integrator of the VeeR core.
@@ -340,7 +394,9 @@ module el2_dec
 );
 
 
+`ifndef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
   logic dec_tlu_dec_clk_override;  // to and from dec blocks
+`endif
   logic clk_override;
 
   logic dec_ib0_valid_d;
@@ -398,13 +454,16 @@ module el2_dec
   logic [pt.BTB_ADDR_HI:pt.BTB_ADDR_LO] dec_i0_bp_index;
   logic [pt.BHT_GHR_SIZE-1:0] dec_i0_bp_fghr;
   logic [pt.BTB_BTAG_SIZE-1:0] dec_i0_bp_btag;
-  logic [$clog2(pt.BTB_SIZE)-1:0] dec_i0_bp_fa_index;  // Fully associt btb index
+  logic [$clog2(pt.BTB_SIZE)-1:0] dec_i0_bp_fa_index;  // Fully associative btb index
 
   logic [31:1] dec_tlu_i0_pc_r;
   logic dec_tlu_i0_kill_writeb_wb;
   logic dec_tlu_i0_valid_r;
 
   logic dec_pause_state;
+  logic take_halt;
+  logic resume_halt;
+  logic resume_debug_halt;
 
   logic [1:0] dec_i0_icaf_type_d;  // i0 instruction access fault type
 
@@ -431,10 +490,15 @@ module el2_dec
   el2_dec_ib_ctl #(.pt(pt)) instbuff (.*);
 
 
-  el2_dec_decode_ctl #(.pt(pt)) decode (.*);
+  el2_dec_decode_ctl #(.pt(pt)) decode (
+    .*, .debug_mode_status(o_debug_mode_status), .cpu_halt_status(o_cpu_halt_status));
 
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
       el2_regfile_if regfile_if ();
+ `ifdef RV_LOCKSTEP_REGFILE_READ_ENABLE
+      assign regfile.gpr.rd0 = regfile_if.gpr.rd0;
+      assign regfile.gpr.rd1 = regfile_if.gpr.rd1;
+ `else
       assign regfile.gpr.ra = regfile_if.gpr.ra;
       assign regfile.gpr.sp = regfile_if.gpr.sp;
       assign regfile.gpr.fp = regfile_if.gpr.fp;
@@ -446,6 +510,7 @@ module el2_dec
       assign regfile.gpr.a5 = regfile_if.gpr.a5;
       assign regfile.gpr.a6 = regfile_if.gpr.a6;
       assign regfile.gpr.a7 = regfile_if.gpr.a7;
+ `endif
 
       assign regfile.tlu.pc        = regfile_if.tlu.pc;
       assign regfile.tlu.npc       = regfile_if.tlu.npc;
@@ -464,10 +529,35 @@ module el2_dec
       assign regfile.tlu.mrac      = regfile_if.tlu.mrac;
 `endif
 
+  // CSR access backdoor for state retrieval and restoration. Requires the core
+  // to be halted to operate!
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+  logic        dec_csr_wen_muxed;
+  logic [11:0] dec_csr_wraddr_muxed;
+  logic [31:0] dec_csr_wrdata_muxed;
+  logic [11:0] dec_csr_rdaddr_muxed;
+  logic [31:0] dec_csr_rddata_muxed;
+
+  assign dec_csr_wen_muxed    = el2_mubi_pkg::mubi_check_true(recovery_csr_en) ? recovery_csr_wen    : dec_csr_wen_r;
+  assign dec_csr_wrdata_muxed = el2_mubi_pkg::mubi_check_true(recovery_csr_en) ? recovery_csr_wrdata : dec_csr_wrdata_r;
+  assign dec_csr_wraddr_muxed = el2_mubi_pkg::mubi_check_true(recovery_csr_en) ? recovery_csr_wraddr : dec_csr_wraddr_r;
+
+  assign dec_csr_rdaddr_muxed = el2_mubi_pkg::mubi_check_true(recovery_csr_en) ? recovery_csr_rdaddr : dec_csr_rdaddr_d;
+  assign dec_csr_rddata_d     = dec_csr_rddata_muxed; // No need to mux data
+  assign recovery_csr_rddata  = dec_csr_rddata_muxed;
+`endif
+
   el2_dec_tlu_ctl #(.pt(pt)
   ) tlu (
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
       .regfile(regfile_if.veer_tlu_rf),
+`endif
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+      .dec_csr_wen_r    (dec_csr_wen_muxed),
+      .dec_csr_wraddr_r (dec_csr_wraddr_muxed),
+      .dec_csr_wrdata_r (dec_csr_wrdata_muxed),
+      .dec_csr_rdaddr_d (dec_csr_rdaddr_muxed),
+      .dec_csr_rddata_d (dec_csr_rddata_muxed),
 `endif
       .*);
 
