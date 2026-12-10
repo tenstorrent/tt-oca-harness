@@ -387,7 +387,7 @@ vendor_package:
 
   - name: i3c-core-cocotbext-i3c
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/cocotbext-i3c"
-    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "6456315697d980ba59ff09448b89941346a3ce16" }
+    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "60747c9067a92357e5745b04f6b52378b0e31155" }
     include_from_upstream:
       - "LICENSE"
       - "pyproject.toml"
