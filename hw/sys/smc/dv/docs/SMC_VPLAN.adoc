@@ -30560,8 +30560,11 @@ and the SEP_IN AXI driver sees the same words.
   the first word address, write `sbdata0` to start the access, read `sbcs` until `sbbusy` is 0
   (sixteen reads at most) and require `sberror` 0; read `sbaddress0` back. Repeat at the second
   word address with a different pattern and read `sbaddress0` and `sbaddress1`.
-. Write `sbcs` with `sbreadonaddr` and `sbaccess` 2, write `sbaddress0` with each word address in
-  turn, wait for `sbbusy` 0 and `sberror` 0, read `sbdata0` and require the written pattern.
+. Write `sbcs` with `sbreadonaddr`, `sbautoincrement` and `sbaccess` 2, write `sbaddress0` with
+  each word address in turn, wait for `sbbusy` 0 and `sberror` 0, read `sbdata0` and require the
+  written pattern. Every system bus read of this leaf also requires `sbaddress0` to read the
+  address past the access, so a read the engine did not start cannot pass on the word `sbdata0`
+  already held (`cpu.adoc`, Debug).
 . For each of `sbaccess` 0, 1, 2 and 3 write a known 64-bit background into a doubleword, write
   the width-specific pattern at a byte lane inside it, read it at the same width and read the
   doubleword at 64 bits; require the pattern at the width and the background with only the written
