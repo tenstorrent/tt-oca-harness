@@ -44,21 +44,21 @@ module smc_mutex_fcov #(
   input wire [7:0]           ar_len_i
 );
 
-  localparam int unsigned PW = $clog2(QDEPTH);
-  localparam logic [8:0] FIRST_WORD = MUTEX_BASE[11:3];
-  localparam logic [8:0] LAST_WORD  = MUTEX_BASE[11:3] + 9'(NUM_MUTEX - 1);
+  localparam int unsigned PtrW = $clog2(QDEPTH);
+  localparam logic [8:0] FirstWord = MUTEX_BASE[11:3];
+  localparam logic [8:0] LastWord = MUTEX_BASE[11:3] + 9'(NUM_MUTEX - 1);
 
   wire in_reset = !rst_primary_ni;
   wire ar_hs    = ar_valid_i && ar_ready_i;
   wire [8:0] ar_word = ar_addr_i[11:3];
   wire [9:0] ar_last = {1'b0, ar_word} + {2'b0, ar_len_i};
   wire burst_on_mutex = ar_hs && (ar_len_i != '0)
-                        && ({1'b0, ar_word} <= {1'b0, LAST_WORD})
-                        && (ar_last >= {1'b0, FIRST_WORD});
+                        && ({1'b0, ar_word} <= {1'b0, LastWord})
+                        && (ar_last >= {1'b0, FirstWord});
 
   logic [ID_WIDTH-1:0] id_q[NUM_MUTEX][QDEPTH];
-  logic [PW:0]         wp[NUM_MUTEX];
-  logic [PW:0]         rp[NUM_MUTEX];
+  logic [PtrW:0]         wp[NUM_MUTEX];
+  logic [PtrW:0]         rp[NUM_MUTEX];
   logic [NUM_MUTEX-1:0] lost, seen;
   logic [ID_WIDTH-1:0] prev_id[NUM_MUTEX];
   logic [3:0]          since[NUM_MUTEX];
@@ -66,7 +66,7 @@ module smc_mutex_fcov #(
   // One decode per clock at most: the register block dispatches one request per cycle.
   logic                ev;
   logic [3:0]          ev_gap;
-  logic                ev_same_id, ev_same_mgr;
+  logic ev_same_id, ev_same_mgr;
 
   always_comb begin
     ev = 1'b0;
@@ -77,8 +77,8 @@ module smc_mutex_fcov #(
       if (rd_swacc_i[i] && seen[i] && !lost[i] && (wp[i] != rp[i])) begin
         ev = 1'b1;
         ev_gap = since[i];
-        ev_same_id = (id_q[i][rp[i][PW-1:0]] == prev_id[i]);
-        ev_same_mgr = (id_q[i][rp[i][PW-1:0]][ID_WIDTH-1 -: MGR_BITS]
+        ev_same_id = (id_q[i][rp[i][PtrW-1:0]] == prev_id[i]);
+        ev_same_mgr = (id_q[i][rp[i][PtrW-1:0]][ID_WIDTH-1 -: MGR_BITS]
                        == prev_id[i][ID_WIDTH-1 -: MGR_BITS]);
       end
     end
@@ -95,11 +95,11 @@ module smc_mutex_fcov #(
       end
     end else begin
       for (int i = 0; i < NUM_MUTEX; i++) begin
-        if (ar_hs && ar_len_i == '0 && ar_word == FIRST_WORD + 9'(i)) begin
-          if ((wp[i] - rp[i]) == (PW+1)'(QDEPTH)) begin
+        if (ar_hs && ar_len_i == '0 && ar_word == FirstWord + 9'(i)) begin
+          if ((wp[i] - rp[i]) == (PtrW + 1)'(QDEPTH)) begin
             lost[i] <= 1'b1;
           end else begin
-            id_q[i][wp[i][PW-1:0]] <= ar_id_i;
+            id_q[i][wp[i][PtrW-1:0]] <= ar_id_i;
             wp[i] <= wp[i] + 1'b1;
           end
         end
@@ -109,7 +109,7 @@ module smc_mutex_fcov #(
           if (wp[i] == rp[i]) begin
             lost[i] <= 1'b1;
           end else begin
-            prev_id[i] <= id_q[i][rp[i][PW-1:0]];
+            prev_id[i] <= id_q[i][rp[i][PtrW-1:0]];
             rp[i] <= rp[i] + 1'b1;
             seen[i] <= 1'b1;
           end

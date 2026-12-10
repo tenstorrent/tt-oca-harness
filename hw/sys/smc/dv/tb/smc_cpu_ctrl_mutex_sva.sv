@@ -53,7 +53,7 @@ module smc_cpu_ctrl_mutex_sva #(
   input wire logic        b_ready_i
 );
 
-  localparam int unsigned PW = $clog2(QDEPTH);
+  localparam int unsigned PtrW = $clog2(QDEPTH);
 
   wire ar_hs = ar_valid_i && ar_ready_i;
   wire aw_hs = aw_valid_i && aw_ready_i;
@@ -63,24 +63,26 @@ module smc_cpu_ctrl_mutex_sva #(
 
   logic [11:0] ar_q[QDEPTH];
   logic [11:0] aw_q[QDEPTH];
-  logic [PW:0] ar_wp, ar_rp, aw_wp, aw_rp;
+  logic [PtrW:0] ar_wp, ar_rp, aw_wp, aw_rp;
 
-  wire [PW:0]  ar_fill = ar_wp - ar_rp;
-  wire [PW:0]  aw_fill = aw_wp - aw_rp;
-  wire [11:0]  r_addr  = ar_q[ar_rp[PW-1:0]];
-  wire [11:0]  b_addr  = aw_q[aw_rp[PW-1:0]];
+  wire [PtrW:0]  ar_fill = ar_wp - ar_rp;
+  wire [PtrW:0]  aw_fill = aw_wp - aw_rp;
+  wire [11:0]  r_addr  = ar_q[ar_rp[PtrW-1:0]];
+  wire [11:0]  b_addr  = aw_q[aw_rp[PtrW-1:0]];
 
   logic [NUM_MUTEX-1:0] held;
-  logic [NUM_MUTEX-1:0] r_is_mutex, b_is_mutex, grant;
+  wire  [NUM_MUTEX-1:0] r_is_mutex;
+  wire  [NUM_MUTEX-1:0] b_is_mutex;
+  wire  [NUM_MUTEX-1:0] grant;
+  wire  [NUM_MUTEX-1:0] second_grant;
 
-  always_comb begin
-    for (int i = 0; i < NUM_MUTEX; i++) begin
-      r_is_mutex[i] = r_hs && (ar_fill != '0)
-                      && (r_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
-      b_is_mutex[i] = b_hs && (aw_fill != '0)
-                      && (b_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
-      grant[i]      = r_is_mutex[i] && r_data0_i;
-    end
+  for (genvar i = 0; i < NUM_MUTEX; i++) begin : g_decode
+    assign r_is_mutex[i] = r_hs && (ar_fill != '0)
+                           && (r_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
+    assign b_is_mutex[i] = b_hs && (aw_fill != '0)
+                           && (b_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
+    assign grant[i] = r_is_mutex[i] && r_data0_i;
+    assign second_grant[i] = grant[i] && held[i];
   end
 
   int unsigned grants[NUM_MUTEX];
@@ -95,11 +97,11 @@ module smc_cpu_ctrl_mutex_sva #(
       held  <= '0;
     end else begin
       if (ar_hs) begin
-        ar_q[ar_wp[PW-1:0]] <= ar_addr_i;
+        ar_q[ar_wp[PtrW-1:0]] <= ar_addr_i;
         ar_wp <= ar_wp + 1'b1;
       end
       if (aw_hs) begin
-        aw_q[aw_wp[PW-1:0]] <= aw_addr_i;
+        aw_q[aw_wp[PtrW-1:0]] <= aw_addr_i;
         aw_wp <= aw_wp + 1'b1;
       end
       if (r_hs && ar_fill != '0) ar_rp <= ar_rp + 1'b1;
@@ -117,13 +119,12 @@ module smc_cpu_ctrl_mutex_sva #(
   end
 
   for (genvar i = 0; i < NUM_MUTEX; i++) begin : g_mutex
-    wire second_grant = grant[i] && held[i];
-    `OCAH_SVA_ASSERT(SMC_MUTEX_ONE_GRANT_PER_RELEASE, !second_grant, clk_smc_i, off)
+    `OCAH_SVA_ASSERT(SMC_MUTEX_ONE_GRANT_PER_RELEASE, !second_grant[i], clk_smc_i, off)
   end
 
   wire q_bad = (r_hs && ar_fill == '0) || (b_hs && aw_fill == '0)
-               || (ar_hs && !r_hs && ar_fill == (PW+1)'(QDEPTH))
-               || (aw_hs && !b_hs && aw_fill == (PW+1)'(QDEPTH));
+               || (ar_hs && !r_hs && ar_fill == (PtrW+1)'(QDEPTH))
+               || (aw_hs && !b_hs && aw_fill == (PtrW+1)'(QDEPTH));
   `OCAH_SVA_ASSERT(SMC_MUTEX_SVA_QUEUE, !q_bad, clk_smc_i, off)
 
   final begin
