@@ -46,7 +46,14 @@ S7  FLR: the S5 rewrite and read-back, then an FLR-timed cool reset with an ext_
     the clear; OBS-SMCRST-ISO-LATCH is the measured record).
 S8  SW_CORE: per-core hold/release against the per-core watchdog count; core reset pulses,
     with core_resets_done[0] counted low at the tap every clk_smc (CTRL-SMCRST-PULSE-LOW).
-S9  SW_UNCORE, every access over ext_in: the idle uncore reset, then one held trial (mode 0,
+S9  SW_UNCORE, every access over ext_in, entered 32768 ``clk_smu_i`` plus a margin after S8
+    with ``sep_reset_n_o`` high, so the scratch-SRAM zeroing that follows the last cool reset
+    is over (``hw/sys/sep/doc/reset_controller.adoc``, sep_reset_no). After a cool reset the SEP
+    aperture sits at its reset base, where the SMC harts' fetches at 0x0 are routed into the SEP
+    SRAM, and a fetch accepted during the zeroing is answered only after it. The uncore reset
+    waits for the cluster's outstanding reads (``hw/sys/smc/doc/cpu.adoc``, "Timeout
+    Recovery"), so before the wait the idle request is withheld past its poll bound. Then:
+    the idle uncore reset, then one held trial (mode 0,
     timeout 0x100): the uncore request goes on the write channels while a train of 24 reads is
     held by RREADY low, with the smc_in R handshakes counted every clk_smu_i and logged at the
     request and before the release (CTRL-SMCRST-UNDRAINED); no read is issued while held. After
@@ -298,6 +305,11 @@ PULSE_POST = 0x0400
 RT_MODE0 = 0x0000_0100
 RT_MODE1 = (1 << RT_MODE_BP) | 0x0100
 RT_TIMEOUT0 = 0x0
+# After sep_reset_n releases, the SRAM interface zeroes the scratch SRAM, one word per clock for
+# 32768 clocks, and an SRAM access in that time waits (hw/sys/sep/doc/reset_controller.adoc,
+# sep_reset_no); the margin covers the reset synchroniser and the return path of a held read.
+SRAM_ZERO_WORDS = 32768
+SRAM_ZERO_MARGIN = 1024
 
 # ---- SEP side ----------------------------------------------------------------------------
 WDOG_CTRL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_CTRL_BASE_ADDR")
@@ -1852,8 +1864,24 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             "release": (rel, rc_value, released[1]),
         }
 
+    async def _sram_zeroing_wait(self) -> None:
+        """S9 entry: let the SEP scratch-SRAM zeroing end, so no hart fetch is held in it."""
+        if sample(self.dut.sep_reset_n_o, "sep_reset_n_o") != 1:
+            raise AssertionError("S9 needs sep_reset_n_o released before the SRAM zeroing wait")
+        wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
+        await ClockCycles(self.dut.clk_smu_i, wait)
+        released = sample(self.dut.sep_reset_n_o, "sep_reset_n_o")
+        if released != 1:
+            raise AssertionError("sep_reset_n_o fell during the S9 SRAM zeroing wait")
+        self.log.info(
+            "OBSERVATION S9 SRAM zeroing wait: %d clk_smu_i cycles with sep_reset_n_o high "
+            "before the idle uncore request",
+            wait,
+        )
+
     async def _sw_uncore(self) -> None:
         self._enter("SW_UNCORE", "S9", "idle uncore reset, then one held mode-0 trial over ext_in")
+        await self._sram_zeroing_wait()
         base = RC_RESET
         held = base & ~UNCORE_BM
         await self._wdt_write(0, "CMP", WDT_CMP_KEPT, "s9_core0_cmp")
@@ -1923,9 +1951,10 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         OBS context are observation windows and are not in this plan."""
         bite_rise = 1 if self.bite_fell else 0
         return {
-            # SEP aperture (two 64-bit writes, 4 DMI ops each, two port settles) and the
+            # SEP aperture (one 64-bit write of the base, 4 DMI ops, and two port settles;
+            # SEP_REGION_SIZE is read-only at the window size and is not written) and the
             # three egress-filter writes (3 DMI ops each); six SMC filter writes over JTAG2AXI.
-            "S1": Counter(dmi_retry=17, sba_busy=5, port_settle=2, j2a_capture=6),
+            "S1": Counter(dmi_retry=13, sba_busy=4, port_settle=2, j2a_capture=6),
             # Eleven images written and read, GLOBAL_BASE written and read.
             "S2": Counter(ext_in=24),
             # wdt2: CMP and CTRL with their keys, two held reads, the read in warm, five post

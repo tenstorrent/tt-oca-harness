@@ -13,8 +13,9 @@ class dtp_ctm_rand_deterministic_csr_sweep_test extends dtp_xtrig_base_test;
     super.new(name, parent);
   endfunction
 
-  // The sweep also writes and reads the hole of every CT_SRC slot; the
-  // decode feature judges its OKAY response.
+  // The sweep also writes and reads the hole of every CT_SRC slot, the matrix
+  // aperture past its registers and a word past the CTP windows; the decode
+  // feature judges their OKAY, SLVERR and DECERR responses.
   virtual function void configure_test_cfg(dtp_test_cfg cfg);
     super.configure_test_cfg(cfg);
     cfg.set_required_features('{DtpFeatureXtrigCsr, DtpFeatureXtrigDecode});
