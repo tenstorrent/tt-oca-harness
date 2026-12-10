@@ -13,8 +13,8 @@
 //   no stale response  the stale transactions end with no R or B beat of
 //                      theirs reaching the cluster after the uncore reset
 //                      rose (the primary reset clears them, the isolate flush
-//                      discards them, or their beats all return before the
-//                      release);
+//                      discards them until isolation is released, or their
+//                      beats all return before the release);
 //   answered           the first stale beat reaches the cluster after the
 //                      release, the event smc_cpu_mmio_epoch_sva fails on.
 // A reset with both ops in flight opens a record for each op. A reset with

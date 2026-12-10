@@ -14,9 +14,18 @@
 // Isolation", states the basis: each AXI port's axi_isolate "drains the
 // outstanding transactions and holds the boundary at safe values before the
 // reset is allowed to take effect", and a forced reset's flush "discards
-// late responses". A response that reaches the cluster after the release
-// belongs to a request of an earlier reset epoch; the cluster's AXI bridge
-// matches it to a request of the current epoch or to none.
+// late responses" until isolation is released. A response that reaches the
+// cluster after the release belongs to a request of an earlier reset epoch;
+// the cluster's AXI bridge matches it to a request of the current epoch or to
+// none.
+//
+// The rule grades every uncore reset fall with the primary reset high,
+// whatever drives it: the RESET_CTRL drain path, the watchdog warm reset and
+// the JTAG IC_RESET fuse and warm overrides. cpu.adoc, "Reset-Domain
+// Crossing", accepts the asynchronous warm-reset path into axi_isolate on the
+// ground that a watchdog timeout is followed by a cold reset; no cold reset
+// follows an IC_RESET override, and the rule holds that path to the drain
+// statement above (LINKED-ISSUE #4254).
 //
 // Same-ID responses return in request order (IHI 0022, transaction ordering),
 // so per ID the stale transactions are answered before any current one: a
@@ -29,7 +38,10 @@
 // What clears the stale records: the primary reset, which resets
 // u_mmio_axi_isolate (rst_isolate_ni) and every responder behind it, and the
 // isolate flush of a force-mode RESET_TIMEOUT, which discards late responses
-// (cpu.adoc, "Timeout Recovery"). Neither fires the rule.
+// until isolation is released (cpu.adoc, "Timeout Recovery"). Neither fires
+// the rule. After a flush no record is kept, so a late beat that reaches the
+// cluster after the isolation is released is not graded: cpu.adoc promises the
+// discard only until then.
 //
 // Outputs for functional coverage, one clk_i pulse each:
 //   cluster_rst_e_o      a cluster-only reset, with rd_inflight_o and
@@ -194,7 +206,9 @@ module smc_cpu_mmio_epoch_sva #(
         rd_told_q <= 1'b0;
         wr_told_q <= 1'b0;
       end
-      // The force-mode flush discards late responses: no stale record stays.
+      // The force-mode flush discards late responses until isolation is
+      // released, as far as cpu.adoc promises: no stale record stays, and a
+      // beat after the release is not graded.
       if (flush) begin
         for (int i = 0; i < NumIds; i++) begin
           stale_rd_q[i] <= '0;

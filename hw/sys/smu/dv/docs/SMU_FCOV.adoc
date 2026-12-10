@@ -485,8 +485,9 @@ request reach the cross-trigger network, and the halt releases.
 when an IC_RESET fuse or warm override resets the cluster's uncore without
 the primary reset, and the stale transaction then ends with no response of
 its own reaching the cluster after the uncore reset releases: the primary
-reset clears it, the isolate flush discards it, or its beats all return
-before the release. `hw/sys/smc/doc/cpu.adoc`, "CPU AXI Isolation", has the
+reset clears it, the isolate flush discards it (until isolation is released;
+a beat after that is not graded), or its beats all return before the
+release. `hw/sys/smc/doc/cpu.adoc`, "CPU AXI Isolation", has the
 isolate drain the outstanding transactions before the reset takes effect.
 The events come from `smc_cpu_mmio_epoch_sva`, which `tb/tb_wrapper_top.sv`
 binds into the SMC's `smc_4core_cpu` on the cluster side of
