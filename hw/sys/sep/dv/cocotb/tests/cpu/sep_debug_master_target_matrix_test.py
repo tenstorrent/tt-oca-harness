@@ -366,6 +366,7 @@ Checks:
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
+                  An instance whose debug master only writes carries no AR.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
@@ -984,10 +985,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.logger.error("CTRL-MISSING %s: %s", name, line)
             self.failures.append(f"CTRL-MISSING {name}: {line}")
 
-    async def _inst_open(self, *, axprot: bool = True) -> None:
+    async def _inst_open(self, *, axprot: bool = True, reads: bool = True) -> None:
         """Start one graded instance: both labels 0, the AxPROT tap, the owner window.
 
-        No window opens after a FAIL. Every label and window write runs after a
+        ``reads=False`` marks an instance whose debug master only writes. No
+        window opens after a FAIL. Every label and window write runs after a
         clock edge, outside a read-only phase.
         """
         clk = cocotb.top.clk_i
@@ -995,17 +997,33 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         set_dbg_sba_pass(0)
         set_dbg_axprot_pass(False)
         self.axp_tap = SepFabricTap("PR-DBG-SB").start() if axprot else None
+        self.axp_reads = reads
         await RisingEdge(clk)
         if not self.failures:
             open_graded_window(TEST, self.logger)
         await RisingEdge(clk)
 
     def _grade_axprot(self) -> bool:
-        """CHK-DBG-AXPROT on the AR and AW records of the instance."""
+        """CHK-DBG-AXPROT on the AR and AW records of the instance.
+
+        In a write-only instance the AR record must be empty.
+        """
         ok = True
         for ch in ("ar", "aw"):
             self.n_checks += 1
             try:
+                if ch == "ar" and not self.axp_reads:
+                    self.axp_tap.check_life()
+                    n = sum(1 for b in self.axp_tap.beats if b.ch == "ar")
+                    msg = (
+                        f"master=dbg ch=ar count={n} expect_count=0 "
+                        "(the debug master only writes in this instance)"
+                    )
+                    if n:
+                        self.logger.error("CHK-DBG-AXPROT FAIL: %s", msg)
+                        raise AssertionError(f"CHK-DBG-AXPROT FAIL: {msg}")
+                    self.logger.info("CHK-DBG-AXPROT PASS: %s", msg)
+                    continue
                 check_axprot(self.logger, "CHK-DBG-AXPROT", self.axp_tap, "dbg", ch, AXPROT_DBG)
             except AssertionError as exc:
                 close_graded_window(self.logger)
@@ -2016,7 +2034,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         self._ext_program(RESP_OKAY, rword)
         ext = SepFabricTap("PR-EXT").start()
-        await self._inst_open()
+        await self._inst_open(reads=False)
         ids = {}
         for who in ("dbg", "lsu"):
             wval = w_dbg if who == "dbg" else w_lsu
@@ -2085,7 +2103,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         xext = SepFabricTap("PR-XEXT").start()
         before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
-        await self._inst_open()
+        await self._inst_open(reads=False)
         werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
         await ClockCycles(clk, SETTLE)
         r_lsu1, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[1])
@@ -3112,6 +3130,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self.failures: list[str] = []
         self.n_checks = 0
         self.axp_tap = None
+        self.axp_reads = True
         if self.entry_c:
             self.required_evidence = (
                 "CHK-DTMCS",

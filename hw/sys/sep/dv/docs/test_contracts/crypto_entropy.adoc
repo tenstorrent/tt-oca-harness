@@ -6084,7 +6084,8 @@ the pool port, up to 16 requests.
 *Test Procedure*:
 
 [arabic]
-. After the pool is filled, disable EDN and stop the FIFO drain, and read the level.
+. After the pool is filled and EDN is disabled, restart the ESRC FIFO drain, which runs
+through the leg, and read the level.
 Require a level of at least 1 (`CTRL-MISSING POOL-ATTR` otherwise).
 . Disable every inbound filter entry, then open entries 0 (non-secure) and 1 (secure)
 on the pool page for reads, writes and bursts.

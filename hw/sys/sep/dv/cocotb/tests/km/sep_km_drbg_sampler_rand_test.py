@@ -1241,7 +1241,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
     async def _wait_ext_beats(self, mark, n: int) -> None:
         """Wait (bounded) until stream 0 has transferred ``n`` beats after ``mark``."""
         for _ in range(_EXT_SENT_BOUND):
-            if len(self.ext.beats_since(mark, _EXT)) >= n:
+            if self.ext.clk > mark.clk and len(self.ext.beats_since(mark, _EXT)) >= n:
                 return
             await RisingEdge(cocotb.top.clk_i)
         raise AssertionError(

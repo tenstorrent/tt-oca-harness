@@ -527,9 +527,13 @@ class InboundBackpressureLeg:
 
         # W held on the inbound master: its AWs fill the path to the bridge
         # until AW stalls at the m_axi pins, and the LSU writes queue behind
-        # its W.
+        # its W. The master's W queue is unbounded for the hold: at its
+        # default depth of 2 a paused W channel stops the master's AWs after
+        # the third.
         wch = self.m.channels["w_delay"]
+        w_depth = wch.queue_occupancy_limit
         aw0, st0 = len(self.pin.aw), len(self.pin.aw_stalls)
+        wch.queue_occupancy_limit = -1
         wch.pause = True
         try:
             in_w = [
@@ -555,6 +559,7 @@ class InboundBackpressureLeg:
             in_aw = len(self.pin.aw) - aw0
         finally:
             wch.pause = False
+            wch.queue_occupancy_limit = w_depth
         line = (
             f"inbound aw={in_aw}/{len(in_w)} AW stalled at the m_axi pins, "
             f"lsu b in {LSU_HOLD} clocks={held_b} lone_read_clocks={lone}"

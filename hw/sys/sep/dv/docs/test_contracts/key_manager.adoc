@@ -321,8 +321,8 @@ The live and reopen legs cannot fail on their own: "no error" is also what a dea
 |After release the same store is as clean as the live leg, so isolation did not leave the KM path wedged.
 |`hw/sys/sep/doc/reset_controller.adoc:145`: release reopens the paths. Same compare as the live leg (`sep_km_isolate_termination_test.py:323-341`).
 |CHK-KM-LOAD-LIVE-<DEST> (x5)
-|With the engine released, a KM load from the key aperture completes with OKAY on one R handshake of the stage, the path open, `pre` = `post` = 0, and returns 0. The control of CHK-KM-ISO-LOAD-<DEST>.
-|`<dest>_wrapper_key.rdl` KEY_SHARE0: "Write-only; reads return 0". Same compare as the live store leg on the R handshake (`iso_slv_r_hs_probe_o`, `iso_slv_rresp_probe_o`).
+|With the engine released, a KM load from the `KEY_CTRL` register of the key aperture completes with OKAY on one R handshake of the stage, the path open, `pre` = `post` = 0, and returns 0. The control of CHK-KM-ISO-LOAD-<DEST>.
+|`<dest>_wrapper_key.rdl` KEY_CTRL: sw = rw, reset 0; no leg sets `key_valid`. No TT text states the response of a read of a write-only KEY_SHARE word, so the graded loads read `KEY_CTRL`; the live leg also loads `KEY_SHARE0` word 0 and logs its response and data (`OBS-KM-KEYSHARE-RD`). Same compare as the live store leg on the R handshake (`iso_slv_r_hs_probe_o`, `iso_slv_rresp_probe_o`).
 |CHK-KM-ISO-LOAD-<DEST> (x5)
 |With the engine held in reset, the same load terminates with SLVERR: one R handshake on the stage, SLVERR, the stage isolated at that handshake and on every clock of the leg, `IRQ_STATUS` AXI_SLVERR = 1 and AXI_DECERR = 0, `pre` = 0. The returned data word has no stated value and is logged (`OBS-KM-ISO-LOAD-DATA`).
 |`hw/sys/sep/doc/reset_controller.adoc:140-141`: new transactions on an isolated path complete with SLVERR.
@@ -1288,10 +1288,12 @@ OKAY-mode, fill, overflow SLVERR, overflow OKAY-mode, IRQ enable/gate/W1C,
 flush, write separator) walks in one invocation. A third salted stream draws
 the backpressure legs: the AW/W order of three extra inbound writes (the first
 three writes cover all three orders), each AW/W gap (1 to 4 clocks) and BREADY
-hold (8 to 24 clocks), the hold of the outstanding pair (16 to 32 clocks), the
-RREADY hold (8 to 24 clocks), the register-write order and gap, two different
-`SEP_CTRL` response-bit values and two different `SEP_IRQ_ENABLE` sticky-source
-values, and the data of the `SEP_READ_DATA` write and of the sub-word accesses.
+hold (32 + 8 to 24 clocks), the hold of the outstanding pair (32 + 16 to 32
+clocks), the RREADY hold (32 + 8 to 24 clocks), the register-write order and
+gap, two different `SEP_CTRL` response-bit values and two different
+`SEP_IRQ_ENABLE` sticky-source values, and the data of the `SEP_READ_DATA`
+write and of the sub-word accesses. Each hold counts from the start of the
+access, so its first 32 clocks cover the arrival of the response.
 
 *Objective*: the SEP-side KM mailbox as a REGISTER surface rather than a
 transport. `STATUS` depth and full/empty, the two SEP-reachable sticky error

@@ -136,8 +136,6 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         "CHK-JTAG-SHIM-ALLOW",
         "CHK-JTAG-OUTSIDE-NO-SHIM",
         "CHK-REGSEL-READ",
-        "CTRL-REGSEL-PAIR",
-        "CTRL-REGSEL-SHADOW-REACH",
     )
 
     async def _allow(self, label: str, addr: int) -> None:

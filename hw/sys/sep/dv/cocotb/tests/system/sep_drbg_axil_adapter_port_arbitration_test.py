@@ -877,20 +877,21 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
     async def _ds_monitor(self, kind: str, stalls: tuple) -> list:
         """READY mask and {ar.prot, aw.prot} of each cycle the forwarded request is valid.
 
-        The stall mask advances one entry per forwarded-request cycle, on the
-        falling edge after it, and is 0 once the list is spent.
+        Forwarded-request cycle ``k`` carries ``stalls[k]``, or 0 once the list
+        is spent: the mask is driven on the falling edge inside that cycle, so
+        it is the READY mask at the rising edge that ends it.
         """
         d = cocotb.top
         bit = DS_FWD_BIT[kind]
-        mask = stalls[0]
         reqs: list = []
         for _ in range(DS_MON_CYCLES):
             await RisingEdge(d.clk_i)
             await ReadOnly()
             if self.rd(d.tbadp_fwd_o) & bit:
+                k = len(reqs)
+                mask = stalls[k] if k < len(stalls) else 0
                 reqs.append((mask, self.rd(d.tbadp_fwd_prot_o)))
                 await FallingEdge(d.clk_i)
-                mask = stalls[len(reqs)] if len(reqs) < len(stalls) else 0
                 d.tbadp32_ready_stall_i.value = mask
             elif reqs:
                 return reqs

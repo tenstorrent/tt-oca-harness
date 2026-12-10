@@ -44,6 +44,11 @@
 //     compressed pair "c.li a0, 10; c.jr ra", so the call returns 10 from
 //     whichever word the fetch returns. s1 - s0 = x1 - x0, so the two fetches
 //     differ only by the base.
+//   UBASE-IFU-B1 n1= c1=
+//     The call at b1 runs under the trap handler. n1 counts the traps it took
+//     and c1 is the mcause of the last one (0 when n1 is 0); a trap returns
+//     from the call with r1 = 0xFA017ED0. The remapped fetch starts 7 bytes
+//     into an 8-byte word, and no text states the response to it.
 //   UBASE-DMA dir= base= x= phys= st= stc= w0= e0= w1= e1= w2= e2= w3= e3=
 //     With base b0 + 4 the secure DMA copies 16 bytes from the alias of phys to
 //     an SRAM buffer (dir=rd), and from phys to the alias of an SRAM buffer
@@ -127,8 +132,8 @@ typedef int (*fn_t)(void);
     })
 #define CSR_WRITE(n, v) __asm__ volatile("csrw " #n ", %0" ::"r"(v) : "memory")
 
-// Trap entry for the U-mode leg: save the caller-saved registers, call
-// trap_c, mret.
+// Trap entry for the U-mode leg and guarded_call: save the caller-saved
+// registers, call trap_c, mret.
 __asm__(".section .text.trap_entry,\"ax\",@progbits\n"
         ".balign 4\n"
         ".global trap_entry\n"
@@ -186,6 +191,26 @@ __asm__(".section .text.umode,\"ax\",@progbits\n"
         "ret\n"
         ".previous\n");
 void run_user(uint32_t addr, uint32_t marker);
+
+// guarded_call(fn) calls fn with a0 = 0xFA017ED0 and returns its a0. A trap
+// taken in fn returns from guarded_call through umode_return, with the a0 of
+// the trapped instruction.
+__asm__(".section .text.guarded_call,\"ax\",@progbits\n"
+        ".balign 4\n"
+        ".global guarded_call\n"
+        "guarded_call:\n"
+        "addi sp, sp, -16\n"
+        "sw ra, 0(sp)\n sw s2, 4(sp)\n sw s3, 8(sp)\n"
+        "la t0, g_user_sp\n"
+        "sw sp, 0(t0)\n"
+        "mv t1, a0\n"
+        "li a0, 0xFA017ED0\n"
+        "jalr t1\n"
+        "lw ra, 0(sp)\n lw s2, 4(sp)\n lw s3, 8(sp)\n"
+        "addi sp, sp, 16\n"
+        "ret\n"
+        ".previous\n");
+uint32_t guarded_call(fn_t fn);
 extern char umode_stub[];
 extern char umode_return[];
 
@@ -332,9 +357,14 @@ static void ubase_ifu_leg(void) {
     uint32_t brb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
     int r0 = ((fn_t)x0)();
+    uint32_t mtvec_saved = CSR_READ(mtvec);
+    CSR_WRITE(mtvec, (uint32_t)(uintptr_t)&trap_entry);
+    g_ntrap = 0u;
+    g_mcause = 0u;
     wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_U1);
-    int r1 = ((fn_t)x1)();
+    uint32_t r1 = guarded_call((fn_t)x1);
     wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
+    CSR_WRITE(mtvec, mtvec_saved);
     sep_mbx_puts("UBASE-IFU");
     put_field("bp", BASE_LOW_ONES);
     put_field("brb", brb);
@@ -345,7 +375,11 @@ static void ubase_ifu_leg(void) {
     put_field("b1", BASE_U1);
     put_field("x1", x1);
     put_field("s1", SLED1_PHYS);
-    put_field("r1", (uint32_t)r1);
+    put_field("r1", r1);
+    sep_mbx_putc('\n');
+    sep_mbx_puts("UBASE-IFU-B1");
+    put_field("n1", g_ntrap);
+    put_field("c1", g_mcause);
     sep_mbx_putc('\n');
 }
 

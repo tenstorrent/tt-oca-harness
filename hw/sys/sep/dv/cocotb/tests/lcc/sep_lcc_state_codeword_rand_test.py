@@ -87,7 +87,10 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     A leaf with another nibble runs the read part of leg C: under the
                     same inject, a JTAG read of a drawn shadow word and of
                     ``EFUSE_PROGRAM_CTRL`` answers SLVERR and a JTAG read of a drawn
-                    ``RMA_SIP_TOKEN_I`` word answers OKAY. Control: the epoch without
+                    ``RMA_SIP_TOKEN_I`` word answers OKAY with the seeded value the
+                    leaf wrote to it over the CPU-LSU port before the reads (``sw =
+                    rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``; the field has no
+                    reset value). Control: the epoch without
                     the inject shows the probe at 0; in PROD and RMA_SIP (nibbles 0001,
                     0010, 0011) its shadow and ``EFUSE_PROGRAM_CTRL`` reads answer
                     SLVERR and its token read OKAY
@@ -887,6 +890,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         k = rng.randrange(0, len(TOKEN_ARRAY_ADDR[CH_SIP]))
         shadow = SHADOW_BASE + 4 * word
         token = TOKEN_ARRAY_ADDR[CH_SIP][k]
+        token_value = rng.getrandbits(32)
         restricted = n in RESTRICTED_NIBBLES
         self.chk.info(
             "JTAG-SIGINT-READS",
@@ -894,7 +898,9 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             restricted=int(restricted),
             shadow_word=word,
             token_index=k,
+            token_value=f"0x{token_value:08x}",
         )
+        await self.fd.wr(token, token_value)
 
         # Control epoch, no inject.
         probe0 = bit(self, "jtag_filter_lc_sigint_err_probe_o")
@@ -936,16 +942,16 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             )
         self.chk.obs("LC-SIGINT-FILTER", lc_sigint_err=bit(self, "lcc_sigint_err_probe_o"))
         reads = (
-            ("shadow", shadow, RESP_SLVERR),
-            ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR),
-            ("token_word", token, OKAY),
+            ("shadow", shadow, RESP_SLVERR, None),
+            ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR, None),
+            ("token_word", token, OKAY, token_value),
         )
-        for tgt, addr, want in reads:
-            resp, _ = await self._jtag(write=False, addr=addr)
+        for tgt, addr, want, want_data in reads:
+            resp, data = await self._jtag(write=False, addr=addr)
             err = bit(self, "jtag_filter_lc_sigint_err_probe_o")
             self.chk.ok(
                 "JTAG-SIGINT",
-                ctl_ok and err == 1 and resp == want,
+                ctl_ok and err == 1 and resp == want and (want_data is None or data == want_data),
                 n=f"0x{n:x}",
                 filter_err=err,
                 tgt=tgt,
@@ -953,6 +959,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 exp="allow" if want == OKAY else "deny",
                 resp=resp,
                 addr=f"0x{addr:08x}",
+                data=f"0x{data:08x}",
             )
 
         close_graded_window(self.logger)

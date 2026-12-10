@@ -1578,8 +1578,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         # only a request: the order the DUT saw is taken from the s_axi monitor,
         # which records the first AWVALID and WVALID cycle after it is armed.
         # The background ESRC FIFO drain shares this master, so it is paused
-        # while the profile is armed; ESRC is already disabled, so the FIFO
-        # cannot overflow meanwhile.
+        # while the profile is armed. The FIFO keeps taking words while the
+        # drain is paused, so the pause spans only the write-order and
+        # queued-write legs, and the drain runs again before the inbound legs.
         drv = self.env.axi_agent.driver.axi.driver
         await self.stop_fifo_drain()
         for order, profile in (
@@ -1618,8 +1619,8 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 level_room,
             )
         await self._queued_writes(pool, drv, level_room)
-        await self._inbound_pool_legs(pool, level_room)
         self.start_fifo_drain()
+        await self._inbound_pool_legs(pool, level_room)
 
         # The stall threshold is not stated: poll STATUS until fill_stall reads 1, up
         # to the DV ceiling, and log the time to the flag.

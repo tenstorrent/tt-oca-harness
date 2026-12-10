@@ -19,13 +19,16 @@ The ROM is an access server: per inbound mailbox word it stores 0 to, or
 loads from, the KM bus address in the word and publishes the IRQ_STATUS AXI
 error bits read before and after the access, and the loaded word
 (``km_fw/km_rom_iso.S``). The host draws the destination order from the seed
-and, per destination (AES, KMAC, OTBN, HMAC, ABR key aperture), runs these legs
-on the same address:
+and, per destination (AES, KMAC, OTBN, HMAC, ABR key aperture), runs these legs.
+Every store goes to KEY_SHARE0 word 0 and every graded load to KEY_CTRL, which
+is sw = rw with reset 0 (``<dest>_wrapper_key.rdl``). No TT text states the
+response of a read of a write-only KEY_SHARE word, so the live leg also loads
+KEY_SHARE0 word 0 and logs its response and data (``OBS-KM-KEYSHARE-RD``):
 
   * CHK-KM-LOAD-LIVE-<DEST>   engine released: a load gets one R handshake on
                               the key isolate stage, OKAY, path not isolated,
-                              IRQ_STATUS error bits 0 and data 0 (KEY_SHARE0 is
-                              "Write-only; reads return 0", ``<dest>_wrapper_key.rdl``).
+                              IRQ_STATUS error bits 0 and data 0 (KEY_CTRL
+                              reset; no leg sets key_valid).
                               It is the control of CHK-KM-ISO-LOAD.
   * CHK-KM-ISO-LOAD-<DEST>    engine held in reset, key path isolated: a load
                               gets one R handshake with SLVERR while the stage
@@ -133,16 +136,18 @@ class KmDest:
     name: str
     rst_bit: int
     key_addr: int
+    load_addr: int
     stage: int
     gated_rst_port: str
     km_iso_port: str
 
 
-def _dest(name: str, rst_bit: int) -> KmDest:
+def _dest(name: str, rst_bit: int, ctrl: str = "") -> KmDest:
     return KmDest(
         name=name,
         rst_bit=rst_bit,
         key_addr=_KM_MAP[f"KEY_MANAGER_{name.upper()}_WRAPPER_KEY_BASE_ADDR"],
+        load_addr=_KM_MAP[f"KEY_MANAGER_{name.upper()}_WRAPPER_KEY_{ctrl}KEY_CTRL_BASE_ADDR"],
         stage=ISO_BENCH.index(f"km_{name}"),
         gated_rst_port=f"{name}_gated_rst_n_probe_o",
         km_iso_port=f"{name}_km_isolated_probe_o",
@@ -154,7 +159,7 @@ DESTS = (
     _dest("kmac", RST_KMAC),
     _dest("otbn", RST_OTBN),
     _dest("hmac", RST_HMAC),
-    _dest("abr", RST_ABR),
+    _dest("abr", RST_ABR, "MLDSA_SEED_"),
 )
 
 
@@ -325,9 +330,11 @@ class sep_km_isolate_termination_test(sep_base_test):
         raise AssertionError(f"{what}: tap did not read {want} within {_MAX_ISO_CYCLES} clocks")
 
     async def _store_leg(
-        self, dest: KmDest, tag: str, load: bool = False
+        self, dest: KmDest, tag: str, load: bool = False, addr: int | None = None
     ) -> tuple[int, int, list, int, int]:
-        """Release the ROM into one store to, or load from, the destination key aperture.
+        """Release the ROM into one store to KEY_SHARE0 or one load from KEY_CTRL.
+
+        ``addr`` overrides the address.
 
         Returns (pre bits, post bits, B events of a store or R events of a load
         on the stage, isolated-0 clocks on the stage, unknown-tap clocks) for
@@ -335,7 +342,9 @@ class sep_km_isolate_termination_test(sep_base_test):
         """
         self.leg_no = (self.leg_no + 1) & 0xFF
         _, n0, low0, xz0, r0 = self.tap.mark()
-        await self._post_mbox(f"{dest.name}_{tag}", dest.key_addr | int(load))
+        if addr is None:
+            addr = dest.load_addr if load else dest.key_addr
+        await self._post_mbox(f"{dest.name}_{tag}", addr | int(load))
         word = await self._await_word(self.leg_no, f"{dest.name} {tag}")
         _, n1, low1, xz1, r1 = self.tap.mark()
         src = self.tap.r_events[r0:r1] if load else self.tap.b_events[n0:n1]
@@ -376,7 +385,8 @@ class sep_km_isolate_termination_test(sep_base_test):
         self._grade(
             ok,
             f"{chk}-{dest.name.upper()}",
-            f"addr=0x{dest.key_addr:08x} stage={dest.stage} pre=0x{pre:02x} post=0x{post:02x} "
+            f"addr=0x{dest.key_addr if data is None else dest.load_addr:08x} stage={dest.stage} "
+            f"pre=0x{pre:02x} post=0x{post:02x} "
             f"(want 0x00, 0x00) {hs}={len(events)} (want 1) resp,iso={resp} "
             f"(want [('OKAY', 0)]) unknown_clocks={xz}"
             + ("" if data is None else f" data=0x{data:08x} (want 0x00000000)"),
@@ -402,7 +412,8 @@ class sep_km_isolate_termination_test(sep_base_test):
         self._grade(
             ok,
             f"{chk}-{dest.name.upper()}",
-            f"addr=0x{dest.key_addr:08x} stage={dest.stage} pre=0x{pre:02x} post=0x{post:02x} "
+            f"addr=0x{dest.load_addr if hs == 'r_hs' else dest.key_addr:08x} stage={dest.stage} "
+            f"pre=0x{pre:02x} post=0x{post:02x} "
             f"AXI_SLVERR={int(bool(post & AXI_SLVERR))} AXI_DECERR={int(bool(post & AXI_DECERR))} "
             f"(want post=0x{expect:02x}) {hs}={len(events)} (want 1) resp,iso={resp} "
             f"(want [('{_resp_name(want_resp)}', 1)]) isolated_low_clocks={low} (want 0) "
@@ -424,6 +435,21 @@ class sep_km_isolate_termination_test(sep_base_test):
         # The live load grades its data, so an unknown loaded word fails it.
         data = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
         self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, data=data)
+        pre, post, events, _, xz = await self._store_leg(
+            dest, "live_share_load", load=True, addr=dest.key_addr
+        )
+        self.logger.info(
+            "OBS-KM-KEYSHARE-RD dest=%s addr=0x%08x resp,iso=%s r_hs=%d pre=0x%02x post=0x%02x "
+            "unknown_clocks=%d data=0x%08x",
+            dest.name,
+            dest.key_addr,
+            [(_resp_name(r), i) for _, _, r, i in events],
+            len(events),
+            pre,
+            post,
+            xz,
+            self.load_data,
+        )
 
         # Park, then wait for the key path to report isolated before the store,
         # so a pass cannot come from a store that raced the coordinator.

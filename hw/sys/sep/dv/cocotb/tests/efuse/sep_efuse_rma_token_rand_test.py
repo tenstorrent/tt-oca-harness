@@ -707,8 +707,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         await self._write_token_words(ch, legal, name, offset)
         b_back = await self._go_then_cut(ch, offset, go)
+        # The cuts end the leaf and access only the eFuse token registers, so the
+        # re-sense does not wait out the SRAM zeroing, which the next cut restarts.
         try:
-            await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+            await self.resense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         except AssertionError as exc:
             sec = self.rd(cocotb.top.lcc_security_disable_probe_o, 0x1, allow_unknown=True)
             raise AssertionError(

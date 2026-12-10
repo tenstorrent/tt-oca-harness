@@ -5874,7 +5874,9 @@ module sep_uvm_top
         .IS_LITE    (1'b0),
         .ADDR_WIDTH (56),
         .DATA_WIDTH (64),
-        .ID_WIDTH   (6)
+        .ID_WIDTH   (6),
+        // Room for every write the inbound chain holds while BREADY is low.
+        .MAX_OUTSTANDING (32)
     ) u_m_axi_sva (                       // external SMN inbound master
         .aclk    (clk_i),
         .aresetn (rst_ni),

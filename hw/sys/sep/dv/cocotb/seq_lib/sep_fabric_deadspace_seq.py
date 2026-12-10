@@ -1024,7 +1024,10 @@ class SepDeadspace:
 # hold BREADY and RREADY low (IHI 0022 A3.2.1), issue narrow transfers (A3.4.1)
 # and present W before AW (A3.3). The CPU-LSU splice does none of the first and
 # third, so these accesses use m_axi only.
-CI_HELD_REQUESTS = 16
+# Requests issued together on a held response channel: more than the m_axi
+# path to the CSRNG, EDN and TRNG windows takes in while its responses are
+# held, so the request channel back-pressures.
+CI_HELD_REQUESTS = 48
 # Requests the fabric must accept while the response channel is held. The
 # CSRNG and EDN page converters and their miss responders track four
 # transactions (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv, MAX_TRANS).

@@ -124,10 +124,12 @@ subset of the 16 write-separator words: N armed words in [1, 15] at drawn
 positions, so every seed grades at least one armed and one unarmed word.
 A third salted stream selects the backpressure legs: the AW/W order of three
 extra FIFO writes (the first three cover all three orders), each AW/W gap
-(1..4 clocks) and BREADY hold (8..24), the pair hold (16..32), the RREADY
-hold (8..24), the register-write order and gap, the SEP_CTRL response bits
-and SEP_IRQ_ENABLE sticky-source bits written (two different values each),
-and the data of the SEP_READ_DATA write and the sub-word accesses.
+(1..4 clocks) and BREADY hold (32 + 8..24 clocks), the pair hold (32 +
+16..32), the RREADY hold (32 + 8..24), the register-write order and gap, the
+SEP_CTRL response bits and SEP_IRQ_ENABLE sticky-source bits written (two
+different values each), and the data of the SEP_READ_DATA write and the
+sub-word accesses. Each hold counts from the start of the call, so its first
+32 clocks cover the arrival of the response.
 
 Not covered:
   * Inbound entries 2 to 16 after an overrun. KM-INFIFO shows the head word
@@ -208,6 +210,10 @@ _WSEP_SALT = 0x5753_4550 << 32
 # The backpressure and sub-word legs draw from their own stream as well.
 _BP_SALT = 0x4250_4D42 << 32
 _BP_EXTRA = 3
+# A BREADY or RREADY hold counts from the start of the call, not from the
+# response, so every drawn hold adds these clocks for the m_axi response to
+# arrive. CTRL-MBX-BP-SHAPE fails a call whose response did not wait.
+_BP_ANSWER_CLKS = 32
 # SEP_CTRL response-mode bits and the SEP_IRQ_ENABLE bits of sticky sources
 # (overflow, underflow, flushed_by_km): a drawn 1..3 / 1..7 maps onto them,
 # so the register-block leg never enables a level source.
@@ -295,11 +301,12 @@ class SepKmMboxProtoCfg:
         bp = SepSeededRng(seed ^ _BP_SALT)
         cells = []
         for order in (*ORDERS, *(bp.choice(ORDERS) for _ in range(_BP_EXTRA))):
-            cells.append((order, bp.randrange(1, 5), bp.randrange(8, 25), bp.getrandbits(32)))
+            hold = _BP_ANSWER_CLKS + bp.randrange(8, 25)
+            cells.append((order, bp.randrange(1, 5), hold, bp.getrandbits(32)))
         self.bp_cells = tuple(cells)
         self.bp_pair = (bp.getrandbits(32), bp.getrandbits(32))
-        self.bp_b_hold = bp.randrange(16, 33)
-        self.bp_r_hold = bp.randrange(8, 25)
+        self.bp_b_hold = _BP_ANSWER_CLKS + bp.randrange(16, 33)
+        self.bp_r_hold = _BP_ANSWER_CLKS + bp.randrange(8, 25)
         self.bp_reg_order = bp.choice(("aw_first", "w_first"))
         self.bp_reg_depth = bp.randrange(1, 5)
         # The second value of each register differs from the first, so a write

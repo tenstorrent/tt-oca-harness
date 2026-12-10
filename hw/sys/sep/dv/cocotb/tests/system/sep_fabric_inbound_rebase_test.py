@@ -354,10 +354,12 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
 
     # ------------------------------------------------------------- registers
     async def _write_aperture(self, base: int, *, shaped: bool = False) -> None:
-        """Write the base, then read base and size back on their RDL field bits."""
+        """Write the base, then read base and size back on their RDL field bits.
+
+        Both registers have ``accesswidth = 64`` (``sep_cpu_ctrl.rdl``), so each
+        access is one 8-byte beat."""
         g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
-        await self._lsu_wr(g, base & 0xFFFF_FFFF, shaped=shaped)
-        await self._lsu_wr(g + 4, (base >> 32) & 0xFFFF_FFFF, shaped=shaped)
+        await self._lsu_wr(g, base, 8, shaped=shaped)
         self.ap_base = base
         await self._check_aperture(shaped=shaped)
 
@@ -398,12 +400,8 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
     async def _read_aperture(self, *, shaped: bool = False) -> tuple[int, int]:
         g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
         z = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
-        base = await self._lsu_rd(g, shaped=shaped) | (
-            await self._lsu_rd(g + 4, shaped=shaped) << 32
-        )
-        size = await self._lsu_rd(z, shaped=shaped) | (
-            await self._lsu_rd(z + 4, shaped=shaped) << 32
-        )
+        base = await self._lsu_rd(g, 8, shaped=shaped)
+        size = await self._lsu_rd(z, 8, shaped=shaped)
         return base, size
 
     async def _check_aperture(self, *, shaped: bool = False) -> None:

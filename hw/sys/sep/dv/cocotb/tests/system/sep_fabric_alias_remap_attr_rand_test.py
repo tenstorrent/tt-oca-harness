@@ -509,28 +509,30 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         )
         return seq.rdata
 
-    async def _lsu32(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
-        """One 32-bit LSU-shaped register access; it must answer OKAY."""
+    async def _lsu_reg(self, op: SepAxiOp, addr: int, data: int = 0, size: int = 2) -> int:
+        """One LSU-shaped register access of ``1 << size`` bytes; it must answer OKAY."""
         seq = SepAxiAccessSeq(
             f"alias_reg_{op.value}",
             op=op,
             addr=addr,
             wdata=data,
-            **lsu_kwargs(addr, 2, op is SepAxiOp.WRITE),
+            **lsu_kwargs(addr, size, op is SepAxiOp.WRITE),
         )
         await self.start_seq(seq)
         assert seq.resp_code == RESP_OKAY, (
             f"CHK-ALIAS-LOCAL-BASE FAIL: {op.value} 0x{addr:08x} resp={_rname(seq.resp_code)}"
         )
-        return seq.rdata & 0xFFFF_FFFF
+        return seq.rdata & ((1 << (8 << size)) - 1)
 
+    async def _lsu32(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
+        return await self._lsu_reg(op, addr, data)
+
+    # sep_cpu_ctrl.rdl: SEP_LOCAL_BASE_ADDR has accesswidth = 64.
     async def _local_base_wr(self, v: int) -> None:
-        await self._lsu32(SepAxiOp.WRITE, LOCAL_BASE_REG, v & 0xFFFF_FFFF)
-        await self._lsu32(SepAxiOp.WRITE, LOCAL_BASE_REG + 4, v >> 32)
+        await self._lsu_reg(SepAxiOp.WRITE, LOCAL_BASE_REG, v, size=3)
 
     async def _local_base_rd(self) -> int:
-        lo = await self._lsu32(SepAxiOp.READ, LOCAL_BASE_REG)
-        return lo | await self._lsu32(SepAxiOp.READ, LOCAL_BASE_REG + 4) << 32
+        return await self._lsu_reg(SepAxiOp.READ, LOCAL_BASE_REG, size=3)
 
     async def _local_base_leg(self, alias: _AliasRegion) -> None:
         """CHK-ALIAS-LOCAL-BASE: secure DMA copies through two unaligned local bases."""

@@ -60,7 +60,7 @@ outstanding to another target, so a second target would serialize the leg.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 import cocotb
@@ -1462,26 +1462,85 @@ class SepReadyPressure:
             addr, payload, **self._kw(bus, addr, axi_id, write=True)
         )
 
-    def _check(self, rec: str, what: str, res, axi_id: int, expect: int | None, mask: int) -> None:
-        """OKAY, the issued ID echoed on the response pins, and the read value."""
+    def _check(
+        self,
+        rec: str,
+        what: str,
+        res,
+        axi_id: int,
+        expect: int | None,
+        mask: int,
+        pin: tuple[int | None, int | None] | None = None,
+    ) -> None:
+        """OKAY, the issued ID echoed on the response pins, and the read value.
+
+        ``pin`` is the (ID, response code) of the pin beat ``_pin_ids`` matched
+        to a concurrent transaction; a serial transaction leaves it ``None``
+        and takes the VIP's own ID capture.
+        """
         got = None
         if expect is not None and not res.timed_out:
             got = int.from_bytes(res.data_bytes[:4], "little")
+        seen = res.observed_id if pin is None else pin[0]
         bad = (
             res.timed_out
             or res.resp != RESP_OKAY
-            or res.observed_id is None
-            or int(res.observed_id) != axi_id
+            or seen is None
+            or int(seen) != axi_id
+            or (pin is not None and pin[1] != res.resp)
             or (got is not None and (got & mask) != (expect & mask))
         )
         if bad:
             shown = "-" if got is None else f"0x{got:08x}"
             want = "" if expect is None else f" data 0x{expect & mask:08x} under 0x{mask:08x}"
+            pin_resp = "" if pin is None else f" pin_resp={pin[1]}"
             self._fail(
                 rec,
-                f"{what}: timed_out={res.timed_out} resp={res.resp} id={res.observed_id} "
+                f"{what}: timed_out={res.timed_out} resp={res.resp}{pin_resp} id={seen} "
                 f"data={shown}; expected OKAY id={axi_id}{want}",
             )
+
+    def _pin_ids(
+        self, rec: str, what: str, watch: _PinWatch, ch: str, issued: list[int]
+    ) -> list[tuple[int | None, int | None]]:
+        """The (ID, response code) of the completing pin beat each transaction owns.
+
+        The VIP's per-transaction ID capture takes the first completing beat
+        after the call, which belongs to that call only when transactions are
+        serial. For concurrent ones, the n-th transaction issued on an ID owns
+        the n-th completing beat that carries that ID (same-ID responses return
+        in issue order, IHI 0022 A6). That holds only if the pin saw exactly the
+        issued requests per ID, so a request count per ID that differs from the
+        issued count fails. A transaction with no completing beat gets
+        ``(None, None)``; a completing beat that no transaction owns fails.
+        """
+        req_ch = "ar" if ch == "r" else "aw"
+        reqs = dict(sorted(Counter(beat[1] for beat in getattr(watch, req_ch)).items()))
+        want = dict(sorted(Counter(issued).items()))
+        if reqs != want:
+            self._fail(
+                rec,
+                f"{what}: {req_ch.upper()} requests per ID {reqs} differ from the issued "
+                f"count per ID {want}",
+            )
+        beats = watch.r if ch == "r" else watch.b
+        queues: dict[int, list] = defaultdict(list)
+        for beat in beats:
+            if ch == "b" or beat[4] == 1:
+                queues[beat[1]].append(beat)
+        out: list[tuple[int | None, int | None]] = []
+        for axi_id in issued:
+            q = queues.get(axi_id)
+            beat = q.pop(0) if q else None
+            out.append((None, None) if beat is None else (beat[1], beat[2]))
+        stray = sorted((b[0], b[1]) for q in queues.values() for b in q)
+        if stray:
+            self._fail(
+                rec,
+                f"{what}: completing {ch.upper()} beat(s) (cycle, id) {stray} answer no "
+                "issued transaction",
+            )
+        return out
 
     async def _prime(self, bus: str, words, rec: str) -> None:
         for w in words:
@@ -1571,16 +1630,20 @@ class SepReadyPressure:
             [self._read(bus, w.addr, i) for w, i in zip(t.words, t.read_ids)],
         )
         rhold = self._grade_hold("HELD-RSP", f"{t.label} reads", watch, "r")
-        for w, i, res in zip(t.words, t.read_ids, results):
-            self._check("CHK-HELD-RSP", f"{t.label} held read {w.name}", res, i, w.prime, w.mask)
+        pins = self._pin_ids("CHK-HELD-RSP", f"{t.label} reads", watch, "r", list(t.read_ids))
+        for w, i, res, pin in zip(t.words, t.read_ids, results, pins):
+            self._check(
+                "CHK-HELD-RSP", f"{t.label} held read {w.name}", res, i, w.prime, w.mask, pin
+            )
         results, watch = await self._held(
             bus,
             AxiTimingProfile(b_ready_delay=HELD_CYCLES),
             [self._write(bus, w.addr, w.new, i) for w, i in zip(t.words, t.write_ids)],
         )
         bhold = self._grade_hold("HELD-RSP", f"{t.label} writes", watch, "b")
-        for w, i, res in zip(t.words, t.write_ids, results):
-            self._check("CHK-HELD-RSP", f"{t.label} held write {w.name}", res, i, None, w.mask)
+        pins = self._pin_ids("CHK-HELD-RSP", f"{t.label} writes", watch, "b", list(t.write_ids))
+        for w, i, res, pin in zip(t.words, t.write_ids, results, pins):
+            self._check("CHK-HELD-RSP", f"{t.label} held write {w.name}", res, i, None, w.mask, pin)
         for w in t.words:
             res = await self._read(bus, w.addr, 0)
             self._check("CHK-HELD-RSP", f"{t.label} readback {w.name}", res, 0, w.new, w.mask)
@@ -1645,10 +1708,14 @@ class SepReadyPressure:
             watch.stall["aw"],
             watch.stall["w"],
         )
-        for k, ((w, i, _v), res) in enumerate(zip(cfg.sys_writes, wres)):
-            self._check("CHK-SYSCSR-HELD-B", f"write #{k} {w.name}", res, i, None, w.mask)
-        for w, i, res in zip(cfg.sys_reads, cfg.sys_read_ids, rres):
-            self._check("CHK-SYSCSR-HELD-B", f"read {w.name}", res, i, w.prime, w.mask)
+        wpins = self._pin_ids(
+            "CHK-SYSCSR-HELD-B", "writes", watch, "b", [i for _w, i, _v in cfg.sys_writes]
+        )
+        rpins = self._pin_ids("CHK-SYSCSR-HELD-B", "reads", watch, "r", list(cfg.sys_read_ids))
+        for k, ((w, i, _v), res, pin) in enumerate(zip(cfg.sys_writes, wres, wpins)):
+            self._check("CHK-SYSCSR-HELD-B", f"write #{k} {w.name}", res, i, None, w.mask, pin)
+        for w, i, res, pin in zip(cfg.sys_reads, cfg.sys_read_ids, rres, rpins):
+            self._check("CHK-SYSCSR-HELD-B", f"read {w.name}", res, i, w.prime, w.mask, pin)
         landed = []
         for w in cfg.sys_words:
             if w.addr not in cfg.sys_final:
@@ -1676,6 +1743,7 @@ class SepReadyPressure:
         self._check("CHK-LSU-COLLIDE", "SW_RESET_N at entry", res, 0, cfg.rst.prime, cfg.rst.mask)
         await self._prime(bus, cfg.lsu_words, "LSU-COLLIDE")
         watch = _PinWatch(bus).start()
+        done = []
         try:
             for n, rnd in enumerate(cfg.lsu_rounds):
                 calls = [
@@ -1685,18 +1753,25 @@ class SepReadyPressure:
                     for op in rnd
                 ]
                 results = [await t for t in [cocotb.start_soon(c) for c in calls]]
-                for op, r in zip(rnd, results):
-                    self._check(
-                        "CHK-LSU-COLLIDE",
-                        f"round {n} tag {op.tag} {'write' if op.write else 'read'} {op.word.name}",
-                        r,
-                        op.tag,
-                        None if op.write else op.value,
-                        op.word.mask,
-                    )
+                done.extend((n, op, r) for op, r in zip(rnd, results))
             await watch.settle()
         finally:
             watch.stop()
+        pins = {}
+        for ch, write in (("b", True), ("r", False)):
+            idx = [k for k, (_n, op, _r) in enumerate(done) if op.write is write]
+            tags = [done[k][1].tag for k in idx]
+            pins.update(zip(idx, self._pin_ids("CHK-LSU-COLLIDE", ch, watch, ch, tags)))
+        for k, (n, op, r) in enumerate(done):
+            self._check(
+                "CHK-LSU-COLLIDE",
+                f"round {n} tag {op.tag} {'write' if op.write else 'read'} {op.word.name}",
+                r,
+                op.tag,
+                None if op.write else op.value,
+                op.word.mask,
+                pins[k],
+            )
         for w in (cfg.rst, *cfg.lsu_words):
             r = await self._read(bus, w.addr, 0)
             self._check(

@@ -884,7 +884,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             and all(golden[reg] != resets[reg] for reg, _, _ in cells),
             regs=len(cells) + len(hw),
         )
-        for (reg, _, v), r in zip(cells, rds, strict=True):
+        for (reg, _, v), r in zip(cells, rds[: len(cells)], strict=True):
             self.chk.ok(
                 "KMCSR-TB-WR",
                 r.known and r.value == golden[reg],

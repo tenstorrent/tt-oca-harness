@@ -119,8 +119,8 @@ accesses only it may issue: outstanding accesses with RREADY or BREADY held
 AW (A3.3). Seeded from a salted stream.
 
 CTRL-CI-HELD (stimulus reach): in the CSRNG and EDN miss pages (from the end of
-the Past Extent note span to the window end) and in the TRNG window, sixteen
-writes and then sixteen reads on rotating IDs are issued together while BREADY
+the Past Extent note span to the window end) and in the TRNG window, 48
+writes and then 48 reads on rotating IDs are issued together while BREADY
 or RREADY is held low; each write holds its W a drawn number of clocks behind
 its AW. At least four
 requests are accepted, at least one is not (the request channel is
