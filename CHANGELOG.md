@@ -47,7 +47,10 @@ minor release it updates.
 - `vendor/pulp-platform/riscv-dbg` vendors `tdr2axi` and the Debug Module
   sources it uses from `tenstorrent/tt-riscv-dbg` (#3918).
 - `jtag_ptap` and `jtag_intf_unit` gain a `scan_rst_ni` port, which the DTP
-  drives from its `scan_rst_ni` for the test-mode reset of the bridges (#3918).
+  drives from its own `scan_rst_ni`, unconnected before. `dtp`,
+  `jtag_intf_unit` and `jtag_ptap` keep `test_en_i`: while it is 1,
+  `scan_rst_ni` replaces the synchronized resets of the JTAG2AXI bridges
+  (#3918).
 - ROM init-file parameters name the `$readmemh` image a ROM holds from time 0:
   `BOOT_ROM_INIT_FILE` on `sep_wrapper` and `sep_ip_integration` for the SEP
   boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
@@ -119,6 +122,12 @@ minor release it updates.
   common_cells and common_verification packages carried as `patches/` are in
   the forks. register_interface leaves the dependency graph, and the flows no
   longer pass the Bender target `register_interface_l1`.
+- A single-beat 8-byte read with a non-modifiable ARCACHE (bit 1 clear) to a
+  32-bit unit behind a 64-to-32 data width converter answers SLVERR with read
+  data `0xBADCAB1EBADCAB1E`, where it answered OKAY. The converter makes the
+  read a 2-beat INCR burst, which the burst splitter in front of the AXI4-Lite
+  unit refuses for a non-modifiable transaction. Issue #4246 keeps open whether
+  this answer stays (#4123).
 - Vendored picorv32 pins tt-picorv32 `194e7084`, the fork's merge of the final
   upstream main. The vendored sources are unchanged (#4181).
 - SMC DMA control interface, on the iDMA v0.7.4 register frontend; register
@@ -130,11 +139,10 @@ minor release it updates.
   so read `STATUS_0[7:0]` for readiness before each launch. A sub-word write
   is merged and answered OKAY, where it was refused with an error, and
   unmapped words inside the block read 0 instead of `0xFFFFFFFF` (#4123).
-- CDC and RDC: the max-delay procedures, the generated DTP, SMC and SMU
-  max-delay lists and the waivers name the common_cells v2 hierarchy, and the
-  DTP SDC drops `test_en_i` (#4123). The SMC reset definitions add
-  `rst_fuse_smc_clk_no` (#4096). Integrator constraints and waivers that name
-  the v1 cell hierarchy need the same change.
+- CDC and RDC: the max-delay procedures, the generated SMC and SMU max-delay
+  lists and the waivers name the common_cells v2 hierarchy (#4123). The SMC
+  reset definitions add `rst_fuse_smc_clk_no` (#4096). Integrator constraints
+  and waivers that name the v1 cell hierarchy need the same change.
 - CDC and RDC sign-off constraints state only what the hardware guarantees, so
   the crossings they hid are analysed. They no longer declare static
   `dbg_disable_i` (`dtp.static_signals.tcl` is removed), the SMC boot-stall
@@ -189,6 +197,22 @@ minor release it updates.
   reports, is `8'h01`. This value identifies the PTAP instruction map with the
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00` (#3918).
+- JTAG2AXI bridge integration. The `dtp` Bender target depends on the vendored
+  `riscv-dbg` package. The DTP filelists drop `jtag2axi.sv` and
+  `jtag_jtag2axi_caps_reg.sv` and add `jtag_dmi2axi.sv`, `rstgen_bypass.sv`
+  and the `riscv-dbg` sources `dm_pkg.sv`, `dm_csrs.sv`, `dm_sba.sv`,
+  `dmi_tdr_bridge.sv` and `tdr2axi.sv`. Every CDC element of the DTP is in a
+  bridge, 16 in each, and `dtp_cdc_max_delay.tcl` and `smu_cdc_max_delay.tcl`
+  list them. The functional CDC and RDC scenario of the DTP sets `test_en_i`
+  and `scan_rst_ni` to 0 (#3918).
+- Requirements of the JTAG2AXI bridges on the integration. A reset on
+  `rst_n_i` also resets the AXI subordinates that the bridges access, so that
+  no transfer stays open on one side. TRST does not assert or deassert at the
+  rising TCK edge that leaves Update-DR of a DTMCS or DMI register: assert and
+  release TRST only while TCK is stopped. OpenOCD reaches a bridge at the DMI
+  level only, so its memory commands are not available; `riscv dmi_read` and
+  `riscv dmi_write` on the System Bus Access registers access memory. This
+  OpenOCD setup is validated in DTP simulation, not on hardware (#3918).
 - SMC and SEP register targets own whole 4 KiB pages, so an AXI burst reaches
   one target. An access past the last register of a target alone in its page
   answers `SLVERR` with read data 0, or `0xBADCAB1E` from the wrapper of a
@@ -209,8 +233,15 @@ minor release it updates.
   `0x1091_5800` to `0x1091_4000`. In the SEP eFuse page at `0x1093_0000`, the
   controller registers move from offset `0x400` to `0x000`, the security-token
   registers from `0x500` to `0x400` and the shadow registers from `0x000` to
-  `0x800`; the Key Manager OTP window at `0x1_1000` takes the same order. The
-  SMC core watchdogs are in `smc_cluster_wdt_wrap`, the SMC eFuse blocks in
+  `0x800`. The Key Manager OTP page takes the same order: the controller
+  registers move from `0x1_1400` to `0x1_1000`, the security-token registers
+  from `0x1_1500` to `0x1_1400` and the shadow registers from `0x1_1000` to
+  `0x1_1800`. Rebuild Key Manager firmware against the regenerated
+  `key_manager_addr.h`. The Key Manager forwards every offset of that page on
+  `efuse_req_o`, where it answered an offset outside the three register maps
+  itself with SLVERR and read data `0xBADCAB1E`, so the eFuse controller at
+  `OTP_EFUSE_REMAP_BASE` must decode the whole 4 KiB page. The SMC core
+  watchdogs are in `smc_cluster_wdt_wrap`, the SMC eFuse blocks in
   `smc_efuse_wrap`, and the SEP scratch banks, eFuse blocks and remap controls
   in `sep_scratch_wrap`, `sep_efuse_wrap` and `sep_remap_wrap`. Their addresses
   do not change, but the generated names carry the wrapper name, for example
@@ -219,7 +250,9 @@ minor release it updates.
   from the map that places it, and writes the windows, the responses of each
   generated block and the address widths to `hw/common/regs/gen/windows.json`.
   The crossbar rules take the windows from the generated packages
-  `smc_top_window_pkg` and `sep_top_window_pkg`, which the Bender sources list.
+  `smc_top_window_pkg` and `sep_top_window_pkg`, so a compile list of the SMC
+  needs `hw/sys/smc/regs/gen/sv/smc_window_pkg.sv` and one of the SEP
+  `hw/sys/sep/regs/gen/sv/sep_window_pkg.sv`; the Bender sources list them.
   Regeneration fails when a block placed directly in the SMC or SEP map does
   not start on a 4 KiB boundary, or when a window is not a power of two with a
   base that is a multiple of its size (#3971).
@@ -280,10 +313,9 @@ minor release it updates.
   `RV_DCCM_WR_READBACK`, which the snapshot leaves unset, a DCCM write
   read-back mismatch is reported on `sep_ras_o.dccm_ecc_ue` (#4191).
 - Vendored i3c-core pins tt-i3c-core `c8d06d4b`, which carries the five OCAH
-  patches as commits, so its `patches/` directory is empty, and takes upstream
-  `e38442b8` (#4292). Its I3C verification model, cocotbext-i3c, moves to
-  upstream main `60747c90`, with a patch that restores the T-bit parity check
-  that upstream disabled (#4271).
+  patches as commits and takes upstream `e38442b8`. Its `patches/` directory
+  keeps no patch of i3c-core itself, only those of the bundled caliptra-rtl and
+  cocotbext-i3c (#4292).
 - Documentation: the SEP releases its own reset once its fuse sensing completes
   and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
   releases it; the SEP ROM boot flow orders the canary check and the fuse lock
@@ -296,16 +328,16 @@ minor release it updates.
 
 ### Removed
 
-- `test_en_i` on `dtp`, `sep_ip_integration` and `smc_ip_integration`, and on
-  the blocks that only passed it to the test inputs of the vendored axi and
-  common_cells cells: `cross_trigger_network`, `jtag2axi`, `jtag_intf_unit`,
-  `jtag_ptap`, `gpio`, `gpio_shim`, `gpio_filter`, `i2c_wrap`,
-  `i3ccore_wrapper`, `pwm_wrap`, `uart_16550`, `uart_wrap`,
-  `uart_log_engine_wrap`, `axi_filter_wrap`, `axi_lite_mailbox_unit`, the iDMA
-  backend, frontend and request manager wrappers, `prim_axi_lite_err_slv`,
-  `prim_axil_access_gate` and `prim_axil_prot_filter`. The vendored cells no
-  longer have those inputs. Remove the connection wherever one of these is
-  instantiated; `smu`, `smc` and `sep` keep `test_en_i` (#4123).
+- `test_en_i` on `sep_ip_integration` and `smc_ip_integration`, and on the
+  blocks that only passed it to the test inputs of the vendored axi and
+  common_cells cells: `cross_trigger_network`, `gpio`, `gpio_shim`,
+  `gpio_filter`, `i2c_wrap`, `i3ccore_wrapper`, `pwm_wrap`, `uart_16550`,
+  `uart_wrap`, `uart_log_engine_wrap`, `axi_filter_wrap`,
+  `axi_lite_mailbox_unit`, the iDMA backend, frontend and request manager
+  wrappers, `prim_axi_lite_err_slv`, `prim_axil_access_gate` and
+  `prim_axil_prot_filter`. The vendored cells no longer have those inputs.
+  Remove the connection wherever one of these is instantiated; `smu`, `smc`
+  and `sep` keep `test_en_i` (#4123).
 - `hw/common/sync.sv` and its module `sync`. `hw/common/tc_sync.sv` provides
   `tc_sync`, the synchronizer the common_cells v2 CDC cells instantiate
   (#4123).
@@ -328,6 +360,17 @@ minor release it updates.
 - The generated register modules and packages of `i2c_wrap`, `uart_wrap`,
   `uart_log_engine_wrap` and `telemetry_receiver_wrap`, which no design
   instantiated (#3971).
+- The size and spacing parameters of the register wrappers:
+  `I2C_CTRL_REG_MAP_SIZE`, `I2C_0__REG_MAP_SIZE` and `I2C_INSTANCE_SPACING` of
+  `i2c_wrap`, `UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE`, `UART_REG_MAP_SIZE`,
+  `LOG_ENGINE_REG_MAP_SIZE` and `UART_LOG_ENGINE_CTRL_REG_MAP_SIZE` of
+  `uart_wrap`, `UART_REG_MAP_SIZE`, `LOG_ENGINE_REG_MAP_SIZE` and
+  `UART_LOG_ENGINE_CTRL_REG_MAP_SIZE` of `uart_log_engine_wrap`, and
+  `i2c_wrap_pkg::I2cInstanceSpacing` and
+  `uart_wrap_pkg::UartLogEngineWrapSpacing`. The wrappers size each window
+  from the address width of its register package. In `uart_wrap`,
+  `UART_LOG_ENGINE_WRAP_SPACING` is also the window of each instance and must
+  be a power of two (#3971).
 
 ### Fixed
 
@@ -412,6 +455,10 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   credits left (#4293).
 - The vendored I3C target ACKed every supported direct CCC sent to its static
   address before it had a dynamic address. It ACKs only SETDASA there (#4292).
+- A read of `pmpaddr16` to `pmpaddr63` or `pmpcfg4` to `pmpcfg15` on the SEP
+  VeeR EL2 core, which has 16 PMP entries, returned the value of one of entries
+  0 to 15. An access to these CSRs raises an illegal instruction exception
+  (#4191).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
