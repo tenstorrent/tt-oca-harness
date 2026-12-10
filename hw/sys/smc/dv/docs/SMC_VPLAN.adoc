@@ -494,7 +494,8 @@ module, DMA and zeroer gates have no canonical scenario
 |Function-level reset
 |`clk_rst.adoc` Function Level Reset and Isolation
 |`smc_flr_sanity_test`, `smc_flr_isolation_sources_test`, `smc_cool_reset_pin_flr_overlap_test`,
-`smc_isolate_pinen_cold_test`, `smc_flr_sequencer_single_pulse_test`
+`smc_isolate_pinen_cold_test`, `smc_isolate_pad_lsio_disable_idle_test`,
+`smc_flr_sequencer_single_pulse_test`
 |`smc_iso_fcov` (`c_flr_isolate_enabled`, `c_flr_isolate_disabled`); `smc_reset_fcov`
 (`c_reset_op_flr_pf_active`, `c_reset_op_cool_from_flr`)
 |`YES`: `smc_flr_sanity_test`
@@ -1329,6 +1330,7 @@ cold hold after GPIO wrap 0 had its output enabled, and `ss_reset_ctrl_o[5]` fol
 with the latency of the combinational `isolate_req_o` path and the JTAG override within one
 `clk_smc_i`.
 |`smc_isolate_pinen_cold_test` |2 |`ISOLATE_REQ_PINEN_REG` and the pin request hold across a cold pulse with the isolation pin high and the register clears across one with the pin low.
+|`smc_isolate_pad_lsio_disable_idle_test` |3 |The pin isolate request reads 0, the idle level, while `DATA_CTRL.lsio_disable` blocks the Isolate Request pad driven high, and follows the pad again once it is cleared.
 |`smc_flr_sequencer_single_pulse_test` |2 |The `BP_COOL_RESET_N_O` pad follows the FLR cool reset open-drain on every sample; `ISOLATE_REQ_VIS` follows the pin with no isolation request.
 |`smc_flr_hold_edge_requeue_test` |3, held out |FLR edges inside the pre-reset count and the hold must give one cool pulse of the single-request width; the hold edge restarts the count and a second pulse follows (#3601).
 |===
@@ -1903,6 +1905,7 @@ states.
 |`smc_uart_log_engine_reg_rw_test` |3 |Run UART/log-engine register write/readback/restore checks.
 |`smc_uart_loopback_test` |2 |AXI-program UART0 THR and capture the byte on pad12 TX.
 |`smc_uart_pad_mux_enable_test` |3 |UART0 THR frame on pad 12 with CTRL.UART_EN set, held at 0 with it cleared, and the frame again after it is set.
+|`smc_uart_pad_bus_idle_test` |3 |UART1 to UART3 pad select, driver and data bits with CTRL.UART_EN clear and set, the idle receive and CTS inputs with it clear, and pads 52 and 58 to 61 undriven at reset.
 |`smc_uart_sanity_test` |1 |UART pad-cross byte exchange on pairs 0→3 and 1→2.
 |`smc_uart_spi_log_engine_test` |1 |Run the UART/log-engine representative CSR precheck.
 |`smc_uart_fifo_control_depth_test` |3 |UART0 FIFO enable change, depth, trigger fields and read order.
@@ -20072,6 +20075,84 @@ with the pin low so the pin no longer asserts the request.
 *Scope limit*: The rises for the pin to reach `tb_skip_mem_repair_o` and for `tb_isolate_req_o[3]`
 to follow are measured and printed and not compared. The 128-cycle cold pulse is the bench's
 length, above the pin de-glitch filter; the chapter states no minimum.
+
+'''''
+
+[[sec-622-smc_isolate_pad_lsio_disable_idle_test]]
+===== 622 `smc_isolate_pad_lsio_disable_idle_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_isolate_pad_lsio_disable_idle_test`
+
+*BFM / Model*: SEP_IN AXI sequencer writing and reading `ISOLATE_REQ_PINEN_REG` (bit 3) and the
+`DATA_CTRL` of the Isolate Request pad (`lsio_disable`, `lsio_enable`); the pad driven through
+`tb_gpio_ext_drive_en` and `tb_gpio_ext_drive_value`; `tb_isolate_req_o` bit 3 read on `clk_smc_i`
+rises.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; group `all`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool VCS (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: The pin-based isolate request, once its pad is taken away by `DATA_CTRL.lsio_disable`,
+reads the idle level of the pad's LSIO input, 0, whatever the pad carries.
+
+*Test Coverage*:
+
+* `clk_rst.adoc` (Isolation Controls: pin-based isolation is the isolation pin gated by
+  `ISOLATE_REQ_PINEN_REG`): with bit 3 set, `tb_isolate_req_o[3]` reads 1 with the pad high and 0
+  with it low.
+* `hw/ip/gpio/doc/architecture.adoc` (Data and Direction Ownership: `lsio_disable` gates both forms
+  of LSIO selection; `DATA_CTRL.lsio_enable` reports the hardware request after the disable gate;
+  the LSIO return path carries `LSIO_PAD2CORE_IDLE` while no LSIO selection is active) and
+  `hw/sys/smc/doc/periphs.adoc` (Peripheral Parameter Settings: `LSIO_PAD2CORE_IDLE` is 0 on the
+  pads other than the UART RX and CTS, I2C and I3C pads): with `lsio_disable` written 1 and the pad
+  still driven high, `lsio_enable` reads 0 and `tb_isolate_req_o[3]` reads 0 within 128 rises and
+  on the 64 that follow; with `lsio_disable` cleared `lsio_enable` reads 1 and the request reads 1
+  again.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the fuse sense, drive the pad low and require `tb_isolate_req_o[3]` 0 on 64 rises. Read
+  the pad's `DATA_CTRL` (requiring `lsio_disable` 0) and `ISOLATE_REQ_PINEN_REG` as the restore
+  values; write `ISOLATE_REQ_PINEN_REG` bit 3 and read it back.
+. Drive the pad high; require the request 1 within 128 rises and on 64 more; read `DATA_CTRL`
+  requiring `lsio_enable` 1 and `lsio_disable` 0.
+. Error injection. Point: `DATA_CTRL.lsio_disable` of the Isolate Request pad. Kind: the pad
+  function blocked while it asserts its request. Expected response: `lsio_disable` reads 1 and
+  `lsio_enable` 0; the request reads 0 within 128 rises and on 64 more, with the bench still
+  driving the pad high; print `CHK-ISOLATE-PAD-LSIO-DISABLE-IDLE`.
+. Write the saved `DATA_CTRL` back, requiring `lsio_enable` 1 and `lsio_disable` 0; require the
+  request 1 within 128 rises and on 64 more; drive the pad low and require the request 0; print
+  `CHK-ISOLATE-PAD-LSIO-FOLLOWS`. Write the saved `ISOLATE_REQ_PINEN_REG`, read it back and release
+  the pad.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ISOLATE-PAD-LSIO-DISABLE-IDLE` |With `ISOLATE_REQ_PINEN_REG[3]` 1, the pad driven high and
+  the pad's `DATA_CTRL` read back with `lsio_disable` 1 and `lsio_enable` 0,
+  `tb_isolate_req_o[3]` reads 0 within 128 `clk_smc_i` rises and on each of the next 64; a request
+  that stays or returns to 1 fails
+|`CHK-ISOLATE-PAD-LSIO-FOLLOWS` |With `lsio_disable` 0 and `lsio_enable` read back 1, the request
+  reads 1 within 128 rises of the pad going high and holds 64 rises, before the block and again
+  after `lsio_disable` is cleared, and reads 0 within 128 rises of the pad going low
+|===
+
+*Pass Criteria*: both checkers hold after their compares and both legs complete. Enrolled in:
+`all`.
+
+*Scope limit*: Only subsystem bit 3 of the pin enable is used. The Boot Stall pad has no such
+leg: the warm register domain answers only after the stall has released, so `DATA_CTRL` cannot
+be written while the stall holds, and the stall does not assert again before the next primary
+reset (`smc_gpio_boot_stall_test`). Not in `hosted`: the leaf has no Verilator run yet.
 
 '''''
 
@@ -46974,6 +47055,131 @@ observed by this leaf.
 
 '''''
 
+[[sec-621-smc_uart_pad_bus_idle_test]]
+===== 621 `smc_uart_pad_bus_idle_test`
+
+*Phase*: 3
+
+*Area*: UART
+
+*Source Module*: `smc_uart_pad_bus_idle_test`
+
+*BFM / Model*: SEP_IN AXI sequencer writing and reading `CTRL.UART_EN` of wrappers 0 to 3, the
+`LCR`, `DLL`, `DLM`, `MCR`, `FCR`, `MSR` and `LSR` of UART1, UART2 and UART3, and
+`CLOCK_GATE_CONTROL` (`UART_CG_EN`); the bench pad buses `tb_lsio_interface_select`,
+`tb_core2pad_en_o` and `tb_core2pad_o` read on `clk_smc_i` rises; the RX and CTS pads of the three
+instances driven through `tb_gpio_ext_drive_en` and `tb_gpio_ext_drive_value`. No UART VIP is bound.
+
+*Run mode*: one testlist entry in `testlists/uart.toml`; group `all`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool VCS (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: The pads of UART1, UART2 and UART3 are released while `CTRL.UART_EN` of the instance
+is clear and carry the UART while it is set, each instance moves only its own four pads, and a
+UART without its pads sees the serial idle level on its receive and CTS inputs. Pads 52 and 58 to
+61 have no LSIO owner and no enabled driver at reset.
+
+*Test Coverage*:
+
+* `uart_log_engine_ctrl.rdl` `CTRL.UART_EN` (the LSIO request of the RX, TX, RTS and CTS pads of
+  the instance, reset 0) and `hw/ip/gpio/doc/architecture.adoc` (Data and Direction Ownership: a
+  hardware LSIO request outranks the register sources; with no owner the controller gives output
+  data 0 and TX disabled): with `UART_EN` clear and `MCR.RTS` set, `tb_lsio_interface_select` of
+  the four pads and `tb_core2pad_en_o` of the TX and RTS pads read 0 on 64 `clk_smc_i` cycles, and
+  again, with `MCR.RTS` clear, after `UART_EN` is cleared at the end of the instance
+  (`ocah_gpio_table`: `UART[n].RX`, `.TX`, `.RTS`, `.CTS` on pads 11 + 4n to 14 + 4n).
+* `uart_log_engine_ctrl.rdl` `CTRL.UART_EN` and `hw/sys/smc/doc/periphs.adoc` (Peripheral Parameter
+  Settings: `LSIO_PAD2CORE_IDLE` is 1 on the UART RX and CTS pads): with `UART_EN` clear `MSR.CTS`
+  reads 0 with the CTS pad low and with it high, and the RX pad held low for 40 bit times sets
+  neither `LSR.DR` nor `LSR.BI`.
+* With `UART_EN` set the four pads are LSIO selected, the TX pad driver is enabled and carries 1,
+  and the RTS pad driver is enabled and carries the inverted `MCR.RTS` (`uart_16550_main.rdl`
+  `MCR.RTS`): 0 with the bit set, 1 with it clear.
+* While one instance is selected, no pad of the three other instances (UART0 included) is LSIO
+  selected and none of their TX and RTS drivers is enabled, on 64 cycles.
+* `uart_16550_main.rdl` `LCR.SET_BREAK` ("forces the `tx_o` output to `0`"): the TX pad data reads
+  0 with the bit set and 1 again with it clear.
+* `uart_16550_main.rdl` `MSR.CTS`: with `UART_EN` set it reads 1 with the CTS pad low and 0 with
+  it high.
+* `uart_16550_main.rdl` `LSR.BI` (the receive input at 0 for an entire frame's time) and `LSR.DR`:
+  with `UART_EN` set the same low level on the RX pad sets both, the positive control of the idle
+  input compare.
+* `ocah_gpio_table` pads 52 (Thermal Emergency N), 58 (OCCP Interface) and 59 to 61 (PWM[0] to
+  PWM[2]); `hw/sys/smc/doc/periphs.adoc` (PWM Registers: `CTRL.PAD_EN` resets to 0 and a pad whose
+  bit is clear is ordinary software GPIO) and `hw/ip/gpio/doc/architecture.adoc` (no owner: TX
+  disabled): before any write the five pads read `tb_lsio_interface_select` 0 and
+  `tb_core2pad_en_o` 0 on 64 cycles.
+
+*Test Procedure*:
+
+[arabic]
+. Require `tb_lsio_interface_select` and `tb_core2pad_en_o` of pads 52 and 58 to 61 at 0 on 64
+  `clk_smc_i` cycles. Read `CLOCK_GATE_CONTROL` and clear `UART_CG_EN`; read `CTRL` of the four
+  wrappers as the restore values and write `UART_EN` 0 to each, read back; program UART1 to UART3
+  with divisor 1 and 8N1 through `LCR.DLAB`, `DLL` and `DLM`; stamp S1.
+. For instance n = 1, 2, 3, with `UART_EN` clear: drive the RX and CTS pads high, write `MCR.RTS`
+  1 and require the six pad bits (select of the four pads, driver of TX and RTS) at 0 on 64 cycles.
+  Drive the CTS pad low and, 64 cycles later, read `MSR` twice; drive it high and read again;
+  require `CTS` 0 both times. Reset the receive FIFO, require `LSR.DR` and `LSR.BI` 0, hold the RX
+  pad low for 40 bit times and read `LSR`, requiring `DR` and `BI` 0; drive the pad high and reset
+  the FIFO.
+. Error injection. Point: `CTRL.UART_EN` of instance n. Kind: the LSIO request raised. Expected
+  response: within 64 cycles the four pads are selected, the TX driver is on with data 1 and the
+  RTS driver is on with data 0; the pads of the other instances stay unselected with their TX and
+  RTS drivers off on 64 cycles. Write `MCR.RTS` 0 and require the RTS pad data 1. Write
+  `LCR.SET_BREAK` 1 and require the TX pad data 0, clear it and require 1. Drive the CTS pad low
+  and require `MSR.CTS` 1 within 64 reads, high and require 0. Reset the receive FIFO, hold the RX
+  pad low for 40 bit times and require `LSR.BI` and `LSR.DR` set; drive the pad high and reset the
+  FIFO.
+. Write `UART_EN` 0, read it back, require the six pad bits at 0 within 64 cycles and on the 64
+  that follow, release the RX and CTS pads; stamp U1, U2 or U3.
+. Write the saved `CTRL` values and `CLOCK_GATE_CONTROL`, wait two `clk_smc_i` cycles, stamp S9,
+  check the ordered fence and the observation counts and print the checker lines and `CHK-NONVAC`.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-GPIO-UNDRIVEN-DEFAULT-PADS` |Before any write, `tb_lsio_interface_select` and
+  `tb_core2pad_en_o` of pads 52, 58, 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
+  enabled driver fails
+|`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0, the select
+  bits of the four pads and the driver enables of the TX and RTS pads read 0 on all 64 cycles:
+  with `MCR.RTS` 1 before the instance is selected, and with `MCR.RTS` 0 after `UART_EN` is
+  cleared again
+|`CHK-UART-PADBUS-INPUT-IDLE` |For each instance with `UART_EN` 0, `MSR.CTS` reads 0 with the CTS
+  pad low and with it high, and `LSR.DR` and `LSR.BI` read 0 after the RX pad was low for 40 bit
+  times; an `MSR.CTS` of 1 or a set `DR` or `BI` fails
+|`CHK-UART-PADBUS-SELECTED` |For each instance with `UART_EN` read back 1 and `MCR.RTS` 1, within
+  64 cycles the four select bits read 1, the TX pad reads driver 1 and data 1 and the RTS pad
+  reads driver 1 and data 0
+|`CHK-UART-PADBUS-ISOLATED` |While one instance is selected, the 12 select bits of the pads of the
+  other three instances and the driver enables of their TX and RTS pads read 0 on all 64 cycles
+|`CHK-UART-PADBUS-RTS` |For each selected instance the RTS pad data reads 1 within 64 cycles of
+  `MCR.RTS` written 0, with the driver still enabled
+|`CHK-UART-PADBUS-TX` |For each selected instance the TX pad data reads 0 within 64 cycles of
+  `LCR.SET_BREAK` written 1 and 1 within 64 cycles of it written 0, with the driver enabled
+|`CHK-UART-PADBUS-CTS` |For each selected instance `MSR.CTS` reads 1 with the CTS pad low and 0
+  with it high within 64 reads each
+|`CHK-UART-PADBUS-RX` |For each selected instance `LSR.BI` and `LSR.DR` read 1 after the RX pad
+  was low for 40 bit times
+|`CHK-NONVAC` |Steps S1, U1, U2, U3 and S9 ran in order with strictly increasing simulation-time
+  stamps, and every checker line carries one observation per graded instance (two for
+  `CHK-UART-PADBUS-RELEASED`, one in all for `CHK-GPIO-UNDRIVEN-DEFAULT-PADS`)
+|===
+
+*Pass Criteria*: all checkers hold after their compares. Enrolled in: `all`.
+
+*Scope limit*: The pad buses are read at the bench observation points, before the pad cells; the
+TX path is graded at idle and under `LCR.SET_BREAK`, not with a frame (`smc_uart_sanity_test`
+carries bytes across the pads of the four instances). The idle level of the I2C and I3C inputs
+with their pads deselected is not observed. Not in `hosted`: the leaf has no Verilator run yet.
+
+'''''
+
 [[sec-530-smc_log_engine_region_size_test]]
 ===== 530 `smc_log_engine_region_size_test`
 
@@ -54302,6 +54508,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_isolate_pad_lsio_disable_idle_test`
+|<<smc-vplan-area-reset,RESET>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_flr_sequencer_single_pulse_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
@@ -55259,6 +55469,10 @@ entry's `*Randomization*` field.
 |RAND-NONE
 |none; directed, the cells are the stated reset values and access classes of the register description.
 |`smc_uart_pad_mux_enable_test`
+|<<smc-vplan-area-uart,UART>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_uart_pad_bus_idle_test`
 |<<smc-vplan-area-uart,UART>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
