@@ -94,8 +94,9 @@ def esrc_reset_skip() -> frozenset[str]:
 
 # Name suffixes excluded from reset and write. Each carries a reason. The
 # write-only ports and triggers (INTR_TEST, ALERT_TEST, TRIGGER, WRITE_DATA,
-# GENBITS, COMMAND, CMD_REQ) are not named: every one is `sw = w` in its RDL,
-# which the shared ``reset_reason`` refuses from the field contract.
+# COMMAND, CMD_REQ) and the CSRNG GENBITS output are not named: the first are
+# `sw = w` in their RDL, and GENBITS is `sw = r` with no declared reset, so the
+# shared ``reset_reason`` refuses every one from the field contract.
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     "STATUS": "hw-driven",
     "TXDATA": "FIFO",
@@ -406,6 +407,9 @@ def _suffix_reason(name: str) -> str | None:
     return None
 
 
+_NO_RESET_WORD = "no field with an RDL reset; the default is a placeholder"
+
+
 def reset_reason(info: RegInfo) -> str | None:
     """Why a reset read-compare on this register proves nothing, or None.
 
@@ -413,8 +417,10 @@ def reset_reason(info: RegInfo) -> str | None:
     the model instance the row was read from: a register software cannot read
     returns no storage; a read-only register with no declared reset is driven
     by hardware; a register whose every storage bit lacks a constant reset has
-    only placeholder zeros to compare against. A register with only some such
-    bits stays a row, and ``check_reset`` masks those bits out
+    only placeholder zeros to compare against. The shared arm judges the whole
+    register, so the same test runs again on the 32-bit word the row compares:
+    a wider register whose walked word holds only such bits is skipped too. A
+    word with only some such bits stays a row, and ``check_reset`` masks those bits out
     (``reset_compare_mask``). A hand-built row carries no instance and is plain
     storage as far as the RDL arms go.
 
@@ -424,6 +430,8 @@ def reset_reason(info: RegInfo) -> str | None:
         why = rdl_reset_reason(info.inst)
         if why is not None:
             return why
+    if info.unreset and (info.mask_all & ~info.unreset) == 0:
+        return _NO_RESET_WORD
     hit = _lookup(RESET_EXCLUDE, info.block, info.name) or _suffix_reason(info.name)
     if hit is not None:
         return hit
@@ -1018,6 +1026,35 @@ def _selftest() -> None:
     part_unreset = unreset_probe(0x3, 0xFF_FF03)
     assert reset_reason(all_unreset) == "no field with an RDL reset; the default is a placeholder"
     assert reset_reason(part_unreset) is None
+    # A 64-bit register whose low word, the one a row compares, has no reset
+    # field while its high word does: the shared arm keeps the register, and the
+    # word arm still skips the row.
+    wide = RegInst(
+        "HMAC",
+        "WIDE_PROBE",
+        "HMAC_WIDE_PROBE",
+        "P",
+        0,
+        0,
+        64,
+        None,
+        (
+            FieldSpec("LO", 0, 31, "rw", "r", "", "", False, False, None),
+            FieldSpec("HI", 32, 63, "rw", "r", "", "", False, False, 0x41),
+        ),
+    )
+    assert rdl_reset_reason(wide) is None
+    wide_row = RegInfo(
+        block="HMAC",
+        name="WIDE_PROBE",
+        addr=0,
+        reset=0,
+        mask=0xFFFF_FFFF,
+        mask_all=0xFFFF_FFFF,
+        unreset=0xFFFF_FFFF,
+        inst=wide,
+    )
+    assert reset_reason(wide_row) == _NO_RESET_WORD
     # A hand row the RDL arm already covers is reported; one it does not is kept.
     assert redundant_reset_rows(
         (probe("WDT_TIMER", "WDOG_COUNT", "w", 0, reset=0, mask=0, mask_all=0),)
