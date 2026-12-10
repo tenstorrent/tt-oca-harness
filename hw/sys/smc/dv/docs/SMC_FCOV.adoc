@@ -288,6 +288,25 @@ chain, and the cluster's outputs.
 |`c_internal_range_323_320`, `c_custom_action_output_driven` |Cluster interrupt range and the CLA custom-action output
 |===
 
+==== `smc_mutex_fcov`
+
+*Description*: the gap between two reads of the same `MUTEX[i]` at the cpu_ctrl
+register block (idle `clk_smc` cycles between the lock's two read strobes),
+crossed with how the two reads were issued. The lock and the register block's
+copy of it are two flops in series, so gaps 0 and 1 are where a lock fault
+shows. The ID of each read comes from the AR handshake at the cpu_ctrl
+converter's crossbar port, whose two top ID bits name the manager. A burst over
+a `MUTEX` word, a read strobe with no queued AR, or a queue overflow stops the
+points of that mutex for the rest of the run.
+
+[cols="3,4",options="header"]
+|===
+|Points |Records
+|`c_mutex_gap0_same_id`, `c_mutex_gap1_same_id`, `c_mutex_gap2_same_id`, `c_mutex_gap3to7_same_id`, `c_mutex_gap8_same_id` |Gap 0, 1, 2, 3 to 7, 8 or more; both reads with the same AXI ID
+|`c_mutex_gap0_diff_id`, `c_mutex_gap1_diff_id`, `c_mutex_gap2_diff_id`, `c_mutex_gap3to7_diff_id`, `c_mutex_gap8_diff_id` |The same gaps; different IDs from one manager
+|`c_mutex_gap0_two_mgr`, `c_mutex_gap1_two_mgr`, `c_mutex_gap2_two_mgr`, `c_mutex_gap3to7_two_mgr`, `c_mutex_gap8_two_mgr` |The same gaps; reads from two managers
+|===
+
 ==== `smc_int_fcov`
 
 *Description*: raw interrupt vector bits against the PLIC source each
