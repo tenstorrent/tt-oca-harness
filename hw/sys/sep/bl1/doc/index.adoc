@@ -313,9 +313,12 @@ Before the release SEP BL1 opens the SMC's path to SEP mailbox 0:
 . It programs SEP inbound-filter entry 15 over the inbound port as the SMC addresses it, the
   aperture base plus `0x00A0_0800` to `0x00A0_0FFF`: the filter checks the global address, before
   the SEP rebases offset _n_ of the aperture to SEP-local `0x1000_0000` + _n_. The entry allows
-  reads and writes of single beats from source ID 3 with the secure attribute. SEP BL1 writes the
-  range, then enables the entry, then locks it, then reads all of it back. An entry already locked
-  with exactly these settings is accepted.
+  reads and writes of single beats from source ID 3 with the non-secure attribute (`allow_ns`):
+  the SMC's direct path marks an access non-secure unless its address has bit 55 set, and the
+  aperture's does not. An entry matches one security state only, and a TEST_DEV part, whose SEP
+  debug enable bypasses the inbound filter, never checks it. SEP BL1 writes the range, then
+  enables the entry, then locks it, then reads all of it back. An entry already locked with
+  exactly these settings is accepted.
 
 A filter failure is `ERR_FILTER`, with the detail naming the sub-step: 1 locked with other
 settings, 2 readback, 3 aperture.

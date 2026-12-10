@@ -27,10 +27,13 @@ _Static_assert(SMU_BL1_FILTER_ENTRY == 15u, "the entry registers above are entry
 
 // FILTER_CONFIG bit 63, in the upper word.
 #define CONFIG_HI_LOCKED (1u << 31)
-// Read and write, single beats, from the SMC's source ID with the SMC's secure attribute
-// (AxPROT[1] = 0, so allow_ns clear). data_bus_width is read-only and reads its reset value.
+// Read and write, single beats, from the SMC's source ID. The SMC's direct path marks an access
+// non-secure unless its address has bit 55 set, and the aperture's does not, so the entry
+// admits non-secure beats; it matches one security state only. data_bus_width is read-only and
+// reads its reset value.
 #define CONFIG_LO_DISABLED \
     (FILTER_CTRL__FILTER_CONFIG__READ_ALLOWED_bm | FILTER_CTRL__FILTER_CONFIG__WRITE_ALLOWED_bm | \
+     FILTER_CTRL__FILTER_CONFIG__ALLOW_NS_bm | \
      (SMU_BL1_FILTER_SMC_SRC_ID << FILTER_CTRL__FILTER_CONFIG__SRC_ID_bp) | \
      (FILTER_CTRL__FILTER_CONFIG__DATA_BUS_WIDTH_reset \
       << FILTER_CTRL__FILTER_CONFIG__DATA_BUS_WIDTH_bp))
