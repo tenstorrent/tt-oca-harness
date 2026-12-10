@@ -52,10 +52,11 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 
 # (block, name) -> reason. name None = every register in the block.
 # kind is consulted by the cfg, not stored here: RESET_EXCLUDE vs WRITE_EXCLUDE.
-# The shared ``ocah_regwalk.reset_reason`` arms run first; these tables keep what
-# those arms do not decide. ``redundant_reset_rows`` names any row whose every
-# register the arms already refuse. Some rows left here restate a property the
-# model also carries (``onread`` fields, all-volatile status registers).
+# The shared ``ocah_regwalk.reset_reason`` arms run first; these tables hold what
+# those arms do not decide, and ``SepRegBitBashCfg`` raises on a row whose every
+# register the arms already refuse. Some rows name a property the model also
+# carries (``onread`` fields, all-volatile status registers) for which the shared
+# arms have no arm.
 RESET_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SEP_TOP", None): "top container, not a register block",
     ("PIC", None): "CPU-internal PIC, not on the CPU-LSU splice",
@@ -92,11 +93,7 @@ def esrc_reset_skip() -> frozenset[str]:
     return cached
 
 
-# Name suffixes excluded from reset and write. Each carries a reason. The
-# write-only ports and triggers (INTR_TEST, ALERT_TEST, TRIGGER, WRITE_DATA,
-# COMMAND, CMD_REQ) and the CSRNG GENBITS output are not named: the first are
-# `sw = w` in their RDL, and GENBITS is `sw = r` with no declared reset, so the
-# shared ``reset_reason`` refuses every one from the field contract.
+# Name suffixes excluded from reset and write. Each carries a reason.
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     "STATUS": "hw-driven",
     "TXDATA": "FIFO",
