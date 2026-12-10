@@ -46,6 +46,10 @@ generated `i2c.adoc` field text and from the stimulus:
   that arrives while the FIFO is full is dropped and raises `rx_overflow`. So, still
   with no pops, `INTR_STATE.RX_OVERFLOW` sets and `RXLVL` stays 64, and the read that
   first shows the flag comes when the EEPROM has acknowledged at least 64 read bytes.
+  That proves the flag is not credited before the 64 bytes that fill the FIFO; it cannot
+  tell a flag raised at FIFO-full from one raised at the first drop, because the first
+  STATUS read that shows RXFULL already sees 64 acknowledged bytes and the documents do
+  not order the 65th byte's ACK against its FIFO write.
   Only a byte that arrives while the FIFO is full is dropped, so the bytes popped after
   that are the EEPROM bytes in order with one run of at least one byte dropped from
   offset 64 and every byte after the run, through offset 255, kept; the EEPROM saw 255
