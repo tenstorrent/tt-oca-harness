@@ -3895,6 +3895,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),

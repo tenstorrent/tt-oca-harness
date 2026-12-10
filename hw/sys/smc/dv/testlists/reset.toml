@@ -361,6 +361,19 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 args = ["+smc_reset_sva_need_flr_fall", "+smc_reset_sva_need_cool_pad_low"]
 
+[[tests]]
+# Trigger edges that land inside the pre-reset count and inside the cool-reset
+# hold are ignored (reset_unit.rdl, ISOLATE_REQ_FLR_COUNTER_VALUE; clk_rst.adoc
+# "Timing and Recovery": not a queue of overlapping trigger edges): one cool
+# pulse of the single-request width, measured against an arm leg with one
+# request.
+name = "smc_flr_hold_edge_requeue_test"
+module = "smc_flr_hold_edge_requeue_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
 [[groups]]
 name = "reset"
 tests = [
@@ -391,6 +404,7 @@ tests = [
     "smc_reset_timing_bounds_test",
     "smc_isolate_pinen_cold_test",
     "smc_flr_sequencer_single_pulse_test",
+    "smc_flr_hold_edge_requeue_test",
     "smc_scan_rst_test_mode_test",
 ]
 
