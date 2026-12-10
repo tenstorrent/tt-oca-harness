@@ -363,6 +363,18 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
+# Acknowledges left high through an isolation sequence, its cool reset and the
+# recovery, and low when the next sequence runs, do not shorten that sequence:
+# it runs the full ISOLATE_REQ_FLR_COUNTER_VALUE and captures 0. Raised again
+# inside the wait, or left high into the next trigger, they end it early.
+name = "smc_isolate_ack_carry_over_test"
+module = "smc_isolate_ack_carry_over_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
 # The pin request with DATA_CTRL.lsio_disable set on the Isolate Request pad:
 # the function reads the idle level of its LSIO input, 0, with the pad high.
 name = "smc_isolate_pad_lsio_disable_idle_test"
@@ -429,6 +441,7 @@ tests = [
     "smc_isolate_pinen_cold_test",
     "smc_isolate_ack_exit_test",
     "smc_cool_reset_cause_record_test",
+    "smc_isolate_ack_carry_over_test",
     "smc_flr_sequencer_single_pulse_test",
     "smc_flr_hold_edge_requeue_test",
     "smc_scan_rst_test_mode_test",
