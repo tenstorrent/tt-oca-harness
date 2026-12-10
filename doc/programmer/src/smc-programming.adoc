@@ -2698,3 +2698,18 @@ synchronisation, controller state steps and output register. To meet the bus's
 `t_BUF` on queued transfers, program `TSU_STA` so that this sum is at least the
 required bus free time. The longer `TSU_STA` also lengthens every repeated
 START setup time.
+
+[IMPORTANT]
+====
+A controller read longer than the RX FIFO does not need to be split. While the
+RX FIFO is full, the controller holds SCL low before the ACK or NACK of the
+next read byte until software reads `RDATA`, so no byte is lost (see
+`CTRL.RX_FULL_DROP_EN`). The hold has no time limit of its own. An SMBus or
+PMBus target may reset its interface when SCL stays low longer than its
+tTIMEOUT, 25 ms at the least, and a target that resets mid-read is then read as
+all ones with no error reported. On a bus with such targets, either enable
+`TIMEOUT_CTRL` in bus mode with a `VAL` shorter than 25 ms of the I2C clock, so
+the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
+the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
+is dropped with `INTR_STATE.RX_OVERFLOW` instead.
+====
