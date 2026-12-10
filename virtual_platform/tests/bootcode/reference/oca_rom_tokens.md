@@ -48,8 +48,11 @@ Global rules:
 | `PUBK_AUTHORIZED` `PUBK_UNAUTHORIZED` | `plat_is_key_authorized` | `PUBK_AUTHORIZED` prints before `RSA_EXEC`; `PUBK_UNAUTHORIZED` with `0x00030023` |
 | `PUBK_SLOT_RESERVED` `PUBK_SLOT_PQC_UNSUPPORTED` `PUBK_SLOT_UNPROVISIONED` | `plat_is_key_authorized` | |
 | `PUBK_SEL_AMBIGUOUS` `PUBK_SEL_EMPTY` `PUBK_OTP_EMPTY` | `plat_is_key_authorized` | |
+| `PUBK_OTP_LOCKED` | `plat_is_key_authorized` | The OTP anchor bank is read-locked; reports `CALLBACK_UNAVAILABLE` |
 | `PUBK_HASH_TIMEOUT` | `plat_is_key_authorized` | |
 | `PUBK_REVOKE=` | `plat_get_root_key_revocation` | Printed after `PUBK_AUTHORIZED` |
+| `PUBK_REVOKE_LOCKED` | `plat_get_root_key_revocation` | `CHIPLET_PUBK_REVOKE` is read-locked; reports `CALLBACK_UNAVAILABLE` |
+| `REQUIRED_ALGS_ROOT=` | `plat_get_signature_cohort_enforce` | The ROOT cohort the device requires, under secure boot only |
 | `FUSE_VER=` | `plat_get_security_version` | The raw low 32 bits, printed after revocation |
 | `RSA_EXEC` `RSA_EXEC_FAIL` `RSA_CMP1` `RSA_CMP2` | `rsa_3072_verify` | |
 | `RSA_PKCS1_FAIL` `RSA_INOUT_UNCHANGED` `RSA_VERIFY_OK` | `rsa_3072_verify` | A failed verify reports `0x0003000e` |

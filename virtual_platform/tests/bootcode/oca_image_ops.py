@@ -77,6 +77,7 @@ OPS: Mapping[str, OpSpec] = {
     "set_manifest_version": _op(_MM, "set_manifest_version", "major", "minor", resign=True),
     "set_manifest_length": _op(_MM, "set_manifest_length", "value", resign=True),
     "set_signature_type": _op(_MM, "set_signature_type", "value", resign=True),
+    "set_manifest_hash_type": _op(_MM, "set_manifest_hash_type", "value", resign=True),
     # set_identity reseals the whole slot itself, payload seals included.
     "set_identity": _op(
         _MM, "set_identity", "kind", "value", "mask", hex_args=("value",), reseals_payload=True

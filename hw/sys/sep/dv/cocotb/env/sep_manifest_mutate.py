@@ -36,13 +36,10 @@ rather than by mutation. Mutation here is for values that must be refused.
 LAYOUT COMES FROM THE PACKER, NOT FROM HERE. Offsets are loaded from the
 tt-oca-manifest submodule's ``src/oca/constants.py`` and the manifest_hash field
 is built by its ``manifest.compute_manifest_hash``, so the packer stays the one
-authority for both the offsets and the field's shape. The three modules are
-loaded by path under a bare ``oca`` package rather than imported normally,
-because the real ``__init__`` reaches ``entry`` -> ``encryption`` ->
-``cryptography``, which the DV virtualenv does not have; ``constants``,
-``validators`` and ``manifest`` themselves need only the stdlib. A failure to
-load is raised, never defaulted: a literal fallback would drift silently the
-first time the format moved.
+authority for both the offsets and the field's shape. They are imported from
+``tt_boot_manifest``, the editable install of this checkout's submodule. A
+failure to import is raised, never defaulted: a literal fallback would drift
+silently the first time the format moved.
 
 Run ``python3 sep_manifest_mutate.py`` to check the layout assumptions against every
 packed image in ``bootrom/prod/build``.
@@ -51,57 +48,15 @@ packed image in ``bootrom/prod/build``.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import sys
-import types
 from pathlib import Path
+
+from tt_boot_manifest.oca import constants as K
+from tt_boot_manifest.oca import manifest as MF
 
 _SEP_ROOT = Path(__file__).resolve().parents[3]
 _OCA_SRC = _SEP_ROOT / "bootrom" / "prod" / "tools" / "tt-oca-manifest" / "src" / "oca"
 
-# constants must precede validators, which manifest imports.
-# Dependency order: constants, then validators, then toc, which payload
-# imports, then manifest.
-_OCA_MODULES = ("constants", "validators", "toc", "payload", "manifest")
-
-
-def _load_oca():
-    """Load the packer's stdlib-only modules under a bare ``oca`` package.
-
-    The real ``oca/__init__.py`` imports ``entry``, which reaches ``encryption``
-    and therefore ``cryptography`` -- absent from the DV virtualenv. Registering
-    an empty package under the same name lets the submodules' relative imports
-    resolve without it. The name has to be ``oca`` for those imports to work, and
-    nothing else provides it, but an already-imported real package is reused
-    rather than shadowed.
-    """
-    missing = [n for n in _OCA_MODULES if not (_OCA_SRC / f"{n}.py").is_file()]
-    if missing:
-        raise ImportError(
-            f"{_OCA_SRC} is missing {', '.join(missing)}. The packer is the "
-            f"authority for OCA manifest layout, and hardcoding it here would "
-            f"drift the first time the format moved. Check out the "
-            f"tt-oca-manifest submodule under bootrom/prod/tools/."
-        )
-    if "oca" not in sys.modules:
-        pkg = types.ModuleType("oca")
-        pkg.__path__ = [str(_OCA_SRC)]
-        sys.modules["oca"] = pkg
-    loaded = {}
-    for name in _OCA_MODULES:
-        full = f"oca.{name}"
-        if full in sys.modules:
-            loaded[name] = sys.modules[full]
-            continue
-        spec = importlib.util.spec_from_file_location(full, _OCA_SRC / f"{name}.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[full] = module
-        spec.loader.exec_module(module)
-        loaded[name] = module
-    return loaded["constants"], loaded["manifest"], loaded["payload"]
-
-
-K, MF, PF = _load_oca()
 
 BUILD_DIR = _SEP_ROOT / "bootrom" / "prod" / "build"
 
@@ -151,6 +106,7 @@ def require_classic(buf: bytes, slot: str):
 OFF_MANIFEST_HASH = K.OFF_MANIFEST_HASH
 OFF_SIGNATURE = K.OFF_SIGNATURE_CLASSIC
 OFF_SIGNATURE_TYPE = K.OFF_SIGNATURE_TYPE_CLASSIC
+OFF_MANIFEST_HASH_TYPE = K.OFF_MANIFEST_HASH_TYPE
 OFF_SIGNATURE_SIZE = K.OFF_SIGNATURE_SIZE_CLASSIC
 
 # A digest field is HASH_FIELD_SIZE wide with the SHA-256 in the low DIGEST_LEN
@@ -632,6 +588,27 @@ def set_signature_type(buf: bytearray, slot: str, value: int) -> int:
     return value
 
 
+def manifest_hash_type(buf: bytes, slot: str) -> int:
+    """``manifest_hash_type``: the algorithm ``manifest_hash`` is computed with; 1 = SHA2-256."""
+    require_classic(buf, slot)
+    return buf[slot_base(slot) + OFF_MANIFEST_HASH_TYPE]
+
+
+def set_manifest_hash_type(buf: bytearray, slot: str, value: int) -> int:
+    """Write ``manifest_hash_type``. Returns the value written.
+
+    Inside the signed region, so this rehashes, with SHA-256 whatever the value
+    declares. The validator refuses a type other than SHA2-256 before hashing, so
+    the stored digest is never compared for one.
+    """
+    require_classic(buf, slot)
+    if not 0 <= value <= 0xFF:
+        raise ValueError(f"manifest_hash_type is one byte, got {value}")
+    buf[slot_base(slot) + OFF_MANIFEST_HASH_TYPE] = value
+    rehash(buf, slot)
+    return value
+
+
 def security_version(buf: bytes, slot: str) -> int:
     """``manifest_security_version`` as a 128-bit integer.
 
@@ -1041,6 +1018,7 @@ OFF_PUBLIC_KEY_ENCODING = K.OFF_PUBLIC_KEY_ENCODING_CLASSIC
 SIG_TYPE_RSA_3072 = K.OcaClassicSignatureType.RSA_3072_PKCS1V15_SHA256.value
 SIG_TYPE_ECDSA_P256 = K.OcaClassicSignatureType.ECDSA_P256_SHA256.value
 SIG_TYPE_NO_SIGNATURE = 0
+HASH_TYPE_SHA2_256 = K.OcaClassicHashType.SHA2_256.value
 ENCODING_RAW = K.OcaClassicSignatureEncoding.RAW_BYTES.value
 
 _BOOTROM_PROD = _SEP_ROOT / "bootrom" / "prod"
@@ -1385,7 +1363,7 @@ def _selftest() -> int:
     if not images:
         print(f"no packed images in {BUILD_DIR}; run `make oca-images` first")
         return 1
-    print(f"layout from {_OCA_SRC} ({', '.join(_OCA_MODULES)})")
+    print(f"layout from {K.__file__}")
     print(f"  magic={MANIFEST_MAGIC!r} body={BODY_SIZE} signed=[0,{SIGNED_REGION_END})")
     print(f"  hash@{OFF_MANIFEST_HASH} sig@{OFF_SIGNATURE}\n")
     bad = classic = pqc = 0

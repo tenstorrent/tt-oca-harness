@@ -172,7 +172,10 @@ def efuse_fixed(bitmap: int) -> Dict[str, int]:
       * ``CHIPLET_PUBK_REVOKE`` is the stimulus;
       * ``BL1_VERSION`` 0 keeps the rollback check, which runs before key selection,
         from rejecting a slot first;
-      * ``SBOOT_DIS`` 0 keeps the crypto chain from being skipped.
+      * ``SBOOT_DIS`` 0 keeps the crypto chain from being skipped;
+      * ``REQUIRED_ALGS`` 0 demands no signature group: under secure boot the ROM reads
+        its ROOT bits, so a random value would halt the boot on a reserved bit or refuse
+        the classical image for want of a PQC signature, before key selection.
 
     The caller pins lifecycle PROD through ``lc_raw``. Every other word stays random,
     the fused key digests and ``STATUS_RPT`` included: the ROM reads them only on
@@ -185,6 +188,7 @@ def efuse_fixed(bitmap: int) -> Dict[str, int]:
         "CHIPLET_PUBK_REVOKE": bitmap,
         "BL1_VERSION": 0,
         "SBOOT_DIS": 0,
+        "REQUIRED_ALGS": 0,
     }
 
 

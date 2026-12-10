@@ -69,6 +69,9 @@
 // exactly the width get_identity_bytes must fill.
 #define OCA_IDENTITY_BYTES 32u
 
+// The ROOT cohort bits this ROM implements: classical (bit 0) and PQC (bit 1).
+#define OCA_COHORT_KNOWN_BITS 0x3u
+
 // Read a little-endian byte image out of a 32-bit-word eFuse shadow bank:
 // word[0] holds bits[31:0], and byte 0 is that word's LSB.
 static void fuse_read_bytes(uint32_t base, uint8_t *out, uint32_t len) {
@@ -79,6 +82,14 @@ static void fuse_read_bytes(uint32_t base, uint8_t *out, uint32_t len) {
         out[i + 2u] = (uint8_t)(val >> 16);
         out[i + 3u] = (uint8_t)(val >> 24);
     }
+}
+
+// LOCKS is 64 bits over two words; bit is a SEP_EFUSE_MAP__LOCKS__*_bp position.
+// A read-locked field reads as a sentinel, not its value.
+static bool fuse_read_locked(uint32_t bit) {
+    const uint32_t word =
+        mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR + 4u * (bit / 32u));
+    return ((word >> (bit % 32u)) & 1u) != 0u;
 }
 
 static uint32_t be32_load(const uint8_t *p) {
@@ -332,21 +343,26 @@ static uint32_t oca_flags_low32(const uint8_t *f) {
     return (uint32_t)f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16) | ((uint32_t)f[3] << 24);
 }
 
-// Resolve a classical OTP key slot to its digest bank. Returns false for a slot
-// that is not a classical OTP anchor (PQC, or out of the defined range).
-static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr) {
+// Resolve a classical OTP key slot to its digest bank and that bank's LOCKS read
+// lock. Returns false for a slot that is not a classical OTP anchor (PQC, or out
+// of the defined range).
+static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr, uint32_t *out_lock) {
     switch (slot) {
     case 16u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH0_READ_LOCK_bp;
         return true;
     case 17u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bp;
         return true;
     case 20u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_HASH0_READ_LOCK_bp;
         return true;
     case 22u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SYS_PUBK_HASH_READ_LOCK_bp;
         return true;
     // SIP_PUBK_HASH1 is a real bank in the RDL (@0x260) but the VP eFuse model
     // has no register there yet, so a run selecting slot 24 reads reserved space
@@ -354,6 +370,7 @@ static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr) {
     // not exercisable on sep-vp until the model is re-synced.
     case 24u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_HASH1_READ_LOCK_bp;
         return true;
     default:
         return false;
@@ -457,11 +474,18 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
         return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     } else {
         uint32_t addr;
-        if (!otp_key_digest_addr((uint32_t)slot, &addr)) {
+        uint32_t lock;
+        if (!otp_key_digest_addr((uint32_t)slot, &addr, &lock)) {
             // A defined-but-PQC OTP slot (18, 19, 21, 23, 25), for the same
             // reason as above.
             simputs("PUBK_SLOT_PQC_UNSUPPORTED\n");
             return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
+        }
+        // A read-locked bank reads as a sentinel, not the anchor: the device
+        // cannot say whether it trusts this key.
+        if (fuse_read_locked(lock)) {
+            simputs("PUBK_OTP_LOCKED\n");
+            return OCA_FAIL_CALLBACK_UNAVAILABLE;
         }
         fuse_read_bytes(addr, anchor, 32u);
         // An erased OTP bank is all zeroes and must not be an anchor anything
@@ -632,20 +656,74 @@ static oca_result_t plat_get_root_key_revocation(oca_key_algorithm_t algo, uint8
     if (out == NULL) {
         return OCA_FAIL_INVALID_ARG;
     }
+    (void)algo;
     for (uint32_t i = 0; i < 16u; ++i) {
         out[i] = 0u;
     }
-    if (algo != OCA_KEY_ALGO_CLASSIC) {
-        // No PQC revocation fuses are provisioned. An all-zero bitmap revokes
-        // nothing, which is the right answer for a device that cannot revoke a
-        // class of key it also cannot verify.
-        return OCA_OK;
+    // A read-locked word reads as a sentinel; the validator refuses the manifest
+    // rather than checking revocation against it.
+    if (fuse_read_locked(SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_READ_LOCK_bp)) {
+        simputs("PUBK_REVOKE_LOCKED\n");
+        return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
     // CHIPLET_PUBK_REVOKE is a single 32-bit bank (next base is 4 bytes on), so
     // only the low 32 of the 128 revocation bits are backed by fuses here. The
-    // rest stay zero.
+    // rest stay zero. Its bits are key slots, and the slot ranges of the two
+    // families do not overlap, so both read the whole word.
     fuse_read_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_BASE_ADDR, out, 4u);
     simputshex32("PUBK_REVOKE=", oca_flags_low32(out));
+    return OCA_OK;
+}
+
+// -- signature posture ------------------------------------------------------
+//
+// Called only when secure boot is in force, where the validator refuses every
+// manifest without them.
+
+// One nibble per signed entity, ROOT key in b[3:0]: bit 0 classical, bit 1 PQC.
+// Only the ROOT nibble comes from the device, as REQUIRED_ALGS.chiplet_algs[1:0];
+// the other entities' fields and REQUIRED_SIGNERS describe signers this ROM does
+// not verify. A fuse it cannot read or does not understand leaves the device's
+// required cohort unknown, which no other slot can resolve, so it halts.
+static oca_result_t plat_get_signature_cohort_enforce(uint8_t out[8]) {
+    if (out == NULL) {
+        return OCA_FAIL_INVALID_ARG;
+    }
+    const bool locked = fuse_read_locked(SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp);
+    if (locked) {
+        rom_posture_halt(SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp);
+    }
+    if (harden_u32((uint32_t)locked) != 0u) {
+        return OCA_FAIL_CALLBACK_UNAVAILABLE;
+    }
+
+    const uint32_t algs =
+        (mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR) &
+         SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bm) >>
+        SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bp;
+    if ((algs & ~OCA_COHORT_KNOWN_BITS) != 0u) {
+        rom_posture_halt(algs);
+    }
+    if ((harden_u32(algs) & ~OCA_COHORT_KNOWN_BITS) != 0u) {
+        return OCA_FAIL_CALLBACK_UNAVAILABLE;
+    }
+
+    out[0] = (uint8_t)algs;
+    for (uint32_t i = 1u; i < 8u; ++i) {
+        out[i] = 0u;
+    }
+    simputshex32("REQUIRED_ALGS_ROOT=", algs);
+    return OCA_OK;
+}
+
+// No fuse records revoked signature classes, so nothing is revoked.
+static oca_result_t plat_get_signature_class_revoke(uint8_t out[8]) {
+    if (out == NULL) {
+        return OCA_FAIL_INVALID_ARG;
+    }
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        out[i] = 0u;
+    }
     return OCA_OK;
 }
 
@@ -698,6 +776,8 @@ static const oca_callbacks_t sep_callbacks = {
     .is_key_authorized = plat_is_key_authorized,
     .get_root_key_revocation = plat_get_root_key_revocation,
     .get_security_version = plat_get_security_version,
+    .get_signature_cohort_enforce = plat_get_signature_cohort_enforce,
+    .get_signature_class_revoke = plat_get_signature_class_revoke,
 };
 
 const oca_callbacks_t *sep_oca_callbacks(void) {

@@ -64,6 +64,7 @@ if __package__ in (None, ""):  # run directly, not imported as env.sep_payload_m
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sep_reg_meta import sym
+from tt_boot_manifest.oca import payload as PF
 
 from env import sep_aes_golden as aes
 from env import sep_manifest_mutate as mm
@@ -331,7 +332,7 @@ def _packer_payload_hashes(buf, slot: str) -> tuple[bytes, bytes]:
     toc_bytes = payload_hashed_length(buf, slot)
     payload = read_bytes(buf, p, p_len)
     ranges = [(_u64(buf, e + E_OFFSET), _u64(buf, e + E_LENGTH)) for e in toc_entries(buf, slot)]
-    return mm.PF.compute_payload_hashes(payload, toc_bytes, ranges)
+    return PF.compute_payload_hashes(payload, toc_bytes, ranges)
 
 
 def verify_sealed(buf, slot: str, *, check_toc: bool = True) -> None:
@@ -413,7 +414,7 @@ def _verify_plain_toc(buf, slot: str, plain: bytes, plain_len: int, read_image=N
             )
 
     toc_bytes = TOC_HDR_SIZE + len(ranges) * TOC_ENTRY_SIZE
-    _unused_hash, want_chain = mm.PF.compute_payload_hashes(bytes(plain), toc_bytes, ranges)
+    _unused_hash, want_chain = PF.compute_payload_hashes(bytes(plain), toc_bytes, ranges)
     got_chain = bytes(
         buf[base + OFF_PAYLOAD_HASH_CHAIN : base + OFF_PAYLOAD_HASH_CHAIN + mm.DIGEST_LEN]
     )
@@ -805,7 +806,7 @@ def _seal_plaintext_toc(
             plain[at : at + mm.DIGEST_LEN] = digest
     if recompute_chain:
         toc_bytes = TOC_HDR_SIZE + len(ranges) * TOC_ENTRY_SIZE
-        _unused_hash, chain = mm.PF.compute_payload_hashes(bytes(plain), toc_bytes, ranges)
+        _unused_hash, chain = PF.compute_payload_hashes(bytes(plain), toc_bytes, ranges)
         base = mm.slot_base(slot)
         buf[base + OFF_PAYLOAD_HASH_CHAIN : base + OFF_PAYLOAD_HASH_CHAIN + mm.HASH_FIELD_SIZE] = (
             chain

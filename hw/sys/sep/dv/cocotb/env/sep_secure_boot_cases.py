@@ -104,10 +104,8 @@ def _public_key_zeroed(buf: bytearray, slot: str) -> None:
 CASES: Mapping[str, SecureBootCase] = {
     case.name: case
     for case in (
-        SecureBootCase("class_only", "OCA_FAIL_ROOT_KEY_UNAUTHORIZED", _class_only),
-        SecureBootCase(
-            "flag_cleared_signed", "OCA_FAIL_SECURE_BOOT_INVARIANT", _flag_cleared_signed
-        ),
+        SecureBootCase("class_only", "OCA_FAIL_CRYPTO_FIELD_SIZE", _class_only),
+        SecureBootCase("flag_cleared_signed", "OCA_FAIL_SIGNATURE", _flag_cleared_signed),
         SecureBootCase("signature_absent", "OCA_FAIL_CRYPTO_FIELD_SIZE", _signature_absent),
         SecureBootCase("signature_zeroed", "OCA_FAIL_SIGNATURE", _signature_zeroed),
         SecureBootCase("public_key_absent", "OCA_FAIL_CRYPTO_FIELD_SIZE", _public_key_absent),

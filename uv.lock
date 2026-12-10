@@ -1213,7 +1213,7 @@ wheels = [
 
 [[package]]
 name = "tt-oca-manifest"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "hw/sys/sep/bootrom/prod/tools/tt-oca-manifest" }
 dependencies = [
     { name = "cryptography" },
@@ -1238,7 +1238,7 @@ dev = [
 requires-dist = [
     { name = "boto3", marker = "extra == 'all'", specifier = ">=1.40.0" },
     { name = "boto3", marker = "extra == 'aws'", specifier = ">=1.40.0" },
-    { name = "cryptography", specifier = ">=41.0.0" },
+    { name = "cryptography", specifier = ">=48.0.0" },
     { name = "pytest", marker = "extra == 'all'", specifier = ">=7.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
     { name = "pytest-cov", marker = "extra == 'all'", specifier = ">=4.0.0" },

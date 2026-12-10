@@ -196,8 +196,8 @@ def test_failed_precondition_is_rejected_without_mutation(case, slot):
 def test_case_metadata():
     assert tuple(shared.CASES) == CASE_NAMES
     expected = {
-        "class_only": ("OCA_FAIL_ROOT_KEY_UNAUTHORIZED", "SEP_MSG_INVALID_KEY_HASH"),
-        "flag_cleared_signed": ("OCA_FAIL_SECURE_BOOT_INVARIANT", "SEP_MSG_MANIFEST_SECURE_BOOT"),
+        "class_only": ("OCA_FAIL_CRYPTO_FIELD_SIZE", "SEP_MSG_INVALID_SIGNATURE_TYPE"),
+        "flag_cleared_signed": ("OCA_FAIL_SIGNATURE", "SEP_MSG_INVALID_SIGNATURE"),
         "signature_absent": ("OCA_FAIL_CRYPTO_FIELD_SIZE", "SEP_MSG_INVALID_SIGNATURE_TYPE"),
         "signature_zeroed": ("OCA_FAIL_SIGNATURE", "SEP_MSG_INVALID_SIGNATURE"),
         "public_key_absent": ("OCA_FAIL_CRYPTO_FIELD_SIZE", "SEP_MSG_INVALID_SIGNATURE_TYPE"),
