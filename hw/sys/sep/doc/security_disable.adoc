@@ -83,7 +83,22 @@ implemented in a metal-programmable revision cell, strapped to 1 (comparator
 enabled) in A0 silicon and re-strapped to 0 at top metal in later revisions,
 so the feature is killed without a re-spin.
 
+[[sec-dis-implementation-requirements]]
 == Implementation Requirements
+
+* The adopter must replace the default SEP_SEC_DISABLE_TOKEN_DIGEST, all
+zeros, with the digest of its own SEC_DIS_TOKEN. A part that keeps the default,
+or a digest whose token is known outside the HSM, gives SEC_DIS to whoever
+holds that token; with the all-zero default, the computed digest and its valid
+bit, which have no reset, can power up in a state that matches with no token
+presented. The
+ifdef::backend-html5[]
+xref:ocah-integrator-guide::smu-sep.adoc#sep-sec-dis-token-digest[Integrator Guide]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-integrator-guide/latest/smu-sep.html#sep-sec-dis-token-digest[Integrator Guide]
+endif::backend-pdf[]
+names the parameter that carries it.
 
 * The token secret itself is never stored in RTL; the RTL stores only the
 token hash value, and the hardware forces every presented token through the
@@ -113,6 +128,10 @@ knowledge of it shall be strictly controlled: it shall be generated and
 stored in a secure database (HSM). Because only its integrity matters, the
 SEP_SEC_DISABLE_TOKEN_DIGEST may be bound at any convenient point in the
 implementation flow -- for example as an RTL parameter passed down the
-instance hierarchy (chiplet top to SMU to SEP to fuse controller). One member of the DV team
+instance hierarchy (chiplet top to SMU to SEP to fuse controller). We
+recommend binding it in the netlist instead -- at synthesis, or at top metal
+through the revision-cell taps -- so that the product digest stays out of
+repositories, RTL releases and simulation collateral. One member of the DV team
 shall perform final verification of the SEC_DIS_TOKEN functionality on the
-post-layout extracted netlist with *_gate-level simulation_*.
+post-layout extracted netlist with *_gate-level simulation_*: a match with the
+product token shows that the netlist carries its digest, not the default.

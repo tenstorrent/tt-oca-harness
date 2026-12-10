@@ -315,6 +315,42 @@ OTP debug AXI-Lite (`axil_sep_otp_jtag`) is connected to the DTP inside
 the SMU; when `CFG.SEP=0` the SMU instantiates an AXI-Lite error slave on
 that path.
 
+[[sep-sec-dis-token-digest]]
+=== SEC_DIS Token Digest
+
+The expected SEC_DIS digest is the `SEP_SEC_DISABLE_TOKEN` parameter of
+`sep.sv` and `sep_wrapper.sv`, and the `CFG.SEP_SEC_DISABLE_TOKEN` field
+(`smu_pkg::smu_cfg_t`) of `smu.sv` and `smu_wrapper.sv`. It is passed down to
+`efuse_token_processing`, where each bit selects the tap of one revision cell
+(`u_sec_disable_rev`). The default is all zeros, and every `smu_pkg` preset
+keeps that default.
+
+* The adopter must replace the default with the SHA-256 digest of its own
+SEC_DIS token, a full-entropy 256-bit value generated and held in an HSM.
+Leaving the default, or using the digest of any token known outside the HSM
+(such as a testbench token), is a security vulnerability: SEC_DIS forces every
+feature-control bit on, regardless of lifecycle state, on every part built from
+the design. With the all-zero default, the computed digest and its valid bit,
+which have no reset, can power up in a state that matches with no token
+presented.
+
+* We recommend binding the digest in the netlist rather than in RTL: override
+the parameter at synthesis, or set the revision-cell taps at top metal. The RTL
+value then stays a placeholder, and the product digest does not appear in
+repositories, RTL releases or simulation collateral, so fewer people can read
+or change it.
+
+Confirm the bound digest with gate-level simulation of the post-layout netlist:
+a match with the product token shows that the netlist carries its digest, not
+the default. See
+ifdef::backend-html5[]
+xref:ocah-docs:sep:security_disable.adoc#sec-dis-implementation-requirements[SEC_DIS Implementation Requirements]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+_SEC_DIS Implementation Requirements_
+endif::backend-pdf[]
+in the TRM.
+
 == SPI Host Interface
 
 The SEP provides a SPI host controller through the `sep_io_spi` interface,
