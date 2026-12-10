@@ -60,6 +60,7 @@ WDT_CTRL = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR")
 WDT_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
 CPU_CTRL_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 0)
 COLD_WARM_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_BASE_ADDR", 0)
+CPU_CTRL_WDT_TIMEOUT = smc_addr("SMC_TOP_SMC_CPU_CTRL_WDT_TIMEOUT_BASE_ADDR")
 
 # reset_unit.rdl and the generated reset_unit.h: reset value of each retained register.
 SS_CONFIG_RESET = reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_reset")
@@ -105,6 +106,10 @@ WDT_CTRL_RESET = sum(
 # A compare value different from the 0x1000 reset value, small enough for the first stage to
 # expire soon after arming.
 WDT_CMP_ARMED = 0x10
+# The second-stage count at a 5 ns sys clock, scaled to the period in use: the second timeout
+# follows the first stage by about 82 us, longer than the arming write and the CTRL readback
+# take at the slowest TCK period the base test draws.
+WDT_TIMEOUT_5NS_CYCLES = 16384
 
 # clk_rst.adoc reset equations: every reset net is active low, so 1 is released and 0 asserted.
 NET_RELEASED = 1
@@ -334,15 +339,22 @@ class smu_smc_warm_reset_register_retention_test_seq:
             )
         await self._mark("S3", "measured-only registers written and read back")
 
+        second_stage = int(WDT_TIMEOUT_5NS_CYCLES * 5 / self.cfg.smu_clk_period_ns)
+        await self._wr32(CPU_CTRL_WDT_TIMEOUT, second_stage, "CPU_CTRL WDT_TIMEOUT")
         await self._unlock()
         cmp_before = await self._write_readback(WDT_CMP, WDT_CMP_ARMED, "CORE0 WDT CMP")
         await self._unlock()
-        await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
-        ctrl_before = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
-        await self._mark("S4", "CORE0 armed with WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP")
-
         arm_idx = len(self.trace)
         at_arm = self.trace[-1]
+        await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
+        ctrl_before = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
+        read_idx = len(self.trace)
+        await self._mark(
+            "S4",
+            f"WDT_TIMEOUT 0x{second_stage:x}; CORE0 armed with WDOGRSTEN, WDOGENALWAYS and "
+            "WDOGZEROCMP",
+        )
+
         met_rise, rise_used = await self._wait(
             "event",
             "second timeout rise",
@@ -357,11 +369,11 @@ class smu_smc_warm_reset_register_retention_test_seq:
         )
         i_rise = self._first(lambda s: s.second == SECOND_TIMEOUT_RAISED, arm_idx)
         i_fall = self._first(lambda s: s.warm == NET_ASSERTED, arm_idx)
+        offsets = [idx - read_idx if idx >= 0 else "not seen" for idx in (i_rise, i_fall)]
         self.log.info(
-            "OBSERVATION second timeout rose %d samples and warm reset fell %d samples after "
-            "the arming access (-1 - arming sample when not seen); wait cycles used %d and %d",
-            i_rise - arm_idx,
-            i_fall - arm_idx,
+            "OBSERVATION samples from the CTRL readback to the second timeout rise %s and to the "
+            "warm reset fall %s (negative when before it); wait cycles used %d and %d",
+            *offsets,
             rise_used,
             fall_used,
         )
@@ -417,7 +429,7 @@ class smu_smc_warm_reset_register_retention_test_seq:
 
         self._check_retained(sb, retained, before, after)
         self._check_wdt_return(sb, cmp_before, ctrl_before, cmp_after, ctrl_after)
-        self._check_event(sb, at_arm, arm_idx, (met_rise, i_rise), (met_fall, i_fall))
+        self._check_event(sb, at_arm, read_idx, (met_rise, i_rise), (met_fall, i_fall))
         self._check_primary_stay(sb)
         self._check_no_resense(sb, sense_rises, commands_at_s1, commands_at_s10 - commands_at_s2)
         self._check_integrity(sb)
@@ -481,25 +493,34 @@ class smu_smc_warm_reset_register_retention_test_seq:
             evidence="CHK-WARM-RET-WDT-RETURN",
         )
 
-    def _check_event(self, sb, at_arm, arm_idx, rise, fall) -> None:
-        got = (at_arm.second, at_arm.warm, rise[0], fall[0])
-        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True)
+    def _check_event(self, sb, at_arm, read_idx, rise, fall) -> None:
+        got = (
+            at_arm.second,
+            at_arm.warm,
+            rise[0],
+            fall[0],
+            rise[1] >= read_idx,
+            fall[1] >= read_idx,
+        )
+        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True, True, True)
         self.log.info(
             "CHK-WARM-RET-EVENT: (second timeout, warm reset) before arming=%s expected=%s; "
-            "second timeout read %d within its bound after arming sample %d: %s (sample %d); "
-            "warm reset read %d within its bound: %s (sample %d)",
+            "second timeout read %d within its bound: %s (sample %d); warm reset read %d "
+            "within its bound: %s (sample %d); both after the CTRL readback at sample %d: %s",
             got[:2],
             want[:2],
             SECOND_TIMEOUT_RAISED,
-            arm_idx,
             rise[0],
             rise[1],
             NET_ASSERTED,
             fall[0],
             fall[1],
+            read_idx,
+            got[4:],
         )
         sb.expect_eq(
-            "CHK-WARM-RET-EVENT second timeout rises and warm reset falls after arming",
+            "CHK-WARM-RET-EVENT second timeout rises and warm reset falls after the armed "
+            "CTRL readback",
             got,
             want,
             evidence="CHK-WARM-RET-EVENT",

@@ -1965,8 +1965,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "tb_stap_io_tdo carries the IDCODE LSB first then the tail and the zero fill behind "
             "it on all 45 Shift-DR TCKs, the enable is high on every Shift-IR and Shift-DR TCK "
             "and low on every other TCK, read against the PTAP state, and covers exactly the 6 + "
-            "45 shift TCKs, host TMS matches the primary TAP on every TCK, and the extra STAP "
-            "drives no TDO enable",
+            "45 shift TCKs, host TMS follows the pad TMS on every clk_ref_i sample of the window, "
+            "and the extra STAP drives no TDO enable",
         ),
         (
             "CHK-SMU-STAP-EXTRA-SELECT",
@@ -1979,7 +1979,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the IDCODE LSB first, the tail and the zero fill behind it on all 44 Shift-DR TCKs, "
             "the enable is high on every Shift-IR and Shift-DR TCK and low on every other TCK, "
             "read against the PTAP state, and covers exactly the 6 + 44 shift TCKs, host TMS "
-            "matches the primary TAP on every TCK, and the I/O STAP drives no TDO enable",
+            "follows the pad TMS on every clk_ref_i sample of the window, and the I/O STAP "
+            "drives no TDO enable",
         ),
     ],
     "smu_dtp_bsr_ijtag_scan_test": [
@@ -5865,8 +5866,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WARM-RET-EVENT",
             "CHK-WARM-RET-EVENT",
-            "after arming, the second timeout reads 1 and the warm reset probe reads 0 "
-            "within their bounded waits, with both at idle just before arming",
+            "after the CTRL readback that ends arming, the second timeout reads 1 and the "
+            "warm reset probe reads 0 within their bounded waits, with both at idle just "
+            "before arming and neither changing before that readback completes",
         ),
         (
             "CHK-WARM-RET-PRIMARY-STAY",
