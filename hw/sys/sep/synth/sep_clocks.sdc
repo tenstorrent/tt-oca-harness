@@ -17,6 +17,11 @@ if {![array exists ::clock_periods]} {
     error "sep_clocks.sdc: clock_periods() is empty; source the flow's clock-period definitions first"
 }
 
+if {[info procs packed_clk_ports] eq ""} {
+    source [file normalize [file join [file dirname [info script]] \
+        ../../../../flows/synth/constraints/packed_port_procs.tcl]]
+}
+
 # Hierarchy-reusable: boundary constraints (create_clock on ports) apply at block top
 # only. Replayed under a parent (SMU) these nets carry the parent's clocks, mapped via
 # ::cdc_clock_alias, while the memory-interface clocks survive at both levels because
@@ -39,7 +44,7 @@ if {[cdc_is_block_top]} {
 # port at SEP top, or the u_sep/clk_i instance pin under a parent.
 create_generated_clock [get_ports sep_crypto_pka_imem_sram_req_o*clk] -name SEPCLK_PKA_IMEM -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
 create_generated_clock [get_ports sep_crypto_pka_dmem_sram_req_o*clk] -name SEPCLK_PKA_DMEM -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
-create_generated_clock [get_ports sep_cpu_tcm_req_o*clk]              -name SEPCLK_CPU_TCM  -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
+create_generated_clock [get_ports [packed_clk_ports sep_cpu_tcm_req_o 1]] -name SEPCLK_CPU_TCM  -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
 create_generated_clock [get_ports sep_sram_req_o*clk]                 -name SEPCLK_SRAM     -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
 create_generated_clock [get_ports sep_boot_rom_req_o*clk]             -name SEPCLK_BOOT_ROM -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
 create_generated_clock [get_ports abr_mem_req_o*clk]                  -name SEPCLK_ABR_MEM  -master_clock [cdc_clk SEPCLK] -divide_by 1 -source [cdc_port_or_pin "clk_i"] -combinational
