@@ -16625,14 +16625,17 @@ the widening to the granule edges decides the bytes between; with 0 one to sixte
 inside one page). The overlap placement: one drawn pair of the set's entries, the higher-numbered
 entry's window drawn over part of the lower one's widened window. Per probe: the target entry and
 the cell kind (inside the window with the entry's terms, one granule outside it, inside the window
-of an entry whose `allow_ns` differs from the path NS, a burst against `allow_burst` 0, inside the
+of an entry whose `allow_ns` differs from the set's NS, a burst against `allow_burst` 0, inside the
 overlap, or an address anywhere in the span), the address, AxLEN (0, 1, 3 or 7) and the direction;
 and, from a separate stream, the AxPROT the JTAG bridge drives (0 to 7).
-Every probe address has bit 55 clear, so every probe reaches the filter, and leaves, with AxPROT
-0b011 whatever was driven: the input fabric issues AxPROT 0x1 for every SMC initiator
-(`fabric.adoc`, "Initiator Protection Bits") and the direct path sets NS to the inverse of address
-bit 55. The NS term is therefore exercised from the entry side: an entry with `allow_ns` 0 matches
-no probe. Pinned in every set besides the 10
+The input fabric issues AxPROT 0x1 for every SMC initiator (`fabric.adoc`, "Initiator Protection
+Bits") and the direct path sets NS to the inverse of address bit 55, so the driven AxPROT decides
+nothing. Per set, in a drawn order, two sets are non-secure and two secure: a secure set is the
+same draw with address bit 55 set on every window edge and every probe, so its probes reach the
+filter with NS 0 and leave with AxPROT 0b001; a non-secure set lies below bit 55, its probes reach
+the filter with NS 1 and leave with AxPROT 0b011. The NS term is exercised from the entry side
+within a set: an entry whose `allow_ns` differs from the set's NS matches no probe of the set.
+Pinned in every set besides the 10
 drawn probes: a 2-beat burst (AxLEN 1) at a drawn address inside the window of an enabled
 `allow_burst` 0 entry, with that entry's other terms holding and the direction whose outcome turns
 on `allow_burst` (treating it as passing there changes the golden response); a set whose table
@@ -16648,8 +16651,9 @@ entry while a higher matching entry permits): a twin of one such probe in the ot
 the same address, AxPROT[1] and AxLEN, so the same lowest entry decides it by its own bit for that
 direction; a denied probe whose lowest entry sets the other direction's bit is preferred, so the
 twin passes where the probe is denied.
-Filters, asserted in code: every window and probe lies in the responder span (which lies outside
-both SMC apertures), a burst does not cross a 4 KB boundary, every set holds
+Filters, asserted in code: two sets are secure and two non-secure, every window and probe offset
+lies in the responder span below bit 55 (the span and its copy with bit 55 set lie outside both
+SMC apertures), a burst does not cross a 4 KB boundary, every set holds
 its pinned burst, one outside-granule probe per such window and the other-direction twin where it
 holds a lowest-entry denial, and a draw is kept only when its
 probes hold every graded cell (an unmatched pass, a multi-match probe in each direction, a
@@ -16658,7 +16662,9 @@ matching entry denying, a pinned twin passed by its own bit of the lowest entry 
 probe in the other direction, a probe whose response turns on the granule range, on
 `entry_enabled`, on
 `allow_ns` and on `allow_burst` with AxLEN of one entry, a probe decided inside a widened granule
-outside the programmed edges, one passed and one denied probe; a probe holds a term cell only when
+outside the programmed edges, one passed and one denied probe, a probe decided by an `allow_ns` 0
+entry with NS 0 and one by an `allow_ns` 1 entry with NS 1, and for each NS a passed single beat
+and a passed burst; a probe holds a term cell only when
 treating that term as passing on that entry changes the golden response); the draws repeat on the
 same stream until one is kept. Every `src_id` is 0 (the wildcard) by construction, not asserted.
 The golden of each probe is computed from the drawn table alone. `CHK-OFM-LOWEST-WINS`,
@@ -16694,9 +16700,10 @@ with the reset words of the entries logged as a control.
   (`fabric.adoc`, Non-Secure Bit Filtering, the error-slave sentence; `index.adoc`, Blocked
   Transactions).
 * Admission: a passed request presents exactly one handshake with the driven address and AxLEN
-  and AxPROT 0b011 whatever AxPROT was driven (the initiator 0x1 with NS 1 on the direct path,
-  `fabric.adoc`, Initiator Protection Bits and Output Remapping), lands its write words or returns
-  its seed words, and answers OKAY; entries return to their reset words (`filter_ctrl.rdl`).
+  and the AxPROT of its path (0x1 from the input fabric, NS the inverse of address bit 55;
+  `fabric.adoc`, Initiator Protection Bits and Output Remapping), lands its write words or
+  returns its seed words, and answers OKAY; entries return to their reset words
+  (`filter_ctrl.rdl`).
 
 *Test Procedure*:
 
@@ -16719,9 +16726,9 @@ probes: a denied probe answers DECERR, raises
 no SYS_OUT valid or handshake,
 keeps its seed words and holds both counters for 64 `clk_smc_i` cycles; a passed probe answers
 OKAY, moves its counter by exactly one within a 200-cycle poll, presents exactly one handshake with
-the driven address and AxLEN and AxPROT 0b011, and lands its write words or returns its seed words;
-print each probe with its golden. Then write the set's entries back to their reset words and read
-them back.
+the driven address, AxLEN and the set's AxPROT (0b011 non-secure, 0b001 secure), and lands its
+write words or returns its seed words; print each probe with its golden. Then write the set's
+entries back to their reset words and read them back.
 . Error injection. Point: an overlap whose lowest-numbered matching entry has the bit of the probe's
 direction clear, a higher overlapping entry permitting, among the probes of step 2. Kind: JTAG
 writes and reads in the overlap. Expected response: DECERR on the denied direction, no SYS_OUT
@@ -16739,10 +16746,12 @@ a disabled window, and probes failing `allow_ns` or `allow_burst`, among the pro
 Kind: JTAG reads and writes, and a 2-beat burst against `allow_burst` 0 pinned in every set beside
 the drawn bursts of 2, 4 or 8 beats. Expected response: the request falls through to the next
 matching entry's bit or passes when none matches: OKAY, one handshake with the driven address and
-AxPROT 0b011, or DECERR where that bit is clear; require a probe whose response turns on each term
-of one entry, the pinned 2-beat burst in every set, one pinned outside-granule probe per such
-window, each passing, and a probe decided inside a widened granule outside the programmed edges;
-print `CHK-OFM-MATCH-TERMS` with those probes.
+the set's AxPROT (0b011 in a non-secure set, 0b001 in a secure set), or DECERR where that bit is
+clear; require a probe whose response turns on each term of one entry, the pinned 2-beat burst in
+every set, one pinned outside-granule probe per such window, each
+passing, a probe decided inside a widened granule outside the programmed edges, a probe decided by
+an `allow_ns` 0 entry with NS 0 and one by an `allow_ns` 1 entry with NS 1, and per NS a passed
+single beat and a passed burst; print `CHK-OFM-MATCH-TERMS` with those probes and counts.
 . Require at least one probe that matches no entry, each answered OKAY with its counter up by
 exactly one within the 200-cycle poll and its word landed or returned; print
 `CHK-OFM-UNMATCHED-PASS` with those probes.
@@ -16761,7 +16770,7 @@ such window and one pinned other-direction twin per set holding a lowest-entry d
 makes; a drawn table adds no cell to them.
 |`CHK-OFM-UNMATCHED-PASS` |Every probe that matches no enabled entry, one granule outside a window
 or inside a disabled one, answered OKAY with one handshake at the driven address and AxLEN and
-AxPROT 0b011 whatever AxPROT was driven,
+AxPROT 0b011 below bit 55 or 0b001 with bit 55 set whatever AxPROT was driven,
 its counter up by exactly one and its words landed or returned; at least one per seed.
 |`CHK-OFM-LOWEST-WINS` |Every probe that two or more entries match answered by the lowest-numbered
 matching entry's own bit for its direction, at least one per direction, at least one was denied by
@@ -16779,8 +16788,10 @@ the next matching entry's bit or passed exactly as the golden states (a probe co
 only when treating that term as passing on that entry changes the golden response); among them
 the 2-beat burst against `allow_burst` 0 pinned in every set, and the probes pinned one granule
 outside each enabled window whose entry has the bit of the probe's direction clear, at an address
-that matches no entry, one per such window in every set, each passing; and at least one probe was
-decided inside a widened granule outside the programmed edges.
+that matches no entry, one per such window in every set, each passing; at least one probe was
+decided inside a widened granule outside the programmed edges; and at least one probe was decided
+by an `allow_ns` 0 entry with NS 0 (address bit 55 set) and one by an `allow_ns` 1 entry with NS 1,
+with a passed single beat and a passed burst for each NS.
 |`CHK-OFM-RESTORE` |Every programmed outbound entry reads its reset words after the run.
 |`CHK-NONVAC` |The stamps of steps 1, 2 and 6 (S1, S2, S6) are in increasing time order (steps 3
 to 5 grade the probes of step 2 with no simulation time of their own and are fenced on its stamp),
@@ -16798,13 +16809,14 @@ failure when its bound expires.
 the control line `CHK-OFM-RESET` is printed; unmatched traffic passes, the lowest-numbered matching
 entry decides every overlap, each direction follows its own permission bit, every denial is a DECERR
 with the seed kept and no SYS_OUT beat, and every admitted probe presents its driven address and
-AxPROT 0b011. Enrolled in: `all`, `hosted`.
+the AxPROT of its set (0b011 non-secure, 0b001 secure). Enrolled in: `all`, `hosted`.
 
 *Scope limit*: A non-zero `src_id` is not drawn: the table "SMC Source ID by Traffic Path" of
 `fabric.adoc` names only the symbol `SMC_ID` for the source ID of the direct output path and states
 no value for it, so the source-ID cells of the outbound filter stay with
-`smc_outfilt_attr_match_test`. The output remaps, the 56-bit address leg and the AxCACHE carriage
-are not repeated, and the downstream response of an admitted request is the responder's, not graded
+`smc_outfilt_attr_match_test`. The output remaps, the 56-bit address leg beyond bit 55 (every
+window of a set carries the same bit 55) and the AxCACHE carriage are not repeated, and the
+downstream response of an admitted request is the responder's, not graded
 here. This entry consolidates the address, attribute and priority cells of
 `smc_outfilt_addr_match_test`, `smc_outfilt_attr_match_test` (its source-ID cells excepted) and
 `smc_outfilt_priority_perm_test`, which stay enrolled.
@@ -52934,7 +52946,7 @@ draws nothing from the seed.
   the target "sends all received SDA data back out"). With `LLPBK=0` the DUT pulls SDA low on no
   written data bit and the acquisition FIFO must hold START with 0x26 << 1, 0x5A, 0xC3 and STOP.
 * I2C1 with `OVRD.TXOVRDEN=1` and each (`SCLVAL`, `SDAVAL`) pair: the pads must read the values (0 low, 1 released) and `VAL` bit 0 and bit 16 must equal the pads, also while the bench pulls each line low with both released. After `TXOVRDEN=0` an ordinary write of 0x20, 0x5C must land with `HOSTIDLE=1`. The full `VAL` is logged.
-* A `READB` of 256 bytes with no `RDATA` pops must set `STATUS.RXFULL`; the bytes popped until `RXEMPTY=1` must be one in-order run of consecutive EEPROM bytes, and a written 0x8 must clear `RX_OVERFLOW`. Whether `RX_OVERFLOW` set, the level at full and the bytes retained are logged. `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
+* A `READB` of 256 bytes from EEPROM offset 0 with no `RDATA` pops must set `STATUS.RXFULL` with `HOST_FIFO_STATUS.RXLVL` equal to the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). The I2C document defers controller behaviour to the OpenTitan theory of operation, which says "a full RX FIFO does not stop command processing" and that a byte arriving while the FIFO is full is dropped and asserts `rx_overflow`. So, still with no pops, `RX_OVERFLOW` must set (`i2c.rdl`: "asserted when the Controller RX FIFO overflows") with `RXLVL` still 64. `INTR_STATE` is read before `STATUS` on every `RXFULL` poll; at least one such read must come while the EEPROM model has counted fewer than 64 acknowledged read bytes, and no read taken then may show the flag, since no byte can arrive at a full FIFO before the 64 that fill it. This does not reliably tell a flag raised at FIFO-full from one raised at the first drop: a `STATUS` read that shows `RXFULL` normally already sees 64 acknowledged bytes (the count at that read is logged), and the documents do not order the 65th byte's ACK against its FIFO write. The first 64 bytes popped must be the EEPROM bytes at offsets 0 to 63 in order. Only a byte that arrives while the FIFO is full may be dropped, and the first such byte is offset 64, so all bytes popped until the controller is idle must be the EEPROM bytes in order with one run of at least one byte dropped starting at offset 64 and every byte after that run, through offset 255, received in order. The first `RDATA` pop frees a slot, so the run must end no later than the offset of the byte in flight at that pop, the count of acknowledged read bytes when it returns, and that pop must come before the read reaches its last two bytes. The EEPROM model must count 255 acknowledged read bytes so all 256 were clocked; the comparison uses the EEPROM contents read before the read (the OVRD leg's write changes one byte). The dropped offsets are printed. `RX_OVERFLOW` must still read 1 after the drain, and a written 0x8 must clear it. LINKED-ISSUE #4222 asks for SCL to be held low while the RX FIFO is full, which the quoted sentence does not allow. `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
 * A clean write must leave `SCL_INTERFERENCE` clear; SCL pulled low for 100 ns inside the controller-driven high of the address acknowledge pulse must set it, and a written 0x20 must clear it.
 * A clean four-byte read must leave `SDA_UNSTABLE` clear; SDA pulled low inside the SCL high of a released read data bit must set it, and a written 0x100 must clear it.
 * The controller-mode half of `LLPBK`, which masks `smbalert_ni`, is not exercised: with `+smc_i2c1_pads` the bench has no driver for the I2C1 alert pad.
@@ -52966,7 +52978,7 @@ pull-down on the written bits, the acknowledge bits and the acquisition entries 
 |`CHK-I2C1-LLPBK-OFF` |With `LLPBK=0` the acquisition FIFO holds START/0x26 << 1, 0x5A, 0xC3, STOP (`SIGNAL` 0x1, 0x0, 0x0, 0x2) and the DUT SDA pull-down is 0 on all 16 data bits
 |`CHK-I2C1-OVRD-PADS` |For each (`SCLVAL`, `SDAVAL`) the pads read exactly those values; after `TXOVRDEN=0` the EEPROM receives 0x20, 0x5C and `STATUS.HOSTIDLE=1`
 |`CHK-I2C1-OVRD-VAL` |`VAL` bit 0 (`SCL_RX`) and bit 16 (`SDA_RX`) equal the pads for every override and each bench-driven low; the full `VAL` is logged
-|`CHK-I2C1-RX-OVERFLOW` |A 256-byte read without pops sets `RXFULL`, the popped bytes are one in-order run of consecutive EEPROM bytes ending with `RXEMPTY=1`, and a written 0x8 leaves `RX_OVERFLOW=0`; `RX_OVERFLOW`, the level at full and the retained bytes are logged
+|`CHK-I2C1-RX-OVERFLOW` |A 256-byte read without pops sets `RXFULL` with `RXLVL`=64, then `RX_OVERFLOW` with `RXLVL` still 64, and no `INTR_STATE` read taken with fewer than 64 read bytes acknowledged (at least one is) shows it; the first 64 popped bytes are EEPROM offsets 0 to 63 in order, all popped bytes are the EEPROM bytes in order with one run of at least one byte dropped from offset 64, ending no later than the byte in flight at the first pop, and every byte after it through offset 255 kept, the EEPROM acknowledged 255 read bytes, `RX_OVERFLOW` reads 1 after the drain, and a written 0x8 leaves `RX_OVERFLOW=0`
 |`CHK-I2C1-RXRST` |After `FIFO_CTRL.RXRST=1` on a refilled FIFO `STATUS.RXEMPTY=1` and `HOST_FIFO_STATUS.RXLVL=0`
 |`CHK-I2C1-SCL-INTERFERENCE` |A clean write leaves `SCL_INTERFERENCE=0`, the SCL pull inside a controller high sets it, and a written 0x20 clears it
 |`CHK-I2C1-SDA-UNSTABLE` |A clean read leaves `SDA_UNSTABLE=0`, the SDA edge inside the SCL high of a read data bit sets it, and a written 0x100 clears it
