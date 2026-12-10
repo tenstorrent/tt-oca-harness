@@ -85,6 +85,8 @@ class SmcI2cEepromSlave:
         self.acks = 0
         self.stops = 0
         self.bytes = 0
+        #: Read data bytes the controller acknowledged (the NACKed last byte is not counted).
+        self.read_acks = 0
         self.log.info("%s bound: addr=0x%02X size=%d (clocked)", name, self.addr, size)
         self._task = cocotb.start_soon(self._run())
 
@@ -206,6 +208,7 @@ class SmcI2cEepromSlave:
                     phase = "idle"
                     self._pull_sda(False)
                 else:
+                    self.read_acks += 1
                     self._ptr = (self._ptr + 1) % len(self.mem)
                     shift = self.mem[self._ptr % len(self.mem)]
                     bit_i = 0

@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_beu_register_test(smc_base_test):
-    """Drive the four BEU register blocks over SEP_IN with a widened REGION_SIZE."""
+    """Drive the four BEU register blocks through the Debug Module system bus."""
 
     required_evidence = (
         "CHK-BEUREG-ACCRUED",

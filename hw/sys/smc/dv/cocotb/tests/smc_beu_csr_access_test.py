@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_beu_csr_access_test: BEU register access over SEP_IN.
+"""smc_beu_csr_access_test: BEU access refused on SEP_IN, registers through the Debug Module.
 
 Sources: hw/sys/smc/regs/blocks/bus_error_unit/bus_error_unit.rdl, hw/sys/smc/doc/cpu.adoc,
 hw/sys/smc/doc/memmap.adoc, hw/sys/smc/doc/fabric.adoc (REGION_SIZE).
@@ -15,7 +15,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_beu_csr_access_test(smc_base_test):
-    """Drive the four BEU register blocks over SEP_IN across the REGION_SIZE aperture."""
+    """Probe the BEUs on SEP_IN and drive their registers through the system bus."""
 
     required_evidence = (
         "CHK-BEU-ACCRUED",
@@ -26,7 +26,7 @@ class smc_beu_csr_access_test(smc_base_test):
         "CHK-BEU-INDEPENDENT",
         "CHK-BEU-INFLIGHT",
         "CHK-BEU-RESERVED-BITS",
-        "CHK-BEU-WIDENED-REACH",
+        "CHK-BEU-SBA-REACH",
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )

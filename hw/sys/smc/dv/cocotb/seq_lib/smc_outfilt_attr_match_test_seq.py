@@ -8,8 +8,19 @@ AXI Protection Bit Encoding), filter_ctrl.rdl FILTER_CONFIG, output_remap.rdl.
 Outbound entries 1..3 are programmed over SEP_IN and JTAG writes follow with chosen AxPROT, burst
 length and window addresses. A deny entry that matches answers DECERR, leaves the SYS_OUT words at
 their sentinel and raises no AW or W beat at SYS_OUT; a write no entry matches answers OKAY, lands
-and presents the driven AxPROT and AxLEN at the AW handshake. Every entry and remap region is
-written back to its reset word at the end.
+and presents the contract AxPROT and the driven AxLEN at the AW handshake. Every entry and remap
+region is written back to its reset word at the end.
+
+The JTAG-to-AXI bridge is an SMC initiator, and the input fabric issues every SMC initiator's
+request with AxPROT 0x1 whatever the bridge drives (fabric.adoc, Initiator Protection Bits: "Every
+SMC initiator issues AxPROT `0x1`", table "AxPROT of the SMC initiators"). The output paths then
+set only the NS bit before the outbound filter (same section: "the output paths set the NS bit of
+AxPROT and leave its other bits unchanged"): the direct path and the M-mode remap set NS to the
+inverse of address bit 55 of the (remapped) address, the Xvisor remap sets NS 1 (fabric.adoc,
+Output Remapping). So the AxPROT[1] an entry's `allow_ns` is compared with is chosen
+here by address bit 55, not by the driven AxPROT: the non-secure probes sit below bit 55 and the
+secure probes are the same offsets with bit 55 set, inside one range that spans both. A write that
+lands carries AxPROT 0x3 below bit 55 and 0x1 with bit 55 set, whatever AxPROT the JTAG item drove.
 """
 
 from __future__ import annotations
@@ -40,24 +51,30 @@ _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 _WORD = 8
 _FUSE_BOUND = 200_000
 _AXI_TIMEOUT_NS = 50_000
-_SEP_FLOOR = 90
-_JTAG_COUNT = 25
+_SEP_FLOOR = 98
+_JTAG_COUNT = 33
 _ENTRIES = (1, 2, 3)
+# Address bit 55: the direct path issues an address with it set as secure (NS 0).
+_BIT55 = 1 << 55
 
 
 def _config(**fields: int) -> int:
     return reg_field_encode(_FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", **fields)
 
 
+ENABLED = _config(entry_enabled=1)
 DENY_NS0_B1 = _config(entry_enabled=1, allow_burst=1)
 DENY_NS1_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
 PERMIT_NS0_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_burst=1)
-DENY_B0 = _config(entry_enabled=1)
-DENY_B1 = DENY_NS0_B1
-DENY_B1_GRP7 = _config(entry_enabled=1, allow_burst=1, group_id=7)
+# The burst, wildcard and group legs probe addresses below bit 55, which leave non-secure, so
+# their deny entries set allow_ns to match them.
+DENY_B0 = _config(entry_enabled=1, allow_ns=1)
+DENY_B1 = DENY_NS1_B1
+DENY_B1_GRP7 = _config(entry_enabled=1, allow_ns=1, allow_burst=1, group_id=7)
 DISABLED = 0
 
-_NS_RANGE = (0x0200_4000, 0x0200_4FFF)
+# One range holding both the non-secure offsets and the same offsets with bit 55 set.
+_NS_RANGE = (0x0200_4000, _BIT55 | 0x0200_4FFF)
 _B0_RANGE = (0x0200_6000, 0x0200_6007)
 _B1_RANGE = (0x0200_7000, 0x0200_7FFF)
 _B1_NARROW = (0x0200_7000, 0x0200_7007)
@@ -75,11 +92,16 @@ _XVISOR_WINDOW = 0xC180_0100
 _MMODE_LAND = 0x0240_0100
 _XVISOR_LAND = 0x0260_0100
 
-# (address, prot, beats, denied)
-_NS0_LEGS = ((0x0200_4800, 0, 1, True), (0x0200_4808, 2, 1, False))
-_NS1_LEGS = ((0x0200_4810, 2, 1, True), (0x0200_4818, 0, 1, False))
-_FALL_LEGS = ((0x0200_4820, 2, 1, True), (0x0200_4828, 0, 1, False))
-_PROT_LEGS = tuple((0x0200_4830 + 8 * p, p, 1, not p & 2) for p in range(8))
+# (address, driven prot, beats, denied). The driven prot is the opposite of the NS the address
+# selects, so a design that forwarded the bridge's AxPROT would flip every leg's outcome.
+_NS0_LEGS = ((_BIT55 | 0x0200_4800, 2, 1, True), (0x0200_4808, 0, 1, False))
+_NS1_LEGS = ((0x0200_4810, 0, 1, True), (_BIT55 | 0x0200_4818, 2, 1, False))
+_FALL_LEGS = ((0x0200_4820, 0, 1, True), (_BIT55 | 0x0200_4828, 2, 1, False))
+# Every driven prot 0..7 at a non-secure and a secure offset under an allow_ns 0 deny entry: only
+# address bit 55 decides, the secure offset is refused and the non-secure offset lands.
+_PROT_LEGS = tuple(
+    (base + 0x0200_4830 + 16 * p, p, 1, bool(base)) for p in range(8) for base in (0, _BIT55)
+)
 _B0_LEGS = ((0x0200_6000, 0, 1, True), (0x0200_6000, 0, 2, False))
 _B1_LEGS = ((0x0200_7000, 0, 1, True), (0x0200_7100, 0, 2, True))
 _B_FALL_LEGS = ((0x0200_7000, 0, 2, True),)
@@ -119,6 +141,16 @@ def _outbound(reg: str, entry: int) -> int:
     return smc_indexed_addr(
         f"SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_{reg}_BASE_ADDR", entry
     )
+
+
+def _out_prot(land: int) -> int:
+    """AxPROT a landed JTAG write carries at SYS_OUT: 0x1 from the input fabric, NS from the path.
+
+    The direct path and the M-mode remap set NS to the inverse of bit 55 of the address that
+    leaves, and the Xvisor remap sets NS 1 (fabric.adoc, Output Remapping); every
+    landing address here below bit 55 is non-secure on all three paths.
+    """
+    return 0x1 | (0 if land & _BIT55 else 0x2)
 
 
 def _remap_attrs(bank: str) -> int:
@@ -247,8 +279,10 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
             exp = (word >> (64 * beat)) & ((1 << 64) - 1)
             assert got == exp, f"beat {beat} at 0x{land:x} left SYS_OUT 0x{got:x}, want 0x{exp:x}"
         assert seen["awvalid"] > 0 and seen["wvalid"] > 0, f"no SYS_OUT valids {seen}"
-        assert events == [(land, prot, beats - 1)], (
-            f"AW handshakes (addr, prot, len) {events}, want [(0x{land:x}, {prot}, {beats - 1})]"
+        want_prot = _out_prot(land)
+        assert events == [(land, want_prot, beats - 1)], (
+            f"AW handshakes (addr, prot, len) {events}, want [(0x{land:x}, {want_prot}, "
+            f"{beats - 1})] for a JTAG write driven with prot {prot}"
         )
         return (
             f"0x{addr:x} p{prot} b{beats}=OKAY landed(wr+{writes1 - writes0},rd+{reads1 - reads0},"
@@ -281,7 +315,7 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
                 f"OB{entry}_CFG_RESET", _outbound("FILTER_CONFIG", entry), length=_WORD
             )
             assert got == self._resets["FILTER_CONFIG"], f"entry {entry} reads 0x{got:x} at start"
-            assert not got & DENY_B0, f"entry {entry} is enabled at start (0x{got:x})"
+            assert not got & ENABLED, f"entry {entry} is enabled at start (0x{got:x})"
         for addr in _ALL_SEEDS:
             responder.write_int(addr, _SENTINEL, _WORD)
         for addr in _ALL_SEEDS:
@@ -306,22 +340,31 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
         # S3
         await self._program("S3A", 1, _NS_RANGE, PERMIT_NS0_B1)
         await self._program("S3B", 2, _NS_RANGE, DENY_NS1_B1)
+        # Backstop: unmatched traffic passes the SMC outbound filter, so a secure write that
+        # missed permit entry 1 would land as well. Entry 3 denies secure traffic over the same
+        # range; only entry 1 matching ahead of it lets the secure write land.
+        await self._program("S3C", 3, _NS_RANGE, DENY_NS0_B1)
+        for reg, want in (("START_ADDR", _NS_RANGE[0]), ("END_ADDR", _NS_RANGE[1])):
+            await self.csr_read(f"S3C_{reg}_RB", _outbound(reg, 3), expected=want, length=_WORD)
         fall = await self._legs(_FALL_LEGS)
         self._mark_step("S3")
         self._log_chk(
             "CHK-OUT-NS-FALLTHROUGH",
-            f"entry 1 permit 0x{PERMIT_NS0_B1:x}, entry 2 deny 0x{DENY_NS1_B1:x}: {fall}",
+            f"entry 1 permit 0x{PERMIT_NS0_B1:x}, entry 2 deny 0x{DENY_NS1_B1:x}, entry 3 secure "
+            f"backstop deny 0x{DENY_NS0_B1:x}: {fall}",
         )
 
         # S4
         await self._program("S4A", 1, _NS_RANGE, DENY_NS0_B1)
         await self._disable("S4B", 2)
+        await self._disable("S4C", 3)
         prot = await self._legs(_PROT_LEGS)
         self._mark_step("S4")
         self._log_chk(
             "CHK-OUT-PROT-BITS-IGNORED",
-            f"allow_ns 0 deny, entry 2 disabled: AxPROT[1]=0 -> DECERR and AxPROT[1]=1 -> OKAY "
-            f"for prot 0..7: {prot}",
+            f"allow_ns 0 deny, entries 2 and 3 disabled: for driven JTAG prot 0..7 the bit-55 "
+            f"(secure) offset -> DECERR and the offset below bit 55 (non-secure) -> OKAY with "
+            f"AxPROT 0x3: {prot}",
         )
 
         # S5

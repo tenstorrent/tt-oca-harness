@@ -9,9 +9,10 @@
 // counters). Consumes the XTRIG monitor stream (write) through a
 // dtp_xtrig_csr_model and publishes one dtp_expected_item per observed
 // transaction so the scoreboard pairs the two streams in lockstep. An OKAY
-// read of a hole reads 0 across the full word; writes, STATUS reads,
-// unmapped accesses, and non-OKAY completions carry no contract, and a
-// write to a hole leaves the shadow unchanged. `negative`
+// read of a hole, and every read of the matrix aperture past its registers,
+// reads 0 across the full word; writes, STATUS reads, other unmapped
+// accesses, and other non-OKAY completions carry no contract, and a write
+// to a hole leaves the shadow unchanged. `negative`
 // (+DTP_XTRIG_CSR_REF_MODEL_NEGATIVE) flips the lowest implemented bit of
 // every predicted readback, so the run must fail. No comparison, no
 // reporting. The cocotb twin is env/dtp_xtrig_csr_ref_model.py.
@@ -44,23 +45,24 @@ class dtp_xtrig_csr_ref_model extends ocah_ref_model #(ocah_axi_item, dtp_expect
   function void write(ocah_axi_item t);
     dtp_xtrig_csr_kind_e kind;
     bit [31:0]           mask;
+    bit                  ok;
     dtp_expected_item    exp = dtp_expected_item::type_id::create("exp");
     exp.timestamp = t.end_time;
     exp.compare   = 1'b0;
     sync_reset();
     kind = dtp_xtrig_csr_decode(t.address, mask);
-    if ((kind == DTP_XTRIG_CSR_UNMAPPED) || (kind == DTP_XTRIG_CSR_CTP_STATUS) ||
-            !t.is_ok() || (t.data_words.size() == 0)) begin
+    ok = t.is_ok() && (t.data_words.size() != 0);
+    if ((t.direction != OCAH_AXI_DIR_WRITE) &&
+            ((kind == DTP_XTRIG_CSR_CTM_UNMAPPED) || ((kind == DTP_XTRIG_CSR_HOLE) && ok))) begin
+      exp.compare   = 1'b1;
+      exp.mask      = 64'hFFFF_FFFF;
+      exp.expected  = corrupt(64'd0, exp.mask);
+      exp.context_s = $sformatf("%s addr=0x%03h", kind.name(), t.address);
       expected_ap.write(exp);
       return;
     end
-    if (kind == DTP_XTRIG_CSR_HOLE) begin
-      if (t.direction != OCAH_AXI_DIR_WRITE) begin
-        exp.compare   = 1'b1;
-        exp.mask      = 64'hFFFF_FFFF;
-        exp.expected  = corrupt(64'd0, exp.mask);
-        exp.context_s = $sformatf("%s addr=0x%03h", kind.name(), t.address);
-      end
+    if ((kind == DTP_XTRIG_CSR_CTM_UNMAPPED) || (kind == DTP_XTRIG_CSR_UNMAPPED) ||
+            (kind == DTP_XTRIG_CSR_CTP_STATUS) || (kind == DTP_XTRIG_CSR_HOLE) || !ok) begin
       expected_ap.write(exp);
       return;
     end

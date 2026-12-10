@@ -247,13 +247,15 @@ FENCE = (
 )
 KINDS = ("j2a", "dmi", "ext_in", "ic_reset")
 # Access budget per term (contract steps S1-S6): JTAG2AXI, DMI/system-bus, ext_in, IC_RESET scans.
+# The SEP aperture takes one system-bus write in S1 and one in S6, SEP_GLOBAL_BASE_ADDR;
+# SEP_REGION_SIZE is read-only and not written.
 BUDGET = {
-    "SETUP": {"j2a": 4, "dmi": 18, "ext_in": 4, "ic_reset": 0},
+    "SETUP": {"j2a": 4, "dmi": 17, "ext_in": 4, "ic_reset": 0},
     "SEP2SMC": {"j2a": 0, "dmi": 9, "ext_in": 0, "ic_reset": 0},
     "LOAD": {"j2a": 2, "dmi": 3, "ext_in": 4, "ic_reset": 0},
     "SEP_RESET": {"j2a": 0, "dmi": 1, "ext_in": 0, "ic_reset": 2},
     "NONSEP_DURING_RESET": {"j2a": 2, "dmi": 0, "ext_in": 2, "ic_reset": 2},
-    "RELEASE_LIVENESS": {"j2a": 3, "dmi": 28, "ext_in": 5, "ic_reset": 0},
+    "RELEASE_LIVENESS": {"j2a": 3, "dmi": 27, "ext_in": 5, "ic_reset": 0},
 }
 # Planned count per term: routes, SMC-aperture accesses, ext_in requests outstanding plus the armed
 # stub store, edges with sep_reset_n low, observation windows closed during the reset (met or ran out,
@@ -616,7 +618,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             await self._sba_write(addr, data, f"{tag}_egress_{name}")
 
     async def _aperture(self, tag: str) -> dict:
-        self._use("dmi", 2)
+        self._use("dmi")
         return await self._program_sep_aperture(tag)
 
     async def _sba_read_obs(self, addr: int, label: str) -> tuple[int, int | None]:

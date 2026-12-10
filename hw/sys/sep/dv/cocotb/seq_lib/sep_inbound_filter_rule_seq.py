@@ -105,6 +105,8 @@ WALK_ENTRIES = (0, 7)
 ALLOW_MODES = (("rw", True, True), ("r", True, False), ("w", False, True))
 # Non-zero FILTER_CONFIG.src_id and a distinct AXI user[3:0] for the mismatch
 # cell. 0x5 is the CSR-bank RW pattern; 0xA is a legal 4-bit non-equal.
+# The filter reads the source ID as AxUSER[3:0] (stand-in record
+# ``sep-standin-src-id-carrier`` in ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``).
 SRC_ID_MATCH = 0x5
 SRC_ID_MISMATCH_USER = 0xA
 SRC_ID_USER_MASK = 0xF

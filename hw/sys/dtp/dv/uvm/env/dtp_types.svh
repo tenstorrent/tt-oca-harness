@@ -752,15 +752,17 @@ localparam bit [31:0] DtpCtpStatusReqIn = 32'(CROSS_TRIGGER_PORT_STATUS_REQ_IN_M
 localparam bit [31:0] DtpCtpStatusAckOut = 32'(CROSS_TRIGGER_PORT_STATUS_ACK_OUT_MASK);
 
 // What a CSR word holds: a register, a HOLE (a word inside the matrix
-// register extent or a port window that no register backs), or nothing any
+// register extent or a port window that no register backs), a word of the
+// matrix aperture past its register extent (CTM_UNMAPPED), or nothing any
 // block decodes (UNMAPPED).
 typedef enum int unsigned {
-  DTP_XTRIG_CSR_UNMAPPED    = 0,
-  DTP_XTRIG_CSR_CTM_SELECT  = 1,
-  DTP_XTRIG_CSR_CTP_CONFIG  = 2,
-  DTP_XTRIG_CSR_CTP_STATUS  = 3,
-  DTP_XTRIG_CSR_CTP_STRETCH = 4,
-  DTP_XTRIG_CSR_HOLE        = 5
+  DTP_XTRIG_CSR_UNMAPPED     = 0,
+  DTP_XTRIG_CSR_CTM_SELECT   = 1,
+  DTP_XTRIG_CSR_CTP_CONFIG   = 2,
+  DTP_XTRIG_CSR_CTP_STATUS   = 3,
+  DTP_XTRIG_CSR_CTP_STRETCH  = 4,
+  DTP_XTRIG_CSR_HOLE         = 5,
+  DTP_XTRIG_CSR_CTM_UNMAPPED = 6
 } dtp_xtrig_csr_kind_e;
 
 // Reset value of the register a CSR kind names; 0 for a kind that names no
@@ -823,9 +825,9 @@ endfunction
 // cross-trigger network memory map (the generated table
 // hw/ip/cross_trigger/cross_trigger_network/regs/gen/adoc/memory_map.adoc
 // and the text after it in that block's doc/memmap.adoc): a HOLE completes
-// OKAY, reads 0, and ignores writes; the matrix aperture past its register
-// extent and every address past the last port window are UNMAPPED and
-// complete DECERR.
+// OKAY, reads 0, and ignores writes; the matrix answers the rest of its
+// aperture (CTM_UNMAPPED) with SLVERR, and every address past the last port
+// window is UNMAPPED and completes DECERR.
 function automatic dtp_xtrig_csr_kind_e dtp_xtrig_csr_decode(bit [63:0] addr,
                                                              output bit [31:0] mask);
   bit [63:0] word = dtp_xtrig_csr_word(addr);
@@ -837,7 +839,8 @@ function automatic dtp_xtrig_csr_kind_e dtp_xtrig_csr_decode(bit [63:0] addr,
     mask = DtpCtmSelectMask;
     return DTP_XTRIG_CSR_CTM_SELECT;
   end
-  if (word < DtpXtrigCtpBase || word >= DtpXtrigUnmappedBase) return DTP_XTRIG_CSR_UNMAPPED;
+  if (word < DtpXtrigCtpBase) return DTP_XTRIG_CSR_CTM_UNMAPPED;
+  if (word >= DtpXtrigUnmappedBase) return DTP_XTRIG_CSR_UNMAPPED;
   offset = (word - DtpXtrigCtpBase) % DtpXtrigCtpStride;
   case (offset)
     DtpCtpConfigOffset: begin
@@ -853,6 +856,15 @@ function automatic dtp_xtrig_csr_kind_e dtp_xtrig_csr_decode(bit [63:0] addr,
       return DTP_XTRIG_CSR_CTP_STRETCH;
     end
     default:             return DTP_XTRIG_CSR_HOLE;
+  endcase
+endfunction
+
+// The response an access to a word of the given class completes with.
+function automatic ocah_axi_resp_e dtp_xtrig_csr_resp(dtp_xtrig_csr_kind_e kind);
+  case (kind)
+    DTP_XTRIG_CSR_CTM_UNMAPPED: return OCAH_AXI_RESP_SLVERR;
+    DTP_XTRIG_CSR_UNMAPPED:     return OCAH_AXI_RESP_DECERR;
+    default:                    return OCAH_AXI_RESP_OKAY;
   endcase
 endfunction
 

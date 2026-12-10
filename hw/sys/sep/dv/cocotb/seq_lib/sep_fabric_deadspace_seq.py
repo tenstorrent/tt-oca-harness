@@ -161,7 +161,7 @@ class DeadWindow:
     def store_visible(self) -> frozenset[int]:
         """Watched addresses on which a stored write can show.
 
-        A 32-bit word qualifies when the generated IP-XACT gives it at least one
+        A 32-bit word qualifies when the generated register header gives it at least one
         ``read-write`` bit. A ``read-only`` field has no bus write path and a
         ``write-only`` field reads back nothing, so a word made only of those is
         compared but cannot show a store.
@@ -199,8 +199,8 @@ def _store_visible(watch: tuple[int, ...]) -> frozenset[int]:
 def _word_rw_mask(addr: int, write_modifier: str | None = None) -> int:
     """Read-write bits of the watched 32-bit word at ``addr``.
 
-    With ``write_modifier``, only the read-write bits whose IP-XACT
-    modifiedWriteValue is that value (``oneToClear`` for an RDL ``woclr``).
+    With ``write_modifier``, only the read-write bits whose write
+    side effect is that value (``oneToClear`` for an RDL ``woclr``).
     Word ``k`` of a register wider than 32 bits sits ``4 * k`` above the
     register address and holds its bits ``[32k+31:32k]``.
     """
@@ -218,7 +218,7 @@ def _word_rw_mask(addr: int, write_modifier: str | None = None) -> int:
             and (write_modifier is None or f.write_modifier == write_modifier)
         )
         return (rw >> (32 * word)) & 0xFFFF_FFFF
-    raise KeyError(f"0x{addr:08x} is not a word of a register in the IP-XACT")
+    raise KeyError(f"0x{addr:08x} is not a word of a register in the generated header")
 
 
 def _watch_skip(name: str) -> bool:

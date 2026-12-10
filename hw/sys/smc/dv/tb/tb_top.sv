@@ -408,11 +408,50 @@ module smc_uvm_top
     `include "ocah_path_plusargs.svh"
     initial begin : path_plusarg_guard
         static string names[] = '{
-            "rom_bin64", "rom_hex", "smc_rom_hex", "smc_scratch_ram_hex", "bfm_rom_hex",
-            "bfm_rom_bin64", "smc_shadow_reg_preload", "occp_payload_bin"
+            "smc_scratch_ram_hex", "smc_shadow_reg_preload", "occp_payload_bin"
         };
         ocah_require_file_plusargs(names);
     end
+
+`ifndef UVM
+    // The pre-sim hook (cocotb/dv_sim_prestage.py) writes the image a test selects to these
+    // names in the sim directory; each CPU ROM loads its file at time 0.
+    localparam string RomInitFile    = "smc_rom_init.hex";
+    localparam string BfmRomInitFile = "smc_bfm_rom_init.hex";
+`else
+    // The SV-UVM shape loads no CPU ROM image.
+    localparam string RomInitFile    = "";
+    localparam string BfmRomInitFile = "";
+`endif
+
+    // The CPU ROMs take their contents only from their init files, so a run that names a
+    // retired ROM image plusarg, or whose init file is absent, ends at time 0.
+    initial begin : rom_init_guard
+        static string init_files[] = '{
+            RomInitFile
+`ifdef SMC_DUAL
+            , BfmRomInitFile
+`endif
+        };
+        int fd;
+        if ($test$plusargs("rom_bin64")) rom_plusarg_retired("rom_bin64");
+        if ($test$plusargs("rom_hex")) rom_plusarg_retired("rom_hex");
+        if ($test$plusargs("smc_rom_hex")) rom_plusarg_retired("smc_rom_hex");
+        if ($test$plusargs("bfm_rom_hex")) rom_plusarg_retired("bfm_rom_hex");
+        if ($test$plusargs("bfm_rom_bin64")) rom_plusarg_retired("bfm_rom_bin64");
+        foreach (init_files[i]) begin
+            if (init_files[i] != "") begin
+                fd = $fopen(init_files[i], "r");
+                if (fd == 0)
+                    $fatal(1, "[tb_top] CPU ROM init file %0s is absent from the sim directory: run the test through tools/dv/run_dv.py, whose pre-sim hook stages it", init_files[i]);
+                $fclose(fd);
+            end
+        end
+    end
+
+    function automatic void rom_plusarg_retired(string name);
+        $fatal(1, "[tb_top] +%0s is retired: the CPU ROMs load only their init files; select an image with +smc_rom_image or +smc_bfm_rom_image in the testlist entry, which cocotb/dv_sim_prestage.py stages", name);
+    endfunction
 
 `ifndef SMC_DUAL
     /* verilator public_module */
@@ -443,6 +482,21 @@ module smc_uvm_top
         end else if (rst_cold_n_driven) begin
             $fatal(1, "%0t: rst_cold_ni went %b after being driven; the DUT would run on the last known level",
                    $time, rst_cold_ni);
+        end
+    end
+
+    // rst_telemetry_ni follows the cold reset, and a test holds it low on its
+    // own with tb_rst_telemetry_hold. Only a known 1 holds it, so a test that
+    // does not drive the knob sees the port exactly as the cold reset.
+    wire rst_telemetry_n_tb = rst_cold_n_int && !(tb_rst_telemetry_hold === 1'b1);
+    assign tb_rst_telemetry_n = rst_telemetry_n_tb;
+
+    // ext_debug_bus_i idles at 0. Only a known 1 on a tb_ext_debug_bus bit
+    // drives that bit of the port high, so an undriven knob leaves the bus 0.
+    logic [511:0] ext_debug_bus_tb;
+    always_comb begin
+        for (int unsigned i = 0; i < 512; i++) begin
+            ext_debug_bus_tb[i] = (tb_ext_debug_bus[i] === 1'b1);
         end
     end
 
@@ -767,6 +821,11 @@ module smc_uvm_top
     assign tb_i3c0_sda_pp_sel = u_dut.u_smc.u_smc_peripherals.i3c_sel_od_pp_to_pad[0];
     assign tb_i3c0_sda_oe     = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad[0];
     assign tb_i3c0_sda_out    = u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad[0];
+
+    assign tb_i3c_scl_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_scl_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_scl_to_pad;
+    assign tb_i3c_sda_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad;
 
     for (genvar i = 0; i < smc_config_pkg::NumI3c; i++) begin : gen_i3c_csr_count
         logic [31:0] reads_q;
@@ -1235,7 +1294,7 @@ module smc_uvm_top
     // CPU ROM/scratch/L1$ macros live inside smc_ip_integration (so both this
     // DUT and smu_wrapper get them from one place). The TB adds no memory of
     // its own; the DV collateral -- counters, FW mailbox, the inject hook and
-    // the image backdoors -- binds into that module.
+    // the scratch image backdoor -- binds into that module.
     // ------------------------------------------------------------------
     logic        cpu_scratch0_inject_fire;
     logic [31:0] ecc_inject_fire_count_q;
@@ -1252,7 +1311,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (smc_uvm_top.tb_cpu_ecc_inject_dbe),
         .ecc_poke_en_i        (smc_uvm_top.tb_cpu_ecc_poke_en),
         .ecc_poke_entry_i     (smc_uvm_top.tb_cpu_ecc_poke_entry),
-        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask)
+        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask),
+        .ecc_poke_target_i    (smc_uvm_top.tb_cpu_ecc_poke_target),
+        .ecc_poke_bank_i      (smc_uvm_top.tb_cpu_ecc_poke_bank),
+        .ecc_poke_bit_i       (smc_uvm_top.tb_cpu_ecc_poke_bit)
     );
 
     // Cluster DED from the CPU (smc_4core_cpu.sv flops
@@ -1280,6 +1342,7 @@ module smc_uvm_top
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
     assign cpu_scratch0_inject_fire   = `CPU_MEM_DV.scratch0_inject_fire_q;
+    assign tb_cpu_ecc_poke_codeword_bits = `CPU_MEM_DV.ecc_poke_codeword_bits;
     `undef CPU_MEM_DV
 
     // Scratch macro peek. The bank selector is a mux over constant generate
@@ -1367,7 +1430,9 @@ module smc_uvm_top
     // CPU ROM/scratch/L1$ macros and the trace sink RAMs are inside
     // smc_ip_integration.
     // ------------------------------------------------------------------
-    smc_wrapper u_dut (
+    smc_wrapper #(
+        .ROM_INIT_FILE (RomInitFile)
+    ) u_dut (
         .powergood_i                (powergood_int),
         .powergood_stable_o,
         .rst_cold_ni                (rst_cold_n_int),
@@ -1416,7 +1481,7 @@ module smc_uvm_top
         // Telemetry ATB: clock/reset async write domain; receiver 0 driven by
         // tb_telemetry0_* (U4-6); receivers 1/2 remain quiet.
         .clk_telemetry_i            (clk_smc),
-        .rst_telemetry_ni           (rst_cold_n_int),
+        .rst_telemetry_ni           (rst_telemetry_n_tb),
         .telemetry_atdata_i         (tb_telemetry_atdata),
         .telemetry_atid_i           (tb_telemetry_atid),
         .telemetry_atready_o       (tb_telemetry_atready),
@@ -1462,11 +1527,12 @@ module smc_uvm_top
         .xtrigger_ss_i              ('0),
         .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
-        .ext_debug_bus_i            ('0),
-        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up).
-        // scan reset deasserted -- matches smc.sv port names (test_en_i / scan_rst_ni).
+        .ext_debug_bus_i            (ext_debug_bus_tb),
+        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
+        // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
+        // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
-        .scan_rst_ni                (1'b1),
+        .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
         // hw/sys/smu/dv/tb/tb_wrapper_top.sv's smu_wrapper instance.
@@ -2076,6 +2142,11 @@ module smc_uvm_top
     assign tb_flr_sync_ref          = `SMC_COOL.isolate_sequence_trigger_sync_ref;
     assign tb_flr_posedge_ref       = `SMC_COOL.isolate_sequence_trigger_sync_ref_posedge;
     assign tb_flr_counter_state     = `SMC_COOL.flr_counter_state;
+    assign tb_iso_ack_sync_ref      = `SMC_COOL.isolate_req_ack_sync_ref;
+    assign tb_iso_smcen_ref         = `SMC_COOL.isolate_req_smcen_ref_clk;
+    assign tb_flr_counter_expire    = `SMC_COOL.flr_counter_expire_nxt;
+    assign tb_flr_hold_count_nonzero = (`SMC_COOL.flr_reset_set_cnt_ref_clk != '0);
+    assign tb_cool_reset_cause      = `SMC_COOL.cool_reset_record_smc.cause;
     `undef SMC_COOL
 
     // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
@@ -2418,6 +2489,12 @@ module smc_uvm_top
         .flr_sync_ref_i            (tb_flr_sync_ref),
         .flr_posedge_ref_i         (tb_flr_posedge_ref),
         .flr_counter_state_i       (tb_flr_counter_state),
+        .isolate_req_ack_sync_ref_i(tb_iso_ack_sync_ref),
+        .isolate_req_smcen_ref_i   (tb_iso_smcen_ref),
+        .flr_counter_expire_i      (tb_flr_counter_expire),
+        .flr_hold_count_nonzero_i  (tb_flr_hold_count_nonzero),
+        .rst_cool_from_flr_ni      (tb_rst_cool_from_flr),
+        .cool_reset_cause_i        (tb_cool_reset_cause),
         .rst_cool_ni               (rst_cool_ni),
         .rst_primary_smc_clk_ni    (rst_primary_smc_clk_no),
         .rst_warm_smc_clk_ni       (tb_rst_warm_smc_clk_n),
@@ -2744,7 +2821,7 @@ module smc_uvm_top
         .powergood_i                (powergood_i),
         .rst_cold_ni                (rst_cold_ni),
         .ext_boot_seq_done_i        (ext_boot_seq_done),
-        .rst_telemetry_ni           (rst_cold_n_int),
+        .rst_telemetry_ni           (rst_telemetry_n_tb),
         .powergood_stable_i         (powergood_stable_o),
         .rst_cold_stable_ref_clk_ni (rst_cold_stable_ref_clk_no),
         .rst_primary_smc_clk_ni     (rst_primary_smc_clk_no),
@@ -3829,6 +3906,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),
@@ -5613,7 +5691,9 @@ module smc_uvm_top
     // this file. Only the signals that differ between the controller and the
     // target are ports of that helper.
     // ------------------------------------------------------------------
-    smc_dual_inst u_dut (
+    smc_dual_inst #(
+        .ROM_INIT_FILE (RomInitFile)
+    ) u_dut (
         .powergood_i          (powergood_i),
         .rst_cold_ni          (rst_cold_ni),
         .rst_cool_ni          (rst_cool_ni),
@@ -5644,7 +5724,9 @@ module smc_uvm_top
         .external_gpio_ctrl_access_seen_o(dut_external_gpio_ctrl_access_seen)
     );
 
-    smc_dual_inst u_bfm (
+    smc_dual_inst #(
+        .ROM_INIT_FILE (BfmRomInitFile)
+    ) u_bfm (
         .powergood_i          (powergood_i),
         .rst_cold_ni          (rst_cold_ni),
         .rst_cool_ni          (rst_cool_ni),
@@ -5826,7 +5908,7 @@ module smc_uvm_top
     // The CPU memory macros live inside smc_ip_integration, so the DV
     // collateral binds into it. One bind statement covers both instances. Dual
     // tests never inject ECC, so those inputs are tied off; the counters and
-    // the image backdoors are what this build needs. Port expressions are
+    // the scratch image backdoor are what this build needs. Port expressions are
     // elaborated in smc_ip_integration's scope.
     bind smc_ip_integration smc_cpu_mem_dv u_smc_cpu_mem_dv (
         .clk_i                (clk_sys_o),
@@ -5838,7 +5920,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (1'b0),
         .ecc_poke_en_i        (1'b0),
         .ecc_poke_entry_i     (32'd0),
-        .ecc_poke_mask_i      (2'd0)
+        .ecc_poke_mask_i      (2'd0),
+        .ecc_poke_target_i    (3'd0),
+        .ecc_poke_bank_i      (6'd0),
+        .ecc_poke_bit_i       (8'd0)
     );
 
     for (genvar b = 0; b < ScratchNumBanks; b++) begin : gen_peek_bank
@@ -5870,45 +5955,6 @@ module smc_uvm_top
     // data means nothing ever stored it through the real write path).
     assign tb_dut_scratch_peek_data = peek_word[63:0];
     assign tb_dut_scratch_peek_ecc  = peek_word[71:64];
-
-    // ------------------------------------------------------------------
-    // Controller ROM override.
-    //
-    // Both instances load the same +rom_bin64 / +rom_hex image through
-    // OCAH4CORECluster_rom_ext's own #0.1 plusarg path, which cannot
-    // distinguish them. +bfm_rom_hex re-loads u_bfm's array afterwards so the
-    // controller runs the OCCP master image while the target keeps the
-    // production ROM. Sequenced at #0.3, after both the rom_ext load (#0.1) and
-    // smc_cpu_mem_dv's backdoor (#0.2), so this override always wins.
-    // ------------------------------------------------------------------
-    initial begin : bfm_rom_override
-        string bfm_rom_path;
-        int    bfm_rom_fd;
-        #0.3;
-        if ($value$plusargs("bfm_rom_hex=%s", bfm_rom_path)) begin
-            bfm_rom_fd = $fopen(bfm_rom_path, "r");
-            if (bfm_rom_fd != 0) begin
-                $fclose(bfm_rom_fd);
-                $readmemh(bfm_rom_path,
-                          u_bfm.u_smc_wrapper.u_smc_ip_integration.u_mems.u_rom_mem.u_mem.mem);
-                $display("[tb_top:dual] u_bfm ROM override (hex) %s", bfm_rom_path);
-            end else begin
-                $error("[tb_top:dual] missing +bfm_rom_hex image %s", bfm_rom_path);
-            end
-        end else if ($value$plusargs("bfm_rom_bin64=%s", bfm_rom_path)) begin
-            bfm_rom_fd = $fopen(bfm_rom_path, "r");
-            if (bfm_rom_fd != 0) begin
-                $fclose(bfm_rom_fd);
-                $readmemb(bfm_rom_path,
-                          u_bfm.u_smc_wrapper.u_smc_ip_integration.u_mems.u_rom_mem.u_mem.mem);
-                $display("[tb_top:dual] u_bfm ROM override (bin64) %s", bfm_rom_path);
-            end else begin
-                $error("[tb_top:dual] missing +bfm_rom_bin64 image %s", bfm_rom_path);
-            end
-        end else begin
-            $display("[tb_top:dual] no +bfm_rom_hex/+bfm_rom_bin64: both instances run the same image");
-        end
-    end
 
 `endif  // SMC_DUAL
 
@@ -6216,6 +6262,7 @@ module smc_uvm_top
     // DFT functional mode; open-drain I2C0/I3C0 lines released; CPU JTAG TAP
     // parked (TMS high, reset asserted); UART0 RX idle-high.
     assign tb_test_en_i        = 1'b0;
+    assign tb_scan_rst_ni      = 1'b1;
     assign tb_i2c0_scl_ext_low = 1'b0;
     assign tb_i2c0_sda_ext_low = 1'b0;
     assign tb_i2c1_scl_ext_low = 1'b0;
@@ -6227,6 +6274,10 @@ module smc_uvm_top
     assign tb_cpu_jtag_tdi     = 1'b0;
     assign tb_cpu_jtag_reset   = 1'b1;
     assign tb_uart0_rx_ext_drive = 1'b1;
+
+    // Telemetry reset follows the cold reset; external debug bus idle at 0.
+    assign tb_rst_telemetry_hold = 1'b0;
+    assign tb_ext_debug_bus      = '0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;
@@ -6290,6 +6341,9 @@ module smc_uvm_top
     assign tb_cpu_ecc_poke_en      = 1'b0;
     assign tb_cpu_ecc_poke_entry   = '0;
     assign tb_cpu_ecc_poke_mask    = '0;
+    assign tb_cpu_ecc_poke_target  = '0;
+    assign tb_cpu_ecc_poke_bank    = '0;
+    assign tb_cpu_ecc_poke_bit     = '0;
     assign tb_cpu_scratch_peek_offset = '0;
     assign tb_dfd_fault_inject     = 1'b0;
 
@@ -6321,7 +6375,9 @@ endmodule : smc_uvm_top
 //-----------------------------------------------------------------------------
 module smc_dual_inst
     import smc_pkg::*;
-(
+#(
+    parameter string ROM_INIT_FILE = ""  // $readmemh image this instance's CPU ROM holds from time 0.
+) (
     input  logic powergood_i,
     input  logic rst_cold_ni,
     input  logic rst_cool_ni,
@@ -6416,7 +6472,9 @@ module smc_dual_inst
     // that: the controller's ENTDAA or SETDASA writes its own DAT and the
     // target's core reads a different one.
 
-    smc_wrapper u_smc_wrapper (
+    smc_wrapper #(
+        .ROM_INIT_FILE (ROM_INIT_FILE)
+    ) u_smc_wrapper (
         .powergood_i                (powergood_i),
         .powergood_stable_o         (powergood_stable_o),
         .rst_cold_ni                (rst_cold_ni),

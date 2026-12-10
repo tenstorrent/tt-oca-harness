@@ -547,31 +547,31 @@ Enrolled names outside this catalog:
 |No body; `smu_axi_in_sep_aperture_test` covers inbound SMN traffic to the SEP through the crossbar's SEP port.
 |smc_binary_loader_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_cpu_perf_loader_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_cpu_traffic_sep_axi_test
 |waived
 |No body; SMC CPU transfers into SEP SRAM over the crossbar's `smc_out`-to-`sep_in` route are carried by `smu_smc_fabric_test`.
 |smc_psyscrit_vrhot_loader_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof. The scenario also needs a PVT/VRHOT model that `tb/tb_wrapper_top.sv` does not instantiate.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof. The scenario also needs a PVT/VRHOT model that `tb/tb_wrapper_top.sv` does not instantiate.
 |smc_rom_only_test
 |child-TB-owned
 |No body; the wrapper's SMC ROM boot proof is `smu_smc_rom_boot_min_pass_test`, which runs the checked-in ROM stub; ROM depth belongs to the SMC TB.
 |smc_rom_test_binary_loader_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_rom_test_master_bfm_binary_loader_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_rom_test_master_bfm_secure_boot_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_sep_load_and_run_binary_test
 |child-TB-owned
-|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `rom_bin64`, `rom_hex`, `smc_scratch_ram_hex`, `sep_boot_rom_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
+|No body; binary-loader depth belongs to the SMC TB. The bench stages images through the `sep_boot_rom_image` and `smc_rom_image` selectors of `cocotb_wrapper/dv_sim_prestage.py` and the `smc_scratch_ram_hex`, `sep_itcm_hex` and `sep_dtcm_hex` plusargs of `tb/tb_wrapper_top.sv`, and `smu_smc_rom_boot_min_pass_test` is its SMC ROM boot proof.
 |smc_prod_rom_sanity_test_i2c1
 |child-TB-owned
 |No body; needs an I2C target VIP, which `tb/tb_wrapper_top.sv` does not instantiate. Production ROM sanity depth belongs to the SMC TB.
@@ -631,7 +631,7 @@ Enrolled names outside this catalog:
 |No body; the SMC bridge error path is covered by `smu_dtp_jtag2axi_back_to_back_error_ok_test`, and the bridge's bus errors by `dtp_jtag2axi_sba_errors_test` of the DTP bench.
 |smu_dtp_lcc_feat_ctrl_policy_test
 |child-TB-owned
-|No body; feature-control policy depth belongs to the DTP TB. The wrapper's lifecycle decode for one state is `smu_sep_lcc_state_test_dev_test`, and `smu_sep_dbg_gating_test_dev_test` observes the JTAG2AXI launch on the debug AXI port.
+|No body; feature-control policy depth belongs to the DTP TB. The wrapper's lifecycle decode is `smu_sep_lcc_flow_test` (TEST_DEV, a delta off the pre-sense word) and the `smu_sep_lcc_state_*` leaves, and `smu_sep_dbg_gating_test_dev_test` observes the JTAG2AXI launch on the debug AXI port.
 |smu_dtp_otp_sep_map_rw_test
 |waived
 |No body; the SEP OTP bridge is walked by `smu_dtp_jtag2axi_address_walk_test` (`CHK-J2A-WALK-SEP-OTP`) and written and read back by `smu_otp_bridges_under_dbg_disable_test`; the SMC eFuse map read and write is `smu_dtp_otp_smc_map_rw_test`.

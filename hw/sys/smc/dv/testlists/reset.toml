@@ -339,6 +339,40 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
+# isolate_req_ack_i ends the pre-reset wait once every lane enabled in
+# ISOLATE_REQ_SMCEN_REG is high; otherwise the wait runs the full
+# ISOLATE_REQ_FLR_COUNTER_VALUE and ISOLATE_REQ_ACK_CAPTURE names the missing
+# lanes. An acknowledge walked across the expiry cycle finds the boundary
+# between the two exits.
+name = "smc_isolate_ack_exit_test"
+module = "smc_isolate_ack_exit_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
+# ISOLATE_REQ_VIS.cool_reset_cause and ISOLATE_REQ_ACK_CAPTURE after a pin
+# cool reset, isolation sequences, a pin fall and a second trigger edge inside
+# the hold, a warm reset, a JTAG cool-reset override and three cold resets.
+name = "smc_cool_reset_cause_record_test"
+module = "smc_cool_reset_cause_record_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
+# The pin request with DATA_CTRL.lsio_disable set on the Isolate Request pad:
+# the function reads the idle level of its LSIO input, 0, with the pad high.
+name = "smc_isolate_pad_lsio_disable_idle_test"
+module = "smc_isolate_pad_lsio_disable_idle_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
 # BP_COOL_RESET_N_O (GPIO 64) is driven low while the FLR cool reset is
 # asserted and released otherwise, on every sample of a short and a long
 # FLR leg; ISOLATE_REQ_VIS follows the isolation pin with no isolation
@@ -350,6 +384,19 @@ timeout_sec = 1800
 tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 args = ["+smc_reset_sva_need_flr_fall", "+smc_reset_sva_need_cool_pad_low"]
+
+[[tests]]
+# Trigger edges that land inside the pre-reset count and inside the cool-reset
+# hold are ignored (reset_unit.rdl, ISOLATE_REQ_FLR_COUNTER_VALUE; clk_rst.adoc
+# "Timing and Recovery": not a queue of overlapping trigger edges): one cool
+# pulse of the single-request width, measured against an arm leg with one
+# request.
+name = "smc_flr_hold_edge_requeue_test"
+module = "smc_flr_hold_edge_requeue_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
 
 [[groups]]
 name = "reset"
@@ -380,7 +427,11 @@ tests = [
     "smc_reset_ctrl_survives_warm_test",
     "smc_reset_timing_bounds_test",
     "smc_isolate_pinen_cold_test",
+    "smc_isolate_ack_exit_test",
+    "smc_cool_reset_cause_record_test",
     "smc_flr_sequencer_single_pulse_test",
+    "smc_flr_hold_edge_requeue_test",
+    "smc_scan_rst_test_mode_test",
 ]
 
 [[tests]]
@@ -481,4 +532,12 @@ module = "smc_reset_sync_async_assert_test"
 seed = 1
 timeout_sec = 1800
 tags = ["ci", "reset", "sync"]
+run_modes = ["smoke"]
+
+[[tests]]
+name = "smc_scan_rst_test_mode_test"
+module = "smc_scan_rst_test_mode_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "dft"]
 run_modes = ["smoke"]

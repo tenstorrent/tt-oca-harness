@@ -131,7 +131,7 @@ class dtp_env extends ocah_env;
     m_smc_axi_env = ocah_axi_env::type_id::create("m_smc_axi_env", this);
     // Monitor only: the memory-shadow reference model cannot describe the
     // XTRIG CSR block (volatile status reads, reset-cleared selects,
-    // DECERR on unmapped decode); the DTP scoreboard's xtrig_csr feature
+    // error responses on unmapped decode); the DTP scoreboard's xtrig_csr feature
     // owns the readback contract on this stream.
     m_xtrig_axi_cfg = build_passive_axi(
         '{

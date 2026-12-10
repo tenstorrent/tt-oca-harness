@@ -16,16 +16,20 @@ response code, and System Bus Access reports either as one bus error, so a
 refusal is checked as a bus error, and the status is recorded.
 
 S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with
-    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS.
+    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with
+    the word the SMC shadow image holds there (the image leaves the identity
+    read lock clear).
 S2: a SEP OTP read and write of MAP SPARE0 are refused, the read with
     0xBADCAB1E, and a write of a security-disable token word and a read of the
     token match status, both in the eFuse MMR token block, return SUCCESS.
 S3: the cool reset pin holds the SMC in reset while it is asserted, and after
     the release an SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 again returns
-    SUCCESS.
+    SUCCESS with that word.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
@@ -64,6 +68,35 @@ PATTERN = 0x0BAD_F00D
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
 REFUSED = "refused"
+_SMC_LOCKS_READ_LOCK_BIT = 1 << 1
+_BLOCKED_WORDS = (0, 0xFFFF_FFFF, SMC_OTP_ERR_DECODE_DATA)
+
+
+def smc_public_identity_word_from_preload() -> int:
+    """JTAG_PUBLIC_IDENTITY word 0 of the ``+smc_shadow_reg_preload`` image.
+
+    The image is one 32-bit hex word per line in map order. A read of the identity can be told
+    from a refusal and from a cleared register only when the image leaves the identity read
+    lock (HARNESS_LOCKS bit 1, ``hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl``)
+    clear and holds a word that is not 0, all-ones or the refusal data.
+    """
+    path = str(cocotb.plusargs["smc_shadow_reg_preload"])
+    words = [
+        int(line.split("//", 1)[0], 16)
+        for line in Path(path).read_text().splitlines()
+        if line.split("//", 1)[0].strip()
+    ]
+    base = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+    locks_addr = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+    locks = words[(locks_addr - base) // 4]
+    word = words[(SMC_PUBLIC_IDENTITY - base) // 4]
+    assert not locks & _SMC_LOCKS_READ_LOCK_BIT, (
+        f"shadow preload {path}: HARNESS_LOCKS 0x{locks:08x} read-locks JTAG_PUBLIC_IDENTITY"
+    )
+    assert word not in _BLOCKED_WORDS, (
+        f"shadow preload {path}: JTAG_PUBLIC_IDENTITY word 0 is 0x{word:08x}"
+    )
+    return word
 
 
 def _verdict(status: int) -> int | str:
@@ -101,6 +134,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         preload = cocotb.plusargs.get("sep_shadow_reg_preload")
         state = lc_state_name(lc_raw_from_shadow_preload(str(preload)))
         assert state == "PROD", f"this leaf needs the PROD shadow image, got {state}"
+        identity = smc_public_identity_word_from_preload()
         await self._await_posture_settled()
 
         jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
@@ -116,14 +150,22 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         raw = (
             await self._otp_op(jtag, smc, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, smc, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN))[0],
-            (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
         )
         self._log_chk("OBSERVATION CHK-OTP-PROD-SMC-REFUSED status", raw)
-        observed = ((_verdict(raw[0][0]), raw[0][1]), _verdict(raw[1]), _verdict(raw[2]))
+        observed = (
+            (_verdict(raw[0][0]), raw[0][1]),
+            _verdict(raw[1]),
+            (_verdict(raw[2][0]), raw[2][1]),
+        )
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-REFUSED",
             observed,
-            ((REFUSED, SMC_OTP_ERR_DECODE_DATA), REFUSED, J2A_STATUS_SUCCESS),
+            (
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+                REFUSED,
+                (J2A_STATUS_SUCCESS, identity),
+            ),
             evidence="CHK-OTP-PROD-SMC-REFUSED",
         )
         self.steps["S1"] = True
@@ -158,12 +200,12 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
 
         held = await self._smc_reset()
         await ClockCycles(self.dut.clk_smu_i, 200)
-        after = (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0]
+        after = await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY)
         self._log_chk("CHK-OTP-PROD-SMC-RESET", (held, after))
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-RESET",
             (held, after),
-            (0, J2A_STATUS_SUCCESS),
+            (0, (J2A_STATUS_SUCCESS, identity)),
             evidence="CHK-OTP-PROD-SMC-RESET",
         )
         self.steps["S3"] = True

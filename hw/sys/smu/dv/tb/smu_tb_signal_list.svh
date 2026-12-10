@@ -421,6 +421,9 @@
 `SMU_TB_IN(logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0], tb_sep_ext_interrupts)
 `SMU_TB_IN(logic [3:0], tb_smc_ndmreset_request)
 `SMU_TB_IN(logic, tb_isolate_sequence_trigger)
+// Isolation acknowledges (smu_wrapper.isolate_req_ack_i). Idle 0: the
+// isolation sequence waits the full ISOLATE_REQ_FLR_COUNTER_VALUE.
+`SMU_TB_IN(logic [31:0], tb_isolate_req_ack)
 `SMU_TB_IN(logic, tb_mem_repair_abort)
 `SMU_TB_IN(logic, tb_mbist_abort)
 // Active-high holds on the boundary straps the wrapper otherwise sees

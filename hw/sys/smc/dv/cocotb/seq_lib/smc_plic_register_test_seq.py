@@ -1,23 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_plic_register_test: PLIC register map behaviour over SEP_IN.
+"""smc_plic_register_test: PLIC register map behaviour.
 
 Sources: hw/sys/smc/regs/blocks/plic/plic.rdl, hw/sys/smc/doc/interrupts.adoc,
-hw/sys/smc/doc/memmap.adoc, hw/sys/smc/doc/fabric.adoc (REGION_SIZE).
+hw/sys/smc/doc/memmap.adoc (the PLIC lies above the fixed 16 MiB local window),
+hw/sys/smc/doc/cpu.adoc (Debug Module system bus access).
+
+The PLIC is not reachable from the inbound AXI ports, so the registers are read and written
+from inside the cluster, through the Debug Module's system bus access.
 """
 
 from __future__ import annotations
 
 import cocotb
 from cocotb.utils import get_sim_time
-from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import REGION_SIZE_RESET, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
-OKAY = 0
 FUSE_SENSE_MAX_CYCLES = 200_000
-REGION_SIZE_256M = 0x1000_0000
 ALL_ONES_32 = 0xFFFF_FFFF
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 PLIC = "SMC_TOP_SMC_CLUSTER_PLIC_"
@@ -30,16 +32,20 @@ PENDING_CHECKED = (0, 10)
 ENABLE_CONTEXTS = (0, 3, 4, 7)
 ENABLE_WORDS = (0, 10)
 CLAIM_CONTEXTS = tuple(range(8))
+# System bus accesses the sequence issues at least: S3 PRIORITY 7 x (save, 8 writes and
+# 8 reads, restore and its read) 133, S4 PENDING 6, S5 ENABLE 40, S6 THRESHOLD 4 saves,
+# 4 x 8 x (write, read, 3 unchanged reads) and 4 restores 172, S7 PENDING and CLAIM 19.
+SBA_ACCESS_FLOOR = 133 + 6 + 40 + 172 + 19
 STEP_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S7R")
 FENCE_TERMS = {
     "S1": "BRINGUP_DONE",
-    "S2": "REGION_SIZE_WIDENED",
+    "S2": "SYSTEM_BUS_PATH_OPEN",
     "S3": "PRIORITY_COMPARED",
     "S4": "PENDING_COMPARED",
     "S5": "ENABLE_COMPARED",
     "S6": "THRESHOLD_COMPARED",
     "S7": "CLAIM_COMPARED",
-    "S7R": "REGION_SIZE_RESTORED",
+    "S7R": "REGION_SIZE_FIXED_AT_END",
 }
 CHK_ORDER = (
     ("CHK-PLICREG-PRIORITY", "S3"),
@@ -87,7 +93,7 @@ def _enable_pattern(ctx: int, word: int) -> int:
 
 
 class smc_plic_register_test_seq(SmcCsrSeq):
-    """Drive the PLIC registers over SEP_IN and compare them with the exported PLIC probes."""
+    """Drive the PLIC registers over the system bus and compare them with the PLIC probes."""
 
     def __init__(self, name: str = "smc_plic_register_test_seq") -> None:
         super().__init__(name)
@@ -96,6 +102,7 @@ class smc_plic_register_test_seq(SmcCsrSeq):
         self._chk_order: list[tuple[str, int]] = []
         self._waits: list[tuple[str, str, str]] = []
         self._last_access = "none"
+        self._sba: SmcDmSba | None = None
 
     def _stamp(self, step: str) -> None:
         self._stamps.append((step, int(get_sim_time("ps"))))
@@ -112,20 +119,15 @@ class smc_plic_register_test_seq(SmcCsrSeq):
         return int(sig.value), len(sig.value)
 
     async def _read(self, name: str, addr: int, length: int = 4) -> int:
-        item = SmcSysAxiItem(f"rd_{name}")
-        item.op = SmcSysAxiOp.READ
-        item.addr = addr
-        item.length = length
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        self._last_access = f"{name}@0x{addr:08x} resp={item.resp_code} rdata=0x{item.rdata:x}"
-        assert item.resp_code == OKAY, f"read not OKAY: {self._last_access}"
-        return item.rdata
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr, length)
+        self._last_access = self._sba.last
+        return value
 
     async def _write(self, name: str, addr: int, data: int, length: int = 4) -> None:
-        await self.csr_write(name, addr, data, length=length)
-        self._last_access = f"{name}@0x{addr:08x} wdata=0x{data:x} written"
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data, length)
+        self._last_access = self._sba.last
 
     async def _read_expect(self, name: str, addr: int, expected: int) -> None:
         got = await self._read(name, addr)
@@ -157,8 +159,9 @@ class smc_plic_register_test_seq(SmcCsrSeq):
         self._stamp("S1")
 
         # S2
-        await self._write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self._read_expect("REGION_SIZE_256M_RB", REGION_SIZE, REGION_SIZE_256M)
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_plic_register_sba")
+        await self._sba.open()
         self._stamp("S2")
 
         # S3
@@ -304,9 +307,20 @@ class smc_plic_register_test_seq(SmcCsrSeq):
         )
 
         # S7R
-        await self._write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self._read_expect("REGION_SIZE_RESTORE_RB", REGION_SIZE, REGION_SIZE_RESET)
-        self._waits.append(("sep_in_access", f"{axi_bound}ns", self._last_access))
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._waits.append(("sep_in_access", f"{axi_bound}ns", f"{self.accesses} accesses"))
+        self._waits.append(
+            (
+                "system_bus_access",
+                f"{SBBUSY_BOUND}sbcs-reads",
+                f"{self._sba.accesses} accesses, at most {self._sba.max_polls} reads; "
+                f"last {self._last_access}",
+            )
+        )
+        self._waits.append(("debug_module_bringup", OPEN_WAITS, "open returned"))
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S7R")
 
         self.assert_all_reachable(self.accesses, "PLIC")
