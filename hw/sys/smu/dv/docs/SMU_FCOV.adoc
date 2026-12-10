@@ -86,14 +86,15 @@ bring it back are recorded there.
 |`smu_lc_fcov` |3 |0 |3 |`cg_lc_at_release`, `cg_lc_state_at_release` (SEP=0 only)
 |`smu_clk_fcov` |3 |0 |0 |`cg_tel_rate`, `cg_wdt_rate`
 |`smu_clkstop_fcov` |3 |0 |0 |`cg_clk_stop_sources`
-|Total |192 |2 |4 |23 covergroups, 27 instances
+|`smu_smc_mmio_reset_fcov` |0 |0 |0 |`smu_smc_mmio_reset_cg`
+|Total |192 |2 |4 |24 covergroups, 28 instances
 |===
 
 The counts are the `OCAH_FCOV_COVER` invocations in each file. The two
 Phase 2 points sit behind `ifdef SMU_FCOV_PHASE2`, which no configuration
 defines. The four SEP=0 points and `cg_lc_state_at_release` sit in `g_nosep`
 generate blocks, which the wrapper's single target does not elaborate, so 192
-points enter the database, with 20 covergroup instances on Verilator and 26
+points enter the database, with 21 covergroup instances on Verilator and 27
 in urg.
 
 === Collection
@@ -478,6 +479,28 @@ request reach the cross-trigger network, and the halt releases.
 |`cg_clk_stop_sources` |The DEBUG_CONTROL request against the external request against the halt
 |===
 
+==== `smu_smc_mmio_reset_fcov`
+
+*Description*: A CPU MMIO read or write of the SMC cluster is outstanding
+when an IC_RESET fuse or warm override resets the cluster's uncore without
+the primary reset, and the transaction is then either answered after the
+uncore reset releases or cleared by a later primary reset. The events come
+from `smc_cpu_mmio_epoch_sva`, which `tb/tb_wrapper_top.sv` binds into the
+SMC's `smc_4core_cpu` on the cluster side of `u_mmio_axi_isolate`. The
+"answered after release" outcome is the event that check fails on
+(`SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET`): `hw/sys/smc/doc/cpu.adoc`,
+"CPU AXI Isolation", has the isolate drain the outstanding transactions
+before the reset takes effect. Owner: `smu_ic_reset_smc_multi_domain_test`.
+Its in-flight reads are the line fetches the four harts issue to 0x0 after
+trapping on the all-zero SMC ROM the leaf stages (its testlist entry gives
+no `+smc_rom_image`).
+
+[cols="2,5",options="header",]
+|===
+|Point / covergroup |What it sees
+|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (the first R, or B, beat for a stale transaction the cluster takes after the uncore reset rose; or the primary reset asserting with the stale transaction unanswered) = 8 cells. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every sample also prints `INFO-SMU-SMC-MMIO-RESET-CG` with its cell
+|===
+
 [[smu-fcov-phase2]]
 === Phase 2 (not collected)
 
@@ -753,7 +776,7 @@ which leaf lights each point is a property of a run and is measured in
 |===
 |VPLAN group |Coverage
 |FABRIC |`smu_xbar_fcov` aperture base programming, the inbound AXI handshake, all four response encodings, inbound traffic not forwarded outbound, and the crossbar routing cells, outstanding depth and ID return order on its six ports; `smu_alias_fcov` the SEP-to-SMC dedicated port; `smu_ext_fcov` the external AXI boundary; `smu_filter_fcov` the three traffic filters' terms and verdicts; `smu_remap_fcov` the alias and output remap windows and attributes
-|RESET |`smu_rst_fcov` cold-reset assertion and release, per-domain order and powergood; `smu_boot_fcov` reset-release edges, boot-stall sources and release, and SRAM auto-init; `smu_ext_fcov` the external boot-sequence gate; `smu_dtp_fcov` on the DFT boot-stall leaves
+|RESET |`smu_rst_fcov` cold-reset assertion and release, per-domain order and powergood; `smu_boot_fcov` reset-release edges, boot-stall sources and release, and SRAM auto-init; `smu_ext_fcov` the external boot-sequence gate; `smu_dtp_fcov` on the DFT boot-stall leaves; `smu_smc_mmio_reset_fcov` the SMC cluster MMIO accesses outstanding at an IC_RESET fuse or warm reset of the cluster and their outcome
 |MISC |`smu_clkstop_fcov` clock-stop request and grant; `smu_clk_fcov` the clock mirrors `tb/tb_wrapper_top.sv` exposes; `smu_dtp_fcov` XTRIG mode and the CTM path; `smu_dbg_fcov` the debug bridges a race leaf drives
 |JTAG |`smu_dbg_fcov` JTAG2AXI debug paths, security-disable and TAP state; `smu_dtp_fcov` the scan and STAP ports; `smu_boot_fcov` the JTAG boot-stall source
 |SEP |`smu_lc_fcov` lifecycle broadcast and demotion; `smu_boot_fcov` fuse sense and the lifecycle broadcast at reset release; `smu_rst_fcov` the SEP reset domain and the secure test-mode strap window; `smu_dbg_fcov` SEP debug gating; `smu_alias_fcov` and `smu_ext_fcov` the SEP-side boundary

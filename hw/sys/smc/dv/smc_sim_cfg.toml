@@ -121,6 +121,9 @@ sources = [
   # Reset-protocol rules of the SMC chapters, instantiated once in the
   # single-instance body of tb_top; two-state, live on both simulators.
   "hw/sys/smc/dv/tb/smc_reset_sva.sv",
+  # Reset-epoch rule of the cluster's MMIO port, bound into smc_4core_cpu by
+  # tb_top in either shape; two-state, live on both simulators.
+  "hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv",
   # Flow-shared functional-coverage modules (cov/sv/): compiled in BOTH flows --
   # this list feeds the cocotb/Verilator filelist, and the
   # [frameworks.uvm.build] sources list (which replaces this one) repeats the
@@ -555,6 +558,7 @@ sources = [
   "hw/sys/smc/dv/models/smc_cpu_mem_dv.sv",
   "hw/sys/smc/dv/tb/smc_axi_data_known_sva.sv",
   "hw/sys/smc/dv/tb/smc_reset_sva.sv",
+  "hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv",
   # Flow-shared functional-coverage modules; the same entries the [build]
   # sources list carries for the cocotb/Verilator flow.
   "hw/sys/smc/dv/cov/sv/smc_reset_fcov.sv",
