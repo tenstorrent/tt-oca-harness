@@ -47,10 +47,10 @@ generated `i2c.adoc` field text and from the stimulus:
   with no pops, `INTR_STATE.RX_OVERFLOW` sets and `RXLVL` stays 64. `INTR_STATE` is read
   before `STATUS` on every RXFULL poll, and no read taken while the EEPROM has
   acknowledged fewer than 64 read bytes shows the flag. That proves the flag is not
-  credited before the 64 bytes that fill the FIFO; it cannot tell a flag raised at
-  FIFO-full from one raised at the first drop, because the first STATUS read that shows
-  RXFULL already sees 64 acknowledged bytes and the documents do not order the 65th
-  byte's ACK against its FIFO write.
+  credited before the 64 bytes that fill the FIFO. It does not reliably tell a flag raised
+  at FIFO-full from one raised at the first drop: a STATUS read that shows RXFULL normally
+  already sees 64 acknowledged bytes (the count at that read is logged), and the documents
+  do not order the 65th byte's ACK against its FIFO write.
   Only a byte that arrives while the FIFO is full is dropped, so the bytes popped after
   that are the EEPROM bytes in order with one run of at least one byte dropped from
   offset 64 and every byte after the run, through offset 255, kept. The first `RDATA` pop
@@ -910,7 +910,12 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
         # The first RDATA pop frees a slot, so a byte written after it is kept. When that pop
         # returned, the EEPROM had acknowledged acks_at_first_pop read bytes, and only the byte
         # at that offset, whose ACK follows its eighth bit, can have been written before the pop.
-        # So the dropped run ends no later than that offset.
+        # So the dropped run ends no later than that offset. The bound grades the drop only if
+        # the first pop came while bytes after the one in flight were still to be read.
+        assert acks_at_first_pop < 255 - 1, (
+            f"S5: the first RDATA pop returned with {acks_at_first_pop} read bytes acknowledged, "
+            f"too late in the 256-byte read for the dropped-run bound to grade any later byte"
+        )
         assert RX_FIFO_DEPTH + lost - 1 <= acks_at_first_pop, (
             f"S5: the dropped run 0x{RX_FIFO_DEPTH:02x}..0x{RX_FIFO_DEPTH + lost - 1:02x} ends "
             f"past offset 0x{acks_at_first_pop:02x}, the byte in flight at the first RDATA pop "
