@@ -14,20 +14,25 @@
 // which the lock sees them. The AR and AW addresses are queued at their handshakes and taken off
 // at the R and B handshakes of the same direction.
 //
-// The rule, SMC_MUTEX_ONE_GRANT_PER_RELEASE: an R beat of MUTEX[i] with bit 0 set is a grant;
-// no grant of MUTEX[i] while an earlier grant of MUTEX[i] has had no B beat of a write to
-// MUTEX[i] after it. Two grants with no release between them fail it, whatever their managers,
-// IDs or spacing.
+// The rules: an R beat of MUTEX[i] with bit 0 set is a grant; MUTEX[i] is held from a grant
+// until the next B beat of a write to MUTEX[i], and free after reset.
+//   SMC_MUTEX_ONE_GRANT_PER_RELEASE: no grant of a held MUTEX[i]. Two grants with no release
+//   between them fail it, whatever their managers, IDs or spacing.
+//   SMC_MUTEX_GRANT_WHEN_FREE: an R beat of a free MUTEX[i] is a grant. A read that answers 0
+//   after a release, or from reset, with no grant since fails it (a lock left taken by nobody).
 //
 // Bookkeeping checks: an address queue that would overflow, and an R or B beat with nothing
 // queued, fail the run (SMC_MUTEX_SVA_QUEUE); the grant rule would otherwise read the wrong
 // address.
 //
 // Non-vacuity: the final block prints CHK-MUTEX-SVA with the grants and releases graded per
-// mutex. It does not fail a run that touches no mutex.
+// mutex. +smc_mutex_sva_need_grant_release fails a run that graded no grant or no release; a run
+// without it that touches no mutex passes.
 //
-// Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the lock flops and
-// the register block) is low or en_i is low. en_i is the bench's checker enable.
+// Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the lock flops, the
+// register block and the crossbar in front of it) is low or en_i is low. en_i is the bench's
+// checker enable; while it is low the held state still follows the port, but no beat is graded
+// or counted.
 
 `include "ocah_sva_macros.svh"
 
@@ -75,6 +80,7 @@ module smc_cpu_ctrl_mutex_sva #(
   wire  [NUM_MUTEX-1:0] b_is_mutex;
   wire  [NUM_MUTEX-1:0] grant;
   wire  [NUM_MUTEX-1:0] second_grant;
+  wire  [NUM_MUTEX-1:0] free_refused;
 
   for (genvar i = 0; i < NUM_MUTEX; i++) begin : g_decode
     assign r_is_mutex[i] = r_hs && (ar_fill != '0)
@@ -83,6 +89,7 @@ module smc_cpu_ctrl_mutex_sva #(
                            && (b_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
     assign grant[i] = r_is_mutex[i] && r_data0_i;
     assign second_grant[i] = grant[i] && held[i];
+    assign free_refused[i] = r_is_mutex[i] && !r_data0_i && !held[i];
   end
 
   int unsigned grants[NUM_MUTEX];
@@ -120,6 +127,7 @@ module smc_cpu_ctrl_mutex_sva #(
 
   for (genvar i = 0; i < NUM_MUTEX; i++) begin : g_mutex
     `OCAH_SVA_ASSERT(SMC_MUTEX_ONE_GRANT_PER_RELEASE, !second_grant[i], clk_smc_i, off)
+    `OCAH_SVA_ASSERT(SMC_MUTEX_GRANT_WHEN_FREE, !free_refused[i], clk_smc_i, off)
   end
 
   wire q_bad = (r_hs && ar_fill == '0) || (b_hs && aw_fill == '0)
@@ -128,9 +136,22 @@ module smc_cpu_ctrl_mutex_sva #(
   `OCAH_SVA_ASSERT(SMC_MUTEX_SVA_QUEUE, !q_bad, clk_smc_i, off)
 
   final begin
+    int unsigned all_grants, all_releases;
+    all_grants   = 0;
+    all_releases = 0;
     for (int i = 0; i < NUM_MUTEX; i++) begin
       $display("CHK-MUTEX-SVA: MUTEX[%0d] grants=%0d releases=%0d", i, grants[i], releases[i]);
+      all_grants += grants[i];
+      all_releases += releases[i];
     end
+    if ($test$plusargs(
+            "smc_mutex_sva_need_grant_release"
+        ) && (all_grants == 0 || all_releases == 0))
+      $error(
+          "smc_cpu_ctrl_mutex_sva: +smc_mutex_sva_need_grant_release, but grants=%0d releases=%0d",
+          all_grants,
+          all_releases
+      );
   end
 
 endmodule : smc_cpu_ctrl_mutex_sva

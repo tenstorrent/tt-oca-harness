@@ -6,19 +6,22 @@
 //
 // Gap: idle clk_smc_i cycles between the two decodes of MUTEX[i] (the lock's rd_swacc strobe),
 // binned 0 (back to back), 1, 2, 3 to 7 and 8 or more. The lock and the register block's copy
-// of it are two flops in series, so gaps 0 and 1 are the spacing a lock fault would show in.
+// of it are two flops in series, so gaps 0 and 1 are the read-after-read spacings at which the
+// copy can lag the lock. A write between the two reads is not told apart here; the grant rules of
+// smc_cpu_ctrl_mutex_sva grade every read.
 //
-// Relation of the two reads: the same AXI ID; a different ID from the same manager; different
-// managers. The local crossbar puts the manager's port index in the two top bits of the
-// 8-bit ID it hands the cpu_ctrl converter, so the ID seen there names the manager too.
+// Relation of the two reads: the same AXI ID; a different ID through the same crossbar input; two
+// crossbar inputs. The local crossbar puts its input port index (system, SEP_IN, local) in the two
+// top bits of the 8-bit ID it hands the cpu_ctrl converter. Two managers behind one input share
+// that index, so "two_mgr" means two crossbar inputs.
 //
 // Attribution: the ID of each decode comes from a per-mutex queue filled at the AR handshake of
 // the converter's AXI side. A single-beat read always reaches the register block (the burst
 // splitter passes every transaction it does not need to split), and a read of one MUTEX[i] is
 // decoded in the order its AR was accepted, so the n-th decode of MUTEX[i] is the n-th
 // single-beat AR to MUTEX[i]. A burst AR that covers a MUTEX word, or a decode with nothing
-// queued, marks that mutex's attribution lost for the rest of the run; a lost mutex samples no
-// point.
+// queued, marks attribution lost for the rest of the run: a burst over any MUTEX word for every
+// mutex, a decode with nothing queued for that mutex; a lost mutex samples no point.
 //
 // CONVENTION (see dtp_fcov.sv): every cover-property body and disable-iff argument is a single
 // continuous-assign wire; no declaration initializers on always_ff-driven variables.
