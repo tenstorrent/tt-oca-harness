@@ -34,9 +34,9 @@
 // the converter's AXI side. A single-beat read always reaches the register block (the burst
 // splitter passes every transaction it does not need to split), and a read of one MUTEX[i] is
 // decoded in the order its AR was accepted, so the n-th decode of MUTEX[i] is the n-th
-// single-beat AR to MUTEX[i]. A burst AR that covers a MUTEX word, or a decode with nothing
-// queued, marks attribution lost for the rest of the run: a burst over any MUTEX word for every
-// mutex, a decode with nothing queued for that mutex; a lost mutex samples no point.
+// single-beat AR to MUTEX[i]. A burst AR (INCR or WRAP) that can cover a MUTEX word, or a decode
+// with nothing queued, marks attribution lost for the rest of the run: a burst for every mutex, a
+// decode with nothing queued for that mutex; a lost mutex samples no point.
 //
 // CONVENTION (see dtp_fcov.sv): every cover-property body and disable-iff argument is a single
 // continuous-assign wire; no declaration initializers on always_ff-driven variables.
@@ -70,8 +70,11 @@ module smc_mutex_fcov #(
   wire ar_hs    = ar_valid_i && ar_ready_i;
   wire [8:0] ar_word = ar_addr_i[11:3];
   wire [9:0] ar_last = {1'b0, ar_word} + {2'b0, ar_len_i};
+  // A WRAP burst stays inside [ar_word - ar_len, ar_word + ar_len]; the test covers INCR and WRAP.
+  wire [9:0] ar_first = {1'b0, ar_word} - {2'b0, ar_len_i};
+  wire ar_first_neg = ({2'b0, ar_len_i} > {1'b0, ar_word});
   wire burst_on_mutex = ar_hs && (ar_len_i != '0)
-                        && ({1'b0, ar_word} <= {1'b0, LastWord})
+                        && (ar_first_neg || (ar_first <= {1'b0, LastWord}))
                         && (ar_last >= {1'b0, FirstWord});
 
   logic [ID_WIDTH-1:0] id_q[NUM_MUTEX][QDEPTH];

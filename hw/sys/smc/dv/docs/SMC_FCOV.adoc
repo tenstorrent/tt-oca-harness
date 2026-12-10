@@ -297,7 +297,7 @@ of this bench issues. A write between the two reads is not told apart here (the
 grant rules of `smc_cpu_ctrl_mutex_sva` grade every read). The ID of each read
 comes from the AR handshake at the cpu_ctrl converter's crossbar port, whose two
 top ID bits name the crossbar input (system, SEP_IN, local), not a single
-manager. A burst over any `MUTEX` word stops the points of every mutex for the
+manager. A burst (INCR or WRAP) that can reach a `MUTEX` word stops the points of every mutex for the
 rest of the run; a read strobe with no queued AR, or a queue overflow, stops
 those of that mutex.
 

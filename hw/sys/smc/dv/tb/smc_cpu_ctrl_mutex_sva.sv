@@ -25,9 +25,10 @@
 // queued, fail the run (SMC_MUTEX_SVA_QUEUE); the grant rule would otherwise read the wrong
 // address.
 //
-// Non-vacuity: the final block prints CHK-MUTEX-SVA with the grants and releases graded per
-// mutex. +smc_mutex_sva_need_grant_release fails a run that graded no grant or no release; a run
-// without it that touches no mutex passes.
+// Non-vacuity: the final block prints CHK-MUTEX-SVA with the grants, releases and refusals (reads
+// of a held MUTEX[i], the case that arms SMC_MUTEX_ONE_GRANT_PER_RELEASE) graded per mutex.
+// +smc_mutex_sva_need_grant_release fails a run that graded no grant, no release or no refusal; a
+// run without it that touches no mutex passes.
 //
 // Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the lock flops, the
 // register block and the crossbar in front of it) is low or en_i is low. en_i is the bench's
@@ -94,6 +95,7 @@ module smc_cpu_ctrl_mutex_sva #(
 
   int unsigned grants[NUM_MUTEX];
   int unsigned releases[NUM_MUTEX];
+  int unsigned refusals[NUM_MUTEX];
 
   always_ff @(posedge clk_smc_i or negedge rst_primary_ni) begin
     if (!rst_primary_ni) begin
@@ -120,6 +122,8 @@ module smc_cpu_ctrl_mutex_sva #(
         end else if (grant[i]) begin
           held[i] <= 1'b1;
           if (en_i) grants[i] <= grants[i] + 1;
+        end else if (r_is_mutex[i] && held[i]) begin
+          if (en_i) refusals[i] <= refusals[i] + 1;
         end
       end
     end
@@ -136,21 +140,25 @@ module smc_cpu_ctrl_mutex_sva #(
   `OCAH_SVA_ASSERT(SMC_MUTEX_SVA_QUEUE, !q_bad, clk_smc_i, off)
 
   final begin
-    int unsigned all_grants, all_releases;
+    int unsigned all_grants, all_releases, all_refusals;
     all_grants   = 0;
     all_releases = 0;
+    all_refusals = 0;
     for (int i = 0; i < NUM_MUTEX; i++) begin
-      $display("CHK-MUTEX-SVA: MUTEX[%0d] grants=%0d releases=%0d", i, grants[i], releases[i]);
+      $display("CHK-MUTEX-SVA: MUTEX[%0d] grants=%0d releases=%0d refusals=%0d", i, grants[i],
+               releases[i], refusals[i]);
       all_grants += grants[i];
       all_releases += releases[i];
+      all_refusals += refusals[i];
     end
     if ($test$plusargs(
             "smc_mutex_sva_need_grant_release"
-        ) && (all_grants == 0 || all_releases == 0))
+        ) && (all_grants == 0 || all_releases == 0 || all_refusals == 0))
       $error(
-          "smc_cpu_ctrl_mutex_sva: +smc_mutex_sva_need_grant_release, but grants=%0d releases=%0d",
-          all_grants,
-          all_releases
+          "smc_cpu_ctrl_mutex_sva: +smc_mutex_sva_need_grant_release, but %s",
+          $sformatf(
+              "grants=%0d releases=%0d refusals=%0d", all_grants, all_releases, all_refusals
+          )
       );
   end
 
