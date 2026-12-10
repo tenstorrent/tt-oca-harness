@@ -9,8 +9,9 @@ compile time to lie before the reset unit), and on wrap 0 runs: the INTR_TEST
 self-test for both bits, INTR_STATUS capture while INTR_ENABLE masks irq_o, a
 fetch from the unmapped region that must latch LOG_FETCH_ERR and clear on W1C
 once the engine is stopped, a good fetch proving the engine recovers, a
-sustained DECERR over a 4 KB region whose LOG_CTRL must not hwclr, the same
-fault with WRITE_ERR unmasked, and the fault on replica 1. Sixteen CHK tokens
+sustained DECERR over a 4 KB region whose entry must run to its end (LOG_CTRL
+hwclr) with LOG_FETCH_ERR still latched, the same fault with WRITE_ERR
+unmasked, and the fault on replica 1. Sixteen CHK tokens
 are counted inside the image and PASS is refused if any is missing.
 
 Bench observation: a SEP_IN AXI read of that unmapped address returns an error
