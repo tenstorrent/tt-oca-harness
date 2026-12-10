@@ -79,7 +79,7 @@ PLIC_PRIORITY_FLIP = 0x5
 PLIC_THRESHOLD_FLIP = 0x3
 # System bus accesses of the cluster-side step: six write/read-back rows of six accesses, six
 # on MSIP[0], one MTIME read, four ENABLE reads and six observe-only past-extent reads.
-SBA_ACCESSES = 6 * 5 + 5 + 1 + 4 + 6
+SBA_ACCESSES = 6 * 6 + 6 + 1 + 4 + 6
 BEU_ENABLE = tuple(smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{c}_BEU_ENABLE_BASE_ADDR") for c in range(4))
 BEU_CAUSE = tuple(smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{c}_BEU_CAUSE_BASE_ADDR") for c in range(4))
 BEU_LOCAL_ENABLE = tuple(
@@ -412,13 +412,18 @@ class smc_region_gated_units_decode_test_seq(SmcCsrSeq):
         """Write the saved word with ``flip`` bits inverted through the system bus, require it
         to read back and restore the word.
 
-        `SmcDmSba.try_read` requires `sbaddress0` to advance past every read that answers OKAY,
-        so a read-back that the Debug Module did not start fails instead of returning the written
-        word left in `sbdata0`.
+        A read of BEU 0 `ENABLE`, whose reset value differs from every written word, sits
+        between each write and its read-back, so `sbdata0` no longer holds the written word
+        when the read-back runs.
         """
         saved = await sba.read(f"{label}_SAVE", addr)
         value = saved ^ flip
         await sba.write(f"{label}_SET", addr, value)
+        between = await sba.read(f"{label}_BEU0_ENABLE_BETWEEN", BEU_ENABLE[0])
+        assert between == ENABLE_RESET and between != value, (
+            f"BEU0 ENABLE read 0x{between:x} between the write and the read-back of {label}, "
+            f"reset 0x{ENABLE_RESET:x}"
+        )
         got = await sba.read(f"{label}_RB", addr)
         assert got == value, (
             f"{label} @ 0x{addr:08x} read 0x{got:x} through the Debug Module after a write of "
@@ -443,6 +448,13 @@ class smc_region_gated_units_decode_test_seq(SmcCsrSeq):
         saved_msip = await sba.read("CLINT_MSIP0_SAVE", CLINT_MSIP_0)
         assert saved_msip == MSIP_RESET, f"CLINT MSIP[0] read 0x{saved_msip:x}, reset {MSIP_RESET}"
         await sba.write("CLINT_MSIP0_SET", CLINT_MSIP_0, 1)
+        # A read of another register in between, so the read-back below cannot be the written
+        # word left in sbdata0.
+        between = await sba.read("CLINT_MSIP0_BETWEEN", BEU_ENABLE[0])
+        assert between == ENABLE_RESET, (
+            f"BEU0 ENABLE read 0x{between:x} between the MSIP[0] write and its read-back, reset "
+            f"0x{ENABLE_RESET:x}"
+        )
         msip = await sba.read("CLINT_MSIP0_RB", CLINT_MSIP_0)
         probe = cocotb.top.tb_clint_msip.value
         assert probe.is_resolvable, f"tb_clint_msip is X/Z: {probe}"
@@ -490,8 +502,8 @@ class smc_region_gated_units_decode_test_seq(SmcCsrSeq):
         return (
             f"through the Debug Module system bus ({sba.accesses} accesses, at most "
             f"{sba.max_polls} sbcs reads each): PLIC PRIORITY[1], PLIC CORE3_SEIP_THRESHOLD and "
-            f"each BEU LOCAL_ENABLE read back a written word and were restored, each read "
-            f"started ({sba.reads_started} with sbaddress0 advanced); CLINT MSIP[0] read back 1 "
+            f"each BEU LOCAL_ENABLE read back a written word, with a read of another register "
+            f"between the write and the read-back, and were restored; CLINT MSIP[0] read back 1 "
             f"with tb_clint_msip bit 0 set; CLINT MTIME read non-zero; each BEU ENABLE read its "
             f"reset 0x{ENABLE_RESET:X}: {', '.join(rows)}"
         )

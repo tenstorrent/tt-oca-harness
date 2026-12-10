@@ -325,14 +325,6 @@ Bus terminators answer a port that a real integration fills with the
 adopter's CSRs. They are declared as terminators, never presented as
 verifying the block behind the port.
 
-The Debug Module system bus access path (`seq_lib/smc_dm_sba_utils.py`) sets
-`sbautoincrement` on every read and requires `sbaddress0` to hold the address
-past the access after each read that answers `sberror` 0. `cpu.adoc` (Debug)
-states that an access the system bus engine does not start reads `sbbusy` 0 and
-`sberror` 0 and leaves `sbaddress0` in place. Without the check such a read
-would return the word `sbdata0` already held, which after a write is the word
-just written, so a read-back would match its own write.
-
 [[smc-vplan-scope]]
 === Verification Scope
 
@@ -13959,9 +13951,8 @@ draws nothing from the seed.
   CLINT and the four bus-error units still answers DECERR to a read from both ports.
 * The units are decoded on the cluster side: through the Debug Module's system bus access
   (`cpu.adoc`) two registers of each unit hold what the unit holds: PLIC `PRIORITY` word 1 and
-  `CORE3_SEIP_THRESHOLD` and each bus-error `LOCAL_ENABLE` read back a written word and are
-  restored, and `sbaddress0` advanced past every read that answered OKAY, so no read-back is the
-  written word left in `sbdata0` by a read the Debug Module did not start; CLINT `MSIP` word 0 reads
+  `CORE3_SEIP_THRESHOLD` and each bus-error `LOCAL_ENABLE` read back a written word, with a read of
+  another register between the write and the read-back, and are restored; CLINT `MSIP` word 0 reads
   its reset value (`clint.rdl`), reads back a written 1 with `tb_clint_msip` bit 0 set, and is
   cleared; CLINT `MTIME` reads non-zero; each bus-error `ENABLE` reads its non-zero reset value
   (`bus_error_unit.rdl`). `sberror` 0 is required on each graded access and is not the evidence: the value
