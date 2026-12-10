@@ -47,8 +47,8 @@ S7 APERTURE_PROGRAMMING: a SEP placement whose end passes 2^56; a placement
    SEP_REGION_SIZE, which must leave the port, the readback and the decoded
    edge where they were; a base reprogram with a read in flight; every register
    restored and read back. SEP_REGION_SIZE is read-only at 16 MiB
-   (``sep_cpu_ctrl.rdl``, ``sw = r``; ``hw/sys/sep/doc/fabric.adoc``, "Fabric
-   Topology"), so a size edge at 32 bits and a size reprogram under an
+   (``sep_cpu_ctrl.rdl``, ``sw = r``; ``hw/sys/sep/doc/fabric.adoc``, "Address
+   Remapping"), so a size edge at 32 bits and a size reprogram under an
    in-flight read are not reachable: both legs run at the fixed size with the
    base moved.
 S8 TIMEOUT: every wait is a bound counted in clk_smu_i edges or polls; an
@@ -237,7 +237,7 @@ SMC_OUT_SMC_NOT_DRIVABLE = (
 SIZE_NOT_DRIVABLE = (
     "INFO-CELL-NOT-DRIVABLE: SEPAP/programmed-size SEP_REGION_SIZE.SIZE is read-only at 16 MiB "
     "(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl, sw = r; hw/sys/sep/doc/fabric.adoc, "
-    "Fabric Topology), so no aperture size other than the reset one can be programmed; the edge "
+    "Address Remapping), so no aperture size other than the reset one can be programmed; the edge "
     "of the fixed size is probed above 2^32 and a size write is required to change nothing"
 )
 
@@ -1619,9 +1619,9 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             f"values and which aperture wins an overlap), never compared"
         )
         sb.expect_eq("CHK-G4-APERTURE", got, want, evidence="CHK-G4-APERTURE")
-        edges = len(
-            [r for r in rows if r[0][:5] in ("SEP+0", "SMC+0", "carry", "high ", "refus")]
-        ) - 1  # the carry placement row is an arithmetic statement, not a probe
+        edges = (
+            len([r for r in rows if r[0][:5] in ("SEP+0", "SMC+0", "carry", "high ", "refus")]) - 1
+        )  # the carry placement row is an arithmetic statement, not a probe
         self._raw(f"CHK-G4-APERTURE: edges={edges}/15 misdecoded={len(bad)}")
         # ordered fence
         order = [f[0] for f in self.fence]
