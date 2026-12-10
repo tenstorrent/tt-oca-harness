@@ -68,12 +68,10 @@ def _craft_bad_magic(raw):
 
 
 def _craft_pqc_magic(raw):
-    # A well-formed classic body claiming to be the PQC variant. Rejected as
-    # OCA_FAIL_TRAILER, not a length failure: once the magic selects OCAP the
-    # trailer is looked for at the PQC offset with the PQC marker, and neither is
-    # there. Both map to SEP_MSG_INVALID_MANIFEST_ID -- the status stream cannot
-    # tell magic from trailer, but MANIFEST_ERR carries the distinct
-    # oca_result_t in its low byte for anyone who needs to.
+    # A well-formed classic body claiming to be the PQC variant. Once the magic
+    # selects OCAP, the classic manifest_length no longer matches the variant, and
+    # the validator checks that length before it looks for the trailer, so the
+    # slot is refused with OCA_FAIL_MANIFEST_LENGTH.
     def f(b, base):
         b[base + L.OFF_MAGIC : base + L.OFF_MAGIC + 4] = L.OCAP_MAGIC
 
@@ -167,7 +165,7 @@ def _craft_rotate_to_backup(raw):
 # (id, crafter, expected SEP_MSG, status type)
 CASES = [
     ("bad_magic", _craft_bad_magic, "SEP_MSG_INVALID_MANIFEST_ID", "ERROR"),
-    ("pqc_magic", _craft_pqc_magic, "SEP_MSG_INVALID_MANIFEST_ID", "ERROR"),
+    ("pqc_magic", _craft_pqc_magic, "SEP_MSG_INVALID_MANIFEST_LENGTH", "ERROR"),
     ("bad_trailer", _craft_bad_trailer, "SEP_MSG_INVALID_MANIFEST_ID", "ERROR"),
     ("bad_manifest_len", _craft_bad_manifest_length, "SEP_MSG_INVALID_MANIFEST_LENGTH", "ERROR"),
     ("hash_tamper", _craft_hash_tamper, "SEP_MSG_INVALID_MANIFEST_HASH", "ERROR"),

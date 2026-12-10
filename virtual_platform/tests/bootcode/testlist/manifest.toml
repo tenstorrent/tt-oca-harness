@@ -555,3 +555,49 @@ markers = [
   "One excluded state only; nothing sweeps the lifecycle bits or covers an unmapped lifecycle state.",
   "The hang is asserted by terminal_token and the FAILED verdict from cold scratch 0; it does not prove the CPU stays in the WFI loop.",
 ]
+
+[[testcase]]
+name = "sep_firmware_primary_unsupported_manifest_hash_type_test"
+family = "manifest"
+classification = "vp-equivalent"
+image = "primary_unsupported_manifest_hash_type"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_MANIFEST_HASH_TYPE", slot = "primary", size = 1, value = 2 } },
+  { field = { name = "OFF_MANIFEST_HASH_TYPE", slot = "backup", size = 1, value = 1 } },
+  { range = [0x1813, 0x1814], differs_from = "signed" },
+  { range = [0x0, 0x1813], same_as = "signed" },
+  { range = [0x1814, 0x1c64], same_as = "signed" },
+  { range = [0x1de4, 0x1e64], same_as = "signed" },
+  { range = [0x1e84, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030027",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030027" = 1, "PUBK_SEL=0x00000000" = 1, "PUBK_AUTHORIZED" = 1, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x00a3", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055"]
+forbid_status = ["WARN 0x0213", "ERROR 0x0213"]

@@ -96,14 +96,19 @@ def _expect_refused(t, per_slot, code, sep_msg, forbidden):
 #  the verdict). The mutation, MANIFEST_ERR code and terminal SEP_MSG come from the case.
 MISSING_FIELD_CASES = [
     (
-        # Enforced bit clear, classic class named, no key: the class satisfies the
-        # determination, so the ROM's own key callback is what refuses it.
+        # Enforced bit clear, classic class named, signature type none: the validator
+        # refuses the class it has no signature for, before key selection.
         "class_only",
-        ("PUBK_NO_SIGNATURE",),
-        ("PUBK_SEL=", "PUBK_AUTHORIZED", "RSA_EXEC"),
+        (),
+        ("PUBK_NO_SIGNATURE", "PUBK_SEL=", "PUBK_AUTHORIZED", "RSA_EXEC"),
     ),
-    # Enforced bit clear on a manifest still carrying its signing fields.
-    ("flag_cleared_signed", (), ("PUBK_SEL=", "RSA_EXEC")),
+    (
+        # Enforced bit clear on a manifest still carrying its signing fields, not re-signed:
+        # PROD enforces anyway, so the signature is verified and no longer matches.
+        "flag_cleared_signed",
+        ("PUBK_AUTHORIZED", "RSA_EXEC", "RSA_PKCS1_FAIL"),
+        ("RSA_VERIFY_OK",),
+    ),
     ("signature_absent", (), ("PUBK_SEL=", "RSA_EXEC")),
     (
         # 0^e mod n is 0, so the modexp leaves inout unchanged.

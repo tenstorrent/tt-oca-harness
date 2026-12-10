@@ -9,13 +9,11 @@ member keeps the classical class bit and clears only the enforced bit
 (``secure_boot_control = 0x02``), with the signature, public key, key select and
 type/encoding bytes zeroed as the invariant requires.
 
-So the determination settles, PROD puts secure boot in force, and the slot reaches
-key authorization carrying no key. ``plat_is_key_authorized()``
-(``oca_platform.c``) refuses a key whose signature type is none with
-``PUBK_NO_SIGNATURE``, ahead of key selection, and the slot fails with
-``OCA_FAIL_ROOT_KEY_UNAUTHORIZED``. That marker is the ROM's own refusal, which
-the validator unit tests cannot reach because they do not link the ROM's
-platform callbacks.
+So the determination settles and PROD puts secure boot in force with the classical
+class to verify, but the slot declares signature type none for it. The validator
+refuses that pairing structurally, before key selection or authorization, with
+``OCA_FAIL_CRYPTO_FIELD_SIZE``, reported as ``SEP_MSG_INVALID_SIGNATURE_TYPE``.
+That refusal prints no token of its own, so the error code is the marker.
 """
 
 from __future__ import annotations
@@ -35,12 +33,13 @@ _CASE = CASES["class_only"]
 class sep_firmware_sboot_class_only_refuse_test(sep_firmware_cntl_secure_boot_flow_test):
     """PROD + secure_boot_control=0x02 + no key or signature -> both slots refused."""
 
-    backup_defect_marker = "PUBK_NO_SIGNATURE"
+    backup_defect_marker = f"MANIFEST_ERR=0x{_CASE.boot_error:08x}"
     expected_error = _CASE.boot_error
     primary_expected_error = _CASE.boot_error
     # PUBK_SEL= would mean a key slot was resolved, i.e. the refusal came from
-    # somewhere past the no-signature check.
+    # somewhere past the structural check.
     extra_forbidden = (
+        "PUBK_NO_SIGNATURE",
         "PUBK_SEL=",
         "PUBK_AUTHORIZED",
         "RSA_EXEC",
@@ -55,8 +54,8 @@ class sep_firmware_sboot_class_only_refuse_test(sep_firmware_cntl_secure_boot_fl
         after = mm.secure_boot_control(buf, slot)
         assert after == mm.SECURE_BOOT_CLASSIC_BIT, f"{slot} secure_boot_control is 0x{after:02x}"
         assert mm.signature_type(buf, slot) == mm.SIG_TYPE_NO_SIGNATURE, (
-            f"{slot} signature_type is {mm.signature_type(buf, slot)}: the invariant "
-            f"would refuse the slot before key authorization"
+            f"{slot} signature_type is {mm.signature_type(buf, slot)}, not none, so the "
+            f"refusal would not be the class-without-signature check"
         )
         mm.verify_layout(buf, slot)
         self.logger.info(

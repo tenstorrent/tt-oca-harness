@@ -9,32 +9,11 @@ test pins, so a copy in this repo would be a third place to drift. A test that
 pokes byte 3748 because a comment said so is a test that silently stops poking
 `payload_offset` the day the format moves.
 
-Loaded by file path rather than imported as `tt_boot_manifest.oca.constants`:
-the package's `__init__` pulls in the signing and encryption modules, so a plain
-import needs `cryptography` installed. The pytest venv has no reason to carry the
-producer's crypto dependencies just to read integer offsets.
+Imported from `tt_boot_manifest`, the editable install of this checkout's
+submodule, so the offsets are the ones its packer writes with.
 """
 
-import importlib.util
-
-from sepvp import paths
-
-_CONSTANTS = paths.BOOTCODE_DIR / "tools" / "tt-oca-manifest" / "src" / "oca" / "constants.py"
-
-
-def _load():
-    if not _CONSTANTS.is_file():
-        raise FileNotFoundError(
-            f"OCA producer constants not found at {_CONSTANTS}; is the "
-            "tt-oca-manifest submodule checked out?"
-        )
-    spec = importlib.util.spec_from_file_location("oca_producer_constants", _CONSTANTS)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-C = _load()
+from tt_boot_manifest.oca import constants as C
 
 # Flash slot offsets. These are the SPI image's layout, not the manifest format's,
 # so they come from the ROM header (include/boot_flash.h) rather than the producer.

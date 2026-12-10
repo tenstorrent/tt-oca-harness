@@ -55,6 +55,7 @@ _CASES = {
     "set_manifest_version": {"major": 2},
     "set_manifest_length": {"value": 4100},
     "set_signature_type": {"value": 5},
+    "set_manifest_hash_type": {"value": 2},
     "set_identity": {"kind": "package", "value": "00" * 32, "mask": 1 << 32},
     "set_secure_boot_enforced": {"value": False},
     "clear_secure_boot": {},
