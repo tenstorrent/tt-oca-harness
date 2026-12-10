@@ -325,6 +325,14 @@ The expected SEC_DIS digest is the `SEP_SEC_DISABLE_TOKEN` parameter of
 (`u_sec_disable_rev`). The default is all zeros, and every `smu_pkg` preset
 keeps that default.
 
+The `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` parameter (`CFG` field of the same
+name on the SMU) guards the digest. At 0, the default on `sep.sv` and
+`sep_wrapper.sv`, an all-zeros or all-ones digest is an elaboration error. The
+`smu_pkg` presets set it to 1 so that the reference configurations elaborate
+with the all-zero digest; it is for reference and verification builds only.
+A product configuration must leave it at 0, and an `smu_cfg_t` assignment
+pattern must name the field.
+
 * The adopter must replace the default: the digest must not be all zeros or
 all ones. The computed digest and its valid bit have no reset, so they can
 power up in a uniform state that matches such a digest with no token
@@ -345,7 +353,9 @@ token.
 * Bind the digest in the netlist rather than in RTL (recommended): override
 the parameter at synthesis, or set the revision-cell taps at top metal. The
 product digest then stays out of repositories, RTL releases and simulation
-collateral, so fewer people can read or change it.
+collateral, so fewer people can read or change it. A digest set only at top
+metal still needs a synthesis value that is not all zeros or all ones, since
+`SEP_SEC_DISABLE_TOKEN_INSECURE_OK` stays 0.
 
 Confirm the bound digest with gate-level simulation of the post-layout netlist:
 a match with the product token shows that the netlist carries its digest, not

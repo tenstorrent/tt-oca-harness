@@ -89,7 +89,9 @@ so the feature is killed without a re-spin.
 * The adopter must replace the default SEP_SEC_DISABLE_TOKEN_DIGEST, all
 zeros, and the digest must not be all zeros or all ones: the computed digest
 and its valid bit have no reset, so they can power up in a uniform state that
-matches such a digest with no token presented. A digest whose SEC_DIS_TOKEN is
+matches such a digest with no token presented. The SEP rejects such a digest
+at elaboration unless SEP_SEC_DISABLE_TOKEN_INSECURE_OK is set, which only
+reference and verification builds may do. A digest whose SEC_DIS_TOKEN is
 known outside the HSM gives SEC_DIS to whoever holds that token. The
 ifdef::backend-html5[]
 xref:ocah-integrator-guide::smu-sep.adoc#sep-sec-dis-token-digest[Integrator Guide]
