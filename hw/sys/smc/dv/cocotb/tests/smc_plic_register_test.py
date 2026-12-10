@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_plic_register_test(smc_base_test):
-    """Drive the PLIC registers over SEP_IN beside the exported PLIC probes."""
+    """Drive the PLIC registers through the system bus beside the exported PLIC probes."""
 
     required_evidence = (
         "CHK-NONVAC",

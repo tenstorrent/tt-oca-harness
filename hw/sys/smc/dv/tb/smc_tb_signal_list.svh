@@ -74,6 +74,9 @@
 // exempt ARs and beats for the sequence to compare with its declarations.
 `SMC_TB_IN(logic, tb_rdata_known_hold)
 `SMC_TB_IN(logic, tb_test_en_i)
+// Scan reset pin of the single-instance DUT (active-low). Idle is 1; a leaf drives it to grade
+// the test-mode reset substitution of clk_rst.adoc.
+`SMC_TB_IN(logic, tb_scan_rst_ni)
 `SMC_TB_IN(logic, tb_i2c0_scl_ext_low)
 `SMC_TB_IN(logic, tb_i2c0_sda_ext_low)
 `SMC_TB_OUT(logic, tb_i2c0_scl)
