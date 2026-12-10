@@ -42684,10 +42684,15 @@ instance.
   pair, start the recorder, program the same five timing registers on both instances and clear
   `I2C_CTRL[1]`. Enable the instance-0 host, push a write and wait for its STOP. Require one START
   on the instance-0 pads. With `I2C_CTRL[1].I2C_EN` still clear, enable the instance-1 host, push a
-  write and require no edge on the instance-1 padring outputs for 4000 `clk_periph_i` cycles. Set
-  `I2C_CTRL[1].I2C_EN`, require a START on the instance-1 pads within 4000 cycles, with no LSIO
-  select made; wait for the STOP, require an unchanged instance-0 edge count, then select the I2C1
-  pads for LSIO for the later steps.
+  write and require no edge on the instance-1 padring outputs for 4000 `clk_periph_i` cycles. While
+  `I2C_EN` is clear the instance-1 SCL and SDA inputs read the idle level, not the pads
+  (`smc-programming.adoc`: "the peripheral reads the idle level of the signal, not the pad"), so
+  read and print `CONTROLLER_EVENTS` and `INTR_STATE` of instance 1, reset its host (host disabled,
+  FIFOs reset, events and interrupts cleared) and set `I2C_CTRL[1].I2C_EN`; require no pad edge on
+  either pair from the window to this point. Enable the instance-1 host, push the write again and
+  require a START on the instance-1 pads within 4000 cycles, with no LSIO select made; wait for
+  the STOP, require an unchanged instance-0 edge count, then select the I2C1 pads for LSIO for the
+  later steps.
 . Read `TARGET_ID` of both instances, write a distinct value to instance 1, read both, write a
   different value to instance 0 and read both.
 . Program instance 0 with the base timing set and instance 1 with the same set and `THIGH` and
@@ -42717,9 +42722,10 @@ instance.
 |`CHK-I2C-DUAL-PAD-ROUTE` |On the padring outputs of the instance pads, with `I2C_EN[1]` clear and
 an instance-1 write queued and its host enabled there is no edge on the instance-1 pads over the
 bounded window while the instance-0 write gives one START on the instance-0 pads; with `I2C_EN[1]`
-set the instance-1 write gives one START on the instance-1 pads and no edge on the instance-0
-pads. An edge on the clear pair, a START that does not follow `I2C_EN` alone within the window,
-or an X fails it.
+set and the write commanded again the instance-1 write gives one START on the instance-1 pads and
+no edge on the instance-0 pads. An edge on the clear pair, a pad edge between the window and the
+instance-1 host enable that follows the `I2C_EN` write, a START that does not follow the command
+within the window with no LSIO select, or an X fails it.
 |`CHK-I2C-DUAL-REG-WINDOW` |A value written in one instance window reads back there and the other
 window keeps its value, in both directions, at the generated-map addresses; a changed other
 window, a differing readback or an X fails it.
