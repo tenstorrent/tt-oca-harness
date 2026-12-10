@@ -15,8 +15,9 @@ from seq_lib.smc_unit_extent_register_decode_test_seq import (
 from smc_base_test import smc_base_test
 
 # Accesses the sequence issues: 8 filter setup and restore, 42 base-register reads (7 registers x
-# 3 ports x 2 bases), 12 ROM reads, 16 SPM accesses, 12 spare, 3 last-register, 12 DMA and zeroer.
-STIMULUS_FLOOR = 105
+# 3 ports x 2 bases), 12 ROM reads, 16 SPM accesses, 4 ROM reads while the SPM holds a pattern
+# pair, 12 spare, 3 last-register, 12 DMA and zeroer.
+STIMULUS_FLOOR = 109
 
 
 @pyuvm.test()

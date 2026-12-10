@@ -15981,7 +15981,7 @@ back 0x5AC3_A53C and restore 0; read `LC_STATE` and `NDMRESET_CLUSTER_COUNT`; pr
 pattern), zeroer `CTRL_STATUS` (expecting 0) and `DEST_ADDR` (expecting its pattern); restore both
 patterns to 0 with readback; print `CHK-LAST-REG-DMA-ZEROER`.
 . Restore inbound filter entry 0 to its reset values and read `FILTER_CONFIG` back expecting
-0x3000; require 105 accesses, print `CHK-TIMEOUT-PATHS` and run the fence that prints
+0x3000; require 109 accesses, print `CHK-TIMEOUT-PATHS` and run the fence that prints
 `CHK-NONVAC`.
 
 *Checkers*:
@@ -16014,7 +16014,7 @@ its word without comparing it.
 |`CHK-LAST-REG-DMA-ZEROER` |DMA `SCALE_STRIDE_HI` and zeroer `CTRL_STATUS` read 0 with OKAY
 while `DST_ADDRESS_LO` still reads 0xDA7A_0001 and `DEST_ADDR` still reads 0x2E20_0002.
 |`CHK-NONVAC` |The step stamps S1 to S7 are in increasing time order, the nine checker lines above
-were printed in step order each after its own step, and at least 105 accesses were issued.
+were printed in step order each after its own step, and at least 109 accesses were issued.
 |`CHK-TIMEOUT-PATHS` |Reports each bounded wait with its bound and last observed value (the three
 fuse-sense waits of 200000 `clk_smc_i` rises and the 50 us guard of every SEP_IN, SYS_IN and JTAG
 access); it is a printed report with no compare, each wait raising its own failure when its bound
@@ -16027,7 +16027,7 @@ expires.
 `CHK-TIMEOUT-PATHS` are all printed; every base-register read answers OKAY with one value across
 the three ports and two bases (the declared reset where there is one), the ROM words match across
 ports, the SPM patterns round-trip across bases and ports, the DMA and zeroer patterns survive the
-last-register reads, and at least 105 accesses are issued. Enrolled in: `all`, `hosted`.
+last-register reads, and at least 109 accesses are issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The outbound mailbox 0 `WRITE_DATA` readback, the eFuse interface control `STATUS`,
 inbound mailbox 31 `CTRL`, `LC_STATE` and `NDMRESET_CLUSTER_COUNT` are required only to answer
