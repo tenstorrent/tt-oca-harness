@@ -19,6 +19,7 @@ endif::backend-html5[]
 |Interface Name |Type |Direction |Width |Description |Connection |Default value (if applicable)
 
 |`clk_i` |`logic` |Input |1 |Primary SEP clock for the fabric, CPU, cryptographic subsystem and register interfaces. The reference-counter, watchdog-timer, entropy-sample and JTAG clock domains are listed in clk_rst.adoc. |System clock |N/A
+|`clk_ref_i` |`logic` |Input |1 |Free-running reference clock for `REFERENCE_COUNTER`. |PLL reference clock |N/A
 |`clk_wdt_i` |`logic` |Input |1 |200 kHz clock for watchdog timer. |Low-frequency clock source |N/A
 |`rst_ni` |`logic` |Input |1 |Primary reset (active low). Asynchronous assertion, synchronous deassertion. |System reset |N/A
 |`dbg_rstb_i` |`logic` |Input |1 |EL2 debugger reset (active low). |JTAG debug infrastructure |N/A
@@ -31,6 +32,7 @@ endif::backend-html5[]
 |`jtag_trst_ni` |`logic` |Input |1 |JTAG test reset (active low). |JTAG pads (via DTP STAP) |N/A
 |`jtag_tdo_o` |`logic` |Output |1 |JTAG test data out. |JTAG pads (via DTP STAP) |N/A
 |`jtag_tdoEn_o` |`logic` |Output |1 |JTAG test data out enable. |JTAG pads (via DTP STAP) |N/A
+|`jtag_sep_reset_ctrl_i` |`sep_pkg::jtag_sep_reset_ctrl_t` |Input |- |JTAG IC_RESET override enables and values for the SEP reset and the per-engine crypto resets, in the TCK domain. |DTP `jtag_ic_reset_sep_o` |All enables 0
 
 |`axil_sep_otp_jtag_req_i` |`sep_efuse_pkg::efuse_axil_req_t` |Input |- |OTP debug AXI-Lite request from JTAG. |DTP `axil_sep_otp_jtag_req_o` |Tie to '0 if unused
 |`axil_sep_otp_jtag_resp_o` |`sep_efuse_pkg::efuse_axil_resp_t` |Output |- |OTP debug AXI-Lite response to JTAG. |DTP `axil_sep_otp_jtag_resp_i` |N/A
@@ -122,11 +124,13 @@ endif::backend-html5[]
 
 |`secure_tm_req_i` |`logic` |Input |- |Secure test mode request. |GPIO padring / tie-off |N/A
 
-|`axi_extension_axi_req_o` |`sep_32_64_6_12_axi_req_t` |Output |- |AXI extension port request for adopter peripheral expansion. |Adopter peripherals |N/A
-|`axi_extension_axi_resp_i` |`sep_32_64_6_12_axi_resp_t` |Input |- |AXI extension port response. |Adopter peripherals |Tie to DECERR if unused
+|`sep_external_axi_req_o` |`sep_pkg::sep_32_64_6_12_axi_req_t` |Output |- |AXI extension port request for adopter peripherals: every request to the `sep_external` window, `0x2000_0000` to `0x3FFF_FFFF`, outside the eFuse shim window. The SMU port is `sep_external_req_o`. |Adopter peripherals |N/A
+|`sep_external_axi_resp_i` |`sep_pkg::sep_32_64_6_12_axi_resp_t` |Input |- |AXI extension port response. The SMU port is `sep_external_resp_i`. |Adopter peripherals |Tie to DECERR if unused
 
-|`smc_global_base_addr_i` |`logic` |Input |`[55:0]` |SMC global base address for outbound address translation. |System configuration |N/A
-|`smc_region_size_i` |`logic` |Input |`[55:0]` |SMC region size for outbound address translation. |SMC `smc_region_size_o` |N/A
+|`smc_global_base_addr_i` |`logic` |Input |`[55:0]` |Base of the SMC aperture in the global address map. SEP requests inside the aperture leave on `sep_ext_to_smc_axi_req_o`. |SMC `smc_global_base_o` |N/A
+|`smc_region_size_i` |`logic` |Input |`[55:0]` |Size in bytes of the SMC aperture at `smc_global_base_addr_i`. |SMC `smc_region_size_o` |N/A
+|`sep_global_base_addr_o` |`logic` |Output |`[55:0]` |SEP global base address from the `SEP_GLOBAL_BASE_ADDR` register. Sets the SEP aperture of the SMU crossbar. |SMU crossbar, SMU `sep_global_base_o` |N/A
+|`sep_region_size_o` |`logic` |Output |`[55:0]` |SEP region size from the `SEP_REGION_SIZE` register. Sets the SEP aperture of the SMU crossbar. |SMU crossbar, SMU `sep_region_size_o` |N/A
 
 |`sep_ras_o` |`sep_pkg::sep_ras_t` |Output |- |SEP RAS indications on the SEP clock: eFuse lifecycle differential-encoding error, CPU lockstep corruption, watchdog bark and bite (the bite synchronized from `clk_wdt_i`), ICCM, DCCM and scratch SRAM single- and double-bit ECC, boot ROM parity, Key Manager trap and recoverable faults, DMA alert and sticky register-bridge and host-integrity faults, the per-block sticky register-bridge faults, whose SPI bit also latches the SPI host fatal alert (`periph_bus_err`, indexed by `periph_bus_err_e`), CSRNG and EDN fatal alerts, the aggregated crypto alert, entropy-pool fill stall and integrity error, and the token comparator redundancy fault. `iccm_ecc_ce`, `iccm_ecc_ue`, `dccm_ecc_ce`, `dccm_ecc_ue`, `sram_ecc_ce`, `sram_ecc_ue`, `boot_rom_parity_err`, `csrng_fatal` and `edn_fatal` are one-cycle pulses, one per event; after a fatal CSRNG or EDN error the pulse repeats every few cycles until reset. `dma_alert` and `crypto_alert` combine pulses and levels: each alert handshake gives a one-cycle pulse, repeating until reset after a fatal alert, and the field is a level for as long as an alert pair fails its integrity check. `crypto_alert` is also held high from a crypto or pool EDN adapter fault until reset. A consumer on another clock must stretch or pulse-synchronize the pulse fields. The other fields are levels. The `sep_pkg::sep_ras_t` field comments state how each one is held and cleared. |Chip-level RAS aggregation; SMU `lc_sigint_err_o` |N/A
 
