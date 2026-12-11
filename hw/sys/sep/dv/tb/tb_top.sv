@@ -2710,10 +2710,27 @@ module sep_uvm_top
     assign abr_ahb_xfer_count_o = abr_ahb_xfer_cnt_q;
     assign abr_ahb_wait_count_o = abr_ahb_wait_cnt_q;
     assign abr_ahb_err_count_o  = abr_ahb_err_cnt_q;
+
+    logic        abr_mldsa_cmd_q;
+    logic [31:0] abr_mldsa_cmd_cnt_q;
+    wire         abr_mldsa_cmd = (`SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top
+                                  .abr_ctrl_inst.mldsa_cmd_reg != abr_params_pkg::MLDSA_NONE);
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            abr_mldsa_cmd_q     <= 1'b0;
+            abr_mldsa_cmd_cnt_q <= '0;
+        end else begin
+            abr_mldsa_cmd_q <= abr_mldsa_cmd;
+            if (abr_mldsa_cmd && !abr_mldsa_cmd_q)
+                abr_mldsa_cmd_cnt_q <= abr_mldsa_cmd_cnt_q + 32'd1;
+        end
+    end
+    assign abr_mldsa_cmd_count_o = abr_mldsa_cmd_cnt_q;
 `else
     assign abr_ahb_xfer_count_o = '0;
     assign abr_ahb_wait_count_o = '0;
     assign abr_ahb_err_count_o  = '0;
+    assign abr_mldsa_cmd_count_o = '0;
 `endif
 
     // AES masking parameters of the OpenTitan AES core in aes_wrapper.sv:

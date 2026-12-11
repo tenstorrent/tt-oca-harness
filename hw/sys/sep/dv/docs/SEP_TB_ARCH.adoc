@@ -1671,6 +1671,13 @@ Exceptions (a closed set):
   and `abr_ahb_err_count_o` the clocks with HRESP high. No CSR shows the AHB
   transfers behind an AXI access. Read-only; no force; 0 in a build without Adams
   Bridge (`SEP_ABR_EN` not defined). Users: `sep_abr_access_size_test`.
+* *Adams Bridge ML-DSA command counter* — `abr_mldsa_cmd_count_o` counts the
+  times the command `abr_ctrl` decodes from `MLDSA_CTRL.CTRL`
+  (`abr_ctrl_inst.mldsa_cmd_reg`) leaves `MLDSA_NONE`. The hardware clears the
+  field once it takes the command, so each command counts once. Reset with the
+  bench reset. No CSR shows a command after it is taken. Read-only; no force; 0 in
+  a build without Adams Bridge and under `+sep_abr_cmd_drop`. Users: the
+  `sep_mldsa87_*` boot tests.
 * *OTBN TL-UL sub-word write counter* — `otbn_imem_tl_partial_wr_count_o`
   counts the accepted A-channel writes (`a_valid` and `a_ready`, opcode not
   `Get`) on the TL-UL port of the OTBN instance in
