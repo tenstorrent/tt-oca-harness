@@ -620,10 +620,6 @@ class SepAxiOrderSweep:
         drv = self._driver()
         info = cell.info
         nbytes = SIZE_BYTES[cell.size]
-        # A narrow write is compared on the lanes it addresses. Whether the
-        # lanes it does NOT address survive is the strobe contract, checked by
-        # sep_axi_strobe_window_test; here the question is whether the write
-        # arrived at all under this channel ordering.
         lane_mask = (1 << (8 * nbytes)) - 1
         # The compare covers the whole software-usable word, not just the
         # lanes written. A narrow write must deliver its own lanes AND leave

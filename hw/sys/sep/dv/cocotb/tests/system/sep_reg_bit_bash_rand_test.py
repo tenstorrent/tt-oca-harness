@@ -11,8 +11,11 @@ register returns no storage on a read, and a read-only register the RDL gives
 no reset value is driven by hardware, so the generated DEFAULT is a field
 default and not a POR value. Both read back 0 against a DEFAULT of 0 in most
 cases, so keeping them would pass without the DUT having shown anything. The
-ABR identity registers in that second group are proven frontdoor by
-crypto/sep_abr_*_kat_test, and the entropy-pool pair by sep_entropy_pool_aperture_test.
+ABR identity registers in that second group have no value in any SEP document,
+so no leaf grades a value for them; sep_abr_access_size_test,
+sep_abr_pipelined_read_matrix_test and sep_abr_concurrent_rw_test check their
+access behaviour (CHK-ABR-ID-REF). The entropy-pool pair is graded by
+sep_entropy_pool_aperture_test.
 
 The same rule applies per field. A field the RDL gives no reset value has no
 POR value, and the generated DEFAULT holds a 0 placeholder for it. A word made
