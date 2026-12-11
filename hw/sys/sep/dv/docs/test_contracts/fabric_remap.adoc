@@ -3337,6 +3337,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 . At the first extension port word above the eFuse shim window, a write and a read on the first ID, then on the second ID (CHK-CSRATTR-ID-ECHO, OBS-CSRATTR-EXT-RESP).
 . Issue together a read of `SW_RESET_N` + 8 on the first ID and a write of the `SW_RESET_N` RDL reset value on the second ID, then read `SW_RESET_N` (CTRL-CSRATTR-INFLIGHT, CHK-CSRATTR-INFLIGHT).
 . For each base value of the walk, write and read bits 31:0 of `SEP_LOCAL_BASE_ADDR`; at 0xE000_0000 and 0xF000_0000, repeat the reset controller attribute pass with AxREGION 0xE or 0xF (CTRL-CSRATTR-ATTR, CHK-CSRATTR-SINGLE); then write and read the reset value 0xD000_0000 (CHK-CSRATTR-BASE).
+. Read `SEP_LOCAL_BASE_ADDR` through the CPU-LSU agent sequence with the same attributes, so the shared scoreboard judges the value (CHK-CSRATTR-END).
 . A failing check fails the leaf after the last step, naming each failure.
 
 *Checkers*:
@@ -3359,6 +3360,9 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |CHK-CSRATTR-INFLIGHT
 |The read 8 bytes past `SW_RESET_N` answers the response code and read data the memory map states for an access past the last register of the reset controller (SLVERR, read data 0x0), the write of `SW_RESET_N` answers OKAY, and the follow-up read of `SW_RESET_N` answers OKAY with its RDL reset value under the field mask. Line: `CHK-CSRATTR-INFLIGHT PASS: seed=<S> past=0x<addr> id=<i0> rresp=SLVERR rdata=0x00000000 expect=SLVERR,0x00000000 (SEP Reset Control Address Map, Past Extent); SW_RESET_N=0x<addr> id=<i1> bresp=OKAY; readback rresp=OKAY rdata=0x<r> expect=0x<v>`.
 |`hw/sys/sep/regs/include/sep_memory_map.rdl` through `env/sep_decode_resp.py` (`expected_unbacked`; `hw/sys/sep/doc/memory_map.adoc`: a generated register block answers SLVERR past the end of its last register); `sep_reset_ctrl.rdl` (`SW_RESET_N`, sw=rw)
+|CHK-CSRATTR-END
+|After the walk, the read of `SEP_LOCAL_BASE_ADDR` through the CPU-LSU agent sequence answers OKAY and returns the RDL reset value 0xD000_0000, and the shared scoreboard judges exactly that one read value and rejects no access. Line: `CHK-CSRATTR-END PASS: seed=<S> @0x<addr> rresp=OKAY rdata=0xd0000000 expect=OKAY,0xd0000000 scoreboard judged 1, rejected 0`.
+|`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl` (`SEP_LOCAL_BASE_ADDR` reset value)
 |CTRL-CSRATTR-ATTR
 |Control, not a counted check. The AW, W and AR handshakes on `s_axi` of each attribute access carry AxLEN 0, INCR, AxLOCK 0, AxQOS 0, AxPROT 0b001, AxREGION address bits 31:28 (0xE or 0xF on the reset controller passes at the alias bases), AxUSER and WUSER 0xF, and AxCACHE 0; else the leaf fails with `CTRL-MISSING CSRATTR-ATTR: <fields>`.
 |reach control; `hw/sys/sep/doc/cpu.adoc` (AxPROT table)
@@ -3508,7 +3512,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |After the 24 high writes, whose low 32 bits are X, an `m_axi` read of X answers OKAY with the staged value. Evidence: `CHK-WALK-HIGH-NOALIAS PASS read 0x<X> after 24 high writes ...`.
 |`hw/sys/sep/doc/memory_map.adoc:109-113`
 |CHK-WALK-PROT
-|Each `FILTER_CONFIG` write answers OKAY and the read after it answers OKAY with the RW fields written, under AxPROT 0b001 and under 0b010, on every entry. Evidence: `CHK-WALK-PROT PASS entry=<e> prot=0b<p> wrote=0x<v> ... read=0x<v> ...`, 32 lines.
+|Each `FILTER_CONFIG` write answers OKAY and the read after it answers OKAY with every RW field of the `FILTER_CONFIG` low word as written and the read-only `data_bus_width` at its RDL reset value (`filter_ctrl.rdl`), under AxPROT 0b001 and under 0b010, on every entry. Reserved bits are written with drawn values and are not graded. Evidence: `CHK-WALK-PROT PASS entry=<e> prot=0b<p> wrote=0x<v> ... read=0x<v> ...`, 32 lines.
 |`hw/ip/axi_filter/regs/filter_ctrl.rdl:15-86` (FILTER_CONFIG fields, sw = rw)
 |GUARD-WALK-HIGH-REMAP
 |No probe address lies in [`SEP_GLOBAL_BASE_ADDR`, `SEP_GLOBAL_BASE_ADDR` + `SEP_REGION_SIZE`).
@@ -3528,5 +3532,265 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |===
 
 *Logged, not graded*: OBS-WALK-HIGH-RESP, the read and write response codes of the high-address probes. `memory_map.adoc` states an error response and no code.
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+'''''
+
+[[sep_cpu_lsu_alias_window_twin_test_p4_leg]]
+===== 2.49 `sep_cpu_lsu_alias_window_twin_test`, extension leg: unmapped alias load and store
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `cpu`, `+skip_fuse_sense`, 3 seeds, as the entry of the open test (<<sep_cpu_lsu_alias_window_twin_test>>).
+
+*Source Module*: `sep_cpu_lsu_alias_window_twin_test`, firmware `alias_twin_test` (`unmapped_leg`)
+
+*BFM / Model*: CPU firmware on the full VeeR EL2 core; mailbox console; PR-CPU-LSU-ATTR (raw LSU request) and PR-LSU-XBAR (LSU demux crossbar port) observation taps of the open test. No inject.
+
+*Randomization*: None. The address is fixed; the open test keeps its seed-to-value mapping.
+
+*Objective*: With the alias window at its reset base, the alias `0xDF00_0000` rewrites to `0x1F00_0000` (`hw/sys/sep/doc/cpu.adoc:50-51`, `:59-66`), a Reserved row of the SEP Local region that answers DECERR on reads and writes (`hw/sys/sep/regs/include/sep_memory_map.rdl`, gap response `OCAH_SEP_DECERR`). The CPU reports the DECERR of a load or a store as a bus-error NMI (`hw/sys/sep/doc/cpu.adoc:70-73`).
+
+*Test Coverage*: One armed load and one armed store at `0xDF00_0000`, after the bus-error leg of the open test has restored the reset base. Extends CHK-TWIN-MOVED-BUSERR, whose accesses lie below a moved base and never set raw address bits [27:26].
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. After the bus-error leg (the window at its reset base, the NMI vector installed), arm the NMI handler and load from `0xDF00_0000`; wait for the NMI within the bound of the open test and disarm.
+. Arm, store a marker to `0xDF00_0000`, fence, wait and disarm.
+. Print one `TWIN-UNMAPPED` line per access with the address, the NMI count, `mcause` and `mdseac`.
+. On the host, find the raw AR and AW at `0xDF00_0000` on PR-CPU-LSU-ATTR (CTRL-TWIN-UNMAPPED), and the AR and AW at `0x1F00_0000` on PR-LSU-XBAR with the R or B beat of the same ID after each (CHK-TWIN-UNMAPPED).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-TWIN-UNMAPPED
+|The load takes exactly one NMI with `mcause` `0xF000_0001` and the store exactly one with `mcause` `0xF000_0000`; `mdseac` and the printed address are `0xDF00_0000`. PR-LSU-XBAR shows one AR and one AW at `0x1F00_0000`, and the R and B beat with the ID of each answers DECERR. Evidence: `CHK-TWIN-UNMAPPED PASS: kind=<ld\|st> addr=0xdf000000 ... n=1 mcause=0x<..> ... xbar_<ar\|aw>@0x1f000000=1 xbar_resp=3`, 2 lines.
+|`hw/sys/sep/doc/cpu.adoc:50-51`, `:59-66`, `:70-73`; `sep_memory_map.rdl` (`OCAH_SEP_DECERR`); VeeR EL2 PRM `memory-map.md` (`mdseac`)
+|CTRL-TWIN-UNMAPPED
+|The raw LSU port shows one AR and one AW at `0xDF00_0000`, so the accesses reach the alias remap. Otherwise the leaf fails with `CTRL-MISSING TWIN-UNMAPPED`.
+|stimulus reach
+|===
+
+*Pass Criteria*: Every named checker PASSes. The stray-NMI check of the open test still reads 0. UVM_ERROR == 0.
+
+*Scope limit*: The leg does not grade the read data of the DECERR load.
+
+'''''
+
+[[sep_fabric_csr_attr_walk_test_p4_half_leg]]
+===== 2.50 `sep_fabric_csr_attr_walk_test`, extension leg: aligned reset-controller write after a half-word write
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, 1 seed, as the entry of the open test (<<sep_fabric_csr_attr_walk_test>>).
+
+*Source Module*: `sep_fabric_csr_attr_walk_test` (`_rst_half_leg`)
+
+*BFM / Model*: ocah_axi_vip (LSU master), handshake watches on the `s_axi` pins, `s_axi` channel monitor, as the open test. No inject.
+
+*Randomization*: RANDCFG, from a salted stream of the run seed, so no draw of the open legs moves. The leg draws the 2-byte write data. It walks all five engine reset fields (OTBN, AES, HMAC, KMAC, Adams Bridge) in every run, so one seed covers them.
+
+*Objective*: `SW_RESET_N` is RW (`hw/sys/sep/regs/blocks/sep_reset_ctrl/sep_reset_ctrl.rdl`, `SW_RESET_N`): after a 2-byte write at `SW_RESET_N` + 2, which strobes only Reserved bytes, each aligned 4-byte write stores its value and the RDL reset value restores it.
+
+*Test Coverage*: One 2-byte write at `SW_RESET_N` + 2 with the LSU attributes of a `sh` (AxSIZE 1), five aligned writes and reads (the RDL reset value with one engine reset field cleared each), one restore write and read. Extends CHK-CSRATTR-SINGLE, which writes `SW_RESET_N` aligned only.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. After the base walk, write 2 bytes at `SW_RESET_N` + 2 (AxSIZE 1, strobes 0b1100 in the 32-bit lane), then read `SW_RESET_N` (OBS-CSRATTR-RST-HALF).
+. For each of the five engine reset fields, write the RDL reset value with that field cleared to `SW_RESET_N` (4 bytes) and read it (CHK-CSRATTR-RST-ALIGNED, CTRL-CSRATTR-RST-HALF).
+. Write the RDL reset value and read it (CHK-CSRATTR-RST-ALIGNED).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-CSRATTR-RST-ALIGNED
+|Each aligned write answers OKAY, and each read answers OKAY and returns the written value under the field mask, which differs from the value read after the 2-byte write; the restore write and read answer OKAY and return the RDL reset value. Evidence: `CHK-CSRATTR-RST-ALIGNED PASS: seed=<s> SW_RESET_N=0x<..> after_half=0x<..> <field>:wdata=0x<..>,bresp=OKAY,rresp=OKAY,rdata=0x<..> ... (5 fields); restore ...`.
+|`hw/sys/sep/regs/blocks/sep_reset_ctrl/sep_reset_ctrl.rdl` (`SW_RESET_N`, sw = rw)
+|CTRL-CSRATTR-RST-HALF
+|The AW handshake of the 2-byte write on `s_axi` carries `SW_RESET_N` + 2, AxSIZE 1 and the LSU AxLEN 0, AxBURST INCR, AxLOCK, AxCACHE, AxREGION, AxQOS, AxPROT, AxID and AxUSER; its W handshake carries WUSER and the strobes 0b1100 in the 32-bit lane; the AW handshakes of the five aligned writes follow it.
+|stimulus reach
+|===
+
+*Logged, not graded*: OBS-CSRATTR-RST-HALF, the response code of the 2-byte write and the `SW_RESET_N` value after it. No text states the response of a partial write to the reset controller.
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+'''''
+
+[[sep_fabric_row_response_matrix_test_p4_hold_leg]]
+===== 2.51 `sep_fabric_row_response_matrix_test`, extension leg: extension port AxLOCK, shim WRAP write and READY holds
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real PROD fuse sense, 4 seeds, as the entry of the open test (<<sep_fabric_row_response_matrix_test>>).
+
+*Source Module*: `sep_fabric_row_response_matrix_test` (`_ext_attr_leg`, last in the target legs)
+
+*BFM / Model*: ocah_axi_vip (SMN inbound master on `m_axi`, its timing profile for the BREADY and RREADY holds; LSU master on `s_axi`); the target-leg inbound entries of the open test; PR-EXT and PR-EXT-RSP observation taps; handshake watches on the `m_axi` pins. The extension port answers from the reference integration's error slave. No inject.
+
+*Randomization*: RANDCFG, from a salted stream of the run seed, after every draw of the open legs, so no open draw moves. The leg draws the AxIDs, four distinct shim word values and the extension port write data.
+
+*Objective*: A request to the extension port window leaves on the extension port at the issued address (`hw/sys/sep/doc/fabric.adoc:168-171`), and its code returns to the initiator. Responses held at the initiator under BREADY or RREADY are not lost. Writes with one AxID complete in issue order (IHI 0022 A6), so the eFuse shim word keeps the last of them (`hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl`; `hw/sys/sep/doc/memory_map.adoc:160-165`).
+
+*Test Coverage*: The extension port word exclusive read and write (AxLOCK 1) and a normal read and write (AxLOCK 0); one 2-beat WRAP write at the shim word; four writes and four reads issued together under a BREADY and an RREADY hold of 256 clocks at the shim word and at the extension port word. The SMN inbound master reaches `efuse_shim` and `sep_external` and does not reach `sep_system_peripherals` (`hw/sys/sep/doc/fabric.adoc`, figure `sep-axi-connectivity`, `fabric.adoc:105-107`, `:168-172`). Extends CHK-ROW-WDT-PIPE (the hold at the watchdog).
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. To the extension port word, with one AxID: an exclusive read, an exclusive write, a normal read and a normal write (CTRL-ROW-EXT-LOCK, OBS-ROW-EXT-LOCK-RESP).
+. Read the shim word from the LSU, write it with a 2-beat WRAP burst of that value from `m_axi`, read it again (CTRL-ROW-SHIM-WRAP, OBS-ROW-SHIM-WRAP).
+. Draw four distinct shim values other than the value before; issue the four writes together with BREADY held, then four reads together with RREADY held; read it from the LSU; write the value before from `m_axi` and read it from the LSU (CHK-ROW-SHIM-HOLD, CTRL-ROW-SHIM-HOLD, INFO-ROW-HOLD).
+. Issue four writes and then four reads of the extension port word the same way (CHK-ROW-EXT-HOLD, CTRL-ROW-EXT-HOLD, INFO-ROW-HOLD, OBS-ROW-EXT-HOLD-RESP).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-ROW-SHIM-HOLD
+|Every held write and read answers OKAY, every read returns the fourth written value, the LSU reads it, and the restore write answers OKAY with the LSU reading the value before. Evidence: `CHK-ROW-SHIM-HOLD PASS: addr=0x<..> before=0x<..> wdata=[<4 values>] expect_last=0x<..> write_resp=[..] read_resp=[..] rdata=[..] ...`.
+|`efuse_shim_ctrl.rdl` (`EFUSE_BANK_INIT_TIME`, sw = rw); `hw/sys/sep/doc/memory_map.adoc:160-165`; IHI 0022 A6
+|CHK-ROW-EXT-HOLD
+|PR-EXT shows four AW and four AR at the issued address, and the initiator B and R codes equal the PR-EXT-RSP codes. Evidence: `CHK-ROW-EXT-HOLD PASS: addr=0x<..> port_aw=4 port_ar=4 ...`.
+|`fabric.adoc:168-171`
+|CTRL-ROW-EXT-LOCK
+|Each of the four SI address handshakes carried the issued address, AxID and AxLOCK, and the access shows one AR or AW on PR-EXT at the issued address. PR-EXT carries no AxLOCK, so the lock bit is seen on the SI pins only. Evidence: `CTRL-ROW-EXT-LOCK LOG: seed=<s> dir=<R\|W> lock=<0\|1> si=[..] want=[..] port_req=[..] ...`, 4 lines.
+|stimulus reach
+|CTRL-ROW-SHIM-WRAP
+|The SI AW handshake of the WRAP write carried the shim word, AxLEN 1, AxSIZE 2 and AxBURST WRAP.
+|stimulus reach
+|CTRL-ROW-SHIM-HOLD, CTRL-ROW-EXT-HOLD
+|On the `m_axi` pins at least three accesses of each batch were outstanding together, and a B and an R beat waited on READY.
+|stimulus reach
+|===
+
+*Logged, not graded*: OBS-ROW-EXT-LOCK-RESP, the initiator and port codes of the four extension port accesses (`OBS-ROW-EXT-LOCK-RESP LOG: addr=0x<..> axid=<i> R/lock1:resp=<c>,port=<c> ... (adopter-defined)`): adopter-defined. OBS-ROW-SHIM-WRAP, the response and the shim word after a burst write: no text states either. OBS-ROW-EXT-HOLD-RESP, the extension port codes: adopter-defined. INFO-ROW-HOLD, the outstanding depth and READY wait cycles of each batch.
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Scope limit*: The leg does not observe READY at the crossbar target ports; a hold reaches them only when the responses fill every buffer between. The SMN inbound master cannot reach the `sep_system_peripherals` port.
+
+'''''
+
+[[sep_fabric_extension_port_window_test_lsu_queue]]
+===== 2.52 `sep_fabric_extension_port_window_test`, extension leg: LSU reads queued behind a full extension-port path
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real PROD fuse sense, `+sep_ext_port_responder`, `+axi_sva_need_ext`, as the entry of the open test (<<sep_fabric_extension_port_window_test>>); the leg runs once, after the port-stall leg, through inbound entry 0.
+
+*Source Module*: `sep_fabric_extension_port_window_test` (`_lsu_queue_leg`)
+
+*BFM / Model*: ocah_axi_vip as the SMN-inbound master (`m_axi_*`, through inbound entry 0 with `allow_burst` 1, RREADY held by pausing its R channel); ocah_axi_vip (LSU master) in the LSU shape (single beat, INCR, AxSIZE 2, AxPROT 0b001, AxUSER 0xF, AxREGION = address[31:28], AxCACHE 0, AxQOS 0, AxLOCK 0, IDs 0 to 3, each in flight once, RREADY high); the AXI Extension port responder (`docs/SEP_TB_ARCH.adoc`, "AXI Extension port responder"); approved probes `xbar_ext_in_*`, `xbar_sepext_*`, PR-LSU-XBAR (`pr_lsu_xbar_*`), PR-EXT and PR-EXT-RSP.
+
+*Randomization*: RAND-REP, from a salted stream of the run seed, so no draw of the open legs moves. The seed draws the burst base (512-byte aligned, above the shim), the fifteen single-read words, the four LSU words and the 4-byte lane of each LSU read, and the eight port words. The port code is OKAY. `reseed = 3` of the open entry samples other draws.
+
+*Objective*: LSU reads that queue at the local crossbar's LSU port, behind SI reads that fill the path to the `sep_external` target while the responder holds one read burst, complete after the release with the port's reply, and every queued SI read completes with its own reply.
+
+*Test Coverage*: the AR READY drop of the local crossbar's LSU slave port (`lsu_xbar_axi_resp.ar_ready`), which needs the LSU-port AR buffers full behind a full `sep_external` path.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. Set the responder read reply to OKAY with the eight drawn words. Pause the R channel of the SI master. Issue an SI INCR read burst of AxSIZE 3 and AxLEN 63 on ID 0 and wait (bounded) for its AR on PR-EXT.
+. Issue fifteen SI single reads of AxSIZE 3, three on ID 0 and four on each of IDs 1 to 3, in round-robin ID order (0, 1, 2, 3, 0, ...). The crossbar's SI demultiplexer takes no AR while any ID has four in flight (MaxMstTrans 4), so this order lets nine singles pass it behind the burst, enough to fill the arbiter spill of the `sep_external` target, its cut and the SI input spill. Wait (bounded) until the crossbar's SI input took all sixteen requests or held AR READY low, and until the `sep_external` target port held an AR.
+. Read the LSU-port AR READY, then issue four LSU reads on IDs 0 to 3 at once; they fill the LSU port's cut and demultiplexer spill. Keep the SI R hold for 400 clocks, then read the LSU-port AR READY again and record the LSU-port handshakes, the PR-EXT ARs and the completed LSU reads (CTRL-EXT-LSU-QUEUE, INFO-EXT-LSU-QUEUE).
+. Release the SI R channel. Wait (bounded) for every SI and LSU read, then 32 clocks (CHK-EXT-LSU-QUEUE).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CTRL-EXT-LSU-QUEUE
+|Key step. Before the release: the crossbar's SI input took every SI request or held AR READY low; the `sep_external` target port held an AR for at least one clock; the LSU port read AR READY 1 before the LSU reads, took one to four of them, and reads AR READY 0 at the end of the 400-clock window; at that point no LSU read has reached PR-EXT and none has completed; no watched valid or ready read X or Z. Evidence: `CTRL-EXT-LSU-QUEUE PASS: si_issued=16 ... lsu_arready_before=1 lsu_ar_handshakes=<n> lsu_arready_low_clocks=<n> lsu_arready_at_window_end=0 window=400 lsu_ar_on_pr_ext=0 lsu_done_before_release=0 unknown=0`.
+|reach control
+|CHK-EXT-LSU-QUEUE
+|After the release every read completes within the bound with OKAY, the port code; each SI single read returns the drawn word 0, each LSU read word 0 on its byte lanes, and burst beat k word k mod 8; PR-EXT shows one AR at each issued address, the burst with AxLEN 63 and each single with AxLEN 0. Evidence: `CHK-EXT-LSU-QUEUE PASS: burst len=63 beats=64 OKAY with words k mod 8; 15 SI singles and 4 LSU reads OKAY with port word 0x<w> ...; PR-EXT ar=20, one per issued address`.
+|`hw/sys/sep/regs/include/sep_memory_map.rdl:50` (`sep_external`, ADOPTER: the port's reply); `docs/SEP_TB_ARCH.adoc`, "AXI Extension port responder"; AMBA AXI IHI 0022 A3.4.1, A5
+|===
+
+*Logged, not graded*: INFO-EXT-LSU-QUEUE (clocks from the first LSU read to the AR READY drop, and the low clocks in the window).
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+'''''
+
+[[sep_outbound_contention_rand_test_id_order]]
+===== 2.53 `sep_outbound_contention_rand_test`, extension leg: LSU accesses held by the ID of a DMA access in flight
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu`, `+skip_fuse_sense`, `+sep_outbound_depth=64`, as the entry of the open test (<<sep_outbound_contention_rand_test>>); the leg runs after the DMA forward leg of <<sep_outbound_contention_rand_test_p4_leg>>.
+
+*Source Module*: `sep_outbound_contention_rand_test` (`_fwd_order_run`)
+
+*BFM / Model*: ocah_axi_vip (LSU master) in the LSU shape (single beat, INCR, AxSIZE 2, AxPROT 0b001, AxUSER 0xF, AxREGION = address[31:28], AxCACHE 0, IDs 0 to 3, each in flight once, RREADY and BREADY high); the Secure DMA (AxID 0), programmed with LSU-shaped register writes; the outbound responder `tb/sep_outbound_mbx.sv` with `smn_outbound_resp_hold_i` and `smn_outbound_rd_addr_data_i` at 1 (`docs/SEP_TB_ARCH.adoc`, "Outbound responder response control"); PR-OUT, PR-OUT-RSP, PR-ALIAS (`pr_alias_in_*` valids and readies); handshake watch on the `s_axi` pins.
+
+*Randomization*: RANDCFG, from a salted stream of the run seed, so no draw of the open legs moves. Per half the seed draws the cold scratch register and its value, the SRAM word of the DMA, and, for the write half, the store data and the DMA word.
+
+*Objective*: An LSU access to one port of the system peripherals, issued while a Secure DMA access to another port waits for its response, waits behind it because the demultiplexer of the system peripherals compares only ID bits [2:0] (`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv`, `u_axi_demux`, AxiLookBits 3) and the two IDs share those bits, although the local crossbar puts a different slave-port index above each. The LSU accesses behind it queue, and after the release every access completes with its own ID, code and data, and the DMA completes.
+
+*Test Coverage*: the AR and AW READY drop of the request input of the system peripherals (`sep_system_peripheral_56_axi_resp.ar_ready`, `.aw_ready`), which needs the remap cut and the demultiplexer's spill register full while the demultiplexer holds an ID-0 request.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. Read half. Write the drawn value to the scratch register and the complement of the responder word of an outbound DMA word to an SRAM word. Clear STATUS, program the enabled memory range and a 4-byte copy from the outbound word to the SRAM word (GUARD-FWD-DMA-RANGE). Hold the responder's R and B VALID, write CONTROL.GO and wait (bounded) for the DMA AR on PR-OUT.
+. Read the AR READY of the system-peripherals input, then issue an ID-0 LSU load of the scratch register and ID-1 to ID-3 LSU loads of three outbound words. Keep the hold for FWD_HOLD (400) clocks, then read AR READY again and record PR-OUT, PR-OUT-RSP and the `s_axi` responses (CTRL-FWD-ORDER-RD, INFO-FWD-ORDER). Release the hold.
+. Wait (bounded) for the loads; poll STATUS until DONE or ERROR within a bound, read ERROR_CODE, clear DONE with an RW1C write and read STATUS back, read the SRAM word (CHK-FWD-ORDER-RD).
+. Write half. Write the complement of the drawn value under the write mask to the scratch register and the drawn DMA word to an SRAM word; program a 4-byte copy from the SRAM word to an outbound word. Hold, GO, wait for the DMA AW on PR-OUT; then an ID-0 LSU store of the drawn value to the scratch register and ID-1 to ID-3 LSU stores to three outbound words; keep the hold for FWD_HOLD clocks, then read AW READY again (CTRL-FWD-ORDER-WR, INFO-FWD-ORDER). Release.
+. Wait for the stores; grade STATUS as in step 3, the B responses, the PR-OUT W beats and the scratch read-back (CHK-FWD-ORDER-WR). Clear STATUS.
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CTRL-FWD-ORDER-RD, CTRL-FWD-ORDER-WR
+|Key step. After GO PR-OUT shows the DMA AR (AW); the system-peripherals input reads AR (AW) READY 1 before the LSU accesses, drops after them, and reads 0 at the end of the FWD_HOLD window; at that point PR-OUT shows only the DMA request, PR-OUT-RSP no beat and the `s_axi` pins no response; no watched bit reads X or Z. Evidence: `CTRL-FWD-ORDER-RD seen: half=RD ... arready before=1 at the window end=0 ... PR-OUT ar before the release=['0x<dma>'] PR-OUT-RSP=0 pin responses=0 unknown=0 window=400`.
+|reach control
+|GUARD-FWD-DMA-RANGE
+|In each half, the enabled memory range reads back valid and covers the DMA source and destination words.
+|`vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:121`, `:129`, `:136` (`ENABLED_MEMORY_RANGE_BASE`, `ENABLED_MEMORY_RANGE_LIMIT` inclusive, `RANGE_VALID`)
+|CHK-FWD-ORDER-RD
+|Each of IDs 0 to 3 gets one OKAY R; the ID-0 load returns the scratch value under its write mask, the ID-1 to ID-3 loads the responder word of their address; STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0, and after the RW1C write DONE 0 and BUSY 0; the SRAM word holds the responder word of the source.
+|IHI 0022 A5; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:130-136`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control" (responder read data)
+|CHK-FWD-ORDER-WR
+|Each of IDs 0 to 3 gets one OKAY B; the scratch register reads back the stored value under its write mask; PR-OUT shows one AW and one W beat per outbound store and per DMA write, each W beat with the stored word on the 32-bit lane of its address and that lane's four strobes set; the DMA STATUS checks of CHK-FWD-ORDER-RD.
+|IHI 0022 A3.4.3, A5; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:130-136`
+|GUARD-FWD-LIVE
+|Every access of the leg completes within its bound.
+|IHI 0022 A3.2.1
+|===
+
+*Logged, not graded*: INFO-FWD-ORDER (clocks from the LSU accesses to the READY drop, and the READY-low clocks in the window).
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

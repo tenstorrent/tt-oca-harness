@@ -16,8 +16,9 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
 ``TIMEOUT_INTERRUPT`` (R, reset 0) reads 0. ``TIMEOUT_ENABLE`` and each
 ``TIMEOUT_COUNT_*`` register have one RW bit 0 (reset 0) that holds a written
 1. A stall of a block path beyond its armed count sets no ``TIMEOUT_INTERRUPT``
-bit, raises no PIC source and aborts no access. ``TIMEOUT_CLEAR`` and
-``TIMEOUT_MODE`` are not accessed.
+bit, raises no PIC source and aborts no access. The stall legs do not access
+``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE``; the register-interface legs below
+store to them.
 
 Stall legs, in the drawn block order:
 
@@ -45,6 +46,41 @@ and is compared with the baseline on each sample and after release. The same
 watch samples ``timeout_interrupt_probe_o``, the read source of
 ``TIMEOUT_INTERRUPT`` (the field has no storage), and every sample must be 0.
 
+Register-interface legs, after the stall legs (``doc/trm/src/memory_map.adoc``,
+"Responses Inside a Window": a block decodes whole words as wide as its widest
+register access; ``hw/sys/sep/doc/fabric.adoc``, Interconnect: write strobes
+remain available on AXI4-Lite and become TL-UL byte masks):
+
+* masked lanes (CPU-LSU master): two 4-byte stores to bits 63:32 of each
+  writable ``sep_cpu_ctrl`` register whose fields sit in bits 31:0. The unstrobed
+  low word carries the complement of the value read before, then all ones, and
+  the register is read after each store. Both stores address the same 64-bit
+  word as the register. AXI byte strobes and the RDL field access state that
+  neither changes a field, and each answers OKAY. ``KM_WIPE_CTRL`` holds a 1
+  across its stores. The sw=w registers (``TIMEOUT_CLEAR``, ``TIMEOUT_MODE`` and
+  the two bus-error clears) read 0, so only their store responses are graded;
+  their read responses print in ``INFO-LANE-WO``.
+* held responses (SMN master, through three more inbound filter entries): four
+  writes, then four reads, to ``SEP_SW_DEBUG``, ``SEP_NMI_VEC``,
+  ``EXT_TRNG_SRC_SEL`` and ``SMU_REGION_SIZE``, and to four warm-bank
+  ``SCRATCH`` registers, are outstanding together while BREADY, then RREADY,
+  is held low. The four values of a block differ pairwise within the register
+  fields. Each access completes OKAY after the release, each read returns the
+  value its write stored, and each register reads its value from before the leg after a restore write.
+* clear pairs (SMN master, through two more inbound filter entries): a CPU-LSU
+  read of an unmapped Secure DMA register offset answers SLVERR and latches
+  ``DMA_BUS_ERR_STATUS.reg_path_err`` (it reads 0 before). Then two single-beat
+  4-byte writes with every field bit 1, AXI IDs 0 and 1, are issued back to
+  back to each singlepulse clear register
+  (``TIMEOUT_CLEAR``, ``DMA_BUS_ERR_CLEAR``, ``PERIPH_BUS_ERR_CLEAR``). Each
+  answers OKAY, and ``DMA_BUS_ERR_STATUS`` then reads 0. The clock of each AW
+  handshake and ``PERIPH_BUS_ERR_STATUS`` print in ``INFO-CLEAR-PAIR``.
+* reference counter carry (SMN master through one more inbound filter entry for
+  the load, CPU-LSU master for the reads): ``REFERENCE_COUNTER`` loaded just
+  below 2^48 with one 64-bit write, then polled until it reads at or above the
+  load (``doc/programmer/src/sep-smc-common.adoc``, Reference Counter), counts
+  across bit 48.
+
 Randomization (``SepSeededRng`` from the run seed): the order of the nine
 arming writes and the order of the stalled blocks. The hold length, the
 addresses and the write data are fixed.
@@ -57,15 +93,41 @@ Checkers:
                   clock of the hold (tap) and after release, the masked
                   vector equal to the baseline on every clock of the hold and
                   after release, and the stated response of the stalled access.
+  CHK-CPU-CTRL-MASKED-LANE  each masked-lane store answers OKAY, and bits
+                  31:0 of each register with readable fields read after each
+                  store as before the stores.
+  CHK-CSR-HELD    each held write and read answers OKAY after the release and
+                  each read returns the written value, and each register reads
+                  its value from before the leg after the restore write.
+  CHK-CLEAR-PAIR  DMA_BUS_ERR_STATUS reads 0, the unmapped DMA read answers
+                  SLVERR and latches reg_path_err alone, each write of a clear pair answers OKAY,
+                  and DMA_BUS_ERR_STATUS reads 0 after the pairs. The pair is
+                  graded on its combined effect: one lost write of a pair is
+                  not seen.
+  CHK-REFCNT-CARRY  a read after the load reaches the load, and a later read
+                  is at or above 2^48 and within 2^20 of the load.
   CTRL-ARMED       reset reads and the three registers the open tests write.
   CTRL-VEC-LIVE    a mailbox push raises vector bit 0 and its release drops it.
+  CTRL-LANE-FILL   each masked-lane store left the master as one W beat,
+                   WSTRB 0xF0, with bits 31:0 equal to that store's fill.
+  CTRL-CSR-HELD    four AW, four W and four AR handshakes on the SMN master
+                   within 32 clocks while the response channel was held, with
+                   no B or R taken. This is a stimulus requirement; no spec
+                   states the depth.
 """
 
 from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
+from cocotb.triggers import (
+    ClockCycles,
+    NextTimeStep,
+    ReadOnly,
+    RisingEdge,
+    SimTimeoutError,
+    with_timeout,
+)
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_fabric_tap import SepFabricTap
@@ -75,6 +137,7 @@ from env.sep_filter_model import FilterEntry
 from env.sep_mbox_golden import IRQ_WTIRQ
 from env.sep_pic_map import VEC_GRADED, idle_unstated_line
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
     SEP_CPU_CTRL,
@@ -87,6 +150,7 @@ from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_dma_ops import _D, ST_BUSY, ST_DONE, ST_ERROR, SepDmaOps
 from seq_lib.sep_fabric_csr_bank_seq import ALIAS_ATTRS, ALIAS_BASE, ALIAS_END, ALIAS_START
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
+from seq_lib.sep_irq_aggregator_seq import dma_reg_unmapped_addr
 from seq_lib.sep_mailbox_iface_seq import SepMbox
 from seq_lib.sep_mbox_port_ops import REG_OFFSETS, port_base
 
@@ -131,7 +195,67 @@ ALIAS_VALID_FIELD = _AM.field_mask("REGION_REGION_ATTRS", "valid")
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 DMA_DST = SRAM_BASE + 0x0003_0000
 ASID_RESET = _D.reset32("ADDR_SPACE_ID")
-IN_ENTRY = {"mbox0": 0, "scratch": 1, "to_int": 2}
+IN_ENTRY = {
+    "mbox0": 0,
+    "scratch": 1,
+    "to_int": 2,
+    "held_cpu": 3,
+    "held_warm": 4,
+    "to_clear": 5,
+    "bus_err": 6,
+    "held_smu": 7,
+    "refcnt": 8,
+}
+
+# Writable sep_cpu_ctrl registers whose fields all sit in bits 31:0. A 4-byte
+# store to bits 63:32 strobes none of their field bytes.
+LANE_REGS = (
+    "CLOCK_GATE_CTRL",
+    "PKA_CTRL",
+    "TIMEOUT_COUNT_DMA",
+    "TIMEOUT_COUNT_SYS_IN",
+    "TIMEOUT_COUNT_MAILBOX_INBOUND",
+    "TIMEOUT_COUNT_MAILBOX_OUTBOUND",
+    "TIMEOUT_COUNT_ENTROPY_WRITE",
+    "TIMEOUT_COUNT_ENTROPY_READ",
+    "TIMEOUT_COUNT_FILTER_OUT",
+    "TIMEOUT_COUNT_ALIAS_REMAP",
+    "TIMEOUT_ENABLE",
+    "TIMEOUT_CLEAR",
+    "TIMEOUT_MODE",
+    "SMU_REGION_SIZE",
+    "SEP_SW_DEBUG",
+    "SEP_NMI_VEC",
+    "SEP_NMI_VEC_LOCK",
+    "EXT_TRNG_SRC_SEL",
+    "EXT_TRNG_SRC_SEL_LOCK",
+    "KM_WIPE_CTRL",
+    "DMA_BUS_ERR_CLEAR",
+    "PERIPH_BUS_ERR_CLEAR",
+)
+# Registers whose fields are all sw=w and read 0 (sep_cpu_ctrl.rdl).
+LANE_WRITE_ONLY = ("TIMEOUT_CLEAR", "TIMEOUT_MODE", "DMA_BUS_ERR_CLEAR", "PERIPH_BUS_ERR_CLEAR")
+HI32_WSTRB = 0xF0
+LANE_FILL = 0xFFFF_FFFF
+HELD_IDS = (0, 1, 2, 3)
+HELD_CPU = ("SEP_SW_DEBUG", "SEP_NMI_VEC", "EXT_TRNG_SRC_SEL", "SMU_REGION_SIZE")
+_WARM = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_WARM")
+HELD_WARM = tuple(f"SCRATCH_{i}_" for i in range(len(HELD_IDS)))
+HELD_SETTLE = 32
+# The four values of a block differ pairwise once masked to the register fields.
+HELD_PATTERN = tuple(((i + 1) * 0x1357_9BDF) & 0xFFFF_FFFF for i in range(len(HELD_IDS)))
+REFCNT = SEP_CPU_CTRL.addr("REFERENCE_COUNTER")
+REFCNT_CARRY = 1 << 48
+REFCNT_LOAD = REFCNT_CARRY - 0x100
+REFCNT_SLACK = 1 << 20
+REFCNT_POLLS = 4096
+REFCNT_TEAR_TRIES = 8
+EV_TIMEOUT_NS = 10_000
+# singlepulse clear registers.
+PULSE_REGS = ("TIMEOUT_CLEAR", "DMA_BUS_ERR_CLEAR", "PERIPH_BUS_ERR_CLEAR")
+PULSE_IDS = (0, 1)
+DMA_ERR_STATUS = SEP_CPU_CTRL.addr("DMA_BUS_ERR_STATUS")
+DMA_REG_PATH = SEP_CPU_CTRL.field_mask("DMA_BUS_ERR_STATUS", "reg_path_err")
 
 BLOCKS = (
     "sys_in",
@@ -250,7 +374,15 @@ class _VecWatch:
 class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
     """Timeout registers hold a written 1; real stalls of every block path raise nothing."""
 
-    required_evidence = ("CHK-ARMED", "CHK-STALL-REAL", "CHK-TO-INERT")
+    required_evidence = (
+        "CHK-ARMED",
+        "CHK-STALL-REAL",
+        "CHK-TO-INERT",
+        "CHK-CPU-CTRL-MASKED-LANE",
+        "CHK-CSR-HELD",
+        "CHK-REFCNT-CARRY",
+        "CHK-CLEAR-PAIR",
+    )
 
     # ---- log helpers -----------------------------------------------------------
     def _pass(self, chk: str, line: str) -> None:
@@ -321,6 +453,28 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             ("mbox0", mb, mb + 0x7FF),
             ("scratch", SCRATCH0, SCRATCH0 + 7),
             ("to_int", TO_INT, TO_INT + 7),
+            (
+                "held_cpu",
+                SEP_CPU_CTRL.addr("SEP_SW_DEBUG"),
+                SEP_CPU_CTRL.addr("EXT_TRNG_SRC_SEL") + 7,
+            ),
+            (
+                "held_smu",
+                SEP_CPU_CTRL.addr("SMU_REGION_SIZE"),
+                SEP_CPU_CTRL.addr("SMU_REGION_SIZE") + 7,
+            ),
+            ("held_warm", _WARM.addr(HELD_WARM[0]), _WARM.addr(HELD_WARM[-1]) + 7),
+            ("refcnt", REFCNT, REFCNT + 7),
+            (
+                "to_clear",
+                SEP_CPU_CTRL.addr("TIMEOUT_CLEAR"),
+                SEP_CPU_CTRL.addr("TIMEOUT_CLEAR") + 7,
+            ),
+            (
+                "bus_err",
+                SEP_CPU_CTRL.addr("DMA_BUS_ERR_STATUS"),
+                SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_CLEAR") + 7,
+            ),
         ):
             await self.ibank.program(
                 IN_ENTRY[key],
@@ -728,6 +882,270 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             self._ctl_fail("CTRL-VEC-LIVE", line)
         self.logger.info("CTRL-VEC-LIVE PASS seed=%d %s", self.c.seed, line)
 
+    # ---- register-interface legs ------------------------------------------------------
+    async def _watch_w(self, beats: list) -> None:
+        top = cocotb.top
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if self.rd(top.s_axi_wvalid) and self.rd(top.s_axi_wready):
+                beats.append((self.rd(top.s_axi_wstrb), self.rd(top.s_axi_wdata, 0xFFFF_FFFF)))
+
+    async def _hi_store(self, fill: SepWLaneFill, addr: int, lanes: int) -> tuple:
+        """A 4-byte store to bits 63:32 at ``addr`` with ``lanes`` on bits 31:0."""
+        beats: list = []
+        watch = cocotb.start_soon(self._watch_w(beats))
+        fill.arm(lanes)
+        try:
+            wr = await self._run(self._seq(SepAxiOp.WRITE, addr + 4, 0), False)
+        finally:
+            fill.disarm()
+            watch.kill()
+        return wr.resp_code, beats
+
+    async def _lane_fill_leg(self) -> None:
+        """Stores to bits 63:32 leave the low-word fields (CHK-CPU-CTRL-MASKED-LANE)."""
+        rows, wo_rows, beat_rows = [], [], []
+        fill = SepWLaneFill(self.env.axi_agent)
+        wipe = SEP_CPU_CTRL.addr("KM_WIPE_CTRL")
+        try:
+            await self._lsu_wr(wipe, SEP_CPU_CTRL.mask32_all("KM_WIPE_CTRL"))
+            for name in LANE_REGS:
+                addr = SEP_CPU_CTRL.addr(name)
+                stor = SEP_CPU_CTRL.mask_all(name)
+                assert addr % 8 == 0 and stor >> 32 == 0, (
+                    f"test bug: {name} at 0x{addr:08x} storage 0x{stor:x} is not a 64-bit "
+                    "register with its fields in bits 31:0"
+                )
+                wo = name in LANE_WRITE_ONLY
+                before = 0 if wo else await self._lsu_rd(addr) & stor
+                codes, afters = [], []
+                for lanes in (~before & 0xFFFF_FFFF, LANE_FILL):
+                    code, beats = await self._hi_store(fill, addr, lanes)
+                    codes.append(code)
+                    beat_rows.append((name, lanes, beats))
+                    if wo:
+                        rd = await self._run(self._seq(SepAxiOp.READ, addr), False)
+                        afters.append(rd.resp_code)
+                    else:
+                        afters.append(await self._lsu_rd(addr) & stor)
+                (wo_rows if wo else rows).append((name, before, afters, codes))
+        finally:
+            fill.restore()
+            await self._lsu_wr(wipe, 0)
+        beat_log = " ".join(
+            f"{n}/0x{f:08x}:[{','.join(f'(0x{s:02x},0x{d:08x})' for s, d in b)}]"
+            for n, f, b in beat_rows
+        )
+        if any(b != [(HI32_WSTRB, f)] for _n, f, b in beat_rows):
+            self._ctl_fail("CTRL-LANE-FILL", beat_log)
+        self.logger.info(
+            "CTRL-LANE-FILL PASS seed=%d stores=%d expected one W beat WSTRB=0x%02x with "
+            "bits 31:0 = the store's fill: %s",
+            self.c.seed,
+            len(beat_rows),
+            HI32_WSTRB,
+            beat_log,
+        )
+
+        def resps(cs: list) -> str:
+            return "/".join(RESP_NAME.get(c, str(c)) for c in cs)
+
+        def fmt(rs: list) -> str:
+            return " ".join(
+                f"{n}:before=0x{x:x},after={'/'.join(f'0x{a:x}' for a in ys)},resp={resps(cs)}"
+                for n, x, ys, cs in rs
+            )
+
+        self.logger.info(
+            "INFO-LANE-WO LOG seed=%d %s",
+            self.c.seed,
+            " ".join(f"{n}:resp={resps(cs)},rd_resp={resps(ys)}" for n, _x, ys, cs in wo_rows),
+        )
+        line = f"regs={len(rows)} " + fmt(rows)
+        wo_line = " ".join(f"{n}:resp={resps(cs)}" for n, _x, _y, cs in wo_rows)
+        if any(a != x for _n, x, ys, _c in rows for a in ys) or any(
+            c != RESP_OKAY for _n, _x, _y, cs in rows + wo_rows for c in cs
+        ):
+            self._fail("CHK-CPU-CTRL-MASKED-LANE", line + " wo: " + wo_line)
+        self._pass("CHK-CPU-CTRL-MASKED-LANE", line + " wo: " + wo_line)
+
+    async def _ev_resp(self, ev, chk: str, what: str) -> int:
+        try:
+            await with_timeout(ev.wait(), EV_TIMEOUT_NS, "ns")
+        except SimTimeoutError:
+            self._fail(chk, f"{what} did not retire in {EV_TIMEOUT_NS} ns")
+        r = ev.data.resp
+        return int(max(r)) if isinstance(r, (list, tuple)) else int(r)
+
+    async def _held_block(self, addrs: list[int], vals: list[int]) -> tuple:
+        """Four writes with BREADY held, then four reads with RREADY held, on the SMN master."""
+        axi = self.env.ext_axi_agent.driver.axi
+        seen: dict = {}
+        evs: dict = {}
+        codes: list = []
+        try:
+            for ch, req in (("b", ("aw", "w")), ("r", ("ar",))):
+                self.hold_m.hold(ch)
+                m = self.mon_m.mark()
+                if ch == "b":
+                    evs[ch] = [
+                        axi.init_write(
+                            address=a, data=v.to_bytes(4, "little"), size=2, awid=i, prot=0
+                        )
+                        for i, a, v in zip(HELD_IDS, addrs, vals)
+                    ]
+                else:
+                    evs[ch] = [
+                        axi.init_read(address=a, length=4, size=2, arid=i, prot=0)
+                        for i, a in zip(HELD_IDS, addrs)
+                    ]
+                await ClockCycles(cocotb.top.clk_i, HELD_SETTLE)
+                await ReadOnly()
+                seen[ch] = {c: self.mon_m.count(m, c) for c in (*req, ch)}
+                seen[ch]["waiting"] = int(self.mon_m.valid_waiting(ch))
+                await RisingEdge(cocotb.top.clk_i)
+                self.hold_m.release(ch)
+                for i, ev in zip(HELD_IDS, evs[ch]):
+                    codes.append(await self._ev_resp(ev, "CHK-CSR-HELD", f"{ch} id={i}"))
+        finally:
+            self.hold_m.release_all()
+        rdata = [int.from_bytes(bytes(e.data.data), "little") & 0xFFFF_FFFF for e in evs["r"]]
+        return seen, codes, rdata
+
+    async def _held_leg(self) -> None:
+        """Writes and reads outstanding with the response channel held (CHK-CSR-HELD)."""
+        rows = []
+        n = len(HELD_IDS)
+        for label, blk, names in (("cpu_ctrl", SEP_CPU_CTRL, HELD_CPU), ("warm", _WARM, HELD_WARM)):
+            addrs = [blk.addr(r) for r in names]
+            masks = [blk.mask32_all(r) for r in names]
+            restore = [await self._lsu_rd(a) for a in addrs]
+            vals = [p & m for p, m in zip(HELD_PATTERN, masks)]
+            if len(set(vals)) < n or any(v == r & m for v, r, m in zip(vals, restore, masks)):
+                raise AssertionError(f"test bug: {label} held values do not differ")
+            seen, codes, rdata = await self._held_block(addrs, vals)
+            ctl = f"block={label} held_b={seen['b']} held_r={seen['r']}"
+            want_b = {"aw": n, "w": n, "b": 0, "waiting": 1}
+            want_r = {"ar": n, "r": 0, "waiting": 1}
+            if seen["b"] != want_b or seen["r"] != want_r:
+                self._ctl_fail("CTRL-CSR-HELD", ctl)
+            self.logger.info(
+                "CTRL-CSR-HELD PASS seed=%d %s expected aw=w=ar=%d, the response presented "
+                "and none taken while held",
+                self.c.seed,
+                ctl,
+                n,
+            )
+            back = []
+            for a, v, m in zip(addrs, restore, masks):
+                await self._lsu_wr(a, v)
+                back.append((await self._lsu_rd(a) & m) == (v & m))
+            rows.append((label, names, vals, [d & m for d, m in zip(rdata, masks)], codes, back))
+        line = "; ".join(
+            f"{lb} resp={','.join(RESP_NAME.get(c, str(c)) for c in cs)} "
+            + " ".join(
+                f"{r}:wr=0x{v:x},rd=0x{g:x},restored={int(b)}" for r, v, g, b in zip(ns, vs, gs, bk)
+            )
+            for lb, ns, vs, gs, cs, bk in rows
+        )
+        if any(
+            vs != gs or not all(bk) or any(c != RESP_OKAY for c in cs)
+            for _l, _n, vs, gs, cs, bk in rows
+        ):
+            self._fail("CHK-CSR-HELD", line)
+        self._pass("CHK-CSR-HELD", line)
+
+    async def _dma_status(self) -> int:
+        return await self._lsu_rd(DMA_ERR_STATUS) & SEP_CPU_CTRL.mask32_all("DMA_BUS_ERR_STATUS")
+
+    async def _clear_pair_leg(self) -> None:
+        """Two concurrent SMN writes of 1 to each clear register (CHK-CLEAR-PAIR)."""
+        axi = self.env.ext_axi_agent.driver.axi
+        # sep_cpu_ctrl.rdl DMA_BUS_ERR_STATUS.reg_path_err: a CPU access to an
+        # unmapped Secure DMA register offset answers SLVERR and latches the bit
+        # until DMA_BUS_ERR_CLEAR.
+        idle = await self._dma_status()
+        fault = await self._run(self._seq(SepAxiOp.READ, dma_reg_unmapped_addr()), False)
+        latched = await self._dma_status()
+        rows = []
+        for name in PULSE_REGS:
+            addr = SEP_CPU_CTRL.addr(name)
+            ones = SEP_CPU_CTRL.mask32_all(name)
+            m = self.mon_m.mark()
+            evs = [
+                axi.init_write(
+                    address=addr, data=ones.to_bytes(4, "little"), size=2, awid=i, prot=0
+                )
+                for i in PULSE_IDS
+            ]
+            codes = [
+                await self._ev_resp(ev, "CHK-CLEAR-PAIR", f"{name} b id={i}")
+                for i, ev in zip(PULSE_IDS, evs)
+            ]
+            rows.append((name, codes, [b.clk for b in self.mon_m.since(m, "aw")]))
+        cleared = await self._dma_status()
+        periph = await self._lsu_rd(SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_STATUS"))
+        self.logger.info(
+            "INFO-CLEAR-PAIR LOG seed=%d aw_clocks %s PERIPH_BUS_ERR_STATUS=0x%x",
+            self.c.seed,
+            " ".join(f"{r}:{a}" for r, _c, a in rows),
+            periph & SEP_CPU_CTRL.mask32_all("PERIPH_BUS_ERR_STATUS"),
+        )
+        line = (
+            f"fault_resp={RESP_NAME.get(fault.resp_code, fault.resp_code)} "
+            f"dma_status before=0x{idle:x} latched=0x{latched:x} cleared=0x{cleared:x} "
+            f"expected 0x0, 0x{DMA_REG_PATH:x}, 0x0 "
+            + " ".join(
+                f"{r}:resp={','.join(RESP_NAME.get(c, str(c)) for c in cs)}" for r, cs, _a in rows
+            )
+        )
+        if (
+            idle
+            or fault.resp_code != RESP_SLVERR
+            or latched != DMA_REG_PATH
+            or cleared
+            or any(c != RESP_OKAY for _r, cs, _a in rows for c in cs)
+        ):
+            self._fail("CHK-CLEAR-PAIR", line)
+        self._pass("CHK-CLEAR-PAIR", line)
+
+    async def _refcnt_read(self) -> int:
+        """REFERENCE_COUNTER from two 4-byte reads, the high word read on both sides."""
+        for _ in range(REFCNT_TEAR_TRIES):
+            hi = await self._lsu_rd(REFCNT + 4)
+            lo = await self._lsu_rd(REFCNT)
+            if await self._lsu_rd(REFCNT + 4) == hi:
+                return hi << 32 | lo
+        self._fail("CHK-REFCNT-CARRY", f"high word moved on {REFCNT_TEAR_TRIES} reads in a row")
+
+    async def _refcnt_carry_leg(self) -> None:
+        """The counter loaded below 2^48 counts across bit 48 (CHK-REFCNT-CARRY)."""
+        # sep_cpu_ctrl.rdl REFERENCE_COUNTER and doc/programmer/src/sep-smc-common.adoc,
+        # Reference Counter: one 64-bit write, then poll until the readback is at or
+        # just above the written value. The 64-bit load goes through the SMN master.
+        wr = await self._run(self._seq(SepAxiOp.WRITE, REFCNT, REFCNT_LOAD, size=3, ext=True), True)
+        if wr.resp_code != RESP_OKAY:
+            self._fail("CHK-REFCNT-CARRY", f"64-bit load answered {wr.resp_code}")
+        for _ in range(REFCNT_POLLS):
+            first = await self._refcnt_read()
+            if first >= REFCNT_LOAD:
+                break
+        else:
+            self._fail("CHK-REFCNT-CARRY", f"never read at or above 0x{REFCNT_LOAD:x}")
+        last = first
+        for _ in range(REFCNT_POLLS):
+            if last >= REFCNT_CARRY:
+                break
+            last = await self._refcnt_read()
+        line = (
+            f"load=0x{REFCNT_LOAD:016x} first=0x{first:016x} last=0x{last:016x} "
+            f"expected load<=first<=last, 0x{REFCNT_CARRY:016x}<=last<load+0x{REFCNT_SLACK:x}"
+        )
+        if not (REFCNT_LOAD <= first <= last and REFCNT_CARRY <= last < REFCNT_LOAD + REFCNT_SLACK):
+            self._fail("CHK-REFCNT-CARRY", line)
+        self._pass("CHK-REFCNT-CARRY", line)
+
     # ---- scenario ------------------------------------------------------------------------
     async def run_scenario(self) -> None:
         seed = self.random_seed()
@@ -779,10 +1197,22 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
                 await self._stall_dma()
         close_graded_window(self.logger)
         await self._vec_live()
+        await self._lane_fill_leg()
+        await self._held_leg()
+        await self._clear_pair_leg()
+        await self._refcnt_carry_leg()
         await self.mon_s.stop()
         await self.mon_m.stop()
         await self.out.stop()
-        expect = {"CHK-ARMED": 1, "CHK-STALL-REAL": 13, "CHK-TO-INERT": 13}
+        expect = {
+            "CHK-ARMED": 1,
+            "CHK-STALL-REAL": 13,
+            "CHK-TO-INERT": 13,
+            "CHK-CPU-CTRL-MASKED-LANE": 1,
+            "CHK-CSR-HELD": 1,
+            "CHK-REFCNT-CARRY": 1,
+            "CHK-CLEAR-PAIR": 1,
+        }
         if self.counts != expect:
             raise AssertionError(f"CHK-COUNT FAIL seed={seed} counts={self.counts} expect={expect}")
         self.result_pass(TEST, seed, self.n_checks, f" counts={self.counts}")

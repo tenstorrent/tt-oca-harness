@@ -198,11 +198,14 @@ Observation probe groups:
   `sep_unmapped_access_policy_test`. User: `sep_fabric_row_response_matrix_test`
   (the AR handshakes of the SI `FEAT_CTRL` reads, CHK-ROW-FABRIC-CSR; the AW
   address bit 29 of the SEP External window writes and of the writes after
-  them, CTRL-ROW-EXT-ADDR29).
+  them, CTRL-ROW-EXT-ADDR29), `sep_fabric_extension_port_window_test` (the AR
+  handshakes and AR READY of the SI reads of the LSU-queue leg,
+  CTRL-EXT-LSU-QUEUE).
 * Local-crossbar `sep_external` target-port valids and readies
   (`xbar_sepext_*`, five channels): the slave side of the extension port cut.
   Owner: `sep_fabric_extension_port_window_test` (the stall cycles of the
-  port-stall leg, CTRL-EXT-PORT-STALL and OBS-EXT-PORT-RESP-STALL).
+  port-stall leg, CTRL-EXT-PORT-STALL and OBS-EXT-PORT-RESP-STALL, and of the
+  LSU-queue leg, CTRL-EXT-LSU-QUEUE).
 * Warm scratch bank port (`scratch_warm_axil_*`): the valids and readies of the
   AXI-Lite port of the warm scratch bank, `scratch_warm_arst_n_o`, the
   bank's reset, and `scratch_warm0_probe_o`, the stored value of
@@ -946,13 +949,15 @@ Observation probe groups:
 ** PR-LSU-ROM (`pr_lsu_rom_*`) and PR-LSU-XBAR (`pr_lsu_xbar_*`): the LSU
    demux ports to the ROM mux and to the local crossbar (`sep.sv`
    `lsu_rom_axi_req` and `lsu_xbar_axi_req`, with their responses): AW and AR
-   address, ID, AxLEN, AxSIZE; W strobe and last; B and R response. Owners:
+   VALID, READY, address, ID, AxLEN, AxSIZE; W strobe and last; B and R
+   response. Owners:
    `sep_boot_rom_aperture_sweep_test`, `sep_cpu_demux_unmapped_fetch_test`,
    `sep_reset_wdt_sanity_test` (PR-LSU-XBAR B response of its stores),
    `sep_dma_basic_test` (PR-LSU-XBAR AR address of its `DMA_BUS_ERR_STATUS`
    reads),
    `sep_cpu_lsu_alias_window_twin_test` (AxLEN of both ports,
-   CHK-CPU-SINGLE-BEAT).
+   CHK-CPU-SINGLE-BEAT), `sep_fabric_extension_port_window_test` (PR-LSU-XBAR
+   AR VALID and READY of the LSU-queue leg, CTRL-EXT-LSU-QUEUE).
 ** PR-XBAR-TCM (`pr_xbar_tcm_*`): the local crossbar `cpu_tcm` target, the
    DMA path into the core DMA slave port, same fields with a 6-bit ID. The
    contract name of this tap is `xbar_tcm_req`; the tap reads the `sep.sv`
@@ -1021,9 +1026,12 @@ Observation probe groups:
    `sep_fabric_dma_endpoint_matrix_test` (CHK-DMA-AXPROT).
 ** PR-ALIAS (`pr_alias_in_*`, `pr_alias_out_*`): the request at the input and
    at the output of the local-master alias remap
-   (`u_local_master_remap_wrap`): address, AxCACHE and AxPROT. Owner:
+   (`u_local_master_remap_wrap`): AW and AR VALID and READY, address, AxCACHE
+   and AxPROT. Owner:
    `sep_fabric_alias_remap_attr_rand_test`; `sep_fabric_outbound_route_attr_test`
-   reads the output address (CHK-OUT-GAP-ALIAS).
+   reads the output address (CHK-OUT-GAP-ALIAS); `sep_outbound_contention_rand_test`
+   reads the input AR and AW VALID and READY (CTRL-FWD-ORDER-RD and
+   CTRL-FWD-ORDER-WR).
 * Fabric FCOV sampler taps (`cov/sv/sep_fcov.sv`, Phase 2 fabric and remap
   groups): the full request and response structs of the SMN-inbound port, the
   local crossbar `ext` initiator, the CPU LSU before and after its alias remap

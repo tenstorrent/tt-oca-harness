@@ -120,6 +120,17 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     AR READY low, and ID-1 to ID-3 LSU loads follow it: DMA
                     STATUS, the RW1C clear, the destination word and the LSU
                     loads (``_fwd_dma_run`` states each contract).
+  CTRL-FWD-ORDER-RD, CHK-FWD-ORDER-RD, CTRL-FWD-ORDER-WR, CHK-FWD-ORDER-WR
+                    the Secure DMA (AxID 0) reads (writes) one outbound word
+                    while the responder holds R (B) VALID; an ID-0 LSU access
+                    to a cold scratch register (the demultiplexer of the system
+                    peripherals compares ID bits [2:0] only) and ID-1 to ID-3
+                    LSU accesses to outbound words follow it and queue at the
+                    request input of the system peripherals until the DMA
+                    response returns:
+                    responses per ID, scratch and outbound data, the PR-OUT W
+                    beats of the stores and DMA STATUS (``_fwd_order_run``
+                    states each contract).
 """
 
 from __future__ import annotations
@@ -130,6 +141,7 @@ from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_chan_mon import SepAxUserMon
 from env.sep_fabric_common import SepSrcIdGrade, draw_src_users, lsu_kw
 from env.sep_fabric_tap import SepFabricTap
+from env.sep_ready_watch import SepReadyWatch, sample_level
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import iter_register_walk
@@ -198,13 +210,22 @@ FWD_SKEWS = tuple(range(-4, 7))
 # smn_outbound_ready_stall_i bits: [0] holds AW READY low, [2] AR READY.
 STALL_AW = 0b001
 STALL_AR = 0b100
-FWD_CHECKS = ("CHK-FWD-STALL", "CHK-FWD-COLL", "CHK-FWD-DMA", "CHK-FWD-DMA-LSU")
+FWD_CHECKS = (
+    "CHK-FWD-STALL",
+    "CHK-FWD-COLL",
+    "CHK-FWD-DMA",
+    "CHK-FWD-DMA-LSU",
+    "CHK-FWD-ORDER-RD",
+    "CHK-FWD-ORDER-WR",
+)
 # Salt of the forward legs' seed stream, apart from the other streams here.
 _FWD_SALT = 0x4657_444F
 # Salt of the DMA forward leg's seed stream.
 _FWD_DMA_SALT = 0x4657_444D
 # STATUS reads of the DMA forward leg's wait for DONE or ERROR.
 FWD_DMA_POLLS = 400
+# Salt of the ID-order forward leg's seed stream.
+_FWD_ORDER_SALT = 0x4657_4F52
 
 FENCE = (
     "BRINGUP_DONE",
@@ -1137,6 +1158,15 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         await self._fwd_wait([ev], f"read 0x{addr:08x}")
         return int(ev.data.resp), int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF
 
+    @staticmethod
+    def _fwd_scratch() -> list:
+        """The writable registers of the cold scratch block."""
+        return [
+            i
+            for i in iter_register_walk().regs
+            if i.block == "SEP_SCRATCH_WRAP_SCRATCH_COLD" and write_mask(i)
+        ]
+
     async def _fwd_legs(self, seed: int) -> None:
         """Requests queued behind a stalled subordinate, and response collisions at the LSU port.
 
@@ -1163,11 +1193,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         rng = SepSeededRng(seed ^ _FWD_SALT)
         self.delay.stop()
         drv = self.env.axi_agent.driver.axi.driver
-        scratch = [
-            i
-            for i in iter_register_walk().regs
-            if i.block == "SEP_SCRATCH_WRAP_SCRATCH_COLD" and write_mask(i)
-        ]
+        scratch = self._fwd_scratch()
         regs = rng.sample(scratch, 2)
         vals = [touch_write_value(i.reset, write_mask(i), rng) for i in regs]
         skews = list(FWD_SKEWS)
@@ -1386,15 +1412,16 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         if resp != RESP_OKAY:
             self._fwd_fail("CHK-FWD-DMA", f"CSR write 0x{addr:08x} resp={resp}")
 
-    async def _fwd_dma_leg(self, seed: int) -> None:
-        """Run the DMA forward leg; then stall off and STATUS clear."""
+    async def _fwd_dma_leg(self, run) -> None:
+        """Await the DMA forward leg ``run``; then stall and hold off and STATUS clear."""
         drv = self.env.axi_agent.driver.axi.driver
         failed = True
         try:
-            await self._fwd_dma_run(seed)
+            await run
             failed = False
         finally:
             self._fwd_stall(0)
+            self._fwd_hold(False)
             try:
                 resp, _ = await self._lsu_acc(drv, True, STATUS, ST_CLEAN_W1C)
             except AssertionError:
@@ -1404,56 +1431,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 if not failed and resp != RESP_OKAY:
                     self._fwd_fail("CHK-FWD-DMA", f"STATUS clean write resp={resp}")
 
-    async def _fwd_dma_run(self, seed: int) -> None:
-        """The Secure DMA reads a stalled outbound word and LSU loads follow it.
+    async def _fwd_dma_setup(self, drv, src: int, dst: int) -> None:
+        """Clear STATUS, open the enabled memory range and program one 4-byte transfer.
 
-        CTRL-FWD-DMA-CONC: with the responder holding AR READY low, CONTROL.GO
-        is written from the LSU and PR-OUT shows AR VALID, the DMA's read of
-        its source; the LSU then loads one outbound word on ID 1 and two
-        scratch words on IDs 2 and 3. Over the FWD_HOLD-clock window PR-OUT
-        shows AR VALID and no AR handshake of the DMA source or the LSU
-        outbound word, and PR-OUT-RSP no R beat; after the release PR-OUT
-        shows both AR handshakes. The scratch responses in the window are
-        logged as INFO-FWD-DMA-HOL and not graded.
-        CHK-FWD-DMA: after the release STATUS reads DONE 1 and ERROR 0 and
-        ERROR_CODE reads 0 (``hw/sys/sep/doc/dma.adoc``, Completion
-        Reporting); the RW1C write of DONE reads back DONE 0 and BUSY 0; the
-        destination SRAM word holds the responder word of the source address
-        ({~a, a}, ``docs/SEP_TB_ARCH.adoc``).
-        CHK-FWD-DMA-LSU: one OKAY response per load with its own ID (IHI 0022
-        A5): the ID-1 load returns the outbound word, the ID-2 and ID-3 loads
-        their scratch values.
-        GUARD-FWD-DMA-RANGE: the leg programs the enabled memory range to the
-        whole 32-bit space with RANGE_VALID set, and the read-back covers the
-        source and destination words (``secure_dma.rdl``,
-        ``ENABLED_MEMORY_RANGE_BASE``, ``ENABLED_MEMORY_RANGE_LIMIT`` inclusive,
-        ``RANGE_VALID``).
+        GUARD-FWD-DMA-RANGE: the range covers the whole 32-bit space with
+        RANGE_VALID set, and the read-back covers ``src`` and ``dst``.
         """
-        rng = SepSeededRng(seed ^ _FWD_DMA_SALT)
-        drv = self.env.axi_agent.driver.axi.driver
-        scratch = [
-            i
-            for i in iter_register_walk().regs
-            if i.block == "SEP_SCRATCH_WRAP_SCRATCH_COLD" and write_mask(i)
-        ]
-        regs = rng.sample(scratch, 2)
-        vals = [touch_write_value(i.reset, write_mask(i), rng) for i in regs]
-        dst = DMA_DST + 16 * rng.randrange(0, DMA_STAGE_BYTES // 16)
-        lsu_out = self.layout.alloc("lsu", 8)
-        dma_out = self.layout.alloc("dma", 4)
-        src = dma_out
-        self.logger.info(
-            "FWD-DMA config: seed=%d scratch=%s dst=0x%08x lsu_out=0x%08x dma_out=0x%08x",
-            seed,
-            [i.name for i in regs],
-            dst,
-            lsu_out,
-            dma_out,
-        )
-        want_dst = r_lane32(dma_out)
-        for info, v in zip(regs, vals):
-            await self._lsu_csr(drv, info.addr, v)
-        await self._lsu_csr(drv, dst, ~want_dst & 0xFFFF_FFFF)
         await self._lsu_csr(drv, STATUS, ST_CLEAN_W1C)
         valid = SECURE_DMA.field_mask("RANGE_VALID", "range_valid")
         await self._lsu_csr(drv, RANGE_BASE, 0)
@@ -1488,6 +1471,78 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         for name in XFER_REGS:
             await self._lsu_csr(drv, SECURE_DMA.addr(name), xfer[name])
 
+    async def _fwd_dma_poll(self, drv) -> int:
+        """STATUS after DONE or ERROR, or after FWD_DMA_POLLS reads."""
+        st = 0
+        for _ in range(FWD_DMA_POLLS):
+            _, st = await self._lsu_acc(drv, False, STATUS)
+            if st & (ST_DONE | ST_ERROR):
+                break
+        return st
+
+    async def _fwd_dma_done(self, drv, st: int) -> list[str]:
+        """Grade STATUS ``st``, ERROR_CODE and the RW1C clear of DONE; return the failures."""
+        bad: list[str] = []
+        done, err = int(bool(st & ST_DONE)), int(bool(st & ST_ERROR))
+        if done != 1 or err != 0:
+            bad.append(f"STATUS 0x{st:08x} done={done} error={err} want done=1 error=0")
+        resp, code = await self._lsu_acc(drv, False, ERROR_CODE)
+        if resp != RESP_OKAY or code != 0:
+            bad.append(f"ERROR_CODE resp={resp} 0x{code:08x} want 0")
+        await self._lsu_csr(drv, STATUS, ST_DONE)
+        resp, st1 = await self._lsu_acc(drv, False, STATUS)
+        if resp != RESP_OKAY or st1 & (ST_DONE | ST_BUSY):
+            bad.append(f"STATUS after the RW1C write resp={resp} 0x{st1:08x}, DONE or BUSY not 0")
+        return bad
+
+    async def _fwd_dma_run(self, seed: int) -> None:
+        """The Secure DMA reads a stalled outbound word and LSU loads follow it.
+
+        CTRL-FWD-DMA-CONC: with the responder holding AR READY low, CONTROL.GO
+        is written from the LSU and PR-OUT shows AR VALID, the DMA's read of
+        its source; the LSU then loads one outbound word on ID 1 and two
+        scratch words on IDs 2 and 3. Over the FWD_HOLD-clock window PR-OUT
+        shows AR VALID and no AR handshake of the DMA source or the LSU
+        outbound word, and PR-OUT-RSP no R beat; after the release PR-OUT
+        shows both AR handshakes. The scratch responses in the window are
+        logged as INFO-FWD-DMA-HOL and not graded.
+        CHK-FWD-DMA: after the release STATUS reads DONE 1 and ERROR 0 and
+        ERROR_CODE reads 0 (``hw/sys/sep/doc/dma.adoc``, Completion
+        Reporting); the RW1C write of DONE reads back DONE 0 and BUSY 0; the
+        destination SRAM word holds the responder word of the source address
+        ({~a, a}, ``docs/SEP_TB_ARCH.adoc``).
+        CHK-FWD-DMA-LSU: one OKAY response per load with its own ID (IHI 0022
+        A5): the ID-1 load returns the outbound word, the ID-2 and ID-3 loads
+        their scratch values.
+        GUARD-FWD-DMA-RANGE: the leg programs the enabled memory range to the
+        whole 32-bit space with RANGE_VALID set, and the read-back covers the
+        source and destination words (``secure_dma.rdl``,
+        ``ENABLED_MEMORY_RANGE_BASE``, ``ENABLED_MEMORY_RANGE_LIMIT`` inclusive,
+        ``RANGE_VALID``).
+        """
+        rng = SepSeededRng(seed ^ _FWD_DMA_SALT)
+        drv = self.env.axi_agent.driver.axi.driver
+        scratch = self._fwd_scratch()
+        regs = rng.sample(scratch, 2)
+        vals = [touch_write_value(i.reset, write_mask(i), rng) for i in regs]
+        dst = DMA_DST + 16 * rng.randrange(0, DMA_STAGE_BYTES // 16)
+        lsu_out = self.layout.alloc("lsu", 8)
+        dma_out = self.layout.alloc("dma", 4)
+        src = dma_out
+        self.logger.info(
+            "FWD-DMA config: seed=%d scratch=%s dst=0x%08x lsu_out=0x%08x dma_out=0x%08x",
+            seed,
+            [i.name for i in regs],
+            dst,
+            lsu_out,
+            dma_out,
+        )
+        want_dst = r_lane32(dma_out)
+        for info, v in zip(regs, vals):
+            await self._lsu_csr(drv, info.addr, v)
+        await self._lsu_csr(drv, dst, ~want_dst & 0xFFFF_FFFF)
+        await self._fwd_dma_setup(drv, src, dst)
+
         pin = self.pin_s
         valid = cocotb.top.pr_out_arvalid_o
         m, mo, mr = pin.mark(), self.out.mark(), self.rsp.mark()
@@ -1510,11 +1565,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         finally:
             self._fwd_stall(0)
         await self._fwd_wait(evs, "DMA leg LSU loads")
-        st = 0
-        for _ in range(FWD_DMA_POLLS):
-            _, st = await self._lsu_acc(drv, False, STATUS)
-            if st & (ST_DONE | ST_ERROR):
-                break
+        st = await self._fwd_dma_poll(drv)
         out_ar = self.out.addrs(mo, "ar")
         line = (
             f"PR-OUT arvalid after GO={go_seen} arvalid clocks in the stall={waiting} "
@@ -1538,17 +1589,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             held,
         )
 
-        bad: list[str] = []
-        done, err = int(bool(st & ST_DONE)), int(bool(st & ST_ERROR))
-        if done != 1 or err != 0:
-            bad.append(f"STATUS 0x{st:08x} done={done} error={err} want done=1 error=0")
-        resp, code = await self._lsu_acc(drv, False, ERROR_CODE)
-        if resp != RESP_OKAY or code != 0:
-            bad.append(f"ERROR_CODE resp={resp} 0x{code:08x} want 0")
-        await self._lsu_csr(drv, STATUS, ST_DONE)
-        resp, st1 = await self._lsu_acc(drv, False, STATUS)
-        if resp != RESP_OKAY or st1 & (ST_DONE | ST_BUSY):
-            bad.append(f"STATUS after the RW1C write resp={resp} 0x{st1:08x}, DONE or BUSY not 0")
+        bad = await self._fwd_dma_done(drv, st)
         resp, got = await self._lsu_acc(drv, False, dst)
         if resp != RESP_OKAY or got != want_dst:
             bad.append(f"dst 0x{dst:08x} resp={resp} read 0x{got:08x} want 0x{want_dst:08x}")
@@ -1583,6 +1624,215 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             "CHK-FWD-DMA-LSU PASS: one OKAY response per load on IDs 1..3 with its own data "
             "(outbound word, scratch values)"
         )
+
+    # ---- forward leg: an LSU access held by the ID of a DMA access in flight ----
+    async def _fwd_order_run(self, seed: int) -> None:
+        """LSU accesses queued in the system peripherals behind a DMA access whose low ID bits match.
+
+        The DMA issues AxID 0. With the responder holding R (B) VALID, the DMA
+        reads (writes) one outbound word; once its request is past PR-OUT, the
+        LSU issues an ID-0 access to a cold scratch register, a different port
+        of the system peripherals, and ID-1 to ID-3 accesses to three outbound
+        words. The local crossbar puts its slave-port index above the ID, so the
+        two masters' IDs differ, but the demultiplexer of the system
+        peripherals compares only ID bits [2:0] (``sep_system_peripherals.sv``
+        ``u_axi_demux``, AxiLookBits 3): the ID-0 access waits for the DMA
+        response, and the others queue behind it. The responder hold stays on
+        for FWD_HOLD clocks after the LSU accesses. The read half runs first,
+        then the write half.
+
+        CTRL-FWD-ORDER-RD (-WR): the request input of the system peripherals
+        (``pr_alias_in_*``) reads AR (AW) READY 1 before the LSU accesses, drops
+        after them and reads 0 at the end of the FWD_HOLD window; at that point
+        PR-OUT shows only the DMA request, PR-OUT-RSP no beat, and the LSU pins
+        no response.
+        CHK-FWD-ORDER-RD: after the release each of IDs 0 to 3 gets one OKAY R
+        (IHI 0022 A5); the ID-0 load returns the scratch value under its write
+        mask (``hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl``), the ID-1
+        to ID-3 loads the responder word of their address ({~a, a},
+        ``docs/SEP_TB_ARCH.adoc``);
+        STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0 and the RW1C write of
+        DONE reads back DONE 0 and BUSY 0 (``hw/sys/sep/doc/dma.adoc``,
+        Completion Reporting); the destination SRAM word holds the responder
+        word of the source.
+        CHK-FWD-ORDER-WR: after the release each of IDs 0 to 3 gets one OKAY B;
+        the scratch register reads back the stored value under its write mask;
+        on PR-OUT the W beat of each LSU store and of the DMA write carries
+        the stored word on the lanes of its address, all four strobes set; the
+        DMA STATUS checks as for the read half.
+        The clocks from the LSU accesses to READY low and the READY-low clocks
+        in the window are logged only (INFO-FWD-ORDER).
+        """
+        rng = SepSeededRng(seed ^ _FWD_ORDER_SALT)
+        drv = self.env.axi_agent.driver.axi.driver
+        top = cocotb.top
+        scratch = self._fwd_scratch()
+        for write in (False, True):
+            ch, half = ("aw", "WR") if write else ("ar", "RD")
+            reg = rng.choice(scratch)
+            mask = write_mask(reg)
+            val = touch_write_value(reg.reset, mask, rng)
+            outs = [self.layout.alloc("lsu", 8) for _ in range(3)]
+            data = [rng.getrandbits(32) for _ in outs]
+            dma_out = self.layout.alloc("dma", 4)
+            sram = (DMA_SRC if write else DMA_DST) + 16 * rng.randrange(0, DMA_STAGE_BYTES // 16)
+            word = rng.getrandbits(32) if write else r_lane32(dma_out)
+            src, dst = (sram, dma_out) if write else (dma_out, sram)
+            self.logger.info(
+                "FWD-ORDER config: half=%s scratch=%s val=0x%08x outs=%s data=%s dma_src=0x%08x "
+                "dma_dst=0x%08x dma_word=0x%08x",
+                half,
+                reg.name,
+                val,
+                [hex(a) for a in outs],
+                [hex(d) for d in data] if write else "na",
+                src,
+                dst,
+                word,
+            )
+            if write:
+                await self._lsu_csr(drv, reg.addr, (val ^ mask) & 0xFFFF_FFFF)
+                await self._lsu_csr(drv, sram, word)
+            else:
+                await self._lsu_csr(drv, reg.addr, val)
+                await self._lsu_csr(drv, sram, ~word & 0xFFFF_FFFF)
+            await self._fwd_dma_setup(drv, src, dst)
+
+            pin = self.pin_s
+            valid = getattr(top, f"pr_alias_in_{ch}valid_o")
+            ready = getattr(top, f"pr_alias_in_{ch}ready_o")
+            watch = SepReadyWatch(valid, ready)
+            mo, mr = self.out.mark(), self.rsp.mark()
+            self._fwd_hold(True)
+            try:
+                await self._lsu_csr(drv, CONTROL, control_word(initial=1, go=1))
+                n_go = await self._fwd_wait_for(lambda: dma_out in self.out.addrs(mo, ch))
+                pre = await sample_level(ready)
+                m = pin.mark()
+                watch.start()
+                if write:
+                    evs = [drv.init_write(reg.addr, val, awid=0, **self._lsu_kw(reg.addr, True))]
+                    evs += [
+                        drv.init_write(a, d, awid=1 + k, **self._lsu_kw(a, write=True))
+                        for k, (a, d) in enumerate(zip(outs, data))
+                    ]
+                else:
+                    evs = [drv.init_read(reg.addr, 4, arid=0, **self._lsu_kw(reg.addr))]
+                    evs += [
+                        drv.init_read(a, 4, arid=1 + k, **self._lsu_kw(a))
+                        for k, a in enumerate(outs)
+                    ]
+                await ClockCycles(self.dut_clk, FWD_HOLD)
+                end_ready = await sample_level(ready)
+                low_clk = watch.first_low
+                held = watch.handshakes
+                low = watch.low
+                out_ax = self.out.addrs(mo, ch)
+                out_rsp = self.rsp.count(mr, "b" if write else "r")
+                pin_rsp = len(pin.b[m[1] :] if write else pin.r[m[3] :])
+            finally:
+                self._fwd_hold(False)
+            try:
+                await self._fwd_wait(evs, f"ID-order {half} LSU accesses")
+                await ClockCycles(self.dut_clk, 4)
+                end = pin.mark()
+                st = await self._fwd_dma_poll(drv)
+            finally:
+                watch.stop()
+            line = (
+                f"half={half} PR-OUT {ch} of the DMA after GO={n_go is not None} "
+                f"{ch}ready before={pre} at the window end={end_ready} "
+                f"lsu {ch} at the input={held} "
+                f"PR-OUT {ch} before the release={[hex(a) for a in out_ax]} PR-OUT-RSP="
+                f"{out_rsp} pin responses={pin_rsp} unknown={watch.unknown} window={FWD_HOLD}"
+            )
+            if (
+                n_go is None
+                or pre != "1"
+                or end_ready != "0"
+                or low_clk is None
+                or out_ax != [dma_out]
+                or out_rsp
+                or pin_rsp
+                or watch.unknown
+            ):
+                self._fwd_missing(f"FWD-ORDER-{half}", line)
+            self.logger.info("CTRL-FWD-ORDER-%s seen: %s", half, line)
+            self.logger.info(
+                "INFO-FWD-ORDER half=%s clocks from the LSU accesses to READY low=%d "
+                "READY-low clocks in the window=%d",
+                half,
+                low_clk,
+                low,
+            )
+            chk = f"CHK-FWD-ORDER-{half}"
+            bad = await self._fwd_dma_done(drv, st)
+            if write:
+                bad += self._fwd_order_wr(m, end, mo, reg, val, outs, data, dma_out, word)
+                resp, got = await self._fwd_read(drv, reg.addr)
+                if resp != RESP_OKAY or (got & mask) != (val & mask):
+                    bad.append(f"{reg.name} resp={resp} read 0x{got:08x} want 0x{val:08x}")
+            else:
+                bad += self._fwd_order_rd(m, end, reg, val, outs)
+                resp, got = await self._lsu_acc(drv, False, sram)
+                if resp != RESP_OKAY or got != word:
+                    bad.append(f"dst 0x{sram:08x} resp={resp} read 0x{got:08x} want 0x{word:08x}")
+            if bad:
+                self._fwd_fail(chk, "; ".join(bad[:6]))
+            self.logger.info(
+                "%s PASS: one OKAY %s per ID 0..3 after the release with its own data "
+                "(scratch %s, outbound words); DMA STATUS done=1 error=0, ERROR_CODE 0, cleared; "
+                "DMA word 0x%08x",
+                chk,
+                "B" if write else "R",
+                reg.name,
+                word,
+            )
+
+    async def _fwd_wait_for(self, cond) -> int | None:
+        """Clocks until ``cond()`` holds, or None after FWD_DRAIN clocks."""
+        for n in range(FWD_DRAIN):
+            if cond():
+                return n
+            await RisingEdge(self.dut_clk)
+        return FWD_DRAIN if cond() else None
+
+    def _fwd_order_rd(self, m, end, reg, val: int, outs: list[int]) -> list[str]:
+        """The R of each ID-order load: one OKAY per ID 0..3 with its own data."""
+        rsp = self.pin_s.r[m[3] : end[3]]
+        if sorted(x[1] for x in rsp) != [0, 1, 2, 3] or any(x[2] != RESP_OKAY for x in rsp):
+            return [f"R {[(x[1], x[2]) for x in rsp]}, want IDs 0..3 OKAY"]
+        plan = {0: (reg.addr, val, write_mask(reg))}
+        plan.update({1 + k: (a, r_lane32(a), 0xFFFF_FFFF) for k, a in enumerate(outs)})
+        bad = []
+        for x in rsp:
+            addr, want, mask = plan[x[1]]
+            got = None if x[3] is None else self._lane(x[3], addr)
+            if got is None or (got & mask) != (want & mask):
+                bad.append(f"R id={x[1]} 0x{addr:08x} data {got} want 0x{want:08x}")
+        return bad
+
+    def _fwd_order_wr(self, m, end, mo, reg, val, outs, data, dma_out, word) -> list[str]:
+        """The B of each ID-order store and the PR-OUT W beat of each outbound store."""
+        rsp = self.pin_s.b[m[1] : end[1]]
+        if sorted(x[1] for x in rsp) != [0, 1, 2, 3] or any(x[2] != RESP_OKAY for x in rsp):
+            return [f"B {[(x[1], x[2]) for x in rsp]}, want IDs 0..3 OKAY"]
+        aws = self.out.addrs(mo, "aw")
+        ws = self.out.since(mo, "w")
+        bad = []
+        if len(aws) != len(ws):
+            return [f"PR-OUT aw={len(aws)} w={len(ws)} beats, want one W per AW"]
+        for addr, want in [*zip(outs, data), (dma_out, word)]:
+            if aws.count(addr) != 1:
+                bad.append(f"PR-OUT aw 0x{addr:08x} seen {aws.count(addr)} times, want 1")
+                continue
+            w = ws[aws.index(addr)]
+            lane = (addr >> 2) & 1
+            got = None if w.data is None else self._lane(w.data, addr)
+            strb = None if w.strb is None else (w.strb >> (4 * lane)) & 0xF
+            if got != want or strb != 0xF:
+                bad.append(f"PR-OUT W 0x{addr:08x} data {got} strb {strb} want 0x{want:08x} 0xf")
+        return bad
 
     async def run_scenario(self) -> None:
         seed = self.random_seed()
@@ -1644,7 +1894,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         await self._s10_id_order()
         await self._s11_attr_idle()
         await self._fwd_legs(seed)
-        await self._fwd_dma_leg(seed)
+        await self._fwd_dma_leg(self._fwd_dma_run(seed))
+        await self._fwd_dma_leg(self._fwd_order_run(seed))
 
         self.logger.info(
             "INFO-DELAYS-MEASURED port_stall=%s resp_stall_clocks=%s hold_clocks=%d",

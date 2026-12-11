@@ -51,8 +51,9 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
   sw error   the ``unimp`` program (``CSRRW x0, 0xC00, x0`` then ``ecall``) with
              ``CTRL.software_errs_fatal`` = 1, a ``CMD`` write at LOCKED, one
              host write of a drawn non-zero value to a drawn IMEM word and one
-             to a drawn DMEM word at LOCKED, then a read of each word, an
-             OTBN reset; then the same program with ``software_errs_fatal`` = 0.
+             to a drawn DMEM word at LOCKED, then ``STATUS``, ``ERR_BITS`` and
+             ``FATAL_ALERT_CAUSE`` reads with no memory read, an OTBN reset;
+             then the same program with ``software_errs_fatal`` = 0.
              In shard 3: only the run with ``software_errs_fatal`` = 0.
   ignored    one unrecognised ``CMD`` value at IDLE, with ``ERR_BITS`` still
              holding the error of the sw error leg; then a write of a drawn
@@ -68,9 +69,13 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
              program (``CSRRW x0, 0x7E0, x0`` then ``ecall``: 0 to ``MAI_CTRL``)
              with ``software_errs_fatal`` = 0 after an OTBN reset, outside the
              graded window.
-  bus access the last leg (it locks OTBN): the ``RND`` program held at
-             BUSY_EXECUTE by the TRNG reset, then one host read of a drawn IMEM
-             or DMEM word that holds a non-zero value; then an OTBN reset.
+  bus access the ``RND`` program held at BUSY_EXECUTE by the TRNG reset, then
+             one host read of a drawn IMEM or DMEM word that holds a non-zero
+             value; then an OTBN reset.
+  locked read after the bus-access leg, the ``unimp`` program with
+             ``CTRL.software_errs_fatal`` = 1 to LOCKED; then, after the entropy
+             grading, one ``STATUS`` read and one host read of IMEM word 0, the
+             last bus access of the leaf. Not in shard 2 or 3.
 
 Checkers:
   CHK-OTBN-CMD-END     each command returns to IDLE, never 0xFF on the way,
@@ -173,18 +178,27 @@ Checkers:
                        does not change until OTBN is reset." (``otbn.hjson``
                        :672-673, reset value 0).
   CHK-OTBN-LOCKED-MEMWR after the LOCKED hold, with OTBN still LOCKED, the host
-                       IMEM write and DMEM write and the read of each word: both
-                       reads return 0, ``STATUS`` reads 0xFF, and ``ERR_BITS`` and
-                       ``FATAL_ALERT_CAUSE`` read the values of the fatal error.
-                       "When OTBN is in any state other than idle, reads return
-                       zero and writes have no effect. Furthermore, a memory
-                       access when OTBN is neither idle nor locked will cause
-                       OTBN to generate a fatal error with code
-                       ILLEGAL_BUS_ACCESS." (ToO:30-31); an error OTBN detects
-                       when it is not running leaves ``ERR_BITS`` unchanged
-                       (ToO:191-193); ``FATAL_ALERT_CAUSE`` (``otbn.hjson``
-                       :672-673). The B and R response codes are logged
+                       IMEM write and DMEM write and no memory read: ``STATUS``
+                       reads 0xFF, and ``ERR_BITS`` and ``FATAL_ALERT_CAUSE`` read
+                       the values of the fatal error. "When OTBN is in any state
+                       other than idle, reads return zero and writes have no
+                       effect. Furthermore, a memory access when OTBN is neither
+                       idle nor locked will cause OTBN to generate a fatal error
+                       with code ILLEGAL_BUS_ACCESS." (ToO:30-31); an error OTBN
+                       detects when it is not running leaves ``ERR_BITS``
+                       unchanged (ToO:191-193); ``FATAL_ALERT_CAUSE``
+                       (``otbn.hjson`` :672-673). The B response codes are logged
                        (``INFO-OTBN-LOCKED-MEMWR-RESP``): no sentence states them.
+  CHK-OTBN-LOCKED-READ the last bus access of the leaf: with ``STATUS`` read as
+                       0xFF, one host read of IMEM word 0 gets an R response
+                       within the agent timeout, with OKAY and data 0. "If OTBN
+                       is busy or locked, read accesses return 0 and write
+                       accesses are ignored." (``registers.md`` :302-303 IMEM,
+                       :318-319 DMEM); "When OTBN is in any state other than
+                       idle, reads return zero" (ToO:30). No R within the
+                       timeout fails the check. The read is the last access of
+                       the leaf, so a read without a response stalls no other
+                       check.
   CHK-OTBN-SWERR-RECOV with ``software_errs_fatal`` = 0 the same program ends with
                        ``STATUS`` = 0x00 (never 0xFF), ``done`` = 1 and
                        ``ERR_BITS.illegal_insn`` (bit 3) set. "All software
@@ -801,6 +815,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         "CHK-OTBN-SWERR-FATAL",
         "CHK-OTBN-LOCKED-HOLD",
         "CHK-OTBN-LOCKED-MEMWR",
+        "CHK-OTBN-LOCKED-READ",
         "CHK-OTBN-SWERR-RECOV",
         "CHK-OTBN-ERRCLR",
         "CHK-OTBN-BUSYWR-ERR",
@@ -1093,12 +1108,16 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             self._ctrl("OTBN-SWERR-RECOV", cmd_end_pass, cmd_end_err_bits_0=int(cmd_end_pass))
             self._ctrl("OTBN-BUSYWR-ERR", recov_err != 0, recov_err_bits=f"0x{recov_err:x}")
 
+        if full_legs:
+            relock_vals = (await self._run_unimp(1))[2]
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report()
         await self.irq.stop()
         await self.status_t.stop()
         await self.rst_t.stop()
+        if full_legs:
+            await self._locked_read(relock_vals)
         self.chk.finish()
 
     async def _init_leg(self) -> None:
@@ -2009,42 +2028,23 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             await self._pass_label(OTBN_CMD_PASS_LOCKED_HOLD)
 
     async def _locked_mem_write(self, err: int, fatal: int) -> None:
-        """One host IMEM write and one DMEM write at LOCKED, then a read of each word."""
+        """One host IMEM write and one DMEM write at LOCKED, then the status reads."""
         p = self.plan
         words = (
             ("imem", OTBN_IMEM_BASE + 4 * p.lmw_imem_idx, p.lmw_imem_val),
             ("dmem", OTBN_DMEM_BASE + 4 * p.lmw_dmem_idx, p.lmw_dmem_val),
         )
         bresp = [await self._wr_b(addr, val, refused=True) for _, addr, val in words]
-        rdata: list[int] = []
-        rresp: list[str] = []
-        for _, addr, _ in words:
-            rd = SepAxiAccessSeq(
-                "otbn_lmw_rd",
-                op=SepAxiOp.READ,
-                addr=addr,
-                length=4,
-                size=2,
-                allow_ungraded_read_resp=True,
-            )
-            await self.start_seq(rd)
-            rdata.append(rd.rdata)
-            rresp.append(resp_name(rd.resp_code))
         st = await self._rd(A_STATUS, M_STATUS)
         err_after = await self._rd(A_ERR_BITS, M_ERR_BITS)
         fatal_after = await self._rd(A_FATAL, M_FATAL)
         self._grade(
             "OTBN-LOCKED-MEMWR",
-            st == ST_LOCKED
-            and all(v == 0 for v in rdata)
-            and err_after == err
-            and fatal_after == fatal,
+            st == ST_LOCKED and err_after == err and fatal_after == fatal,
             imem_idx=p.lmw_imem_idx,
             imem_wdata=f"0x{p.lmw_imem_val:08x}",
             dmem_idx=p.lmw_dmem_idx,
             dmem_wdata=f"0x{p.lmw_dmem_val:08x}",
-            rdata=",".join(f"0x{v:08x}" for v in rdata),
-            expect_rdata="0x00000000",
             status=f"0x{st:02x}",
             expect=f"0x{ST_LOCKED:02x}",
             err_bits=f"0x{err_after:x}",
@@ -2056,8 +2056,58 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             "OTBN-LOCKED-MEMWR-RESP",
             mems=",".join(m for m, _, _ in words),
             bresp=",".join(bresp),
-            rresp=",".join(rresp),
             graded="none",
+        )
+
+    async def _locked_read(self, relock_vals: list[int]) -> None:
+        """One host read of IMEM word 0 at LOCKED, bounded by the agent timeout.
+
+        The last bus access of the leaf, so a read without a response stalls no
+        other check. ``relock_vals`` are the ``STATUS`` codes of the ``unimp`` run.
+        """
+        addr = OTBN_IMEM_BASE
+        bound_clk = self.cfg.axi_timeout_ns * 1000 // self.period_ps
+        spec = "OT registers.md:302-303: reads return 0 when locked"
+        st = await self._rd(A_STATUS, M_STATUS)
+        fields = {
+            "relock_status": _runs(relock_vals),
+            "status": f"0x{st:02x}",
+            "expect": f"0x{ST_LOCKED:02x}",
+            "addr": f"0x{addr:08x}",
+            "loaded": f"0x{OTBN_UNIMP_PROG[0]:08x}",
+        }
+        if st != ST_LOCKED:
+            self._grade("OTBN-LOCKED-READ", False, result="no LOCKED before the read", **fields)
+            return
+        rd = SepAxiAccessSeq(
+            "otbn_locked_rd",
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=4,
+            size=2,
+            allow_ungraded_read_resp=True,
+            allow_timeout=True,
+        )
+        await self.start_seq(rd)
+        if rd.timed_out:
+            self._grade(
+                "OTBN-LOCKED-READ",
+                False,
+                result=f"no R for read of 0x{addr:08x} at LOCKED within {bound_clk} cycles",
+                spec=spec,
+                **fields,
+            )
+            return
+        self._grade(
+            "OTBN-LOCKED-READ",
+            rd.resp_ok and rd.rdata == 0,
+            rdata=f"0x{rd.rdata:08x}",
+            expect_rdata="0x00000000",
+            rresp=resp_name(rd.resp_code),
+            expect_rresp="OKAY",
+            bound_clk=bound_clk,
+            spec=spec,
+            **fields,
         )
 
     async def _sw_error_recov(self) -> int:

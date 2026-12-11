@@ -4,9 +4,12 @@
 
 The requests go straight to the VIP master driver so that they overlap; the
 SEP sequencer awaits each access. ``held_reads`` holds RREADY while the reads
-go out. ``held_writes`` holds W, then BREADY, while the writes go out. Each
-hold ends once every request of the phase is accepted, or after
-``PIPE_ISSUE_CYCLES``, and then after ``PIPE_HOLD_CYCLES`` more clocks; a
+go out. ``held_writes`` holds W, then BREADY, while the writes go out. The
+RREADY and W holds end once every request of the phase is accepted, or after
+``PIPE_ISSUE_CYCLES``, and then after ``PIPE_HOLD_CYCLES`` more clocks. The
+BREADY hold ends ``PIPE_HOLD_CYCLES`` clocks after the first B it stalls, or
+after ``PIPE_ISSUE_CYCLES`` with no B, so a path whose first B trails the W
+release by more than ``PIPE_HOLD_CYCLES`` still shows a stalled B. A
 response that does not arrive within ``timeout_cycles`` after the release
 leaves its event unset, so the caller's check reports it as missing.
 
@@ -133,6 +136,8 @@ async def held_writes(
         await ClockCycles(clk, PIPE_HOLD_CYCLES)
         w_in_w_hold = w_count.stop()
         w_hold.pause = False
+        b_stall0 = rec.b_stall_cycles
+        await wait_until(lambda: rec.b_stall_cycles > b_stall0, PIPE_ISSUE_CYCLES)
         await ClockCycles(clk, PIPE_HOLD_CYCLES)
         wr_in_b_hold = (len(rec.aw) - aw0) - (len(rec.b) - b0)
         b_hold.pause = False

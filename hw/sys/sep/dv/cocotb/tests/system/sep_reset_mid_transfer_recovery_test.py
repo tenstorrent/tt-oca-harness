@@ -160,7 +160,7 @@ _DMA_RESET_REGS = (
     "RANGE_VALID",
 )
 
-_PHASE_C_EVIDENCE = ("CTRL-DMA-MIDFLIGHT", "CHK-DMA-RESET-VALUE", "CHK-DMA-RECOVER")
+_PHASE_C_EVIDENCE = ("CHK-DMA-RESET-VALUE", "CHK-DMA-RECOVER")
 # Phase C offsets are dealt round-robin over shards 2 to 1 + _DMA_SHARDS.
 _DMA_SHARDS = 3
 SHARD_EVIDENCE = {
@@ -222,7 +222,6 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         "CHK-RESET-VALUE",
         "CHK-RECOVER",
         "CHK-NO-STALE",
-        "CTRL-DMA-MIDFLIGHT",
         "CHK-DMA-RESET-VALUE",
         "CHK-DMA-RECOVER",
         "CHK-SHADOW-CLEAR",

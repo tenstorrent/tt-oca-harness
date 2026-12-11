@@ -125,6 +125,19 @@ Checks:
   full. The cycles
   the crossbar held the port's B or R beat are logged only
   (``OBS-EXT-PORT-RESP-STALL``).
+* CHK-EXT-LSU-QUEUE: an SI INCR read burst of 64 beats with RREADY held at the
+  SI master, fifteen SI single reads on IDs 0 to 3 in round-robin order behind
+  it, then four LSU
+  reads on IDs 0 to 3, each at its own word of the window above the shim. After
+  the release every read answers OKAY within the bound; each single and LSU
+  read returns the drawn port word on its byte lanes and burst beat k the drawn
+  word k mod 8; PR-EXT shows one AR at each issued address with its AxLEN.
+  Control (CTRL-EXT-LSU-QUEUE): before the release the crossbar's SI input
+  took every SI request or held AR READY low, the ``sep_external`` target port
+  held an AR, and the crossbar's LSU port (``pr_lsu_xbar_*``) read AR READY 1
+  before the LSU reads and 0 at the end of a 400-clock window after them, with
+  no LSU read on PR-EXT and none complete at that point. The clocks to the drop
+  and the low clocks are logged only (``INFO-EXT-LSU-QUEUE``).
 
 Order: the leaf runs every leg twice with the same draws. Pass 1 runs with
 the FCOV window closed, and every check grades it. Pass 2 runs the same legs
@@ -148,6 +161,11 @@ Port-stall leg: it runs once, after the response-code leg, through inbound
 entry 0, on a salted stream of its own that draws the twenty word addresses, the
 write data, the port code (OKAY or SLVERR) and the port word of each half.
 
+LSU-queue leg: it runs once, after the port-stall leg, through inbound entry 0,
+on a salted stream of its own that draws the burst base (512-byte aligned), the
+single-read and LSU word addresses, the 4-byte lane of each LSU read and the
+eight port words. The port code is OKAY.
+
 Response-code leg: it runs once, after pass 2, with the owner window closed,
 through inbound entry 0 enabled again, and disabled after the leg, also on a
 failure. A second salted stream draws the order of the three codes, and the
@@ -169,11 +187,13 @@ from env.sep_fabric_common import (
     RESP_SLVERR,
     SEP_SOURCE_ID,
     lsu_attrs,
+    lsu_kw,
 )
 from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, fcov_present, open_graded_window
 from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
+from env.sep_ready_watch import SepReadyWatch, sample_level
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
@@ -236,6 +256,22 @@ STALL_HOLD = 64
 STALL_SALT = 0x5354_4C4C
 # Bound of one port-stall access, in clocks on top of the held responses.
 STALL_BOUND_CYCLES = 2000
+# The LSU-queue leg: an SI INCR read burst of QUEUE_BURST_LEN + 1 beats on ID 0
+# with RREADY held at the SI master keeps the bench responder busy, and SI
+# single reads, QUEUE_SI_COUNTS on IDs 0 to 3 in round-robin order, queue
+# behind it in the crossbar. The crossbar's SI demultiplexer takes no AR while
+# any ID has four in flight (MaxMstTrans), so the order sets how many singles
+# pass it. Then QUEUE_LSU_N LSU reads on IDs 0 to 3 queue at the crossbar's
+# LSU port, held QUEUE_HOLD clocks before the release.
+QUEUE_BURST_LEN = 63
+QUEUE_BURST_BYTES = (QUEUE_BURST_LEN + 1) * BUS_BYTES
+QUEUE_SI_COUNTS = (3, 4, 4, 4)
+QUEUE_SI_N = 1 + sum(QUEUE_SI_COUNTS)
+QUEUE_LSU_N = 4
+QUEUE_SALT = 0x4C53_5551
+QUEUE_HOLD = 400
+# Bound of each wait of the LSU-queue leg, in clocks.
+QUEUE_BOUND_CYCLES = 8000
 
 # Pinned PROD image: DBG_1 bit 0 clear in both disable vectors, SEC_DIS 0.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0E
@@ -299,12 +335,12 @@ class _SepExtStall:
         self._task.cancel()
 
 
-def _stall_ids() -> list[int]:
-    """AxID of each port-stall request: round robin over the IDs with requests left."""
-    left = list(STALL_ID_COUNTS)
+def _rr_ids(counts: tuple[int, ...]) -> list[int]:
+    """AxID of each request, ``counts[k]`` on ID k: round robin over the IDs with requests left."""
+    left = list(counts)
     ids = []
-    while len(ids) < STALL_N:
-        for k in range(STALL_IDS):
+    while len(ids) < sum(counts):
+        for k in range(len(counts)):
             if left[k]:
                 ids.append(k)
                 left[k] -= 1
@@ -397,6 +433,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         "CHK-EXT-SHIM-TERM",
         "CHK-EXT-RESP-CODE",
         "CHK-EXT-PORT-STALL",
+        "CHK-EXT-LSU-QUEUE",
     )
 
     async def _access(
@@ -1483,7 +1520,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
 
     async def _stall_issue(self, op: SepAxiOp, addrs: list[int], data: list[int]) -> list:
-        """Issue one SI single beat per address at once, on the IDs of ``_stall_ids``,
+        """Issue one SI single beat per address at once, on the IDs of ``_rr_ids``,
         with B or R held."""
         seq = self.env.ext_axi_agent.driver.axi
         held = "b_ready_delay" if op is SepAxiOp.WRITE else "r_ready_delay"
@@ -1496,12 +1533,12 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             if op is SepAxiOp.WRITE:
                 calls = [
                     seq.write_bytes_result(a, d.to_bytes(BUS_BYTES, "little"), id=k, **kw)
-                    for k, a, d in zip(_stall_ids(), addrs, data)
+                    for k, a, d in zip(_rr_ids(STALL_ID_COUNTS), addrs, data)
                 ]
             else:
                 calls = [
                     seq.read_bytes_result(a, BUS_BYTES, id=k, **kw)
-                    for k, a in zip(_stall_ids(), addrs)
+                    for k, a in zip(_rr_ids(STALL_ID_COUNTS), addrs)
                 ]
             tasks = [cocotb.start_soon(c) for c in calls]
             return [await t for t in tasks]
@@ -1568,7 +1605,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 f"CHK-EXT-PORT-STALL FAIL: {tag}: no response within the bound for {stuck}"
             )
             bad = []
-            for k, a, r in zip(_stall_ids(), addrs, res):
+            for k, a, r in zip(_rr_ids(STALL_ID_COUNTS), addrs, res):
                 got_d = r.data if op is SepAxiOp.READ else word
                 if r.resp != code or got_d != word:
                     bad.append(
@@ -1613,6 +1650,229 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 nrep,
             )
 
+    def _queue_fail(self, name: str, msg: str) -> None:
+        self.logger.error("%s: %s", name, msg)
+        raise AssertionError(f"{name}: {msg}")
+
+    async def _queue_wait(self, name: str, what: str, done) -> int:
+        """Clocks until ``done()`` holds; fails ``name`` after QUEUE_BOUND_CYCLES."""
+        for n in range(QUEUE_BOUND_CYCLES):
+            if done():
+                return n
+            await RisingEdge(cocotb.top.clk_i)
+        if done():
+            return QUEUE_BOUND_CYCLES
+        self._queue_fail(name, f"{what} not seen within {QUEUE_BOUND_CYCLES} clocks")
+        return QUEUE_BOUND_CYCLES
+
+    def _queue_draw(self) -> dict:
+        """Burst base, single and LSU word addresses and the port words of the LSU-queue leg."""
+        rng = SepSeededRng(self.random_seed() ^ QUEUE_SALT)
+        lo = (MID_LO + QUEUE_BURST_BYTES - 1) // QUEUE_BURST_BYTES
+        hi = (LAST_WORD + BUS_BYTES - QUEUE_BURST_BYTES) // QUEUE_BURST_BYTES
+        burst = rng.randrange(lo, hi + 1) * QUEUE_BURST_BYTES
+        words = range(MID_LO // BUS_BYTES, LAST_WORD // BUS_BYTES + 1)
+        used = {burst // BUS_BYTES + k for k in range(QUEUE_BURST_LEN + 1)}
+        picks: list[int] = []
+        while len(picks) < QUEUE_SI_N - 1 + QUEUE_LSU_N:
+            w = rng.choice(words)
+            if w not in used:
+                used.add(w)
+                picks.append(w)
+        si_ids = _rr_ids(QUEUE_SI_COUNTS)
+        singles = [w * BUS_BYTES for w in picks[: QUEUE_SI_N - 1]]
+        lsu = [w * BUS_BYTES + 4 * rng.randrange(0, 2) for w in picks[QUEUE_SI_N - 1 :]]
+        return {
+            "burst": burst,
+            "si": list(zip(si_ids, singles)),
+            "lsu": lsu,
+            "words": [rng.getrandbits(64) for _ in range(8)],
+        }
+
+    async def _lsu_queue_leg(self) -> None:
+        """Step 14: LSU reads queued at the crossbar's LSU port behind a full ``sep_external`` path.
+
+        The bench responder holds one read burst at a time (``ar_ready`` is low
+        while it drives R). An SI INCR burst read with RREADY held at the SI
+        master keeps it busy; SI single reads, in round-robin ID order, fill
+        the crossbar path to the ``sep_external`` target behind it, then four
+        LSU-shaped reads on IDs 0 to 3 to the window queue at the LSU port.
+        The SI R hold stays on for QUEUE_HOLD clocks after the LSU reads.
+
+        CTRL-EXT-LSU-QUEUE (key step): before the release, the crossbar's SI
+        input (``xbar_ext_in_*``) took every SI request or held AR READY low,
+        the ``sep_external`` target port held a request (``xbar_sepext_*``),
+        the LSU port (``pr_lsu_xbar_*``) read AR READY 1 before the LSU reads,
+        took one to four of them and reads AR READY 0 at the end of the
+        QUEUE_HOLD window, when no LSU read has reached PR-EXT and none has
+        completed.
+        CHK-EXT-LSU-QUEUE: after the release every read completes within the
+        bound with OKAY, the drawn port code; each LSU and SI single read
+        returns the drawn port word 0 on its byte lanes, and burst beat k
+        returns word k mod 8. The SEP External row answers ADOPTER
+        (``hw/sys/sep/regs/include/sep_memory_map.rdl``, ``sep_external``), so
+        the reply of the port reaches the initiator beat for beat; the bench
+        responder gives that reply (``docs/SEP_TB_ARCH.adoc``, "AXI Extension
+        port responder"). PR-EXT shows one AR at each issued address, the
+        burst with AxLEN QUEUE_BURST_LEN and every single with AxLEN 0.
+        """
+        top = cocotb.top
+        p = self._queue_draw()
+        words = p["words"]
+        _program(SepAxiOp.READ, (RESP_OKAY,) * 8, tuple(words))
+        seq = self.env.ext_axi_agent.driver.axi
+        rch = seq.driver.channels["r_ready_delay"]
+        lsu_drv = self.env.axi_agent.driver.axi.driver
+        timeout_ns = int(3 * QUEUE_BOUND_CYCLES * self.cfg.sys_clk_period_ns)
+        kw = dict(
+            size=3, prot=SI_PROT, check_response=False, timeout_ns=timeout_ns, allow_timeout=True
+        )
+        self.logger.info(
+            "QUEUE config: burst=0x%08x len=%d si=%s lsu=%s",
+            p["burst"],
+            QUEUE_BURST_LEN,
+            [(k, hex(a)) for k, a in p["si"]],
+            [hex(a) for a in p["lsu"]],
+        )
+        m = self._mark()
+        sepext = _SepExtStall()
+        ext_in = SepReadyWatch(top.xbar_ext_in_arvalid_o, top.xbar_ext_in_arready_o).start()
+        lsu_w = SepReadyWatch(top.pr_lsu_xbar_arvalid_o, top.pr_lsu_xbar_arready_o)
+        try:
+            rch.clear_pause_generator()
+            rch.pause = True
+            try:
+                t_burst = cocotb.start_soon(
+                    seq.read_bytes_result(
+                        p["burst"], QUEUE_BURST_BYTES, burst=AXI_BURST_INCR, id=0, **kw
+                    )
+                )
+                await self._queue_wait(
+                    "CTRL-MISSING EXT-LSU-QUEUE",
+                    "the burst AR on PR-EXT",
+                    lambda: p["burst"] in [b.addr for b in self._since(m, "PR-EXT", "ar")],
+                )
+                t_si = [
+                    cocotb.start_soon(seq.read_bytes_result(a, BUS_BYTES, id=k, **kw))
+                    for k, a in p["si"]
+                ]
+                await self._queue_wait(
+                    "CTRL-MISSING EXT-LSU-QUEUE",
+                    "every SI AR in the crossbar or AR READY low at its SI input",
+                    lambda: ext_in.handshakes >= QUEUE_SI_N or ext_in.first_low is not None,
+                )
+                await self._queue_wait(
+                    "CTRL-MISSING EXT-LSU-QUEUE",
+                    "a held AR at the sep_external target port",
+                    lambda: sepext.stall["ar"] > 0,
+                )
+                pre = await sample_level(top.pr_lsu_xbar_arready_o)
+                lsu_w.start()
+                evs = [
+                    lsu_drv.init_read(a, 4, arid=k, **lsu_kw(a, LSU_PROT))
+                    for k, a in enumerate(p["lsu"])
+                ]
+                await ClockCycles(top.clk_i, QUEUE_HOLD)
+                end = await sample_level(top.pr_lsu_xbar_arready_o)
+                hs, low = lsu_w.handshakes, lsu_w.low
+                leaked = [b.addr for b in self._since(m, "PR-EXT", "ar") if b.addr in p["lsu"]]
+                early = sum(ev.is_set() for ev in evs)
+                ext_hs, ext_low = ext_in.handshakes, ext_in.first_low
+                stall_ar, unknown = sepext.stall["ar"], sepext.unknown + ext_in.unknown
+            finally:
+                rch.pause = False
+                seq.driver.set_timing(AxiTimingProfile())
+            si_res = [await t for t in [t_burst, *t_si]]
+            await self._queue_wait(
+                "CHK-EXT-LSU-QUEUE FAIL",
+                "a response to every LSU read",
+                lambda: all(ev.is_set() for ev in evs),
+            )
+            await ClockCycles(top.clk_i, SHIM_TERM_SETTLE_CYCLES)
+        finally:
+            sepext.stop()
+            ext_in.stop()
+            lsu_w.stop()
+        line = (
+            f"si_issued={QUEUE_SI_N} xbar_ext_in_ar_handshakes={ext_hs} "
+            f"xbar_ext_in_arready_low={ext_low is not None} sepext_ar_stall={stall_ar} "
+            f"lsu_arready_before={pre} lsu_ar_handshakes={hs} lsu_arready_low_clocks={low} "
+            f"lsu_arready_at_window_end={end} window={QUEUE_HOLD} "
+            f"lsu_ar_on_pr_ext={len(leaked)} lsu_done_before_release={early} "
+            f"unknown={unknown + lsu_w.unknown}"
+        )
+        if (
+            pre != "1"
+            or end != "0"
+            or not 0 < hs <= QUEUE_LSU_N
+            or low == 0
+            or leaked
+            or early
+            or stall_ar == 0
+            or unknown
+            or lsu_w.unknown
+        ):
+            self._queue_fail("CTRL-MISSING EXT-LSU-QUEUE", line)
+        self.logger.info("CTRL-EXT-LSU-QUEUE PASS: %s", line)
+        self.logger.info(
+            "INFO-EXT-LSU-QUEUE: clocks from the first LSU read to AR READY low=%d "
+            "low clocks in the window=%d",
+            lsu_w.first_low,
+            low,
+        )
+
+        bad = []
+        res_b, res_s = si_res[0], si_res[1:]
+        got = [
+            int.from_bytes(res_b.data_bytes[BUS_BYTES * k : BUS_BYTES * (k + 1)], "little")
+            for k in range(QUEUE_BURST_LEN + 1)
+        ]
+        want = [words[k % 8] for k in range(QUEUE_BURST_LEN + 1)]
+        if res_b.timed_out or res_b.resp != RESP_OKAY or got != want:
+            bad.append(
+                f"burst 0x{p['burst']:08x}: timed_out={res_b.timed_out} "
+                f"resp={RESP_NAME.get(res_b.resp, res_b.resp)} data_ok={got == want}"
+            )
+        for (k, a), r in zip(p["si"], res_s):
+            if r.timed_out or r.resp != RESP_OKAY or r.data != words[0]:
+                bad.append(
+                    f"si id{k}@0x{a:08x}: timed_out={r.timed_out} "
+                    f"resp={RESP_NAME.get(r.resp, r.resp)} data=0x{r.data:016x}"
+                )
+        for k, (a, ev) in enumerate(zip(p["lsu"], evs)):
+            resp = int(ev.data.resp)
+            data = int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF
+            exp = _lane_word(a, 2, words[0])
+            if resp != RESP_OKAY or data != exp:
+                bad.append(
+                    f"lsu id{k}@0x{a:08x}: resp={RESP_NAME.get(resp, resp)} "
+                    f"data=0x{data:08x} want 0x{exp:08x}"
+                )
+        port = sorted((b.addr, b.len) for b in self._since(m, "PR-EXT", "ar"))
+        exp_port = sorted(
+            [(p["burst"], QUEUE_BURST_LEN)]
+            + [(a, 0) for _, a in p["si"]]
+            + [(a, 0) for a in p["lsu"]]
+        )
+        if port != exp_port:
+            bad.append(
+                f"PR-EXT ar {[(hex(a), n) for a, n in port]}, expected "
+                f"{[(hex(a), n) for a, n in exp_port]}"
+            )
+        if bad:
+            self._queue_fail("CHK-EXT-LSU-QUEUE FAIL", "; ".join(bad[:8]))
+        self.logger.info(
+            "CHK-EXT-LSU-QUEUE PASS: burst len=%d beats=%d OKAY with words k mod 8; %d SI singles "
+            "and %d LSU reads OKAY with port word 0x%016x on their lanes; PR-EXT ar=%d, one per "
+            "issued address",
+            QUEUE_BURST_LEN,
+            len(got),
+            len(res_s),
+            len(evs),
+            words[0],
+            len(port),
+        )
+
     async def run_scenario(self) -> None:
         rng = SepSeededRng(self.random_seed())
         close_graded_window()
@@ -1641,6 +1901,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         try:
             await self._resp_code_leg()
             await self._port_stall_leg()
+            await self._lsu_queue_leg()
         finally:
             await self.inf.set_enabled(0, False)
         await stop_taps(self.taps)

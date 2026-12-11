@@ -824,7 +824,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# The SEP_CPU_CTRL timeout registers hold a written 1, and a real stall of each block path sets no TIMEOUT_INTERRUPT bit, raises no PIC source and aborts no access. The seed draws the arming order and the block order.
+# The SEP_CPU_CTRL timeout registers hold a written 1, and a real stall of each block path sets no TIMEOUT_INTERRUPT bit, raises no PIC source and aborts no access. Register-interface legs follow: masked-lane stores, held SMN responses, concurrent clear writes and the reference counter carry. The seed draws the arming order and the block order.
 name = "sep_cpu_ctrl_timeout_inert_rand_test"
 module = "system.sep_cpu_ctrl_timeout_inert_rand_test"
 seed = 1

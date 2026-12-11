@@ -51,6 +51,12 @@ Contract:
   same 8-byte block waits for its response
   (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``,
   ``bus_addr_match_pending``).
+* After a 2-byte write at ``SW_RESET_N`` + 2 (AxSIZE 1, the strobes of bytes 2
+  and 3, a ``sh`` of the LSU), a 4-byte write of ``SW_RESET_N`` answers OKAY and
+  stores its value: the register is RW (``sep_reset_ctrl.rdl`` ``SW_RESET_N``),
+  so the read returns the written value under the field mask. The value clears
+  one drawn engine reset bit (OTBN, AES, HMAC, KMAC or Adams Bridge); the KM and
+  TRNG bits keep their reset values. The RDL reset value is then written back.
 
 Checkers:
   CHK-CSRATTR-SINGLE  per target (reset controller and scratch, then the reset
@@ -74,13 +80,30 @@ Checkers:
                       value. The walk sets each base bit 0
                       to 27 alone over 0xD000_0000, then 0xE000_0000 and
                       0xF000_0000; bits 30 and 31 are 1 in every legal value.
+  CHK-CSRATTR-RST-ALIGNED after the 2-byte write at ``SW_RESET_N`` + 2, per
+                      engine reset field (OTBN, AES, HMAC, KMAC, Adams
+                      Bridge) the aligned 4-byte write of the RDL reset value
+                      with that field cleared answers OKAY, the read answers
+                      OKAY and returns it under the field mask, and it differs
+                      from the value read after the 2-byte write; the restore
+                      write and read of the RDL reset value answer OKAY and
+                      return it.
   CHK-CSRATTR-INFLIGHT the read past ``SW_RESET_N`` answers the memory map
                       response code and read data, the write of ``SW_RESET_N``
                       answers OKAY, and the follow-up read of ``SW_RESET_N``
                       answers OKAY with its RDL reset value under the field mask.
+  CHK-CSRATTR-END     after the walk, a read of ``SEP_LOCAL_BASE_ADDR`` through
+                      the CPU-LSU agent sequence answers OKAY and returns the
+                      RDL reset value 0xD000_0000; the shared scoreboard judges
+                      the value and rejects no access.
 Logged, not graded:
   OBS-CSRATTR-EXT-RESP  the response codes and read data of the extension port
                         accesses.
+  OBS-CSRATTR-RST-HALF  the response code of the 2-byte write at
+                        ``SW_RESET_N`` + 2 and the ``SW_RESET_N`` read after it:
+                        the write strobes only Reserved bytes, and no text
+                        states the response of a partial write to the reset
+                        controller.
 Controls (not counted):
   CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of each attribute
                       access carry the LSU AxLEN, AxBURST, AxLOCK, AxCACHE,
@@ -88,6 +111,12 @@ Controls (not counted):
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
                       of the two IDs once, so ID bits 1:0 are each 0 on one and 1
                       on the other.
+  CTRL-CSRATTR-RST-HALF the AW handshake on ``s_axi`` of the 2-byte write
+                      carries ``SW_RESET_N`` + 2, AxSIZE 1 and the LSU AxLEN,
+                      AxBURST, AxLOCK, AxCACHE, AxREGION, AxQOS, AxPROT, AxID
+                      and AxUSER, its W handshake WUSER and the strobes
+                      0b1100 in the 32-bit lane, and the AW handshakes of the
+                      aligned writes follow it.
   CTRL-CSRATTR-INFLIGHT the AW and AR handshakes on ``s_axi`` of the issued pair
                       both come before its first B or R handshake.
 
@@ -101,6 +130,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, with_timeout
+from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon
 from env.sep_decode_resp import expected_unbacked
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs, lsu_kw
@@ -108,6 +138,7 @@ from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, SEP_RESET_CTRL, RegBlock, sym
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 
 TEST = "sep_fabric_csr_attr_walk_test"
 
@@ -125,6 +156,21 @@ ALIAS_BASES = (0xE000_0000, 0xF000_0000)
 BASE_WALK = tuple(BASE_RESET | (1 << k) for k in range(28)) + ALIAS_BASES
 # The first address past SW_RESET_N, in the next 8-byte block.
 RST_PAST = RST_ADDR + 8
+# The 2-byte write of the half-word leg: bytes 2 and 3 of SW_RESET_N, all
+# Reserved (sep_reset_ctrl.rdl: fields in bits 6:0).
+RST_HALF = RST_ADDR + 2
+RST_HALF_STRB = 0b1100
+# Engine reset bits the half-word leg clears one at a time: OTBN, AES, HMAC, KMAC
+# and Adams Bridge. KM (bit 0) stays held and the TRNG (bit 5) released.
+RST_WALK_FIELDS = (
+    "otbn_sw_rst_n",
+    "aes_sw_rst_n",
+    "hmac_sw_rst_n",
+    "kmac_sw_rst_n",
+    "abr_sw_rst_n",
+)
+# Separates the half-word leg draws from the _Cfg stream of the same seed.
+_RST_HALF_SALT = 0x5253_5448
 
 OKAY = 0
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
@@ -212,6 +258,8 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         "CHK-CSRATTR-ID-ECHO",
         "CHK-CSRATTR-BASE",
         "CHK-CSRATTR-INFLIGHT",
+        "CHK-CSRATTR-END",
+        "CHK-CSRATTR-RST-ALIGNED",
     )
 
     # ---- access primitives ---------------------------------------------------
@@ -266,7 +314,18 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             await RisingEdge(top.clk_i)
             await ReadOnly()
             if pin("valid") == 1 and pin("ready") == 1 and pin("addr") == addr:
-                for f in ("len", "burst", "lock", "cache", "prot", "qos", "region", "user"):
+                for f in (
+                    "len",
+                    "burst",
+                    "lock",
+                    "cache",
+                    "prot",
+                    "qos",
+                    "region",
+                    "user",
+                    "size",
+                    "id",
+                ):
                     seen[f] = pin(f)
                 return
 
@@ -281,6 +340,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 and self.rd(top.s_axi_wready, allow_unknown=True) == 1
             ):
                 seen["wuser"] = self.rd(top.s_axi_wuser, allow_unknown=True)
+                seen["wstrb"] = self.rd(top.s_axi_wstrb, allow_unknown=True)
                 return
 
     # ---- single-beat attribute passes -----------------------------------------
@@ -456,6 +516,42 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 fails.append(msg)
         return fails
 
+    async def _end_base(self) -> list[str]:
+        """CHK-CSRATTR-END: the reset base read through the agent sequence, so the
+        shared scoreboard judges it."""
+        mark = self.sb_mark()
+        seq = SepAxiAccessSeq(
+            "csrattr_end_base",
+            op=SepAxiOp.READ,
+            addr=BASE_ADDR,
+            length=4,
+            size=2,
+            expected=BASE_RESET,
+            user=SEP_SOURCE_ID,
+            prot=LSU_PROT,
+            attrs=lsu_attrs(BASE_ADDR),
+        )
+        await self.start_seq(seq)
+        rdata = seq.rdata & 0xFFFFFFFF
+        line = (
+            f"seed={self.plan.seed} @0x{BASE_ADDR:08x} "
+            f"rresp={RESP_NAME.get(seq.resp_code, seq.resp_code)} rdata=0x{rdata:08x} "
+            f"expect=OKAY,0x{BASE_RESET:08x}"
+        )
+        try:
+            self.assert_sb_judged(mark, "CHK-CSRATTR-END", expected=1)
+        except AssertionError as exc:
+            msg = f"{exc}: {line}"
+            self.logger.error(msg)
+            return [msg]
+        if seq.resp_code != OKAY or rdata != BASE_RESET:
+            msg = f"CHK-CSRATTR-END FAIL: {line}"
+            self.logger.error(msg)
+            return [msg]
+        self.logger.info("CHK-CSRATTR-END PASS: %s scoreboard judged 1, rejected 0", line)
+        self.n_checks += 1
+        return []
+
     async def _inflight(self) -> list[str]:
         """A read past ``SW_RESET_N`` on the first ID and a write of ``SW_RESET_N`` on
         the second, issued together, then a read of ``SW_RESET_N``."""
@@ -510,6 +606,109 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             self.logger.error(fails[-1])
         return fails
 
+    async def _rst_half_leg(self) -> list[str]:
+        """A 2-byte write at ``SW_RESET_N`` + 2, then per engine reset field an
+        aligned write of ``SW_RESET_N`` with that field cleared, and the restore of
+        its RDL reset value."""
+        rng = SepSeededRng(self.plan.seed ^ _RST_HALF_SALT)
+        half = rng.getrandbits(16)
+        self.logger.info("DRAW rst_half seed=%d half=0x%04x", self.plan.seed, half)
+        fails: list[str] = []
+        aw: dict = {}
+        mark = self.mon_s.mark()
+        watch = cocotb.start_soon(self._ax_seen("aw", RST_HALF, aw))
+        wwatch = cocotb.start_soon(self._w_seen(aw))
+        kw = lsu_attrs(RST_HALF, 1, write=True)
+        raw = await self._may_decerr(
+            self._wait(
+                self._axi().init_write(
+                    address=RST_HALF,
+                    data=half.to_bytes(2, "little"),
+                    awid=self.plan.attr_id,
+                    size=1,
+                    prot=LSU_PROT,
+                    user=SEP_SOURCE_ID,
+                    **kw,
+                ),
+                f"write @0x{RST_HALF:08x}",
+            )
+        )
+        await watch
+        await wwatch
+        hresp = worst_resp(getattr(raw, "resp", None))
+        rr_h, after_half = await self._read(RST_ADDR, self.plan.attr_id)
+        self.logger.info(
+            "OBS-CSRATTR-RST-HALF: seed=%d @0x%08x size=1 wdata=0x%04x bresp=%s "
+            "then SW_RESET_N rresp=%s rdata=0x%08x field_mask=0x%08x (no specification value)",
+            self.plan.seed,
+            RST_HALF,
+            half,
+            RESP_NAME.get(hresp, hresp),
+            RESP_NAME.get(rr_h, rr_h),
+            after_half & RST_MASK,
+            RST_MASK,
+        )
+        before = after_half & RST_MASK
+        rows = []
+        ok = True
+        for field in RST_WALK_FIELDS:
+            value = RST_VALUE & ~SEP_RESET_CTRL.field_mask("SW_RESET_N", field) & 0xFFFF_FFFF
+            bresp = await self._write(RST_ADDR, value, self.plan.attr_id)
+            rresp, got = await self._read(RST_ADDR, self.plan.attr_id)
+            got &= RST_MASK
+            ok &= bresp == OKAY and rresp == OKAY and got == (value & RST_MASK) and got != before
+            rows.append(
+                f"{field}:wdata=0x{value:08x},bresp={RESP_NAME.get(bresp, bresp)},"
+                f"rresp={RESP_NAME.get(rresp, rresp)},rdata=0x{got:08x}"
+            )
+        aw_clk = [b.clk for b in self.mon_s.since(mark, "aw")]
+        exp = {
+            **{f: v for f, v in kw.items() if f != "wuser"},
+            "prot": LSU_PROT,
+            "user": SEP_SOURCE_ID,
+            "len": 0,
+            "burst": 1,
+            "size": 1,
+            "id": self.plan.attr_id,
+        }
+        strb = aw.get("wstrb")
+        lane = None if strb is None else (strb >> (RST_ADDR % 8)) & 0xF
+        n_aw = 1 + len(RST_WALK_FIELDS)
+        ctrl = (
+            f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
+            f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
+            f"expect=0b1100; aw_clks={aw_clk} expect=half then {len(RST_WALK_FIELDS)} aligned"
+        )
+        ctrl_ok = (
+            all(aw.get(f) == v for f, v in exp.items())
+            and aw.get("wuser") == SEP_SOURCE_ID
+            and lane == RST_HALF_STRB
+            and len(aw_clk) == n_aw
+            and aw_clk == sorted(aw_clk)
+        )
+        if ctrl_ok:
+            self.logger.info("CTRL-CSRATTR-RST-HALF seen: %s", ctrl)
+        else:
+            fails.append(f"CTRL-MISSING CSRATTR-RST-HALF: {ctrl}")
+            self.logger.error(fails[-1])
+        rb_resp = await self._write(RST_ADDR, RST_VALUE, self.plan.attr_id)
+        rr_resp, back = await self._read(RST_ADDR, self.plan.attr_id)
+        back &= RST_MASK
+        line = (
+            f"seed={self.plan.seed} SW_RESET_N=0x{RST_ADDR:08x} after_half=0x{before:08x} "
+            f"{' '.join(rows)} expect=OKAY,OKAY,rdata==wdata!=after_half; "
+            f"restore bresp={RESP_NAME.get(rb_resp, rb_resp)} "
+            f"rresp={RESP_NAME.get(rr_resp, rr_resp)} rdata=0x{back:08x} "
+            f"expect=0x{RST_VALUE & RST_MASK:08x} mask=0x{RST_MASK:08x}"
+        )
+        if ok and rb_resp == OKAY and rr_resp == OKAY and back == (RST_VALUE & RST_MASK):
+            self.logger.info("CHK-CSRATTR-RST-ALIGNED PASS: %s", line)
+            self.n_checks += 1
+        else:
+            fails.append(f"CHK-CSRATTR-RST-ALIGNED FAIL: {line}")
+            self.logger.error(fails[-1])
+        return fails
+
     async def run_scenario(self) -> None:
         seed = self.random_seed()
         self.logger.info("SEED seed=%d", seed)
@@ -538,6 +737,8 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         fails += await self._id_echo()
         fails += await self._inflight()
         fails += await self._base_walk()
+        fails += await self._end_base()
+        fails += await self._rst_half_leg()
         await self.mon_s.stop()
         if fails:
             raise AssertionError(" | ".join(fails))

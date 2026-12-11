@@ -112,8 +112,12 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
+    DBW_LSB,
+    DBW_MASK,
+    DBW_RO_VAL,
     F_ENTRY_ENABLED,
     F_READ_ALLOWED,
+    FILTER_CFG_LO_FIELDS,
     FILTER_CONFIG,
     FILTER_RW_MASK,
     FILTER_STRIDE,
@@ -416,14 +420,17 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
                 got = rd.rdata & 0xFFFF_FFFF
                 line = (
                     f"entry={e} prot=0b{prot:03b} wrote=0x{val:08x} wr_ok={wr.resp_ok} "
-                    f"rd_ok={rd.resp_ok} read=0x{got:08x} rw_mask=0x{FILTER_RW_MASK:08x}"
+                    f"rd_ok={rd.resp_ok} read=0x{got:08x} rw_mask=0x{FILTER_CFG_LO_FIELDS:08x} "
+                    f"dbw={(got >> DBW_LSB) & DBW_MASK} dbw_exp={DBW_RO_VAL}"
                 )
                 if aw is None or ar is None or aw["prot"] != prot or ar["prot"] != prot:
                     self._grade("CTRL-WALK-PROT-ISSUE", False, f"{line} aw={aw} ar={ar}")
                 ok = wr.resp_ok and rd.resp_ok
                 self._grade(
                     "CHK-WALK-PROT",
-                    ok and (got & FILTER_RW_MASK) == (val & FILTER_RW_MASK),
+                    ok
+                    and (got & FILTER_CFG_LO_FIELDS) == (val & FILTER_CFG_LO_FIELDS)
+                    and (got >> DBW_LSB) & DBW_MASK == DBW_RO_VAL,
                     line,
                 )
         self.logger.info(

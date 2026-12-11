@@ -113,6 +113,69 @@ Checkers:
                  least one DCCM write and fewer DCCM writes than the copy has
                  words when the ABORT write returns, so the copy runs at the
                  abort.
+  CHK-TCM-SOC-RANGE  with the enabled range set to one SRAM page, a start from
+                 SYS_ADDR or SOC_ADDR (0x9 or 0xA, drawn) to OT_ADDR (0x7) whose
+                 destination lies outside the range ends with STATUS.error at 1
+                 and ERROR_CODE.DST_ADDR_ERROR set (STATUS.done is logged, not
+                 scored); a start from OT_ADDR
+                 outside the range to SYS_ADDR or SOC_ADDR ends the same with
+                 SRC_ADDR_ERROR set (OpenTitan DMA ``doc/theory_of_operation.md:298-303``,
+                 the pointer on the OT side must lie within the DMA enabled
+                 memory range; ``data/dma.hjson:678-686``). Controls: the twin
+                 starts with the address inside the range show no such bit in
+                 ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
+                 back (CTRL-TCM-SOC-RANGE-RB); ERROR_CODE reads 0 after the STATUS
+                 clear before each start, else CTRL-MISSING.
+  CHK-TCM-SOC-TIED  each start that selects a tied-off address space and passes
+                 the configuration checks (the two in-range twins, SYS_ADDR to
+                 SOC_ADDR inside the range, SOC_ADDR to SYS_ADDR outside it, a zero
+                 fill to SOC_ADDR inside the range, the same fill one byte wide at
+                 destination byte offsets 1, 2 and 3 and two bytes wide at offset
+                 2, and the two SYS_ADDR starts
+                 with a non-zero ADDR_HI) shows DONE in no STATUS read of the
+                 window, and after CONTROL.ABORT a STATUS read within
+                 ABORT_POLLS shows ABORTED at 1 (``hw/sys/sep/doc/dma.adoc:74``,
+                 "Selecting the tied-off CTN or SYS address space does not
+                 complete"; ``dma.hjson:527-528``, CONTROL.ABORT). The window is
+                 ``done_bound`` of the start's size. Controls: a 4-byte OT_ADDR copy
+                 ends with DONE inside the same window (CTRL-TCM-SOC-WINDOW), and
+                 the STATUS read just before the ABORT shows BUSY at 1 ("DMA
+                 operation is active", ``dma.hjson:617``), DONE and ABORTED at 0
+                 (CTRL-TCM-SOC-BUSY), so the start passed the configuration
+                 checks. CTRL-TCM-SOC-BUSY also guards CHK-TCM-SOC-SYS-HI. A
+                 start expected to fail that shows neither DONE nor ERROR within
+                 the window is aborted and fails its check.
+  CHK-TCM-SOC-SIZE  a 4-byte OT_ADDR copy inside the range with
+                 CHUNK_DATA_SIZE 0 ends with STATUS.error at 1 and
+                 ERROR_CODE.size_error set (``dma.hjson:695``, "TOTAL_DATA_SIZE or
+                 CHUNK_SIZE are zero"). Control: no other start of the leg shows
+                 size_error.
+  CHK-TCM-SOC-SYS-HI  a SYS_ADDR source (destination) with a drawn non-zero
+                 SRC_ADDR_HI (DST_ADDR_HI) leaves SRC_ADDR_ERROR (DST_ADDR_ERROR)
+                 at 0 at the end of the window: the upper 32 bits must be zero only
+                 for SOC_ADDR and OT_ADDR, and the SYS port takes the full 64 bits
+                 (``theory_of_operation.md:304-314``).
+  CHK-TCM-ZF-SYS-HI  a zero fill (OPCODE 4) to SYS_ADDR with DST_ADDR_LO inside
+                 the range and DST_ADDR_HI 0xFFFF_FFFF ends with STATUS.error at
+                 1 and DST_ADDR_ERROR set (done is logged, not scored): the fill writes only inside
+                 the enabled memory range whatever the address spaces, and the
+                 first write that would leave it stops the fill with that error
+                 (``hw/sys/sep/doc/dma.adoc:102-107``); the destination is a 64-bit
+                 SYS_ADDR pointer (``theory_of_operation.md:312-314``), above the
+                 32-bit range limit.
+  OBS-TCM-RESTART  a two-chunk copy of 16 bytes stops after its first 8-byte
+                 chunk; TOTAL_DATA_SIZE is then written to 8, the bytes already
+                 moved, and GO is written alone (INITIAL_TRANSFER 0). No text
+                 states the outcome of a copy started with no bytes left (the
+                 zero fill rule of ``dma.adoc:119-121`` covers only the fill), so
+                 STATUS, ERROR_CODE, the address registers and the destination
+                 words are logged, with the first STATUS read after the GO. A
+                 start that is still busy after the window is aborted and read
+                 until ABORTED, else CTRL-MISSING. Control CTRL-TCM-RESTART
+                 (graded, else CTRL-MISSING): the first chunk ends with
+                 CHUNK_DONE at 1, done and error at 0 and its words copied,
+                 TOTAL_DATA_SIZE reads 8, and CHUNK_DONE reads 1 and BUSY 0
+                 before the GO, so the GO is written with no bytes left.
 Logged values; on a line with ``chk=``, only the values that check compares
 are graded: INFO-DMA-TCM-SEAM (STATUS, ERROR_CODE,
 ``DMA_BUS_ERR_STATUS`` and the four words read back after a 16-byte copy from
@@ -163,7 +226,7 @@ from env.sep_seeded_rng import SepSeededRng
 from env.sep_tcm_flip import DATA_BITS, WORD_BITS, bit_mask, tcm_flip
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, sym
-from seq_lib.sep_dma_ops import _D, SepDmaOps, SepMemWords
+from seq_lib.sep_dma_ops import _D, OP_COPY, OP_ZERO, SepDmaOps, SepMemWords
 from seq_lib.sep_irq_aggregator_seq import DMA_CLEAR_ADDR, DMA_HOST_PATH_BIT, DMA_STATUS_ADDR
 
 TEST = "sep_tcm_dma_aperture_ecc_test"
@@ -207,6 +270,7 @@ RANGE_REGS = (
     ("RANGE_VALID", 0x1),
 )
 WIDTH_ENC = 2  # TRANSFER_WIDTH: 4-byte beats
+WIDTH_OF = {1: 0, 2: 1, 4: 2}  # TRANSFER_WIDTH encoding of a beat size in bytes
 WORD_BYTES = 4
 DBG_HI, DBG_LO = 367, 364
 # ext_debug_bus_o[367:364] lanes: ICCM single, ICCM double, DCCM single, DCCM double.
@@ -224,6 +288,24 @@ ROW_MASK = (1 << ROW_BITS) - 1
 RESP_OKAY = 0
 RESP_ERR = (2, 3)  # SLVERR, DECERR
 
+# Address-space IDs (dma.hjson ADDR_SPACE_ID enums): OT_ADDR, SYS_ADDR, SOC_ADDR.
+ASID_OT, ASID_SYS, ASID_CTN = 0x7, 0x9, 0xA
+ASID_NAME = {ASID_OT: "OT", ASID_SYS: "SYS", ASID_CTN: "CTN"}
+EC_SRC_ADDR = _D.field_mask("ERROR_CODE", "src_addr_error")
+EC_DST_ADDR = _D.field_mask("ERROR_CODE", "dst_addr_error")
+EC_SIZE = _D.field_mask("ERROR_CODE", "size_error")
+# Enabled memory range of the address-space legs: one SRAM page clear of the
+# other staging words.
+SOC_BASE = SRAM_BASE + 0x0_D000
+SOC_LIMIT = SOC_BASE + 0xFFF
+SOC_WORDS = (SOC_LIMIT + 1 - SOC_BASE) // WORD_BYTES - 1  # LO + 4 stays <= LIMIT
+SOC_STAGE = SRAM_BASE + 0x0_E000  # control copy source and destination
+ABORT_POLLS = 200  # STATUS reads in a wait for ABORTED
+# Restart with no bytes left: a two-chunk copy of 2 * RESTART_CHUNK bytes.
+RESTART_CHUNK = 8
+RESTART_SRC = SRAM_BASE + 0x0_E100
+RESTART_DST = SRAM_BASE + 0x0_E200
+
 
 def bank_row(mem: str, addr: int) -> tuple[int, int]:
     """PR-TCM bank and row of a TCM byte address (bench table, tb_backdoor_mem)."""
@@ -236,6 +318,16 @@ def bank_row(mem: str, addr: int) -> tuple[int, int]:
 def pair_class(a: int, b: int) -> str:
     n = (a >= ECC_LO) + (b >= ECC_LO)
     return CLASSES[n]
+
+
+def _soc_chk(kind: str) -> str:
+    """The check that an address-space trial of this kind feeds."""
+    return {
+        "dst_err": "CHK-TCM-SOC-RANGE",
+        "src_err": "CHK-TCM-SOC-RANGE",
+        "zf_hi": "CHK-TCM-ZF-SYS-HI",
+        "size_err": "CHK-TCM-SOC-SIZE",
+    }.get(kind, "CHK-TCM-SOC-TIED")
 
 
 class _Cfg:
@@ -346,6 +438,47 @@ class _Cfg:
         self.abort_data = [uniq32() for _ in range(self.abort_words)]
         self.recover_data = [uniq32() for _ in range(self.abort_words)]
 
+        # Address-space legs: one start per row, in a drawn order.
+        def soc_in() -> int:
+            return SOC_BASE + WORD_BYTES * rng.randrange(SOC_WORDS)
+
+        def soc_out() -> int:
+            k = WORD_BYTES * rng.randrange(256)
+            return SOC_LIMIT + 1 + k if rng.randrange(2) else SOC_BASE - WORD_BYTES - k
+
+        def soc_asid() -> int:
+            return rng.choice((ASID_SYS, ASID_CTN))
+
+        def hi() -> int:
+            while True:
+                v = rng.getrandbits(32)
+                if v:
+                    return v
+
+        # The zero fill to SYS_ADDR carries DST_ADDR_HI = 0xFFFF_FFFF, so every high
+        # destination address bit is 1 in that start; the restart leg carries 0.
+        any_lo = WORD_BYTES * rng.randrange(1 << 30)
+        self.soc = [
+            # name, opcode, src asid, src lo, src hi, dst asid, dst lo, dst hi, kind, beat bytes
+            ("soc_to_ot_out", OP_COPY, soc_asid(), any_lo, 0, ASID_OT, soc_out(), 0, "dst_err", 4),
+            ("soc_to_ot_in", OP_COPY, soc_asid(), any_lo, 0, ASID_OT, soc_in(), 0, "tied", 4),
+            ("ot_to_soc_out", OP_COPY, ASID_OT, soc_out(), 0, soc_asid(), any_lo, 0, "src_err", 4),
+            ("ot_to_soc_in", OP_COPY, ASID_OT, soc_in(), 0, soc_asid(), any_lo, 0, "tied", 4),
+            ("sys_to_ctn_in", OP_COPY, ASID_SYS, soc_in(), 0, ASID_CTN, soc_in(), 0, "tied", 4),
+            ("ctn_to_sys_out", OP_COPY, ASID_CTN, soc_out(), 0, ASID_SYS, soc_out(), 0, "tied", 4),
+            ("zero_to_ctn", OP_ZERO, ASID_OT, soc_in(), 0, ASID_CTN, soc_in(), 0, "tied", 4),
+            ("sys_src_hi", OP_COPY, ASID_SYS, any_lo, hi(), ASID_OT, soc_in(), 0, "src_hi", 4),
+            ("sys_dst_hi", OP_COPY, ASID_OT, soc_in(), 0, ASID_SYS, any_lo, hi(), "dst_hi", 4),
+            ("zero_to_sys_hi", OP_ZERO, ASID_OT, soc_in(), 0, ASID_SYS, soc_in(), M32, "zf_hi", 4),
+            ("zero_to_ctn_b1", OP_ZERO, ASID_OT, soc_in(), 0, ASID_CTN, soc_in() + 1, 0, "tied", 1),
+            ("zero_to_ctn_b2", OP_ZERO, ASID_OT, soc_in(), 0, ASID_CTN, soc_in() + 2, 0, "tied", 1),
+            ("zero_to_ctn_b3", OP_ZERO, ASID_OT, soc_in(), 0, ASID_CTN, soc_in() + 3, 0, "tied", 1),
+            ("zero_to_ctn_h2", OP_ZERO, ASID_OT, soc_in(), 0, ASID_CTN, soc_in() + 2, 0, "tied", 2),
+            ("chunk_zero", OP_COPY, ASID_OT, soc_in(), 0, ASID_OT, soc_in(), 0, "size_err", 4),
+        ]
+        rng.shuffle(self.soc)
+        self.restart_data = [uniq32() for _ in range(2 * RESTART_CHUNK // WORD_BYTES)]
+
     def draw_lines(self) -> list[str]:
         out = []
         for mem, rows in self.apert.items():
@@ -368,6 +501,13 @@ class _Cfg:
             + " ".join(f"{sm}@0x{sa:08x}->{dm}@0x{da:08x}" for (sm, sa), (dm, da) in self.t2t)
         )
         out.append(f"abort words={self.abort_words} dst=0x{self.abort_dst:08x}")
+        out.append(
+            "soc="
+            + " ".join(
+                f"{n}/op={op}/{ASID_NAME[sa]}:0x{sh:x}_{sl:08x}->{ASID_NAME[da]}:0x{dh:x}_{dl:08x}"
+                for n, op, sa, sl, sh, da, dl, dh, _, _ in self.soc
+            )
+        )
         return out
 
 
@@ -456,6 +596,11 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         "CHK-TCM-DMA-DBG",
         "CHK-TCM-DMA-T2T",
         "CHK-TCM-ABORT-RECOVER",
+        "CHK-TCM-SOC-RANGE",
+        "CHK-TCM-SOC-TIED",
+        "CHK-TCM-SOC-SYS-HI",
+        "CHK-TCM-ZF-SYS-HI",
+        "CHK-TCM-SOC-SIZE",
     )
 
     # ---- primitives --------------------------------------------------------------
@@ -1111,6 +1256,236 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self.dma.clean_state()
         await self._clear_bus_err()
 
+    # ---- address-space legs ---------------------------------------------------------------
+    def _pass(self, chk: str, line: str) -> None:
+        self.logger.info("%s PASS: %s", chk, line)
+        self.n_checks += 1
+
+    async def _abort_wait(self, chk: str) -> None:
+        """Write CONTROL.ABORT and read STATUS until ABORTED, else CTRL-MISSING."""
+        await self.dma.abort()
+        st = None
+        for _ in range(ABORT_POLLS):
+            st = await self.dma.read_status()
+            if st.aborted:
+                return
+        last = st.fmt() if st else "none"
+        self._missing(chk, f"no ABORTED within {ABORT_POLLS} reads after ABORT {last}")
+
+    async def _soc_trial(self, row) -> dict:
+        """One start of an address-space row; a tied start is aborted after the window."""
+        name, op, sa, sl, sh, da, dl, dh, kind, nbytes = row
+        await self.dma.clean_state()
+        pre = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
+        if pre:
+            self._missing(_soc_chk(kind), f"{name} ERROR_CODE=0x{pre:x} after the STATUS clear")
+        await self.dma.set_asid(sa, da)
+        await self.dma.program_transfer(
+            src=sl,
+            dst=dl,
+            src_hi=sh,
+            dst_hi=dh,
+            total=nbytes,
+            chunk=0 if kind == "size_err" else nbytes,
+            width_enc=WIDTH_OF[nbytes],
+        )
+        await self.dma.go(opcode=op)
+        window = self.dma.done_bound(nbytes)
+        res = {"window": window}
+        if kind.endswith("_err") or kind == "zf_hi":
+            try:
+                res["st"] = await self.dma.poll_status(
+                    lambda s: bool(s.done or s.error), window, name
+                )
+            except AssertionError as exc:
+                await self._abort_wait(_soc_chk(kind))
+                self._fail(_soc_chk(kind), f"trial={name} no DONE or ERROR: {exc}")
+            res["ecode"] = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
+            return res
+        done_reads = 0
+        for _ in range(window):
+            st = await self.dma.read_status()
+            done_reads += st.done
+        res["st"], res["done_reads"] = st, done_reads
+        res["ecode"] = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
+        res["pre_abort"] = await self.dma.read_status()
+        await self.dma.abort()
+        res["aborted"] = None
+        for _ in range(ABORT_POLLS):
+            ab = await self.dma.read_status()
+            if ab.aborted:
+                res["aborted"] = ab
+                break
+        return res
+
+    async def _soc_legs(self) -> None:
+        """CHK-TCM-SOC-*: range check, tied-off address spaces and ADDR_HI on SYS_ADDR."""
+        await self.dma.clean_state()
+        st, _, _ = await self._copy(SOC_STAGE, SOC_STAGE + WORD_BYTES, "address-space window ctrl")
+        win = self.dma.done_bound(WORD_BYTES)
+        line = f"OT->OT 4-byte copy window={win} {st.fmt()}"
+        if not st.done or st.error:
+            self._missing("CHK-TCM-SOC-TIED", line)
+        self.logger.info("CTRL-TCM-SOC-WINDOW: %s", line)
+        await self.dma.program_range(SOC_BASE, SOC_LIMIT, valid=True)
+        got = [await self.dma.rd(_D.addr(n)) for n, _ in RANGE_REGS]
+        want = [SOC_BASE, SOC_LIMIT, 1]
+        line = f"base=0x{got[0]:08x} limit=0x{got[1]:08x} valid={got[2]} want=" + str(
+            [hex(w) for w in want]
+        )
+        if [g & _D.mask32(n) for g, (n, _) in zip(got, RANGE_REGS)] != want:
+            self._missing("CHK-TCM-SOC-RANGE", line)
+        self.logger.info("CTRL-TCM-SOC-RANGE-RB: %s", line)
+
+        twins: dict[str, int] = {}
+        size_other: list[str] = []
+        for row in self.plan.soc:
+            name, op, sa, sl, sh, da, dl, dh, kind, nbytes = row
+            r = await self._soc_trial(row)
+            st, ecode = r["st"], r["ecode"]
+            desc = (
+                f"trial={name} opcode={op} src={ASID_NAME[sa]}:0x{sh:x}_{sl:08x} "
+                f"dst={ASID_NAME[da]}:0x{dh:x}_{dl:08x} bytes={nbytes} "
+                f"range=0x{SOC_BASE:08x}-0x{SOC_LIMIT:08x}"
+            )
+            self.logger.info("OBS-TCM-SOC: %s %s error_code=0x%x", desc, st.fmt(), ecode)
+            if kind != "size_err" and ecode & EC_SIZE:
+                size_other.append(name)
+            if kind == "size_err":
+                line = (
+                    f"contract=dma.hjson:695 {desc} chunk=0 error={st.error} done={st.done} "
+                    f"size_error={int(bool(ecode & EC_SIZE))} bit_mask=0x{EC_SIZE:x}"
+                )
+                if not st.error or not ecode & EC_SIZE:
+                    self._fail("CHK-TCM-SOC-SIZE", line)
+                self._pass("CHK-TCM-SOC-SIZE", line)
+            elif kind in ("dst_err", "src_err"):
+                bit = EC_DST_ADDR if kind == "dst_err" else EC_SRC_ADDR
+                line = (
+                    f"contract=theory_of_operation.md:298-303,dma.hjson:678-686 {desc} "
+                    f"error={st.error} done={st.done} addr_error_bit={int(bool(ecode & bit))} "
+                    f"bit_mask=0x{bit:x}"
+                )
+                if not st.error or not ecode & bit:
+                    self._fail("CHK-TCM-SOC-RANGE", line)
+                self._pass("CHK-TCM-SOC-RANGE", line)
+            elif kind == "zf_hi":
+                line = (
+                    f"contract=hw/sys/sep/doc/dma.adoc:102-107,theory_of_operation.md:312-314 "
+                    f"{desc} error={st.error} done={st.done} "
+                    f"dst_addr_error={int(bool(ecode & EC_DST_ADDR))}"
+                )
+                if not st.error or not ecode & EC_DST_ADDR:
+                    self._fail("CHK-TCM-ZF-SYS-HI", line)
+                self._pass("CHK-TCM-ZF-SYS-HI", line)
+            else:
+                pa = r["pre_abort"]
+                line = f"trial={name} before ABORT {pa.fmt()}"
+                if not pa.busy or pa.done or pa.aborted:
+                    self._missing("CHK-TCM-SOC-TIED", line)
+                self.logger.info("CTRL-TCM-SOC-BUSY: %s", line)
+                ab = r["aborted"]
+                line = (
+                    f"contract=hw/sys/sep/doc/dma.adoc:74,dma.hjson:527-528 {desc} "
+                    f"done_reads={r['done_reads']}/{r['window']} "
+                    f"aborted={'none' if ab is None else ab.aborted}"
+                )
+                if r["done_reads"] or ab is None:
+                    self._fail("CHK-TCM-SOC-TIED", line)
+                self._pass("CHK-TCM-SOC-TIED", line)
+                if kind in ("src_hi", "dst_hi"):
+                    bit = EC_SRC_ADDR if kind == "src_hi" else EC_DST_ADDR
+                    line = (
+                        f"contract=theory_of_operation.md:304-314 {desc} "
+                        f"addr_error_bit={int(bool(ecode & bit))} bit_mask=0x{bit:x}"
+                    )
+                    if ecode & bit:
+                        self._fail("CHK-TCM-SOC-SYS-HI", line)
+                    self._pass("CHK-TCM-SOC-SYS-HI", line)
+                if name == "soc_to_ot_in":
+                    twins[name] = ecode & EC_DST_ADDR
+                elif name == "ot_to_soc_in":
+                    twins[name] = ecode & EC_SRC_ADDR
+        line = " ".join(f"{n}_addr_error_bit={int(bool(v))}" for n, v in sorted(twins.items()))
+        if len(twins) != 2 or any(twins.values()):
+            self._missing("CHK-TCM-SOC-RANGE", line)
+        self.logger.info("CTRL-TCM-SOC-TWIN: %s", line)
+        line = "size_error on other starts: " + (",".join(size_other) or "none")
+        if size_other:
+            self._missing("CHK-TCM-SOC-SIZE", line)
+        self.logger.info("CTRL-TCM-SOC-SIZE: %s", line)
+
+        await self.dma.clean_state()
+        await self.dma.set_asid(ASID_OT, ASID_OT)
+        await self.dma.program_range(0x0, 0xFFFF_FFFF, valid=True)
+        await self._word_xfer()
+        await self._clear_bus_err()
+
+    async def _restart(self) -> None:
+        """OBS-TCM-RESTART: GO alone after TOTAL_DATA_SIZE is cut to the bytes moved."""
+        data = self.plan.restart_data
+        n = len(data)
+        await self.mem.fill(RESTART_SRC, data)
+        await self.mem.fill(RESTART_DST, [~w & M32 for w in data])
+        await self.dma.clean_state()
+        await self.dma.program_transfer(
+            src=RESTART_SRC, dst=RESTART_DST, total=n * WORD_BYTES, chunk=RESTART_CHUNK
+        )
+        bound = self.dma.done_bound(n * WORD_BYTES)
+        await self.dma.go()
+        st1 = await self.dma.poll_status(
+            lambda s: bool(s.chunk_done or s.done or s.error), bound, "restart first chunk"
+        )
+        first = await self.mem.read(RESTART_DST, RESTART_CHUNK // WORD_BYTES)
+        await self.dma.wr(_D.addr("TOTAL_DATA_SIZE"), RESTART_CHUNK)
+        total = await self.dma.rd(_D.addr("TOTAL_DATA_SIZE"))
+        st_pre = await self.dma.read_status()
+        await self.dma.go(initial=0)
+        st_post = await self.dma.read_status()
+        line = (
+            f"contract=dma.hjson:664 first_chunk_{st1.fmt()} first_words_ok="
+            f"{int(first == data[: len(first)])} total_after_cut={total} "
+            f"chunk_done_before_go={st_pre.chunk_done} busy_before_go={st_pre.busy} "
+            f"chunk_done_after_go={st_post.chunk_done}"
+        )
+        if (
+            not st1.chunk_done
+            or st1.done
+            or st1.error
+            or first != data[: len(first)]
+            or total != RESTART_CHUNK
+            or not st_pre.chunk_done
+            or st_pre.busy
+        ):
+            self._missing("CTRL-TCM-RESTART", line)
+        self.logger.info("CTRL-TCM-RESTART: %s", line)
+        st = st_post
+        for _ in range(bound):
+            if st.done or st.error or not st.busy:
+                break
+            st = await self.dma.read_status()
+        ended = int(st.done or st.error or not st.busy)
+        ecode = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
+        if not ended:
+            await self._abort_wait("CTRL-TCM-RESTART")
+        words = await self.mem.read(RESTART_DST, n)
+        src_lo = await self.dma.rd(_D.addr("SRC_ADDR_LO"))
+        dst_lo = await self.dma.rd(_D.addr("DST_ADDR_LO"))
+        self.logger.info(
+            "OBS-TCM-RESTART: ended=%d %s error_code=0x%x src_addr_lo=0x%08x dst_addr_lo=0x%08x "
+            "dst_words=%s src_words=%s",
+            ended,
+            st.fmt(),
+            ecode,
+            src_lo,
+            dst_lo,
+            ",".join(f"0x{w:08x}" for w in words),
+            ",".join(f"0x{w:08x}" for w in data),
+        )
+        await self.dma.clean_state()
+        await self._word_xfer()
+        await self._clear_bus_err()
+
     # ---- scenario ---------------------------------------------------------------------
     async def run_scenario(self) -> None:
         seed = self.random_seed()
@@ -1163,6 +1538,8 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self._t2t()
         await self._seam()
         await self._abort_recover()
+        await self._soc_legs()
+        await self._restart()
 
         self.sampler.stop()
         await self.tcm_tap.stop()

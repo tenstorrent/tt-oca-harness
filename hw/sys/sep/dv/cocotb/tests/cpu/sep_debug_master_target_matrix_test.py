@@ -265,6 +265,18 @@ Checks:
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
                   of each on PR-EXT is logged on OBS-DBGID-EXT: no
                   specification states it.
+  CHK-DBGID-EXT-RD: (entry S, initiator-mix leg) with the bench responder set to
+                  OKAY and a drawn reply word per read, a debug-master 64-bit
+                  read and then a bench LSU 64-bit read of one drawn word of the
+                  extension window each leave once on PR-EXT as one AR at the
+                  issued address and no AW
+                  (``hw/sys/sep/doc/fabric.adoc:168-171``), and each returns its
+                  reply word: in ``sbdata`` with ``sberror`` 0, and in the LSU R
+                  beat with RRESP OKAY, the responder code
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
+                  The port ARLEN and ARSIZE are logged, not graded.
+                  CTRL-DBGID-EXT-RD-ORDER: PR-EXT shows the debug-master AR and
+                  then the LSU AR, and their ARIDs differ in bit 4.
   CHK-DBGID-POOL-WR: (entry S, initiator-mix leg) with one inbound filter
                   entry admitting the 8 bytes of the entropy-pool ``STATUS``
                   (read and write allowed, ``allow_ns`` 0, AxPROT 0), 64-bit
@@ -646,6 +658,9 @@ WORD32 = 0xFFFF_FFFF
 # initiator-mix leg; the leg disables it again.
 IN_ENTRY_POOL = 0
 _DBGID_DRAW_SALT = 0x4442_4944
+# Separates the extension-port read pair of the initiator-mix leg from the
+# other streams of the same seed.
+_DBGID_EXT_RD_SALT = 0x4445_5852
 # The ABR register of the ABR leg: global_intr_en_r, fields error_en and notif_en,
 # sw = rw, reset 0
 # (vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:476-485).
@@ -2023,7 +2038,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         return seq.resp_code, int(seq.rdata) & ((1 << (8 * length)) - 1)
 
     async def _initiator_mix_leg(self) -> None:
-        """CHK-DBGID-SHIM, CHK-DBGID-EXT, CHK-DBGID-POOL-WR and CHK-DBGID-POOL-RD.
+        """CHK-DBGID-SHIM, CHK-DBGID-EXT, CHK-DBGID-EXT-RD, CHK-DBGID-POOL-WR and
+        CHK-DBGID-POOL-RD.
 
         Each target takes a debug-master access and then an access of another
         initiator, so the target sees requests of two initiators in turn.
@@ -2031,6 +2047,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         rng = SepSeededRng(self.random_seed() ^ _DBGID_DRAW_SALT)
         await self._mix_shim(rng)
         await self._mix_ext(rng)
+        await self._mix_ext_read()
         await self._mix_pool(rng)
 
     async def _mix_shim(self, rng: SepSeededRng) -> None:
@@ -2123,6 +2140,64 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             "OBS-DBGID-EXT: port awid dbg=%s lsu=%s (no specification value)",
             _h(ids["dbg"], 2),
             _h(ids["lsu"], 2),
+        )
+        await self._inst_close(0)
+        await ext.stop()
+
+    async def _mix_ext_read(self) -> None:
+        """An extension-port word: debug-master read, then bench LSU read, responder OKAY.
+
+        The pair has its own stream, so the draws of the later mix legs keep their
+        seed mapping. Each read gets its own reply word.
+        """
+        clk = cocotb.top.clk_i
+        rng = SepSeededRng(self.random_seed() ^ _DBGID_EXT_RD_SALT)
+        word = EXT_FIRST + 8 * rng.randrange((EXT_LAST - EXT_FIRST) // 8 + 1)
+        replies = {"dbg": rng.getrandbits(64), "lsu": rng.getrandbits(64)}
+        while replies["lsu"] == replies["dbg"]:
+            replies["lsu"] = rng.getrandbits(64)
+        self.logger.info(
+            "INFO-DRAW mix_ext_rd_word=0x%08x reply_dbg=0x%016x reply_lsu=0x%016x",
+            word,
+            replies["dbg"],
+            replies["lsu"],
+        )
+        ext = SepFabricTap("PR-EXT").start()
+        await self._inst_open()
+        order = []
+        for who in ("dbg", "lsu"):
+            self._ext_program(RESP_OKAY, replies[who])
+            m = ext.mark()
+            if who == "dbg":
+                rd, err = await self.dmi.sba_read(word, size=8)
+                ok_rsp = err == 0
+                rsp_txt = f"sberror={err}"
+            else:
+                resp, rd = await self._acc(SepAxiOp.READ, word)
+                ok_rsp = resp == RESP_OKAY
+                rsp_txt = f"rresp={resp} expect_rresp={RESP_OKAY}"
+            await ClockCycles(clk, SETTLE)
+            p_ar = self._beats(ext, m, "ar")
+            p_aw = self._beats(ext, m, "aw")
+            order.append(p_ar[0].id if len(p_ar) == 1 else None)
+            self._grade(
+                "CHK-DBGID-EXT-RD",
+                ok_rsp
+                and len(p_ar) == 1
+                and not p_aw
+                and p_ar[0].addr == word
+                and rd == replies[who],
+                f"dir={who} addr=0x{word:08x} port_ar={len(p_ar)} port_aw={len(p_aw)} "
+                f"port_addr={_h(p_ar[0].addr if p_ar else None, 8)} "
+                f"port_arlen={_h(p_ar[0].len if p_ar else None, 1)} "
+                f"port_arsize={_h(p_ar[0].size if p_ar else None, 1)} "
+                f"rdata={_h(rd)} reply={_h(replies[who])} {rsp_txt}",
+            )
+        self._ctrl(
+            "DBGID-EXT-RD-ORDER",
+            None not in order and (order[0] ^ order[1]) & 0x10 != 0,
+            f"port arid dbg={_h(order[0], 2)} then lsu={_h(order[1], 2)}: one AR each, "
+            "the debug-master read first, arid bit 4 differs",
         )
         await self._inst_close(0)
         await ext.stop()
@@ -3339,6 +3414,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DBG-EXT",
                 "CHK-DBGID-SHIM",
                 "CHK-DBGID-EXT",
+                "CHK-DBGID-EXT-RD",
                 "CHK-DBGID-POOL-WR",
                 "CHK-DBGID-POOL-RD",
                 "CHK-DBG-ABR-WR",

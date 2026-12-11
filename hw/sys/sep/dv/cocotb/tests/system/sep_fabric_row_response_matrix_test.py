@@ -357,6 +357,39 @@ the LSU-read value. OBS-ROW-WDT-EXCL-RESP logs its response code: the SEP
 documents do not state whether the watchdog supports exclusive access, and the
 code differs with and without an exclusive monitor (IHI 0022 A7.2.5).
 
+Extension-lock, WRAP and READY-hold leg (last, window closed, the target-leg
+entries still enabled; its draws come from their own stream):
+
+CTRL-ROW-EXT-LOCK: an SI exclusive read and write (AxLOCK 1), then a normal read
+and write (AxLOCK 0), to the extension port window: the SI handshake of each
+carried the issued address, AxID and AxLOCK, and each leaves on PR-EXT once at
+the issued address. PR-EXT carries no AxLOCK, so the lock bit is seen on the SI
+pins only. OBS-ROW-EXT-LOCK-RESP logs the initiator and port codes of each
+access: the codes are adopter-defined.
+
+OBS-ROW-SHIM-WRAP: an SI 2-beat WRAP write at the eFuse shim word, each beat the
+LSU-read value of the word; the response code and the LSU read of the word after
+it are logged: no text states the response of a burst write to the shim.
+CTRL-ROW-SHIM-WRAP: the SI AW handshake carried the shim word, AxLEN 1 and
+AxBURST WRAP.
+
+CHK-ROW-SHIM-HOLD: four SI writes of four distinct drawn words to the eFuse shim
+word with one AxID, issued together while BREADY is held, each answer OKAY; four
+SI reads of the word issued together while RREADY is held each answer OKAY with
+the fourth word, and the LSU reads it (writes with one AxID complete in issue
+order, IHI 0022 A6) (``EFUSE_BANK_INIT_TIME`` is one 32-bit RW field,
+``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``;
+``hw/sys/sep/doc/memory_map.adoc:160-165``). An SI write of the value before
+then answers OKAY and the LSU reads it back.
+CHK-ROW-EXT-HOLD: four SI writes and then four SI reads of the extension port
+word, each batch issued together with one AxID while BREADY or RREADY is held,
+each leave on PR-EXT once at the issued address, and the initiator receives
+the codes the port returns (``hw/sys/sep/doc/fabric.adoc:168-171``). The codes are adopter-defined and
+logged (OBS-ROW-EXT-HOLD-RESP).
+CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
+accesses of each batch were outstanding together and a response waited on
+READY. INFO-ROW-HOLD logs the outstanding depth and the READY wait cycles.
+
 Not graded: the Forwarded and adopter-defined rows; the response of a burst to
 a register region (the specification states none), except a burst to the crypto
 region or across the SPI host extent end; any AxSIZE 3 access except the pool
@@ -669,6 +702,10 @@ SRAM_WRAP_BURSTS = 4
 SRAM_WRAP_SPAN = 32
 # Separates the target-leg stream from the other streams of the same seed.
 _TGT_SALT = 0x5447_4154
+# Separates the exclusive-pair, WRAP and READY-hold leg from every other stream.
+_EXT_ATTR_SALT = 0x4541_5452
+# Default SI request attributes of that leg; AxLOCK is set per access.
+_PLAIN_ATTRS = {"prot": SI_PROT, "user": 0, "cache": 0, "qos": 0, "region": 0}
 
 
 def _load_checksum_golden(writes: list[tuple[int, int, int]], order: str) -> int:
@@ -821,6 +858,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-SRAM-WRAP",
         "CHK-ROW-WDT-PIPE",
         "CHK-ROW-WDT-EXCL",
+        "CHK-ROW-SHIM-HOLD",
+        "CHK-ROW-EXT-HOLD",
     )
 
     # ------------------------------------------------------------------ access
@@ -4032,7 +4071,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             ("W", AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD)),
             ("R", AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD)),
         ):
-            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0}
+            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
             watch = cocotb.start_soon(_watch_si_depth(obs))
             drv.set_timing(profile)
             try:
@@ -4098,6 +4137,228 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         else:
             self._fail("CHK-ROW-WDT-EXCL", line)
 
+    async def _pipe_batch(
+        self, profile: AxiTimingProfile, coro_of, n: int
+    ) -> tuple[list, dict[str, int]]:
+        """``n`` accesses ``coro_of(k)`` of the m_axi VIP master issued together
+        under ``profile``; returns the results and the SI depth and wait counts."""
+        drv = self.env.ext_axi_agent.driver.axi.driver
+        obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
+        watch = cocotb.start_soon(_watch_si_depth(obs))
+        drv.set_timing(profile)
+        try:
+            tasks = [cocotb.start_soon(coro_of(k)) for k in range(n)]
+            res = [await t for t in tasks]
+        finally:
+            drv.set_timing(AxiTimingProfile())
+            watch.kill()
+        return res, obs
+
+    async def _hold_batches(self, key: str, addr: int, wdata: list[int], rng: SepSeededRng):
+        """WDT_PIPE_DEPTH writes of ``wdata[k]`` under a BREADY hold, then as many
+        reads under an RREADY hold, one AxID; CTRL-ROW-<key>-HOLD on the SI pins."""
+        master = self.env.ext_axi_agent.driver.axi
+        common = {
+            "size": 2,
+            "id": rng.randrange(1, 64),
+            "prot": SI_PROT,
+            "check_response": False,
+            "timeout_ns": self.cfg.axi_timeout_ns,
+        }
+        wres, wobs = await self._pipe_batch(
+            AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD),
+            lambda k: master.write_bytes_result(addr, wdata[k].to_bytes(4, "little"), **common),
+            WDT_PIPE_DEPTH,
+        )
+        rres, robs = await self._pipe_batch(
+            AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD),
+            lambda _k: master.read_bytes_result(addr, 4, **common),
+            WDT_PIPE_DEPTH,
+        )
+        line = (
+            f"target={key} addr=0x{addr:08x} axid={common['id']} "
+            f"writes_outstanding={wobs['wr_max']} reads_outstanding={robs['rd_max']} "
+            f"b_wait={wobs['b_wait']} r_wait={robs['r_wait']} hold={WDT_PIPE_HOLD}"
+        )
+        self.logger.info("INFO-ROW-HOLD LOG: %s", line)
+        ctrl = self._ctrl(
+            f"ROW-{key.upper()}-HOLD",
+            wobs["wr_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            and robs["rd_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            and wobs["b_wait"] > 0
+            and robs["r_wait"] > 0,
+            f"{line} min={WDT_PIPE_MIN_OUTSTANDING}",
+        )
+        rdata = [int.from_bytes(x.data_bytes, "little") if x.data_bytes else x.data for x in rres]
+        return wres, rres, rdata, ctrl
+
+    async def _excl_ext(self, rng: SepSeededRng) -> None:
+        """CTRL-ROW-EXT-LOCK and OBS-ROW-EXT-LOCK-RESP: exclusive and normal reads and
+        writes to the extension port."""
+        taps = start_taps("PR-EXT", "PR-EXT-RSP")
+        req, rsp = taps["PR-EXT"], taps["PR-EXT-RSP"]
+        aid = rng.randrange(1, 64)
+        codes = []
+        try:
+            for op, lock in (
+                (SepAxiOp.READ, 1),
+                (SepAxiOp.WRITE, 1),
+                (SepAxiOp.READ, 0),
+                (SepAxiOp.WRITE, 0),
+            ):
+                rd = op is SepAxiOp.READ
+                d = "R" if rd else "W"
+                drawn = {**_PLAIN_ATTRS, "lock": lock}
+                m_req, m_rsp = req.mark(), rsp.mark()
+                s, seen = await self._si_attrs(
+                    op, EXT_PORT_ADDR, drawn, wdata=rng.getrandbits(32), axi_id=aid, rng=rng
+                )
+                ax = req.since(m_req, "ar" if rd else "aw")
+                port = [b.resp for b in rsp.since(m_rsp, "r" if rd else "b")]
+                want = {"addr": EXT_PORT_ADDR, "id": aid, "lock": lock}
+                self._ctrl(
+                    "ROW-EXT-LOCK",
+                    seen is not None
+                    and all(seen.get(k) == v for k, v in want.items())
+                    and len(ax) == 1
+                    and ax[0].addr == EXT_PORT_ADDR,
+                    f"dir={d} lock={lock} si=[{_attr_txt(seen)}] want=[{_attr_txt(want)}] "
+                    f"port_req={[b.fmt() for b in ax]} expect=one at 0x{EXT_PORT_ADDR:08x}",
+                )
+                codes.append(
+                    f"{d}/lock{lock}:resp={_RN.get(s.resp_code, s.resp_code)},"
+                    f"port={','.join(_RN.get(b, 'X') for b in port)}"
+                )
+        finally:
+            await stop_taps(taps)
+        self.logger.info(
+            "OBS-ROW-EXT-LOCK-RESP LOG: addr=0x%08x axid=%d %s (adopter-defined)",
+            EXT_PORT_ADDR,
+            aid,
+            " ".join(codes),
+        )
+
+    async def _shim_wrap(self, rng: SepSeededRng) -> None:
+        """OBS-ROW-SHIM-WRAP: a 2-beat WRAP write at the shim word, CTRL-ROW-SHIM-WRAP."""
+        _r, before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        before &= 0xFFFF_FFFF
+        hs = cocotb.start_soon(_capture_si("aw", ("addr", "len", "size", "burst")))
+        s = await self._si(
+            SepAxiOp.WRITE,
+            SHIM_WORD,
+            size=2,
+            wdata=(before << 32) | before,
+            length=8,
+            burst=AXI_WRAP,
+            rng=rng,
+        )
+        seen = take_handshake(hs)
+        _r, after = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        self._ctrl(
+            "ROW-SHIM-WRAP",
+            seen is not None
+            and seen["addr"] == SHIM_WORD
+            and seen["len"] == 1
+            and seen["size"] == 2
+            and seen["burst"] == AXI_WRAP,
+            f"seen=[{_attr_txt(seen)}] expect=addr 0x{SHIM_WORD:08x} len 1 size 2 burst WRAP",
+        )
+        self.logger.info(
+            "OBS-ROW-SHIM-WRAP LOG: addr=0x%08x beats=2 wdata=0x%08x,0x%08x bresp=%s "
+            "lsu_before=0x%08x lsu_after=0x%08x (no specification value)",
+            SHIM_WORD,
+            before,
+            before,
+            _RN.get(s.resp_code, s.resp_code),
+            before,
+            after & 0xFFFF_FFFF,
+        )
+
+    async def _hold_shim(self, rng: SepSeededRng) -> None:
+        """CHK-ROW-SHIM-HOLD: shim writes and reads under BREADY and RREADY holds."""
+        mask = rr.reg_by_word()[SHIM_WORD].word_mask(SHIM_WORD)
+        _r, before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        before &= mask
+        values: list[int] = []
+        while len(values) < WDT_PIPE_DEPTH:
+            v = rng.getrandbits(32) & mask
+            if v != before and v not in values:
+                values.append(v)
+        value = values[-1]
+        wres, rres, rdata, ctrl = await self._hold_batches("shim", SHIM_WORD, values, rng)
+        _r, lsu = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        s = await self._si(SepAxiOp.WRITE, SHIM_WORD, wdata=before, rng=rng)
+        _r, back = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        got = [v & mask for v in rdata]
+        ok = (
+            all(x.resp == OKAY for x in wres)
+            and all(x.resp == OKAY for x in rres)
+            and got == [value] * WDT_PIPE_DEPTH
+            and lsu & mask == value
+            and s.resp_code == OKAY
+            and back & mask == before
+        )
+        line = (
+            f"addr=0x{SHIM_WORD:08x} before=0x{before:08x} "
+            f"wdata={[hex(v) for v in values]} expect_last=0x{value:08x} "
+            f"write_resp={[_RN.get(x.resp) for x in wres]} "
+            f"read_resp={[_RN.get(x.resp) for x in rres]} rdata={[hex(v) for v in got]} "
+            f"lsu_read=0x{lsu & mask:08x} restore_resp={_RN.get(s.resp_code)} "
+            f"lsu_restored=0x{back & mask:08x} mask=0x{mask:08x}"
+        )
+        if ok and ctrl:
+            self.logger.info("CHK-ROW-SHIM-HOLD PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-SHIM-HOLD", line)
+
+    async def _hold_ext(self, rng: SepSeededRng) -> None:
+        """CHK-ROW-EXT-HOLD: extension port writes and reads under READY holds."""
+        taps = start_taps("PR-EXT", "PR-EXT-RSP")
+        req, rsp = taps["PR-EXT"], taps["PR-EXT-RSP"]
+        m_req, m_rsp = req.mark(), rsp.mark()
+        try:
+            wres, rres, _rd, ctrl = await self._hold_batches(
+                "ext", EXT_PORT_ADDR, [rng.getrandbits(32) for _ in range(WDT_PIPE_DEPTH)], rng
+            )
+            await ClockCycles(cocotb.top.clk_i, 2)
+            aws = req.since(m_req, "aw")
+            ars = req.since(m_req, "ar")
+            b_port = [b.resp for b in rsp.since(m_rsp, "b")]
+            r_port = [b.resp for b in rsp.since(m_rsp, "r")]
+        finally:
+            await stop_taps(taps)
+        b_init = [x.resp for x in wres]
+        r_init = [x.resp for x in rres]
+        self.logger.info(
+            "OBS-ROW-EXT-HOLD-RESP LOG: bresp=%s rresp=%s",
+            ",".join(_RN.get(b, "X") for b in b_init),
+            ",".join(_RN.get(b, "X") for b in r_init),
+        )
+        ok = (
+            len(aws) == WDT_PIPE_DEPTH
+            and len(ars) == WDT_PIPE_DEPTH
+            and all(b.addr == EXT_PORT_ADDR for b in aws + ars)
+            and sorted(b_port) == sorted(b_init)
+            and sorted(r_port) == sorted(r_init)
+        )
+        line = (
+            f"addr=0x{EXT_PORT_ADDR:08x} port_aw={len(aws)} port_ar={len(ars)} "
+            f"expect={WDT_PIPE_DEPTH} each port_b={b_port} init_b={b_init} "
+            f"port_r={r_port} init_r={r_init}"
+        )
+        if ok and ctrl:
+            self.logger.info("CHK-ROW-EXT-HOLD PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-EXT-HOLD", line)
+
+    async def _ext_attr_leg(self) -> None:
+        """Extension-lock accesses, the shim WRAP write and the READY-hold batches."""
+        rng = SepSeededRng(self.random_seed() ^ _EXT_ATTR_SALT)
+        await self._excl_ext(rng)
+        await self._shim_wrap(rng)
+        await self._hold_shim(rng)
+        await self._hold_ext(rng)
+
     async def _target_legs(self) -> None:
         """Window closed: SI accesses with drawn attributes and bursts to the
         targets the SI reaches, LSU tag IDs, and concurrent SRAM WRAP bursts. The
@@ -4131,8 +4392,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 ("pool", POOL_BASE),
             ):
                 await self._tgt_bursts(key, page + UNBACKED_OFF, vecs)
-            # Burst writes from the shim word would land beats on SHIM offsets no
-            # text defines, so the shim takes read bursts only.
+            # The shim takes read bursts here. Its one burst write is the OBS WRAP
+            # write of _shim_wrap, which rewrites the current word value: the
+            # offset of beat 2 is not defined by efuse_shim_ctrl.rdl, so nothing
+            # is graded on it.
             await self._tgt_bursts("shim", SHIM_WORD, vecs, write=False)
             for key, reg in regs:
                 await self._tgt_reg(key, reg, vecs)
@@ -4143,6 +4406,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             await self._lsu_id_leg()
             await self._sram_wrap_leg()
             await self._wdt_pipe_leg()
+            await self._ext_attr_leg()
         finally:
             self.cfg.axi_timeout_ns = saved
             await self._tgt_entries(False)

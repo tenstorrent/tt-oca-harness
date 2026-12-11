@@ -272,6 +272,9 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         SLVERR. The AP and STEE blocks are driven from m_axi through inbound
         filter entry 0, which is disabled again afterwards; their REGION_ATTRS
         low words then return to the RDL reset, which GUARD-ONEBEAT reads later.
+        Opening and closing the m_axi window clears every inbound FILTER_CONFIG
+        lo word, so the leg writes back the words the bank walk left there:
+        CHK-LOCK-ALL needs a non-reset word in every entry.
         """
         conc = SepCsrConcRw(self, self.random_seed())
         lsu_blocks = fabric_lsu_blocks()
@@ -284,6 +287,8 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         )
         for blk in lsu_blocks:
             await conc.run_block(blk)
+        cfg_lo = [INFILT_BASE + k * FILTER_STRIDE + FILTER_CONFIG for k in range(INFILT_ENTRIES)]
+        held = [await self.fab.read32(addr) for addr in cfg_lo]
         lo, hi = ext_window(ext_blocks)
         await open_ext_window(self, lo, hi, write=True)
         try:
@@ -292,6 +297,13 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         finally:
             await SepInboundFilter(self).disable_all()
         await conc.restore(ext_blocks)
+        for k, (addr, word) in enumerate(zip(cfg_lo, held)):
+            await self.fab._wr(addr, word)
+            back = await self.fab.read32(addr)
+            assert back == word, (
+                f"CHK-CSR-CONC-RW FAIL: infilt[{k}] FILTER_CONFIG lo read 0x{back:08x} "
+                f"after writing back 0x{word:08x}"
+            )
         conc.summary(len(lsu_blocks) + len(ext_blocks))
 
     async def _rw_word(self, chk: str, label: str, addr: int, pattern: int, mask: int) -> str:
