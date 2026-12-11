@@ -26,9 +26,10 @@ S6: a SEP read outside the SMC window takes the crossbar. SEP traffic that is
     secure reads and writes, a system-bus write and read of that page each
     cross ``smu_axi_out`` once at the address given, and the read returns the
     written word from the bench responder.
-S7: every bit of the SEP aperture base moves both ways and the size holds.
-    SEP_GLOBAL_BASE_ADDR.addr is a read-write field of the width the generated
-    description gives, with no alignment rule, and SEP_REGION_SIZE.size is
+S7: every implemented bit of the SEP aperture base moves both ways, the bits
+    below 4 KiB hold at zero and the size holds. SEP_GLOBAL_BASE_ADDR is a
+    56-bit base and a multiple of 4 KiB: bits [11:0] read as zero and ignore
+    writes, and the bits above them are read-write. SEP_REGION_SIZE.size is
     read-only at 16 MiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``).
     The walk moves the base through the 0xAA.. pattern with the bits below the
     size clear, the 0x55.. pattern with those bits set, the last 16 MiB of the
@@ -36,8 +37,9 @@ S7: every bit of the SEP aperture base moves both ways and the size holds.
     ``smc_global_base_o`` / ``smc_region_size_o`` (the crossbar decodes both
     rules at once), and at each base writes SEP_REGION_SIZE with 1 and with its
     all-ones value. Each step is checked on the ports and by a 64-bit
-    system-bus readback: the base is the one written and the size is the RDL
-    reset value after either write. The walk ends at the RDL reset values.
+    system-bus readback: the base is the one written with bits [11:0] clear and
+    the size is the RDL reset value after either write. The walk ends at the RDL
+    reset values.
 S8: a cold reset undoes the demotion. Firmware can only set a demote bit (the
     field is write-one-to-set, ``sep_lifecycle_ctrl`` DEMOTE_1/DEMOTE_2), and
     SEP cold reset clears all four demote registers
@@ -95,8 +97,13 @@ SEP_GLOBAL_BASE_RESET = c_header_u32(
 SEP_REGION_SIZE_RESET = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset")
 SEP_REGION_SIZE_ADDR = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_CPU_CTRL_SEP_REGION_SIZE_BASE_ADDR")
 SEP_BASE_ONES = (
-    1 << c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bw")
+    1
+    << (
+        c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bp")
+        + c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bw")
+    )
 ) - 1
+SEP_BASE_BM = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bm")
 SEP_SIZE_ONES = (1 << c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bw")) - 1
 DEMOTE_1_ADDR = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_LIFECYCLE_CTRL_DEMOTE_1_BASE_ADDR")
 DEMOTE_2_ADDR = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_LIFECYCLE_CTRL_DEMOTE_2_BASE_ADDR")
@@ -362,16 +369,17 @@ class smu_dtp_sep_dm_sba_test_seq(smu_dtp_sep_dm_dmi_test_seq):
                     "or meets the SMC window"
                 )
             await self._sba_write64(jtag, SEP_GLOBAL_BASE_ADDR, base)
+            held = base & SEP_BASE_BM
             for offered in (1, SEP_SIZE_ONES):
                 await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, offered)
-                port_base = await self._port_settles("sep_global_base_o", base)
+                port_base = await self._port_settles("sep_global_base_o", held)
                 rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
                 rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
                 # Sampled after the two system-bus reads, long after a write that took
                 # would have reached the port.
                 port_size = sample(self.dut.sep_region_size_o, "sep_region_size_o")
                 observed.append((port_base, port_size, rb_base, rb_size))
-                want.append((base, fixed, base, fixed))
+                want.append((held, fixed, held, fixed))
         self._log(
             "CHK-SEP-SBA-APERTURE-WALK " + " ".join(f"(0x{b:x},0x{z:x})" for b, z, _, _ in observed)
         )

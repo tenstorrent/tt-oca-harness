@@ -9203,11 +9203,11 @@ localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_ICCM_EN_SHIFT           
 localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_SPI_EN_MASK                                               = 32'h80000000;
 localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_SPI_EN_SHIFT                                              = 31;
 
-localparam longint unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_MASK                                           = 64'hFFFFFFFFFFFFFF;
-localparam     int unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_SHIFT                                          = 0;
+localparam longint unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_MASK                                           = 64'hFFFFFFFFFFF000;
+localparam     int unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_SHIFT                                          = 12;
 
-localparam longint unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK                                            = 64'hFFFFFFFFFFFFFF;
-localparam     int unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_SHIFT                                           = 0;
+localparam longint unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK                                            = 64'hFFFFFFFFFFF000;
+localparam     int unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_SHIFT                                           = 12;
 
 localparam longint unsigned SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_MASK                                                = 64'hFFFFFFFF;
 localparam     int unsigned SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_SHIFT                                               = 0;
@@ -12410,13 +12410,15 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [55:0]   addr ;
+    logic [43:0]   addr ;
+    logic [11:0]   rsvd_0 ;
 } sep_cpu_ctrl_sep_global_base_addr_reg_t;
 
 
 
 typedef struct packed {
-    logic [55:0]   addr ;
+    logic [43:0]   addr ;
+    logic [11:0]   rsvd_0 ;
 } sep_cpu_ctrl_sep_local_base_addr_reg_t;
 
 

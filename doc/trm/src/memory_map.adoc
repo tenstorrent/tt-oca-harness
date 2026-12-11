@@ -50,7 +50,8 @@ At reset, `SEP_GLOBAL_BASE_ADDR` is `0x0000_0000` and the SMC's
 `[0x4000_0000, 0x4100_0000)` for SMC.
 
 The global base addresses are software-programmed, and
-the apertures must not overlap. The hardware does not derive them from a chiplet ID. The
+the apertures must not overlap. `SEP_GLOBAL_BASE_ADDR` is a multiple of 4 KiB,
+so `sep_global_base_o[11:0]` is always zero. The hardware does not derive them from a chiplet ID. The
 Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#sep-smc-address-remapping[aperture programming sequence]

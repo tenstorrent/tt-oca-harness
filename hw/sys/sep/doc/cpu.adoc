@@ -59,7 +59,9 @@ interrupt and the other halt and run requests itself.
 Firmware can move the alias window by writing `SEP_LOCAL_BASE_ADDR`; keeping
 its reset value, `0xD000_0000`, is recommended. The legal values are
 `0xD000_0000` to `0xFFFF_FFFF`; a value outside that range makes the window
-overlap a fixed SEP region and is not supported. The remaps use bits [31:0] of
+overlap a fixed SEP region and is not supported. `SEP_LOCAL_BASE_ADDR` is a
+multiple of 4 KiB, the same rule as `SEP_GLOBAL_BASE_ADDR`; bits [11:0] read as
+zero and a written value is rounded down. The remaps use bits [31:0] of
 the register and ignore bits [55:32]. The window starts at
 `SEP_LOCAL_BASE_ADDR` and ends at `0xFFFF_FFFF`; it does not wrap to
 `0x0000_0000`. A base above `0xD000_0000` therefore shortens the window, and

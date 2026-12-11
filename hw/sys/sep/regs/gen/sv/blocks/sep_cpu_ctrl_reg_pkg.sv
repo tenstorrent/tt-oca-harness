@@ -209,7 +209,7 @@ package sep_cpu_ctrl_reg_pkg;
     } sep_cpu_ctrl__TIMEOUT_MODE__out_t;
 
     typedef struct {
-        logic [55:0] value;
+        logic [43:0] value;
     } sep_cpu_ctrl__SEP_GLOBAL_BASE_ADDR__addr__out_t;
 
     typedef struct {
@@ -217,7 +217,7 @@ package sep_cpu_ctrl_reg_pkg;
     } sep_cpu_ctrl__SEP_GLOBAL_BASE_ADDR__out_t;
 
     typedef struct {
-        logic [55:0] value;
+        logic [43:0] value;
     } sep_cpu_ctrl__SEP_LOCAL_BASE_ADDR__addr__out_t;
 
     typedef struct {

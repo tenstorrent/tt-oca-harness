@@ -2763,12 +2763,12 @@ the test does.
 |`sep_abr_command_matrix_rand_test` takes the encodings from `integration/rdl/sep/abr_reg.rdl`. No test logs it.
 |<<sep-vplan-phase3-fabric-remap,Fabric and remap>>
 |Aperture register legal values
-|What are the legal values of `SEP_GLOBAL_BASE_ADDR`? `sep_cpu_ctrl.rdl` makes `SEP_REGION_SIZE` read-only at 16 MiB and recommends a 16 MiB-aligned base, and states no rule for an unaligned base. The legal values of the SMU aperture registers are also unstated. `sep_fabric_inbound_rebase_test` uses 16 MiB-aligned bases only, and no leaf writes the SMU aperture registers.
-|No test logs it.
+|`SEP_GLOBAL_BASE_ADDR` is 4 KiB, enforced by the register: bits [11:0] read as zero and ignore writes, and `SEP_REGION_SIZE` is read-only at 16 MiB with a 16 MiB-aligned base recommended (`sep_cpu_ctrl.rdl`). Open: what are the legal values of the SMU aperture registers?
+|`sep_fabric_inbound_rebase_test` writes a base with bits [11:0] set and grades the rounded read-back and `sep_global_base_addr_o` (CHK-REBASE-BASE-LOW), then the byte lane of a 1-byte inbound read at the rounded base (CHK-REBASE-LANE). No leaf writes the SMU aperture registers.
 |<<sep-vplan-phase3-fabric-remap,Fabric and remap>>
 |`SEP_LOCAL_BASE_ADDR` alignment
-|Must `SEP_LOCAL_BASE_ADDR` be aligned? `hw/sys/sep/doc/cpu.adoc:59-66` states the legal range `0xD000_0000` to `0xFFFF_FFFF` and that the window ends at `0xFFFF_FFFF`, and states no alignment.
-|`sep_cpu_lsu_alias_window_twin_test` (CHK-TWIN-MOVED, CHK-TWIN-MOVED-BUSERR) draws the base 16 MiB aligned in [`0xD100_0000`, `0xEF00_0000`] and `sep_debug_master_target_matrix_test_sba` (CHK-DBG-ALIAS-MOVE, CHK-ALIAS-OUTSIDE) 16 MiB aligned in [`0xD100_0000`, `0xFF00_0000`], both inside the stated range. No test draws an unaligned base.
+|No specification question: 4 KiB, enforced by the register, the same rule as `SEP_GLOBAL_BASE_ADDR`: bits [11:0] read as zero and ignore writes (`sep_cpu_ctrl.rdl`; `hw/sys/sep/doc/cpu.adoc`). The legal range is `0xD000_0000` to `0xFFFF_FFFF`.
+|`sep_cpu_ifu_lsu_alias_remap_matrix_test` writes the base with bits [11:0] set and grades the read-back at the aligned base (CHK-CSR), then the alias accesses under it (CHK-LSU-WR, CHK-LSU-RD, CHK-BASE-LIVE, CHK-IFU). `sep_cpu_lsu_alias_window_twin_test` (CHK-TWIN-MOVED, CHK-TWIN-MOVED-BUSERR) draws the base 16 MiB aligned in [`0xD100_0000`, `0xEF00_0000`] and `sep_debug_master_target_matrix_test_sba` (CHK-DBG-ALIAS-MOVE, CHK-ALIAS-OUTSIDE) 16 MiB aligned in [`0xD100_0000`, `0xFF00_0000`], both inside the stated range.
 |<<sep-vplan-phase3-fabric-remap,Fabric and remap>>
 |Beat shape of a blocked burst
 |For a blocked burst, how many beats does the error subordinate return, where is RLAST, and does it echo the ID?

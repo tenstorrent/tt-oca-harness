@@ -14,6 +14,7 @@
 // Checks (main() returns the error count; startup/crt0.s emits the PASS/FAIL
 // magic):
 //   CHK-CSR       The window base CSR takes a non-reset value, then is restored.
+//                 Both writes set bits [11:0], which read back as zero.
 //   CHK-LSU-WR    An LSU write through the alias lands at the SRAM target.
 //   CHK-LSU-RD    An LSU read through the alias returns the SRAM target.
 //   CHK-BASE-LIVE With a non-reset base programmed, a write through that window
@@ -42,6 +43,9 @@
 #define WINDOW_BASE SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR_reset
 // Distinct probe value, used only to prove the base CSR is writable at all.
 #define ALT_WINDOW_BASE 0xE0000000u
+// Set in every base write: the base is a multiple of 4 KiB, so these bits read
+// as zero and the window stays at the aligned base.
+#define BASE_WRITE_LOW_BITS 0xFFFu
 #define TARGET_BASE SEP_TOP_SEP_SRAM_BASE_ADDR
 #define ADJUST (WINDOW_BASE - TARGET_BASE)
 #define ADJUST_ALT (ALT_WINDOW_BASE - TARGET_BASE)
@@ -235,9 +239,9 @@ int main(void) {
     // the operating base for the alias accesses below. The operating base is
     // the reset value, so writing only that would read back the same from a
     // read-only or disconnected CSR.
-    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE | BASE_WRITE_LOW_BITS);
     uint32_t alt_rb = rd32(SEP_LOCAL_BASE_ADDR_REG);
-    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE | BASE_WRITE_LOW_BITS);
     uint32_t base_rb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     if (alt_rb != ALT_WINDOW_BASE) {
         sep_mbx_puts("FAIL: alias CSR is not writable, alt readback=");
@@ -250,8 +254,9 @@ int main(void) {
         sep_mbx_putc('\n');
         errors++;
     } else {
-        sep_mbx_puts("CHK-CSR PASS: SEP_LOCAL_BASE writable (probed 0xe0000000), restored to "
-                     "0xd0000000 (fixed 768MiB window -> 0x10000000)\n");
+        sep_mbx_puts("CHK-CSR PASS: SEP_LOCAL_BASE writable (wrote 0xe0000fff, read 0xe0000000), "
+                     "restored (wrote 0xd0000fff, read 0xd0000000) (fixed 768MiB window -> "
+                     "0x10000000)\n");
     }
 
     // CHK-LSU-WR: write THROUGH the alias, read back at the physical target.
@@ -281,17 +286,17 @@ int main(void) {
     // CHK-BASE-LIVE: with the alternate base programmed, a write through that
     // window must land in SRAM. A remapper hardwired at the operating base would
     // send it elsewhere.
-    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE | BASE_WRITE_LOW_BITS);
     wr32(ALIAS_ALT(LSU_BASE_PHYS), MARK_BASE_LIVE);
     uint32_t base_seen = rd32(LSU_BASE_PHYS);
-    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE | BASE_WRITE_LOW_BITS);
     if (base_seen != MARK_BASE_LIVE) {
         sep_mbx_puts("FAIL: alias remapper ignored programmed base, phys got ");
         sep_mbx_puthex(base_seen);
         sep_mbx_putc('\n');
         errors++;
     } else {
-        sep_mbx_puts("CHK-BASE-LIVE PASS: write@0xe0000318 with base 0xe0000000 -> "
+        sep_mbx_puts("CHK-BASE-LIVE PASS: write@0xe0000318 with base written 0xe0000fff -> "
                      "phys 0x10000318 == marker (remapper consumes SEP_LOCAL_BASE)\n");
     }
 

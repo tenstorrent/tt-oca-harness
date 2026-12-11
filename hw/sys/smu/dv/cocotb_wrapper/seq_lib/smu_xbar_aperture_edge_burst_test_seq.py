@@ -22,19 +22,21 @@ this leaf offers to a size register is graded as ignored.
 Offset n of the SEP window reaches SEP-local 0x1000_0000 + n.
 
 A burst must not cross a 4 KiB boundary (IHI 0022 A3.4.1). Both SMC edges are
-16 MiB aligned, so no legal burst crosses them: the S9, S10 and S11 bursts end
-on the edge, their last beat being the last word below it. The SEP end at the
-unaligned S2 base is not 4 KiB aligned, and the S4 and S5 bursts cross it.
+16 MiB aligned, and SEP_GLOBAL_BASE_ADDR is a multiple of 4 KiB
+(``sep_cpu_ctrl.rdl``), so no legal burst crosses an SMC or a SEP edge: the
+S4, S9, S10 and S11 bursts end on the edge, their last beat being the last
+word below it, and the S5 bursts end at the SEP end.
 
 S1:  sensing, SMC inbound filter entry 0 over the whole space over JTAG2AXI,
      the SEP debug module active; every crossbar subordinate counter sampled.
-S2:  SEP base B=0x0400_0040 (end E=0x0500_0040); SEP_REGION_SIZE offered
+S2:  SEP base written 0x0400_F040, read back and decoded as B=0x0400_F000
+     (end E=0x0500_F000); SEP_REGION_SIZE offered
      0x1000_0840 and read back; a word written and read at B, a read at B-8,
      single write and read at E-8, single read and write at E, a read 8 bytes
      below the end the offered size would have given.
 S3:  SEP base 0x0400_1000: a write at the base over ext_in, then the SEP-local
      SRAM word at 0x1000_0000 over the system bus.
-S4:  S2 placement: INCR read and write of 8 beats from E-16.
+S4:  S2 placement: INCR read and write of 8 beats from E-64, ending on E.
 S5:  WRAP read ARLEN 15 from E-16; FIXED read and write ARLEN/AWLEN 3 at E-8.
 S6:  SEP base 0xFF_FFFF_FF00_0000 (end 2^56): INCR read and write of 8 beats
      from 0xFF_FFFF_FFFF_FFC0.
@@ -49,7 +51,7 @@ S9:  SEP base 0x3F00_0000 (SEP end = SMC base 0x4000_0000): singles at
      word again; then KEY, a CTRL write of WDOGCOREAWAKE and its read-back.
 S10: SEP base 0x4100_0000 (SMC end): reads at 0x40FF_FFF8 and 0x4100_0000, an
      8-beat INCR read from 0x40FF_FFC0.
-S11: SEP base 0x0400_0040: singles at 0x40FF_FFF8 and 0x4100_0000, 8-beat INCR
+S11: SEP base 0x0400_F000: singles at 0x40FF_FFF8 and 0x4100_0000, 8-beat INCR
      read and write from 0x40FF_FFC0; rst_cold_ni, then one ext_in read into
      each reset window.
 S12: every wait has a finite bound and fails the test on expiry with the last
@@ -57,9 +59,9 @@ S12: every wait has a finite bound and fails the test on expiry with the last
 
 The per-beat response codes of a burst whose later beats leave the window, the
 data words of a DECERR and the response the SEP gives at the last words of its
-window are OBS lines without a verdict; a 16 MiB-aligned SEP base is
-recommended, not required (``sep_cpu_ctrl.rdl``, SEP_REGION_SIZE), and the
-unaligned bases are logged. Aperture bases and probe addresses are stimulus;
+window are OBS lines without a verdict; the SEP base must be a multiple of
+4 KiB and a 16 MiB-aligned one is recommended, not required
+(``sep_cpu_ctrl.rdl``), and the bases not aligned to 16 MiB are logged. Aperture bases and probe addresses are stimulus;
 the sizes are the RDL reset values and register addresses come from the
 generated SEP and SMC headers. Every ext_in handshake is sampled on the pins each clk_smu_i cycle;
 the crossbar subordinate counters, the sep_in AR tap and the sep_in / smc_in
@@ -130,9 +132,10 @@ SEP_APERTURE_LOCAL_BASE = 0x1000_0000
 # Both sizes are read-only: the windows are 16 MiB wide wherever they are placed.
 SEP_SIZE = SEP_REGION_SIZE_RESET
 SMC_SIZE = SMC_REGION_SIZE_RESET
-# Aperture bases and probe addresses. SEP_B0 is not 128-byte aligned, so the 16-beat WRAP
-# container of S5 straddles the window end.
-SEP_B0 = 0x0400_0040
+# Aperture bases and probe addresses. SEP_B0 is 4 KiB aligned and not 16 MiB aligned; S2
+# writes it with bits [11:0] set, which read as zero.
+SEP_B0 = 0x0400_F000
+SEP_B0_WRITTEN = SEP_B0 | 0x40
 SEP_END0 = SEP_B0 + SEP_SIZE
 # The size S2 offers the read-only SEP_REGION_SIZE; were it taken, OFFERED_PROBE would decode
 # inside the aperture.
@@ -336,12 +339,14 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         low = await self._dmi_op(SBDATA0_ADDR, 0, DMI_OP_READ, f"{label}_d0")
         return (high << 32) | low
 
-    async def _place_sep(self, tag: str, base: int) -> dict:
+    async def _place_sep(self, tag: str, base: int, written: int | None = None) -> dict:
         """Move the SEP aperture with SEP_GLOBAL_BASE_ADDR, never overlapping the SMC window.
 
-        SEP_REGION_SIZE is read-only and is not written here. Returns the ports and the
+        ``written`` is the value written when it differs from ``base``, the value it reads
+        as. SEP_REGION_SIZE is read-only and is not written here. Returns the ports and the
         system-bus readback of both CSRs.
         """
+        written = base if written is None else written
         dut = self.dut
         cur = self._ports()
         smc = (cur["smc_base"], cur["smc_size"])
@@ -350,8 +355,8 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 f"{tag}: SEP window (0x{base:x}, 0x{SEP_SIZE:x}) overlaps the SMC window "
                 f"(0x{smc[0]:x}, 0x{smc[1]:x}) or leaves the space"
             )
-        if cur["sep_base"] != base:
-            await self._sba_write64(SEP_GLOBAL_BASE_ADDR, base, f"{tag}_sep_base")
+        if cur["sep_base"] != written:
+            await self._sba_write64(SEP_GLOBAL_BASE_ADDR, written, f"{tag}_sep_base")
         await self._until(
             f"{tag}_sep_base_port",
             lambda: _val(dut.sep_xbar_global_base_o) == base,
@@ -365,7 +370,10 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             "port": (_hx(ports["sep_base"]), _hx(ports["sep_size"])),
             "readback": (_hx(rb_base), _hx(rb_size)),
         }
-        self._info(f"{tag} SEP aperture base=0x{base:x} size=0x{SEP_SIZE:x} placed={placed}")
+        self._info(
+            f"{tag} SEP aperture written=0x{written:x} base=0x{base:x} size=0x{SEP_SIZE:x} "
+            f"placed={placed}"
+        )
         return placed
 
     async def _sep_size_refused(self, tag: str, value: int) -> dict:
@@ -587,13 +595,16 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         self.steps["S1"] = True
 
     async def _s2_sep_edges(self) -> None:
-        self._step("S2", "SEP base 0x0400_0040, size offered 0x1000_0840; singles at B, E-8 and E")
-        placed = await self._place_sep("S2", SEP_B0)
+        self._step(
+            "S2", "SEP base written 0x0400_F040, size offered 0x1000_0840; singles at B, E-8 and E"
+        )
+        placed = await self._place_sep("S2", SEP_B0, written=SEP_B0_WRITTEN)
         held = await self._sep_size_refused("S2", SEP_SIZE_OFFERED)
         self.log.info(
-            "OBS-SEP-NOALIGN-LEGAL: base=0x%x size=0x%x base_aligned_to_size=%s end=0x%x "
-            "end_4k_aligned=%s port=%s readback=%s (sep_cpu_ctrl.rdl recommends a 16 MiB-aligned "
-            "base and does not require one)",
+            "OBS-SEP-NOALIGN-LEGAL: written=0x%x base=0x%x size=0x%x base_aligned_to_size=%s "
+            "end=0x%x end_4k_aligned=%s port=%s readback=%s (sep_cpu_ctrl.rdl requires a 4 KiB-"
+            "aligned base and recommends a 16 MiB-aligned one)",
+            SEP_B0_WRITTEN,
             SEP_B0,
             SEP_SIZE,
             SEP_B0 % SEP_SIZE == 0,
@@ -697,7 +708,8 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "s3_write": (self._moved_want(**{SEP_AW: 1}), _hx(REBASE_PROBE)),
                 "s3_sram_local": _hx(REBASE_WORD),
             },
-            "at the unaligned base 0x0400_0040 SEP_REGION_SIZE and sep_xbar_region_size_o keep "
+            "0x0400_F040 written to SEP_GLOBAL_BASE_ADDR reads back and decodes as 0x0400_F000; "
+            "at that base SEP_REGION_SIZE and sep_xbar_region_size_o keep "
             "0x0100_0000 after 0x1000_0840 is offered, E-8 routes, E does not and the word 8 "
             "bytes below the offered end answers DECERR at no port; with base 0x0400_1000 the "
             "word written at the base is at SEP-local SRAM 0x1000_0000; OBS-SEP-NOALIGN-LEGAL "
@@ -707,11 +719,11 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         self.steps["S3"] = True
 
     async def _s4_sep_past_end(self) -> None:
-        self._step("S4", "S2 placement; INCR read and write of 8 beats from E-16")
+        self._step("S4", "S2 placement; INCR read and write of 8 beats from E-64")
         placed = await self._place_sep("S4", SEP_B0)
-        start = SEP_END0 - 16
+        start = SEP_END0 - 64
         rd = await self._txn("S4_incr_read", write=False, addr=start, beats=8, xid=0x40)
-        # A zero payload: the burst lands on SEP-local 0x10FF_FFF0, which is not SRAM.
+        # A zero payload: the burst lands on SEP-local 0x10FF_FFC0, which is not SRAM.
         wr = await self._txn(
             "S4_incr_write", write=True, addr=start, beats=8, xid=0x41, payload=bytes(64)
         )
@@ -754,7 +766,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "wr_shape": self._wr_want(7),
                 "bid": [_hx(0x41)],
             },
-            "INCR ARLEN/AWLEN 7 from E-16: one AR and one AW at sep_in with the first address, 8 R "
+            "INCR ARLEN/AWLEN 7 from E-64: one AR and one AW at sep_in with the first address, 8 R "
             "beats with RLAST on the last only and RID=ARID, 8 W beats and one B with BID=AWID, no "
             "other counter",
         )
@@ -780,12 +792,12 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             payload=bytes(32),
         )
         self.log.info(
-            "OBS-WRAP-FIXED-RESP: %s %s %s (WRAP container [0x%x, 0x%x) straddles E=0x%x)",
+            "OBS-WRAP-FIXED-RESP: %s %s %s (WRAP container [0x%x, 0x%x) ends at E=0x%x)",
             self._resp_line("wrap_read", wrap),
             self._resp_line("fixed_read", frd),
             self._resp_line("fixed_write", fwr),
-            SEP_END0 - 64,
-            SEP_END0 + 64,
+            SEP_END0 - 128,
+            SEP_END0,
             SEP_END0,
         )
         self._grade(
@@ -934,7 +946,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         self.steps["S7"] = True
 
     async def _s8_smc_phase(self) -> None:
-        self._step("S8", "SEP back to 0x0400_0040; SMC REGION_SIZE offered 0x400")
+        self._step("S8", "SEP back to 0x0400_F000; SMC REGION_SIZE offered 0x400")
         sep = await self._place_sep("S8", SEP_B0)
         size_status = await self._fabric_sized(
             SMC_REGION_SIZE_REG, SMC_SIZE_OFFERED, SMC_DBG_AXSIZE_4B, 0x0F, "s8_smc_region_size"
@@ -1149,7 +1161,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
 
     async def _s11_smc_past_end(self) -> None:
         dut = self.dut
-        self._step("S11", "SEP back at 0x0400_0040; SMC edge singles and bursts, rst_cold_ni")
+        self._step("S11", "SEP back at 0x0400_F000; SMC edge singles and bursts, rst_cold_ni")
         placed = await self._place_sep("S11", SEP_B0)
         r7f8 = await self._txn("S11_read_7f8", write=False, addr=SMC_END - 8, beats=1, xid=0xB0)
         w7f8 = await self._txn(
