@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Writes public_key_select_pqc = 0x4000 in the primary and rehashes.
+base = "mldsa87"
+ops = [
+  { op = "set_field", slot = "primary", args = { name = "public_key_select_pqc", value = 0x4000 } },
+]

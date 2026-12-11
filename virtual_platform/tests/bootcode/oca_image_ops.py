@@ -87,6 +87,13 @@ OPS: Mapping[str, OpSpec] = {
         _MM, "set_lifecycle_constraint", "allowed", "level", reseals_payload=True
     ),
     "set_secure_boot_enforced": _op(_MM, "set_secure_boot_enforced", "value", resign=True),
+    "set_secure_boot_control": _op(_MM, "set_secure_boot_control", "value", resign=True),
+    # Field writers and the class strip rehash only: an ML-DSA-87 signature cannot be
+    # refreshed here, so they target checks that run before signature verification, or
+    # the verification itself.
+    "set_field": _op(_MM, "set_field_int", "name", "value"),
+    "flip_field": _op(_MM, "flip_field_byte", "name", "byte_index", "xor_mask"),
+    "strip_signature_class": _op(_MM, "strip_signature_class", "cls"),
     # The slot becomes validly unsigned, so there is no signature to refresh.
     "clear_secure_boot": _op(_MM, "clear_secure_boot"),
     # The grafted slot carries its source image's own seals.
@@ -122,8 +129,10 @@ def _resign(mm, pm, buf: bytearray, slot: str) -> None:
     mm.rehash(buf, slot)
     n, _e, d = pm.load_rsa_private_key(pm.rom_signing_key(pm.signing_key_for_slot(buf, slot)))
     base = mm.slot_base(slot)
-    signature = pm.sign_pkcs1v15_sha256(bytes(buf[base : base + mm.SIGNED_REGION_END]), n, d)
-    buf[base + mm.OFF_SIGNATURE : base + mm.OFF_SIGNATURE + pm.RSA_KEY_BYTES] = signature
+    signed_end = mm.slot_variant(buf, slot).signed_region_end
+    signature = pm.sign_pkcs1v15_sha256(bytes(buf[base : base + signed_end]), n, d)
+    start = mm.field_span(buf, slot, "signature_classic")[0]
+    buf[start : start + pm.RSA_KEY_BYTES] = signature
 
 
 def apply_ops(data: bytes, ops: Sequence, *, images: Mapping[str, Path]) -> bytes:

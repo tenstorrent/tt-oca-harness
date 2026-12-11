@@ -1,0 +1,1104 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# ML-DSA-87 (PQC-only) manifests: the accepted boot and the refusals of the PQC
+# signature, key, signing description and class control.
+
+[[testcase]]
+name = "sep_mldsa87_boot_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "mldsa87"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_BOOT_MANIFEST_MAGIC", slot = "primary", size = 4, value = 0x5041434f } },
+  { field = { name = "OFF_BOOT_MANIFEST_MAGIC", slot = "backup", size = 4, value = 0x5041434f } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x5 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x5 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x33 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "backup", size = 1, value = 0x33 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_CLASSIC", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ERR=",
+  "MANIFEST_BACKUP",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["WARN 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", "primary.payload_end"], min = 1 },
+  { name = "backup", range = [0x41000, "image_end"], exact = 0 },
+]
+spi_read_order = ["primary_manifest", "primary_payload"]
+markers = [
+  "PQC-only manifest (secure_boot_control 0x05) anchored on ROM PQC slot 8: the ML-DSA-87 path runs and OTBN does not, so every RSA_* token is forbidden.",
+  "INFO 0x0091 is SEP_MSG_SIGNATURE_VALIDATED and its INFO_EXT 0x0002 is sig_classes for PQC; the pair is matched in order, not adjacency.",
+  "The measurement golden is checked in DV; boot_measurement_golden does not model sig_classes yet.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_invalid_signature_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_bad_signature"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x295f, 0x2960], same_as = "mldsa87", xor = 0x1 },
+  { range = [0x0, 0x295f], same_as = "mldsa87" },
+  { range = [0x2960, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "Signature byte 0 is outside the signed region, so manifest_hash and key authorization pass and only the ML-DSA-87 verify can refuse the slot.",
+  "One bit of byte 0; positions are not swept.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_signed_region_flip_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_signed_region_flip"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x1ba0, 0x1ba1], same_as = "mldsa87", xor = 0x20 },
+  { range = [0x0, 0x1ba0], same_as = "mldsa87" },
+  { range = [0x1ba1, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The flipped byte is inside the signed region and manifest_hash is recomputed, so the message the accelerator verifies differs from the one signed.",
+  "manifest_description carries no rule the validator checks, so only the signature can refuse it.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_challenge_zero_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_challenge_zero"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x295f, 0x299f], all = 0x0 },
+  { range = [0x0, 0x295f], same_as = "mldsa87" },
+  { range = [0x299f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "An all-zero challenge is refused by the driver's argument check before the accelerator runs (stage ARGS).",
+  "The VP does not show which stage refused; DV observes the ABR command register.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_challenge_ones_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_challenge_ones"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x295f, 0x299f], all = 0xff },
+  { range = [0x0, 0x295f], same_as = "mldsa87" },
+  { range = [0x299f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "An all-ones challenge is refused by the driver's argument check before the accelerator runs (stage ARGS).",
+  "The VP does not show which stage refused; DV observes the ABR command register.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_malformed_hint_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_malformed_hint"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x3b6a, 0x3b6b], all = 0xff },
+  { range = [0x0, 0x3b6a], same_as = "mldsa87" },
+  { range = [0x3b6b, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "A hint count above omega (75) makes the signature undecodable; FIPS 204 rejects it without needing the message.",
+  "Whether the accelerator rejects it before requesting the message is a property of the ABR model; the VP proves only the slot outcome.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_public_key_flip_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_public_key_flip"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x1c78, 0x1c79], same_as = "mldsa87", xor = 0x1 },
+  { range = [0x0, 0x1c78], same_as = "mldsa87" },
+  { range = [0x1c79, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "manifest_hash is recomputed, so the refusal is the anchor digest compare in plat_is_key_authorized, before any signature verify.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_key_select_ambiguous_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_key_select_ambiguous"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x300 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, 0x1c68], same_as = "mldsa87" },
+  { range = [0x1c78, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "Two select bits (slots 8 and 9) are ambiguous.",
+  "manifest_hash is recomputed and key authorization runs before signature verification, so the stale signature is never reached.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_key_select_reserved_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_key_select_reserved"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x4000 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, 0x1c68], same_as = "mldsa87" },
+  { range = [0x1c78, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "Slot 14 is in the reserved pair above the ROM PQC band.",
+  "manifest_hash is recomputed and key authorization runs before signature verification, so the stale signature is never reached.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_key_select_classical_band_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_key_select_classical_band"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x1 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, 0x1c68], same_as = "mldsa87" },
+  { range = [0x1c78, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "Slot 0 is a classical ROM key; a PQC key may not name it.",
+  "manifest_hash is recomputed and key authorization runs before signature verification, so the stale signature is never reached.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_key_select_empty_rom_slot_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_key_select_empty_rom_slot"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x200 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, 0x1c68], same_as = "mldsa87" },
+  { range = [0x1c78, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "ROM PQC slot 9 holds no digest in a debug build.",
+  "manifest_hash is recomputed and key authorization runs before signature verification, so the stale signature is never reached.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_signature_type_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_signature_type"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x32 } },
+  { range = [0x0, 0x1c64], same_as = "mldsa87" },
+  { range = [0x1c65, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "Signature type 0x32 (ML-DSA-65) is not ML-DSA-87.",
+  "oca_check_signing_description refuses it before key authorization, so the single PUBK_AUTHORIZED is the backup's.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_signature_encoding_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_signature_encoding"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SIGNATURE_ENCODING_PQC", slot = "primary", size = 1, value = 0x1 } },
+  { range = [0x0, 0x1c65], same_as = "mldsa87" },
+  { range = [0x1c66, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The PQC signature encoding is DER (1), which FIPS 204 does not define.",
+  "oca_check_signing_description refuses it before key authorization, so the single PUBK_AUTHORIZED is the backup's.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_public_key_encoding_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_public_key_encoding"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_ENCODING_PQC", slot = "primary", size = 1, value = 0x1 } },
+  { range = [0x0, 0x26b8], same_as = "mldsa87" },
+  { range = [0x26b9, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The PQC public key encoding is DER (1), which FIPS 204 does not define.",
+  "oca_check_signing_description refuses it before key authorization, so the single PUBK_AUTHORIZED is the backup's.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_short_signature_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_short_signature"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SIGNATURE_SIZE_PQC", slot = "primary", size = 2, value = 0x1212 } },
+  { range = [0x0, 0x1c66], same_as = "mldsa87" },
+  { range = [0x1c68, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "signature_size_pqc is 4626, one short of an ML-DSA-87 signature.",
+  "oca_check_signing_description refuses it before key authorization, so the single PUBK_AUTHORIZED is the backup's.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_short_public_key_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_short_public_key"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SIZE_PQC", slot = "primary", size = 2, value = 0xa1f } },
+  { range = [0x0, 0x26b9], same_as = "mldsa87" },
+  { range = [0x26bb, 0x290f], same_as = "mldsa87" },
+  { range = [0x294f, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "public_key_size_pqc is 2591, one short of an ML-DSA-87 key.",
+  "oca_check_signing_description refuses it before key authorization, so the single PUBK_AUTHORIZED is the backup's.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_downgrade_to_classical_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_downgrade_to_classical"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x3 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x5 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_CLASSIC", slot = "primary", size = 1, value = 0x0 } },
+  { range = [0x0, 0x10b6], same_as = "mldsa87" },
+  { range = [0x41000, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030022",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030022" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000a", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000a", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The slot now demands a classical signature it does not carry, so the classical size rule refuses it; no ML-DSA-87 verify runs for it.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_unsigned_under_secure_boot_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "mldsa87_unsigned"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+efuse = { lc_state = "PROD", sboot_dis = 0 }
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "backup", size = 1, value = 0x0 } },
+  { range = [0x10b6, 0x10b7], differs_from = "mldsa87" },
+  { range = [0x410b6, 0x410b7], differs_from = "mldsa87" },
+]
+expect = [
+  "LC_STATE=0x00000001",
+  "LC=PROD",
+  "FUSE: SBOOT_DIS: 0",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "MANIFEST_ERR=0x00030024",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "MANIFEST_ERR=0x00030024",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x00030024",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "FUSE: SBOOT_DIS: 1",
+  "PUBK_SEL=",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "SBOOT_OFF",
+  "BL1_COPIED",
+  "GO!",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030024" = 2, "MANIFEST_ALL_FAILED" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x00030024"
+expect_status = ["INFO 0x004c", "WARN 0x008d", "INFO 0x004c", "WARN 0x008d", "ERROR 0x008d", "ERROR 0x0213"]
+forbid_status = ["INFO 0x0091"]
+markers = [
+  "PROD with SBOOT_DIS 0 keeps secure boot in force, so a manifest naming no signature class is refused (SIGNATURE_CLASS_CONTROL) in both slots.",
+  "clear_secure_boot zeroes both classes' fields on a PQC body, so the refusal is the class rule, not the unsigned-slot invariant.",
+]
+
+[[testcase]]
+name = "sep_classic_manifest_claims_pqc_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_classic_claims_pqc"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x3 } },
+  { range = [0x0, 0x10b6], same_as = "signed" },
+  { range = [0x41000, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030024",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "MLDSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030024" = 1, "PUBK_AUTHORIZED" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x008d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0001"]
+forbid_status = ["ERROR 0x008d", "ERROR 0x0213"]
+markers = [
+  "An OCA-Classic body has no PQC fields, so the validator refuses the PQC class bit structurally (oca_check_signature_class_variant), after the re-signed hash passes.",
+  "The classical backup boots, so its SIGNATURE_VALIDATED companion is INFO_EXT 0x0001.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_primary_untrusted_key_test"
+family = "pqc_signature"
+classification = "vp-equivalent"
+image = "primary_mldsa87_untrusted_key"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, 0x41000], same_as = "mldsa87_untrusted" },
+  { range = [0x41000, "end"], differs_from = "mldsa87_untrusted" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000d", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The primary is signed with mldsa87_untrusted_private_key.pem and selects ROM PQC slot 8, whose digest is the test key's, so plat_is_key_authorized refuses it before any ML-DSA-87 verify.",
+  "The backup is grafted whole from oca_mldsa87_boot with its own seals; DV additionally shows no ML-DSA command reached the accelerator for the primary.",
+]

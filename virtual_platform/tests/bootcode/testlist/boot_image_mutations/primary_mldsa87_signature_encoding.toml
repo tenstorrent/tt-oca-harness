@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Writes signature_encoding_pqc = 0x1 in the primary and rehashes.
+base = "mldsa87"
+ops = [
+  { op = "set_field", slot = "primary", args = { name = "signature_encoding_pqc", value = 0x1 } },
+]

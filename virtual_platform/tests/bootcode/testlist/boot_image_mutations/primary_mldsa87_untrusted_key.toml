@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Keeps the primary signed by the untrusted ML-DSA-87 key and grafts the trusted backup slot.
+base = "mldsa87_untrusted"
+ops = [
+  { op = "graft_slot_from", slot = "backup", args = { image = "mldsa87" } },
+]

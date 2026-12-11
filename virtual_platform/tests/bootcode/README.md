@@ -244,6 +244,12 @@ DV helper from `oca_image_ops.OPS` on one slot, in order. Rules:
   the earlier ops left them. On an unsigned slot nothing is re-signed.
 - `set_identity` and `set_lifecycle_constraint` reseal the whole slot, payload seals included.
   Such an op is refused after a payload op on the same slot; run it first.
+- `set_secure_boot_control` writes the whole byte and is re-signed like the setters above.
+- `set_field` (`name`, `value`) and `flip_field` (`name`, `byte_index`, `xor_mask`) write one
+  manifest field by its `sep_manifest_mutate.field_span` name, and `strip_signature_class`
+  (`cls`) removes one signature class. They rehash and are never re-signed, because an
+  ML-DSA-87 signature cannot be refreshed here; aim them at checks that run before signature
+  verification, or at the verification itself.
 - `clear_secure_boot` makes the slot validly unsigned. `graft_slot_from` (argument `image`)
   copies a slot from another prebuilt image with that image's own seals. It is refused after any
   op on the same slot; run it first.

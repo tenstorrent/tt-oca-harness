@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Makes both slots of the ML-DSA-87 image validly unsigned.
+base = "mldsa87"
+ops = [
+  { op = "clear_secure_boot", slot = "primary" },
+  { op = "clear_secure_boot", slot = "backup" },
+]

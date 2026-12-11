@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Writes signature_type_pqc = 0x32 in the primary and rehashes.
+base = "mldsa87"
+ops = [
+  { op = "set_field", slot = "primary", args = { name = "signature_type_pqc", value = 0x32 } },
+]

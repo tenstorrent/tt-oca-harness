@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Flips one bit of the primary manifest_description and rehashes without re-signing.
+base = "mldsa87"
+ops = [
+  { op = "flip_field", slot = "primary", args = { name = "manifest_description", byte_index = 0, xor_mask = 0x20 } },
+]

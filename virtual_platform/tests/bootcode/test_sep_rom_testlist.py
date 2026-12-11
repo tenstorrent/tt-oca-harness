@@ -98,9 +98,11 @@ def test_no_testcase_passes_for_the_wrong_reason(vp, bootcode_elf, oca_images, t
     _run(golden, recording_vp, bootcode_elf, oca_images, golden_dir)
     golden_output = runs[-1].log_path.read_text(errors="replace")
 
+    # An entry whose testlist-only image is not built is skipped by its own run too.
     findings = [
         finding
         for testcase in TESTCASES
+        if not boot_images.missing_prebuilt(testcase, oca_images)
         for finding in testlist_audit.audit(
             _resolved(testcase, oca_images, tmp_path), golden_output
         )

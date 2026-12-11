@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Writes signature_size_pqc = 0x1212 in the primary and rehashes.
+base = "mldsa87"
+ops = [
+  { op = "set_field", slot = "primary", args = { name = "signature_size_pqc", value = 0x1212 } },
+]

@@ -57,6 +57,9 @@ OCA_OTP_IMAGE = BOOTCODE_DIR / "build" / "oca_otp_key_boot.bin"
 OCA_SMC_BUNDLE = BOOTCODE_DIR / "build" / "oca_smc_bundle.bin"
 OCA_ID_IMAGE = BOOTCODE_DIR / "build" / "oca_identity_boot.bin"
 OCA_PQC_IMAGE = BOOTCODE_DIR / "build" / "oca_pqc_boot.bin"
+OCA_MLDSA87_IMAGE = BOOTCODE_DIR / "build" / "oca_mldsa87_boot.bin"
+# Both slots signed with an ML-DSA-87 key whose digest is in no anchor, selecting slot 8.
+OCA_MLDSA87_UNTRUSTED_IMAGE = BOOTCODE_DIR / "build" / "oca_mldsa87_untrusted_boot.bin"
 OCA_ECDSA_IMAGE = BOOTCODE_DIR / "build" / "oca_ecdsa_boot.bin"
 OCA_DER_IMAGE = BOOTCODE_DIR / "build" / "oca_der_boot.bin"
 OCA_AES128_IMAGE = BOOTCODE_DIR / "build" / "oca_aes128_boot.bin"
@@ -88,6 +91,8 @@ OCA_IMAGE_PATHS = {
     "smc_bundle": OCA_SMC_BUNDLE,
     "identity": OCA_ID_IMAGE,
     "pqc": OCA_PQC_IMAGE,
+    "mldsa87": OCA_MLDSA87_IMAGE,
+    "mldsa87_untrusted": OCA_MLDSA87_UNTRUSTED_IMAGE,
     "ecdsa": OCA_ECDSA_IMAGE,
     "der": OCA_DER_IMAGE,
     "aes128": OCA_AES128_IMAGE,
@@ -102,7 +107,14 @@ OCA_IMAGE_PATHS = {
 }
 # Prebuilt images only testlist entries read; a missing one skips just those entries.
 TESTLIST_ONLY_IMAGES = frozenset(
-    {"encrypted_multi", "toc_cap", "encrypted_toc_cap", "invalid_class_key"}
+    {
+        "encrypted_multi",
+        "toc_cap",
+        "encrypted_toc_cap",
+        "invalid_class_key",
+        "mldsa87",
+        "mldsa87_untrusted",
+    }
 )
 
 # Packer inputs for images derived from a prebuilt config.

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Flips one bit of the primary ML-DSA-87 signature, outside the signed region.
+base = "mldsa87"
+patch = [
+  { field = "OFF_SIGNATURE_PQC", slot = "primary", xor = 0x01 },
+]

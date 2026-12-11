@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Sets the PQC class bit in the primary of the classical image and re-signs it.
+base = "signed"
+ops = [
+  { op = "set_secure_boot_control", slot = "primary", args = { value = 0x07 } },
+]
