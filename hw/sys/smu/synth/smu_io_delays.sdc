@@ -418,10 +418,11 @@ set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  
 # exposes neither spi_clk_i nor the spi_rxd_o / spi_rxds_o read ports the SPI
 # sections reference, so those pads fall through to the generic ck_feedthru
 # model that file applies.
-# Applied whenever SMC is elaborated: that file anchors the block's own ports, so
-# a flat replay of the SMC child under its prefix skips it and this is the one place
-# the pads are timed.
-if {$smu_full_hier} {
+# That file anchors the block's own ports, so a flat replay of the SMC child under
+# its prefix skips it. Its AVS delays reference the AVS pad clocks, which exist here
+# only when SMU owns its children's clocks; when SMU inherits them (the CDC/RDC flows)
+# smu.pad_boundary.tcl applies the file after creating those clocks.
+if {$smu_full_hier && $smu_owns_child_copies} {
     set gpio_sys_clk SMUCLK
     source [file normalize [file join [file dirname [info script]] \
         ../../smc/synth/smc_gpio_io_delays.sdc]]
