@@ -524,6 +524,15 @@ The inbound filter interface provides 16 independent filter instances,
 each configurable with its own address ranges, source ID matching, and
 protection attribute policies.
 
+Firmware must not set `allow_burst` on an inbound entry that covers a register
+region
+ifdef::backend-html5[]
+(xref:smc:memmap.adoc#smc-register-single-beat[Single-Beat Register Access]).
+endif::backend-html5[]
+ifdef::backend-pdf[]
+(<<smc-register-single-beat>>).
+endif::backend-pdf[]
+
 ifdef::backend-html5[]
 ++++
 <span id="outbound-filtering"></span>

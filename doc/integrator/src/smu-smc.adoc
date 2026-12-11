@@ -230,7 +230,9 @@ that the SMC must configure or monitor but that the SMC itself does not
 implement -- padring configuration logic, clock generation, on-die sensors,
 memory-technology SHIMs, and similar adopter-owned blocks are typical examples.
 The SMC decodes the aperture and forwards the transaction; what lives behind it
-is entirely adopter-defined.
+is entirely adopter-defined. The window is an SMC register region, which
+supports single-beat transactions only, so it is not a home for memory that
+needs bursts.
 
 The window starts at `BASE + 0x040_0000` (`0xC040_0000` with `LOCAL_BASE`)
 and spans a fixed 4 MiB, whatever the extent of the adopter's `smc_external`
