@@ -95,8 +95,9 @@ _Static_assert(UNMAPPED_ADDR + UNMAPPED_SPAN <= SMC_TOP_SMC_RESET_UNIT_BASE_ADDR
 #define LOG_BUF_BASE (SMC_TOP_SPM_MEMORY_BASE_ADDR + 0x40000u)
 #define GOOD_REGION_SIZE 0x100u /* 16-byte slots */
 #define GOOD_XFER_LEN 16u       /* fits the UART FIFOs, so loopback cannot overrun */
-/* Scenario B entry: long enough that the engine issues many fetch attempts, and within
- * UNMAPPED_SPAN, so the length is not clamped. */
+/* Scenario B entry: long enough that the engine issues many fetch attempts. It equals the
+ * slot of the 4 KB region (UNMAPPED_SPAN over the 16 log entries), the longest length the
+ * engine does not clamp. */
 #define SCENARIO_B_LEN 256u
 
 /* Samples taken to show that a status bit stays clear or to wait for a latch.

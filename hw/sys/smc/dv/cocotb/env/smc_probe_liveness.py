@@ -208,7 +208,7 @@ def refuse_expectation_on_unbackable(probe: str, label: str, expectation, where:
 
 
 def probe_alive(probe: str) -> bool:
-    """True when ``probe`` was observed at 1 at least once in this run."""
+    """True when ``probe`` was credited in this run: a 1 after a 0, both with the reset released."""
     return probe in _ALIVE
 
 
