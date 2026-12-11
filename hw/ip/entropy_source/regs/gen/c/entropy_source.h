@@ -1339,14 +1339,14 @@ typedef union {
 
 // reg - entropy_source::ALERT_THRESHOLD
 // Sets the failing-window count that enters the persistent-failure alert path.
-// Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
+// Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__ALERT_THRESHOLD__THRESHOLD_bm 0xffff
 #define ENTROPY_SOURCE__ALERT_THRESHOLD__THRESHOLD_bp 0
 #define ENTROPY_SOURCE__ALERT_THRESHOLD__THRESHOLD_bw 16
 #define ENTROPY_SOURCE__ALERT_THRESHOLD__THRESHOLD_reset 0x4
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
+        // Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
         uint32_t THRESHOLD :16;
         uint32_t :16;
     } f;

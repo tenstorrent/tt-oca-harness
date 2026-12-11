@@ -134,7 +134,28 @@ The shared watermark is armed by a `CTRL.MODULE_ENABLE` 0-to-1 transition. High 
 
 == Persistent Failure and AlertHang
 
-The health-test subsystem includes a persistent-failure path that halts entropy output when failures persist beyond a programmed threshold. A saturating counter (`ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`) records one count per health-test window in which any test failed; a mid-window failure of the continuous repetition-count test is captured and counted once for that window. When the counter reaches `ALERT_THRESHOLD.THRESHOLD` (default 4, i.e. four failing windows, locked by `FIPS_LOCK`), `alert_thresh_fail` is asserted and the main FSM transitions through `AlertState` into `AlertHang`, halting entropy output. `AlertHang` persists until the FSM is reset by `rst_ni` or software clears `CTRL.MODULE_ENABLE`. The event sets `MAIN_SM_STATUS.ALERT` and raises `INTR_STATUS.PERSISTENT_FAILURE`. The sticky `MAIN_SM_STATUS.ALERT` and `MAIN_SM_STATUS.ERR` status bits are cleared by writing 1 (W1C) or by the full entropy-source reset.
+The health-test subsystem includes a persistent-failure path that halts entropy output when failures persist beyond a programmed threshold. A saturating counter (`ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`) records one count per health-test window in which any test failed; a mid-window failure of the continuous repetition-count test is captured and counted once for that window. A passing window clears the counter, so the counter holds the number of consecutive failing windows. While the counter is at or above `ALERT_THRESHOLD.THRESHOLD` (_T_, default 4, locked by `FIPS_LOCK`), `alert_thresh_fail` is asserted. The main FSM samples `alert_thresh_fail` only at the end of a window, and the counter takes its new value one clock cycle after that window end. When failing window _T_ makes the counter reach _T_, the FSM thus sees the new count first at the end of window _T_+1, and entropy output continues during window _T_+1. <<entropy-source-alert-trip-table>> gives the result at the end of window _T_+1.
+
+[[entropy-source-alert-trip-table]]
+.Persistent-failure trip at the end of window _T_+1
+[cols="<34%,<16%,<50%",options="header"]
+|===
+|Main FSM state |Window _T_+1 |Result
+
+|`BootPhaseDone`: the boot health-test phase is done
+|Fails or passes
+|The FSM goes to `AlertState`. A passing window _T_+1 does not cancel the trip.
+
+|`BootHTRunning`: the boot health-test phase is not done
+|Fails
+|The FSM goes to `AlertState`.
+
+|`BootHTRunning`
+|Passes
+|No trip. The boot health-test phase completes, and the passing window clears the counter.
+|===
+
+From `AlertState` the FSM goes to `AlertHang`, halting entropy output. `AlertHang` persists until the FSM is reset by `rst_ni` or software clears `CTRL.MODULE_ENABLE`. The event sets `MAIN_SM_STATUS.ALERT` and raises `INTR_STATUS.PERSISTENT_FAILURE`. The sticky `MAIN_SM_STATUS.ALERT` and `MAIN_SM_STATUS.ERR` status bits are cleared by writing 1 (W1C) or by the full entropy-source reset.
 
 Setting `ALERT_THRESHOLD.THRESHOLD` to zero disables the comparator, leaving the counter accumulating without ever asserting `alert_thresh_fail`.
 

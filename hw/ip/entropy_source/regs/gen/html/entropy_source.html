@@ -516,7 +516,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>15:0</td><td>THRESHOLD</td><td>RW</td><td>0x4</td><td>Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.</td></tr>
+<tr><td>15:0</td><td>THRESHOLD</td><td>RW</td><td>0x4</td><td>Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 </table>
 <h3 id="MIN_ENTROPY_H">MIN_ENTROPY_H</h3>
 <table>

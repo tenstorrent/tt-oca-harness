@@ -936,7 +936,7 @@ addrmap entropy_source {
             sw = rw;
             hw = r;
             swwel = true;  // Locked by FIPS_LOCK.LOCK: certified persistent-failure trip point.
-            desc = "Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.";
+            desc = "Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.";
         } THRESHOLD[15:0] = 16'd4;
     };
 

@@ -759,7 +759,7 @@ Entropy-source configuration, status, and data registers.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:16 | `Reserved` | - | - a| Reserved
-| 15:0 | `THRESHOLD` | RW | 0x4 a| Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
+| 15:0 | `THRESHOLD` | RW | 0x4 a| Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.
 |===
 
 [#reg-{regmap-instance}-entropy_source-MIN_ENTROPY_H]

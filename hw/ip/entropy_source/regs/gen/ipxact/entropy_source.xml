@@ -1804,7 +1804,7 @@
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>THRESHOLD</ipxact:name>
-            <ipxact:description>Number of consecutive failing windows that triggers the alert; zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
+            <ipxact:description>Number of consecutive failing health-test windows that arms the persistent-failure alert. After the boot health-test phase, the alert trips at the end of the window after the one in which ANY_FAIL_COUNT reaches this value, whether that window fails or passes. Zero disables this trigger. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
