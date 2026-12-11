@@ -95,6 +95,9 @@ _Static_assert(UNMAPPED_ADDR + UNMAPPED_SPAN <= SMC_TOP_SMC_RESET_UNIT_BASE_ADDR
 #define LOG_BUF_BASE (SMC_TOP_SPM_MEMORY_BASE_ADDR + 0x40000u)
 #define GOOD_REGION_SIZE 0x100u /* 16-byte slots */
 #define GOOD_XFER_LEN 16u       /* fits the UART FIFOs, so loopback cannot overrun */
+/* Scenario B entry: long enough that the engine issues many fetch attempts, and within
+ * UNMAPPED_SPAN, so the length is not clamped. */
+#define SCENARIO_B_LEN 256u
 
 /* Samples taken to show that a status bit stays clear or to wait for a latch.
  * Each sample is a register read across the fabric, so the window spans many
@@ -350,8 +353,7 @@ int main(void) {
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF, UNMAPPED_ADDR);
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF + 4, 0u);
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 1u);
-    /* Long enough that the engine issues many fetch attempts. */
-    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF, 256u);
+    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF, SCENARIO_B_LEN);
     {
         uint32_t timeout = 200000u;
         while (timeout > 0u &&
@@ -366,11 +368,19 @@ int main(void) {
                "(expected 0x1)");
     }
     {
-        /* The length is polled to the end of the entry: every fetch of the 256 bytes answers with
-         * an error, the engine advances on each, and hardware clears the length. The status must
-         * still be latched then, because nothing cleared it. */
+        /* The entry must still be pending at the first error: hardware clears the length only
+         * when the entry's last byte is written, so the whole written length reads back here. An
+         * engine that drops the entry on the first error response has cleared it by now, and
+         * would otherwise satisfy the poll below at once. The length is then polled to the end
+         * of the entry: every fetch of the 256 bytes answers with an error, the engine advances
+         * on each, and hardware clears the length. The status must still be latched then,
+         * because nothing cleared it. */
         uint32_t len_b = read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK;
         info_msg_hex32_s(0, "  LOG_CTRL[0].LOG_LEN at the first error = ", len_b);
+        if (len_b != SCENARIO_B_LEN) {
+            fail_at("FAIL: scenario B: the entry is not pending with its whole length at the "
+                    "first error, so the engine dropped it instead of advancing");
+        }
         uint32_t t = 2000000u;
         while (t > 0u && (read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK) != 0u) {
             t--;
@@ -383,9 +393,9 @@ int main(void) {
         if ((read_reg(WRAP0_LE_BASE + LE_INTR_STATUS_OFF) & BIT_FETCH_ERR) == 0u) {
             fail_at("FAIL: scenario B: LOG_FETCH_ERR is clear at the end of the failed entry");
         }
-        chk_ok("CHK-B-ENTRY-ENDS-WITH-ERROR: LOG_CTRL[0] hwclr observed 0x0 with "
-               "INTR_STATUS.LOG_FETCH_ERR 0x1 (expected 0x0 and 0x1: the engine "
-               "advances on error responses)");
+        chk_ok("CHK-B-ENTRY-ENDS-WITH-ERROR: LOG_CTRL[0].LOG_LEN observed 0x100 at the "
+               "first error, then hwclr observed 0x0 with INTR_STATUS.LOG_FETCH_ERR 0x1 "
+               "(expected 0x100, then 0x0 and 0x1: the engine advances on error responses)");
     }
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
     clear_intr_or_fail(WRAP0_LE_BASE, BIT_FETCH_ERR, 0u,
