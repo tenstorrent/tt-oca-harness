@@ -13,13 +13,22 @@
 #include "sep_entropy.h"
 
 fake_rom_deps_t g_rom;
-public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
-public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS];
+uint8_t fake_rom_key_digests[NUM_PUBLIC_KEY_DIGESTS][32];
+uint8_t fake_pqc_rom_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS][32];
+
+const public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS] = {
+    {fake_rom_key_digests[0]}, {fake_rom_key_digests[1]}, {fake_rom_key_digests[2]},
+    {fake_rom_key_digests[3]}, {fake_rom_key_digests[4]}, {fake_rom_key_digests[5]},
+};
+const public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS] = {
+    {fake_pqc_rom_key_digests[0]}, {fake_pqc_rom_key_digests[1]}, {fake_pqc_rom_key_digests[2]},
+    {fake_pqc_rom_key_digests[3]}, {fake_pqc_rom_key_digests[4]}, {fake_pqc_rom_key_digests[5]},
+};
 
 void fake_rom_deps_reset(void) {
     memset(&g_rom, 0, sizeof(g_rom));
-    memset(public_key_digests, 0, sizeof(public_key_digests));
-    memset(pqc_public_key_digests, 0, sizeof(pqc_public_key_digests));
+    memset(fake_rom_key_digests, 0, sizeof(fake_rom_key_digests));
+    memset(fake_pqc_rom_key_digests, 0, sizeof(fake_pqc_rom_key_digests));
     g_rom.lc_valid = true;
 }
 

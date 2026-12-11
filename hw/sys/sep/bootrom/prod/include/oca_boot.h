@@ -58,6 +58,9 @@ oca_result_t rom_oca_validate_manifest(const uint8_t *body, size_t body_size,
                                        const oca_callbacks_t *cb, oca_validation_context_t *vctx,
                                        uint8_t *sig_classes);
 
+// The sig_classes of the last manifest rom_oca_validate_manifest() accepted.
+uint8_t rom_oca_sig_classes(void);
+
 // Load, authenticate and stage a manifest + payload into SEP SRAM.
 //
 // Tries the primary then the backup slot on the SPI path (order swapped by the

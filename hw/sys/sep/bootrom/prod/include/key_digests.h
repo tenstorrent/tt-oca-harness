@@ -53,7 +53,7 @@ typedef struct {
 // number is the whole identity: the ROM draws no trust distinction between
 // slots when resolving them.
 // Entries with digest == NULL are considered empty/unused.
-extern public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
+extern const public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
 
 // Number of ROM PQC key slots.
 #define NUM_PQC_PUBLIC_KEY_DIGESTS 6
@@ -62,4 +62,4 @@ extern public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
 // public_key_select_pqc bits [13:8]. Each entry is SHA-256 over the raw
 // 2592-byte ML-DSA-87 public key. A debug build anchors the ML-DSA-87 test key in
 // slot 8; a release build anchors none. Entries with digest == NULL are empty.
-extern public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS];
+extern const public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS];
