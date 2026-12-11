@@ -57,8 +57,9 @@ SEP_SCRATCH_COLD registers. Each R beat on the pins returns the leg ID and the
 primed value of the register named by the AR of the same rank; each B returns
 the leg ID after the AW and W of that rank; each register then holds the value
 written to it. The depth control requires three requests accepted by the first
-response, counted on the pins and again at the system-CSR AXI-Lite port behind
-the bridge. The leg raises on its first miss, and the walk does not run.
+response on the pins, and three accepted at the system-CSR AXI-Lite port behind
+the bridge by the first response on that port. The leg raises on its first
+miss, and the walk does not run.
 
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
