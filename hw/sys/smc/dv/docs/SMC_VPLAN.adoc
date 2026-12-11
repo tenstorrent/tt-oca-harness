@@ -860,8 +860,7 @@ has no canonical scenario
 |`scan_protection.adoc` Implementation, Downstream Lock Path, Verification
 |`smc_efuse_lock_guard_test`, `smc_efuse_map_locks_register_test`,
 `smc_efuse_map_lock_field_enforce_test`, `smc_efuse_locked_access_interrupt_test`,
-`smc_efuse_supplementary_region_test` (the `SUPPLEMENTARY_LOCKS` pairs); the chapter names
-`smc_efuse_shadow_lock_matrix_test`, a catalog-only name in <<smc-deferred-disposition>>
+`smc_efuse_supplementary_region_test` (the `SUPPLEMENTARY_LOCKS` pairs)
 |`smc_efuse_fcov` (`c_locks_set_access_refused`, `c_locks_cleared_access_permitted`,
 `c_write_locked_field_unchanged`, `c_read_locked_field_masked`); `smc_periph_fcov`
 (`c_irq_efuse_locked_access`)
