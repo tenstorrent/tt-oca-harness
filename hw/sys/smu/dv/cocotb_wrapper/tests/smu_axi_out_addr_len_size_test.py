@@ -5,7 +5,8 @@
 JTAG2AXI writes and reads every AxSIZE at two 56-bit addresses outside the SMC
 and SEP apertures, and the iDMA copies a 2 KiB block between two more, once through a stalling
 responder; each transfer is compared at the outbound boundary and in the bench
-responder, and responder SLVERR and DECERR reach JTAG2AXI as that status.
+responder, and responder SLVERR and DECERR reach the JTAG2AXI bridge's port into
+the SMC as that code.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_axi_out_addr_len_size_test --target compile_smu_chiplet

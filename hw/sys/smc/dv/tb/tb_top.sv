@@ -822,6 +822,11 @@ module smc_uvm_top
     assign tb_i3c0_sda_oe     = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad[0];
     assign tb_i3c0_sda_out    = u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad[0];
 
+    assign tb_i3c_scl_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_scl_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_scl_to_pad;
+    assign tb_i3c_sda_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad;
+
     for (genvar i = 0; i < smc_config_pkg::NumI3c; i++) begin : gen_i3c_csr_count
         logic [31:0] reads_q;
         logic [31:0] writes_q;
@@ -1523,10 +1528,11 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
-        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up).
-        // scan reset deasserted -- matches smc.sv port names (test_en_i / scan_rst_ni).
+        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
+        // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
+        // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
-        .scan_rst_ni                (1'b1),
+        .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
         // hw/sys/smu/dv/tb/tb_wrapper_top.sv's smu_wrapper instance.
@@ -2136,6 +2142,11 @@ module smc_uvm_top
     assign tb_flr_sync_ref          = `SMC_COOL.isolate_sequence_trigger_sync_ref;
     assign tb_flr_posedge_ref       = `SMC_COOL.isolate_sequence_trigger_sync_ref_posedge;
     assign tb_flr_counter_state     = `SMC_COOL.flr_counter_state;
+    assign tb_iso_ack_sync_ref      = `SMC_COOL.isolate_req_ack_sync_ref;
+    assign tb_iso_smcen_ref         = `SMC_COOL.isolate_req_smcen_ref_clk;
+    assign tb_flr_counter_expire    = `SMC_COOL.flr_counter_expire_nxt;
+    assign tb_flr_hold_count_nonzero = (`SMC_COOL.flr_reset_set_cnt_ref_clk != '0);
+    assign tb_cool_reset_cause      = `SMC_COOL.cool_reset_record_smc.cause;
     `undef SMC_COOL
 
     // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
@@ -2478,6 +2489,12 @@ module smc_uvm_top
         .flr_sync_ref_i            (tb_flr_sync_ref),
         .flr_posedge_ref_i         (tb_flr_posedge_ref),
         .flr_counter_state_i       (tb_flr_counter_state),
+        .isolate_req_ack_sync_ref_i(tb_iso_ack_sync_ref),
+        .isolate_req_smcen_ref_i   (tb_iso_smcen_ref),
+        .flr_counter_expire_i      (tb_flr_counter_expire),
+        .flr_hold_count_nonzero_i  (tb_flr_hold_count_nonzero),
+        .rst_cool_from_flr_ni      (tb_rst_cool_from_flr),
+        .cool_reset_cause_i        (tb_cool_reset_cause),
         .rst_cool_ni               (rst_cool_ni),
         .rst_primary_smc_clk_ni    (rst_primary_smc_clk_no),
         .rst_warm_smc_clk_ni       (tb_rst_warm_smc_clk_n),
@@ -3889,6 +3906,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),
@@ -3896,6 +3914,42 @@ module smc_uvm_top
         .cool_pad_core2pad_i        (tb_core2pad_o[CoolResetOutPad]),
         .cool_pad_core2pad_en_i     (tb_core2pad_en_o[CoolResetOutPad])
     );
+
+    // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the
+    // cpu_ctrl register block, and the read spacing of each MUTEX[i] (smc_mutex_fcov.sv) with the
+    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port.
+`define SMC_MUTEX_LXBAR \
+    u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_req[5]
+`define SMC_MUTEX_LXBAR_RSP \
+    u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_resp[5]
+    smc_cpu_ctrl_mutex_sva u_smc_cpu_ctrl_mutex_sva (
+        .clk_smc_i      (clk_smc),
+        .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
+        .en_i           (`SMC_AXI_SVA_ON),
+        .ar_valid_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_req.ar_valid),
+        .ar_ready_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.ar_ready),
+        .ar_addr_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.ar.addr[11:0]),
+        .aw_valid_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_req.aw_valid),
+        .aw_ready_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.aw_ready),
+        .aw_addr_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.aw.addr[11:0]),
+        .r_valid_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.r_valid),
+        .r_ready_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.r_ready),
+        .r_data0_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.r.data[0]),
+        .b_valid_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.b_valid),
+        .b_ready_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.b_ready)
+    );
+    smc_mutex_fcov u_smc_mutex_fcov (
+        .clk_smc_i      (clk_smc),
+        .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
+        .rd_swacc_i     (`SMC_RST_SVA_CTRL.mutex_rd_swacc),
+        .ar_valid_i     (`SMC_MUTEX_LXBAR.ar_valid),
+        .ar_ready_i     (`SMC_MUTEX_LXBAR_RSP.ar_ready),
+        .ar_id_i        (`SMC_MUTEX_LXBAR.ar.id),
+        .ar_addr_i      (`SMC_MUTEX_LXBAR.ar.addr[11:0]),
+        .ar_len_i       (`SMC_MUTEX_LXBAR.ar.len)
+    );
+`undef SMC_MUTEX_LXBAR_RSP
+`undef SMC_MUTEX_LXBAR
 `undef SMC_RST_SVA_COOL_PAD
 `undef SMC_RST_SVA_COOL
 `undef SMC_RST_SVA_L2
@@ -6244,6 +6298,7 @@ module smc_uvm_top
     // DFT functional mode; open-drain I2C0/I3C0 lines released; CPU JTAG TAP
     // parked (TMS high, reset asserted); UART0 RX idle-high.
     assign tb_test_en_i        = 1'b0;
+    assign tb_scan_rst_ni      = 1'b1;
     assign tb_i2c0_scl_ext_low = 1'b0;
     assign tb_i2c0_sda_ext_low = 1'b0;
     assign tb_i2c1_scl_ext_low = 1'b0;

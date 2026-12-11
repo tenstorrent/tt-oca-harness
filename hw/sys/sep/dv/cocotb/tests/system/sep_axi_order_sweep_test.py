@@ -3,7 +3,8 @@
 """AXI channel-ordering sweep: every legal AW/W ordering at the s_axi ingress lands.
 
 no_cpu / +skip_fuse_sense. AXI write address and write data are independent
-channels with no ordering requirement between them (IHI 0022 A3.3), so all
+channels with no ordering requirement between them (Arm IHI 0022H, AMBA AXI
+and ACE Protocol Specification, A3.3 Relationships between the channels), so all
 three orderings are legal stimulus and each must leave the written value in
 the addressed register. The orderings are presented at the s_axi fabric
 ingress, and the contract is end to end: each one must land at every
@@ -33,6 +34,13 @@ CHK-ORDER-XSIZE: all nine (ordering x size) cells produced a data compare, so
 the ordering axis is proven crossed with the lane axis and not only at the bus
 width.
 
+CHK-ORDER-BEAT: each profiled write went out on the pins at the size its cell
+asked for: one AW with AWADDR at the register, AWLEN 0 and the cell's AWSIZE,
+and one W with WLAST and the WSTRB of a narrow transfer at that address
+(IHI 0022H A3.4.3). The readback alone cannot tell a 1- or 2-byte write from a
+4-byte beat whose WSTRB covers the same lanes, so XSIZE counts only cells that
+pass this check. AWSIZE and WSTRB are printed on each CHK-ORDER-STIM line.
+
 CHK-ORDER-STIM: the ordering each cell presented on the bus, read off the AW/W
 valid assertions, matches the ordering it requested, and all three orderings
 were presented.
@@ -44,7 +52,8 @@ SEP_SCRATCH_COLD registers. Each R beat on the pins returns the leg ID and the
 primed value of the register named by the AR of the same rank; each B returns
 the leg ID after the AW and W of that rank; each register then holds the value
 written to it. The depth control requires three requests accepted by the first
-response. The leg raises on its first miss, and the walk does not run.
+response, counted on the pins and again at the system-CSR AXI-Lite port behind
+the bridge. The leg raises on its first miss, and the walk does not run.
 
 CHK-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
@@ -86,12 +95,13 @@ class sep_axi_order_sweep_test(sep_base_test):
         sweep = SepAxiOrderSweep(self, bus=self.SWEEP_BUS)
         await sweep.run_same_id_leg(cfg.id_leg)
 
-        fails: list[str] = []
+        fails: dict[str, int] = {}
         for cell in cfg.cells:
             miss = await sweep.run_cell(cell)
             if miss is not None:
-                fails.append(miss)
-                self.logger.error("CHK-ORDER-LAND FAIL: %s", miss)
+                rec, msg = miss
+                fails[rec] = fails.get(rec, 0) + 1
+                self.logger.error("%s FAIL: %s", rec, msg)
             elif cell.key in sweep.dropped:
                 self.logger.info(
                     "CHK-ORDER-LAND DROP: %s %dB %s.%s not driven (%s)",
@@ -105,9 +115,9 @@ class sep_axi_order_sweep_test(sep_base_test):
         report = sweep.coverage_report(cfg)
         if fails:
             raise AssertionError(
-                f"CHK-ORDER-LAND FAIL: {len(fails)} cell(s) lost, corrupted or "
-                f"displaced the write under a legal channel ordering; "
-                f"coverage {report}"
+                " ".join(f"{rec} FAIL: {n} cell(s);" for rec, n in sorted(fails.items()))
+                + f" a legal channel ordering lost, mis-sized, corrupted or displaced "
+                f"the write; coverage {report}"
             )
 
         compares = sum(sweep.covered.values())
@@ -126,6 +136,18 @@ class sep_axi_order_sweep_test(sep_base_test):
             "CHK-ORDER-LAND PASS: %d cell(s) verified across %d block(s)",
             compares,
             len(sweep.blocks_hit),
+        )
+
+        beats = sum(sweep.beats.values())
+        assert beats == compares, (
+            f"CHK-ORDER-BEAT FAIL: {beats} of {compares} cell(s) had their AW and W "
+            f"graded on the pins ({report})"
+        )
+        self.logger.info(
+            "CHK-ORDER-BEAT PASS: %d cell(s) presented one AW at the cell's AWSIZE "
+            "with AWLEN 0 and one W with WLAST and the narrow-transfer WSTRB, by size %s",
+            beats,
+            " ".join(f"{k}B={v}" for k, v in sorted(sweep.beats.items())),
         )
 
         missing_cross = cfg.cross_cells() - set(sweep.cross_covered)

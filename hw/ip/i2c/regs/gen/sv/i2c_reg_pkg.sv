@@ -677,6 +677,10 @@ package i2c_reg_pkg;
     } i2c__CTRL__ACQ_START_STOP_EN__out_t;
 
     typedef struct {
+        logic value;
+    } i2c__CTRL__RX_FULL_DROP_EN__out_t;
+
+    typedef struct {
         i2c__CTRL__ENABLEHOST__out_t ENABLEHOST;
         i2c__CTRL__ENABLETARGET__out_t ENABLETARGET;
         i2c__CTRL__LLPBK__out_t LLPBK;
@@ -685,6 +689,7 @@ package i2c_reg_pkg;
         i2c__CTRL__MULTI_CONTROLLER_MONITOR_EN__out_t MULTI_CONTROLLER_MONITOR_EN;
         i2c__CTRL__TX_STRETCH_CTRL_EN__out_t TX_STRETCH_CTRL_EN;
         i2c__CTRL__ACQ_START_STOP_EN__out_t ACQ_START_STOP_EN;
+        i2c__CTRL__RX_FULL_DROP_EN__out_t RX_FULL_DROP_EN;
     } i2c__CTRL__out_t;
 
     typedef struct {

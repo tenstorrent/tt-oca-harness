@@ -37,6 +37,7 @@ SBCS_VERSION_MASK = 0x7
 SBCS_BUSY = 1 << 21
 SBCS_READONADDR = 1 << 20
 SBCS_ACCESS_SHIFT = 17
+SBCS_AUTOINCREMENT = 1 << 16
 SBCS_ERROR_SHIFT = 12
 SBCS_ERROR_MASK = 0x7
 SBCS_ERROR_CLEAR = SBCS_ERROR_MASK << SBCS_ERROR_SHIFT
@@ -199,14 +200,24 @@ class smc_jtag_dm_sba_scratchpad_test_seq(SmcCsrSeq):
         return await self._wait_sba_idle(label)
 
     async def _sba_read(self, label: str, access: int, addr: int, *, wide: bool = False):
+        """Read at ``addr`` with sbreadonaddr and sbautoincrement set; require sbaddress0 to
+        hold the address past the access, so the value is not what sbdata0 held before: an
+        access the system bus engine does not start leaves sbaddress0 in place (cpu.adoc,
+        Debug)."""
         await self._dmi_write(
-            DMI_SBCS, SBCS_READONADDR | (access << SBCS_ACCESS_SHIFT) | SBCS_ERROR_CLEAR
+            DMI_SBCS,
+            SBCS_READONADDR | SBCS_AUTOINCREMENT | (access << SBCS_ACCESS_SHIFT) | SBCS_ERROR_CLEAR,
         )
         await self._dmi_write(DMI_SBADDRESS1, 0)
         await self._dmi_write(DMI_SBADDRESS0, addr)
         await self._wait_sba_idle(label)
         lo = await self._dmi_read(DMI_SBDATA0)
         hi = await self._dmi_read(DMI_SBDATA1) if wide else 0
+        after = await self._dmi_read(DMI_SBADDRESS0)
+        assert after == addr + (1 << access), (
+            f"{label}: read at 0x{addr:08X} answered sberror 0 but sbaddress0 reads "
+            f"0x{after:08X}, not 0x{addr + (1 << access):08X}: the read was not started"
+        )
         return (hi << 32) | lo
 
     async def _axi_read(self, name: str, addr: int, length: int) -> int:

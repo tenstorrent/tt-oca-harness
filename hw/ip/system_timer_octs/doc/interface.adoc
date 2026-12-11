@@ -46,7 +46,7 @@ synchronization. In this mode, the outputs remain inactive.
 `timer_count_o` is the live 64-bit count, also readable through
 `TIMER_COUNT_LO` and `TIMER_COUNT_HI`. A PRIMARY advances it by one each
 `clk_i` cycle. A SECONDARY advances it by `CTRL.STEP` each cycle while
-credits remain.
+credits remain, and by the credits left when they are fewer than STEP.
 
 [[octs-interface-timing]]
 === Timing

@@ -644,6 +644,10 @@ module i2c_reg (
                 logic next;
                 logic load_next;
             } ACQ_START_STOP_EN;
+            struct {
+                logic next;
+                logic load_next;
+            } RX_FULL_DROP_EN;
         } CTRL;
         struct {
             struct {
@@ -1067,6 +1071,9 @@ module i2c_reg (
             struct {
                 logic value;
             } ACQ_START_STOP_EN;
+            struct {
+                logic value;
+            } RX_FULL_DROP_EN;
         } CTRL;
         struct {
             struct {
@@ -2786,6 +2793,29 @@ module i2c_reg (
         end
     end
     assign hwif_out.CTRL.ACQ_START_STOP_EN.value = field_storage.CTRL.ACQ_START_STOP_EN.value;
+    // Field: i2c.CTRL.RX_FULL_DROP_EN
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.CTRL.RX_FULL_DROP_EN.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.CTRL && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.CTRL.RX_FULL_DROP_EN.value & ~decoded_wr_biten[8:8]) | (decoded_wr_data[8:8] & decoded_wr_biten[8:8]);
+            load_next_c = '1;
+        end
+        field_combo.CTRL.RX_FULL_DROP_EN.next = next_c;
+        field_combo.CTRL.RX_FULL_DROP_EN.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.CTRL.RX_FULL_DROP_EN.value <= 1'h0;
+        end else begin
+            if(field_combo.CTRL.RX_FULL_DROP_EN.load_next) begin
+                field_storage.CTRL.RX_FULL_DROP_EN.value <= field_combo.CTRL.RX_FULL_DROP_EN.next;
+            end
+        end
+    end
+    assign hwif_out.CTRL.RX_FULL_DROP_EN.value = field_storage.CTRL.RX_FULL_DROP_EN.value;
     // External register: i2c.RDATA
 
     assign hwif_out.RDATA.req = !decoded_req_is_wr ? decoded_reg_strb.RDATA : '0;
@@ -4025,6 +4055,7 @@ module i2c_reg (
             readback_data_var[5] = field_storage.CTRL.MULTI_CONTROLLER_MONITOR_EN.value;
             readback_data_var[6] = field_storage.CTRL.TX_STRETCH_CTRL_EN.value;
             readback_data_var[7] = field_storage.CTRL.ACQ_START_STOP_EN.value;
+            readback_data_var[8] = field_storage.CTRL.RX_FULL_DROP_EN.value;
         end
         if(rd_mux_addr == 9'h14) begin
             readback_data_var[0] = hwif_in.STATUS.FMTFULL.next;

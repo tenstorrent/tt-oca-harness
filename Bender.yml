@@ -13,6 +13,7 @@ dependencies:
   idma: { path: "vendor/pulp-platform/idma" }
   opentitan: { path: "vendor/lowRISC/opentitan" }
   picorv32: { path: "vendor/tenstorrent/tt-picorv32" }
+  riscv-dbg: { path: "vendor/pulp-platform/riscv-dbg" }
   pdk_ihp_sg13g2: { path: "flows/synth/pdk/ihp-sg13g2" }
 
 # Third-party IP vendored under vendor/<org>/<pkg>/upstream via `bender vendor init`.
@@ -228,6 +229,20 @@ vendor_package:
       - "include/register_interface/assign.svh"
     patch_dir: "vendor/pulp-platform/register_interface/patches"
 
+  # riscv-dbg: the tdr2axi TDR-to-AXI bridge and the Debug Module register and System Bus
+  # Access sources it instantiates. The rev is on the fork branch tt/master.
+  - name: riscv-dbg
+    target_dir: "vendor/pulp-platform/riscv-dbg/upstream"
+    upstream: { git: "https://github.com/tenstorrent/tt-riscv-dbg.git", rev: "cc29f4e8a6e00e63711e528b4ec0ef5ee47eb414" }
+    include_from_upstream:
+      - "LICENSE"
+      - "src/dm_pkg.sv"
+      - "src/dm_csrs.sv"
+      - "src/dm_sba.sv"
+      - "src/tdr2axi"
+      - "doc/tdr2axi.md"
+    patch_dir: "vendor/pulp-platform/riscv-dbg/patches"
+
   # Adams Bridge post-quantum engine (ML-DSA-87 / ML-KEM-1024).
   # RTL reachable from abr_top and reference figures for the SEP documentation;
   # testbench and coverage collateral are left out.
@@ -356,7 +371,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "288f00ea21caf929b17ec1234abc3317b7ec071f" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c8d06d4b4f960300dab09b7afcaf0b5e1fb47ba0" }
     include_from_upstream:
       - "LICENSE"
       - "src"
@@ -387,7 +402,7 @@ vendor_package:
 
   - name: i3c-core-cocotbext-i3c
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/cocotbext-i3c"
-    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "6456315697d980ba59ff09448b89941346a3ce16" }
+    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "60747c9067a92357e5745b04f6b52378b0e31155" }
     include_from_upstream:
       - "LICENSE"
       - "pyproject.toml"
@@ -928,17 +943,17 @@ sources:
       - hw/ip/idma_wrapper/rtl/idma_wrapper.sv
   - target: dtp
     files:
-      - hw/ip/jtag/jtag2axi/rtl/jtag2axi.sv
+      - hw/common/rstgen_bypass.sv
       - hw/ip/jtag/jtag_intf_unit/rtl/jtag_intf_unit.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_3dcr_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_byp_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
+      - hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_inv_byp_reg.sv
-      - hw/ip/jtag/jtag_ptap/rtl/jtag_jtag2axi_caps_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_ptap.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_tap_ctrlr.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_tmp.sv

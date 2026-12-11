@@ -13,6 +13,16 @@ Architecture"), so it is retained as well. The CORE0 watchdog timer is covered b
 ``hw/sys/smc/regs/blocks/wdt/wdt.rdl``. A CPU_CTRL ``SCRATCH`` word and a ``SCRATCH_COLD_WARM``
 word sit in no domain a chapter names, so they are measured and logged only.
 
+Before arming, ``CPU_CTRL.WDT_TIMEOUT`` (``cpu_ctrl.rdl``, the second-stage count in SMC clock
+cycles) is set to 0x10000, so the warm reset cannot arrive earlier than 65552 ``clk_smu_i``
+cycles after the CTRL arming write, and ``CHK-WARM-RET-EVENT`` requires the rise no earlier.
+Since the second timeout is what asserts the warm reset (``clk_rst.adoc``, "SMC reset sources
+and effects"), the check also requires the first warm-reset assertion from the CTRL write on to
+come no earlier than the rise.
+The CTRL write and its readback measured 23164 cycles at the slowest JTAG period the bench
+draws, so the readback ends 42388 cycles before the earliest event; the leaf stops if the
+readback ever reaches that floor. The event waits search the samples from the CTRL write on.
+
 Every register access is a JTAG2AXI access on the SMC fabric; nothing is forced. A free-running
 monitor samples the watchdog second timeout, the warm reset probe, the primary and stable cold
 reset outputs and ``smc_fuse_sense_done_o`` on every ``clk_smu_i`` edge.
@@ -35,7 +45,13 @@ from cocotb.triggers import ClockCycles, RisingEdge
 from cocotb.utils import get_sim_time
 from ocah_jtag_vip import OcahJtagState
 
-from seq_lib.smu_addr_map import reset_unit_u32, smc_addr, smc_indexed_addr, wdt_u32
+from seq_lib.smu_addr_map import (
+    cpu_ctrl_bm,
+    reset_unit_u32,
+    smc_addr,
+    smc_indexed_addr,
+    wdt_u32,
+)
 from seq_lib.smu_compose_helpers import hier
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
@@ -58,6 +74,7 @@ ISOLATE_REQ_REG = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_REG_BASE_ADDR")
 FLR_COUNTER = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_BASE_ADDR")
 WDT_CTRL = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR")
 WDT_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
+WDT_TIMEOUT = smc_addr("SMC_TOP_SMC_CPU_CTRL_WDT_TIMEOUT_BASE_ADDR")
 CPU_CTRL_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 0)
 COLD_WARM_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_BASE_ADDR", 0)
 
@@ -105,6 +122,19 @@ WDT_CTRL_RESET = sum(
 # A compare value different from the 0x1000 reset value, small enough for the first stage to
 # expire soon after arming.
 WDT_CMP_ARMED = 0x10
+WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
+# Second-stage count, in SMC clock cycles (clk_smc_i is clk_smu_i), between the first and the
+# second timeout (cpu_ctrl.rdl WDT_TIMEOUT; doc/programmer/src/smc-programming.adoc, watchdog
+# section). WDOGCOUNT and WDOGSCALE reset to 0 (wdt.rdl) and the counter is not enabled before
+# the CTRL write, so the second timeout cannot rise earlier than
+# WDT_CMP_ARMED + WDT_TIMEOUT_ARMED = 65552 cycles after the CTRL arming write; CHK-WARM-RET-EVENT
+# grades that floor. The CTRL write and its readback measured 23164 cycles from the start of
+# the write to S4 at the 48 ns JTAG period, the slowest the bench draws, at the 1.25 ns
+# clk_smu_i of this entry (15662 at 32 ns), so the readback ends 42388 cycles before the
+# earliest event; the leaf stops if it reaches the floor. At the 0x4000 reset count the floor
+# is 16400 cycles and the readback can straddle the warm reset.
+WDT_TIMEOUT_ARMED = 0x10000
+EVENT_FLOOR_CYCLES = WDT_CMP_ARMED + WDT_TIMEOUT_ARMED
 
 # clk_rst.adoc reset equations: every reset net is active low, so 1 is released and 0 asserted.
 NET_RELEASED = 1
@@ -245,6 +275,22 @@ class smu_smc_warm_reset_register_retention_test_seq:
                 return idx
         return -1
 
+    def _seen(self, pred, start: int):
+        """Predicate for ``_wait``: a sample from ``start`` on matches ``pred``.
+
+        Each call resumes where the previous one stopped, so a long wait scans every sample once.
+        """
+        pos = start
+
+        def met() -> bool:
+            nonlocal pos
+            if self._first(pred, pos) >= 0:
+                return True
+            pos = len(self.trace)
+            return False
+
+        return met
+
     async def _wait(self, kind: str, label: str, pred, bound: int) -> tuple[bool, int]:
         """Tick until ``pred`` holds; the site is recorded with its bound and last state."""
         used = 0
@@ -334,34 +380,53 @@ class smu_smc_warm_reset_register_retention_test_seq:
             )
         await self._mark("S3", "measured-only registers written and read back")
 
+        timeout_before = await self._write_readback(
+            WDT_TIMEOUT, WDT_TIMEOUT_ARMED, "CPU_CTRL WDT_TIMEOUT"
+        )
+        if timeout_before & WDT_TIMEOUT_BM != WDT_TIMEOUT_ARMED:
+            raise AssertionError(
+                f"CPU_CTRL WDT_TIMEOUT read 0x{timeout_before:08x} after writing "
+                f"0x{WDT_TIMEOUT_ARMED:x}; the second-stage floor would not hold"
+            )
         await self._unlock()
         cmp_before = await self._write_readback(WDT_CMP, WDT_CMP_ARMED, "CORE0 WDT CMP")
         await self._unlock()
+        # The event window opens before the CTRL write, from which the watchdog counts; the
+        # second-stage floor above keeps the CTRL readback ahead of the warm reset.
+        arm_idx = len(self.trace)
+        at_arm = self.trace[-1]
         await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
         ctrl_before = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
         await self._mark("S4", "CORE0 armed with WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP")
-
-        arm_idx = len(self.trace)
-        at_arm = self.trace[-1]
+        s4_idx = len(self.trace) - 1
+        if s4_idx - arm_idx >= EVENT_FLOOR_CYCLES:
+            raise AssertionError(
+                f"the CTRL write and readback took {s4_idx - arm_idx} clk_smu_i samples, not "
+                f"under the {EVENT_FLOOR_CYCLES}-cycle second-stage floor: the readback can "
+                "straddle the warm reset"
+            )
         met_rise, rise_used = await self._wait(
             "event",
             "second timeout rise",
-            lambda: self._first(lambda s: s.second == SECOND_TIMEOUT_RAISED, arm_idx) >= 0,
+            self._seen(lambda s: s.second == SECOND_TIMEOUT_RAISED, arm_idx),
             int(EVENT_RISE_BOUND_NS / self.cfg.smu_clk_period_ns),
         )
         met_fall, fall_used = await self._wait(
             "event",
             "warm reset fall",
-            lambda: self._first(lambda s: s.warm == NET_ASSERTED, arm_idx) >= 0,
+            self._seen(lambda s: s.warm == NET_ASSERTED, arm_idx),
             EVENT_FALL_BOUND,
         )
         i_rise = self._first(lambda s: s.second == SECOND_TIMEOUT_RAISED, arm_idx)
         i_fall = self._first(lambda s: s.warm == NET_ASSERTED, arm_idx)
         self.log.info(
             "OBSERVATION second timeout rose %d samples and warm reset fell %d samples after "
-            "the arming access (-1 - arming sample when not seen); wait cycles used %d and %d",
+            "the first sample of the CTRL arming write (-1 - arming sample when not seen); "
+            "S4 was stamped %d samples after it; wait cycles used %d and %d (0 when the event "
+            "landed before S4)",
             i_rise - arm_idx,
             i_fall - arm_idx,
+            s4_idx - arm_idx,
             rise_used,
             fall_used,
         )
@@ -482,24 +547,37 @@ class smu_smc_warm_reset_register_retention_test_seq:
         )
 
     def _check_event(self, sb, at_arm, arm_idx, rise, fall) -> None:
-        got = (at_arm.second, at_arm.warm, rise[0], fall[0])
-        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True)
+        rise_after = rise[1] - arm_idx if rise[0] else -1
+        not_early = rise_after >= EVENT_FLOOR_CYCLES
+        # The second timeout asserts the warm reset (clk_rst.adoc, "SMC reset sources and
+        # effects"), so no warm-reset assertion may precede the rise inside the window that opens
+        # at the CTRL write.
+        fall_after_rise = rise[0] and fall[0] and fall[1] >= rise[1]
+        got = (at_arm.second, at_arm.warm, rise[0], fall[0], not_early, fall_after_rise)
+        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True, True, True)
         self.log.info(
             "CHK-WARM-RET-EVENT: (second timeout, warm reset) before arming=%s expected=%s; "
-            "second timeout read %d within its bound after arming sample %d: %s (sample %d); "
-            "warm reset read %d within its bound: %s (sample %d)",
+            "second timeout read %d within its bound after arming sample %d: %s (sample %d), "
+            "%d clk_smu_i samples after the CTRL arming write began, at least %d expected "
+            "(CMP + WDT_TIMEOUT): %s; warm reset read %d within its bound: %s (sample %d), "
+            "first warm-reset assertion no earlier than the rise: %s",
             got[:2],
             want[:2],
             SECOND_TIMEOUT_RAISED,
             arm_idx,
             rise[0],
             rise[1],
+            rise_after,
+            EVENT_FLOOR_CYCLES,
+            not_early,
             NET_ASSERTED,
             fall[0],
             fall[1],
+            fall_after_rise,
         )
         sb.expect_eq(
-            "CHK-WARM-RET-EVENT second timeout rises and warm reset falls after arming",
+            "CHK-WARM-RET-EVENT second timeout rises no earlier than CMP + WDT_TIMEOUT cycles "
+            "after the arming write and warm reset falls, not before the rise",
             got,
             want,
             evidence="CHK-WARM-RET-EVENT",

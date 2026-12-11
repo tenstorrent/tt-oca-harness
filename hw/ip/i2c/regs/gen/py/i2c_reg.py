@@ -443,6 +443,7 @@ I2C_CTRL_REG_FIELD_ACCESS = (
     ('MULTI_CONTROLLER_MONITOR_EN', 'rw', '', '', False),
     ('TX_STRETCH_CTRL_EN', 'rw', '', '', False),
     ('ACQ_START_STOP_EN', 'rw', '', '', False),
+    ('RX_FULL_DROP_EN', 'rw', '', '', False),
 )
 
 I2C_CTRL_REG_WIDTH = 32
@@ -455,18 +456,20 @@ I2C_CTRL_REG_FIELDS = (
     ('MULTI_CONTROLLER_MONITOR_EN', 5, 5, 'rw', 'r', '', '', False, False, 0),
     ('TX_STRETCH_CTRL_EN', 6, 6, 'rw', 'r', '', '', False, False, 0),
     ('ACQ_START_STOP_EN', 7, 7, 'rw', 'r', '', '', False, False, 0),
+    ('RX_FULL_DROP_EN', 8, 8, 'rw', 'r', '', '', False, False, 0),
 )
 
 class I2C_CTRL_reg_t(Structure):
     _fields_ = [
-        ('enablehost', c_uint8, 1),
-        ('enabletarget', c_uint8, 1),
-        ('llpbk', c_uint8, 1),
-        ('nack_addr_after_timeout', c_uint8, 1),
-        ('ack_ctrl_en', c_uint8, 1),
-        ('multi_controller_monitor_en', c_uint8, 1),
-        ('tx_stretch_ctrl_en', c_uint8, 1),
-        ('acq_start_stop_en', c_uint8, 1),
+        ('enablehost', c_uint16, 1),
+        ('enabletarget', c_uint16, 1),
+        ('llpbk', c_uint16, 1),
+        ('nack_addr_after_timeout', c_uint16, 1),
+        ('ack_ctrl_en', c_uint16, 1),
+        ('multi_controller_monitor_en', c_uint16, 1),
+        ('tx_stretch_ctrl_en', c_uint16, 1),
+        ('acq_start_stop_en', c_uint16, 1),
+        ('rx_full_drop_en', c_uint16, 1),
     ]
 
 I2C_CTRL_REG_DEFAULT = 0x00000000

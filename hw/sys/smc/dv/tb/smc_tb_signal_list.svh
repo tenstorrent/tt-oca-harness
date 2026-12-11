@@ -74,6 +74,9 @@
 // exempt ARs and beats for the sequence to compare with its declarations.
 `SMC_TB_IN(logic, tb_rdata_known_hold)
 `SMC_TB_IN(logic, tb_test_en_i)
+// Scan reset pin of the single-instance DUT (active-low). Idle is 1; a leaf drives it to grade
+// the test-mode reset substitution of clk_rst.adoc.
+`SMC_TB_IN(logic, tb_scan_rst_ni)
 `SMC_TB_IN(logic, tb_i2c0_scl_ext_low)
 `SMC_TB_IN(logic, tb_i2c0_sda_ext_low)
 `SMC_TB_OUT(logic, tb_i2c0_scl)
@@ -104,6 +107,10 @@
 `SMC_TB_OUT(logic, tb_i3c0_sda_pp_sel)
 `SMC_TB_OUT(logic, tb_i3c0_sda_oe)
 `SMC_TB_OUT(logic, tb_i3c0_sda_out)
+// Every I3C instance's open-drain pull at the pad boundary, one bit per instance:
+// output enable asserted with the output level low.
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_scl_dut_low_all)
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_sda_dut_low_all)
 // Completed CSR accesses at each I3C core's AXI-Lite port, after the wrapper's
 // instance decode: R handshakes and B handshakes, 32 bits per instance.
 `SMC_TB_OUT(logic [smc_config_pkg::NumI3c*32-1:0], tb_i3c_csr_read_count)
@@ -888,6 +895,14 @@
 `SMC_TB_OUT(logic, tb_flr_sync_ref)
 `SMC_TB_OUT(logic, tb_flr_posedge_ref)
 `SMC_TB_OUT(logic [1:0], tb_flr_counter_state)
+// Isolation acknowledges and the enable mask as the sequencer sees them on
+// clk_ref_i, the cycle in which it asserts the cool reset, whether the hold
+// count on clk_ref_i is not 0, and the recorded cool-reset cause on clk_smc_i.
+`SMC_TB_OUT(logic [31:0], tb_iso_ack_sync_ref)
+`SMC_TB_OUT(logic [31:0], tb_iso_smcen_ref)
+`SMC_TB_OUT(logic, tb_flr_counter_expire)
+`SMC_TB_OUT(logic, tb_flr_hold_count_nonzero)
+`SMC_TB_OUT(logic [1:0], tb_cool_reset_cause)
 
 // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
 // the UART TX lines and one AXI-Lite CDC bridge on its peripheral-clock side.

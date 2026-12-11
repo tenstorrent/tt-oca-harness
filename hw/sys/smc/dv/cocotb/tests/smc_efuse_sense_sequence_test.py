@@ -22,7 +22,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_efuse_sense_sequence_test(smc_base_test):
-    """Observe the request, the 256 strobes, sense done and the hand-over per clock edge,
+    """Observe the request, the 192 strobes, sense done and the hand-over per clock edge,
     with one shadow register read before, during and after the sense."""
 
     required_evidence = (

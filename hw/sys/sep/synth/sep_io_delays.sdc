@@ -23,6 +23,11 @@ if {[info procs cdc_is_block_top] eq ""} {
         ../../../../flows/synth/constraints/hier_reuse_procs.tcl]]
 }
 
+if {[info procs packed_clk_ports] eq ""} {
+    source [file normalize [file join [file dirname [info script]] \
+        ../../../../flows/synth/constraints/packed_port_procs.tcl]]
+}
+
 # Block-top only: these delays anchor the block's own ports. Replayed under a parent
 # they are internal nets whose launch and capture domains come from the real fabric.
 if {[cdc_is_block_top]} {
@@ -91,7 +96,7 @@ set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  
 # SEP memories
 # set the outputs to lower delay, they should go direct to the memory macro
 # set the inputs to higher delay to emulate the access time of the memory
-set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SEPCLK] [remove_from_collection [get_ports {sep_cpu_tcm_req_o*}] [get_ports {sep_cpu_tcm_req_o*clk}]] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SEPCLK] [remove_from_collection [get_ports {sep_cpu_tcm_req_o*}] [get_ports -quiet [packed_clk_ports sep_cpu_tcm_req_o 1]]] -add_delay
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(sram_rsp)]       -clock [get_clock SEPCLK] [get_ports {sep_cpu_tcm_rsp_i*}] -add_delay
 
 # Scratchpad SRAM interface

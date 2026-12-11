@@ -62,8 +62,12 @@ module efuse_shadow_regs
     parameter logic [LOCK_VECTOR_BITS-1:0] SHADOW_WRITE_EXEMPT_LOCKS = '0,  // Write-lock bits that
                                                                             // do not block shadow
                                                                             // writes to their field.
+`ifdef SIMULATION
+`ifndef EMULATION
     parameter string PRELOAD_PLUSARG =  // Plusarg naming the simulation preload file.
         HAS_LC_STATE ? "sep_shadow_reg_preload" : "smc_shadow_reg_preload",
+`endif
+`endif
 
     parameter logic [5:0] TOKEN_MATCH_CODE = 6'b010101,  // Token-match code that permits the RMA
                                                          // lifecycle-state transitions.

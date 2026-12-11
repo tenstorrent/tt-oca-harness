@@ -7,7 +7,7 @@
 // Accumulates 16 words (512 bits) into a SHA-256 block and streams the 256-bit digest as
 // eight 32-bit words.
 // When enable_i is low the module bypasses hashing and passes entropy through with
-// ready/valid.
+// ready/valid; a block being accumulated or hashed is dropped.
 // busy_o, input_count_o, and output_count_o report hasher progress.
 
 `include "ocah_registers.svh"
@@ -81,7 +81,7 @@ module entropy_sha256_whitener (
     .fifo_rvalid_i      (sha_fifo_valid),
     .fifo_rdata_i       (sha_fifo_data),
     .fifo_rready_o      (sha_fifo_ready),
-    .sha_en_i           (1'b1),
+    .sha_en_i           (enable_i),  // Low aborts a block in flight
     .hash_start_i       (sha_hash_start),
     .hash_stop_i        (1'b0),
     .hash_continue_i    (1'b0),
@@ -125,6 +125,8 @@ module entropy_sha256_whitener (
       whitened_data_o = entropy_data_i;
       input_phase_d = 1'b0;
       output_words_remaining_d = 4'd0;
+      input_word_count_d = 4'd0;
+      hashing_d = 1'b0;
     end else if (output_words_remaining_q != 4'd0) begin
       // Output phase: stream digest words
       whitened_valid_o = 1'b1;
