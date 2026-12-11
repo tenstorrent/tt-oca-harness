@@ -234,11 +234,16 @@ CHK-ROW-REGPAGE-BURST-PROTO: every register-page burst (a 256-beat INCR and a
 2- to 16-beat WRAP burst, read and write, in the unbacked rest of each page, and
 one INCR read that starts on a DMA register) returns AxLEN + 1 R beats with RLAST
 on the last only, and RID and BID equal the AxID (IHI 0022 A3.4.1;
-``hw/sys/sep/doc/fabric.adoc:20-23``). OBS-ROW-REGPAGE-BURST: the per-beat
-response codes and read data of every register-page burst are logged, not graded:
-register regions accept single beats only, and the later beats of a burst "may
-be answered with errors or reach other registers"
-(``hw/sys/sep/doc/memory_map.adoc:95-99``). OBS-ROW-REGPAGE-KEEP: for each write
+``hw/sys/sep/doc/fabric.adoc:20-23``). The same bursts also run in the scratch
+page past its scratch banks and in AXI-Lite mailbox 7 past its registers, the
+WRAP burst with the AxPROT[0] and [2], AxUSER, AxQOS, AxREGION and WUSER
+complement of the INCR burst. One single-beat access with AxLOCK 1 per page
+and direction is graded on the same rules. OBS-ROW-REGPAGE-BURST: the per-beat
+response codes and read data of every register-page burst and exclusive access
+are logged, not graded: register regions accept single beats only, and the later
+beats of a burst "may be answered with errors or reach other registers"
+(``hw/sys/sep/doc/memory_map.adoc:95-99``), and no SEP document states whether a
+register target has an exclusive monitor. OBS-ROW-REGPAGE-KEEP: for each write
 burst in the unbacked rest, the LSU snapshot of the stable registers of its page
 before and after the burst, and their difference, are logged, not graded.
 
@@ -351,6 +356,7 @@ region or across the SPI host extent end; any AxSIZE 3 access except the pool
 from __future__ import annotations
 
 import binascii
+import copy
 from collections import Counter
 from dataclasses import replace
 
@@ -507,6 +513,17 @@ REG_PAGES = (("dma", rr.ROW_BASE["dma"]), ("spi_host", SPI_BASE))
 PAGE_ATTR_REGS = (("dma", sep_reg.SECURE_DMA_TOTAL_DATA_SIZE_REG_ADDR), ("spi_host", SPI_CSID))
 # An AXI burst does not cross a 4 KB boundary (IHI 0022 A3.4.1).
 AXI_PAGE = 0x1000
+# Pages that only the burst and exclusive legs visit, each with a span that holds
+# no register of its RDL: the scratch page past the cold and warm scratch banks
+# (0xC0 bytes, sep_scratch_wrap.rdl), and the last 1 KiB of the inbound half of
+# AXI-Lite mailbox 7: each half is 0x800 bytes (axil_mailbox_sep_wrap.rdl) and its
+# registers end at 0x50 (axil_mailbox.rdl).
+SCRATCH_PAGE = sep_reg.SEP_SCRATCH_WRAP_REG_MAP_BASE_ADDR
+MBOX7_IN = sep_reg.AXIL_MAILBOX_INBOUND_MAILBOX_7_REG_MAP_BASE_ADDR
+REST_PAGES = {
+    "scratch": (SCRATCH_PAGE + 0x400, SCRATCH_PAGE + AXI_PAGE),
+    "mailbox": (MBOX7_IN + 0x400, MBOX7_IN + 0x800),
+}
 AXI_MAX_BEATS = 256
 # Accesses per attribute leg: the drawn attributes, their complement, the drawn
 # attributes and the complement again, so each drawn bit moves both ways.
@@ -2809,6 +2826,18 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             "region": drawn["region"] ^ 0xF,
         }
 
+    def _page_complement(self, a: SepInboundAttrs) -> SepInboundAttrs:
+        """``a`` with the fields of ``_page_flip`` and WUSER inverted, same AxID and AxCACHE."""
+        write = "wuser" in a.attrs
+        drawn = {"prot": a.prot, "user": a.user, **a.attrs}
+        flip = self._page_flip(drawn, write=write)
+        b = copy.copy(a)
+        b.prot, b.user = flip["prot"], flip["user"]
+        b.attrs = {k: flip[k] for k in a.attrs}
+        if write:
+            b.attrs["wuser"] = a.attrs["wuser"] ^ ((1 << len(cocotb.top.m_axi_wuser)) - 1)
+        return b
+
     @staticmethod
     def _page_reg(addr: int) -> rr.Reg:
         """A target whose every field bit is sw = rw, so a write fixes the whole word."""
@@ -2899,7 +2928,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         return first, end
 
     async def _page_keep_snapshot(self, row: str) -> dict[int, int]:
-        regs = rr.snapshot_regs("dma") if row == "dma" else self._spi_regs()
+        if row == "dma":
+            regs = rr.snapshot_regs("dma")
+        elif row == "spi_host":
+            regs = self._spi_regs()
+        else:
+            page = REST_PAGES[row][0] & ~(AXI_PAGE - 1)
+            regs = [r for r in rr.all_regs() if page <= r.addr < page + AXI_PAGE and r.stable]
         out = {}
         for reg in regs:
             for w in reg.words:
@@ -2908,7 +2943,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         return out
 
     async def _page_burst(
-        self, row: str, op: SepAxiOp, start: int, nbeats: int, burst: int, *, dead: bool
+        self,
+        row: str,
+        op: SepAxiOp,
+        start: int,
+        nbeats: int,
+        burst: int,
+        *,
+        dead: bool,
+        lock: bool = False,
+        attrs: SepInboundAttrs | None = None,
     ) -> None:
         """One SI burst of 32-bit beats into a register page.
 
@@ -2923,14 +2967,21 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         OBS-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
         snapshot of the stable registers of the page before and after the burst.
         Only the SI master issues these bursts (``fabric.adoc:37-39``).
+
+        ``attrs``: the request attributes; drawn from the page stream when None.
+        ``lock``: one beat with AxLOCK 1, an exclusive-legal shape (IHI 0022
+        A7.2.4). No SEP document states whether a register target has an
+        exclusive monitor, so its response is logged like a burst beat.
         """
         write = op is SepAxiOp.WRITE
         d = "W" if write else "R"
-        kind = "incr" if burst == AXI_INCR else "wrap"
+        kind = "lock" if lock else "incr" if burst == AXI_INCR else "wrap"
         addrs = [start + 4 * i for i in range(nbeats)]
         if (start & ~(AXI_PAGE - 1)) != ((addrs[-1] + 3) & ~(AXI_PAGE - 1)):
             raise RuntimeError(f"burst at 0x{start:08x} of {nbeats} beats crosses a 4 KB page")
-        a = self._page_draw(write=write, beats=nbeats)
+        a = attrs or self._page_draw(write=write, beats=nbeats)
+        if lock:
+            a.attrs["lock"] = 1
         words = [self.page_rng.getrandbits(32) for _ in addrs] if write else [0] * nbeats
         before = await self._page_keep_snapshot(row) if write and dead else None
         s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
@@ -3022,7 +3073,22 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         room = ((reg.addr & ~(AXI_PAGE - 1)) + AXI_PAGE - reg.addr) // 4
         nbeats = rng.randrange(2, min(AXI_MAX_BEATS, room) + 1)
         await self._page_burst("dma", SepAxiOp.READ, reg.addr, nbeats, AXI_INCR, dead=False)
-        want = 2 * len(REG_PAGES) * 2 + 1
+        spans = {row: self._dead_span(base) for row, base in REG_PAGES}
+        for row, (first, end) in REST_PAGES.items():
+            spans[row] = (first, end)
+            for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+                a = self._page_draw(write=op is SepAxiOp.WRITE, beats=AXI_MAX_BEATS)
+                await self._page_burst(row, op, first, AXI_MAX_BEATS, AXI_INCR, dead=True, attrs=a)
+                nbeats = rng.choice(WRAP_BEATS)
+                win = 4 * nbeats
+                start = first + win * rng.randrange(0, (end - first) // win)
+                await self._page_burst(
+                    row, op, start, nbeats, AXI_WRAP, dead=True, attrs=self._page_complement(a)
+                )
+        for row, (first, _end) in spans.items():
+            for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+                await self._page_burst(row, op, first, 1, AXI_INCR, dead=True, lock=True)
+        want = 2 * len(REG_PAGES) * 2 + 1 + 2 * len(REST_PAGES) * 2 + 2 * len(spans)
         n_burst = sum(v for k, v in self.page_counts.items() if not k.startswith("attr_"))
         self._ctrl(
             "ROW-REGPAGE-RAND",

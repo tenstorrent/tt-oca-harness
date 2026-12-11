@@ -1176,7 +1176,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |4
 |no_cpu, real PROD fuse sense
 |ocah_axi_vip (LSU and SI masters), `SepInboundAttrs`, row-response model
-|Proves that SI writes and reads with drawn request attributes and their complement reach the DMA and SPI host registers, and that INCR and WRAP bursts into those pages end with AxLEN + 1 beats, RLAST on the last and the request ID; the per-beat responses and the registers after a burst are logged.
+|Proves that SI writes and reads with drawn request attributes and their complement reach the DMA and SPI host registers, and that INCR and WRAP bursts into those pages, the scratch page and AXI-Lite mailbox 7, and a single-beat exclusive access to each, end with AxLEN + 1 beats, RLAST on the last and the request ID; the per-beat responses and the registers after a burst are logged.
 
 |<<sep_drbg_axil_adapter_port_arbitration_test_p4_leg,`sep_drbg_axil_adapter_port_arbitration_test`>> (extension leg)
 |4

@@ -138,6 +138,10 @@ Checkers:
                     memory-map response from ``env/sep_decode_resp.py``), and PR-OUT
                     takes no beat, while enabled pairs cover the AP and STEE
                     region 0 base translations and the untranslated word.
+  CHK-OUT-SMU-CSR   ``SMU_GLOBAL_BASE_ADDR.addr`` and ``SMU_REGION_SIZE.size``
+                    (sw=rw, ``sep_cpu_ctrl.rdl``) read back all ones, then all
+                    zeros, on their field bits, with no PR-OUT beat; the reset
+                    pair is restored afterwards.
   CHK-OUT-RDATA     with the outbound responder returning ``{~a, a}`` on every
                     R beat (``a`` the low 32 bits of the 8-byte-aligned beat
                     address; the responder contract, ``tb/sep_outbound_mbx.sv``,
@@ -535,6 +539,25 @@ class _SmuAperture(SepAxiRegDriver):
             assert fc.ok, f"CTRL-SMU-READBACK FAIL: {line}"
             self.log.info("CTRL-SMU-READBACK LOG: %s", line)
 
+    async def walk(self) -> str:
+        """CHK-OUT-SMU-CSR: every RW bit of the pair reads back all ones, then zeros.
+
+        ``SMU_GLOBAL_BASE_ADDR.addr`` and ``SMU_REGION_SIZE.size`` are sw=rw
+        (``sep_cpu_ctrl.rdl``), so each field reads back the value written under
+        its mask. The caller restores the reset pair.
+        """
+        lines = []
+        for name, pattern in (("ones", (1 << 64) - 1), ("zeros", 0)):
+            for addr, mask in ((SMU_BASE_REG, SMU_BASE_FIELD), (SMU_SIZE_REG, SMU_SIZE_FIELD)):
+                await self._wr(addr, pattern & 0xFFFF_FFFF)
+                await self._wr(addr + 4, pattern >> 32)
+                got = await self._rd(addr) | (await self._rd(addr + 4) << 32)
+                fc = field_compare(got, pattern & mask, mask)
+                line = f"{name} reg=0x{addr:x} {fc.fields()}"
+                assert fc.ok, f"CHK-OUT-SMU-CSR FAIL: {line}"
+                lines.append(line)
+        return "; ".join(lines)
+
 
 def _smc_apertures() -> list[tuple[int, int]]:
     """The bench SMC apertures the moved SMU window must stay clear of."""
@@ -565,6 +588,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         "CHK-OUT-GAP-DECERR",
         "CHK-OUT-GAP-ALIAS",
         "CHK-OUT-RDATA",
+        "CHK-OUT-SMU-CSR",
     )
 
     # ------------------------------------------------------------------ access
@@ -591,6 +615,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             expect_error=not expect_okay,
             prot=prot,
             user=user,
+            attrs=lsu_attrs(addr, 3, write=write),
         )
         await self.start_seq(seq)
         if not expect_okay and seq.resp_code != RESP_DECERR:
@@ -1322,6 +1347,15 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         )
         self.logger.info("CHK-OUT-NOBYPASS PASS: %s", line)
 
+    async def _smu_csr_leg(self) -> None:
+        """Walk the SMU pair registers, then restore the reset pair."""
+        mark = self.out.mark()
+        line = await self.smu_ap.walk()
+        await self.smu_ap.program(SMU_BASE, SMU_SIZE, size_first=True)
+        beats = len(self.out.since(mark))
+        assert beats == 0, f"CHK-OUT-SMU-CSR FAIL: {beats} PR-OUT beats during the walk"
+        self.logger.info("CHK-OUT-SMU-CSR PASS: %s; reset pair restored, PR-OUT silent", line)
+
     async def _smu_moved_leg(self) -> None:
         """The SMU pair moved away from its reset value, then restored."""
         rng = self.tcfg.rng
@@ -1766,6 +1800,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         close_graded_window(self.logger)
         await self._lowaddr_leg()
         await self._edge_leg()
+        await self._smu_csr_leg()
         await self.out.stop()
         out_aw, out_ar = self.out.count(0, "aw"), self.out.count(0, "ar")
         graded_beats = out_aw + out_ar - self.n_logged
