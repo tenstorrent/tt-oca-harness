@@ -496,6 +496,10 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         net_inject = self._net()
         feat_inject = await self._feat()
         inject_obs = await self._stap_follow("sep", "_inject")
+        # _stap_follow leaves the SEP STAP selected, which lengthens every PTAP DR scan.
+        # Test-Logic-Reset clears the select so the DMI scans of the fabric read see the
+        # PTAP alone; lc_sigint_inject_i stays high.
+        await self._tlr()
         _, _, delta_inject = await self._fabric_deltas(launches=True, tag="_inject")
         public_inject = await self._smc_public_identity_read("inject")
         lc_injected = self._rd("lc_state_o")

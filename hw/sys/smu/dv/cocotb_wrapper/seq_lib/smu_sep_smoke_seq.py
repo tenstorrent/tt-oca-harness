@@ -1,13 +1,72 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Real-SEP firmware boot-readiness sequence inside the OSS SMU wrapper."""
+"""Real-SEP firmware boot-readiness sequence inside the OSS SMU wrapper.
+
+The smoke image reports its own verdict in SEP DCCM: after ``main`` returns,
+``hw/sys/smu/dv/fw/common/sep_start.S`` stores TEST_MAGIC0 at 0xC005_FF00 and then
+TEST_MAGIC_PASS or TEST_MAGIC_FAIL at 0xC005_FF04 (the values of
+``hw/sys/sep/dv/fw/include/tb.h``). The store is local to the SEP and never reaches
+the SMU AXI port, so the sequence reads the two words from the DCCM array the TB
+loader fills (``tb_wrapper_top.sv``, ``SEP_BD_DCCM``) and checks each row's ECC.
+"""
 
 from __future__ import annotations
 
 import os
 
 import cocotb
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge
+
+# hw/sys/smu/dv/fw/common/sep_start.S:11 and :22-31; hw/sys/sep/dv/fw/include/tb.h:24-26.
+VERDICT_ADDR = 0xC005_FF00
+FW_MAGIC0 = 0xA5A5_5A5A
+FW_MAGIC_PASS = 0xCAFE_BABE
+FW_MAGIC_FAIL = 0xDEAD_BEEF
+# DCCM geometry of tb_wrapper_top.sv (SEP ICCM/DCCM backdoor): 0xC004_0000, two banks,
+# bank = offset[2], row = offset[16:3], each row {ecc[6:0], data[31:0]}.
+DCCM_BASE = 0xC004_0000
+DCCM_BYTES = 0x2_0000
+DCCM_PATH = "u_dut.u_sep_ip_integration.u_sep_tcm_wrapper.gen_dccm"
+VERDICT_POLL_CYCLES = 64
+VERDICT_MAX_CYCLES = 200_000
+
+# Hsiao SECDED masks of sep_tcm_ecc32() in tb_wrapper_top.sv (the EL2 TCM encoding).
+_ECC_MASKS = (0x56AA_AD5B, 0x9B33_366D, 0xE3C3_C78E, 0x03FC_07F0, 0x03FF_F800, 0xFC00_0000)
+
+
+def tcm_ecc32(data: int) -> int:
+    """The 7 ECC bits the EL2 stores with a 32-bit TCM word."""
+    synd = 0
+    for bit, mask in enumerate(_ECC_MASKS):
+        synd |= (bin(data & mask).count("1") & 1) << bit
+    synd |= ((bin(data).count("1") + bin(synd).count("1")) & 1) << 6
+    return synd
+
+
+def dccm_word(dut, addr: int) -> int:
+    """Data of the DCCM row holding ``addr``. A row that does not resolve, or whose ECC is
+    not that of its data, raises."""
+    off = addr - DCCM_BASE
+    assert 0 <= off < DCCM_BYTES and off % 4 == 0, f"0x{addr:08x} is not a DCCM word"
+    # One lookup of the array by its full name: only ram_core is public under Verilator,
+    # the scopes above it need not be.
+    ram_core = dut._id(
+        f"{DCCM_PATH}.gen_bank[{(off >> 2) & 1}].gen_dccm_ram.u_ram.ram_core", extended=False
+    )
+    value = ram_core[(off >> 3) & 0x3FFF].value
+    assert value.is_resolvable, f"DCCM 0x{addr:08x} row is unresolved ({value})"
+    raw = int(value)
+    data, ecc = raw & 0xFFFF_FFFF, raw >> 32
+    assert ecc == tcm_ecc32(data), (
+        f"DCCM 0x{addr:08x} holds data 0x{data:08x} with ECC 0x{ecc:02x}, "
+        f"want ECC 0x{tcm_ecc32(data):02x}"
+    )
+    return data
+
+
+def verdict_words(dut) -> tuple[int, int]:
+    """The two firmware verdict words, TEST_MAGIC0 slot then verdict slot."""
+    return dccm_word(dut, VERDICT_ADDR), dccm_word(dut, VERDICT_ADDR + 4)
 
 
 class SmuSepSmokeSeq:
@@ -20,11 +79,43 @@ class SmuSepSmokeSeq:
     sampled for information only.
     """
 
+    #: Logged once the firmware verdict in DCCM reads TEST_MAGIC0 then TEST_MAGIC_PASS.
+    EVIDENCE = ("SEP_FW_VERDICT_PASS_OK",)
+
     def __init__(self, test, scoreboard) -> None:
         self.test = test
         self.sb = scoreboard
         self.dut = cocotb.top
         self.log = test.logger
+        test.declare_evidence(*self.EVIDENCE)
+
+    async def _wait_fw_verdict(self) -> None:
+        """Wait, bounded, for TEST_MAGIC0 then TEST_MAGIC_PASS; any other end fails."""
+        words = (0, 0)
+        for waited in range(0, VERDICT_MAX_CYCLES + 1, VERDICT_POLL_CYCLES):
+            words = verdict_words(self.dut)
+            if words == (FW_MAGIC0, FW_MAGIC_PASS):
+                self.log.info(
+                    "CHK-SEP-SMOKE-FW-VERDICT: PASS (DCCM 0x%08x=0x%08x 0x%08x=0x%08x, "
+                    "%d cycles after boot readiness)",
+                    VERDICT_ADDR,
+                    words[0],
+                    VERDICT_ADDR + 4,
+                    words[1],
+                    waited,
+                )
+                for token in self.EVIDENCE:
+                    self.log.info("EVIDENCE: %s", token)
+                return
+            if words[1] == FW_MAGIC_FAIL:
+                break
+            await ClockCycles(self.dut.clk_smu_i, VERDICT_POLL_CYCLES)
+        raise AssertionError(
+            "SEP smoke firmware verdict is not PASS: "
+            f"DCCM 0x{VERDICT_ADDR:08x}=0x{words[0]:08x} "
+            f"0x{VERDICT_ADDR + 4:08x}=0x{words[1]:08x}, want 0x{FW_MAGIC0:08x} "
+            f"0x{FW_MAGIC_PASS:08x} within {VERDICT_MAX_CYCLES} cycles of boot readiness"
+        )
 
     def _hier_int(self, path: str, default: int = -1) -> int:
         """Best-effort XMR read for bring-up diagnosis (missing → default)."""
@@ -86,6 +177,23 @@ class SmuSepSmokeSeq:
             reset_n=self.test.pre_release_sep_reset,
             fuse_done=self.test.pre_release_sep_fuse,
         )
+        # Captured by the test 1 ns into the run, after the TB's time-zero image load and
+        # long before bring_up releases the SEP: neither verdict word may already hold a
+        # value the run is about to look for, so the loaded image cannot satisfy the check.
+        fresh = self.test.verdict_before_release
+        assert fresh is not None, "verdict words were not captured before SEP reset release"
+        assert fresh[0] != FW_MAGIC0 and fresh[1] not in (FW_MAGIC_PASS, FW_MAGIC_FAIL), (
+            "SEP verdict words already set before the SEP left reset: "
+            f"DCCM 0x{VERDICT_ADDR:08x}=0x{fresh[0]:08x} 0x{VERDICT_ADDR + 4:08x}=0x{fresh[1]:08x}"
+        )
+        self.log.info(
+            "CHK-SEP-SMOKE-FW-VERDICT-FRESH: PASS (before reset release DCCM 0x%08x=0x%08x "
+            "0x%08x=0x%08x)",
+            VERDICT_ADDR,
+            fresh[0],
+            VERDICT_ADDR + 4,
+            fresh[1],
+        )
 
         for cycle in range(max_cycles):
             await RisingEdge(self.dut.clk_smu_i)
@@ -134,6 +242,7 @@ class SmuSepSmokeSeq:
                     self.sb.max_dccm_writes,
                     len(self.sb.console),
                 )
+                await self._wait_fw_verdict()
                 return
 
             if cycle and cycle % heartbeat == 0:

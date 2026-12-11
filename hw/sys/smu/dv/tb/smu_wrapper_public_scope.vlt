@@ -40,3 +40,6 @@ public_flat_rw -module "el2_pic_ctrl" -var "extintsrc_req_gw"
 // The crypto isolate request of the SEP reset controller, which smu_sep_reset_inflight_test
 // watches while a reset is requested.
 public_flat_rw -module "sep_reset_ctrl" -var "sep_crypto_isolate_req_o"
+// The SEP DCCM rows, read-only: smu_sep_smoke_test reads the firmware verdict words the
+// smoke image stores in DCCM.
+public_flat_rd -module "ram_16384x39" -var "ram_core"

@@ -335,11 +335,8 @@ class SmcJoin(unittest.TestCase):
                     path,
                 )
                 self.assertEqual(got.plain_rw, is_plain_rw(spec), f"{path}.{got.name}")
-                # static is wider than the shared has_static_reset by the
-                # write-only fields with a constant reset, and by nothing else.
-                if got.static != has_static_reset(spec):
-                    self.assertEqual((got.static, spec.sw), (True, "w"), f"{path}.{got.name}")
-        self.assertEqual(fields, 9556)
+                self.assertEqual(got.static, has_static_reset(spec), f"{path}.{got.name}")
+        self.assertEqual(fields, 9563)
 
     def test_a_dropped_path_or_a_moved_address_raises(self):
         with self.assertRaises(PathJoinError) as caught:

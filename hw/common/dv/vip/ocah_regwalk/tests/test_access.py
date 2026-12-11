@@ -152,8 +152,25 @@ class Reasons(unittest.TestCase):
             self.reason(reset_reason, "CTRL_SEED"),
             "no field with an RDL reset; the default is a placeholder",
         )
+        self.assertEqual(
+            self.reason(reset_reason, "CTRL_FLAGS"),
+            "rclr field; the read that compares also changes the register",
+        )
         for symbol in ("CTRL_MODE", "CTRL_IRQ", "CTRL_STATUS", "WIDE_KEY", "WIDE_CFG", "VERSION"):
             self.assertIsNone(self.reason(reset_reason, symbol), symbol)
+
+    def test_a_read_side_effect_does_not_refuse_a_write_outside_it(self):
+        flags = MODEL.by_symbol("CTRL_FLAGS")
+        onread = sum(f.mask for f in flags.fields if f.onread)
+        self.assertTrue(onread)
+        self.assertEqual(
+            write_reason(flags, mask=0x1000),
+            "wzs field inside the mask; a write does not land as written",
+        )
+        self.assertEqual(
+            write_reason(flags, mask=onread & -onread),
+            "rclr field inside the mask; a read changes the value",
+        )
 
     def test_write_arms(self):
         self.assertEqual(
@@ -207,6 +224,11 @@ class Reasons(unittest.TestCase):
             "volatile field inside the mask; hardware may change the value",
         )
         self.assertIsNone(write_reason(with_volatile, mask=0xF0))
+        self.assertIsNone(write_reason(with_volatile, volatile=False))
+        self.assertEqual(
+            write_reason(rw_pulse, volatile=False),
+            "singlepulse field inside the mask; the written value self-clears",
+        )
 
     def test_require_reset_false_keeps_only_the_readback_arm(self):
         seed = MODEL.by_symbol("CTRL_SEED")

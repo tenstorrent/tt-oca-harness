@@ -38,10 +38,15 @@ Fields the contract does not pin are never written by the generic cycle
 read-side-effect fields have no written-value expectation. The CPU_CTRL ones
 that carry a contract of their own are driven by ``_special_registers``.
 
-``_EXCLUDED`` names every remaining software-writable register of the swept
-blocks and what driving it would do here; ``_assert_partition`` fails if a
-register of those blocks is in neither list, so a regenerated map cannot add one
-silently.
+Every remaining register of the swept blocks is left alone for a stated
+reason. Where the RDL field contract is the reason (no field software can write
+with a pinned readback: ``sw = r``, ``onwrite = woset``), the shared
+``ocah_regwalk.write_reason`` gives it and ``_RDL_REFUSED`` says where each such
+register is graded. ``_EXCLUDED`` names the registers that do hold plain storage
+and what driving each would do here. ``_assert_partition`` accounts for every
+register of those blocks through ``ocah_regwalk.ExclusionSet`` and fails on one
+with no reason, on a hand entry the RDL already covers, and on a stale entry,
+so a regenerated map cannot add or move one silently.
 
 After the generic cycle, the special registers and the straps, the strobe legs
 drive the CHIP_CONFIG and NDM_RESET registers of the miscellaneous wrapper with
@@ -67,13 +72,14 @@ import cocotb
 from cocotb.triggers import ClockCycles
 from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
+from ocah_regwalk import ExclusionSet, Partition, RegInst, reg_masks, write_reason
 
 from .smc_addr_map import smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
-from .smc_rdl_regmap import RdlReg, rdl_array, rdl_register, rdl_registers_under
+from .smc_rdl_regmap import RdlReg, rdl_array, rdl_inst, rdl_register, rdl_registers_under
 
 # Blocks this sequence owns. Every register instance under these prefixes has to
-# be accounted for by _SWEPT, _SPECIAL or _EXCLUDED.
+# be accounted for by _SWEPT, _SPECIAL, _STROBE_LEGS, _RDL_REFUSED or _EXCLUDED.
 _BLOCKS: tuple[str, ...] = (
     "smc_misc_wrap/chip_config",
     "smc_misc_wrap/scratch_cold",
@@ -147,41 +153,48 @@ _STROBE_LEGS: tuple[str, ...] = (
     "smc_reset_unit/ISOLATE_REQ_SMC_REG",
 )
 
-# Registers of the swept blocks this sequence leaves alone, and what driving
-# each one here would do.
+# Registers of the swept blocks the RDL field contract itself keeps out of a
+# write/readback cycle: no field is software-writable with a pinned readback.
+# The decision is ``_rdl_refusal`` (the shared ``ocah_regwalk.write_reason``),
+# not this table; the table records where each one is graded, and
+# ``_assert_partition`` fails when the two disagree.
+_RDL_REFUSED: dict[str, str] = {
+    "smc_base_config/LOCAL_BASE": "read back by smc_dual_base_addressing_test",
+    "smc_base_config/REGION_SIZE": "the ignored write is graded by smc_clk_ratio_base_config_test",
+    "smc_reset_unit/SS_CONFIG_LOCK": (
+        "only a cold reset clears it, so a restore leg could not put it back"
+    ),
+    "smc_reset_unit/SS_RESET_COMPLETE": "driven by smc_ss_reset_complete_test",
+    "smc_reset_unit/SS_COLD_RESET_LOCK": (
+        "only a cold reset clears it, so a restore leg could not put it back"
+    ),
+    "smc_reset_unit/ISOLATE_REQ_VIS": "pin visibility; driven by smc_flr_sanity_test",
+    "smc_reset_unit/ISOLATE_REQ_ACK_CAPTURE": (
+        "hardware writes it when the isolation sequence asserts the cool reset"
+    ),
+}
+
+# Registers of the swept blocks that hold plain software-writable storage and
+# that this sequence still leaves alone, with what driving each one here would
+# do. The RDL does not state these reasons.
 _EXCLUDED: dict[str, str] = {
     "smc_base_config/GLOBAL_BASE": (
         "base of the outbound aperture every SEP_IN request above the local "
         "window is routed through"
     ),
-    "smc_base_config/LOCAL_BASE": "sw = r; read back by smc_dual_base_addressing_test",
-    "smc_base_config/REGION_SIZE": (
-        "sw = r; the ignored write is graded by smc_clk_ratio_base_config_test"
-    ),
     "smc_cpu_ctrl/RESET_CTRL": (
         "per-core and uncore reset levels plus the four core reset-pulse starts"
     ),
     "smc_reset_unit/SS_CONFIG": "driven by smc_reset_unit_sanity_test",
-    "smc_reset_unit/SS_CONFIG_LOCK": (
-        "onwrite = woset and only a cold reset clears it, so the restore leg cannot put it back"
-    ),
     "smc_reset_unit/SS_COLD_RESET_N": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/SS_WARM_RESET_N": "subsystem warm resets, asserted by writing 0",
     "smc_reset_unit/SS_CONFIG_HOLD": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/SS_SRAM_HOLD": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/SS_CRITICAL_HOLD": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/SS_DEBUG_HOLD": "driven by smc_reset_unit_sanity_test",
-    "smc_reset_unit/SS_RESET_COMPLETE": "sw = r; driven by smc_ss_reset_complete_test",
-    "smc_reset_unit/SS_COLD_RESET_LOCK": (
-        "onwrite = woset and only a cold reset clears it, so the restore leg cannot put it back"
-    ),
     "smc_reset_unit/SS_FORCE_TO_REF_CLK": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_REG": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_SMCEN_REG": "driven by smc_reset_unit_sanity_test",
-    "smc_reset_unit/ISOLATE_REQ_VIS": "sw = r pin visibility; driven by smc_flr_sanity_test",
-    "smc_reset_unit/ISOLATE_REQ_ACK_CAPTURE": (
-        "sw = r; hardware writes it when the isolation sequence asserts the cool reset"
-    ),
     "smc_reset_unit/ISOLATE_REQ_FLR_COUNTER_VALUE": "driven by smc_flr_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_FLR_RESET_COUNTER_VALUE": "driven by smc_flr_sanity_test",
 }
@@ -256,18 +269,67 @@ def _straps_base() -> int:
     return smc_addr("SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_BASE_ADDR")
 
 
-def _assert_partition() -> None:
-    """Every register of the swept blocks is swept, special, or excluded."""
-    accounted = set(_SWEPT) | set(_SPECIAL) | set(_STROBE_LEGS) | set(_EXCLUDED)
-    unaccounted = sorted(
-        {reg.base_path for block in _BLOCKS for reg in rdl_registers_under(block)} - accounted
-    )
-    assert not unaccounted, (
-        "the generated register map carries registers of the swept blocks that this "
-        "sequence neither drives nor names a reason to leave alone: " + ", ".join(unaccounted)
-    )
-    stale = sorted(accounted - {reg.base_path for b in _BLOCKS for reg in rdl_registers_under(b)})
+def _rdl_refusal(inst: RegInst) -> str | None:
+    """The RDL reason a write/readback cycle proves nothing on ``inst``, or None.
+
+    None wherever the register holds a plain read-write field: the generic cycle
+    writes only those bits (``RdlReg.rw_mask``). With none, the shared
+    ``write_reason`` names the first field shape that keeps the written value
+    from coming back. ``require_reset=False`` because this sweep does prove
+    write/readback on storage that declares no reset.
+    """
+    if reg_masks(inst).plain_rw:
+        return None
+    return write_reason(inst, require_reset=False)
+
+
+def _assert_partition() -> Partition:
+    """Every register of the swept blocks is driven, or left alone for a reason.
+
+    The registers no leg drives are accounted through the shared
+    ``ExclusionSet``: each needs the RDL reason of ``_rdl_refusal`` or a hand
+    entry of ``_EXCLUDED``, and ``account`` raises on one with neither. A hand
+    entry for a register the RDL already refuses, an RDL-refused register
+    ``_RDL_REFUSED`` does not list (or the reverse), a driven register that is
+    also named as left alone, and a name the generated map no longer has all
+    fail here.
+    """
+    regs = tuple(reg for block in _BLOCKS for reg in rdl_registers_under(block))
+    in_map = {reg.base_path for reg in regs}
+    driven = set(_SWEPT) | set(_SPECIAL) | set(_STROBE_LEGS)
+    named = set(_EXCLUDED) | set(_RDL_REFUSED)
+    stale = sorted((driven | named) - in_map)
     assert not stale, "named registers that the generated map no longer has: " + ", ".join(stale)
+    both = sorted(driven & named) + sorted(set(_EXCLUDED) & set(_RDL_REFUSED))
+    assert not both, "registers named in two lists of this sequence: " + ", ".join(both)
+
+    rest = tuple(reg for reg in regs if reg.base_path not in driven)
+    insts = {reg.path: rdl_inst(reg.path) for reg in rest}
+    refused = {reg.base_path for reg in rest if _rdl_refusal(insts[reg.path]) is not None}
+    redundant = sorted(refused & set(_EXCLUDED))
+    assert not redundant, (
+        "hand exclusions the RDL field contract already covers (move them to _RDL_REFUSED): "
+        + ", ".join(redundant)
+    )
+    assert refused == set(_RDL_REFUSED), (
+        "_RDL_REFUSED does not match the registers the RDL keeps out of a write/readback "
+        f"cycle: missing {sorted(refused - set(_RDL_REFUSED))}, "
+        f"not refused by the RDL {sorted(set(_RDL_REFUSED) - refused)}"
+    )
+    hand = ExclusionSet(
+        named={
+            (insts[reg.path].block, insts[reg.path].name): _EXCLUDED[reg.base_path]
+            for reg in rest
+            if reg.base_path in _EXCLUDED
+        }
+    )
+    try:
+        return hand.account(insts.values(), _rdl_refusal, admitted=(), strict=True)
+    except LookupError as exc:
+        raise AssertionError(
+            "the generated register map carries registers of the swept blocks that this "
+            f"sequence neither drives nor names a reason to leave alone: {exc}"
+        ) from exc
 
 
 class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
@@ -776,7 +838,7 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
     # -- body ------------------------------------------------------------
 
     async def body(self) -> None:
-        _assert_partition()
+        cocotb.log.info("register partition of the swept blocks: %s", _assert_partition().summary())
         await self.wait_fuse_sense_done()
 
         await self._sweep()
