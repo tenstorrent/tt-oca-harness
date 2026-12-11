@@ -42,7 +42,8 @@ _RESP_NAMES = {AXI_RESP_OKAY: "OKAY", AXI_RESP_SLVERR: "SLVERR", AXI_RESP_DECERR
 
 # The probed word inside the adopter external window: the port may carry the
 # full local address or the window offset, so both are compared on the window
-# bits above the byte lane of the 4 MiB window (smc_pkg::SmcExternalWindowSize).
+# bits above the byte lane of the 4 MiB window (hw/sys/smc/doc/memmap.adoc: the
+# crossbars route a fixed 4 MiB, BASE + 0x040_0000 to BASE + 0x07F_FFFF).
 _EXTERNAL_WORD_MASK = (0x40_0000 - 1) & ~0x3
 
 # Cycles the external-window activity sampler keeps running after the access

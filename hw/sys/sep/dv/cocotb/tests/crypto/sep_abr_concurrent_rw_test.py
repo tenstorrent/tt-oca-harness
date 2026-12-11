@@ -281,10 +281,13 @@ class sep_abr_concurrent_rw_test(sep_base_test):
         entry = {}
         for reg in RW_WORDS:
             acc = await abr.read("s_axi", reg.addr)
-            assert acc.resp == RESP_OKAY, f"entry read of {reg.name} returned {acc.resp_name}"
+            assert acc.resp == RESP_OKAY, (
+                f"CHK-ABR-CRW-RESTORE FAIL: entry read of {reg.name} returned "
+                f"{acc.resp_name}, expected OKAY"
+            )
             entry[reg.addr] = acc.data
         for reg in RW_WORDS:
-            await self._set(abr, reg, cfg.initial[reg.addr])
+            await self._set(abr, reg, cfg.initial[reg.addr], chk="CHK-ABR-CRW-READ")
 
         watch = AbrBusWatch(tuple(OWNED))
         for bus in OWNED:
@@ -356,7 +359,7 @@ class sep_abr_concurrent_rw_test(sep_base_test):
 
         # --- CHK-ABR-CRW-RESTORE ----------------------------------------------
         for reg in RW_WORDS:
-            await self._set(abr, reg, entry[reg.addr])
+            await self._set(abr, reg, entry[reg.addr], chk="CHK-ABR-CRW-RESTORE")
         self.logger.info(
             "CHK-ABR-CRW-RESTORE PASS: %d registers read back their entry values",
             len(RW_WORDS),
@@ -377,11 +380,13 @@ class sep_abr_concurrent_rw_test(sep_base_test):
         set_crypto_bus_pass(0, self.logger)
         await RisingEdge(clk)
 
-    async def _set(self, abr: SepAbrBus, reg: AbrWord, value: int) -> None:
+    async def _set(self, abr: SepAbrBus, reg: AbrWord, value: int, *, chk: str) -> None:
+        """Write one register on s_axi and require it to read back; ``chk`` names
+        the checker a mismatch fails."""
         wr = await abr.write("s_axi", reg.addr, value)
         rd = await abr.read("s_axi", reg.addr)
         assert wr.resp == RESP_OKAY and rd.resp == RESP_OKAY and rd.data == value & reg.mask, (
-            f"{reg.name}: write of 0x{value:08x} answered {wr.resp_name}, read back "
+            f"{chk} FAIL: {reg.name}: write of 0x{value:08x} answered {wr.resp_name}, read back "
             f"{rd.resp_name} 0x{rd.data:08x}"
         )
 
