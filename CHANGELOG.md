@@ -111,9 +111,9 @@ minor release it updates.
   (#4101).
 - While the watchdog reset holds the SEP warm scratch registers, an access to
   them completes with SLVERR and read data 0. An access in the first two or
-  three `clk_i` cycles after the reset asserts can still get no response, and
-  system CSR accesses then stall until the cold reset that must follow every
-  watchdog reset (#4276).
+  three `clk_i` cycles after the reset asserts, or one in progress at that
+  moment, can still get no response, and system CSR accesses then stall until
+  the cold reset that must follow every watchdog reset (#4276).
 - `sep_ras_t` is three bits wider: `sram_ecc_ce`, `sram_ecc_ue` and
   `boot_rom_parity_err` follow `dccm_ecc_ue`, so logic that slices `sep_ras_o`
   by bit position instead of by field name must follow (#4101).
