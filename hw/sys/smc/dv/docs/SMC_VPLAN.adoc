@@ -16000,11 +16000,12 @@ from the three ports at both bases, all six reads of each equal.
 |`CHK-CLA-BASE-PORTS` |`TRDSTRAMIMPL` reads its CLA-map reset with OKAY from the three ports at
 both bases through the 32-bit APB path, all six reads equal.
 |`CHK-ROM-WORDS-PORTS` |The first and last ROM words answer OKAY with the same 64-bit data on
-every port and base and differ from the SPM patterns; the data is printed, since no document gives
-its value.
+every port and base; the data is printed, since no document gives its value. The compare with the
+SPM patterns is made under `CHK-SPM-WORDS-BASES`, while the SPM holds them.
 |`CHK-SPM-WORDS-BASES` |The first and last SPM words read back exactly the written pattern through
 the base used for the write, through the other base and from another port, and read 0 after the
-restore.
+restore. While the SPM holds each pattern pair, the first and last ROM words read on SEP_IN differ
+from the pair and equal their first reading.
 |`CHK-SPARE-LAST-REGS` |`SCRATCH_COLD(7)` and `SCRATCH_COLD_WARM(7)` read 0 and round-trip
 0x5AC3_A53C; `LC_STATE` and `NDMRESET_CLUSTER_COUNT` answer OKAY and the leaf records their values
 without comparing them.
@@ -38184,18 +38185,18 @@ phase.
   read 0.
 . Error injection. Point: the SEP_IN read response hold `tb_sep_axi_r_hold`. Kind: a SEP_IN read of
   `SCRATCH_COLD_WARM_0` held past the 0x40 threshold, then `enable` written over JTAG with `irq_en`
-  cleared while the read stays held. Expected response: `tb_axi_hang_irq_sep` rises within 128 rises
-  of the AR handshake; after the write, whose readback must equal it, both probes read 0 at each of
+  cleared while the read stays held. Expected response: `tb_axi_hang_irq_sep` and raw bit 286 both
+  read 1 at one rise within 128 rises of the AR handshake; after the write, whose readback must equal it, both probes read 0 at each of
   the next 65 rises with the read still held and `HANG_DET_SEP_AXI_CTRL.irq` reads 0. Drive the
   hold to 1 before the read and wait up to 256 rises for the AR handshake.
 . Require both probes 0 at each of 128 more rises with no write, then read `HANG_DET_SEP_AXI_CTRL`
   three times over JTAG and require `irq` 0 and both probes 0 each time with the read still held.
-. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep`, write `irq_en` alone
-  (`enable` cleared) and read it back, require both probes 0 one rise later and
+. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep` and raw bit 286 both
+  1, write `irq_en` alone (`enable` cleared) and read it back, require both probes 0 one rise later and
   `HANG_DET_SEP_AXI_CTRL.irq` 0 with the read still held, then write `enable` and require both
   probes 0 at each of the next 65 rises.
-. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep`, write `irq_en` alone,
-  write `enable | irq_en` again and wait up to 128 rises for the interrupt, release the hold and
+. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep` and raw bit 286 both
+  1, write `irq_en` alone, write `enable | irq_en` again and wait up to 128 rises for both again, release the hold and
   wait up to 256 rises for the read to complete, write 0 to `HANG_DET_SEP_AXI_CTRL`, and log the
   rises counted.
 . Error injection. Point: the SEP_IN read response hold and `HANG_DET_SEP_AXI_CTRL` over JTAG. Kind:
@@ -50474,8 +50475,8 @@ draws nothing from the seed.
 * The block is idle throughout -- `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` stay at their reset -- so no engine drains what the sequence puts in and every level read is one the sequence caused.
 * **`FMTRST` and `TXRST` carry the strong claim.** `i2c.rdl` maps them to the Controller TX and Target TX FIFOs, and both of those have a software write port, `FDATA` and `TXDATA`, whose push is not gated on either engine enable. The sequence fills each, reads the level out of `HOST_FIFO_STATUS.FMTLVL` and `TARGET_FIFO_STATUS.TXLVL`, pulses the reset and requires that level to have gone to empty. The two fills are different depths -- three bytes and five -- so a status register reporting the other FIFO's level fails the compare before any reset is pulsed.
 * **`RXRST` and `ACQRST` carry a weaker claim, stated here rather than implied.** They reset the Controller RX and Target RX FIFOs, and both of those are filled only by traffic on the wire: the controller receiving from a remote target, or a remote controller writing to this block as a target. Neither is reachable from the CSR port alone, and the leaves that drive the bus own the protocol agent and are a different shape. So what this leaf shows for these two is that each is pulsed while the two software-fillable FIFOs hold known, different levels and **neither level moves**. That fails if the reset decode is not one-hot, but it does **not** show that either reset empties the FIFO it names. Closing that needs a directed leaf on the protocol branch that first acquires a byte.
-* The same one-hot check covers the other two: `FMTRST` must leave the target transmit level untouched while clearing the controller one, and `TXRST` is pulsed last with the controller FIFO already empty, so each of the four resets is shown to reach its own FIFO and no other.
-* `FIFO_CTRL` is write-only (`sw = w`), so a read of it returns 0 whether or not a field self-clears. The release of `FMTRST` and `TXRST` is shown by effect: after the pulses one byte is pushed through `FDATA` and one through `TXDATA`, and `FMTLVL` and `TXLVL` must both read 1, which a reset that stayed asserted does not allow. The two FIFOs are then emptied again. The release of `RXRST` and `ACQRST` is not observable from the CSR port.
+* The same one-hot check covers the other two: `FMTRST` must leave the target transmit level untouched while clearing the controller one, and `TXRST` must leave the one byte the controller FIFO holds by then, so each of the four resets is shown to reach its own FIFO and no other.
+* `FIFO_CTRL` is write-only (`sw = w`), so a read of it returns 0 whether or not a field self-clears. The release of `FMTRST` and `TXRST` is shown by effect: right after the `FMTRST` pulse one byte is pushed through `FDATA` and `FMTLVL` must read 1, and right after the `TXRST` pulse one byte is pushed through `TXDATA` and `TXLVL` must read 1, which a reset that stayed asserted does not allow. Each push comes before any other write to `FIFO_CTRL`, because such a write carries 0 in the field and would clear a reset that had stayed asserted. The two FIFOs are then emptied again. The release of `RXRST` and `ACQRST` is not observable from the CSR port.
 
 *Test Procedure*:
 
@@ -50487,7 +50488,7 @@ Drive `smc_i2c_fifo_reset_pulse_test_seq`. Each checker below is a named compare
 |===
 |Checker |Description
 |`CHK-I2C-FIFO-RST-EMPTIES` |On every instance FMTRST and TXRST each emptied the FIFO the RDL names for it, from a level the sequence had put there through FDATA and TXDATA and measured in the status registers first
-|`CHK-I2C-FIFO-RST-ONE-HOT` |On every instance each of the four resets reached its own FIFO and no other -- RXRST and ACQRST left both measured levels where they were, FMTRST left the target transmit level untouched, TXRST cleared the target level with the controller FIFO already empty -- and one byte pushed into each software-fillable FIFO after the FMTRST and TXRST pulses raised its level to 1, so neither reset stayed asserted
+|`CHK-I2C-FIFO-RST-ONE-HOT` |On every instance each of the four resets reached its own FIFO and no other -- RXRST and ACQRST left both measured levels where they were, FMTRST left the target transmit level untouched, TXRST cleared the target level and left the one byte the controller FIFO held -- and one byte pushed into each software-fillable FIFO right after its own reset pulse, before any other FIFO_CTRL write, raised its level to 1, so neither reset stayed asserted
 |===
 
 *Pass Criteria*: `CHK-I2C-FIFO-RST-EMPTIES`, `CHK-I2C-FIFO-RST-ONE-HOT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.

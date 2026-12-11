@@ -60,10 +60,10 @@ checked evidence; its value is logged as a diagnostic and declared as such.
 
 Watched vs control-only probes
 ------------------------------
-The passive watcher credits a probe the first time it reads 1.  That is a
-meaningful liveness event only for a probe that is **0 at idle**; for a probe
-that is non-zero from reset the first-1 credit would be automatic and would
-certify nothing.  :data:`WATCHED_PROBES` is therefore the explicit subset the
+The passive watcher credits a probe the first time it reads 1 after a 0, both
+sampled with the cold reset released.  That is a meaningful liveness event only
+for a probe that is **0 at idle**; a probe that is non-zero from reset never
+shows the watcher a 0, so it would earn no credit from it.  :data:`WATCHED_PROBES` is therefore the explicit subset the
 watcher may credit, and every other entry of :data:`PROBE_SIGNALS` can only be
 credited by a control that proves the observable *changed* under real stimulus.
 """
@@ -95,10 +95,10 @@ PROBE_SIGNALS: dict[str, str] = {
     "gpio_core2pad_en_vec": "tb_core2pad_en_o",
 }
 
-# The subset of PROBE_SIGNALS the passive watcher may credit on its first
-# observed 1. A probe outside this set idles non-zero, so a first-1 credit would
-# be automatic and would certify nothing -- it must be credited by a control that
-# proves the observable changed under real stimulus.
+# The subset of PROBE_SIGNALS the passive watcher may credit on its first 1 that
+# follows a 0 after the cold reset release. A probe outside this set idles
+# non-zero and never shows the watcher a 0 -- it must be credited by a control
+# that proves the observable changed under real stimulus.
 WATCHED_PROBES: tuple[str, ...] = (
     "sync_irq",
     "gpio_irq_any",

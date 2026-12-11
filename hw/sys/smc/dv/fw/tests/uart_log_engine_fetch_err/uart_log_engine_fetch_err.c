@@ -144,7 +144,7 @@ static void setup_uart_for_log_writes(void) {
     write_reg(WRAP0_UART_BASE + UART_IIR_OFF, 0x01u);
 }
 
-/* Show that the engine recovers after an aborted fetch: a 16-byte transfer
+/* Show that the engine recovers after a failed fetch: a 16-byte transfer
  * from SPM must complete, which hardware reports by clearing the entry length.
  * Expiry of the bound fails the test. */
 static void retire_fetch_err(void) {
@@ -366,11 +366,9 @@ int main(void) {
                "(expected 0x1)");
     }
     {
-        /* One sample of the length right after the first error cannot tell an
-         * entry that stopped from one still in flight, so the length is polled
-         * to the end of the entry: every fetch of the 256 bytes answers with an
-         * error, the engine advances on each, and hardware clears the length.
-         * The status must still be latched then, because nothing cleared it. */
+        /* The length is polled to the end of the entry: every fetch of the 256 bytes answers with
+         * an error, the engine advances on each, and hardware clears the length. The status must
+         * still be latched then, because nothing cleared it. */
         uint32_t len_b = read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK;
         info_msg_hex32_s(0, "  LOG_CTRL[0].LOG_LEN at the first error = ", len_b);
         uint32_t t = 2000000u;
@@ -438,7 +436,7 @@ int main(void) {
     }
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
     clear_intr_or_fail(WRAP0_LE_BASE, BIT_FETCH_ERR | BIT_WRITE_ERR, 0u,
-                       "FAIL: scenario C status would not clear after abort");
+                       "FAIL: scenario C status would not clear after the failed entry");
 
     //--------------------------------------------------------------------------
     // SCENARIO D: a fetch from an unmapped region on wrapper 1 sets that
