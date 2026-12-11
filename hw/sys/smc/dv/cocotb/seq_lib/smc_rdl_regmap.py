@@ -42,6 +42,7 @@ from ocah_regwalk import (
     FieldSpec,
     PathEntry,
     RegInst,
+    has_static_reset,
     ipxact_access,
     ipxact_modified_write,
     ipxact_read_action,
@@ -137,13 +138,16 @@ class RdlField:
 
     @property
     def static(self) -> bool:
-        """Reset value survives until software writes the field.
+        """Readable, with a reset value that survives until software writes the field.
 
-        Wider than ``ocah_regwalk.has_static_reset``, which also requires the
-        field to be readable: a write-only field with a constant reset counts
-        here.
+        The decision is ``ocah_regwalk.has_static_reset`` on the model field, the
+        rule the SEP walks use. A write-only field is not static: the RDL gives
+        it a reset for its storage and states no value for a read of it, so a
+        sweep has nothing to hold a read of those bits to.
         """
-        return not self.volatile and self.reset is not None
+        if self.spec is not None:
+            return has_static_reset(self.spec)
+        return self.access != "write-only" and not self.volatile and self.reset is not None
 
 
 @dataclass(frozen=True)
