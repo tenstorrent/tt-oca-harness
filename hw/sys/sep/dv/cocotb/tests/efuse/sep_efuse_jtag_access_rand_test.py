@@ -106,9 +106,7 @@ Mechanism and Token Submission):
                     64 cycles after the first RVALID; every read completes and the
                     reads return the staged words in issue order
                     (``hw/ip/efuse/regs/efuse_mmr.rdl``: ``sw = rw``; AXI4-Lite has
-                    no ID, IHI 0022 A6.2). Negative control:
-                    ``+sep_efuse_jtag_rdhold_ctrl`` stages the first word with bit 0
-                    inverted after the golden is taken.
+                    no ID, IHI 0022 A6.2).
   CHK-EFUSE-JTAG-WRHOLD  five JTAG writes of further distinct drawn words, one per
                     token word in the same order, are in flight with BREADY held the
                     same way; every write completes and an LSU read of each word
@@ -277,9 +275,6 @@ HOLD_RUN = HOLD_SLOTS
 HOLD_CYCLES = 64
 # The READY-hold leg draws from its own salted stream.
 HOLD_SALT = 0x4A48_4C44
-# Negative control: the LSU stages the first drawn word with bit 0 inverted after
-# the golden is taken, so CHK-EFUSE-JTAG-RDHOLD fails.
-HOLD_CTRL_PLUSARG = "sep_efuse_jtag_rdhold_ctrl"
 
 
 def _shim_addr(p: SepEfusePlan, op: str) -> int:
@@ -775,17 +770,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             if v not in before and v not in drawn:
                 drawn.append(v)
         golden, wdata = drawn[:HOLD_ACCESSES], drawn[HOLD_ACCESSES:]
-        staged = list(golden)
-        if HOLD_CTRL_PLUSARG in cocotb.plusargs:
-            staged[0] ^= 1
-            self.logger.info(
-                "INFO-NEG-CTRL plusarg=+%s addr=0x%08x staged=0x%08x golden=0x%08x",
-                HOLD_CTRL_PLUSARG,
-                addrs[0],
-                staged[0],
-                golden[0],
-            )
-        for a, v in zip(addrs, staged):
+        for a, v in zip(addrs, golden):
             await self.fd.wr(a, v)
         mon = SepAxiChanMon("j_axi").start()
         try:

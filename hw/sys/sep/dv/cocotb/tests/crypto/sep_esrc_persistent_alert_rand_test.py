@@ -80,8 +80,6 @@ Checkers:
                   a MODULE_ENABLE clear and ALERT is sticky until a write of one
                   (architecture.adoc:137). Control: ALERT read 1 before the
                   wraps and both wraps came within one window of words each.
-                  Negative control: ``+sep_esrc_hang_wrap_ctrl`` writes one to
-                  ALERT before the graded read.
   OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
                   ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
                   wraps. Logged, not graded: entropy_source.rdl:660 says a passing
@@ -1658,8 +1656,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         AlertHang lasts until a reset or a MODULE_ENABLE clear, and ALERT is sticky
         until a write of one or the reset (architecture.adoc:137). The leaf waits
         for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean noise, then reads
-        MAIN_SM_STATUS. With ``+sep_esrc_hang_wrap_ctrl`` it writes one to ALERT
-        before that read, which turns the check red. ALERT_CNTR_CLR_OK,
+        MAIN_SM_STATUS. ALERT_CNTR_CLR_OK,
         ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
         OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
         """
@@ -1676,8 +1673,6 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             if took is None:
                 break
             wraps += 1
-        if "sep_esrc_hang_wrap_ctrl" in cocotb.plusargs:
-            await self._wr(ESRC_MAIN_SM_STATUS, M_ALERT)
         sm1 = await self._rd(ESRC_MAIN_SM_STATUS)
         st1 = await self._rd(ESRC_INTR_STATUS)
         afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)

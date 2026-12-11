@@ -410,8 +410,8 @@ and ``EFUSE_READ_ADDR`` registers (every field sw = rw, hw = r,
 words each, round robin over the IDs, all together under one BREADY hold. Every
 write returns OKAY, and an LSU read of each register returns the last word of
 its ID (same-ID writes complete in order, IHI 0022 A6.2). CTRL-ROW-EFUSE-HOLD:
-at least 19 writes were outstanding together on the SI pins and a write
-response waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
+all twenty writes were outstanding together on the SI pins and a write response
+waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
 
 OBS-ROW-SHIM-LONG: an SI 128-beat 64-bit INCR write at the eFuse shim word,
 each 32-bit lane the LSU-read value of the word; the response code and the LSU
@@ -747,17 +747,13 @@ EFUSE_HOLD_REGS = (
     sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR,
 )
 # Writes per AxID of the eFuse BREADY-hold batch, on four IDs that differ in the
-# low two bits. The sysperiph crossbar admits four writes per ID (MaxMstTrans 4,
-# hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar_pkg.sv:206); its
-# demultiplexer spill and the inbound cut
-# (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:488-496)
-# hold four more write responses past that count, so twenty writes are admitted.
+# low two bits. The batch never puts two write responses in the eFuse wrapper
+# multiplexer B spill: the sysperiph crossbar demultiplexer stops every AW once one
+# AxID has four writes outstanding (MaxMstTrans 4,
+# hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar_pkg.sv:206;
+# vendor/pulp-platform/axi/upstream/src/axi_demux_id_counters.sv:69), so later AWs
+# wait in spill registers above it and the buffers below it take the responses.
 EFUSE_HOLD_WRITES = 5
-# The SI path buffers 18 write responses between the m_axi pins and the eFuse
-# register file: inbound cut 2, sysperiph crossbar 6, local crossbar 6, crypto
-# demultiplexer 2, eFuse wrapper multiplexer 2. One more outstanding write
-# leaves a response waiting at the eFuse register path.
-EFUSE_HOLD_MIN_OUTSTANDING = 19
 # BREADY hold of that batch, in clk_i cycles: well past the time the twenty
 # writes take to reach the register file.
 EFUSE_B_HOLD = 2048
@@ -4517,8 +4513,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         self.logger.info("INFO-ROW-HOLD LOG: %s", info)
         ctrl = self._ctrl(
             "ROW-EFUSE-HOLD",
-            obs["wr_max"] >= EFUSE_HOLD_MIN_OUTSTANDING and obs["b_wait"] > 0,
-            f"{info} min={EFUSE_HOLD_MIN_OUTSTANDING} (target-side BREADY not probed)",
+            obs["wr_max"] == len(seq) and obs["b_wait"] > 0,
+            f"{info} expect_outstanding={len(seq)} (target-side BREADY not probed)",
         )
         last = [vals[-1] for vals in values]
         ok = all(x.resp == OKAY for x in wres) and lsu == last

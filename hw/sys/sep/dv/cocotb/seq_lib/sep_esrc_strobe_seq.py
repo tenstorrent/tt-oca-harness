@@ -20,9 +20,7 @@ register onto the bus without masking it
 (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``:439).
 Those lanes are not written (IHI 0022 A3.4.3), so the expected value ignores
 them. CTRL-ESRC-JUNK-LANES samples the W beat on ``s_axi`` and requires the ones
-on every unstrobed lane of every byte store. With ``+sep_esrc_junk_ctrl`` the
-expected value of each merge store takes the unstrobed ones as written, which
-turns CHK-ESRC-STROBE red. FIPS_LOCK.LOCK stays 0 for the whole leg: the
+on every unstrobed lane of every byte store. FIPS_LOCK.LOCK stays 0 for the whole leg: the
 lock makes every compared field ignore writes (``entropy_source.rdl``
 ``swwel``), so a lock read as 1 before the leg is a bench-state failure.
 
@@ -35,8 +33,7 @@ other lanes must stay 0. The status bits are then all set by one full-word
 INTR_TEST write and cleared one lane at a time by byte stores to INTR_STATUS:
 after each store the bits of the cleared lanes read 0 and the bits of the other
 lanes still read 1 (CHK-ESRC-W1C-LANE; INTR_STATUS ``woclr``, the ones on the
-unstrobed lanes clear nothing; with ``+sep_esrc_w1c_ctrl`` the expected
-INTR_STATUS is 0 after each store, which turns it red). A byte store to lane 0 of MAIN_SM_STATUS leaves
+unstrobed lanes clear nothing). A byte store to lane 0 of MAIN_SM_STATUS leaves
 ALERT and ERR (``woclr``, lane 1) as they read before it. That phase runs with CTRL.MODULE_ENABLE and
 FIFO_CTRL.ENABLE at 0, so no entropy-path event sets a status bit while it
 runs ("Clearing this field holds the main state machine idle"; FIFO_CTRL
@@ -46,9 +43,7 @@ FIFO_RDATA and BIW_OBS_RDATA are read-only (``sw = r``); a read of either pops
 one word ("Returns and removes the next BIW observe FIFO word"). A full-word
 write to FIFO_RDATA must not move FIFO_STATUS.RPTR, and a full-word write to
 BIW_OBS_RDATA must not move BIW_OBS_STATUS.RPTR. A read of each after its write
-must move its RPTR by one, so the pointer is shown to observe a pop. With
-``+sep_esrc_ro_pop_ctrl`` each write is replaced by a read, which pops and turns
-CHK-ESRC-RO-NO-POP red. RPTR is
+must move its RPTR by one, so the pointer is shown to observe a pop. RPTR is
 graded rather than LEVEL: the noise keeps filling both FIFOs, so LEVEL moves
 between the two reads, and RPTR moves only on a pop. The leg drives the raw
 noise (``+esrc_noise_force``), sets BIW_OBS_CTRL.RAW_ENABLE, and waits, bounded,
@@ -73,9 +68,7 @@ apart in either order. Each access is one LSU-shape beat on its own ID. The
 register block takes one request per clock, so a read and a write that reach
 it together are serialised. The write must read back as written and the read
 must return the ALERT_THRESHOLD reset value, which nothing in this test
-writes (read-write fields in ``entropy_source.rdl``). With
-``+sep_esrc_rw_ctrl`` the expected write value has one graded bit inverted,
-which turns CHK-ESRC-RW-PAIR red.
+writes (read-write fields in ``entropy_source.rdl``).
 """
 
 from __future__ import annotations
@@ -270,7 +263,6 @@ class SepEsrcStrobe:
         self.merge_ok = 0
         self.junk_stores = 0
         self.junk_seen = 0
-        self.junk_ctrl = "sep_esrc_junk_ctrl" in cocotb.plusargs
 
     def _fail(self, line: str) -> None:
         self.fails.append(line)
@@ -374,11 +366,6 @@ class SepEsrcStrobe:
             await self._wr(addr + s.lane, s.data, s.nbytes)
             got = await self._rd(addr)
             want = expected_after_store(addr, old, s.data, s.lane, s.nbytes)
-            if self.junk_ctrl:
-                junk_word = (JUNK & 0xFFFF_FFFF) & ~(((1 << (8 * s.nbytes)) - 1) << (8 * s.lane))
-                want = expected_after_store(
-                    addr, old, (junk_word | (s.data << (8 * s.lane))) & 0xFFFF_FFFF, 0, 4
-                )
             if (got ^ want) & mask:
                 self._fail(
                     f"CHK-ESRC-STROBE FAIL: {s.reg} old 0x{old:08x} store 0x{s.data:02x}@lane{s.lane}"
@@ -483,7 +470,7 @@ class SepEsrcStrobe:
             cleared |= lane_bits
             await self._wr(status + lane, lane_bits >> (8 * lane), 1)
             got = await self._rd(status)
-            want = 0 if "sep_esrc_w1c_ctrl" in cocotb.plusargs else all_bits & ~cleared
+            want = all_bits & ~cleared
             if got & all_bits != want:
                 self._fail(
                     f"CHK-ESRC-W1C-LANE FAIL: INTR_STATUS lane {lane} clear read 0x{got:08x}"
@@ -512,9 +499,7 @@ class SepEsrcStrobe:
             )
 
     async def _ro_access(self, addr: int):
-        """The full-word write to a read-only FIFO register; a read with ``+sep_esrc_ro_pop_ctrl``."""
-        if "sep_esrc_ro_pop_ctrl" in cocotb.plusargs:
-            return await self.test._lsu(SepAxiOp.READ, addr, 4, allow_ungraded_read_resp=True)
+        """The full-word write to a read-only FIFO register."""
         return await self._wr(addr, 0xFFFF_FFFF, allow_unverified_write_resp=True)
 
     async def _ro_write(self) -> None:
@@ -708,13 +693,12 @@ class SepEsrcStrobe:
         wr_addr, rd_addr = esrc_addr("DEBUG_CTRL"), esrc_addr("ALERT_THRESHOLD")
         wr_mask, rd_mask = graded_mask(wr_addr), graded_mask(rd_addr)
         rd_want = word_reset(rd_addr)
-        flip = (wr_mask & -wr_mask) if "sep_esrc_rw_ctrl" in cocotb.plusargs else 0
         overlaps = ok = 0
         for skew, value in self.cfg.rw_pairs:
             overlap, r_resp, rdata, w_resp = await self._rw_pair(drv, skew, value)
             overlaps += overlap
             got = await self._rd(wr_addr)
-            want = value ^ flip
+            want = value
             if r_resp or w_resp or (got ^ want) & wr_mask or (rdata ^ rd_want) & rd_mask:
                 self._fail(
                     f"CHK-ESRC-RW-PAIR FAIL: skew {skew} wrote DEBUG_CTRL 0x{want:08x}"

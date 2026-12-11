@@ -570,9 +570,7 @@ all EDNs are disabled" (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/progra
                  is only for a command other than Instantiate sent before an
                  Instantiate (``csrng/doc/registers.md``:265,268), and
                  the Generate is the first after the Instantiate, below K. The line
-                 also records bit 15 and ``cs_hw_inst_exc`` after each command. With
-                 ``+sep_edn_reinst_ctrl`` the expected status is INVALID_CMD_SEQ,
-                 which turns the check red.
+                 also records bit 15 and ``cs_hw_inst_exc`` after each command.
 The lane bus leg after it issues no EDN command, and the leaf ends after the lane
 bus leg.
 ``INFO-EDN-SWCMD-FIPS`` logs the ``pool_edn_fips_o`` tags of the pool handshakes
@@ -4009,7 +4007,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         if reason:
             f["reason"] = reason
         self.chk.ok("EDN-RESEED-RECOVER", not reason and ins is not None and bit15_ins == 0, **f)
-        want = STS_INVALID_CMD_SEQ if "sep_edn_reinst_ctrl" in cocotb.plusargs else STS_SUCCESS
+        want = STS_SUCCESS
         g: dict = {
             "k": self.plan.reseed_k,
             "ins_sts": "na" if ins is None else ins,

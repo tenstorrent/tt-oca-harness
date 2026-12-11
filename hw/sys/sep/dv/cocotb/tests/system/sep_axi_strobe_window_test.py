@@ -77,7 +77,6 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
-                   Negative control: ``+sep_esrc_junk_ctrl``.
   CHK-ESRC-FIPS-LOCK-HOLD : a byte store to lane 1 of FIPS_LOCK, with a one on
                    the LOCK lane, leaves LOCK 0.
   CTRL-ESRC-INTR-TEST-PRE : INTR_STATUS reads 0 after its clear, per lane.

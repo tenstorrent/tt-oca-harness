@@ -296,9 +296,6 @@ Draws after the ones above: spare bits g and h (distinct from a to f and s),
 reads in the sweep), a register-value stream ``SepSeededRng(seed ^ 0x53524652)``,
 and the halfword stream ``SepSeededRng(seed ^ 0x53484846)`` (the written halfword).
 
-The plusarg ``+sep_efuse_tmo_long_ctrl`` sets the step 14b threshold above the SHIM
-wait, so the SHIM answers first and CHK-TMO-LONG-STATUS and CHK-TMO-LONG-WAIT FAIL.
-
 FCOV: the graded window is open over the second injected sense and the held program,
 each to its own grade. The control sense and the first injected sense are graded
 with the window closed, so the window opens on a sense only after the same check has
@@ -425,8 +422,6 @@ _TMO_LONG_MARGIN = 256
 _TMO_LONG_HOLD = _TMO_LONG_T + _TMO_LONG_MARGIN
 # DV tolerance over T from the busy rise to the done; no document states a bound.
 _TMO_LONG_TOL = 8
-# Negative control: the threshold above the SHIM wait, so the SHIM answers first.
-_TMO_LONG_CTRL_ARG = "sep_efuse_tmo_long_ctrl"
 # A CPU-LSU lh or sh to region 2 (0x2000_0000): one beat, INCR, AxPROT 0b001
 # (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:881,
 # :898). crt0 marks region 2 side-effect (fw/startup/crt0.s:44-51), so the access
@@ -1589,11 +1584,6 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             graded=0,
         )
 
-    def _tmo_long_cycles(self) -> int:
-        """Threshold of a timed command: T, or the SHIM wait + 256 under the control plusarg."""
-        above = _TMO_LONG_CTRL_ARG in cocotb.plusargs
-        return _TMO_LONG_HOLD + _TMO_LONG_MARGIN if above else _TMO_LONG_T
-
     async def _tmo_long_read_leg(self, r: int, poll_bound: int) -> None:
         """Step 14b: a READ of word ``r`` times out at 2^16 cycles.
 
@@ -1603,7 +1593,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         ``-NEXT`` (``leg=read``) with their controls; logs ``OBS-TMO-LONG-LATE``.
         """
         dut = cocotb.top
-        t_cyc = self._tmo_long_cycles()
+        t_cyc = _TMO_LONG_T
         self.chk.info("TMO-LONG-PARAM", leg="read", cycles=t_cyc, init_time=_TMO_LONG_HOLD, word=r)
         await self._wr(_SHIM_ADDR, _TMO_LONG_HOLD)
         rb = await self._rd(_SHIM_ADDR)
@@ -1672,7 +1662,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         timeout disabled, and OTP word 0 after it are logged (``OBS-PROG-AFTER-TIMEOUT``).
         """
         dut = cocotb.top
-        t_cyc = self._tmo_long_cycles()
+        t_cyc = _TMO_LONG_T
         await self._reset_to_frontdoor(sense_bound)
         _wa, bit_a = await self._direct_bit(a)
         _wb, bit_b = await self._direct_bit(b)

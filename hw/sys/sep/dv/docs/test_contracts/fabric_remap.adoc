@@ -1313,7 +1313,7 @@ reported as such rather than counted as a pass.
 |CTRL-ESRC-JUNK-LANES
 |Stimulus control. Each byte store, sampled at the `s_axi` W handshake, carries ones on every byte lane its WSTRB leaves low; otherwise `CTRL-MISSING ESRC-JUNK-LANES` fails the leaf. The line reports the count.
 |CHK-ESRC-STROBE
-|Each byte store to an entropy-source register writes the field bits in its lane and keeps every compared field outside it, at both primes, with ones on the unstrobed lanes (`fabric.adoc`, SEP interconnect: write strobes remain available on AXI4-Lite; IHI 0022 A3.4.3: a lane with its strobe low is not written). The expected value comes from the RDL access of each field in the shared register model: a read-write field takes the strobed bytes, a `woset` field sets only on a strobed 1; read-only, write-only, volatile and `woclr` fields are not compared. The prime read-back is the old value. The final line reports the count of stores that matched. Negative control: `+sep_esrc_junk_ctrl` takes the unstrobed ones as written in the expected value.
+|Each byte store to an entropy-source register writes the field bits in its lane and keeps every compared field outside it, at both primes, with ones on the unstrobed lanes (`fabric.adoc`, SEP interconnect: write strobes remain available on AXI4-Lite; IHI 0022 A3.4.3: a lane with its strobe low is not written). The expected value comes from the RDL access of each field in the shared register model: a read-write field takes the strobed bytes, a `woset` field sets only on a strobed 1; read-only, write-only, volatile and `woclr` fields are not compared. The prime read-back is the old value. The final line reports the count of stores that matched.
 |CHK-ESRC-FIPS-LOCK-HOLD
 |After a byte store to lane 1 of `FIPS_LOCK`, whose W beat carries a one on bit 0, LOCK (bit 0, `woset`, "Write one to set the configuration lock") reads 0.
 |CTRL-ESRC-INTR-TEST-PRE
@@ -1325,7 +1325,7 @@ reported as such rather than counted as a pass.
 |CTRL-ESRC-W1C-SET
 |Bench-state control. `INTR_STATUS` reads every bit set after a full-word `INTR_TEST` write, so each lane clear has set bits on both sides of it; otherwise `CTRL-MISSING ESRC-W1C-SET` fails the leaf.
 |CHK-ESRC-W1C-LANE
-|After each byte store of one lane's bits to `INTR_STATUS`, the bits of the lanes cleared so far read 0 and every other bit still reads 1: the ones on the unstrobed lanes clear nothing (`INTR_STATUS` `woclr` in `entropy_source.rdl`; IHI 0022 A3.4.3). A byte store of 0 to lane 0 of `MAIN_SM_STATUS` leaves `ALERT` and `ERR` (bits 10 and 11, `woclr`) as they read before it. Negative control: `+sep_esrc_w1c_ctrl` expects every `INTR_STATUS` bit 0 after each lane store.
+|After each byte store of one lane's bits to `INTR_STATUS`, the bits of the lanes cleared so far read 0 and every other bit still reads 1: the ones on the unstrobed lanes clear nothing (`INTR_STATUS` `woclr` in `entropy_source.rdl`; IHI 0022 A3.4.3). A byte store of 0 to lane 0 of `MAIN_SM_STATUS` leaves `ALERT` and `ERR` (bits 10 and 11, `woclr`) as they read before it.
 |CTRL-ESRC-FIFO-FILL
 |Bench-state control. `FIFO_STATUS.LEVEL` is above 0 within the poll bound, so the read-only write meets a FIFO that holds a word; otherwise `CTRL-MISSING ESRC-FIFO-FILL` fails the leaf.
 |CTRL-ESRC-FIFO-POP
@@ -1335,7 +1335,7 @@ reported as such rather than counted as a pass.
 |CTRL-ESRC-BIW-POP
 |Reach control. A `BIW_OBS_RDATA` read after the write moves `BIW_OBS_STATUS.RPTR` by one ("Returns and removes the next BIW observe FIFO word"); otherwise `CTRL-MISSING ESRC-BIW-POP` fails the leaf.
 |CHK-ESRC-RO-NO-POP
-|A full-word write to `FIFO_RDATA` (`sw = r`) leaves `FIFO_STATUS.RPTR` in place, and a full-word write to `BIW_OBS_RDATA` (`sw = r`) leaves `BIW_OBS_STATUS.RPTR` in place, each on a FIFO that holds a word. RPTR is graded, not LEVEL: the noise keeps filling both FIFOs, and RPTR moves only on a pop. Negative control: `+sep_esrc_ro_pop_ctrl` replaces each write with a read, which pops.
+|A full-word write to `FIFO_RDATA` (`sw = r`) leaves `FIFO_STATUS.RPTR` in place, and a full-word write to `BIW_OBS_RDATA` (`sw = r`) leaves `BIW_OBS_STATUS.RPTR` in place, each on a FIFO that holds a word. RPTR is graded, not LEVEL: the noise keeps filling both FIFOs, and RPTR moves only on a pop.
 |CHK-ESRC-VALUE-WALK
 |Each walked field bit reads back as written, set and then at its reset value (read-write fields in `entropy_source.rdl`).
 |CHK-ESRC-DEBUG-SELECT-WALK
@@ -1343,7 +1343,7 @@ reported as such rather than counted as a pass.
 |CTRL-ESRC-RW-OVERLAP
 |Stimulus control. At least one read-write pair issued its second access while the first was still in flight; otherwise `CTRL-MISSING ESRC-RW-OVERLAP` fails the leaf. The line reports the count of such pairs.
 |CHK-ESRC-RW-PAIR
-|With a `DEBUG_CTRL` write and an `ALERT_THRESHOLD` read (another 8-byte block) in flight together, both answer OKAY, the write reads back as written and the read returns the `ALERT_THRESHOLD` reset value, which nothing in the test writes (read-write fields in `entropy_source.rdl`). The register block serialises a read and a write that reach it together. Negative control: `+sep_esrc_rw_ctrl` inverts one graded bit of the expected write value.
+|With a `DEBUG_CTRL` write and an `ALERT_THRESHOLD` read (another 8-byte block) in flight together, both answer OKAY, the write reads back as written and the read returns the `ALERT_THRESHOLD` reset value, which nothing in the test writes (read-write fields in `entropy_source.rdl`). The register block serialises a read and a write that reach it together.
 |CTRL-OTBN-MEM-PRECOND
 |Bench-state control, not a DUT check. Before the window probes, OTBN `STATUS` reports BUSY_SEC_WIPE_INT, the post-reset internal wipe that lasts the whole `no_cpu` run: `CTRL-OTBN-MEM-PRECOND seen: status=0x<word> status_code=0x04 expect=0x04`. Any other value logs `CTRL-MISSING OTBN-MEM-PRECOND: ...` and fails the leaf. The STATUS read response is graded OKAY by the shared scoreboard.
 |===
@@ -3923,7 +3923,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |The SI address handshake of the exclusive read and of the exclusive write carried the register address, the AxID, AxSIZE 2 and AxLOCK 1. Evidence: `CTRL-ROW-EFUSE-LOCK LOG: seed=<s> dir=<R\|W> si=[..] want=[..]`, 2 lines.
 |stimulus reach
 |CTRL-ROW-EFUSE-HOLD
-|On the `m_axi` pins at least 19 writes were outstanding together, one more than the 18 write responses the path buffers between the pins and the eFuse register file, so a response waited at the eFuse register path; and a B beat waited on BREADY. The pins do not show that the BREADY inside the eFuse wrapper fell; no probe carries it.
+|On the `m_axi` pins all twenty writes of the batch were outstanding together, and a B beat waited on BREADY. The pins do not show where the responses waited; no probe carries the BREADY inside the eFuse wrapper.
 |stimulus reach
 |CTRL-ROW-SHIM-LONG
 |The SI AW handshake of the long write carried the shim word, AxLEN 127, AxSIZE 3 and AxBURST INCR.
@@ -3934,6 +3934,6 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Scope limit*: The leg does not observe READY inside `sep_crypto`; the BREADY hold reaches the eFuse register path only when the write responses fill every buffer between. No RREADY hold is sent to the eFuse registers: the eFuse downsizer keeps one read per AxID in flight and takes the next only after its R beat left, so no read response waits inside the eFuse wrapper. No read burst is sent to the shim word here.
+*Scope limit*: The leg does not observe READY inside `sep_crypto`, and it never puts two write responses in the eFuse wrapper multiplexer B spill: the system-peripherals crossbar demultiplexer stops every AW once one AxID has four writes outstanding (`hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar_pkg.sv:206`; `vendor/pulp-platform/axi/upstream/src/axi_demux_id_counters.sv:69`), so later AWs wait above it and the buffers below it take the responses. No RREADY hold is sent to the eFuse registers: the eFuse downsizer keeps one read per AxID in flight and takes the next only after its R beat left, so no read response waits inside the eFuse wrapper. No read burst is sent to the shim word here.
 
 '''''

@@ -180,8 +180,7 @@ Checkers:
                    bypass write, fewer than W words from the first wrap to the
                    write, CTRL reads back bypass 1, and fewer than 2W words lie
                    between the two wraps, so the bypass write lands inside the
-                   window. Negative control: ``+sep_esrc_sticky_ctrl`` writes one
-                   to bit 0 before the graded read.
+                   window.
   CHK-HT-MKV-HI-COUNTS
                    the Markov-high limit trial (compressor in use, ALERT_THRESHOLD
                    at its field maximum): MARKOV_HI_TOTAL_FAILS.FAIL_COUNT > 0
@@ -1920,8 +1919,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         HEALTH_TEST_STATUS latches its failure bits until a write of one
         (entropy_source.rdl:352), so bit 0 still reads 1 after that wrap, and reads 0
         after a write of one to it (CHK-ESRC-HT-STICKY). ANY_FAIL_COUNT across the
-        wrap is OBS-ESRC-HT-STICKY-ANY. With ``+sep_esrc_sticky_ctrl`` the leg writes
-        one to bit 0 before the graded read, which turns the check red.
+        wrap is OBS-ESRC-HT-STICKY-ANY.
         """
         w = RESET_WINDOW
         try:
@@ -1944,8 +1942,6 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             self.noise.set_lanes(self.plan.balanced)
             wrap1 = await self._wait_wrap(w)
             any_post = await self._any_fail()
-            if "sep_esrc_sticky_ctrl" in cocotb.plusargs:
-                await self._wr(A_HT_STATUS, 1 << BIT_REP)
             status = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
             await self._wr(A_HT_STATUS, status)
             cleared = (await self._rd(A_HT_STATUS)) & M_HT_STATUS

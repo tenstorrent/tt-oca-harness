@@ -113,8 +113,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
-                    fields. Negative control: ``+sep_swrst_word_ctrl`` flips
-                    bit 0 of the expected fields.
+                    fields.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -1041,7 +1040,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
-        expect = self.sw ^ (1 if "sep_swrst_word_ctrl" in cocotb.plusargs else 0)
+        expect = self.sw
         fields = int(rd.rdata) & SW_FIELDS
         self._chk(
             "CHK-SWRST-WORD",
