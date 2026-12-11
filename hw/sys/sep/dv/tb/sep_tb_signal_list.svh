@@ -713,6 +713,12 @@
 `SEP_TB_OUT(logic [31:0], abr_ahb_xfer_count_o)
 `SEP_TB_OUT(logic [31:0], abr_ahb_wait_count_o)
 `SEP_TB_OUT(logic [31:0], abr_ahb_err_count_o)
+// Adams Bridge ML-DSA commands: how many times the command abr_ctrl decodes from
+// MLDSA_CTRL.CTRL left MLDSA_NONE, reset with the bench reset. The hardware clears
+// CTRL once it takes a command, so each command counts once. Zero in a build
+// without Adams Bridge, and under +sep_abr_cmd_drop. Observation-only. Users: the
+// sep_mldsa87_* boot tests.
+`SEP_TB_OUT(logic [31:0], abr_mldsa_cmd_count_o)
 // AES masking parameters of the OpenTitan AES core: bit 0 SecMasking, bit 1
 // SecAllowForcingMasks. VCS only; the Verilator build ties it to 0.
 // Observation-only. User: sep_crypto_shadow_update_err_rand_test.

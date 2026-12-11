@@ -514,6 +514,57 @@ args = [
 ]
 
 [[tests]]
+# PQC-only manifest verified on Adams Bridge; OTBN never runs, and the engine is zeroized before BL1.
+name = "sep_mldsa87_boot_test"
+module = "rom_fw.sep_mldsa87_boot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Primary ML-DSA-87 signature bit flip: WARN INVALID_SIGNATURE, then the backup boots.
+name = "sep_mldsa87_invalid_signature_test"
+module = "rom_fw.sep_mldsa87_invalid_signature_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Primary signed by an untrusted ML-DSA-87 key: WARN INVALID_KEY_HASH before any ML-DSA command; the backup boots.
+name = "sep_mldsa87_untrusted_key_test"
+module = "rom_fw.sep_mldsa87_untrusted_key_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # Backup security version is below the fuse; rollback is checked before the signature, so OTBN never
 # runs.
 name = "sep_firmware_backup_invalid_security_version_test"
