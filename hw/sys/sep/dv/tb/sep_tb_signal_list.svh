@@ -1187,7 +1187,7 @@
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
 // Output of the eFuse interface reset synchronizer
-// (u_efuse_interface_controller.u_reset_n_sync.q_o), the source of
+// (u_efuse_interface_controller.u_reset_n_sync.sync_rst_no), the source of
 // sep_intermediate_reset_n. Read-only.
 `SEP_TB_OUT(logic, efuse_rst_sync_probe_o)
 // IP-interrupt aggregator: observation-only mirror of the NUM_INTERNAL_IRQS-bit
