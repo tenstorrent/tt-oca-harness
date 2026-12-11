@@ -4,8 +4,7 @@
 
 Contract: slot n has its write-lock at ``LOCKS`` bit 2n and its read-lock at bit
 2n+1 (slots 32 to 42 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). The plan stages
-no lock fuse on the six policy slots, whose lock pairs sense as 0
-(``sep_efuse_policy_lock_test``). A write-lock
+no lock fuse on the six policy slots, whose lock pairs sense as 0. A write-lock
 stops programs of its field and shadow writes; a read-lock stops the shadow read and
 a read-interface request on the field, which sets ``efuse_req_error``. The sense
 fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable with

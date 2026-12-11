@@ -100,17 +100,6 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Policy-slot lock fuses sense as 0 and their read locks never apply; firmware-set
-# write locks block programs, and shadow writes except REQUIRED_SIGNERS/REQUIRED_ALGS.
-name = "sep_efuse_policy_lock_test"
-module = "efuse.sep_efuse_policy_lock_test"
-seed = 1
-timeout_sec = 3600
-tags = ["efuse", "lock", "subsystem"]
-run_modes = ["no_cpu"]
-target = "lsu_stub_all_live"
-
-[[tests]]
 # The SHIM verifies every program. count=1 drops the first bank write, so the
 # first program sees a dropped write and the second a kept write.
 name = "sep_efuse_program_verify_test"

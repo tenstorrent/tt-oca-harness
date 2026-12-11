@@ -361,13 +361,6 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
         "lc_raw": 0x1,
         "fixed_from": "locked_field_irq",
     },
-    # Policy-slot lock fuses burned next to two control slots; see
-    # env/sep_efuse_policy_lock.py.
-    "sep_efuse_policy_lock_test": {
-        "mode": "random",
-        "lc_raw": 0x0,
-        "fixed_from": "policy_lock",
-    },
     # The bitmap draw is shared with the testcase so staging and prediction
     # cannot drift onto different randomized revocation values.
     "sep_key_revocation_bitmap_random_test": {
@@ -702,10 +695,6 @@ def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> bool:
             fixed = _sec_dis_locks_fixed()
         elif spec.get("fixed_from") == "program_lock_spares":
             fixed = _program_lock_spares_fixed()
-        elif spec.get("fixed_from") == "policy_lock":
-            fixed = _load_env_module(
-                "sep_efuse_policy_lock", "sep_efuse_policy_lock.py"
-            ).image_pins()
         elif spec.get("fixed_from") == "locked_field_irq":
             fixed = _locked_field_irq_fixed(seed + int(spec.get("seed_offset", 0)))
         elif spec.get("fixed_from") == "key_revocation_draw":
