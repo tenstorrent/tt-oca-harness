@@ -9,14 +9,17 @@
 #include "kdf.h"
 #include "key_digests.h"
 #include "lifecycle.h"
+#include "oca_boot.h"
 #include "sep_entropy.h"
 
 fake_rom_deps_t g_rom;
 public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
+public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS];
 
 void fake_rom_deps_reset(void) {
     memset(&g_rom, 0, sizeof(g_rom));
     memset(public_key_digests, 0, sizeof(public_key_digests));
+    memset(pqc_public_key_digests, 0, sizeof(pqc_public_key_digests));
     g_rom.lc_valid = true;
 }
 
@@ -45,6 +48,14 @@ bool chiplet_debug_disabled(void) {
 
 bool sboot_dis_disabled(void) {
     return g_rom.sboot_dis;
+}
+
+void vrec_set_classic(void) {
+    ++g_rom.vrec_classic_sets;
+}
+
+void vrec_set_pqc(void) {
+    ++g_rom.vrec_pqc_sets;
 }
 
 int sep_entropy_init(void) {
