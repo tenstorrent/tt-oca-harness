@@ -1772,7 +1772,7 @@ PASS record of its own.
 . Stage one TEST_DEV OTP image with SEP_SIP_ID = A (bytes 0x11 to 0x30), and bind both slots of oca_secure_boot.bin to A through the package-identity constraint with all 32 bytes selected, re-signing each slot.
 . Start the ESRC noise driver (+esrc_noise_force) and the console capture, preload OcahSpiFlash and boot from SPI.
 . Control boot: cold reset, sense and release; require BL1 PASS.
-. Override boot: cold reset with ext_boot_seq_done_i held low. Issue a JTAG AXI-Lite read before fuse sense completes and expect SLVERR. After sense, write word 0 of the SEP_SIP_ID shadow (0x10930AA0) to A0 ^ 1, read it back, and release the stall.
+. Override boot: cold reset with ext_boot_seq_done_i held low. Issue a JTAG AXI-Lite read before fuse sense completes and expect SLVERR. After sense, write word 0 of the SEP_SIP_ID shadow (0x10930AA8) to A0 ^ 1, read it back, and release the stall.
 . Require both slots refused with OCA_FAIL_PACKAGE_ID and a terminal halt.
 . Re-sense: cold reset again and compare the whole shadow with the staged OTP image.
 
@@ -1783,7 +1783,7 @@ PASS record of its own.
 |Checker |Contract
 |`CHK-EFUSE-OVERRIDE-CONTROL` |The control boot sensed A, accepted the primary in the order OCA_BODY=, MFST_VER=, PUBK_AUTHORIZED, RSA_VERIFY_OK, MANIFEST_OK, PAYLOAD_OK, BL1_COPIED, BL1_JUMP=, PRE_JUMP, and reached BL1 PASS.
 |`CHK-EFUSE-OVERRIDE-SENSED` |The pre-sense JTAG read returned SLVERR, and smc_fuse_sense_done was 1 before and after the override write.
-|`CHK-EFUSE-OVERRIDE-WRITE` |The write at 0x10930AA0 and its read-back both returned OKAY, and the read-back equals A0 ^ 1.
+|`CHK-EFUSE-OVERRIDE-WRITE` |The write at 0x10930AA8 and its read-back both returned OKAY, and the read-back equals A0 ^ 1.
 |`CHK-EFUSE-OVERRIDE-HELD` |While ext_boot_seq_done_i was low, sep_reset_n and sep_cpu_reset_n stayed low, no instruction retired and cold scratch stayed 0; in the control boot sep_reset_n rose after ext_boot_seq_done_i and the core retired.
 |`CHK-EFUSE-OVERRIDE-ROM-USED` |The override boot started at the Boot ROM base, refused primary and backup with MANIFEST_ERR=0x00030008 (OCA_FAIL_PACKAGE_ID) after OCA_BODY= and MFST_VER= and before PUBK_SEL=, PUBK_AUTHORIZED, PUBK_REVOKE=, FUSE_VER= or RSA_EXEC, printed MANIFEST_ALL_FAILED, held 0x0F010022 in cold_scratch[1] and ended with a FAIL verdict.
 |`CHK-EFUSE-OVERRIDE-NO-OTP-BURN` |After the re-sense, SEP_SIP_ID word 0 reads A0 again and the whole shadow equals the staged OTP image.

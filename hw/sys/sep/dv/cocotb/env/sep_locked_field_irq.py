@@ -90,7 +90,7 @@ def spare_zero_pins() -> dict[str, int]:
 
 
 def _locks_spare_bit(vector_bit: int) -> int:
-    """LOCKS_SPARE bit of a spare lock (vector bits 64..81 -> 0..17 for 9 spares)."""
+    """LOCKS_SPARE bit of a spare lock (vector bits 64..81 -> 0..17)."""
     top = spare_read_lock_bit(SPARE_COUNT - 1) + 1
     if not _LOCKS_SPARE_VECTOR_LSB <= vector_bit < top:
         raise ValueError(
