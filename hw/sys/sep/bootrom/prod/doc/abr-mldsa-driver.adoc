@@ -168,5 +168,5 @@ regions differ by fewer than four bytes.
   RTL simulation.
 * `sep_abr_cmd_drop_test`: with every ML-DSA command dropped in RTL simulation, the
   driver refuses at its preload check.
-* A release ROM build checks that its image carries no part of the test key
-  (`tools/check_release_image.py`).
+* A release ROM build checks that its image carries no part of either ML-DSA-87 test
+  key, or of the RSA-3072 test keys (`tools/check_release_image.py`).
