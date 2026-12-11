@@ -693,6 +693,9 @@ class SepRegBitBash:
         self.lands_upper_ok = 0
         # All-ones writes that read back every software-usable bit set.
         self.lands_ones_ok = 0
+        # Registers cleared before the all-ones write because they already
+        # read the all-ones result.
+        self.ones_cleared = 0
 
     async def _rd(self, addr: int, *, name: str) -> tuple[int, int]:
         seq = SepAxiAccessSeq(
@@ -844,8 +847,40 @@ class SepRegBitBash:
                 self.lands_ok += 1
             return after
 
+        async def clear_before_ones(entry: int) -> int:
+            """Clear the writable bits when they already read as the all-ones result.
+
+            Otherwise a dropped all-ones write leaves the readback it grades.
+            """
+            if inbound:
+                if entry != inbound_addr_expected(info.name, 0xFFFF_FFFF):
+                    return entry
+                expected = inbound_addr_expected(info.name, 0)
+                pat = 0
+            else:
+                if mask == 0 or entry & mask != mask:
+                    return entry
+                pat = entry & ~mask & 0xFFFF_FFFF
+            wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
+            assert wr == 0, f"{info.block}.{info.name} pre-ones clear write resp={wr}"
+            rd, got = await self._rd(info.addr, name=f"{tag}_clear")
+            assert rd == 0, f"{info.block}.{info.name} pre-ones clear read resp={rd}"
+            if inbound:
+                assert got == expected, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"0x{got:08x}, expected 0x{expected:08x}"
+                )
+            else:
+                assert got & mask == 0, (
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"0x{got:08x} mask 0x{mask:08x}"
+                )
+            self.ones_cleared += 1
+            return got
+
         async def do_ones(entry: int) -> int:
             pat = 0xFFFF_FFFF
+            entry = await clear_before_ones(entry)
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
             assert wr == 0, f"{info.block}.{info.name} all-ones write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_ones")
@@ -879,11 +914,12 @@ class SepRegBitBash:
             await do_ones(mid)
 
         wr = await self._wr(info.addr, info.reset, name=f"{tag}_restore")
-        assert wr == 0, f"{info.block}.{info.name} restore write resp={wr}"
+        assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore write resp={wr}"
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0 and got == info.reset, (
-            f"{info.block}.{info.name} restore read 0x{got:08x} "
-            f"resp={rd} != reset 0x{info.reset:08x}"
+        assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore read resp={rd}"
+        assert got == info.reset, (
+            f"CHK-WRITE FAIL: {info.block}.{info.name} restore read 0x{got:08x} "
+            f"!= reset 0x{info.reset:08x}"
         )
         self.write_ok += 1
 
@@ -934,7 +970,8 @@ class SepRegBitBash:
                 f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} shadow restore resp={wr}"
             )
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0 and got == info.reset, (
+        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read resp={rd}"
+        assert got == info.reset, (
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read "
             f"0x{got:08x} != reset 0x{info.reset:08x}"
         )

@@ -174,10 +174,12 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             "CHK-WRITE-LANDS PASS: %d complementary write(s) moved exactly "
             "the software-usable mask, %d all-ones write(s) set every "
             "software-usable bit, plus %d inbound START/END that moved "
-            "mask[31:3] and matched the same-beat wrap model",
+            "mask[31:3] and matched the same-beat wrap model; %d register(s) "
+            "already read the all-ones result and were cleared first",
             bash.lands_ok,
             bash.lands_ones_ok,
             bash.lands_upper_ok,
+            bash.ones_cleared,
         )
         # Both counts are floors, not decorations: a regenerated export that
         # widened every mask, or dropped every reserved field, would take the
