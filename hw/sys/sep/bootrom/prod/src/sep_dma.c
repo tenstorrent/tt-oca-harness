@@ -65,6 +65,9 @@
 // core cycles. The largest budget, ~67 M reads, fits uint32_t.
 #define DMA_POLLS_SETUP 10000u
 #define DMA_POLLS_PER_BEAT 256u
+// STATUS reads allowed for an abort to drain: each granted host request only has
+// to receive its response.
+#define DMA_ABORT_POLLS DMA_POLLS_SETUP
 
 static inline uint32_t dma_read(uint32_t addr) {
     return mmio_read32(addr);
@@ -165,21 +168,7 @@ static uint32_t dma_go_and_wait(uint32_t opcode, uint32_t dest, uint32_t src, ui
         simputshex32("DMA_LEN=", n);
         // Stop the engine before returning, so it issues no further beats into
         // memory the caller goes on to reuse -- the next manifest slot, for one.
-        // ABORT clears BUSY at once; ABORTED rises only when every host request
-        // the engine was granted has had its response, and until then a granted
-        // write can still land. An abort that does not drain is a device fault
-        // no other slot can get past, so it halts.
-        dma_write(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, DMA_CTRL_ABORT);
-        uint32_t abort_status = 0u;
-        for (uint32_t i = 0u; i < DMA_POLLS_SETUP; ++i) {
-            abort_status = dma_read(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
-            if (abort_status & DMA_STATUS_ABORTED) {
-                break;
-            }
-        }
-        if (!(abort_status & DMA_STATUS_ABORTED)) {
-            rom_dma_stuck_halt(abort_status);
-        }
+        sep_dma_abort();
         return SEP_DMA_ERR_TRANSFER;
     }
 
@@ -202,6 +191,23 @@ static uint32_t dma_go_and_wait(uint32_t opcode, uint32_t dest, uint32_t src, ui
         return SEP_DMA_ERR_TRANSFER;
     }
     return 0u;
+}
+
+void sep_dma_abort(void) {
+    dma_write(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, DMA_STATUS_ABORTED);
+    dma_write(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, DMA_CTRL_ABORT);
+    uint32_t status = 0u;
+    uint32_t settled = 0u;
+    for (uint32_t i = 0u; i < DMA_ABORT_POLLS && settled < 2u; ++i) {
+        status = dma_read(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
+        settled = ((status & (DMA_STATUS_ABORTED | DMA_STATUS_BUSY)) == DMA_STATUS_ABORTED)
+                      ? settled + 1u
+                      : 0u;
+    }
+    const uint32_t control = dma_read(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR);
+    if (settled < 2u || (control & SECURE_DMA__CONTROL__GO_bm) != 0u || harden_u32(settled) < 2u) {
+        rom_dma_stuck_halt(status);
+    }
 }
 
 uint32_t sep_dma_copy(uint32_t dest, uint32_t src, size_t len) {

@@ -62,8 +62,22 @@ TEST(undrained_abort_halts_before_any_retry) {
     ASSERT_EQ_INT(g_dma.abort_writes, 1);
 }
 
+TEST(stale_aborted_does_not_count_as_drained) {
+    // ABORTED left set by an earlier abort in the same boot.
+    fake_dma_write32(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, SECURE_DMA__CONTROL__ABORT_bm);
+    g_dma.abort_drains = 0;
+    g_dma.abort_writes = 0u;
+    ASSERT_TRUE((fake_dma_read32(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR) &
+                 SECURE_DMA__STATUS__ABORTED_bm) != 0u);
+    ASSERT_EQ_INT(read_until_halt(), 0);
+    ASSERT_EQ_INT(g_halt.kind, FAKE_HALT_DMA_STUCK);
+    ASSERT_EQ_INT(g_halt.code, ROM_ERR_DMA_ABORT_STUCK);
+    ASSERT_EQ_INT(g_dma.abort_writes, 1);
+}
+
 int main(void) {
     RUN_TEST(drained_abort_fails_the_read_and_retries);
     RUN_TEST(undrained_abort_halts_before_any_retry);
+    RUN_TEST(stale_aborted_does_not_count_as_drained);
     return unit_report();
 }

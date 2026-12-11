@@ -32,3 +32,11 @@ uint32_t sep_dma_copy(uint32_t dest, uint32_t src, size_t len);
 // shares VeeR region 0xC with DCCM, so the LSU faults any ICCM address). A zero
 // fill there establishes the ECC of the words it covers.
 uint32_t sep_dma_zero(uint32_t dest, size_t len);
+
+// Aborts whatever the engine is doing and waits, bounded, for it to drain. ABORT
+// clears BUSY at once, but a host request the engine was granted can still land
+// until STATUS.ABORTED rises. ABORTED is sticky until written 1, so a stale one is
+// cleared first. Drained means two reads in a row with ABORTED set and BUSY clear,
+// then CONTROL.GO clear. An engine that does not drain is a device fault: this
+// halts with ROM_ERR_DMA_ABORT_STUCK and does not return.
+void sep_dma_abort(void);

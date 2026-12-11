@@ -37,7 +37,7 @@ OCA_SRCS := $(HOST_DIR)/test_oca_platform.c $(FAKE_SRCS) $(HOST_DIR)/fake_hmac.c
 	$(HOST_DIR)/fake_otbn.c $(HOST_DIR)/fake_abr_drv.c $(HOST_DIR)/fake_halt.c \
 	$(HOST_DIR)/fake_rom_deps.c $(PROD_DIR)/src/oca_platform.c
 SPI_SRCS := $(HOST_DIR)/test_ot_spi_dma.c $(FAKE_SRCS) $(HOST_DIR)/fake_halt.c \
-	$(PROD_DIR)/src/sep_ot_spi.c
+	$(PROD_DIR)/src/sep_ot_spi.c $(PROD_DIR)/src/sep_dma.c
 VREC_SRCS := $(HOST_DIR)/test_oca_vrec.c $(HOST_DIR)/fake_halt.c $(PROD_DIR)/src/oca_vrec.c
 ABR_TEST := $(BUILD)/test_abr_driver
 OCA_TEST := $(BUILD)/test_oca_platform
