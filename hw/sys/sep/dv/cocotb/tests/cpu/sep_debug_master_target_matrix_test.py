@@ -276,7 +276,7 @@ it equals the value before the write), the LSU value ``new`` of each access
 (redrawn while it equals the write value in the graded bits), the set-up value
 of SRAM word 0, the moved base B (16 MiB aligned, 0xD100_0000 to 0xFF00_0000:
 every legal base other than the reset value, ``hw/sys/sep/doc/cpu.adoc:59-66``;
-the specification states no alignment, and 16 MiB keeps the moved alias of SRAM
+4 KiB is required, and 16 MiB keeps the moved alias of SRAM
 word 0 inside the window, which ends at 0xFFFF_FFFF and shortens as B rises,
 while the reset alias and B - 8 stay below it), the size order of the
 moved-alias leg and, per outside access, its 32-bit write value (redrawn while

@@ -3071,9 +3071,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-APERTURE-WALK",
             "CHK-SEP-SBA-APERTURE-WALK",
-            "every SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows clear of "
-            "the SMC window while SEP_REGION_SIZE, written twice at each base, stays at its reset "
-            "value, each step on the ports and by readback",
+            "every read-write SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows "
+            "clear of the SMC window, bits [11:0] reading zero, while SEP_REGION_SIZE, written "
+            "twice at each base, stays at its reset value, each step on the ports and by readback",
         ),
         (
             "CHK-SEP-SBA-DEMOTE-COLD-RESET",
@@ -5290,7 +5290,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-NOALIGN",
             "CHK-SEP-NOALIGN",
-            "at base 0x0400_0040 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "0x0400_F040 written to SEP_GLOBAL_BASE_ADDR reads back and reaches the port as "
+            "0x0400_F000; at that base SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
             "after 0x1000_0840 is offered, E-8 is counted at sep_in, E moves no counter and the "
             "word 8 bytes below the offered end answers DECERR with no counter moving; with base "
             "0x0400_1000 the word written at the base is at SEP-local SRAM 0x1000_0000; "
@@ -5299,8 +5300,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-PAST-END",
             "CHK-SEP-PAST-END",
-            "INCR read and write of 8 beats from E-16: one AR / AW at sep_in, 8 beats with RLAST "
-            "last, 8 W and one B, IDs echoed, no other counter; OBS-PAST-END-SEP-RESP",
+            "INCR read and write of 8 beats from E-64, ending on E: one AR / AW at sep_in, 8 beats "
+            "with RLAST last, 8 W and one B, IDs echoed, no other counter; OBS-PAST-END-SEP-RESP",
         ),
         (
             "CHK-WRAP-FIXED",

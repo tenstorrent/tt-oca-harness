@@ -260,7 +260,12 @@ readback is at or just above the written value rather than equal to it.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `addr` | RW | 0x0 a| -
+| 55:12 | `addr` | RW | 0x0 a| Base of the SEP aperture in the chiplet-global address map; offset n of the
+aperture reaches SEP-local 0x1000_0000 + n. The base is a multiple of 4 KiB:
+bits [11:0] read as zero and ignore writes, so a written value is rounded
+down. An inbound burst that does not cross a 4 KiB boundary of the global map
+then does not cross one in the SEP-local map.
+| 11:0 | `Reserved` | - | - a| Reserved
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SEP_LOCAL_BASE_ADDR]
@@ -270,12 +275,15 @@ readback is at or just above the written value rather than equal to it.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `addr` | RW | 0xD0000000 a| Base of the local alias window, which CPU and secure DMA accesses reach as
+| 55:12 | `addr` | RW | 0xD0000 a| Base of the local alias window, which CPU and secure DMA accesses reach as
 0x1000_0000 onwards. Only bits [31:0] are used;
 bits [55:32] are ignored. Legal values are 0xD000_0000 to 0xFFFF_FFFF; other
 values overlap fixed SEP regions and are not supported. Keeping the reset value
 is recommended. The window ends at 0xFFFF_FFFF and does not wrap, so a higher
-base shortens it. An address outside the window is not translated.
+base shortens it. An address outside the window is not translated. The base is
+a multiple of 4 KiB, the same rule as SEP_GLOBAL_BASE_ADDR: bits [11:0] read as
+zero and ignore writes, so a written value is rounded down.
+| 11:0 | `Reserved` | - | - a| Reserved
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SEP_REGION_SIZE]

@@ -6,8 +6,9 @@ OCAH provenance: ``sep_cpu_ifu_lsu_alias_remap_matrix_test`` checks IFU and
 LSU local-alias remapping.
 
 The test boots VeeR EL2 with the cpu_alias_remap firmware. The firmware programs the CPU-side
-alias window base (SEP_LOCAL_BASE_ADDR = 0xD000_0000, its reset value) and checks the LSU and
-IFU remap in hw/sys/sep/rtl/sep_cpu.sv (axi_window_remap): 0xD000_xxxx maps to SEP SRAM at
+alias window base (SEP_LOCAL_BASE_ADDR = 0xD000_0000, its reset value) with bits [11:0] set in
+every write, so each check runs under a base the register rounds down to 4 KiB, and checks the
+LSU and IFU remap in hw/sys/sep/rtl/sep_cpu.sv (axi_window_remap): 0xD000_xxxx maps to SEP SRAM at
 0x1000_xxxx and accesses outside the window pass through. At its reset base the window spans
 768 MiB and ends at 0xFFFF_FFFF (memory_map.adoc, SEP Local Alias); it is positioned by the base
 CSR only, and REGION_SIZE does not size it. The IFU check fetches and executes an instruction through the alias.

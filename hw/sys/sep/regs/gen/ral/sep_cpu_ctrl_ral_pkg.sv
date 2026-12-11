@@ -278,7 +278,7 @@
 
         virtual function void build();
             this.addr = uvm_reg_field::type_id::create("addr");
-            this.addr.configure(this, 56, 0, "RW", 0, 'h0, 1, 1, 0);
+            this.addr.configure(this, 44, 12, "RW", 0, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_cpu_ctrl__SEP_GLOBAL_BASE_ADDR
 
@@ -293,7 +293,7 @@
 
         virtual function void build();
             this.addr = uvm_reg_field::type_id::create("addr");
-            this.addr.configure(this, 56, 0, "RW", 0, 'hd0000000, 1, 1, 0);
+            this.addr.configure(this, 44, 12, "RW", 0, 'hd0000, 1, 1, 0);
         endfunction : build
     endclass : sep_cpu_ctrl__SEP_LOCAL_BASE_ADDR
 
