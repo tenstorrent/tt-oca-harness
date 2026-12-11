@@ -7,9 +7,9 @@
 `src/abr_driver.c` verifies a pure ML-DSA-87 signature (FIPS 204 ML-DSA.Verify,
 empty context, no pre-hash) on the Adams Bridge accelerator, with the message
 streamed to it. It is the sequence the ROM will use for post-quantum manifest
-signatures. *No ROM path calls it yet*: the ROM build compiles it with warnings
-fatal and does not link it, and the SEP firmware test `abr_mldsa87_verify_test`
-runs it on the virtual platform and in RTL simulation.
+signatures. The ROM build compiles it with warnings fatal and links it, and the SEP
+firmware test `abr_mldsa87_verify_test` runs it on the virtual platform and in RTL
+simulation.
 
 [[sep-prod-rom-abr-mldsa-api]]
 === Interface
