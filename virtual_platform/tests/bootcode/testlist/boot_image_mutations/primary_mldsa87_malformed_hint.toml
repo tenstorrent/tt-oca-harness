@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Sets the first hint index count of the primary ML-DSA-87 signature past omega.
+base = "mldsa87"
+patch = [
+  { offset = 0x3b6a, value = 0xff },
+]

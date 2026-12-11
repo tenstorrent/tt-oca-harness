@@ -25,6 +25,7 @@ FAMILY_ORDER = (
     "rom_key",
     "pubkey_revocation",
     "signature",
+    "pqc_signature",
     "chiplet_pubkey",
     "security_version",
     "bl1_image",

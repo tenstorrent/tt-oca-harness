@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Strips the PQC class from the primary and names the classical class instead.
+base = "mldsa87"
+ops = [
+  { op = "strip_signature_class", slot = "primary", args = { cls = "pqc" } },
+  { op = "set_secure_boot_control", slot = "primary", args = { value = 0x03 } },
+]

@@ -44,9 +44,12 @@ def _rewrite_configs(directory: Path, bl1: Path) -> None:
         (directory / source.name).write_text(yaml.safe_dump(config, sort_keys=False))
 
 
-def _pack_prebuilt(configs: Path, out: Path) -> dict[str, Path]:
+def _pack_prebuilt(configs: Path, out: Path, absent: set[str]) -> dict[str, Path]:
     images = {}
     for name, built in paths.OCA_IMAGE_PATHS.items():
+        if name in absent:
+            images[name] = Path(built)
+            continue
         stem = Path(built).stem
         if name in _BUNDLE_CONFIGS:
             config = configs / _BUNDLE_CONFIGS[name]
@@ -67,15 +70,15 @@ def grown(tmp_path_factory):
     """Prebuilt images and packer configs whose BL1 is _PAD bytes longer than the build's."""
     if not paths.MANIFEST_VENV_PYTHON.is_file():
         pytest.skip("needs the manifest venv to repack the images; see tests/bootcode/README.md")
-    missing = [n for n, p in paths.OCA_IMAGE_PATHS.items() if not Path(p).is_file()]
-    if missing:
-        pytest.skip(f"prebuilt images not present: {missing}")
+    missing = {n for n, p in paths.OCA_IMAGE_PATHS.items() if not Path(p).is_file()}
+    if missing - paths.TESTLIST_ONLY_IMAGES:
+        pytest.skip(f"prebuilt images not present: {sorted(missing)}")
     root = tmp_path_factory.mktemp("grown_bl1")
     bl1 = root / "bl1.bin"
     bl1.write_bytes((paths.BOOTCODE_DIR / _BL1).read_bytes() + bytes(_PAD))
     configs = root / "configs"
     _rewrite_configs(configs, bl1)
-    images = _pack_prebuilt(configs, root / "images")
+    images = _pack_prebuilt(configs, root / "images", missing)
     built = boot_images.ImageFacts(paths.OCA_IMAGE_PATHS["signed"].read_bytes())
     moved = boot_images.ImageFacts(images["signed"].read_bytes())
     assert moved["primary.bl1_len"] == built["primary.bl1_len"] + _PAD, "BL1 was not replaced"
@@ -124,6 +127,9 @@ _IMAGE_CASES = [case for case in TESTCASES if case.image or case.smc_sram_image]
 @pytest.mark.parametrize("testcase", _IMAGE_CASES, ids=lambda case: case.name)
 def test_the_testcase_holds_for_a_longer_bl1(testcase, grown, tmp_path, monkeypatch):
     configs, images = grown
+    missing = boot_images.missing_prebuilt(testcase, paths.OCA_IMAGE_PATHS)
+    if missing:
+        pytest.skip(f"prebuilt images not present: {missing}")
     built = grown_image = None
     if testcase.image is not None:
         built = boot_images.materialize_boot_image(

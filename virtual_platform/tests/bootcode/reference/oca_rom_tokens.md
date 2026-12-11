@@ -58,6 +58,7 @@ Global rules:
 | `FUSE_VER=` | `plat_get_security_version` | The raw low 32 bits, printed after revocation |
 | `RSA_EXEC` `RSA_EXEC_FAIL` `RSA_CMP1` `RSA_CMP2` | `rsa_3072_verify` | |
 | `RSA_PKCS1_FAIL` `RSA_INOUT_UNCHANGED` `RSA_VERIFY_OK` | `rsa_3072_verify` | A failed verify reports `0x0003000e` |
+| `MLDSA_VERIFY_OK` | `plat_verify_signature` | Prints when the ML-DSA-87 verdict is accepted; a refused PQC signature reports `0x0003000e` |
 | `RSA_OTBN_INIT_FAIL` `RSA_OTBN_LOAD_FAIL` | `rsa_3072_verify` | |
 | `OTBN_ERR=` | `otbn_execute` | |
 | `OTBN_RST_FAIL` | `otbn_init` | |

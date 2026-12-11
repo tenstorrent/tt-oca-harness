@@ -58,6 +58,10 @@ _CASES = {
     "set_manifest_hash_type": {"value": 2},
     "set_identity": {"kind": "package", "value": "00" * 32, "mask": 1 << 32},
     "set_secure_boot_enforced": {"value": False},
+    "set_secure_boot_control": {"value": 0x07},
+    "set_field": {"name": "public_key_select_pqc", "value": 1 << 8},
+    "flip_field": {"name": "manifest_description", "byte_index": 0, "xor_mask": 0x20},
+    "strip_signature_class": {"cls": "classic"},
     "clear_secure_boot": {},
     "graft_slot_from": {"image": "rom_key1"},
 }
@@ -66,6 +70,8 @@ _BASES = {
     "permute_toc_entries": "multi",
     "set_encryption_iv": "encrypted",
     "set_encryption_kdf_input": "encrypted",
+    "set_field": "pqc",
+    "strip_signature_class": "pqc",
 }
 
 

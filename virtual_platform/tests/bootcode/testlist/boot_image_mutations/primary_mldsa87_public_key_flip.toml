@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Flips one bit of the primary ML-DSA-87 public key and rehashes, so its digest matches no anchor.
+base = "mldsa87"
+ops = [
+  { op = "flip_field", slot = "primary", args = { name = "public_key_pqc", byte_index = 0, xor_mask = 0x01 } },
+]

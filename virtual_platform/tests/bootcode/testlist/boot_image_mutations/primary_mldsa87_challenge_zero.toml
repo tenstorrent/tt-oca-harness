@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Sets the 64-byte challenge of the primary ML-DSA-87 signature to all-zero.
+base = "mldsa87"
+patch = [
+  { fill = [0x295f, 0x299f], value = 0x0 },
+]
