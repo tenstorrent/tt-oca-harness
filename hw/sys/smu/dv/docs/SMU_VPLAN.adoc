@@ -4220,6 +4220,7 @@ is in flight at a reset.
 * EXTEST BSR scan loopback.
 * Loads IR=EXTEST, shifts compact 8-bit patterns through the TB scan_in<-scan_out loopback, and checks TDO returns the pattern retimed by one TCK (`(pattern << 1) & mask`): the zero-length chain feeds TDI through the DUT's IEEE 1149.1 falling-edge TDO retimer, so observed bit i is pattern bit i-1 and observed bit 0 is the retimer's scan-entry content (0, TDI held low during TAP navigation).
 * Also checks one-hot EXTEST decode.
+* A DR scan under BYPASS returns the same TDO word, and a disabled boundary scan instruction has "the same behavior as the BYPASS instruction" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, Boundary Scan Support). "Any boundary scan instruction that selects the BSRs shifts their contents out on TDO", so on every TCK rising edge of each DR scan the leaf samples `tb_bsr_select` and the looped scan net `bsr_scan_loop`: the select must be high during the scan and, while it is high, the net must take every level the pattern holds. The number of selected TCK edges is logged, not compared.
 * STUB:DECLARED `BSR_TB_SCAN_LOOPBACK`: tb_top ties `jtag_bsr_host_scan_in_i` <- `jtag_bsr_host_scan_out_o` over `DTP_BSR_MODEL_LEN` cells (compact 8-bit model); the stand-in proves the TB EXTEST DR path only, not a pad BSR or a SEP STAP (record: *Scan-chain loopbacks* in `SMU_DEFERRED_DISPOSITION.adoc`). Patterns whose retimed expectation is all-zero are forbidden: the JTAG driver maps an X/Z TDO to 0, which would make an all-zero expectation unable to fail.
 * Nonzero expectations remain sensitive to stuck-0 / unresolved TDO.
 * All TAP driving goes through the VIP sequence API (OcahJtagMasterSequence); the raw driver built by make_smu_jtag_tap is wrapped, never called directly here.
@@ -4237,6 +4238,7 @@ is in flight at a reset.
 |===
 |Checker |Description
 |`CHK-BSR-EXTEST` |Evidence token `BSR_EXTEST_TDO_MATCH`: TB BSR scan loopback TDO (declared stub; pad BSR out of scope)
+|`CHK-BSR-EXTEST-SCAN-NET` |Evidence token `BSR_EXTEST_SCAN_NET`: the BSR select is high during each EXTEST DR scan and the looped scan net carries every level of the pattern while it is high
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.

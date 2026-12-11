@@ -1898,6 +1898,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "BSR_EXTEST_TDO_MATCH",
             "TB BSR scan loopback TDO (declared stub; pad BSR out of scope)",
         ),
+        (
+            "CHK-BSR-EXTEST-SCAN-NET",
+            "BSR_EXTEST_SCAN_NET",
+            "BSR selected during each EXTEST DR scan and the looped scan net carries the pattern",
+        ),
     ],
     "smu_dtp_debug_control_fields_test": [
         (
