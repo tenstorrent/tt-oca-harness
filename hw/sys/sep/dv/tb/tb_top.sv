@@ -1826,7 +1826,7 @@ module sep_uvm_top
     // Output of the eFuse interface reset synchronizer, the source of
     // sep_intermediate_reset_n. Read-only XMR.
     assign efuse_rst_sync_probe_o =
-        `SEP_CORE.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.q_o;
+        `SEP_CORE.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.sync_rst_no;
     // Output of the CPU run-request synchronizer; the CPU stub has none.
 `ifndef SEP_CPU_STUB
     assign mpc_run_sync_probe_o = `SEP_CORE.u_sep_cpu.mpc_reset_run_req_sync;

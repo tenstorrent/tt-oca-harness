@@ -60609,8 +60609,8 @@ its crossings are `prim_sync3`. Under `smc_wrapper` the stand-ins replace:
 |`smc_cpu_ctrl_wrap` `prim_refclk_count_w_cdc` (two `prim_sync3`) |`REFERENCE_COUNTER` handshake across `clk_ref_i` / `clk_smc` |`REFERENCE_COUNTER` CSR
 |===
 
-No eFuse leaf crosses one: the eFuse reset synchroniser is the vendored
-`prim_rst_sync`, compiled from source on every tool. The `tc_sync` synchronizer
+No eFuse leaf crosses one: the eFuse reset synchroniser is `prim_sync_reset`
+(`WIDTH` 2), compiled from source on every tool. The `tc_sync` synchronizer
 (`hw/common/tc_sync.sv`, Bender `common_cell_sync_shim`) reaches `prim_flop_2sync` /
 `prim_sync3r` for every caller in this build, so the `axi_cdc` FIFOs in
 `smc_peripherals_cdc` are not behind a stand-in.

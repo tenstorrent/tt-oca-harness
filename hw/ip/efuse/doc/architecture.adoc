@@ -15,6 +15,12 @@ maintaining consistent security characteristics and software interfaces.
 The eFuse Interface Controller (efuse_interface_controller.sv) provides
 dual-path access control with security policy enforcement.
 
+`reset_n_o` releases two `clk_i` cycles after fuse sense completes,
+`ext_boot_seq_done_i` is set and `rst_ni` is released. While `test_en_i` is
+high, `scan_rst_ni` replaces `reset_n_o` and also resets the two synchronizer
+flops; `test_en_i` changes only while `scan_rst_ni` is low and the functional
+resets are stable.
+
 === Access Paths
 
 * *SMC AXI4-Lite Interface*: Functional access for normal system

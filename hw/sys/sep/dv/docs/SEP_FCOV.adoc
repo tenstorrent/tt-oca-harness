@@ -5341,7 +5341,7 @@ Class:
 |`SEP_CORE.sep_crypto_gated_rst_n` bit 0, the other isolate request bits and the other isolate-complete bits (OTBN and AES paths, Key Manager paths, TRNG requests, the Key Manager to eFuse path) |`hw/sys/sep/rtl/sep.sv`; 14 bits each, indexed by the bench table of the VPLAN bench taps |added tap |`cp_field_transition` (Key Manager), `cp_km_reset_condition`, `cp_iso_order_per_domain`, `cp_ovrd_no_iso`, `cp_ovrd_priority`
 |`SEP_CORE.u_sep_wdt_wrap.rst_wdt_aon_clk_n` (`aon_rst_n`) |`hw/sys/sep/rtl/sep_wdt_wrap.sv` |added tap |`cp_aon_release_sync`, `cp_scan_net_effect`
 |`SEP_CORE.sep_wdt_reset_n` (`sep_wdt_reset_n_probe_o`) |`hw/sys/sep/rtl/sep.sv` |added tap |`cp_scan_net_effect`
-|`SEP_CORE.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.q_o` (`efuse_rst_sync_probe_o`) |`hw/ip/efuse/rtl/efuse_interface_controller.sv`; wrapper instance in `hw/sys/sep/rtl/sep_crypto.sv` |added tap |`cp_scan_net_effect`
+|`SEP_CORE.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.sync_rst_no` (`efuse_rst_sync_probe_o`) |`hw/ip/efuse/rtl/efuse_interface_controller.sv`; wrapper instance in `hw/sys/sep/rtl/sep_crypto.sv` |added tap |`cp_scan_net_effect`
 |`SEP_CORE.u_sep_wdt_wrap.sep_wdt_tlul_axi_req`, `.sep_wdt_tlul_axi_req_offset`, `.axi_lite_req`, `.tl_d_i` |`hw/sys/sep/rtl/sep_wdt_wrap.sv` |added tap |`cp_adapt_stage`
 |`SEP_CORE.u_sep_cpu.mpc_reset_run_req_sync` (`mpc_run_sync`) |`hw/sys/sep/rtl/sep_cpu.sv` |added tap |`cp_mpc_sync_reset`
 |`SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.rst_cold_aasd_n`, `.rst_warm_sync_n` |`hw/ip/key_manager/rtl/key_manager.sv`; instance in `hw/sys/sep/rtl/sep_crypto.sv` |added tap |`cp_scan_net_effect`
