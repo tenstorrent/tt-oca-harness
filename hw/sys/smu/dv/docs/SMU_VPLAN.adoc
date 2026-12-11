@@ -631,7 +631,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_jtag_ic_reset_ext_override_test` |dtp |3 |The external IC_RESET output follows the written enable and control bits after Update-DR only, and `reset_hold` decides whether Test-Logic-Reset restores them while `TRST_n` and power-on reset always do.
 |`smu_jtag_ic_reset_layout_caps_test` |dtp |3 |The IC_RESET register has the documented length, slice order and port-pair order and resets to all ones, and JTAG_CAPS reads the default configuration and ignores shifted-in bits.
 |`smu_jtag_trst_por_reset_test` |dtp |3 |`TRST_n` and the power-on reset each hold the primary TAP in Test-Logic-Reset without TCK, release it to Run-Test/Idle on the first TMS-low TCK, and Test-Logic-Reset loads IDCODE.
-|`smu_sep_smoke_test` |sep |1 |wrapper SEP RTL boot: ROM fetch, ICCM, 256 retires / 16 PCs, DCCM write
+|`smu_sep_smoke_test` |sep |1 |wrapper SEP RTL boot: ROM fetch, ICCM, 256 retires / 16 PCs, DCCM write, firmware PASS verdict in DCCM
 |`smu_sep_fuse_sense_done_test` |sep |2 |SEP fuse sense completes on the composition and reports on `sep_fuse_sense_done_o` after the cold reset released and after eFuse read traffic appeared; the SEP's `smc_fuse_sense_done_i` follows `smc_fuse_sense_done_o` and `sep_reset_n_o` rises only after it.
 |`smu_sep_secure_tm_test` |sep |2 |`secure_tm_req_i` is latched into `secure_tm_o` once per cold reset from the value it holds at the SEP fuse-sense-done edge, not the value it held when the reset asserted, and the strap is ignored between sampling windows.
 |`smu_secure_tm_real_sense_window_test` |sep |3 |`secure_tm_o` latches the strap at the SEP fuse-sense completion, clears under a second cold reset and stays 0 across the whole real sense that follows, including while the strap pulses.
@@ -5274,13 +5274,13 @@ sticky DMI status the bridge presents.
 
 *Source Module*: `smu_sep_smoke_test` (`cocotb_wrapper/tests/`)
 
-*BFM / Model*: TB pin drive only (no external VIP); `sep_smoke` firmware mode -- the SMC runs the `smu_sep_smoke` arm image from ROM and the real SEP RTL boots under it; verdict through `SmuSepBootScoreboard` on the SEP trace probes
+*BFM / Model*: TB pin drive only (no external VIP); `sep_smoke` firmware mode -- the SMC runs the `smu_sep_smoke` arm image from ROM and the real SEP RTL boots under it; verdict through `SmuSepBootScoreboard` on the SEP trace probes and through the smoke firmware's own verdict words in SEP DCCM
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fw_boot`, `all`; `timeout_sec` 3600; tags `firmware`, `smoke`, `smc`, `sep`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `smu_sep_smoke` (mode `sep_smoke`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_rom_image=smu_sep_arm.rom.hex`, `+sep_boot_rom_image=smu_sep_boot_rom.hex`, `+sep_itcm_hex=smu_sep_smoke.itcm.hex`, `+sep_dtcm_hex=smu_sep_smoke.dtcm.hex`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed `smu_sep_smoke` firmware image and the verdict the scoreboard's `boot_ready()` conjunction; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed `smu_sep_smoke` firmware image and the verdict the scoreboard's `boot_ready()` conjunction plus the firmware verdict words; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 
-*Objective*: The real SEP RTL comes out of reset under the SMU wrapper, fetches from boot ROM, executes from ICCM and stores to DCCM, in the same run in which the SMC arm firmware boots from ROM and signals `TEST_PASS`. The SEP runs on its default run gate; the arm image (`fw/tests/smu_sep_arm/main.c`) writes its marker and does not release the SEP, so no arm-before-boot ordering is claimed.
+*Objective*: The real SEP RTL comes out of reset under the SMU wrapper, fetches from boot ROM, executes from ICCM and stores to DCCM, in the same run in which the SMC arm firmware boots from ROM and signals `TEST_PASS`. The SEP runs on its default run gate; the arm image (`fw/tests/smu_sep_arm/main.c`) writes its marker and does not release the SEP, so no arm-before-boot ordering is claimed. The smoke firmware's `main` returns 0: its verdict words in SEP DCCM read `TEST_MAGIC0` then `TEST_MAGIC_PASS`.
 
 *Test Coverage*:
 
@@ -5289,13 +5289,17 @@ sticky DMI status the bridge presents.
 * The fuse-sense carve-out reads the DUT node that *selects* the substitute (`sim_skip_fuse_sense` inside the SEP eFuse shadow registers), not a plusarg scan, so a build without `SIMULATION` keeps the fuse terms required.
 * After the SMC arm is seen, 100 000 cycles with `sep_reset_n_o` high and zero retired instructions is a failure with the run-gate state logged, so a released SEP that never fetches is diagnosed rather than timed out.
 * Firmware console bytes (`fw_char_o`) are collected and printed; they are not a pass condition.
+* The firmware verdict is read from SEP DCCM. On `main`'s return, `fw/common/sep_start.S` stores `TEST_MAGIC0` (`0xA5A55A5A`) at `0xC005_FF00` and then `TEST_MAGIC_PASS` (`0xCAFEBABE`) or `TEST_MAGIC_FAIL` (`0xDEADBEEF`) at `0xC005_FF04`. The store stays inside the SEP and never reaches the SMU AXI-out port, so the TB stdout-mailbox decoder (`fw_done_o`, `fw_pass_o`) cannot see it. The sequence reads the two rows of the DCCM array that the TB loader fills (`ram_core` of `ram_16384x39`, public read-only under Verilator through `tb/smu_wrapper_public_scope.vlt`). For each row it recomputes the 7 Hsiao SECDED bits that `sep_tcm_ecc32` in `tb_wrapper_top.sv` gives the data and requires them to match.
+* Freshness: 1 ns into the run, after the TB's time-zero TCM image load and before `bring_up` releases the SEP, neither verdict word may hold `TEST_MAGIC0` or a verdict value, so the loaded image cannot satisfy the check.
+* After boot readiness, the sequence reads the verdict words every 64 `clk_smu_i` cycles for at most 200 000 cycles and passes only on `0xA5A55A5A` then `0xCAFEBABE`. `0xDEADBEEF` in the verdict word ends the wait at once. Every other end, the timeout included, fails the leaf with both words printed.
 
 *Test Procedure*:
 
 [arabic]
-. In `smu_base_test`, sample `sep_reset_n_o` and `sep_fuse_sense_done_o` during cold reset and assert both are 0 for this profile.
+. In `smu_base_test`, sample `sep_reset_n_o` and `sep_fuse_sense_done_o` during cold reset and assert both are 0 for this profile. In the `smu_sep_smoke_test.bring_up` override, 1 ns into the run and before the SEP is released, read the two DCCM verdict words.
 . Release reset and, every `clk_smu_i` edge, feed the scoreboard the SEP reset and fuse-done levels, `smc_test_pass_o`, the boot-ROM / ICCM fetch-seen flags, the DCCM write count and any console byte; count retired instructions and distinct PCs from the SEP trace monitor.
-. Return as soon as `boot_ready()` holds; fail if 100 000 post-arm cycles pass with no retire, or if the overall cycle budget (`SMU_SEP_BOOT_MAX_CYCLES`, default 3 000 000) expires.
+. Continue until `boot_ready()` holds; fail if 100 000 post-arm cycles pass with no retire, or if the overall cycle budget (`SMU_SEP_BOOT_MAX_CYCLES`, default 3 000 000) expires.
+. Require the verdict words read before release to hold neither the marker nor a verdict value. Then read the verdict words every 64 cycles, for at most 200 000 cycles, until they hold `TEST_MAGIC0` and `TEST_MAGIC_PASS`.
 . In `check_phase`, re-assert every readiness term individually so the log names which one was missing.
 
 *Checkers*:
@@ -5312,9 +5316,11 @@ sticky DMI status the bridge presents.
 |`sep_dccm_write` |`sep_dccm_write_count_o` advanced above 0
 |`post_arm_idle` |a SEP out of reset retired something within 100 000 cycles of the SMC arm marker being seen
 |`CHK-NONVAC` |emitted by the scoreboard only after every term above held
+|`CHK-SEP-SMOKE-FW-VERDICT-FRESH` |before the SEP is released, DCCM `0xC005_FF00` is not `TEST_MAGIC0` and `0xC005_FF04` is neither `TEST_MAGIC_PASS` nor `TEST_MAGIC_FAIL`
+|`CHK-SEP-SMOKE-FW-VERDICT` |within 200 000 cycles of boot readiness, DCCM `0xC005_FF00` reads `0xA5A55A5A` and `0xC005_FF04` reads `0xCAFEBABE`, each row with the ECC of its data
 |===
 
-*Pass Criteria*: every readiness term holds and the scoreboard reports zero errors. Evidence tokens: `SEP_BOOT_ROM_OK`, `SEP_ICCM_OK`, `SEP_DCCM_WRITE_OK`. Enrolled in: `all`, `fw_boot`.
+*Pass Criteria*: every readiness term holds, the scoreboard reports zero errors, and the firmware verdict words were fresh before release and then read `TEST_MAGIC0` and `TEST_MAGIC_PASS`. Evidence tokens: `SEP_BOOT_ROM_OK`, `SEP_ICCM_OK`, `SEP_DCCM_WRITE_OK`, `SEP_FW_VERDICT_PASS_OK`. Enrolled in: `all`, `fw_boot`.
 
 *Scope limit*: None stated.
 
@@ -6638,7 +6644,7 @@ Two things are worth reading before the entries:
 * S1 IDCODE matches the RTL default and TDO is resolved, so the TAP answers rather than reading back as an unresolved 0.
 * S2 BYPASS is a one-bit register: over an 8-bit scan TDO returns the pattern shifted up one bit. IDCODE alone can be satisfied by a stuck chain; the one-bit delay cannot.
 * S3 both results hold at a second TCK period, so neither is tied to one clock ratio against `clk_smu`.
-* S4 the SEP retire count still advances across the TAP accesses -- the part specific to this profile.
+* S4 the `hello_world` firmware is running when the TAP accesses start, reaches its own PASS verdict, and the SEP retire count still advances across the TAP accesses -- the part specific to this profile. The verdict is the one `hello_world` writes on `main`'s return: `TEST_MAGIC0` then `TEST_MAGIC_PASS` to the SEP stdout mailbox over SMU AXI-out, decoded by the TB into `fw_done_o` and `fw_pass_o`. Before the first TAP access the SEP retire count must be above 0 and `fw_done_o` must read 0, so the firmware has started and has not returned. Only the accesses before the verdict overlap the firmware run: the log records the sim time at which `fw_done_o` rises, and accesses after it rest on the retire count alone. After the TAP accesses and a 2000-cycle settle, the sequence waits up to 200 000 `clk_smu_i` cycles for `fw_done_o` and `fw_pass_o` to both read 1. A FAIL verdict or no verdict fails the leaf with `fw_done_o`, `fw_pass_o` and `fw_last_word_o` printed. The retire count alone keeps rising in the loop after `main` returns, so it does not show that the firmware ran to its return. `hello_world` computes nothing it could check: PASS shows that it ran to its return and that its stdout writes reached the mailbox. The log records `fw_done_o` after each TCK period's accesses.
 * S5 the IC_RESET override bits are clear, which every other wrapper leaf rests on: an asserted override holds SMC cold/fuse reset and the SEP never fetches.
 
 *Test Procedure*:
@@ -6647,7 +6653,7 @@ Two things are worth reading before the entries:
 . Build the primary TAP through `wrapper_jtag` and read IDCODE, checking the value and that TDO is resolved.
 . Shift an 8-bit pattern through BYPASS and compare TDO against the pattern delayed by exactly one bit.
 . Repeat both at a second TCK period.
-. Sample the SEP retire count before and after the TAP accesses and require it to have advanced.
+. Sample the SEP retire count and the firmware verdict before the TAP accesses and require the retire count above 0 and `fw_done_o` = 0. After them and a 2000-cycle settle, require the retire count to have advanced and wait, bounded, for `fw_done_o` = 1 with `fw_pass_o` = 1.
 . Read back the IC_RESET override TDR and require the SMC and SEP override bits to be clear.
 
 *Checkers*:
@@ -6657,7 +6663,7 @@ Two things are worth reading before the entries:
 |Checker |Description
 |`CHK-WRAPPER-PTAP-IDCODE` |IDCODE read at the sampled TCK period matches the RTL default and TDO is resolved
 |`CHK-WRAPPER-PTAP-BYPASS` |one-bit register at each TCK period; a stuck chain cannot produce the TDI delay
-|`CHK-WRAPPER-PTAP-SEP-LIVE` |the SEP retire count advanced across the TAP accesses
+|`CHK-WRAPPER-PTAP-SEP-LIVE` |the SEP had retired instructions and the `hello_world` firmware had not reported a verdict when the TAP accesses began, its verdict is PASS (`fw_done_o` = 1, `fw_pass_o` = 1) within 200 000 cycles after the TAP accesses and a 2000-cycle settle, and the SEP retire count advanced across them
 |`CHK-WRAPPER-IC-RESET-CLEAR` |SMC override bits and the SEP override read back clear, so the base test's TAP reset walk really does clear the TDR
 |`CHK-AXI-SVA-XBAR-SEP-OUT` |the `ocah_axi_sva` rules (reset, handshake, X, burst, ID and response) hold on the crossbar SEP SMN outbound initiator port for every AW and AR handshake the leaf drives; `+axi_sva_need_xbar_sep_out` fails the leaf on VCS when no handshake was graded; protocol, not data
 |===

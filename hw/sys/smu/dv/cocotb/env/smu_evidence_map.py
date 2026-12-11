@@ -3700,6 +3700,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
         ("CHK-SEP-DCCM-WRITE", "SEP_DCCM_WRITE_OK", "SEP firmware stored results into DCCM"),
         ("CHK-NONVAC", "CHK-NONVAC", "boot scoreboard verdict with the SMC arm TEST_PASS seen"),
+        (
+            "CHK-SEP-SMOKE-FW-VERDICT",
+            "SEP_FW_VERDICT_PASS_OK",
+            "the smoke firmware's DCCM verdict words read TEST_MAGIC0 then TEST_MAGIC_PASS, "
+            "each row with the ECC of its data, and held neither before the SEP was released",
+        ),
     ],
     "smu_smc_aperture_reset_state_test": [
         (
