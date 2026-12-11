@@ -606,6 +606,7 @@ module sep_uvm_top
 
         // DFT pins: functional mode (0 and 1) unless a leaf drives them.
         .test_en_i                    (test_en_i === 1'b1),
+        .test_cg_en_i                 (test_en_i === 1'b1),
         .scan_rst_ni                  (scan_rst_ni_i !== 1'b0),
         .ext_boot_seq_done_i          (ext_boot_seq_done_i),
 

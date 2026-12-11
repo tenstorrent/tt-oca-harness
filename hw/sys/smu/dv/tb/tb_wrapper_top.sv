@@ -1770,6 +1770,7 @@ module smu_wrapper_uvm_top
     .timer_count_o (tb_timer_count),
 
     .test_en_i (1'b0),
+    .test_cg_en_i (1'b0),
     .scan_rst_ni (1'b1),
 
     // No external BISR/MBIST agent on this bench: the done and pass straps

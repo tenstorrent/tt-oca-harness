@@ -86,7 +86,7 @@
 `endif // not def SYNTHESIS
 
 module OCAH4CORECluster_PTW(	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:219:7]
-  input         test_en_i,
+  input         test_cg_en_i,
   input         clock,	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:219:7]
   input         reset,	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:219:7]
   output        io_requestor_0_req_ready,	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:220:14]
@@ -717,7 +717,7 @@ module OCAH4CORECluster_PTW(	// @[generators/rocket-chip/src/main/scala/rocket/P
   );
   EICG_wrapper gated_clock_ptw_clock_gate (	// @[generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .in      (clock),
-    .test_en (test_en_i),	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:220:14, :236:19, :595:53, :603:71, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
+    .test_en (test_cg_en_i),	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:220:14, :236:19, :595:53, :603:71, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .en      (clock_en),	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:244:99]
     .out     (_gated_clock_ptw_clock_gate_out)
   );

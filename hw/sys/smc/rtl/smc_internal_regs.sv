@@ -219,8 +219,10 @@ module smc_internal_regs #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0] trace_mem_resp_i,  // Read data from the
                                                                                            // external trace RAMs.
 
-  input  logic test_en_i,               // Scan test mode enable, active-high; forces the CSR clock
-                                        // gates on and switches the DFD block onto scan_rst_ni.
+  input  logic test_en_i,               // Scan test mode enable, active-high; switches the DFD
+                                        // block onto scan_rst_ni.
+  input  logic test_cg_en_i,            // Clock-gate test enable, active-high; forces the CSR and
+                                        // DFD clock gates on.
   input  logic scan_rst_ni,             // Scan reset, active-low, used by the DFD block while
                                         // test_en_i is high.
 
@@ -308,7 +310,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_mailbox_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (mailbox_clk_active_o),
     .gated_clk_o     (mailbox_clk),
@@ -371,7 +373,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_ob_filter_reg_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (ob_filter_clk_active_o),
     .gated_clk_o     (outbound_filter_clk),
@@ -566,7 +568,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_ib_filter_reg_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (ib_filter_clk_active_o),
     .gated_clk_o     (inbound_filter_clk),
@@ -759,7 +761,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_addr_remap_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (mmode_remap_clk_active_o),
     .gated_clk_o     (mR_local_clk),
@@ -868,7 +870,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_addr_remap_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (xvisor_remap_clk_active_o),
     .gated_clk_o     (xR_local_clk),
@@ -977,7 +979,7 @@ module smc_internal_regs #(
 
     .kick_i          (~cg_ctrl_addr_remap_cg_en), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_ctrl_hysteresis),
     .clk_active_o    (alias_remap_clk_active_o),
     .gated_clk_o     (aR_local_clk),
@@ -1093,6 +1095,7 @@ module smc_internal_regs #(
     .trace_mem_resp_i                           (trace_mem_resp_i),
 
     .test_en_i                                  (test_en_i),
+    .test_cg_en_i                               (test_cg_en_i),
     .scan_rst_ni                                (scan_rst_ni)
   );
 

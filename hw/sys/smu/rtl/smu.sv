@@ -296,6 +296,10 @@ module smu #(
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
                                                 // the DTP, the SMC and the SEP.
+  input  logic  test_cg_en_i,                   // Clock-gate test enable, active-high; forces the
+                                                // SMC and SEP clock gates open. Tie to test_en_i
+                                                // when the DFX IP has no separate clock-gate
+                                                // enable.
   input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC, the SEP and
                                                 // the DTP's JTAG2AXI bridges use it in place of
                                                 // functional resets while test_en_i is high.
@@ -830,6 +834,7 @@ module smu #(
     .trace_mem_resp_i                    (trace_mem_resp_i),
     .ext_debug_bus_i                     (ext_debug_bus),
     .test_en_i                           (test_en_i),
+    .test_cg_en_i                        (test_cg_en_i),
     .scan_rst_ni                         (scan_rst_ni),
     .mem_repair_done_i                   (mem_repair_done_i),
     .mem_repair_success_i                (mem_repair_success_i),
@@ -933,6 +938,7 @@ module smu #(
       .cpu_run_req_i                 (cla_ext_action_custom[4]),
 
       .test_en_i                     (test_en_i),
+      .test_cg_en_i                  (test_cg_en_i),
       .scan_rst_ni                   (scan_rst_ni),
 
       .ext_boot_seq_done_i           (ext_boot_seq_done_qual),

@@ -12,7 +12,7 @@
 // for the NUM_INTERNAL_IRQS internal sources (mailbox, DMA, WDT, SPI, crypto, eFuse and
 // bridge faults), followed by extintsrc_req_i. The WDT bark drives the CPU NMI, which jumps
 // to SEP_NMI_VEC.
-// When unused, tie test_en_i to 1'b0 and scan_rst_ni to 1'b1.
+// When unused, tie test_en_i and test_cg_en_i to 1'b0 and scan_rst_ni to 1'b1.
 
 `include "axi/assign.svh"
 `include "ocah_assert.svh"
@@ -77,6 +77,10 @@ module sep #(
 
   input  logic test_en_i,                     // DFT test-enable / scan-enable; tie 1'b0 when
                                               // unused.
+  input  logic test_cg_en_i,                  // Clock-gate test enable, active-high; forces the
+                                              // clock gates open except the VeeR core's, which
+                                              // follow test_en_i. Tie to test_en_i when the DFX
+                                              // IP has no separate clock-gate enable.
   input  logic scan_rst_ni,                   // DFT scan reset, active-low, for reset synchronizer
                                               // bypass; tie 1'b1 when unused.
 
@@ -857,6 +861,7 @@ NumSramDemuxPorts
     .rst_ni                       (rst_ni),
 
     .test_en_i                    (test_en_i),
+    .test_cg_en_i                 (test_cg_en_i),
     .scan_rst_ni                  (scan_rst_ni),
 
     .entropy_rosc_sample_clk_i              (entropy_rosc_sample_clk_i),
@@ -1163,7 +1168,7 @@ NumSramDemuxPorts
   ) u_sep_dma_wrap (
     .clk_i,
     .rst_ni                 (sep_reset_n),
-    .test_en_i              (test_en_i),
+    .test_cg_en_i           (test_cg_en_i),
     .lsio_trigger_i         (lsio_trigger),
     .intr_dma_done_o        (intr_dma_done),
     .intr_dma_chunk_done_o  (intr_dma_chunk_done),

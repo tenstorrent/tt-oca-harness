@@ -188,6 +188,7 @@ Gate the clocks with `TURN_OFF_ALL_PREMUX_CLOCKS` before changing
 
 While `test_en_i` is high the source and divider-bypass muxes ignore
 `AVS_CLOCK_SELECT`, and `clk_test_i` drives the AVS clock directly.
+While `test_cg_en_i` is high the AVS bus, APB clock and reference clock gates stay open.
 
 === Reset Architecture
 
@@ -324,9 +325,10 @@ avsbus_controller #(
     .interrupt_o (avs_irq),
 
     // DFT
-    .scan_rst_ni (scan_rst_n),
-    .test_en_i   (test_en),
-    .clk_test_i  (test_clk),
+    .scan_rst_ni  (scan_rst_n),
+    .test_en_i    (test_en),
+    .test_cg_en_i (test_en),
+    .clk_test_i   (test_clk),
 
     .cur_state_debug_o (avs_fsm_state)
 );

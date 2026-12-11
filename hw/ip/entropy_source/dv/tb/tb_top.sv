@@ -141,6 +141,7 @@ module entropy_source_tb_top (
     .clk_i                 (clk),
     .rst_ni                (rst_n),
     .test_en_i             (1'b0),
+    .test_cg_en_i          (1'b0),
     .s_axil_awvalid_i      (axil_awvalid),
     .s_axil_awready_o      (axil_awready),
     .s_axil_awaddr_i       (axil_awaddr[entropy_source_pkg::RegAddrWidth-1:0]),

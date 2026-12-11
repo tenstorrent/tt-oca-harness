@@ -25,6 +25,14 @@ minor release it updates.
   boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
   SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
   `smu_wrapper`. Each defaults to `""`, which loads nothing (#2748).
+- `smu`, `smc` and `sep`, and `smu_wrapper`, `smc_wrapper` and `sep_wrapper`,
+  gain a `test_cg_en_i` input, the clock-gate test enable, which forces the
+  clock gates open. `test_en_i` keeps the reset bypass, clock-mux selects and
+  the other test-mode controls, and the SEP VeeR core clock gates, which share
+  the core `scan_mode`. Tie `test_cg_en_i` to `test_en_i` to keep the previous
+  behaviour. `zeroer` and `idma_wrapper` take `test_cg_en_i` in place of
+  `test_en_i`; `avsbus_controller` and `entropy_source` take it beside
+  `test_en_i`.
 
 ### Changed
 
@@ -60,8 +68,9 @@ minor release it updates.
 
 - The SMC CPU clock gates (core, data cache, FPU, instruction cache, PTW in
   each tile), the SEP CPU clock gates and the SMC debug-bus-mux clock gates
-  had their test enable tied low, so `test_en_i` did not reach them. They now
-  take `test_en_i`, which forces the clock through in test mode.
+  had their test enable tied low, so test mode did not reach them. The SMC CPU
+  and debug-bus-mux gates now take `test_cg_en_i` and the SEP CPU gates take
+  `test_en_i`, which force the clock through in test mode.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off.

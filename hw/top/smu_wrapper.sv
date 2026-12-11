@@ -224,6 +224,7 @@ module smu_wrapper #(
 
   // Test Mode
   input  logic  test_en_i,
+  input  logic  test_cg_en_i,
   input  logic  scan_rst_ni,
 
   // DFT status indicators
@@ -499,6 +500,7 @@ module smu_wrapper #(
     .chiplet_is_primary_i,
     .timer_count_o,
     .test_en_i,
+    .test_cg_en_i,
     .scan_rst_ni,
     .mem_repair_done_i,
     .mem_repair_success_i,

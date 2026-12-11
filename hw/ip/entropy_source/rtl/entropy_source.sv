@@ -31,8 +31,9 @@ module entropy_source
 (
     input       logic        clk_i,     // System clock.
     input       logic        rst_ni,    // Active-low asynchronous reset.
-    input       logic        test_en_i, // DFT test mode; forces the health-test clock gate open
-                                           // and holds the rings off.
+    input       logic        test_en_i, // DFT test mode; holds the rings off.
+    input       logic        test_cg_en_i,  // Clock-gate test enable; forces the health-test
+                                            // clock gate open.
 
     input       logic        s_axil_awvalid_i,  // AXI-Lite write-address valid.
     output      logic        s_axil_awready_o,  // AXI-Lite write-address ready.
@@ -385,7 +386,7 @@ module entropy_source
     prim_clock_gating u_health_test_clk_gate (
         .clk_i  (clk_i),
         .en_i   (health_test_enable),
-        .test_en_i (test_en_i),
+        .test_en_i (test_cg_en_i),
         .clk_o  (health_test_clk)
     );
 

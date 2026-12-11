@@ -87,7 +87,7 @@
 
 
 module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/tile/RocketTile.scala:142:7]
-  input  test_en_i,
+  input  test_cg_en_i,
   output chipyard_4core_mem_pkg::l1_icache_tag_req_t l1_icache_tag_array_req,
   input  chipyard_4core_mem_pkg::l1_icache_tag_rsp_t l1_icache_tag_array_rsp,
   output chipyard_4core_mem_pkg::l1_icache_data_req_t l1_icache_data_arrays_1_req,
@@ -843,7 +843,7 @@ module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/
     .auto_anon_out_4  (_intXbar_auto_anon_out_4)
   );
   OCAH4CORECluster_DCache dcache (	// @[generators/rocket-chip/src/main/scala/rocket/HellaCache.scala:278:43]
-    .test_en_i(test_en_i),
+    .test_cg_en_i(test_cg_en_i),
     .l1_dcache_tag_array_req(l1_dcache_tag_array_req),
     .l1_dcache_tag_array_rsp(l1_dcache_tag_array_rsp),
     .l1_dcache_data_arrays_0_req(l1_dcache_data_arrays_0_req),
@@ -1025,7 +1025,7 @@ module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/
     .io_errors_bus_bits                (_dcache_io_errors_bus_bits)
   );
   OCAH4CORECluster_Frontend frontend (	// @[generators/rocket-chip/src/main/scala/rocket/Frontend.scala:393:28]
-    .test_en_i(test_en_i),
+    .test_cg_en_i(test_cg_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_array_req),
     .l1_icache_tag_array_rsp(l1_icache_tag_array_rsp),
     .l1_icache_data_arrays_1_req(l1_icache_data_arrays_1_req),
@@ -1351,7 +1351,7 @@ module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/
     .auto_out_d_bits_data    (_fragmenter_1_auto_anon_in_d_bits_data)	// @[generators/rocket-chip/src/main/scala/tilelink/Fragmenter.scala:345:34]
   );
   OCAH4CORECluster_FPU fpuOpt (	// @[generators/rocket-chip/src/main/scala/tile/RocketTile.scala:256:62]
-    .test_en_i             (test_en_i),
+    .test_cg_en_i             (test_cg_en_i),
     .clock                 (clock),
     .reset                 (reset),
     .io_inst               (_core_io_fpu_inst),	// @[generators/rocket-chip/src/main/scala/tile/RocketTile.scala:148:20]
@@ -1466,7 +1466,7 @@ module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/
     .io_mem_clock_enabled                      (_dcache_io_cpu_clock_enabled)	// @[generators/rocket-chip/src/main/scala/rocket/HellaCache.scala:278:43]
   );
   OCAH4CORECluster_PTW ptw (	// @[generators/rocket-chip/src/main/scala/rocket/PTW.scala:802:19]
-    .test_en_i                              (test_en_i),
+    .test_cg_en_i                              (test_cg_en_i),
     .clock                                  (clock),
     .reset                                  (reset),
     .io_requestor_0_req_ready               (_ptw_io_requestor_0_req_ready),
@@ -1717,7 +1717,7 @@ module OCAH4CORECluster_RocketTile (	// @[generators/rocket-chip/src/main/scala/
     .io_dpath_clock_enabled                 (_ptw_io_dpath_clock_enabled)
   );
   OCAH4CORECluster_Rocket core (	// @[generators/rocket-chip/src/main/scala/tile/RocketTile.scala:148:20]
-    .test_en_i(test_en_i),
+    .test_cg_en_i(test_cg_en_i),
     .o_wb_pc_valid(o_wb_pc_valid),
     .o_wb_reg_pc(o_wb_reg_pc),
     .clock                                      (clock),
