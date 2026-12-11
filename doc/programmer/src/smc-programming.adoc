@@ -1969,9 +1969,11 @@ that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
 `COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
 0; SMC implements no compute operation.
 
-Use the DMA only between memories. Do not point its source or destination at a
-register region: the DMA issues bursts, and register regions accept single-beat
-accesses only.
+Register regions accept single-beat accesses only. For a source in a register
+region, set `CONFIG.SRC_REDUCE_LEN` to 1 and `CONFIG.SRC_MAX_LLEN` to 0; for a
+destination in one, set `CONFIG.DST_REDUCE_LEN` to 1 and `CONFIG.DST_MAX_LLEN`
+to 0. Each DMA read takes a whole aligned 8-byte slot, so a read from a register
+region also reads any other register in that slot.
 
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
 command retires once, except that a command with `ENABLED_ND` non-zero, a

@@ -206,8 +206,12 @@ options; the `CONFIG` register description gives each field's effect. The backen
 handles alignment and burst splitting; these mechanisms do not grant permission
 to access a filtered or otherwise invalid address.
 
-The source and the destination of a command must be memory. SMC register regions
-support single-beat transactions only
+For a source in an SMC register region, set `CONFIG.SRC_REDUCE_LEN` to 1 and
+`CONFIG.SRC_MAX_LLEN` to 0; for a destination in one, set
+`CONFIG.DST_REDUCE_LEN` to 1 and `CONFIG.DST_MAX_LLEN` to 0. Each setting gives
+single-beat bursts on that side. Every beat is 8 bytes wide and 8-byte aligned,
+so a read from a register region also reads any other register in the same
+8-byte slot. SMC register regions support single-beat transactions only
 ifdef::backend-html5[]
 (xref:smc:memmap.adoc#smc-register-single-beat[Single-Beat Register Access]).
 endif::backend-html5[]

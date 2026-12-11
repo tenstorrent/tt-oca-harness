@@ -87,25 +87,33 @@ SMC_BASE_CONFIG is set and its clock is stopped.
 === Single-Beat Register Access
 
 Register regions support single-beat transactions only. Every unit in the SMC
-window is a register region except the scratchpad RAM and the scratchpad ROM;
-the `smc_external` window is a register region. Bursts are supported to the
+window is a register region except the scratchpad RAM, the scratchpad ROM and
+the Debug Module hart interface, which the harts reach inside the CPU cluster
+rather than through the local crossbar; the `smc_external` window is a register
+region. Bursts are supported to the
 scratchpad RAM, from the scratchpad ROM, and to every address that leaves the
 SMC, including the M-mode and Xvisor remap regions.
 
 The local crossbar routes a burst by its start address only. A burst to a
 register region can answer `SLVERR` and leave the registers unchanged, or its
 beats can reach the registers one at a time. Which of the two occurs depends on
-the unit and on the burst type and `AxCACHE` of the burst. The DMA registers
+the unit and on the burst type, length and `AxCACHE` of the burst. The DMA registers
 refuse every burst: each beat answers `SLVERR`, with read data `0xBADCAB1E`, and
 no beat reaches a register.
 
 CPU loads and stores, the JTAG and SEP inputs and the log engine issue
-single-beat transactions. The system input, the DMA and the zeroer can issue
-bursts, so firmware keeps their bursts out of register regions:
+single-beat transactions. CPU instruction fetches, the system input, the DMA and
+the zeroer can issue bursts, so firmware keeps their bursts out of register
+regions:
 
+* Do not execute code from a register region. The CPU reads instructions through
+  its L1 I-cache, which reads a whole 64-byte line in one burst, even from an
+  uncached range.
 * Do not set `allow_burst` on an inbound filter entry that covers a register
   region.
-* Use the DMA and the zeroer only on memory.
+* Limit the DMA to single-beat bursts on each side of a command that is in a
+  register region.
+* Do not point the zeroer at a register region.
 
 === AXI-Lite External Window
 

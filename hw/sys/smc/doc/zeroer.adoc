@@ -123,7 +123,8 @@ are ignored, and a clear starts at `DEST_ADDR[55:0]`
 |Boundary Handling |Automatic burst fragmentation at page boundaries
 |====================================================================
 
-The zeroer has no burst-length control, so its destination must be memory.
+The zeroer has no burst-length control, so its destination must not be an SMC
+register region.
 SMC register regions support single-beat transactions only
 ifdef::backend-html5[]
 (xref:smc:memmap.adoc#smc-register-single-beat[Single-Beat Register Access]).
