@@ -12,6 +12,8 @@ set sv_flist [ocah_env SV_FLIST "design.f"]
 set vivado_script [ocah_env VIVADO_SCRIPT "design.tcl"]
 set input [ocah_env VIVADO_INPUT "flist"]
 set top_design [ocah_env TOP_DESIGN "design"]
+set top_generics {}
+foreach p [ocah_env TOP_PARAMS ""] { lappend top_generics -generic $p }
 set part [ocah_env PART "xczu15eg-ffvb1156-2-i"]
 set out_dir [ocah_env OUT_DIR "."]
 set rep_dir $out_dir/reports

@@ -16,8 +16,8 @@
 // CTPs, 8 exposed internal CT lanes, 8 exposed clock-stop requests, all lanes in wire-OR
 // mode, 256 SMC interrupts, two outstanding SMC AXI-Lite transactions,
 // 4-byte eFuse shim windows and SMC chiplet type 0 (memory). It includes the SEP with a zero
-// secure-disable token, three external TRNG streams, Adams Bridge masking on and a one-cycle
-// Adams Bridge SRAM latency.
+// secure-disable token, accepted only through SEP_SEC_DISABLE_TOKEN_INSECURE_OK, three
+// external TRNG streams, Adams Bridge masking on and a one-cycle Adams Bridge SRAM latency.
 
 package smu_pkg;
 
@@ -118,10 +118,16 @@ package smu_pkg;
                                          // execute-in-place window; it should cover the shim
                                          // CSR block. Forwarded to the SEP EFUSE_SHIM_SIZE and
                                          // unused when SEP is 0.
-    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest, any
-                                         // value. Each bit selects the tap of one revision
+    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest; a
+                                         // product build must not leave it all zeros or all
+                                         // ones. Each bit selects the tap of one revision
                                          // cell, so a metal ECO can change the digest.
                                          // Forwarded to the SEP and unused when SEP is 0.
+    bit          SEP_SEC_DISABLE_TOKEN_INSECURE_OK;  // 1 accepts an all-zeros or all-ones
+                                                     // SEP_SEC_DISABLE_TOKEN, for reference
+                                                     // and verification builds only; 0 makes
+                                                     // such a digest an elaboration error.
+                                                     // Unused when SEP is 0.
     int unsigned EXT_TRNG_NUM_AXIS;      // External TRNG AXI-stream count, one per SEP entropy
                                          // mux leg; must equal
                                          // sep_crypto_pkg::SepCryptoEdnEndpointCount (3).
@@ -185,6 +191,7 @@ package smu_pkg;
       SEP: 1'b1,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK: 1'b1,
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,
@@ -222,6 +229,7 @@ package smu_pkg;
       SEP: 1'b0,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK: 1'b1,
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,

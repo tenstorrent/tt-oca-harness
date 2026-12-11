@@ -60,6 +60,11 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
+|Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
+|Product configuration elaborates with `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0; gate-level simulation of the post-layout netlist: a match with the product token
+|xref:smu-sep.adoc#sep-sec-dis-token-digest[SEC_DIS Token Digest]
+
+|[ ]
 |Apply technology-mapping and CDC constraints; run integration-level verification
 |Lint, CDC/RDC, constraint, and integration-test reports archived
 |xref:prim.adoc#prim-cell-replacement[Prim Cell Replacement],
@@ -119,6 +124,11 @@ ifdef::backend-pdf[]
 |Carry NS and the source ID from `smu_axi_out` into the system fabric's security attribute and downstream filters
 |Fabric mapping reviewed; any override or dropped attribute recorded as a security decision
 |<<smu-axi-boundary-contract,AXI boundary contract>>
+
+|[ ]
+|Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
+|Product configuration elaborates with `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0; gate-level simulation of the post-layout netlist: a match with the product token
+|<<sep-sec-dis-token-digest,SEC_DIS Token Digest>>
 
 |[ ]
 |Apply technology-mapping and CDC constraints; run integration-level verification
