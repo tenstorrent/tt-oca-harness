@@ -1429,8 +1429,13 @@ module smc_peripherals #(
     .q_o(fuse_reset_n_delayed_o)
   );
 
-  // choose JTAG override for boot stall if available
-  assign boot_stall_combined = boot_stall_jtag_ovrd_i ? boot_stall_jtag_val_i : boot_stall_from_bp;
+  // Glitch-free while both inputs are 1, so a select change cannot release the sticky stall.
+  prim_rst_mux2_hf_n u_boot_stall_ovrd_mux (
+    .rst0_ni (boot_stall_from_bp),
+    .rst1_ni (boot_stall_jtag_val_i),
+    .sel_i   (boot_stall_jtag_ovrd_i),
+    .rst_no  (boot_stall_combined)
+  );
 
   logic boot_stall_combined_smc_clk;
   prim_sync3 u_boot_stall_combined_sync (

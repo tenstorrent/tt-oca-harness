@@ -498,6 +498,16 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/dtp/clk_rst.html#dt
 endif::backend-pdf[]
 gives the TDR slice order.
 
+[[dtp-boot-stall-override]]
+==== Boot-Stall Override
+
+Boot stall is sticky: once released, only a primary reset stalls again. Change
+`boot_stall` and `boot_stall_ovrd` in separate DR scans. To take over the strap,
+write `boot_stall` = 1, then set `boot_stall_ovrd`. Test-Logic-Reset and TRST
+clear both bits at once; while the override holds a stall that the strap also
+requests, clear `boot_stall_ovrd` before resetting the TAP, or the reset can
+release boot stall.
+
 [[dtp-sep-reset-vector]]
 ==== SEP Reset Vector Redirect
 
