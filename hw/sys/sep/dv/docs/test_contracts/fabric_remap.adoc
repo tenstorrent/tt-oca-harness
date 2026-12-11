@@ -556,6 +556,8 @@ and STEE output-remap banks.
 
 *Evidence*: each register's write leg logs a failure under CHK-WRITE-LANDS, CHK-RO or CHK-RESERVED, or under `CHK-WRITE` when an inbound START/END readback misses the same-beat wrap model (part of CHK-WRITE-LANDS). The test then stops with one `CHK-WRITE FAIL` summary that counts the failing registers. The PASS records are `CHK-WRITE-LANDS`, `CHK-RO` and `CHK-RESERVED`.
 
+*Negative controls*: each checker fails on a planted DUT fault, one fault per leaf (VCS run `20261211_115258__vcs__review_nc`): CHK-RESET on a warm scratch register that resets to 1; CHK-HMAC-STATUS-POR on HMAC `STATUS.hmac_idle` reading 0; CHK-WRITE-LANDS on a warm scratch register that ignores writes; CHK-RO on a `SEP_CPU_CTRL.PKA_CTRL` bit above its top field that stores a write; CHK-RESERVED on the reserved bit of `SEP_CPU_CTRL.SEP_NMI_VEC` storing a write; CHK-BLOCK-TOUCH on HMAC `INTR_ENABLE` ignoring writes.
+
 '''''
 
 [[sep_fabric_deadspace_decode_test]]
@@ -804,6 +806,8 @@ and STEE output-remap banks.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
+*Negative controls*: each DUT checker fails on a planted DUT fault on the CPU-LSU path, one fault per leaf (VCS run `20261211_115258__vcs__review_nc`): CHK-ORDER-LAND on the warm scratch block dropping sub-word write strobes; CHK-ORDER-DISPLACE on a write that also lands on the previously written register; CHK-BRIDGE-ID-ORDER on the system-CSR bridge returning the previous beat's read data while two or more reads are outstanding. CTRL-ORDER-STIM, CTRL-ORDER-BEAT and CTRL-ORDER-XSIZE grade the bench's own stimulus and coverage, not the DUT.
+
 '''''
 
 [[sep_axi_order_sweep_m_axi_test]]
@@ -857,6 +861,8 @@ and STEE output-remap banks.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Negative controls*: each DUT checker fails on a planted DUT fault on the SMN inbound path, one fault per leaf (VCS run `20261211_115258__vcs__review_nc`): CHK-ORDER-LAND on the warm scratch block dropping sub-word write strobes; CHK-ORDER-DISPLACE on a write that also lands on the previously written register; CHK-BRIDGE-ID-ORDER on the system-CSR bridge returning the previous beat's read data while two or more reads are outstanding. CTRL-ORDER-STIM, CTRL-ORDER-BEAT and CTRL-ORDER-XSIZE grade the bench's own stimulus and coverage, not the DUT.
 
 *Scope*: the sixteen `INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL` blocks are not swept here and are counted in the skip tally. Those CSRs are the filter the access is passing through, so writing one mid-walk would reprogram the path under the test and measure filter behaviour rather than adapter ordering. They are swept in full on `sep_axi_order_sweep_test`, whose bus has no inbound filter. No allow window covers the filter CSR bank, so the ownership hole `sep_fabric_inbound_filter_rule_matrix_test` asserts stays shut.
 
