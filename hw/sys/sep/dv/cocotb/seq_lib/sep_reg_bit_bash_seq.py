@@ -865,8 +865,10 @@ class SepRegBitBash:
         )
         self.write_ok += 1
 
-    async def touch_write(self, info: RegInfo, x: int) -> None:
+    async def touch_write(self, info: RegInfo, x: int) -> int:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.
+
+        Returns the readback the compare graded, before the restore.
 
         Inbound-filter START/END compare against the same-beat wrap model
         instead of ``x``: the peer is at reset here (each touch restores before
@@ -915,6 +917,7 @@ class SepRegBitBash:
             f"0x{got:08x} != reset 0x{info.reset:08x}"
         )
         self.touch_ok += 1
+        return after
 
 
 def _selftest() -> None:

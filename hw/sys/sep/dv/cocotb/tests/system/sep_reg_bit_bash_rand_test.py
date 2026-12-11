@@ -203,15 +203,18 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         for info, x in cfg.touch_regs:
             try:
                 async with bash.gen_off(info):
-                    await bash.touch_write(info, x)
+                    after = await bash.touch_write(info, x)
+                mask = write_mask(info)
                 self.logger.info(
-                    "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x "
-                    "readback matched wrote 0x%08x under mask 0x%08x",
+                    "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x wrote 0x%08x, "
+                    "readback 0x%08x & mask 0x%08x = 0x%08x",
                     info.block,
                     info.name,
                     info.addr,
                     x,
-                    write_mask(info),
+                    after,
+                    mask,
+                    after & mask,
                 )
             except AssertionError as exc:
                 touch_fails.append(str(exc))

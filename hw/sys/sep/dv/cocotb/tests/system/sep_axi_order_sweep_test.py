@@ -39,11 +39,13 @@ asked for: one AW with AWADDR at the register, AWLEN 0 and the cell's AWSIZE,
 and one W with WLAST and the WSTRB of a narrow transfer at that address
 (IHI 0022H A3.4.3). The readback alone cannot tell a 1- or 2-byte write from a
 4-byte beat whose WSTRB covers the same lanes, so XSIZE counts only cells that
-pass this check. AWSIZE and WSTRB are printed on each CHK-ORDER-STIM line.
+pass this check. AWSIZE and WSTRB are printed on each CTRL-ORDER-STIM line.
 
-CHK-ORDER-STIM: the ordering each cell presented on the bus, read off the AW/W
-valid assertions, matches the ordering it requested, and all three orderings
-were presented.
+CTRL-ORDER-STIM: a control on the bench, not a check of the DUT. The ordering
+each cell presented on the bus, read off the AW/W valid assertions, matches the
+ordering it requested, and all three orderings were presented. The VALID
+signals are driven by the bench's own master, so this line proves the stimulus
+reached its case; a mismatch fails the test as CTRL-MISSING ORDER-STIM.
 
 CTRL-BRIDGE-ID-PRIME, CTRL-BRIDGE-ID-DEPTH, CHK-BRIDGE-ID-ORDER: before the
 walk, same-ID reads and then same-ID writes on one non-zero ID, held in flight
@@ -177,16 +179,16 @@ class sep_axi_order_sweep_test(sep_base_test):
             sweep.witnessed,
         )
 
-        # CHK-ORDER-STIM: the ordering each cell PRESENTED on the bus, read
+        # CTRL-ORDER-STIM: the ordering each cell PRESENTED on the bus, read
         # off the AW/W valid assertions rather than taken from the profile
         # that was requested. run_cell fails a cell whose presentation does
         # not match, so reaching here means all three orderings were driven.
         want = {o for o, _a, _w in WRITE_ORDERS}
         assert set(sweep.stim_seen) == want, (
-            f"CHK-ORDER-STIM FAIL: presented {sorted(sweep.stim_seen)}, expected {sorted(want)}"
+            f"CTRL-MISSING ORDER-STIM: presented {sorted(sweep.stim_seen)}, expected {sorted(want)}"
         )
         self.logger.info(
-            "CHK-ORDER-STIM PASS: presented %s; slave handshake %s",
+            "CTRL-ORDER-STIM PASS: presented %s; slave handshake %s",
             " ".join(f"{k}={v}" for k, v in sorted(sweep.stim_seen.items())),
             " ".join(f"{k}={v}" for k, v in sorted(sweep.hs_seen.items())),
         )

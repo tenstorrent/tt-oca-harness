@@ -89,7 +89,7 @@ RESP_OKAY = 0
 # The record each cell failure is reported under.
 LAND = "CHK-ORDER-LAND"
 DISPLACE = "CHK-ORDER-DISPLACE"
-STIM = "CHK-ORDER-STIM"
+STIM = "CTRL-MISSING ORDER-STIM"
 BEAT = "CHK-ORDER-BEAT"
 SIZE_BYTES = {0: 1, 1: 2, 2: 4}
 SIZE_4B = 2
@@ -218,9 +218,11 @@ WRITE_ORDERS: tuple[tuple[str, int, int], ...] = (
 )
 
 
-# The same-ID leg. The system-CSR bridge holds four transactions
-# (sep_system_peripherals_xbar.sv, MaxTxns), so the leg issues four, and
-# requires three in flight on the pins before the first response.
+# The same-ID leg. hw/sys/sep/doc/fabric.adoc (Interconnect) states that the
+# system-CSR axi_to_axi_lite bridge retains the AXI IDs it needs for the
+# responses; no document states how many transactions it holds. Four requests,
+# with three in flight before the first response, is a stimulus size, and
+# CTRL-BRIDGE-ID-DEPTH fails if the path does not hold that many.
 BRIDGE_ID_BLOCK = "SEP_SCRATCH_WRAP_SCRATCH_COLD"
 BRIDGE_ID_REQUESTS = 4
 BRIDGE_ID_DEPTH_FLOOR = 3
@@ -773,7 +775,7 @@ class SepAxiOrderSweep:
             self.witnessed += 1
 
         self.test.logger.info(
-            "CHK-ORDER-STIM %s: requested=%s presented=%s handshake=%s "
+            "CTRL-ORDER-STIM %s: requested=%s presented=%s handshake=%s "
             "(awv=%s wv=%s awhs=%s whs=%s) awsize=%d wstrb=0x%x %s.%s",
             "OK " if stim == cell.order else "DIFF",
             cell.order,
