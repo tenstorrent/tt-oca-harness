@@ -1321,6 +1321,10 @@
 `SEP_TB_OUT(logic [31:0], fabric_slot_w_beats_o)
 `SEP_TB_OUT(logic [31:0], fabric_slot_w_fill_beats_o)
 `SEP_TB_OUT(logic [95:0], fabric_slot_w_fill_seen_o)
+// One sticky bit per slot, same order: set in any clock where the slot
+// register block's s_axil_arready (resp. s_axil_wready) is 0. Cleared by reset.
+`SEP_TB_OUT(logic [95:0], fabric_slot_ar_stall_seen_o)
+`SEP_TB_OUT(logic [95:0], fabric_slot_w_stall_seen_o)
 // The production SEP debug-bus output, exposed read-only for lane-packing checks.
 `SEP_TB_OUT(logic [383:0], ext_debug_bus_o)
 `SEP_TB_OUT(logic [15:0], efuse_debug_bus_o)

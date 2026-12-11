@@ -246,6 +246,16 @@ beats of a burst "may be answered with errors or reach other registers"
 register target has an exclusive monitor. OBS-ROW-REGPAGE-KEEP: for each write
 burst in the unbacked rest, the LSU snapshot of the stable registers of its page
 before and after the burst, and their difference, are logged, not graded.
+CHK-ROW-MBOX-UNLOCK: after the AxLOCK 1 accesses, two single-beat SI writes
+with AxLOCK 0 to ``WIRQT`` of the inbound half of mailbox 7, a drawn value
+below MailboxDepth and then the value read before, each answer a non-error code,
+and an SI read then returns the value written. ``WIRQT`` is sw = rw and a value
+below MailboxDepth is stored as written
+(``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:102-110``); an access with
+AxLOCK 0 is a normal access and its write is performed (IHI 0022 A7.2).
+CTRL-ROW-MBOX-UNLOCK-ISSUE: each write's AW handshake on ``m_axi`` carries
+AxLOCK 0 and the ``WIRQT`` address. OBS-ROW-MBOX-UNLOCK-RESP: the response codes
+of the writes and reads (OKAY or EXOKAY is not stated by a SEP document).
 
 Target attribute leg (after the register-page legs, window closed). The leg adds inbound entry 2 (entry 0
 with ``allow_ns`` 0) and entries 3 and 4 over the SEP External window (``allow_ns``
@@ -383,6 +393,8 @@ from env.sep_fcov_gate import (
 )
 from env.sep_filter_model import FilterEntry, FilterModel
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
+from env.sep_mbox_golden import MAILBOX_DEPTH
+from env.sep_mbox_golden import WIRQT as MBOX_WIRQT
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
@@ -405,8 +417,9 @@ from seq_lib.sep_fabric_csr_bank_seq import (
 )
 from seq_lib.sep_fabric_deadspace_seq import in_crypto_region
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
-from seq_lib.sep_inbound_attr_seq import PROT_NS, SepInboundAttrs
+from seq_lib.sep_inbound_attr_seq import PROT_NS, RESP_EXOKAY, SepInboundAttrs
 from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
+from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 from seq_lib.sep_wdt_aon_seq import WDT_CDC_CLKS
 
 _TEST = "sep_fabric_row_response_matrix_test"
@@ -532,6 +545,9 @@ ATTR_ROUNDS = 4
 _REGPAGE_SALT = 0x5250_4147
 # Separates the target attribute leg from every earlier stream of the same seed.
 _ATTR_TARGET_SALT = 0x5441_5247
+# Separates the mailbox AxLOCK 0 writes from every earlier stream of the same seed.
+_MBOX_UNLOCK_SALT = 0x4D42_554C
+MBOX7_IN_WIRQT = MBOX7_IN + MBOX_WIRQT
 # Inbound entries the target attribute leg adds and resets after it: a secure twin
 # of entry 0 (allow_ns matches AxPROT[1] exactly,
 # hw/ip/axi_filter/regs/filter_ctrl.rdl:40-42), and a
@@ -563,6 +579,7 @@ WDT_PIPE_HOLD = 256
 # enough for the R beats to back up through the input fabric to the page's
 # error port.
 REGPAGE_R_HOLD = 400
+REGPAGE_W_HOLD = 200
 WDT_PIPE_MIN_OUTSTANDING = 3
 WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
 WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
@@ -723,19 +740,25 @@ async def _capture_si(channel: str, fields: tuple[str, ...]) -> dict[str, int]:
 
 
 async def _watch_si_depth(obs: dict[str, int]) -> None:
-    """Most accesses outstanding together on the SI pins, per direction, and the
-    cycles a response waited on READY."""
+    """Most accesses outstanding together on the SI pins, per direction, the
+    cycles a response waited on READY, and the cycles from the first AW handshake
+    to the first W handshake."""
     dut = cocotb.top
 
     def hi(name: str) -> bool:
         return getattr(dut, f"m_axi_{name}").value == 1
 
     rd = wr = 0
+    aw_seen = w_seen = False
     while True:
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         rd += hi("arvalid") and hi("arready")
         wr += hi("awvalid") and hi("awready")
+        if aw_seen and not w_seen:
+            obs["aw_lead"] += 1
+        aw_seen = aw_seen or (hi("awvalid") and hi("awready"))
+        w_seen = w_seen or (hi("wvalid") and hi("wready"))
         obs["rd_max"] = max(obs["rd_max"], rd)
         obs["wr_max"] = max(obs["wr_max"], wr)
         if hi("rvalid"):
@@ -2958,6 +2981,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         lock: bool = False,
         attrs: SepInboundAttrs | None = None,
         r_hold: int = 0,
+        w_hold: int = 0,
     ) -> None:
         """One SI burst of 32-bit beats into a register page.
 
@@ -2980,6 +3004,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ``r_hold``: cycles the SI master holds RREADY low from the issue of the
         read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
         records that R beats waited on it.
+        ``w_hold``: cycles the SI master delays the first W beat of a write
+        behind its AW (AW may lead W, IHI 0022 A3.3.1);
+        CTRL-ROW-REGPAGE-WHOLD records that the AW handshake came first.
         """
         write = op is SepAxiOp.WRITE
         d = "W" if write else "R"
@@ -2993,11 +3020,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         words = [self.page_rng.getrandbits(32) for _ in addrs] if write else [0] * nbeats
         before = await self._page_keep_snapshot(row) if write and dead else None
         hold = {"r_wait": 0}
-        if r_hold:
+        if r_hold or w_hold:
             drv = self.env.ext_axi_agent.driver.axi.driver
-            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0}
+            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
             watch = cocotb.start_soon(_watch_si_depth(obs))
-            drv.set_timing(AxiTimingProfile(r_ready_delay=r_hold))
+            drv.set_timing(AxiTimingProfile(r_ready_delay=r_hold, w_delay=w_hold))
             try:
                 s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
             finally:
@@ -3020,6 +3047,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 "ROW-REGPAGE-RHOLD",
                 hold["r_wait"] > 0,
                 f"{tag} r_hold={r_hold} r_wait_cycles={hold['r_wait']}",
+            )
+        if w_hold:
+            self._ctrl(
+                "ROW-REGPAGE-WHOLD",
+                hold["aw_lead"] > 0,
+                f"{tag} w_hold={w_hold} aw_lead_cycles={hold['aw_lead']}",
             )
 
         exp_id = a.axi_id
@@ -3070,6 +3103,50 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 diff,
             )
 
+    async def _mbox_unlock_writes(self) -> None:
+        """CHK-ROW-MBOX-UNLOCK: AxLOCK 0 SI writes of mailbox 7 inbound ``WIRQT``."""
+        rng = SepSeededRng(self.random_seed() ^ _MBOX_UNLOCK_SALT)
+        normal = {"lock": 0}
+        s = await self._si(SepAxiOp.READ, MBOX7_IN_WIRQT, attrs=normal, rng=rng)
+        before = s.rdata & 0xFFFF_FFFF
+        rd_codes = [s.resp_code]
+        wr_codes = []
+        # A value below MailboxDepth other than the one read.
+        v = rng.randrange(MAILBOX_DEPTH - 1)
+        v = v + 1 if v >= before else v
+        for value in (v, before):
+            task = cocotb.start_soon(capture_ax("aw", "m_axi"))
+            w = await self._si(SepAxiOp.WRITE, MBOX7_IN_WIRQT, wdata=value, attrs=normal, rng=rng)
+            aw = take_handshake(task)
+            r = await self._si(SepAxiOp.READ, MBOX7_IN_WIRQT, attrs=normal, rng=rng)
+            got = r.rdata & 0xFFFF_FFFF
+            wr_codes.append(w.resp_code)
+            rd_codes.append(r.resp_code)
+            line = (
+                f"addr=0x{MBOX7_IN_WIRQT:08x} wrote=0x{value:x} bresp={_RN.get(w.resp_code)} "
+                f"read=0x{got:x} rresp={_RN.get(r.resp_code)} depth={MAILBOX_DEPTH}"
+            )
+            if not self._ctrl(
+                "ROW-MBOX-UNLOCK-ISSUE",
+                aw is not None and aw["lock"] == 0 and aw["addr"] == MBOX7_IN_WIRQT,
+                f"{line} aw={aw}",
+            ):
+                continue
+            ok = (
+                w.resp_code in (RESP_OKAY, RESP_EXOKAY)
+                and r.resp_code in (RESP_OKAY, RESP_EXOKAY)
+                and got == value
+            )
+            if ok:
+                self.logger.info("CHK-ROW-MBOX-UNLOCK PASS: %s", line)
+            else:
+                self._fail("CHK-ROW-MBOX-UNLOCK", f"{line}; want a non-error code and 0x{value:x}")
+        self.logger.info(
+            "OBS-ROW-MBOX-UNLOCK-RESP LOG: write codes=%s read codes=%s graded=0",
+            [_RN.get(c, c) for c in wr_codes],
+            [_RN.get(c, c) for c in rd_codes],
+        )
+
     async def _reg_page_legs(self) -> None:
         """Attribute writes to the DMA and SPI host register pages, attribute
         reads of the SPI host page, and long INCR and WRAP bursts into both pages."""
@@ -3090,9 +3167,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             first, end = self._dead_span(base)
             for op in (SepAxiOp.WRITE, SepAxiOp.READ):
                 start = first + 4 * rng.randrange(0, (end - first) // 4 - AXI_MAX_BEATS + 1)
-                hold = REGPAGE_R_HOLD if op is SepAxiOp.READ else 0
+                read = op is SepAxiOp.READ
                 await self._page_burst(
-                    row, op, start, AXI_MAX_BEATS, AXI_INCR, dead=True, r_hold=hold
+                    row,
+                    op,
+                    start,
+                    AXI_MAX_BEATS,
+                    AXI_INCR,
+                    dead=True,
+                    r_hold=REGPAGE_R_HOLD if read else 0,
+                    w_hold=0 if read else REGPAGE_W_HOLD,
                 )
                 nbeats = rng.choice(WRAP_BEATS)
                 win = 4 * nbeats
@@ -3118,6 +3202,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         for row, (first, _end) in spans.items():
             for op in (SepAxiOp.WRITE, SepAxiOp.READ):
                 await self._page_burst(row, op, first, 1, AXI_INCR, dead=True, lock=True)
+        await self._mbox_unlock_writes()
         want = 2 * len(REG_PAGES) * 2 + 1 + 2 * len(REST_PAGES) * 2 + 2 * len(spans)
         n_burst = sum(v for k, v in self.page_counts.items() if not k.startswith("attr_"))
         self._ctrl(

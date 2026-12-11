@@ -73,7 +73,8 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     The write IDs are two seed draws and their complements, so
                     every BID bit takes both values.
   CTRL-INB-TGT-HOLD for each local-crossbar target (SRAM, Secure DMA
-                    registers, SPI controller, crypto region) and each of a
+                    registers, watchdog timer, SPI controller, crypto region)
+                    and each of a
                     write set with BREADY held and a read set with RREADY held:
                     the m_axi pins show B (R) VALID without READY and AW (AR)
                     VALID without READY.
@@ -87,6 +88,8 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     many reads: every read answers OKAY with the register's last
                     written value under its RDL software mask.
 
+The watchdog clock runs at 8 core clocks per period, so the watchdog timer
+accesses of the per-target holds complete inside the hold bounds.
 """
 
 from __future__ import annotations
@@ -101,7 +104,7 @@ from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_fabric_common import lsu_kw
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
-from sep_reg_meta import RegInfo, sym
+from sep_reg_meta import RegBlock, RegInfo, sym
 
 # Import the parent test module, not its class. A class imported here
 # registers in this module, and the runner then runs both tests under this
@@ -164,6 +167,12 @@ TGT_BLOCKS: dict[str, tuple[str, ...]] = {
     "sep_io": ("SPI_CONTROLLER",),
     "sep_crypto": ("OTBN", "HMAC", "KMAC"),
 }
+# The watchdog timer target uses its four plain-storage threshold registers
+# (sw=rw); the order sweep leaves WDT_TIMER out, so they are not sweep
+# candidates.
+WDT = RegBlock("WDT_TIMER")
+WDT_HOLD_REGS = ("WKUP_THOLD_HI", "WKUP_THOLD_LO", "WDOG_BARK_THOLD", "WDOG_BITE_THOLD")
+WDT_CLK_RATIO = 8
 # Bounds, in system clocks.
 FILL_CAP = 4000
 QUEUE_HOLD = 32
@@ -361,6 +370,8 @@ class TargetHoldCfg:
             regs[t] = rng.sample(pool, min(TGT_IDS, len(pool)))
         words = rng.sample(range(TGT_SRAM_WORDS), TGT_IDS)
         regs["sram"] = [HoldCell(SRAM_BASE + 8 * w, 0xFFFF_FFFF, 0) for w in words]
+        wdt = [HoldCell(WDT.addr(r), WDT.mask32(r), WDT.reset32(r)) for r in WDT_HOLD_REGS]
+        regs["sep_wdt"] = rng.sample(wdt, min(TGT_IDS, len(wdt)))
         for t, cells in regs.items():
             for c in cells:
                 assert _in_window(c.addr), f"{t} 0x{c.addr:08x} is outside every allow window"
@@ -923,6 +934,10 @@ class sep_axi_order_sweep_m_axi_test(_s_axi.sep_axi_order_sweep_test):
     async def run_scenario(self) -> None:
         """The sweep, then the backpressure legs; the allow windows close at the end."""
         leg_failed = True
+        self.cfg.wdt_clk_period_ns = WDT_CLK_RATIO * self.cfg.sys_clk_period_ns
+        self.logger.info(
+            "INFO-WDT-CLK clk_wdt=%s ns (%dx core)", self.cfg.wdt_clk_period_ns, WDT_CLK_RATIO
+        )
         try:
             await super().run_scenario()
             cfg = SepAxiOrderSweepCfg(self.random_seed(), bus=self.SWEEP_BUS)

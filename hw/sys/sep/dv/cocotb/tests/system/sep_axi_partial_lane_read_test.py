@@ -77,6 +77,21 @@ size, as the LSU issues it to a side-effect region.
                    matching PERIPH_BUS_ERR_CLEAR bit is written"
                    (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
 
+System CSR narrow-read leg. The warm scratch bank and the AP and STEE output
+remap banks are 64-bit register blocks behind an AXI4-Lite port, so a narrow
+read returns the addressed bytes of the register (IHI 0022 A3.4.3).
+
+  CHK-SYSCSR-NARROW-RD : warm scratch ``SCRATCH_0_`` holds a seeded word with
+                   four distinct non-zero bytes; a byte read at +1, a halfword
+                   read at +2 and a byte read at +3 each return the addressed
+                   bytes of it. Each AP and STEE output remap copy holds a seeded
+                   ``REGION_ATTRS`` low word inside the ``offset`` field mask
+                   (output_remap.rdl), and a byte read at +3 returns bits
+                   [31:24] of it under that mask. Every access answers OKAY,
+                   every narrow read is followed by an aligned 4-byte read that
+                   returns the whole word, and each register is written back to
+                   its RDL reset and reads back that value.
+
 FCOV: ``sep_cpu_ctrl_reg_cg.cp_sw_debug`` samples only in the owner window of
 this leaf. The window opens after the whole CHK-CSR-LANE walk has passed, holds
 one all-ones write of SEP_SW_DEBUG and one 4-byte read graded on the spot, and
@@ -98,7 +113,7 @@ from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import HMAC, KMAC, SEP_CPU_CTRL, sym
+from sep_reg_meta import HMAC, KMAC, SEP_CPU_CTRL, RegBlock, indexed_block_count, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_axi_partial_lane_read_seq import (
     ARSIZE_CELL_FLOOR,
@@ -108,6 +123,13 @@ from seq_lib.sep_axi_partial_lane_read_seq import (
     SW_DEBUG_ADDR,
     SepAxiPartialLaneRead,
     SepAxiPartialLaneReadCfg,
+)
+from seq_lib.sep_fabric_csr_bank_seq import (
+    AP_BASE,
+    REMAP_ATTRS,
+    REMAP_OFFSET_LO_MASK,
+    REMAP_STRIDE,
+    STEE_BASE,
 )
 
 TEST = "sep_axi_partial_lane_read_test"
@@ -136,6 +158,20 @@ _PERIPH_ERR_STATUS = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_STATUS")
 _PERIPH_ERR_CLEAR = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_CLEAR")
 _PERIPH_ERR_KMAC = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_STATUS", "kmac")
 _PERIPH_CLEAR_KMAC = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_CLEAR", "kmac")
+
+# Seed salt of the system CSR narrow-read leg.
+_SYSCSR_NARROW_SALT = 0x5359_4E52
+_SCRATCH_WARM = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_WARM")
+_SCRATCH_WARM_0 = _SCRATCH_WARM.addr("SCRATCH_0_")
+_SCRATCH_WARM_0_RESET = _SCRATCH_WARM.reset32("SCRATCH_0_")
+_SCRATCH_WARM_0_MASK = _SCRATCH_WARM.mask32("SCRATCH_0_")
+_REMAP_ATTRS_RESET_LO = RegBlock("OUTPUT_REMAP").reset32("REGION_REGION_ATTRS")
+_REMAP_COPIES = indexed_block_count("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP")
+# Bits [31:24] of REGION_ATTRS hold offset field bits, so the +3 byte read is graded.
+if (REMAP_OFFSET_LO_MASK >> 24) & 0xFF == 0:
+    raise ImportError("REGION_ATTRS.offset holds no bit in [31:24]; the +3 read grades nothing")
+_SCRATCH_NARROW = ((1, 0), (2, 1), (3, 0))
+_REMAP_NARROW = ((3, 0),)
 
 # (byte offset, AxSIZE) of each narrow read. HMAC CFG holds no field above
 # bit 14, so only +1 has graded bits; KMAC PREFIX_0 is graded at every offset.
@@ -177,6 +213,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         await self._chk_sram_slice()
         await self._chk_arsize()
         await self._chk_crypto_narrow()
+        await self._chk_syscsr_narrow()
         self.logger.info(
             "partial-lane read PASS: CSR repeats, %d byte-run slices, and %d "
             "narrow-ARSIZE cells all exact and repeatable",
@@ -369,22 +406,26 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             )
         return seq
 
-    async def _crypto_word(self, name: str, addr: int, exp: int, graded: int) -> None:
-        """Aligned 4-byte read of a crypto register: OKAY and exact on the graded bits."""
+    async def _crypto_word(
+        self, name: str, addr: int, exp: int, graded: int, tag: str = "CHK-CRYPTO-NARROW-RD"
+    ) -> None:
+        """Aligned 4-byte read of a register: OKAY and exact on the graded bits."""
         seq = await self._lsu(SepAxiOp.READ, addr, 4, 2)
         got = seq.rdata & graded
         if seq.resp_code != RESP_OKAY or got != exp & graded:
             raise AssertionError(
-                f"CHK-CRYPTO-NARROW-RD FAIL: {name} aligned read @0x{addr:08x} "
+                f"{tag} FAIL: {name} aligned read @0x{addr:08x} "
                 f"resp={seq.resp_code} data=0x{seq.rdata:08x} graded=0x{graded:08x}, "
                 f"expected resp={RESP_OKAY} data=0x{exp & graded:08x}"
             )
 
-    async def _crypto_write(self, name: str, addr: int, value: int) -> None:
+    async def _crypto_write(
+        self, name: str, addr: int, value: int, tag: str = "CHK-CRYPTO-NARROW-RD"
+    ) -> None:
         seq = await self._lsu(SepAxiOp.WRITE, addr, 4, 2, wdata=value)
         if seq.resp_code != RESP_OKAY:
             raise AssertionError(
-                f"CHK-CRYPTO-NARROW-RD FAIL: {name} write of 0x{value:08x} @0x{addr:08x} "
+                f"{tag} FAIL: {name} write of 0x{value:08x} @0x{addr:08x} "
                 f"resp={seq.resp_code}, expected {RESP_OKAY}"
             )
 
@@ -493,4 +534,79 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             len(rows),
             ", ".join(rows),
             _KMAC_PREFIX_0_RESET,
+        )
+
+    async def _chk_syscsr_narrow(self) -> None:
+        """Warm scratch and output remap narrow reads; the module docstring states the contract."""
+        tag = "CHK-SYSCSR-NARROW-RD"
+        rng = SepSeededRng(self.cfg_lane.seed ^ _SYSCSR_NARROW_SALT)
+        lanes: list[int] = []
+        while len(lanes) < 4:
+            b = rng.randrange(1, 256)
+            if b not in lanes:
+                lanes.append(b)
+        scratch = int.from_bytes(bytes(lanes), "little") & _SCRATCH_WARM_0_MASK
+        targets = [
+            (
+                "SCRATCH_WARM.SCRATCH_0",
+                _SCRATCH_WARM_0,
+                scratch,
+                _SCRATCH_WARM_0_MASK,
+                _SCRATCH_WARM_0_RESET,
+                _SCRATCH_NARROW,
+            )
+        ]
+        lane3 = (REMAP_OFFSET_LO_MASK >> 24) & 0xFF
+        reset3 = (_REMAP_ATTRS_RESET_LO >> 24) & 0xFF
+        for bank, base in (("AP", AP_BASE), ("STEE", STEE_BASE)):
+            for i in range(_REMAP_COPIES):
+                while True:
+                    word = rng.getrandbits(32) & REMAP_OFFSET_LO_MASK
+                    if (word >> 24) & lane3 not in (0, reset3 & lane3):
+                        break
+                targets.append(
+                    (
+                        f"{bank}_REMAP[{i}].REGION_ATTRS",
+                        base + i * REMAP_STRIDE + REMAP_ATTRS,
+                        word,
+                        REMAP_OFFSET_LO_MASK,
+                        _REMAP_ATTRS_RESET_LO,
+                        _REMAP_NARROW,
+                    )
+                )
+        self.logger.info(
+            "INFO-SYSCSR-NARROW-PLAN: scratch_warm_0=0x%08x remap_copies=%d per bank",
+            scratch,
+            _REMAP_COPIES,
+        )
+        rows: list[str] = []
+        for name, addr, word, graded, reset, narrow in targets:
+            await self._crypto_write(name, addr, word, tag)
+            await self._crypto_word(name, addr, word, graded, tag)
+            for off, size in narrow:
+                nbytes = 1 << size
+                lane_mask = (1 << (8 * nbytes)) - 1
+                exp = (word >> (8 * off)) & lane_mask
+                lane_graded = (graded >> (8 * off)) & lane_mask
+                seq = await self._lsu(SepAxiOp.READ, addr + off, nbytes, size)
+                got = seq.rdata & lane_graded
+                if seq.resp_code != RESP_OKAY or got != exp & lane_graded:
+                    raise AssertionError(
+                        f"{tag} FAIL: {name}+{off} {nbytes}B @0x{addr + off:08x} "
+                        f"resp={seq.resp_code} data=0x{seq.rdata:x} graded=0x{lane_graded:x}, "
+                        f"expected resp={RESP_OKAY} data=0x{exp & lane_graded:x}"
+                    )
+                rows.append(f"{name}+{off}/{nbytes}B=0x{got:0{2 * nbytes}x}")
+                await self._crypto_word(name, addr, word, graded, tag)
+            await self._crypto_write(name, addr, reset, tag)
+            await self._crypto_word(name, addr, reset, graded, tag)
+        assert len(rows) == len(_SCRATCH_NARROW) + 2 * _REMAP_COPIES * len(_REMAP_NARROW), (
+            f"{tag} FAIL: graded {len(rows)} narrow reads"
+        )
+        self.logger.info(
+            "%s PASS: %d narrow reads OKAY with the addressed bytes [%s]; each aligned read "
+            "after them returned the whole word; every register restored to its RDL reset",
+            tag,
+            len(rows),
+            ", ".join(rows),
         )

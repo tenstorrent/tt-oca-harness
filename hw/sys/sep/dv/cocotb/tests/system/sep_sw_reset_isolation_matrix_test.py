@@ -52,13 +52,19 @@ high-half write carries no field bit. Leg B releases the Key Manager with the bo
 Manager tests and runs single-victim passes of OTBN, AES, HMAC, KMAC and Adams
 Bridge, two victim pairs (one releases the first victim first, the other the
 second), a Key Manager pass and a TRNG pass with the Key Manager held. In a
-pass the leaf puts host transactions in flight on the path of the victim. For
-OTBN and AES the first host transaction is placed from measured latencies
-(``CAL-DRAIN``) so that the host isolate stage accepts it one clock before the
-isolate request rises, and the master holds RREADY low until the request rises.
-When the isolate request of D reads 1, the leaf issues one more 4-byte read
-and one more 4-byte write of the probe of D, so the stage first sees them after
-the rise.
+pass the leaf puts host transactions in flight on the path of the victim; the
+TRNG pass puts them on EDN, and has at least one read. For OTBN and AES the
+first host transaction, and for TRNG the first host read, is placed from
+measured latencies (``CAL-DRAIN``) so that the host isolate stage accepts it
+one clock before the isolate request rises, and the master holds RREADY low
+until the request rises. In the TRNG pass the hold lasts until the ESRC and
+CSRNG host stages, which have nothing in flight, also report isolated (at most
+``TRNG_HOLD`` clocks after the request rises), so the EDN stage completes last
+(reset_controller.adoc, Resetting the TRNG: the reset waits for all three host
+paths). When the isolate request of D reads 1, the leaf issues one more 4-byte
+read and one more 4-byte write of the probe of D (for TRNG the ESRC probe), so
+the stage first sees them after the rise. The TRNG pass always carries at
+least one host read; a TRNG pass with no host traffic is not run.
 Leg C runs after leg B with the POKE Key Manager image. The image first runs
 one list: a load from ``KM_UNMAPPED_ADDR`` (address bits 31:29 and 27:17 set),
 a store of a drawn word to it, and a load of KMCSR ``VERSION``. Each reporting
@@ -92,14 +98,18 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SUBSET-COVER  the partition drops every one of the six taps at least once.
   CHK-SWRST-RSVD    after each write with bits 63:7 set a response arrives and
                     the 64-bit readback answers OKAY with bits 6:0 equal to the
-                    written fields.
+                    written fields. The bits 63:32 write carries the complement
+                    of the fields on its unstrobed lanes (bits 6:0).
                     For the earlier writes of a one-write-per-domain step, every
                     field of bits 6:0 is graded on its isolate request and
                     engine reset taps: each tap moves once per write that
                     changes its field and never otherwise.
   CHK-SWRST-HOLD    last, with the Key Manager field at 1 and every domain field
-                    at 0, a word store of all ones to bits 63:32 leaves the
-                    64-bit readback of bits 6:0 unchanged.
+                    at 0, a word store of all ones to bits 63:32, with the
+                    complement of the fields on its unstrobed lanes (bits 6:0),
+                    leaves the 64-bit readback of bits 6:0 unchanged.
+                    Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
+                    pins, one W beat with WSTRB 0xF0 and the fill on bits 6:0.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -125,15 +135,23 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-ORDER     OTBN, AES, Key Manager: the tap falls at or after the cycle
                     all isolate-complete bits of D are high (HMAC, KMAC, Adams
                     Bridge and TRNG log ``CTRL-ISO-ORDER``).
-  CHK-ISO-DRAIN     OTBN, AES: at the slave side of the host isolate stage of
-                    D a transaction is open when the isolate request rises,
+  CHK-ISO-DRAIN     OTBN, AES, TRNG: at the slave side of the host isolate
+                    stage of D (for TRNG the EDN host stage) a transaction
+                    is open when the isolate request rises,
                     and every transaction the stage accepted before the
                     request has its response there before ``ip_rst_n[D]``
                     falls (the others log ``INFO-ISO-DRAIN``). The ``s_axi``
                     arrival of the same responses is logged as
                     ``INFO-ISO-DRAIN-SAXI``, and each host transaction as
-                    ``INFO-HOST-TXN``.
-  CHK-ISO-DRAIN-RESP OTBN, AES: at the slave side of the host isolate stage
+                    ``INFO-HOST-TXN``. Control ``CTRL-ISO-TRNG-EDN-LAST``: in
+                    the TRNG pass at least one ``clk_i`` sample of the
+                    isolate-complete taps reads ESRC 1, CSRNG 1 and EDN 0
+                    while the held EDN read has no response at the master
+                    and the slave side of the EDN host stage has more AR
+                    than R handshakes (reset_controller.adoc:204-207,
+                    Resetting the TRNG: the TRNG reset waits until all three
+                    host paths report isolated).
+  CHK-ISO-DRAIN-RESP OTBN, AES, TRNG: at the slave side of the host isolate stage
                     of D, each transaction before the isolated window is
                     PRE (stage handshake before the isolate request rise),
                     POST (a transaction whose own first AR or AW valid at
@@ -141,7 +159,12 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     rise, stage handshake at or after it). The normal
                     response is OKAY, and for a read its data under the
                     probe mask is the armed value of the probe of D, which
-                    every host write of the pass writes. A PRE transaction
+                    every host write to it writes. TRNG is graded per stage,
+                    each against its own request and isolate-complete rise:
+                    the EDN stage carries the pass traffic and must have a
+                    PRE transaction, the ESRC stage carries the read and the
+                    write issued after the rise and must have a POST
+                    transaction; every other term holds on both. A PRE transaction
                     gets the normal response. A POST transaction gets
                     SLVERR, with ``0x1501A7ED`` for a read; a write is
                     graded on its B code, since the same address answers
@@ -161,7 +184,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     Stage response codes come from the slave-side tap; read
                     data from the host read. The other domains log
                     ``INFO-ISO-DRAIN-RESP``.
-  CHK-ISO-DRAIN-POST HMAC, KMAC, Adams Bridge, TRNG: the POST and order terms
+  CHK-ISO-DRAIN-POST HMAC, KMAC, Adams Bridge: the POST and order terms
                     of CHK-ISO-DRAIN-RESP, which hold on every host path. A
                     POST write counts only after a write to the probe of D
                     answered OKAY before a rise in the leaf, since the write is
@@ -170,8 +193,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     ``INFO-ISO-DRAIN-POST``; reach depends on the seed, and
                     ``INFO-ISO-DRAIN-POST-REACH`` counts the graded passes
                     per domain at the end of the leaf.
-  CHK-ISO-ACK-AFTER-DRAIN OTBN, AES: the host isolate-complete bit of D rises
-                    on a later clock than the last slave-side response of
+  CHK-ISO-ACK-AFTER-DRAIN OTBN, AES, TRNG: the host isolate-complete bit of
+                    D (for TRNG the EDN bit) rises on a later clock than the
+                    last slave-side response of
                     the transactions the stage accepted before the request
                     (the others log ``INFO-ISO-ACK-AFTER-DRAIN``). The ``s_axi``
                     arrival stays logged only.
@@ -200,7 +224,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     returns the ``VERSION`` reset value and sets neither bit.
 
 Environment choices (logged): the release allowance of CHK-ISO-REL
-(``REL_ALLOW`` clocks) and the bound of every wait.
+(``REL_ALLOW`` clocks), the TRNG RREADY hold after the request (``TRNG_HOLD``
+clocks) and the bound of every wait.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
 Manager ROM image the open Key Manager tests stage (``km_rom``,
@@ -233,6 +258,7 @@ from env.sep_reset_taps import (
     iso_name,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, KMAC, OTBN, SEP_RESET_CTRL, register_fields, sym, word_reset
 from seq_lib.sep_abr_keygen_seq import ABR_INTR
@@ -364,6 +390,22 @@ PROBE = {d: _BY_NAME["csrng" if d == "trng" else d] for d in DOMS}
 # Leg B probes of each domain: TRNG arms one register each in ESRC, CSRNG and EDN.
 PROBES_B = {d: (PROBE[d],) for d in DOMS}
 PROBES_B["trng"] = (ESRC_PROBE, _BY_NAME["csrng"], _BY_NAME["edn"])
+# Leg B host-traffic probe of each domain: TRNG puts its host transactions on EDN.
+HOST_PROBE = {d: PROBES_B[d][0] for d in DOMS}
+HOST_PROBE["trng"] = PROBES_B["trng"][2]
+# Passes whose first host read or write is placed at the host isolate stage, with
+# RREADY held low until the isolate request rises.
+PLACED = ("otbn", "aes", "trng")
+# The TRNG host stages that have no host transaction in flight in the TRNG pass.
+TRNG_SIBS = _mask(("trng_entropy_source", "trng_csrng"))
+EDN_MASK = _mask(("trng_edn",))
+ESRC_MASK = _mask(("trng_entropy_source",))
+# Host isolate stages that CHK-ISO-DRAIN grades: for TRNG the EDN stage, which
+# alone carries host traffic before the rise.
+DRAIN_MASK = {**HOST_MASK, "trng": EDN_MASK}
+# Probe of the read and the write issued after the request reads 1: for TRNG the
+# ESRC probe, so the ESRC stage carries the POST transactions.
+POST_PROBE = {**HOST_PROBE, "trng": PROBES_B["trng"][0]}
 SCRATCH = (
     _probe_at("scratch_cold0", SCRATCH_COLD_0),
     _probe_at("scratch_warm0", SCRATCH_WARM_0),
@@ -397,6 +439,7 @@ NEVER = {
 REL_ALLOW = 4  # isolate-complete fall against the ip_rst_n rise (CHK-ISO-REL)
 TAP_BOUND = 4_000
 DRAIN_BOUND = 4_000
+TRNG_HOLD = 64  # RREADY hold of the TRNG pass after its isolate request reads 1
 KM_BOUND = 20_000
 KEY_BEAT_AW_BOUND = 4_000  # sync word posted to the second key-path AW handshake
 KEY_BEAT_LIST_BOUND = 200_000  # POKE list to SYNC or DONE
@@ -415,6 +458,8 @@ _SIZE_CODE = {1: 0, 2: 1, 4: 2, 8: 3}
 RSVD_LSB = SW_FIELDS.bit_length()
 RSVD_W64 = 64 - RSVD_LSB
 RSVD_W32 = 32 - RSVD_LSB
+# A 4-byte store to bits 63:32 strobes the high half of the 64-bit s_axi beat.
+HI32_WSTRB = 0xF0
 
 
 def _rsvd_w64(rng) -> int:
@@ -533,7 +578,9 @@ class Plan:
         d = victims[0]
         n_txn = rng.randrange(1 if d in ("otbn", "aes") else 0, 5)
         ops = [rng.choice(("rd", "wr")) for _ in range(n_txn)]
-        if d in ("otbn", "aes") and "rd" not in ops:
+        if d == "trng" and not ops:
+            ops, n_txn = ["rd"], 1
+        if d in PLACED and "rd" not in ops:
             ops[0] = "rd"
         delay = rng.randrange(0, 7)
         sizes = list(SIZES)
@@ -903,6 +950,52 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             raise AssertionError(f"{op.value} @0x{addr:08x} size={size} got no response")
         return seq
 
+    async def _watch_w_beats(self, beats: list) -> None:
+        """Record (WSTRB, WDATA bits 6:0, WDATA) of every s_axi W handshake.
+
+        Bits 6:0 are read known-only, so an unknown bit there raises.
+        """
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
+                beats.append(
+                    (
+                        self.rd(dut.s_axi_wstrb),
+                        self.rd(dut.s_axi_wdata, SW_FIELDS),
+                        self.rd(dut.s_axi_wdata, allow_unknown=True),
+                    )
+                )
+
+    async def _hi32_store(self, acc, data: int, fields: int, leg: str) -> SepAxiAccessSeq:
+        """A 4-byte store of ``data`` to bits 63:32 of SW_RESET_N with the complement
+        of ``fields`` on the unstrobed bits 6:0, through ``acc``.
+
+        CTRL-SWRST-FILL grades on the s_axi pins that the store went out as one W
+        beat with WSTRB 0xF0 and the fill on bits 6:0, so the caller's readback
+        check grades a store whose unstrobed lanes carry field bits.
+        """
+        assert SW % 8 == 0, f"test bug: SW_RESET_N at 0x{SW:08x} is not 8-byte aligned"
+        fill = ~fields & SW_FIELDS
+        beats: list = []
+        lane_fill = SepWLaneFill(self.env.axi_agent)
+        watch = cocotb.start_soon(self._watch_w_beats(beats))
+        lane_fill.arm(fill)
+        try:
+            seq = await acc(SepAxiOp.WRITE, SW + 4, 4, data)
+        finally:
+            watch.kill()
+            lane_fill.restore()
+        ok = len(beats) == 1 and beats[0][0] == HI32_WSTRB and beats[0][1] == fill
+        self._ctl(
+            "CTRL-SWRST-FILL",
+            ok,
+            f"leg={leg} fields=0b{fields:07b} fill=0b{fill:07b} "
+            f"beats=[{', '.join(f'(0x{b:02x}, 0x{d:x})' for b, _, d in beats)}] expected one beat "
+            f"WSTRB=0x{HI32_WSTRB:02x} with bits 6:0 = fill",
+        )
+        return seq
+
     async def _hold_leg(self) -> None:
         """CHK-SWRST-HOLD: a write of bits 63:32 alone leaves every field as it was.
 
@@ -915,7 +1008,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         """
         held = 1 << IPRST["km"]
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, held)
-        wr = await self._lsu_acc(SepAxiOp.WRITE, SW + 4, 4, 0xFFFF_FFFF)
+        wr = await self._hi32_store(self._lsu_acc, 0xFFFF_FFFF, held, "hold")
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
         fields = int(rd.rdata) & SW_FIELDS
         self._chk(
@@ -931,12 +1024,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
         self.logger.info(
             "OBS-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
-            "readback=0x%016x held_fields=0b%07b",
+            "readback=0x%016x held_fields=0b%s",
             SW + 2,
             RESP_NAME.get(half.resp_code, half.resp_code),
             RESP_NAME.get(rd.resp_code, rd.resp_code),
             int(rd.rdata),
-            held,
+            format(held, "07b"),
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
@@ -994,11 +1087,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for line in self.plan.lines:
             self.logger.info(line)
         self.logger.info(
-            "ENV rel_allow=%d tap_bound=%d drain_bound=%d km_bound=%d key_beat_aw_bound=%d "
-            "key_beat_list_bound=%d (clk_i cycles) leg_c=%d",
+            "ENV rel_allow=%d tap_bound=%d drain_bound=%d trng_hold=%d km_bound=%d "
+            "key_beat_aw_bound=%d key_beat_list_bound=%d (clk_i cycles) leg_c=%d",
             REL_ALLOW,
             TAP_BOUND,
             DRAIN_BOUND,
+            TRNG_HOLD,
             KM_BOUND,
             KEY_BEAT_AW_BOUND,
             KEY_BEAT_LIST_BOUND,
@@ -1011,7 +1105,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.isolog = IsoSlvLog(dut).start()
         self.taps.log_map(self.logger)
         self.late_fail: list[str] = []
-        self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0, "trng": 0}
+        self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0}
         self.wr_okay: set[str] = set()  # domains whose probe write answered OKAY
         self.pd = SepResetProbeDriver(self)
         self.axi = self.env.axi_agent.driver.axi
@@ -1111,7 +1205,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 seq = await self._acc(SepAxiOp.WRITE, SW, 8, (rs << RSVD_LSB) | fields)
                 hi = rs
             elif shape == "hi32":
-                seq = await self._acc(SepAxiOp.WRITE, SW + 4, 4, rs)
+                seq = await self._hi32_store(self._acc, rs, fields, "rsvd")
                 hi = rs << RSVD_W32
             else:
                 seq = await self._acc(SepAxiOp.WRITE, SW, 4, (rs << RSVD_LSB) | fields)
@@ -1345,13 +1439,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._wait_ip(IPRST["km"], 1, "Key Manager release after TRNG")
 
     async def _calibrate_drain_placement(self) -> None:
-        """Latencies that place a host transaction at the isolate stage of OTBN and AES.
+        """Latencies that place a host transaction at the isolate stage of OTBN, AES and EDN.
 
         ``lat_req``: clocks from the issue of a ``SW_RESET_N`` write to the rise of
         the host isolate request it causes (measured on HMAC, released again).
-        ``lat_stage[(d, op)]``: clocks from the issue of a host read or write of D
-        to its handshake at the slave side of D's host isolate stage. Placement
-        values only, never expected values.
+        ``lat_stage[(d, op)]``: clocks from the issue of a host read or write of the
+        host probe of D to its handshake at the slave side of D's host isolate stage
+        (for TRNG the EDN stage). Placement values only, never expected values.
         """
         dut = cocotb.top
         await self._gate(False)
@@ -1369,8 +1463,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._wait_ip(IPRST["hmac"], 1, "drain calibration release")
         await self._arm(PROBE["hmac"], 2)
         self.lat_stage: dict[tuple[str, str], int] = {}
-        for d in ("otbn", "aes"):
-            probe = PROBES_B[d][0]
+        for d in PLACED:
+            probe = HOST_PROBE[d]
             for op in ("rd", "wr"):
                 await FallingEdge(dut.clk_i)
                 start = self.taps.iso_req.clk
@@ -1435,16 +1529,16 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         await RisingEdge(dut.clk_i)
         view = PassView(self.taps, self.chan, self.off)
-        hold_r = d in ("otbn", "aes")
+        hold_r = d in PLACED
         if hold_r:
             self.hold.hold("r")
         # Step 7: host transactions and the SW_RESET_N write(s). For OTBN and AES the
-        # first host transaction is placed from the calibration so that the
-        # isolate stage accepts it one clock before the isolate request rises, and
-        # the SW_RESET_N write goes out first; the other domains take the drawn
-        # delay after their transactions.
+        # first host transaction, and for TRNG the first host read, is placed from
+        # the calibration so that the isolate stage accepts it one clock before the
+        # isolate request rises, and the SW_RESET_N write goes out first; the other
+        # domains take the drawn delay after their transactions.
         host_evs = []
-        probe = PROBES_B[d][0]
+        probe = HOST_PROBE[d]
 
         def issue_host() -> None:
             for i, op in enumerate(pd.ops):
@@ -1466,12 +1560,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         # Falling-edge offsets of the actions, relative to the first SW_RESET_N write.
         t_host = -pd.delay
         if hold_r:
-            t_host = self.lat_req - 1 - self.lat_stage[(d, pd.ops[0])]
+            # The AR channel carries no other host transaction ahead of the first read.
+            place_op = "rd" if d == "trng" else pd.ops[0]
+            t_host = self.lat_req - 1 - self.lat_stage[(d, place_op)]
             self.logger.info(
                 "INFO-DRAIN-PLACE: pass=%s first_op=%s host_issue_after_write=%d (drawn delay %d "
                 "not used)",
                 pd.name,
-                pd.ops[0],
+                place_op,
                 t_host,
                 pd.delay,
             )
@@ -1495,24 +1591,18 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await FallingEdge(dut.clk_i)
         self.sw = v2
         if hold_r:
-            # The master takes R beats again once the isolate request of D reads 1.
-            for _ in range(DRAIN_BOUND):
-                await RisingEdge(dut.clk_i)
-                await ReadOnly()
-                if all(self.taps.iso_req.level(iso_name(x)) for x in view._bits(HOST_MASK[d])):
-                    break
-            else:
-                raise AssertionError(f"pass={pd.name}: isolate request of {d} never rose")
+            await self._hold_until_iso_req(pd, view, host_evs)
             self.hold.release("r")
             await FallingEdge(dut.clk_i)
-            # One read and one write of the probe of D, issued after the isolate
-            # request of D reads 1: the stage first sees them after the rise, so
-            # each gets the isolate answer (CHK-ISO-DRAIN-RESP, POST).
-            ev = self.axi.init_read(address=probe.addr, length=4, size=2, arid=POST_RD_ID)
+            # One read and one write of the POST probe of D, issued after the
+            # isolate request of D reads 1: the stage first sees them after the
+            # rise, so each gets the isolate answer (CHK-ISO-DRAIN-RESP, POST).
+            post_probe = POST_PROBE[d]
+            ev = self.axi.init_read(address=post_probe.addr, length=4, size=2, arid=POST_RD_ID)
             host_evs.append(("rd", POST_RD_ID, ev))
             ev = self.axi.init_write(
-                address=probe.addr,
-                data=self.armed[probe.name].to_bytes(4, "little"),
+                address=post_probe.addr,
+                data=self.armed[post_probe.name].to_bytes(4, "little"),
                 size=2,
                 awid=POST_WR_ID,
             )
@@ -1560,6 +1650,59 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._cycles(REL_ALLOW + 2)
         await self._grade_pass(pd, view, host_evs, fall, rel_marks, win, baseline)
 
+    async def _hold_until_iso_req(self, pd: PassDraw, view: PassView, host_evs) -> None:
+        """Keep RREADY low until the isolate request of every host stage of D reads 1.
+
+        For TRNG the hold lasts until the ESRC and CSRNG host stages also report
+        isolated, or ``TRNG_HOLD`` clocks after the request reads 1. Every TRNG
+        host transaction targets EDN, so the held first read keeps the EDN stage
+        from completing its drain while the other two complete.
+        CTRL-ISO-TRNG-EDN-LAST: at least one ``clk_i`` sample, at ReadOnly, of the
+        isolate-complete taps reads ESRC 1, CSRNG 1 and EDN 0 while the held read
+        has no response at the master and the slave side of the EDN host isolate
+        stage has more AR than R handshakes since the pass began.
+        """
+        dut = cocotb.top
+        d = pd.victims[0]
+        held = next((tid, ev) for op, tid, ev in host_evs if op == "rd") if d == "trng" else None
+        hits: list[tuple[int, int]] = []  # (tap clock, EDN stage reads open)
+        pattern = 0
+        req_clk = None
+        for _ in range(DRAIN_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if req_clk is None and all(
+                self.taps.iso_req.level(iso_name(x)) for x in view._bits(HOST_MASK[d])
+            ):
+                req_clk = view.cyc
+            if held is None:
+                if req_clk is not None:
+                    return
+                continue
+            ack = self.taps.iso_ack_now()
+            if ack is not None and ack & HOST_MASK[d] == TRNG_SIBS:
+                pattern += 1
+                st = self.isolog.since(view.m["iso_req"].clk, EDN_MASK, self.iso_off)
+                stage_open = len(st["ar"]) - len(st["r"])
+                if not held[1].is_set() and stage_open > 0:
+                    hits.append((view.cyc, stage_open))
+            sibs_done = ack is not None and ack & TRNG_SIBS == TRNG_SIBS
+            if req_clk is not None and (sibs_done or view.cyc - req_clk >= TRNG_HOLD):
+                break
+        else:
+            raise AssertionError(
+                f"pass={pd.name}: isolate request of {d} did not read 1 within "
+                f"{DRAIN_BOUND} clocks of the SW_RESET_N write"
+            )
+        first = hits[0] if hits else (None, None)
+        self._ctl(
+            "CTRL-ISO-TRNG-EDN-LAST",
+            bool(hits),
+            f"pass={pd.name} held_rd_id={held[0]} samples={len(hits)} pattern_samples={pattern} "
+            f"first_cycle={first[0]} edn_stage_open={first[1]} "
+            "expected=trng_entropy_source:1,trng_csrng:1,trng_edn:0,master_open,edn_stage_open>0",
+        )
+
     async def _window(self, pd: PassDraw) -> dict:
         res = {"rd4": [], "slverr": 0, "n": 0, "other": [], "writes": 0, "lanes": [], "wr": []}
         for size, addr in pd.reads:
@@ -1601,115 +1744,34 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         res["still_low"] = all(self._ip(IPRST[v]) == 0 for v in pd.victims)
         return res
 
-    async def _never_read(self, port: str) -> tuple[str, int, int, bool]:
-        addr, need_okay = NEVER[port]
-        # The external TRNG window is adopter-defined; with no TRNG fitted the
-        # reference integration answers DECERR (memory_map.adoc, note 2).
-        mon = self.env.axi_monitor
-        if not need_okay:
-            mon.arm_expected_decerr(1)
-        seq = await self._acc(SepAxiOp.READ, addr, 4)
-        if not need_okay and seq.resp_code != 3:
-            mon.release_expected_decerr(1)
-        return (port, seq.resp_code, int(seq.rdata) & 0xFFFF_FFFF, need_okay)
+    def _resp_group(self, view, pd, group, acc, fall, win, first_write, graded) -> dict:
+        """PRE, AMBIGUOUS and POST buckets of the host isolate stages of one group.
 
-    async def _grade_pass(
-        self, pd, view: PassView, host_evs, fall, rel_marks, win, baseline
-    ) -> None:
-        d = pd.victims[0]
-        name = pd.name
-        sw_aw = view.beats("aw", (SW_ID,))
-        first_write = sw_aw[0][0]
-        # CHK-ISO-PATHS: requests that rise over the pass, from the baseline.
-        rose = view.req_rose() & ~baseline
-        want = 0
-        for v in pd.victims:
-            want |= TABLE[v]
-        want &= ~baseline
-        self._chk(
-            "CHK-ISO-PATHS",
-            rose == want,
-            f"dom={'+'.join(pd.victims)} isolated={self._names(rose)} expected={self._names(want)} "
-            f"others_low={int(rose & ~want == 0)} baseline=0x{baseline:04x}",
-        )
-        # CHK-ISO-DRAIN / INFO-ISO-DRAIN, from the s_axi handshakes.
-        reqrise = view.req_rise(HOST_MASK[d])
-        acc: dict[int, int] = {}
-        for c, i, _ in view.beats("ar", TXN_IDS) + view.beats("aw", TXN_IDS):
-            acc.setdefault(i, c)
-        done: dict[int, tuple[int, int]] = {}
-        for c, i, r in view.beats("r", TXN_IDS) + view.beats("b", TXN_IDS):
-            done.setdefault(i, (c, r))
-        graded = d in ("otbn", "aes")
-        for op, tid, _ in host_evs:
-            c, r = done.get(tid, (None, None))
-            self.logger.info(
-                "INFO-HOST-TXN: pass=%s op=%s id=%d accept_cycle=%s resp_cycle=%s resp=%s",
-                name,
-                op,
-                tid,
-                acc.get(tid),
-                c,
-                RESP_NAME.get(r, r),
-            )
-        # s_axi view of the same transactions, for information only.
-        self.logger.info(
-            "INFO-ISO-DRAIN-SAXI: dom=%s pass=%s accepted=%d resp_cycles=%s iso_req_cycle=%s "
-            "rst_assert_cycle=%s",
-            d,
-            name,
-            len(acc),
-            ",".join(f"{i}:{done[i][0]}" for i in sorted(done)),
-            reqrise,
-            fall[d],
-        )
-        # CHK-ISO-DRAIN at the isolate stages of D (slave side): every transaction a
-        # stage accepted before the isolate request rose has its response there
-        # before ip_rst_n[D] falls. AXI-Lite stages answer in order per channel, so
-        # the k-th response of a channel closes its k-th accepted transaction.
-        st = self.isolog.since(view.m["iso_req"].clk, HOST_MASK[d], self.iso_off)
-        acc_r = [c for c in st["ar"] if c < reqrise]
-        acc_w = [c for c in st["aw"] if c < reqrise]
-        rsp_r = st["r"][: len(acc_r)]
-        rsp_w = st["b"][: len(acc_w)]
-        open_r = sum(1 for c in rsp_r if c >= reqrise) + len(acc_r) - len(rsp_r)
-        open_w = sum(1 for c in rsp_w if c >= reqrise) + len(acc_w) - len(rsp_w)
-        late = [c for c in rsp_r + rsp_w if c >= fall[d]]
-        missing = len(acc_r) - len(rsp_r) + len(acc_w) - len(rsp_w)
-        accepted = len(acc_r) + len(acc_w)
-        completed = accepted - missing - len(late)
-        inflight = open_r + open_w
-        vals = (
-            f"dom={d} pass={name} accepted={accepted} completed={completed} "
-            f"inflight_at_iso_req={inflight} iso_req_cycle={reqrise} rst_assert_cycle={fall[d]} "
-            f"stage_accept_cycles=r:{acc_r},w:{acc_w} stage_resp_cycles=r:{rsp_r},w:{rsp_w} "
-            f"stage_resp_codes=r:{st['rresp'][: len(acc_r)]},w:{st['bresp'][: len(acc_w)]}"
-        )
-        if d in ("otbn", "aes"):
-            if inflight == 0:
-                self.logger.error("CHK-ISO-DRAIN FAIL (precondition, no read in flight): %s", vals)
-                raise AssertionError(f"CHK-ISO-DRAIN precondition: {vals}")
-            self._chk("CHK-ISO-DRAIN", completed == accepted, vals)
-        else:
-            self.logger.info("INFO-ISO-DRAIN: %s", vals)
-        # CHK-ISO-DRAIN-RESP / INFO-ISO-DRAIN-RESP (reset_controller.adoc, Isolation
-        # and Reset Sequencing, steps 2 and 3). Each stage transaction is PRE (stage
-        # handshake before the request rise), POST (a transaction whose own first
-        # AR or AW valid at the stage is after the rise)
-        # or AMBIGUOUS (first presented at or before the rise, stage handshake at or
-        # after it). PRE gets the normal response; POST always gets the isolate
-        # answer. AMBIGUOUS gets either the whole isolate answer or the normal
-        # response, and the normal response comes at the stage before the host isolate-complete rise of D and
-        # before ip_rst_n[D] falls. Per channel, once a transaction gets the isolate
-        # answer, every later-presented one does too. Only host transactions reach
-        # the stage before the isolated window; the k-th stage read (write) is the
-        # k-th host read (write) in s_axi AR (AW) handshake order. The normal
-        # response is OKAY, and for a read the probe of D holds its armed value
-        # under the probe mask: the pass arms it, and every host write of the pass
-        # writes that value.
+        ``group`` is (label, stage mask, probe, host transactions of the group);
+        the rise, the isolate-complete rise and the stage taps are those of the
+        group's stages (reset_controller.adoc, Isolation and Reset Sequencing,
+        steps 2 and 3).
+        """
+        # Each stage transaction is PRE (stage handshake before the request rise),
+        # POST (a transaction whose own first AR or AW valid at the stage is after
+        # the rise) or AMBIGUOUS (first presented at or before the rise, stage
+        # handshake at or after it). PRE gets the normal response; POST always gets
+        # the isolate answer. AMBIGUOUS gets either the whole isolate answer or the
+        # normal response, and the normal response comes at the stage before the
+        # isolate-complete rise of the group and before ip_rst_n[D] falls. Per
+        # channel, once a transaction gets the isolate answer, every later-presented
+        # one does too. Only the group's host transactions reach its stages before
+        # the isolated window; the k-th stage read (write) is the k-th host read
+        # (write) in s_axi AR (AW) handshake order. The normal response is OKAY, and
+        # for a read the group's probe holds its armed value under the probe mask:
+        # the pass arms it, and every host write of the group writes that value.
+        label, mask, probe, host_evs = group
+        d, name = pd.victims[0], pd.name
+        stage = "" if label is None else f" stage={label}"
+        reqrise = view.req_rise(mask)
+        st = self.isolog.since(view.m["iso_req"].clk, mask, self.iso_off)
         slverr = RESP_NAME[RESP_SLVERR]
         okay = RESP_NAME[RESP_OKAY]
-        probe = PROBES_B[d][0]
         rd_exp = self.armed[probe.name] & probe.mask
         mark = view.m["iso_req"].clk
         host_rd = sorted(
@@ -1720,10 +1782,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rdata = [int.from_bytes(bytes(ev.data)[:4], "little") for _, ev in host_rd]
         aw_first = self.isolog.aw_first(mark, self.iso_off)
         wr_first = [aw_first.get(tid) for _, tid in host_wr]
-        valid = {
-            ch: self.isolog.valid_clks(ch, mark, HOST_MASK[d], self.iso_off) for ch in ("ar", "aw")
-        }
-        host_ack = view.ack_rise(HOST_MASK[d], first_write - 1)
+        valid = {ch: self.isolog.valid_clks(ch, mark, mask, self.iso_off) for ch in ("ar", "aw")}
+        host_ack = view.ack_rise(mask, first_write - 1)
         n_rd = sum(1 for op, *_ in host_evs if op == "rd")
         n_wr = len(host_evs) - n_rd
         stg_r = [c for c in st["ar"] if c < win["start_cyc"]]
@@ -1801,10 +1861,11 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             + [f"post:{t}" for t in post]
         )
         self.logger.info(
-            "INFO-ISO-DRAIN-WINDOW: dom=%s pass=%s iso_req_cycle=%s host_ack_rise_cycle=%s "
+            "INFO-ISO-DRAIN-WINDOW: dom=%s pass=%s%s iso_req_cycle=%s host_ack_rise_cycle=%s "
             "rst_assert_cycle=%s count=%d cells=[%s]",
             d,
             name,
+            stage,
             reqrise,
             host_ack,
             fall[d],
@@ -1812,7 +1873,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             ",".join(amb),
         )
         vals = (
-            f"dom={d} pass={name} iso_req_cycle={reqrise} host_ack_rise_cycle={host_ack} "
+            f"dom={d} pass={name}{stage} iso_req_cycle={reqrise} host_ack_rise_cycle={host_ack} "
             f"rst_assert_cycle={fall[d]} window_start_cycle={win['start_cyc']} "
             f"host_rd={n_rd} host_wr={n_wr} stage_rd={len(stg_r)} stage_wr={len(stg_w)} "
             f"mapped={int(mapped)} pre_count={len(pre)} ambiguous_count={len(amb)} "
@@ -1825,10 +1886,119 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"post:SLVERR+0x{ISO_DATA:08X},"
             "order:isolate_answer_on_every_later_txn_per_channel"
         )
+        return {"pre": pre, "amb": amb, "post": post, "bad": bad, "mapped": mapped, "vals": vals}
+
+    async def _never_read(self, port: str) -> tuple[str, int, int, bool]:
+        addr, need_okay = NEVER[port]
+        # The external TRNG window is adopter-defined; with no TRNG fitted the
+        # reference integration answers DECERR (memory_map.adoc, note 2).
+        mon = self.env.axi_monitor
+        if not need_okay:
+            mon.arm_expected_decerr(1)
+        seq = await self._acc(SepAxiOp.READ, addr, 4)
+        if not need_okay and seq.resp_code != 3:
+            mon.release_expected_decerr(1)
+        return (port, seq.resp_code, int(seq.rdata) & 0xFFFF_FFFF, need_okay)
+
+    async def _grade_pass(
+        self, pd, view: PassView, host_evs, fall, rel_marks, win, baseline
+    ) -> None:
+        d = pd.victims[0]
+        name = pd.name
+        sw_aw = view.beats("aw", (SW_ID,))
+        first_write = sw_aw[0][0]
+        # CHK-ISO-PATHS: requests that rise over the pass, from the baseline.
+        rose = view.req_rose() & ~baseline
+        want = 0
+        for v in pd.victims:
+            want |= TABLE[v]
+        want &= ~baseline
+        self._chk(
+            "CHK-ISO-PATHS",
+            rose == want,
+            f"dom={'+'.join(pd.victims)} isolated={self._names(rose)} expected={self._names(want)} "
+            f"others_low={int(rose & ~want == 0)} baseline=0x{baseline:04x}",
+        )
+        # CHK-ISO-DRAIN / INFO-ISO-DRAIN, from the s_axi handshakes.
+        reqrise = view.req_rise(DRAIN_MASK[d])
+        acc: dict[int, int] = {}
+        for c, i, _ in view.beats("ar", TXN_IDS) + view.beats("aw", TXN_IDS):
+            acc.setdefault(i, c)
+        done: dict[int, tuple[int, int]] = {}
+        for c, i, r in view.beats("r", TXN_IDS) + view.beats("b", TXN_IDS):
+            done.setdefault(i, (c, r))
+        graded = d in PLACED
+        for op, tid, _ in host_evs:
+            c, r = done.get(tid, (None, None))
+            self.logger.info(
+                "INFO-HOST-TXN: pass=%s op=%s id=%d accept_cycle=%s resp_cycle=%s resp=%s",
+                name,
+                op,
+                tid,
+                acc.get(tid),
+                c,
+                RESP_NAME.get(r, r),
+            )
+        # s_axi view of the same transactions, for information only.
+        self.logger.info(
+            "INFO-ISO-DRAIN-SAXI: dom=%s pass=%s accepted=%d resp_cycles=%s iso_req_cycle=%s "
+            "rst_assert_cycle=%s",
+            d,
+            name,
+            len(acc),
+            ",".join(f"{i}:{done[i][0]}" for i in sorted(done)),
+            reqrise,
+            fall[d],
+        )
+        # CHK-ISO-DRAIN at the isolate stages of D (slave side): every transaction a
+        # stage accepted before the isolate request rose has its response there
+        # before ip_rst_n[D] falls. AXI-Lite stages answer in order per channel, so
+        # the k-th response of a channel closes its k-th accepted transaction.
+        st = self.isolog.since(view.m["iso_req"].clk, DRAIN_MASK[d], self.iso_off)
+        acc_r = [c for c in st["ar"] if c < reqrise]
+        acc_w = [c for c in st["aw"] if c < reqrise]
+        rsp_r = st["r"][: len(acc_r)]
+        rsp_w = st["b"][: len(acc_w)]
+        open_r = sum(1 for c in rsp_r if c >= reqrise) + len(acc_r) - len(rsp_r)
+        open_w = sum(1 for c in rsp_w if c >= reqrise) + len(acc_w) - len(rsp_w)
+        late = [c for c in rsp_r + rsp_w if c >= fall[d]]
+        missing = len(acc_r) - len(rsp_r) + len(acc_w) - len(rsp_w)
+        accepted = len(acc_r) + len(acc_w)
+        completed = accepted - missing - len(late)
+        inflight = open_r + open_w
+        vals = (
+            f"dom={d} pass={name} accepted={accepted} completed={completed} "
+            f"inflight_at_iso_req={inflight} iso_req_cycle={reqrise} rst_assert_cycle={fall[d]} "
+            f"stage_accept_cycles=r:{acc_r},w:{acc_w} stage_resp_cycles=r:{rsp_r},w:{rsp_w} "
+            f"stage_resp_codes=r:{st['rresp'][: len(acc_r)]},w:{st['bresp'][: len(acc_w)]}"
+        )
+        if graded:
+            if inflight == 0:
+                self.logger.error("CHK-ISO-DRAIN FAIL (precondition, no read in flight): %s", vals)
+                raise AssertionError(f"CHK-ISO-DRAIN precondition: {vals}")
+            self._chk("CHK-ISO-DRAIN", completed == accepted, vals)
+        else:
+            self.logger.info("INFO-ISO-DRAIN: %s", vals)
+        # CHK-ISO-DRAIN-RESP / INFO-ISO-DRAIN-RESP, per host stage group of D. TRNG
+        # grades the EDN stage (the pass traffic, PRE on every seed) and the ESRC
+        # stage (the read and write issued after the rise, POST on every seed).
+        if d == "trng":
+            post_ids = (POST_RD_ID, POST_WR_ID)
+            groups = [
+                ("edn", EDN_MASK, HOST_PROBE[d], [t for t in host_evs if t[1] not in post_ids]),
+                ("esrc", ESRC_MASK, POST_PROBE[d], [t for t in host_evs if t[1] in post_ids]),
+            ]
+        else:
+            groups = [(None, HOST_MASK[d], HOST_PROBE[d], host_evs)]
+        res = [self._resp_group(view, pd, g, acc, fall, win, first_write, graded) for g in groups]
+        mapped = all(r["mapped"] for r in res)
+        bad = [b for r in res for b in r["bad"]]
+        post = [t for r in res for t in r["post"]]
+        vals = "; ".join(r["vals"] for r in res)
         if graded:
             self._chk(
                 "CHK-ISO-DRAIN-RESP",
-                mapped and len(pre) >= 1 and len(post) >= 1 and not bad,
+                mapped and len(res[0]["pre"]) >= 1 and len(res[-1]["post"]) >= 1 and not bad,
                 vals,
             )
         else:
@@ -1848,7 +2018,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 self.logger.info("INFO-ISO-DRAIN-POST: not reached: %s", vals)
         # CHK-ISO-ORDER / CTRL-ISO-ORDER (single-victim passes).
         ack_hi = {v: view.ack_rise(TABLE[v] & ~baseline, first_write - 1) for v in pd.victims}
-        host_hi = {v: view.ack_rise(HOST_MASK[v], first_write - 1) for v in pd.victims}
+        host_hi = {v: view.ack_rise(DRAIN_MASK[v], first_write - 1) for v in pd.victims}
         # CHK-ISO-ACK-AFTER-DRAIN / INFO-ISO-ACK-AFTER-DRAIN: the host isolate stage
         # of D reports isolated only after the last response of the transactions it
         # accepted before the request rose (reset_controller.adoc, Isolation and
@@ -1861,7 +2031,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"accepted={accepted} responses={len(rsp_r) + len(rsp_w)} "
             f"ack-last={(h - last_rsp) if h is not None and last_rsp is not None else 'na'}"
         )
-        if d in ("otbn", "aes"):
+        if graded:
             self._chk(
                 "CHK-ISO-ACK-AFTER-DRAIN",
                 h is not None

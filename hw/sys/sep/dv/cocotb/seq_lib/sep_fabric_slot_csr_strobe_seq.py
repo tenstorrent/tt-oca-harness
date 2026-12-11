@@ -47,6 +47,20 @@ the write is discarded. Locked, the write answers SLVERR
 32-byte slot, including the unused word after ``END_ADDR``") and the reads
 still answer the cell. Every register of the entry then reads its model value.
 
+The collision sweep makes each slot register block hold a request it cannot
+issue yet. The block takes one read and one write at a time and, when both are
+pending on the same clock edge, issues the direction it did not issue last.
+Per slot, a primer access sets the last direction, a read for the read-stall
+case and a write for the write-stall case. Then a 32-bit write of one
+register's low word and a 32-bit read of its high word go out with the read
+issued a swept number of clocks after the write (a negative offset issues the
+write later). The offset steps 0, +1, -1, ... up to +/-12 and stops once the
+TB flag for that slot (``fabric_slot_ar_stall_seen_o`` or
+``fabric_slot_w_stall_seen_o``, ``tb/tb_top.sv``) shows that its ARREADY or
+WREADY was low. Every pair is graded like the pipeline pair: both answer OKAY,
+the read returns the model value of the half the write does not strobe, and
+the register then reads its model value whole.
+
 The lock race runs on the SMN-inbound master (``m_axi``), through two inbound
 entries that admit the filter registers. Per entry, a write to ``END_ADDR``
 that changes the entry lands while the entry is unlocked. Then a write that
@@ -75,7 +89,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge, with_timeout
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE, expected_unbacked
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_slot_lock_pass
@@ -95,6 +109,17 @@ RESP_DECERR = RESP_CODE["DECERR"]
 # queue behind background ID-0 reads on s_axi.
 PIPE_WR_ID = 1
 PIPE_RD_ID = 2
+
+# Salt of the stream that draws the collision-sweep registers, data and fill.
+COLLIDE_SALT = 0x5107_C011
+# Clock offsets of the read after the write in a collision pair, in try order:
+# 0, +1, -1, +2, -2, ... A negative offset issues the write later.
+COLLIDE_OFFSETS = tuple(sorted(range(-12, 13), key=lambda d: (abs(d), -d)))
+# Per-slot sticky ready-low flags of the slot register blocks (tb/tb_top.sv),
+# keyed by the stalled direction.
+COLLIDE_PROBES = {"ar": "fabric_slot_ar_stall_seen_o", "w": "fabric_slot_w_stall_seen_o"}
+# Bound on one collision pair's two responses, in ns.
+COLLIDE_BOUND_NS = 20_000
 
 SLOT_PROBES = ("fabric_slot_w_beats_o", "fabric_slot_w_fill_beats_o", "fabric_slot_w_fill_seen_o")
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", -1: "none"}
@@ -310,6 +335,7 @@ class SepFabricSlotCsrStrobe:
         self.forced_rng = SepSeededRng(seed ^ FORCED_RANGE_SALT)
         self.hole_rng = SepSeededRng(seed ^ SLOT_HOLE_SALT)
         self.race_rng = SepSeededRng(seed ^ LOCK_RACE_SALT)
+        self.collide_rng = SepSeededRng(seed ^ COLLIDE_SALT)
         # Test name whose owner window covers the refused range writes; None
         # keeps the window closed.
         self.graded_owner: str | None = None
@@ -330,6 +356,10 @@ class SepFabricSlotCsrStrobe:
         self.pipe_obs: list[dict] = []
         # Per-entry m_axi pin observations of the lock race.
         self.race_obs: list[dict] = []
+        # Collision sweep: ready-low flags before it, and per slot and stalled
+        # direction the offset that set the flag (None: none did) and the tries.
+        self.collide_before: dict[str, int] = {}
+        self.collide_obs: list[dict] = []
 
     # ------------------------------------------------------------------
     # Inactive-lane fill
@@ -695,6 +725,105 @@ class SepFabricSlotCsrStrobe:
                 f" != model 0x{exp_rd:08x}"
             )
         await self._read(reg, Access(0, 8), "CHK-SLOT-PIPE")
+
+    def stall_seen(self, kind: str) -> int:
+        """The per-slot ready-low flag vector of ``kind`` (``ar`` or ``w``)."""
+        v = getattr(cocotb.top, COLLIDE_PROBES[kind]).value
+        if not v.is_resolvable:
+            raise AssertionError(
+                f"CTRL-SLOT-COLLIDE FAIL: {COLLIDE_PROBES[kind]} is unresolvable ({v})"
+            )
+        return int(v)
+
+    async def _collide(self, slot: SlotModel, kind: str, offset: int) -> None:
+        """One primer access, then a lo-word write and a hi-word read ``offset`` clocks apart."""
+        chk = "CHK-SLOT-COLLIDE"
+        rng = self.collide_rng
+        reg = rng.choice(list(slot.regs.values()))
+        if kind == "ar":
+            await self._read(reg, Access(0, 8), chk)
+        else:
+            resp = await self._write(reg, Access(0, 8), reg.value, locked=False, fill=0)
+            if resp != RESP_OKAY:
+                self.mismatches.append(
+                    f"{chk} {reg.tag} primer write resp={RESP_NAME.get(resp, resp)} "
+                    "on an unlocked slot"
+                )
+        wacc, racc = Access(0, 4), Access(4, 4)
+        data = rng.getrandbits(32) & ~reg.guard_mask
+        exp_rd = reg.expect(racc.offset, racc.nbytes)
+        fill, moved = self._fill_for(reg, wacc, rng)
+        self.stats["inactive_fill_writes"] += moved
+
+        def write():
+            return self._master.write_bytes_result(
+                reg.addr,
+                data.to_bytes(4, "little"),
+                size=SIZE_OF[4],
+                id=PIPE_WR_ID,
+                check_response=False,
+            )
+
+        def read():
+            return self._master.read_bytes_result(
+                reg.addr + racc.offset, 4, size=SIZE_OF[4], id=PIPE_RD_ID, check_response=False
+            )
+
+        first, second = (write, read) if offset >= 0 else (read, write)
+        self._arm_fill(fill)
+        try:
+            t1 = cocotb.start_soon(first())
+            if offset:
+                await ClockCycles(cocotb.top.clk_i, abs(offset))
+            t2 = cocotb.start_soon(second())
+            where = f"{chk} {reg.tag} [{kind} offset {offset}]"
+            try:
+                r1 = await with_timeout(t1, COLLIDE_BOUND_NS, "ns")
+                r2 = await with_timeout(t2, COLLIDE_BOUND_NS, "ns")
+            except Exception as exc:
+                raise AssertionError(
+                    f"{where}: the write or the read did not answer within {COLLIDE_BOUND_NS} ns"
+                ) from exc
+        finally:
+            self._disarm_fill()
+        wres, rres = (r1, r2) if offset >= 0 else (r2, r1)
+        reg.apply_write(wacc.offset, wacc.nbytes, data)
+        slot.settle()
+        self.stats["collide_pairs"] += 1
+        got = int.from_bytes(rres.data_bytes, "little") if rres.data_bytes else rres.data
+        if wres.resp != RESP_OKAY or rres.resp != RESP_OKAY:
+            self.mismatches.append(
+                f"{where} write resp={RESP_NAME.get(wres.resp, wres.resp)} read resp="
+                f"{RESP_NAME.get(rres.resp, rres.resp)}"
+            )
+        elif got != exp_rd:
+            self.mismatches.append(f"{where} hi-word read 0x{got:08x} != model 0x{exp_rd:08x}")
+        await self._read(reg, Access(0, 8), chk)
+
+    async def collide_sweep(self, offsets: tuple[int, ...] = COLLIDE_OFFSETS) -> None:
+        """CHK-SLOT-COLLIDE: per slot, a read and a write pending together at its register block.
+
+        Per slot and stalled direction, steps through ``offsets`` until the
+        slot's ready-low flag is set; records the offset in ``collide_obs``.
+        """
+        self.collide_before = {kind: self.stall_seen(kind) for kind in COLLIDE_PROBES}
+        bit = {id(slot): k for k, slot in enumerate(self.slots)}
+        order = list(self.slots)
+        self.collide_rng.shuffle(order)
+        for slot in order:
+            k = bit[id(slot)]
+            for kind in COLLIDE_PROBES:
+                hit = None
+                tries = 0
+                for offset in offsets:
+                    tries += 1
+                    await self._collide(slot, kind, offset)
+                    if self.stall_seen(kind) >> k & 1:
+                        hit = offset
+                        break
+                self.collide_obs.append(
+                    {"slot": slot.tag, "kind": kind, "offset": hit, "tries": tries}
+                )
 
     async def pipeline_sweep(self) -> None:
         """CHK-SLOT-PIPE: a write and a read outstanding together at s_axi, per slot.

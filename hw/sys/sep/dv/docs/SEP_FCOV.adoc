@@ -1254,7 +1254,7 @@ uncovered code-coverage point closes in one of these ways:
 |Cover |The point is reachable. A new or extended scenario reaches it |The test and its VPLAN entry
 |Fix design |A design defect blocks the point |The design change
 |Scope |The point is outside the graded ownership scope |`sep_cov_scope.hier` (<<sep-fcov-scope>>)
-|Exclude |An RTL tie, parameter, unconnected port or generate condition makes the point unreachable |One of the eight `-elfile` lists (<<sep-fcov-exclusion-lists>>)
+|Exclude |An RTL tie, parameter, unconnected port or generate condition, an input-independent constant (<<sep-fcov-const-tie>>) or the system CSR address decode (<<sep-fcov-decode-bound>>) makes the point unreachable |One of the ten `-elfile` lists (<<sep-fcov-exclusion-lists>>)
 |===
 
 A stimulus gap stays in the denominator. It takes no exclusion.
@@ -1284,7 +1284,7 @@ class follows the kind of fact that the input rests on.
 |===
 |Input |Fact it rests on |Review
 |`sep_cov_scope.hier` |An ownership decision: which modules the number grades. The testbench, the VeeR EL2 core complex, library-class cells, DV models and complete third-party IP leave the scope |Coverage-flow review
-|The eight `-elfile` lists |A design fact: an RTL tie, an elaborated parameter, an unconnected port or a generate condition, which <<sep-fcov-exclusion-lists>> states for each list |Design review
+|The ten `-elfile` lists |A design fact: an RTL tie, an elaborated parameter, an unconnected port, a generate condition, an input-independent constant or, for one list, the system CSR address decode, which <<sep-fcov-exclusion-lists>> states for each list |Design review
 |A `pass:[[[native_files]]]` entry of the policy |Which file the report applies, with which arguments |Coverage-flow review
 |A Phase 1 bin or its owner |The cell that an `all` test walks (<<sep-fcov-owners>>) |DV review
 |===
@@ -1343,7 +1343,7 @@ denominator.
 [[sep-fcov-exclusion-lists]]
 ==== Unreachability exclusion lists
 
-The VCS code-coverage report applies eight `-elfile` lists, which
+The VCS code-coverage report applies ten `-elfile` lists, which
 `cov/config/vcs/coverage_policy.toml` names, on top of the compile-time scope
 (<<sep-fcov-scope>>). Report-time lists apply only to objects that remain in
 the compile-time scope. The checksums in each list come from
@@ -1351,7 +1351,7 @@ the compile-time scope. The checksums in each list come from
 complete without a missing-object warning, and a report run with
 `-excl_strict` must show the same counts as a run without it.
 
-All eight lists obey the same rules:
+All ten lists obey the same rules, except where <<sep-fcov-const-tie>> and <<sep-fcov-decode-bound>> state otherwise for their lists:
 
 * An entry rests only on a literal RTL constant, an elaborated parameter, an
   unconnected DUT port or a generate-disabled path of SEP design logic. Its
@@ -1369,6 +1369,14 @@ All eight lists obey the same rules:
   exclusion reason.
 * No listed object toggles or is hit in the merged database.
 
+`sep_const_tie_exclusions.el` is the one list whose constants pass through
+sequential logic: flops, arbiters, FIFOs, spill registers and synchronizers.
+Its rules are in <<sep-fcov-const-tie>>.
+
+`sep_syscsr_decode_bound_exclusions.el` is the one list that rests on a value
+set: the address set that the crossbar and system CSR decode allow. Its rules
+are in <<sep-fcov-decode-bound>>.
+
 [cols="2,3",options="header"]
 |===
 |File (`cov/config/vcs/`) |Excludes
@@ -1378,8 +1386,10 @@ All eight lists obey the same rules:
 |`sep_xbar_tie_exclusions.el` |Crossbar and interconnect bits that copy a listed master tie or that a target or bridge ties
 |`sep_system_tie_exclusions.el` |Ties in the CPU wrapper, reset, IO/SPI, watchdog, DMA, system peripherals, memory interfaces, entropy FIFO and the integration shims
 |`sep_crypto_tie_exclusions.el` |Ties in `sep_crypto`, the TRNG, the key manager and the eFuse command path
-|`sep_fsm_unreachable_exclusions.el` |`axi_lite_to_tlul` FSM transitions that `ACK_ZERO_STROBE_WRITE` disables, and the eFuse APB decode transitions into and out of `SUPPLEMENTARY_SHADOW_REG_MAP`, which `HAS_LC_STATE` and `SUPPLEMENTARY_FUSE_WORDS` disable
-|`sep_cond_branch_exclusions.el` |Condition and branch terms that literal ties and elaboration parameters hold constant
+|`sep_fsm_unreachable_exclusions.el` |`axi_lite_to_tlul` FSM transitions that `ACK_ZERO_STROBE_WRITE` disables, the eFuse APB decode transitions into and out of `SUPPLEMENTARY_SHADOW_REG_MAP`, which `HAS_LC_STATE` and `SUPPLEMENTARY_FUSE_WORDS` disable, and the KM DRBG sampler transition that its registered TREADY rules out
+|`sep_cond_branch_exclusions.el` |Condition and branch terms that literal ties, elaboration parameters and same-cycle structural ties hold constant
+|`sep_const_tie_exclusions.el` |Toggle bits, line blocks and branch arms that hold an input-independent constant built from literals, parameters or reset values and carried through sequential logic
+|`sep_syscsr_decode_bound_exclusions.el` |System CSR address bits that the crossbar and system CSR address decode hold at 0 for every initiator address
 |===
 
 ===== PeakRDL register blocks
@@ -1463,7 +1473,8 @@ response bit 0, the external ID bit that `axi_id_remap` holds at 0 and the
 OTBN AxCACHE bit that the interconnect forces to 1.
 A field that the inbound SoC port, an integrator-driven target, the no_cpu
 bench force on the LSU port or a free CPU or DMA field can reach stays graded.
-An address bit that only a decode range bounds stays graded.
+An address bit that only a decode range bounds stays graded, except the
+system CSR address bits of <<sep-fcov-decode-bound>>.
 
 ===== System logic ties
 
@@ -1522,18 +1533,117 @@ except the SPI host wrapper (`hw/sys/sep/rtl/sep_ot_spi_wrap.sv`), whose
 transitions stay graded. Transitions on a reset with a transfer outstanding,
 error transitions and abort transitions stay graded.
 
+The file also excludes the KM DRBG sampler transition from `ST_BYTE_ASSEMBLY`
+to `ST_STREAM_ERR` (`hw/ip/key_manager/rtl/km_drbg_sampler.sv`). A stream
+error needs the registered TREADY at 0. The cycle before every
+`ST_BYTE_ASSEMBLY` cycle is in `ST_REQUEST` or `ST_BYTE_ASSEMBLY`, where
+TREADY is a literal 1, and the TREADY register and the state register share
+the clock and both resets. The transition from `ST_REQUEST` to
+`ST_STREAM_ERR` stays graded.
+
 ===== Condition and branch ties
 
 `cov/config/vcs/sep_cond_branch_exclusions.el` excludes condition and branch
-terms that a literal tie or an elaboration parameter holds constant: the stall
+terms that a literal tie, an elaboration parameter or a structural tie holds
+constant. A structural tie is a term that an assign or a state-arm literal of
+the same module forces in the same cycle, so that the excluded row contradicts
+itself; no input, CSR, fault or plusarg can reach it. The entries are the stall
 terms of no-stall PeakRDL regblocks, the error operand and error branches of
 regblocks that decode no error, `load_next` arms that the generator assigns
 `'1`, the KM CPU virtual-ROM decode and the KM ROM base compare, branches
 inside elaboration-only constant functions, the else arms of the integrity
 generation, `ACK_ZERO_STROBE_WRITE` and `HAS_LC_STATE` parameters, literal
 input ties inside SEP (entropy-source FIFO, pool EDN cancel, outbound-filter
-skip, SPI `err_clr`, output-remap address bit 3, IFU write address) and the
-constant eFuse `sw_lock` bits.
+skip, SPI `err_clr`, output-remap address bit 3, IFU write address), the
+constant eFuse `sw_lock` bits, the KM DRBG sampler terms that a state-arm
+literal or an assign contradicts in the same cycle, and the entropy-source FIFO
+`parity_error_o` row with the FIFO empty, whose parity term already includes
+the not-empty term.
+
+[[sep-fcov-const-tie]]
+===== Constant ties
+
+`cov/config/vcs/sep_const_tie_exclusions.el` excludes toggle bits, line blocks
+and branch arms that hold an input-independent constant. The value is built
+only from RTL literals, elaborated parameters or flop reset values, and it
+reaches the excluded object through flops, arbiters, FIFOs, spill registers or
+synchronizers. It does not depend on any DUT port, any software-writable CSR,
+any traffic (address, register selected, read or write, ID, length or timing)
+or any seed.
+
+Each entry obeys these rules:
+
+* Its `ANNOTATION` cites every hop of the chain as file and line, from the
+  literal, parameter or reset source to the excluded object, and names the
+  fields of the same signal that stay graded.
+* The object holds the constant from time 0. A bit that leaves its reset value
+  once, for example a literal 1 that a flop loads after the first transfer, is
+  not listed.
+* A reviewer who did not write the chain checks it against the RTL at the same
+  commit before the entry is added.
+
+These arguments are not constant ties, and their objects stay graded:
+
+* A value that follows from the legal range of a CSR field.
+* A value that follows from an address decode. The system CSR address bits of
+  <<sep-fcov-decode-bound>> are the one exception, in their own list.
+* A value that follows from the shape of the traffic, or from the assumption
+  that one initiator drives a port.
+* A constant that the reference integration drives into a SEP port. The value
+  is an exclusion reason only when a literal inside the OCAH design hierarchy
+  ties it.
+
+[[sep-fcov-decode-bound]]
+===== System CSR address decode bounds
+
+`cov/config/vcs/sep_syscsr_decode_bound_exclusions.el` excludes AW and AR
+address bits inside `sep_system_csr`
+(`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv`) that are 0 in
+every value the net can hold, for any initiator address. Each entry carries the
+tag `SEP-SYSCSR-DECODE-BOUND` and cites every hop of its chain as file and line.
+
+Initiators. Two paths reach the system CSR bank, and the bound holds for any
+address and any ID, length or burst on either:
+
+* The local masters, after the local-master alias remap, which adds a
+  software-written offset to address bits [55:12].
+* The inbound SoC port, with or without the inbound filter skip, after the
+  global-to-local window remap.
+
+Both enter the system peripherals crossbar
+(`hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar.sv`). No other driver
+reaches the system CSR request.
+
+Bound. The crossbar raises valid on the system CSR port only for an address
+inside one of its five windows (the remap, outbound filter, inbound filter, CPU
+control and scratch windows of `sep_addrmap_pkg` and `sep_window_pkg`), and
+sends an address outside every window to its decode-error slave. Every
+register on the path loads only on a valid handshake and resets to 0, and the
+burst splitter in the AXI-to-AXI-Lite converter drives its address to 0 when
+no transfer is valid. Inside the bank, each demux stage stores the address
+together with the port select it decoded, so a port carries 0 or an address
+inside that port's range. The list has four levels:
+
+* The system CSR input, the top demux and its error slave: 0 or an address in
+  the five crossbar windows.
+* The alias, AP and STEE remap register ports: 0 or an address in the remap
+  window of that block.
+* The outbound and inbound filter page ports: 0 or an address in that filter
+  page.
+* The per-filter register and lock ports and their error slaves: 0 or an
+  address in the 32-byte slot of that filter.
+
+An entry lists a bit only when the bit is 0 in the reset value and in every
+address of its set.
+
+Bits 15:14 of the system CSR input level stay graded. An AXI burst that is
+longer than the AXI rules allow, or that crosses a 4 KiB boundary, can step
+past the end of a crossbar window inside the burst splitter, and the step can
+reach bits 15:14. The lower levels are decoded again on every beat, so they do
+not depend on burst legality.
+
+The address bits that the decode allows, and every request field other than
+the address, stay graded.
 
 [[sep-fcov-waiver-list]]
 ==== Waiver list

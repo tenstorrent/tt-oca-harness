@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+"""A shadow file preloaded with ``+sep_shadow_reg_preload`` reads back the staged image.
+
+With ``+skip_fuse_sense`` the shadow registers do not sense the fuse bank. The
+``+sep_shadow_reg_preload=<file>`` plusarg names a 256-word ``$readmemh`` image that the
+shadow file takes in place of the sense (``hw/ip/efuse/rtl/efuse_shadow_regs.sv``; listed
+in ``README.md``). The testlist entry stages the committed default image.
+
+``CHK-PRELOAD-MAP`` grades every software-readable shadow word over AXI against the
+golden ``SepEfuseImage`` built from the same file: ``LC_STATE`` differential-encoded, every
+other field verbatim (``hw/sys/sep/doc/otp_fuse_controller.adoc``, eFuse sensing and the
+fuse fields table). The same check requires ``sep_fuse_sense_done_o`` = 1 and at least one
+graded word whose golden differs from the zero fill of a skip without a preload, so a run
+in which the preload did not load cannot pass.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cocotb
+import pyuvm
+from env.sep_efuse_image import NUM_FUSE_WORDS, SepEfuseImage
+from sep_base_test import sep_base_test
+from seq_lib.sep_efuse_shadow_check_seq import sep_efuse_shadow_check_seq
+
+_PLUSARG = "sep_shadow_reg_preload"
+
+
+def _golden(path: Path) -> SepEfuseImage:
+    """The golden of the staged preload file."""
+    return SepEfuseImage().load(path)
+
+
+@pyuvm.test()
+class sep_efuse_shadow_preload_test(sep_base_test):
+    """Every readable shadow word equals the preloaded image golden."""
+
+    async def run_scenario(self) -> None:
+        for name in ("skip_fuse_sense", _PLUSARG):
+            assert name in cocotb.plusargs, f"CHK-PRELOAD-MAP FAIL: +{name} is not set"
+        path = Path(str(cocotb.plusargs[_PLUSARG]))
+        img = _golden(path)
+        fill = SepEfuseImage()
+        changed = sum(img.shadow_word(i) != fill.shadow_word(i) for i in range(NUM_FUSE_WORDS))
+        assert changed, (
+            f"CHK-PRELOAD-MAP FAIL: {path.name} equals the zero fill, so it cannot show the load"
+        )
+        await self.bring_up_no_cpu()
+
+        seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
+        words = sum(len(img.expected_field(n)) for n in seq.field_names)
+        mark = self.sb_mark()
+        await self.start_seq(seq)
+        judged = self.assert_sb_judged(mark, "CHK-PRELOAD-MAP", expected=words)
+        done = int(self.rd(cocotb.top.sep_fuse_sense_done_o))
+        assert done == 1, f"CHK-PRELOAD-MAP FAIL: sep_fuse_sense_done_o={done}"
+        self.logger.info(
+            "CHK-PRELOAD-MAP PASS: file=%s judged=%d of %d shadow words "
+            "words differing from the zero fill=%d sep_fuse_sense_done_o=%d",
+            path.name,
+            judged,
+            words,
+            changed,
+            done,
+        )

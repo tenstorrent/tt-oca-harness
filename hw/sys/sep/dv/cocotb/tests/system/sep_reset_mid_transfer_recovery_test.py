@@ -85,7 +85,14 @@ Checks:
 
 The Phase C copy and its recovery copy are SRAM to SRAM through the internal
 host port (``ADDR_SPACE_ID`` 7, ``hw/sys/sep/doc/dma.adoc``), two 4-byte
-beats each.
+beats each. Each Phase C reset restarts the SRAM initialization, and the
+recovery copy waits for it.
+
+Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs Phase A and Phase B.
+``+sep_shard=2``, ``3`` and ``4`` each calibrate the Phase C window and run
+Phase C at the offsets ``d`` with ``d % 3 == shard - 2``, so the three shards
+together land ``rst_ni`` on every offset of the window. Without the plusarg the
+leaf runs every phase and every offset.
 
 no_cpu, real fuse sense with the committed default preload
 (``+sep_efuse_preload``). Randomization: the armed, in-flight and post-reset
@@ -106,6 +113,7 @@ from env.sep_efuse_image import (
     WORD_BITS,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_shard import sep_shard
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym, word_reset
@@ -151,6 +159,23 @@ _DMA_RESET_REGS = (
     "ENABLED_MEMORY_RANGE_LIMIT",
     "RANGE_VALID",
 )
+
+_PHASE_C_EVIDENCE = ("CTRL-DMA-MIDFLIGHT", "CHK-DMA-RESET-VALUE", "CHK-DMA-RECOVER")
+# Phase C offsets are dealt round-robin over shards 2 to 1 + _DMA_SHARDS.
+_DMA_SHARDS = 3
+SHARD_EVIDENCE = {
+    1: (
+        "CHK-PROBE-LIVE",
+        "CHK-ARM",
+        "CHK-MIDFLIGHT",
+        "CHK-RESET-VALUE",
+        "CHK-RECOVER",
+        "CHK-NO-STALE",
+        "CHK-SHADOW-CLEAR",
+        "CHK-SENSE-RESTART",
+    ),
+    **{2 + k: _PHASE_C_EVIDENCE for k in range(_DMA_SHARDS)},
+}
 
 _EFUSE_SHIM = RegBlock("SEP_EXTERNAL_EFUSE_SHIM_CTRL")
 _PROBES: tuple[ResetProbe, ...] = PROBES + (
@@ -205,6 +230,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
     )
 
     async def run_scenario(self) -> None:
+        shard = sep_shard(self, SHARD_EVIDENCE)
         self.rng = SepSeededRng(self.random_seed())
         self.cfg.wdt_clk_period_ns = _WDT_CLK_RATIO * self.cfg.sys_clk_period_ns
         self.logger.info(
@@ -215,17 +241,20 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         self.write_efuse_image(self.select_efuse_image())
         await self.bring_up_no_cpu(max_cycles=_MAX_SENSE_CYCLES)
         self.drv = SepResetProbeDriver(self)
-        total = 0
-        for probe in _PROBES:
-            for op in ("read", "write"):
-                total += await self._walk(probe, op)
-        self.logger.info(
-            "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
-            total,
-            len(_PROBES),
-        )
-        await self._dma_walk()
-        await self._sense_restart()
+        if shard in (None, 1):
+            total = 0
+            for probe in _PROBES:
+                for op in ("read", "write"):
+                    total += await self._walk(probe, op)
+            self.logger.info(
+                "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
+                total,
+                len(_PROBES),
+            )
+        if shard != 1:
+            await self._dma_walk(None if shard is None else shard - 2)
+        if shard in (None, 1):
+            await self._sense_restart()
 
     async def _calibrate(self, probe, op: str) -> int:
         """Run the probe access with no reset; return its response window."""
@@ -420,8 +449,12 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         src = await self._dma_start(ops, mem)
         await self._dma_check_copy(ops, mem, src, tag)
 
-    async def _dma_walk(self) -> None:
-        """Land rst_ni on every cycle of a DMA copy's busy window."""
+    async def _dma_walk(self, part: int | None) -> None:
+        """Land rst_ni on every cycle of a DMA copy's busy window.
+
+        With ``part`` set, land only on the offsets ``d`` with
+        ``d % _DMA_SHARDS == part``.
+        """
         top = cocotb.top
         ops = SepDmaOps(self)
         mem = SepMemWords(self)
@@ -438,9 +471,10 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             f"returned; no cycle to land a reset in"
         )
         offsets = list(range(window - 1))
+        landed = offsets if part is None else offsets[part::_DMA_SHARDS]
         expect = {n: SECURE_DMA.reset32(n) & SECURE_DMA.mask32(n) for n in _DMA_RESET_REGS}
         late: list[int] = []
-        for d in offsets:
+        for d in landed:
             tag = f"dma copy offset {d}"
             await self._dma_start(ops, mem)
             if d:
@@ -458,31 +492,31 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
                 )
             await self._dma_copy(ops, mem, tag)
         await busy.stop()
-        mid = [d for d in offsets if d not in late]
+        mid = [d for d in landed if d not in late]
         assert mid, (
-            f"CTRL-DMA-MIDFLIGHT FAIL: dma_busy_probe_o was 0 at every landing {offsets}; "
+            f"CTRL-DMA-MIDFLIGHT FAIL: dma_busy_probe_o was 0 at every landing {landed}; "
             f"no reset met the copy in flight (calibrated window {window} cycles)"
         )
         self.logger.info(
-            "CTRL-DMA-MIDFLIGHT PASS: rst_ni landed at %d of %d offsets of the %d-cycle "
-            "busy window after the GO write with dma_busy_probe_o high; offsets %s found "
-            "busy low and grade recovery only",
-            len(mid),
-            len(offsets),
+            "CTRL-DMA-MIDFLIGHT PASS: rst_ni landed at offsets %s of the %d-cycle busy "
+            "window after the GO write; %d of them found dma_busy_probe_o high; offsets "
+            "%s found busy low and grade recovery only",
+            landed,
             window,
+            len(mid),
             late,
         )
         self.logger.info(
             "CHK-DMA-RESET-VALUE PASS: after each of %d resets %s read OKAY at their "
             "RDL reset values %s",
-            len(offsets),
+            len(landed),
             ", ".join(_DMA_RESET_REGS),
             ", ".join(f"0x{v:08x}" for v in expect.values()),
         )
         self.logger.info(
             "CHK-DMA-RECOVER PASS: after each of %d resets a %d-word SRAM copy reached "
             "DONE with ERROR 0, the destination matched the source, and DONE cleared on W1C",
-            len(offsets),
+            len(landed),
             _DMA_WORDS,
         )
 

@@ -26,6 +26,21 @@ args = [
 ]
 
 [[tests]]
+name = "sep_efuse_shadow_preload_test"
+module = "efuse.sep_efuse_shadow_preload_test"
+seed = 1
+timeout_sec = 900
+tags = ["efuse"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+# The shadow file takes the committed default image through the preload plusarg in
+# place of a sense; the leaf grades every readable shadow word against that image.
+args = [
+    "+skip_fuse_sense",
+    "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
+]
+
+[[tests]]
 name = "sep_efuse_image_test"
 module = "efuse.sep_efuse_image_test"
 seed = 1

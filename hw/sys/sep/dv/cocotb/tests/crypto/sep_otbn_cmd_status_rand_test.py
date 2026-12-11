@@ -49,7 +49,9 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
              BUSY_EXECUTE and dropped at LOCKED; OTBN then stays LOCKED for a
              fixed window of 256 clocks before an OTBN reset.
   sw error   the ``unimp`` program (``CSRRW x0, 0xC00, x0`` then ``ecall``) with
-             ``CTRL.software_errs_fatal`` = 1, a ``CMD`` write at LOCKED, an
+             ``CTRL.software_errs_fatal`` = 1, a ``CMD`` write at LOCKED, one
+             host write of a drawn non-zero value to a drawn IMEM word and one
+             to a drawn DMEM word at LOCKED, then a read of each word, an
              OTBN reset; then the same program with ``software_errs_fatal`` = 0.
              In shard 3: only the run with ``software_errs_fatal`` = 0.
   ignored    one unrecognised ``CMD`` value at IDLE, with ``ERR_BITS`` still
@@ -170,6 +172,19 @@ Checkers:
                        idle." (``otbn.hjson`` :463); "the value of this register
                        does not change until OTBN is reset." (``otbn.hjson``
                        :672-673, reset value 0).
+  CHK-OTBN-LOCKED-MEMWR after the LOCKED hold, with OTBN still LOCKED, the host
+                       IMEM write and DMEM write and the read of each word: both
+                       reads return 0, ``STATUS`` reads 0xFF, and ``ERR_BITS`` and
+                       ``FATAL_ALERT_CAUSE`` read the values of the fatal error.
+                       "When OTBN is in any state other than idle, reads return
+                       zero and writes have no effect. Furthermore, a memory
+                       access when OTBN is neither idle nor locked will cause
+                       OTBN to generate a fatal error with code
+                       ILLEGAL_BUS_ACCESS." (ToO:30-31); an error OTBN detects
+                       when it is not running leaves ``ERR_BITS`` unchanged
+                       (ToO:191-193); ``FATAL_ALERT_CAUSE`` (``otbn.hjson``
+                       :672-673). The B and R response codes are logged
+                       (``INFO-OTBN-LOCKED-MEMWR-RESP``): no sentence states them.
   CHK-OTBN-SWERR-RECOV with ``software_errs_fatal`` = 0 the same program ends with
                        ``STATUS`` = 0x00 (never 0xFF), ``done`` = 1 and
                        ``ERR_BITS.illegal_insn`` (bit 3) set. "All software
@@ -558,6 +573,7 @@ _LINE_BOUND_CLK = 64  # vector bit 29 follow wait after a register write
 _ALERT_OBS_CLK = 256  # alert watch window after the integrity-run reset (no high clock)
 _ALERT_LOCKED_CLK = 256  # LOCKED window before the integrity-run reset (rise count)
 _IBA_DMEM_WORDS = 16  # the bus-access DMEM word is drawn below this word index
+_LMW_WORDS = 16  # the IMEM and DMEM words of the LOCKED writes are drawn below this word index
 _PASS_LABEL_CLK = 2  # clocks the pass label stays set
 
 
@@ -591,6 +607,10 @@ class Plan:
     loop_inner: int
     loop_body: int
     insn_w: int
+    lmw_imem_idx: int
+    lmw_imem_val: int
+    lmw_dmem_idx: int
+    lmw_dmem_val: int
 
     def line(self, seed: int) -> str:
         return (
@@ -609,7 +629,9 @@ class Plan:
             f"errbits_v=0x{self.errbits_v:08x} loop_outer={self.loop_outer} "
             f"loop_inner={self.loop_inner} loop_body={self.loop_body} "
             f"loop_insn={loop_insn_count(self.loop_outer, self.loop_inner, self.loop_body)} "
-            f"insn_w=0x{self.insn_w:08x}"
+            f"insn_w=0x{self.insn_w:08x} "
+            f"lmw_imem_idx={self.lmw_imem_idx} lmw_imem_val=0x{self.lmw_imem_val:08x} "
+            f"lmw_dmem_idx={self.lmw_dmem_idx} lmw_dmem_val=0x{self.lmw_dmem_val:08x}"
         )
 
 
@@ -658,6 +680,10 @@ def draw_plan(seed: int) -> Plan:
     loop_inner = rng.randrange(128, 256)
     loop_body = rng.randrange(1, 5)
     insn_w = rng.randrange(loop_insn_count(loop_outer, loop_inner, loop_body) + 1, 1 << 32)
+    lmw_imem_idx = rng.randrange(_LMW_WORDS)
+    lmw_imem_val = rng.randrange(1, 1 << 32)
+    lmw_dmem_idx = rng.randrange(_LMW_WORDS)
+    lmw_dmem_val = rng.randrange(1, 1 << 32)
     return Plan(
         tuple(seq),
         gaps,
@@ -687,6 +713,10 @@ def draw_plan(seed: int) -> Plan:
         loop_inner,
         loop_body,
         insn_w,
+        lmw_imem_idx,
+        lmw_imem_val,
+        lmw_dmem_idx,
+        lmw_dmem_val,
     )
 
 
@@ -770,6 +800,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         "CHK-OTBN-INITDONE",
         "CHK-OTBN-SWERR-FATAL",
         "CHK-OTBN-LOCKED-HOLD",
+        "CHK-OTBN-LOCKED-MEMWR",
         "CHK-OTBN-SWERR-RECOV",
         "CHK-OTBN-ERRCLR",
         "CHK-OTBN-BUSYWR-ERR",
@@ -1951,6 +1982,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         hold_bresp = await self._wr_b(A_CMD, CMD_EXECUTE, refused=True)
         _, hvals, hclks = await self._poll_status(lambda s: s != ST_LOCKED, win)
         fatal_hold = await self._rd(A_FATAL, M_FATAL)
+        await self._locked_mem_write(err, fatal)
         exit_ok, exit_arc = await self._reset_otbn("swerr-fatal-exit")
         st_exit = await self._rd(A_STATUS, M_STATUS)
         fatal_exit = await self._rd(A_FATAL, M_FATAL)
@@ -1975,6 +2007,58 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         )
         if hold_ok:
             await self._pass_label(OTBN_CMD_PASS_LOCKED_HOLD)
+
+    async def _locked_mem_write(self, err: int, fatal: int) -> None:
+        """One host IMEM write and one DMEM write at LOCKED, then a read of each word."""
+        p = self.plan
+        words = (
+            ("imem", OTBN_IMEM_BASE + 4 * p.lmw_imem_idx, p.lmw_imem_val),
+            ("dmem", OTBN_DMEM_BASE + 4 * p.lmw_dmem_idx, p.lmw_dmem_val),
+        )
+        bresp = [await self._wr_b(addr, val, refused=True) for _, addr, val in words]
+        rdata: list[int] = []
+        rresp: list[str] = []
+        for _, addr, _ in words:
+            rd = SepAxiAccessSeq(
+                "otbn_lmw_rd",
+                op=SepAxiOp.READ,
+                addr=addr,
+                length=4,
+                size=2,
+                allow_ungraded_read_resp=True,
+            )
+            await self.start_seq(rd)
+            rdata.append(rd.rdata)
+            rresp.append(resp_name(rd.resp_code))
+        st = await self._rd(A_STATUS, M_STATUS)
+        err_after = await self._rd(A_ERR_BITS, M_ERR_BITS)
+        fatal_after = await self._rd(A_FATAL, M_FATAL)
+        self._grade(
+            "OTBN-LOCKED-MEMWR",
+            st == ST_LOCKED
+            and all(v == 0 for v in rdata)
+            and err_after == err
+            and fatal_after == fatal,
+            imem_idx=p.lmw_imem_idx,
+            imem_wdata=f"0x{p.lmw_imem_val:08x}",
+            dmem_idx=p.lmw_dmem_idx,
+            dmem_wdata=f"0x{p.lmw_dmem_val:08x}",
+            rdata=",".join(f"0x{v:08x}" for v in rdata),
+            expect_rdata="0x00000000",
+            status=f"0x{st:02x}",
+            expect=f"0x{ST_LOCKED:02x}",
+            err_bits=f"0x{err_after:x}",
+            expect_err_bits=f"0x{err:x}",
+            fatal_cause=f"0x{fatal_after:x}",
+            expect_fatal_cause=f"0x{fatal:x}",
+        )
+        self.chk.info(
+            "OTBN-LOCKED-MEMWR-RESP",
+            mems=",".join(m for m, _, _ in words),
+            bresp=",".join(bresp),
+            rresp=",".join(rresp),
+            graded="none",
+        )
 
     async def _sw_error_recov(self) -> int:
         """The ``unimp`` program with ``software_errs_fatal`` = 0; returns its ERR_BITS."""

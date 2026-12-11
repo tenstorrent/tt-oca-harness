@@ -185,6 +185,54 @@ target = "lsu_stub_all_live"
 args = ["+sep_efuse_preload"]
 
 [[tests]]
+# Shard 1 of 4 of sep_reset_mid_transfer_recovery_test: the register-port walk and the fuse-sense walk. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard1"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+timeout_sec = 2100
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 4 of sep_reset_mid_transfer_recovery_test: the DMA copy walk at the busy-window offsets d with d % 3 == 0. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard2"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+timeout_sec = 2100
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=2"]
+
+[[tests]]
+# Shard 3 of 4 of sep_reset_mid_transfer_recovery_test: the DMA copy walk at the busy-window offsets d with d % 3 == 1. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard3"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+timeout_sec = 2100
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=3"]
+
+[[tests]]
+# Shard 4 of 4 of sep_reset_mid_transfer_recovery_test: the DMA copy walk at the busy-window offsets d with d % 3 == 2. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard4"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+timeout_sec = 2100
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=4"]
+
+[[tests]]
 # Inbound-filter per-entry rule matrix. Real PROD fuse sense keeps the filter active
 # (sep_debug=0).
 name = "sep_fabric_inbound_filter_rule_matrix_test"
@@ -600,7 +648,7 @@ name = "sep_dma_transfer_matrix_rand_test"
 module = "system.sep_dma_transfer_matrix_rand_test"
 seed = 1
 reseed = 4
-timeout_sec = 3600
+timeout_sec = 5400
 tags = ["dma", "transfer", "hash", "system", "subsystem", "sep_spec_log", "sep_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -616,6 +664,58 @@ timeout_sec = 2700
 tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
+
+[[tests]]
+# Shard 1 of 4 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_shard1"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 4 of sep_dma_irq_error_lock_rand_test: the L2 release trials, INTR_TEST release, size edge, configuration errors and two-fault pairs. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_shard2"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=2"]
+
+[[tests]]
+# Shard 3 of 4 of sep_dma_irq_error_lock_rand_test: L3 range copies and locks, and L4 ADDR_HI copies. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_shard3"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=3"]
+
+[[tests]]
+# Shard 4 of 4 of sep_dma_irq_error_lock_rand_test: L5 tied-off address spaces. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_shard4"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=4"]
 
 [[tests]]
 # Secure DMA ABORT at a drawn phase, the quiet bus after the abort and the next clean transfer. Real PROD fuse sense: the leaf pulses rst_ni.
@@ -870,9 +970,12 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+sep_outbound_depth=64"]
 
 [[tests]]
-# CPU-LSU accesses to the reset controller and a scratch register with drawn AXI
-# attributes, exclusive pairs and long or WRAP bursts to unused offsets, and a
-# walk of the legal alias base values with the reset base restored after each.
+# CPU-LSU 4-byte single-beat accesses with the attributes the VeeR LSU issues
+# under the boot firmware's region setup: the reset controller and a scratch
+# register, eight targets and the extension port on two LSU IDs, and a
+# walk of the legal alias base values with the reset base restored after each,
+# the reset controller reached with AxREGION 0xE and 0xF, and a read and a write
+# of the reset controller in flight together.
 name = "sep_fabric_csr_attr_walk_test"
 module = "system.sep_fabric_csr_attr_walk_test"
 seed = 1

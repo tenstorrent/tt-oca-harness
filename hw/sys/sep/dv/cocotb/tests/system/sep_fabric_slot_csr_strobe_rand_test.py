@@ -32,6 +32,16 @@ Checkers:
                    and the write lands. Overlap at the slot's own port is not
                    claimed: the AXI-Lite demux in front of each slot holds one
                    transaction per direction and forwards W only after its AW.
+  CHK-SLOT-COLLIDE per slot, a primer read (then, separately, a primer write)
+                   and a write of one register's low word with a read of its
+                   high word issued 0, +1, -1, ... +/-12 clocks apart, until
+                   the slot register block's ARREADY (after the primer read)
+                   or WREADY (after the primer write) has been low
+                   (tb_top.sv fabric_slot_*_stall_seen_o). Every primer and
+                   pair answers OKAY, the read returns the model value of the
+                   half the write does not strobe, and the register then reads
+                   its model value. CTRL-SLOT-COLLIDE: both flags were 0 before
+                   the sweep, and every slot set both.
   CHK-SLOT-LOCK    every filter entry is locked by a write that strobes
                    FILTER_CONFIG.locked; then seeded writes to FILTER_CONFIG,
                    START_ADDR and END_ADDR, one more write to START_ADDR and
@@ -149,6 +159,7 @@ SWEEP_EVIDENCE = (
     "CHK-SLOT-RESET",
     "CHK-SLOT-STROBE",
     "CHK-SLOT-PIPE",
+    "CHK-SLOT-COLLIDE",
     "CHK-SLOT-LOCK",
     "CHK-SLOT-HOLE",
     "CHK-SLOT-FINAL",
@@ -336,6 +347,8 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
             span([o["first_aw"] - o["first_w"] for o in lead]),
         )
 
+        await self._collide_leg(sweep)
+
         await sweep.lock_sweep()
         self._verdict(sweep, "CHK-SLOT-LOCK")
         n_filters = sum(1 for s in sweep.slots if s.is_filter)
@@ -393,6 +406,46 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         await self._cold_reset_leg(sweep, n_regs)
         await self._prot_leg(sweep)
         await self._si_prot_leg(sweep)
+
+    async def _collide_leg(self, sweep: SepFabricSlotCsrStrobe) -> None:
+        """CHK-SLOT-COLLIDE and CTRL-SLOT-COLLIDE: see the module docstring."""
+        await sweep.collide_sweep()
+        self._verdict(sweep, "CHK-SLOT-COLLIDE")
+        n = len(sweep.slots)
+        before = {k: v for k, v in sweep.collide_before.items() if v}
+        missed = [f"{o['slot']}:{o['kind']}" for o in sweep.collide_obs if o["offset"] is None]
+        line = (
+            f"slots={n} pairs={sweep.stats['collide_pairs']} "
+            f"flags_before={ {k: hex(v) for k, v in sweep.collide_before.items()} }"
+        )
+        assert not before and not missed and len(sweep.collide_obs) == 2 * n, (
+            f"CTRL-SLOT-COLLIDE FAIL: {line} records={len(sweep.collide_obs)} "
+            f"missed={len(missed)}: " + " ".join(missed[:8])
+        )
+        offs = {
+            kind: [o["offset"] for o in sweep.collide_obs if o["kind"] == kind]
+            for kind in ("ar", "w")
+        }
+        tries = [o["tries"] for o in sweep.collide_obs]
+        self.logger.info(
+            "CTRL-SLOT-COLLIDE LOG: %s; every slot register block held ARREADY low after a "
+            "primer read and WREADY low after a primer write; read-after-write offsets "
+            "ar=%d..%d w=%d..%d; tries per flag %d..%d",
+            line,
+            min(offs["ar"]),
+            max(offs["ar"]),
+            min(offs["w"]),
+            max(offs["w"]),
+            min(tries),
+            max(tries),
+        )
+        self.logger.info(
+            "CHK-SLOT-COLLIDE PASS: %d write/read pairs over %d slots answered OKAY, each read "
+            "returned the model value of the unstrobed half, and %d reads matched the RDL model",
+            sweep.stats["collide_pairs"],
+            n,
+            sweep.stats["CHK-SLOT-COLLIDE_reads"],
+        )
 
     async def _cold_reset_leg(self, sweep: SepFabricSlotCsrStrobe, n_regs: int) -> None:
         """CHK-SLOT-COLDRST: a cold reset returns every slot register, locks included, to reset."""

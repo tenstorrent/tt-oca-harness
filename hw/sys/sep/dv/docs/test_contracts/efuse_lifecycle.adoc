@@ -2463,6 +2463,11 @@ hook and blocks no check.
 
 '''''
 
+[[sep-vplan-phase4-efuse-lifecycle]]
+==== 6. eFuse, lifecycle, SEC_DIS, locked-field, Phase 4
+
+Entries 6.32 to 6.35 are extension legs of open tests. Each runs in the testlist entry of the open test, after the legs of that test, and adds only the cells named in its *Test Coverage* field. Entry 6.36 is a new test with its own testlist entry. The shared rules of <<sep-vplan-phase3-efuse-lifecycle>> apply.
+
 [[sep_efuse_jtag_window_allow_test_regsel_pairs]]
 ===== 6.32 `sep_efuse_jtag_window_allow_test`: window-switch read pairs
 
@@ -2703,5 +2708,47 @@ A precondition failure (the wrong-token hash before a cut does not read `0x2a`, 
 *Pass Criteria*: every named checker PASSes and UVM_ERROR is 0.
 
 *Scope limit*: The leg does not drop the R or B ready of the controller AXI-Lite port: the R and B spill registers in front of it accept every response of one serial master. It does not raise the bank PSLVERR at the SHIM input `efuse_model_otp_resp_i`: the OTP bank model has no error knob. It does not reach the high bits of the program timeout counter.
+
+'''''
+
+[[sep_efuse_shadow_preload_test]]
+===== 6.36 `sep_efuse_shadow_preload_test`
+
+*Phase*: 4
+
+*Area*: eFuse, lifecycle, SEC_DIS, locked-field
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense` with `+sep_shadow_reg_preload=<repo>/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex`; 1 seed, no random stimulus; testlist groups `all` and `cpu_stub`, file `testlists/efuse_lcc.toml`
+
+*Source Module*: `sep_efuse_shadow_preload_test`
+
+*BFM / Model*: ocah_axi_vip (CPU-LSU master), `SepEfuseImage` golden, `sep_efuse_shadow_check_seq`. The shadow file takes the preload image through its own simulation plusarg (`hw/ip/efuse/rtl/efuse_shadow_regs.sv`, `PRELOAD_PLUSARG`). No force, no deposit.
+
+*Randomization*: None. The image is the committed default preload.
+
+*Objective*: With the sense bypassed, a shadow file preloaded from an image file reads back that image over AXI: `LC_STATE` in its differential encoding and every other field verbatim (`hw/sys/sep/doc/otp_fuse_controller.adoc:75-87`, fuse sensing; `:261-498`, fuse fields table; `:282-284`, the `{~raw[3:0], raw[3:0]}` encoding of `LC_STATE`). The RDL and DV implement the 0.5 fuse map (`otp_fuse_controller.adoc:245-260`).
+
+*Test Coverage*: Every software-readable shadow word: 43 fields, 256 words, one read each.
+
+*Test Procedure*:
+
+[arabic]
+. Require `+skip_fuse_sense` and `+sep_shadow_reg_preload` on the command line. Build the golden with `SepEfuseImage().load()` from the file the RTL reads, and require it to differ from the zero fill of a skip without a preload (it differs in 253 words). Otherwise the leaf fails.
+. Bring up with the CPU held off.
+. Read every software-readable shadow word over the CPU-LSU master, each compared with the golden by the scoreboard. `SEP_FUSE_SENSE_STATUS` is not read.
+. Require that the scoreboard judged exactly 256 reads and rejected none, and that `sep_fuse_sense_done_o` reads 1.
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CHK-PRELOAD-MAP
+|Every software-readable shadow word read over AXI equals the golden of the preloaded file: `LC_STATE` differential-encoded and every other field verbatim. The scoreboard judged exactly 256 reads and rejected none, and `sep_fuse_sense_done_o` reads 1. The golden differs from the zero fill in 253 words, so a run in which the preload did not load fails. Evidence: `CHK-PRELOAD-MAP PASS: file=sep_efuse_default.hex judged=256 of 256 shadow words words differing from the zero fill=253 sep_fuse_sense_done_o=1`; failure: `CHK-PRELOAD-MAP FAIL: scoreboard rejected <n> read(s): ...`.
+|===
+
+*Pass Criteria*: CHK-PRELOAD-MAP PASS. UVM_ERROR == 0.
+
+*Scope limit*: The test does not grade the fuse sense path, the OTP bank or the `SEP_FUSE_SENSE_STATUS` value: the preload replaces the sense, and no specification states the status value after a preload. The sense path and the sensed shadow are graded by <<sep_efuse_image_test>>.
 
 '''''

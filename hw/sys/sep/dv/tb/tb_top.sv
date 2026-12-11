@@ -1556,10 +1556,14 @@ module sep_uvm_top
     // applies WSTRB). A beat counts as fill when a byte lane whose WSTRB bit is
     // 0 carries non-zero data. Slot order as in the signal list. Explicit
     // per-index assigns avoid a genvar-indexed XMR. Observation-only: reads
-    // the regblock ports and drives no DUT signal.
+    // the regblock ports and drives no DUT signal. The same ports also give,
+    // per slot, the clocks in which ARREADY or WREADY is low: the regblock
+    // holds an accepted AR, or W, that it has not yet issued.
     localparam int unsigned FabricSlots = $bits(fabric_slot_w_fill_seen_o);
     logic [FabricSlots-1:0] fabric_slot_w_hs;
     logic [FabricSlots-1:0] fabric_slot_w_fill;
+    logic [FabricSlots-1:0] fabric_slot_ar_stall;
+    logic [FabricSlots-1:0] fabric_slot_w_stall;
 
     function automatic logic fabric_w_inactive_data(input logic [63:0] data,
                                                     input logic [7:0] strb);
@@ -1576,7 +1580,11 @@ module sep_uvm_top
         (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wready === 1'b1); \
     assign fabric_slot_w_fill[k] = fabric_slot_w_hs[k] && fabric_w_inactive_data( \
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wdata, \
-        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wstrb)
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wstrb); \
+    assign fabric_slot_ar_stall[k] = \
+        (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_arready === 1'b0); \
+    assign fabric_slot_w_stall[k] = \
+        (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wready === 1'b0)
     `FABRIC_SLOT_W(0, gen_local_master_alias_remap_reg[0].u_local_masters_alias_remap_reg);
     `FABRIC_SLOT_W(1, gen_local_master_alias_remap_reg[1].u_local_masters_alias_remap_reg);
     `FABRIC_SLOT_W(2, gen_local_master_alias_remap_reg[2].u_local_masters_alias_remap_reg);
@@ -1680,6 +1688,8 @@ module sep_uvm_top
             fabric_slot_w_beats_o      <= '0;
             fabric_slot_w_fill_beats_o <= '0;
             fabric_slot_w_fill_seen_o  <= '0;
+            fabric_slot_ar_stall_seen_o <= '0;
+            fabric_slot_w_stall_seen_o  <= '0;
         end else begin
             if (|fabric_slot_w_hs && !(&fabric_slot_w_beats_o)) begin
                 fabric_slot_w_beats_o <= fabric_slot_w_beats_o + 1'b1;
@@ -1688,6 +1698,8 @@ module sep_uvm_top
                 fabric_slot_w_fill_beats_o <= fabric_slot_w_fill_beats_o + 1'b1;
             end
             fabric_slot_w_fill_seen_o <= fabric_slot_w_fill_seen_o | fabric_slot_w_fill;
+            fabric_slot_ar_stall_seen_o <= fabric_slot_ar_stall_seen_o | fabric_slot_ar_stall;
+            fabric_slot_w_stall_seen_o  <= fabric_slot_w_stall_seen_o | fabric_slot_w_stall;
         end
     end
 

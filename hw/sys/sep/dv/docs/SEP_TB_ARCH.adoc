@@ -845,6 +845,17 @@ Observation probe groups:
 * Adams Bridge ML-DSA stored mu, context size and context words
   (`abr_mldsa_mu_probe_o`, `abr_mldsa_ctx_size_probe_o`, `abr_mldsa_ctx_probe_o`).
 * Fabric-slot register-block W-channel counters (`fabric_slot_w_*`).
+* Fabric-slot register-block ready-low flags (`fabric_slot_ar_stall_seen_o`,
+  `fabric_slot_w_stall_seen_o`): one sticky bit per slot register block in
+  `sep_system_csr`, set in any clock where its `s_axil_arready` or
+  `s_axil_wready` is 0, cleared by reset. Read-only copy of DUT nets; no
+  force. The register block drops ARREADY or WREADY while it holds an
+  accepted AR or W that it has not yet issued, for example one that lost its
+  read/write arbitration to a request that arrived on the same clock edge.
+  No frontdoor alternative: the arbitration is internal to the register
+  block, and the `s_axi` pins cannot show which edge each request reached it
+  on. Owner:
+  `sep_fabric_slot_csr_strobe_rand_test` (CTRL-SLOT-COLLIDE).
 * Fabric port taps, each a read-only copy of a DUT net with the AW and AR
   VALID, READY and request fields and, where named, the W beat
   (`env/sep_fabric_tap.py` records the handshakes):
@@ -1983,6 +1994,13 @@ without the plusarg.
 `+skip_fuse_sense` in its `args` and grades no fuse- or LC-derived value. A
 test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
+`sep_efuse_shadow_preload_test` is outside this scope. It also carries
+`+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
+(`hw/ip/efuse/rtl/efuse_shadow_regs.sv:56-57`, `:241-245`) that the path
+guard checks (`hw/sys/sep/dv/tb/tb_top.sv:949`,
+`hw/sys/sep/dv/cocotb/tests/sep_base_test.py:162`). With `+skip_fuse_sense`,
+it loads the shadow registers from the file in place of the fuse sense. The
+leaf grades the preloaded image, not the sense path.
 |===
 
 [[sep-standin-test-en-inventory]]

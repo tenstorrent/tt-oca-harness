@@ -113,13 +113,15 @@ address OKAY, which shows the refusal is the burst rule and not a dead address.
 
 Crypto interconnect on m_axi. After the burst checks, with the bench TRNG
 responder still off, the CPU-LSU master opens one inbound-filter allow entry
-over the crypto region and the SMN-inbound master (``m_axi``) issues the
+over the crypto region and a second over the watchdog timer window, and the
+SMN-inbound master (``m_axi``) issues the
 accesses only it may issue: outstanding accesses with RREADY or BREADY held
 (AMBA IHI 0022 A3.2.1), narrow transfers (A3.4.1) and a write whose W leads its
 AW (A3.3). Seeded from a salted stream.
 
-CTRL-CI-HELD (stimulus reach): in the CSRNG and EDN miss pages (from the end of
-the Past Extent note span to the window end) and in the TRNG window, 48
+CTRL-CI-HELD (stimulus reach): in the CSRNG, EDN and watchdog timer miss pages
+(from the end of the Past Extent note span to the window end) and in the TRNG
+window, 48
 writes and then 48 reads on rotating IDs are issued together while BREADY
 or RREADY is held low; each write holds its W a drawn number of clocks behind
 its AW. At least four
@@ -131,8 +133,9 @@ that differs under the read-write mask from the snapshot and from the write
 before it; the snapshot value goes back after the reads.
 
 CHK-CI-HELD: every held access completes after the release. A miss access
-answers the code and read word of its memory-map cell (Past Extent of the CSRNG
-or EDN row, ``sep_memory_map.rdl``: SLVERR, ``0xBADCAB1E``); a TRNG access the
+answers the code and read word of its memory-map cell (Past Extent of the CSRNG,
+EDN or watchdog timer row, ``sep_memory_map.rdl``: SLVERR, ``0xBADCAB1E``); a
+TRNG access the
 DECERR and ``0xBADCAB1E`` of the TRNG note; an ``INTR_ENABLE`` access OKAY, and
 its read the value of the last held write. No other live register of the window
 moves, and ``INTR_ENABLE`` holds that last value.
@@ -939,6 +942,18 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self.logger.info(
             "inbound filter entry 0 allows the crypto region 0x%08x..0x%08x r+w", lo, hi
         )
+        wdt = cfg.windows["wdt_timer"]
+        await filt.program_rule(
+            SepInboundFilterCfg(entry=1, allow_addr=wdt.base),
+            read_allowed=True,
+            write_allowed=True,
+            end_addr=wdt.dead_hi - 1,
+        )
+        self.logger.info(
+            "inbound filter entry 1 allows the watchdog timer window 0x%08x..0x%08x r+w",
+            wdt.base,
+            wdt.dead_hi - 1,
+        )
         bus = SepCryptoIcBus(self).start()
         try:
             await self._ci_held(bus, cfg, dead, snaps, rng)
@@ -952,6 +967,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 await bus.stop()
             finally:
                 await filt.disable_entry(0)
+                await filt.disable_entry(1)
 
     def _ci_window_expect(self, win, addr: int, op: str, size: int) -> tuple[int, int | None]:
         """Code and read data the memory map states for a dead-span access."""
@@ -974,7 +990,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     ) -> None:
         """CTRL-CI-HELD / CHK-CI-HELD: outstanding accesses with B or R held."""
         ie_rng = SepSeededRng(cfg.seed ^ _CI_IE_SALT)
-        for name in ("csrng", "edn", "trng"):
+        for name in ("csrng", "edn", "trng", "wdt_timer"):
             win = cfg.windows[name]
             words = rng.sample(range(miss_lo(win), win.dead_hi, 4), CI_HELD_REQUESTS)
             ie = None

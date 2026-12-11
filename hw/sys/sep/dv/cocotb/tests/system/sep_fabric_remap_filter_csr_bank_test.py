@@ -13,10 +13,29 @@ The alias-remap REGION_ATTRS valid[63] is plain R/W (clearable), not woset; only
 the filter locked bit is woset (CHK-VALID-RW vs CHK-WOSET). Last, every entry of
 both filter banks is locked (CHK-LOCK-ALL) and a cold reset that asserts
 sep_reset_n returns each FILTER_CONFIG to its RDL reset value and accepts writes
-again (CHK-LOCK-RESET). Before the lock, one single-beat LSU read reaches each of
+again (CHK-LOCK-RESET). Before the woset leg, every register block of the four
+banks takes a write and a read issued together, after a lone write (pair a) and
+after a lone read (pair b), with AR held 0, 1, 2 and 3 cycles after AW and W,
+then two writes issued back to back (CHK-CSR-CONC-RW): every response is OKAY,
+a concurrent read of a register no access in flight writes returns its last
+write, and each written register reads back its last write. Alias-remap and
+filter blocks run on the LSU master with the two accesses on different 8-byte
+words; each AP and STEE region is one 8-byte word and runs on the SMN-inbound
+master through an inbound filter window, where the same-word concurrent read
+is logged (OBS-CSR-CONC-RD). CTRL-CSR-CONC-OVERLAP proves at the master port
+that each pair was outstanding together. Before the lock, one single-beat LSU
+read reaches each of
 an AP region, a STEE region and the SMU aperture, and one single-beat write and
 read reach the SMC aperture (CHK-OUT-ONEBEAT, CHK-SMC-ONEBEAT). This entry does
 not prove remap translation or outbound-filter drop.
+
+First, while every remap region is at its RDL reset (valid 0), each REGION_ATTRS
+lo word of the 16 alias, 16 AP and 16 STEE regions takes a drawn value, a 1-byte
+read at byte offset 1 returns byte 1 of that value, the 32-bit readback returns
+the value, and the word is written back to its pre-write value (CHK-REMAP-BYTE).
+After the field sweep, inbound filter entry 0 FILTER_CONFIG src_id bit 1 is
+written to 1 and then to 0, the other RW fields kept, and each readback returns
+the written RW fields (CHK-INFILT-SRCID).
 
 Distinct from sep_address_map_test (which only reads alias/AP remap words for
 decode reachability -- no field R/W, no 64-bit upper word, no woset, no filter
@@ -40,6 +59,13 @@ from env.sep_filter_model import ADDR_MASK
 from sep_base_test import sep_base_test
 from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0, SEP_CPU_CTRL, RegBlock
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_csr_conc_rw_seq import (
+    SepCsrConcRw,
+    ext_window,
+    fabric_ext_blocks,
+    fabric_lsu_blocks,
+)
+from seq_lib.sep_ext_sideband_seq import open_ext_window
 from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_ATTRS,
     ALIAS_ATTRS_MASK,
@@ -47,6 +73,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_END,
     ALIAS_END_MASK,
     ALIAS_END_RESET,
+    ALIAS_REGIONS,
     ALIAS_START,
     ALIAS_START_HI_MASK,
     ALIAS_START_MASK,
@@ -56,6 +83,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     DBW_LSB,
     DBW_MASK,
     DBW_RO_VAL,
+    F_SRC_ID_LSB,
     FILTER_CFG_LO_FIELDS,
     FILTER_CONFIG,
     FILTER_END_ADDR,
@@ -68,6 +96,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     OUTFILT_ENTRIES,
     REMAP_ATTRS,
     REMAP_OFFSET_LO_MASK,
+    REMAP_REGIONS,
     REMAP_RW_HI_MASK,
     REMAP_STRIDE,
     RESP_OKAY,
@@ -78,6 +107,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     SepFabricCsrCfg,
 )
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
 from seq_lib.sep_outbound_remap_seq import (
     AP_REGION_BASE,
     IDX_START,
@@ -127,12 +157,15 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         "CHK-OUTFILT-CFG",
         "CHK-RO",
         "CHK-BANK-INDEP",
+        "CHK-CSR-CONC-RW",
         "CHK-VALID-RW",
         "CHK-WOSET",
         "CHK-LOCK-ALL",
         "CHK-LOCK-RESET",
         "CHK-OUT-ONEBEAT",
         "CHK-SMC-ONEBEAT",
+        "CHK-REMAP-BYTE",
+        "CHK-INFILT-SRCID",
     )
 
     async def run_scenario(self) -> None:
@@ -148,12 +181,60 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         )
         self.logger.info("fabric clocks ungated (CLOCK_GATE_CTRL=0x%08x)", gate)
 
+        await self._chk_remap_byte_reads()
         await self._chk_alias_rw_and_nonvac()
         await self._chk_ap_stee_rw()
         await self._chk_filter_cfg_and_ro()
+        await self._chk_infilt_srcid()
         await self._chk_bank_independence()
+        await self._chk_csr_conc_rw()
         await self._chk_woset()
         await self._chk_lock_all_then_reset()
+
+    async def _chk_remap_byte_reads(self) -> None:
+        """CHK-REMAP-BYTE: a 1-byte read at offset 1 of each remap REGION_ATTRS lo word."""
+        c = self.cfg_csr
+        n = 0
+        for bank, base, stride, attrs, regions in (
+            ("alias", ALIAS_BASE, ALIAS_STRIDE, ALIAS_ATTRS, ALIAS_REGIONS),
+            ("AP", AP_BASE, REMAP_STRIDE, REMAP_ATTRS, REMAP_REGIONS),
+            ("STEE", STEE_BASE, REMAP_STRIDE, REMAP_ATTRS, REMAP_REGIONS),
+        ):
+            for i in range(regions):
+                addr = base + i * stride + attrs
+                w = c.byte_words[bank][i]
+                pre = await self.fab.read32(addr)
+                await self.fab._wr(addr, w)
+                open_graded_window(TEST, self.logger)
+                got = await self.fab.read_byte(addr + 1)
+                word = await self.fab.read32(addr)
+                close_graded_window(self.logger)
+                want = (w >> 8) & 0xFF
+                line = f"{bank} r{i} ATTRS_lo=0x{w:08x} byte1=0x{got:02x} word=0x{word:08x}"
+                assert got == want, f"CHK-REMAP-BYTE FAIL: {line} expected byte1 0x{want:02x}"
+                assert word == w, f"CHK-REMAP-BYTE FAIL: {line} expected word 0x{w:08x}"
+                await self.fab._wr(addr, pre)
+                back = await self.fab.read32(addr)
+                assert back == pre, (
+                    f"CHK-REMAP-BYTE FAIL: {bank} r{i} restore read 0x{back:08x} != 0x{pre:08x}"
+                )
+                self.logger.info("CHK-REMAP-BYTE PASS: %s restored=0x%08x", line, back)
+                n += 1
+        assert n == ALIAS_REGIONS + 2 * REMAP_REGIONS, f"CHK-REMAP-BYTE FAIL: {n} regions read"
+
+    async def _chk_infilt_srcid(self) -> None:
+        """CHK-INFILT-SRCID: inbound entry 0 FILTER_CONFIG src_id bit 1 written 1, then 0."""
+        addr = INFILT_BASE + FILTER_CONFIG
+        bit = 1 << (F_SRC_ID_LSB + 1)
+        pre = await self.fab.read32(addr) & FILTER_CFG_LO_FIELDS
+        for step, w in enumerate((pre | bit, pre & ~bit)):
+            await self.fab._wr(addr, w)
+            open_graded_window(TEST, self.logger)
+            rb = await self.fab.read32(addr)
+            close_graded_window(self.logger)
+            line = f"e0 step={step} wrote=0x{w:08x} read=0x{rb:08x}"
+            assert rb & FILTER_RW_MASK == w, f"CHK-INFILT-SRCID FAIL: {line}"
+            self.logger.info("CHK-INFILT-SRCID PASS: %s src_id[1]=%d", line, (rb & bit) != 0)
 
     async def _chk_bank_independence(self) -> None:
         """CHK-BANK-INDEP over every R/W word of every alias and filter entry.
@@ -183,6 +264,35 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             "bank-and-index-derived pattern",
             count,
         )
+
+    async def _chk_csr_conc_rw(self) -> None:
+        """CHK-CSR-CONC-RW on every alias-remap, AP, STEE, outbound and inbound filter block.
+
+        Runs before the woset leg: a locked filter entry answers writes with
+        SLVERR. The AP and STEE blocks are driven from m_axi through inbound
+        filter entry 0, which is disabled again afterwards; their REGION_ATTRS
+        low words then return to the RDL reset, which GUARD-ONEBEAT reads later.
+        """
+        conc = SepCsrConcRw(self, self.random_seed())
+        lsu_blocks = fabric_lsu_blocks()
+        ext_blocks = fabric_ext_blocks()
+        # The plan's block count, written out: 16 alias regions, 32 outbound and
+        # 16 inbound filter entries, 16 AP and 16 STEE regions.
+        assert (len(lsu_blocks), len(ext_blocks)) == (64, 32), (
+            f"CHK-CSR-CONC-RW FAIL: {len(lsu_blocks)} LSU and {len(ext_blocks)} m_axi "
+            f"blocks, not the 64 and 32 the leg plans"
+        )
+        for blk in lsu_blocks:
+            await conc.run_block(blk)
+        lo, hi = ext_window(ext_blocks)
+        await open_ext_window(self, lo, hi, write=True)
+        try:
+            for blk in ext_blocks:
+                await conc.run_block(blk)
+        finally:
+            await SepInboundFilter(self).disable_all()
+        await conc.restore(ext_blocks)
+        conc.summary(len(lsu_blocks) + len(ext_blocks))
 
     async def _rw_word(self, chk: str, label: str, addr: int, pattern: int, mask: int) -> str:
         """Grade one written word: exact readback and a change from the pre-write value.

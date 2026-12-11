@@ -327,7 +327,7 @@ and STEE output-remap banks.
 
 *Objective*: The byte-strobe, access-size, back-pressure and write-once-set rules hold at every slot of the five System-block fabric banks, not at one. Each of the 16 alias-remap regions, 16 AP and 16 STEE output-remap regions, 32 outbound and 16 inbound filter entries is its own register block behind its own AXI-Lite port, so a rule that one slot obeys says nothing about the others.
 
-*Test Coverage*: All 224 registers of the 96 slots: reset, every byte lane written alone and in 16/32/64-bit groups, inactive lanes driven with data, read-only and reserved bits, the filter `START_ADDR`/`END_ADDR` granule write-back, `FILTER_CONFIG.locked` on all 48 filter entries, the unused word after `END_ADDR` of every filter entry, unlocked and locked, a write and a read of every slot outstanding together on `s_axi`, every register after a cold reset with all filter entries locked, and, in the lock-race leaf, on every filter entry a lock write on the SMN-inbound master (`m_axi`) with two writes on the same AXI ID accepted behind it. Functional coverage: `sep_filter_match_cg.cp_locked_range_write` (`start_slverr_kept`, `end_slverr_kept`, `hole_slverr_kept`), all three filled on every seed by one forced refused `START_ADDR`, one `END_ADDR` and one unused-word write per entry. Graded window and pass label: the window of the owner is open for one refused `START_ADDR`, `END_ADDR` or unused-word write at a time, from one `clk_i` edge before the write to the release after its checks, and only while no mismatch is recorded; the lock write, the entry reads and the other writes run with it closed. The cell is held at the read-back and samples only on the rise of `slot_lock_pass`, which the leaf writes after the SLVERR response, the read-back of the written lanes and the whole read of every register of the entry passed; the window closes at the first mismatch, which drops the held cell. Functional coverage: `sep_open_value_leg_cg` bin `slot_csr_prot_drawn` after CTRL-SLOT-PROT passed; the last window opened is this leaf's lock-sweep window.
+*Test Coverage*: All 224 registers of the 96 slots: reset, every byte lane written alone and in 16/32/64-bit groups, inactive lanes driven with data, read-only and reserved bits, the filter `START_ADDR`/`END_ADDR` granule write-back, `FILTER_CONFIG.locked` on all 48 filter entries, the unused word after `END_ADDR` of every filter entry, unlocked and locked, a write and a read of every slot outstanding together on `s_axi`, a write and a read pending together at every slot's register block after a read and after a write, every register after a cold reset with all filter entries locked, and, in the lock-race leaf, on every filter entry a lock write on the SMN-inbound master (`m_axi`) with two writes on the same AXI ID accepted behind it. Functional coverage: `sep_filter_match_cg.cp_locked_range_write` (`start_slverr_kept`, `end_slverr_kept`, `hole_slverr_kept`), all three filled on every seed by one forced refused `START_ADDR`, one `END_ADDR` and one unused-word write per entry. Graded window and pass label: the window of the owner is open for one refused `START_ADDR`, `END_ADDR` or unused-word write at a time, from one `clk_i` edge before the write to the release after its checks, and only while no mismatch is recorded; the lock write, the entry reads and the other writes run with it closed. The cell is held at the read-back and samples only on the rise of `slot_lock_pass`, which the leaf writes after the SLVERR response, the read-back of the written lanes and the whole read of every register of the entry passed; the window closes at the first mismatch, which drops the held cell. Functional coverage: `sep_open_value_leg_cg` bin `slot_csr_prot_drawn` after CTRL-SLOT-PROT passed; the last window opened is this leaf's lock-sweep window.
 
 *Test Procedure*:
 
@@ -336,6 +336,7 @@ and STEE output-remap banks.
 . Per register, in seeded order: one 64-bit write, one write per byte lane, two 16- or 32-bit writes, each with seeded data on the active lanes and seeded fill on the inactive ones, and after each write a read of seeded size that contains every lane the write strobed; then a 64-bit read.
 . Before the writes of each `FILTER_CONFIG` in the previous step: a 64-bit write that sets every writable bit, then a write of 0 to byte lane 2 alone with 1 on every inactive lane, each followed by a 64-bit read.
 . Per slot, twice: start a 32-bit write of one register's low word and a 32-bit read of its high word together on `s_axi`, once with BREADY and RREADY held and once with W presented ahead of AW and RREADY held; sample the `s_axi` pins during the pair; then read the register.
+. Per slot in seeded order, twice: once after a primer 64-bit read and once after a primer 64-bit write of the model value, start a 32-bit write of one drawn register's low word and a 32-bit read of its high word on `s_axi`, the read issued 0, +1, -1, ... up to +/-12 clocks after the write (negative: the write later), then read the register. Step to the next offset until the slot's register block has held ARREADY low (after the primer read) or WREADY low (after the primer write), as the TB flags `fabric_slot_ar_stall_seen_o` and `fabric_slot_w_stall_seen_o` show (`tb/tb_top.sv`). Registers, data and fill come from a salted `SepSeededRng` stream, so the seeded stream does not move.
 . Per filter entry, in seeded order: lock it with a write that strobes `FILTER_CONFIG.locked`; then four seeded writes to its registers, then one write to `START_ADDR` and one to `END_ADDR` (drawn on a salted `SepSeededRng` stream, so the seeded stream does not move), each chosen so that the entry would change if the write were taken, and a write of 0 to the lock bit; read every register of the entry. Each refused `START_ADDR` or `END_ADDR` write is preceded by a 64-bit read of the register (graded against the model) and followed by a read of exactly its written lanes and a whole read of every register of the entry (`FILTER_CONFIG`, `START_ADDR`, `END_ADDR`).
 . In the previous step, per filter entry, once before the lock write and once after the last read of the entry: read a drawn 32-bit half of the unused word after `END_ADDR`, write it with drawn non-zero data, read it again and read every register of the entry whole. For a locked entry the owner window covers the write and the reads after it, after the read before the write matched.
 . Read every register of every slot.
@@ -355,6 +356,10 @@ and STEE output-remap banks.
 |Every write answers OKAY and changes exactly the writable field bits in its strobed byte lanes (AMBA AXI write-strobe rule); read-only and reserved bits keep their RDL value. The master drives seeded data on every inactive lane, and always a 1 on `FILTER_CONFIG.locked` and alias `REGION_ATTRS.valid` when their lane is inactive, so a block that ignored WSTRB would take the fill, lock the entry or arm the remap, and read back changed. A filter `START_ADDR`/`END_ADDR` pair that lands in one granule (4 KB with `allow_burst`, 2^`data_bus_width` bytes without) reads back widened to it, as `filter_ctrl.rdl` describes. The write count is asserted against the plan (11 per register, and 2 held-lane writes per `FILTER_CONFIG`). In the held-lane write, every writable bit of the register is 1 and the W beat carries 1 on every inactive lane, so a block that took an inactive lane or cleared a held bit reads back changed. The W beats that carry data on an inactive lane are counted on the TB `s_axi` pins and at the AXI-Lite W port of each slot's register block (`fabric_slot_w_*` probes in `tb/tb_top.sv`, observation-only): the count must be non-zero, the slot-port count of beats and of fill beats must equal the `s_axi` counts, and every one of the 96 slot blocks must see fill, so the deny leg is exercised at the block that applies WSTRB. The log names how many writes moved the register and how many carried fill that differed from it.
 |CHK-SLOT-PIPE
 |On the `s_axi` pins, each pair has at least one cycle in which both the write (AW accepted) and the read (AR accepted) are unanswered; in the held pair, B and R each wait with VALID high and READY low (the hold lasts 40 to 71 cycles from the request); in the W-first pair, WVALID rises before AWVALID. Both answer OKAY, the read returns the half of the register the write does not strobe (its value does not depend on the order the DUT serves them in), and the write lands. Asserted for 2 pairs per slot. Overlap at the slot's own AXI-Lite port is not claimed: the AXI-Lite demux in front of each slot holds one transaction per direction and forwards W only after its AW, so the slot block does not see the two in flight together or W ahead of AW.
+|CHK-SLOT-COLLIDE
+|Every primer and every collision pair answers OKAY; the read returns the model value of the half of the register the write does not strobe; and the register then reads its model value whole, so the write landed on its strobed lanes whatever order the register block issued the two in (`filter_ctrl.rdl`, `alias_remap.rdl`, `output_remap.rdl` through the generated register header; AMBA AXI write-strobe rule). Evidence: `CHK-SLOT-COLLIDE PASS: <n> write/read pairs over 96 slots answered OKAY, each read returned the model value of the unstrobed half, and <m> reads matched the RDL model`; failure: `CHK-SLOT-COLLIDE FAIL: <k> mismatch(es); first: ...`.
+|CTRL-SLOT-COLLIDE
+|Reach line of the collision sweep: both ready-low flag vectors read 0 before the sweep, and every one of the 96 slots set its ARREADY-low flag after a primer read and its WREADY-low flag after a primer write within the offsets tried, else the leaf fails. A slot register block drops ARREADY or WREADY only while it holds an accepted request it has not issued, here one that lost the read/write arbitration to a request that reached it on the same clock edge. Evidence: `CTRL-SLOT-COLLIDE LOG: slots=96 pairs=<n> flags_before={...}; every slot register block held ARREADY low after a primer read and WREADY low after a primer write; ...`; failure: `CTRL-SLOT-COLLIDE FAIL: ... missed=<k>: <slot>:<ar\|w> ...`.
 |CHK-SLOT-LOCK
 |After a write that strobes `FILTER_CONFIG.locked` with a 1, every write to that entry's `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` leaves the entry unchanged, and a write of 0 does not clear the lock (`filter_ctrl.rdl` `locked`, `onwrite = woset`). Each refused write is checked on the model to be one that would change the entry if it were taken. Every refused write, the write of 0 included, must complete SLVERR (`filter_ctrl.rdl` `locked`; `hw/ip/axi_filter/doc/index.adoc`, "Locking a Filter Entry"); the response-code tally is logged. For every refused `START_ADDR` or `END_ADDR` write, the 64-bit read before it and the read of its written lanes after it equal the model, and so does the whole read of every register of the entry after it (`hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84`, "every subsequent write ... terminates with SLVERR and leaves the register unchanged; reads still return the locked configuration"; `hw/ip/axi_filter/doc/index.adoc:155-162`). Positive probe: the SLVERR response of the same write, which is chosen on the model to move the entry. Live minimum (asserted): every entry has one passing refused `START_ADDR` and one `END_ADDR` write. All 48 filter entries are asserted locked.
 |CHK-SLOT-HOLE
@@ -629,8 +634,8 @@ and STEE output-remap banks.
 . In the TRNG window, read and write the first, middle and last word every seed, plus two seeded offsets, and write the word at the alias offset of the ESRC read-write register `HEALTH_TEST_WINDOW_SIZE` every seed. Use the neighbouring ESRC register set as this window's no-alias snapshot, which an access that drops address bit 12 reaches (CHK-TRNG-UNOWNED). Before the probes, require that write anchor in the probe set, `HEALTH_TEST_WINDOW_SIZE` armed for the change compare and `FIPS_LOCK.LOCK` at 0 in the snapshot (CTRL-TRNG-ALIAS-ARMED).
 . In each crypto-region window (OTBN through ABR in the generated memory map: aes, otbn, abr, csrng, edn, entropy_src, km_mailbox, lifecycle and trng), issue a four-beat INCR read burst and a four-beat INCR write burst. Start the burst two words before the extent where a legal burst can cross it and the first dead word lies in the block's own row, and at the window base otherwise. secure_dma, wdt_timer and spi_controller lie outside the crypto region and get no burst (CHK-DEADSPACE-BURST, CHK-DEADSPACE-BEAT).
 . Cell pass. With the TRNG responder off (CTRL-TRNG-RSP-OFF), read the first dead word of every block window, and write it in the SPI controller and TRNG windows. Run the pass once with the coverage window closed, then once more inside owner window 234; each probe is graded on its own (CHK-DEADSPACE-REFUSE, CHK-TRNG-UNOWNED) and a FAIL closes the window first.
-. Crypto interconnect from the SMN-inbound master (`m_axi`), after the burst checks and with the TRNG responder off (CTRL-TRNG-RSP-OFF). From the LSU, disable every inbound-filter entry and program entry 0 to allow reads and writes from the crypto base to the end of the ABR window; disable it after the leg. The draws come from a salted stream of the run seed, so the earlier draws keep their values. Each sub-leg is a frontdoor access the CPU-LSU splice cannot issue: a held response (IHI 0022 A3.2.1), a narrow transfer (A3.4.1) or a W that leads its AW (A3.3).
-.. Held. In the CSRNG miss page and the EDN miss page (from the end of the span of the Past Extent note to the window end) and in the TRNG window, issue 48 writes and then 48 reads together on rotating IDs, with BREADY (writes) or RREADY (reads) held low for a drawn hold; each W lags its AW by a drawn number of clocks. In CSRNG and EDN, from the sixth request on, every second request is a write or read of `INTR_ENABLE` (a plain read-write register) on ID 0; each such write carries a drawn value that differs under the read-write mask from the snapshot and from the write before it. Release the ready and collect every response (CTRL-CI-HELD, CHK-CI-HELD). Read every live register of the window; then restore the `INTR_ENABLE` snapshot.
+. Crypto interconnect from the SMN-inbound master (`m_axi`), after the burst checks and with the TRNG responder off (CTRL-TRNG-RSP-OFF). From the LSU, disable every inbound-filter entry, program entry 0 to allow reads and writes from the crypto base to the end of the ABR window and entry 1 to allow them over the watchdog timer window; disable both after the leg. The draws come from a salted stream of the run seed, so the earlier draws keep their values. Each sub-leg is a frontdoor access the CPU-LSU splice cannot issue: a held response (IHI 0022 A3.2.1), a narrow transfer (A3.4.1) or a W that leads its AW (A3.3).
+.. Held. In the CSRNG, EDN and watchdog timer miss pages (from the end of the span of the Past Extent note to the window end) and in the TRNG window, issue 48 writes and then 48 reads together on rotating IDs, with BREADY (writes) or RREADY (reads) held low for a drawn hold; each W lags its AW by a drawn number of clocks. In CSRNG and EDN, from the sixth request on, every second request is a write or read of `INTR_ENABLE` (a plain read-write register) on ID 0; each such write carries a drawn value that differs under the read-write mask from the snapshot and from the write before it. Release the ready and collect every response (CTRL-CI-HELD, CHK-CI-HELD). Read every live register of the window; then restore the `INTR_ENABLE` snapshot.
 .. W first. Write the ESRC `HEALTH_TEST_WINDOW_SIZE` with a drawn window size of at least half the snapshot value and below it, with AWVALID delayed a drawn 4 to 16 clocks behind WVALID, read it back from the LSU, and restore the snapshot (CTRL-CI-WFIRST, CHK-CI-WFIRST). The register takes software writes while `FIPS_LOCK.LOCK` is 0, which CTRL-TRNG-ALIAS-ARMED shows.
 .. Narrow dead. Past the extent of AES, ABR, CSRNG, EDN, the entropy source, the KM mailbox and the lifecycle controller (in CSRNG and EDN, in the miss page), and in the TRNG window, issue a byte read and write at byte offsets 1 and 3 and a halfword read and write at byte offset 2 of a word (CHK-CI-NARROW-DEAD, CHK-CI-NARROW-TRNG). Read the window's live registers after each write.
 .. Narrow live. Issue byte and halfword reads of the first watched register of OTBN, AES, CSRNG, EDN, the entropy source, the KM mailbox, the lifecycle controller and ABR, and of the HMAC and KMAC base registers, and one read of the HMAC message FIFO window (OBS-CI-NARROW-LIVE, CHK-CI-COMPLETE).
@@ -671,7 +676,7 @@ and STEE output-remap banks.
 |CTRL-CI-HELD
 |Stimulus control of CHK-CI-HELD, not a DUT check. For each held group on the `m_axi` pins: at least four requests are accepted before the release and at least one is not (the request channel is back-pressured), at least one clock shows the response VALID high with READY low, and no response is taken during the hold. Otherwise the leaf fails (`CTRL-MISSING`).
 |CHK-CI-HELD
-|Every held access completes after the release, on its own ID. A miss-page access answers the cell of its word in the generated memory map (Past Extent of the CSRNG or EDN row, `hw/sys/sep/regs/include/sep_memory_map.rdl`: SLVERR, read word `0xBADCAB1E`). A TRNG access answers DECERR with `0xBADCAB1E` (`hw/sys/sep/doc/memory_map.adoc:85-92`; the TRNG note of `sep_memory_map.rdl`). An `INTR_ENABLE` access answers OKAY, and each read returns the value of the last held write before it (one ID keeps the window accesses in issue order). After the group no other live register of the window has moved and `INTR_ENABLE` holds the last written value. A fabric that drops, duplicates or misroutes a queued response, or lets a miss access reach a register, fails.
+|Every held access completes after the release, on its own ID. A miss-page access answers the cell of its word in the generated memory map (Past Extent of the CSRNG, EDN or watchdog timer row, `hw/sys/sep/regs/include/sep_memory_map.rdl`: SLVERR, read word `0xBADCAB1E`). A TRNG access answers DECERR with `0xBADCAB1E` (`hw/sys/sep/doc/memory_map.adoc:85-92`; the TRNG note of `sep_memory_map.rdl`). An `INTR_ENABLE` access answers OKAY, and each read returns the value of the last held write before it (one ID keeps the window accesses in issue order). After the group no other live register of the window has moved and `INTR_ENABLE` holds the last written value. A fabric that drops, duplicates or misroutes a queued response, or lets a miss access reach a register, fails.
 |CTRL-CI-WFIRST
 |Stimulus control of CHK-CI-WFIRST, not a DUT check. On the `m_axi` pins the first WVALID clock of the write is earlier than its first AWVALID clock. Otherwise the leaf fails.
 |CHK-CI-WFIRST
@@ -1442,6 +1447,10 @@ Phase 4 held-response legs: `s_axi` sends several 32-bit accesses to one apertur
 |Reach control. On the `s_axi` pins: at least one AW and no W handshake while W was held, and at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts.
 |CHK-AES-ERRSLV-PIPE-WR
 |Each held write past the AES register map answers the map's past-extent write code (SLVERR), and AES `CTRL_SHADOWED`, `CTRL_AUX_SHADOWED` and `STATUS` read the same before and after. Source: `hw/sys/sep/regs/include/sep_memory_map.rdl:26-27`; `doc/trm/src/memory_map.adoc:86-87`, `:100-104`.
+|CTRL-AES-ERRSLV-PIPE-64
+|Reach control. CTRL-AES-ERRSLV-PIPE for the 64-bit held writes (`AWSIZE` 3), counted on the `m_axi` pins.
+|CHK-AES-ERRSLV-PIPE-WR64
+|Each held 64-bit write from `m_axi` at an 8-byte aligned address past the AES register map answers SLVERR, and the same three AES registers read the same before and after. Each write covers two past-extent words, each of which the map answers SLVERR, so its one write response is SLVERR. The AES host path converts a 64-bit write to two 32-bit writes (`hw/sys/sep/doc/crypto.adoc`, data-width conversion), so these writes put two write addresses at the AES map ahead of their data. `s_axi` stands for the RV32 CPU load/store unit, which issues no 64-bit store, so these writes come from the SMN inbound port through an inbound filter window over the past-extent range. Same source.
 |CTRL-TRNG-PIPE
 |Reach control. On the `s_axi` pins: at least two reads accepted before the first R handshake with R stalled, and the write counts of CTRL-AES-ERRSLV-PIPE.
 |CHK-TRNG-PIPE-RD
@@ -2877,7 +2886,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Objective*: SI writes and reads with any request attributes reach the DMA `TOTAL_DATA_SIZE` and SPI host `CSID` registers as single 32-bit cells, and INCR and WRAP bursts into the DMA and SPI host pages end with AXI-correct beats and IDs.
 
-*Test Coverage*: Per target, four attribute writes; four attribute reads of `CSID`; per page, a 256-beat INCR write and read and a WRAP write and read in the unbacked rest; one INCR read that starts on a DMA register; the same INCR and WRAP bursts in a register-free span of the scratch page and of the inbound half of AXI-Lite mailbox 7; one single-beat exclusive access (AxLOCK 1) per page and direction.
+*Test Coverage*: Per target, four attribute writes; four attribute reads of `CSID`; per page, a 256-beat INCR write and read and a WRAP write and read in the unbacked rest; one INCR read that starts on a DMA register; the same INCR and WRAP bursts in a register-free span of the scratch page and of the inbound half of AXI-Lite mailbox 7; one single-beat exclusive access (AxLOCK 1) per page and direction; two single-beat AxLOCK 0 writes of mailbox 7 inbound `WIRQT` after the exclusive accesses.
 
 *Closes*: TBD after the final run
 
@@ -2887,10 +2896,11 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 . Preload each target with a seeded non-zero value from the LSU and read it back (CTRL-ROW-ATTR-PRELOAD).
 . Write each target from SI four times with the complement of its current value, with drawn AW and W attributes and then their complement, AxPROT[1] 1; read each write back from the LSU (CHK-ROW-ATTR-WRITE, CTRL-ROW-ATTR). Every SI access goes through `SepInboundAttrs`, which keeps AWLOCK 0 on writes.
 . Read `CSID` from SI four times with drawn AR attributes and their complement (CHK-ROW).
-. Per page, snapshot the stable registers, then issue the INCR and WRAP write bursts and the INCR and WRAP read bursts in the unbacked rest, comparing the registers after each write burst (CHK-ROW-REGPAGE-BURST-PROTO, OBS-ROW-REGPAGE-BURST, OBS-ROW-REGPAGE-KEEP). For the 256-beat INCR read the SI master holds RREADY low for 400 cycles from the issue of the read, so the R beats back up through the input fabric to the page's error port (CTRL-ROW-REGPAGE-RHOLD).
+. Per page, snapshot the stable registers, then issue the INCR and WRAP write bursts and the INCR and WRAP read bursts in the unbacked rest, comparing the registers after each write burst (CHK-ROW-REGPAGE-BURST-PROTO, OBS-ROW-REGPAGE-BURST, OBS-ROW-REGPAGE-KEEP). For the 256-beat INCR read the SI master holds RREADY low for 400 cycles from the issue of the read, so the R beats back up through the input fabric to the page's error port (CTRL-ROW-REGPAGE-RHOLD). For the 256-beat INCR write the SI master delays the first W beat by 200 cycles behind the AW, so the split write addresses reach the page's error port ahead of their data (CTRL-ROW-REGPAGE-WHOLD).
 . Issue one INCR read that starts on a DMA register (CHK-ROW-REGPAGE-BURST-PROTO, OBS-ROW-REGPAGE-BURST).
 . In the scratch page past the cold and warm scratch banks (`sep_scratch_wrap.rdl`) and in the last 1 KiB of the inbound half of AXI-Lite mailbox 7, past its registers (`axil_mailbox_sep_wrap.rdl`, `axil_mailbox.rdl`), snapshot the page registers, then issue a 256-beat INCR write and read with drawn attributes and a WRAP write and read with their complement (CHK-ROW-REGPAGE-BURST-PROTO, OBS-ROW-REGPAGE-BURST, OBS-ROW-REGPAGE-KEEP).
 . On the DMA, SPI host, scratch and mailbox pages, issue one single-beat write and one single-beat read with AxLOCK 1 (CHK-ROW-REGPAGE-BURST-PROTO, OBS-ROW-REGPAGE-BURST). Log the access counts (CTRL-ROW-REGPAGE-RAND).
+. Read `WIRQT` of the inbound half of mailbox 7 from SI with AxLOCK 0. Write a drawn value below MailboxDepth that differs from it, then the value read, each from SI with AxLOCK 0, and read `WIRQT` back from SI after each write (CHK-ROW-MBOX-UNLOCK, CTRL-ROW-MBOX-UNLOCK-ISSUE, OBS-ROW-MBOX-UNLOCK-RESP).
 
 *Checkers*:
 
@@ -2909,12 +2919,21 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |CHK-SI-ID-ECHO
 |Every new SI access returns its AxID, as in the open test.
 |as the open test
+|CHK-ROW-MBOX-UNLOCK
+|Each AxLOCK 0 SI write of mailbox 7 inbound `WIRQT` answers a non-error code, and the SI read after it answers a non-error code with the value written. Evidence: `CHK-ROW-MBOX-UNLOCK PASS: addr=0x<a> wrote=0x<v> bresp=<r> read=0x<v> rresp=<r> depth=<MailboxDepth>`, twice; failure: `CHK-ROW-MBOX-UNLOCK FAIL: ...; want a non-error code and 0x<v>`.
+|`hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:102-110` (`WIRQT` sw = rw; a value below MailboxDepth is stored as written); AMBA IHI 0022 A7.2 (AxLOCK 0 is a normal access)
+|CTRL-ROW-MBOX-UNLOCK-ISSUE
+|Each of the two writes shows an AW handshake on the `m_axi` pins with AxLOCK 0 at the `WIRQT` address; a write without one is a recorded failure. Evidence: `CTRL-ROW-MBOX-UNLOCK-ISSUE LOG: seed=<s> addr=... aw={...'lock': 0...}`.
+|stimulus reach
 |CTRL-ROW-REGPAGE-RHOLD
 |Each held 256-beat INCR read shows at least one cycle with RVALID 1 and RREADY 0 on the `m_axi` pins; a read without one is a recorded failure. Evidence: `CTRL-ROW-REGPAGE-RHOLD LOG: seed=<s> row=<dma|spi_host> dir=R burst=incr ... r_hold=400 r_wait_cycles=<n>`.
 |AMBA IHI 0022 A3.2.1 (RREADY may be held low)
+|CTRL-ROW-REGPAGE-WHOLD
+|Each delayed 256-beat INCR write shows at least one cycle after its AW handshake and before its first W handshake on the `m_axi` pins; a write without one is a recorded failure. Evidence: `CTRL-ROW-REGPAGE-WHOLD LOG: seed=<s> row=<dma\|spi_host> dir=W burst=incr ... w_hold=200 aw_lead_cycles=<n>`.
+|AMBA IHI 0022 A3.3.1 (write data may follow its address)
 |===
 
-*Logged, not graded*: OBS-ROW-REGPAGE-BURST (the per-beat codes and data of every register-page burst and exclusive access) and OBS-ROW-REGPAGE-KEEP (the LSU snapshot of the page before and after each write burst in the unbacked rest). Register regions accept single beats only, and later beats of a burst may be answered with errors or reach other registers (`hw/sys/sep/doc/memory_map.adoc:95-99`), so no source states the per-beat response or the effect of a burst. No SEP document states an exclusive monitor, so the response code of an exclusive access is logged only.
+*Logged, not graded*: OBS-ROW-REGPAGE-BURST (the per-beat codes and data of every register-page burst and exclusive access) and OBS-ROW-REGPAGE-KEEP (the LSU snapshot of the page before and after each write burst in the unbacked rest). Register regions accept single beats only, and later beats of a burst may be answered with errors or reach other registers (`hw/sys/sep/doc/memory_map.adoc:95-99`), so no source states the per-beat response or the effect of a burst. No SEP document states an exclusive monitor, *Logged, not graded*: OBS-ROW-REGPAGE-BURST (the per-beat codes and data of every register-page burst and exclusive access) and OBS-ROW-REGPAGE-KEEP (the LSU snapshot of the page before and after each write burst in the unbacked rest). Register regions accept single beats only, and later beats of a burst may be answered with errors or reach other registers (`hw/sys/sep/doc/memory_map.adoc:95-99`), so no source states the per-beat response or the effect of a burst. No SEP document states an exclusive monitor, so the response code of an exclusive access is logged only. OBS-ROW-MBOX-UNLOCK-RESP logs the codes of the AxLOCK 0 `WIRQT` writes and reads: OKAY and EXOKAY are both non-error codes, and no SEP document states which a register target returns.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
@@ -3122,7 +3141,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 . Hold RREADY and issue the read set in the same form (CTRL-INB-BP-RHOLD, GUARD-INB-BP-LIVE, CHK-INB-BP-READ).
 . Measure one lone LSU read. Hold W and issue inbound writes to the scratch set until AW stalls at the `m_axi` pins, then issue four LSU writes; release. Hold RREADY, issue inbound reads, then four LSU reads; release (CTRL-INB-BP-LSUBLOCK, GUARD-INB-BP-LIVE, CHK-INB-BP-LSU).
 . Read the first inbound-filter entry register from the LSU. Hold RREADY and issue refused reads to it, then hold BREADY and issue refused writes to it; release each. Read the entry register again (CTRL-INB-BP-BLK, CHK-INB-BP-BLOCKED).
-. Per-target holds, from a second salted stream: for each local-crossbar target the System Interface reaches through an allow window (SRAM, Secure DMA registers, SPI controller, crypto region), draw four write-safe registers (four SRAM words; the three write-safe crypto registers), one ID per register, and the same number of accesses per ID, at least 20 in all, so the set exceeds the four IDs of four transactions the inbound path keeps in flight. Hold BREADY and issue the writes, each register's values in order on its ID, merged in a seeded order; release after a response waits on BREADY and the path has queued. Read each register back. Hold RREADY and issue the same number of reads in the same form; release (CTRL-INB-TGT-HOLD, GUARD-INB-BP-LIVE, CHK-INB-TGT-WRITE, CHK-INB-TGT-READ).
+. Per-target holds, from a second salted stream: for each local-crossbar target the System Interface reaches through an allow window (SRAM, Secure DMA registers, watchdog timer, SPI controller, crypto region), draw four write-safe registers (four SRAM words; the watchdog timer's `WKUP_THOLD_HI`, `WKUP_THOLD_LO`, `WDOG_BARK_THOLD` and `WDOG_BITE_THOLD`, sw=rw, in a seeded order; the three write-safe crypto registers), one ID per register, and the same number of accesses per ID, at least 20 in all, so the set exceeds the four IDs of four transactions the inbound path keeps in flight. Hold BREADY and issue the writes, each register's values in order on its ID, merged in a seeded order; release after a response waits on BREADY and the path has queued. Read each register back. Hold RREADY and issue the same number of reads in the same form; release (CTRL-INB-TGT-HOLD, GUARD-INB-BP-LIVE, CHK-INB-TGT-WRITE, CHK-INB-TGT-READ). The watchdog clock runs at 8 core clocks per period for the whole leaf, so the watchdog timer accesses complete inside the hold bounds.
 
 *Checkers*:
 
@@ -3301,11 +3320,11 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *BFM / Model*: ocah_axi_vip (LSU master); handshake watches on the `s_axi` pins; the `s_axi` channel monitor.
 
-*Randomization*: RAND-REP, reseed 1. The seed draws the scratch word, its data and the exclusive data, AxQOS, AxREGION, AxCACHE (bits 3:2 set) and AxUSER[11:4] of the first attribute pass (the second pass inverts each of them), the IDs, and the beat count of the first INCR burst (129 to 256; the second burst inverts AxLEN bits 6:0), the three hold IDs, the SRAM hold words and the hold value of each register (nonzero, inside the field mask). Both passes, both bursts and the whole base walk run on every seed.
+*Randomization*: RAND-REP, reseed 1. The seed draws the scratch word, its data for the attribute pass, the ID of the attribute pass (0 to 3), one ID from 0 to 3 for the ID leg (the second ID of the leg is that ID with bits 1:0 inverted), the SRAM, scratch and extension port data of the ID leg, and one value per ID for each of the Secure DMA, watchdog, HMAC and SPI host registers (nonzero, inside the field mask). The attribute pass, every ID leg target and the whole base walk run on every seed.
 
-*Objective*: A single-beat register access to the reset controller and to a scratch register answers OKAY and stores or returns the value under any AXI attributes, an exclusive read and write pair to those registers answers OKAY and lands the write, nine accesses queued behind a held BREADY or RREADY each complete with their own response, and `SEP_LOCAL_BASE_ADDR` stores each legal value.
+*Objective*: Every access has the shape the VeeR EL2 LSU issues under the boot firmware's region setup: one 4-byte beat, INCR, AxLOCK 0, AxQOS 0, AxPROT 0b001, AxREGION address bits 31:28, AxUSER and WUSER the SEP source ID 0xF, AxCACHE 0, BREADY and RREADY never held. Every target is in region 1, which `fw/startup/crt0.s` marks side-effect, so the LSU issues no 8-byte or cacheable access there. A single-beat register access to the reset controller and to a scratch register answers OKAY and stores or returns the value, a write and a read on each of two LSU IDs (an ID from 0 to 3 and that ID with bits 1:0 inverted; the LSU AXI ID is the index of its 4-entry bus buffer, `vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv`, so it issues IDs 0 to 3 only) each answer OKAY with their own ID and return the stored value at each of eight targets, a write and a read on the same two IDs at the extension port window each answer with their own ID, a 4-byte write of bits 31:0 of `SEP_LOCAL_BASE_ADDR` stores each legal value, with the base at 0xE000_0000 and at 0xF000_0000 the reset controller access repeats with AxREGION 0xE and 0xF (the alias remap rewrites only the address, `hw/ip/axi_window_remap/rtl/axi_window_remap.sv`), and a read 8 bytes past `SW_RESET_N` issued together with a write of `SW_RESET_N` on the two IDs answers as the memory map states while the write lands. The two addresses lie in different 8-byte blocks, because the LSU does not issue an access while one to the same 8-byte block waits for its response (`el2_lsu_bus_buffer.sv`, `bus_addr_match_pending`).
 
-*Test Coverage*: LSU attribute writes and reads of `SW_RESET_N` (with AxPROT[2] set) and of one `scratch_cold` word; an exclusive pair at each; 1-byte INCR bursts of 129 to 256 beats and 16-beat WRAP bursts to unused offsets of both windows; `SEP_LOCAL_BASE_ADDR` set to each bit 27:0 alone over 0xD000_0000, then 0xE000_0000 and 0xF000_0000, with the reset value restored after each; per target (an SRAM word block and one register of the Secure DMA, watchdog, HMAC, SPI host, reset controller, scratch and eFuse shim), nine writes behind a held BREADY and nine reads behind a held RREADY on three IDs.
+*Test Coverage*: LSU writes and reads of `SW_RESET_N` and of one `scratch_cold` word; per target (an SRAM word, one register each of the Secure DMA, watchdog, HMAC and SPI host, `SW_RESET_N`, the scratch word and `EFUSE_SHIM_CTRL.EFUSE_BANK_INIT_TIME`), a write and a read on each of the two IDs; the same at the first extension port word above the eFuse shim window; `SEP_LOCAL_BASE_ADDR` bits 31:0 set to each bit 27:0 alone over 0xD000_0000, then 0xE000_0000 and 0xF000_0000, with the reset value restored after each; `SW_RESET_N` written and read with AxREGION 0xE and 0xF at those two bases; a read at `SW_RESET_N` + 8 and a write of `SW_RESET_N` in flight together.
 
 *Closes*: TBD after the final run
 
@@ -3313,11 +3332,11 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 [arabic]
 . Reset with `+skip_fuse_sense` and bring the DUT up with the CPU held off. Print `SEED seed=<S>` and the drawn values.
-. Per target, two attribute passes: write the value with the attributes of the pass, then read it back with the same attributes (CTRL-CSRATTR-ATTR, CHK-CSRATTR-SINGLE, OBS-CSRATTR-QOS-USER). The reset controller value is the RDL reset value of `SW_RESET_N`.
-. Per target, write the stored value, then an exclusive read and an exclusive write with one ID, then a normal read (CTRL-CSRATTR-LOCK, CHK-CSRATTR-EXCL).
-. Per target window, read and write INCR bursts of the two drawn lengths at offset 0xF00 and a 16-beat WRAP burst at offset 0xF40, with 1-byte beats (CTRL-CSRATTR-BURST, OBS-CSRATTR-BURST). Then read `SW_RESET_N`: it holds its reset value (CHK-CSRATTR-SINGLE).
-. Per hold target, hold BREADY low, issue nine writes of the target value on three drawn IDs (three each), keep the hold until the requests stop (all nine taken, or none for 256 clocks) and 256 clocks more, release, and grade every write (CTRL-CSRATTR-HOLD, CHK-CSRATTR-HOLD). Repeat with RREADY held and nine reads. Write the Secure DMA, watchdog, HMAC and SPI host registers back to their reset value and read them back (CHK-CSRATTR-HOLD).
-. For each base value of the walk, write and read `SEP_LOCAL_BASE_ADDR`, then write and read the reset value 0xD000_0000 (CHK-CSRATTR-BASE).
+. Per target (reset controller, scratch), write the value, then read it back with the same attributes (CTRL-CSRATTR-ATTR, CHK-CSRATTR-SINGLE). The reset controller value is the RDL reset value of `SW_RESET_N`.
+. Per ID leg target, write the value of the first ID and read it back on that ID, then the same on the second ID (CTRL-CSRATTR-ID, CHK-CSRATTR-ID). The SRAM leg uses one word per ID. The reset controller and the eFuse shim use their RDL reset value on both IDs. Write the Secure DMA, watchdog, HMAC and SPI host registers back to their reset value and read them back (CHK-CSRATTR-ID).
+. At the first extension port word above the eFuse shim window, a write and a read on the first ID, then on the second ID (CHK-CSRATTR-ID-ECHO, OBS-CSRATTR-EXT-RESP).
+. Issue together a read of `SW_RESET_N` + 8 on the first ID and a write of the `SW_RESET_N` RDL reset value on the second ID, then read `SW_RESET_N` (CTRL-CSRATTR-INFLIGHT, CHK-CSRATTR-INFLIGHT).
+. For each base value of the walk, write and read bits 31:0 of `SEP_LOCAL_BASE_ADDR`; at 0xE000_0000 and 0xF000_0000, repeat the reset controller attribute pass with AxREGION 0xE or 0xF (CTRL-CSRATTR-ATTR, CHK-CSRATTR-SINGLE); then write and read the reset value 0xD000_0000 (CHK-CSRATTR-BASE).
 . A failing check fails the leaf after the last step, naming each failure.
 
 *Checkers*:
@@ -3326,36 +3345,36 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |===
 |Checker |Contract |Source
 |CHK-CSRATTR-SINGLE
-|Each attribute write answers OKAY, and the read with the same attributes answers OKAY and returns the written value under the field mask. After the bursts, `SW_RESET_N` reads its reset value (line `CHK-CSRATTR-SINGLE PASS: seed=<S> target=reset_ctrl @0x10803000 after_bursts rresp=OKAY rdata=0x<r> expect=0x<v>`). Attribute line: `CHK-CSRATTR-SINGLE PASS: seed=<S> target=<t> @0x<addr> id=<i> bresp=OKAY rresp=OKAY wdata=0x<w> rdata=0x<r> mask=0x<m> expect=OKAY,OKAY,rdata==wdata`.
+|Each attribute write answers OKAY, and the read with the same attributes answers OKAY and returns the written value under the field mask. Line: `CHK-CSRATTR-SINGLE PASS: seed=<S> target=<t> @0x<addr> id=<i> bresp=OKAY rresp=OKAY wdata=0x<w> rdata=0x<r> mask=0x<m> expect=OKAY,OKAY,rdata==wdata`.
 |`hw/sys/sep/doc/memory_map.adoc` (Single-Beat Register Access); `sep_reset_ctrl.rdl` (`SW_RESET_N`, sw=rw); `sep_scratch.rdl` (`SCRATCH`, sw=rw)
-|CHK-CSRATTR-EXCL
-|The exclusive read returns the stored value with OKAY, the exclusive write answers OKAY, and a normal read then returns the value of the exclusive write. An EXOKAY answer fails: no SEP document states exclusive support at a register target. Line: `CHK-CSRATTR-EXCL PASS: seed=<S> target=<t> @0x<addr> id=<i> pre=0x<w> rdata=0x<w> rresp=OKAY wdata=0x<w> bresp=OKAY readback=0x<w> expect=rdata==pre,rresp=OKAY,bresp=OKAY,readback==wdata`.
-|AMBA AXI protocol specification (IHI 0022), A7.2 exclusive accesses
-|CHK-CSRATTR-HOLD
-|Under a held BREADY, each of the nine writes answers OKAY; under a held RREADY, each of the nine reads answers OKAY and returns the written value under the field mask; each SRAM word returns its own value. Each restored register reads its RDL reset value. Line: `CHK-CSRATTR-HOLD PASS: seed=<S> target=<t> ch=<b\|r> ids=(<i>, <i>, <i>) mask=0x<m> [@0x<addr> resp=OKAY[,rdata=0x<r>] expect=0x<v>] ...`; restore line: `CHK-CSRATTR-HOLD PASS: seed=<S> target=<t> @0x<addr> restore bresp=OKAY rresp=OKAY rdata=0x<r> expect=0x<v>`.
-|AMBA AXI protocol specification (IHI 0022), A3.2.1 handshake; `hw/sys/sep/doc/memory_map.adoc` (Single-Beat Register Access); RDL of each register (`SECURE_DMA.SRC_ADDR_LO`, `WDT_TIMER.WDOG_BARK_THOLD`, `HMAC.INTR_ENABLE`, `SPI_CONTROLLER.CSID`, `SW_RESET_N`, `SCRATCH`, `EFUSE_SHIM_CTRL.EFUSE_BANK_INIT_TIME`, all sw=rw)
+|CHK-CSRATTR-ID
+|Per target, the write and the read on each of the two IDs answer OKAY and the read returns the value written on that ID under the field mask. Each restored register reads its RDL reset value. Line: `CHK-CSRATTR-ID PASS: seed=<S> target=<t> ids=(<i0>, <i1>) mask=0x<m> [id=<i> @0x<addr> bresp=OKAY rresp=OKAY rdata=0x<r> expect=0x<v>] ...`; restore line: `CHK-CSRATTR-ID PASS: seed=<S> target=<t> @0x<addr> restore bresp=OKAY rresp=OKAY rdata=0x<r> expect=0x<v>`.
+|AMBA AXI protocol specification (IHI 0022), A5.2 (a response carries the ID of its request); `hw/sys/sep/doc/memory_map.adoc` (Single-Beat Register Access); RDL of each register (`SECURE_DMA.SRC_ADDR_LO`, `WDT_TIMER.WDOG_BARK_THOLD`, `HMAC.INTR_ENABLE`, `SPI_CONTROLLER.CSID`, `SW_RESET_N`, `SCRATCH`, `EFUSE_SHIM_CTRL.EFUSE_BANK_INIT_TIME`, all sw=rw)
+|CHK-CSRATTR-ID-ECHO
+|The B and the R handshakes on `s_axi` of the extension port accesses carry the first ID and then the second ID, once each. Line: `CHK-CSRATTR-ID-ECHO PASS: seed=<S> target=sep_external @0x<addr> ids=(<i0>, <i1>) b_ids=[<i0>, <i1>] r_ids=[<i0>, <i1>] expect=[<i0>, <i1>] each`.
+|AMBA AXI protocol specification (IHI 0022), A5.2 (a response carries the ID of its request)
 |CHK-CSRATTR-BASE
-|Each write of a walk value and of the reset value answers OKAY, and each read returns the value written. Line: `CHK-CSRATTR-BASE PASS: seed=<S> [write=0x<v> bresp=OKAY rresp=OKAY readback=0x<v>] [write=0x00000000d0000000 bresp=OKAY rresp=OKAY readback=0x00000000d0000000]`.
-|`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl` (`SEP_LOCAL_BASE_ADDR`: sw=rw, legal values 0xD000_0000 to 0xFFFF_FFFF)
+|Each 4-byte write of a walk value and of the reset value answers OKAY, and each 4-byte read returns the value written. Line: `CHK-CSRATTR-BASE PASS: seed=<S> [write=0x<v> bresp=OKAY rresp=OKAY readback=0x<v>] [write=0xd0000000 bresp=OKAY rresp=OKAY readback=0xd0000000]`.
+|`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl` (`SEP_LOCAL_BASE_ADDR`: sw=rw, legal values 0xD000_0000 to 0xFFFF_FFFF); `hw/sys/sep/doc/cpu.adoc` (firmware moves the window by writing the register; the remaps use bits 31:0)
+|CHK-CSRATTR-INFLIGHT
+|The read 8 bytes past `SW_RESET_N` answers the response code and read data the memory map states for an access past the last register of the reset controller (SLVERR, read data 0x0), the write of `SW_RESET_N` answers OKAY, and the follow-up read of `SW_RESET_N` answers OKAY with its RDL reset value under the field mask. Line: `CHK-CSRATTR-INFLIGHT PASS: seed=<S> past=0x<addr> id=<i0> rresp=SLVERR rdata=0x00000000 expect=SLVERR,0x00000000 (SEP Reset Control Address Map, Past Extent); SW_RESET_N=0x<addr> id=<i1> bresp=OKAY; readback rresp=OKAY rdata=0x<r> expect=0x<v>`.
+|`hw/sys/sep/regs/include/sep_memory_map.rdl` through `env/sep_decode_resp.py` (`expected_unbacked`; `hw/sys/sep/doc/memory_map.adoc`: a generated register block answers SLVERR past the end of its last register); `sep_reset_ctrl.rdl` (`SW_RESET_N`, sw=rw)
 |CTRL-CSRATTR-ATTR
-|Control, not a counted check. The AW, W and AR handshakes on `s_axi` of each attribute access carry the drawn AxQOS, AxREGION, AxCACHE, AxUSER, WUSER and, at the reset controller, AxPROT; else the leaf fails with `CTRL-MISSING CSRATTR-ATTR: <fields>`.
+|Control, not a counted check. The AW, W and AR handshakes on `s_axi` of each attribute access carry AxLEN 0, INCR, AxLOCK 0, AxQOS 0, AxPROT 0b001, AxREGION address bits 31:28 (0xE or 0xF on the reset controller passes at the alias bases), AxUSER and WUSER 0xF, and AxCACHE 0; else the leaf fails with `CTRL-MISSING CSRATTR-ATTR: <fields>`.
+|reach control; `hw/sys/sep/doc/cpu.adoc` (AxPROT table)
+|CTRL-CSRATTR-ID
+|Control, not a counted check. Per target, the B and the R handshakes on `s_axi` carry the first ID and then the second ID, once each, so ID bits 1:0 are each 0 on one access and 1 on the other; else `CTRL-MISSING CSRATTR-ID: <fields>`.
 |reach control
-|CTRL-CSRATTR-LOCK
-|Control, not a counted check. The AR and AW handshakes of each exclusive pair carry ARLOCK = 1 and AWLOCK = 1; else `CTRL-MISSING CSRATTR-LOCK: <fields>`.
+|CTRL-CSRATTR-INFLIGHT
+|Control, not a counted check. The AW and AR handshakes on `s_axi` of the issued pair both come before its first B or R handshake; else `CTRL-MISSING CSRATTR-INFLIGHT: <fields>`.
 |reach control
-|CTRL-CSRATTR-HOLD
-|Control, not a counted check. During each hold no B (or R) handshake occurs on `s_axi`, VALID waits with READY low for at least 128 clocks, and after the release each of the three IDs has three handshakes; else `CTRL-MISSING CSRATTR-HOLD: <fields>`.
-|reach control
-|CTRL-CSRATTR-BURST
-|Control, not a counted check. Each write burst returns one B beat with its ID; each read burst returns as many R beats as it has, with its ID and RLAST on the last beat only; else `CTRL-MISSING CSRATTR-BURST: <fields>`.
-|reach control; AMBA IHI 0022 (one response per write burst, RLAST)
 |===
 
-*Logged, not graded*: OBS-CSRATTR-BURST (the response codes of each burst: the later beats of a burst to a register region may be answered with errors or reach other registers, `memory_map.adoc`, Single-Beat Register Access, so no code is stated), OBS-CSRATTR-QOS-USER (the drawn attribute values; no SEP document states a use of AxQOS, AxREGION, AxCACHE or AxUSER[11:4] at these targets).
+*Logged, not graded*: OBS-CSRATTR-EXT-RESP (the response codes and read data of the extension port accesses; the SEP External row answers "Adopter-defined", `hw/sys/sep/doc/memory_map.adoc`, External Window Reference Model).
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Scope limit*: The leaf does not claim a use of the attributes at the targets, the response codes of the bursts, the remap at the walked base values (no access goes through the alias window), or the fill of any buffer inside the crossbar during a hold. The watchdog clock runs at 8 core clocks per period in this leaf. Bits 31:30 of the base are 1 in every legal value.
+*Scope limit*: The leaf does not claim a use of the attributes at the targets, the remap at the walked base values (the LSU splice drives the remapped request, so no access goes through the alias remap; the alias passes carry the AxREGION the CPU issues through it), bits 55:32 of the base (never written), or any behavior under a shape the LSU does not issue under the boot firmware's region setup. The watchdog clock runs at 8 core clocks per period in this leaf. Bits 31:30 of the base are 1 in every legal value.
 
 '''''
 
@@ -3400,3 +3419,114 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
 *Scope limit*: The leg does not grade the write data at the outbound responder; it grades the response, the AW address on PR-OUT and, through the later cells, that the local word is unchanged.
+
+[[sep_fabric_remap_filter_csr_bank_test_p4_byte_leg]]
+===== 2.47 `sep_fabric_remap_filter_csr_bank_test`, extension leg: remap byte reads and inbound source-ID clear
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, 1 seed per regression, as the entry of the open test (<<sep_fabric_remap_filter_csr_bank_test>>).
+
+*Source Module*: `sep_fabric_remap_filter_csr_bank_test`
+
+*BFM / Model*: ocah_axi_vip (LSU master); the RDL field masks and reset values of `REGION_ATTRS` and `FILTER_CONFIG` from the register export.
+
+*Randomization*: RANDCFG, reseed 1. `SepFabricCsrCfg` draws one `REGION_ATTRS` lo word per alias, AP and STEE region under the field mask, with byte 1 different from byte 0, after its other draws, so the open test keeps its seed-to-value mapping.
+
+*Objective*: A 1-byte read at byte offset 1 of a remap `REGION_ATTRS` lo word returns byte 1 of the stored word (`hw/ip/axi_alias_remap/regs/alias_remap.rdl` and `hw/ip/output_remap/regs/output_remap.rdl`, `REGION_ATTRS` offset sw=rw; AMBA IHI 0022, narrow transfers). `FILTER_CONFIG.src_id` of inbound entry 0 stores a written 1 and a written 0 in bit 1 (`hw/ip/axi_filter/regs/filter_ctrl.rdl`, `src_id` sw=rw).
+
+*Test Coverage*: All 16 alias, 16 AP and 16 STEE regions, one byte read each, run first, while every region is at its RDL reset (valid 0); src_id bit 1 of inbound entry 0, after the field sweep of the open test. Extends CHK-ALIAS-RW and CHK-AP-STEE-RW, which read one seeded region per bank with 32-bit beats.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. Before the legs of the open test, for each region of the alias, AP and STEE banks: read the `REGION_ATTRS` lo word, write the drawn word, read 1 byte at byte offset 1 (AxSIZE 0, LSU attributes), read the word, write the pre-write value back and read it (CHK-REMAP-BYTE).
+. After the filter field sweep of the open test, write inbound entry 0 `FILTER_CONFIG` lo with its RW fields kept and src_id bit 1 set, read it, write it with src_id bit 1 clear, read it (CHK-INFILT-SRCID).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-REMAP-BYTE
+|Each 1-byte read returns byte 1 of the written word, the 32-bit readback returns the word, and the restore readback returns the pre-write value. Byte 1 differs from byte 0, so a read that drops the byte offset returns the wrong byte. Evidence: `CHK-REMAP-BYTE PASS: <bank> r<i> ATTRS_lo=0x<..> byte1=0x<..> word=0x<..> restored=0x<..>`, 48 lines.
+|`alias_remap.rdl`, `output_remap.rdl` (`REGION_ATTRS`); AMBA IHI 0022, narrow transfers
+|CHK-INFILT-SRCID
+|Each readback returns the written RW fields, src_id bit 1 at 1 and then at 0. Evidence: `CHK-INFILT-SRCID PASS: e0 step=<0\|1> wrote=0x<..> read=0x<..> src_id[1]=<1\|0>`.
+|`filter_ctrl.rdl` (`FILTER_CONFIG.src_id`)
+|===
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Scope limit*: The leg does not grade remap translation; the regions stay invalid while their words change.
+
+'''''
+
+[[sep_fabric_inbound_filter_window_walk_test_p4_leg]]
+===== 2.48 `sep_fabric_inbound_filter_window_walk_test`, extension legs: high addresses and AxPROT at the filter registers
+
+*Phase*: 4
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real PROD fuse sense, 1 seed, as the entry of the open test (<<sep_fabric_inbound_filter_window_walk_test>>).
+
+*Source Module*: `sep_fabric_inbound_filter_window_walk_test`
+
+*BFM / Model*: ocah_axi_vip (SMN inbound master on `m_axi` through one inbound entry; CPU-LSU master on `s_axi` for the filter registers, the staged CSR and the remap CSR reads); `SepFilterEntryWalker` (START/END readback model of the open test).
+
+*Randomization*: RANDCFG, as the open test. The seed draws the high-address entry and the `FILTER_CONFIG` patterns, after every draw of the open legs, so no open draw moves. Every address bit and every entry runs on every seed.
+
+*Objective*: The SMN inbound port forwards only addresses below 0x4000_0000; an address above it that an inbound entry admits receives an error response and reaches no SEP register (`hw/sys/sep/doc/memory_map.adoc:109-113`). The inbound filter registers store `FILTER_CONFIG` the same under any AxPROT (`filter_ctrl.rdl`, sw = rw).
+
+*Test Coverage*: One drawn entry with the window from the granule of `SEP_SW_DEBUG` (X) to the top of the 56-bit range; for each address bit k in [32, 55] one external read and one external write of `(1 << k) | X`; reads of X before and after, and one external write of X. Every entry: one `FILTER_CONFIG` write and read with AxPROT 0b001, then with AxPROT 0b010.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. Read `SEP_GLOBAL_BASE_ADDR` and `SEP_REGION_SIZE` from the LSU; every probe address must lie outside the inbound remap window they define, so it reaches the crossbar unchanged (GUARD-WALK-HIGH-REMAP).
+. Program the drawn entry from the granule of X to `0xFF_FFFF_FFFF_FFFF`, read the bounds back (CHK-WALK-READBACK), enable it, and read X from `m_axi` (CTRL-WALK-HIGH-REACH).
+. For k = 32 to 55, read `(1 << k) | X` and write the complement of the staged value to it from `m_axi`; record the AR and AW handshakes (CHK-WALK-HIGH, CTRL-WALK-HIGH-ISSUE, OBS-WALK-HIGH-RESP).
+. Read X from `m_axi` (CHK-WALK-HIGH-NOALIAS). Write the complement to X from `m_axi` and read it from the LSU (CTRL-WALK-HIGH-WRITE); restage X and restore the entry.
+. For every entry, write a drawn `FILTER_CONFIG` pattern with `entry_enabled` 0 and read it back with AxPROT 0b001, then a second pattern with AxPROT 0b010; record the `s_axi` AW and AR handshakes (CHK-WALK-PROT, CTRL-WALK-PROT-ISSUE).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-WALK-HIGH
+|Each read and write of `(1 << k) \| X`, k = 32 to 55, through the enabled entry answers a code other than OKAY, and no read returns the staged value. The text states "error responses" without a code, so the code itself is logged (OBS-WALK-HIGH-RESP). Evidence: `CHK-WALK-HIGH PASS: 24 reads and 24 writes at (1 << k) \| 0x<X>, k=32..55, answered an error response; no read returned 0x<staged>`; failure: `CHK-WALK-HIGH FAIL k=<k> addr=0x<a> rd resp=<r> ...; want an error response`.
+|`hw/sys/sep/doc/memory_map.adoc:109-113`
+|CHK-WALK-HIGH-NOALIAS
+|After the 24 high writes, whose low 32 bits are X, an `m_axi` read of X answers OKAY with the staged value. Evidence: `CHK-WALK-HIGH-NOALIAS PASS read 0x<X> after 24 high writes ...`.
+|`hw/sys/sep/doc/memory_map.adoc:109-113`
+|CHK-WALK-PROT
+|Each `FILTER_CONFIG` write answers OKAY and the read after it answers OKAY with the RW fields written, under AxPROT 0b001 and under 0b010, on every entry. Evidence: `CHK-WALK-PROT PASS entry=<e> prot=0b<p> wrote=0x<v> ... read=0x<v> ...`, 32 lines.
+|`hw/ip/axi_filter/regs/filter_ctrl.rdl:15-86` (FILTER_CONFIG fields, sw = rw)
+|GUARD-WALK-HIGH-REMAP
+|No probe address lies in [`SEP_GLOBAL_BASE_ADDR`, `SEP_GLOBAL_BASE_ADDR` + `SEP_REGION_SIZE`).
+|`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl` (`SEP_GLOBAL_BASE_ADDR`, `SEP_REGION_SIZE`)
+|CTRL-WALK-HIGH-REACH
+|Before the probes, an `m_axi` read of X through the same entry answers OKAY with the staged value.
+|stimulus reach
+|CTRL-WALK-HIGH-ISSUE
+|Each probe's AR and AW handshake on the `m_axi` pins carries the probe address.
+|stimulus reach
+|CTRL-WALK-HIGH-WRITE
+|An `m_axi` write of X through the same entry answers OKAY and the LSU reads the written value, so a high write that reached X would show in CHK-WALK-HIGH-NOALIAS.
+|stimulus reach
+|CTRL-WALK-PROT-ISSUE
+|Each `s_axi` AW and AR handshake of the leg carries the AxPROT of its pass.
+|stimulus reach
+|===
+
+*Logged, not graded*: OBS-WALK-HIGH-RESP, the read and write response codes of the high-address probes. `memory_map.adoc` states an error response and no code.
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

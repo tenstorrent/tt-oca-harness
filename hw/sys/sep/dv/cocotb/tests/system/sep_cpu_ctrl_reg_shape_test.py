@@ -36,6 +36,12 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   this leaf raises a bus fault. No TT text states what a read of the ``sw=w``
   registers ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` returns, so
   ``OBS-CC-WO-READ`` logs its response and data.
+* ``REFERENCE_COUNTER.rc`` (RW, 63:0): after a write, polling reads it back at
+  or just above the written value ("Write once, then poll this register until
+  the readback reflects the written value"). Two writes run: one with bits 63:32
+  all ones, and one with bit 55 and bits 63:56 zero.
+* A 1-byte read of a warm scratch register at byte offset 1 or 3 returns that
+  byte of the stored word.
 
 Expected values come from the register description (the generated register
 metadata) and from a write model, never from a DUT read.
@@ -64,11 +70,27 @@ Checkers:
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
                   in the high-half-first order also after the high-half
                   write, against the value before it.
+  CHK-CSR-CONC-RW ``SEP_SW_DEBUG`` and ``TIMEOUT_COUNT_DMA`` (different 8-byte
+                  words) after a write to the first and a read of the second
+                  issued together, after a lone write (pair a) and after a
+                  lone read (pair b), with AR held 0, 1, 2 and 3 cycles after
+                  AW and W, then two writes issued back to back: every
+                  response OKAY, the concurrent read returns the last write of
+                  ``TIMEOUT_COUNT_DMA``, and each register reads back its last
+                  write under its RDL R/W mask. Both return to their RDL reset
+                  afterwards. CTRL-CSR-CONC-OVERLAP proves at the master port
+                  that each pair was outstanding together.
   CHK-SCR-RESET   both banks after each reset event, against the write model:
                   a ``wdt_rst_ni`` pulse clears the warm bank and the cold
                   bank retains its data; a cold reset clears both
                   (``cpu.adoc``, Dual Scratch Register Banks). Both banks hold
                   non-reset words before each event.
+  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write: a poll read lands in
+                  [W, W + E + 2], E the ``clk_ref_i`` edges from the write
+                  issue to the read completion, within 400 reads.
+  CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
+                  and 3 against that byte of the written word, and the
+                  64-bit readback after them against the written word.
 Controls (not counted): CTRL-NMI-STORE, CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the
 status registers read their RDL reset before the field-vector leg writes them).
 
@@ -83,12 +105,15 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_edge_timer import SepPinEdgeCounter
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, RegBlock
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
+from seq_lib.sep_csr_conc_rw_seq import SepCsrConcRw, cpu_ctrl_block
 from seq_lib.sep_scratch_reset_seq import SCRATCH_COLD_ADDRS, SCRATCH_N, SCRATCH_WARM_ADDRS
 
 TEST = "sep_cpu_ctrl_reg_shape_test"
@@ -109,6 +134,8 @@ TIMEOUT_MODE = SEP_CPU_CTRL.addr("TIMEOUT_MODE")
 TIMEOUT_INTERRUPT = SEP_CPU_CTRL.addr("TIMEOUT_INTERRUPT")
 TI_FIELD = SEP_CPU_CTRL.field_mask("TIMEOUT_INTERRUPT", "reserved")
 TI_RESET = SEP_CPU_CTRL.reset("TIMEOUT_INTERRUPT") & TI_FIELD
+REFCNT = SEP_CPU_CTRL.addr("REFERENCE_COUNTER")
+REFCNT_FIELD = SEP_CPU_CTRL.field_mask("REFERENCE_COUNTER", "rc")
 SENSE_REGS = {
     "SEP_FUSE_SENSE_STATUS": (
         SEP_CPU_CTRL.addr("SEP_FUSE_SENSE_STATUS"),
@@ -163,6 +190,9 @@ LOW_LANES = ("64", "lo")
 RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
 STATUS_GAP = 64  # idle gap between the two baseline status reads
+REFCNT_ALLOW = 2  # clk_ref_i edges above W + E a poll read may show
+REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
+BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
 
 
 def _lane_value(value: int, lane: str) -> int:
@@ -298,6 +328,23 @@ class _Cfg:
         assert all(s == {"64", "2x32"} for s in shapes_seen.values()), shapes_seen
         assert len(bank_events) >= 4
 
+        # REFERENCE_COUNTER: bits 63:32 all ones, bits 31:0 below 2^31 so the
+        # count does not carry out of bit 63 during the poll; then bits 63:55
+        # zero and bits 47:32 not all ones.
+        self.refcnt = [(M32 << 32) | rng.getrandbits(31)]
+        w = rng.getrandbits(55)
+        if (w >> 32) & 0xFFFF == 0xFFFF:
+            w ^= 1 << 32
+        self.refcnt.append(w)
+        # Scratch byte reads: a warm register and a data word whose four bytes
+        # differ pairwise, so a byte from the wrong offset never matches.
+        self.byte_reg = rng.randrange(SCRATCH_N)
+        while True:
+            lo = rng.getrandbits(32)
+            if len({(lo >> (8 * k)) & 0xFF for k in range(4)}) == 4:
+                break
+        self.byte_word = (rng.getrandbits(32) << 32) | lo
+
     @staticmethod
     def _draw_events(rng: SepSeededRng) -> list[str]:
         """4 to 10 events: at least one WDT_PULSE and one COLD, each after a
@@ -340,6 +387,9 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         "CHK-SCR-SHAPE",
         "CHK-SCR-RESET",
         "CHK-CC-FIELDS",
+        "CHK-REFCNT-HIGH",
+        "CHK-SCR-BYTE",
+        "CHK-CSR-CONC-RW",
     )
 
     # -- access primitives --------------------------------------------------
@@ -609,6 +659,14 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                 "OBS-CC-WO-READ reg=%s resp=%d rdata=0x%016x", name, seq.resp_code, seq.rdata & M64
             )
 
+    async def _csr_conc_rw(self) -> None:
+        """CHK-CSR-CONC-RW on sep_cpu_ctrl_reg, with the graded window closed."""
+        conc = SepCsrConcRw(self, self.tcfg.seed)
+        blk = cpu_ctrl_block()
+        await conc.run_block(blk)
+        await conc.restore([blk])
+        conc.summary(1)
+
     # -- scratch leg ----------------------------------------------------------
 
     def _all_regs(self) -> list[tuple[str, int, int]]:
@@ -776,6 +834,55 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             else:
                 await self._reset_event(step)
 
+    # -- reference counter and scratch byte reads ------------------------------
+
+    async def _refcnt(self) -> None:
+        cfg = self.tcfg
+        pins = SepPinEdgeCounter(("clk_ref_i",)).start()
+        open_graded_window(TEST, self.logger)
+        for i, w in enumerate(cfg.refcnt):
+            mark = pins.mark()
+            await self._write(REFCNT, w, "64", tolerant=False)
+            v = 0
+            for polls in range(1, REFCNT_POLL + 1):
+                v = await self._read64(REFCNT) & REFCNT_FIELD
+                e = pins.since(mark, "clk_ref_i")
+                if w <= v <= w + e + REFCNT_ALLOW:
+                    break
+            else:
+                raise AssertionError(
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} no readback in "
+                    f"[W, W + edges + {REFCNT_ALLOW}] within {REFCNT_POLL} reads "
+                    f"(last 0x{v:016x})"
+                )
+            self.logger.info(
+                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x readback=0x%016x edges=%d polls=%d",
+                i,
+                w,
+                v,
+                e,
+                polls,
+            )
+        close_graded_window(self.logger)
+        await pins.stop()
+
+    async def _scratch_bytes(self) -> None:
+        cfg = self.tcfg
+        addr = SCRATCH_WARM_ADDRS[cfg.byte_reg]
+        exp = cfg.byte_word & SCR_FIELD
+        await self._write(addr, cfg.byte_word, "64", tolerant=False)
+        open_graded_window(TEST, self.logger)
+        for k in BYTE_OFFSETS:
+            got = await SepAxiRegDriver(self).read_byte(addr + k)
+            want = (exp >> (8 * k)) & 0xFF
+            line = f"warm[{cfg.byte_reg}] offset={k} word=0x{exp:08x} byte=0x{got:02x}"
+            assert got == want, f"CHK-SCR-BYTE FAIL: {line} expected 0x{want:02x}"
+            self.logger.info("CHK-SCR-BYTE PASS: %s", line)
+        got = await self._read64(addr) & SCR_FIELD
+        assert got == exp, f"CHK-SCR-BYTE FAIL: 64-bit readback 0x{got:08x} expected 0x{exp:08x}"
+        self.logger.info("CHK-SCR-BYTE PASS: warm[%d] 64-bit readback=0x%08x", cfg.byte_reg, got)
+        close_graded_window(self.logger)
+
     # -- leaf -----------------------------------------------------------------
 
     async def run_scenario(self) -> None:
@@ -812,6 +919,12 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             cfg.lock0_lane,
         )
         self.logger.info("INFO-DRAW events=%s", ",".join(cfg.events))
+        self.logger.info(
+            "INFO-DRAW refcnt=%s byte_reg=%d byte_word=0x%016x",
+            " ".join(f"0x{w:016x}" for w in cfg.refcnt),
+            cfg.byte_reg,
+            cfg.byte_word,
+        )
         for step, ev in enumerate(cfg.events):
             if ev.startswith("WRITE_BANK"):
                 self.logger.info(
@@ -824,10 +937,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                     " ".join(f"0x{h:08x}_{lo:08x}" for lo, h in cfg.values[step]),
                 )
         self.logger.info(
-            "INFO-CC-SHAPE env: reset_bound=%d clk_i pulse=%d status_gap=%d",
+            "INFO-CC-SHAPE env: reset_bound=%d clk_i pulse=%d status_gap=%d "
+            "refcnt_allow=%d refcnt_poll=%d",
             RESET_BOUND,
             PULSE_CYCLES,
             STATUS_GAP,
+            REFCNT_ALLOW,
+            REFCNT_POLL,
         )
 
         await self.bring_up_no_cpu()
@@ -836,10 +952,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
         await self._version_id()
         await self._field_vectors()
+        await self._csr_conc_rw()
         await self._nmi()
         await self._timeout_and_status()
         await self._scratch()
         close_graded_window(self.logger)
+        await self._refcnt()
+        await self._scratch_bytes()
 
         n_scr = sum(1 for e in cfg.events if e.startswith("WRITE_BANK")) * SCRATCH_N
         assert self.scr_shape_lines == n_scr, (

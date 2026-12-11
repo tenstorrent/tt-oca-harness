@@ -309,6 +309,57 @@ Probes: ``spi_lsio_trigger_probe_o``, ``dma_busy_probe_o``, ``spi_tx_qd_probe_o`
 (logged), ``dma_axi_req_probe_o`` (handshake, interrupt-clear and complement runs), ``dbg_sep_reset_n_o``, ``sep_internal_interrupts_probe_o`` bit 9, the
 SPI pad ports and lane taps, and the register frontdoor over ``s_axi``.
 
+Clear-stage abort, bus error and reset (after the clear-range and clear-bus runs):
+
+  CHK-DMA-CLR-BUS0-ABORT  at the end of the clear-bus run (CLEAR_INTR_BUS = 0,
+                  the clear write goes to the tied-off CTN port and gets no
+                  response): a write of CONTROL.ABORT sets STATUS.ABORTED
+                  within ABORT_POLL_BOUND STATUS reads, a write of 1 to
+                  ABORTED clears it, and then a memory-to-memory copy of
+                  CLR_REC_WORDS drawn words, with no reset and handshake off,
+                  reads DONE=1, ERROR=0 and ERROR_CODE 0 and its destination
+                  equals the source words (``secure_dma.rdl:241-244,308-309``
+                  CONTROL.ABORT, STATUS.ABORTED; ``sep-programming.adoc``:
+                  "request `CONTROL.ABORT` and wait for `STATUS.ABORTED`
+                  before reusing its buffers or configuration"). Control:
+                  CTRL-DMA-CLR-BUS0 of the same run.
+  CHK-DMA-CLR-BUSERR clear-error run: the interrupt-clear run with
+                  INTR_SRC_ADDR_0 at the base of the AXI extension aperture,
+                  which leaves SEP on the extension port
+                  (``hw/sys/sep/doc/fabric.adoc:168-171``) that the bench ties
+                  to DECERR (``hw/sys/sep/doc/port_table.adoc:126``). The clear
+                  write shows an AW at that address on the DMA master tap with
+                  a DECERR B response; STATUS.ERROR reads 1 and
+                  ERROR_CODE.BUS_ERROR reads 1 ("The bus transfer returned an
+                  error.", ``secure_dma.rdl`` ERROR_CODE); a write of 1 to
+                  STATUS.ERROR clears it. The AR count on the tap from the
+                  mark before GO to the STATUS read is logged on
+                  OBS-DMA-CLR-BUSERR-AR: no text states whether the source
+                  read follows a failed clear write. Control (else
+                  CTRL-MISSING): the clear registers read back as written
+                  before GO and the trigger probe is high in the window.
+  CHK-DMA-CLR-WALK-RST clear-walk reset run: CLEAR_INTR_SRC selects source 10
+                  only, on the host bus, so the engine passes the ten unset
+                  sources before the clear write. ``rst_ni`` falls on the
+                  clock ``walk_delay`` (2..10, drawn) after the first clock on
+                  which the trigger probe reads 1, which lies before the
+                  clear write of source 10. After the SEP reset release
+                  STATUS, CONTROL, ERROR_CODE, CLEAR_INTR_SRC, CLEAR_INTR_BUS
+                  and HANDSHAKE_INTR_ENABLE read their RDL reset values
+                  (``secure_dma.rdl:205-254,289-375,383-403``),
+                  and a memory-to-memory copy of CLR_REC_WORDS drawn words
+                  reads DONE=1, ERROR=0 and ERROR_CODE 0 and its destination
+                  equals the source words (``hw/sys/sep/doc/
+                  reset_controller.adoc:45-52``: ``sep_reset_no`` asserts
+                  asynchronously and resets the DMA). Control
+                  (``CTRL-DMA-CLR-WALK-RST``, else CTRL-MISSING): the clear
+                  registers read back as written before GO, the trigger
+                  probe rises within the bound, BUSY reads 0 on the clock
+                  before that rise and 1 on the last clock before the
+                  ``rst_ni`` fall (BUSY "may be set as long as hardware
+                  handshake mode is active and triggered", ``secure_dma.rdl``
+                  STATUS.BUSY). The BUSY samples of the window are logged.
+
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense, both simulators,
 ``+sep_spi_four_lane``. Every draw comes from ``SepSeededRng`` and the run seed.
 """
@@ -320,7 +371,7 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_dma_tap import SepDmaTap
 from env.sep_efuse_image import SepEfuseImage
@@ -427,6 +478,30 @@ CLR_VARIANTS = (
     ("outside_range", HS_DST, 0x1, "dma_clr_outside_range"),
     ("bus0", HS_RANGE_BASE, 0x0, "dma_clr_bus0"),
 )
+# Clear-stage abort and bus error: the extension-aperture clear address, the
+# recovery copy size, the STATUS read bound of the ABORTED wait and the DECERR code.
+CLR_ERR_ADDR = sym("SEP_EXTERNAL_XIP_REGION_MEM_BASE_ADDR")
+CLR_REC_WORDS = 16
+ABORT_POLL_BOUND = 400
+AXI_RESP_DECERR = 3
+BUS_ERR_MASK = SECURE_DMA.field_mask("ERROR_CODE", "bus_error")
+ERROR_CODE_MASK = SECURE_DMA.mask32("ERROR_CODE")
+ST_ABORTED = SECURE_DMA.field_mask("STATUS", "aborted")
+# Clear-walk reset run: source 10 alone, so the ten unset sources come first;
+# the clocks from the trigger rise to the rst_ni fall; the run's draw stream;
+# the registers graded against their RDL reset values after the reset.
+WALK_SRC = 1 << (N_CLR - 1)
+WALK_DELAY = (2, 10)
+WALK_SALT = 0x434C_5754
+WALK_RESET_REGS = (
+    "STATUS",
+    "CONTROL",
+    "ERROR_CODE",
+    "CLEAR_INTR_SRC",
+    "CLEAR_INTR_BUS",
+    "HANDSHAKE_INTR_ENABLE",
+)
+ST_ERROR = SECURE_DMA.field_mask("STATUS", "error")
 NM_SRC = SRAM_BASE + 0x8000
 NM_DST = SRAM_BASE + 0x10000
 NM_TOTAL = 4096
@@ -611,6 +686,9 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         "CHK-HS-CLR",
         "CHK-HS-CLR-IDX",
         "CHK-DMA-CLR-BUS0",
+        "CHK-DMA-CLR-BUS0-ABORT",
+        "CHK-DMA-CLR-BUSERR",
+        "CHK-DMA-CLR-WALK-RST",
         "CHK-SPI-SESSION-FRAMES",
         "CHK-SPI-SB-RX",
         "CHK-SPI-WIRE",
@@ -1300,8 +1378,213 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             st.fmt(),
             " chk=CHK-DMA-CLR-BUS0" if variant == "bus0" else "",
         )
+        if variant == "bus0":
+            await self._bus0_abort(rng)
+        else:
+            await dma.wr(DMA_CONTROL, dma.last_control & ~GO_MASK)
+        await self.dtap.stop()
+
+    async def _bus0_abort(self, rng: SepSeededRng) -> None:
+        """CHK-DMA-CLR-BUS0-ABORT: ABORT out of the unanswered clear write, then a clean copy."""
+        dma = self.dma
+        await dma.abort()
+        st = None
+        for _ in range(ABORT_POLL_BOUND):
+            st = await dma.read_status()
+            if st.aborted:
+                break
+        assert st is not None
+        await dma.wr(DMA_STATUS, ST_ABORTED)
+        st_a = await dma.read_status()
+        rec, rec_ok = await self._recovery_copy(rng)
+        line = (
+            f"variant=bus0 aborted={st.aborted} bound={ABORT_POLL_BOUND} "
+            f"aborted_after_w1c={st_a.aborted} {rec}"
+        )
+        if not (st.aborted and not st_a.aborted and rec_ok):
+            self._fail("CHK-DMA-CLR-BUS0-ABORT", line)
+        self._pass("CHK-DMA-CLR-BUS0-ABORT", line)
+
+    async def _recovery_copy(self, rng: SepSeededRng) -> tuple[str, bool]:
+        """A copy of CLR_REC_WORDS drawn words with handshake off: the log fields and the verdict.
+
+        The verdict holds when the copy reads DONE=1, ERROR=0 and ERROR_CODE 0,
+        the destination equals the source words and the word after it holds
+        the sentinel.
+        """
+        dma = self.dma
+        words = unique_words(rng, CLR_REC_WORDS, exclude={self.sentinel})
+        await dma.clean_state()
+        await dma.wr(DMA_CONTROL, 0)
+        await dma.program_range(SRAM_BASE, NM_RANGE_LIMIT)
+        await self.mem.fill(NM_SRC, words)
+        await self.mem.fill(NM_DST, [self.sentinel] * (CLR_REC_WORDS + 1))
+        n = 4 * CLR_REC_WORDS
+        await dma.program_transfer(src=NM_SRC, dst=NM_DST, total=n, chunk=n, width_enc=2)
+        await dma.go(opcode=OP_COPY, hs=0, initial=1)
+        res = await dma.run_to_done(n, busy=self.busy)
+        ecode = await dma.rd(ERROR_CODE)
+        img = await self.mem.read(NM_DST, CLR_REC_WORDS + 1)
+        bad = sum(1 for a, b in zip(img, words) if a != b)
+        fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
+        tail_ok = img[-1] == self.sentinel
+        fields = (
+            f"recovery_done={res.status.done} recovery_error={res.status.error} "
+            f"error_code[{fc_e.fields()}] mem_mismatch={bad} tail_ok={int(tail_ok)}"
+        )
+        ok = bool(res.status.done and not res.status.error and fc_e.ok and bad == 0 and tail_ok)
+        return fields, ok
+
+    async def _clear_err_run(self, rng: SepSeededRng, t_fill: int) -> None:
+        """CHK-DMA-CLR-BUSERR: a clear write that the extension port answers with DECERR."""
+        cfg = self.cfg_
+        dma = self.dma
+        nw = cfg.n * cfg.cw
+        await self._cold_reset("clear_buserr", session=False)
+        clr_val = unique_words(rng, 1, exclude={self.sentinel})[0]
+        await dma.wr(CLEAR_INTR_SRC, 0x1)
+        await dma.wr(CLEAR_INTR_BUS, 0x1)
+        await dma.wr(INTR_SRC_ADDR_0, CLR_ERR_ADDR)
+        await dma.wr(INTR_SRC_WR_VAL_0, clr_val)
+        self.dtap.start()
+        m_tap = self.dtap.mark()
+        m_trig = self.trig.mark()
+        t_go, _ = await self._hs_start(
+            mask=cfg.mask_on,
+            total=cfg.n * cfg.chunk,
+            dst_words=nw,
+            rx_bytes=cfg.n * cfg.chunk + cfg.extra_bytes,
+        )
+        rb = (
+            await dma.rd(CLEAR_INTR_SRC),
+            await dma.rd(CLEAR_INTR_BUS),
+            await dma.rd(INTR_SRC_ADDR_0),
+        )
+        await self._wait_clocks(t_go + 2 * t_fill)
+        trig_high = self.trig.high_clocks_since(m_trig)
+        ev = self.dtap.since(m_tap)
+        st = await dma.read_status()
+        ecode = await dma.rd(ERROR_CODE)
+        await dma.wr(DMA_STATUS, ST_ERROR)
+        st_c = await dma.read_status()
+        close_graded_window(self.logger)
+        idx = [i for i, b in enumerate(ev.aw) if b.addr == CLR_ERR_ADDR]
+        resp = [ev.b[i].resp if i < len(ev.b) else None for i in idx]
+        ctrl = (
+            f"clear_intr_src=0x{rb[0]:x}/0x1 clear_intr_bus=0x{rb[1]:x}/0x1 "
+            f"intr_src_addr_0=0x{rb[2]:08x}/0x{CLR_ERR_ADDR:08x} trigger_high_clk={trig_high}"
+        )
+        if rb != (0x1, 0x1, CLR_ERR_ADDR) or trig_high < 1:
+            self._ctrl_missing("CHK-DMA-CLR-BUSERR", ctrl)
+        line = (
+            f"contract=fabric.adoc:168-171,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
+            f"clear_addr=0x{CLR_ERR_ADDR:08x} clear_aw={len(idx)} "
+            f"clear_b_resp={','.join(str(r) for r in resp) or '-'} "
+            f"expect_resp={AXI_RESP_DECERR} error={st.error} "
+            f"bus_error={int(bool(ecode & BUS_ERR_MASK))} error_code=0x{ecode:x} "
+            f"error_after_w1c={st_c.error} {ctrl}"
+        )
+        if not (
+            idx
+            and all(r == AXI_RESP_DECERR for r in resp)
+            and st.error
+            and ecode & BUS_ERR_MASK
+            and not st_c.error
+        ):
+            self._fail("CHK-DMA-CLR-BUSERR", line)
+        self._pass("CHK-DMA-CLR-BUSERR", line)
+        self.logger.info("OBS-DMA-CLR-BUSERR-AR seed=%d ar_total=%d", cfg.seed, len(ev.ar))
         await dma.wr(DMA_CONTROL, dma.last_control & ~GO_MASK)
         await self.dtap.stop()
+
+    async def _reset_after_trigger(self, delay: int, bound: int) -> dict:
+        """Drive ``rst_ni`` low ``delay`` clocks after the first clock the trigger probe reads 1.
+
+        Samples the trigger and BUSY probes on every clock in the read-only
+        phase. Returns the clocks to the rise (None when the probe did not rise
+        within ``bound`` clocks; then ``rst_ni`` is not driven), BUSY on the
+        clock before the rise and BUSY on each clock from the rise to the last
+        clock before the fall.
+        """
+        dut = cocotb.top
+        clk = dut.clk_i
+        busy_pre = None
+        for k in range(1, bound + 1):
+            await RisingEdge(clk)
+            await ReadOnly()
+            busy = self.rd(dut.dma_busy_probe_o)
+            if self.rd(dut.spi_lsio_trigger_probe_o):
+                break
+            busy_pre = busy
+        else:
+            return {"rise": None, "busy_pre": busy_pre, "busy": []}
+        trace = [busy]
+        for _ in range(delay - 1):
+            await RisingEdge(clk)
+            await ReadOnly()
+            trace.append(self.rd(dut.dma_busy_probe_o))
+        await RisingEdge(clk)
+        dut.rst_ni.value = 0
+        return {"rise": k, "busy_pre": busy_pre, "busy": trace}
+
+    async def _clear_walk_reset(self) -> None:
+        """CHK-DMA-CLR-WALK-RST: rst_ni falls while the engine passes the unset clear sources."""
+        cfg = self.cfg_
+        dma = self.dma
+        rng = SepSeededRng(cfg.seed ^ WALK_SALT)
+        delay = rng.randrange(WALK_DELAY[0], WALK_DELAY[1] + 1)
+        clr_val = unique_words(rng, 1, exclude={self.sentinel})[0]
+        rx_bytes = 4 * cfg.wm
+        await self._cold_reset("clear_walk_reset", session=False)
+        regs = (
+            ("clear_intr_src", CLEAR_INTR_SRC, WALK_SRC),
+            ("clear_intr_bus", CLEAR_INTR_BUS, WALK_SRC),
+            ("intr_src_addr_10", INTR_SRC_ADDR[N_CLR - 1], CLR_ADDR),
+            ("intr_src_wr_val_10", INTR_SRC_WR_VAL[N_CLR - 1], clr_val),
+        )
+        for _, reg, v in regs:
+            await dma.wr(reg, v)
+        rb_bad = []
+        for name, reg, v in regs:
+            got = await dma.rd(reg)
+            if got != v:
+                rb_bad.append(f"{name}=0x{got:x}/0x{v:x}")
+        bound = cfg.seg_clks(rx_bytes)
+        hit = cocotb.start_soon(self._reset_after_trigger(delay, bound))
+        await self._hs_start(
+            mask=cfg.mask_on, total=cfg.n * cfg.chunk, dst_words=cfg.n * cfg.cw, rx_bytes=rx_bytes
+        )
+        w = await hit
+        busy = w["busy"]
+        ctrl = (
+            f"readback_bad={','.join(rb_bad) or '-'} walk_delay={delay} "
+            f"trig_rise_clks={w['rise'] if w['rise'] is not None else '-'} bound={bound} "
+            f"busy_pre_rise={w['busy_pre']} busy_last={busy[-1] if busy else '-'} "
+            f"busy_trace={''.join(map(str, busy)) or '-'}"
+        )
+        if rb_bad or w["rise"] is None or w["busy_pre"] != 0 or not busy or busy[-1] != 1:
+            self._ctrl_missing("CTRL-DMA-CLR-WALK-RST", ctrl)
+        self.logger.info("CTRL-DMA-CLR-WALK-RST PASS seed=%d %s", cfg.seed, ctrl)
+        await self._cold_reset("clear_walk_release", session=False)
+        cmps = []
+        for name in WALK_RESET_REGS:
+            fc = field_compare(
+                await dma.rd(SECURE_DMA.addr(name)),
+                SECURE_DMA.reset32(name),
+                SECURE_DMA.mask32(name),
+            )
+            cmps.append((name, fc))
+        line = (
+            "contract=secure_dma.rdl:205-254,289-403,reset_controller.adoc:45-52 "
+            f"walk_delay={delay} " + " ".join(f"{name.lower()}[{fc.fields()}]" for name, fc in cmps)
+        )
+        if not all(fc.ok for _, fc in cmps):
+            self._fail("CHK-DMA-CLR-WALK-RST", line)
+        rec, rec_ok = await self._recovery_copy(rng)
+        line += f" {rec}"
+        if not rec_ok:
+            self._fail("CHK-DMA-CLR-WALK-RST", line)
+        self._pass("CHK-DMA-CLR-WALK-RST", line)
 
     async def _tx_cell(self, w: int) -> None:
         """CHK-HS-TRIG-TX: the TX term of the trigger, ``TXQD < TX_WATERMARK``."""
@@ -1472,10 +1755,12 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             )
         self.logger.info(
             "INFO-PLAN seed=%d runs=depth,reference,trigger,lanes,normal,handshake,masked,stop,clear,"
-            "clear_comp,masked_alt,tx_term,clear_outside_range,clear_bus0 graded=trigger,lanes,"
+            "clear_comp,masked_alt,tx_term,clear_outside_range,clear_bus0,clear_buserr,"
+            "clear_walk_reset graded=trigger,lanes,"
             "handshake,masked,stop,clear,clear_comp,masked_alt,tx_term checks=CHK-HS-MASKED,"
             "CHK-HS-GO,CHK-HS-STOP,CHK-HS-NOCHUNK,CHK-HS-DATA,CHK-HS-TRIG-EQ,CHK-HS-TRIG-TX,"
-            "CHK-HS-LANE-RX,CHK-HS-CLR,CHK-HS-CLR-IDX,CHK-DMA-CLR-BUS0,"
+            "CHK-HS-LANE-RX,CHK-HS-CLR,CHK-HS-CLR-IDX,CHK-DMA-CLR-BUS0,CHK-DMA-CLR-BUS0-ABORT,"
+            "CHK-DMA-CLR-BUSERR,CHK-DMA-CLR-WALK-RST,"
             "CHK-SPI-SESSION-FRAMES,CHK-SPI-SB-RX,CHK-SPI-WIRE",
             cfg.seed,
         )
@@ -2025,6 +2310,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         clr_rng = SepSeededRng(cfg.seed ^ CLR_SALT)
         for variant, range_base, bus, leg in CLR_VARIANTS:
             await self._clear_obs_run(variant, range_base, bus, leg, clr_rng, t_fill)
+        await self._clear_err_run(clr_rng, t_fill)
+        await self._clear_walk_reset()
         last = self.spi.status_log[-1] if self.spi.status_log else None
         self.order.log_info(
             self.logger, cfg.seed, status_byteorder=None if last is None else last.byteorder
