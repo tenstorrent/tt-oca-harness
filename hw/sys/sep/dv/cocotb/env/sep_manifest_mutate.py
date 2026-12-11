@@ -6,11 +6,11 @@ Mutating the packed bytes here rather than in a build step keeps these testcases
 Python-only: no new firmware profile and no HDL rebuild.
 
 VARIANTS. The packer emits two: oca-classic (magic ``OCAC``) and oca-pqc
-(``OCAP``, a 36864-byte body). Geometry is resolved from the magic via the
-packer's own variant table, so :func:`slot_span` and :func:`slot_is_erased` work
-for both. Field-level mutation is classic-only: ``constants.py`` publishes no
-per-field PQC offsets, and computing them here from the trailer shift would be
-the hardcoding this module exists to avoid. PQC field access raises.
+(``OCAP``, a 36864-byte body). The variant is resolved from the magic via the
+packer's own variant table. Every field before the classic trailer sits at the
+same offset in both; ``manifest_hash`` and ``signature_classic`` move in a PQC
+body, and the PQC signature-class fields exist only there. :func:`field_span`
+resolves those per variant and refuses a PQC-only field on a classic body.
 
 LAYOUT AND THE SIGNED BOUNDARY. An OCA-classic body is 4096 bytes::
 
@@ -18,6 +18,10 @@ LAYOUT AND THE SIGNED BOUNDARY. An OCA-classic body is 4096 bytes::
     [3172 .. 3683]  signature_classic (512 B field; signature_size_classic says
                     how many bytes are valid, 384 for RSA-3072)
     [3684 .. 3747]  manifest_hash (64 B field; SHA-256 in the low 32, rest 0x00)
+
+An OCA-PQC body extends the signed region to 5903 with the PQC signature type,
+key select, public key and key revocation fields, then carries
+signature_classic, manifest_hash, payload_offset and signature_pqc after it.
 
 That boundary decides what a mutation costs, and :func:`verify_layout` checks it
 against the shipped image rather than trusting it:
@@ -86,23 +90,13 @@ def variant_at(buf: bytes, base: int):
     )
 
 
-def require_classic(buf: bytes, slot: str):
-    """Variant descriptor for ``slot``, refusing PQC.
-
-    Field-level mutators call this. PQC bodies have a different field layout and
-    the packer publishes no PQC field offsets, so a mutator that assumed the
-    classic ones would write into the wrong bytes and still look like it worked.
-    """
-    v = variant_at(buf, slot_base(slot))
-    if v.magic != K.OCAC_MAGIC:
-        raise AssertionError(
-            f"{slot} manifest is {v.format_name}; field-level mutation is "
-            f"classic-only because constants.py publishes no per-field PQC "
-            f"offsets. Geometry (slot_span, erase_slot) works for both."
-        )
-    return v
+def slot_variant(buf: bytes, slot: str):
+    """The packer's variant descriptor for the manifest in ``slot``."""
+    return variant_at(buf, slot_base(slot))
 
 
+# OCA-classic positions; the PQC body moves manifest_hash and signature_classic,
+# which field_span() resolves.
 OFF_MANIFEST_HASH = K.OFF_MANIFEST_HASH
 OFF_SIGNATURE = K.OFF_SIGNATURE_CLASSIC
 OFF_SIGNATURE_TYPE = K.OFF_SIGNATURE_TYPE_CLASSIC
@@ -113,6 +107,114 @@ OFF_SIGNATURE_SIZE = K.OFF_SIGNATURE_SIZE_CLASSIC
 # bytes and the rest 0x00.
 DIGEST_LEN = 32
 HASH_FIELD_SIZE = K.HASH_FIELD_SIZE
+
+# (offset, length) of the signature-class fields, per variant. The classical
+# fields before the classic trailer are shared.
+_CLASSIC_CLASS_FIELDS = {
+    "signature_type_classic": (K.OFF_SIGNATURE_TYPE_CLASSIC, 1),
+    "signature_encoding_classic": (K.OFF_SIGNATURE_ENCODING_CLASSIC, 1),
+    "signature_size_classic": (K.OFF_SIGNATURE_SIZE_CLASSIC, 2),
+    "public_key_select_classic": (K.OFF_PUBLIC_KEY_SELECT_CLASSIC, 16),
+    "public_key_classic": (K.OFF_PUBLIC_KEY_CLASSIC, K.PUBLIC_KEY_CLASSIC_SIZE),
+    "public_key_encoding_classic": (K.OFF_PUBLIC_KEY_ENCODING_CLASSIC, 1),
+    "public_key_size_classic": (K.OFF_PUBLIC_KEY_SIZE_CLASSIC, 2),
+    "public_key_classic_revoke": (K.OFF_PUBLIC_KEY_CLASSIC_REVOKE, 16),
+}
+_FIELDS = {
+    K.OCAC_MAGIC: {
+        **_CLASSIC_CLASS_FIELDS,
+        "secure_boot_control": (K.OFF_SECURE_BOOT_CONTROL, 1),
+        "manifest_description": (K.OFF_MANIFEST_DESCRIPTION, K.MANIFEST_DESCRIPTION_SIZE),
+        "signature_classic": (K.OFF_SIGNATURE_CLASSIC, K.SIGNATURE_CLASSIC_SIZE),
+        "manifest_hash": (K.OFF_MANIFEST_HASH, HASH_FIELD_SIZE),
+    },
+    K.OCAP_MAGIC: {
+        **_CLASSIC_CLASS_FIELDS,
+        "secure_boot_control": (K.OFF_SECURE_BOOT_CONTROL, 1),
+        "manifest_description": (K.OFF_MANIFEST_DESCRIPTION, K.MANIFEST_DESCRIPTION_SIZE),
+        "signature_type_pqc": (K.OFF_SIGNATURE_TYPE_PQC, 1),
+        "signature_encoding_pqc": (K.OFF_SIGNATURE_ENCODING_PQC, 1),
+        "signature_size_pqc": (K.OFF_SIGNATURE_SIZE_PQC, 2),
+        "public_key_select_pqc": (K.OFF_PUBLIC_KEY_SELECT_PQC, K.LEN_PUBLIC_KEY_SELECT_PQC),
+        "public_key_pqc": (K.OFF_PUBLIC_KEY_PQC, K.LEN_PUBLIC_KEY_PQC),
+        "public_key_encoding_pqc": (K.OFF_PUBLIC_KEY_ENCODING_PQC, 1),
+        "public_key_size_pqc": (K.OFF_PUBLIC_KEY_SIZE_PQC, 2),
+        "public_key_pqc_revoke": (K.OFF_PUBLIC_KEY_PQC_REVOKE, K.LEN_PUBLIC_KEY_PQC_REVOKE),
+        "signature_classic": (K.OFF_PQC_SIGNATURE_CLASSIC, K.SIGNATURE_CLASSIC_SIZE),
+        "manifest_hash": (K.OFF_PQC_MANIFEST_HASH, HASH_FIELD_SIZE),
+        "signature_pqc": (K.OFF_SIGNATURE_PQC, K.LEN_SIGNATURE_PQC),
+    },
+}
+
+
+def field_span(buf: bytes, slot: str, name: str) -> tuple[int, int]:
+    """``(start, end)`` flash bytes of field ``name`` in the manifest in ``slot``.
+
+    Resolved for the slot's variant. A PQC-only field on an OCA-classic body
+    raises, because the bytes at its PQC offset belong to signature_classic and
+    manifest_hash there.
+    """
+    v = slot_variant(buf, slot)
+    fields = _FIELDS[v.magic]
+    if name not in fields:
+        known = sorted(set(_FIELDS[K.OCAC_MAGIC]) | set(_FIELDS[K.OCAP_MAGIC]))
+        if name in known:
+            raise AssertionError(f"{slot} manifest is {v.format_name}, which has no {name}")
+        raise ValueError(f"unknown field {name!r}; known fields: {known}")
+    off, length = fields[name]
+    start = slot_base(slot) + off
+    return start, start + length
+
+
+def read_field(buf: bytes, slot: str, name: str) -> bytes:
+    """The bytes of field ``name`` in ``slot``."""
+    start, end = field_span(buf, slot, name)
+    return bytes(buf[start:end])
+
+
+def write_field(buf: bytearray, slot: str, name: str, value: bytes) -> bytes:
+    """Overwrite field ``name`` in ``slot``. Returns what it held before.
+
+    Rehashes when the field lies inside the signed region, so the mutation is
+    seen by the check it targets rather than by the manifest hash.
+    """
+    start, end = field_span(buf, slot, name)
+    if len(value) != end - start:
+        raise ValueError(f"{name} is {end - start} bytes, got {len(value)}")
+    before = bytes(buf[start:end])
+    buf[start:end] = value
+    if start - slot_base(slot) < slot_variant(buf, slot).signed_region_end:
+        rehash(buf, slot)
+    return before
+
+
+def set_field_int(buf: bytearray, slot: str, name: str, value: int) -> int:
+    """Write ``value`` little-endian across the whole of field ``name``. Returns the old value.
+
+    Rehashes as :func:`write_field` does; the signature is not refreshed.
+    """
+    start, end = field_span(buf, slot, name)
+    before = write_field(buf, slot, name, value.to_bytes(end - start, "little"))
+    return int.from_bytes(before, "little")
+
+
+def flip_field_byte(
+    buf: bytearray, slot: str, name: str, *, byte_index: int = 0, xor_mask: int = 0x01
+) -> int:
+    """XOR one byte of field ``name``. Returns the byte's offset within the field.
+
+    Rehashes as :func:`write_field` does; the signature is not refreshed.
+    """
+    start, end = field_span(buf, slot, name)
+    if not 0 <= byte_index < end - start:
+        raise ValueError(f"byte_index {byte_index} is outside the {end - start}-byte {name}")
+    if not 0 < xor_mask <= 0xFF:
+        raise ValueError(f"xor_mask must be a non-zero byte, got {xor_mask}")
+    value = bytearray(buf[start:end])
+    value[byte_index] ^= xor_mask
+    write_field(buf, slot, name, bytes(value))
+    return byte_index
+
 
 # Erased-flash byte. Matches the BFM's backing store and its out-of-range read
 # value (ocah_spi_flash.py), so an erased region and an address past the end of
@@ -225,8 +327,8 @@ def verify_layout(buf: bytes, slot: str) -> None:
     stated reason. This converts that silent-wrong-reason failure into a loud one.
     """
     base = slot_base(slot)
-    v = require_classic(buf, slot)
-    stored = bytes(buf[base + OFF_MANIFEST_HASH : base + OFF_MANIFEST_HASH + HASH_FIELD_SIZE])
+    v = slot_variant(buf, slot)
+    stored = read_field(buf, slot, "manifest_hash")
     calc = manifest_hash_field(buf, base)
     if stored != calc:
         raise AssertionError(
@@ -243,11 +345,8 @@ def rehash(buf: bytearray, slot: str) -> None:
     Writes the whole field, padding included, so a stale tail cannot survive a
     rehash.
     """
-    require_classic(buf, slot)
-    base = slot_base(slot)
-    buf[base + OFF_MANIFEST_HASH : base + OFF_MANIFEST_HASH + HASH_FIELD_SIZE] = (
-        manifest_hash_field(buf, base)
-    )
+    start, end = field_span(buf, slot, "manifest_hash")
+    buf[start:end] = manifest_hash_field(buf, slot_base(slot))
 
 
 def erase_slot(buf: bytearray, slot: str) -> tuple[int, int]:
@@ -274,22 +373,30 @@ def slot_is_erased(buf: bytes, slot: str) -> bool:
 
 def signature_type(buf: bytes, slot: str) -> int:
     """``signature_type_classic``: 1 = RSA-3072, 5 = ECDSA-P256, 0 = unsigned."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     return buf[slot_base(slot) + OFF_SIGNATURE_TYPE]
 
 
 def signature_size(buf: bytes, slot: str) -> int:
     """Valid byte count within the 512-byte signature field."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_SIGNATURE_SIZE
     return int.from_bytes(bytes(buf[base : base + 2]), "little")
 
 
 def signature(buf: bytes, slot: str) -> bytes:
     """The whole 512-byte classical signature field."""
-    require_classic(buf, slot)
-    base = slot_base(slot) + OFF_SIGNATURE
-    return bytes(buf[base : base + K.SIGNATURE_CLASSIC_SIZE])
+    return read_field(buf, slot, "signature_classic")
+
+
+def signature_type_pqc(buf: bytes, slot: str) -> int:
+    """``signature_type_pqc`` of an OCA-PQC body: 0x33 = ML-DSA-87, 0 = none."""
+    return read_field(buf, slot, "signature_type_pqc")[0]
+
+
+def signature_size_pqc(buf: bytes, slot: str) -> int:
+    """Valid byte count within the PQC signature field."""
+    return int.from_bytes(read_field(buf, slot, "signature_size_pqc"), "little")
 
 
 def describe(buf: bytes, slot: str) -> str:
@@ -302,14 +409,18 @@ def describe(buf: bytes, slot: str) -> str:
     v = next((x for x in _VARIANTS if magic == x.magic), None)
     if v is None:
         return f"{slot}@0x{base:x} magic={magic!r}, not a packed OCA manifest"
-    out = f"{slot}@0x{base:x} {v.format_name} body={v.body_size}"
-    if v.magic == K.OCAC_MAGIC:
-        digest = bytes(buf[base + OFF_MANIFEST_HASH : base + OFF_MANIFEST_HASH + 8])
+    digest = manifest_hash(buf, slot)[:8]
+    out = (
+        f"{slot}@0x{base:x} {v.format_name} body={v.body_size}"
+        f" control=0x{secure_boot_control(buf, slot):02x}"
+        f" sig_type={signature_type(buf, slot)} sig_size={signature_size(buf, slot)}"
+    )
+    if v.magic == K.OCAP_MAGIC:
         out += (
-            f" sig_type={signature_type(buf, slot)}"
-            f" sig_size={signature_size(buf, slot)} hash={digest.hex()}..."
+            f" sig_type_pqc={signature_type_pqc(buf, slot)}"
+            f" sig_size_pqc={signature_size_pqc(buf, slot)}"
         )
-    return out
+    return out + f" hash={digest.hex()}..."
 
 
 # ---------------------------------------------------------------------------
@@ -475,7 +586,7 @@ MANIFEST_PEEK_MIN = _c_define(_OCA_VALIDATOR_H, "OCA_MANIFEST_PEEK_MIN")
 
 def manifest_version(buf: bytes, slot: str) -> tuple[int, int]:
     """Return the OCA CLASSIC ``(major, minor)`` format version."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot)
     return (
         int.from_bytes(
@@ -509,14 +620,14 @@ def set_manifest_version(
 
 def manifest_length(buf: bytes, slot: str) -> int:
     """Return the declared OCA manifest body length."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_MANIFEST_LENGTH
     return int.from_bytes(bytes(buf[base : base + 4]), "little")
 
 
 def set_manifest_length(buf: bytearray, slot: str, value: int) -> int:
     """Set the declared OCA body length and refresh ``manifest_hash``."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= value <= 0xFFFF_FFFF:
         raise ValueError("manifest_length is 32 bits")
     base = slot_base(slot) + OFF_MANIFEST_LENGTH
@@ -527,8 +638,7 @@ def set_manifest_length(buf: bytearray, slot: str, value: int) -> int:
 
 def manifest_hash(buf: bytes, slot: str) -> bytes:
     """Return the SHA-256 portion of the padded OCA ``manifest_hash`` field."""
-    base = slot_base(slot) + OFF_MANIFEST_HASH
-    return bytes(buf[base : base + DIGEST_LEN])
+    return read_field(buf, slot, "manifest_hash")[:DIGEST_LEN]
 
 
 def signed_region_hash(buf: bytes, slot: str) -> bytes:
@@ -546,12 +656,11 @@ def corrupt_manifest_hash(
     xor_mask: int = 0xFF,
 ) -> None:
     """Corrupt the stored digest without changing the signed region."""
-    require_classic(buf, slot)
     if not 0 <= byte_index < DIGEST_LEN:
         raise ValueError(f"manifest_hash digest is {DIGEST_LEN} bytes")
     if not 0 < xor_mask <= 0xFF:
         raise ValueError("xor_mask must be a non-zero byte")
-    buf[slot_base(slot) + OFF_MANIFEST_HASH + byte_index] ^= xor_mask
+    buf[field_span(buf, slot, "manifest_hash")[0] + byte_index] ^= xor_mask
 
 
 def break_magic(buf: bytearray, slot: str, value: bytes = b"\x99\x99\x99\x99") -> bytes:
@@ -580,7 +689,7 @@ def set_signature_type(buf: bytearray, slot: str, value: int) -> int:
     (SEP-ROM-SB-090), and the validator refuses anything it cannot verify, so
     every other value is a rejection rather than an alternative algorithm.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= value <= 0xFF:
         raise ValueError(f"signature_type is one byte, got {value}")
     buf[slot_base(slot) + OFF_SIGNATURE_TYPE] = value
@@ -590,7 +699,7 @@ def set_signature_type(buf: bytearray, slot: str, value: int) -> int:
 
 def manifest_hash_type(buf: bytes, slot: str) -> int:
     """``manifest_hash_type``: the algorithm ``manifest_hash`` is computed with; 1 = SHA2-256."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     return buf[slot_base(slot) + OFF_MANIFEST_HASH_TYPE]
 
 
@@ -601,7 +710,7 @@ def set_manifest_hash_type(buf: bytearray, slot: str, value: int) -> int:
     declares. The validator refuses a type other than SHA2-256 before hashing, so
     the stored digest is never compared for one.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= value <= 0xFF:
         raise ValueError(f"manifest_hash_type is one byte, got {value}")
     buf[slot_base(slot) + OFF_MANIFEST_HASH_TYPE] = value
@@ -617,14 +726,14 @@ def security_version(buf: bytes, slot: str) -> int:
     manifest fails by *omitting* a flag the device already has, not by carrying a
     smaller number.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_SECURITY_VERSION
     return int.from_bytes(bytes(buf[base : base + SECURITY_VERSION_LEN]), "little")
 
 
 def set_security_version(buf: bytearray, slot: str, value: int) -> int:
     """Write the 128-bit security-version flag field. Returns what was written."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     mask = (1 << (8 * SECURITY_VERSION_LEN)) - 1
     value &= mask
     base = slot_base(slot) + OFF_SECURITY_VERSION
@@ -640,7 +749,7 @@ def clear_security_version_bit(buf: bytearray, slot: str, bit: int) -> int:
     flag the manifest no longer asserts. Clearing a bit the device does not have
     set proves nothing, so the bit has to be one the OTP carries.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= bit < 8 * SECURITY_VERSION_LEN:
         raise ValueError(f"bit {bit} is outside the {8 * SECURITY_VERSION_LEN}-bit field")
     return set_security_version(buf, slot, security_version(buf, slot) & ~(1 << bit))
@@ -702,11 +811,12 @@ _OCA_LAYOUT_H = _OCA_SRC.parent.parent / "validators" / "oca" / "lib" / "oca_lay
 
 SECURE_BOOT_ENFORCED_BIT = _c_define(_OCA_LAYOUT_H, "OCA_SECURE_BOOT_ENFORCED_BIT")
 SECURE_BOOT_CLASSIC_BIT = _c_define(_OCA_LAYOUT_H, "OCA_SECURE_BOOT_CLASSIC_BIT")
+SECURE_BOOT_PQC_BIT = _c_define(_OCA_LAYOUT_H, "OCA_SECURE_BOOT_PQC_BIT")
 
 
 def selector_bits(buf: bytes, slot: str) -> int:
     """``selector_bits`` as an integer. 128 bits wide here, not 64."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_SELECTOR_BITS
     return int.from_bytes(bytes(buf[base : base + SELECTOR_BITS_LEN]), "little")
 
@@ -718,7 +828,7 @@ def _put_selector_bits(buf: bytearray, slot: str, bits: int) -> None:
 
 def set_selector_bit(buf: bytearray, slot: str, bit: int, value: bool) -> int:
     """Set or clear one selector bit. Returns the resulting bitmap."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= bit < 8 * SELECTOR_BITS_LEN:
         raise ValueError(f"selector bit {bit} is outside the 128-bit field")
     bits = selector_bits(buf, slot)
@@ -749,7 +859,7 @@ def selector_mask(kind: str, byte_index: int) -> int:
 
 
 def identity(buf: bytes, slot: str, kind: str) -> bytes:
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     _identity_field_mask(kind)
     base = slot_base(slot) + OFF_IDENTITY[kind]
     return bytes(buf[base : base + IDENTITY_LEN])
@@ -772,7 +882,7 @@ def verify_identity_layout(buf: bytes, slot: str) -> None:
 
 
 def set_identity(buf: bytearray, slot: str, kind: str, value: bytes, mask: int) -> None:
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     field_mask = _identity_field_mask(kind)
     if len(value) != IDENTITY_LEN:
         raise ValueError(f"{kind} identity is {IDENTITY_LEN} bytes, got {len(value)}")
@@ -796,7 +906,7 @@ def set_lifecycle_constraint(
     buf: bytearray, slot: str, allowed: int, level: str = "chiplet"
 ) -> None:
     # The SEP reports only a chiplet lifecycle; the ROM refuses package/system constraints.
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if level not in OFF_LIFECYCLE_STATES:
         raise ValueError(f"level must be one of {sorted(OFF_LIFECYCLE_STATES)}, got {level!r}")
     if not 0 <= allowed <= LIFECYCLE_STATES_VALID_MASK:
@@ -812,7 +922,7 @@ def set_lifecycle_constraint(
 
 def lifecycle_states(buf: bytes, slot: str, scope: str = "chiplet") -> int:
     """The lifecycle-state bitmap for one identity scope (u32)."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if scope not in OFF_LIFECYCLE_STATES:
         raise ValueError(f"scope must be one of {sorted(OFF_LIFECYCLE_STATES)}, got {scope!r}")
     base = slot_base(slot) + OFF_LIFECYCLE_STATES[scope]
@@ -825,7 +935,7 @@ def set_lifecycle_states(buf: bytearray, slot: str, value: int, scope: str = "ch
     Does not touch the selector bit: whether the constraint is enforced and what
     it permits are separate stimuli, and a test usually wants to vary one.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if scope not in OFF_LIFECYCLE_STATES:
         raise ValueError(f"scope must be one of {sorted(OFF_LIFECYCLE_STATES)}, got {scope!r}")
     base = slot_base(slot) + OFF_LIFECYCLE_STATES[scope]
@@ -836,14 +946,14 @@ def set_lifecycle_states(buf: bytearray, slot: str, value: int, scope: str = "ch
 
 def demotion_control(buf: bytes, slot: str) -> int:
     """``demotion_control`` (u16). Bits per DEMOTION_BITS."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_DEMOTION_CONTROL
     return int.from_bytes(bytes(buf[base : base + 2]), "little")
 
 
 def set_demotion_bit(buf: bytearray, slot: str, name: str, value: bool) -> int:
     """Set or clear one demotion-control bit by name. Returns the field."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if name not in DEMOTION_BITS:
         raise ValueError(f"name must be one of {sorted(DEMOTION_BITS)}, got {name!r}")
     bit = DEMOTION_BITS[name]
@@ -872,7 +982,7 @@ def set_demotion(
     Bits not named are cleared, so the field says exactly what the caller asked
     for and nothing carried over from the shipped image.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     field = 0
     for name, on in (
         ("BL1_DEMOTION_VALID", bl1_valid),
@@ -890,7 +1000,7 @@ def set_demotion(
 
 def secure_boot_control(buf: bytes, slot: str) -> int:
     """``secure_boot_control`` (u8). Bit 0 is the signed enforcement request."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     return buf[slot_base(slot) + OFF_SECURE_BOOT_CONTROL]
 
 
@@ -906,24 +1016,81 @@ def clear_secure_boot(buf: bytearray, slot: str) -> None:
 
     So this zeroes the whole set, which is what the packer emits for
     ``secure_boot: 0``. The signature is outside the signed region and the rest
-    are inside it; the rehash at the end covers them.
+    are inside it; the rehash at the end covers them. On an OCA-PQC body the
+    PQC class's fields are zeroed too.
     """
-    require_classic(buf, slot)
-    base = slot_base(slot)
-    for off, length in (
-        (OFF_SIGNATURE, K.SIGNATURE_CLASSIC_SIZE),
-        (OFF_PUBLIC_KEY, K.PUBLIC_KEY_CLASSIC_SIZE),
-        (OFF_PUBLIC_KEY_SEL, PUBLIC_KEY_SEL_LEN),
+    for name in (
+        "signature_classic",
+        "public_key_classic",
+        "public_key_select_classic",
+        "signature_type_classic",
+        "signature_encoding_classic",
+        "public_key_encoding_classic",
+        "secure_boot_control",
     ):
-        buf[base + off : base + off + length] = bytes(length)
-    for off in (
-        OFF_SIGNATURE_TYPE,
-        K.OFF_SIGNATURE_ENCODING_CLASSIC,
-        OFF_PUBLIC_KEY_ENCODING,
-        OFF_SECURE_BOOT_CONTROL,
-    ):
-        buf[base + off] = 0
+        _zero_field(buf, slot, name)
+    if slot_variant(buf, slot).magic == K.OCAP_MAGIC:
+        for name in _CLASS_REGION["pqc"]:
+            _zero_field(buf, slot, name)
     rehash(buf, slot)
+
+
+def _zero_field(buf: bytearray, slot: str, name: str) -> None:
+    start, end = field_span(buf, slot, name)
+    buf[start:end] = bytes(end - start)
+
+
+# The fields a signature class owns. A manifest that does not carry the class
+# holds zeros in all of them.
+_CLASS_REGION = {
+    "classic": (
+        "signature_type_classic",
+        "signature_encoding_classic",
+        "signature_size_classic",
+        "public_key_select_classic",
+        "public_key_classic",
+        "public_key_encoding_classic",
+        "public_key_size_classic",
+        "public_key_classic_revoke",
+        "signature_classic",
+    ),
+    "pqc": (
+        "signature_type_pqc",
+        "signature_encoding_pqc",
+        "signature_size_pqc",
+        "public_key_select_pqc",
+        "public_key_pqc",
+        "public_key_encoding_pqc",
+        "public_key_size_pqc",
+        "public_key_pqc_revoke",
+        "signature_pqc",
+    ),
+}
+
+
+def strip_signature_class(buf: bytearray, slot: str, cls: str) -> int:
+    """Remove signature class ``cls`` ("classic" or "pqc") from ``slot``.
+
+    Clears the class's ``secure_boot_control`` bit and zeroes every field the
+    class owns, so the slot reads as a manifest packed without that class while
+    the other class's signature stays as it was. The enforced bit is left alone.
+    Rehashes. Returns the new ``secure_boot_control``.
+    """
+    if cls not in _CLASS_REGION:
+        raise ValueError(f"cls must be one of {sorted(_CLASS_REGION)}, got {cls!r}")
+    bit = SECURE_BOOT_CLASSIC_BIT if cls == "classic" else SECURE_BOOT_PQC_BIT
+    control = secure_boot_control(buf, slot)
+    if not control & bit:
+        raise AssertionError(
+            f"{slot} secure_boot_control is 0x{control:02x}, which does not name the "
+            f"{cls} class, so there is nothing to strip"
+        )
+    for name in _CLASS_REGION[cls]:
+        _zero_field(buf, slot, name)
+    control &= ~bit & 0xFF
+    buf[field_span(buf, slot, "secure_boot_control")[0]] = control
+    rehash(buf, slot)
+    return control
 
 
 def set_secure_boot_enforced(buf: bytearray, slot: str, value: bool) -> int:
@@ -933,7 +1100,7 @@ def set_secure_boot_enforced(buf: bytearray, slot: str, value: bool) -> int:
     before the signature, which is what makes clearing the bit a rejected
     manifest rather than a manifest that boots unverified.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     field = secure_boot_control(buf, slot)
     field = (
         (field | SECURE_BOOT_ENFORCED_BIT) if value else (field & ~SECURE_BOOT_ENFORCED_BIT)
@@ -950,7 +1117,7 @@ def set_secure_boot_control(buf: bytearray, slot: str, value: int) -> int:
     :func:`set_secure_boot_enforced` cannot express because it preserves the
     class bits it finds. Inside the signed region, so this rehashes.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if not 0 <= value <= 0xFF:
         raise ValueError(f"secure_boot_control is one byte, got 0x{value:x}")
     before = secure_boot_control(buf, slot)
@@ -969,7 +1136,7 @@ def verify_usage_constraints_layout(buf: bytes, slot: str) -> None:
     field such as chiplet_id or a version range, not one that lands on other
     zeroes. Treat it as an invariant check, not a value anchor.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     bits = selector_bits(buf, slot)
     if bits & K.SELECTOR_BITS_RESERVED_MASK:
         raise AssertionError(
@@ -1085,7 +1252,7 @@ def set_public_key_sel(buf: bytearray, slot: str, *, selection: int, index: int 
     refuses it, so a mutator that only OR-ed a bit in would be testing the
     ambiguity refusal rather than the selection it meant to plant.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     bit = key_slot_for(selection, index)
     if not 0 <= bit < 8 * PUBLIC_KEY_SEL_LEN:
         raise ValueError(f"slot {bit} is outside the {8 * PUBLIC_KEY_SEL_LEN}-bit bitmap")
@@ -1104,7 +1271,7 @@ def set_public_key_slots(buf: bytearray, slot: str, bits: tuple[int, ...]) -> tu
     picking, so this is the stimulus for that arm. One bit is a selection, not an
     ambiguity -- use :func:`set_public_key_sel` for that.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     if len(bits) < 2:
         raise ValueError("an ambiguous bitmap needs at least two slots")
     field = bytearray(PUBLIC_KEY_SEL_LEN)
@@ -1126,7 +1293,7 @@ def get_public_key_sel(buf: bytes, slot: str) -> int:
     the value a test wants to assert on. Raises if the bitmap names none or more
     than one, because both are refusals rather than selections.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_PUBLIC_KEY_SEL
     field = bytes(buf[base : base + PUBLIC_KEY_SEL_LEN])
     bits = [b for b in range(8 * PUBLIC_KEY_SEL_LEN) if (field[b // 8] >> (b % 8)) & 1]
@@ -1144,7 +1311,7 @@ def public_key_modulus(buf: bytes, slot: str) -> bytes:
     A raw RSA public key is the modulus followed by a 4-byte exponent; only the
     modulus is hashed, so the exponent is excluded.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_PUBLIC_KEY
     return bytes(buf[base : base + MODULUS_LEN])
 
@@ -1170,7 +1337,7 @@ def rom_key_digest(index: int) -> bytes:
 
 def public_key_encoding(buf: bytes, slot: str) -> int:
     """``public_key_encoding_classic``: 1 = ASN.1 DER, 2 = raw bytes."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     return buf[slot_base(slot) + OFF_PUBLIC_KEY_ENCODING]
 
 
@@ -1240,7 +1407,7 @@ OFF_PUBLIC_KEY_SIZE = K.OFF_PUBLIC_KEY_SIZE_CLASSIC
 
 def public_key_size(buf: bytes, slot: str) -> int:
     """Encoded byte count within the 532-byte public-key field."""
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot) + OFF_PUBLIC_KEY_SIZE
     return int.from_bytes(bytes(buf[base : base + 2]), "little")
 
@@ -1254,7 +1421,7 @@ def remove_public_key(buf: bytearray, slot: str, *, keep_size: bool) -> None:
     a manifest that never carried a key looks like, and the structural check
     refuses it first. Inside the signed region, so this rehashes.
     """
-    require_classic(buf, slot)
+    slot_variant(buf, slot)
     base = slot_base(slot)
     buf[base + OFF_PUBLIC_KEY : base + OFF_PUBLIC_KEY + K.PUBLIC_KEY_CLASSIC_SIZE] = bytes(
         K.PUBLIC_KEY_CLASSIC_SIZE
@@ -1273,20 +1440,17 @@ def remove_signature(buf: bytearray, slot: str, *, keep_size: bool) -> None:
     signature field itself is outside the signed region; the rehash covers the
     size field.
     """
-    require_classic(buf, slot)
     base = slot_base(slot)
-    buf[base + OFF_SIGNATURE : base + OFF_SIGNATURE + K.SIGNATURE_CLASSIC_SIZE] = bytes(
-        K.SIGNATURE_CLASSIC_SIZE
-    )
+    _zero_field(buf, slot, "signature_classic")
     if not keep_size:
         buf[base + OFF_SIGNATURE_SIZE : base + OFF_SIGNATURE_SIZE + 2] = bytes(2)
     rehash(buf, slot)
 
 
 def flip_signature_byte(
-    buf: bytearray, slot: str, *, byte_index: int = 0, xor_mask: int = 0x01
+    buf: bytearray, slot: str, *, byte_index: int = 0, xor_mask: int = 0x01, cls: str = "classic"
 ) -> int:
-    """XOR one signature byte. Returns the byte's offset within the field.
+    """XOR one byte of the ``cls`` signature. Returns the byte's offset within the field.
 
     No rehash: the signature sits outside the signed region, so the manifest
     hash still matches and the run reaches signature verification; a hash
@@ -1297,13 +1461,13 @@ def flip_signature_byte(
     it leaves the signature the right length and shape, so it exercises the
     verifier's arithmetic rather than an early structural refusal.
     """
-    require_classic(buf, slot)
-    span = OFF_MANIFEST_HASH - OFF_SIGNATURE
+    start, end = field_span(buf, slot, f"signature_{cls}")
+    span = end - start
     if not 0 <= byte_index < span:
         raise ValueError(f"byte_index {byte_index} is outside the {span}-byte signature field")
     if not 0 <= xor_mask <= 0xFF or xor_mask == 0:
         raise ValueError(f"xor_mask must be a non-zero byte, got {xor_mask}")
-    buf[slot_base(slot) + OFF_SIGNATURE + byte_index] ^= xor_mask
+    buf[start + byte_index] ^= xor_mask
     return byte_index
 
 
@@ -1327,7 +1491,6 @@ def forge_pkcs1_signature(buf: bytearray, slot: str) -> bytes:
 
     Returns the block written, so a caller can show what it planted.
     """
-    require_classic(buf, slot)
     base = slot_base(slot)
     # The field is 512 B but the primitive is 384; the ROM converts exactly
     # OCA_RSA3072_SIGNATURE_BYTES from the start of it (rsa_verify.c,
@@ -1353,8 +1516,60 @@ def forge_pkcs1_signature(buf: bytearray, slot: str) -> bytes:
     block = b"\x00\x01" + b"\xff" * pad_len + b"\x00" + digest_info + digest
     if len(block) != sig_len:
         raise ValueError(f"built a {len(block)} B block for a {sig_len} B signature")
-    buf[base + OFF_SIGNATURE : base + OFF_SIGNATURE + sig_len] = block
+    start = field_span(buf, slot, "signature_classic")[0]
+    buf[start : start + sig_len] = block
     return block
+
+
+def _selftest_pqc(buf: bytes, name: str) -> bool:
+    """Field-level checks on an OCA-PQC image. True when all hold."""
+    ok = True
+
+    def fail(msg: str) -> None:
+        nonlocal ok
+        print(f"  FAIL {name}: {msg}")
+        ok = False
+
+    for slot in ("primary", "backup"):
+        verify_layout(buf, slot)
+    base = slot_base("primary")
+    if field_span(buf, "primary", "manifest_hash")[0] - base != K.OFF_PQC_MANIFEST_HASH:
+        fail("manifest_hash not at its PQC offset")
+    m = bytearray(buf)
+    rehash(m, "primary")
+    if bytes(m) != buf:
+        fail("rehash changed an unmutated image")
+    m = bytearray(buf)
+    flip_signature_byte(m, "primary")
+    verify_layout(m, "primary")
+    if m[base + K.OFF_PQC_SIGNATURE_CLASSIC] == buf[base + K.OFF_PQC_SIGNATURE_CLASSIC]:
+        fail("flip_signature_byte missed signature_classic at its PQC offset")
+    control = secure_boot_control(buf, "primary")
+    for cls, bit in (("classic", SECURE_BOOT_CLASSIC_BIT), ("pqc", SECURE_BOOT_PQC_BIT)):
+        m = bytearray(buf)
+        if not control & bit:
+            try:
+                strip_signature_class(m, "primary", cls)
+            except AssertionError:
+                continue
+            fail(f"strip of absent class {cls} was accepted")
+            continue
+        if strip_signature_class(m, "primary", cls) != control & ~bit:
+            fail(f"strip {cls} left the wrong secure_boot_control")
+        verify_layout(m, "primary")
+        if any(any(read_field(m, "primary", f)) for f in _CLASS_REGION[cls]):
+            fail(f"strip {cls} left non-zero class fields")
+        other = "pqc" if cls == "classic" else "classic"
+        if any(
+            read_field(m, "primary", f) != read_field(buf, "primary", f)
+            for f in _CLASS_REGION[other]
+        ):
+            fail(f"strip {cls} touched the {other} class")
+        if bytes(m[slot_base("backup") :]) != bytes(buf[slot_base("backup") :]):
+            fail(f"strip {cls} touched the other slot")
+    if ok:
+        print(f"  ok   {describe(buf, 'primary')}")
+    return ok
 
 
 def _selftest() -> int:
@@ -1375,16 +1590,9 @@ def _selftest() -> int:
             for slot in ("primary", "backup"):
                 slot_span(buf, slot)
                 variant_at(buf, slot_base(slot))
-            if v.magic != K.OCAC_MAGIC:
-                # Field-level checks do not apply; assert that they refuse
-                # rather than silently reading classic offsets.
+            if v.magic == K.OCAP_MAGIC:
                 pqc += 1
-                try:
-                    verify_layout(buf, "primary")
-                except AssertionError:
-                    print(f"  ok   {describe(buf, 'primary')} (fields correctly refused)")
-                else:
-                    print(f"  FAIL {img.name}: PQC body accepted by a classic-only check")
+                if not _selftest_pqc(buf, img.name):
                     bad += 1
                 continue
 
@@ -1472,6 +1680,13 @@ def _selftest() -> int:
                 bad += 1
             rehash(m, "primary")
             verify_layout(m, "primary")
+            try:
+                field_span(buf, "primary", "signature_pqc")
+            except AssertionError:
+                pass
+            else:
+                print(f"  FAIL {img.name}: a PQC-only field resolved on a classic body")
+                bad += 1
             # Erasure is geometry-only and must leave the slot reading blank.
             e = bytearray(buf)
             erase_slot(e, "backup")
@@ -1507,6 +1722,15 @@ def _selftest() -> int:
                 verify_layout(m, "primary")
                 if bytes(m) == bytes(buf):
                     print(f"  FAIL {img.name}: flip_signature_byte changed nothing")
+                    bad += 1
+                m = bytearray(buf)
+                control = secure_boot_control(buf, "primary")
+                stripped = strip_signature_class(m, "primary", "classic")
+                verify_layout(m, "primary")
+                if stripped != control & ~SECURE_BOOT_CLASSIC_BIT or any(
+                    any(read_field(m, "primary", f)) for f in _CLASS_REGION["classic"]
+                ):
+                    print(f"  FAIL {img.name}: strip classic left class fields or bit")
                     bad += 1
                 classic += 1
                 tag = f"key_slot{key_slot}" + ("" if anchorable else " (not anchorable)")

@@ -247,7 +247,7 @@ def _put_u64(buf: bytearray, at: int, value: int) -> None:
 def payload_base(buf, slot: str) -> int:
     """Flash byte offset of ``slot``'s payload (manifest base + payload_offset)."""
     base = mm.slot_base(slot)
-    return base + _u64(buf, base + OFF_PAYLOAD_OFFSET)
+    return base + _u64(buf, base + mm.slot_variant(buf, slot).payload_offset_field)
 
 
 def manifest_payload_length(buf, slot: str) -> int:
