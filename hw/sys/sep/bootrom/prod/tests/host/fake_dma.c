@@ -49,6 +49,7 @@ void fake_dma_write32(uint32_t addr, uint32_t value) {
             *status &= ~SECURE_DMA__STATUS__BUSY_bm;
             if (g_dma.abort_drains) {
                 *status |= SECURE_DMA__STATUS__ABORTED_bm;
+                s_regs[(addr - DMA_BASE) / 4u] &= ~SECURE_DMA__CONTROL__GO_bm;
             }
             return;
         }

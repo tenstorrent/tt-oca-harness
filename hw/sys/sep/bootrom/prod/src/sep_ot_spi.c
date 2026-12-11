@@ -25,6 +25,7 @@
 #include "rom_mmio.h"
 #include "harden.h" /* fault-injection value launder (harden_u32)  */
 #include "sep.h"
+#include "sep_dma.h"
 
 #include "sep_ot_spi.h"
 #include "sep_ot_flash_opcodes.h"
@@ -439,7 +440,6 @@ uint32_t ot_spi_flash_read(uint32_t flash_off, uint32_t dst_sram, uint32_t len) 
 #define OT_DMA_CTRL_GO SECURE_DMA__CONTROL__GO_bm
 #define OT_DMA_CTRL_INITIAL SECURE_DMA__CONTROL__INITIAL_TRANSFER_bm
 #define OT_DMA_CTRL_HSHAKE SECURE_DMA__CONTROL__HARDWARE_HANDSHAKE_ENABLE_bm
-#define OT_DMA_CTRL_ABORT SECURE_DMA__CONTROL__ABORT_bm /* forces idle; NOT cfg_regwen-gated */
 #define OT_DMA_STATUS_DONE SECURE_DMA__STATUS__DONE_bm
 #define OT_DMA_STATUS_ABORTED SECURE_DMA__STATUS__ABORTED_bm
 #define OT_DMA_STATUS_ERROR SECURE_DMA__STATUS__ERROR_bm
@@ -469,22 +469,9 @@ static void ot_spi_dma_cleanup(void) {
  * SPI RX-watermark event that drives it, and flush the SPI FIFOs, so no stale
  * trigger or byte survives into the next attempt. */
 static void ot_dma_teardown(void) {
-    /* Abort is honoured regardless of cfg_regwen and clears busy at once. Wait
-     * (bounded) for ABORTED, which rises only when every host request the engine
-     * was granted has had its response: until then a granted write can still land
-     * in memory the retry or the next slot reuses, so an abort that does not drain
-     * halts. */
-    mmio_write32(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, OT_DMA_CTRL_ABORT);
-    uint32_t abort_status = 0u;
-    for (uint32_t i = 0u; i < OT_SPI_POLL_MAX; i++) {
-        abort_status = mmio_read32(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
-        if (abort_status & OT_DMA_STATUS_ABORTED) {
-            break;
-        }
-    }
-    if (!(abort_status & OT_DMA_STATUS_ABORTED)) {
-        rom_dma_stuck_halt(abort_status);
-    }
+    /* Abort is honoured regardless of cfg_regwen. Until the engine drains, a
+     * granted write can still land in memory the retry or the next slot reuses. */
+    sep_dma_abort();
 
     /* Disarm the handshake at both ends. CONTROL is always writable and clearing
      * it drops hardware_handshake_enable; the SPI EVENT_ENABLE is a controller
