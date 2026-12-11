@@ -162,6 +162,9 @@ typedef struct __attribute__ ((__packed__)) {
 
 // addrmap - misc_wrap
 // Aggregates the SMC scratch, chip-configuration, and NDM-reset register blocks.
+// The primary reset clears the scratch_cold registers, which keep their values across
+// a warm reset. The warm reset, which the primary, watchdog and fuse resets each
+// assert, clears the scratch_cold_warm registers.
 typedef struct __attribute__ ((__packed__)) {
     scratch_t scratch_cold;
     uint8_t RESERVED_20_7f[0x60];

@@ -7,7 +7,7 @@
 .ocah-reg-html th{background:#81BCE5;text-align:left}
 </style>
 <h2 id="regmap-misc_wrap">SMC Miscellaneous Wrapper Address Map</h2>
-<p>Aggregates the SMC scratch, chip-configuration, and NDM-reset register blocks.</p>
+<p>Aggregates the SMC scratch, chip-configuration, and NDM-reset register blocks.<br>The primary reset clears the scratch_cold registers, which keep their values across<br>a warm reset. The warm reset, which the primary, watchdog and fuse resets each<br>assert, clears the scratch_cold_warm registers.</p>
 <p><strong>Register Arrays:</strong></p>
 <ul>
 <li><strong>scratch_cold.SCRATCH[8]</strong>: 8 registers, base 0x0, stride 0x4</li>
