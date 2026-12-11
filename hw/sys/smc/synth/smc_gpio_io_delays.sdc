@@ -86,6 +86,7 @@ if {[cdc_is_block_top]} {
 
 # Budget reserved outside the block, per interface.
 set uart_ext_max       [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
+set avs_periph_ext_max [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
 
 # Delay window each pad hop must land in. Ports it bounds keep a zero I/O
 # delay: a non-zero one is charged against the window, and removing it would
@@ -343,6 +344,20 @@ foreach bit $i2c_bits {
     set_max_delay $i2c_bal_max -from [get_ports "pad2core_i\[$bit\]"] -to [get_clocks PERIPHERALCLK]
     set_min_delay $i2c_bal_min -from [get_ports "pad2core_i\[$bit\]"] -to [get_clocks PERIPHERALCLK]
 }
+
+########################################################
+# AVS -- GPIO 49-51
+########################################################
+# MDATA (core2pad_o[50]) is launched by a PERIPHERALCLK flop and timed against the AVS
+# clock on GPIO 49. The flop only loads on a rise strobe, but no multicycle path is set,
+# so the check spans one PERIPHERALCLK period and the budget is a share of that period.
+# core2pad_o[49] carries the AVS clock and takes no output delay.
+set_output_delay -max $avs_periph_ext_max -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
+set_output_delay -min 0                   -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
+
+# The CLOCK and MDATA observe inputs (49-50) and SDATA (51) are captured by PERIPHERALCLK
+# flops, timed against the AVS clock on GPIO 49.
+set_input_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
 
 ########################################################
 # Fixed-domain pads with no protocol section

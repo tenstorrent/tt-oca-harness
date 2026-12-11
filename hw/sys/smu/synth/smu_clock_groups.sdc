@@ -13,7 +13,7 @@ if {![info exists smu_owns_child_copies]} {
 }
 
 set smu_refclk_async_grp {REFCLK}
-set smu_periph_async_grp {PERIPHERALCLK PERIPHERALCLK_I3C_*}
+set smu_periph_async_grp {PERIPHERALCLK PERIPHERALCLK_I3C_* AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 
 # Asynchronous groups, declared with `-allow_paths` plus a loose default bound
 # on every inter-group clock pair. The per-instance bounds sourced at the end of

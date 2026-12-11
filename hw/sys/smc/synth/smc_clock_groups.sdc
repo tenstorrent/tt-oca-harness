@@ -23,6 +23,7 @@ if {[info procs cdc_is_block_top] eq ""} {
 # Register the generated clocks SMC defines against their canonical domains, so a parent
 # run that replays these constraints merges them into its own grouping. Registrations are
 # level-independent; the grouping itself is block-top work.
+cdc_group_extra PERIPHERALCLK {AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 cdc_group_extra SPICLK {SPICLK_IN_GPIO SPICLK_OUT_GPIO}
 
 # The memory-interface clocks are -divide_by 1 -combinational copies of SMCCLK and belong

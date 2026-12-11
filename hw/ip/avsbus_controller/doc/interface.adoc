@@ -154,6 +154,10 @@ is idle. The master issues a slave resync whenever the clock restarts
 A new value in either divider field takes effect at the start of the next AVS
 clock period.
 
+The divider enforces no limit beyond its minimum of 2. The integration states
+the fastest AVS clock its pads and AVSBus target support, and software keeps
+`CLK_DIVIDER_VALUE` high enough to stay within it.
+
 === Reset Architecture
 
 `rst_reg_ni` resets the whole controller through a reset synchronizer on

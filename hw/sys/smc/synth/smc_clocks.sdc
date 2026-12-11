@@ -99,6 +99,19 @@ foreach mem {dat dct rlt} {
 # ----------------------
 }
 
+# AVS
+# The AVS clock leaves on core2pad_o[49] from a flop that the controller toggles on
+# PERIPHERALCLK every CLK_DIVIDER_VALUE cycles. It is stamped at /4, the 50 MHz limit of
+# the GPIO; software keeps the divider at 4 or above. Block-top only: a parent stamps the
+# exported clock on its own pad.
+if {[cdc_is_block_top]} {
+    create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
+        -master_clock PERIPHERALCLK \
+        -divide_by 4 \
+        -source [get_pins "u_smc_peripherals/u_avsbus_controller/clk_reg_i"] \
+        [get_ports {core2pad_o[49]}]
+}
+
 # SPI
 # SPI.CLK and its GPIO pad copies. Block-top only: a parent defines the clock its SPI
 # host drives onto spi_clk_i and stamps the pads itself.

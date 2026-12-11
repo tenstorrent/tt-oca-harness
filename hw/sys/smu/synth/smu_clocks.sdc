@@ -186,6 +186,17 @@ foreach mem {dat dct rlt} {
 }
 }
 
+# The AVS clock leaves on core2pad_o[49] from a flop that the SMC AVS controller toggles
+# on PERIPHERALCLK every CLK_DIVIDER_VALUE cycles. It is stamped at /4, the 50 MHz limit
+# of the GPIO; software keeps the divider at 4 or above.
+if {$smu_owns_child_copies} {
+    create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
+        -master_clock PERIPHERALCLK \
+        -divide_by 4 \
+        -source [get_pins "u_smc/u_smc_peripherals/u_avsbus_controller/clk_reg_i"] \
+        [get_ports {core2pad_o[49]}]
+}
+
 # SEP WDT clock
 create_clock -add -name SEP_WDT_CLK -period $clock_periods(REFCLK_PERIOD) [get_ports "clk_sep_wdt_i"]
 

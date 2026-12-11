@@ -9,7 +9,7 @@
 # constraints that SMC and SEP apply only at their own top (smc.pad_boundary.tcl,
 # the GPIO clocks in smc_clocks.sdc, ENTROPY_ROSC_CLK in sep_clocks.sdc). This file
 # states them on SMU's ports. smu.cdc_rdc.tcl sources it after the SMC and SEP
-# replays, whose SPI clock these generated clocks derive from, and before
+# replays, whose PERIPHERALCLK and SPI clock these generated clocks derive from, and before
 # the async grouping. A parent of SMU constrains its own pads instead.
 ################################################################################
 
@@ -17,6 +17,19 @@ if { ![cdc_is_block_top] } {
     puts "INFO: smu.pad_boundary: skipped under prefix '$::cdc_hier_prefix'; the parent\
           constrains the pad boundary"
     return
+}
+
+# The AVS clock leaves on core2pad_o[49] from a flop that the SMC AVS controller toggles
+# on PERIPHERALCLK, stamped at /4, the 50 MHz limit of the GPIO. Without the SMC RTL the
+# controller pin is absent and the pad keeps no clock.
+set avs_clk_pin [get_pins -quiet u_smc/u_smc_peripherals/u_avsbus_controller/clk_reg_i]
+if { [sizeof_collection $avs_clk_pin] > 0 } {
+    create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
+        -master_clock PERIPHERALCLK \
+        -divide_by 4 \
+        -source $avs_clk_pin \
+        [get_ports {core2pad_o[49]}]
+    cdc_group_extra PERIPHERALCLK {AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 }
 
 # SPI.CLK is the SEP SPI host's SCK, a flop output toggled on SMUCLK, so it and the
