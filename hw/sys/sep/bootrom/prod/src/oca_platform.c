@@ -343,10 +343,6 @@ static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr) {
     case 22u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_BASE_ADDR;
         return true;
-    // SIP_PUBK_HASH1 is a real bank in the RDL (@0x260) but the VP eFuse model
-    // has no register there yet, so a run selecting slot 24 reads reserved space
-    // rather than a provisioned digest. Mapped for correctness against silicon;
-    // not exercisable on sep-vp until the model is re-synced.
     case 24u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_BASE_ADDR;
         return true;

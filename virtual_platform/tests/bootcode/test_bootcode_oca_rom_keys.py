@@ -23,7 +23,7 @@ the suite would prove only that *some* digest matched. Distinct keys make the
 slot index load-bearing.
 
 That failure mode is not hypothetical. `public_key_select_classic` and
-`PUBK_REVOKE` share one numbering (`sep_efuse_map.rdl`: bits [7:0] are
+`PUBK_REVOKE` share one numbering (`sep_efuse_map.rdl`: bits [5:0] are
 the ROM classical keys), and an earlier revision of this integration had
 authorization and revocation naming different keys -- authorization would pass
 while revocation checked an unrelated bit, and a revoked key would boot.
@@ -86,7 +86,7 @@ def _revoke_map(tmp_path, name, revoke_bits):
         f" (slots revoked: {sorted(n for n in ALL_SLOTS if revoke_bits >> n & 1)})\n"
         "lc_state: TEST_DEV\n"
         "sboot_dis: 0\n"
-        f"chiplet_pubk_revoke: 0x{revoke_bits:08x}\n"
+        f"pubk_revoke: 0x{revoke_bits:08x}\n"
     )
     return str(path)
 

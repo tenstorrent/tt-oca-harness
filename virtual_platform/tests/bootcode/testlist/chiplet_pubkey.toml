@@ -15,7 +15,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # ROM key 0 is revoked so a ROM that ignored the selector would be refused; HASH1 holds a decoy.
-efuse = { chiplet_pubk_hash0 = "{untrusted_signing_key_digest}", chiplet_pubk_hash1 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], chiplet_pubk_revoke = 0x1 }
+efuse = { chiplet_pubk_hash0 = "{untrusted_signing_key_digest}", chiplet_pubk_hash1 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], pubk_revoke = 0x1 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x10000 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x10000 } },
@@ -93,7 +93,7 @@ timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
 # Revoke bit 16 is CHIPLET_PUBK_HASH0; bit 0 and the HASH1 decoy match the positive twin.
-efuse = { chiplet_pubk_hash0 = "{untrusted_signing_key_digest}", chiplet_pubk_hash1 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], chiplet_pubk_revoke = 0x10001 }
+efuse = { chiplet_pubk_hash0 = "{untrusted_signing_key_digest}", chiplet_pubk_hash1 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], pubk_revoke = 0x10001 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x10000 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x10000 } },
@@ -174,7 +174,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # ROM key 0 is revoked so a ROM that ignored the selector would be refused; HASH0 holds a decoy.
-efuse = { chiplet_pubk_hash1 = "{untrusted_signing_key_digest}", chiplet_pubk_hash0 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], chiplet_pubk_revoke = 0x1 }
+efuse = { chiplet_pubk_hash1 = "{untrusted_signing_key_digest}", chiplet_pubk_hash0 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], pubk_revoke = 0x1 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x20000 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x20000 } },
@@ -251,7 +251,7 @@ timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
 # Revoke bit 17 is CHIPLET_PUBK_HASH1; bit 0 and the HASH0 decoy match the positive twin.
-efuse = { chiplet_pubk_hash1 = "{untrusted_signing_key_digest}", chiplet_pubk_hash0 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], chiplet_pubk_revoke = 0x20001 }
+efuse = { chiplet_pubk_hash1 = "{untrusted_signing_key_digest}", chiplet_pubk_hash0 = [0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a, 0x5a5a5a5a], pubk_revoke = 0x20001 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x20000 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x20000 } },

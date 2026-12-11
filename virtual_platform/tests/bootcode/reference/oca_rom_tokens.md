@@ -151,7 +151,7 @@ OCA code = `OCA_BOOT_ERR_BASE (0x00030000) | oca_result_t`; `0x000301xx` are the
 | eFuse lc_state | 0x0C (RMA_CHIPLET is 0x6–0x7 only) |
 | eFuse sboot_dis | 0x10 (a reserved bit is terminal and ranks after the signed bit) |
 | eFuse class_key | 0x68 (OCA KDF; all zero = not provisioned; secret_select=1) |
-| eFuse chiplet_pubk_revoke | 0x88 (ORed with the manifest bitmap) |
+| eFuse pubk_revoke | 0x88 (ORed with the manifest bitmap) |
 | eFuse bl1_version | 0x8C (128-bit superset across 4 words) |
 | eFuse SYSCLK_FREQ_MHZ | 0x174 |
 | eFuse chiplet_pubk_hash0 / hash1 | 0x178 / 0x198 |

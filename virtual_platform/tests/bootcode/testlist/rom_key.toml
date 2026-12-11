@@ -13,7 +13,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # Byte-identical to sep_firmware_primary_pubkey_rom_0_revoked_key_test; only the fuse differs.
-efuse = { chiplet_pubk_revoke = 0 }
+efuse = { pubk_revoke = 0 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x1 } },
   { range = [0x0, "end"], same_as = "signed" },
@@ -94,7 +94,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # Byte-identical to sep_firmware_backup_pubkey_rom_0_revoked_key_test; only the fuse differs.
-efuse = { chiplet_pubk_revoke = 0 }
+efuse = { pubk_revoke = 0 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
   { range = [0x1000, 0x1004], all = 0x99 },

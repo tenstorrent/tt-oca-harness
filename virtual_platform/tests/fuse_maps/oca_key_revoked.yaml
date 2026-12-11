@@ -10,4 +10,4 @@
 # ROM chiplet-creator classical keys, bits 0 and 1 being the development keys.
 lc_state: TEST_DEV
 sboot_dis: 0
-chiplet_pubk_revoke: 0x00000001
+pubk_revoke: 0x00000001

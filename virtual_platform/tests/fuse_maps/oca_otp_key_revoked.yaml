@@ -35,4 +35,4 @@ chiplet_pubk_hash0:
 # This is the map that catches a select-vs-revoke numbering disagreement: if the
 # two indexed different keys, authorization would pass, revocation would look at
 # an unrelated bit, and the image would boot with a key the device had revoked.
-chiplet_pubk_revoke: 0x00010000
+pubk_revoke: 0x00010000
