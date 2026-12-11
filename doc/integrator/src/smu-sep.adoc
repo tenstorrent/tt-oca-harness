@@ -144,6 +144,13 @@ Every SEP reset zeroes the whole SRAM with valid check bits, one word per clock,
 for 32768 clocks after the SEP reset deasserts. An SRAM access in that time
 waits until the zeroing is done. A CPU reset alone, such as a watchdog reset, keeps the SRAM.
 
+All inbound requests share one path from `smn_inbound` into the SEP local
+fabric. While an SRAM-bound inbound request waits for the zeroing, the inbound
+requests behind it on the same AXI channel can also wait, whatever their
+target. Send no SRAM-bound request on `smn_inbound` for 32768 clocks after the
+SEP reset releases, or expect every inbound request to complete only after
+that time.
+
 Each boot ROM word holds 64 data bits in bits 63:0 and one odd parity bit per
 data byte in bits 71:64: bit 64+i is the inverted XOR of byte i. The SEP checks
 every byte of each word it reads; a failing word answers the read with SLVERR
