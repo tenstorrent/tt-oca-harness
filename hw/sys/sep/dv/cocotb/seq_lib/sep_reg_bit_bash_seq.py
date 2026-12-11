@@ -39,6 +39,7 @@ from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import AXI_BUS_BYTES
 from ocah_regwalk import FieldSpec, RegInst
 from ocah_regwalk import reset_reason as rdl_reset_reason
+from ocah_regwalk import write_reason as rdl_write_reason
 from sep_reg_meta import (
     INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
     KM_MAILBOX_SEP,
@@ -54,13 +55,17 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 # kind is consulted by the cfg, not stored here: RESET_EXCLUDE vs WRITE_EXCLUDE.
 # The shared ``ocah_regwalk.reset_reason`` arms run first; these tables hold what
 # those arms do not decide, and ``SepRegBitBashCfg`` raises on a row whose every
-# register the arms already refuse. Some rows name a property the model also
-# carries (``onread`` fields, all-volatile status registers) for which the shared
-# arms have no arm.
+# register the arms already refuse, or on a row that matches no register. The
+# shared arm for a read side effect (an ``onread`` field) refuses the sixteen
+# mailbox ``ERROR_FLAGS`` (``rclr``) and the three entropy_source ``*_RDATA``
+# ports (``ruser``). The mailbox ``READ_DATA`` ports are not its work: the
+# AXIL mailbox ones are ``sw = r`` with no declared reset, and
+# ``KM_MAILBOX_SEP`` ``SEP_READ_DATA`` is the hand ``READ_DATA`` row below.
+# An all-volatile register is not refused by
+# the shared arms (its reset value is what a read returns until hardware moves
+# it), so a row here names each one hardware moves before the walk reads it.
 RESET_EXCLUDE: dict[tuple[str, str | None], str] = {
-    ("SEP_TOP", None): "top container, not a register block",
     ("PIC", None): "CPU-internal PIC, not on the CPU-LSU splice",
-    ("SEP_EXTERNAL", None): "adopter extension window",
     ("SEP_EXTERNAL_EFUSE_SHIM_CTRL", None): "adopter extension window",
     (
         "SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL",
@@ -96,16 +101,7 @@ def esrc_reset_skip() -> frozenset[str]:
 # Name suffixes excluded from reset and write. Each carries a reason.
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     "STATUS": "hw-driven",
-    "TXDATA": "FIFO",
-    "RXDATA": "FIFO",
     "READ_DATA": "FIFO",
-    # `RDATA`, not just `READ_DATA`: entropy_source names its auto-incrementing
-    # read ports FIFO_RDATA / BIW_OBS_RDATA / NOISE_OBS_RDATA. A read advances
-    # the pointer and decrements FIFO_STATUS.LEVEL; on an empty FIFO it also sets
-    # INTR_STATUS.FIFO_UNDERFLOW and returns undefined data. Reading one to check
-    # a reset value therefore destroys the state it is checking.
-    "RDATA": "FIFO",
-    "ERROR_FLAGS": "read-clear",
     "CMD": "trigger",
 }
 
@@ -178,27 +174,25 @@ TOUCH_BLOCKS: tuple[str, ...] = (
     "AXIL_MAILBOX_OUTBOUND_MAILBOX_0",
 )
 
-# Not usable as a plain storage RW touch (WO, sticky, trigger, W1C status,
-# or multi-field encodings that reject a random mask-legal value).
+# Not usable as a plain storage RW touch, for a reason the RDL field contract
+# does not state (key material, a trigger, an engine that updates the value, a
+# multi-field encoding that rejects a random mask-legal value). What the
+# contract does state is refused before these rows by contract_write_reason:
+# a read-only, write-only, W1C / W0C / woset, read-clear or singlepulse field
+# under the written mask. dead_touch_rows keeps a row that the contract
+# already answers out of these tables.
 _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "KEY": "key material",
     "IV_": "key material",
-    "DATA_IN": "datapath port",
-    "DATA_OUT": "datapath port",
-    "DIGEST": "hw-produced result",
     "WIPE": "trigger",
-    "MSG_LENGTH": "engine-updated",
     "PREFIX_": "multi-field encoding",
-    "ENTROPY_SEED": "key material",
     "LOAD_CHECKSUM": "hw-produced result",
     "INSN_CNT": "engine-updated",
     # Labels follow the access vocabulary of sep_reg_meta (read-write, read-only, ...).
     "ERR_BITS": "hw-updated status (read-write, volatile)",
-    "FATAL_ALERT": "read-only hw status",
     "CTRL_SHADOWED": "shadowed control",
     "CFG_SHADOWED": "shadowed control",
     "CTRL_GCM": "multi-field encoding",
-    "REGWEN": "sticky lock",
     "CONTROL": "trigger",
     "WDOG_CTRL": "arms the watchdog",
     "WKUP_CTRL": "arms the wakeup timer",
@@ -206,50 +200,21 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "CLEAR_INTR": "trigger",
 }
 
-# Entropy-complex CSRs the export marks rw but hardware owns. A sticky
-# lock is never a storage touch: it changes the machine under the rest
-# of the sweep.
-_TOUCH_DENY_SUFFIX_HW: dict[str, str] = {
-    "_STS": "hw-driven status",
-    "_SM_STATE": "hw state observability",
-    "COMPONENT_ID": "read-only identity",
-    "GENBITS_VLD": "hw-driven valid",
-    "INT_STATE_VAL": "windowed read port, not storage",
-}
-
-_TOUCH_DENY_PREFIX_HW: dict[str, str] = {
-    "RESEED_COUNTER_": "hw-driven counter",
-}
-
-# Exact names: W1C / status / enable-ish multi-field CSRs that are still
-# export-rw but do not behave as plain storage under a random ``x``.
+# Exact names: enable-ish and multi-field CSRs the RDL declares as plain rw
+# storage but that do not behave as such under a random ``x``.
 _TOUCH_DENY_NAME: dict[str, str] = {
-    "FIPS_LOCK": "sticky lock; setting it freezes the block for the rest of the run",
-    # Both refuse a random mask-legal value:
     # HT_WATERMARK_NUM.WATERMARK_NUM carries `encode = WATERMARK_TEST`:
     # "Unsupported values are sanitized to REPCNT_HI", so a legal encoding lands
-    # and any other reads back 0. NOISE_OBS_CTRL holds FLUSH[1:1], `sw = w` and
-    # `singlepulse`, inside the software-usable mask -- a value with bit 1 set
-    # pulses the flush and self-clears -- and its LANE_SEL sanitizes an
-    # out-of-range lane to 0.
+    # and any other reads back 0.
     "HT_WATERMARK_NUM": "enumerated selector; an unsupported value sanitizes",
-    "NOISE_OBS_CTRL": "write-only singlepulse field inside the mask",
     "CTRL": "trigger",
     "CFG": "multi-field encoding",
-    "INTR_STATE": "W1C status",
-    "IRQS": "W1C status",
-    "IRQP": "read-only hw status",
-    "ERR_CODE": "read-only hw status",
-    "ERROR_CODE": "read-only hw status",
-    "ERROR_FLAGS": "read-clear status",
-    "WKUP_CAUSE": "write-zero-to-clear status",
     "RANGE_VALID": "arms the range",
     # Thresholds clamp to FIFO depth; export mask is wider than storage.
     "RIRQT": "clamped to FIFO depth",
     "WIRQT": "clamped to FIFO depth",
     # Entropy CSRs need KMAC CFG / runtime; not plain POR storage.
     "ENTROPY_PERIOD": "needs KMAC cfg",
-    "ENTROPY_REFRESH_HASH_CNT": "read-only hw counter",
     "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
     # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
     # every field). `read_en` is `hwclr` and "initiates copying of data from the
@@ -261,13 +226,6 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     "KV_MLDSA_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_MSG_RD_CTRL": "starts a key-vault read; hw-gated write enable",
-    # ABR interrupt block (abr_reg.rdl `intr_block_rf`). The INTERNAL_INTR_R
-    # status bits are `woclr` and set by hardware; the INTR_TRIG_R bits are
-    # `woset` with `singlepulse`, so a written 1 pulses and reads back 0.
-    "INTR_BLOCK_RF_ERROR_INTERNAL_INTR_R": "W1C status",
-    "INTR_BLOCK_RF_NOTIF_INTERNAL_INTR_R": "W1C status",
-    "INTR_BLOCK_RF_ERROR_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
-    "INTR_BLOCK_RF_NOTIF_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
 }
 
 # Remap / outbound-filter writes are reset-checked only: an unprogrammed
@@ -355,6 +313,11 @@ def touch_reason(info: RegInfo) -> str | None:
     why = reset_reason(info)
     if why is not None:
         return why
+    why = contract_write_reason(info)
+    if why is not None:
+        return why
+    # A hand-built row carries no model instance, so the two arms the contract
+    # would have answered are repeated on the row's own access shape and mask.
     # Software cannot write a read-only register, so the touch would write
     # nothing and then compare the readback against the value it meant to
     # write. The reset arms above do not cover this one: a read-only register
@@ -367,19 +330,124 @@ def touch_reason(info: RegInfo) -> str | None:
     why = _suffix_reason(info.name)
     if why is not None:
         return why
-    why = _TOUCH_DENY_NAME.get(info.name)
+    row = _touch_row(info.name)
+    return None if row is None else row[1]
+
+
+def _touch_row(name: str) -> tuple[str, str] | None:
+    """The hand touch-deny row that decides ``name``: (row label, reason), or None."""
+    why = _TOUCH_DENY_NAME.get(name)
     if why is not None:
-        return why
+        return name, why
     for frag, reason in _TOUCH_DENY_SUBSTR.items():
-        if frag in info.name:
-            return reason
-    for suffix, reason in _TOUCH_DENY_SUFFIX_HW.items():
-        if info.name == suffix or info.name.endswith(suffix):
-            return reason
-    for prefix, reason in _TOUCH_DENY_PREFIX_HW.items():
-        if info.name.startswith(prefix):
-            return reason
+        if frag in name:
+            return f"*{frag}*", reason
     return None
+
+
+def dead_touch_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """Hand touch-deny rows that decide no register of the inventory.
+
+    A register reaches the hand rows only after the reset arms and the RDL
+    write arms (``contract_write_reason``) let it through. A row that decides
+    none is either a name the register model does not carry or one the field
+    contract already refuses, so it states nothing. ``SepRegBitBashCfg``
+    raises on a non-empty answer.
+    """
+    rows = [*_TOUCH_DENY_NAME]
+    rows += [f"*{frag}*" for frag in _TOUCH_DENY_SUBSTR]
+    seen: set[str] = set()
+    for info in inventory:
+        if (
+            reset_reason(info) is not None
+            or contract_write_reason(info) is not None
+            or _suffix_reason(info.name) is not None
+        ):
+            continue
+        row = _touch_row(info.name)
+        if row is not None:
+            seen.add(row[0])
+    return sorted(row for row in rows if row not in seen)
+
+
+# Registers no write path may reach, whatever table or arm refuses them. Only
+# an RDL field property (``woset`` / ``wzc`` / ``woclr``, read-only,
+# singlepulse, read-clear) keeps each one out of a write, and a write would
+# set a lock, clear a status or fire a trigger, so the names are pinned here:
+# ``SepRegBitBashCfg`` raises when one is admitted to the write bash or the
+# storage touch, and when a pattern matches no register.
+MUST_REFUSE_NAME: dict[str, str] = {
+    "FIPS_LOCK": "sticky lock; setting it freezes the block for the rest of the run",
+    "WKUP_CAUSE": "write-zero-to-clear status",
+    "NOISE_OBS_CTRL": "write-only singlepulse flush inside the mask",
+    "INTR_STATE": "W1C status",
+    "IRQS": "W1C status",
+    "ERROR_FLAGS": "read-clear status",
+    "INTR_BLOCK_RF_ERROR_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_NOTIF_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_ERROR_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
+    "INTR_BLOCK_RF_NOTIF_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
+}
+MUST_REFUSE_SUBSTR: dict[str, str] = {
+    "REGWEN": "sticky lock",
+}
+MUST_REFUSE_SUFFIX: dict[str, str] = {
+    "_STS": "hw-driven status",
+}
+
+
+def _must_refuse_row(name: str) -> str | None:
+    if name in MUST_REFUSE_NAME:
+        return name
+    for frag in MUST_REFUSE_SUBSTR:
+        if frag in name:
+            return f"*{frag}*"
+    for suffix in MUST_REFUSE_SUFFIX:
+        if name.endswith(suffix):
+            return f"*{suffix}"
+    return None
+
+
+def must_refuse_violations(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """What breaks the must-refuse list: an admitted register, or a pattern with no register.
+
+    A register is admitted when ``write_reason`` lets it into the write bash or
+    the touch gate (``touch_reason`` and ``side_effect_reason``) lets it into
+    the storage touch.
+    """
+    rows = [*MUST_REFUSE_NAME]
+    rows += [f"*{frag}*" for frag in MUST_REFUSE_SUBSTR]
+    rows += [f"*{suffix}" for suffix in MUST_REFUSE_SUFFIX]
+    seen: set[str] = set()
+    out: list[str] = []
+    for info in inventory:
+        row = _must_refuse_row(info.name)
+        if row is None:
+            continue
+        seen.add(row)
+        if write_reason(info) is None:
+            out.append(f"{info.block}.{info.name} admitted to the write bash")
+        if touch_reason(info) is None and side_effect_reason(info) is None:
+            out.append(f"{info.block}.{info.name} admitted to the storage touch")
+    out += [f"{row} matches no register" for row in rows if row not in seen]
+    return sorted(out)
+
+
+def contract_write_reason(info: RegInfo) -> str | None:
+    """Why the RDL field contract says a write of the walked mask does not read back.
+
+    The shared ``ocah_regwalk.write_reason`` on the model instance the row was
+    read from, over the mask the walk writes (``write_mask``): no writable
+    field, or a read-only, write-modified, read-modified or singlepulse field
+    under the mask. Its volatile arm is off. The RDL marks a field volatile
+    whenever hardware can also write it, and that covers both a status bit and
+    a programmed address the walk does prove (the inbound-filter START/END,
+    the SECURE_DMA addresses), so hardware-owned storage stays named in the
+    hand tables. A hand-built row carries no instance and gets None.
+    """
+    if info.inst is None:
+        return None
+    return rdl_write_reason(info.inst, write_mask(info), volatile=False)
 
 
 def touch_write_value(before: int, mask: int, rng: SepSeededRng) -> int:
@@ -437,14 +505,8 @@ def reset_reason(info: RegInfo) -> str | None:
     return None
 
 
-def redundant_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
-    """Hand reset rows whose every register the shared RDL arms already refuse.
-
-    Such a row names nothing the field contract does not state, so it is dead
-    weight that hides which exclusions are still hand-judged. A row that
-    matches no register is not reported. ``SepRegBitBashCfg`` raises on a
-    non-empty answer.
-    """
+def _reset_row_hits(inventory: tuple[RegInfo, ...]) -> dict[str, list[bool]]:
+    """Per hand reset row: for each register it decides, whether the shared arms refuse it."""
     hits: dict[str, list[bool]] = {f"{b}.{n or '*'}": [] for b, n in RESET_EXCLUDE}
     hits.update({f"*_{suffix}": [] for suffix in RESET_EXCLUDE_SUFFIX})
     for info in inventory:
@@ -458,7 +520,30 @@ def redundant_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
                 if info.name == suffix or info.name.endswith("_" + suffix):
                     hits[f"*_{suffix}"].append(refused)
                     break
+    return hits
+
+
+def redundant_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """Hand reset rows whose every register the shared RDL arms already refuse.
+
+    Such a row names nothing the field contract does not state, so it is dead
+    weight that hides which exclusions are still hand-judged. A row that
+    matches no register is reported by ``dead_reset_rows``. ``SepRegBitBashCfg``
+    raises on a non-empty answer.
+    """
+    hits = _reset_row_hits(inventory)
     return sorted(row for row, seen in hits.items() if seen and all(seen))
+
+
+def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """Hand reset rows that decide no register of the inventory.
+
+    A row whose block or suffix the register model does not carry excludes
+    nothing, and it would start to exclude a register the moment one with that
+    name appears. ``SepRegBitBashCfg`` raises on a non-empty answer.
+    """
+    hits = _reset_row_hits(inventory)
+    return sorted(row for row, seen in hits.items() if not seen)
 
 
 def reset_compare_mask(info: RegInfo) -> int:
@@ -511,6 +596,9 @@ def side_effect_reason(info: RegInfo) -> str | None:
 def write_reason(info: RegInfo) -> str | None:
     if reset_reason(info) is not None:
         return reset_reason(info)
+    why = contract_write_reason(info)
+    if why is not None:
+        return why
     if info.mask == 0:
         return "no software-usable field"
     hit = side_effect_reason(info)
@@ -559,6 +647,20 @@ class SepRegBitBashCfg:
                 "hand reset exclusions the RDL field contract already covers: "
                 + ", ".join(redundant)
             )
+
+        dead = dead_reset_rows(walk.regs)
+        if dead:
+            raise RuntimeError("hand reset exclusions that match no register: " + ", ".join(dead))
+        dead = dead_touch_rows(walk.regs)
+        if dead:
+            raise RuntimeError(
+                "hand touch exclusions that decide no register (not in the register "
+                "model, or already refused by the RDL field contract): " + ", ".join(dead)
+            )
+
+        broken = must_refuse_violations(walk.regs)
+        if broken:
+            raise RuntimeError("must-refuse list: " + "; ".join(broken))
 
         reset_by_block: dict[str, list[RegInfo]] = defaultdict(list)
         write_by_block: dict[str, list[RegInfo]] = defaultdict(list)
@@ -1062,6 +1164,55 @@ def _selftest() -> None:
         )
         == []
     )
+    # A row that decides no register is reported; the same row with a register
+    # to decide is not.
+    assert "WDT_TIMER.WDOG_COUNT" in dead_reset_rows(())
+    wdog = probe("WDT_TIMER", "WDOG_COUNT", "rw", 0, reset=0, mask=1, mask_all=1)
+    assert "WDT_TIMER.WDOG_COUNT" not in dead_reset_rows((wdog,))
+    assert "CTRL" in dead_touch_rows(())
+    aes_ctrl = probe("AES", "CTRL", "rw", 0, reset=0, mask=1, mask_all=1)
+    assert "CTRL" not in dead_touch_rows((aes_ctrl,))
+    # A row the RDL write arms already refuse decides nothing, so it is dead.
+    ro_ctrl = probe("AES", "CTRL", "r", 0, reset=0, mask=1, mask_all=1)
+    assert "CTRL" in dead_touch_rows((ro_ctrl,))
+
+    # The RDL write arms that refuse the locks and the clear-on-write status
+    # registers: a write-one-to-set bit and a write-zero-to-clear field under
+    # the mask.
+    def modified(name: str, onwrite: str, msb: int) -> RegInfo:
+        spec = FieldSpec("F", 0, msb, "rw", "r", onwrite, "", False, False, 0)
+        inst = RegInst(
+            "ENTROPY_SOURCE", name, f"ENTROPY_SOURCE_{name}", name, 0, 0, 32, None, (spec,)
+        )
+        mask = (1 << (msb + 1)) - 1
+        return RegInfo(
+            block="ENTROPY_SOURCE", name=name, addr=0, reset=0, mask=mask, mask_all=mask, inst=inst
+        )
+
+    lock = modified("FIPS_LOCK", "woset", 0)
+    regwen = modified("REGWEN", "wzc", 3)
+    assert contract_write_reason(lock) == (
+        "woset field inside the mask; a write does not land as written"
+    )
+    assert contract_write_reason(regwen) == (
+        "wzc field inside the mask; a write does not land as written"
+    )
+    assert touch_reason(lock) == contract_write_reason(lock)
+    assert write_reason(regwen) == contract_write_reason(regwen)
+    # The must-refuse list reports a named register a gate admits, and a
+    # pattern with no register.
+    plain_lock = probe("ENTROPY_SOURCE", "FIPS_LOCK", "rw", 0, reset=0, mask=1, mask_all=1)
+    broken = must_refuse_violations((plain_lock,))
+    assert "ENTROPY_SOURCE.FIPS_LOCK admitted to the storage touch" in broken
+    assert "*REGWEN* matches no register" in broken
+    # Inside a write-bash block a plain-rw lock shape is reported by both arms.
+    bash_lock = probe("SEP_CPU_CTRL", "FOO_REGWEN", "rw", 0, reset=0, mask=1, mask_all=1)
+    broken = must_refuse_violations((bash_lock,))
+    assert "SEP_CPU_CTRL.FOO_REGWEN admitted to the write bash" in broken
+    assert "SEP_CPU_CTRL.FOO_REGWEN admitted to the storage touch" in broken
+    assert must_refuse_violations((lock,)) == [
+        row for row in must_refuse_violations(()) if not row.startswith("FIPS_LOCK ")
+    ]
     assert reset_compare_mask(part_unreset) == 0xFFFF_FFFC
     assert reset_compare_mask(scratch) == 0xFFFF_FFFF
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
