@@ -51,7 +51,7 @@ bits, and every other address receives DECERR. The SEP input is not filtered.
 
 [[smc-local-fabric-diagram]]
 .SMC local fabric and peripheral islands
-image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 6 local crossbar, which serves the CPU front port, the data accelerator control port, the CPU control registers, the internal CSR crossbar, the CLA over APB and the 12-target peripheral crossbar",width=100%,pdfwidth=100%]
+image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 6 local crossbar, which serves the CPU front port, the data accelerator control port, the CPU control registers, the internal CSR crossbar, the CLA over APB and the 14-target peripheral crossbar",width=100%,pdfwidth=100%]
 
 <<smc-local-fabric-diagram>> shows `smc_local_fabric` in the upper left, the
 `smc_internal_regs` island on the right and the `smc_peripherals` island along
@@ -68,11 +68,13 @@ which is reached over APB, and the CPU control registers in `smc_cpu_wrapper`.
 The converters in front of the last four belong to `smc_local_xbar`. The
 internal CSR crossbar's last target is the zeroer's control port in the data
 accelerator; the DMA's control page arrives on the data accelerator control
-port. In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
-register ports cross to the peripheral clock, the DTP CSR window is rebased to
-zero, and the eFuse registers have a second AXI-Lite port for JTAG access. The
-PWM register window is the last peripheral crossbar target. The one before it
-leaves the SMC as the AXI-Lite extension port.
+port. In the peripheral island, the AVSBus, I2C, UART and I3C register ports
+cross to the peripheral clock, the DTP CSR window is rebased to zero, and the
+eFuse registers have a second AXI-Lite port for JTAG access. The peripheral
+crossbar has 14 targets. Its last three, in port order, are the AXI-Lite
+extension port, the PWM register window and the eFuse shim window. The
+extension port leaves the SMC, and the eFuse wrapper forwards the eFuse shim
+window to the eFuse shim outside the SMC.
 
 [[smc-output-fabric-diagram]]
 .SMC output fabric and remapping paths
@@ -181,8 +183,17 @@ traffic types (<<smc-network-characteristics-table>>).
 |AXI4-Lite |Reliability, deterministic access
 |=======================================================================
 
-Both networks use 64-bit data bus width for consistent data handling.
-The CPU cluster connects to the fabric through AXI4 (high-bandwidth data path) and AXI4-Lite (MMIO) interfaces; internally, the cluster uses a TileLink bus that is protocol-bridged at the cluster boundary.
+The AXI4 network has a 64-bit data bus. In the AXI4-Lite network, the
+internal CSR crossbar and the CPU control registers have a 64-bit data bus, and
+the peripheral crossbar and its targets have a 32-bit data bus. The CLA
+register window of the DFD block is the only APB4 port of the fabric and has a
+32-bit data bus.
+
+The CPU cluster sends requests into the fabric through one AXI4 manager port,
+the MMIO port. The fabric sends requests into the cluster through one AXI4
+subordinate port, the L2 frontend, which is the CPU front port of the local
+crossbar. Inside the cluster, TileLink buses connect these two ports to the
+cluster's memories and devices.
 
 == Interfaces
 
@@ -226,7 +237,7 @@ The AXI transaction ID width varies at each fabric stage because crossbars and m
 |System AXI output (output_axi) |8 |Outbound
 |=======================================================================
 
-Some internal paths also use a 32-bit data width for AXI4-Lite peripheral access, with corresponding STRB_WIDTH of 4 bits.
+The peripheral crossbar, its targets and the CLA register window have a 32-bit data width and a 4-bit STRB_WIDTH.
 
 ifdef::backend-html5[]
 ++++
@@ -259,29 +270,28 @@ primary paths.
 [width="100%",cols="20%,15%,35%,30%",options="header",]
 |=======================================================================
 |Manager |Count |Primary Paths |Key Features
-|CPU Cluster |1 |Local (SRAM, PLIC, CLINT, WDT), External
-(filtered/remapped) |Dual routing paths, privilege-based control, L2
-coherent access
+|CPU Cluster |1 |Alias remap → local fabric or output fabric |One
+AXI4 manager port (MMIO) for all the cluster's cores
 
-|DMA Controller |1 |Alias remap → filtering → destination
+|DMA Controller |1 |Alias remap → local fabric or output fabric
 |High-bandwidth data movement, security enforcement
 
-|JTAG2AXI Bridge |1 |Alias remap → filtering → destination |Debug and
+|JTAG2AXI Bridge |1 |Alias remap → local fabric or output fabric |Debug and
 test access, privilege control
 
-|Log Engine |1 |Alias remap → filtering → destination |System logging,
+|Log Engine |1 |Alias remap → local fabric or output fabric |System logging,
 telemetry collection
 |=======================================================================
 
-The CPU cluster provides multiple interface types: the local path
-optimized for minimal latency to local resources, the external path with
-filtering and remapping for system-wide access, the MMIO interface for
-register access with privilege-based control, and the L2 coherent path
-for cache-coherent high-bandwidth operations.
+The scratchpad, boot ROM, PLIC, CLINT, bus-error units and watchdog timers are
+TileLink endpoints inside the CPU cluster. The fabric reaches them through the
+cluster's L2 frontend.
 
-Traffic from DMA, Log Engine, JTAG2AXI, and CPU external path passes
-through alias remap logic before reaching their destination, enabling
-flexible address management between local and global address spaces.
+Traffic from the DMA, the log engine, JTAG2AXI and the CPU MMIO port passes
+its alias remap first. The input fabric then sends an address inside the SMC
+window to the local fabric and every other address to the output fabric, which
+applies the output remaps and the outbound filter
+(<<smc-fabric-topology>>).
 
 ifdef::backend-html5[]
 ++++
@@ -302,14 +312,8 @@ network connections.
 [width="100%",cols="20%,15%,35%,30%",options="header",]
 |=======================================================================
 |Subordinate |Count |Network |Function
-|SRAM |1 |AXI4 (High-Performance) |Local instruction and data memory
-
-|PLIC |1 |AXI4 (High-Performance) |Platform-level interrupt controller
-
-|CLINT |1 |AXI4 (High-Performance) |Core-local interrupt controller,
-timer
-
-|Watchdog Timer |1 |AXI4 (High-Performance) |System integrity monitoring
+|CPU cluster L2 frontend |1 |AXI4 (High-Performance) |CPU front port
+into the cluster's TileLink endpoints
 
 |Local Peripherals |Multiple |AXI4-Lite (Low-Performance) |SMC
 peripheral blocks (UART, I2C, GPIO, etc.)
@@ -328,7 +332,7 @@ interface (output_axi)
 
 The subordinates are distributed across both networks based on their
 performance requirements and access patterns. High-performance
-subordinates (SRAM, PLIC, CLINT, WDT, external ports) connect to the
+subordinates (the CPU cluster L2 frontend, external ports) connect to the
 AXI4 network for maximum bandwidth and minimal latency, while
 low-performance subordinates (peripherals, configuration registers) use
 the AXI4-Lite network for reliable, deterministic access.
