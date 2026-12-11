@@ -19,8 +19,10 @@ lives only in the simulation, and no per-seed value is evidence.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 
+from sep_efuse_field_map import POLICY_LOCK_FIELDS
 from sep_efuse_image import (
     LC_PROD,
     LC_TEST_DEV,
@@ -42,13 +44,20 @@ _EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
 # two disable vectors (sep_efuse_map.adoc; the VPLAN rule that a draw never sets
 # a disable-vector bit).
 FIXED_FIELDS = ("LOCKS", "LOCKS_SPARE", "LC_STATE", "SIP_DIS", "SYS_DIS")
-SPARE_FIELDS = tuple(f"SPARE{i}" for i in range(9))
+SPARE_FIELDS = tuple(
+    f.name for f in SepEfuseImage.fields if re.fullmatch(r"SPARE\d+(_HI)?", f.name)
+)
+POLICY_FIELDS = frozenset(name for name, _slot, _shadow in POLICY_LOCK_FIELDS)
 # Lockable fields of the eFuse-window plan: every field with a lock slot, less
-# the fixed fields and the spares, which keep both lock bits clear.
+# the fixed fields and the spares, which keep both lock bits clear, and the
+# signing-policy fields, whose fuse lock bits load as 0.
 _LOCKABLE = tuple(
     f.name
     for f in SepEfuseImage.fields
-    if f.name not in FIXED_FIELDS and f.name not in SPARE_FIELDS and f.kind == "data"
+    if f.name not in FIXED_FIELDS
+    and not f.name.startswith("SPARE")
+    and f.name not in POLICY_FIELDS
+    and f.kind == "data"
 )
 # The seven dual-rail 256-bit fields of the KM OTP input (architecture.adoc, OTP
 # Inputs and Readout), in OTP_READ_LOCK bit order 2 to 8.

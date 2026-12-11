@@ -32,8 +32,8 @@ DENY_DATA_MARKER = 0xBADCAB1E
 def _spare_count() -> int:
     """Number of spare fuse fields, from the generated SystemRDL export.
 
-    otp_fuse_controller.adoc gives LOCKS_SPARE slots 32-40, one per spare
-    field SPARE0..SPARE8. The export carries the same set twice: the
+    otp_fuse_controller.adoc gives LOCKS_SPARE slots 33-40, one per spare
+    field SPARE0..SPARE7. The export carries the same set twice: the
     ``SEP_EFUSE_MAP_SPARE<k>`` field offsets and the ``spare<k>_write_lock``
     bits of LOCKS_SPARE. Both must agree, and the indices must run from 0
     without a gap, or a spare is left out of every walk that uses the count.
@@ -90,7 +90,7 @@ def spare_zero_pins() -> dict[str, int]:
 
 
 def _locks_spare_bit(vector_bit: int) -> int:
-    """LOCKS_SPARE bit of a spare lock (vector bits 64..81 -> 0..17 for 9 spares)."""
+    """LOCKS_SPARE bit of a spare lock (vector bits 64..81 -> 0..17)."""
     top = spare_read_lock_bit(SPARE_COUNT - 1) + 1
     if not _LOCKS_SPARE_VECTOR_LSB <= vector_bit < top:
         raise ValueError(
@@ -213,13 +213,13 @@ class SepLockedFieldIrqCfg:
 
 
 def _selftest() -> None:
-    # otp_fuse_controller.adoc: nine spares, slots 32-40.
-    assert SPARE_COUNT == 9, f"SPARE_COUNT={SPARE_COUNT}, spec gives SPARE0..SPARE8"
-    # otp_fuse_controller.adoc:271-272: spare k (slot 32 + k) has its write lock at
-    # LOCKS_SPARE bit 2k and its read lock at bit 2k + 1, above the 64 LOCKS bits.
+    # otp_fuse_controller.adoc: eight spares, slots 33-40.
+    assert SPARE_COUNT == 8, f"SPARE_COUNT={SPARE_COUNT}, spec gives SPARE0..SPARE7"
+    # otp_fuse_controller.adoc: spare k (slot 33 + k) has its write lock at
+    # LOCKS_SPARE bit 2k + 2 and its read lock at bit 2k + 3, above the 64 LOCKS bits.
     for k in range(SPARE_COUNT):
-        assert spare_write_lock_bit(k) == 64 + 2 * k, f"spare {k} write lock"
-        assert spare_read_lock_bit(k) == 64 + 2 * k + 1, f"spare {k} read lock"
+        assert spare_write_lock_bit(k) == 66 + 2 * k, f"spare {k} write lock"
+        assert spare_read_lock_bit(k) == 66 + 2 * k + 1, f"spare {k} read lock"
     assert _locks_spare_bit(64) == 0
     assert _locks_spare_bit(65) == 1
     assert _locks_spare_bit(81) == 17

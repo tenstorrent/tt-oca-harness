@@ -639,9 +639,9 @@ once its write-lock is set.
 [cols=",",options="header"]
 |===
 |Coverpoint |Bins
-|`cp_field` |SPARE0..SPARE8
+|`cp_field` |SPARE0..SPARE7
 |`cp_lock` |The target's write-lock state when the program was issued: unlocked, locked. A spare counts as locked once a program of its lock bit completed with `PROGRAM_DONE` and a clear `PROGRAM_STATUS`; a refused lock program leaves it unlocked
-|`x_field_lock` |18 cells
+|`x_field_lock` |16 cells
 |`cp_outcome` |Sampled on the first `PROGRAM_CTRL` read with `PROGRAM_DONE` set after the GO: programmed (`PROGRAM_STATUS` clear) and refused (`PROGRAM_STATUS` set)
 |===
 
@@ -654,15 +654,15 @@ Programming a write-locked field is a legal software action with a specified
 outcome, not a fault injection -- the same class as writing a read-only
 register -- so it is Phase 1 and not one of the Phase 2 error groups.
 
-All 18 cross cells are filled by a SINGLE seed:
+All 16 cross cells are filled by a SINGLE seed:
 `sep_efuse_program_lock_matrix_test` walks unlocked-program, then lock, then
-reject on each of SPARE0..SPARE8 in order, and only the bit offset inside a
+reject on each of SPARE0..SPARE7 in order, and only the bit offset inside a
 spare is seed-selected. Walking every spare is what makes the slot numbering
 falsifiable -- a lock bit wired to the wrong slot would otherwise be caught only
 on the seed that happened to draw that spare.
 
 The outcome is a separate coverpoint rather than a third cross dimension: a
-`field x lock x outcome` cross would declare 18 cells that only a broken DUT
+`field x lock x outcome` cross would declare 16 cells that only a broken DUT
 could fill, and the program-succeeds / lock-refuses contract belongs to the
 test's checker.
 
@@ -5559,7 +5559,7 @@ Registers Address Map").
 |`cp_window` |The eFuse wrapper page `0x1093_0000` to `0x1093_0FFF` and the Reserved row after it: ctrl_in `[0x1093_0000, 0x1093_0023]`; ctrl_past `[0x1093_0024, 0x1093_03FF]`; tok_in `[0x1093_0400, 0x1093_0473]`; tok_past `[0x1093_0474, 0x1093_07FF]`; shadow `[0x1093_0800, 0x1093_0BFF]`; map_past `[0x1093_0C00, 0x1093_0FFF]`; rsvd `[0x1093_1000, 0x1093_FFFF]`. 7 bins. The bounds come from the generated register-map base and size of each sub-block, the 4 KiB page and the ABR base. The owning test draws one reserved-span address in the page and one in the Reserved row, so tok_past fills only on the seeds whose in-page draw lands past the token registers (about one seed in five) and closes on a merge of regressions |executable; seed-dependent
 |`cp_rsvd_zone` |page_past: a word of the eFuse wrapper page past the register extent of its sub-block (ctrl_past, tok_past or map_past); rsvd_row: a word of the Reserved row `[0x1093_1000, 0x1093_FFFF]` |executable
 |`x_win_op_resp` |Window x op x response class {OKAY, not OKAY}, sampled only while `fuse_sense_done_i` is high, because before sense done every access to the shadow window answers SLVERR (`otp_fuse_controller.adoc`, section "Fuse Sensing and Boot Sequencing"). 5 legal cells: (shadow, rd, OKAY); (ctrl_in, rd and wr, OKAY); (tok_in, rd and wr, OKAY). The ctrl_past and rsvd windows have no cell (see Bins not graded): `sep_unmapped_access_policy_test` grades the response past the interface-control extent and the owning test only logs it, and `sep_axi_map_refuse_test` keeps the response of the reserved span (SLVERR in the page past each sub-block extent, `hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:26`, `:29`, `:32`; DECERR, 0xBADCAB1E in the Reserved row, `hw/sys/sep/regs/include/sep_memory_map.rdl:10`, `:14`). `illegal_bins`: an in-extent window with a non-OKAY response, except the `ignore_bins`. `ignore_bins`: (shadow, wr); (shadow, rd) while the read-lock bit of the field at the address is set in the LOCKS words of `efuse_shadow_probe_o`, because the response of a blocked read is not stated; (ctrl_in, wr) at `EFUSE_INTERFACE_CTRL_STATUS`, whose read-only fields make the response of a write not stated. The rule for the other registers: an access that the register access type of the register description does not offer is ignored, because the response is not stated. So every write to a register with access R is ignored, which are `EFUSE_PROGRAM_INTERFACE_READ_DATA` at `0xC`, `EFUSE_READ_INTERFACE_READ_DATA` at `0x10`, the three `*_TOKEN_MATCH` registers at `0x64`, `0x68` and `0x6C`, and `TOKEN_MATCH_FAULT` at `0x70`; and the read of the write-only `TOKEN_EOP` at `0x60` is ignored |executable
-|`cp_shadow_field` |8 bins, one per graded narrow register of `sep_efuse_map.adoc` (the ten 32-bit rows except `LOCKS_SPARE` and `ROM_CTL`, which has no used bit: `LC_STATE`, `SBOOT_DIS`, `TRANSIENT_RMA_EN`, `CHIPLET_PUBK_REVOKE`, `STATUS_RPT`, `SYSCLK_FREQ_MHZ`, `REQUIRED_SIGNERS`, `REQUIRED_ALGS`), decoded by byte offset, on an OKAY 32-bit read of the graded used-bit leg. The word-by-word read of all 43 rows is a control of the owning test and fills no bin; the open owners of that compare keep it |executable
+|`cp_shadow_field` |8 bins, one per graded narrow register of `sep_efuse_map.adoc` (the ten 32-bit rows except `LOCKS_SPARE` and `ROM_CTL`, which has no used bit: `LC_STATE`, `SBOOT_DIS`, `TRANSIENT_RMA_EN`, `PUBK_REVOKE`, `STATUS_RPT`, `SYSCLK_FREQ_MHZ`, `REQUIRED_SIGNERS`, `REQUIRED_ALGS`), decoded by byte offset, on an OKAY 32-bit read of the graded used-bit leg. The word-by-word read of all 43 rows is a control of the owning test and fills no bin; the open owners of that compare keep it |executable
 |`cp_edge_addr` |Last shadow word `0x1093_0BFC`; last control register `0x1093_0020`; first past-extent word `0x1093_0024`; first Reserved row word `0x1093_1000` |executable
 |`x_ctrl_reg_op` |14 cells: `EFUSE_INTERFACE_CTRL_STATUS`, `EFUSE_PROGRAM_CTRL`, `EFUSE_READ_CTRL`, `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR` (read and write each, 10 cells); `EFUSE_READ_REQ_TIMEOUT`, `EFUSE_PROGRAM_REQ_TIMEOUT`, `EFUSE_PROGRAM_INTERFACE_READ_DATA` and `EFUSE_READ_INTERFACE_READ_DATA` (read, 4 cells). Offsets `0x0` to `0x20`. The write cells of the two timeout registers are not declared (see Bins not graded) |executable
 |`x_token_blk_op` |10 cells: three token arrays (read and write, 6); three match registers (read, 3); `TOKEN_EOP` (write, 1). Offsets per `efuse_mmr.adoc`. A write to a read-only register of the block is not a cell. The `TOKEN_MATCH_FAULT` read is not declared (see Bins not graded) |executable
@@ -5590,7 +5590,7 @@ drives in every leaf.
 *Description*: Narrow eFuse fields are sensed with their edge values.
 
 *Basis*: `sep_efuse_map.adoc` (sections "SBOOT_DIS", "STATUS_RPT",
-"SYSCLK_FREQ_MHZ", "CHIPLET_PUBK_REVOKE", "REQUIRED_SIGNERS", "REQUIRED_ALGS",
+"SYSCLK_FREQ_MHZ", "PUBK_REVOKE", "REQUIRED_SIGNERS", "REQUIRED_ALGS",
 "BL1_VERSION").
 
 *Sample event*: sense done, from the sensed shadow words (`efuse_shadow_probe_o`).
@@ -5618,7 +5618,7 @@ coverpoint. Uniform values seldom fall in an edge class, so each owner draws
 the class first, with equal weight per class, and then a value inside it.
 `sep_efuse_field_layout_rand_test` draws in this way `SBOOT_DIS`, `STATUS_RPT`,
 `REQUIRED_SIGNERS`, the three nibbles of `REQUIRED_ALGS`, `SYSCLK_FREQ_MHZ`
-(1, 2047 or a middle value) and the `CHIPLET_PUBK_REVOKE` class, and these
+(1, 2047 or a middle value) and the `PUBK_REVOKE` class, and these
 coverpoints close in about 2 regressions. `sep_efuse_lock_slot_matrix_rand_test` draws the pair (version
 field, burned index class) in its chain leaves, and the 6 cells of
 `x_version_bit` close in about 22 regressions.

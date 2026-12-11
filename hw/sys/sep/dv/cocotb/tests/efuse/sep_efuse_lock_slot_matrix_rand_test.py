@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Lock slots 1 to 40, the lock exemptions, the lock order, program rounds and version flags.
+"""Lock slots 1 to 42, the lock exemptions, the lock order, program rounds and version flags.
 
 Contract: slot n has its write-lock at ``LOCKS`` bit 2n and its read-lock at bit
-2n+1 (slots 32 to 40 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). A write-lock
+2n+1 (slots 32 to 42 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). The plan stages
+no lock fuse on the six policy slots, whose lock pairs sense as 0. A write-lock
 stops programs of its field and shadow writes; a read-lock stops the shadow read and
 a read-interface request on the field, which sets ``efuse_req_error``. The sense
 fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable with
@@ -132,8 +133,8 @@ Checkers:
                     ``go_resp`` (the response of the program go write); no specification text
                     states them.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
-                    staged values through the frontdoor with every assigned lock bit
-                    burned, and a read-interface request on ``LC_STATE`` bit 0
+                    staged values, less the policy-slot lock bits that sense as 0,
+                    through the frontdoor with every assigned lock bit burned, and a read-interface request on ``LC_STATE`` bit 0
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
@@ -295,10 +296,12 @@ from env.sep_efuse_bank_watch import (
     diff_is_exactly,
     diff_log,
 )
+from env.sep_efuse_field_map import POLICY_LOCK_MASK
 from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
     LOCK_SLOT_FIELD,
+    LOCK_SLOTS,
     NARROW_USED,
     PROGRAM_ADDR_ADDR,
     PROGRAM_CTRL_ADDR,
@@ -886,7 +889,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         f["staged"] = _hexf(name, staged)
 
         # Step 3: the sense fills the shadow, locked or not. Every field of slots 1
-        # to 40 resets to 0 (sep_efuse_map.rdl), so for a staged 0 the compare
+        # to 42 resets to 0 (sep_efuse_map.rdl), so for a staged 0 the compare
         # fails a wrong sensed value but cannot show that the sense ran.
         probe = self._probe(name)
         f["sense_probe"] = _hexf(name, probe)
@@ -1036,7 +1039,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         leg = self.plan.leg
         target = leg["target"]
         layout = leg["layout"]
-        neighbours = sorted(n for n in (target - 1, target + 1) if 1 <= n <= 40)
+        neighbours = sorted(n for n in (target - 1, target + 1) if 1 <= n < len(LOCK_SLOTS))
         self._reset_twin_counts()
         blocked_reads = blocked_progs = 0
         order = _blocked_read_first(leg["slot_order"], layout, leg["read_bits"])
@@ -1154,14 +1157,14 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     # --- JTAG read of a read-locked word (lock leg) --------------------------------
     def _jtag_words(self, *, locked: bool) -> list[tuple[int, int]]:
-        """(slot, word) pairs of read-locked (``locked``) or unlocked slots 1 to 40 whose
+        """(slot, word) pairs of read-locked (``locked``) or unlocked slots 1 to 42 whose
         staged word is not 0. A word that took a shadow write in the slot loop is left
         out, so the shadow still holds the staged word."""
         leg = self.plan.leg
         layout = leg["layout"]
         written = {(f, b["word"]) for f, b in leg["shadow_write_bits"].items()}
         out = []
-        for slot in range(1, 41):
+        for slot in range(1, len(LOCK_SLOTS)):
             if (layout.get(slot, "none") in _KIND_R) != locked:
                 continue
             name = LOCK_SLOT_FIELD[slot]
@@ -1291,11 +1294,11 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return out
 
     def _prog_slots(self, *, locked: bool) -> list[int]:
-        """Slots 3 to 40 with (``locked``) or without a write-lock whose field has a
+        """Slots 3 to 42 with (``locked``) or without a write-lock whose field has a
         used bit that reads 0 in the bank; a slot without one skips
         ``_JTAG_PROG_TWIN_SKIP``."""
         out = []
-        for slot in range(3, 41):
+        for slot in range(3, len(LOCK_SLOTS)):
             name = LOCK_SLOT_FIELD[slot]
             if (self._lock_kind(slot) in _KIND_W) != locked:
                 continue
@@ -1537,11 +1540,19 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             req_err=lk["req_err"],
         )
         self._open_window()
-        locks_all = all(w == _WORD for w in got["LOCKS"][0])
+
+        # The policy-slot lock bits sense as 0 whatever the fuse holds; word v of the
+        # 96-bit lock vector is LOCKS word v (v < 2) or LOCKS_SPARE.
+        def lock_word(v: int) -> int:
+            return _WORD & ~(POLICY_LOCK_MASK >> (WORD_BITS * v))
+
+        sensed = {"LC_STATE": [_WORD], "LOCKS": [lock_word(0), lock_word(1)]}
+        sensed["LOCKS_SPARE"] = [lock_word(2)]
+        locks_all = got["LOCKS"][0] == sensed["LOCKS"]
         ok = self._control("LOCK-EXEMPT-ALL-BURNED", locks_all, locks=_hexw(got["LOCKS"][0]))
         for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE"):
             w0 = field_word(name)
-            exp = [img.words[w0 + k] & _WORD for k in range(field_n_words(name))]
+            exp = [img.words[w0 + k] & sensed[name][k] for k in range(field_n_words(name))]
             words, bad = got[name]
             ok &= self._grade(
                 "LOCK-EXEMPT",

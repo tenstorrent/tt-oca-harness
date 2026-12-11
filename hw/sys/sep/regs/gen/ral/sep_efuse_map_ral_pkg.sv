@@ -25,8 +25,8 @@
         rand uvm_reg_field RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK;
         rand uvm_reg_field CLASS_KEY_WRITE_LOCK;
         rand uvm_reg_field CLASS_KEY_READ_LOCK;
-        rand uvm_reg_field CHIPLET_PUBK_REVOKE_WRITE_LOCK;
-        rand uvm_reg_field CHIPLET_PUBK_REVOKE_READ_LOCK;
+        rand uvm_reg_field PUBK_REVOKE_WRITE_LOCK;
+        rand uvm_reg_field RESERVED_17;
         rand uvm_reg_field BL1_VERSION_WRITE_LOCK;
         rand uvm_reg_field BL1_VERSION_READ_LOCK;
         rand uvm_reg_field BL2_VERSION_WRITE_LOCK;
@@ -52,9 +52,9 @@
         rand uvm_reg_field CHIPLET_PUBK_HASH1_WRITE_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_HASH1_READ_LOCK;
         rand uvm_reg_field REQUIRED_SIGNERS_WRITE_LOCK;
-        rand uvm_reg_field REQUIRED_SIGNERS_READ_LOCK;
+        rand uvm_reg_field RESERVED_43;
         rand uvm_reg_field REQUIRED_ALGS_WRITE_LOCK;
-        rand uvm_reg_field REQUIRED_ALGS_READ_LOCK;
+        rand uvm_reg_field RESERVED_45;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH0_READ_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK;
@@ -111,10 +111,10 @@
             this.CLASS_KEY_WRITE_LOCK.configure(this, 1, 14, "W1S", 0, 'h0, 1, 1, 0);
             this.CLASS_KEY_READ_LOCK = uvm_reg_field::type_id::create("CLASS_KEY_READ_LOCK");
             this.CLASS_KEY_READ_LOCK.configure(this, 1, 15, "W1S", 0, 'h0, 1, 1, 0);
-            this.CHIPLET_PUBK_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_REVOKE_WRITE_LOCK");
-            this.CHIPLET_PUBK_REVOKE_WRITE_LOCK.configure(this, 1, 16, "W1S", 0, 'h0, 1, 1, 0);
-            this.CHIPLET_PUBK_REVOKE_READ_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_REVOKE_READ_LOCK");
-            this.CHIPLET_PUBK_REVOKE_READ_LOCK.configure(this, 1, 17, "W1S", 0, 'h0, 1, 1, 0);
+            this.PUBK_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("PUBK_REVOKE_WRITE_LOCK");
+            this.PUBK_REVOKE_WRITE_LOCK.configure(this, 1, 16, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_17 = uvm_reg_field::type_id::create("RESERVED_17");
+            this.RESERVED_17.configure(this, 1, 17, "RO", 0, 'h0, 1, 1, 0);
             this.BL1_VERSION_WRITE_LOCK = uvm_reg_field::type_id::create("BL1_VERSION_WRITE_LOCK");
             this.BL1_VERSION_WRITE_LOCK.configure(this, 1, 18, "W1S", 0, 'h0, 1, 1, 0);
             this.BL1_VERSION_READ_LOCK = uvm_reg_field::type_id::create("BL1_VERSION_READ_LOCK");
@@ -165,12 +165,12 @@
             this.CHIPLET_PUBK_HASH1_READ_LOCK.configure(this, 1, 41, "W1S", 0, 'h0, 1, 1, 0);
             this.REQUIRED_SIGNERS_WRITE_LOCK = uvm_reg_field::type_id::create("REQUIRED_SIGNERS_WRITE_LOCK");
             this.REQUIRED_SIGNERS_WRITE_LOCK.configure(this, 1, 42, "W1S", 0, 'h0, 1, 1, 0);
-            this.REQUIRED_SIGNERS_READ_LOCK = uvm_reg_field::type_id::create("REQUIRED_SIGNERS_READ_LOCK");
-            this.REQUIRED_SIGNERS_READ_LOCK.configure(this, 1, 43, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_43 = uvm_reg_field::type_id::create("RESERVED_43");
+            this.RESERVED_43.configure(this, 1, 43, "RO", 0, 'h0, 1, 1, 0);
             this.REQUIRED_ALGS_WRITE_LOCK = uvm_reg_field::type_id::create("REQUIRED_ALGS_WRITE_LOCK");
             this.REQUIRED_ALGS_WRITE_LOCK.configure(this, 1, 44, "W1S", 0, 'h0, 1, 1, 0);
-            this.REQUIRED_ALGS_READ_LOCK = uvm_reg_field::type_id::create("REQUIRED_ALGS_READ_LOCK");
-            this.REQUIRED_ALGS_READ_LOCK.configure(this, 1, 45, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_45 = uvm_reg_field::type_id::create("RESERVED_45");
+            this.RESERVED_45.configure(this, 1, 45, "RO", 0, 'h0, 1, 1, 0);
             this.CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK");
             this.CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK.configure(this, 1, 46, "W1S", 0, 'h0, 1, 1, 0);
             this.CHIPLET_PUBK_PQC_HASH0_READ_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_PQC_HASH0_READ_LOCK");
@@ -213,6 +213,8 @@
     // reg - sep_efuse_map.LOCKS_SPARE
     class sep_efuse_map__LOCKS_SPARE extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__LOCKS_SPARE)
+        rand uvm_reg_field SIGNATURE_REVOKE_WRITE_LOCK;
+        rand uvm_reg_field RESERVED_1;
         rand uvm_reg_field SPARE0_WRITE_LOCK;
         rand uvm_reg_field SPARE0_READ_LOCK;
         rand uvm_reg_field SPARE1_WRITE_LOCK;
@@ -229,8 +231,10 @@
         rand uvm_reg_field SPARE6_READ_LOCK;
         rand uvm_reg_field SPARE7_WRITE_LOCK;
         rand uvm_reg_field SPARE7_READ_LOCK;
-        rand uvm_reg_field SPARE8_WRITE_LOCK;
-        rand uvm_reg_field SPARE8_READ_LOCK;
+        rand uvm_reg_field VERIFIER_REVOKE_WRITE_LOCK;
+        rand uvm_reg_field RESERVED_19;
+        rand uvm_reg_field VERIFIER_VERSION_WRITE_LOCK;
+        rand uvm_reg_field RESERVED_21;
         rand uvm_reg_field SPARE_LOCK_RSVD;
 
         function new(string name = "sep_efuse_map__LOCKS_SPARE");
@@ -238,44 +242,52 @@
         endfunction : new
 
         virtual function void build();
+            this.SIGNATURE_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("SIGNATURE_REVOKE_WRITE_LOCK");
+            this.SIGNATURE_REVOKE_WRITE_LOCK.configure(this, 1, 0, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_1 = uvm_reg_field::type_id::create("RESERVED_1");
+            this.RESERVED_1.configure(this, 1, 1, "RO", 0, 'h0, 1, 1, 0);
             this.SPARE0_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE0_WRITE_LOCK");
-            this.SPARE0_WRITE_LOCK.configure(this, 1, 0, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE0_WRITE_LOCK.configure(this, 1, 2, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE0_READ_LOCK = uvm_reg_field::type_id::create("SPARE0_READ_LOCK");
-            this.SPARE0_READ_LOCK.configure(this, 1, 1, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE0_READ_LOCK.configure(this, 1, 3, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE1_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE1_WRITE_LOCK");
-            this.SPARE1_WRITE_LOCK.configure(this, 1, 2, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE1_WRITE_LOCK.configure(this, 1, 4, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE1_READ_LOCK = uvm_reg_field::type_id::create("SPARE1_READ_LOCK");
-            this.SPARE1_READ_LOCK.configure(this, 1, 3, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE1_READ_LOCK.configure(this, 1, 5, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE2_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE2_WRITE_LOCK");
-            this.SPARE2_WRITE_LOCK.configure(this, 1, 4, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE2_WRITE_LOCK.configure(this, 1, 6, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE2_READ_LOCK = uvm_reg_field::type_id::create("SPARE2_READ_LOCK");
-            this.SPARE2_READ_LOCK.configure(this, 1, 5, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE2_READ_LOCK.configure(this, 1, 7, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE3_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE3_WRITE_LOCK");
-            this.SPARE3_WRITE_LOCK.configure(this, 1, 6, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE3_WRITE_LOCK.configure(this, 1, 8, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE3_READ_LOCK = uvm_reg_field::type_id::create("SPARE3_READ_LOCK");
-            this.SPARE3_READ_LOCK.configure(this, 1, 7, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE3_READ_LOCK.configure(this, 1, 9, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE4_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE4_WRITE_LOCK");
-            this.SPARE4_WRITE_LOCK.configure(this, 1, 8, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE4_WRITE_LOCK.configure(this, 1, 10, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE4_READ_LOCK = uvm_reg_field::type_id::create("SPARE4_READ_LOCK");
-            this.SPARE4_READ_LOCK.configure(this, 1, 9, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE4_READ_LOCK.configure(this, 1, 11, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE5_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE5_WRITE_LOCK");
-            this.SPARE5_WRITE_LOCK.configure(this, 1, 10, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE5_WRITE_LOCK.configure(this, 1, 12, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE5_READ_LOCK = uvm_reg_field::type_id::create("SPARE5_READ_LOCK");
-            this.SPARE5_READ_LOCK.configure(this, 1, 11, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE5_READ_LOCK.configure(this, 1, 13, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE6_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE6_WRITE_LOCK");
-            this.SPARE6_WRITE_LOCK.configure(this, 1, 12, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE6_WRITE_LOCK.configure(this, 1, 14, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE6_READ_LOCK = uvm_reg_field::type_id::create("SPARE6_READ_LOCK");
-            this.SPARE6_READ_LOCK.configure(this, 1, 13, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE6_READ_LOCK.configure(this, 1, 15, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE7_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE7_WRITE_LOCK");
-            this.SPARE7_WRITE_LOCK.configure(this, 1, 14, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE7_WRITE_LOCK.configure(this, 1, 16, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE7_READ_LOCK = uvm_reg_field::type_id::create("SPARE7_READ_LOCK");
-            this.SPARE7_READ_LOCK.configure(this, 1, 15, "W1S", 0, 'h0, 1, 1, 0);
-            this.SPARE8_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE8_WRITE_LOCK");
-            this.SPARE8_WRITE_LOCK.configure(this, 1, 16, "W1S", 0, 'h0, 1, 1, 0);
-            this.SPARE8_READ_LOCK = uvm_reg_field::type_id::create("SPARE8_READ_LOCK");
-            this.SPARE8_READ_LOCK.configure(this, 1, 17, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE7_READ_LOCK.configure(this, 1, 17, "W1S", 0, 'h0, 1, 1, 0);
+            this.VERIFIER_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("VERIFIER_REVOKE_WRITE_LOCK");
+            this.VERIFIER_REVOKE_WRITE_LOCK.configure(this, 1, 18, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_19 = uvm_reg_field::type_id::create("RESERVED_19");
+            this.RESERVED_19.configure(this, 1, 19, "RO", 0, 'h0, 1, 1, 0);
+            this.VERIFIER_VERSION_WRITE_LOCK = uvm_reg_field::type_id::create("VERIFIER_VERSION_WRITE_LOCK");
+            this.VERIFIER_VERSION_WRITE_LOCK.configure(this, 1, 20, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_21 = uvm_reg_field::type_id::create("RESERVED_21");
+            this.RESERVED_21.configure(this, 1, 21, "RO", 0, 'h0, 1, 1, 0);
             this.SPARE_LOCK_RSVD = uvm_reg_field::type_id::create("SPARE_LOCK_RSVD");
-            this.SPARE_LOCK_RSVD.configure(this, 14, 18, "W1S", 0, 'h0, 1, 1, 0);
+            this.SPARE_LOCK_RSVD.configure(this, 10, 22, "W1S", 0, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_efuse_map__LOCKS_SPARE
 
@@ -450,12 +462,12 @@
         endfunction : build
     endclass : sep_efuse_map__CLASS_KEY
 
-    // reg - sep_efuse_map.CHIPLET_PUBK_REVOKE
-    class sep_efuse_map__CHIPLET_PUBK_REVOKE extends uvm_reg;
-        `uvm_object_utils(sep_efuse_map__CHIPLET_PUBK_REVOKE)
+    // reg - sep_efuse_map.PUBK_REVOKE
+    class sep_efuse_map__PUBK_REVOKE extends uvm_reg;
+        `uvm_object_utils(sep_efuse_map__PUBK_REVOKE)
         rand uvm_reg_field select;
 
-        function new(string name = "sep_efuse_map__CHIPLET_PUBK_REVOKE");
+        function new(string name = "sep_efuse_map__PUBK_REVOKE");
             super.new(name, 32, UVM_NO_COVERAGE);
         endfunction : new
 
@@ -463,7 +475,7 @@
             this.select = uvm_reg_field::type_id::create("select");
             this.select.configure(this, 32, 0, "W1S", 1, 'h0, 1, 1, 0);
         endfunction : build
-    endclass : sep_efuse_map__CHIPLET_PUBK_REVOKE
+    endclass : sep_efuse_map__PUBK_REVOKE
 
     // reg - sep_efuse_map.BL1_VERSION
     class sep_efuse_map__BL1_VERSION extends uvm_reg;
@@ -654,42 +666,48 @@
     // reg - sep_efuse_map.REQUIRED_SIGNERS
     class sep_efuse_map__REQUIRED_SIGNERS extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__REQUIRED_SIGNERS)
-        rand uvm_reg_field required_signers;
+        rand uvm_reg_field required_co_signers;
+        rand uvm_reg_field co_signer_owner;
+        rand uvm_reg_field root_owner;
         rand uvm_reg_field reserved;
 
         function new(string name = "sep_efuse_map__REQUIRED_SIGNERS");
-            super.new(name, 32, UVM_NO_COVERAGE);
+            super.new(name, 64, UVM_NO_COVERAGE);
         endfunction : new
 
         virtual function void build();
-            this.required_signers = uvm_reg_field::type_id::create("required_signers");
-            this.required_signers.configure(this, 2, 0, "RW", 0, 'h0, 1, 1, 0);
+            this.required_co_signers = uvm_reg_field::type_id::create("required_co_signers");
+            this.required_co_signers.configure(this, 8, 0, "RW", 0, 'h0, 1, 1, 0);
+            this.co_signer_owner = uvm_reg_field::type_id::create("co_signer_owner");
+            this.co_signer_owner.configure(this, 32, 8, "RW", 0, 'h0, 1, 1, 0);
+            this.root_owner = uvm_reg_field::type_id::create("root_owner");
+            this.root_owner.configure(this, 4, 40, "RW", 0, 'h0, 1, 1, 0);
             this.reserved = uvm_reg_field::type_id::create("reserved");
-            this.reserved.configure(this, 30, 2, "RW", 1, 'h0, 1, 1, 0);
+            this.reserved.configure(this, 20, 44, "RW", 0, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_efuse_map__REQUIRED_SIGNERS
 
     // reg - sep_efuse_map.REQUIRED_ALGS
     class sep_efuse_map__REQUIRED_ALGS extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__REQUIRED_ALGS)
-        rand uvm_reg_field chiplet_algs;
-        rand uvm_reg_field sip_algs;
-        rand uvm_reg_field sys_algs;
+        rand uvm_reg_field root_algs;
+        rand uvm_reg_field verifier_algs;
+        rand uvm_reg_field co_signer_algs;
         rand uvm_reg_field reserved;
 
         function new(string name = "sep_efuse_map__REQUIRED_ALGS");
-            super.new(name, 32, UVM_NO_COVERAGE);
+            super.new(name, 64, UVM_NO_COVERAGE);
         endfunction : new
 
         virtual function void build();
-            this.chiplet_algs = uvm_reg_field::type_id::create("chiplet_algs");
-            this.chiplet_algs.configure(this, 4, 0, "W1S", 0, 'h0, 1, 1, 0);
-            this.sip_algs = uvm_reg_field::type_id::create("sip_algs");
-            this.sip_algs.configure(this, 4, 4, "W1S", 0, 'h0, 1, 1, 0);
-            this.sys_algs = uvm_reg_field::type_id::create("sys_algs");
-            this.sys_algs.configure(this, 4, 8, "W1S", 0, 'h0, 1, 1, 0);
+            this.root_algs = uvm_reg_field::type_id::create("root_algs");
+            this.root_algs.configure(this, 4, 0, "W1S", 0, 'h0, 1, 1, 0);
+            this.verifier_algs = uvm_reg_field::type_id::create("verifier_algs");
+            this.verifier_algs.configure(this, 4, 4, "W1S", 0, 'h0, 1, 1, 0);
+            this.co_signer_algs = uvm_reg_field::type_id::create("co_signer_algs");
+            this.co_signer_algs.configure(this, 32, 8, "W1S", 0, 'h0, 1, 1, 0);
             this.reserved = uvm_reg_field::type_id::create("reserved");
-            this.reserved.configure(this, 20, 12, "W1S", 1, 'h0, 1, 1, 0);
+            this.reserved.configure(this, 24, 40, "W1S", 0, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_efuse_map__REQUIRED_ALGS
 
@@ -828,6 +846,36 @@
         endfunction : build
     endclass : sep_efuse_map__SEP_SYS_ID
 
+    // reg - sep_efuse_map.SIGNATURE_REVOKE
+    class sep_efuse_map__SIGNATURE_REVOKE extends uvm_reg;
+        `uvm_object_utils(sep_efuse_map__SIGNATURE_REVOKE)
+        rand uvm_reg_field classical_classes;
+        rand uvm_reg_field classical_group;
+        rand uvm_reg_field reserved0;
+        rand uvm_reg_field pqc_classes;
+        rand uvm_reg_field pqc_group;
+        rand uvm_reg_field reserved1;
+
+        function new(string name = "sep_efuse_map__SIGNATURE_REVOKE");
+            super.new(name, 64, UVM_NO_COVERAGE);
+        endfunction : new
+
+        virtual function void build();
+            this.classical_classes = uvm_reg_field::type_id::create("classical_classes");
+            this.classical_classes.configure(this, 8, 0, "W1S", 0, 'h0, 1, 1, 0);
+            this.classical_group = uvm_reg_field::type_id::create("classical_group");
+            this.classical_group.configure(this, 8, 8, "W1S", 0, 'h0, 1, 1, 0);
+            this.reserved0 = uvm_reg_field::type_id::create("reserved0");
+            this.reserved0.configure(this, 8, 16, "W1S", 0, 'h0, 1, 1, 0);
+            this.pqc_classes = uvm_reg_field::type_id::create("pqc_classes");
+            this.pqc_classes.configure(this, 8, 24, "W1S", 0, 'h0, 1, 1, 0);
+            this.pqc_group = uvm_reg_field::type_id::create("pqc_group");
+            this.pqc_group.configure(this, 8, 32, "W1S", 0, 'h0, 1, 1, 0);
+            this.reserved1 = uvm_reg_field::type_id::create("reserved1");
+            this.reserved1.configure(this, 24, 40, "W1S", 0, 'h0, 1, 1, 0);
+        endfunction : build
+    endclass : sep_efuse_map__SIGNATURE_REVOKE
+
     // reg - sep_efuse_map.spare0
     class sep_efuse_map__spare0 extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__spare0)
@@ -939,29 +987,59 @@
         rand uvm_reg_field rsvd;
 
         function new(string name = "sep_efuse_map__spare7");
-            super.new(name, 256, UVM_NO_COVERAGE);
+            super.new(name, 128, UVM_NO_COVERAGE);
         endfunction : new
 
         virtual function void build();
             this.rsvd = uvm_reg_field::type_id::create("rsvd");
-            this.rsvd.configure(this, 256, 0, "RW", 1, 'h0, 1, 1, 0);
+            this.rsvd.configure(this, 128, 0, "RW", 1, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_efuse_map__spare7
 
-    // reg - sep_efuse_map.spare8
-    class sep_efuse_map__spare8 extends uvm_reg;
-        `uvm_object_utils(sep_efuse_map__spare8)
+    // reg - sep_efuse_map.spare7_hi
+    class sep_efuse_map__spare7_hi extends uvm_reg;
+        `uvm_object_utils(sep_efuse_map__spare7_hi)
         rand uvm_reg_field rsvd;
 
-        function new(string name = "sep_efuse_map__spare8");
-            super.new(name, 256, UVM_NO_COVERAGE);
+        function new(string name = "sep_efuse_map__spare7_hi");
+            super.new(name, 64, UVM_NO_COVERAGE);
         endfunction : new
 
         virtual function void build();
             this.rsvd = uvm_reg_field::type_id::create("rsvd");
-            this.rsvd.configure(this, 256, 0, "RW", 1, 'h0, 1, 1, 0);
+            this.rsvd.configure(this, 64, 0, "RW", 1, 'h0, 1, 1, 0);
         endfunction : build
-    endclass : sep_efuse_map__spare8
+    endclass : sep_efuse_map__spare7_hi
+
+    // reg - sep_efuse_map.VERIFIER_REVOKE
+    class sep_efuse_map__VERIFIER_REVOKE extends uvm_reg;
+        `uvm_object_utils(sep_efuse_map__VERIFIER_REVOKE)
+        rand uvm_reg_field revoke;
+
+        function new(string name = "sep_efuse_map__VERIFIER_REVOKE");
+            super.new(name, 128, UVM_NO_COVERAGE);
+        endfunction : new
+
+        virtual function void build();
+            this.revoke = uvm_reg_field::type_id::create("revoke");
+            this.revoke.configure(this, 128, 0, "W1S", 0, 'h0, 1, 1, 0);
+        endfunction : build
+    endclass : sep_efuse_map__VERIFIER_REVOKE
+
+    // reg - sep_efuse_map.VERIFIER_VERSION
+    class sep_efuse_map__VERIFIER_VERSION extends uvm_reg;
+        `uvm_object_utils(sep_efuse_map__VERIFIER_VERSION)
+        rand uvm_reg_field version;
+
+        function new(string name = "sep_efuse_map__VERIFIER_VERSION");
+            super.new(name, 64, UVM_NO_COVERAGE);
+        endfunction : new
+
+        virtual function void build();
+            this.version = uvm_reg_field::type_id::create("version");
+            this.version.configure(this, 64, 0, "W1S", 0, 'h0, 1, 1, 0);
+        endfunction : build
+    endclass : sep_efuse_map__VERIFIER_VERSION
 
     // addrmap - sep_efuse_map
     class sep_efuse_map extends uvm_reg_block;
@@ -976,7 +1054,7 @@
         rand sep_efuse_map__RMA_SIP_TOKEN_DIGEST RMA_SIP_TOKEN_DIGEST;
         rand sep_efuse_map__RMA_CHIPLET_TOKEN_DIGEST RMA_CHIPLET_TOKEN_DIGEST;
         rand sep_efuse_map__CLASS_KEY CLASS_KEY;
-        rand sep_efuse_map__CHIPLET_PUBK_REVOKE CHIPLET_PUBK_REVOKE;
+        rand sep_efuse_map__PUBK_REVOKE PUBK_REVOKE;
         rand sep_efuse_map__BL1_VERSION BL1_VERSION;
         rand sep_efuse_map__BL2_VERSION BL2_VERSION;
         rand sep_efuse_map__CHIPLET_UID CHIPLET_UID;
@@ -1000,6 +1078,7 @@
         rand sep_efuse_map__SEP_CHIPLET_ID SEP_CHIPLET_ID;
         rand sep_efuse_map__SEP_SIP_ID SEP_SIP_ID;
         rand sep_efuse_map__SEP_SYS_ID SEP_SYS_ID;
+        rand sep_efuse_map__SIGNATURE_REVOKE SIGNATURE_REVOKE;
         rand sep_efuse_map__spare0 spare0;
         rand sep_efuse_map__spare1 spare1;
         rand sep_efuse_map__spare2 spare2;
@@ -1008,7 +1087,9 @@
         rand sep_efuse_map__spare5 spare5;
         rand sep_efuse_map__spare6 spare6;
         rand sep_efuse_map__spare7 spare7;
-        rand sep_efuse_map__spare8 spare8;
+        rand sep_efuse_map__spare7_hi spare7_hi;
+        rand sep_efuse_map__VERIFIER_REVOKE VERIFIER_REVOKE;
+        rand sep_efuse_map__VERIFIER_VERSION VERIFIER_VERSION;
 
         function new(string name = "sep_efuse_map");
             super.new(name);
@@ -1066,11 +1147,11 @@
 
             this.CLASS_KEY.build();
             this.default_map.add_reg(this.CLASS_KEY, 'h68);
-            this.CHIPLET_PUBK_REVOKE = sep_efuse_map__CHIPLET_PUBK_REVOKE::type_id::create("CHIPLET_PUBK_REVOKE");
-            this.CHIPLET_PUBK_REVOKE.configure(this);
+            this.PUBK_REVOKE = sep_efuse_map__PUBK_REVOKE::type_id::create("PUBK_REVOKE");
+            this.PUBK_REVOKE.configure(this);
 
-            this.CHIPLET_PUBK_REVOKE.build();
-            this.default_map.add_reg(this.CHIPLET_PUBK_REVOKE, 'h88);
+            this.PUBK_REVOKE.build();
+            this.default_map.add_reg(this.PUBK_REVOKE, 'h88);
             this.BL1_VERSION = sep_efuse_map__BL1_VERSION::type_id::create("BL1_VERSION");
             this.BL1_VERSION.configure(this);
 
@@ -1140,97 +1221,112 @@
             this.REQUIRED_ALGS.configure(this);
 
             this.REQUIRED_ALGS.build();
-            this.default_map.add_reg(this.REQUIRED_ALGS, 'h1bc);
+            this.default_map.add_reg(this.REQUIRED_ALGS, 'h1c0);
             this.CHIPLET_PUBK_PQC_HASH0 = sep_efuse_map__CHIPLET_PUBK_PQC_HASH0::type_id::create("CHIPLET_PUBK_PQC_HASH0");
             this.CHIPLET_PUBK_PQC_HASH0.configure(this);
 
             this.CHIPLET_PUBK_PQC_HASH0.build();
-            this.default_map.add_reg(this.CHIPLET_PUBK_PQC_HASH0, 'h1c0);
+            this.default_map.add_reg(this.CHIPLET_PUBK_PQC_HASH0, 'h1c8);
             this.CHIPLET_PUBK_PQC_HASH1 = sep_efuse_map__CHIPLET_PUBK_PQC_HASH1::type_id::create("CHIPLET_PUBK_PQC_HASH1");
             this.CHIPLET_PUBK_PQC_HASH1.configure(this);
 
             this.CHIPLET_PUBK_PQC_HASH1.build();
-            this.default_map.add_reg(this.CHIPLET_PUBK_PQC_HASH1, 'h1e0);
+            this.default_map.add_reg(this.CHIPLET_PUBK_PQC_HASH1, 'h1e8);
             this.SIP_PUBK_PQC_HASH0 = sep_efuse_map__SIP_PUBK_PQC_HASH0::type_id::create("SIP_PUBK_PQC_HASH0");
             this.SIP_PUBK_PQC_HASH0.configure(this);
 
             this.SIP_PUBK_PQC_HASH0.build();
-            this.default_map.add_reg(this.SIP_PUBK_PQC_HASH0, 'h200);
+            this.default_map.add_reg(this.SIP_PUBK_PQC_HASH0, 'h208);
             this.SYS_PUBK_PQC_HASH = sep_efuse_map__SYS_PUBK_PQC_HASH::type_id::create("SYS_PUBK_PQC_HASH");
             this.SYS_PUBK_PQC_HASH.configure(this);
 
             this.SYS_PUBK_PQC_HASH.build();
-            this.default_map.add_reg(this.SYS_PUBK_PQC_HASH, 'h220);
+            this.default_map.add_reg(this.SYS_PUBK_PQC_HASH, 'h228);
             this.SIP_PUBK_HASH1 = sep_efuse_map__SIP_PUBK_HASH1::type_id::create("SIP_PUBK_HASH1");
             this.SIP_PUBK_HASH1.configure(this);
 
             this.SIP_PUBK_HASH1.build();
-            this.default_map.add_reg(this.SIP_PUBK_HASH1, 'h240);
+            this.default_map.add_reg(this.SIP_PUBK_HASH1, 'h248);
             this.SIP_PUBK_PQC_HASH1 = sep_efuse_map__SIP_PUBK_PQC_HASH1::type_id::create("SIP_PUBK_PQC_HASH1");
             this.SIP_PUBK_PQC_HASH1.configure(this);
 
             this.SIP_PUBK_PQC_HASH1.build();
-            this.default_map.add_reg(this.SIP_PUBK_PQC_HASH1, 'h260);
+            this.default_map.add_reg(this.SIP_PUBK_PQC_HASH1, 'h268);
             this.SEP_CHIPLET_ID = sep_efuse_map__SEP_CHIPLET_ID::type_id::create("SEP_CHIPLET_ID");
             this.SEP_CHIPLET_ID.configure(this);
 
             this.SEP_CHIPLET_ID.build();
-            this.default_map.add_reg(this.SEP_CHIPLET_ID, 'h280);
+            this.default_map.add_reg(this.SEP_CHIPLET_ID, 'h288);
             this.SEP_SIP_ID = sep_efuse_map__SEP_SIP_ID::type_id::create("SEP_SIP_ID");
             this.SEP_SIP_ID.configure(this);
 
             this.SEP_SIP_ID.build();
-            this.default_map.add_reg(this.SEP_SIP_ID, 'h2a0);
+            this.default_map.add_reg(this.SEP_SIP_ID, 'h2a8);
             this.SEP_SYS_ID = sep_efuse_map__SEP_SYS_ID::type_id::create("SEP_SYS_ID");
             this.SEP_SYS_ID.configure(this);
 
             this.SEP_SYS_ID.build();
-            this.default_map.add_reg(this.SEP_SYS_ID, 'h2c0);
+            this.default_map.add_reg(this.SEP_SYS_ID, 'h2c8);
+            this.SIGNATURE_REVOKE = sep_efuse_map__SIGNATURE_REVOKE::type_id::create("SIGNATURE_REVOKE");
+            this.SIGNATURE_REVOKE.configure(this);
+
+            this.SIGNATURE_REVOKE.build();
+            this.default_map.add_reg(this.SIGNATURE_REVOKE, 'h2e8);
             this.spare0 = sep_efuse_map__spare0::type_id::create("spare0");
             this.spare0.configure(this);
 
             this.spare0.build();
-            this.default_map.add_reg(this.spare0, 'h2e0);
+            this.default_map.add_reg(this.spare0, 'h2f0);
             this.spare1 = sep_efuse_map__spare1::type_id::create("spare1");
             this.spare1.configure(this);
 
             this.spare1.build();
-            this.default_map.add_reg(this.spare1, 'h300);
+            this.default_map.add_reg(this.spare1, 'h310);
             this.spare2 = sep_efuse_map__spare2::type_id::create("spare2");
             this.spare2.configure(this);
 
             this.spare2.build();
-            this.default_map.add_reg(this.spare2, 'h320);
+            this.default_map.add_reg(this.spare2, 'h330);
             this.spare3 = sep_efuse_map__spare3::type_id::create("spare3");
             this.spare3.configure(this);
 
             this.spare3.build();
-            this.default_map.add_reg(this.spare3, 'h340);
+            this.default_map.add_reg(this.spare3, 'h350);
             this.spare4 = sep_efuse_map__spare4::type_id::create("spare4");
             this.spare4.configure(this);
 
             this.spare4.build();
-            this.default_map.add_reg(this.spare4, 'h360);
+            this.default_map.add_reg(this.spare4, 'h370);
             this.spare5 = sep_efuse_map__spare5::type_id::create("spare5");
             this.spare5.configure(this);
 
             this.spare5.build();
-            this.default_map.add_reg(this.spare5, 'h380);
+            this.default_map.add_reg(this.spare5, 'h390);
             this.spare6 = sep_efuse_map__spare6::type_id::create("spare6");
             this.spare6.configure(this);
 
             this.spare6.build();
-            this.default_map.add_reg(this.spare6, 'h3a0);
+            this.default_map.add_reg(this.spare6, 'h3b0);
             this.spare7 = sep_efuse_map__spare7::type_id::create("spare7");
             this.spare7.configure(this);
 
             this.spare7.build();
-            this.default_map.add_reg(this.spare7, 'h3c0);
-            this.spare8 = sep_efuse_map__spare8::type_id::create("spare8");
-            this.spare8.configure(this);
+            this.default_map.add_reg(this.spare7, 'h3d0);
+            this.spare7_hi = sep_efuse_map__spare7_hi::type_id::create("spare7_hi");
+            this.spare7_hi.configure(this);
 
-            this.spare8.build();
-            this.default_map.add_reg(this.spare8, 'h3e0);
+            this.spare7_hi.build();
+            this.default_map.add_reg(this.spare7_hi, 'h3e0);
+            this.VERIFIER_REVOKE = sep_efuse_map__VERIFIER_REVOKE::type_id::create("VERIFIER_REVOKE");
+            this.VERIFIER_REVOKE.configure(this);
+
+            this.VERIFIER_REVOKE.build();
+            this.default_map.add_reg(this.VERIFIER_REVOKE, 'h3e8);
+            this.VERIFIER_VERSION = sep_efuse_map__VERIFIER_VERSION::type_id::create("VERIFIER_VERSION");
+            this.VERIFIER_VERSION.configure(this);
+
+            this.VERIFIER_VERSION.build();
+            this.default_map.add_reg(this.VERIFIER_VERSION, 'h3f8);
         endfunction : build
     endclass : sep_efuse_map
 

@@ -89,11 +89,11 @@ args = [
 ]
 
 [[tests]]
-# eFuse program x write-lock on SPARE0..SPARE8 (never LC_STATE). RAND-REP.
+# eFuse program x write-lock on SPARE0..SPARE7 (never LC_STATE). RAND-REP.
 name = "sep_efuse_program_lock_matrix_test"
 module = "efuse.sep_efuse_program_lock_matrix_test"
 seed = 1
-# No reseed: every run walks SPARE0..SPARE8; the seed selects only bit offsets.
+# No reseed: every run walks SPARE0..SPARE7; the seed selects only bit offsets.
 timeout_sec = 3600
 tags = ["efuse", "lock", "subsystem"]
 run_modes = ["no_cpu"]

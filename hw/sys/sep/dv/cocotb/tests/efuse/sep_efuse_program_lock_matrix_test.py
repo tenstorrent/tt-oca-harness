@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Each unlocked spare field programs, and each write-locked spare rejects a program.
 
-RAND-REP. Every seed walks both cells on SPARE0..SPARE8 (never LC_STATE):
+RAND-REP. Every seed walks both cells on SPARE0..SPARE7 (never LC_STATE):
 
   * unlocked: program a seed-selected bit, prove it in OTP and after resense
   * write-locked: program the spare's write-lock, resense, reject a second

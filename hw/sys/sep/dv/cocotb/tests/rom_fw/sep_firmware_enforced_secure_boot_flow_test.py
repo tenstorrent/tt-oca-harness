@@ -70,7 +70,7 @@ class sep_firmware_enforced_secure_boot_flow_test(sep_rom_ot_dma_boot_test):
         lc = image.lc_raw()
         sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert lc == 0x1, (
             f"LC_STATE raw is 0x{lc:x}, expected 0x1 (PROD): the test covers the "
             f"PROD path through rom_lifecycle_policy and the PROD bit of "
@@ -87,7 +87,7 @@ class sep_firmware_enforced_secure_boot_flow_test(sep_rom_ot_dma_boot_test):
             f"count makes the manifest's security_version=0 a rollback rejection"
         )
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: the image signs "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: the image signs "
             f"with ROM key slot 0, which a revocation bit would reject"
         )
         self.logger.info(

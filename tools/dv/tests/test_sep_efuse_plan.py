@@ -185,8 +185,9 @@ class ImageRuleTest(unittest.TestCase):
         p = P.plan(P.T_SHIM_FAULT, 1)
         seen: set[int] = set()
         for name in P.WIDE_FIELDS:
-            words = [p.image.words[P.field_word(name) + k] for k in range(8)]
-            self.assertEqual(len(set(words)), 8)
+            n = P.field_n_words(name)
+            words = [p.image.words[P.field_word(name) + k] for k in range(n)]
+            self.assertEqual(len(set(words)), n)
             for w in words:
                 self.assertNotIn(w, (0, 0xFFFF_FFFF, 0xBADC_AB1E))
                 self.assertNotIn(w, seen)
@@ -222,7 +223,7 @@ class ImageRuleTest(unittest.TestCase):
         shadow = [
             P.SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
         ]
-        fails, redraws, leaves = [], 0, 0
+        fails, leaves = [], 0
         for seed in range(1, 4001):
             p = P.plan(P.T_LOCK_SLOT, seed)
             if p.setup_fail:
@@ -238,14 +239,8 @@ class ImageRuleTest(unittest.TestCase):
             lock_bits = p.image.field_int("LOCKS") | (p.image.field_int("LOCKS_SPARE") << 64)
             for s in free:
                 self.assertFalse(lock_bits >> P.write_lock_bit(s) & 1, (seed, s))
-            if "shadow_write_twin_slot" in p.draws:
-                redraws += 1
-                s = p.draws["shadow_write_twin_slot"]
-                self.assertIn(f"redraw.lock_kind.{s}", p.draws)
-                self.assertTrue(any(f"name=redraw.lock_kind.{s} " in ln for ln in p.log_lines()))
         self.assertEqual(fails, [])
         self.assertGreater(leaves, 1000)
-        self.assertGreater(redraws, 0, "no seed of 1..4000 exercised the redraw")
 
     def test_feat_matrix_leg_e_walks_the_contract_bits(self) -> None:
         seen = 0
@@ -317,20 +312,23 @@ class ImageRuleTest(unittest.TestCase):
         self.assertGreater(seen, 0, "no seed of 1..4000 made a narrow redraw")
 
     def test_lock_slot_bits_follow_the_spec_layout(self) -> None:
-        self.assertEqual(len(P.LOCK_SLOTS), 41)
+        self.assertEqual(len(P.LOCK_SLOTS), 43)
         self.assertEqual(P.LOCK_SLOT_FIELD[0], "LC_STATE")
         self.assertEqual(P.LOCK_SLOT_FIELD[7], "CLASS_KEY")
         self.assertEqual(
             [P.LOCK_SLOT_FIELD[s] for s in (11, 13, 15)], ["CHIPLET_UID", "SIP_UID", "SYS_UID"]
         )
         self.assertEqual(P.LOCK_SLOT_FIELD[22], "REQUIRED_ALGS")
-        self.assertEqual(P.LOCK_SLOT_FIELD[40], "SPARE8")
-        for s in range(41):
+        self.assertEqual(P.LOCK_SLOT_FIELD[32], "SIGNATURE_REVOKE")
+        self.assertEqual(P.LOCK_SLOT_FIELD[40], "SPARE7")
+        self.assertEqual(P.LOCK_SLOT_FIELD[42], "VERIFIER_VERSION")
+        self.assertEqual(P.POLICY_SLOTS, {8, 21, 22, 32, 41, 42})
+        for s in range(43):
             self.assertEqual((P.write_lock_bit(s), P.read_lock_bit(s)), (2 * s, 2 * s + 1))
 
     def test_bit_address_rule(self) -> None:
         self.assertEqual(P.bit_address("LC_STATE", 0, 1), 8 * 0xC + 1)
-        self.assertEqual(P.bit_address("SPARE8", 7, 31), 8191)
+        self.assertEqual(P.bit_address("VERIFIER_VERSION", 1, 31), 8191)
 
 
 class VectorFilterTest(unittest.TestCase):

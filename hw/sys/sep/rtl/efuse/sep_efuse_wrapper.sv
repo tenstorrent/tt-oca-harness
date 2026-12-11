@@ -462,6 +462,27 @@ module sep_efuse_wrapper #(
         (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) < int'(sep_efuse_pkg::NumEfuseFields - 1)))
   end
 
+  // A policy slot outside the lock vector would leave its fuse lock pair sensed.
+  function automatic bit lock_slot_mapped(int unsigned slot);
+    if (slot >= sep_efuse_pkg::NumEfuseFields - 1) return 1'b0;
+    for (int i = 0; i < sep_efuse_pkg::NumEfuseFields; i++) begin
+      if ((sep_efuse_pkg::EfuseFieldMap[i].idx != '1) &&
+          (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) == int'(slot))) begin
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+  for (genvar i = 0; i < $size(sep_efuse_pkg::PolicyLockSlots); i++) begin : gen_policy_lock_slot
+    `OCAH_ASSERT_STATIC(PolicyLockSlotMapped_A, lock_slot_mapped(sep_efuse_pkg::PolicyLockSlots[i]))
+  end
+
+  // A shadow-writable slot is also a policy slot, so its write lock senses as 0.
+  `OCAH_ASSERT_STATIC(
+      ShadowWritableLockSlotsArePolicy_A,
+      (sep_efuse_pkg::SenseZeroLocks & sep_efuse_pkg::ShadowWriteExemptLocks) == sep_efuse_pkg::ShadowWriteExemptLocks)
+
   efuse_interface_controller #(
     .ADDR_WIDTH                 (sep_efuse_pkg::AddrWidth),
     .DATA_WIDTH                 (sep_efuse_pkg::DataWidth),
@@ -504,6 +525,9 @@ module sep_efuse_wrapper #(
     .CLASS1_SHADOW_RANGES       (sep_efuse_pkg::Class1ShadowRanges),
     .SECRET_SHADOW_RANGES       (sep_efuse_pkg::SecretShadowRanges),
     .LC_STATE_BIT_POSITION      (sep_pkg::LcStateBitPosition),
+    .TIED_ZERO_LOCKS            (sep_efuse_pkg::TiedZeroLocks),
+    .SENSE_ZERO_LOCKS           (sep_efuse_pkg::SenseZeroLocks),
+    .SHADOW_WRITE_EXEMPT_LOCKS  (sep_efuse_pkg::ShadowWriteExemptLocks),
 
     .efuse_map_t                (sep_efuse_pkg::efuse_map_t)
 

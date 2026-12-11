@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Constrained-random CHIPLET_PUBK_REVOKE bitmap x each manifest's ROM key slot.
+"""Constrained-random PUBK_REVOKE bitmap x each manifest's ROM key slot.
 
 The seed draws a bitmap and both slots' ROM keys; the expected outcome (primary boots,
 failover, or both refused) is recomputed from the staged artefacts, not from the RNG.
@@ -126,7 +126,7 @@ class sep_key_revocation_bitmap_random_test(sep_base_test):
             )
         )
 
-        bitmap = image.field_int("CHIPLET_PUBK_REVOKE")
+        bitmap = image.field_int("PUBK_REVOKE")
         lc = image.lc_raw()
         sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
         bl1_ver = image.field_int("BL1_VERSION")
@@ -143,13 +143,13 @@ class sep_key_revocation_bitmap_random_test(sep_base_test):
             f"before key selection and would reject a slot first"
         )
         assert bitmap == drawn.bitmap, (
-            f"the golden CHIPLET_PUBK_REVOKE is 0x{bitmap:02x} but this seed drew "
+            f"the golden PUBK_REVOKE is 0x{bitmap:02x} but this seed drew "
             f"0x{drawn.bitmap:02x}; the stimulus did not land"
         )
         self.logger.info(
             "CHK-STIMULUS-EFUSE: golden reproduces the pre-staged %s word for word; "
             "LC raw=0x%x (PROD), SBOOT_DIS=%d, BL1_VERSION=0x%x, "
-            "CHIPLET_PUBK_REVOKE=0x%02x",
+            "PUBK_REVOKE=0x%02x",
             staged_path,
             lc,
             sboot_dis,
@@ -189,7 +189,7 @@ class sep_key_revocation_bitmap_random_test(sep_base_test):
         return loaded
 
     def _measure(self, sensed_image, staged_flash, drawn):
-        bitmap = sensed_image.field_int("CHIPLET_PUBK_REVOKE")
+        bitmap = sensed_image.field_int("PUBK_REVOKE")
         slots = {}
         for slot in ("primary", "backup"):
             sel = mm.get_public_key_sel(staged_flash, slot)

@@ -979,7 +979,7 @@ PASS record of its own.
 *Procedure:*
 
 . Draw the lifecycle {prod, prod_end} and the image scenario {signed, unsigned, corrupt_signature} from the seed.
-. Write a PROD or PROD_END eFuse image with SBOOT_DIS, CHIPLET_PUBK_REVOKE, BL1_VERSION, SIP_DIS and SYS_DIS clear.
+. Write a PROD or PROD_END eFuse image with SBOOT_DIS, PUBK_REVOKE, BL1_VERSION, SIP_DIS and SYS_DIS clear.
 . Build the image from oca_secure_boot.bin (ROM key slot 0, manifest at 0x1000, payload at 0x2000): the shipped signed form, the packer's unsigned form, or the signed form with one seeded signature bit flipped such that the signature integer stays below the modulus. Check the signature validity of the result against the drawn scenario.
 . Write the image into SMC SRAM at 0x40060000 through the model, so the default published offset 0x1000 names its manifest; no +sep_smc_mem_hex, all straps 0.
 . Start the ESRC noise driver (+esrc_noise_force), the console capture and an AR watcher on the SEP->SMC AXI port.
@@ -1557,7 +1557,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Stage the member's +sep_efuse_preload (TEST_DEV raw 0x0 or RMA_SiP raw 0x2) and assert the debug-lock vector, SBOOT_DIS=0, BL1_VERSION=0 and CHIPLET_PUBK_REVOKE=0.
+. Stage the member's +sep_efuse_preload (TEST_DEV raw 0x0 or RMA_SiP raw 0x2) and assert the debug-lock vector, SBOOT_DIS=0, BL1_VERSION=0 and PUBK_REVOKE=0.
 . Backdoor-load the ROM ITCM/DTCM hex through tcm_load_i and start the ESRC noise driver and console capture.
 . Clear secure_boot_control 0x03 -> 0x00 on both slots of oca_secure_boot.bin and re-hash each slot.
 . Preload OcahSpiFlash, boot from SPI and poll scratch_cold_probe_o for the cold_scratch[0] verdict and the cold_scratch[1] status sequence.
@@ -1659,7 +1659,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Stage sep_efuse_lc_prod.toml and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0 and CHIPLET_PUBK_REVOKE=0.
+. Stage sep_efuse_lc_prod.toml and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0 and PUBK_REVOKE=0.
 . Backdoor-load the ROM ITCM/DTCM hex through tcm_load_i and start the ESRC noise driver and console capture.
 . Clear only the secure_boot_control enforced bit (bit 0) on both slots of oca_secure_boot.bin, keep the signature, public key and key select, and re-hash each slot.
 . Preload OcahSpiFlash, boot from SPI and poll scratch_cold_probe_o for the cold_scratch[0] verdict and the cold_scratch[1] status sequence.
@@ -1695,7 +1695,7 @@ PASS record of its own.
 |===
 |Test |Stimulus |Expected |Checkers it adds |Requirements
 |`sep_firmware_device_cntl_non_secure_boot_flow_test` |Runs the base procedure of <<sep-rom-vplan-ot-spi-boot>>. +sep_efuse_preload=sep_efuse_lc_prod_sboot_dis.toml (LC raw 0x1 PROD, SBOOT_DIS=1) with the signed oca_secure_boot.bin. DV shortcut: +esrc_noise_force (ring-oscillator noise input forced; ESRC raw noise driven by esrc_noise_task) |boots verified: FUSE: SBOOT_DIS: 1, LC=PROD, PUBK_AUTHORIZED, RSA_EXEC and RSA_VERIFY_OK present; SBOOT_OFF absent. |`CHK-SBOOT-STIMULUS` |`SEP-ROM-SB-040`
-|`sep_firmware_enforced_secure_boot_flow_test` |Runs the base procedure of <<sep-rom-vplan-ot-spi-boot>>. +sep_efuse_preload=sep_efuse_lc_prod.toml (LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0) with signed oca_secure_boot.bin. DV shortcut: +esrc_noise_force (ring-oscillator noise input forced; ESRC raw noise driven by esrc_noise_task) |boots: LC=PROD, PUBK_AUTHORIZED, RSA_EXEC, RSA_VERIFY_OK present; SBOOT_OFF and FUSE: SBOOT_DIS: 1 absent. |`CHK-SBOOT-STIMULUS` |`SEP-ROM-SB-090`
+|`sep_firmware_enforced_secure_boot_flow_test` |Runs the base procedure of <<sep-rom-vplan-ot-spi-boot>>. +sep_efuse_preload=sep_efuse_lc_prod.toml (LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0) with signed oca_secure_boot.bin. DV shortcut: +esrc_noise_force (ring-oscillator noise input forced; ESRC raw noise driven by esrc_noise_task) |boots: LC=PROD, PUBK_AUTHORIZED, RSA_EXEC, RSA_VERIFY_OK present; SBOOT_OFF and FUSE: SBOOT_DIS: 1 absent. |`CHK-SBOOT-STIMULUS` |`SEP-ROM-SB-090`
 |`sep_firmware_sboot_flag_cleared_signed_refuse_test` |sep_efuse_lc_prod.toml; only bit 0 of secure_boot_control cleared on both slots, signature/key/key-select kept, manifest re-hashed. DV shortcut: +esrc_noise_force (ESRC noise input forced; ring oscillators do not run in sim); ROM ITCM/DTCM hex backdoor-loaded through tcm_load_i |Both slots refused with OCA_FAIL_SECURE_BOOT_INVARIANT (0x00030006), MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01008D, FAIL verdict and halt; no PUBK_SEL=/RSA_EXEC/MANIFEST_OK. |None beyond the group |`SEP-ROM-MAN-030`, `SEP-ROM-RETRY-050`
 |===
 
@@ -1772,7 +1772,7 @@ PASS record of its own.
 . Stage one TEST_DEV OTP image with SEP_SIP_ID = A (bytes 0x11 to 0x30), and bind both slots of oca_secure_boot.bin to A through the package-identity constraint with all 32 bytes selected, re-signing each slot.
 . Start the ESRC noise driver (+esrc_noise_force) and the console capture, preload OcahSpiFlash and boot from SPI.
 . Control boot: cold reset, sense and release; require BL1 PASS.
-. Override boot: cold reset with ext_boot_seq_done_i held low. Issue a JTAG AXI-Lite read before fuse sense completes and expect SLVERR. After sense, write word 0 of the SEP_SIP_ID shadow (0x10930AA0) to A0 ^ 1, read it back, and release the stall.
+. Override boot: cold reset with ext_boot_seq_done_i held low. Issue a JTAG AXI-Lite read before fuse sense completes and expect SLVERR. After sense, write word 0 of the SEP_SIP_ID shadow (0x10930AA8) to A0 ^ 1, read it back, and release the stall.
 . Require both slots refused with OCA_FAIL_PACKAGE_ID and a terminal halt.
 . Re-sense: cold reset again and compare the whole shadow with the staged OTP image.
 
@@ -1783,7 +1783,7 @@ PASS record of its own.
 |Checker |Contract
 |`CHK-EFUSE-OVERRIDE-CONTROL` |The control boot sensed A, accepted the primary in the order OCA_BODY=, MFST_VER=, PUBK_AUTHORIZED, RSA_VERIFY_OK, MANIFEST_OK, PAYLOAD_OK, BL1_COPIED, BL1_JUMP=, PRE_JUMP, and reached BL1 PASS.
 |`CHK-EFUSE-OVERRIDE-SENSED` |The pre-sense JTAG read returned SLVERR, and smc_fuse_sense_done was 1 before and after the override write.
-|`CHK-EFUSE-OVERRIDE-WRITE` |The write at 0x10930AA0 and its read-back both returned OKAY, and the read-back equals A0 ^ 1.
+|`CHK-EFUSE-OVERRIDE-WRITE` |The write at 0x10930AA8 and its read-back both returned OKAY, and the read-back equals A0 ^ 1.
 |`CHK-EFUSE-OVERRIDE-HELD` |While ext_boot_seq_done_i was low, sep_reset_n and sep_cpu_reset_n stayed low, no instruction retired and cold scratch stayed 0; in the control boot sep_reset_n rose after ext_boot_seq_done_i and the core retired.
 |`CHK-EFUSE-OVERRIDE-ROM-USED` |The override boot started at the Boot ROM base, refused primary and backup with MANIFEST_ERR=0x00030008 (OCA_FAIL_PACKAGE_ID) after OCA_BODY= and MFST_VER= and before PUBK_SEL=, PUBK_AUTHORIZED, PUBK_REVOKE=, FUSE_VER= or RSA_EXEC, printed MANIFEST_ALL_FAILED, held 0x0F010022 in cold_scratch[1] and ended with a FAIL verdict.
 |`CHK-EFUSE-OVERRIDE-NO-OTP-BURN` |After the re-sense, SEP_SIP_ID word 0 reads A0 again and the whole shadow equals the staged OTP image.
@@ -1813,7 +1813,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Stage the member's +sep_efuse_preload and assert LC raw 0x1 (PROD) and SBOOT_DIS=0, plus member fuse preconditions (BL1_VERSION, CHIPLET_PUBK_REVOKE, CLASS_KEY).
+. Stage the member's +sep_efuse_preload and assert LC raw 0x1 (PROD) and SBOOT_DIS=0, plus member fuse preconditions (BL1_VERSION, PUBK_REVOKE, CLASS_KEY).
 . Start the ESRC noise driver and the ROM virt-console capture.
 . Read the signed OCA image (oca_secure_boot.bin unless overridden), apply corrupt_primary() to the slot at 0x1000 and optional prepare_backup() to the slot at 0x41000.
 . Assert offline that the backup is still sealed (payload/TOC/hash-chain/manifest_hash/RSA) and its modulus hashes to ROM key slot 0.
@@ -1874,7 +1874,7 @@ PASS record of its own.
 |`sep_firmware_primary_invalid_key_hash_test` |`CHK-KEYHASH-FAILOVER` |Asserts the order primary src < PUBK_UNAUTHORIZED < MANIFEST_ERR < backup src < RSA_EXEC/MANIFEST_OK, with exactly one PUBK_UNAUTHORIZED.
 |`sep_firmware_primary_invalid_key_hash_test` |`CHK-KEYHASH-ADDR` |Asserts the device served a valid OCAC header at 0x1000 before the backup read.
 |`sep_decryption_failure_failover_test` |`CHK-STIMULUS-CIPHERTEXT` |Logged after asserting the flip changed the primary ciphertext.
-|`sep_decryption_failure_failover_test` |`CHK-STIMULUS-EFUSE` |Logged after asserting CLASS_KEY equals the packer secret and CHIPLET_PUBK_REVOKE=0.
+|`sep_decryption_failure_failover_test` |`CHK-STIMULUS-EFUSE` |Logged after asserting CLASS_KEY equals the packer secret and PUBK_REVOKE=0.
 |`sep_firmware_backup_rom_key_valid_test` |`CHK-STIMULUS-VALID-SLOT` |Logged after asserting the slot-0 selector write left the signed region unchanged.
 |`sep_firmware_backup_rom_key_valid_test` |`CHK-KEYSEL-RAN` |Asserts backup read < PUBK_SEL echo < PUBK_REVOKE echo < RSA_EXEC, each echo exactly once.
 |`sep_firmware_primary_invalid_public_key_selection_test` |`CHK-STIMULUS-PUBKSEL` |Logged after asserting the bitmap no longer resolves to one slot and the re-hash is valid.
@@ -1920,7 +1920,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Load a PROD OTP preload (LC raw 0x1, SBOOT_DIS=0) via +sep_efuse_preload; subclass check_efuse() pins BL1_VERSION/CHIPLET_PUBK_REVOKE.
+. Load a PROD OTP preload (LC raw 0x1, SBOOT_DIS=0) via +sep_efuse_preload; subclass check_efuse() pins BL1_VERSION/PUBK_REVOKE.
 . Load the signed flash image oca_secure_boot.bin into OcahSpiFlash; break the primary magic (default) and plant the subclass defect in the backup slot (0x41000), re-hashing where needed.
 . Start esrc_noise_task and the ROM virt-console decoder; copy ROM ITCM/DTCM hex and pulse tcm_load_i.
 . Boot the CPU from Boot ROM with +sep_boot_from_spi and poll scratch_cold_probe_o every clock (cold_scratch[1] status, cold_scratch[0] verdict) for up to 24M cycles.
@@ -1965,7 +1965,7 @@ PASS record of its own.
 |`sep_otbn_rsa_verify_failure_test` |Primary signature byte 0 XOR 0x01, backup byte 383 XOR 0x80; offline modexp proves the shipped signature recovered manifest_hash and the flipped one does not. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Each slot RSA_EXEC then RSA_PKCS1_FAIL, OCA_FAIL_SIGNATURE, cold_scratch[1]=0x0F01000E, FAIL, halt; no OTBN engine-failure, PUBK_UNAUTHORIZED or key-slot refusal token. |`CHK-STIMULUS-SIG`, `CHK-BACKUP-DEFECT`, `CHK-OTBN-PRIMARY`, `CHK-OTBN-BACKUP`, `CHK-OTBN-EXEC-COUNT`, `CHK-RETRY-ADDR` |`SEP-ROM-SB-090`, `SEP-ROM-RETRY-010`, `SEP-ROM-RETRY-050`
 |`sep_firmware_backup_invalid_signature_type_test` |Primary magic broken; backup signature_type RSA_3072 -> 0, re-hashed (stale signature never reached). |Backup refused with OCA_FAIL_CRYPTO_FIELD_SIZE exactly once, cold_scratch[1]=0x0F01000A, FAIL, halt; no PUBK_SEL=, PUBK_UNAUTHORIZED, RSA_EXEC or RSA_PKCS1_FAIL token. |`CHK-STIMULUS-SIGTYPE`, `CHK-SIGTYPE-ECHO` |`SEP-ROM-SB-090`, `SEP-ROM-MAN-030`, `SEP-ROM-RETRY-050`
 |`sep_firmware_backup_rom_key_index_invalid_test` |Primary magic broken; backup public_key_select = KEY_SLOT_FIRST_RESERVED (slot 26, bits [31:26]), re-hashed. |Backup echoes PUBK_SEL=0x0000001a, prints PUBK_SLOT_RESERVED once, fails OCA_FAIL_ROOT_KEY_UNAUTHORIZED, cold_scratch[1]=0x0F01000D, FAIL, halt; no PUBK_REVOKE=. |`CHK-STIMULUS-KEY-INDEX`, `CHK-KEY-INDEX-ECHO` |`SEP-ROM-SB-050`, `SEP-ROM-RETRY-050`
-|`sep_firmware_chiplet_pubkey_0_wrong_digest_test` |Preload sep_efuse_lc_prod_chiplet_key0_wrong_digest.toml: HASH0=decoy, HASH1=real dev0 digest, CHIPLET_PUBK_REVOKE=bit0 only; both slots select PUBK_SEL_FUSE_KEY_0 (slot 16) and are re-signed with dev0. |Both slots echo PUBK_SEL=0x00000010, print PUBK_UNAUTHORIZED, fail OCA_FAIL_ROOT_KEY_UNAUTHORIZED; MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01000D, FAIL, halt; no PUBK_REVOKE=. |`CHK-STIMULUS-FUSED-KEY`, `CHK-STIMULUS-BOTH-SEALED`, `CHK-STIMULUS-WRONG-DIGEST`, `CHK-BOTH-MISMATCHED`, `CHK-BOTH-SLOTS-REFUSED`, `CHK-BOTH-FETCHED` |`SEP-ROM-SB-050`, `SEP-ROM-RETRY-010`, `SEP-ROM-RETRY-050`
+|`sep_firmware_chiplet_pubkey_0_wrong_digest_test` |Preload sep_efuse_lc_prod_chiplet_key0_wrong_digest.toml: HASH0=decoy, HASH1=real dev0 digest, PUBK_REVOKE=bit0 only; both slots select PUBK_SEL_FUSE_KEY_0 (slot 16) and are re-signed with dev0. |Both slots echo PUBK_SEL=0x00000010, print PUBK_UNAUTHORIZED, fail OCA_FAIL_ROOT_KEY_UNAUTHORIZED; MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01000D, FAIL, halt; no PUBK_REVOKE=. |`CHK-STIMULUS-FUSED-KEY`, `CHK-STIMULUS-BOTH-SEALED`, `CHK-STIMULUS-WRONG-DIGEST`, `CHK-BOTH-MISMATCHED`, `CHK-BOTH-SLOTS-REFUSED`, `CHK-BOTH-FETCHED` |`SEP-ROM-SB-050`, `SEP-ROM-RETRY-010`, `SEP-ROM-RETRY-050`
 |`sep_mixed_failure_primary_backup_test` |Primary manifest_hash field corrupted (signed region unchanged); backup signature byte 0 XOR 0x01. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary OCA_FAIL_MANIFEST_HASH (WARN status 0x08010013) before key selection; backup OCA_FAIL_SIGNATURE after the full key/RSA marker sequence; cold_scratch[1]=0x0F01000E, FAIL, halt. |`CHK-STIMULUS-HASH`, `CHK-STIMULUS-SIG`, `CHK-MIXED-CLASS`, `CHK-STIMULUS-SERVED`, `CHK-PRIMARY-STATUS` |`SEP-ROM-MAN-010`, `SEP-ROM-SB-090`, `SEP-ROM-RETRY-030`, `SEP-ROM-RETRY-050`
 |===
 
@@ -1977,28 +1977,28 @@ PASS record of its own.
 |`sep_firmware_cntl_secure_boot_flow_test` |`CHK-MUTATION` |secure_boot_control was set and reads 0x00 after the clear, layout hash verified.
 |`sep_firmware_cntl_secure_boot_flow_test` |`CHK-BOTH-SLOTS-REFUSED` |The defect marker appears exactly twice, one before and one after the backup read.
 |`sep_firmware_cntl_secure_boot_flow_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear, so the lifecycle enforced secure boot and both slots were exhausted.
-|`sep_firmware_cntl_secure_boot_flow_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_cntl_secure_boot_flow_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_sboot_class_only_refuse_test` |`CHK-MUTATION` |secure_boot_control reads 0x02 and signature_type is NO_SIGNATURE, layout verified.
 |`sep_firmware_sboot_class_only_refuse_test` |`CHK-BOTH-SLOTS-REFUSED` |PUBK_NO_SIGNATURE appears exactly twice, one before and one after the backup read.
 |`sep_firmware_sboot_class_only_refuse_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear.
-|`sep_firmware_sboot_class_only_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_sboot_class_only_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_signature_absent_refuse_test` |`CHK-MUTATION` |signature_size was non-zero and reads 0 after the write, layout verified.
 |`sep_firmware_signature_absent_refuse_test` |`CHK-BOTH-SLOTS-REFUSED` |MANIFEST_ERR=0x00030022 appears exactly twice, one before and one after the backup read.
 |`sep_firmware_signature_absent_refuse_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear.
-|`sep_firmware_signature_absent_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_signature_absent_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_signature_zeroed_refuse_test` |`CHK-MUTATION` |signature_size is 384 before and after zeroing, layout verified.
 |`sep_firmware_signature_zeroed_refuse_test` |`CHK-VERIFIER-RAN` |PUBK_AUTHORIZED and RSA_EXEC each appear exactly twice (one per slot).
 |`sep_firmware_signature_zeroed_refuse_test` |`CHK-BOTH-SLOTS-REFUSED` |RSA_INOUT_UNCHANGED appears exactly twice, one before and one after the backup read.
 |`sep_firmware_signature_zeroed_refuse_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear.
-|`sep_firmware_signature_zeroed_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_signature_zeroed_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_public_key_absent_refuse_test` |`CHK-MUTATION` |modulus bytes read all zero after the write, layout verified.
 |`sep_firmware_public_key_absent_refuse_test` |`CHK-BOTH-SLOTS-REFUSED` |MANIFEST_ERR=0x00030022 appears exactly twice, one before and one after the backup read.
 |`sep_firmware_public_key_absent_refuse_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear.
-|`sep_firmware_public_key_absent_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_public_key_absent_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_public_key_zeroed_refuse_test` |`CHK-MUTATION` |modulus reads all zero and the key was anchorable before the write.
 |`sep_firmware_public_key_zeroed_refuse_test` |`CHK-BOTH-SLOTS-REFUSED` |PUBK_UNAUTHORIZED appears exactly twice, one before and one after the backup read.
 |`sep_firmware_public_key_zeroed_refuse_test` |`CHK-LIFECYCLE-WINS` |LC=PROD and MANIFEST_ALL_FAILED both appear.
-|`sep_firmware_public_key_zeroed_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+|`sep_firmware_public_key_zeroed_refuse_test` |`CHK-SBOOT-STIMULUS` |OTP is PROD with SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 |`sep_firmware_backup_invalid_signature_test` |`CHK-STIMULUS-SIG` |signature bytes changed and the backup layout hash still verifies.
 |`sep_firmware_backup_invalid_security_version_test` |`CHK-STIMULUS-VERSION` |backup security_version planted, layout re-hashed and verified by verify_layout.
 |`sep_firmware_backup_invalid_security_version_test` |`CHK-VERSION-PAIR` |Console carries FUSE_VER=0x<BL1_VERSION word> and MFST_VER=0x00000003.
@@ -2204,7 +2204,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Load PROD preload sep_efuse_lc_prod.toml and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0 and CHIPLET_PUBK_REVOKE=0 (CHK-STIMULUS-EFUSE).
+. Load PROD preload sep_efuse_lc_prod.toml and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0 and PUBK_REVOKE=0 (CHK-STIMULUS-EFUSE).
 . Break the primary magic; on the backup (still OCAC v1.0) set manifest_version_minor and manifest_length per the member, re-hashed.
 . Serve the image over OcahSpiFlash, start esrc noise and console decoder, load ROM TCMs and boot from Boot ROM with +sep_boot_from_spi.
 . Poll cold_scratch[1]/[0] until the verdict, then watch 20k cycles for quiescence.
@@ -2217,7 +2217,7 @@ PASS record of its own.
 [cols="2,5",options="header"]
 |===
 |Checker |Contract
-|`CHK-STIMULUS-EFUSE` |OTP is PROD with SBOOT_DIS clear, BL1_VERSION=0 and CHIPLET_PUBK_REVOKE=0.
+|`CHK-STIMULUS-EFUSE` |OTP is PROD with SBOOT_DIS clear, BL1_VERSION=0 and PUBK_REVOKE=0.
 |`CHK-STIMULUS-LENGTH` |Backup starts v1.0 with body-size length and OCAC magic, and reads back the planted (major, minor, length).
 |`CHK-FAILOVER-PRIMARY` |Primary attempt refused with BAD_MAGIC at the manifest stage, with no OCA_BODY= and no key/RSA markers.
 |`CHK-BACKUP-DEFECT` |Backup attempt OCA_BODY=, MFST_VER=, MANIFEST_LENGTH error as last line, no key/RSA markers; MANIFEST_ERR= twice, MANIFEST_OK/RSA_EXEC zero.
@@ -2298,7 +2298,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Load PROD preload sep_efuse_lc_prod_pubk_revoke<N>.toml; assert CHIPLET_PUBK_REVOKE == 1\<<N, BL1_VERSION == 0, SBOOT_DIS clear.
+. Load PROD preload sep_efuse_lc_prod_pubk_revoke<N>.toml; assert PUBK_REVOKE == 1\<<N, BL1_VERSION == 0, SBOOT_DIS clear.
 . Break the primary manifest magic (mm.break_magic).
 . Anchor the backup on ROM key slot N: shipped slot for N=0, else graft the backup slot of oca_rom_key<N>\_boot.bin; verify selector, key digest and full seal.
 . Preload the SPI flash BFM with the signed image and start esrc_noise_task and rom_console_task.
@@ -2331,12 +2331,12 @@ PASS record of its own.
 [cols="3,4,4,4,2",options="header"]
 |===
 |Test |Stimulus |Expected |Checkers it adds |Requirements
-|`sep_firmware_backup_pubkey_rom_5_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke5.toml (CHIPLET_PUBK_REVOKE = 0x20); backup grafted from oca_rom_key5_boot.bin, public_key_sel=5; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000005 and PUBK_REVOKE=0x00000020 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_backup_pubkey_rom_0_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke0.toml (CHIPLET_PUBK_REVOKE = 0x1); shipped backup (already slot 0), public_key_sel=0; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000000 and PUBK_REVOKE=0x00000001 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_backup_pubkey_rom_1_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke1.toml (CHIPLET_PUBK_REVOKE = 0x2); backup grafted from oca_rom_key1_boot.bin, public_key_sel=1; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000001 and PUBK_REVOKE=0x00000002 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_backup_pubkey_rom_2_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke2.toml (CHIPLET_PUBK_REVOKE = 0x4); backup grafted from oca_rom_key2_boot.bin, public_key_sel=2; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000002 and PUBK_REVOKE=0x00000004 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_backup_pubkey_rom_3_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke3.toml (CHIPLET_PUBK_REVOKE = 0x8); backup grafted from oca_rom_key3_boot.bin, public_key_sel=3; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000003 and PUBK_REVOKE=0x00000008 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_backup_pubkey_rom_4_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke4.toml (CHIPLET_PUBK_REVOKE = 0x10); backup grafted from oca_rom_key4_boot.bin, public_key_sel=4; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000004 and PUBK_REVOKE=0x00000010 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_5_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke5.toml (PUBK_REVOKE = 0x20); backup grafted from oca_rom_key5_boot.bin, public_key_sel=5; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000005 and PUBK_REVOKE=0x00000020 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_0_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke0.toml (PUBK_REVOKE = 0x1); shipped backup (already slot 0), public_key_sel=0; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000000 and PUBK_REVOKE=0x00000001 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_1_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke1.toml (PUBK_REVOKE = 0x2); backup grafted from oca_rom_key1_boot.bin, public_key_sel=1; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000001 and PUBK_REVOKE=0x00000002 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_2_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke2.toml (PUBK_REVOKE = 0x4); backup grafted from oca_rom_key2_boot.bin, public_key_sel=2; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000002 and PUBK_REVOKE=0x00000004 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_3_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke3.toml (PUBK_REVOKE = 0x8); backup grafted from oca_rom_key3_boot.bin, public_key_sel=3; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000003 and PUBK_REVOKE=0x00000008 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_backup_pubkey_rom_4_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke4.toml (PUBK_REVOKE = 0x10); backup grafted from oca_rom_key4_boot.bin, public_key_sel=4; primary magic broken. DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |primary refused OCA_FAIL_MAGIC; backup refused OCA_FAIL_ROOT_KEY_REVOKED with PUBK_SEL=0x00000004 and PUBK_REVOKE=0x00000010 and no RSA_EXEC; terminal FAIL. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
 |===
 
 [[sep-rom-vplan-rom-key-revoked-primary]]
@@ -2346,11 +2346,11 @@ PASS record of its own.
 
 *Base:* `hw/sys/sep/dv/cocotb/tests/rom_fw/sep_pubkey_rom_revoked_primary_base.py`.
 
-*Objective:* Proves a fuse-revoked ROM key slot (CHIPLET_PUBK_REVOKE bit n) refuses a fully valid manifest that selects it before RSA, with a failover outcome when only the primary uses it and a terminal one when both do, and that a primary selecting an unrevoked ROM key slot verifies and boots without failover.
+*Objective:* Proves a fuse-revoked ROM key slot (PUBK_REVOKE bit n) refuses a fully valid manifest that selects it before RSA, with a failover outcome when only the primary uses it and a terminal one when both do, and that a primary selecting an unrevoked ROM key slot verifies and boots without failover.
 
 *Procedure:*
 
-. Load PROD preload sep_efuse_lc_prod_pubk_revoke<n>.toml with exactly bit n of CHIPLET_PUBK_REVOKE set and BL1_VERSION=0.
+. Load PROD preload sep_efuse_lc_prod_pubk_revoke<n>.toml with exactly bit n of PUBK_REVOKE set and BL1_VERSION=0.
 . For n!=0 graft the primary slot from oca_rom_key<n>\_boot.bin so it selects and is signed by ROM key n; for n=0 keep the shipped primary.
 . Assert both slots verify_sealed/verify_public_key and that the backup's selector (slot 0) is or is not revoked as the member's outcome requires.
 . Serve the image over OcahSpiFlash with +sep_boot_from_spi and boot the production Boot ROM.
@@ -2378,7 +2378,7 @@ PASS record of its own.
 |`CHK-HANG` |Terminal (inherited): cold_scratch[1] and the console stay unchanged for 20k cycles after the verdict.
 |===
 
-*Anti-vacuity:* Pre-run asserts that the primary is sealed and authorized and that CHIPLET_PUBK_REVOKE is exactly bit n; failover members require PUBK_AUTHORIZED before PUBK_REVOKE= and every member forbids PUBK_UNAUTHORIZED, so the refusal is the fuse, not the key.
+*Anti-vacuity:* Pre-run asserts that the primary is sealed and authorized and that PUBK_REVOKE is exactly bit n; failover members require PUBK_AUTHORIZED before PUBK_REVOKE= and every member forbids PUBK_UNAUTHORIZED, so the refusal is the fuse, not the key.
 
 *Observation:* Virt-console markers per MANIFEST_SRC attempt (PUBK_SEL=, PUBK_AUTHORIZED, PUBK_REVOKE=, MANIFEST_ERR=, RSA_\*), cold_scratch[0] verdict and cold_scratch[1] status, OcahSpiFlash read transactions.
 
@@ -2387,13 +2387,13 @@ PASS record of its own.
 [cols="3,4,4,4,2",options="header"]
 |===
 |Test |Stimulus |Expected |Checkers it adds |Requirements
-|`sep_firmware_primary_pubkey_rom_0_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke0.toml (CHIPLET_PUBK_REVOKE=0x1); shipped image unchanged (both slots select slot 0). DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |Both slots PUBK_SEL=0x00000000, PUBK_REVOKE=0x00000001, OCA_FAIL_ROOT_KEY_REVOKED; MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01000C, FAIL, halt; RSA_EXEC absent. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_primary_pubkey_rom_1_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke1.toml (CHIPLET_PUBK_REVOKE=1\<<1); primary grafted from oca_rom_key1_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000001, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000002, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
-|`sep_firmware_primary_pubkey_rom_2_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke2.toml (CHIPLET_PUBK_REVOKE=1\<<2); primary grafted from oca_rom_key2_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000002, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000004, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
-|`sep_firmware_primary_pubkey_rom_3_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke3.toml (CHIPLET_PUBK_REVOKE=1\<<3); primary grafted from oca_rom_key3_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000003, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000008, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
-|`sep_firmware_primary_pubkey_rom_4_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke4.toml (CHIPLET_PUBK_REVOKE=1\<<4); primary grafted from oca_rom_key4_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000004, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000010, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
-|`sep_firmware_primary_pubkey_rom_5_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke5.toml (CHIPLET_PUBK_REVOKE=1\<<5); primary grafted from oca_rom_key5_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000005, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000020, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
-|`sep_firmware_primary_rom_key_valid_test` |PROD preload sep_efuse_lc_prod.toml with CHIPLET_PUBK_REVOKE=0 and BL1_VERSION=0; shipped signed image (primary selects slot 0). DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Boots: PUBK_SEL=0x00000000, PUBK_REVOKE=0x00000000, RSA_EXEC, RSA_VERIFY_OK, MANIFEST_OK, BL1_COPIED, BL1_JUMP=, BL1 PASS; no MANIFEST_ERR= and no backup read. |`CHK-STIMULUS-EFUSE`, `CHK-STIMULUS-VALID-SLOT`, `CHK-KEYSEL-RAN`, `CHK-NO-FAILOVER`, `CHK-ROM-PATH`, `CHK-VERDICT` |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_pubkey_rom_0_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke0.toml (PUBK_REVOKE=0x1); shipped image unchanged (both slots select slot 0). DV shortcut: tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |Both slots PUBK_SEL=0x00000000, PUBK_REVOKE=0x00000001, OCA_FAIL_ROOT_KEY_REVOKED; MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01000C, FAIL, halt; RSA_EXEC absent. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_primary_pubkey_rom_1_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke1.toml (PUBK_REVOKE=1\<<1); primary grafted from oca_rom_key1_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000001, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000002, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_pubkey_rom_2_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke2.toml (PUBK_REVOKE=1\<<2); primary grafted from oca_rom_key2_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000002, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000004, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_pubkey_rom_3_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke3.toml (PUBK_REVOKE=1\<<3); primary grafted from oca_rom_key3_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000003, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000008, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_pubkey_rom_4_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke4.toml (PUBK_REVOKE=1\<<4); primary grafted from oca_rom_key4_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000004, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000010, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_pubkey_rom_5_revoked_key_test` |Preload sep_efuse_lc_prod_pubk_revoke5.toml (PUBK_REVOKE=1\<<5); primary grafted from oca_rom_key5_boot.bin. DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Primary PUBK_SEL=0x00000005, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000020, OCA_FAIL_ROOT_KEY_REVOKED; backup boots to BL1 PASS with one RSA_EXEC. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
+|`sep_firmware_primary_rom_key_valid_test` |PROD preload sep_efuse_lc_prod.toml with PUBK_REVOKE=0 and BL1_VERSION=0; shipped signed image (primary selects slot 0). DV shortcut: +esrc_noise_force forces the ESRC noise input driven by esrc_noise_task |Boots: PUBK_SEL=0x00000000, PUBK_REVOKE=0x00000000, RSA_EXEC, RSA_VERIFY_OK, MANIFEST_OK, BL1_COPIED, BL1_JUMP=, BL1 PASS; no MANIFEST_ERR= and no backup read. |`CHK-STIMULUS-EFUSE`, `CHK-STIMULUS-VALID-SLOT`, `CHK-KEYSEL-RAN`, `CHK-NO-FAILOVER`, `CHK-ROM-PATH`, `CHK-VERDICT` |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`
 |`sep_key_revocation_bitmap_random_test` |PROD OTP golden derived from the seed (testlist seed=17) must equal the prestaged OTP word for word; the seed draws the revocation bitmap and both slots' ROM key slots; each manifest is rebound and re-signed to its drawn slot; the signed image is served over OcahSpiFlash with +sep_boot_from_spi and cold_scratch[0]/[1] are polled up to 24M cycles. DV shortcut: +esrc_noise_force (ring-oscillator noise input forced; ESRC raw noise driven by esrc_noise_task). |proceed: primary boots; failover: primary refused OCA_FAIL_ROOT_KEY_REVOKED (MANIFEST_ERR=0x00030016) then backup boots; terminal: both refused, MANIFEST_ALL_FAILED, cold_scratch[1] ERROR word, FAIL verdict, then silence. |`CHK-DRAW-CLASS`, `CHK-REVOKE-PROCEED/FAILOVER/TERMINAL`, `CHK-HANG` |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-010`, `SEP-ROM-RETRY-050`
 |`sep_firmware_primary_rom_key_slot1_valid_test` |Runs the base procedure of <<sep-rom-vplan-ot-spi-boot>>. Primary public_key_sel rebound to ROM slot 1 with slot 1's modulus and re-signed with slot 1's test key (ks.bind_manifest_to_rom_slot); PROD preload with BL1_VERSION=0 and no revocation. DV shortcut: +esrc_noise_force (ring-oscillator noise input forced; ESRC raw noise driven by esrc_noise_task) |primary accepted in order PUBK_SEL=0x00000001, PUBK_AUTHORIZED, PUBK_REVOKE=0x00000000, RSA_EXEC, RSA_VERIFY_OK, MANIFEST_OK, PAYLOAD_OK, BL1_COPIED, BL1_JUMP=, each key/verify marker once; no backup read. |`CHK-STIMULUS-EFUSE`, `CHK-STIMULUS-SLOT1`, `CHK-KEYSEL-RAN`, `CHK-NO-FAILOVER` |`SEP-ROM-SB-050`
 |===
@@ -2425,12 +2425,12 @@ PASS record of its own.
 
 *Base:* `hw/sys/sep/dv/cocotb/tests/rom_fw/sep_chiplet_pubkey_base.py`.
 
-*Objective:* Proves that a manifest selecting CHIPLET fused key 0 or 1 is authenticated against that fuse digest and boots from the primary when the key is unrevoked, and that the matching CHIPLET_PUBK_REVOKE bit refuses both slots before RSA.
+*Objective:* Proves that a manifest selecting CHIPLET fused key 0 or 1 is authenticated against that fuse digest and boots from the primary when the key is unrevoked, and that the matching PUBK_REVOKE bit refuses both slots before RSA.
 
 *Procedure:*
 
 . Load the per-member PROD preload sep_efuse_lc_prod_chiplet_key\{0,1}[\_revoke].toml and assert LC 0x1, SBOOT_DIS=0, BL1_VERSION=0.
-. Assert CHIPLET_PUBK_REVOKE is exactly bit 0 (ROM dev key 0, counterfactual) plus bit 16/17 for revoke members.
+. Assert PUBK_REVOKE is exactly bit 0 (ROM dev key 0, counterfactual) plus bit 16/17 for revoke members.
 . Assert the selected CHIPLET_PUBK_HASHn equals the little-endian dev0 digest and the other hash fuse holds a non-zero decoy.
 . In both slots, verify the golden seal and signer, set public_key_sel to PUBK_SEL_FUSE_KEY_n (slot 16/17), re-seal with dev0, and re-verify sealed.
 . Boot from SPI (valid: ot_dma flow with +esrc_noise_force; revoke: backup_manifest_fail flow with TCM staging, no RSA expected).
@@ -2469,10 +2469,10 @@ PASS record of its own.
 [cols="3,4,4,4,2",options="header"]
 |===
 |Test |Stimulus |Expected |Checkers it adds |Requirements
-|`sep_firmware_chiplet_pubkey_0_test` |Both slots public_key_sel=slot 16 (PUBK_SEL_FUSE_KEY_0), re-signed with dev0; CHIPLET_PUBK_HASH0=dev0 digest, HASH1=decoy, CHIPLET_PUBK_REVOKE=0x1. DV shortcut: +esrc_noise_force (cocotb drives the entropy decorrelator inputs) |Primary: PUBK_SEL=0x00000010, PUBK_REVOKE=0x00000001, RSA_VERIFY_OK, MANIFEST_OK; boots BL1 from primary with no backup read. |None beyond the group |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`
-|`sep_firmware_chiplet_pubkey_1_test` |Both slots public_key_sel=slot 17 (PUBK_SEL_FUSE_KEY_1), re-signed with dev0; CHIPLET_PUBK_HASH1=dev0 digest, HASH0=decoy, CHIPLET_PUBK_REVOKE=0x1. DV shortcut: +esrc_noise_force (cocotb drives the entropy decorrelator inputs) |Primary: PUBK_SEL=0x00000011, PUBK_REVOKE=0x00000001, RSA_VERIFY_OK, MANIFEST_OK; boots BL1 from primary with no backup read. |None beyond the group |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`
-|`sep_firmware_chiplet_pubkey_0_revoke_test` |Same re-signed slot-16 image as the key 0 positive test; CHIPLET_PUBK_REVOKE=0x00010001. DV shortcut: tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |Both slots refused OCA_BOOT_ERR_BASE OR OCA_FAIL_ROOT_KEY_REVOKED with no RSA_EXEC; MANIFEST_ALL_FAILED; terminal FAIL and halt. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
-|`sep_firmware_chiplet_pubkey_1_revoke_test` |Same re-signed slot-17 image as the key 1 positive test; CHIPLET_PUBK_REVOKE=0x00020001. DV shortcut: tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |Both slots refused OCA_BOOT_ERR_BASE OR OCA_FAIL_ROOT_KEY_REVOKED with no RSA_EXEC; MANIFEST_ALL_FAILED; terminal FAIL and halt. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_chiplet_pubkey_0_test` |Both slots public_key_sel=slot 16 (PUBK_SEL_FUSE_KEY_0), re-signed with dev0; CHIPLET_PUBK_HASH0=dev0 digest, HASH1=decoy, PUBK_REVOKE=0x1. DV shortcut: +esrc_noise_force (cocotb drives the entropy decorrelator inputs) |Primary: PUBK_SEL=0x00000010, PUBK_REVOKE=0x00000001, RSA_VERIFY_OK, MANIFEST_OK; boots BL1 from primary with no backup read. |None beyond the group |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`
+|`sep_firmware_chiplet_pubkey_1_test` |Both slots public_key_sel=slot 17 (PUBK_SEL_FUSE_KEY_1), re-signed with dev0; CHIPLET_PUBK_HASH1=dev0 digest, HASH0=decoy, PUBK_REVOKE=0x1. DV shortcut: +esrc_noise_force (cocotb drives the entropy decorrelator inputs) |Primary: PUBK_SEL=0x00000011, PUBK_REVOKE=0x00000001, RSA_VERIFY_OK, MANIFEST_OK; boots BL1 from primary with no backup read. |None beyond the group |`SEP-ROM-SB-050`, `SEP-ROM-SB-060`
+|`sep_firmware_chiplet_pubkey_0_revoke_test` |Same re-signed slot-16 image as the key 0 positive test; PUBK_REVOKE=0x00010001. DV shortcut: tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |Both slots refused OCA_BOOT_ERR_BASE OR OCA_FAIL_ROOT_KEY_REVOKED with no RSA_EXEC; MANIFEST_ALL_FAILED; terminal FAIL and halt. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
+|`sep_firmware_chiplet_pubkey_1_revoke_test` |Same re-signed slot-17 image as the key 1 positive test; PUBK_REVOKE=0x00020001. DV shortcut: tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |Both slots refused OCA_BOOT_ERR_BASE OR OCA_FAIL_ROOT_KEY_REVOKED with no RSA_EXEC; MANIFEST_ALL_FAILED; terminal FAIL and halt. |None beyond the group |`SEP-ROM-SB-060`, `SEP-ROM-RETRY-050`
 |===
 
 [[sep-rom-vplan-otbn-bypass]]
@@ -2688,7 +2688,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Load the PROD eFuse preload (plain or \_class_key) and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+. Load the PROD eFuse preload (plain or \_class_key) and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 . Pick the golden image for the TOC defect and assert both slots match the declared encryption flag.
 . Plant one TOC field defect in the primary via sep_toc_defect.plant and re-seal it, asserting the exact broken-rule set.
 . Assert the backup is fully sealed (payload hash, TOC digests, manifest hash, RSA) and its public key hashes to the ROM slot digest.
@@ -2746,7 +2746,7 @@ PASS record of its own.
 
 *Procedure:*
 
-. Load the PROD eFuse preload (sep_efuse_lc_prod.toml, or sep_efuse_lc_prod_class_key.toml for encrypted members) and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, CHIPLET_PUBK_REVOKE=0.
+. Load the PROD eFuse preload (sep_efuse_lc_prod.toml, or sep_efuse_lc_prod_class_key.toml for encrypted members) and assert LC raw 0x1, SBOOT_DIS=0, BL1_VERSION=0, PUBK_REVOKE=0.
 . Pick the golden flash image for the TOC defect (single, multi-image or toc_cap; plaintext or encrypted) and assert both slots match the declared encryption flag.
 . Break the primary manifest magic word (OCA_FAIL_MAGIC trigger).
 . Plant one TOC field defect in the backup via sep_toc_defect.plant, re-seal the slot, and assert the TOC breaks exactly the expected spec rules and only the allowed cleartext bytes changed.

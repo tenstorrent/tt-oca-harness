@@ -245,7 +245,7 @@ def test_revoked_key_fuse(vp, bootcode_elf, oca_images):
     """A device-revoked ROOT key is refused on an otherwise valid signed image.
 
     The manifest is untouched, so this exercises the DEVICE side of revocation --
-    CHIPLET_PUBK_REVOKE -- which the in-manifest case cannot reach without also
+    PUBK_REVOKE -- which the in-manifest case cannot reach without also
     breaking the manifest hash.
     """
     t = vp(

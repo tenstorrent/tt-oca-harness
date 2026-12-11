@@ -280,6 +280,23 @@ fields can be further gated by the chip lifecycle state and by secure test
 mode (`lock[3]`), so a field may be accessible in one operational mode and
 fully blocked in another even when its read/write bits are clear.
 
+Three `efuse_interface_controller` parameters change how individual hardware
+lock bits load and what they block (<<efuse-lock-bit-masks-table>>). Each is a
+mask over the field lock bits, write lock at bit 2__n__ and read lock at bit
+2__n__+1 for lock index _n_, and defaults to all zero.
+
+[[efuse-lock-bit-masks-table]]
+[width="100%",cols="30%,70%",options="header",]
+.eFuse lock-bit masks
+|=====================================================================================
+|Parameter |Effect on the selected lock bits
+|`TIED_ZERO_LOCKS` |Always read 0. Sensing and the simulation preload do not load them, and shadow writes leave them clear, so a selected read lock never applies.
+|`SENSE_ZERO_LOCKS` |Sensing and the simulation preload load them as 0 whatever the fuse holds. A shadow write sets them until reset, and once set they act as ordinary locks.
+|`SHADOW_WRITE_EXEMPT_LOCKS` |A set write lock blocks programming but not shadow writes to its field.
+|=====================================================================================
+
+Programming the fuse bits behind a masked lock bit is not refused.
+
 For sensitive functions, such as those governed by the MMR registers,
 the system enforces token-based security. Only by providing the correct
 256-bit tokens, such as the RMA SOP Token for state transitions, the RMA Chiplet

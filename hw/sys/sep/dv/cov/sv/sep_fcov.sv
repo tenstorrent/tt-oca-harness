@@ -3125,7 +3125,7 @@ module sep_fcov (
   // Programming a write-locked field is a LEGAL software action with a
   // specified outcome (refused), not a fault injection -- the same class as a
   // read-only register. sep_efuse_program_lock_matrix_test walks
-  // unlocked-program then lock-then-reject on EACH of SPARE0..SPARE8 in order,
+  // unlocked-program then lock-then-reject on EACH of SPARE0..SPARE7 in order,
   // so the whole cross is filled by ONE seed; only the bit offset inside a
   // spare is seeded.
   //
@@ -3135,12 +3135,11 @@ module sep_fcov (
   // refusal).
   localparam logic [31:0] EfuseProgCtrl = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
   localparam logic [31:0] EfuseProgAddr = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
-  // Two lock bits per spare, and the assigned spare locks end where the RDL
-  // reserved field of LOCKS_SPARE starts: 9 spares, slots 32-40
-  // (otp_fuse_controller.adoc).
+  // Two lock bits per spare: 8 spares, slots 33-40 (otp_fuse_controller.adoc).
   localparam int unsigned LockBitsPerSlot = 2;
   localparam int unsigned SpareCount =
-      SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_SHIFT / LockBitsPerSlot;
+      (SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT -
+       SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT) / LockBitsPerSlot + 1;
   // Wide enough to index every spare; a narrower index would wrap the last
   // spare onto spare 0 and fill its bins with the wrong field.
   localparam int unsigned SpareIdxW = $clog2(SpareCount);
@@ -3150,9 +3149,12 @@ module sep_fcov (
                                           SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET;
   localparam int unsigned SpareBitBase = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET / 4) * 32;
   localparam int unsigned SpareBitSpan = (SpareStrideB / 4) * 32;
-  // Slot 32+k owns spare k's write lock at bit 2*(32+k) of the LOCKS vector,
-  // which is where LOCKS_SPARE starts (otp_fuse_controller.adoc, sep_efuse_pkg).
-  localparam int unsigned SpareLockBase = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4) * 32;
+  // spare7 is shorter than the stride; VERIFIER_REVOKE follows it.
+  localparam int unsigned SpareBitEnd = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET / 4) * 32;
+  // Slot 33+k owns spare k's write lock at bit 2*(33+k) of the LOCKS vector
+  // (otp_fuse_controller.adoc, sep_efuse_pkg).
+  localparam int unsigned SpareLockBase = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4) * 32 +
+      SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT;
 
   wire        efuse_prog_go = wr_ev && (aw_addr_q == EfuseProgCtrl) &&
       ((wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK) != 32'h0);
@@ -3173,7 +3175,7 @@ module sep_fcov (
 
   // Which spare a targeted OTP bit belongs to, and whether it is a lock bit.
   wire        prog_is_spare = (efuse_prog_bit >= SpareBitBase) &&
-      (efuse_prog_bit < (SpareBitBase + SpareCount * SpareBitSpan));
+      (efuse_prog_bit < SpareBitEnd);
   wire [SpareIdxW-1:0] prog_spare_idx = (efuse_prog_bit - SpareBitBase) / SpareBitSpan;
   wire        prog_is_lock = (efuse_prog_bit >= SpareLockBase) &&
       (efuse_prog_bit < (SpareLockBase + SpareCount * LockBitsPerSlot)) &&
@@ -4739,11 +4741,11 @@ module sep_fcov (
     option.name = "sep_efuse_program_lock_cg";
     cp_field: coverpoint spare {bins spare[] = {[0 : SpareCount - 1]};}
     cp_lock: coverpoint locked {bins unlocked = {1'b0}; bins locked = {1'b1};}
-    // 18 cells, all walked by one seed: the owning test programs then locks
-    // then re-programs each of the nine spares in order.
+    // 16 cells, all walked by one seed: the owning test programs then locks
+    // then re-programs each of the eight spares in order.
     x_field_lock: cross cp_field, cp_lock;
     // The outcome is its own coverpoint, not a third cross dimension: crossing
-    // it would declare 18 cells that only a broken DUT could fill, and the
+    // it would declare 16 cells that only a broken DUT could fill, and the
     // program/reject contract belongs to the test's checker.
     cp_outcome: coverpoint rejected {
       bins programmed = {1'b0}; bins refused = {1'b1};
@@ -34965,21 +34967,21 @@ module sep_fcov (
   localparam int unsigned EfWSysDis = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET / 4;
   localparam int unsigned EfWSipDig = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET / 4;
   localparam int unsigned EfWChipDig = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET / 4;
-  localparam int unsigned EfWRevoke = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET / 4;
+  localparam int unsigned EfWRevoke = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET / 4;
   localparam int unsigned EfWBl1 = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET / 4;
   localparam int unsigned EfWBl2 = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET / 4;
   localparam int unsigned EfWStatusRpt = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET / 4;
   localparam int unsigned EfWSysclk = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET / 4;
   localparam int unsigned EfWSigners = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET / 4;
   localparam int unsigned EfWAlgs = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET / 4;
-  // CHIPLET_PUBK_REVOKE uses bits 25:0 (sep_efuse_map.adoc, CHIPLET_PUBK_REVOKE).
+  // PUBK_REVOKE uses bits 25:0 (sep_efuse_map.adoc, PUBK_REVOKE).
   localparam logic [31:0] EfRevokeAll = 32'h03FF_FFFF;
 
   // Lock slot n starts at EfSlotOff[n] and ends at EfSlotOff[n+1]
-  // (sep_efuse_map.adoc, LOCKS and LOCKS_SPARE: slot 0 LC_STATE to slot 40
-  // spare8, in RDL field order). The LOCKS words are not a slot.
-  localparam int unsigned EfSlots = 41;
-  localparam logic [10:0] EfSlotOff[42] = '{
+  // (sep_efuse_map.adoc, LOCKS and LOCKS_SPARE: slot 0 LC_STATE to slot 42
+  // VERIFIER_VERSION, in RDL field order). The LOCKS words are not a slot.
+  localparam int unsigned EfSlots = 43;
+  localparam logic [10:0] EfSlotOff[44] = '{
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET),
@@ -34988,7 +34990,7 @@ module sep_fcov (
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET),
-      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET),
@@ -35012,6 +35014,7 @@ module sep_fcov (
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_OFFSET),
@@ -35020,7 +35023,8 @@ module sep_fcov (
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_OFFSET),
-      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE8_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET),
       11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE)
   };
   localparam logic [5:0] EfNoSlot = 6'd63;
@@ -35032,7 +35036,8 @@ module sep_fcov (
   localparam logic [5:0] EfSlotSysUid = 6'd15;
   localparam logic [5:0] EfSlotSigners = 6'd21;
   localparam logic [5:0] EfSlotAlgs = 6'd22;
-  localparam logic [5:0] EfSlotSpare0 = 6'd32;
+  localparam logic [5:0] EfSlotSpare0 = 6'd33;
+  localparam logic [5:0] EfSlotSpare7 = 6'd40;
 
   function automatic logic [5:0] ef_slot_of(input logic [10:0] off);
     for (int s = 0; s < EfSlots; s++) begin
@@ -35225,7 +35230,7 @@ module sep_fcov (
       bins lc_state = {4'd0};
       bins sboot_dis = {4'd1};
       bins transient_rma_en = {4'd2};
-      bins chiplet_pubk_revoke = {4'd3};
+      bins pubk_revoke = {4'd3};
       bins status_rpt = {4'd4};
       bins sysclk_freq_mhz = {4'd6};
       bins required_signers = {4'd7};
@@ -36196,8 +36201,8 @@ module sep_fcov (
   wire [63:0] ef_sip_dis = efuse_shadow_i[32*EfWSipDis+:64];
   wire [63:0] ef_sys_dis = efuse_shadow_i[32*EfWSysDis+:64];
   wire ef_trans_en = efuse_shadow_i[32*EfWTrans];
-  // Assigned lock bits: LOCKS [63:0] and LOCKS_SPARE [17:0] (sep_efuse_map.adoc).
-  wire ef_all_locked = (ef_locks == '1) && (ef_locks_sp[17:0] == '1);
+  // Assigned lock bits: LOCKS [63:0] and LOCKS_SPARE [21:0] (sep_efuse_map.adoc).
+  wire ef_all_locked = (ef_locks == '1) && (ef_locks_sp[21:0] == '1);
 
   function automatic logic ef_wlock(input logic [5:0] s);
     if (s < 6'd32) return ef_locks[2*s];
@@ -37152,7 +37157,7 @@ module sep_fcov (
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR: ef_geo(3, 6'd0);
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_ADDR: ef_geo(3, 6'd1);
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR: ef_geo(3, 6'd2);
-        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_ADDR: ef_geo(3, 6'd3);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_ADDR: ef_geo(3, 6'd3);
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR: ef_geo(3, 6'd4);
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR: ef_geo(3, 6'd6);
         SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR: ef_geo(3, 6'd7);
@@ -37802,7 +37807,7 @@ module sep_fcov (
           cls = 3'd7;
           if (off < 10'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET)) cls = 3'd3;
           else if (s inside {EfSlotSipDis, EfSlotSysDis}) cls = 3'd2;
-          else if ((s >= EfSlotSpare0) && (s < 6'(EfSlots))) cls = 3'd4;
+          else if ((s >= EfSlotSpare0) && (s <= EfSlotSpare7)) cls = 3'd4;
           else if ((s != 6'd0) && (s != EfNoSlot) && ((EfSlotOff[s+1] - EfSlotOff[s]) == 11'd32))
             cls = 3'd0;
           else if ((s != 6'd0) && (s != EfNoSlot) && ((EfSlotOff[s+1] - EfSlotOff[s]) == 11'd4))
@@ -43621,7 +43626,7 @@ module sep_fcov (
   // write lock is the <FIELD>_WRITE_LOCK bit of LOCKS or LOCKS_SPARE
   // (sep_efuse_map.adoc). The lock vector is the sensed shadow from OTP bit
   // 8 * LOCKS REG_OFFSET.
-  localparam int unsigned KmEfFields = 41;
+  localparam int unsigned KmEfFields = 43;
   localparam int unsigned KmEfSpareLockOfs =
       (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET - SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET) * 8;
   localparam int unsigned KmEfFieldOff[KmEfFields+1] = '{
@@ -43633,7 +43638,7 @@ module sep_fcov (
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET,
-      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET,
@@ -43657,6 +43662,7 @@ module sep_fcov (
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_OFFSET,
@@ -43665,8 +43671,9 @@ module sep_fcov (
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_OFFSET,
       SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_OFFSET,
-      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE8_REG_OFFSET,
-      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE8_REG_OFFSET + SpareStrideB
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE
   };
   localparam int unsigned KmEfFieldWlock[KmEfFields] = '{
       SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_SHIFT,
@@ -43677,7 +43684,7 @@ module sep_fcov (
       SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_SHIFT,
-      SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_WRITE_LOCK_SHIFT,
+      SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_SHIFT,
@@ -43701,6 +43708,7 @@ module sep_fcov (
       SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_SHIFT,
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_SHIFT,
@@ -43709,9 +43717,11 @@ module sep_fcov (
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT,
-      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_WRITE_LOCK_SHIFT
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_SHIFT,
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_SHIFT
   };
-  localparam int unsigned KmEfFirstSpare = KmEfFields - SpareCount;
+  localparam int unsigned KmEfFirstSpare = 33;
+  localparam int unsigned KmEfLastSpare = KmEfFirstSpare + SpareCount - 1;
   // {field found, spare field, write lock set} of the field that holds OTP bit
   // b, from the sensed lock vector. LC_STATE ignores its lock bits
   // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control), so it
@@ -43719,7 +43729,9 @@ module sep_fcov (
   function automatic logic [2:0] km_ef_target(logic [15:0] b, logic [95:0] locks);
     for (int unsigned f = 1; f < KmEfFields; f++)
     if ((32'(b) >= KmEfFieldOff[f] * 8) && (32'(b) < KmEfFieldOff[f+1] * 8))
-      return {1'b1, (f >= KmEfFirstSpare), (locks[KmEfFieldWlock[f]] === 1'b1)};
+      return {
+        1'b1, (f >= KmEfFirstSpare) && (f <= KmEfLastSpare), (locks[KmEfFieldWlock[f]] === 1'b1)
+      };
     return 3'b000;
   endfunction
   logic [13:0] km_pg_cnt = '0;

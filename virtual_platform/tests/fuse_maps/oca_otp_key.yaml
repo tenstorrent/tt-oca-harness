@@ -4,7 +4,7 @@
 # CHIPLET_PUBK_HASH0 provisioned with the SHA-256 of ROM key 0's RSA-3072 modulus.
 #
 # configs/oca_otp_key_boot_test.yaml selects public_key_select_classic bit 16,
-# which is CHIPLET_PUBK_HASH0 (see CHIPLET_PUBK_REVOKE's bit map in
+# which is CHIPLET_PUBK_HASH0 (see PUBK_REVOKE's bit map in
 # sep_efuse_map.rdl -- select and revoke index the same key entries). The ROM
 # therefore takes its anchor from this bank instead of key_digests.c.
 #

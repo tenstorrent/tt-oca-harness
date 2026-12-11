@@ -3,7 +3,7 @@
 """Used bits of eight narrow fuse registers at drawn edge values; no shadow word holds the JTAG ID.
 
 The used-bit ranges of ``LC_STATE``, ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``,
-``CHIPLET_PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
+``PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
 ``REQUIRED_ALGS`` read back as staged, at edge values that the seed draws. ``ROM_CTL``
 has no used bit and is not graded here. A drawn non-zero ``jtag_id_i[31:1]`` enters no shadow word: the JTAG ID is
 not in the fuse map and is a top-level port.
@@ -24,7 +24,7 @@ makes no program, no shadow write and no lock write.
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
 register sizes of the same generated header (``regs/gen/py/sep_reg.py``); a table that
-does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
+does not tile words 0 to 255 with 46 registers logs ``CTRL-MISSING TABLE-TILE`` and
 fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
 tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
 (``field_used_masks`` of ``env/sep_efuse_plan.py``).
@@ -32,9 +32,10 @@ tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit ma
 Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
                   in a 32-bit read at its table offset; reserved bits are logged.
-                  Reach control: the same read of each marked word returns its
-                  own marker as its whole reserved field, once per marked word
-                  (``CTRL-REACH``). A used value 0 of ``CHIPLET_PUBK_REVOKE``,
+                  Reach control: the read of the word that holds each marker
+                  (the same read, or the upper word of ``REQUIRED_SIGNERS`` and
+                  ``REQUIRED_ALGS``) returns the marker as the whole reserved field
+                  of that word (``CTRL-REACH``). A used value 0 of ``PUBK_REVOKE``,
                   which has no marker, proves only that no used bit reads 1.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
                   the drawn ID; the same compare finds all 256 probe words equal to
@@ -42,7 +43,7 @@ Checkers:
                   staged word. Hook control: the DUT port ``jtag_id_i`` equals the
                   drawn ID (``CHK-HOOK FAIL`` otherwise).
 
-Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
+Log-only: the word-by-word compare of the 46 registers (``INFO-FIELD LOG``).
 """
 
 from __future__ import annotations
@@ -68,7 +69,7 @@ from sep_reg_meta import iter_register_fields
 
 TEST = T_FIELD_LAYOUT
 
-_N_REGS = 43
+_N_REGS = 46
 _N_WORDS = 256
 _WORD = 0xFFFF_FFFF
 
@@ -76,7 +77,7 @@ _GRADED = (
     "LC_STATE",
     "SBOOT_DIS",
     "TRANSIENT_RMA_EN",
-    "CHIPLET_PUBK_REVOKE",
+    "PUBK_REVOKE",
     "STATUS_RPT",
     "SYSCLK_FREQ_MHZ",
     "REQUIRED_SIGNERS",
@@ -100,7 +101,7 @@ def offset_table() -> list[tuple[str, int, int]]:
 
 
 def table_tiles(table: list[tuple[str, int, int]]) -> bool:
-    """43 rows that cover words 0..255 with no gap and no overlap."""
+    """46 rows that cover words 0..255 with no gap and no overlap."""
     if len(table) != _N_REGS:
         return False
     nxt = 0
@@ -226,12 +227,16 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
             )
             n_lines += 1
             if name in FIELD_LAYOUT_REACH:
-                marker = FIELD_LAYOUT_REACH[name]
-                field = FIELD_LAYOUT_REACH_FIELD[name]
+                w = (FIELD_LAYOUT_REACH[name].bit_length() - 1) // 32
+                marker = FIELD_LAYOUT_REACH[name] >> (32 * w)
+                field = (FIELD_LAYOUT_REACH_FIELD[name] >> (32 * w)) & _WORD
+                if w:
+                    got, ok = await self._rd(SHADOW_BASE + off + 4 * w)
                 self.chk.ctrl(
                     "REACH",
                     ok and (got & field) == marker,
                     field=name,
+                    word=w,
                     marker=f"0x{marker:08x}",
                     rsvd_mask=f"0x{field:08x}",
                     got=f"0x{got:08x}",

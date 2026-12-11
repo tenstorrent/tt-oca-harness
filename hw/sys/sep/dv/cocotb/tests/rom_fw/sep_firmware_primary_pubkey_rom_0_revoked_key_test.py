@@ -4,7 +4,7 @@
 
 The stimulus and assertions are in ``sep_pubkey_rom_revoked_primary_base``; this module picks
 the slot and the outcome. ``sep_efuse_lc_prod_pubk_revoke0.toml`` is ``sep_efuse_lc_prod.toml``
-plus only ``CHIPLET_PUBK_REVOKE`` bit 0. The shipped image selects ROM slot 0 in both slots
+plus only ``PUBK_REVOKE`` bit 0. The shipped image selects ROM slot 0 in both slots
 (``configs/oca_secure_boot_test.yaml``, ``public_key_select_classic``), so bit 0 refuses both
 and the run ends in ``MANIFEST_ALL_FAILED``. This is the only terminal member.
 

@@ -1166,9 +1166,9 @@ def _selftest() -> int:
             f"iter_register_walk identity failed: export={walk.export} "
             f"inventory={walk.inventory} nometa={walk.nometa}"
         )
-    if (walk.export, walk.inventory, walk.nometa) != (2128, 2128, 0):
+    if (walk.export, walk.inventory, walk.nometa) != (2131, 2131, 0):
         failures.append(
-            f"iter_register_walk counts {walk.export}/{walk.inventory}/{walk.nometa} != 2128/2128/0"
+            f"iter_register_walk counts {walk.export}/{walk.inventory}/{walk.nometa} != 2131/2131/0"
         )
     if walk.inventory < 100:
         failures.append(f"iter_registers returned {walk.inventory} entries; expected 100+")

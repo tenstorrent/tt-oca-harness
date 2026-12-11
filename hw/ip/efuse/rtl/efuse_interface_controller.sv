@@ -94,6 +94,15 @@ module efuse_interface_controller #(
   parameter efuse_pkg::shadow_word_range_map_t SECRET_SHADOW_RANGES = '0,  // Secret shadow ranges masked under secure_tm.
   localparam int unsigned LcStateWidth = efuse_pkg::LcStateRawWidth,       // Lifecycle-state field width.
   parameter int unsigned LC_STATE_BIT_POSITION = 0,  // Bit address of the lifecycle-state field.
+  parameter logic [2*(EFUSE_FIELDS-1)-1:0] TIED_ZERO_LOCKS = '0,  // Field lock bits that always
+                                                                  // read 0: never loaded, and
+                                                                  // shadow writes leave them clear.
+  parameter logic [2*(EFUSE_FIELDS-1)-1:0] SENSE_ZERO_LOCKS = '0,  // Field lock bits that sense and
+                                                                   // preload load as 0; a shadow
+                                                                   // write can still set them.
+  parameter logic [2*(EFUSE_FIELDS-1)-1:0] SHADOW_WRITE_EXEMPT_LOCKS = '0,  // Field write-lock bits
+                                                                            // that block programming
+                                                                            // but not shadow writes.
 
   parameter int unsigned SUPPLEMENTARY_FUSE_WORDS = 0,  // Supplementary fuse region size in words, starting at fuse
                                                         // bit SHADOW_REG_BITS; 0 omits the region.
@@ -695,6 +704,9 @@ module efuse_interface_controller #(
     .SENSE_WORDS         (TotalSenseWords),
     .LOCK_VECTOR_BITS    (ShadowLockBits),
     .FIELD_LOCK_BITS     (HarnessLockBits),
+    .TIED_ZERO_LOCKS     (ShadowLockBits'(TIED_ZERO_LOCKS)),
+    .SENSE_ZERO_LOCKS    (ShadowLockBits'(SENSE_ZERO_LOCKS)),
+    .SHADOW_WRITE_EXEMPT_LOCKS(ShadowLockBits'(SHADOW_WRITE_EXEMPT_LOCKS)),
 
     .TOKEN_MATCH_CODE    (TokenMatchCode),
 

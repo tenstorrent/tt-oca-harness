@@ -3,14 +3,14 @@
 """eFuse program x write-lock matrix config (spare/test field only).
 
 Every invocation walks unlocked-program then write-lock-reject on **each** of
-SPARE0..SPARE8, in order. Never LC_STATE. Lock slot n owns write-lock at bit 2n
+SPARE0..SPARE7, in order. Never LC_STATE. Lock slot n owns write-lock at bit 2n
 of the 96-bit LOCKS+LOCKS_SPARE vector (``hw/sys/sep/doc/otp_fuse_controller.adoc``:
-``LOCKS`` slots 0–31, ``LOCKS_SPARE`` slots 32–40). Spare k is slot 32+k, so
-its write-lock is OTP bit (32+k)*2. The same slot map lives in
+``LOCKS`` slots 0–31, ``LOCKS_SPARE`` slots 32–42). Spare k is slot 33+k, so
+its write-lock is OTP bit (33+k)*2. The same slot map lives in
 ``env/sep_locked_field_irq.py``, which takes the spare count from the generated
 eFuse map.
 
-Walking all nine spares in order makes the slot numbering falsifiable and the
+Walking all eight spares in order makes the slot numbering falsifiable and the
 walk a containment proof: spare k+1 is programmed after spare k is locked, so a
 lock that reaches beyond its own slot fails the next iteration.
 
@@ -86,14 +86,13 @@ class SepEfuseProgramLockCfg:
 
 
 def _selftest() -> None:
-    assert spare_write_lock_bit(0) == 64
-    assert spare_write_lock_bit(7) == 78
-    # Slot 40, the last LOCKS_SPARE slot in otp_fuse_controller.adoc.
-    assert spare_write_lock_bit(8) == 80
+    assert spare_write_lock_bit(0) == 66
+    # Slot 40, the last spare slot in otp_fuse_controller.adoc.
+    assert spare_write_lock_bit(7) == 80
     fld = SepEfuseImage.field("SPARE0")
     assert field_bit_addr("SPARE0", 0) == fld.word * 32
     cfg = SepEfuseProgramLockCfg(1)
-    assert SPARE_COUNT == 9, f"walk covers {SPARE_COUNT} spares, spec gives SPARE0..SPARE8"
+    assert SPARE_COUNT == 8, f"walk covers {SPARE_COUNT} spares, spec gives SPARE0..SPARE7"
     # Every spare is visited, whatever the seed -- that is the point of the walk.
     assert [c.spare_idx for c in cfg.cells] == list(range(SPARE_COUNT))
     assert cfg.fields == [f"SPARE{i}" for i in range(SPARE_COUNT)]

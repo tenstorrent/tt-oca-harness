@@ -105,7 +105,7 @@ OR-merged with the writes of the leaf).
                     (``otp_bank_probe_o``) and no program command reaches
                     ``efuse_shim_command_req_o`` from the first check cycle to the end
                     of the forced block. Control: a frontdoor program of a 0 bit of
-                    the first ``SPARE8`` word shows one program command with its
+                    the first word of the last spare shows one program command with its
                     address, a bank diff of that bit only, and the bit in the shadow
                     after the next sense.
   CHK-RMA-BYPASS    leg D: in RMA_SIP and RMA_CHIPLET both disable shadows read the
@@ -806,10 +806,10 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.logger.info("INFO-LEG-B vector before reset=0x%x (forced)", self._vec())
         await self._reset_check("forced")
 
-        # Control program: one 0 bit of the first SPARE8 word.
+        # Control program: one 0 bit of the first word of the last spare.
         close_graded_window(self.logger)
         ctl = leg["ctl_bit"]
-        w = field_word("SPARE8")
+        w = field_word(ctl["field"])
         staged = self.p.image.words[w]
         mark = self.shim.mark()
         await self.fd.wr(PROGRAM_ADDR_ADDR, program_addr_word(ctl["addr"]))
@@ -826,7 +826,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         img.words[w] |= 1 << ctl["bit"]
         self.write_efuse_image(img)
         await self._cold_reset()
-        spare8 = shadow_word(self, w)
+        spare = shadow_word(self, w)
         lcw = shadow_word(self, LC_WORD_IDX)
         self.otp_after_sense.append(lcw)
         diff = self.bank.diff_since(self.snap)
@@ -842,7 +842,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
                 for x in self.otp_after_sense
             )
             and done is not None
-            and spare8 == staged | (1 << ctl["bit"])
+            and spare == staged | (1 << ctl["bit"])
             and ctl_cmd == 1
             and diff_is_exactly(diff, ctl["addr"]),
             lc_shadow=f"0x{self.ref_lcw:x}",
@@ -852,8 +852,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             violations=len(self.otp_bad),
             first_violation=self.otp_bad[0] if self.otp_bad else "none",
             ctl_bit=ctl["bit"],
-            ctl_spare8_staged=f"0x{staged:08x}",
-            ctl_spare8=f"0x{spare8:08x}",
+            ctl_spare_staged=f"0x{staged:08x}",
+            ctl_spare=f"0x{spare:08x}",
             ctl_cmd=ctl_cmd,
             ctl_cmds=len(progs),
             ctl_done_reads=done if done is not None else "timeout",

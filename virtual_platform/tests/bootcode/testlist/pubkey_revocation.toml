@@ -13,7 +13,7 @@ timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
 # Byte-identical to sep_firmware_primary_rom_key_valid_test; only the fuse bit differs.
-efuse = { chiplet_pubk_revoke = 0x1 }
+efuse = { pubk_revoke = 0x1 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x1 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -100,7 +100,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x2 }
+efuse = { pubk_revoke = 0x2 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x2 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -181,7 +181,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x4 }
+efuse = { pubk_revoke = 0x4 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x4 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -262,7 +262,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x8 }
+efuse = { pubk_revoke = 0x8 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x8 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -343,7 +343,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x10 }
+efuse = { pubk_revoke = 0x10 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x10 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -424,7 +424,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x20 }
+efuse = { pubk_revoke = 0x20 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x20 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
@@ -506,7 +506,7 @@ timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
 # Byte-identical to sep_firmware_backup_rom_key_valid_test; only the fuse bit differs.
-efuse = { chiplet_pubk_revoke = 0x1 }
+efuse = { pubk_revoke = 0x1 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x1 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -588,7 +588,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x2 }
+efuse = { pubk_revoke = 0x2 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x2 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -672,7 +672,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x4 }
+efuse = { pubk_revoke = 0x4 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x4 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -756,7 +756,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x8 }
+efuse = { pubk_revoke = 0x8 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x8 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -840,7 +840,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x10 }
+efuse = { pubk_revoke = 0x10 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x10 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -924,7 +924,7 @@ observation = "complete"
 timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
-efuse = { chiplet_pubk_revoke = 0x20 }
+efuse = { pubk_revoke = 0x20 }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x20 } },
   { range = [0x41a5f, 0x41a6f], all = 0x0 },
@@ -1009,7 +1009,7 @@ timeout = 180
 expect_verdict = "FAILED"
 pytest_markers = ["needs_debug"]
 # The DV seed-17 draw: bitmap 0xdf, primary slot 3, backup slot 4, class both_revoked_terminal.
-efuse = { chiplet_pubk_revoke = 0xdf, bl1_version = [0, 0, 0, 0, 0, 0, 0, 0] }
+efuse = { pubk_revoke = 0xdf, bl1_version = [0, 0, 0, 0, 0, 0, 0, 0] }
 image_asserts = [
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 8, value = 0x8 } },
   { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 8, value = 0x10 } },

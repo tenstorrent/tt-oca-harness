@@ -24,6 +24,9 @@ module efuse_shadow_reg_access_control #(
   parameter int unsigned LOCK_VECTOR_BITS = 2 * (EFUSE_FIELDS - 1),  // Hardware lock bits: a write and a read
                                                                      // lock per lock index; field-map indices
                                                                      // must stay below LOCK_VECTOR_BITS/2.
+  parameter logic [LOCK_VECTOR_BITS-1:0] SHADOW_WRITE_EXEMPT_LOCKS = '0,  // Write-lock bits of locks_i
+                                                                          // that do not block shadow
+                                                                          // writes to their field.
 
   localparam type efuse_strb_t = logic [3:0]  // APB write-strobe type.
 ) (
@@ -93,8 +96,9 @@ module efuse_shadow_reg_access_control #(
 
   // The lifecycle-state field's locks are applied by efuse_shadow_regs.
   assign lc_state_access_o = HAS_LC_STATE && (field_index == '0);
-  assign hw_write_locked   = !lc_state_access_o && field_locked(field_index, 1'b0);
-  assign hw_read_locked    = !lc_state_access_o && field_locked(field_index, 1'b1);
+  assign hw_write_locked   = !lc_state_access_o &&
+                             field_locked(locks_i & ~SHADOW_WRITE_EXEMPT_LOCKS, field_index, 1'b0);
+  assign hw_read_locked    = !lc_state_access_o && field_locked(locks_i, field_index, 1'b1);
 
   // sw_lock_bits: [0] read lock, [2:1] 2'b11 write lock / 2'b10 set-only, [3] secure-test lock.
   assign write_locked_o     = hw_write_locked || (sw_lock_bits[2:1] == 2'b11) ||
@@ -131,14 +135,15 @@ module efuse_shadow_reg_access_control #(
     return '0;
   endfunction
 
-  // Hardware lock of a field: the write lock at locks_i[2*index], the read lock at [2*index+1].
+  // Hardware lock of a field: the write lock at locks[2*index], the read lock at [2*index+1].
   // idx '1 is the LOCKS meta-field or an unmapped address and has no lock. An idx with no lock
-  // pair in locks_i comes from a malformed field map and reads as locked.
-  function automatic logic field_locked(logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] index,
+  // pair in locks comes from a malformed field map and reads as locked.
+  function automatic logic field_locked(logic [LOCK_VECTOR_BITS-1:0] locks,
+                                        logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] index,
                                         logic read);
     if (index == '1) return 1'b0;
     if (int'(index) >= int'(LOCK_VECTOR_BITS / 2)) return 1'b1;
-    return locks_i[index*2+int'(read)];
+    return locks[index*2+int'(read)];
   endfunction
 
 endmodule : efuse_shadow_reg_access_control
