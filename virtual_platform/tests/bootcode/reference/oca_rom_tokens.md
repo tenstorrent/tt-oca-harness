@@ -46,7 +46,9 @@ Global rules:
 | `MEAS_BOOT_STATE_OK` `ROM_HASH_VERIFIED` | `rom_manifest_validate_lock`, `measurement_enroll_rom_hash` | The measurement uses two soft-PCR slots |
 | `PUBK_SEL=` | `plat_is_key_authorized` | One bitmap slot number; `0x06` prints before `PUBK_SLOT_RESERVED` |
 | `PUBK_AUTHORIZED` `PUBK_UNAUTHORIZED` | `plat_is_key_authorized` | `PUBK_AUTHORIZED` prints before `RSA_EXEC`; `PUBK_UNAUTHORIZED` with `0x00030023` |
-| `PUBK_SLOT_RESERVED` `PUBK_SLOT_PQC_UNSUPPORTED` `PUBK_SLOT_UNPROVISIONED` | `plat_is_key_authorized` | |
+| `PUBK_SLOT_RESERVED` `PUBK_SLOT_PQC_UNSUPPORTED` `PUBK_SLOT_UNPROVISIONED` | `plat_is_key_authorized` | `PUBK_SLOT_PQC_UNSUPPORTED`: a classical key names a PQC slot |
+| `PUBK_SLOT_CLASSICAL` | `plat_is_key_authorized` | A PQC key names a classical slot |
+| `PUBK_LENGTH_INVALID` | `plat_is_key_authorized` | The key's `length` is not 388 (RSA-3072) or 2592 (ML-DSA-87) |
 | `PUBK_SEL_AMBIGUOUS` `PUBK_SEL_EMPTY` `PUBK_OTP_EMPTY` | `plat_is_key_authorized` | |
 | `PUBK_OTP_LOCKED` | `plat_is_key_authorized` | The OTP anchor bank is read-locked; reports `CALLBACK_UNAVAILABLE` |
 | `PUBK_HASH_TIMEOUT` | `plat_is_key_authorized` | |

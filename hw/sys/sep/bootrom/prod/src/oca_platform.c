@@ -320,9 +320,9 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 //   [25:24] SIP_PUBK_HASH1 / SIP_PUBK_PQC_HASH1
 //   [31:26] reserved
 //
-// The classical OTP slots resolve to a fuse bank; PQC slots are refused because
-// nothing here verifies a PQC signature, so authorizing one would hand a key to
-// a verifier that cannot check it.
+// Every slot belongs to one signature class, and a key is only looked up in its
+// own class's band: a classical key never resolves to a PQC anchor or the other
+// way round.
 //
 // The fuse-bank addresses are the generated SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_* symbols.
 // The RDL's description text spans the full octets, [7:0] and [15:8]. This ROM
@@ -334,19 +334,31 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 // are different statements, one about the format and one about this part.
 #define OCA_KEY_SLOT_ROM_CLASSICAL_LAST 5u          // [5:0]
 #define OCA_KEY_SLOT_ROM_CLASSICAL_RESERVED_LAST 7u // [7:6]  reserved
-#define OCA_KEY_SLOT_ROM_PQC_LAST 13u               // [13:8]
-#define OCA_KEY_SLOT_ROM_PQC_RESERVED_LAST 15u      // [15:14] reserved
-#define OCA_KEY_SLOT_MAX 25u                        // [31:26] reserved
+#define OCA_KEY_SLOT_ROM_PQC_FIRST 8u               // [13:8]
+#define OCA_KEY_SLOT_ROM_PQC_LAST 13u
+#define OCA_KEY_SLOT_ROM_PQC_RESERVED_LAST 15u // [15:14] reserved
+#define OCA_KEY_SLOT_MAX 25u                   // [31:26] reserved
+
+_Static_assert(NUM_PUBLIC_KEY_DIGESTS == OCA_KEY_SLOT_ROM_CLASSICAL_LAST + 1u,
+               "the classical ROM band and public_key_digests must be the same size");
+_Static_assert(NUM_PQC_PUBLIC_KEY_DIGESTS ==
+                   OCA_KEY_SLOT_ROM_PQC_LAST - OCA_KEY_SLOT_ROM_PQC_FIRST + 1u,
+               "the PQC ROM band and pqc_public_key_digests must be the same size");
+
+// The public key bytes each class's anchor digest covers: the RSA-3072 modulus
+// (the exponent is pinned to F4), or the whole raw ML-DSA-87 public key.
+#define OCA_MLDSA87_PUBKEY_BYTES 2592u
 
 // Low 32 flags of a 16-byte OCA flag field, for the console echoes below.
 static uint32_t oca_flags_low32(const uint8_t *f) {
     return (uint32_t)f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16) | ((uint32_t)f[3] << 24);
 }
 
-// Resolve a classical OTP key slot to its digest bank and that bank's LOCKS read
-// lock. Returns false for a slot that is not a classical OTP anchor (PQC, or out
-// of the defined range).
-static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr, uint32_t *out_lock) {
+// Resolve an OTP key slot to its digest bank, that bank's LOCKS read lock and its
+// signature class. Returns false for a slot that names no OTP bank.
+static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr, uint32_t *out_lock,
+                                oca_key_algorithm_t *out_class) {
+    *out_class = OCA_KEY_ALGO_CLASSIC;
     switch (slot) {
     case 16u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_BASE_ADDR;
@@ -373,8 +385,76 @@ static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr, uint32_t *out
         *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_HASH1_READ_LOCK_bp;
         return true;
     default:
+        break;
+    }
+    *out_class = OCA_KEY_ALGO_PQC;
+    switch (slot) {
+    case 18u:
+        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH0_READ_LOCK_bp;
+        return true;
+    case 19u:
+        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH1_READ_LOCK_bp;
+        return true;
+    case 21u:
+        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH0_READ_LOCK_bp;
+        return true;
+    case 23u:
+        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SYS_PUBK_PQC_HASH_READ_LOCK_bp;
+        return true;
+    case 25u:
+        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_BASE_ADDR;
+        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH1_READ_LOCK_bp;
+        return true;
+    default:
         return false;
     }
+}
+
+// The number of public key bytes the class's anchor digest covers, or 0 when the
+// key is not one this ROM can anchor. The class comes from key_algorithm alone,
+// never from primitive_type, so a key labelled with the other class fails that
+// class's shape rule.
+//
+// The library gives this callback one failure code, so each refusal surfaces as
+// ROOT_KEY_UNAUTHORIZED. They are very different problems -- an unsigned image
+// on a part that demands signing, an algorithm this ROM does not implement, an
+// encoding it does not parse, a key of the wrong size -- so each gets its own
+// console marker. Without them a triage starts from "invalid key hash", which is
+// the one thing none of them is.
+static uint32_t anchored_key_bytes(const oca_crypto_blob_t *key) {
+    const bool pqc = key->key_algorithm == OCA_KEY_ALGO_PQC;
+    if (!pqc && key->key_algorithm != OCA_KEY_ALGO_CLASSIC) {
+        simputs("PUBK_ALGO_UNSUPPORTED\n");
+        return 0u;
+    }
+    if (key->primitive_type == OCA_PRIMITIVE_NONE) {
+        simputs("PUBK_NO_SIGNATURE\n");
+        return 0u;
+    }
+    const oca_primitive_type_t want =
+        pqc ? OCA_PRIMITIVE_ML_DSA_87 : OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256;
+    if (key->primitive_type != want) {
+        simputs("PUBK_ALGO_UNSUPPORTED\n");
+        return 0u;
+    }
+    if (key->encoding != OCA_ENCODING_RAW) {
+        simputs("PUBK_ENCODING_UNSUPPORTED\n");
+        return 0u;
+    }
+    const uint32_t key_bytes = pqc ? OCA_MLDSA87_PUBKEY_BYTES : OCA_RSA3072_PUBKEY_BYTES;
+    if (key->field_length < key_bytes) {
+        simputs("PUBK_FIELD_TOO_SMALL\n");
+        return 0u;
+    }
+    if (key->length != key_bytes) {
+        simputs("PUBK_LENGTH_INVALID\n");
+        return 0u;
+    }
+    return pqc ? OCA_MLDSA87_PUBKEY_BYTES : OCA_RSA3072_MODULUS_BYTES;
 }
 
 static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
@@ -382,32 +462,11 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
     if (public_key == NULL || select == NULL || public_key->bytes == NULL) {
         return OCA_FAIL_INVALID_ARG;
     }
-    // Only RSA-3072 raw keys can be anchored: the digests are over a 384-byte
-    // modulus. Refusing anything else here keeps this from silently hashing a
-    // differently shaped field and comparing it to an unrelated digest.
-    //
-    // The library gives this callback one failure code, so all three refusals
-    // below surface as ROOT_KEY_UNAUTHORIZED. They are very different problems --
-    // an unsigned image on a part that demands signing, an algorithm this ROM
-    // does not implement, and an encoding it does not parse -- so each gets its
-    // own console marker. Without them a triage starts from "invalid key hash",
-    // which is the one thing none of them is.
-    if (public_key->primitive_type == OCA_PRIMITIVE_NONE) {
-        simputs("PUBK_NO_SIGNATURE\n");
+    const uint32_t hashed_bytes = anchored_key_bytes(public_key);
+    if (hashed_bytes == 0u) {
         return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     }
-    if (public_key->primitive_type != OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256) {
-        simputs("PUBK_ALGO_UNSUPPORTED\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-    }
-    if (public_key->encoding != OCA_ENCODING_RAW) {
-        simputs("PUBK_ENCODING_UNSUPPORTED\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-    }
-    if (public_key->field_length < OCA_RSA3072_PUBKEY_BYTES) {
-        simputs("PUBK_FIELD_TOO_SMALL\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-    }
+    const bool pqc = public_key->key_algorithm == OCA_KEY_ALGO_PQC;
 
     // public_key_select is a 128-bit bitmap. Resolve it to the one slot it
     // names; more than one set bit is ambiguous about which anchor applies, so
@@ -432,55 +491,49 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
     // decision to a slot.
     simputshex32("PUBK_SEL=", (uint32_t)slot);
 
-    if ((uint32_t)slot > OCA_KEY_SLOT_MAX) {
-        // [31:26] are reserved. A manifest naming one is not describing a key
-        // this format defines, let alone one this part holds.
+    const uint32_t s = (uint32_t)slot;
+    if (s > OCA_KEY_SLOT_MAX ||
+        (s > OCA_KEY_SLOT_ROM_CLASSICAL_LAST && s <= OCA_KEY_SLOT_ROM_CLASSICAL_RESERVED_LAST) ||
+        (s > OCA_KEY_SLOT_ROM_PQC_LAST && s <= OCA_KEY_SLOT_ROM_PQC_RESERVED_LAST)) {
+        // Reserved, not merely unheld: no part of this generation may assign
+        // [7:6], [15:14] or [31:26], so the refusal names the format rather than
+        // this device.
         simputs("PUBK_SLOT_RESERVED\n");
         return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     }
 
+    const uint8_t *rom_digest = NULL;
+    uint32_t addr = 0u;
+    uint32_t lock = 0u;
+    oca_key_algorithm_t slot_class;
+    if (s <= OCA_KEY_SLOT_ROM_CLASSICAL_LAST) {
+        slot_class = OCA_KEY_ALGO_CLASSIC;
+        rom_digest = public_key_digests[s].digest;
+    } else if (s <= OCA_KEY_SLOT_ROM_PQC_LAST) {
+        slot_class = OCA_KEY_ALGO_PQC;
+        rom_digest = pqc_public_key_digests[s - OCA_KEY_SLOT_ROM_PQC_FIRST].digest;
+    } else if (!otp_key_digest_addr(s, &addr, &lock, &slot_class)) {
+        simputs("PUBK_SLOT_RESERVED\n");
+        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
+    }
+    if ((slot_class == OCA_KEY_ALGO_PQC) != pqc) {
+        // A key may only name a slot of its own class.
+        simputs(pqc ? "PUBK_SLOT_CLASSICAL\n" : "PUBK_SLOT_PQC_UNSUPPORTED\n");
+        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
+    }
+
     uint8_t anchor[32];
-    if ((uint32_t)slot <= OCA_KEY_SLOT_ROM_CLASSICAL_LAST) {
-        // ROM classical key. The band and key_digests.c agree by construction
-        // (NUM_PUBLIC_KEY_DIGESTS is PUBK_SEL_NUM_ROM_KEYS), so the guard below
-        // is unreachable with the shipped table. It stays because it is the
-        // fail-closed one: a NULL digest is not a licence to skip the hash
-        // check, which would accept any key naming an empty slot.
-        if ((uint32_t)slot >= NUM_PUBLIC_KEY_DIGESTS || public_key_digests[slot].digest == NULL) {
+    if (s <= OCA_KEY_SLOT_ROM_PQC_LAST) {
+        // A NULL entry is an empty ROM slot, not a licence to skip the hash
+        // check, which would accept any key naming it.
+        if (rom_digest == NULL) {
             simputs("PUBK_SLOT_UNPROVISIONED\n");
             return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
         }
-        const uint8_t *rom_digest = public_key_digests[slot].digest;
         for (uint32_t i = 0; i < 32u; ++i) {
             anchor[i] = rom_digest[i];
         }
-    } else if ((uint32_t)slot <= OCA_KEY_SLOT_ROM_CLASSICAL_RESERVED_LAST) {
-        // [7:6]. Reserved, not merely unheld: no part of this generation may
-        // assign them, so the refusal names the format rather than this device.
-        simputs("PUBK_SLOT_RESERVED\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-    } else if ((uint32_t)slot <= OCA_KEY_SLOT_ROM_PQC_LAST) {
-        // ROM PQC key. Refused rather than resolved: nothing here verifies a PQC
-        // signature, so authorizing one would hand a key to a verifier that
-        // cannot check it, and the manifest would fail later with a code that
-        // blames the signature rather than the unsupported algorithm.
-        simputs("PUBK_SLOT_PQC_UNSUPPORTED\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-    } else if ((uint32_t)slot <= OCA_KEY_SLOT_ROM_PQC_RESERVED_LAST) {
-        // [15:14]. Reserved for the same reason as [7:6], and refused as
-        // reserved rather than as PQC: the slot is not a PQC key this build
-        // declines to verify, it is not a key at all.
-        simputs("PUBK_SLOT_RESERVED\n");
-        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     } else {
-        uint32_t addr;
-        uint32_t lock;
-        if (!otp_key_digest_addr((uint32_t)slot, &addr, &lock)) {
-            // A defined-but-PQC OTP slot (18, 19, 21, 23, 25), for the same
-            // reason as above.
-            simputs("PUBK_SLOT_PQC_UNSUPPORTED\n");
-            return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-        }
         // A read-locked bank reads as a sentinel, not the anchor: the device
         // cannot say whether it trusts this key.
         if (fuse_read_locked(lock)) {
@@ -488,24 +541,21 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
             return OCA_FAIL_CALLBACK_UNAVAILABLE;
         }
         fuse_read_bytes(addr, anchor, 32u);
-        // An erased OTP bank is all zeroes and must not be an anchor anything
-        // can match; a key whose SHA-256 is zero is not a realistic forgery, but
-        // an unburned part accepting a zero digest would be.
-        uint32_t any = 0u;
-        for (uint32_t i = 0; i < 32u; ++i) {
-            any |= anchor[i];
-        }
-        if (any == 0u) {
-            simputs("PUBK_OTP_EMPTY\n");
-            return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
-        }
+    }
+    // An all-zero digest is never an anchor, whether a ROM entry or an erased
+    // bank: a key whose SHA-256 is zero is not a realistic forgery, but an
+    // unburned part accepting a zero digest would be.
+    uint32_t any = 0u;
+    for (uint32_t i = 0; i < 32u; ++i) {
+        any |= anchor[i];
+    }
+    if (any == 0u) {
+        simputs(s <= OCA_KEY_SLOT_ROM_PQC_LAST ? "PUBK_SLOT_UNPROVISIONED\n" : "PUBK_OTP_EMPTY\n");
+        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     }
 
-    // Digest the modulus only (384 B), not the 388-byte RAW blob, so the digests
-    // key_digests.c already ships stay valid across the format change and
-    // tools/generate_key_digests.py needs no rework.
     uint8_t digest[32];
-    const int rc = sha256(public_key->bytes, 384u, digest);
+    const int rc = sha256(public_key->bytes, hashed_bytes, digest);
     if (rc != 0) {
         simputs("PUBK_HASH_TIMEOUT\n");
         rom_crypto_fault_halt(ROM_ENGINE_HMAC, (uint32_t)rc);
