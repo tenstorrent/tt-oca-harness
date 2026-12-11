@@ -3,7 +3,8 @@
 
 // ROM-embedded public key digests for secure boot.
 //
-// Contains SHA-256 digests of allowed RSA-3072 public keys (moduli).
+// Contains SHA-256 digests of allowed RSA-3072 public keys (moduli) and of
+// allowed ML-DSA-87 public keys (the raw 2592-byte key).
 // The ROM verifies a manifest's public key by hashing it and comparing
 // against these compiled-in digests (for ROM key slots) or against
 // fuse-stored digests (for fuse key slots).
@@ -15,7 +16,7 @@
 // Generated into the build directory at build time by
 // tools/generate_key_digests.py, so the anchors track the keys they come from.
 //
-// Every entry is SHA-256 over the PUBLIC modulus. The build type selects only which
+// Every classical entry is SHA-256 over the PUBLIC modulus. The build type selects only which
 // file form supplies it: private test keys in tests/signing_keys/ for debug, public
 // keys for release. No private key material reaches a digest. See the Makefile's
 // SEP_ROM_KEYS_DIR.
@@ -40,7 +41,7 @@
 
 // Per-key information stored in ROM.
 typedef struct {
-    const uint8_t *digest; // SHA-256 of the RSA-3072 modulus (32 bytes), or NULL
+    const uint8_t *digest; // SHA-256 of the public key (32 bytes), or NULL
 } public_key_info_t;
 
 // Number of ROM key slots.
@@ -53,3 +54,12 @@ typedef struct {
 // slots when resolving them.
 // Entries with digest == NULL are considered empty/unused.
 extern public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS];
+
+// Number of ROM PQC key slots.
+#define NUM_PQC_PUBLIC_KEY_DIGESTS 6
+
+// ROM PQC key digest table: index 0..5 are ROM key slots 8..13, matching
+// public_key_select_pqc bits [13:8]. Each entry is SHA-256 over the raw
+// 2592-byte ML-DSA-87 public key. A debug build anchors the ML-DSA-87 test key in
+// slot 8; a release build anchors none. Entries with digest == NULL are empty.
+extern public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS];

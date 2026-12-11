@@ -171,7 +171,8 @@ def test_digest_table_pins_six_slots(bootcode_elf):
     failing anything. Cheap to state here rather than infer from six boots.
     """
     src = paths.KEY_DIGESTS_C.read_text()
-    slots = [ln for ln in src.splitlines() if ".digest =" in ln]
+    table = src.split("public_key_info_t public_key_digests[", 1)[1].split("};", 1)[0]
+    slots = [ln for ln in table.splitlines() if ".digest =" in ln]
     assert len(slots) == 6, f"expected 6 ROM key slots, found {len(slots)}:\n" + "\n".join(slots)
     empty = [ln.strip() for ln in slots if "(void *)0" in ln]
     assert not empty, (
@@ -180,7 +181,7 @@ def test_digest_table_pins_six_slots(bootcode_elf):
     )
 
     # Distinctness, from the digest arrays themselves rather than the table.
-    bodies = src.split("static const uint8_t digest_")[1:]
+    bodies = src.split("static const uint8_t digest_rom_key")[1:]
     digests = {b.split("]")[0]: "".join(b.split("{")[1].split("}")[0].split()) for b in bodies}
     assert len(digests) == 6, f"expected 6 digest arrays, found {len(digests)}"
     assert len(set(digests.values())) == 6, (

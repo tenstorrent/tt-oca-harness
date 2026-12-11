@@ -78,6 +78,10 @@ SEP_ROM_KEYS_DIR  := $(CURDIR)/tests/signing_keys
 SEP_ROM_KEY_FORM  := private
 endif
 SEP_ROM_KEY_FILES := $(wildcard $(SEP_ROM_KEYS_DIR)/rsa_$(SEP_ROM_KEY_FORM)_key.rom_key*.pem)
+# A debug ROM anchors the ML-DSA-87 test key in PQC ROM slot 8; a release ROM anchors no PQC key.
+ifneq ($(BUILD_TYPE),release)
+SEP_ROM_KEY_FILES += $(SEP_ROM_KEYS_DIR)/mldsa87_test_private_key.pem
+endif
 KEY_DIGESTS_C     := $(BUILD_DIR)/key_digests.c
 
 TT_OCA_MANIFEST_DIR := $(TOOLS_DIR)/tt-oca-manifest
@@ -251,14 +255,16 @@ size-report: $(ELF)
 	[ -n "$$end" ] && [ -n "$$limit" ] || { echo "error: ROM end symbols not found in $(ELF)" >&2; exit 1; }; \
 	echo "[bootrom] $(BUILD_TYPE) ROM: $$(( end - $(ROM_BASE) )) of $$(( limit - $(ROM_BASE) )) bytes used, $$(( limit - end )) bytes headroom"
 
-# Every release build checks that its image carries no part of the ML-DSA-87 test
-# key before it writes any image file, whichever target asked for one.
+# Every release build checks that its image carries no part of any RSA-3072 or ML-DSA-87
+# test key before it writes any image file, whichever target asked for one.
 ifeq ($(BUILD_TYPE),release)
-MLDSA87_TEST_KEY := $(PROD_DIR)/tests/signing_keys/mldsa87_test_private_key.pem
+RELEASE_TEST_KEYS := $(sort $(wildcard $(PROD_DIR)/tests/signing_keys/rsa_private_key.*.pem \
+                                       $(PROD_DIR)/tests/signing_keys/mldsa87_*_private_key.pem))
 RELEASE_KEY_CHECK := $(BUILD_DIR)/release_key_check.stamp
 $(VMEM) $(ITCM_HEX) $(DTCM_HEX): $(RELEASE_KEY_CHECK)
-$(RELEASE_KEY_CHECK): $(ELF) $(MLDSA87_TEST_KEY) $(TOOLS_DIR)/check_release_image.py
-	$(MANIFEST_PYTHON) "$(TOOLS_DIR)/check_release_image.py" --key "$(MLDSA87_TEST_KEY)" "$(ELF)"
+$(RELEASE_KEY_CHECK): $(ELF) $(RELEASE_TEST_KEYS) $(TOOLS_DIR)/check_release_image.py
+	$(MANIFEST_PYTHON) "$(TOOLS_DIR)/check_release_image.py" \
+		$(foreach key,$(RELEASE_TEST_KEYS),--key "$(key)") "$(ELF)"
 	touch "$@"
 endif
 

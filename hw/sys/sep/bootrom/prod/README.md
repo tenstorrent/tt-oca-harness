@@ -57,6 +57,7 @@ two is a build error.
 | | `debug` (default) | `release` |
 |---|---|---|
 | Modulus read from | `tests/signing_keys/` private test keys | `release_signing_keys/` public keys only |
+| PQC ROM anchor | ML-DSA-87 test key in slot 8 | none |
 | Ships keys | yes, DV assets | no — provision them, or the build stops |
 | Virtual-console debug output | compiled in (`-DDEBUG`) | compiled out (`-DNDEBUG=1`) |
 | Output directory | `build/` | `build_release/` |
@@ -68,13 +69,17 @@ make release              # or: make BUILD_TYPE=release
 make host-test            # driver unit tests on the host, no RISC-V toolchain
 ```
 
-The ROM's anchors are always SHA-256 over the RSA-3072 **public** modulus. The
-build type selects only which file form that modulus is extracted from, so no
+The ROM's classical anchors are always SHA-256 over the RSA-3072 **public**
+modulus, and its PQC anchors SHA-256 over the raw 2592-byte ML-DSA-87 public key.
+The build type selects only which file form a modulus is extracted from, so no
 private key material reaches a digest in either build.
 
 A release build refuses to produce a ROM anchored on the test keys. It reads
 public keys only, and fails if it finds any private key in the key directory —
-see [`release_signing_keys/README.md`](release_signing_keys/README.md).
+see [`release_signing_keys/README.md`](release_signing_keys/README.md). Before it
+writes an image file it also scans the ELF for every RSA-3072 and ML-DSA-87 key in
+`tests/signing_keys/`, their public material and its digests
+(`tools/check_release_image.py`), and fails if any is there.
 
 Release does not pack flash images. Every config under `configs/` signs with a
 private test key, and a signed flashable image carrying a test signature is as
