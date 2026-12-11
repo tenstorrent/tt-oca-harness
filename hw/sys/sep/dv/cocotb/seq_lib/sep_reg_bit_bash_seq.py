@@ -691,6 +691,8 @@ class SepRegBitBash:
         # bits [2:0] are pinned by that model compare, not by the move, so
         # they are not full-mask CHK-WRITE-LANDS evidence.
         self.lands_upper_ok = 0
+        # All-ones writes that read back every software-usable bit set.
+        self.lands_ones_ok = 0
 
     async def _rd(self, addr: int, *, name: str) -> tuple[int, int]:
         seq = SepAxiAccessSeq(
@@ -728,12 +730,29 @@ class SepRegBitBash:
         en = self.gen_enable
         wr = await self._wr(en.addr, 0, name=f"gen_off_{info.name}")
         assert wr == 0, f"{en.block}.{en.name} disable write resp={wr}"
+        rd, off = await self._rd(en.addr, name=f"gen_off_{info.name}")
+        assert rd == 0 and off & en.mask == 0, (
+            f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{off:08x} resp={rd} "
+            f"after the disable, expected 0 under mask 0x{en.mask:08x}"
+        )
         try:
             yield
         finally:
             wr = await self._wr(en.addr, en.reset, name=f"gen_on_{info.name}")
             assert wr == 0, f"{en.block}.{en.name} enable restore resp={wr}"
+            rd, on = await self._rd(en.addr, name=f"gen_on_{info.name}")
+            assert rd == 0 and on & en.mask == en.reset & en.mask, (
+                f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{on:08x} resp={rd} "
+                f"after the restore, expected 0x{en.reset & en.mask:08x} under mask "
+                f"0x{en.mask:08x}"
+            )
         self.gen_off_windows += 1
+        self.log.info(
+            "CTRL-GEN-OFF PASS: %s ring_osc_enable=0x%08x restored=0x%08x",
+            info.name,
+            off,
+            on,
+        )
 
     async def check_reset(self, info: RegInfo) -> str | None:
         resp, got = await self._rd(info.addr, name=f"{info.block}_{info.name}")
@@ -844,6 +863,12 @@ class SepRegBitBash:
                 f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask "
                 f"and reserved 0x{leaked:08x}"
             )
+            if mask != 0:
+                assert after & mask == mask, (
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} all-ones read "
+                    f"0x{after:08x} mask 0x{mask:08x}"
+                )
+                self.lands_ones_ok += 1
             return after
 
         if ones_first:

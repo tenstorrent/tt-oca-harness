@@ -47,7 +47,8 @@ rows are the write coverage of the entropy complex CSRs. A write to
 ``RING_OSC_CTRL`` or ``GENERATOR_<n>_SAMPLE_CLK_CONFIG`` runs with every
 generator disabled (``RING_OSC_ENABLE`` = 0, restored after): software changes
 a lane's sample-clock source or divide only while that generator is disabled.
-CTRL-RANDCFG counts those windows.
+CTRL-GEN-OFF reads ``RING_OSC_ENABLE`` back after the disable (0) and after the
+restore (its reset value) in every window. CTRL-RANDCFG counts those windows.
 HMAC, KMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt
 shim, so those rows are block decode/storage evidence, not evidence about
 the engine.
@@ -171,9 +172,11 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             )
         self.logger.info(
             "CHK-WRITE-LANDS PASS: %d complementary write(s) moved exactly "
-            "the software-usable mask, plus %d inbound START/END that moved "
+            "the software-usable mask, %d all-ones write(s) set every "
+            "software-usable bit, plus %d inbound START/END that moved "
             "mask[31:3] and matched the same-beat wrap model",
             bash.lands_ok,
+            bash.lands_ones_ok,
             bash.lands_upper_ok,
         )
         # Both counts are floors, not decorations: a regenerated export that
