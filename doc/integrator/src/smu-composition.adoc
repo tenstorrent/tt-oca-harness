@@ -731,6 +731,7 @@ present in the wrapper itself. Widths follow `CFG.XTRIG_NUM_CTP` (default 16).
 |`xtrig_ctp_ack_out_din_en_o` |output |[XtrigNumCtp-1:0] |SMU external port; connect to GPIO pad logic
 |===
 
+[[smc-port-mapping]]
 == SMC Port Mapping
 
 The following tables define the complete SMC port list as connected within the
@@ -1211,6 +1212,56 @@ depends on `CFG.SEP`.
 |DTP SEP STAP return |SEP `jtag_tdo_o` when `CFG.SEP=1`, else `sep_stap_tdo_to_dtp = 1'b0` |SEP JTAG STAP return path
 |SMU |`sep_mailbox_interrupts` |Internal SEP-to-SMC mailbox interrupts when `CFG.SEP=1`, else `'0`
 |SMC |`sep_wdt_reset_n_i = ~sep_wdt_timer_rst_req` when `CFG.SEP=1`, else `1'b1` |SEP watchdog reset input to SMC
+|DTP |`dbg_disable_i` = SEP `dbg_disable_o` when `CFG.SEP=1`, else `'0` |Debug-disable vector; `'0` leaves every DTP debug path enabled
+|===
+
+The <<smc-port-mapping>> tables give the `CFG.SEP=0` value of the other SMC
+inputs that the SEP drives: `lc_state_i`, `sep_security_disable_i`, the
+`spi_*` inputs and the low 384 bits of `ext_debug_bus_i`.
+
+[[smu-sep-disabled-boundary]]
+=== SMU Boundary with `CFG.SEP=0`
+
+With `CFG.SEP=0`, the SMU contains no SEP and no crossbar.
+<<smu-sep-disabled-outputs>> gives the fixed value of each SMU output that the
+SEP drives when `CFG.SEP=1`. The SMU does not read the inputs in
+<<smu-sep-disabled-inputs>>. All other SMU ports operate as with `CFG.SEP=1`;
+`smu_axi_in` and `smu_axi_out` connect to the SMC through ID-width converters,
+as <<smu-axi-xbar-address-map>> describes.
+
+[[smu-sep-disabled-outputs]]
+.SMU outputs with fixed values when `CFG.SEP=0`
+[cols="<70%,<30%",options="header"]
+|===
+|Output |Value
+
+|`sep_sram_req_o`, `sep_boot_rom_req_o`, `sep_cpu_tcm_req_o`,
+`sep_efuse_bank_ctrl_req_o`, `sep_efuse_shim_command_req_o`,
+`sep_crypto_pka_imem_sram_req_o`, `sep_crypto_pka_dmem_sram_req_o`,
+`abr_mem_req_o`, `ext_trng_axil_req_o`, `ext_trng_axis_rsp_o`,
+`sep_km_rom_mem_req_o`, `sep_km_sram_mem_req_o`, `sep_external_req_o`,
+`sep_cpu_trace_o`, `sep_lockstep_status_o`, `sep_ras_o`,
+`lcc_demote_state_1_o`, `lcc_demote_state_2_o`, `sep_fuse_sense_done_o`,
+`sep_global_base_o`, `sep_region_size_o`, `secure_tm_o` |`'0`
+|`sep_fuse_dft_disable_o`, `smc_fuse_dft_disable_o` |`1'b1`
+|`feat_ctrl_o` |`'1`
+|`lc_state_o` |`8'hf0`
+|`lc_sigint_err_o` |`smc_ras_o.lc_sigint_err`
+|===
+
+[[smu-sep-disabled-inputs]]
+.SMU inputs not read when `CFG.SEP=0`
+[cols="<100%",options="header"]
+|===
+|Input
+
+|`clk_sep_wdt_i`, `entropy_rosc_sample_clk_i`, `secure_tm_req_i`,
+`sep_ext_interrupts_i`, `sep_lockstep_ctrl_i`, `sep_sram_rsp_i`,
+`sep_boot_rom_rsp_i`, `sep_cpu_tcm_rsp_i`, `sep_efuse_bank_ctrl_resp_i`,
+`sep_efuse_shim_command_resp_i`, `sep_crypto_pka_imem_sram_rsp_i`,
+`sep_crypto_pka_dmem_sram_rsp_i`, `abr_mem_rsp_i`, `ext_trng_axil_resp_i`,
+`ext_trng_axis_req_i`, `ext_trng_irq_i`, `sep_km_rom_mem_rsp_i`,
+`sep_km_sram_mem_rsp_i`, `sep_external_resp_i`
 |===
 
 === Other Internal Tie-offs
@@ -1234,8 +1285,9 @@ at the chip or chiplet level. The following table defines all SMU top-level
 ports including clock, reset, JTAG, cross trigger, SMC-originated interfaces
 (AXI, GPIO, eFuse, telemetry, reset unit, memory macros, I3C table memories,
 DFT status), and SEP passthrough interfaces (memory macros, eFuse, crypto
-SRAM, external TRNG, AXI extension). Ports prefixed
-with `sep_` are only active when `CFG.SEP=1`.
+SRAM, external TRNG, AXI extension).
+<<smu-sep-disabled-boundary>> lists the ports that `CFG.SEP=0` fixes or leaves
+unread.
 
 ifdef::backend-html5[]
 The generated module and port pages are in the TRM under RTL Modules Reference.
