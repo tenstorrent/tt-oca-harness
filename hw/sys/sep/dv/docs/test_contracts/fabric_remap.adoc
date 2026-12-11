@@ -119,6 +119,8 @@
 |Control of CHK-IFU-UBASE, not a checker. The call at base b0 returns 10, the value the sled at s0 loads (`c.li a0, 10`), so the aligned call ran the sled; the alias shift equals the SRAM shift, and PR-IFU shows the read near s0. A missing control fails the leaf (`CTRL-MISSING`).
 |OBS-UBASE-IFU-RET
 |Logged, not graded. The return of the call at base b0 + 1, the traps the call took and the last `mcause` (the `UBASE-IFU-B1` record), and the RRESP of the first PR-IFU R beat on the ID of a1. The remapped read starts 7 bytes into an 8-byte word, and AMBA AXI leaves the byte lanes below the start address undefined, so no return value is stated; no text states the response to that read either, so the firmware makes the call under its trap handler and a trap returns the call with `0xFA017ED0`.
+|OBS-UBASE-IFU-AR
+|Logged, not graded. Every PR-IFU read inside the console window of the `UBASE-IFU` record, with its address, ID, the RRESP of its first R beat on that ID, and its time. It shows which reads the two calls issued when CHK-IFU-UBASE finds no read near s0 or s1.
 |CHK-DMA-UBASE
 |With base b0 + 4, each 16-byte secure DMA copy from an alias address to SRAM and from SRAM to an alias address ends with `STATUS.DONE` and no `STATUS.ERROR`, and every destination word equals its source word, so the alias of a physical address reaches that address for the DMA master (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:190`: the alias window is reached by CPU and secure DMA accesses). The destination holds the complement before the copy, so a dropped copy fails. Anchor: the `UBASE-DMA` records (`STATUS`, source and destination words).
 |CHK-DMA-UBASE1-END

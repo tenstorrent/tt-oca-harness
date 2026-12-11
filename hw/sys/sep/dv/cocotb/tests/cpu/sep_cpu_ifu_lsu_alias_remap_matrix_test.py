@@ -61,7 +61,8 @@ firmware prints one record per leg (fw cpu_alias_remap_test.c header):
   text states the response to that read, so the firmware makes the b1 call
   under its trap handler; the line also logs the traps the call took, the last
   mcause (UBASE-IFU-B1 record) and the RRESP of the first PR-IFU R beat on the
-  ID of a1.
+  ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of the leg with its
+  address, ID, the RRESP of its first R beat and its time.
 * CHK-DMA-UBASE: with base b0 + 4 the secure DMA copies 16 bytes from an alias
   to an SRAM buffer and from SRAM to an alias. Each copy ends DONE without
   ERROR and every destination word equals its source word, so the alias of
@@ -363,6 +364,17 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             b1["n1"],
             b1["c1"],
             "-" if rresp is None else rresp,
+        )
+        rs_all = self._ifu.since(0, "r")
+
+        def ar_rec(b) -> str:
+            rsp = next((x.resp for x in rs_all if x.seq > b.seq and x.id == b.id), None)
+            return f"{fmt(b.addr)}/id{b.id}/{'-' if rsp is None else rsp}@{b.t_ps}ps"
+
+        self.logger.info(
+            "OBS-UBASE-IFU-AR LOG n=%d ars=[%s] (every PR-IFU read in the leg: addr/id/rresp@t)",
+            len(ars),
+            " ".join(ar_rec(b) for b in ars),
         )
         self._grade("CHK-IFU-UBASE", a1 is not None and a1 - a0 == expect, line)
 

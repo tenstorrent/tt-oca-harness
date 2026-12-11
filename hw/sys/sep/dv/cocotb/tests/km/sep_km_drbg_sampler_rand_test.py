@@ -311,6 +311,10 @@ _SW_ALL = sum(1 << b for b in SW_RESET_N_BIT.values())
 _EXT = 0
 _EXT_SEL = SEP_CPU_CTRL.reset("EXT_TRNG_SRC_SEL") | (1 << _EXT)
 _EXT_SENT_BOUND = 256
+# Clocks from the end of a POKE sync to the beats of the DATA read that follows
+# it: the KM image takes about a thousand clocks per op, and with PREFETCH 0 the
+# sampler raises TREADY only once that read starts.
+_DATA_READ_BOUND = 20_000
 _PULSE_TVALID_BOUND = 16
 # TSTRB 0x0 beats queued behind the partial beat of the assembly-reset leg: the
 # stream must still offer beats when the KM warm reset reaches the sampler, some
@@ -1238,15 +1242,16 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         """(TDATA, TSTRB) of each stream 0 transfer after ``mark``."""
         return [(b.data, b.strb) for b in self.ext.beats_since(mark, _EXT)]
 
-    async def _wait_ext_beats(self, mark, n: int) -> None:
-        """Wait (bounded) until stream 0 has transferred ``n`` beats after ``mark``."""
-        for _ in range(_EXT_SENT_BOUND):
+    async def _wait_ext_beats(self, mark, n: int, bound: int = _EXT_SENT_BOUND) -> None:
+        """Wait at most ``bound`` clocks until stream 0 has transferred ``n`` beats
+        after ``mark``."""
+        for _ in range(bound):
             if self.ext.clk > mark.clk and len(self.ext.beats_since(mark, _EXT)) >= n:
                 return
             await RisingEdge(cocotb.top.clk_i)
         raise AssertionError(
             f"stream 0 transferred {len(self.ext.beats_since(mark, _EXT))} of {n} beats "
-            f"within {_EXT_SENT_BOUND} clocks"
+            f"within {bound} clocks"
         )
 
     async def _leg_pack(self) -> None:
@@ -1719,7 +1724,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.ext.send(_EXT, [beat[0]], beat[1])
         self.ext.send(_EXT, [0] * _ASM_RST_ZERO_BEATS, 0)
         await self.poke.reply_sync(h)
-        await self._wait_ext_beats(mark, 2)
+        await self._wait_ext_beats(mark, 2, _DATA_READ_BOUND)
         pre_res = self.poke.results(h, allow_unknown=True, partial=True)
         if any(not r.known for r in pre_res):
             raise AssertionError("POKE result with an unknown bit before the KM reset")

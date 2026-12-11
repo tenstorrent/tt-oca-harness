@@ -644,11 +644,21 @@ class InboundBackpressureLeg:
             lambda a: self.m.init_read(a.addr, 4, arid=a.axi_id, size=SIZE_4B),
         )
         flipped = ~before & 0xFFFF_FFFF
-        stall_w, wait_w, _took = await self._held_set(
-            "b",
-            [Access(cfg.blk_addr, i) for i in cfg.blk_wids],
-            lambda a: self.m.init_write(a.addr, flipped, awid=a.axi_id, size=SIZE_4B),
-        )
+        # The error subordinate takes W only while its two-entry B FIFO has
+        # room, so with BREADY low W stalls first. The master's W queue is
+        # unbounded for the hold: at its default depth of 2 a stalled W
+        # channel stops the master's AWs before AW stalls at the pins.
+        wch = self.m.channels["w_delay"]
+        w_depth = wch.queue_occupancy_limit
+        wch.queue_occupancy_limit = -1
+        try:
+            stall_w, wait_w, _took = await self._held_set(
+                "b",
+                [Access(cfg.blk_addr, i) for i in cfg.blk_wids],
+                lambda a: self.m.init_write(a.addr, flipped, awid=a.axi_id, size=SIZE_4B),
+            )
+        finally:
+            wch.queue_occupancy_limit = w_depth
         line = (
             f"refused reads={len(cfg.blk_rids)} ar_stall={stall} r_wait={wait} "
             f"refused writes={len(cfg.blk_wids)} aw_stall={stall_w} b_wait={wait_w}"
