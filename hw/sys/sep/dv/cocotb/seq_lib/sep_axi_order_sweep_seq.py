@@ -32,7 +32,7 @@ whole inventory, and crosses ordering with 1/2/4-byte sizes on the scratch
 words, where a narrow write has no side effect and the lane model is exact.
 The readback cannot tell a narrow write from a 4-byte beat whose WSTRB covers
 the same lanes, so each cell's AW and W are also sampled on the pins: AWSIZE,
-AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CHK-ORDER-BEAT).
+AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT).
 sep_axi_strobe_window_test owns the strobe and window-data axis at default
 timing; the size cells here exist to cross size WITH ordering, which no other
 test does.
@@ -90,7 +90,7 @@ RESP_OKAY = 0
 LAND = "CHK-ORDER-LAND"
 DISPLACE = "CHK-ORDER-DISPLACE"
 STIM = "CTRL-MISSING ORDER-STIM"
-BEAT = "CHK-ORDER-BEAT"
+BEAT = "CTRL-MISSING ORDER-BEAT"
 SIZE_BYTES = {0: 1, 1: 2, 2: 4}
 SIZE_4B = 2
 
@@ -590,7 +590,7 @@ class SepAxiOrderSweep:
         return resp
 
     def _grade_beats(self, cell: OrderCell, pins: _PinWatch, writes: int) -> str | None:
-        """CHK-ORDER-BEAT: the profiled write went out at the size the cell asked for.
+        """CTRL-ORDER-BEAT: the profiled write went out at the size the cell asked for.
 
         The readback cannot tell a 1- or 2-byte write from a 4-byte beat whose
         WSTRB covers the same lanes, so the size cell is graded on the pins:

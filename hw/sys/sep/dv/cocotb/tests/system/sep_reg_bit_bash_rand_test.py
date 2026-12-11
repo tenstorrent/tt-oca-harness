@@ -179,14 +179,15 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         # population is non-empty so the token cannot outlive the thing it
         # reports on.
         assert bash.ro_ok > 0, (
-            "CHK-RO FAIL: no write-bash register carried an out-of-mask bit, so "
-            "nothing exercised the read-only contract -- if every mask is now all "
-            "ones this check has no population and must be retired, not passed"
+            "CHK-RO FAIL: no write-bash register carried an out-of-mask bit that "
+            "is not reserved, so nothing exercised the read-only contract -- if "
+            "every such bit is now reserved or in the mask, this check has no "
+            "population and must be retired, not passed"
         )
         self.logger.info(
-            "CHK-RO PASS: %d write-bash register(s) with out-of-mask bits "
-            "left them unchanged (registers whose mask is all ones carry no "
-            "out-of-mask bits and are not counted)",
+            "CHK-RO PASS: %d write-bash register(s) with out-of-mask bits that "
+            "are not reserved left them unchanged (reserved bits are graded by "
+            "CHK-RESERVED; registers with no other out-of-mask bit are not counted)",
             bash.ro_ok,
         )
         assert bash.reserved_ok > 0, (

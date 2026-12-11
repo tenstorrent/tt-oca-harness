@@ -680,9 +680,10 @@ class SepRegBitBash:
         self.lands_ok = 0
         self.touch_ok = 0
         # Falsifiable-only tallies, reported separately from the register
-        # count. A register whose software-usable mask is all ones has no
-        # out-of-mask bits, so its CHK-RO compare cannot fail; one with
-        # reserved=0 gives CHK-RESERVED nothing to catch. Counting those into
+        # count. ro_ok counts registers with out-of-mask bits that are not
+        # reserved, the only bits CHK-RO grades; reserved_ok counts registers
+        # with reserved bits, the only bits CHK-RESERVED grades. A register
+        # with neither gives that check nothing to catch. Counting those into
         # the PASS line would advertise evidence the sweep never produced.
         self.ro_ok = 0
         self.reserved_ok = 0
@@ -768,9 +769,23 @@ class SepRegBitBash:
         resp, before = await self._rd(info.addr, name=tag)
         assert resp == 0, f"{info.block}.{info.name} @0x{info.addr:08x} resp={resp} before write"
         inbound = _is_inbound_addr(info)
+        mask = write_mask(info)
+        # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
+        # bits, so each fails on its own fault. A register with no
+        # software-usable field (mask 0) has no reserved compare: its RDL
+        # `reserved` field is sw=rw storage (TIMEOUT_COUNT_*) and reads back
+        # what was written. A register whose write mask drops a field has none
+        # either.
+        rsvd = info.reserved if mask != 0 and mask == info.mask else 0
+        ro = ~(mask | rsvd) & 0xFFFF_FFFF
+
+        def check_reserved(after: int, step: str) -> None:
+            assert after & rsvd == 0, (
+                f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
+                f"0x{rsvd:08x} read 0x{after & rsvd:08x} after {step}"
+            )
 
         async def do_complement(entry: int) -> int:
-            mask = write_mask(info)
             pat = (~entry) & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_comp")
             assert wr == 0, f"{info.block}.{info.name} complement write resp={wr}"
@@ -793,26 +808,17 @@ class SepRegBitBash:
                 self.lands_upper_ok += 1
                 return after
             moved = (entry ^ after) & 0xFFFF_FFFF
-            leaked = moved & ~mask
+            check_reserved(after, "complement")
+            if rsvd:
+                self.reserved_ok += 1
+            leaked = moved & ro
             assert leaked == 0, (
                 f"CHK-RO FAIL: {info.block}.{info.name} bits outside mask "
-                f"0x{mask:08x} moved 0x{leaked:08x} "
+                f"0x{mask:08x} and reserved 0x{rsvd:08x} moved 0x{leaked:08x} "
                 f"(before 0x{entry:08x} after 0x{after:08x})"
             )
-            if (~mask) & 0xFFFF_FFFF:
+            if ro:
                 self.ro_ok += 1
-            # A register with no software-usable field (mask 0) skips the
-            # reserved compare: its RDL `reserved` field is sw=rw storage
-            # (TIMEOUT_COUNT_*) and reads back what was written. A register
-            # whose write mask drops a field skips it too.
-            if mask != 0 and mask == info.mask:
-                reserved = after & info.reserved
-                assert reserved == 0, (
-                    f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
-                    f"0x{info.reserved:08x} read 0x{reserved:08x}"
-                )
-                if info.reserved:
-                    self.reserved_ok += 1
             if mask != 0:
                 landed = moved & mask
                 assert landed == mask, (
@@ -824,7 +830,6 @@ class SepRegBitBash:
             return after
 
         async def do_ones(entry: int) -> int:
-            mask = write_mask(info)
             pat = 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
             assert wr == 0, f"{info.block}.{info.name} all-ones write resp={wr}"
@@ -837,16 +842,12 @@ class SepRegBitBash:
                     f"0x{after:08x}, expected 0x{expected:08x}"
                 )
                 return after
-            leaked = (entry ^ after) & ~mask & 0xFFFF_FFFF
+            check_reserved(after, "all-ones")
+            leaked = (entry ^ after) & ro
             assert leaked == 0, (
-                f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask 0x{leaked:08x}"
+                f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask "
+                f"and reserved 0x{leaked:08x}"
             )
-            if mask != 0 and mask == info.mask:
-                reserved = after & info.reserved
-                assert reserved == 0, (
-                    f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
-                    f"after all-ones 0x{reserved:08x}"
-                )
             return after
 
         if ones_first:
