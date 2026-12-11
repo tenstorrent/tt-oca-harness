@@ -180,6 +180,11 @@ and the SMC scratchpad accepts all three with `OKAY`. The inbound traffic
 filters decide a burst by its start address, so a burst that crosses a 4 KiB
 boundary also escapes the filter entries of the page it enters.
 
+Cache attributes::
+AxCACHE does not limit single-beat access to a 32-bit register block. A 64-bit
+beat to such a block is split into 32-bit accesses to the registers it covers,
+whatever its AxCACHE.
+
 The SEP and SMC filters decide what a request may reach from two attributes
 that cross the SMU boundary: its security state in AxPROT[1] (NS) and its
 source ID in AxUSER[3:0]. The SMU ports carry them unchanged in both `CFG.SEP`

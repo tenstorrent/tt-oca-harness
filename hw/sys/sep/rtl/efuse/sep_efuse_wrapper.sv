@@ -110,11 +110,6 @@ module sep_efuse_wrapper #(
   `AXI_TYPEDEF_ALL(sep_efuse_axi32, sep_pkg::sep_crypto_axi_addr_t, sep_pkg::sep_crypto_axi_id_t,
                    sep_efuse_axi32_data_t, sep_efuse_axi32_strb_t, sep_pkg::sep_crypto_axi_user_t)
 
-  sep_efuse_axi32_req_t  sep_efuse_axi32_req;
-  sep_efuse_axi32_resp_t sep_efuse_axi32_resp;
-  sep_efuse_axi32_req_t  sep_efuse_shim_axi32_req;
-  sep_efuse_axi32_resp_t sep_efuse_shim_axi32_resp;
-
   // Intermediate AXI4-Lite (after data-width conversion)
   sep_efuse_pkg::efuse_axil_req_t efuse_axil_req_i;
   sep_efuse_pkg::efuse_axil_resp_t efuse_axil_resp_o;
@@ -171,113 +166,68 @@ module sep_efuse_wrapper #(
   logic secure_tm_n0_scan;
 
   // First downsize AXI data width 64 -> 32, then convert to AXI-Lite
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_CRYPTO_AXI_DATA_WIDTH),
-    .AxiMstPortDataWidth (SepEfuseAxi32DataWidth),
-    .AxiAddrWidth        (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_crypto_axi_aw_chan_t),
-    .mst_w_chan_t        (sep_efuse_axi32_w_chan_t),
-    .slv_w_chan_t        (sep_pkg::sep_crypto_axi_w_chan_t),
-    .b_chan_t            (sep_pkg::sep_crypto_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_crypto_axi_ar_chan_t),
-    .mst_r_chan_t        (sep_efuse_axi32_r_chan_t),
-    .slv_r_chan_t        (sep_pkg::sep_crypto_axi_r_chan_t),
-    .axi_mst_req_t       (sep_efuse_axi32_req_t),
-    .axi_mst_resp_t      (sep_efuse_axi32_resp_t),
-    .axi_slv_req_t       (sep_pkg::sep_crypto_axi_req_t),
-    .axi_slv_resp_t      (sep_pkg::sep_crypto_axi_resp_t)
-  ) u_sep_efuse_axi_dw_conv (
-    .clk_i     (clk_i),
-    .rst_ni    (rst_ni),
-    .slv_req_i (sep_efuse_axi_req_i),
-    .slv_resp_o(sep_efuse_axi_resp_o),
-    .mst_req_o (sep_efuse_axi32_req),
-    .mst_resp_i(sep_efuse_axi32_resp)
-  );
-
-  // Convert downsized AXI4 to AXI4-Lite
-  axi_to_axi_lite #(
-    .AxiAddrWidth   (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
-    .AxiDataWidth   (SepEfuseAxi32DataWidth),
-    .AxiIdWidth     (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
-    .AxiUserWidth   (sep_pkg::SEP_CRYPTO_AXI_USER_WIDTH),
-    .AxiMaxWriteTxns(16),
-    .AxiMaxReadTxns (16),
-    .FullBW         (1'b0), // ID Queue in Full BW mode in axi_burst_splitter
-    .FallThrough    (1'b0), // FIFOs in Fall through mode in ID reflect
-    .SpillAw        (1'b0), // Spill register control
-    .SpillW         (1'b0),
-    .SpillB         (1'b0),
-    .SpillAr        (1'b0),
-    .SpillR         (1'b0),
-    .full_req_t     (sep_efuse_axi32_req_t),
-    .full_resp_t    (sep_efuse_axi32_resp_t),
-    .lite_req_t     (sep_efuse_pkg::efuse_axil_req_t),
-    .lite_resp_t    (sep_efuse_pkg::efuse_axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_CRYPTO_AXI_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (SepEfuseAxi32DataWidth),
+    .ADDR_WIDTH      (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_CRYPTO_AXI_USER_WIDTH),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (16),
+    .MAX_READ_TXNS   (16),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (sep_pkg::sep_crypto_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_crypto_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_crypto_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_crypto_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_crypto_axi_r_chan_t),
+    .narrow_w_chan_t (sep_efuse_axi32_w_chan_t),
+    .narrow_r_chan_t (sep_efuse_axi32_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_crypto_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_crypto_axi_resp_t),
+    .narrow_req_t    (sep_efuse_axi32_req_t),
+    .narrow_resp_t   (sep_efuse_axi32_resp_t),
+    .axil_req_t      (sep_efuse_pkg::efuse_axil_req_t),
+    .axil_resp_t     (sep_efuse_pkg::efuse_axil_resp_t)
   ) u_sep_efuse_axi_to_axi_lite (
-    .clk_i(clk_i),
-    .rst_ni(rst_ni),
-    // from AXI (32-bit after DW conversion)
-    .slv_req_i (sep_efuse_axi32_req),
-    .slv_resp_o(sep_efuse_axi32_resp),
-    // to AXIL (32-bit)
-    .mst_req_o (efuse_axil_req_i),
-    .mst_resp_i(efuse_axil_resp_o)
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .slv_req_i  (sep_efuse_axi_req_i),
+    .slv_resp_o (sep_efuse_axi_resp_o),
+    .mst_req_o  (efuse_axil_req_i),
+    .mst_resp_i (efuse_axil_resp_o)
   );
 
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_CRYPTO_AXI_DATA_WIDTH),
-    .AxiMstPortDataWidth (SepEfuseAxi32DataWidth),
-    .AxiAddrWidth        (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_crypto_axi_aw_chan_t),
-    .mst_w_chan_t        (sep_efuse_axi32_w_chan_t),
-    .slv_w_chan_t        (sep_pkg::sep_crypto_axi_w_chan_t),
-    .b_chan_t            (sep_pkg::sep_crypto_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_crypto_axi_ar_chan_t),
-    .mst_r_chan_t        (sep_efuse_axi32_r_chan_t),
-    .slv_r_chan_t        (sep_pkg::sep_crypto_axi_r_chan_t),
-    .axi_mst_req_t       (sep_efuse_axi32_req_t),
-    .axi_mst_resp_t      (sep_efuse_axi32_resp_t),
-    .axi_slv_req_t       (sep_pkg::sep_crypto_axi_req_t),
-    .axi_slv_resp_t      (sep_pkg::sep_crypto_axi_resp_t)
-  ) u_sep_efuse_shim_axi_dw_conv (
-    .clk_i     (clk_i),
-    .rst_ni    (rst_ni),
-    .slv_req_i (sep_efuse_shim_axi_req_i),
-    .slv_resp_o(sep_efuse_shim_axi_resp_o),
-    .mst_req_o (sep_efuse_shim_axi32_req),
-    .mst_resp_i(sep_efuse_shim_axi32_resp)
-  );
-
-  axi_to_axi_lite #(
-    .AxiAddrWidth   (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
-    .AxiDataWidth   (SepEfuseAxi32DataWidth),
-    .AxiIdWidth     (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
-    .AxiUserWidth   (sep_pkg::SEP_CRYPTO_AXI_USER_WIDTH),
-    .AxiMaxWriteTxns(16),
-    .AxiMaxReadTxns (16),
-    .FullBW         (1'b0),
-    .FallThrough    (1'b0),
-    .SpillAw        (1'b0),
-    .SpillW         (1'b0),
-    .SpillB         (1'b0),
-    .SpillAr        (1'b0),
-    .SpillR         (1'b0),
-    .full_req_t     (sep_efuse_axi32_req_t),
-    .full_resp_t    (sep_efuse_axi32_resp_t),
-    .lite_req_t     (sep_efuse_pkg::efuse_axil_req_t),
-    .lite_resp_t    (sep_efuse_pkg::efuse_axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_CRYPTO_AXI_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (SepEfuseAxi32DataWidth),
+    .ADDR_WIDTH      (sep_pkg::SEP_CRYPTO_AXI_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_CRYPTO_AXI_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_CRYPTO_AXI_USER_WIDTH),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (16),
+    .MAX_READ_TXNS   (16),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (sep_pkg::sep_crypto_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_crypto_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_crypto_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_crypto_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_crypto_axi_r_chan_t),
+    .narrow_w_chan_t (sep_efuse_axi32_w_chan_t),
+    .narrow_r_chan_t (sep_efuse_axi32_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_crypto_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_crypto_axi_resp_t),
+    .narrow_req_t    (sep_efuse_axi32_req_t),
+    .narrow_resp_t   (sep_efuse_axi32_resp_t),
+    .axil_req_t      (sep_efuse_pkg::efuse_axil_req_t),
+    .axil_resp_t     (sep_efuse_pkg::efuse_axil_resp_t)
   ) u_sep_efuse_shim_axi_to_axi_lite (
-    .clk_i     (clk_i),
-    .rst_ni    (rst_ni),
-    .slv_req_i (sep_efuse_shim_axi32_req),
-    .slv_resp_o(sep_efuse_shim_axi32_resp),
-    .mst_req_o (efuse_shim_axil_req),
-    .mst_resp_i(efuse_shim_axil_resp)
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .slv_req_i  (sep_efuse_shim_axi_req_i),
+    .slv_resp_o (sep_efuse_shim_axi_resp_o),
+    .mst_req_o  (efuse_shim_axil_req),
+    .mst_resp_i (efuse_shim_axil_resp)
   );
 
   /////////////////////////////////////////////////////////////

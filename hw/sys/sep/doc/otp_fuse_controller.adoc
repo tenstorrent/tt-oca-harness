@@ -527,8 +527,8 @@ check a manifest must pass and how firmware commits new flags.
 == RTL Integration
 
 `sep_crypto` instantiates `sep_efuse_wrapper`. The wrapper converts the
-64-bit SEP AXI interface to 32-bit AXI4-Lite through `axi_dw_converter`
-and `axi_to_axi_lite`, then connects to the shared `efuse_interface_controller`.
+64-bit SEP AXI interface to 32-bit AXI4-Lite through `prim_axi_to_axil_dw`,
+then connects to the shared `efuse_interface_controller`.
 A separate JTAG AXI4-Lite port provides manufacturing and lifecycle-restricted
 access.
 
