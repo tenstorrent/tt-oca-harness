@@ -2,21 +2,36 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Self-tests for the credit rule of the passive watcher in smc_probe_liveness.py.
 
+``hw/sys/smc/dv/cocotb/env/smc_probe_liveness.py`` credits a liveness probe only
+for a 1 that follows a 0, both sampled with powergood and cold reset released.
 The watcher is driven by hand over a synthetic trace: no simulator runs. Each
 step is one ``clk_smc_i`` rising edge on which the watcher samples the trace.
+
+The watcher loads under its own module name, so the SMC ``python_root`` does not
+join ``sys.path``. Run from the repository root:
+
+    python3 -m unittest discover tools/dv/tests -p 'test_smc_probe_liveness.py'
 """
 
 from __future__ import annotations
 
+import importlib.util
 import logging
-import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parents[3]
+WATCHER = ROOT / "hw" / "sys" / "smc" / "dv" / "cocotb" / "env" / "smc_probe_liveness.py"
 
-from env import smc_probe_liveness as liv  # noqa: E402
+try:
+    import cocotb  # noqa: F401
+except ImportError:  # pragma: no cover - environment without the dv group
+    liv = None
+else:
+    _spec = importlib.util.spec_from_file_location("_test_smc_probe_liveness_watcher", WATCHER)
+    liv = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(liv)
 
 PROBE = "sync_irq"
 
@@ -55,6 +70,7 @@ class _Edge:
         yield
 
 
+@unittest.skipUnless(liv, "importing the watcher needs the dv dependency group")
 class WatcherCreditTest(unittest.TestCase):
     def setUp(self) -> None:
         self._saved = (liv.RisingEdge, liv.get_sim_time, liv.cocotb)
