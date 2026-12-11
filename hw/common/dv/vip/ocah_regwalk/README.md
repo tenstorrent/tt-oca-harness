@@ -52,7 +52,7 @@ word = word_view(reg, 0)                                   # the 32-bit bus word
 | `classify_field(f) -> frozenset[FieldClass]` | `RO`/`RW`/`WO`/`WRITE_ONCE` from `sw`; `W1C`, `W1S`, `W0C`, `W0S`, `WSET`, `WCLR`, `WOT`, `WZT`, `WUSER` from `onwrite`; `RC`, `RS`, `RUSER` from `onread`; `PULSE`, `HW_DRIVEN` (volatile), `UNRESET` |
 | `reg_masks(reg) -> RegMasks` | `storage`, `sw_usable`, `plain_rw`, `static_reset`, `unreset`, `reserved`, `unimplemented`, `write_destructive`, `read_destructive` |
 | `word_view(reg, word) -> WordView` | Address, reset and masks of one 32-bit word of a wider register |
-| `reset_reason(reg)`, `write_reason(reg, mask=None, require_reset=True)` | RDL-derived reasons a reset compare or a write/readback proves nothing, or `None` |
+| `reset_reason(reg)`, `write_reason(reg, mask=None, require_reset=True, volatile=True)` | RDL-derived reasons a reset compare or a write/readback proves nothing, or `None` |
 | `ExclusionSet(named=, name_suffix=, name_prefix=, name_substring=, block_prefix=)` | Hand-named exclusions, each with a reason; `.reason(reg)`, `.account(inventory, *reason_fns, admitted=, strict=)`, `.tally()` |
 
 `sw_usable` leaves out fields named `rsvd`, `rsvd0`, `rsvd_0`, `reserved`,
@@ -62,14 +62,19 @@ the bits no field occupies, which read as zero. `plain_rw` is `sw = rw` with no
 `onwrite`, `onread`, `singlepulse` or `volatile`; `static_reset` is readable,
 non-volatile and constant-reset.
 
-`reset_reason` has three arms: no readable field; `sw = r` throughout with no
-declared reset; no storage bit with a constant reset. A volatile field is not
-an arm, because its reset value is still what a read returns before hardware
-moves it; `static_reset` names the bits a walk may pin without that
-reservation. `write_reason` adds: no software-usable bit; no writable field
-under the mask; then the first field under the mask that is read-only,
-write-modified, read-modified, `singlepulse` or volatile. A walk that writes
-only `plain_rw` bits passes that mask. The reset arms apply to a write too,
+`reset_reason` has four arms: no readable field; `sw = r` throughout with no
+declared reset; no storage bit with a constant reset; a field with an `onread`
+side effect, because the read that compares also changes the register. A
+volatile field is not an arm, because its reset value is still what a read
+returns before hardware moves it; `static_reset` names the bits a walk may pin
+without that reservation. `write_reason` takes the first three of those arms
+and adds: no software-usable bit; no writable field under the mask; then the
+first field under the mask that is read-only, write-modified, read-modified,
+`singlepulse` or volatile. A walk that writes only `plain_rw` bits passes that
+mask. `volatile=False` drops the last arm for a walk that proves write/readback
+on storage hardware only moves while an operation runs (the SEP walk: the
+inbound-filter and DMA addresses); such a walk names the hardware-owned
+registers itself. The reset arms apply to a write too,
 so plain storage with no declared reset is refused by default; a walk that
 proves write/readback on such storage passes `require_reset=False`, which
 keeps only the no-readable-field arm.
@@ -109,6 +114,13 @@ Not in the header, so a walk takes it from elsewhere or names it by hand:
   with a reason;
 - which registers share a type that the RDL instantiates several times; the
   header binds each instance to its type, but says nothing about the others;
+- whether hardware moves a volatile field at rest. The RDL marks a status bit
+  hardware owns and a programmed address hardware only advances during an
+  operation the same way, so neither an all-volatile reset arm nor a volatile
+  write arm can be applied to every walk: the SEP walk reset-compares
+  registers whose every field is volatile and proves write/readback on
+  registers with a volatile field under the mask (220 and 39 of them when
+  this was written). Its hardware-owned status registers stay hand rows;
 - whether a walk may prove write/readback on plain storage that has no
   declared reset. `write_reason` refuses it unless `require_reset=False`,
   because a reset compare on the same bits is a placeholder compare; the SMC
