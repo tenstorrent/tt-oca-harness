@@ -61,6 +61,9 @@ minor release it updates.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off.
+- ML-DSA signing counted hints in 8 bits, so a candidate with 256 or more
+  hints could pass the check against ω (75) and be released instead of
+  rejected. Honest signing stays far below 256; corrupted hint inputs need not.
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
