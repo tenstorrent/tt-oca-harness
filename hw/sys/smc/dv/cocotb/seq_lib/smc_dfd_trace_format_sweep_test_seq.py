@@ -36,10 +36,14 @@ Three things have to be true at once for the XOR and VLT compressors behind
   mode its description names, which drives known non-zero content, and the
   identifier whose return to normal mode moves the node 0 pair 0 snapshot is
   found by measurement. ``Muxselseg0..7`` of that mux choose which input
-  segment each output lane carries: the RDL description gives a select of zero
-  the lane's own segment and each set bit one of the upper segments. The
-  selects are rotated while the trace runs, the snapshot is read after each
-  rotation, and at least two different lane states are required.
+  lane each output lane carries: the RDL description gives a select of zero
+  the lane's own input lane and a select k from 1 to 4 input lane k + 3, and
+  makes 5 to 63 drive zero. The selects are rotated over 0 to 4 while the
+  trace runs; each rotation is read back from DEBUG_BUS_MUX and the snapshot
+  is read after it. With one select k from 1 to 4 on all four output lanes
+  the description gives every lane input lane k + 3, so the four 16-bit lanes
+  of the snapshot must be equal, and at least two different lane states are
+  required over the rotation.
 * **More than one packet size.** ``Trdstimpl.Trdstvendorframelength`` sets
   the frame length, which the RDL description makes the field value times 64
   bytes, drawn from the 1, 2, 4 and 8 it names as supported, and the sink's
@@ -71,7 +75,6 @@ from .smc_dfd_trace_accumulator_fill_test_seq import (
     funnel_register,
     pack_fields,
     reg_field,
-    set_dbm,
     sink_register,
     traced_bus,
 )
@@ -94,9 +97,11 @@ _SYNC_MODE_TIMESTAMP = 2
 # shortest period it offers.
 _SYNC_MAX_SHORTEST = 0
 
-# dfx_ctrl_status.rdl Muxselseg<n>. Its description gives a select of zero
-# the lane's own static segment and each set bit one of the upper segments.
-_SEGMENT_SELECTS = (0, 1, 2, 4)
+# dfx_ctrl_status.rdl Muxselseg0: "0 selects input lane 0; a value k from 1
+# to 4 selects input lane k+3, so 4 selects lane 7; 5 to 63 drive zero."
+# Muxselseg1 to Muxselseg3 read the same with their own lane for a select of
+# 0. These are the five selects that description gives an input lane.
+_SEGMENT_SELECTS = (0, 1, 2, 3, 4)
 
 _SINK_WINDOW_BYTES = 0x4000
 
@@ -149,10 +154,20 @@ class smc_dfd_trace_format_sweep_test_seq(SmcCsrSeq):
         """Give the sampled mux one segment select and read the lanes it now drives."""
         values = {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": self.sampled_mux}
         values.update({f"Muxselseg{lane}": select for lane in range(8)})
-        await set_dbm(self, values, label)
+        await self._write_check(dfd_register("dfx_ctrl/DEBUG_BUS_MUX"), values, label)
         self.rotations.append(select)
         await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
-        self.lane_states.append(await traced_bus(self, f"{label}_lanes"))
+        state = await traced_bus(self, f"{label}_lanes")
+        self.lane_states.append(state)
+        if select:
+            lanes = [(state >> shift) & 0xFFFF for shift in range(0, 64, 16)]
+            assert len(set(lanes)) == 1, (
+                f"with Muxselseg0..3 of mux identifier {self.sampled_mux} all {select}, "
+                f"every output lane carries input lane {select + 3}, but the node 0 pair 0 "
+                f"snapshot reads 0x{state:016x}: its four 16-bit lanes "
+                f"{[hex(v) for v in lanes]} differ"
+            )
+            self.value_checks += 1
 
     async def _program_segments(self, select: int, label: str) -> None:
         """Give every debug-bus mux the same segment select, in normal debug mode."""
@@ -279,11 +294,17 @@ class smc_dfd_trace_format_sweep_test_seq(SmcCsrSeq):
         eap = cla_register("CDbgNode0Eap0")
         action = cla_field(eap, "Action0")
         span = 1 << action.width
-        rotate_step = span // len(_SEGMENT_SELECTS)
+        assert span >= len(_SEGMENT_SELECTS), (
+            f"Action0 has {span} values, fewer than the {len(_SEGMENT_SELECTS)} segment selects"
+        )
+        rotate_at = {
+            index * span // len(_SEGMENT_SELECTS): select
+            for index, select in enumerate(_SEGMENT_SELECTS)
+        }
         frame_step = span // len(_FRAME_LENGTHS)
         for value in range(span):
-            if value % rotate_step == 0:
-                await self._rotate_sampled(_SEGMENT_SELECTS[value // rotate_step], f"rot{value}")
+            if value in rotate_at:
+                await self._rotate_sampled(rotate_at[value], f"rot{value}")
             if value and value % frame_step == 0:
                 await self._set_frame_length(_FRAME_LENGTHS[value // frame_step])
             await self._write(
@@ -352,26 +373,24 @@ class smc_dfd_trace_format_sweep_test_seq(SmcCsrSeq):
         await self._run_actions(logical_op)
         await self._require_delivered()
 
-        assert self.rotations == list(_SEGMENT_SELECTS), (
-            f"the segment-select rotation programmed {self.rotations}, not the full set "
-            f"{list(_SEGMENT_SELECTS)} the Muxselseg description names"
-        )
         distinct = sorted(set(self.lane_states))
         assert len(distinct) >= 2, (
             f"the node 0 pair 0 snapshot read {[hex(v) for v in self.lane_states]} across the "
             f"segment-select rotation of mux identifier {self.sampled_mux}, one value "
             f"throughout, so the lanes the trace samples did not change"
         )
-        self.value_checks += 2
+        self.value_checks += 1
         cocotb.log.info(
             "CHK-DST-FORMAT-PAYLOAD: with the CLA mux in normal mode and DEBUG_BUS_MUX "
-            "identifier %d measured as feeding the traced bus, its segment selects were "
-            "rotated through %s while the trace ran, and the lanes read through the node 0 "
-            "pair 0 snapshot took %d different values (%s), so consecutive samples differ",
+            "identifier %d measured as feeding the traced bus, its lane selects were "
+            "rotated through %s while the trace ran, each rotation read back from "
+            "DEBUG_BUS_MUX; the node 0 pair 0 snapshot read %s after them, its four 16-bit "
+            "lanes equal for every select from 1 to 4, and took %d different values over "
+            "the rotation, so the traced payload changed during the run",
             self.sampled_mux,
             self.rotations,
-            len(distinct),
             ", ".join(hex(v) for v in self.lane_states),
+            len(distinct),
         )
 
         assert sorted(set(self.frame_lengths)) == sorted(set(_FRAME_LENGTHS)), (
