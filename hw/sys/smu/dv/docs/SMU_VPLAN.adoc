@@ -12850,7 +12850,7 @@ grade.
 
 *Source Module*: `smu_secure_boot_bl1_smc_sram_test` (checks in `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`)
 
-*BFM / Model*: the production SEP Boot ROM (`+sep_boot_rom_hex=boot_rom.vmem`, no TCM preload) and the production SMC Boot ROM with the OCA I3C core (`+rom_bin64=prod_rom.bin64`); the signed boot image `smu_bl1_image` from `make -C hw/sys/smu/bl1 images`, staged at SMC SRAM offset `0x10000` (`+smc_scratch_ram_hex`); the bench stand-in for the OCCP host (`+smc_manifest_ready_offset=11000`, `SMU_DEFERRED_DISPOSITION.adoc`); `SmuEsrcNoiseDriver` (`+esrc_noise_force`); the PROD SEP eFuse image and the default SMC eFuse image, sensed
+*BFM / Model*: the production SEP Boot ROM (`+sep_boot_rom_image=boot_rom.vmem`, no TCM preload) and the production SMC Boot ROM with the OCA I3C core (`+smc_rom_image=prod_rom.bin64`); the signed boot image `smu_bl1_image` from `make -C hw/sys/smu/bl1 images`, staged at SMC SRAM offset `0x10000` (`+smc_scratch_ram_hex`); the bench stand-in for the OCCP host (`+smc_manifest_ready_offset=11000`, `SMU_DEFERRED_DISPOSITION.adoc`); `SmuEsrcNoiseDriver` (`+esrc_noise_force`); the PROD SEP eFuse image and the default SMC eFuse image, sensed
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); group `secure_boot` only; `timeout_sec` 10500; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_image` (mode `smu_bl1_boot`); seed 1; Verilator.
 
