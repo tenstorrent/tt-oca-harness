@@ -51589,7 +51589,7 @@ draws nothing from the seed.
 
 * Both answers the register documentation gives software when `CTRL.ACK_CTRL_EN = 1` and the target stretches: reload `TARGET_ACK_CTRL.NBYTES` to accept, or write `TARGET_ACK_CTRL.NACK` to reject. No other leaf gives either answer to the block.
 * The hold is the ACK counter's, not the acquisition FIFO's: `STATUS.ACQFULL` is required to be clear while `STATUS.ACK_CTRL_STRETCH` is set, so this cannot be read as the FIFO-full stretch that `smc_i2c_target_acq_stretch_test` covers.
-* The count decrements per byte. `NBYTES` is reloaded with fewer bytes than remain, so the target has to stop again after exactly that many, and the leg requires exactly that number of holds -- no more, and none after the payload is covered.
+* The count decrements per byte. `NBYTES` is reloaded with fewer bytes than remain, so the target has to stop again after exactly that many, and the leg requires exactly that number of holds -- no more, and none after the payload is covered. The payload is one byte longer than the full reloads cover, so the target holds after every full reload and the ACK bits the bench holds at that hold measure it; the last reload covers the one byte left.
 * The write enable. `i2c_core.sv` gates `TARGET_ACK_CTRL.NBYTES` writes on the same stretch condition, so a reload that reads back as 0 means the gate was shut when the documentation says it is open.
 * The rejected byte is identifiable: the acquisition FIFO must carry a NACKed-data entry, not just a NACK on the wire.
 
@@ -51598,7 +51598,7 @@ draws nothing from the seed.
 [arabic]
 . Bring up I2C0 as a target with `CTRL.ACK_CTRL_EN` and `CTRL.ACQ_START_STOP_EN`, and require `ACK_CTRL_STRETCH` clear before any transfer.
 . Drive a multi-byte write from the bench in the background. `NBYTES` resets to 0, so the target holds at the first data byte.
-. For each chunk: wait for `ACK_CTRL_STRETCH`, require `ACQFULL` clear, reload `NBYTES`, read it back, and wait for the hold to clear.
+. For each hold: wait for `ACK_CTRL_STRETCH`, require `ACQFULL` clear, require the ACK bits held so far to equal the address and the bytes the earlier reloads released, reload `NBYTES` (2, 2, then 1 for the last byte), read it back, and wait for the hold to clear.
 . Require the rest of the transfer to run out with no further hold, then compare the acquired stream and every ACK bit.
 . Repeat with a second transfer, writing `TARGET_ACK_CTRL.NACK` at the hold instead, and require the bench to see NACKs from that byte on.
 
@@ -51607,7 +51607,7 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-TGT-ACK-CTRL-ACCEPT` |The target held once per reload of `NBYTES`, each reload released it for exactly that many bytes, and every byte was acknowledged and acquired in order
+|`CHK-I2C-TGT-ACK-CTRL-ACCEPT` |The target held once per reload of `NBYTES`, each reload of 2 released it for exactly that many bytes (counted in the ACK bits at the next hold), and every byte was acknowledged and acquired in order
 |`CHK-I2C-TGT-ACK-CTRL-NACK` |Writing `TARGET_ACK_CTRL.NACK` at the hold made the target refuse the transfer, which the bench saw as NACKs and software can attribute from the NACKed-data entry
 |===
 
