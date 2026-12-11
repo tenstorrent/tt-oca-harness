@@ -28,6 +28,16 @@ CHK-MBX-EMPTY: before any push, both FIFOs of every mailbox are empty in
 STATUS on both ports. It is the control for the compares and for the leak
 check at the end.
 
+CHK-MBX-STATUS-LANE: with both FIFOs empty, single-beat host reads narrower
+than the register return STATUS in their byte lanes. ``mailbox.adoc`` decodes
+a register by the 8-byte slot the address falls in, and an AXI narrow read
+returns the lanes its address selects, so a 1-byte read at STATUS + k returns
+byte k of STATUS and a 2-byte read at STATUS + 2j returns bytes 2j and 2j + 1.
+The expected value is the RDL reset of STATUS (empty set, full and both
+level-above-threshold flags clear): no entry is queued and both thresholds are
+at reset. Every byte offset 0 to 7 and every half-word offset of every
+mailbox is read, and each read must answer OKAY.
+
 CHK-MBX-H2P-WALK / CHK-MBX-P2H-WALK: 128 words per mailbox per direction pop
 in push order and bit-exact.
 
@@ -99,6 +109,7 @@ from seq_lib.sep_mailbox_walk_seq import (
     RESP_OKAY,
     ST_EMPTY,
     ST_FULL,
+    ST_RESET,
     WORD_BYTES,
     SepMboxWalkCfg,
     SepMboxWalkPort,
@@ -192,6 +203,7 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
 
     required_evidence = (
         "CHK-MBX-EMPTY",
+        "CHK-MBX-STATUS-LANE",
         "CHK-MBX-H2P-WALK",
         "CHK-MBX-P2H-WALK",
         "CHK-MBX-DEPTH",
@@ -251,6 +263,7 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
             "ports before any push",
             MAILBOX_COUNT,
         )
+        await self._status_lanes()
 
         words = {"h2p": 0, "p2h": 0}
         strobes = 0
@@ -392,6 +405,29 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
             assert not (hs & ST_FULL) and not (ps & ST_FULL), (
                 f"{chk} FAIL: mailbox {m} {when}: STATUS.full set (host=0x{hs:08x} peer=0x{ps:08x})"
             )
+
+    async def _status_lanes(self) -> None:
+        """Narrow host reads of STATUS return its RDL reset in their lanes."""
+        reads = [(k, 1) for k in range(WORD_BYTES)] + [(k, 2) for k in range(0, WORD_BYTES, 2)]
+        for m in range(MAILBOX_COUNT):
+            p = self.ports[m]
+            for k, n in reads:
+                want = (ST_RESET >> (8 * k)) & ((1 << (8 * n)) - 1)
+                rc, got = await p.host_status_part(k, n)
+                assert rc == RESP_OKAY and got == want, (
+                    f"CHK-MBX-STATUS-LANE FAIL: mailbox {m} host {n}-byte read of "
+                    f"STATUS+{k} returned 0x{got:x} "
+                    f"resp={rc}, want 0x{want:x} resp={RESP_OKAY}"
+                )
+        self.logger.info(
+            "CHK-MBX-STATUS-LANE PASS: %d mailboxes x %d narrow host reads of STATUS "
+            "(1-byte at +0..+%d, 2-byte at even offsets) return the RDL reset 0x%x "
+            "in their lanes, all OKAY",
+            MAILBOX_COUNT,
+            len(reads),
+            WORD_BYTES - 1,
+            ST_RESET,
+        )
 
     def _grade_peer(self, what: str, rc: int, rid: int | None, a) -> None:
         self.tally.graded_resp(a, rc)

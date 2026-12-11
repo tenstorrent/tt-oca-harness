@@ -561,12 +561,18 @@ all EDNs are disabled" (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/progra
                  bit 15 reads 0 after it: bit 15 was written 0 before, and
                  RESEED_CNT_EXCEEDED "happens only for Generate commands"
                  (``csrng/doc/registers.md``:269; csrng.adoc :325-328).
-  ``OBS-EDN-REINST-STS`` logs the ``CMD_STS`` of that Instantiate, then sends a
-                 Generate (glen 1) and logs its ``CMD_STS`` (or its bounded
-                 timeout), and bit 15 and ``cs_hw_inst_exc`` after each command.
-                 No text states whether a CSRNG disable removes the instances, so
-                 no text fixes whether the Instantiate is a sequencing error, and
-                 the Generate status and the exception bit follow from that.
+  CHK-EDN-REINST-STS  the ``CMD_STS`` of that Instantiate is SUCCESS (0x0), and a
+                 Generate (glen 1) sent after it acknowledges with SUCCESS. A CSRNG
+                 disable and re-enable leaves its instances to be re-configured
+                 (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md``:17-19),
+                 the restart path ends in an acknowledged EDN Instantiate
+                 (``doc/programmer/src/sep-programming.adoc``:507-519), INVALID_CMD_SEQ
+                 is only for a command other than Instantiate sent before an
+                 Instantiate (``csrng/doc/registers.md``:265,268), and
+                 the Generate is the first after the Instantiate, below K. The line
+                 also records bit 15 and ``cs_hw_inst_exc`` after each command. With
+                 ``+sep_edn_reinst_ctrl`` the expected status is INVALID_CMD_SEQ,
+                 which turns the check red.
 The lane bus leg after it issues no EDN command, and the leaf ends after the lane
 bus leg.
 ``INFO-EDN-SWCMD-FIPS`` logs the ``pool_edn_fips_o`` tags of the pool handshakes
@@ -1323,6 +1329,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         "CHK-EDN-RESEED-LIMIT",
         "CHK-EDN-RESEED-EXC",
         "CHK-EDN-RESEED-RECOVER",
+        "CHK-EDN-REINST-STS",
         "CHK-DRBG-LANE-MISALIGNED-RD",
         "CHK-DRBG-LANE-MISALIGNED-WR",
         "CHK-DRBG-LANE-ALIGNED-AFTER",
@@ -3978,7 +3985,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         await self._edn_swcmd_recover()
 
     async def _edn_swcmd_recover(self) -> None:
-        """CHK-EDN-RESEED-RECOVER and OBS-EDN-REINST-STS. The module docstring states the
+        """CHK-EDN-RESEED-RECOVER and CHK-EDN-REINST-STS. The module docstring states the
         contract."""
         r = self.reg
         await r._wr(EDN_CTRL, _edn_ctrl(False, False, False, fifo_rst=True))
@@ -4002,22 +4009,29 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         if reason:
             f["reason"] = reason
         self.chk.ok("EDN-RESEED-RECOVER", not reason and ins is not None and bit15_ins == 0, **f)
-        obs: dict = {
+        want = STS_INVALID_CMD_SEQ if "sep_edn_reinst_ctrl" in cocotb.plusargs else STS_SUCCESS
+        g: dict = {
             "k": self.plan.reseed_k,
             "ins_sts": "na" if ins is None else ins,
             "exc_after_ins": int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC)),
+            "gen_sts": "na",
         }
         if not reason:
             try:
-                gen = await self._edn_send([CMD_GENERATE_1], AUTO_CAP, "recover_gen", sent)
-                obs["gen_sts"] = gen
+                g["gen_sts"] = await self._edn_send([CMD_GENERATE_1], AUTO_CAP, "recover_gen", sent)
             except TrialTimeout as tmo:
-                obs["gen_sts"] = f"timeout:{tmo.what} bound={tmo.bound}"
-            obs["bit15_after_gen"] = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
-            obs["exc_after_gen"] = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
+                g["gen_sts"] = f"timeout:{tmo.what} bound={tmo.bound}"
+            g["bit15_after_gen"] = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
+            g["exc_after_gen"] = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
         drain.halt()
         await drain.join()
-        self.chk.obs("EDN-REINST-STS", **obs, **drain.fields())
+        self.chk.ok(
+            "EDN-REINST-STS",
+            g["ins_sts"] == want and g["gen_sts"] == want,
+            **g,
+            **drain.fields(),
+            expected=f"ins_sts={want} gen_sts={want}",
+        )
 
     # --- lane bus leg ---------------------------------------------------------------
     async def _lane_rd(self, name: str, addr: int) -> tuple[int, int]:

@@ -139,9 +139,11 @@ Checkers:
                    within 32 clocks while the response channel was held, with
                    no B or R taken. This is a stimulus requirement; no spec
                    states the depth.
-  CTRL-SLOT-FILL   nine AW, nine W, one AR and one R handshake on the SMN
-                   master with no B taken while BREADY was held, for each
-                   slot. This is a stimulus requirement.
+  CTRL-SLOT-FILL   nine AW, nine W and one AR handshake on the SMN master
+                   with no B taken while BREADY was held, for each slot. The
+                   read response is collected after the release: the slot
+                   register block answers in request order, so its R follows
+                   the held B. This is a stimulus requirement.
 """
 
 from __future__ import annotations
@@ -1303,7 +1305,11 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         return await self._ev_resp(self._ext_wr(addr, v, 0), "CHK-SLOT-PIPE-EXT", what)
 
     async def _slot_fill(self, x: int, val: int, fill: list, tag: str) -> tuple:
-        """Fillers with BREADY held, then a write of val to slot x and a read of x."""
+        """Fillers with BREADY held, then a write of val to slot x and a read of x.
+
+        The read is issued and its AR taken with BREADY held; its response is
+        collected after the release.
+        """
         mark = self.mon_m.mark()
         evs = []
         try:
@@ -1318,15 +1324,13 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
                     break
             await ClockCycles(cocotb.top.clk_i, HELD_SETTLE)
             rd = self._ext_rd(x, 1)
-            try:
-                await with_timeout(rd.wait(), EV_TIMEOUT_NS, "ns")
-            except SimTimeoutError:
-                self._ctl_fail(
-                    "CTRL-SLOT-FILL",
-                    f"{tag} read did not complete in {EV_TIMEOUT_NS} ns with B held",
-                )
+            for _ in range(REQ_BOUND):
+                await RisingEdge(cocotb.top.clk_i)
+                if self.mon_m.count(mark, "ar") == 1:
+                    break
+            await ClockCycles(cocotb.top.clk_i, HELD_SETTLE)
             await ReadOnly()
-            held = {c: self.mon_m.count(mark, c) for c in ("aw", "w", "ar", "b", "r")}
+            held = {c: self.mon_m.count(mark, c) for c in ("aw", "w", "ar", "b")}
             held["waiting"] = int(self.mon_m.valid_waiting("b"))
             await RisingEdge(cocotb.top.clk_i)
         finally:
@@ -1349,7 +1353,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         """Pipelined SMN-master accesses to every remap and filter slot (CHK-SLOT-PIPE-EXT)."""
         warm = [_WARM.addr(r) for r in HELD_WARM]
         fill = [(a, await self._lsu_rd(a)) for a in warm]
-        want = {"aw": SLOT_FILL + 1, "w": SLOT_FILL + 1, "ar": 1, "b": 0, "r": 1, "waiting": 1}
+        want = {"aw": SLOT_FILL + 1, "w": SLOT_FILL + 1, "ar": 1, "b": 0, "waiting": 1}
         bad: list[str] = []
         n_slots = n_live = 0
         for kind, n, base, stride, reg, state, live_mask, pmask in SLOT_BANKS:
@@ -1408,7 +1412,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         if bad:
             self._fail("CHK-SLOT-PIPE-EXT", line + " " + "; ".join(bad[:8]))
         self.logger.info(
-            "CTRL-SLOT-FILL PASS seed=%d slots=%d each fill: %d AW, %d W, one AR and one R "
+            "CTRL-SLOT-FILL PASS seed=%d slots=%d each fill: %d AW, %d W and one AR "
             "taken with no B while BREADY was held",
             self.c.seed,
             n_slots,

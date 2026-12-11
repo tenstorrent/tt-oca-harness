@@ -14,7 +14,15 @@ register model (``register_fields``): a read-write field takes the strobed
 bytes and keeps the others, a ``woset`` field only sets on a strobed 1, and a
 read-only, write-only, volatile or ``woclr`` field is not compared. The
 register is first written with a full word and read back; that read-back is
-the old value of the byte store. FIPS_LOCK.LOCK stays 0 for the whole leg: the
+the old value of the byte store. Every byte store carries ones on the byte lanes
+its WSTRB leaves low, as a CPU store does: VeeR EL2 shifts the whole source
+register onto the bus without masking it
+(``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``:439).
+Those lanes are not written (IHI 0022 A3.4.3), so the expected value ignores
+them. CTRL-ESRC-JUNK-LANES samples the W beat on ``s_axi`` and requires the ones
+on every unstrobed lane of every byte store. With ``+sep_esrc_junk_ctrl`` the
+expected value of each merge store takes the unstrobed ones as written, which
+turns CHK-ESRC-STROBE red. FIPS_LOCK.LOCK stays 0 for the whole leg: the
 lock makes every compared field ignore writes (``entropy_source.rdl``
 ``swwel``), so a lock read as 1 before the leg is a bench-state failure.
 
@@ -23,18 +31,35 @@ latches the matching INTR_STATUS bit ("Write one to pulse ...",
 ``entropy_source.rdl`` INTR_TEST; INTR_STATUS "Reports latched interrupt
 status; write one to clear a bit"). The test bits of one byte lane go out in a
 byte store, so the INTR_STATUS bits of that lane must set and the bits of the
-other lanes must stay 0. That phase runs with CTRL.MODULE_ENABLE and
+other lanes must stay 0. The status bits are then all set by one full-word
+INTR_TEST write and cleared one lane at a time by byte stores to INTR_STATUS:
+after each store the bits of the cleared lanes read 0 and the bits of the other
+lanes still read 1 (CHK-ESRC-W1C-LANE; INTR_STATUS ``woclr``, the ones on the
+unstrobed lanes clear nothing; with ``+sep_esrc_w1c_ctrl`` the expected
+INTR_STATUS is 0 after each store, which turns it red). A byte store to lane 0 of MAIN_SM_STATUS leaves
+ALERT and ERR (``woclr``, lane 1) as they read before it. That phase runs with CTRL.MODULE_ENABLE and
 FIFO_CTRL.ENABLE at 0, so no entropy-path event sets a status bit while it
 runs ("Clearing this field holds the main state machine idle"; FIFO_CTRL
 ENABLE "Enables FIFO writes").
 
 FIFO_RDATA and BIW_OBS_RDATA are read-only (``sw = r``); a read of either pops
-one word. A full-word write to FIFO_RDATA must not move FIFO_STATUS.RPTR. A
-read of FIFO_RDATA after it must move RPTR by one, so the pointer is shown to
-observe a pop. The leg drives the raw noise (``+esrc_noise_force``) and waits,
-bounded, for FIFO_STATUS.LEVEL above 0 before the write, so both checks grade
-on every seed; a FIFO that stays empty fails the leaf. The response of a write to a read-only register and of a read of
-INTR_TEST have no specification line and are logged only.
+one word ("Returns and removes the next BIW observe FIFO word"). A full-word
+write to FIFO_RDATA must not move FIFO_STATUS.RPTR, and a full-word write to
+BIW_OBS_RDATA must not move BIW_OBS_STATUS.RPTR. A read of each after its write
+must move its RPTR by one, so the pointer is shown to observe a pop. With
+``+sep_esrc_ro_pop_ctrl`` each write is replaced by a read, which pops and turns
+CHK-ESRC-RO-NO-POP red. RPTR is
+graded rather than LEVEL: the noise keeps filling both FIFOs, so LEVEL moves
+between the two reads, and RPTR moves only on a pop. The leg drives the raw
+noise (``+esrc_noise_force``), sets BIW_OBS_CTRL.RAW_ENABLE, and waits, bounded,
+for each LEVEL above 0 before its write, so the checks grade on every seed; a
+FIFO that stays empty fails the leaf. The entropy source runs from reset
+(CTRL.MODULE_ENABLE resets to 1) on the idle noise input, which is constant
+until the driver starts, so its boot window fails the repetition count test.
+The leg starts the driver, then pulses SW_RESET_N.trng_sw_rst_n, so the boot
+window that the FIFO waits on sees only driven noise. The response of a write to a read-only
+register and of a read of INTR_TEST have no specification line and are logged
+only.
 
 DEBUG_CTRL takes every SELECT_SIGNAL value 0..255, each with SELECT_FREQ_DIV
 set to the value modulo 8, and each write reads back as written (read-write
@@ -65,10 +90,14 @@ from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import register_fields, sym, word_reset
 
+from seq_lib.sep_esrc_bringup_seq import SW_RESET_N, TRNG_SW_RST_N_MASK
+
 # Seed salt: the draws of this leg do not shift the other streams of the test.
 ESRC_STROBE_SALT = 0x4553_5243
 # Bound on the wait for the first main-FIFO word: FIFO_STATUS polls spaced by
-# FIFO_POLL_CYCLES clk_i edges. A FIFO still empty after it fails the leaf.
+# FIFO_POLL_CYCLES clk_i edges. A FIFO still empty after it fails the leaf. At the
+# reset DECORRELATOR_CTRL.SAMPLE_CLK_DIV (63) and HEALTH_TEST_WINDOW_SIZE (2048)
+# the boot window takes 2048 * 64 = 131072 clk_i cycles, inside the bound.
 FIFO_POLL_CYCLES = 512
 FIFO_POLL_LIMIT = 400
 # Read-write pairs: issue skews 0..RW_SKEW_MAX clocks in either order, RW_PAIRS of
@@ -78,6 +107,8 @@ RW_PAIRS = 2
 RW_RD_ID = 1
 RW_WR_ID = 2
 RW_DRAIN = 2000
+# Data on the byte lanes a store's WSTRB leaves low.
+JUNK = (1 << 64) - 1
 
 
 def esrc_addr(reg: str) -> int:
@@ -114,6 +145,40 @@ def expected_after_store(addr: int, old: int, data: int, lane: int, nbytes: int)
         elif f.write_modifier == "oneToSet":
             new |= wdata & hit
     return new & 0xFFFF_FFFF
+
+
+async def _capture_w() -> tuple[int, int]:
+    """WDATA and WSTRB of the next W handshake on s_axi."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
+            return int(dut.s_axi_wdata.value), int(dut.s_axi_wstrb.value)
+
+
+def _unstrobed(strb: int, lanes: int = 8) -> int:
+    return sum(0xFF << (8 * i) for i in range(lanes) if not strb >> i & 1)
+
+
+class _JunkLanes:
+    """Within the block, every W beat of ``drv`` carries JUNK on its unstrobed lanes."""
+
+    def __init__(self, drv) -> None:
+        self.src = drv.channels["w_delay"]
+        self.lanes = len(self.src.bus.wstrb)
+
+    def __enter__(self):
+        send = self.src.send
+
+        async def junk_send(w):
+            w.wdata = int(w.wdata) | (JUNK & _unstrobed(int(w.wstrb), self.lanes))
+            await send(w)
+
+        self.src.send = junk_send
+        return self
+
+    def __exit__(self, *exc) -> None:
+        del self.src.send
 
 
 @dataclass(frozen=True)
@@ -203,10 +268,25 @@ class SepEsrcStrobe:
         self.log = test.logger
         self.fails: list[str] = []
         self.merge_ok = 0
+        self.junk_stores = 0
+        self.junk_seen = 0
+        self.junk_ctrl = "sep_esrc_junk_ctrl" in cocotb.plusargs
 
     def _fail(self, line: str) -> None:
         self.fails.append(line)
         self.log.error(line)
+
+    async def _restart_trng(self) -> None:
+        """Reset the TRNG once the noise driver runs, so its boot window starts on driven noise."""
+        saved = await self._rd(SW_RESET_N)
+        await self._wr(SW_RESET_N, saved & ~TRNG_SW_RST_N_MASK)
+        await self._wr(SW_RESET_N, saved)
+        got = await self._rd(SW_RESET_N)
+        if not saved & TRNG_SW_RST_N_MASK or got != saved:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-TRNG-RESTART: SW_RESET_N 0x{saved:08x} -> 0x{got:08x}"
+            )
+        self.log.info("CTRL-ESRC-TRNG-RESTART seen: SW_RESET_N=0x%08x after the trng pulse", got)
 
     async def _rd(self, addr: int) -> int:
         seq = await self.test._lsu(SepAxiOp.READ, addr, 4)
@@ -215,10 +295,42 @@ class SepEsrcStrobe:
         return seq.rdata & 0xFFFF_FFFF
 
     async def _wr(self, addr: int, data: int, nbytes: int = 4, **kw):
+        if nbytes < 4:
+            return await self._junk_store(addr, data, nbytes)
         seq = await self.test._lsu(SepAxiOp.WRITE, addr, nbytes, data, **kw)
         if not kw and not seq.resp_ok:
             raise AssertionError(f"ESRC write @0x{addr:08x} resp={seq.resp_code} not OKAY")
         return seq
+
+    async def _junk_store(self, addr: int, data: int, nbytes: int):
+        """A byte or halfword store with JUNK on the other lanes of its W beat."""
+        cap = cocotb.start_soon(_capture_w())
+        with _JunkLanes(self.test.env.axi_agent.driver.axi.driver):
+            seq = await self.test._lsu(SepAxiOp.WRITE, addr, nbytes, data)
+        if not seq.resp_ok:
+            raise AssertionError(f"ESRC write @0x{addr:08x} resp={seq.resp_code} not OKAY")
+        self.junk_stores += 1
+        if cap.done():
+            wdata, wstrb = cap.result()
+            unst = _unstrobed(wstrb)
+            if wstrb and unst and wdata & unst == JUNK & unst:
+                self.junk_seen += 1
+        else:
+            cap.cancel()
+        return seq
+
+    def _junk_ctrl_line(self) -> None:
+        if self.junk_seen != self.junk_stores or not self.junk_stores:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-JUNK-LANES: {self.junk_seen} of {self.junk_stores} byte"
+                " stores showed ones on every unstrobed s_axi lane"
+            )
+        self.log.info(
+            "CTRL-ESRC-JUNK-LANES seen: %d of %d byte stores carried ones on every unstrobed"
+            " s_axi lane",
+            self.junk_seen,
+            self.junk_stores,
+        )
 
     async def run(self) -> None:
         lock_addr = esrc_addr("FIPS_LOCK")
@@ -231,6 +343,7 @@ class SepEsrcStrobe:
 
         noise = self.test.start_esrc_noise_driver(seed_base=self.cfg.seed)
         try:
+            await self._restart_trng()
             await self._ro_write()
             await self._merge()
             await self._fips_lock_store()
@@ -240,6 +353,7 @@ class SepEsrcStrobe:
             await self._rw_pairs()
             for reg, _names, _lanes in _MERGE_TARGETS:
                 await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
+            self._junk_ctrl_line()
         finally:
             await noise.stop()
         if self.fails:
@@ -260,6 +374,11 @@ class SepEsrcStrobe:
             await self._wr(addr + s.lane, s.data, s.nbytes)
             got = await self._rd(addr)
             want = expected_after_store(addr, old, s.data, s.lane, s.nbytes)
+            if self.junk_ctrl:
+                junk_word = (JUNK & 0xFFFF_FFFF) & ~(((1 << (8 * s.nbytes)) - 1) << (8 * s.lane))
+                want = expected_after_store(
+                    addr, old, (junk_word | (s.data << (8 * s.lane))) & 0xFFFF_FFFF, 0, 4
+                )
             if (got ^ want) & mask:
                 self._fail(
                     f"CHK-ESRC-STROBE FAIL: {s.reg} old 0x{old:08x} store 0x{s.data:02x}@lane{s.lane}"
@@ -342,8 +461,61 @@ class SepEsrcStrobe:
                     got,
                     clr,
                 )
+        await self._w1c_lanes(status, test, all_bits)
         await self._wr(ctrl, word_reset(ctrl))
         await self._wr(fifo_ctrl, word_reset(fifo_ctrl))
+
+    async def _w1c_lanes(self, status: int, test: int, all_bits: int) -> None:
+        """INTR_STATUS cleared lane by lane; MAIN_SM_STATUS lane-0 store keeps ALERT and ERR."""
+        await self._wr(test, all_bits)
+        got = await self._rd(status)
+        if got & all_bits != all_bits:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-W1C-SET: INTR_STATUS=0x{got:08x} after INTR_TEST"
+                f" 0x{all_bits:08x}"
+            )
+        self.log.info("CTRL-ESRC-W1C-SET seen: INTR_STATUS=0x%08x", got)
+        cleared = 0
+        for lane in range(4):
+            lane_bits = all_bits & (0xFF << (8 * lane))
+            if not lane_bits:
+                continue
+            cleared |= lane_bits
+            await self._wr(status + lane, lane_bits >> (8 * lane), 1)
+            got = await self._rd(status)
+            want = 0 if "sep_esrc_w1c_ctrl" in cocotb.plusargs else all_bits & ~cleared
+            if got & all_bits != want:
+                self._fail(
+                    f"CHK-ESRC-W1C-LANE FAIL: INTR_STATUS lane {lane} clear read 0x{got:08x}"
+                    f" want 0x{want:08x}"
+                )
+            else:
+                self.log.info(
+                    "CHK-ESRC-W1C-LANE PASS: INTR_STATUS lane %d clear read 0x%08x", lane, got
+                )
+        sm = esrc_addr("MAIN_SM_STATUS")
+        keep = field_mask("MAIN_SM_STATUS", "ALERT") | field_mask("MAIN_SM_STATUS", "ERR")
+        before = await self._rd(sm)
+        await self._wr(sm, 0, 1)
+        after = await self._rd(sm)
+        if (before ^ after) & keep:
+            self._fail(
+                f"CHK-ESRC-W1C-LANE FAIL: MAIN_SM_STATUS 0x{before:08x} -> 0x{after:08x}"
+                " after a lane-0 store"
+            )
+        else:
+            self.log.info(
+                "CHK-ESRC-W1C-LANE PASS: MAIN_SM_STATUS ALERT/ERR 0x%08x -> 0x%08x after a"
+                " lane-0 store",
+                before & keep,
+                after & keep,
+            )
+
+    async def _ro_access(self, addr: int):
+        """The full-word write to a read-only FIFO register; a read with ``+sep_esrc_ro_pop_ctrl``."""
+        if "sep_esrc_ro_pop_ctrl" in cocotb.plusargs:
+            return await self.test._lsu(SepAxiOp.READ, addr, 4, allow_ungraded_read_resp=True)
+        return await self._wr(addr, 0xFFFF_FFFF, allow_unverified_write_resp=True)
 
     async def _ro_write(self) -> None:
         """A write to FIFO_RDATA does not pop; a read after it does."""
@@ -363,7 +535,7 @@ class SepEsrcStrobe:
         self.log.info(
             "CTRL-ESRC-FIFO-FILL seen: FIFO_STATUS=0x%08x after %d poll(s)", before, polls
         )
-        wr = await self._wr(esrc_addr("FIFO_RDATA"), 0xFFFF_FFFF, allow_unverified_write_resp=True)
+        wr = await self._ro_access(esrc_addr("FIFO_RDATA"))
         after = await self._rd(st_addr)
         await self._rd(esrc_addr("FIFO_RDATA"))
         popped = await self._rd(st_addr)
@@ -394,18 +566,59 @@ class SepEsrcStrobe:
                 before,
                 after,
             )
-        obs = esrc_addr("BIW_OBS_STATUS")
+        await self._biw_ro_write()
+
+    async def _biw_ro_write(self) -> None:
+        """A write to BIW_OBS_RDATA does not pop; a read after it does."""
+        ctl, obs = esrc_addr("BIW_OBS_CTRL"), esrc_addr("BIW_OBS_STATUS")
+        level_m = field_mask("BIW_OBS_STATUS", "LEVEL")
+        rptr_m = field_mask("BIW_OBS_STATUS", "RPTR")
+        await self._wr(ctl, word_reset(ctl) | field_mask("BIW_OBS_CTRL", "RAW_ENABLE"))
         ob0 = await self._rd(obs)
-        bw = await self._wr(
-            esrc_addr("BIW_OBS_RDATA"), 0xFFFF_FFFF, allow_unverified_write_resp=True
-        )
+        polls = 0
+        while not ob0 & level_m:
+            polls += 1
+            if polls > FIFO_POLL_LIMIT:
+                raise AssertionError(
+                    f"CTRL-MISSING ESRC-BIW-FILL: BIW_OBS_STATUS=0x{ob0:08x} after"
+                    f" {FIFO_POLL_LIMIT * FIFO_POLL_CYCLES} clk_i cycles of driven noise"
+                )
+            await ClockCycles(cocotb.top.clk_i, FIFO_POLL_CYCLES)
+            ob0 = await self._rd(obs)
+        self.log.info("CTRL-ESRC-BIW-FILL seen: BIW_OBS_STATUS=0x%08x after %d poll(s)", ob0, polls)
+        bw = await self._ro_access(esrc_addr("BIW_OBS_RDATA"))
         ob1 = await self._rd(obs)
+        await self._rd(esrc_addr("BIW_OBS_RDATA"))
+        ob2 = await self._rd(obs)
+        await self._wr(ctl, word_reset(ctl))
         self.log.info(
-            "INFO-ESRC-RO-WRITE: BIW_OBS_RDATA resp=%d BIW_OBS_STATUS 0x%08x -> 0x%08x",
+            "INFO-ESRC-RO-WRITE: BIW_OBS_RDATA resp=%d BIW_OBS_STATUS 0x%08x -> 0x%08x"
+            " after_read=0x%08x",
             bw.resp_code,
             ob0,
             ob1,
+            ob2,
         )
+        lsb = (rptr_m & -rptr_m).bit_length() - 1
+        step = ((ob2 & rptr_m) - (ob1 & rptr_m)) >> lsb & (rptr_m >> lsb)
+        if step != 1:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-BIW-POP: BIW_OBS_STATUS 0x{ob1:08x} -> 0x{ob2:08x}"
+                " after a BIW_OBS_RDATA read"
+            )
+        self.log.info("CTRL-ESRC-BIW-POP seen: RPTR moved by 1 on a BIW_OBS_RDATA read")
+        if (ob0 ^ ob1) & rptr_m:
+            self._fail(
+                f"CHK-ESRC-RO-NO-POP FAIL: BIW_OBS_STATUS 0x{ob0:08x} -> 0x{ob1:08x}"
+                " after a BIW_OBS_RDATA write"
+            )
+        else:
+            self.log.info(
+                "CHK-ESRC-RO-NO-POP PASS: RPTR unchanged by a BIW_OBS_RDATA write"
+                " (0x%08x -> 0x%08x)",
+                ob0,
+                ob1,
+            )
 
     async def _debug_select_walk(self) -> None:
         addr = esrc_addr("DEBUG_CTRL")

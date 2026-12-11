@@ -1759,7 +1759,7 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 . Held leg (SMN master). For `SEP_SW_DEBUG`, `SEP_NMI_VEC`, `EXT_TRNG_SRC_SEL` and `SMU_REGION_SIZE`, then for `SCRATCH[0]` to `SCRATCH[3]` of the warm bank: read the four values; hold `BREADY` low; issue four 4-byte writes, AXI IDs 0 to 3, whose values differ pairwise within the register fields and from the values read; after 32 clocks record the AW, W and B handshakes and the B `VALID` (`CTRL-CSR-HELD`); release. Then hold `RREADY` low, issue four reads with the same IDs, record AR, R and R `VALID`, release. Each response wait is bounded. Write the read values back and read each register again.
 . Clear-pair leg. Read `DMA_BUS_ERR_STATUS` (0x0). Through the CPU-LSU master, read an unmapped Secure DMA register offset, which answers SLVERR and latches `DMA_BUS_ERR_STATUS.reg_path_err` (`sep_cpu_ctrl.rdl`). For `TIMEOUT_CLEAR`, `DMA_BUS_ERR_CLEAR` and `PERIPH_BUS_ERR_CLEAR` in turn, the SMN master issues two single-beat 4-byte writes with every field bit 1, AXI IDs 0 and 1, back to back. Read `DMA_BUS_ERR_STATUS`. The AW handshake clocks and `PERIPH_BUS_ERR_STATUS` print in `INFO-CLEAR-PAIR`.
 . Reference counter leg. Through the SMN master, write `REFERENCE_COUNTER` with 2^48 - 0x100 in one 64-bit write (`doc/programmer/src/sep-smc-common.adoc`, Reference Counter); through the CPU-LSU master, poll until a read reaches the load; poll until a read is at or above 2^48. Each 64-bit value is two 4-byte reads with the high word read before and after the low word, retried up to eight times.
-. Slot pipe leg (SMN master, single-beat 64-bit accesses unless stated). For each of the 96 slots (16 alias remap, 16 AP and 16 STEE output remap, 32 outbound and 16 inbound filter entries): read the slot register V0 (`REGION_START` of an alias region, `REGION_ATTRS` of an output remap region, `START_ADDR` of a filter entry) and the register that holds the slot's state (`REGION_ATTRS.valid`, `FILTER_CONFIG.entry_enabled`). Write P and read it back. P is V0 with the field the slot's state leaves unused inverted under a pattern scaled by the slot's position: the region start of an alias region with `valid` 0, the `offset` of an output remap region with `valid` 0, the `START_ADDR` of a disabled filter entry. P is V0 on a live slot. For inbound filter entries 14 and 15, the CPU-LSU master then reads bits 31:0 of the slot register and writes them back, and the SMN master reads the register (`INFO-SLOT-PROT`). Hold `BREADY` low; issue eight 4-byte writes, AXI IDs 0 to 3 in turn, to `SCRATCH[0]` to `SCRATCH[3]` of the warm bank, each with the value read before, and a write of P to the slot register; when the nine W handshakes are seen, wait 32 clocks and read the slot register; record the handshakes (`CTRL-SLOT-FILL`), then release. On every slot but the inbound filter entries, whose outer demux passes one write at a time, for each read offset k from 0 to 5 in the drawn order (`INFO-SLOT-AWHELD`), issue two writes of P to the slot register, AXI IDs 0 and 1, back to back, and a read of it k clocks after the first. Then write V0 and read it back.
+. Slot pipe leg (SMN master, single-beat 64-bit accesses unless stated). For each of the 96 slots (16 alias remap, 16 AP and 16 STEE output remap, 32 outbound and 16 inbound filter entries): read the slot register V0 (`REGION_START` of an alias region, `REGION_ATTRS` of an output remap region, `START_ADDR` of a filter entry) and the register that holds the slot's state (`REGION_ATTRS.valid`, `FILTER_CONFIG.entry_enabled`). Write P and read it back. P is V0 with the field the slot's state leaves unused inverted under a pattern scaled by the slot's position: the region start of an alias region with `valid` 0, the `offset` of an output remap region with `valid` 0, the `START_ADDR` of a disabled filter entry. P is V0 on a live slot. For inbound filter entries 14 and 15, the CPU-LSU master then reads bits 31:0 of the slot register and writes them back, and the SMN master reads the register (`INFO-SLOT-PROT`). Hold `BREADY` low; issue eight 4-byte writes, AXI IDs 0 to 3 in turn, to `SCRATCH[0]` to `SCRATCH[3]` of the warm bank, each with the value read before, and a write of P to the slot register; when the nine W handshakes are seen, wait 32 clocks and read the slot register; when its AR handshake is seen, wait 32 clocks and record the handshakes (`CTRL-SLOT-FILL`), then release and collect every response. On every slot but the inbound filter entries, whose outer demux passes one write at a time, for each read offset k from 0 to 5 in the drawn order (`INFO-SLOT-AWHELD`), issue two writes of P to the slot register, AXI IDs 0 and 1, back to back, and a read of it k clocks after the first. Then write V0 and read it back.
 
 *Checkers*:
 
@@ -1781,7 +1781,7 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 |CHK-REFCNT-CARRY
 |A read after the load reaches 2^48 - 0x100, and a later read is at or above 2^48 and below the load plus 2^20 (`sep_cpu_ctrl.rdl`, `REFERENCE_COUNTER`: RW, counts up; `sep-smc-common.adoc`: write the new value, then poll). A counter that does not carry into bit 48 or that loses the high word fails. Evidence: `CHK-REFCNT-CARRY PASS load=0x0000ffffffffff00 first=.. last=.. expected ...`.
 |CHK-SLOT-PIPE-EXT
-|Every write and read of step 18 answers OKAY; each slot register reads P after the P write; every later read before the restore returns P, one value whatever the order, because every write of those steps stores P; the register reads V0 after the restore (`alias_remap.rdl`, `output_remap.rdl`, `filter_ctrl.rdl`: RW; AXI4 channel independence; `fabric.adoc`, System Interface initiator); and the CPU-LSU read of inbound filter entries 14 and 15 returns bits 31:0 of P, and the register still reads P after the CPU-LSU write-back. A response that does not retire in the bounded wait fails with the slot named. Control: `CTRL-SLOT-FILL`, nine AW, nine W, one AR and one R handshake with no B taken while `BREADY` was held, for each slot; a read that does not complete while `BREADY` is held fails this control, not the checker, because AXI does not require it. This is a stimulus requirement. Evidence: `CHK-SLOT-PIPE-EXT PASS slots=96 live=.. fill=8 ar_offsets=6 fails=0`.
+|Every write and read of step 18 answers OKAY; each slot register reads P after the P write; every later read before the restore returns P, one value whatever the order, because every write of those steps stores P; the register reads V0 after the restore (`alias_remap.rdl`, `output_remap.rdl`, `filter_ctrl.rdl`: RW; AXI4 channel independence; `fabric.adoc`, System Interface initiator); and the CPU-LSU read of inbound filter entries 14 and 15 returns bits 31:0 of P, and the register still reads P after the CPU-LSU write-back. A response that does not retire in the bounded wait fails with the slot named. Control: `CTRL-SLOT-FILL`, nine AW, nine W and one AR handshake with no B taken while `BREADY` was held, for each slot. The read response is not required while `BREADY` is held, because AXI does not require it; it is collected after the release and graded by the checker. This is a stimulus requirement. Evidence: `CHK-SLOT-PIPE-EXT PASS slots=96 live=.. fill=8 ar_offsets=6 fails=0`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0. The control `CTRL-VEC-LIVE` must show the rise and the fall of vector bit 0, and `CTRL-LANE-FILL`, `CTRL-CSR-HELD` and `CTRL-SLOT-FILL` must pass, else the leaf fails. At the end of the run the leaf requires 1 CHK-ARMED line, 13 CHK-STALL-REAL lines, 13 CHK-TO-INERT lines and 1 line each of CHK-CPU-CTRL-MASKED-LANE, CHK-CSR-HELD, CHK-CLEAR-PAIR, CHK-REFCNT-CARRY and CHK-SLOT-PIPE-EXT; another count fails the leaf (`CHK-COUNT FAIL`).
@@ -1864,3 +1864,48 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 *Scope limit*: The reset vector default, the vector write-back, the sticky lock, the order vector then lock then bark enable and the handler at the programmed trampoline stay with `sep_nmi_sanity_test`. The reserved bit 0 stays with `sep_reg_bit_bash_rand_test`, and the write shape of the RW1S lock stays with `sep_cpu_ctrl_reg_shape_test` (Phase 3). The bite after an unanswered bark and its reset request stay with `sep_reset_wdt_sanity_test`; this test grades only that the request is low at the handler entry of barks 1 and 2 (CHK-NMI-BITE-LOW). This test does not claim the order of the NMI against a takeable PIC interrupt, a second NMI, the return path after an NMI taken inside an external handler, the DCCM fast-interrupt NMI source, or the response to an uncorrectable ICCM error at the reset vector. It does not grade `mstatus.MPIE` at the NMI entry, because no cited specification states it (`INFO-NMI-MPIE`). The bite threshold stays above the count, so no bite fires. The vector written without the lock is not driven. An uncorrectable ICCM error at 0xC000_0100 is not driven, because the spec states two different responses for it.
 
 '''''
+
+[[sep-vplan-phase4-mailbox-irq-pic]]
+==== 3. Mailbox, IRQ, PIC, Phase 4
+
+Each entry of this bucket is an extension leg of an open test. It runs in the testlist entry of the open test and adds only the cells named in its *Test Coverage* field. The shared rules of <<sep-vplan-phase3-mailbox-irq-pic>> apply.
+
+[[sep_mailbox_datapath_walk_test_p4_status_lane_leg]]
+===== 3.25 `sep_mailbox_datapath_walk_test`, extension leg: narrow host reads of STATUS
+
+*Phase*: 4
+
+*Area*: Mailbox, IRQ, PIC
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`) plus the external SMN-inbound master, `+skip_fuse_sense`, 1 seed, as the entry of the open test (<<sep_mailbox_datapath_walk_test>>).
+
+*Source Module*: `sep_mailbox_datapath_walk_test` (after CHK-MBX-EMPTY, before the first push)
+
+*BFM / Model*: ocah_axi_vip (CPU-LSU master). No inject.
+
+*Randomization*: none. Every byte offset and every half-word offset of `STATUS` is read in every mailbox on every seed. The leg adds no draw, so no draw of the open legs moves.
+
+*Objective*: A mailbox register is decoded by the 8-byte slot the address falls in (`hw/sys/sep/doc/mailbox.adoc:53-55`), and an AXI narrow read returns the byte lanes its address and size select (AMBA AXI, IHI 0022, A3.4.3, narrow transfers). So a 1-byte host read at `STATUS` + _k_ returns byte _k_ of `STATUS`, and a 2-byte read at `STATUS` + 2_j_ returns bytes 2_j_ and 2_j_ + 1. With no entry queued and both thresholds at reset, `STATUS` holds its RDL reset: `empty` 1, `full` 0, both level-above-threshold flags 0 (`hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:55-73`; `WIRQT` and `RIRQT` reset to 0, `:109`, `:119`).
+
+*Test Coverage*: Host reads of a mailbox register at byte offsets 1 to 7 and half-word offsets 2, 4 and 6 of the register, single-beat (`AxLEN` 0, `AxSIZE` 0 or 1), on all eight outbound ports. The open test reads every register with 8-byte accesses at the register base only.
+
+*Closes*: TBD after the final run
+
+*Test Procedure*:
+
+[arabic]
+. After CHK-MBX-EMPTY, for each mailbox, read `STATUS` of the outbound port with a 1-byte host read at each offset 0 to 7 and a 2-byte host read at each offset 0, 2, 4 and 6 (CHK-MBX-STATUS-LANE).
+
+*Checkers*:
+
+[cols="2,5,3",options="header"]
+|===
+|Checker |Contract |Source
+|CHK-MBX-STATUS-LANE
+|Each read answers OKAY and returns the bytes of the `STATUS` RDL reset that its address and size select: 0x01 at offset 0, 0x00 at offsets 1 to 7, 0x0001 at half-word offset 0 and 0x0000 at half-word offsets 2, 4 and 6. A DUT that decodes a register by the full address, or returns the wrong lane, fails. Evidence: `CHK-MBX-STATUS-LANE PASS: 8 mailboxes x 12 narrow host reads of STATUS (1-byte at +0..+7, 2-byte at even offsets) return the RDL reset 0x1 in their lanes, all OKAY`.
+|`hw/sys/sep/doc/mailbox.adoc:53-55`; `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:55-73`, `:109`, `:119`; IHI 0022, A3.4.3
+|===
+
+*Scope limit*: The leg reads `STATUS` only. `READ_DATA` pops on a read and `ERROR` clears on a read, so neither is read narrow here. The inbound port is not read narrow.
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

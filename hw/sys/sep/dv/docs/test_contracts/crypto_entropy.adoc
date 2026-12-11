@@ -5880,10 +5880,10 @@ qualified as `{imem, idx, wdata}` fails.
 |After the EDN and CSRNG disable and re-enable that follows the refused Generate, an Instantiate (flag0 False, clen 0) through `SW_CMD_REQ` acknowledges (`CMD_ACK` 1), and CSRNG `RECOV_ALERT_STS` bit 15, written 0 before, reads 0 after it: RESEED_CNT_EXCEEDED happens only for Generate commands.
 |`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md:7-8`; `vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/programmers_guide.md:7`; `vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/registers.md:267-271`; `vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/registers.md:269` ("This happens only for Generate commands"); `vendor/lowRISC/opentitan/overlay/regs/csrng/regs/gen/adoc/csrng.adoc:325-328`, `RECOV_ALERT_STS` bit 15
 |`_edn_swcmd_recover`
-|OBS-EDN-REINST-STS
-|The `CMD_STS` of that Instantiate, the `CMD_STS` of the Generate after it (or its bounded timeout), and bit 15 and `cs_hw_inst_exc` after each command. No text states whether a CSRNG disable removes the instances, so no text fixes whether the Instantiate is a sequencing error; the Generate status and the exception bit follow from that. Logged, not graded.
-|`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md:17-19` ("need to be re-configured", which does not say whether the instance state survives)
-|none (not graded)
+|CHK-EDN-REINST-STS
+|The `CMD_STS` of that Instantiate is SUCCESS (0x0), and a Generate (glen 1) sent after it acknowledges with `CMD_STS` SUCCESS. A CSRNG disable and re-enable leaves its instances to be re-configured, the restart path ends in an acknowledged EDN Instantiate, INVALID_CMD_SEQ is only for a command other than Instantiate sent before an Instantiate, and the Generate is the first after the Instantiate, below K. A bounded timeout of either command fails. The line also records bit 15 and `cs_hw_inst_exc` after each command, not graded. Negative control: `+sep_edn_reinst_ctrl` sets the expected status to INVALID_CMD_SEQ.
+|`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md:17-19` ("need to be re-configured"); `doc/programmer/src/sep-programming.adoc:507-519`; `vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/registers.md:265,268`
+|`_edn_swcmd_recover`
 |INFO-EDN-SWCMD-PLAN
 |The plan of the leg: K, both clens and a digest of each data block.
 |none

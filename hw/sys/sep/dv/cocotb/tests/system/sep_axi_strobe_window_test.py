@@ -70,18 +70,31 @@ Entropy-source byte-store leg (``seq_lib/sep_esrc_strobe_seq.py`` states the
 contract), after the AES leg, with the owner window closed:
 
   CTRL-ESRC-STROBE-UNLOCKED : FIPS_LOCK.LOCK reads 0 before the leg.
+  CTRL-ESRC-TRNG-RESTART : SW_RESET_N.trng_sw_rst_n is pulsed after the noise
+                   driver starts, so the boot window sees driven noise only.
+  CTRL-ESRC-JUNK-LANES : every byte store showed ones on every unstrobed s_axi
+                   lane of its W beat.
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
-  CHK-ESRC-FIPS-LOCK-HOLD : a byte store to lane 1 of FIPS_LOCK leaves LOCK 0.
+                   Negative control: ``+sep_esrc_junk_ctrl``.
+  CHK-ESRC-FIPS-LOCK-HOLD : a byte store to lane 1 of FIPS_LOCK, with a one on
+                   the LOCK lane, leaves LOCK 0.
   CTRL-ESRC-INTR-TEST-PRE : INTR_STATUS reads 0 after its clear, per lane.
   CHK-ESRC-INTR-TEST-LANE : a byte store of one lane's INTR_TEST bits sets
                    that lane's INTR_STATUS bits and no other.
   CHK-ESRC-INTR-STATUS-CLEAR : a write of one to those bits clears them.
+  CTRL-ESRC-W1C-SET : INTR_STATUS reads every bit set after a full-word
+                   INTR_TEST write.
+  CHK-ESRC-W1C-LANE : byte stores to INTR_STATUS clear only their own lane's
+                   bits, and a lane-0 store to MAIN_SM_STATUS leaves ALERT and ERR.
   CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
                    within the poll bound.
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
-  CHK-ESRC-RO-NO-POP : a FIFO_RDATA write leaves RPTR in place.
+  CTRL-ESRC-BIW-FILL : BIW_OBS_STATUS.LEVEL is above 0 within the poll bound.
+  CTRL-ESRC-BIW-POP : a BIW_OBS_RDATA read moves BIW_OBS_STATUS.RPTR by one.
+  CHK-ESRC-RO-NO-POP : a FIFO_RDATA write and a BIW_OBS_RDATA write each leave
+                   their RPTR in place.
   CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
   CHK-ESRC-DEBUG-SELECT-WALK : DEBUG_CTRL reads back every SELECT_SIGNAL value
                    0..255 and SELECT_FREQ_DIV 0..7 as written.
@@ -159,6 +172,7 @@ class sep_axi_strobe_window_test(sep_base_test):
         "CHK-ESRC-FIPS-LOCK-HOLD",
         "CHK-ESRC-INTR-TEST-LANE",
         "CHK-ESRC-INTR-STATUS-CLEAR",
+        "CHK-ESRC-W1C-LANE",
         "CHK-ESRC-RO-NO-POP",
         "CHK-ESRC-VALUE-WALK",
         "CHK-ESRC-DEBUG-SELECT-WALK",

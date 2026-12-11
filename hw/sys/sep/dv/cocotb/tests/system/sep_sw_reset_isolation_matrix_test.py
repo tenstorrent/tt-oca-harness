@@ -110,6 +110,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     leaves the 64-bit readback of bits 6:0 unchanged.
                     Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
                     pins, one W beat with WSTRB 0xF0 and the fill on bits 6:0.
+  CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
+                    LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
+                    AxLEN 0) answers OKAY with bits 6:0 equal to the written
+                    fields. Negative control: ``+sep_swrst_word_ctrl`` flips
+                    bit 0 of the expected fields.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -872,6 +877,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         "CHK-ISO-ACK-AFTER-DRAIN",
         "CHK-ISO-WR-SLVERR",
         "CHK-SWRST-HOLD",
+        "CHK-SWRST-WORD",
     )
     min_evidence = len(required_evidence)
 
@@ -1003,8 +1009,9 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         to bits 63:32 with every data bit 1 strobes no byte of bits 6:0, so the
         64-bit read-back shows the same fields. Then a halfword store to bits
         31:16, whose result no document states, is logged (OBS-SWRST-HALF;
-        CTRL-SWRST-HALF: it answers in the bounded wait). The leg ends by writing
-        the RDL reset value back.
+        CTRL-SWRST-HALF: it answers in the bounded wait). The leg writes the RDL
+        reset value back and reads it with a 4-byte LSU-shaped read
+        (CHK-SWRST-WORD).
         """
         held = 1 << IPRST["km"]
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, held)
@@ -1033,6 +1040,16 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
+        rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
+        expect = self.sw ^ (1 if "sep_swrst_word_ctrl" in cocotb.plusargs else 0)
+        fields = int(rd.rdata) & SW_FIELDS
+        self._chk(
+            "CHK-SWRST-WORD",
+            rd.resp_code == RESP_OKAY and fields == expect,
+            f"addr=0x{SW:08x} size=4 cache=0x{lsu_attrs(SW, 2)['cache']:x} "
+            f"resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
+            f"readback_fields=0b{fields:07b} expect_fields=0b{expect:07b}",
+        )
 
     async def _sw_read64(self) -> int:
         seq = await self._acc(SepAxiOp.READ, SW, 8)

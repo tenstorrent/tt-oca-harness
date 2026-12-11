@@ -99,6 +99,30 @@ Mechanism and Token Submission):
   OBS-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
                     the two pipelines: AXI lets a slave accept or stall, so no stall
                     count is graded.
+  CHK-EFUSE-JTAG-RDHOLD  after the backpressure leg, on a seeded stream of its own:
+                    the LSU writes a distinct drawn word to each of five distinct
+                    drawn ``RMA_SIP_TOKEN_I`` words, then five JTAG reads, one per
+                    word in a fixed order, are in flight with RREADY held low for
+                    64 cycles after the first RVALID; every read completes and the
+                    reads return the staged words in issue order
+                    (``hw/ip/efuse/regs/efuse_mmr.rdl``: ``sw = rw``; AXI4-Lite has
+                    no ID, IHI 0022 A6.2). Negative control:
+                    ``+sep_efuse_jtag_rdhold_ctrl`` stages the first word with bit 0
+                    inverted after the golden is taken.
+  CHK-EFUSE-JTAG-WRHOLD  five JTAG writes of further distinct drawn words, one per
+                    token word in the same order, are in flight with BREADY held the
+                    same way; every write completes and an LSU read of each word
+                    returns its write.
+  CTRL-EFUSE-JTAG-HOLD  on the j_axi pins at least five reads and five writes were
+                    outstanding together (the four response slots of the JTAG access
+                    demultiplexer and the controller multiplexer, plus one), a
+                    response waited on READY, and after the release at least four R
+                    and four B handshakes came on consecutive clocks: the APB bridge
+                    answers one access at a time, so the third and fourth come from
+                    the controller multiplexer spill. The target-side READY is not
+                    probed. ``INFO-EFUSE-JTAG-HOLD`` logs the R and B handshake
+                    clocks, and ``CTRL-EFUSE-JTAG-RESTORE`` requires the LSU read of
+                    every touched token word to return its value from before the leg.
 
 The plan draws the result of the go (Match or Mismatch, equal weight) and builds the
 array content that gives it, so the go golden varies over seeds. The other value
@@ -119,6 +143,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxiChanMon
 from env.sep_chk_log import SepChkLog
 from env.sep_decode_resp import sep_map_row
 from env.sep_efuse_bank_watch import SepShimCmdMonitor
@@ -233,6 +258,28 @@ HIGH_ADDR_BITS = (1 << 30) | (1 << 24)
 # low after the first RVALID or BVALID.
 BP_ACCESSES = 8
 BP_HOLD = 16
+# READY-hold leg on the token block. Between the j_axi pins and the token registers,
+# the JTAG access demultiplexer of the eFuse wrapper holds two R and two B responses
+# in its slave-side spill registers after it retires them, so it admits two more
+# accesses; the controller multiplexer holds those two in its master-side spill
+# registers (axi_lite_demux SpillR/SpillB, axi_lite_mux SpillR/SpillB, MaxTrans 2).
+# One access more than those four response slots leaves a request waiting at the
+# demultiplexer.
+HOLD_SLOTS = 4
+HOLD_ACCESSES = HOLD_SLOTS + 1
+# After the release only held responses can reach the pins on consecutive clocks:
+# a response that is not yet held needs a new APB access first. A run of
+# HOLD_SLOTS handshakes shows two responses held below the demultiplexer spill.
+HOLD_RUN = HOLD_SLOTS
+# Cycles RREADY or BREADY stays low after the first RVALID or BVALID: well past the
+# time the four requests that the response slots admit take to reach the token
+# registers and answer.
+HOLD_CYCLES = 64
+# The READY-hold leg draws from its own salted stream.
+HOLD_SALT = 0x4A48_4C44
+# Negative control: the LSU stages the first drawn word with bit 0 inverted after
+# the golden is taken, so CHK-EFUSE-JTAG-RDHOLD fails.
+HOLD_CTRL_PLUSARG = "sep_efuse_jtag_rdhold_ctrl"
 
 
 def _shim_addr(p: SepEfusePlan, op: str) -> int:
@@ -346,8 +393,33 @@ def _attr_draw(seed: int) -> dict:
     }
 
 
+def _hold_depth(beats, req: str, rsp: str) -> int:
+    """Most ``req`` handshakes outstanding without a ``rsp`` handshake on the pins.
+
+    A response retires before a request of the same clock counts, so a request and a
+    response on one edge never raise the depth.
+    """
+    depth = top = 0
+    for clk in sorted({b.clk for b in beats}):
+        on_clk = [b.ch for b in beats if b.clk == clk]
+        depth -= on_clk.count(rsp)
+        depth += on_clk.count(req)
+        top = max(top, depth)
+    return top
+
+
+def _hold_run(beats, rsp: str) -> tuple[int, list[int]]:
+    """Longest run of ``rsp`` handshakes on consecutive clocks, and every handshake clock."""
+    clks = sorted({b.clk for b in beats if b.ch == rsp})
+    run = best = 0
+    for k, clk in enumerate(clks):
+        run = run + 1 if k and clk == clks[k - 1] + 1 else 1
+        best = max(best, run)
+    return best, clks
+
+
 def _field_bits(addr: int) -> int:
-    """Mask of the RDL field bits of an interface-control register."""
+    """Mask of the RDL field bits of a register."""
     _width, fields = register_fields(addr)
     return sum(((1 << f.width) - 1) << f.lsb for f in fields)
 
@@ -365,6 +437,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         "CHK-JTAG-SHIM-DENY",
         "CHK-JTAG-ATTR",
         "CHK-JTAG-BP",
+        "CHK-EFUSE-JTAG-RDHOLD",
+        "CHK-EFUSE-JTAG-WRHOLD",
     )
 
     # -- helpers -------------------------------------------------------------
@@ -664,6 +738,144 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             ar_stall=rd.ar_stall_cycles,
             aw_stall=wr.aw_stall_cycles,
             w_stall=wr.w_stall_cycles,
+        )
+
+    async def _hold_leg(self) -> None:
+        """JTAG reads, then writes, of ``HOLD_ACCESSES`` distinct SIP token words in
+        flight under RREADY or BREADY held low for ``HOLD_CYCLES`` cycles.
+
+        CHK-EFUSE-JTAG-RDHOLD: the LSU stages a distinct drawn word in each token word,
+        and the reads, issued over the words in one fixed order, return the staged
+        words in that order (``hw/ip/efuse/regs/efuse_mmr.rdl``: ``RMA_SIP_TOKEN_I``
+        is ``sw = rw``, one 32-bit field; AXI4-Lite has no transaction ID, so the
+        responses return in issue order, IHI 0022 AXI4-Lite and A6.2).
+        CHK-EFUSE-JTAG-WRHOLD: writes of further distinct drawn words to the same
+        words, in the same order, all complete, and an LSU read of each word returns
+        its write. CTRL-EFUSE-JTAG-HOLD: on the j_axi pins at least ``HOLD_ACCESSES``
+        reads and writes were outstanding together, a response waited on READY, and
+        after the release at least ``HOLD_RUN`` R and B handshakes came on
+        consecutive clocks; the target-side READY is not probed. The response codes
+        are logged as ``OBS-JTAG-ALLOW-RESP``: no TT text states the code of an
+        access JTAG may make. CTRL-EFUSE-JTAG-RESTORE: every touched word reads back
+        its value from before the leg.
+        """
+        rng = SepSeededRng(self.random_seed() ^ HOLD_SALT)
+        index: list[int] = []
+        while len(index) < HOLD_ACCESSES:
+            k = rng.randrange(0, 8)
+            if k not in index:
+                index.append(k)
+        addrs = [TOKEN_ARRAY_ADDR[CH_SIP][k] for k in index]
+        masks = [_field_bits(a) for a in addrs]
+        before = [await self.fd.rd(a) & m for a, m in zip(addrs, masks)]
+        drawn: list[int] = []
+        while len(drawn) < 2 * HOLD_ACCESSES:
+            m = masks[len(drawn) % HOLD_ACCESSES]
+            v = rng.getrandbits(32) & m
+            if v not in before and v not in drawn:
+                drawn.append(v)
+        golden, wdata = drawn[:HOLD_ACCESSES], drawn[HOLD_ACCESSES:]
+        staged = list(golden)
+        if HOLD_CTRL_PLUSARG in cocotb.plusargs:
+            staged[0] ^= 1
+            self.logger.info(
+                "INFO-NEG-CTRL plusarg=+%s addr=0x%08x staged=0x%08x golden=0x%08x",
+                HOLD_CTRL_PLUSARG,
+                addrs[0],
+                staged[0],
+                golden[0],
+            )
+        for a, v in zip(addrs, staged):
+            await self.fd.wr(a, v)
+        mon = SepAxiChanMon("j_axi").start()
+        try:
+            mark = mon.mark()
+            rd = await self._jpipe(
+                [OcahAxiPipelineOp.read(a, prot=PROT_DEFAULT) for a in addrs],
+                r_hold=HOLD_CYCLES,
+            )
+            r_wait = mon.waiting_clocks("r")
+            wr = await self._jpipe(
+                [OcahAxiPipelineOp.write(a, v, prot=PROT_DEFAULT) for a, v in zip(addrs, wdata)],
+                b_hold=HOLD_CYCLES,
+            )
+            b_wait = mon.waiting_clocks("b")
+            await RisingEdge(cocotb.top.clk_i)
+            beats = mon.since(mark)
+        finally:
+            await mon.stop()
+        rd_beats = [b for b in beats if b.ch in ("ar", "r")]
+        wr_beats = [b for b in beats if b.ch in ("aw", "b")]
+        rd_depth = _hold_depth(rd_beats, "ar", "r")
+        wr_depth = _hold_depth(wr_beats, "aw", "b")
+        r_run, r_clks = _hold_run(rd_beats, "r")
+        b_run, b_clks = _hold_run(wr_beats, "b")
+        for a, r in zip(addrs, rd.results):
+            self._allow_resp({"op": "rd", "cls": "token_word", "addr": a}, r.resp)
+        for a, r in zip(addrs, wr.results):
+            self._allow_resp({"op": "wr", "cls": "token_word", "addr": a}, r.resp)
+        lsu = [await self.fd.rd(a) & m for a, m in zip(addrs, masks)]
+        self.chk.info(
+            "EFUSE-JTAG-HOLD",
+            chk="CTRL-EFUSE-JTAG-HOLD",
+            state=self.state,
+            r_clks=r_clks,
+            b_clks=b_clks,
+        )
+        self.chk.ctrl(
+            "EFUSE-JTAG-HOLD",
+            rd_depth >= HOLD_ACCESSES
+            and wr_depth >= HOLD_ACCESSES
+            and r_wait > 0
+            and b_wait > 0
+            and r_run >= HOLD_RUN
+            and b_run >= HOLD_RUN,
+            state=self.state,
+            index=index,
+            rd_depth=rd_depth,
+            wr_depth=wr_depth,
+            r_wait=r_wait,
+            b_wait=b_wait,
+            r_run=r_run,
+            b_run=b_run,
+            min_depth=HOLD_ACCESSES,
+            min_run=HOLD_RUN,
+            hold=HOLD_CYCLES,
+            target_ready="not_probed",
+        )
+        got = [r.data & m for r, m in zip(rd.results, masks)]
+        self.chk.ok(
+            "EFUSE-JTAG-RDHOLD",
+            len(got) == HOLD_ACCESSES
+            and not any(r.timed_out for r in rd.results)
+            and got == golden,
+            state=self.state,
+            index=index,
+            data=[f"0x{v:08x}" for v in got],
+            want=[f"0x{v:08x}" for v in golden],
+            r_hold=HOLD_CYCLES,
+        )
+        self.chk.ok(
+            "EFUSE-JTAG-WRHOLD",
+            len(wr.results) == HOLD_ACCESSES
+            and not any(r.timed_out for r in wr.results)
+            and lsu == wdata,
+            state=self.state,
+            index=index,
+            lsu_read=[f"0x{v:08x}" for v in lsu],
+            want=[f"0x{v:08x}" for v in wdata],
+            b_hold=HOLD_CYCLES,
+        )
+        for a, b in zip(addrs, before):
+            await self.fd.wr(a, b)
+        back = [await self.fd.rd(a) & m for a, m in zip(addrs, masks)]
+        self.chk.ctrl(
+            "EFUSE-JTAG-RESTORE",
+            back == before,
+            state=self.state,
+            index=index,
+            restored=[f"0x{v:08x}" for v in back],
+            want=[f"0x{v:08x}" for v in before],
         )
 
     # -- token block ---------------------------------------------------------
@@ -1149,6 +1361,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             self.last_result[ch] = CODE_MISMATCH
         await self._attr_leg()
         await self._bp_leg()
+        await self._hold_leg()
         p_word_idx = field_word(p_bit["field"]) + p_bit["word"]
         c_word_idx = field_word(c_bit["field"]) + c_bit["word"]
         await self._concurrent_read(
