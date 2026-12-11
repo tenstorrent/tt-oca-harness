@@ -72,6 +72,20 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     the filter entry register it addressed keeps its value.
                     The write IDs are two seed draws and their complements, so
                     every BID bit takes both values.
+  CTRL-INB-TGT-HOLD for each local-crossbar target (SRAM, Secure DMA
+                    registers, SPI controller, crypto region) and each of a
+                    write set with BREADY held and a read set with RREADY held:
+                    the m_axi pins show B (R) VALID without READY and AW (AR)
+                    VALID without READY.
+  CHK-INB-TGT-WRITE per target, four registers (SRAM words) on four IDs, each
+                    register on its own ID (three on the crypto region), and
+                    at least 20 single-beat writes in all, the same count on
+                    each ID: every write answers OKAY, and each
+                    register then reads back, under its RDL software mask, the
+                    last value written to it.
+  CHK-INB-TGT-READ  per target, the same registers read on the same IDs, as
+                    many reads: every read answers OKAY with the register's last
+                    written value under its RDL software mask.
 
 """
 
@@ -142,6 +156,14 @@ BLOCKED_WRITES = 48
 LSU_ACCESSES = 4
 INB_CONTENDERS_W = 24
 INB_CONTENDERS_R = 10
+# Register blocks of the per-target holds, by local-crossbar target: the Secure
+# DMA registers, the SPI controller (sep_io) and the crypto region. The SRAM
+# target uses SRAM words.
+TGT_BLOCKS: dict[str, tuple[str, ...]] = {
+    "dma_csr": ("SECURE_DMA",),
+    "sep_io": ("SPI_CONTROLLER",),
+    "sep_crypto": ("OTBN", "HMAC", "KMAC"),
+}
 # Bounds, in system clocks.
 FILL_CAP = 4000
 QUEUE_HOLD = 32
@@ -151,6 +173,17 @@ SETTLE = 8
 
 # Salt of this leg's seed stream, apart from the sweep walk's stream.
 _INB_BP_SALT = 0x494E_4250
+
+# Per-target holds past the local crossbar: one register (an SRAM word) per ID,
+# TGT_IDS IDs, TGT_ACCESSES accesses in all. The inbound ID remapper keeps four
+# IDs with four transactions each in flight, so the set outnumbers it and the
+# responses back up from the m_axi pins to the target port.
+TGT_IDS = 4
+TGT_ACCESSES = 20
+TGT_SRAM_WORDS = 0x100
+TGT_QUEUE_HOLD = 256
+_TGT_HOLD_SALT = 0x5447_484C
+SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 
 
 def _in_window(addr: int) -> bool:
@@ -303,6 +336,67 @@ def _rdata(ev) -> int:
     return int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF
 
 
+@dataclass(frozen=True)
+class HoldCell:
+    """One 4-byte location of a target hold: its address, RDL write mask and reset."""
+
+    addr: int
+    mask: int
+    reset: int
+
+
+class TargetHoldCfg:
+    """Seed draws of the per-target holds: cells, IDs and the access order per target."""
+
+    def __init__(self, rng: SepSeededRng) -> None:
+        cands, _ = sweep_candidates("m_axi")
+        regs: dict[str, list[HoldCell]] = {}
+        for t, blocks in TGT_BLOCKS.items():
+            pool = [
+                HoldCell(i.addr, write_mask(i), i.reset)
+                for i in cands
+                if i.block in blocks and "SHADOWED" not in i.name and write_mask(i)
+            ]
+            assert pool, f"target hold: {t} has no write-safe register"
+            regs[t] = rng.sample(pool, min(TGT_IDS, len(pool)))
+        words = rng.sample(range(TGT_SRAM_WORDS), TGT_IDS)
+        regs["sram"] = [HoldCell(SRAM_BASE + 8 * w, 0xFFFF_FFFF, 0) for w in words]
+        for t, cells in regs.items():
+            for c in cells:
+                assert _in_window(c.addr), f"{t} 0x{c.addr:08x} is outside every allow window"
+        self.cells = regs
+        self.ids: dict[str, list[int]] = {}
+        self.writes: dict[str, list[Access]] = {}
+        self.reads: dict[str, list[Access]] = {}
+        self.final: dict[int, int] = {}
+        for t, cells in regs.items():
+            ids = rng.sample(list(range(64)), len(cells))
+            per_id = -(-TGT_ACCESSES // len(cells))
+            wq, rq = [], []
+            for c, axi_id in zip(cells, ids):
+                cur, q = c.reset, []
+                for _ in range(per_id):
+                    cur = touch_write_value(cur, c.mask, rng)
+                    q.append(Access(c.addr, axi_id, cur))
+                self.final[c.addr] = cur
+                wq.append(q)
+                rq.append([Access(c.addr, axi_id, cur)] * per_id)
+            self.ids[t] = ids
+            self.writes[t] = InboundBpCfg._merge(rng, wq)
+            self.reads[t] = InboundBpCfg._merge(rng, rq)
+
+    def mask(self, t: str, addr: int) -> int:
+        return next(c.mask for c in self.cells[t] if c.addr == addr)
+
+    def summary(self) -> str:
+        return " ".join(
+            f"{t}:ids={self.ids[t]}/cells="
+            + ",".join(f"0x{c.addr:08x}" for c in cells)
+            + f"/writes={len(self.writes[t])}/reads={len(self.reads[t])}"
+            for t, cells in self.cells.items()
+        )
+
+
 class InboundBackpressureLeg:
     """R/B holds, a W hold and a refused-access fill from the SMN inbound master."""
 
@@ -342,6 +436,7 @@ class InboundBackpressureLeg:
             await self._read_hold(cfg)
             await self._lsu_contention(cfg)
             await self._blocked(cfg)
+            await self._target_holds(TargetHoldCfg(SepSeededRng(seed ^ _TGT_HOLD_SALT)))
         finally:
             self.hold.release_all()
             self.m.channels["w_delay"].pause = False
@@ -634,6 +729,100 @@ class InboundBackpressureLeg:
         )
 
     # ---- refused accesses: error-subordinate fill and ID echo ---------------
+    # ---- per-target holds past the local crossbar ---------------------------
+    async def _target_set(self, t: str, ch: str, accesses: list[Access], issue) -> list:
+        """One held set to target ``t``; CTRL-INB-TGT-HOLD needs a request stall and a wait."""
+        stalls = self.pin.aw_stalls if ch == "b" else self.pin.ar_stalls
+        st0, w0 = len(stalls), self.chan.waiting_clocks(ch)
+        evs = await self.t.run_held_response_set(
+            self.chan,
+            self.hold,
+            ch,
+            lambda: [issue(a) for a in accesses],
+            fill_cap=FILL_CAP,
+            queue_clocks=TGT_QUEUE_HOLD,
+            drain_cap=DRAIN_CAP,
+            guard="GUARD-INB-BP-LIVE",
+        )
+        req = "aw" if ch == "b" else "ar"
+        stall, wait = len(stalls) - st0, self.chan.waiting_clocks(ch) - w0
+        line = (
+            f"target={t} {ch}valid-without-ready clocks={wait} "
+            f"{req}valid-without-ready clocks={stall} accesses={len(accesses)}"
+        )
+        if stall <= 0 or wait <= 0:
+            self._ctrl_missing("INB-TGT-HOLD", line)
+        self.log.info("CTRL-INB-TGT-HOLD seen: %s", line)
+        await ClockCycles(self.clk, SETTLE)
+        self._no_xz()
+        return evs
+
+    async def _target_holds(self, cfg: TargetHoldCfg) -> None:
+        """CHK-INB-TGT-WRITE / CHK-INB-TGT-READ: a held set to each local-crossbar target."""
+        self.log.info("INB-TGT config: %s", cfg.summary())
+        wch = self.m.channels["w_delay"]
+        w_depth = wch.queue_occupancy_limit
+        for t in cfg.cells:
+            # An unbounded W queue keeps the master issuing AWs while W stalls.
+            wch.queue_occupancy_limit = -1
+            try:
+                evs = await self._target_set(
+                    t,
+                    "b",
+                    cfg.writes[t],
+                    lambda a: self.m.init_write(a.addr, a.value, awid=a.axi_id, size=SIZE_4B),
+                )
+            finally:
+                wch.queue_occupancy_limit = w_depth
+            bad = [
+                f"id={a.axi_id} 0x{a.addr:08x} bresp={worst_resp(ev.data.resp)}"
+                for a, ev in zip(cfg.writes[t], evs)
+                if worst_resp(ev.data.resp) != RESP_OKAY
+            ]
+            for c in cfg.cells[t]:
+                resp, got = await self._rd(self.m, c.addr, lsu=False)
+                want = cfg.final[c.addr]
+                if resp != RESP_OKAY or (got & c.mask) != (want & c.mask):
+                    bad.append(
+                        f"0x{c.addr:08x} resp={resp} read 0x{got:08x} want 0x{want:08x} "
+                        f"mask 0x{c.mask:08x}"
+                    )
+            if bad:
+                self._fail("CHK-INB-TGT-WRITE", f"target={t} " + "; ".join(bad[:6]))
+            self.log.info(
+                "CHK-INB-TGT-WRITE PASS: target=%s %d writes on %d IDs answered OKAY, "
+                "%d cells hold their last value",
+                t,
+                len(evs),
+                len(cfg.ids[t]),
+                len(cfg.cells[t]),
+            )
+
+            evs = await self._target_set(
+                t,
+                "r",
+                cfg.reads[t],
+                lambda a: self.m.init_read(a.addr, 4, arid=a.axi_id, size=SIZE_4B),
+            )
+            bad = []
+            for a, ev in zip(cfg.reads[t], evs):
+                resp, got = worst_resp(ev.data.resp), _rdata(ev)
+                mask, want = cfg.mask(t, a.addr), cfg.final[a.addr]
+                if resp != RESP_OKAY or (got & mask) != (want & mask):
+                    bad.append(
+                        f"id={a.axi_id} 0x{a.addr:08x} rresp={resp} read 0x{got:08x} "
+                        f"want 0x{want:08x} mask 0x{mask:08x}"
+                    )
+            if bad:
+                self._fail("CHK-INB-TGT-READ", f"target={t} " + "; ".join(bad[:6]))
+            self.log.info(
+                "CHK-INB-TGT-READ PASS: target=%s %d reads on %d IDs answered OKAY with "
+                "each cell's last written value",
+                t,
+                len(evs),
+                len(cfg.ids[t]),
+            )
+
     async def _blocked(self, cfg: InboundBpCfg) -> None:
         resp0, before = await self._rd(self.s, cfg.blk_addr, lsu=True)
         m0 = self.pin.mark()
@@ -715,6 +904,8 @@ class sep_axi_order_sweep_m_axi_test(_s_axi.sep_axi_order_sweep_test):
         "CHK-INB-BP-READ",
         "CHK-INB-BP-LSU",
         "CHK-INB-BP-BLOCKED",
+        "CHK-INB-TGT-WRITE",
+        "CHK-INB-TGT-READ",
     )
     CELL_FLOOR = M_AXI_CELL_FLOOR
 

@@ -126,6 +126,16 @@ reads are not stated (memory_map.adoc:97-101) and are logged only
 stated, and is logged only (OBS-POOL-EXCL-RESP). CHK-POOL-LEVEL-STEP grades the level
 across the leg.
 
+s_axi ID leg, after the write-data walk with EDN off and the level fixed, on the
+full 3-bit ID of the s_axi master (the attribute leg's m_axi IDs reach the local
+crossbar reduced to 3 bits, fabric.adoc:150-151). A STATUS read and
+a write go out on s_axi with seeded AxIDs whose top bit is 1, then a STATUS read
+and a write with seeded nonzero AxIDs whose top bit is 0. CTRL-POOL-ID-TOP: each
+AxID, with its top bit, is presented at the s_axi handshake. CHK-POOL-ID-ECHO
+part=s_axi: each response ID equals its AxID (IHI 0022E A5.2; fabric.adoc:21-23).
+The reads answer OKAY with the fixed fifo_level and the writes SLVERR
+(entropy_pool.adoc:34, 38-39).
+
 Backpressure leg, on m_axi through the same filter entries: writes, then STATUS
 reads, each on the next ID of a rotation over BP_IDS seeded nonzero IDs, with BREADY
 (RREADY) held, one every QUEUE_STEP clocks until a B (R) waits at the pool port with
@@ -222,6 +232,8 @@ WRITE_DATA_DRAWS = 4
 WRITE_DATA_SALT = 0x9D07_A1E5
 WORD_ONES = (1 << 64) - 1
 STRB_ALL = 0xFF
+# s_axi ID leg: its own salted stream so the other draws keep their values.
+LSU_ID_SALT = 0x1D70_9B2C
 # A 64-bit VeeR LSU access: AxPROT, AxUSER and the attributes the LSU bus buffer
 # drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-92,
 # :120-123).
@@ -284,6 +296,20 @@ def _attr_draw(
         caches = AXI4_CACHE_MODIFIABLE if modifiable else AXI4_CACHE_LEGAL
     draw["cache"] = rng.choice(caches)
     return draw
+
+
+async def _capture_id_at(channel: str, addr: int) -> int:
+    """AxID of the next ``channel`` handshake at ``addr`` on the s_axi port.
+
+    Handshakes at other addresses (the background ESRC FIFO drain) are skipped.
+    """
+    top = cocotb.top
+    sig = {f: getattr(top, f"s_axi_{channel}{f}") for f in ("valid", "ready", "addr", "id")}
+    while True:
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if sig["valid"].value == 1 and sig["ready"].value == 1 and int(sig["addr"].value) == addr:
+            return int(sig["id"].value)
 
 
 async def _capture_beat(channel: str, fields: tuple[str, ...]) -> dict[str, int]:
@@ -499,7 +525,13 @@ class _LevelStepPool(SepEntropyPool):
         return seq
 
     async def _lsu_access(
-        self, addr: int, *, write: bool = False, wdata: int = 0, expect_error: bool = False
+        self,
+        addr: int,
+        *,
+        write: bool = False,
+        wdata: int = 0,
+        expect_error: bool = False,
+        axi_id: int = 0,
     ) -> SepAxiAccessSeq:
         if addr % 8:
             raise ValueError(f"a 64-bit LSU access is 8-byte aligned, not 0x{addr:08x}")
@@ -511,6 +543,7 @@ class _LevelStepPool(SepEntropyPool):
             length=8,
             size=3,
             expect_error=expect_error,
+            axi_id=axi_id,
             user=SEP_SOURCE_ID,
             prot=LSU_PROT,
             attrs=lsu_attrs(addr, 3, write=write),
@@ -842,6 +875,60 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             len(words),
             WRITE_DATA_DRAWS,
             level,
+        )
+
+    async def _lsu_id_leg(self, pool: _LevelStepPool, level: int) -> None:
+        """CTRL-POOL-ID-TOP and CHK-POOL-ID-ECHO part=s_axi at a fixed ``level``.
+
+        A STATUS read and a write go out on s_axi with a seeded AxID whose top
+        bit is 1, then a STATUS read and a write with a seeded nonzero AxID whose
+        top bit is 0. Each response ID must equal its AxID (IHI 0022E A5.2;
+        fabric.adoc:21-23).
+        """
+        rng = SepSeededRng(self.random_seed() ^ LSU_ID_SALT)
+        width = len(cocotb.top.s_axi_arid)
+        msb = 1 << (width - 1)
+        plan = []
+        for half in ("top1", "top0"):
+            for write in (False, True):
+                axid = rng.randrange(msb, 1 << width) if half == "top1" else rng.randrange(1, msb)
+                plan.append((half, write, axid))
+        seen: list[tuple[str, str, int, int]] = []
+        for half, write, axid in plan:
+            ch = "aw" if write else "ar"
+            a_task = cocotb.start_soon(_capture_id_at(ch, POOL_STATUS))
+            seq = await pool.access(
+                POOL_STATUS, lsu=True, write=write, expect_error=write, axi_id=axid
+            )
+            pin = take_handshake(a_task)
+            if seq.timed_out or seq.resp_id != axid:
+                raise AssertionError(
+                    f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} "
+                    f"response ID={seq.resp_id} timed_out={seq.timed_out}, expected {axid}"
+                )
+            want_resp = RESP_SLVERR if write else RESP_OKAY
+            assert seq.resp_code == want_resp, (
+                f"pool {ch} {half} resp={seq.resp_code}, expected {want_resp}"
+            )
+            if not write:
+                got = pool_level(seq.rdata)
+                assert got == level, f"pool status fifo_level={got}, expected {level}"
+            seen.append((ch, half, axid, -1 if pin is None else pin))
+        log = " ".join(f"{ch}:{half}:id={axid}:pin={pin}" for ch, half, axid, pin in seen)
+        for ch, half, axid, pin in seen:
+            if pin != axid or bool(pin & msb) != (half == "top1"):
+                raise AssertionError(
+                    f"CTRL-MISSING POOL-ID-TOP: {ch} {half} AxID={axid} showed {pin} at the "
+                    f"s_axi handshake, expected AxID[{width - 1}]={int(half == 'top1')} ({log})"
+                )
+        self.logger.info(
+            "CTRL-POOL-ID-TOP seen: s_axi AxID[%d] 1 then 0 on AR and AW (%s)", width - 1, log
+        )
+        self.logger.info(
+            "CHK-POOL-ID-ECHO PASS: part=s_axi %d accesses, each response ID equal to its "
+            "AxID (%s)",
+            len(seen),
+            log,
         )
 
     async def _queued_writes(self, pool: _LevelStepPool, drv, level: int) -> None:
@@ -1570,6 +1657,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             level_room,
         )
         await self._write_data_walk(pool, cfg, level_room)
+        await self._lsu_id_leg(pool, level_room)
 
         # AW and W carry no ordering requirement between them (AMBA IHI 0022E
         # A3.3); one write transaction answers one BRESP. The backend presents

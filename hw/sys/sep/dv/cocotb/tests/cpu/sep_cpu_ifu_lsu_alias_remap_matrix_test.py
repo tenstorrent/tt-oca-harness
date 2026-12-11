@@ -60,8 +60,8 @@ firmware prints one record per leg (fw cpu_alias_remap_test.c header):
   and AMBA AXI leaves the byte lanes below the start address undefined. No
   text states the response to that read, so the firmware makes the b1 call
   under its trap handler; the line also logs the traps the call took, the last
-  mcause (UBASE-IFU-B1 record) and the RRESP of the first PR-IFU R beat on the
-  ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of the leg with its
+  mcause, the base register read back before and after the call (UBASE-IFU-B1
+  record) and the RRESP of the first PR-IFU R beat on the ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of the leg with its
   address, ID, the RRESP of its first R beat and its time.
 * CHK-DMA-UBASE: with base b0 + 4 the secure DMA copies 16 bytes from an alias
   to an SRAM buffer and from SRAM to an alias. Each copy ends DONE without
@@ -166,7 +166,7 @@ def _record_re(tag: str, keys: tuple[str, ...], prefix: str = "") -> re.Pattern:
 
 _UB_IFU_KEYS = ("bp", "brb", "b0", "x0", "s0", "r0", "b1", "x1", "s1", "r1")
 _UB_IFU_RE = _record_re("UBASE-IFU", _UB_IFU_KEYS)
-_UB_IFU_B1_KEYS = ("n1", "c1")
+_UB_IFU_B1_KEYS = ("n1", "c1", "b1pre", "b1post")
 _UB_IFU_B1_RE = _record_re("UBASE-IFU-B1", _UB_IFU_B1_KEYS)
 _UB_DMA_KEYS = ("base", "x", "phys", "st", "stc") + tuple(
     k for i in range(_WORDS) for k in (f"w{i}", f"e{i}")
@@ -357,9 +357,12 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             rs = [b for b in self._ifu.since(0, "r") if b.seq > ar1.seq and b.id == ar1.id]
             rresp = rs[0].resp if rs else None
         self.logger.info(
-            "OBS-UBASE-IFU-RET LOG base=%#010x r1=%#010x traps=%d mcause=%#x rresp=%s "
-            "(lanes below the start address undefined; no text states the response)",
+            "OBS-UBASE-IFU-RET LOG base=%#010x b1pre=%#010x b1post=%#010x r1=%#010x traps=%d "
+            "mcause=%#x rresp=%s (lanes below the start address undefined; no text states the "
+            "response)",
             r["b1"],
+            b1["b1pre"],
+            b1["b1post"],
             r["r1"],
             b1["n1"],
             b1["c1"],

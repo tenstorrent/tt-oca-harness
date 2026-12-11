@@ -109,6 +109,20 @@ Checks:
   PR-EXT request and one port reply beat before the initiator response) and,
   for the SI, CHK-EXT-REACH. The initiator's BRESP or RRESP equals the drawn
   code, and an OKAY read returns the drawn port word on the issued byte lanes.
+* CHK-EXT-PORT-STALL: twenty SI single-beat writes, five on each of IDs 0 to
+  3, issued at once, with BREADY held at the SI master, then twenty such reads
+  with RREADY held, each at its own word of the window above the shim. Every response
+  arrives within the bound and carries its own ID and the drawn port code, and
+  every read returns the drawn port word (AMBA AXI IHI 0022, transaction ID
+  and response signaling). PR-EXT shows one request at each issued address,
+  twenty W beats for the writes and twenty port replies. Control
+  (CTRL-EXT-PORT-STALL): the crossbar's ``sep_external`` target port
+  (``xbar_sepext_*``) shows at least one cycle with AWVALID high and AWREADY
+  low and one with WVALID high and WREADY low in the write half, and one with
+  ARVALID high and ARREADY low in the read half, so the extension port cut was
+  full. The cycles
+  the crossbar held the port's B or R beat are logged only
+  (``OBS-EXT-PORT-RESP-STALL``).
 
 Order: the leaf runs every leg twice with the same draws. Pass 1 runs with
 the FCOV window closed, and every check grades it. Pass 2 runs the same legs
@@ -127,6 +141,10 @@ the seeded read and write termination bursts. A salted stream of its own
 draws the high word of the shim write beats. The AxLEN 255 bursts run on
 every seed. The initiators, directions, address classes and both shim legs
 are fixed loops.
+
+Port-stall leg: it runs once, after the response-code leg, through inbound
+entry 0, on a salted stream of its own that draws the twenty word addresses, the
+write data, the port code (OKAY or SLVERR) and the port word of each half.
 
 Response-code leg: it runs once, after pass 2, with the owner window closed,
 through inbound entry 0 enabled again, and disabled after the leg, also on a
@@ -155,6 +173,7 @@ from env.sep_fcov_gate import close_graded_window, fcov_present, open_graded_win
 from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_resp_handshake, take_handshake
@@ -203,6 +222,15 @@ SHIM_TERM_SETTLE_CYCLES = 32
 # The response-code leg: every code on B and R, drawn on a salted stream of its own.
 RESP_LEG_CODES = (RESP_OKAY, RESP_SLVERR, RESP_DECERR)
 RESP_LEG_SALT = 0x4558_5243
+# The port-stall leg: SI requests on STALL_IDS IDs, more than the inbound ID
+# remapper keeps in flight (four IDs of four transactions), B or R held at the
+# SI master, so the extension port cut fills (sep.sv u_sep_external_cut).
+STALL_N = 20
+STALL_IDS = 4
+STALL_HOLD = 64
+STALL_SALT = 0x5354_4C4C
+# Bound of one port-stall access, in clocks on top of the held responses.
+STALL_BOUND_CYCLES = 2000
 
 # Pinned PROD image: DBG_1 bit 0 clear in both disable vectors, SEC_DIS 0.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0E
@@ -230,6 +258,40 @@ async def _watch_si_issue(op: SepAxiOp, rec: dict) -> None:
             rec["ax"].append(tuple(int(sig[n].value) for n in ("addr", "len", "size")))
         if op is SepAxiOp.WRITE and top.m_axi_wvalid.value == 1 and top.m_axi_wready.value == 1:
             rec["w_last"].append(int(top.m_axi_wlast.value))
+
+
+class _SepExtStall:
+    """Cycles with VALID high and READY low on each channel of the local crossbar's
+    ``sep_external`` target port (``xbar_sepext_*``), until stopped.
+
+    A cycle on which a valid or ready resolves to X or Z counts in ``unknown``.
+    """
+
+    _CH = ("aw", "w", "ar", "r", "b")
+
+    def __init__(self) -> None:
+        top = cocotb.top
+        self._s = {
+            ch: (getattr(top, f"xbar_sepext_{ch}valid_o"), getattr(top, f"xbar_sepext_{ch}ready_o"))
+            for ch in self._CH
+        }
+        self.stall = dict.fromkeys(self._CH, 0)
+        self.unknown = 0
+        self._task = cocotb.start_soon(self._run())
+
+    async def _run(self) -> None:
+        clk = cocotb.top.clk_i
+        while True:
+            await RisingEdge(clk)
+            await ReadOnly()
+            for ch, (v, r) in self._s.items():
+                if not (v.value.is_resolvable and r.value.is_resolvable):
+                    self.unknown += 1
+                elif int(v.value) == 1 and int(r.value) == 0:
+                    self.stall[ch] += 1
+
+    def stop(self) -> None:
+        self._task.cancel()
 
 
 def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
@@ -282,6 +344,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         "CHK-EXT-SHIM-BURST",
         "CHK-EXT-SHIM-TERM",
         "CHK-EXT-RESP-CODE",
+        "CHK-EXT-PORT-STALL",
     )
 
     async def _access(
@@ -1367,6 +1430,122 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             ",".join(RESP_NAME[x] for x in RESP_LEG_CODES),
         )
 
+    async def _stall_issue(self, op: SepAxiOp, addrs: list[int], data: list[int]) -> list:
+        """Issue one SI single beat per address on ID k % STALL_IDS at once, with B or R held."""
+        seq = self.env.ext_axi_agent.driver.axi
+        held = "b_ready_delay" if op is SepAxiOp.WRITE else "r_ready_delay"
+        timeout_ns = int((STALL_BOUND_CYCLES + STALL_N * STALL_HOLD) * self.cfg.sys_clk_period_ns)
+        kw = dict(
+            size=3, prot=SI_PROT, check_response=False, timeout_ns=timeout_ns, allow_timeout=True
+        )
+        seq.driver.set_timing(AxiTimingProfile(**{held: STALL_HOLD}))
+        try:
+            if op is SepAxiOp.WRITE:
+                calls = [
+                    seq.write_bytes_result(
+                        a, d.to_bytes(BUS_BYTES, "little"), id=i % STALL_IDS, **kw
+                    )
+                    for i, (a, d) in enumerate(zip(addrs, data))
+                ]
+            else:
+                calls = [
+                    seq.read_bytes_result(a, BUS_BYTES, id=i % STALL_IDS, **kw)
+                    for i, a in enumerate(addrs)
+                ]
+            tasks = [cocotb.start_soon(c) for c in calls]
+            return [await t for t in tasks]
+        finally:
+            seq.driver.set_timing(AxiTimingProfile())
+
+    async def _port_stall_leg(self) -> None:
+        """Step 13: SI writes, then reads, in flight at once to the port with B or R held."""
+        rng = SepSeededRng(self.random_seed() ^ STALL_SALT)
+        words = list(range(MID_LO // BUS_BYTES, LAST_WORD // BUS_BYTES + 1))
+        for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+            d = "W" if op is SepAxiOp.WRITE else "R"
+            addrs = []
+            while len(addrs) < STALL_N:
+                a = rng.choice(words) * BUS_BYTES
+                if a not in addrs:
+                    addrs.append(a)
+            data = [rng.getrandbits(64) for _ in addrs] if op is SepAxiOp.WRITE else [0] * STALL_N
+            code = rng.choice(PORT_CODES)
+            word = rng.getrandbits(64)
+            _program(op, (code,), (word,))
+            m = self._mark()
+            watch = _SepExtStall()
+            try:
+                res = await self._stall_issue(op, addrs, data)
+                await ClockCycles(cocotb.top.clk_i, SHIM_TERM_SETTLE_CYCLES)
+            finally:
+                watch.stop()
+            ch = "aw" if op is SepAxiOp.WRITE else "ar"
+            ext = self._since(m, "PR-EXT", ch)
+            ext_w = self._since(m, "PR-EXT", "w")
+            reply = self._since(m, "PR-EXT-RSP", "b" if op is SepAxiOp.WRITE else "r")
+            stalled = ("aw", "w") if op is SepAxiOp.WRITE else ("ar",)
+            rsp_ch = "b" if op is SepAxiOp.WRITE else "r"
+            line = (
+                f"dir={d} n={STALL_N} hold={STALL_HOLD} "
+                + " ".join(f"{c}_stall={watch.stall[c]}" for c in stalled)
+                + f" unknown={watch.unknown}"
+            )
+            assert watch.unknown == 0, (
+                f"CHK-EXT-PORT-STALL FAIL: {line}; X or Z on the sep_external port valids or readies"
+            )
+            if any(watch.stall[c] == 0 for c in stalled):
+                msg = (
+                    f"CTRL-MISSING EXT-PORT-STALL: {line}; the sep_external port never held a "
+                    "request, so the leg proves nothing about a full cut"
+                )
+                self.logger.error("%s", msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-EXT-PORT-STALL PASS: %s", line)
+            self.logger.info(
+                "OBS-EXT-PORT-RESP-STALL LOG: dir=%s %s_stall=%d (cycles the crossbar held the "
+                "port's %s beat)",
+                d,
+                rsp_ch,
+                watch.stall[rsp_ch],
+                rsp_ch.upper(),
+            )
+            tag = f"dir={d} code={RESP_NAME[code]}"
+            stuck = [f"0x{a:08x}" for a, r in zip(addrs, res) if r.timed_out]
+            assert not stuck, (
+                f"CHK-EXT-PORT-STALL FAIL: {tag}: no response within the bound for {stuck}"
+            )
+            bad = []
+            for i, (a, r) in enumerate(zip(addrs, res)):
+                got_d = r.data if op is SepAxiOp.READ else word
+                if r.resp != code or r.observed_id != i % STALL_IDS or got_d != word:
+                    bad.append(
+                        f"id{i % STALL_IDS}@0x{a:08x}:resp={RESP_NAME.get(r.resp, r.resp)} "
+                        f"rid={r.observed_id}"
+                        + (f" data=0x{r.data:016x}" if op is SepAxiOp.READ else "")
+                    )
+            assert not bad, (
+                f"CHK-EXT-PORT-STALL FAIL: {tag} word=0x{word:016x}: {bad}; each response must "
+                "carry its own ID, the port code and, for a read, the port word"
+            )
+            port = sorted(b.addr for b in ext)
+            nrep = len(reply)
+            nw = len(ext_w) if op is SepAxiOp.WRITE else STALL_N
+            assert port == sorted(addrs) and nrep == STALL_N and nw == STALL_N, (
+                f"CHK-EXT-PORT-STALL FAIL: {tag}: PR-EXT {ch} addresses "
+                f"{[hex(x) for x in port]} W beats {nw} replies {nrep}, expected each of "
+                f"{sorted(hex(x) for x in addrs)} once, {STALL_N} W beats and {STALL_N} replies"
+            )
+            self.logger.info(
+                "CHK-EXT-PORT-STALL PASS: %s word=0x%016x ids=0-%d each response on its own ID "
+                "with the port reply; PR-EXT %s=%d replies=%d",
+                tag,
+                word,
+                STALL_IDS - 1,
+                ch,
+                len(port),
+                nrep,
+            )
+
     async def run_scenario(self) -> None:
         rng = SepSeededRng(self.random_seed())
         close_graded_window()
@@ -1394,6 +1573,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 raise
         try:
             await self._resp_code_leg()
+            await self._port_stall_leg()
         finally:
             await self.inf.set_enabled(0, False)
         await stop_taps(self.taps)

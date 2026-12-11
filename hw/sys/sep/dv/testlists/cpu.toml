@@ -166,6 +166,8 @@ args = ["+skip_fuse_sense"]
 [[tests]]
 # CPU-side IFU and LSU alias remap of 0xD000_xxxx to physical SRAM 0x1000_xxxx. MUST be
 # cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap.
+# +sep_dma_alias_strb_waive: the DMA legs at an unaligned window base write
+# through a remap that moves the address and not the data lanes.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -173,7 +175,7 @@ seed = 1
 timeout_sec = 900
 tags = ["fabric", "alias", "remap", "cpu", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense"]
+args = ["+skip_fuse_sense", "+sep_dma_alias_strb_waive"]
 
 [[tests]]
 # PIC claim id 40, the SEC_DISABLE sticky bit and the meie[40] mask for an injected

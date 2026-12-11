@@ -44,11 +44,13 @@
 //     compressed pair "c.li a0, 10; c.jr ra", so the call returns 10 from
 //     whichever word the fetch returns. s1 - s0 = x1 - x0, so the two fetches
 //     differ only by the base.
-//   UBASE-IFU-B1 n1= c1=
+//   UBASE-IFU-B1 n1= c1= b1pre= b1post=
 //     The call at b1 runs under the trap handler. n1 counts the traps it took
 //     and c1 is the mcause of the last one (0 when n1 is 0); a trap returns
 //     from the call with r1 = 0xFA017ED0. The remapped fetch starts 7 bytes
-//     into an 8-byte word, and no text states the response to it.
+//     into an 8-byte word, and no text states the response to it. b1pre is
+//     the base register read after the write of b1 and a fence, before the
+//     call; b1post is the base register read after the call returns.
 //   UBASE-DMA dir= base= x= phys= st= stc= w0= e0= w1= e1= w2= e2= w3= e3=
 //     With base b0 + 4 the secure DMA copies 16 bytes from the alias of phys to
 //     an SRAM buffer (dir=rd), and from phys to the alias of an SRAM buffer
@@ -362,7 +364,10 @@ static void ubase_ifu_leg(void) {
     g_ntrap = 0u;
     g_mcause = 0u;
     wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_U1);
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    uint32_t b1pre = rd32(SEP_LOCAL_BASE_ADDR_REG);
     uint32_t r1 = guarded_call((fn_t)x1);
+    uint32_t b1post = rd32(SEP_LOCAL_BASE_ADDR_REG);
     wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
     CSR_WRITE(mtvec, mtvec_saved);
     sep_mbx_puts("UBASE-IFU");
@@ -380,6 +385,8 @@ static void ubase_ifu_leg(void) {
     sep_mbx_puts("UBASE-IFU-B1");
     put_field("n1", g_ntrap);
     put_field("c1", g_mcause);
+    put_field("b1pre", b1pre);
+    put_field("b1post", b1post);
     sep_mbx_putc('\n');
 }
 

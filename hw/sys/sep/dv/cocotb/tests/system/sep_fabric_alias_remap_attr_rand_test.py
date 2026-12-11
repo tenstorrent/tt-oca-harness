@@ -323,9 +323,17 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
     )
 
     async def _probe(
-        self, addr: int, *, write: bool, cache: int, expect_okay: bool
+        self,
+        addr: int,
+        *,
+        write: bool,
+        cache: int,
+        expect_okay: bool,
+        region: int | None = None,
     ) -> tuple[int, object, object]:
-        """One 1-byte LSU probe (AxSIZE 0, AxLEN 0). Returns (resp, in beat, out beat)."""
+        """One 1-byte LSU probe (AxSIZE 0, AxLEN 0). Returns (resp, in beat, out beat).
+
+        ``region``: the AxREGION of the probe; the agent default when None."""
         mi, mo, mp = self.tap_in.mark(), self.tap_out.mark(), self.tap_pr_out.mark()
         if not expect_okay:
             self.env.axi_monitor.arm_expected_decerr(1)
@@ -338,7 +346,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             size=0,
             expect_error=not expect_okay,
             prot=PROBE_PROT,
-            attrs={"cache": cache},
+            attrs={"cache": cache} if region is None else {"cache": cache, "region": region},
         )
         await self.start_seq(seq)
         if not expect_okay and seq.resp_code != RESP_DECERR:
@@ -661,6 +669,22 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             assert resp == RESP_OKAY, f"CHK-ALIAS-CLASS FAIL: byte E miss resp={_rname(resp)}"
             self._check_cache(bi, bo, hit=False, write=write, issued=cfg.axcache)
 
+        # Step 10b: a miss probe 256 MiB or more from the region, with address bit 29
+        # set and the AxREGION the VeeR LSU drives, address bits [31:28]
+        # (hw/sys/sep/doc/cpu.adoc:120-124), so AxREGION[1] is 1 on every seed.
+        far = (mid ^ (1 << 28)) | (1 << 29)
+        await self.filt.program(cfg.entry, self._entry(far))
+        for write in cfg.dirs():
+            open_graded_window(TEST, self.logger)
+            resp, bi, bo = await self._probe(
+                far, write=write, cache=cfg.axcache, expect_okay=True, region=far >> 28
+            )
+            close_graded_window(self.logger)
+            assert resp == RESP_OKAY, (
+                f"CHK-ALIAS-CLASS FAIL: region-bit-29 miss 0x{far:08x} resp={_rname(resp)}"
+            )
+            self._check_cache(bi, bo, hit=False, write=write, issued=cfg.axcache)
+
         # Step 11: valid-clear run, the six classes, read and write.
         await alias.program(
             k, cfg.start, cfg.end, attrs_word(cfg.offset, cfg.cacheable, False), "valid_clear"
@@ -669,10 +693,13 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             for write in cfg.dirs():
                 await self._class_pair(cls, write=write, valid=False, cache=cfg.axcache)
 
-        # Step 12: valid-clear with cacheable 0xF, middle page, AxCACHE 0x0.
-        await alias.program(
-            k, cfg.start, cfg.end, attrs_word(cfg.offset, 0xF, False), "valid_clear_cF"
-        )
+        # Step 12: valid-clear with cacheable 0xF on every region over the same
+        # pages, middle page, AxCACHE 0x0. No region is valid, so each region's
+        # valid gate keeps the address and AxCACHE of the probe.
+        for r in range(N_REGIONS):
+            await alias.program(
+                r, cfg.start, cfg.end, attrs_word(cfg.offset, 0xF, False), "valid_clear_cF"
+            )
         await self.filt.program(cfg.entry, self._entry(mid))
         for write in cfg.dirs():
             open_graded_window(TEST, self.logger)
@@ -684,7 +711,8 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             self._check_cache(bi, bo, hit=False, write=write, issued=0x0)
 
         # Step 13: restore.
-        await alias.program(k, 0, 0, 0, "restore")
+        for r in range(N_REGIONS):
+            await alias.program(r, 0, 0, 0, "restore")
         await self.filt.restore_reset(cfg.entry)
         await self.tap_in.stop()
         await self.tap_out.stop()

@@ -27,6 +27,30 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     of 0 keep it; its own W1C clears only it; bits [31:12] read 0
   CHK-CSR-SET       IRQ_SET sets exactly the mask bits
   CHK-CSR-SET-READ  a read of the write-only IRQ_SET returns 0
+  CHK-KMCSR-MBOX-LANE  a byte store to lane 3 of the KM-side KM_STATUS (data 0xF0
+                    on every lane, WSTRB 0x8) with every sticky bit clear leaves
+                    them 0 and never answers DECERR (unstrobed lane 2, or a
+                    write of 1 to a clear write-1-to-clear bit)
+  CHK-KMCSR-MBOX-STICKY  each KM_STATUS overflow and underflow bit, set by its real
+                    cause, reads 1, keeps 1 after a write of 0 and reads 0
+                    after a write of 1 (km_mailbox_km.rdl STATUS: sticky,
+                    write 1 to clear). Control CTRL-KMCSR-MBOX-IN-OVF-SEEN:
+                    the image saw INBOUND_OVERFLOW set
+  CHK-KMCSR-MBOX-RESP  the 16 KM writes to an empty outbound FIFO answer OKAY;
+                    the 17th answers SLVERR with CTRL.OUTBOUND_OVERFLOW_RESP 0
+                    and OKAY with it 1; CTRL reads back each value; a KM read
+                    of the empty inbound FIFO answers SLVERR
+                    (CTRL.INBOUND_UNDERFLOW_RESP reset 0 = SLVERR); on the SEP
+                    side the 16 host writes answer OKAY, the 17th and a read
+                    of the empty outbound FIFO answer SLVERR (km_mailbox_sep.rdl
+                    CTRL reset 0 = SLVERR)
+  CHK-KMCSR-MBOX-FIFO  the KM drains the first 16 host words in order, and the
+                    host reads the first 16 KM words in order with OKAY (the
+                    16-word FIFOs of architecture.adoc, "Mailbox Transport")
+  CHK-CSR-SET-RSVD  a write to IRQ_SET of a field mask with every reserved bit
+                    [31:12] set leaves IRQ_STATUS at the mask alone, and a write of 0
+                    then leaves it at 0 (RSVD sw = w, hw = na; an error response
+                    would set AXI_SLVERR or AXI_DECERR, which the mask leaves out)
   CHK-CSR-W1S-ZERO  a write of 0 to BOOT_STATUS, SRAM_EXEC_MODE and IRQ_ENTRY_LOCK
                     while the field reads 0 answers OKAY and the field stays 0
                     (``km_csr.rdl``, ``woset``: writing 0 has no effect). Control
@@ -155,7 +179,12 @@ from env.sep_efuse_plan import SECRET_FIELDS
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from km import sep_km_kmcsr_reset_rand_plan as pl
 from sep_base_test import sep_base_test
-from seq_lib.sep_km_mailbox_seq import KM_STATUS_INBOUND_DEPTH_LSB, KM_STATUS_INBOUND_DEPTH_MASK
+from seq_lib.sep_km_mailbox_seq import (
+    KM_STATUS_INBOUND_DEPTH_LSB,
+    KM_STATUS_INBOUND_DEPTH_MASK,
+    RESP_OKAY,
+    RESP_SLVERR,
+)
 from seq_lib.sep_km_poke_seq import SepKmPoke
 from seq_lib.sep_sw_reset_seq import (
     SEP_RESET_CTRL_SW_RESET_N,
@@ -332,6 +361,11 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         "CHK-RST-SOFT-MBOX",
         "CHK-KMCSR-RESET-READ",
         "CHK-KMCSR-VUART-STATUS",
+        "CHK-CSR-SET-RSVD",
+        "CHK-KMCSR-MBOX-LANE",
+        "CHK-KMCSR-MBOX-STICKY",
+        "CHK-KMCSR-MBOX-RESP",
+        "CHK-KMCSR-MBOX-FIFO",
     )
 
     # ------------------------------------------------------------------ main
@@ -408,6 +442,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         await self._scrambler()
         await self._irq_entry()
         await self._w1s_lane()
+        await self._mbox_sticky()
         await self._park_w(0, "before SRAM size walk")
         await self._entry_after_park()
         await self._sram_size()
@@ -962,6 +997,25 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 rsvd=_h(st & ~pl.IRQ_FIELDS),
                 after_clear=_h(r[3].value),
             )
+        m = self.plan.set_masks[0] & ~(pl.IRQ_SLVERR | pl.IRQ_DECERR) or pl.IRQ_ROM_PARITY
+        r = await self._run(
+            [
+                kp.wr(pl.A_IRQ_SET, m | pl.SET_RSVD, raw=True),
+                kp.rd(pl.A_IRQ_STATUS, raw=True),
+                self._raw_clear_irq(),
+                kp.wr(pl.A_IRQ_SET, 0, raw=True),
+                kp.rd(pl.A_IRQ_STATUS, raw=True),
+            ]
+        )
+        st, st_zero = r[1].value, r[4].value
+        self.chk.ok(
+            "CSR-SET-RSVD",
+            r[1].known and r[4].known and st == m and st_zero == 0,
+            mask=_h(m),
+            rsvd=_h(pl.SET_RSVD),
+            status=_h(st),
+            after_zero=_h(st_zero),
+        )
 
     # ------------------------------------------------------ step 7: enable aggregate
 
@@ -1171,6 +1225,150 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 st_slv=st.slv if st.flags_known else "X",
                 st_dec=st.dec if st.flags_known else "X",
             )
+
+    # ------------------------------------------------- KM-side mailbox sticky status
+
+    @staticmethod
+    def _sticky_ops(bit: int) -> list[kp.PokeOp]:
+        """KM_STATUS read, write of 0, read, write of ``bit``, read."""
+        a = pl.A_MBOX_KM_STATUS
+        return [kp.rd(a), kp.wr(a, 0), kp.rd(a), kp.wr(a, bit), kp.rd(a)]
+
+    def _grade_sticky(self, name: str, bit: int, r) -> None:
+        set_rd, wr0, kept_rd, w1c, clr_rd = r
+        self.chk.ok(
+            "KMCSR-MBOX-STICKY",
+            all(x.known for x in (set_rd, kept_rd, clr_rd))
+            and wr0.flags_known
+            and w1c.flags_known
+            and (wr0.slv, wr0.dec, w1c.slv, w1c.dec) == (0, 0, 0, 0)
+            and bool(set_rd.value & bit)
+            and bool(kept_rd.value & bit)
+            and not clr_rd.value & bit,
+            field=name,
+            after_set=_h(set_rd.value & bit),
+            after_w0=_h(kept_rd.value & bit),
+            after_w1c=_h(clr_rd.value & bit),
+        )
+
+    async def _mbox_sticky(self) -> None:
+        """KM_STATUS sticky overflow and underflow bits, from the KM side.
+
+        Each bit is set by its real cause, kept by a write of 0 and cleared by a
+        write of 1 (``km_mailbox_km.rdl`` STATUS: sticky, write 1 to clear). A
+        byte store to lane 3 with every sticky bit clear drives data 1 on the
+        unstrobed lane 2; every outcome AXI allows keeps them 0. The host side
+        uses ``s_axi`` only.
+        """
+        a = pl.A_MBOX_KM_STATUS
+        r = await self._run([kp.rd(a), kp.stb(a + 3, 0xF0, 1), kp.rd(a)])
+        self.chk.ok(
+            "KMCSR-MBOX-LANE",
+            r[0].known
+            and r[2].known
+            and r[1].flags_known
+            and r[1].dec == 0
+            and not (r[0].value | r[2].value) & pl.MBOX_KM_STICKY,
+            before=_h(r[0].value & pl.MBOX_KM_STICKY),
+            after=_h(r[2].value & pl.MBOX_KM_STICKY),
+            bus_word=_h(kp.stb_bus_word(0xF0, 1)),
+            st_slv=r[1].slv if r[1].flags_known else "X",
+        )
+
+        # Inbound: the host writes one word past the depth while the image polls.
+        ops = [
+            kp.sync(),
+            kp.poll(a, pl.MBOX_KM_IN_OVF, pl.MBOX_KM_IN_OVF, _MBOX_POLL_LOADS),
+            *self._sticky_ops(pl.MBOX_KM_IN_OVF),
+            kp.rdblk(pl.A_MBOX_KM_RDATA, pl.MBOX_DEPTH, 0),
+            kp.rd(pl.A_MBOX_KM_RDATA),
+            *self._sticky_ops(pl.MBOX_KM_IN_UFL),
+        ]
+        h = await self.poke.post(ops)
+        await self.poke.wait(h, (kp.ST_SYNC,))
+        await self.poke.reply_sync(h)
+        host_resp = []
+        for i, w in enumerate(pl.MBOX_IN_WORDS):
+            host_resp.append(
+                await self.poke.mbox.write_data_raw(w, expect_error=i == pl.MBOX_DEPTH)
+            )
+        await self.poke.wait(h)
+        r = self.poke.results(h)
+        poll = r[1]
+        self.chk.ctrl(
+            "KMCSR-MBOX-IN-OVF-SEEN",
+            poll.known and bool(poll.data[0] & pl.MBOX_KM_IN_OVF),
+            status=_h(poll.data[0]),
+            loads=poll.data[1],
+        )
+        self._grade_sticky("INBOUND_OVERFLOW", pl.MBOX_KM_IN_OVF, r[2:7])
+        drained = list(r[7].data)
+        ufl_rd = r[8]
+        self._grade_sticky("INBOUND_UNDERFLOW", pl.MBOX_KM_IN_UFL, r[9:14])
+
+        # Outbound: the KM writes one word past the depth with each overflow
+        # response setting (km_mailbox_km.rdl CTRL.OUTBOUND_OVERFLOW_RESP: 0 =
+        # SLVERR, the reset value, 1 = OKAY).
+        w = pl.A_MBOX_KM_WDATA
+        c = pl.A_MBOX_KM_CTRL
+        out = pl.MBOX_OUT_WORDS
+        ops = [kp.wr(w, x) for x in out[: pl.MBOX_DEPTH + 1]]
+        ops += [kp.wr(c, pl.MBOX_KM_OVF_RESP), kp.rd(c), kp.wr(w, out[-1])]
+        ops += [kp.wr(c, 0), kp.rd(c), *self._sticky_ops(pl.MBOX_KM_OUT_OVF)]
+        r = await self._run(ops)
+        n = pl.MBOX_DEPTH
+        fill_ok = all(x.flags_known and (x.slv, x.dec) == (0, 0) for x in r[:n])
+        ovf0, ctrl1, ovf1, ctrl0 = r[n], r[n + 2], r[n + 3], r[n + 5]
+        self._grade_sticky("OUTBOUND_OVERFLOW", pl.MBOX_KM_OUT_OVF, r[n + 6 : n + 11])
+
+        # The host drains the outbound FIFO and reads it once more while it is empty.
+        got = []
+        for _ in range(n):
+            resp, data = await self.poke.mbox.read_data_raw()
+            got.append((resp, data))
+        ufl_resp, _ = await self.poke.mbox.read_data_raw(expect_error=True)
+        r = await self._run(self._sticky_ops(pl.MBOX_KM_OUT_UFL))
+        self._grade_sticky("OUTBOUND_UNDERFLOW", pl.MBOX_KM_OUT_UFL, r)
+
+        resp_ok = (
+            fill_ok
+            and ovf0.flags_known
+            and ovf0.slv == 1
+            and ovf1.flags_known
+            and ovf1.slv == 0
+            and ctrl1.known
+            and ctrl1.value & pl.MBOX_KM_OVF_RESP
+            and ctrl0.known
+            and not ctrl0.value & pl.MBOX_KM_OVF_RESP
+            and ufl_rd.flags_known
+            and ufl_rd.slv == 1
+            and host_resp == [RESP_OKAY] * n + [RESP_SLVERR]
+            and ufl_resp == RESP_SLVERR
+        )
+        self.chk.ok(
+            "KMCSR-MBOX-RESP",
+            bool(resp_ok),
+            fill_okay=int(fill_ok),
+            ovf_resp0_slv=ovf0.slv,
+            ctrl_after_1=_h(ctrl1.value),
+            ovf_resp1_slv=ovf1.slv,
+            ctrl_after_0=_h(ctrl0.value),
+            km_empty_read_slv=ufl_rd.slv,
+            host_writes=",".join(str(x) for x in host_resp),
+            host_empty_read=ufl_resp,
+        )
+        self.chk.ok(
+            "KMCSR-MBOX-FIFO",
+            drained == list(pl.MBOX_IN_WORDS[:n])
+            and [d for _, d in got] == list(out[:n])
+            and all(resp == 0 for resp, _ in got),
+            inbound=",".join(_h(x) for x in drained),
+            outbound=",".join(_h(d) for _, d in got),
+        )
+        await self._run(
+            [kp.wr(pl.A_MBOX_KM_IRQ_STATUS, pl.MBOX_KM_IRQ_STICKY), self._raw_clear_irq()]
+        )
+        await self.poke.mbox.write_status(pl.MBOX_SEP_STICKY)
 
     async def _entry_after_park(self) -> None:
         r = await self._run([kp.rd(pl.A_ENTRY), kp.rd(pl.A_ENTRY_LOCK)])

@@ -59,6 +59,14 @@ Checkers:
                   Fuse Sensing and Boot Sequencing); after sense done a read of a
                   second word j, staged with a different value, answers OKAY with the
                   staged word of j.
+  CHK-WIN-PRESENSE-WRITE  after the first of the cold resets of step 22, the first
+                  access is an OTP JTAG write of the complement of the staged word to
+                  the step 21 word; it answers SLVERR while ``sep_fuse_sense_done_o``
+                  reads 0 (``hw/ip/efuse/doc/architecture.adoc``: until fuse sense
+                  completes, accesses to the window receive an error response;
+                  ``otp_fuse_controller.adoc``, Fuse Sensing and Boot Sequencing). The
+                  shadow APB response tap shows the write reach the shadow file with
+                  ``pslverr`` 1 before sense done (``CTRL-WIN-PRESENSE-WR-REACH``).
   CHK-SHIM-CUT-RESET  after a cold reset that cut a frontdoor program of one spare bit
                   in one write state of the reference SHIM, and the sense that
                   follows, ``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL`` and
@@ -306,6 +314,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
         "CHK-WIN-PRESENSE-RESET",
+        "CHK-WIN-PRESENSE-WRITE",
         "CHK-SHIM-CUT-RESET",
         "CHK-SHIM-CUT-OTHERS",
         "CHK-SHIM-CUT-WORD",
@@ -926,6 +935,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         """
         dut = cocotb.top
         idx, staged, jdx, staged_j = self._presense_word(p, seed)
+        self._presense_wr = (idx, staged)
         addr = SHADOW_BASE + 4 * idx
         cut = cocotb.start_soon(
             self.jtag_axil_master().read_result(
@@ -1081,13 +1091,66 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
     def _wr_state(self) -> int:
         return (self.rd(cocotb.top.efuse_debug_bus_o) >> _DBG_WR_LSB) & _DBG_WR_MASK
 
-    async def _shim_cut(self, state: str, bit: int, init_skip: int) -> tuple[bool, int, int]:
+    async def _presense_write(self) -> None:
+        """The first access after a cold reset: a JTAG write of the step 21 word before sense done.
+
+        ``rst_ni`` clears the shadow response register, so this write is the first
+        shadow-file access of the epoch and the shadow file sees it while sensing runs.
+        The write carries the complement of the staged word; the sense that follows
+        loads every word from the bank, so the step 22 sweep grades the word as staged.
+        """
+        dut = cocotb.top
+        idx, staged = self._presense_wr
+        addr = SHADOW_BASE + 4 * idx
+        reach = {"n": 0, "pslverr": None, "sense_done": None}
+        stop = [False]
+
+        async def _reach_mon() -> None:
+            while not stop[0]:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if not stop[0] and self.rd(dut.efuse_shadow_apb_pready_o):
+                    reach["n"] += 1
+                    if reach["pslverr"] is None:
+                        reach["pslverr"] = self.rd(dut.efuse_shadow_apb_pslverr_o)
+                        reach["sense_done"] = self.rd(dut.sep_fuse_sense_done_o)
+
+        cocotb.start_soon(_reach_mon())
+        resp, _ = await self.jtag_axil_op(
+            write=True, addr=addr, wdata=~staged & _WORD, timeout_ns=_JTAG_TIMEOUT_NS
+        )
+        stop[0] = True
+        sense_at_resp = self.rd(dut.sep_fuse_sense_done_o)
+        self.chk.ctrl(
+            "WIN-PRESENSE-WR-REACH",
+            reach["n"] >= 1 and reach["pslverr"] == 1 and reach["sense_done"] == 0,
+            word=idx,
+            addr=f"0x{addr:08x}",
+            tap_pready_samples=reach["n"],
+            tap_pslverr="none" if reach["pslverr"] is None else reach["pslverr"],
+            sense_done="none" if reach["sense_done"] is None else reach["sense_done"],
+        )
+        self.chk.ok(
+            "WIN-PRESENSE-WRITE",
+            resp == RESP_SLVERR and sense_at_resp == 0,
+            word=idx,
+            addr=f"0x{addr:08x}",
+            wdata=f"0x{~staged & _WORD:08x}",
+            resp=_RESP.get(resp, resp),
+            sense_done_at_resp=sense_at_resp,
+        )
+
+    async def _shim_cut(
+        self, state: str, bit: int, init_skip: int, presense_write: bool = False
+    ) -> tuple[bool, int, int]:
         """One cut: a frontdoor program of ``bit``; ``rst_ni`` falls in write state ``state``.
 
         The go write runs as a task while a sampler reads the SHIM write state on each
         rising edge. Once the go has retired and the sample shows ``state`` (for
         ``INIT``, after ``init_skip`` more ``INIT`` samples), ``rst_ni`` falls at the
-        next falling edge. After the hold and the sense, the three interface registers are graded.
+        next falling edge. With ``presense_write``, the first access after the release
+        is the pre-sense write of ``_presense_write``. After the hold and the sense, the
+        three interface registers are graded.
         Returns (target state sampled, INIT samples before the go retired, INIT
         samples after it).
         """
@@ -1157,6 +1220,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         )
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
+        if presense_write:
+            await self._presense_write()
         sense = await clocks_to_sense(self, _SENSE_BOUND, started=True)
         if sense is None:
             raise AssertionError(f"sense did not complete within {_SENSE_BOUND} clocks")
@@ -1187,8 +1252,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         order, bits, rec_bit, init_skip = self._shim_cut_draws(p, seed)
         sampled = set()
         init_len = {}
-        for state, bit in zip(order, bits):
-            seen, pre, post = await self._shim_cut(state, bit, init_skip)
+        for n, (state, bit) in enumerate(zip(order, bits)):
+            seen, pre, post = await self._shim_cut(state, bit, init_skip, presense_write=n == 0)
             if seen:
                 sampled.add(state)
             init_len[state] = (pre, post)

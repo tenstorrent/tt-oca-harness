@@ -229,7 +229,10 @@ args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
 [[tests]]
 # KM mailbox as a SEP-side register surface. KM stays in software reset, so no
 # +km_rom_hex: this leaf grades the registers, not a command stream.
-name = "sep_km_mailbox_protocol_rand_test"
+# Shard 1 of 2 of sep_km_mailbox_protocol_rand_test: every leg except the
+# register-write backpressure leg.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_km_mailbox_protocol_rand_test_shard1"
 module = "km.sep_km_mailbox_protocol_rand_test"
 seed = 1
 # No reseed: the FIFO walk is fixed; the seed selects the fill words, the
@@ -240,7 +243,22 @@ timeout_sec = 900
 tags = ["km", "mailbox", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense"]
+args = ["+skip_fuse_sense", "+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 2 of sep_km_mailbox_protocol_rand_test: the idle check and the
+# register-write backpressure leg, from the reset state.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_km_mailbox_protocol_rand_test_shard2"
+module = "km.sep_km_mailbox_protocol_rand_test"
+seed = 1
+# No reseed: the seed selects the register-write order, gap and holds, and both
+# AW/W orders run in every seed.
+timeout_sec = 900
+tags = ["km", "mailbox", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+sep_shard=2"]
 
 [[tests]]
 # KM CRC co-processor KAT, all three modes. The engine is a PCPI co-processor, so
@@ -458,7 +476,10 @@ target = "lsu_stub_all_live"
 # The leaf resets the KM while its CPU polls the bus. The raised Verilator error
 # limit keeps the leaf running after an assertion error, so its own checks still
 # grade; the regression runner fails the leaf on any logged assertion error.
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000"]
+# The withdrawal legs drop a held external stream beat before TREADY, which the
+# sampler TVALID-stability assertion forbids, so +km_drbg_tvalid_withdraw_waive
+# turns that one assertion off (VCS).
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+km_drbg_tvalid_withdraw_waive"]
 [tests.overrides.uvm]
 args = ["+km_rom_hex={repo_root}/hw/sys/sep/dv/cocotb/tests/km_rom_poke.parhex"]
 

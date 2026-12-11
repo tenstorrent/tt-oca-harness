@@ -566,7 +566,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force"]
 
 [[tests]]
-# Shard 1 of 3 of sep_esrc_health_pattern_rand_test: both pattern trials and the APT enable leg, then the window-length leg and the
+# Shard 1 of 4 of sep_esrc_health_pattern_rand_test: both pattern trials and the APT enable leg, then the window-length leg and the
 # reset-window leg. The regression runs the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard1"
 module = "crypto.sep_esrc_health_pattern_rand_test"
@@ -579,7 +579,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 3 of sep_esrc_health_pattern_rand_test: the repetition enable leg and the limit trials (the Markov-high trial also grades
+# Shard 2 of 4 of sep_esrc_health_pattern_rand_test: the repetition enable leg and the limit trials (the Markov-high trial also grades
 # the Markov-high failure counters). The regression runs the shards; the shards together grade every check of the whole leaf
 # (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard2"
@@ -593,7 +593,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=2"]
 
 [[tests]]
-# Shard 3 of 3 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs. The regression runs the shards; the
+# Shard 3 of 4 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs. The regression runs the shards; the
 # shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard3"
 module = "crypto.sep_esrc_health_pattern_rand_test"
@@ -604,6 +604,21 @@ tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "s
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=3"]
+
+[[tests]]
+# Shard 4 of 4 of sep_esrc_health_pattern_rand_test: the full-window leg, three health-test windows of 0x8000 + 64 words at a
+# strobe period of 8 clocks. It has its own shard because its windows alone take about half the run time of shard 3. The
+# regression runs the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_esrc_health_pattern_rand_test_shard4"
+module = "crypto.sep_esrc_health_pattern_rand_test"
+seed = 1
+# No reseed: every run drives the fixed stuck and alternate patterns; the seed selects only the alternate start values and the clean
+# noise before the windows.
+timeout_sec = 7200
+tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=4"]
 
 [[tests]]
 # ESRC persistent-failure threshold: trip, no trip, burst gap, disable, halt and the

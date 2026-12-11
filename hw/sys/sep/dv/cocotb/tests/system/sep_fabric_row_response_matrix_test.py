@@ -325,6 +325,23 @@ four SRAM windows are refused: each write answers SLVERR and leaves SRAM
 unchanged, and every read beat answers SLVERR
 (``hw/sys/sep/doc/fabric.adoc:62-65``).
 
+CHK-ROW-WDT-PIPE: four SI writes of 0 to the watchdog ``INTR_STATE`` with one
+AxID, issued together while BREADY is held, each answer OKAY and leave the word
+as the LSU read it before (``onwrite = woclr``,
+``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-115``);
+then four SI reads with one AxID of ``INTR_STATE``, ``WKUP_THOLD_LO``,
+``INTR_STATE``, ``WKUP_THOLD_LO``, issued together while RREADY is held, answer
+OKAY with the two LSU-read values in issue order (one AxID keeps the responses in
+order, IHI 0022 A6). ``WKUP_THOLD_LO`` is set to differ from ``INTR_STATE``
+first, so a swapped response fails. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins at
+least three accesses of each batch were outstanding together and a response
+waited on READY.
+
+CHK-ROW-WDT-EXCL: an SI exclusive read (ARLOCK 1) of ``WKUP_THOLD_LO`` returns
+the LSU-read value. OBS-ROW-WDT-EXCL-RESP logs its response code: the SEP
+documents do not state whether the watchdog supports exclusive access, and the
+code differs with and without an exclusive monitor (IHI 0022 A7.2.5).
+
 Not graded: the Forwarded and adopter-defined rows; the response of a burst to
 a register region (the specification states none), except a burst to the crypto
 region or across the SPI host extent end; any AxSIZE 3 access except the pool
@@ -361,6 +378,7 @@ from env.sep_fcov_gate import (
 from env.sep_filter_model import FilterEntry, FilterModel
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
 from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, sep_reg
 from seq_lib import sep_row_response_seq as rr
@@ -520,6 +538,13 @@ TGT_WRITE_REGS = (
     ("efuse", sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR),
     ("abr", sep_reg.ABR_INTR_BLOCK_RF_NOTIF_INTR_EN_R_REG_ADDR),
 )
+# Watchdog pipelined leg: accesses issued together per batch (the crossbar takes
+# four per target, MaxMstTrans), the READY hold in clk_i cycles, and the words.
+WDT_PIPE_DEPTH = 4
+WDT_PIPE_HOLD = 256
+WDT_PIPE_MIN_OUTSTANDING = 3
+WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
+WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
 TRNG_BASE = sep_reg.TRNG_REG_MAP_BASE_ADDR
 TRNG_SIZE = sep_reg.TRNG_REG_MAP_SIZE
 # With no adopter TRNG fitted the TRNG window answers DECERR with 0xBADCAB1E
@@ -676,6 +701,34 @@ async def _capture_si(channel: str, fields: tuple[str, ...]) -> dict[str, int]:
             return {f: int(v.value) for f, v in sig.items()}
 
 
+async def _watch_si_depth(obs: dict[str, int]) -> None:
+    """Most accesses outstanding together on the SI pins, per direction, and the
+    cycles a response waited on READY."""
+    dut = cocotb.top
+
+    def hi(name: str) -> bool:
+        return getattr(dut, f"m_axi_{name}").value == 1
+
+    rd = wr = 0
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        rd += hi("arvalid") and hi("arready")
+        wr += hi("awvalid") and hi("awready")
+        obs["rd_max"] = max(obs["rd_max"], rd)
+        obs["wr_max"] = max(obs["wr_max"], wr)
+        if hi("rvalid"):
+            if hi("rready"):
+                rd -= hi("rlast")
+            else:
+                obs["r_wait"] += 1
+        if hi("bvalid"):
+            if hi("bready"):
+                wr -= 1
+            else:
+                obs["b_wait"] += 1
+
+
 def _attr_txt(attrs: dict[str, int | None] | None) -> str:
     if attrs is None:
         return "none"
@@ -722,6 +775,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-TGT-CRYPTO-BURST",
         "CHK-ROW-LSU-ID",
         "CHK-ROW-SRAM-WRAP",
+        "CHK-ROW-WDT-PIPE",
+        "CHK-ROW-WDT-EXCL",
     )
 
     # ------------------------------------------------------------------ access
@@ -3768,6 +3823,100 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             else:
                 self._fail("CHK-ROW-SRAM-WRAP", line)
 
+    async def _wdt_pipe_leg(self) -> None:
+        """CHK-ROW-WDT-PIPE and CHK-ROW-WDT-EXCL: watchdog accesses issued together
+        under response backpressure, and an exclusive read."""
+        master = self.env.ext_axi_agent.driver.axi
+        drv = getattr(master, "driver", None)
+        if drv is None or not hasattr(drv, "set_timing"):
+            raise RuntimeError("no VIP master with set_timing() behind the m_axi agent")
+        _r, state = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
+        _r, thold = await self._lsu(SepAxiOp.READ, WDT_THOLD_LO, lsu_shape=True)
+        if thold == state:
+            thold, _e, _m = await self._lsu_write_reg(
+                WDT_THOLD_LO, ~state & 0xFFFF_FFFF, "wdt pipe threshold", lsu_shape=True
+            )
+        aid = self.tgt_rng.randrange(1, 64)
+        common = {
+            "size": 2,
+            "id": aid,
+            "prot": SI_PROT,
+            "check_response": False,
+            "timeout_ns": self.cfg.axi_timeout_ns,
+        }
+        rd_addrs = [(WDT_INTR_STATE, WDT_THOLD_LO)[k % 2] for k in range(WDT_PIPE_DEPTH)]
+        want_rd = [(state, thold)[k % 2] for k in range(WDT_PIPE_DEPTH)]
+        batches = {}
+        for name, profile in (
+            ("W", AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD)),
+            ("R", AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD)),
+        ):
+            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0}
+            watch = cocotb.start_soon(_watch_si_depth(obs))
+            drv.set_timing(profile)
+            try:
+                if name == "W":
+                    zero = bytes(4)
+                    coros = [
+                        master.write_bytes_result(WDT_INTR_STATE, zero, **common)
+                        for _ in range(WDT_PIPE_DEPTH)
+                    ]
+                else:
+                    coros = [master.read_bytes_result(a, 4, **common) for a in rd_addrs]
+                tasks = [cocotb.start_soon(c) for c in coros]
+                res = [await t for t in tasks]
+            finally:
+                drv.set_timing(AxiTimingProfile())
+                watch.kill()
+            batches[name] = (res, obs)
+        _r, after = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
+        wres, wobs = batches["W"]
+        rres, robs = batches["R"]
+        got_rd = [int.from_bytes(x.data_bytes, "little") if x.data_bytes else x.data for x in rres]
+        ctrl = self._ctrl(
+            "ROW-WDT-PIPE",
+            wobs["wr_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            and robs["rd_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            and wobs["b_wait"] > 0
+            and robs["r_wait"] > 0,
+            f"writes_outstanding={wobs['wr_max']} reads_outstanding={robs['rd_max']} "
+            f"b_wait={wobs['b_wait']} r_wait={robs['r_wait']} "
+            f"min={WDT_PIPE_MIN_OUTSTANDING} hold={WDT_PIPE_HOLD}",
+        )
+        ok = (
+            all(x.resp == OKAY for x in wres)
+            and after == state
+            and all(x.resp == OKAY for x in rres)
+            and got_rd == want_rd
+        )
+        line = (
+            f"axid={aid} write_resp={[_RN.get(x.resp) for x in wres]} "
+            f"intr_state_before=0x{state:08x} intr_state_after=0x{after:08x} "
+            f"read_addrs={[hex(a) for a in rd_addrs]} read_resp={[_RN.get(x.resp) for x in rres]} "
+            f"rdata={[hex(v) for v in got_rd]} expect={[hex(v) for v in want_rd]}"
+        )
+        if ok and ctrl:
+            self.logger.info("CHK-ROW-WDT-PIPE PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-WDT-PIPE", line)
+        drawn = self._draw_attrs(lock=1)
+        s, seen = await self._si_attrs(SepAxiOp.READ, WDT_THOLD_LO, drawn)
+        self._attr_ctrl("wdt_excl", "R", {**drawn, "addr": WDT_THOLD_LO, "size": 2}, seen)
+        got = s.rdata & 0xFFFF_FFFF
+        self.logger.info(
+            "OBS-ROW-WDT-EXCL-RESP LOG: addr=0x%08x resp=%s",
+            WDT_THOLD_LO,
+            _RN.get(s.resp_code, s.resp_code),
+        )
+        line = (
+            f"addr=0x{WDT_THOLD_LO:08x} attrs=[{_attr_txt(drawn)}] "
+            f"rdata=0x{got:08x} expect=0x{thold:08x}"
+        )
+        if got == thold:
+            self.logger.info("CHK-ROW-WDT-EXCL PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-WDT-EXCL", line)
+
     async def _target_legs(self) -> None:
         """Window closed: SI accesses with drawn attributes and bursts to the
         targets the SI reaches, LSU tag IDs, and concurrent SRAM WRAP bursts. The
@@ -3812,6 +3961,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             await self._tgt_ext(vecs)
             await self._lsu_id_leg()
             await self._sram_wrap_leg()
+            await self._wdt_pipe_leg()
         finally:
             self.cfg.axi_timeout_ns = saved
             await self._tgt_entries(False)

@@ -44,6 +44,14 @@ Checkers (each logs positive evidence):
     frontdoor (FEAT_CTRL[0]) identity with the filter skip.
   * CHK-NONVAC     both block and allow outcomes observed (the A->B transition is
     real, not a single stuck state).
+  * CHK-LCC-HS-READ / CHK-LCC-HS-WRITE  with the filter bypassed, six external
+    FEAT_CTRL reads with RREADY held and six DEMOTE writes of the demote bit with
+    BREADY held all complete OKAY after the release; the reads return the golden
+    and both DEMOTE registers still read demote 1, lock 0 (demote is
+    write-1-to-set). CTRL-LCC-HS-RHOLD / -BHOLD show a response waited on the
+    held READY.
+  * CHK-LCC-HS-WLEAD  a DEMOTE_1 write with AW paused behind W completes OKAY and
+    leaves the register unchanged (AXI IHI 0022 A3.3.1 allows W before AW).
   * CHK-DBG-REACH  with the filter bypassed, an external write and read-back of a
     Scratch SRAM word return OKAY and the written value, and the control bus
     reads the same value: the port reaches a unit the connectivity matrix
@@ -66,18 +74,25 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_lcc_golden import (
     DBG1_MASK,
     DBG2_MASK,
     LC_PROD,
+    LCC_DEMOTE_1,
+    LCC_DEMOTE_2,
     feat_ctrl_expected,
     lc_state_name,
 )
+from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_inbound_filter_rule_seq import ext_read_seq, ext_write_seq
 from seq_lib.sep_lcc_inbound_filter_gating_seq import (
+    DEMOTE_BIT,
+    DEMOTE_LOCK_BIT,
     INBOUND_REACHABLE_SRAM,
     INBOUND_UNREACHABLE,
     LCC_FEAT_CTRL,
@@ -101,6 +116,15 @@ _MAX_SENSE_CYCLES = 20_000
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0C
 _SYS_DIS = 0x00FF_00FF_00FF_00FC
 
+# Handshake leg: requests issued on the external master while its RREADY or
+# BREADY is held, more than the two the register block keeps in flight, so
+# later requests queue at the block's AXI-Lite port.
+_HS_REQUESTS = 6
+_HS_FILL_CAP = 2000
+_HS_DRAIN_CAP = 20000
+# Clocks the external AW channel stays paused after its W is offered.
+_HS_W_LEAD = 64
+
 # Distinctive Scratch SRAM pattern for the reachable control: neither zero (the
 # power-up fill) nor all-ones.
 _SRAM_PATTERN = 0xA5C3_3C5A
@@ -117,6 +141,130 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"control-bus read 0x{addr:08x} resp={seq.resp_code} timed_out={seq.timed_out}"
         )
         return seq.rdata & 0xFFFF_FFFF
+
+    def _hs_ctrl(self, name: str, seen: bool, line: str) -> None:
+        if not seen:
+            self.logger.error("CTRL-MISSING %s: %s", name, line)
+            raise AssertionError(f"CTRL-MISSING {name}: {line}")
+        self.logger.info("CTRL-%s seen: %s", name, line)
+
+    def _hs_chk(self, name: str, ok: bool, line: str) -> None:
+        assert ok, f"CHK-{name} FAIL: {line}"
+        self.logger.info("CHK-%s PASS: %s", name, line)
+
+    async def _hs_wait(self, evs, what: str) -> None:
+        for _ in range(_HS_DRAIN_CAP):
+            if all(ev.is_set() for ev in evs):
+                return
+            await RisingEdge(cocotb.top.clk_i)
+        done = sum(1 for ev in evs if ev.is_set())
+        raise AssertionError(
+            f"GUARD-LCC-HS-LIVE FAIL: {what}: {done}/{len(evs)} completed "
+            f"within {_HS_DRAIN_CAP} clocks"
+        )
+
+    async def _check_lcc_handshake(self, feat_dbg: int) -> None:
+        """CHK-LCC-HS-READ / -WRITE / -WLEAD: the LCC register block under backpressure.
+
+        With the filter bypassed the external master reaches the lifecycle
+        controller registers. Six reads with RREADY held and six writes with
+        BREADY held exceed the two transactions the register block keeps in
+        flight, so requests queue at its AXI-Lite port. Every read returns the
+        FEAT_CTRL golden. Every write sets DEMOTE_n.demote, which is already set
+        and is write-1-to-set (sep_lifecycle_ctrl.rdl), so the register is
+        unchanged: demote reads 1 and lock reads 0.
+        """
+        drv = self.env.ext_axi_agent.driver.axi.driver
+        mon = SepAxiChanMon("m_axi").start()
+        hold = SepAxiReadyHold(self, "m_axi")
+        exp = {LCC_FEAT_CTRL: feat_dbg & 0xFFFF_FFFF, LCC_FEAT_CTRL + 4: feat_dbg >> 32}
+        rd_addrs = [LCC_FEAT_CTRL + 4 * (k % 2) for k in range(_HS_REQUESTS)]
+        wr_addrs = [(LCC_DEMOTE_1, LCC_DEMOTE_2)[k % 2] for k in range(_HS_REQUESTS)]
+        try:
+            # ---- reads with RREADY held ----
+            r_wait0 = mon.waiting_clocks("r")
+            evs = await self.run_held_response_set(
+                mon,
+                hold,
+                "r",
+                lambda: [drv.init_read(a, 4, arid=k, size=2) for k, a in enumerate(rd_addrs)],
+                fill_cap=_HS_FILL_CAP,
+                queue_clocks=_HS_FILL_CAP // 8,
+                drain_cap=_HS_DRAIN_CAP,
+                guard="GUARD-LCC-HS-LIVE",
+            )
+            r_wait = mon.waiting_clocks("r") - r_wait0
+            self._hs_ctrl("LCC-HS-RHOLD", r_wait > 0, f"rvalid-without-rready clocks={r_wait}")
+            bad = []
+            for a, ev in zip(rd_addrs, evs):
+                resp = worst_resp(ev.data.resp)
+                got = int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF
+                if resp != 0 or got != exp[a]:
+                    bad.append(f"0x{a:08x} resp={resp} read 0x{got:08x} want 0x{exp[a]:08x}")
+            self._hs_chk(
+                "LCC-HS-READ",
+                not bad,
+                f"{len(evs)} FEAT_CTRL reads with RREADY held {r_wait} clocks return OKAY "
+                f"and the golden" + (": " + "; ".join(bad) if bad else ""),
+            )
+
+            # ---- writes with BREADY held ----
+            b_wait0 = mon.waiting_clocks("b")
+            evs = await self.run_held_response_set(
+                mon,
+                hold,
+                "b",
+                lambda: [
+                    drv.init_write(a, DEMOTE_BIT.to_bytes(4, "little"), awid=k, size=2)
+                    for k, a in enumerate(wr_addrs)
+                ],
+                fill_cap=_HS_FILL_CAP,
+                queue_clocks=_HS_FILL_CAP // 8,
+                drain_cap=_HS_DRAIN_CAP,
+                guard="GUARD-LCC-HS-LIVE",
+            )
+            b_wait = mon.waiting_clocks("b") - b_wait0
+            self._hs_ctrl("LCC-HS-BHOLD", b_wait > 0, f"bvalid-without-bready clocks={b_wait}")
+            bresp = [worst_resp(ev.data.resp) for ev in evs]
+            regs = {a: await self._ctl_read(a) for a in (LCC_DEMOTE_1, LCC_DEMOTE_2)}
+            want = DEMOTE_BIT
+            ok = all(r == 0 for r in bresp) and all(
+                v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == want for v in regs.values()
+            )
+            self._hs_chk(
+                "LCC-HS-WRITE",
+                ok,
+                f"{len(evs)} DEMOTE writes with BREADY held {b_wait} clocks: bresp={bresp}, "
+                + ", ".join(f"0x{a:08x}=0x{v:08x}" for a, v in regs.items())
+                + f", want demote|lock=0x{want:x}",
+            )
+
+            # ---- W offered before AW ----
+            aw = drv.channels["aw_delay"]
+            m0 = mon.mark()
+            aw.pause = True
+            try:
+                ev = drv.init_write(LCC_DEMOTE_1, DEMOTE_BIT.to_bytes(4, "little"), awid=0, size=2)
+                await ClockCycles(cocotb.top.clk_i, _HS_W_LEAD)
+                w_first = mon.count(m0, "w") > 0 and mon.count(m0, "aw") == 0
+            finally:
+                aw.pause = False
+            await self._hs_wait([ev], "W-lead write")
+            self.logger.info(
+                "INFO-LCC-HS-WLEAD W handshake before AW at the m_axi pins: %s", w_first
+            )
+            resp = worst_resp(ev.data.resp)
+            v = await self._ctl_read(LCC_DEMOTE_1)
+            self._hs_chk(
+                "LCC-HS-WLEAD",
+                resp == 0 and v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == DEMOTE_BIT,
+                f"write with AW held {_HS_W_LEAD} clocks behind W: bresp={resp}, "
+                f"DEMOTE_1=0x{v:08x}, want demote|lock=0x{DEMOTE_BIT:x}",
+            )
+        finally:
+            hold.release_all()
+            drv.channels["aw_delay"].pause = False
+            await mon.stop()
 
     async def _check_dbg_reach(self) -> None:
         """CHK-DBG-REACH / CHK-DBG-UNREACHABLE at sep_debug=1 (filter bypassed)."""
@@ -353,6 +501,7 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             exp_lo,
         )
 
+        await self._check_lcc_handshake(feat_dbg)
         await self._check_dbg_reach()
 
         # ---- SEP_DBG identity + non-vacuity ----

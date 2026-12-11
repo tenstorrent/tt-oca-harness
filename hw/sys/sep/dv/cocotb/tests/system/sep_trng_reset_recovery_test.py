@@ -344,12 +344,34 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "pool level is 0 just before the TRNG reset, so the reset has no queued "
             "word to scrub and CHK-TRNG-STALE cannot prove a scrub"
         )
+        # DATA is the last entropy-pool read before the reset, and the pool keeps
+        # at least one queued word: the reset then clears a non-empty pool while
+        # the aperture still decodes the DATA offset. EDN is disabled and the
+        # packer holds one 32-bit word, so nothing refills the pool. A DATA read
+        # of a non-empty pool pops one word with OKAY
+        # (hw/sys/sep/doc/entropy_pool.adoc:31-33).
+        last_pop = SepAxiAccessSeq(
+            "trng_pool_last_pop",
+            op=SepAxiOp.READ,
+            addr=POOL_POP,
+            length=8,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(last_pop)
+        queued_level = pre_reset_level - 1
+        self._grade(
+            "CHK-TRNG-POOL-LIVE",
+            pre_reset_level >= 2 and last_pop.resp_code == RESP_OKAY,
+            f"pool level {pre_reset_level} before the last DATA pop, pop resp="
+            f"{last_pop.resp_code} expected={RESP_OKAY} (OKAY), so {queued_level} "
+            "queued word(s) remain for the TRNG reset to scrub; expected level >= 2",
+        )
 
         set_trng_drain_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
             fresh_level = await self._graded_reset_recovery(
-                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, pre_reset_level
+                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, queued_level
             )
         except BaseException:
             # A failure may resume from ReadOnly, where no value can be written.
@@ -368,7 +390,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "0 after it, %d after recovery; stale read rejected, fresh data delivered "
             "before consumers restored",
             initial_level,
-            pre_reset_level,
+            queued_level,
             fresh_level,
         )
 

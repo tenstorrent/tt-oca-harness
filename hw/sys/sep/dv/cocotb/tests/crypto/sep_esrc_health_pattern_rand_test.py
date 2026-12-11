@@ -47,14 +47,19 @@ the eight defined ``INTR_ENABLE`` bits set, and the clean start
 trial, the last limit trial and the all-off leg start with ``ALERT_THRESHOLD`` at
 its field maximum, so a failing window counts towards the alert and the alert
 does not fire. Every window that a check uses runs the
-lane-byte control. A window is W strobes of ``esrc_decor_valid_o``.
+lane-byte control, except the windows of the full-window leg: at a strobe period
+of 8 clocks a byte of an alternate lane holds bits of different words
+(architecture.adoc:108, the 29-stage chain), and the word count between the two
+wraps of each window is the control there. A window is W strobes of
+``esrc_decor_valid_o``.
 
 Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the lanes of the bias70 and bias30 trials (two different lanes), their windows
 (two different windows of 1024, 2048 and 4096), the order of the two pattern
 trials, the order of the three limit trials, the half-period L of the square
 lanes, the balanced masks and permutation, the bias one positions, the square
-phases and the alternate start values; then the window (1024 or 2048) and the
+phases and the alternate start values (the full-window leg drives the same
+alternate lanes); then the window (1024 or 2048) and the
 drawn ``HEALTH_TEST_CTRL.ENABLE`` value (1 to 4) of the all-off leg, the
 ``MIN_ENTROPY_H`` code H (0x02 to the field maximum) of the copy leg, the
 order in which that leg tries the other codes for H', the lane of the
@@ -204,7 +209,39 @@ Checkers:
                    at most 16 strobes from the release to the end of the reset
                    start, and the a ones inside the first window; part trip, the same p ones and a ones in one
                    window with no reset set bit 3 (p + a > T).
-Logged only: INFO-ESRC-HT-TOTALS, the five total-fail counters after each limit
+  CHK-HT-FULL-APT  full-window leg (shard 4): W = 0x8000 + 64, strobe period 8
+                   (DECORRELATOR_CTRL.SAMPLE_CLK_DIV = 7, architecture.adoc:108),
+                   compressor in use, ALERT_THRESHOLD at its field maximum, only the
+                   APT and Markov testers on (ENABLE = 6), APT_PROPORTION_LO = 0,
+                   PROB_10_THRESHOLD = 0, APT_PROPORTION_1BIT = W - 1 and
+                   PROB_01_THRESHOLD = W/2 - 1. Three windows give the lane groups
+                   0-3, 4-7 and 8-11 the roles (stuck1, stuck1, alternate),
+                   (alternate, stuck0, stuck1) and (stuck0, alternate, stuck1). In
+                   each window every stuck1 lane reads exactly bit 3 of the bits
+                   {0,3,4,5} (W ones exceed W - 1: entropy_source.rdl:330, :394) and
+                   every stuck0 lane reads 0. Each generator tests its own byte
+                   (architecture.adoc:123); with BYPASS and the mask 0xFF every bit
+                   of a stuck lane byte is the lane bit (architecture.adoc:108).
+  CHK-HT-FULL-MKV  the same windows: every alternate lane reads exactly bit 4. Each
+                   tap of the chain sees the lane bit a fixed number of clocks before
+                   the byte, so each bit alternates from byte to byte: W/2 ones (no
+                   APT trip) and W/2 differing pairs, above W/2 - 1
+                   (entropy_source.rdl:340; the pair count of the vendored
+                   vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/theory_of_operation.md,
+                   Markov Test). The low Markov side cannot fail at a limit of 0.
+                   Controls (CTRL-HT-FULL-PERIOD, CTRL-HT-FULL-WINDOW): the strobe
+                   period reads 8 clocks; per window the set-up reads back, the
+                   statuses read 0 after the last gap wrap and W strobes lie between
+                   the two wraps (esrc_window_wrap_o).
+  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (MARKOV_HI in window a,
+                   APT_HI in window b) after each full window: architecture.adoc:116
+                   groups the 12 bytes into three sets of four but does not state
+                   which lanes form a, b and c, and entropy_source.rdl:792-794 does
+                   not state which tester instance the watermark tracks.
+Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
+each full window (not graded: entropy_source.rdl:820-867 do not state which tester
+instances the totals count; no open specification question).
+INFO-ESRC-HT-TOTALS, the five total-fail counters after each limit
 trial (not graded, except MARKOV_HI_TOTAL_FAILS > 0 in the Markov-high trial by
 CHK-HT-MKV-HI-COUNTS; no open specification question).
 INFO-HT-ALERT-COUNTS, the ALERT_FAIL_COUNTS fields and ALERT_THRESHOLD after each
@@ -258,10 +295,13 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_clean_start_seq import (
+    BYPASS_ALL,
     MAX_PRE_CLEAN_STROBES,
+    PERIOD_CAP,
     SepEsrcCleanStart,
     SepEsrcLeafSetup,
 )
+from seq_lib.sep_esrc_ht_watermark_seq import APT_HI, MARKOV_HI, SEL_MASK, WATERMARK_MASK
 
 TEST = "sep_esrc_health_pattern_rand_test"
 
@@ -296,6 +336,31 @@ RESET_BURST_START = 2 * MAX_PRE_CLEAN_STROBES
 RESET_UNKNOWN = MAX_PRE_CLEAN_STROBES + 1
 RESET_LIMITS = (RESET_WINDOW // 4, RESET_WINDOW // 2)
 RESET_PRE_ONES = (RESET_WINDOW // 32, RESET_WINDOW // 4)
+# Full-window leg. A window of FULL_WINDOW words takes the one count of a stuck1
+# lane past 0x8000 and the pair count of an alternate lane past 0x4000. The strobe
+# period is FULL_SAMPLE_CLK_DIV + 1 clocks (architecture.adoc:108). Each window
+# follows a gap window of FULL_GAP words: the leaf changes the lane patterns,
+# waits FULL_LEAD strobes, which hold one strobe to apply the patterns and the
+# 29 clocks of the decorrelator chain, and writes FULL_WINDOW at the next wrap.
+FULL_WINDOW = 0x8000 + 64
+FULL_SAMPLE_CLK_DIV = 7
+FULL_GAP = 256
+FULL_LEAD = 8
+# W ones exceed W - 1 (entropy_source.rdl:394); W/2 pairs exceed W/2 - 1 (:340).
+FULL_APT_LIMIT = FULL_WINDOW - 1
+FULL_MKV_LIMIT = FULL_WINDOW // 2 - 1
+# Lane roles of the three windows, one per group of four lanes (0-3, 4-7, 8-11).
+# Under the lane grouping of the BIW stage in
+# hw/ip/entropy_source/rtl/entropy_generator_complex.sv (gen_biw), window a gives
+# the 32-bit tester a stream whose every bit alternates and windows b and c a
+# stream of ones. No specification text states that grouping, so the 32-bit
+# results are OBS lines.
+FULL_PARTS = (
+    ("a", ("stuck1", "stuck1", "alternate")),
+    ("b", ("alternate", "stuck0", "stuck1")),
+    ("c", ("stuck0", "alternate", "stuck1")),
+)
+FULL_WATERMARK = {"a": MARKOV_HI, "b": APT_HI}
 
 # Shards (env/sep_shard.py). Every group starts with its own TRNG reset.
 # 1: both pattern trials and the APT enable leg, which repeats the first trial,
@@ -304,6 +369,7 @@ RESET_PRE_ONES = (RESET_WINDOW // 32, RESET_WINDOW // 4)
 #    Markov-high trial also grades the Markov-high counters), then the all-off
 #    leg and the threshold copy leg.
 # 3: the constant-zero, constant-ones and bypass-zero legs; the ones leg reads the zero leg.
+# 4: the full-window leg.
 SHARD_EVIDENCE = {
     1: (
         "CHK-HT-TRIP",
@@ -327,6 +393,10 @@ SHARD_EVIDENCE = {
         "CHK-HT-TOP-HI",
         "CHK-HT-TOP-ONE",
         "CHK-ESRC-HT-BYPASS",
+    ),
+    4: (
+        "CHK-HT-FULL-APT",
+        "CHK-HT-FULL-MKV",
     ),
 }
 
@@ -370,6 +440,8 @@ A_MIN_H = _addr("MIN_ENTROPY_H")
 A_REC = _addr("RECOMMENDED_THRESHOLDS")
 A_ALERT_FAIL_COUNTS = _addr("ALERT_FAIL_COUNTS")
 A_ANY_FAIL = _addr("ALERT_SUMMARY_FAIL_COUNTS")
+A_WM_NUM = _addr("HT_WATERMARK_NUM")
+A_WM = _addr("HT_WATERMARK")
 A_GEN_STATUS = tuple(_addr(f"GENERATOR_{n}_HEALTH_STATUS") for n in range(NUM_LANES))
 TOTALS = (
     "REPCNT_TOTAL_FAILS",
@@ -424,6 +496,12 @@ P_BYTE_MASK = _fbp("DECORRELATOR_MASK", "ENTROPY_BYTE_MASK")
 BYTE_MASK_ALL = M_BYTE_MASK >> P_BYTE_MASK
 M_CTRL_BYPASS = _fbm("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
 P_CTRL_BYPASS = _fbp("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
+M_DIV = _fbm("DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
+P_DIV = _fbp("DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
+M_PROB_01 = _fbm("MARKOV_TEST_PROB_THRESHOLDS", "PROB_01_THRESHOLD")
+P_PROB_01 = _fbp("MARKOV_TEST_PROB_THRESHOLDS", "PROB_01_THRESHOLD")
+M_PROB_10 = _fbm("MARKOV_TEST_PROB_THRESHOLDS", "PROB_10_THRESHOLD")
+P_PROB_10 = _fbp("MARKOV_TEST_PROB_THRESHOLDS", "PROB_10_THRESHOLD")
 # Clocks the leaf holds an FCOV leg pass label before it writes 0.
 LEG_LABEL_CLKS = 2
 
@@ -438,6 +516,22 @@ ENABLE_BITS = ((HT_EN_REP, BIT_REP), (HT_EN_APT, BIT_APT), (HT_EN_MKV, BIT_MKV_L
 def enabled_bits(enable: int) -> int:
     """Generator status bits that stuck1 latches with ``enable``."""
     return sum(1 << bit for en, bit in ENABLE_BITS if enable & en)
+
+
+# Generator status of a full window with only the APT and Markov testers on, the
+# low sides at 0 and the limits FULL_APT_LIMIT and FULL_MKV_LIMIT: W ones and no
+# pair on a stuck1 lane, no one and no pair on a stuck0 lane, W/2 ones and W/2
+# differing pairs on an alternate lane.
+FULL_ROLE_BITS = {"stuck1": 1 << BIT_APT, "stuck0": 0, "alternate": 1 << BIT_MKV_HI}
+
+
+def full_lanes(roles: tuple[str, ...], alternates: tuple[Alternate, ...]) -> list[LanePattern]:
+    """The lane patterns of one full window; an alternate lane keeps its drawn start."""
+    lanes: list[LanePattern] = []
+    for j in range(NUM_LANES):
+        role = roles[j // 4]
+        lanes.append(alternates[j] if role == "alternate" else Stuck(int(role == "stuck1")))
+    return lanes
 
 
 @dataclass(frozen=True)
@@ -599,6 +693,8 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-WINDOW-LEN",
         "CHK-HT-RESET-WINDOW",
+        "CHK-HT-FULL-APT",
+        "CHK-HT-FULL-MKV",
     )
 
     async def run_scenario(self) -> None:
@@ -656,6 +752,8 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             apt_hi_zero = await self._guard(self._zero_leg(), ("HT-TOP-ZERO", "HT-TOP-HI"), None)
             await self._guard(self._ones_leg(apt_hi_zero), ("HT-TOP-ONE",), None)
             await self._bypass_zero_leg()
+        if runs(4):
+            await self._guard(self._full_window_leg(), ("HT-FULL-APT", "HT-FULL-MKV"), None)
         close_graded_window(self.logger)
 
         await self.noise.stop()
@@ -1861,4 +1959,141 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             ctrl_zero_leg_apt_hi=apt_hi_zero if apt_hi_zero is not None else "na",
             ctrl_apt_lo_limit=apt_lo,
             ctrl_apt_lo_total=f"{lo0}_{lo1}",
+        )
+
+    # --- full-window leg ---------------------------------------------------------------
+    async def _full_window_leg(self) -> None:
+        """CHK-HT-FULL-APT and CHK-HT-FULL-MKV over the three windows of FULL_PARTS."""
+        await self._start(LIMIT_WINDOW, thr=ALERT_THR_MAX)
+        await self._ht_ctrl(enable=HT_EN_APT | HT_EN_MKV)
+        await self._wr(A_APT_LO, ENTROPY_SOURCE.value("APT_PROPORTION_LO", LIMIT=0))
+        await self._wr(
+            A_APT_1BIT, ENTROPY_SOURCE.value("APT_PROPORTION_1BIT", LIMIT=FULL_APT_LIMIT)
+        )
+        await self._wr(
+            A_MARKOV,
+            ENTROPY_SOURCE.value(
+                "MARKOV_TEST_PROB_THRESHOLDS",
+                PROB_01_THRESHOLD=FULL_MKV_LIMIT,
+                PROB_10_THRESHOLD=0,
+            ),
+        )
+        await self._wr(
+            A_DECOR_CTRL,
+            ENTROPY_SOURCE.value(
+                "DECORRELATOR_CTRL", BYPASS=BYPASS_ALL, SAMPLE_CLK_DIV=FULL_SAMPLE_CLK_DIV
+            ),
+        )
+        self.p = await self.noise.measure_period(bound=PERIOD_CAP)
+        self.chk.ctrl(
+            "HT-FULL-PERIOD",
+            self.p == FULL_SAMPLE_CLK_DIV + 1,
+            p=self.p,
+            sample_clk_div=FULL_SAMPLE_CLK_DIV,
+        )
+        for part, roles in FULL_PARTS:
+            await self._full_window(part, roles)
+
+    async def _full_cfg(self) -> dict[str, int]:
+        """The set-up of the full-window leg, read back."""
+        decor = await self._rd(A_DECOR_CTRL)
+        markov = await self._rd(A_MARKOV)
+        return {
+            "window_rb": ((await self._rd(A_WINDOW)) & M_WINDOW) >> P_WINDOW,
+            "enable": ((await self._rd(A_HT_CTRL)) & M_HT_ENABLE) >> P_HT_ENABLE,
+            "apt_1bit": ((await self._rd(A_APT_1BIT)) & M_APT_1BIT) >> P_APT_1BIT,
+            "apt_lo": (await self._rd(A_APT_LO)) & M_APT_LO,
+            "prob_01": (markov & M_PROB_01) >> P_PROB_01,
+            "prob_10": (markov & M_PROB_10) >> P_PROB_10,
+            "bypass": (decor & M_DECOR_BYPASS) >> P_DECOR_BYPASS,
+            "sample_clk_div": (decor & M_DIV) >> P_DIV,
+            "byte_mask": ((await self._rd(A_DECOR_MASK)) & M_BYTE_MASK) >> P_BYTE_MASK,
+            "compressor_bypass": ((await self._rd(A_CTRL)) & M_CTRL_BYPASS) >> P_CTRL_BYPASS,
+        }
+
+    async def _full_window(self, part: str, roles: tuple[str, ...]) -> None:
+        """One window of FULL_WINDOW words with the lane roles of ``part``."""
+        w = FULL_WINDOW
+        await self._wr(A_WINDOW, ENTROPY_SOURCE.value("HEALTH_TEST_WINDOW_SIZE", SIZE=FULL_GAP))
+        self.noise.set_lanes(full_lanes(roles, self.plan.alternates))
+        mark = self.noise.mark()
+        sel = FULL_WATERMARK.get(part)
+        carry: int | str = "na"
+        if sel is not None:
+            await self._wr(A_WM_NUM, ENTROPY_SOURCE.value("HT_WATERMARK_NUM", WATERMARK_NUM=sel))
+            carry = (await self._rd(A_WM)) & WATERMARK_MASK
+        await self._clear_gen_statuses()
+        top = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
+        if top:
+            await self._wr(A_HT_STATUS, top)
+        _, totals0, _ = await self._top_regs()
+        lead = FULL_LEAD - self.noise.words_since(mark)
+        if lead > 0:
+            await self._wait_words(lead, FULL_GAP)
+        start = await self._wait_wrap(FULL_GAP)
+        await self._wr(A_WINDOW, ENTROPY_SOURCE.value("HEALTH_TEST_WINDOW_SIZE", SIZE=w))
+        # Read after the last gap wrap, so the reads cover every gap window.
+        pre_gen = await self._gen_statuses()
+        pre_top = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
+        cfg = await self._full_cfg()
+        end = await self._wait_wrap(w)
+        gen = await self._gen_statuses()
+        status, totals1, _ = await self._top_regs()
+        wm_sel = (await self._rd(A_WM_NUM)) & SEL_MASK
+        wm = (await self._rd(A_WM)) & WATERMARK_MASK
+        want_cfg = {
+            "window_rb": w,
+            "enable": HT_EN_APT | HT_EN_MKV,
+            "apt_1bit": FULL_APT_LIMIT,
+            "apt_lo": 0,
+            "prob_01": FULL_MKV_LIMIT,
+            "prob_10": 0,
+            "bypass": BYPASS_ALL,
+            "sample_clk_div": FULL_SAMPLE_CLK_DIV,
+            "byte_mask": BYTE_MASK_ALL,
+            "compressor_bypass": 0,
+        }
+        self.chk.ctrl(
+            "HT-FULL-WINDOW",
+            cfg == want_cfg and end - start == w and pre_top == 0 and all(s == 0 for s in pre_gen),
+            part=part,
+            words=end - start,
+            window=w,
+            pre_gen_status=[f"0x{s:02x}" for s in pre_gen],
+            pre_ht_status=f"0x{pre_top:02x}",
+            **cfg,
+        )
+        got = [s & GRADED_BITS for s in gen]
+        want = [FULL_ROLE_BITS[roles[j // 4]] for j in range(NUM_LANES)]
+        for name, lanes, stat in (
+            ("HT-FULL-APT", [j for j in range(NUM_LANES) if roles[j // 4] != "alternate"], w),
+            ("HT-FULL-MKV", [j for j in range(NUM_LANES) if roles[j // 4] == "alternate"], w // 2),
+        ):
+            self.chk.ok(
+                name,
+                all(got[j] == want[j] for j in lanes),
+                part=part,
+                lanes=lanes,
+                roles=[roles[j // 4] for j in lanes],
+                window=w,
+                apt_limit=FULL_APT_LIMIT,
+                mkv_limit=FULL_MKV_LIMIT,
+                stat=stat,
+                gen_status=[f"0x{got[j]:02x}" for j in lanes],
+                want=[f"0x{want[j]:02x}" for j in lanes],
+            )
+        self.chk.obs(
+            "HT-FULL-TOP",
+            part=part,
+            ht_status=f"0x{status:02x}",
+            watermark_sel=wm_sel,
+            watermark_carry=carry,
+            watermark=wm,
+            window=w,
+        )
+        self.chk.info(
+            "HT-FULL-TOTALS",
+            part=part,
+            **{f"{n.lower()}_before": totals0[n] for n in TOTALS},
+            **{n.lower(): totals1[n] for n in TOTALS},
         )

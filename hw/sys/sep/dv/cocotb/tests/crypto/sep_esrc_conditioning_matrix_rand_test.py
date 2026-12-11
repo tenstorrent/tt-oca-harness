@@ -226,6 +226,21 @@ Checkers:
                        WINDOW + 256 strobes; ``CTRL-COND-HT-OFF``, CTRL reads back the
                        bypass 1 and at least max(WINDOW, t_ctrl) strobes are counted
                        in the wait.
+  CHK-COND-DIV-CSR     after the last leg, with RING_OSC_ENABLE = 0 (architecture.adoc:75;
+                       sep-programming.adoc:417): DECORRELATOR_CTRL.SAMPLE_CLK_DIV reads back
+                       all 20 bits set, then 0, then its saved value, and BYPASS its saved
+                       value at each step (sw = rw, entropy_source.rdl:607, :613).
+  CHK-COND-DIVIDE-CSR  in the same window, each GENERATOR_k_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE
+                       reads back 0, 1, 2, 3 and then its saved code (sw = rw,
+                       entropy_source.rdl:676-786).
+  CHK-COND-APT-HI-CSR  in the same window, APT_PROPORTION_1BIT.LIMIT reads back all 16 bits
+                       set, then 0, then its saved value (sw = rw, entropy_source.rdl:396).
+                       No strobe comes with the lanes off, so no window ends and no
+                       limit is compared (architecture.adoc:114, :125).
+                       Controls ``CTRL-COND-CLKDIV-CSR``:
+                       FIPS_LOCK.LOCK reads 0 (entropy_source.rdl:927), ``esrc_ro_enable_o``
+                       reads 0 and RING_OSC_ENABLE reads 0 before the writes;
+                       ``CTRL-COND-CLKDIV-RESTORE``: RING_OSC_ENABLE reads its saved value after.
 Logged only: ``INFO-COND-PASSTHRU-OUTCOUNT`` logs every
 ``SHA256_STATUS.OUTPUT_COUNT`` read polled in the pass-through window
 (entropy_source.adoc:206 "remains 0 while idle or bypassed"). No bus read in the
@@ -315,6 +330,7 @@ from sep_reg_meta import ENTROPY_SOURCE, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_ALERT_THRESHOLD,
+    ESRC_APT_PROPORTION_1BIT,
     ESRC_BIW_OBS_CTRL,
     ESRC_CTRL,
     ESRC_DECORRELATOR_CTRL,
@@ -322,6 +338,7 @@ from seq_lib.sep_esrc_bringup_seq import (
     ESRC_FIFO_CTRL,
     ESRC_FIFO_RDATA,
     ESRC_FIFO_STATUS,
+    ESRC_FIPS_LOCK,
     ESRC_HEALTH_TEST_STATUS,
     ESRC_INTR_ENABLE,
     ESRC_INTR_STATUS,
@@ -442,6 +459,12 @@ def _val(reg: str, **fields: int) -> int:
     return ENTROPY_SOURCE.value(reg, **fields)
 
 
+# CHK-COND-DIVIDE-CSR: the divide codes written to each lane before its saved code.
+DIVIDE_WALK = (0, 1, 2, 3)
+GEN_SAMPLE_CLK = tuple(
+    sym(f"ENTROPY_SOURCE_GENERATOR_{k}_SAMPLE_CLK_CONFIG_REG_ADDR") for k in range(NUM_LANES)
+)
+RO_ENABLE_MASK = ENTROPY_SOURCE.mask("RING_OSC_ENABLE")
 # DECORRELATOR_CTRL.SAMPLE_CLK_DIV reset value, the reference of the period ratio.
 RESET_DIV = _get(ENTROPY_SOURCE.reset("DECORRELATOR_CTRL"), "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
 # Clocks between two reference walks: half a reference period, so the disable of the
@@ -678,6 +701,9 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         "CHK-COND-BYPASS-ORDER",
         "CHK-COND-BYPASS-STREAM",
         "CHK-COND-HT-OFF",
+        "CHK-COND-DIV-CSR",
+        "CHK-COND-DIVIDE-CSR",
+        "CHK-COND-APT-HI-CSR",
     )
 
     async def run_scenario(self) -> None:
@@ -698,6 +724,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
 
         for leg in plan.legs:
             await getattr(self, f"_leg_{leg}")()
+        await self._clkdiv_csr()
         close_graded_window(self.logger)
         await self.noise.stop()
         self.chk.finish()
@@ -1912,11 +1939,92 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         if self.chk.ok("COND-FIRST-PUSH", k == expect, **fields):
             await self._cnt_pass(ESRC_CNT_PASS_FIRST_PUSH)
 
-    async def _lanes_off(self) -> int | None:
-        """RING_OSC_ENABLE.ENABLE = 0; clocks until ``esrc_ro_enable_o`` reads 0, or None."""
+    async def _lanes_off(self, **fields: int) -> int | None:
+        """RING_OSC_ENABLE.ENABLE = 0 and ``fields``; clocks until ``esrc_ro_enable_o`` reads 0, or None."""
         dut = cocotb.top
-        await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=0))
+        await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=0, **fields))
         return await self.setup.wait_probe(lambda: self.rd(dut.esrc_ro_enable_o) == 0, RO_OFF_CLKS)
+
+    async def _clkdiv_csr(self) -> None:
+        """Every SAMPLE_CLK_DIV and APT high-limit bit and the divide codes 0-3 of every lane.
+
+        All of RING_OSC_ENABLE is 0 for the writes: software changes a lane's division
+        only while that generator is disabled (architecture.adoc:75), the policy is
+        programmed with RING_OSC_ENABLE.ENABLE clear (sep-programming.adoc:417), and a
+        disabled decorrelator holds its counter at zero and gives no strobe
+        (architecture.adoc:114), so no health-test window ends and no APT limit is
+        compared (architecture.adoc:125). Every written field is sw = rw
+        (entropy_source.rdl:396, :607, :613, :676-786), so it reads back the written
+        value; FIPS_LOCK.LOCK = 0 leaves the writes open (:927). Each field ends at its
+        saved value.
+        """
+        lock = _get(await self._rd(ESRC_FIPS_LOCK), "FIPS_LOCK", "LOCK")
+        ro_saved = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
+        dc_saved = await self._rd(ESRC_DECORRELATOR_CTRL)
+        off = await self._lanes_off(SAMPLE_CLK_ENABLE=0)
+        ro_off = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
+        self.chk.ctrl(
+            "COND-CLKDIV-CSR",
+            lock == 0 and off is not None and ro_off == 0,
+            fips_lock=lock,
+            off_clks=-1 if off is None else off,
+            ring_osc_enable=f"0x{ro_off:08x}",
+        )
+        bypass = _get(dc_saved, "DECORRELATOR_CTRL", "BYPASS")
+        await self._field_walk(
+            "COND-DIV-CSR",
+            ESRC_DECORRELATOR_CTRL,
+            "DECORRELATOR_CTRL",
+            "SAMPLE_CLK_DIV",
+            dc_saved,
+            BYPASS=bypass,
+        )
+        await self._field_walk(
+            "COND-APT-HI-CSR",
+            ESRC_APT_PROPORTION_1BIT,
+            "APT_PROPORTION_1BIT",
+            "LIMIT",
+            await self._rd(ESRC_APT_PROPORTION_1BIT),
+        )
+        for lane, addr in enumerate(GEN_SAMPLE_CLK):
+            reg = f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG"
+            walk = (*DIVIDE_WALK, _get(await self._rd(addr), reg, "SAMPLE_CLK_DIVIDE"))
+            reads = []
+            for code in walk:
+                await self._wr(addr, _val(reg, SAMPLE_CLK_DIVIDE=code))
+                reads.append(_get(await self._rd(addr), reg, "SAMPLE_CLK_DIVIDE"))
+            self.chk.ok("COND-DIVIDE-CSR", reads == list(walk), lane=lane, write=walk, read=reads)
+        await self._wr(ESRC_RING_OSC_ENABLE, ro_saved)
+        ro_back = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
+        self.chk.ctrl(
+            "COND-CLKDIV-RESTORE",
+            ro_back == ro_saved,
+            ring_osc_enable=f"0x{ro_back:08x}",
+            saved=f"0x{ro_saved:08x}",
+        )
+
+    async def _field_walk(
+        self, name: str, addr: int, reg: str, field: str, saved: int, **keep: int
+    ) -> None:
+        """``field`` written with every bit of its RDL width set, then 0, then its value in ``saved``.
+
+        Each write holds the fields ``keep``; each readback is graded as CHK-``name``.
+        """
+        ones = (1 << ENTROPY_SOURCE.fields(reg)[field]["bw"]) - 1
+        for step, v in (("ones", ones), ("zero", 0), ("restore", _get(saved, reg, field))):
+            await self._wr(addr, _val(reg, **keep, **{field: v}))
+            rb = await self._rd(addr)
+            got = _get(rb, reg, field)
+            kept = {k: _get(rb, reg, k) for k in keep}
+            self.chk.ok(
+                name,
+                got == v and kept == keep,
+                step=step,
+                write=f"0x{v:x}",
+                read=f"0x{got:x}",
+                **{k.lower(): f"0x{x:x}" for k, x in keep.items()},
+                **{f"{k.lower()}_read": f"0x{x:x}" for k, x in kept.items()},
+            )
 
     async def _set_div(self, div: int) -> None:
         """Lanes off, SAMPLE_CLK_DIV = ``div``, lanes on; raises if the lanes do not stop.

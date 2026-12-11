@@ -546,10 +546,29 @@ clen 12), K Generates, then Generate K + 1.
                  application port 0 (``hw/ip/drbg/doc/architecture.adoc``:58).
                  ``HW_EXC_STS`` is logged with it, not graded: no text names it for
                  this exception.
-At the end of the leg ``RECOV_ALERT_STS`` and ``HW_EXC_STS`` are written 0 and
-``cs_hw_inst_exc`` written 1 (W1C); ``INFO-EDN-SWCMD-RESTORE`` logs the readbacks.
-The EDN port stays held after the refused Generate: the lane bus leg after it
-issues no EDN command, and the leaf ends after the lane bus leg.
+After the refused Generate ``RECOV_ALERT_STS`` and ``HW_EXC_STS`` are written 0
+and ``cs_hw_inst_exc`` written 1 (W1C); ``INFO-EDN-SWCMD-RESTORE`` logs the
+readbacks. The refusal leaves EDN and the CSRNG application port out of step, so
+the leg then disables EDN (FIFO reset), disables and re-enables CSRNG, and
+re-enables EDN in software port mode: "Once disabled, EDN may only be re-enabled
+after CSRNG has been disabled and re-enabled", and CSRNG "may only be disabled if
+all EDNs are disabled" (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md``:7-8,
+``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/programmers_guide.md``:7).
+``RESEED_INTERVAL`` keeps K.
+  CHK-EDN-RESEED-RECOVER  after that sequence an Instantiate (flag0 False, clen 0)
+                 through ``SW_CMD_REQ`` acknowledges (``CMD_ACK`` 1,
+                 ``edn/doc/registers.md``:267-271) and CSRNG ``RECOV_ALERT_STS``
+                 bit 15 reads 0 after it: bit 15 was written 0 before, and
+                 RESEED_CNT_EXCEEDED "happens only for Generate commands"
+                 (``csrng/doc/registers.md``:269; csrng.adoc :325-328).
+  ``OBS-EDN-REINST-STS`` logs the ``CMD_STS`` of that Instantiate, then sends a
+                 Generate (glen 1) and logs its ``CMD_STS`` (or its bounded
+                 timeout), and bit 15 and ``cs_hw_inst_exc`` after each command.
+                 No text states whether a CSRNG disable removes the instances, so
+                 no text fixes whether the Instantiate is a sequencing error, and
+                 the Generate status and the exception bit follow from that.
+The lane bus leg after it issues no EDN command, and the leaf ends after the lane
+bus leg.
 ``INFO-EDN-SWCMD-FIPS`` logs the ``pool_edn_fips_o`` tags of the pool handshakes
 during the Generate after the flag0-False Instantiate and during Generate 1 after
 the flag0-True one: no text states which endpoint EDN serves, so a Generate may
@@ -1303,6 +1322,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         "CHK-CSRNG-SW-NO-HW-EXC",
         "CHK-EDN-RESEED-LIMIT",
         "CHK-EDN-RESEED-EXC",
+        "CHK-EDN-RESEED-RECOVER",
         "CHK-DRBG-LANE-MISALIGNED-RD",
         "CHK-DRBG-LANE-MISALIGNED-WR",
         "CHK-DRBG-LANE-ALIGNED-AFTER",
@@ -3955,6 +3975,49 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             hw_exc_sts=f"0x{await r._rd(CSRNG_HW_EXC_STS):x}",
             hw_inst_exc=int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC)),
         )
+        await self._edn_swcmd_recover()
+
+    async def _edn_swcmd_recover(self) -> None:
+        """CHK-EDN-RESEED-RECOVER and OBS-EDN-REINST-STS. The module docstring states the
+        contract."""
+        r = self.reg
+        await r._wr(EDN_CTRL, _edn_ctrl(False, False, False, fifo_rst=True))
+        await r._wr(CSRNG_CTRL, CSRNG_CTRL_OFF)
+        await r._wr(CSRNG_CTRL, CSRNG_CTRL_ON)
+        await r._wr(EDN_CTRL, _edn_ctrl(False, False, True))
+        drain = _PoolDrain(self)
+        sent: list[int] = []
+        ins = bit15_ins = None
+        reason = ""
+        try:
+            ins = await self._edn_send([cmd_word(ACMD_INSTANTIATE)], AUTO_CAP, "recover_ins", sent)
+            bit15_ins = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
+        except TrialTimeout as tmo:
+            reason = f"timeout:{tmo.what} bound={tmo.bound} step=ins"
+        f: dict = {
+            "ins_acked": int(ins is not None),
+            "bit15_after_ins": "na" if bit15_ins is None else bit15_ins,
+            "expected": "ins_acked=1 bit15_after_ins=0",
+        }
+        if reason:
+            f["reason"] = reason
+        self.chk.ok("EDN-RESEED-RECOVER", not reason and ins is not None and bit15_ins == 0, **f)
+        obs: dict = {
+            "k": self.plan.reseed_k,
+            "ins_sts": "na" if ins is None else ins,
+            "exc_after_ins": int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC)),
+        }
+        if not reason:
+            try:
+                gen = await self._edn_send([CMD_GENERATE_1], AUTO_CAP, "recover_gen", sent)
+                obs["gen_sts"] = gen
+            except TrialTimeout as tmo:
+                obs["gen_sts"] = f"timeout:{tmo.what} bound={tmo.bound}"
+            obs["bit15_after_gen"] = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
+            obs["exc_after_gen"] = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
+        drain.halt()
+        await drain.join()
+        self.chk.obs("EDN-REINST-STS", **obs, **drain.fields())
 
     # --- lane bus leg ---------------------------------------------------------------
     async def _lane_rd(self, name: str, addr: int) -> tuple[int, int]:

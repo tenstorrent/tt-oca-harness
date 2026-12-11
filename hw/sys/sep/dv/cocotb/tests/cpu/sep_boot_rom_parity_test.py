@@ -17,13 +17,15 @@ lines 766-774), a fetch bus error is a precise instruction access fault
 
 The bench builds a seeded ROM image (``env/sep_rom_image``) whose boot stub jumps to a
 routine in the SEP SRAM, generated with ``env/sep_rv32_asm`` and staged through the
-backdoor. Four drawn words take part: a clean word, a data-flip word, a parity-flip
-word and a fetch word that holds ``addi a0, x0, K`` and ``ret``. The routine runs one
+backdoor. Twelve drawn words take part: a clean word, a data-flip word, a parity-flip
+word, a fetch word that holds ``addi a0, x0, K`` and ``ret``, and one lane word per
+byte lane. The routine runs one
 leg per release flag that the bench sets, records each value to the outbound mailbox
 (PR-OUT, ``env/sep_mbx_words``), spins so that an imprecise NMI lands inside the leg,
 and records the trap and NMI counts at the end of the leg. Between leg 0 and leg 1 the
-bench flips one data bit of the data-flip word, one parity bit of the parity-flip word
-and one data bit of the fetch word with the ROM bit-flip hook (``rom_flip``).
+bench flips one data bit of the data-flip word, one parity bit of the parity-flip word,
+one data bit of the fetch word, and in lane word ``i`` either one data bit of byte ``i``
+or parity bit ``i``, with the ROM bit-flip hook (``rom_flip``).
 
 Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the boot):
   CHK-ROM-PAR-CLEAN : leg 0, two 32-bit loads of the clean word return its image
@@ -40,7 +42,16 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the b
                       ``mepc`` at the word, ``a0`` keeps 0 (``addi`` never retires), no
                       NMI, a PR-IFU R beat with SLVERR, and ``boot_rom_parity_err``
                       rises once, for one clock, per PR-ROM request at the word.
-  CHK-ROM-PAR-IDLE  : over the run, ``boot_rom_parity_err`` rises only in legs 1 to 3.
+  CHK-ROM-PAR-LANES : leg 4, a 32-bit load of each lane word in lane order, each at the
+                      half that does not hold the flipped byte and each followed by a
+                      wait for its NMI, then a load of the clean word: one PR-ROM
+                      request at each lane word, PR-LSU-ROM R beats SLVERR for the
+                      eight lane words and OKAY for the clean word, eight NMIs with
+                      ``mcause`` 0xF000_0001 and ``mdseac`` at the eight load addresses
+                      in order, no trap, and eight one-clock rises of
+                      ``boot_rom_parity_err``. A check that ignores one byte lane
+                      answers OKAY for that lane word.
+  CHK-ROM-PAR-IDLE  : over the run, ``boot_rom_parity_err`` rises only in legs 1 to 4.
 Controls: CTRL-ROM-PAR-PRE (leg 0 also reads the data-flip and parity-flip words and
 calls the fetch word before the flips: image data, ``a0`` = K, no trap or NMI) and
 CTRL-ROM-PAR-INJECT (after the flips, each flipped macro word reads its image word with
@@ -50,7 +61,7 @@ The trap handler logs ``mcause``, ``mepc`` and ``mtval``; after an instruction a
 fault it returns to ``ra``, otherwise past the trapping instruction. The NMI handler logs
 ``mcause`` and ``mdseac`` and unlocks ``mdseac``.
 
-The graded window (owner code of this test) is open around legs 1 to 3, so
+The graded window (owner code of this test) is open around legs 1 to 4, so
 ``sep_ras_cg`` samples the rises of ``boot_rom_parity_err``.
 
 cpu run mode (real core), +skip_fuse_sense; Verilator and VCS.
@@ -148,7 +159,8 @@ FAIL_FLAG = 1
 
 FW_BASE = SRAM_BASE
 FLAGS = SRAM_BASE + 0xC000  # release flag of leg k at FLAGS + 8 * k
-LEGS = ("CLEAN", "DATA", "PARITY", "FETCH")
+LEGS = ("CLEAN", "DATA", "PARITY", "FETCH", "LANES")
+LANES = 8  # byte lanes of a ROM word, one parity bit each
 FETCH_K = 0x2A5
 NMI_LOAD = 0xF000_0001
 MCAUSE_INSN_ACCESS = 1
@@ -176,6 +188,7 @@ CSR_MRAC, MRAC_SEP = _crt0_mrac(CRT0)
 # Environment choices (logged).
 BOOT_BOUND = 200_000  # clk_i cycles from the reset release to the mrac record
 LEG_BOUND = 100_000  # clk_i cycles from a release flag to the end record of its leg
+LANES_BOUND = LEG_BOUND * (LANES + 1)  # leg 4 makes LANES + 1 loads
 FLAG_POLL = 100_000  # firmware poll iterations for a release flag
 NMI_SPIN = 256  # firmware loop iterations after the leg access, for the NMI to land
 SETTLE = 16  # clk_i cycles after the end record before a leg is graded
@@ -198,6 +211,14 @@ class _Plan:
             self.w_par: 1 << (64 + rng.randrange(8)),
             self.w_fetch: 1 << rng.randrange(64),
         }
+        while len(words) < 4 + LANES:
+            w = 16 + rng.randrange(TOP_WORD - 16)
+            if all(abs(w - x) > 1 for x in words):
+                words.append(w)
+        self.w_lanes = words[4:]
+        for lane, w in enumerate(self.w_lanes):
+            bit = 64 + lane if rng.randrange(2) else 8 * lane + rng.randrange(8)
+            self.flips[w] = 1 << bit
 
     def addr(self, word: int) -> int:
         return ROM_BASE + 8 * word
@@ -246,9 +267,14 @@ def build_code(p: _Plan) -> Asm:
             a.li(S0, p.load_addr(w)).op(
                 lw(A0, S0, 0), FENCE, addi(T0, A0, 0), sw(T0, GP, OFF_LV), FENCE
             )
-        else:
+        elif leg == "FETCH":
             a.li(S0, p.addr(p.w_fetch)).op(addi(A0, ZERO, 0), jalr(RA, S0, 0))
             a.op(sw(A0, GP, OFF_FA0), FENCE)
+        else:
+            for lane, w in enumerate(p.w_lanes):
+                a.li(S0, p.load_addr(w)).op(lw(A0, S0, 0), FENCE).li(T1, NMI_SPIN)
+                a.label(f"lane{lane}").op(addi(T1, T1, -1)).br("bne", T1, ZERO, f"lane{lane}")
+            a.li(S0, p.addr(p.w_clean)).op(lw(A0, S0, 0), FENCE)
         a.li(T1, NMI_SPIN)
         a.label(f"spin{k}").op(addi(T1, T1, -1)).br("bne", T1, ZERO, f"spin{k}")
         a.op(FENCE, sw(S11, GP, OFF_TCNT), sw(S10, GP, OFF_NCNT), FENCE)
@@ -334,8 +360,9 @@ class sep_boot_rom_parity_test(sep_base_test):
             "mbx": self.mbx.mark(),
         }
         await self._release(k)
+        bound = LANES_BOUND if LEGS[k] == "LANES" else LEG_BOUND
         end = await self.mbx.wait(
-            OFF_END, LEG_BOUND, after=marks["mbx"], val=k, what=f"leg {LEGS[k]} end"
+            OFF_END, bound, after=marks["mbx"], val=k, what=f"leg {LEGS[k]} end"
         )
         fail = self.mbx.find(OFF_FAIL, after=marks["mbx"])
         if fail is not None:
@@ -346,6 +373,8 @@ class sep_boot_rom_parity_test(sep_base_test):
         last = {r.off: r.val for r in recs if r.seq <= end.seq}
         leg = {
             "recs": last,
+            "nmi": [r.val for r in recs if r.seq <= end.seq and r.off == OFF_NMI],
+            "nmi_addrs": [r.val for r in recs if r.seq <= end.seq and r.off == OFF_NMI_ADDR],
             "tcnt": last[OFF_TCNT],
             "ncnt": last[OFF_NCNT],
             "rises": self.ras.rises_since(marks["ras"]),
@@ -388,9 +417,14 @@ class sep_boot_rom_parity_test(sep_base_test):
             code.nbytes,
         )
         self.logger.info(
-            "ENV boot_bound=%d leg_bound=%d flag_poll=%d nmi_spin=%d settle=%d",
+            "DRAW lanes=%s",
+            " ".join(f"{i}:{w}/0x{p.flips[w]:018x}" for i, w in enumerate(p.w_lanes)),
+        )
+        self.logger.info(
+            "ENV boot_bound=%d leg_bound=%d lanes_bound=%d flag_poll=%d nmi_spin=%d settle=%d",
             BOOT_BOUND,
             LEG_BOUND,
+            LANES_BOUND,
             FLAG_POLL,
             NMI_SPIN,
             SETTLE,
@@ -508,7 +542,7 @@ class sep_boot_rom_parity_test(sep_base_test):
                     f"parity_err_rises={res['rises']} parity_err_high={res['high']} "
                     f"loaded=0x{r.get(OFF_LV, 0):08x}",
                 )
-            else:
+            elif leg == "FETCH":
                 w = p.w_fetch
                 at_word = [x for x in res["rom_words"] if x == w]
                 ok = (
@@ -531,6 +565,28 @@ class sep_boot_rom_parity_test(sep_base_test):
                     f"a0=0x{r.get(OFF_FA0, 0):x} nmis={dn} ifu_r={res['ifu_r']} "
                     f"rom_reqs_at_word={len(at_word)} parity_err_rises={res['rises']} "
                     f"parity_err_high={res['high']}",
+                )
+            else:
+                reqs = [res["rom_words"].count(w) for w in p.w_lanes]
+                want_addrs = [p.load_addr(w) for w in p.w_lanes]
+                ok = (
+                    reqs == [1] * LANES
+                    and res["lsu_r"] == [SLVERR] * LANES + [0]
+                    and dn == LANES
+                    and res["nmi"] == [NMI_LOAD] * LANES
+                    and res["nmi_addrs"] == want_addrs
+                    and dt == 0
+                    and res["rises"] == LANES
+                    and res["high"] == LANES
+                )
+                self._grade(
+                    "CHK-ROM-PAR-LANES",
+                    ok,
+                    f"words={p.w_lanes} rom_reqs_at_words={reqs} lsu_rom_r={res['lsu_r']} "
+                    f"nmis={dn} nmi_mcause={[hex(x) for x in res['nmi']]} "
+                    f"mdseac={[hex(x) for x in res['nmi_addrs']]} "
+                    f"load_addrs={[hex(x) for x in want_addrs]} traps={dt} "
+                    f"parity_err_rises={res['rises']} parity_err_high={res['high']}",
                 )
         close_graded_window(self.logger)
         total = self.ras.rises_since(self.run_mark)

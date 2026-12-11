@@ -213,7 +213,9 @@
 `SEP_TB_IN(logic, otbn_intg_flip_mem_i)
 `SEP_TB_IN(logic [8:0], otbn_intg_flip_bit_i)
 `SEP_TB_OUT(logic [31:0], otbn_intg_flip_count_o)
-// ESRC main-FIFO integrity inject. Default 0. While esrc_fifo_parity_inject_i
+// ESRC FIFO integrity inject, on the FIFO that the bench variable
+// esrc_fifo_inj_fifo selects (tb_top.sv: 0 main, 1 BIW observe, 2 raw-noise
+// observe). Default 0. While esrc_fifo_parity_inject_i
 // is 1, the parity nibble that the FIFO reads with its head entry has bit
 // esrc_fifo_parity_bit_i inverted. While esrc_fifo_ptr_inject_i is 1, one copy
 // of one pointer pair holds its value at the rise of the input with bit
@@ -232,7 +234,8 @@
 // that value while the input stays 1, so the two copies disagree.
 // esrc_cntr_inject_bit_i[7:5] selects the counter: 0 REPCNT_TOTAL_FAILS,
 // 1 the window counter, 2/3/4 the repetition-count/adaptive-proportion/Markov
-// counter of one lane, 5 a total-fails counter, 6 an alert-fails counter, 7 none.
+// counter of one lane, 5 a total-fails counter, 6 an alert-fails counter, 7 a
+// counter of the 32-bit health test (the lane variable selects the test).
 // The lane and the counter within a target come from the bench variables
 // esrc_cntr_inj_lane and esrc_cntr_inj_slot (tb_top.sv). A bit index at or above
 // the counter width flips no bit. Error inject, docs/SEP_TB_ARCH.adoc. See the
@@ -1357,6 +1360,19 @@
 `SEP_TB_OUT(logic, xbar_ext_in_awvalid_o)
 `SEP_TB_OUT(logic, xbar_ext_in_awready_o)
 `SEP_TB_OUT(logic [31:0], xbar_ext_in_awaddr_o)
+// Valids and readies of the five channels at the local crossbar's
+// `sep_external` target port, the slave side of the extension port cut (sep.sv
+// sep_external_axi_*). Observation-only.
+`SEP_TB_OUT(logic, xbar_sepext_awvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_awready_o)
+`SEP_TB_OUT(logic, xbar_sepext_wvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_wready_o)
+`SEP_TB_OUT(logic, xbar_sepext_arvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_arready_o)
+`SEP_TB_OUT(logic, xbar_sepext_rvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_rready_o)
+`SEP_TB_OUT(logic, xbar_sepext_bvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_bready_o)
 // Fabric observation taps (docs/SEP_TB_ARCH.adoc, observation-probe list).
 // Read-only copies of DUT nets: each AXI tap carries the AW and AR VALID,
 // READY and request fields, and the W beat where named. A handshake is

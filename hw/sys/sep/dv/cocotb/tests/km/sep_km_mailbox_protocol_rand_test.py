@@ -112,6 +112,13 @@ Checkers:
                nothing and sets no sticky error: SEP_STATUS and
                SEP_IRQ_STATUS stay at the empty golden
 
+Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
+``+sep_shard=1`` runs every leg except the register-write backpressure leg and
+requires every check except CHK-MBX-BP-REG. ``+sep_shard=2`` runs the idle check
+and the register-write backpressure leg only, from the reset state, and requires
+CHK-HELD, CHK-IDLE and CHK-MBX-BP-REG. The two shards together require every
+check of the leaf.
+
 Logged only: the response of the SEP_READ_DATA write (OBS-MBX-RDATA-WR), the
 read data of the held empty reads (INFO-MBX-BP-RD), and every sub-word or
 unaligned access to SEP_WRITE_DATA+1..3 and SEP_READ_DATA+1..3 with its
@@ -153,6 +160,7 @@ from cocotb.triggers import ClockCycles
 from env.sep_chk_log import word_digest
 from env.sep_reg_meta import CHeaderRegBlock, ip_c_header
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_shard import sep_shard
 from sep_base_test import sep_base_test
 from seq_lib.sep_km_mailbox_bp_seq import ORDERS, MboxAccess, SepKmMailboxBp, profile_for
 from seq_lib.sep_km_mailbox_seq import (
@@ -359,6 +367,13 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-REG",
             "CHK-MBX-RDATA-WR",
         )
+        shard = sep_shard(
+            self,
+            {
+                1: tuple(c for c in self.required_evidence if c != "CHK-MBX-BP-REG"),
+                2: ("CHK-HELD", "CHK-IDLE", "CHK-MBX-BP-REG"),
+            },
+        )
 
         await self.bring_up_no_cpu()
         self.mb = SepKmMailbox(self)
@@ -372,19 +387,23 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         self.logger.info("CHK-HELD PASS: KM held, SW_RESET_N=0x%02x", rst)
 
         await self._chk_idle()
-        await self._chk_underflow()
-        await self._chk_fill(cfg)
-        await self._chk_overflow(cfg)
-        await self._chk_irq()
-        await self._chk_flush()
-        await self._chk_wsep(cfg)
+        if shard != 2:
+            await self._chk_underflow()
+            await self._chk_fill(cfg)
+            await self._chk_overflow(cfg)
+            await self._chk_irq()
+            await self._chk_flush()
+            await self._chk_wsep(cfg)
         self.bp = SepKmMailboxBp(self)
         async with self.bp.m_axi_window():
-            await self._chk_bp_fifo(cfg)
-            await self._chk_bp_read(cfg)
-            await self._chk_bp_reg(cfg)
-        await self._chk_rdata_wr(cfg)
-        await self._obs_subword(cfg)
+            if shard != 2:
+                await self._chk_bp_fifo(cfg)
+                await self._chk_bp_read(cfg)
+            if shard != 1:
+                await self._chk_bp_reg(cfg)
+        if shard != 2:
+            await self._chk_rdata_wr(cfg)
+            await self._obs_subword(cfg)
 
     def _mbox_wr_err_count(self) -> int:
         return self.rd(cocotb.top.km_mbox_sep_wr_err_count_o)

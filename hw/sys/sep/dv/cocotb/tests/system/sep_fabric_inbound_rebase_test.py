@@ -48,6 +48,16 @@ outputs ``sep_global_base_addr_o`` and ``sep_region_size_o`` carry the
 read-back ``SEP_GLOBAL_BASE_ADDR`` and the read-back ``SEP_REGION_SIZE``
 zero-extended to 56 bits, with no X or Z bit.
 
+CHK-REBASE-HIGH: configuration E puts the window at a seeded 16 MiB-aligned
+base with bits [55:32] and 31 at 1 and bits [30:24] seeded below 0x7F. The SRAM
+entry and the plain SRAM entry admit the probes. The SI writes a drawn 64-bit
+word inside the window, writes a second drawn word at a plain SRAM address
+below 2^32, reads the window back at the plain-written word and reads the plain
+SRAM address of the window-written word. Each 8-byte access answers OKAY with
+one PR-XEXT handshake at the ``env.sep_rebase_model`` local address, and each
+read returns the word the other path wrote. Configuration E runs before
+configuration D.
+
 CHK-REBASE-WIDE: configuration D puts the window at a seeded base that the
 ``SEP_GLOBAL_BASE_ADDR`` field accepts (``sep_cpu_ctrl.rdl``, ``addr[55:0]``,
 ``sw = rw``) but that is not aligned to 16 MiB: bits [55:32] are 1, bit 31 is
@@ -79,7 +89,8 @@ pinned image, so the inbound filter is active on every request. RAND-REP: the
 seed draws the SRAM read and write offsets and the scratch word; the
 configurations, the cells and their order are the same on every seed, except
 that a stream of its own draws the free base bits, the byte offsets and the
-byte data of configuration D.
+byte data of configuration D, and another draws the base bits [30:24], the
+two SRAM words and the two data words of configuration E.
 """
 
 from __future__ import annotations
@@ -145,6 +156,9 @@ RESTORE_BASE = SEP_CPU_CTRL.reset("SEP_GLOBAL_BASE_ADDR")
 BASE_D_HIGH = 0xFF_FFFF << 32
 BASE_D_ONES = 0x8000_0000 | 0x00CB_FFFF
 _BASE_D_SALT = 0x5245_4244
+# Configuration E: a 16 MiB-aligned base with bits [55:32] and 31 at 1.
+BASE_E_HIGH = BASE_D_HIGH | 0x8000_0000
+_BASE_E_SALT = 0x5245_4245
 LSU_PROT = 0b001
 
 
@@ -292,6 +306,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         "CHK-REBASE-SIZE-RO",
         "CHK-APERTURE-PORTS",
         "CHK-REBASE-WIDE",
+        "CHK-REBASE-HIGH",
     )
 
     # ------------------------------------------------------------------ access
@@ -675,23 +690,73 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
             raise AssertionError(f"{chk} FAIL: {line}")
         return line
 
-    async def _wide_cell(self, name: str, op: SepAxiOp, ga: int, local: int, data: int) -> str:
-        """One CHK-REBASE-WIDE byte access: OKAY, one PR-XEXT handshake at ``local``.
+    async def _wide_cell(
+        self,
+        name: str,
+        op: SepAxiOp,
+        ga: int,
+        local: int,
+        data: int,
+        *,
+        length: int = 1,
+        chk: str = "CHK-REBASE-WIDE",
+    ) -> str:
+        """One SI access of ``length`` bytes: OKAY, one PR-XEXT handshake at ``local``.
 
-        ``data`` is the byte to write, or the byte the read must return."""
+        ``data`` is the value to write, or the value the read must return."""
         ch = "ar" if op is SepAxiOp.READ else "aw"
         mx = self.xext.mark()
-        seq = await self._si(op, ga, length=1, wdata=data)
+        seq = await self._si(op, ga, length=length, wdata=data)
         seen = self.xext.addrs(mx, ch)
-        got = seq.rdata & 0xFF if op is SepAxiOp.READ else data
+        got = seq.rdata & ((1 << (8 * length)) - 1) if op is SepAxiOp.READ else data
         line = (
             f"cell={name} global=0x{ga:x} model_local=0x{local:x} "
             f"local_seen={'|'.join(hex(a or 0) for a in seen) or 'none'} "
-            f"resp={_RESP.get(seq.resp_code)} byte=0x{got:02x} expected=0x{data:02x}"
+            f"resp={_RESP.get(seq.resp_code)} data=0x{got:0{2 * length}x} "
+            f"expected=0x{data:0{2 * length}x}"
         )
         if seq.resp_code != RESP_OKAY or seen != [local] or got != data:
-            raise AssertionError(f"CHK-REBASE-WIDE FAIL: {line}")
+            raise AssertionError(f"{chk} FAIL: {line}")
         return line
+
+    async def _high_base_cells(self) -> None:
+        """CHK-REBASE-HIGH: 8-byte accesses at an aligned base above 2^55, then below 2^32."""
+        d = self.d
+        rng = SepSeededRng(self.random_seed() ^ _BASE_E_SALT)
+        base = BASE_E_HIGH | (rng.randrange(0, 0x7F) << 24)
+        p = q = d.o
+        while p in (d.o, d.o2, 0):
+            p = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
+        while q in (d.o, d.o2, 0, p):
+            q = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
+        w_hi = w_lo = 0
+        while w_hi in (0, w_lo):
+            w_hi = rng.getrandbits(64)
+        while w_lo in (0, w_hi):
+            w_lo = rng.getrandbits(64)
+        assert base + REGION <= ADDR_56 + 1
+        await self._write_aperture(base, shaped=True)
+        sram_g = self._global(SRAM_BASE)
+        await self.infilt.program(0, _entry(sram_g, sram_g + SRAM_SIZE - 1))
+        await self.infilt.program(1, _entry(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1))
+        cells = []
+        for name, op, ga, data in (
+            ("high_wr", SepAxiOp.WRITE, sram_g + p, w_hi),
+            ("low_wr", SepAxiOp.WRITE, SRAM_BASE + q, w_lo),
+            ("high_rd", SepAxiOp.READ, sram_g + q, w_lo),
+            ("low_rd", SepAxiOp.READ, SRAM_BASE + p, w_hi),
+        ):
+            r = rebase(ga, self.ap_base, self.ap_size)
+            assert r.in_window == name.startswith("high") and r.forwarded
+            cells.append(
+                await self._wide_cell(name, op, ga, r.local, data, length=8, chk="CHK-REBASE-HIGH")
+            )
+        self.logger.info(
+            "CHK-REBASE-HIGH PASS: cfg=E base=0x%014x size=0x%x [%s]",
+            base,
+            REGION,
+            "] [".join(cells),
+        )
 
     async def _wide_base_cells(self) -> None:
         """CHK-REBASE-WIDE: rebase and pass-through at an unaligned 56-bit base."""
@@ -1050,7 +1115,10 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
                 self.logger.info("CHK-REBASE-ABOVE PASS: %s", line)
         self._close()
 
-        # Step 37a: configuration D, an unaligned base with the high bits set.
+        # Step 37a: configuration E, an aligned base with the high bits set.
+        await self._high_base_cells()
+
+        # Step 37b: configuration D, an unaligned base with the high bits set.
         await self._wide_base_cells()
 
         # Step 38: clean-up.
