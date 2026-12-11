@@ -171,13 +171,13 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:56</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>55:0</td><td>addr</td><td>RW</td><td>0x80000000</td><td>-</td></tr>
+<tr><td>55:0</td><td>addr</td><td>RW</td><td>0x80000000</td><td>Base of the SMU aperture. A local-master request outside the SMC aperture<br>whose address, after the alias remap, is at or above this base and below<br>this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter<br>admits it, leaves on the SMN outbound port. Addresses at or above<br>0x1_0000_0000 take the same path.</td></tr>
 </table>
 <h3 id="SMU_REGION_SIZE">SMU_REGION_SIZE</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:32</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>31:0</td><td>size</td><td>RW</td><td>0x40000000</td><td>-</td></tr>
+<tr><td>31:0</td><td>size</td><td>RW</td><td>0x40000000</td><td>Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.</td></tr>
 </table>
 <h3 id="SMC_FUSE_SENSE_STATUS">SMC_FUSE_SENSE_STATUS</h3>
 <table>

@@ -302,7 +302,11 @@ a single PMP NAPOT entry.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `addr` | RW | 0x80000000 a| -
+| 55:0 | `addr` | RW | 0x80000000 a| Base of the SMU aperture. A local-master request outside the SMC aperture
+whose address, after the alias remap, is at or above this base and below
+this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter
+admits it, leaves on the SMN outbound port. Addresses at or above
+0x1_0000_0000 take the same path.
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SMU_REGION_SIZE]
@@ -312,7 +316,7 @@ a single PMP NAPOT entry.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | RW | 0x40000000 a| -
+| 31:0 | `size` | RW | 0x40000000 a| Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SMC_FUSE_SENSE_STATUS]

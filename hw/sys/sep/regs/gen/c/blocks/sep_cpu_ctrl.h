@@ -277,12 +277,22 @@ typedef union {
 } sep_cpu_ctrl__SEP_REGION_SIZE_t;
 
 // reg - sep_cpu_ctrl::SMU_GLOBAL_BASE_ADDR
+// Base of the SMU aperture. A local-master request outside the SMC aperture
+// whose address, after the alias remap, is at or above this base and below
+// this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter
+// admits it, leaves on the SMN outbound port. Addresses at or above
+// 0x1_0000_0000 take the same path.
 #define SEP_CPU_CTRL__SMU_GLOBAL_BASE_ADDR__ADDR_bm 0xffffffffffffff
 #define SEP_CPU_CTRL__SMU_GLOBAL_BASE_ADDR__ADDR_bp 0
 #define SEP_CPU_CTRL__SMU_GLOBAL_BASE_ADDR__ADDR_bw 56
 #define SEP_CPU_CTRL__SMU_GLOBAL_BASE_ADDR__ADDR_reset 0x80000000
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Base of the SMU aperture. A local-master request outside the SMC aperture
+        // whose address, after the alias remap, is at or above this base and below
+        // this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter
+        // admits it, leaves on the SMN outbound port. Addresses at or above
+        // 0x1_0000_0000 take the same path.
         uint64_t addr :56;
         uint64_t :8;
     } f;
@@ -290,12 +300,14 @@ typedef union {
 } sep_cpu_ctrl__SMU_GLOBAL_BASE_ADDR_t;
 
 // reg - sep_cpu_ctrl::SMU_REGION_SIZE
+// Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.
 #define SEP_CPU_CTRL__SMU_REGION_SIZE__SIZE_bm 0xffffffff
 #define SEP_CPU_CTRL__SMU_REGION_SIZE__SIZE_bp 0
 #define SEP_CPU_CTRL__SMU_REGION_SIZE__SIZE_bw 32
 #define SEP_CPU_CTRL__SMU_REGION_SIZE__SIZE_reset 0x40000000
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.
         uint64_t size :32;
         uint64_t :32;
     } f;

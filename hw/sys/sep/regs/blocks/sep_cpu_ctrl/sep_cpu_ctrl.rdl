@@ -219,6 +219,11 @@ addrmap sep_cpu_ctrl {
         field {
             sw = rw;
             hw = r;
+            desc = "Base of the SMU aperture. A local-master request outside the SMC aperture
+                    whose address, after the alias remap, is at or above this base and below
+                    this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter
+                    admits it, leaves on the SMN outbound port. Addresses at or above
+                    0x1_0000_0000 take the same path.";
         } addr[55:0] = 0x80000000; // TODO: Update once spec is defined
     };
 
@@ -228,6 +233,7 @@ addrmap sep_cpu_ctrl {
         field {
             sw = rw;
             hw = r;
+            desc = "Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.";
         } size[31:0] = 0x40000000; // TODO: Update once spec is defined
     };
 
