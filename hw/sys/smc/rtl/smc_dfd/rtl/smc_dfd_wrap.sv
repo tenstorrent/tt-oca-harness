@@ -174,6 +174,7 @@ module smc_dfd_wrap #(
     ) u_debug_bus_mux_l3 (
       .clk                 (clk_gated_i),
       .reset_n             (rst_primary_ni),
+      .te                  (test_en_i),
       .debug_signals_in    (debug_bus_i[LaneWidth*8*i -1:LaneWidth*8*(i-1)]),
       .debug_bus_out       (debug_bus_l3[LaneWidth*4*i -1:LaneWidth*4*(i-1)]),
       .debug_clken         (/* UNUSED */),
@@ -197,6 +198,7 @@ module smc_dfd_wrap #(
     ) u_debug_bus_mux_l2 (
       .clk                 (clk_gated_i),
       .reset_n             (rst_primary_ni),
+      .te                  (test_en_i),
       .debug_signals_in    (debug_bus_l3[LaneWidth*8*i -1:LaneWidth*8*(i-1)]),
       .debug_bus_out       (debug_bus_l2[LaneWidth*4*i -1:LaneWidth*4*(i-1)]),
       .debug_clken         (/* UNUSED */),

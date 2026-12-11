@@ -14,6 +14,7 @@ import cla_pkg::*;
     input logic clk,
     input logic i_reset_n,
     input logic reset_n_warm_ovrride,
+    input logic i_test_icg_en,
 
     //Input to debug Bus Mux
     input logic [NUM_INPUT_LANES-1:0][LANE_WIDTH-1:0] debug_signals_in,
@@ -127,6 +128,7 @@ import cla_pkg::*;
 		) debug_bus_mux (
 			.clk(clk),
 			.reset_n(reset_n_warm_ovrride),
+			.te(i_test_icg_en),
 			.debug_signals_in(debug_signals_in_mux),
 			.debug_bus_out(debug_bus),
 			.debug_clken(debug_clken),

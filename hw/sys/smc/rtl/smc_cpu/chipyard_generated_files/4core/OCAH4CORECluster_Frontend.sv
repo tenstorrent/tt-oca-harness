@@ -86,6 +86,7 @@
 `endif // not def SYNTHESIS
 
 module OCAH4CORECluster_Frontend (	// @[generators/rocket-chip/src/main/scala/rocket/Frontend.scala:82:7]
+  input  test_en_i,
   output chipyard_4core_mem_pkg::l1_icache_tag_req_t l1_icache_tag_array_req,
   input  chipyard_4core_mem_pkg::l1_icache_tag_rsp_t l1_icache_tag_array_rsp,
   output chipyard_4core_mem_pkg::l1_icache_data_req_t l1_icache_data_arrays_1_req,
@@ -546,7 +547,7 @@ module OCAH4CORECluster_Frontend (	// @[generators/rocket-chip/src/main/scala/ro
   );
   EICG_wrapper gated_clock_icache_clock_gate (	// @[generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .in      (clock),
-    .test_en (1'h0),	// @[generators/diplomacy/diplomacy/src/diplomacy/lazymodule/LazyModuleImp.scala:107:25, generators/rocket-chip/src/main/scala/rocket/Frontend.scala:70:26, :85:14, :105:19, :198:21, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
+    .test_en (test_en_i),	// @[generators/diplomacy/diplomacy/src/diplomacy/lazymodule/LazyModuleImp.scala:107:25, generators/rocket-chip/src/main/scala/rocket/Frontend.scala:70:26, :85:14, :105:19, :198:21, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .en      (clock_en),	// @[generators/rocket-chip/src/main/scala/rocket/Frontend.scala:94:31]
     .out     (_gated_clock_icache_clock_gate_out)
   );

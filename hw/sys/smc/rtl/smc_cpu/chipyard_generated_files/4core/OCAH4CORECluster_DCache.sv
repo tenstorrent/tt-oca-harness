@@ -86,6 +86,7 @@
 `endif // not def SYNTHESIS
 
 module OCAH4CORECluster_DCache (	// @[generators/rocket-chip/src/main/scala/rocket/DCache.scala:101:7]
+  input  test_en_i,
   output chipyard_4core_mem_pkg::l1_dcache_tag_req_t l1_dcache_tag_array_req,
   input  chipyard_4core_mem_pkg::l1_dcache_tag_rsp_t l1_dcache_tag_array_rsp,
   output chipyard_4core_mem_pkg::l1_dcache_data_req_t l1_dcache_data_arrays_0_req,
@@ -3110,7 +3111,7 @@ module OCAH4CORECluster_DCache (	// @[generators/rocket-chip/src/main/scala/rock
   `endif // ENABLE_INITIAL_REG_
   EICG_wrapper gated_clock_dcache_clock_gate (	// @[generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .in      (clock),
-    .test_en (1'h0),	// @[generators/rocket-chip/src/main/scala/rocket/DCache.scala:288:26, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
+    .test_en (test_en_i),	// @[generators/rocket-chip/src/main/scala/rocket/DCache.scala:288:26, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .en      (clock_en_reg),	// @[generators/rocket-chip/src/main/scala/rocket/DCache.scala:111:25]
     .out     (_gated_clock_dcache_clock_gate_out)
   );

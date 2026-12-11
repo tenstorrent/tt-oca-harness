@@ -58,6 +58,10 @@ minor release it updates.
 
 ### Fixed
 
+- The SMC CPU clock gates (core, data cache, FPU, instruction cache, PTW in
+  each tile), the SEP CPU clock gates and the SMC debug-bus-mux clock gates
+  had their test enable tied low, so `test_en_i` did not reach them. They now
+  take `test_en_i`, which forces the clock through in test mode.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off.

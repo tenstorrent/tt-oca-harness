@@ -86,6 +86,7 @@
 `endif // not def SYNTHESIS
 
 module OCAH4CORECluster_Rocket(	// @[generators/rocket-chip/src/main/scala/rocket/RocketCore.scala:156:7]
+  input  test_en_i,
   output logic [1-1:0][1-1:0] o_wb_pc_valid,
   output logic [1-1:0][58-1:0] o_wb_reg_pc,
   input         clock,	// @[generators/rocket-chip/src/main/scala/rocket/RocketCore.scala:156:7]
@@ -1679,7 +1680,7 @@ module OCAH4CORECluster_Rocket(	// @[generators/rocket-chip/src/main/scala/rocke
   `endif // ENABLE_INITIAL_REG_
   EICG_wrapper gated_clock_rocket_clock_gate (	// @[generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .in      (clock),
-    .test_en (1'h0),	// @[generators/rocket-chip/src/main/scala/rocket/RocketCore.scala:137:14, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
+    .test_en (test_en_i),	// @[generators/rocket-chip/src/main/scala/rocket/RocketCore.scala:137:14, generators/rocket-chip/src/main/scala/util/ClockGate.scala:36:20]
     .en      (clock_en),	// @[generators/rocket-chip/src/main/scala/rocket/RocketCore.scala:1218:45]
     .out     (_gated_clock_rocket_clock_gate_out)
   );

@@ -87,6 +87,7 @@
 
 
 module OCAH4CORECluster_TilePRCIDomain (	// @[generators/rocket-chip/src/main/scala/prci/ClockDomain.scala:14:9]
+  input  test_en_i,
   output chipyard_4core_mem_pkg::l1_icache_tag_req_t l1_icache_tag_array_req,
   input  chipyard_4core_mem_pkg::l1_icache_tag_rsp_t l1_icache_tag_array_rsp,
   output chipyard_4core_mem_pkg::l1_icache_data_req_t l1_icache_data_arrays_1_req,
@@ -180,6 +181,7 @@ module OCAH4CORECluster_TilePRCIDomain (	// @[generators/rocket-chip/src/main/sc
   wire _element_reset_domain_rockettile_auto_cease_out_0;	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:170:59]
   wire _element_reset_domain_rockettile_auto_halt_out_0;	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:170:59]
   OCAH4CORECluster_RocketTile element_reset_domain_rockettile (	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:170:59]
+    .test_en_i(test_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_array_req),
     .l1_icache_tag_array_rsp(l1_icache_tag_array_rsp),
     .l1_icache_data_arrays_1_req(l1_icache_data_arrays_1_req),

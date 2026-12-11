@@ -3991,6 +3991,7 @@ module OCAH4CORECluster_DigitalTop (	// @[generators/chipyard/src/main/scala/Dig
     .auto_coh_clock_groups_in_member_coh_0_reset                (_sbus_auto_sbus_clock_groups_out_member_coh_0_reset)	// @[generators/rocket-chip/src/main/scala/subsystem/SystemBus.scala:31:26]
   );
   OCAH4CORECluster_TilePRCIDomain tile_prci_domain (	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:169:38]
+    .test_en_i(test_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_intf_req[0]),
     .l1_icache_tag_array_rsp(l1_icache_tag_intf_rsp[0]),
     .l1_icache_data_arrays_1_req(l1_icache_data_intf_req[4]),
@@ -4074,6 +4075,7 @@ module OCAH4CORECluster_DigitalTop (	// @[generators/chipyard/src/main/scala/Dig
     .auto_tap_clock_in_reset                              (_sbus_auto_clockGroup_out_0_reset)	// @[generators/rocket-chip/src/main/scala/subsystem/SystemBus.scala:31:26]
   );
   OCAH4CORECluster_TilePRCIDomain tile_prci_domain_1 (	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:169:38]
+    .test_en_i(test_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_intf_req[1]),
     .l1_icache_tag_array_rsp(l1_icache_tag_intf_rsp[1]),
     .l1_icache_data_arrays_1_req(l1_icache_data_intf_req[5]),
@@ -4157,6 +4159,7 @@ module OCAH4CORECluster_DigitalTop (	// @[generators/chipyard/src/main/scala/Dig
     .auto_tap_clock_in_reset                              (_sbus_auto_clockGroup_out_1_reset)	// @[generators/rocket-chip/src/main/scala/subsystem/SystemBus.scala:31:26]
   );
   OCAH4CORECluster_TilePRCIDomain tile_prci_domain_2 (	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:169:38]
+    .test_en_i(test_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_intf_req[2]),
     .l1_icache_tag_array_rsp(l1_icache_tag_intf_rsp[2]),
     .l1_icache_data_arrays_1_req(l1_icache_data_intf_req[6]),
@@ -4240,6 +4243,7 @@ module OCAH4CORECluster_DigitalTop (	// @[generators/chipyard/src/main/scala/Dig
     .auto_tap_clock_in_reset                              (_sbus_auto_clockGroup_out_2_reset)	// @[generators/rocket-chip/src/main/scala/subsystem/SystemBus.scala:31:26]
   );
   OCAH4CORECluster_TilePRCIDomain tile_prci_domain_3 (	// @[generators/rocket-chip/src/main/scala/subsystem/HasTiles.scala:169:38]
+    .test_en_i(test_en_i),
     .l1_icache_tag_array_req(l1_icache_tag_intf_req[3]),
     .l1_icache_tag_array_rsp(l1_icache_tag_intf_rsp[3]),
     .l1_icache_data_arrays_1_req(l1_icache_data_intf_req[7]),
