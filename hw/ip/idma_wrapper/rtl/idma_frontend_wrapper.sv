@@ -185,6 +185,21 @@ module idma_frontend_wrapper #(
     // The register frontend is 32 bits wide and a read of NEXT_ID launches a transfer.
     // Narrowing to the register width before the AXI4-Lite bridge keeps a 32-bit read of a
     // neighbouring register off NEXT_ID; a full-width read still reaches both 32-bit halves.
+    // The converter turns such a single beat into a burst, which the bridge refuses unless it is
+    // modifiable, so a request with AxLEN 0 is marked modifiable. A burst from the manager keeps
+    // its AxCACHE.
+    slv_axi_req_t dma_ctrl_dw_req;
+
+    always_comb begin
+      dma_ctrl_dw_req = slv_axi_reqs_flopped[i];
+      if (slv_axi_reqs_flopped[i].aw.len == '0) begin
+        dma_ctrl_dw_req.aw.cache = slv_axi_reqs_flopped[i].aw.cache | axi_pkg::CACHE_MODIFIABLE;
+      end
+      if (slv_axi_reqs_flopped[i].ar.len == '0) begin
+        dma_ctrl_dw_req.ar.cache = slv_axi_reqs_flopped[i].ar.cache | axi_pkg::CACHE_MODIFIABLE;
+      end
+    end
+
     axi_dw_converter #(
       .AxiMaxReads        (1),
       .AxiSlvPortDataWidth(CTRL_DATA_WIDTH),
@@ -205,7 +220,7 @@ module idma_frontend_wrapper #(
     ) u_dma_ctrl_dw_converter (
       .clk_i     (clk_i),
       .rst_ni    (rst_ni),
-      .slv_req_i (slv_axi_reqs_flopped[i]),
+      .slv_req_i (dma_ctrl_dw_req),
       .slv_resp_o(slv_axi_resps_flopped[i]),
       .mst_req_o (reg_axi_reqs[i]),
       .mst_resp_i(reg_axi_resps[i])

@@ -274,8 +274,6 @@ module smc_local_xbar
   // Signal declarations
   smc_local_xbar_pkg::xbar_out_periph_reg_req_t  xbar_out_periph_reg_req;
   smc_local_xbar_pkg::xbar_out_periph_reg_resp_t xbar_out_periph_reg_resp;
-  smc_local_xbar_pkg::periph_reg_stage1_req_t  periph_reg_stage1_req;
-  smc_local_xbar_pkg::periph_reg_stage1_resp_t periph_reg_stage1_resp;
   smc_local_xbar_pkg::periph_reg_req_t  periph_reg_req;
   smc_local_xbar_pkg::periph_reg_resp_t periph_reg_resp;
 
@@ -284,51 +282,35 @@ module smc_local_xbar
   assign xbar_mst_resp[3] = xbar_out_periph_reg_resp;
 
   // Conversion instances
-  // AXI Data Width Converter: 64-bit -> 32-bit
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (64),
-    .AxiMstPortDataWidth (32),
-    .AxiAddrWidth        (32),
-    .AxiIdWidth          (8),
-    .aw_chan_t           (smc_local_xbar_pkg::periph_reg_stage1_aw_chan_t),
-    .mst_w_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_w_chan_t),
-    .slv_w_chan_t        (smc_local_xbar_pkg::xbar_out_periph_reg_w_chan_t),
-    .b_chan_t            (smc_local_xbar_pkg::periph_reg_stage1_b_chan_t),
-    .ar_chan_t           (smc_local_xbar_pkg::periph_reg_stage1_ar_chan_t),
-    .mst_r_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_r_chan_t),
-    .slv_r_chan_t        (smc_local_xbar_pkg::xbar_out_periph_reg_r_chan_t),
-    .axi_mst_req_t       (smc_local_xbar_pkg::periph_reg_stage1_req_t),
-    .axi_mst_resp_t      (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
-    .axi_slv_req_t       (smc_local_xbar_pkg::xbar_out_periph_reg_req_t),
-    .axi_slv_resp_t      (smc_local_xbar_pkg::xbar_out_periph_reg_resp_t)
-  ) u_periph_reg_dw_1 (
+  // 64-bit AXI to 32-bit AXI-Lite
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (64),
+    .AXIL_DATA_WIDTH (32),
+    .ADDR_WIDTH      (32),
+    .ID_WIDTH        (8),
+    .USER_WIDTH      (12),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (8),
+    .MAX_READ_TXNS   (8),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (smc_local_xbar_pkg::periph_reg_stage1_aw_chan_t),
+    .ar_chan_t       (smc_local_xbar_pkg::periph_reg_stage1_ar_chan_t),
+    .b_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_b_chan_t),
+    .axi_w_chan_t    (smc_local_xbar_pkg::xbar_out_periph_reg_w_chan_t),
+    .axi_r_chan_t    (smc_local_xbar_pkg::xbar_out_periph_reg_r_chan_t),
+    .narrow_w_chan_t (smc_local_xbar_pkg::periph_reg_stage1_w_chan_t),
+    .narrow_r_chan_t (smc_local_xbar_pkg::periph_reg_stage1_r_chan_t),
+    .axi_req_t       (smc_local_xbar_pkg::xbar_out_periph_reg_req_t),
+    .axi_resp_t      (smc_local_xbar_pkg::xbar_out_periph_reg_resp_t),
+    .narrow_req_t    (smc_local_xbar_pkg::periph_reg_stage1_req_t),
+    .narrow_resp_t   (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
+    .axil_req_t      (smc_local_xbar_pkg::periph_reg_req_t),
+    .axil_resp_t     (smc_local_xbar_pkg::periph_reg_resp_t)
+  ) u_periph_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .slv_req_i  (xbar_out_periph_reg_req),
     .slv_resp_o (xbar_out_periph_reg_resp),
-    .mst_req_o  (periph_reg_stage1_req),
-    .mst_resp_i (periph_reg_stage1_resp)
-  );
-
-  // AXI to AXI-Lite Protocol Converter
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (32),
-    .AxiDataWidth    (32),
-    .AxiIdWidth      (8),
-    .AxiUserWidth    (12),
-    .AxiMaxWriteTxns (8),
-    .AxiMaxReadTxns  (8),
-    .FallThrough     (1'b0),
-    .full_req_t      (smc_local_xbar_pkg::periph_reg_stage1_req_t),
-    .full_resp_t     (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
-    .lite_req_t      (smc_local_xbar_pkg::periph_reg_req_t),
-    .lite_resp_t     (smc_local_xbar_pkg::periph_reg_resp_t)
-  ) u_periph_reg_a2l_2 (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (periph_reg_stage1_req),
-    .slv_resp_o (periph_reg_stage1_resp),
     .mst_req_o  (periph_reg_req),
     .mst_resp_i (periph_reg_resp)
   );
@@ -344,8 +326,6 @@ module smc_local_xbar
   // Signal declarations
   smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t  xbar_out_smc_dfd_reg_req;
   smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t xbar_out_smc_dfd_reg_resp;
-  smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t  smc_dfd_reg_stage1_req;
-  smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t smc_dfd_reg_stage1_resp;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t  smc_dfd_reg_stage2_req;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t smc_dfd_reg_stage2_resp;
   smc_local_xbar_pkg::smc_dfd_reg_req_t  smc_dfd_reg_req;
@@ -356,51 +336,35 @@ module smc_local_xbar
   assign xbar_mst_resp[4] = xbar_out_smc_dfd_reg_resp;
 
   // Conversion instances
-  // AXI Data Width Converter: 64-bit -> 32-bit
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (64),
-    .AxiMstPortDataWidth (32),
-    .AxiAddrWidth        (32),
-    .AxiIdWidth          (8),
-    .aw_chan_t           (smc_local_xbar_pkg::smc_dfd_reg_stage1_aw_chan_t),
-    .mst_w_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_w_chan_t),
-    .slv_w_chan_t        (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_w_chan_t),
-    .b_chan_t            (smc_local_xbar_pkg::smc_dfd_reg_stage1_b_chan_t),
-    .ar_chan_t           (smc_local_xbar_pkg::smc_dfd_reg_stage1_ar_chan_t),
-    .mst_r_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_r_chan_t),
-    .slv_r_chan_t        (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_r_chan_t),
-    .axi_mst_req_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
-    .axi_mst_resp_t      (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
-    .axi_slv_req_t       (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t),
-    .axi_slv_resp_t      (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t)
-  ) u_smc_dfd_reg_dw_1 (
+  // 64-bit AXI to 32-bit AXI-Lite
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (64),
+    .AXIL_DATA_WIDTH (32),
+    .ADDR_WIDTH      (32),
+    .ID_WIDTH        (8),
+    .USER_WIDTH      (12),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (8),
+    .MAX_READ_TXNS   (8),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_aw_chan_t),
+    .ar_chan_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_ar_chan_t),
+    .b_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_b_chan_t),
+    .axi_w_chan_t    (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_w_chan_t),
+    .axi_r_chan_t    (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_r_chan_t),
+    .narrow_w_chan_t (smc_local_xbar_pkg::smc_dfd_reg_stage1_w_chan_t),
+    .narrow_r_chan_t (smc_local_xbar_pkg::smc_dfd_reg_stage1_r_chan_t),
+    .axi_req_t       (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t),
+    .axi_resp_t      (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t),
+    .narrow_req_t    (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
+    .narrow_resp_t   (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
+    .axil_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t),
+    .axil_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t)
+  ) u_smc_dfd_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .slv_req_i  (xbar_out_smc_dfd_reg_req),
     .slv_resp_o (xbar_out_smc_dfd_reg_resp),
-    .mst_req_o  (smc_dfd_reg_stage1_req),
-    .mst_resp_i (smc_dfd_reg_stage1_resp)
-  );
-
-  // AXI to AXI-Lite Protocol Converter
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (32),
-    .AxiDataWidth    (32),
-    .AxiIdWidth      (8),
-    .AxiUserWidth    (12),
-    .AxiMaxWriteTxns (8),
-    .AxiMaxReadTxns  (8),
-    .FallThrough     (1'b0),
-    .full_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
-    .full_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
-    .lite_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t),
-    .lite_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t)
-  ) u_smc_dfd_reg_a2l_2 (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (smc_dfd_reg_stage1_req),
-    .slv_resp_o (smc_dfd_reg_stage1_resp),
     .mst_req_o  (smc_dfd_reg_stage2_req),
     .mst_resp_i (smc_dfd_reg_stage2_resp)
   );
