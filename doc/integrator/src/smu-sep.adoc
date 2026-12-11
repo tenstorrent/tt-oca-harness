@@ -350,15 +350,8 @@ in the TRM describes.
 outside the HSM, such as a testbench token, gives SEC_DIS to whoever holds that
 token.
 
-* Bind the digest in the netlist rather than in RTL (recommended): override
-the parameter at synthesis, or set the revision-cell taps at top metal. The
-product digest then stays out of repositories, RTL releases and simulation
-collateral, so fewer people can read or change it. A digest set only at top
-metal still needs a synthesis value that is not all zeros or all ones, since
-`SEP_SEC_DISABLE_TOKEN_INSECURE_OK` stays 0.
-
-Confirm the bound digest with gate-level simulation of the post-layout netlist:
-a match with the product token shows that the netlist carries its digest, not
+Confirm the digest with gate-level simulation of the post-layout netlist: a
+match with the product token shows that the netlist carries its digest, not
 the default. See
 ifdef::backend-html5[]
 xref:ocah-docs:sep:security_disable.adoc#sec-dis-implementation-requirements[SEC_DIS Implementation Requirements]
