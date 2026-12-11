@@ -33,14 +33,16 @@ the compare after the pulse. Whether either reset empties the FIFO it names is
 not shown here; the SMC_VPLAN card for this test states the same limit.
 
 The same one-hot check runs on the two resets that do carry the strong claim:
-`FMTRST` must leave the target transmit level untouched, and `TXRST` is pulsed
-last, with the controller FIFO already emptied, so each reset is shown to reach
+`FMTRST` must leave the target transmit level untouched, and `TXRST` must leave
+the one byte the controller FIFO holds by then, so each reset is shown to reach
 its own FIFO and no other.
 
 `FIFO_CTRL` is write-only, so its readback cannot show that a field self-clears.
-The release of `FMTRST` and `TXRST` is shown by pushing one byte into each FIFO
-after the pulses and requiring both levels to read 1. The release of `RXRST` and
-`ACQRST` is not observable from the CSR port.
+The release of `FMTRST` and `TXRST` is shown by effect: right after each pulse,
+before any other write to `FIFO_CTRL`, one byte is pushed into that reset's FIFO
+and its level must read 1. A later `FIFO_CTRL` write carries 0 in the field and
+would clear a reset that had stayed asserted, so the push comes first. The
+release of `RXRST` and `ACQRST` is not observable from the CSR port.
 """
 
 from __future__ import annotations
@@ -72,10 +74,10 @@ _TX_FILL = (0x11, 0x22, 0x44, 0x88, 0xF0)
 
 # SEP_IN accesses one instance needs: the two baseline status reads, the eight
 # fills, the two status reads that measure them, four pulses with both status
-# registers read after each, then the release proof: one push into each
-# software-fillable FIFO, the two status reads that measure it, and the two
-# pulses with their status reads that empty the FIFOs again.
-_ACCESSES_PER_INSTANCE = 2 + len(_FMT_FILL) + len(_TX_FILL) + 2 + 4 * 3 + 2 + 2 + 2 * 3
+# registers read after each, the release proof after the FMTRST pulse and after
+# the TXRST pulse (one push and the two status reads that measure it, each), and
+# the two pulses with their status reads that empty the FIFOs again.
+_ACCESSES_PER_INSTANCE = 2 + len(_FMT_FILL) + len(_TX_FILL) + 2 + 4 * 3 + 2 * 3 + 2 * 3
 
 
 def _field_mask(inst: RegInstance, name: str) -> tuple[int, int]:
@@ -177,25 +179,39 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
             )
             self.emptied += 1
 
-            # TXRST empties the target transmit FIFO, with the controller FIFO
-            # already empty so this pulse is shown to reach only its own.
+            # FIFO_CTRL is write-only, so a read of it returns 0 whether or not a
+            # field self-clears. The release of FMTRST is shown by its effect: a
+            # FIFO whose reset stayed asserted takes no byte. The push comes before
+            # any other FIFO_CTRL write, because that write carries 0 in FMTRST and
+            # would clear a reset that had stayed asserted.
+            await self.csr_write(f"I2C{index}:FDATA:after_FMTRST", fdata.addr, _FMT_FILL[0] & fbyte)
+            fmt_one = dict(after_fmt, FMTLVL=1)
+            self._require(
+                await self._levels(host, target, "push_after_FMTRST"),
+                fmt_one,
+                index,
+                "one byte pushed after the FMTRST pulse",
+            )
+            self.released += 1
+
+            # TXRST empties the target transmit FIFO and leaves the byte the
+            # controller FIFO now holds, so this pulse is shown to reach only its
+            # own.
             await self._pulse(ctrl, "TXRST", index)
-            self._require(await self._levels(host, target, "after_TXRST"), empty, index, "TXRST")
+            after_tx = dict(fmt_one, TXLVL=0)
+            self._require(await self._levels(host, target, "after_TXRST"), after_tx, index, "TXRST")
             self.emptied += 1
 
-            # FIFO_CTRL is write-only, so a read of it returns 0 whether or not a
-            # field self-clears. The release of FMTRST and TXRST is shown by their
-            # effect: a FIFO whose reset stayed asserted takes no byte.
-            await self.csr_write(f"I2C{index}:FDATA:after_reset", fdata.addr, _FMT_FILL[0] & fbyte)
-            await self.csr_write(f"I2C{index}:TXDATA:after_reset", txdata.addr, _TX_FILL[0] & data)
-            one_each = dict(empty, FMTLVL=1, TXLVL=1)
+            # The release of TXRST, shown the same way and again before any other
+            # FIFO_CTRL write.
+            await self.csr_write(f"I2C{index}:TXDATA:after_TXRST", txdata.addr, _TX_FILL[0] & data)
             self._require(
-                await self._levels(host, target, "push_after_reset"),
-                one_each,
+                await self._levels(host, target, "push_after_TXRST"),
+                dict(after_tx, TXLVL=1),
                 index,
-                "one byte pushed after the FMTRST and TXRST pulses",
+                "one byte pushed after the TXRST pulse",
             )
-            self.released += 2
+            self.released += 1
 
             # Leave the instance as it was found.
             await self._pulse(ctrl, "FMTRST", index)
@@ -248,10 +264,11 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
             "CHK-I2C-FIFO-RST-ONE-HOT: on %d I2C instances each of the four resets reached "
             "its own FIFO and no other -- RXRST and ACQRST left both measured levels "
             "exactly where they were, FMTRST left the target transmit level untouched "
-            "while clearing the controller one, and TXRST cleared the target level with "
-            "the controller FIFO already empty; one byte pushed after the FMTRST and TXRST "
-            "pulses raised FMTLVL and TXLVL to 1, so neither reset stayed asserted (%d "
-            "releases observed); the release of RXRST and ACQRST is not observable from the "
+            "while clearing the controller one, and TXRST cleared the target level and "
+            "left the one byte the controller FIFO held; one byte pushed right after the "
+            "FMTRST pulse and one right after the TXRST pulse, each before any other "
+            "FIFO_CTRL write, raised FMTLVL and TXLVL to 1, so neither reset stayed "
+            "asserted (%d releases observed); the release of RXRST and ACQRST is not observable from the "
             "CSR port",
             self.instances,
             self.released,
