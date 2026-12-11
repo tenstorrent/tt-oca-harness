@@ -370,13 +370,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CLA-XTRIGGER",
             "CHK-CLA-XTRIGGER",
             "with every halt mask bit clear the cross-trigger pair leaves both SMC "
-            "cross-trigger lanes into the DTP low",
+            "cross-trigger lanes into the DTP low, and with mask bit 0 set it raises both",
         ),
         (
             "CHK-CLA-CLOCK-HALT",
             "CHK-CLA-CLOCK-HALT",
-            "with the clock-stop enable set and no action the report and DTP clock-stop "
-            "lane 0 are low, and with the enable clear lane 0 stays low under the action",
+            "with the clock-stop enable set the report and DTP clock-stop lane 0 are low "
+            "with no action and high under the clock halt action, and with the enable clear "
+            "lane 0 is low under the action",
         ),
     ],
     "smu_octs_reset_and_secondary_hold_test": [
