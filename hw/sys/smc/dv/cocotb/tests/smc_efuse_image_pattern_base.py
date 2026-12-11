@@ -21,6 +21,7 @@ from seq_lib.smc_efuse_image_pattern_test_seq import (
     DATA_WORDS,
     EFUSE_MAP_WORDS,
     EXPECTED_ACCESSES,
+    EXPECTED_LOCKS_SET_CHECKS_MIN,
     EXPECTED_VALUE_CHECKS,
     check_schema_against_map,
     load_image,
@@ -171,13 +172,21 @@ class smc_efuse_image_pattern_base(smc_base_test):
             f"scoreboard booked {measured} exact-value SEP_IN AXI compares, expected "
             f"{EXPECTED_VALUE_CHECKS}"
         )
+        locks_checks = seq.locks_set_checks + seq.locks_hold_checks
+        assert locks_checks >= EXPECTED_LOCKS_SET_CHECKS_MIN, (
+            f"the sequence made {locks_checks} LOCKS compares, fewer than "
+            f"{EXPECTED_LOCKS_SET_CHECKS_MIN}"
+        )
         cocotb.log.info(
             "CHK-EFUSE-IMG-SCOREBOARD: the scoreboard booked exactly %d exact-value "
             "compares, %d of them in the two %d-word content sweeps, and the sequence "
-            "made %d non-disclosure checks",
+            "made %d LOCKS field compares, %d LOCKS hold compares and %d non-disclosure "
+            "checks",
             measured,
             2 * EFUSE_MAP_WORDS,
             EFUSE_MAP_WORDS,
+            seq.locks_set_checks,
+            seq.locks_hold_checks,
             seq.nondisclosure_checks,
         )
         await self.record_protocol_vip(
