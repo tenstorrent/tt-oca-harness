@@ -119,8 +119,8 @@ Not in the header, so a walk takes it from elsewhere or names it by hand:
   operation the same way, so neither an all-volatile reset arm nor a volatile
   write arm can be applied to every walk: the SEP walk reset-compares
   registers whose every field is volatile and proves write/readback on
-  registers with a volatile field under the mask (220 and 39 of them when
-  this was written). Its hardware-owned status registers stay hand rows;
+  registers with a volatile field under the mask. Its hardware-owned status
+  registers stay hand rows;
 - whether a walk may prove write/readback on plain storage that has no
   declared reset. `write_reason` refuses it unless `require_reset=False`,
   because a reset compare on the same bits is a placeholder compare; the SMC
