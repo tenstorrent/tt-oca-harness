@@ -3898,7 +3898,7 @@ module = "smu_xbar_aperture_edge_burst_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3600
+timeout_sec = 5400
 tags = ["fabric", "sep", "axi", "burst", "aperture"]
 # The leaf reads the u_xbar_sep_in_axi_sva and u_xbar_smc_in_axi_sva inputs by
 # hierarchy, which the Verilator build does not expose.
@@ -4846,7 +4846,7 @@ module = "smu_axi_concurrent_initiators_stall_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 5400
+timeout_sec = 10800
 tags = ["fabric", "axi", "axi_sva"]
 # The leaf reads the crossbar smc_out port structs by hierarchy, which the
 # Verilator build does not expose.

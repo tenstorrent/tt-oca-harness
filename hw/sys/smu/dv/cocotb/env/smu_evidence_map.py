@@ -1368,10 +1368,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-G4-APERTURE",
             "at the reset sizes base+0x00FF_FFFF of each aperture decodes inside and "
             "base+0x0100_0000 outside, routed per the routing table for smc_out and ext_in (no "
-            "smc_out read inside the SMC aperture, which is not drivable); with "
-            "base+size above 2^56 0xFF_FFFF_FFFF_FFFF decodes inside; with a 32-bit SEP_REGION_SIZE "
-            "the last word below base+size decodes inside and base+size outside; every aperture "
-            "register reads back its reset value",
+            "smc_out read inside the SMC aperture, which is not drivable); with the SEP base at "
+            "0xFF_FFFF_FF80_0000 base+size is above 2^56 and 0xFF_FFFF_FFFF_FFFF decodes inside; "
+            "with the SEP base at 0x1_0000_0000 the last word below base+0x0100_0000 decodes "
+            "inside and base+0x0100_0000 outside; after 0x1000_1000 is offered to SEP_REGION_SIZE "
+            "its port and readback stay 0x0100_0000 and the word at base+0x1000_0FF8 decodes "
+            "outside; every aperture register reads back its reset value",
         ),
         (
             "CHK-NONVAC",
@@ -1451,19 +1453,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-G4B-APERTURE",
             "CHK-G4B-APERTURE",
-            "with both apertures in the SEP's SMU window at the reset sizes and after one "
-            "reprogram, base and base+size-1 decode inside and base-1 and base+size outside each "
-            "aperture, routed per the table for sep_out, smc_out and ext_in; the sep_out reads "
-            "inside the SMC aperture are observed only, and the smc_out reads inside it are not "
-            "issued",
+            "with both apertures in the SEP's SMU window, and again with both bases moved, the "
+            "sizes fixed at 16 MiB, base and base+size-1 decode inside and base-1 and base+size "
+            "outside each aperture, routed per the table for sep_out, smc_out and ext_in; the "
+            "sep_out reads inside the SMC aperture are observed only, and the smc_out reads inside "
+            "it are not issued",
         ),
         (
             "CHK-G4B-ZERO",
             "CHK-G4B-ZERO",
-            "with SEP_REGION_SIZE 0, then REGION_SIZE 0, then both, sep_out and smc_out requests "
-            "into each zero-size range reach ext_out with the word written, ext_in requests there "
-            "get DECERR and move no target port, a sep_out request into the SEP aperture while it "
-            "is enabled gets DECERR, and the SEP aperture reads back its reset after the restore",
+            "a 0 written to SEP_REGION_SIZE, to REGION_SIZE and to both completes and leaves each "
+            "size port and readback at 0x0100_0000; after each, a sep_out write and read into the "
+            "SEP aperture get DECERR and an ext_in read into each aperture reaches sep_in or "
+            "smc_in, and the SEP aperture reads back its reset after the restore",
         ),
         (
             "CHK-NONVAC",
@@ -5275,15 +5277,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-END-EXCL",
             "CHK-END-EXCL",
-            "E-8 and 0x4000_07F8 are counted once at the SEP / SMC port and E-8 reads back OKAY; "
-            "E and 0x4000_0800 answer DECERR with no counter moving (index.adoc:116-121)",
+            "the SEP base word is written and read back OKAY and B-8 answers DECERR; the write and "
+            "read at E-8 and 0x40FF_FFF8 are counted once at the SEP / SMC port and at no other "
+            "counter; E and 0x4100_0000 answer DECERR with no counter moving (index.adoc:116-121)",
         ),
         (
             "CHK-SEP-NOALIGN",
             "CHK-SEP-NOALIGN",
-            "SEP_REGION_SIZE and sep_xbar_region_size_o read 0x1000_0840, the edges route as "
-            "[B, B+size), and the word written at base+0x1000_0000 is at SEP-local SRAM "
-            "0x1000_0000; OBS-SEP-NOALIGN-LEGAL logged",
+            "at base 0x0400_0040 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "after 0x1000_0840 is offered, E-8 is counted at sep_in, E moves no counter and the "
+            "word 8 bytes below the offered end answers DECERR with no counter moving; with base "
+            "0x0400_1000 the word written at the base is at SEP-local SRAM 0x1000_0000; "
+            "OBS-SEP-NOALIGN-LEGAL logged",
         ),
         (
             "CHK-SEP-PAST-END",
@@ -5295,7 +5300,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-WRAP-FIXED",
             "CHK-WRAP-FIXED",
             "WRAP ARLEN 15 and FIXED ARLEN/AWLEN 3 at the SEP end: one AR / AW at sep_in, ARLEN+1 "
-            "beats with RLAST last, one B; OBS-WRAP-FIXED-RESP",
+            "beats with RLAST last, one B, no other counter; OBS-WRAP-FIXED-RESP",
         ),
         (
             "CHK-CARRY-BURST",
@@ -5306,8 +5311,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WIDE-SEP",
             "CHK-WIDE-SEP",
-            "a SEP aperture of 0x8000_0000 routes B+0x4000_0008 and B+0x4000_0000 to sep_in and "
-            "the SEP answers DECERR with the ID echoed; OBS-WIDE-SEP-RDATA",
+            "at base 0x1_0000_0000 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "after 0x8000_0000 is offered: B+0x4000_0008 and B+0x4000_0000 answer DECERR with the "
+            "ID echoed and no counter moving, and the last word of the 16 MiB window is counted "
+            "once at sep_in; OBS-WIDE-SEP-RDATA",
+        ),
+        (
+            "CHK-SMC-SIZE-HELD",
+            "CHK-SMC-SIZE-HELD",
+            "the SMC REGION_SIZE reads back 0x0100_0000 and the SMC base and size ports keep "
+            "their reset values after 0x400 is offered over JTAG2AXI, both accesses answer OKAY, "
+            "and the read at the SMC base + 0x400 is counted once at smc_in and at no other "
+            "counter",
         ),
         (
             "CHK-ADJACENT-SINGLES",
@@ -5318,15 +5333,17 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-ADJACENT-BURST",
             "CHK-ADJACENT-BURST",
-            "a burst running into the adjacent aperture is counted only at its first address's "
-            "port with 8 beats and RLAST last; the SMC word at 0x4000_0400 reads OKAY unchanged, "
-            "and a KEY-unlocked CTRL write of WDOGCOREAWAKE reads back changed",
+            "a burst ending on the edge of the adjacent aperture is counted only at its first "
+            "address's port with 8 beats and RLAST last; with KEY written before the write burst "
+            "the SMC CTRL word at 0x4000_0000 reads OKAY unchanged (no write reached CTRL), and a "
+            "KEY-unlocked CTRL write of WDOGCOREAWAKE reads back changed",
         ),
         (
             "CHK-SMC-PAST-END",
             "CHK-SMC-PAST-END",
-            "INCR read and write of 8 beats from 0x4000_07F0 past the SMC end: one AR / AW at "
-            "smc_in, 8 beats with RLAST last, 8 W and one B, IDs echoed; OBS-PAST-END-SMC-RESP",
+            "INCR read and write of 8 beats from 0x40FF_FFC0 ending on the last word below the SMC "
+            "end: one AR / AW at smc_in, 8 beats with RLAST last, 8 W and one B, IDs echoed, no "
+            "other counter; OBS-PAST-END-SMC-RESP",
         ),
         (
             "CHK-NONVAC",
