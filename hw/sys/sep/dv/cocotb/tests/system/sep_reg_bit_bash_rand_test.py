@@ -44,7 +44,7 @@ rows are the write coverage of the entropy complex CSRs. A write to
 ``RING_OSC_CTRL`` or ``GENERATOR_<n>_SAMPLE_CLK_CONFIG`` runs with every
 generator disabled (``RING_OSC_ENABLE`` = 0, restored after): software changes
 a lane's sample-clock source or divide only while that generator is disabled.
-CHK-RANDCFG counts those windows.
+CTRL-RANDCFG counts those windows.
 HMAC, KMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt
 shim, so those rows are block decode/storage evidence, not evidence about
 the engine.
@@ -55,7 +55,7 @@ that the reset also clears these registers with pseudo-random data shortly
 afterwards, so no exact reset read value is stated. Each of the eight rows is
 read and logged as ``INFO-RESET-AES-SCRUB`` with its RDL reset; only its OKAY
 response is graded (CHK-RESET).
-CHK-RANDCFG counts them as their own walk.
+CTRL-RANDCFG counts them as their own walk.
 
 CHK-HMAC-STATUS-POR: after ``bring_up_no_cpu()`` and before any HMAC access or
 HMAC ``SW_RESET_N`` change, HMAC STATUS reads ``hmac_idle`` = 1 and
@@ -231,7 +231,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             bash.touch_ok,
         )
 
-        # Completeness (CHK-RANDCFG): the whole seed-built
+        # Completeness (CTRL-RANDCFG): the whole seed-built
         # configuration ran in this one invocation. The counts are cfg-computed,
         # so this is not evidence about the DUT -- it is evidence that no part of
         # the walk was skipped. The walk sizes are printed with it so a shrunken
@@ -251,10 +251,10 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         short = [f"{what} {done}/{want}" for what, done, want in walked if done != want]
         if short:
             raise AssertionError(
-                f"CHK-RANDCFG FAIL: walk did not cover the configuration: {', '.join(short)}"
+                f"CTRL-MISSING RANDCFG: walk did not cover the configuration: {', '.join(short)}"
             )
         self.logger.info(
-            "CHK-RANDCFG PASS: export=%d inventory=%d nometa=%d "
+            "CTRL-RANDCFG PASS: export=%d inventory=%d nometa=%d "
             "reset=%d reset_obs=%d write=%d touch=%d gen_off=%d ones_first=%d seed=%d",
             cfg.export,
             cfg.inventory,

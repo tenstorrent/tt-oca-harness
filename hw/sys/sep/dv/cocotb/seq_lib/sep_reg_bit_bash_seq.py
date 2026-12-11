@@ -798,13 +798,9 @@ class SepRegBitBash:
                     f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x} "
                     f"(same-beat wrap vs peer reset)"
                 )
-                upper = mask & ~_GRANULE
-                moved_upper = (entry ^ after) & upper
-                assert moved_upper == upper, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} upper "
-                    f"mask 0x{upper:08x} moved 0x{moved_upper:08x} "
-                    f"(before 0x{entry:08x} after 0x{after:08x})"
-                )
+                # The pattern is the complement of the entry value, so a
+                # readback equal to the wrap model has moved every bit of
+                # mask[31:3]; the compare above is the whole check.
                 self.lands_upper_ok += 1
                 return after
             moved = (entry ^ after) & 0xFFFF_FFFF

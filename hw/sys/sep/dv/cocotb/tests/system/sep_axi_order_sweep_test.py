@@ -60,7 +60,7 @@ written to it. The depth control requires three requests accepted by the first
 response, counted on the pins and again at the system-CSR AXI-Lite port behind
 the bridge. The leg raises on its first miss, and the walk does not run.
 
-CHK-COVERAGE: the cell tally is logged, including every cell that could not run
+CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
 never reads as a full sweep.
 """
@@ -126,16 +126,16 @@ class sep_axi_order_sweep_test(sep_base_test):
             )
 
         compares = sum(sweep.covered.values())
-        assert compares >= self.CELL_FLOOR, (
-            f"CHK-COVERAGE FAIL: the walk ran {compares} cells, below the "
-            f"floor of {self.CELL_FLOOR}; a shrinking walk must not pass "
-            f"silently ({cfg.summary()})"
-        )
         assert compares == cfg.n_cells(), (
             f"CHK-ORDER-LAND FAIL: {compares} of {cfg.n_cells()} cells "
             f"produced a data compare ({report}); every legal ordering must be "
             "exercised at every swept register, not just the ones that "
             "happened to run"
+        )
+        assert compares >= self.CELL_FLOOR, (
+            f"CTRL-MISSING COVERAGE: the configuration built {compares} cells, below the "
+            f"floor of {self.CELL_FLOOR}; a shrinking walk must not pass "
+            f"silently ({cfg.summary()})"
         )
         self.logger.info(
             "CHK-ORDER-LAND PASS: %d cell(s) verified across %d block(s)",
@@ -197,11 +197,11 @@ class sep_axi_order_sweep_test(sep_base_test):
         )
 
         self.logger.info(
-            "CHK-COVERAGE PASS: %d cell(s) run, at or above the floor of %d",
+            "CTRL-COVERAGE PASS: %d cell(s) run, at or above the floor of %d",
             compares,
             self.CELL_FLOOR,
         )
-        self.logger.info("CHK-COVERAGE: %s", report)
+        self.logger.info("CTRL-COVERAGE: %s", report)
         self.logger.info(
-            "CHK-RANDCFG PASS: %d/%d cells from seed %d", compares, cfg.n_cells(), cfg.seed
+            "CTRL-RANDCFG PASS: %d/%d cells from seed %d", compares, cfg.n_cells(), cfg.seed
         )

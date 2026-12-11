@@ -1076,7 +1076,7 @@ def _selftest() -> None:
     # not shrink below its floor.
     m = SepAxiOrderSweepCfg(1, bus="m_axi")
     assert len(m.cells) >= M_AXI_CELL_FLOOR, (
-        f"CHK-COVERAGE FAIL: m_axi walk built {len(m.cells)} cells, below the floor of "
+        f"CTRL-MISSING COVERAGE: m_axi walk built {len(m.cells)} cells, below the floor of "
         f"{M_AXI_CELL_FLOOR}; a map or routing change removed registers the "
         f"inbound master can still reach"
     )
