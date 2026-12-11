@@ -400,7 +400,7 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         rearm_warm = await self.scr.read_bank(SCRATCH_WARM_ADDRS)
         rearm_cold = await self.scr.read_bank(SCRATCH_COLD_ADDRS)
         assert rearm_warm == list(WARM_PATTERNS) and rearm_cold == list(COLD_PATTERNS), (
-            "CHK-COLD-BANK: both banks must hold their patterns before the cold "
+            "CHK-COLD-ARM FAIL: both banks must hold their patterns before the cold "
             f"reset, got warm={[hex(v) for v in rearm_warm]} "
             f"cold={[hex(v) for v in rearm_cold]}"
         )
