@@ -157,7 +157,7 @@ TEST(signed_region_hash_fault_halts) {
 TEST(rom_key_digest_matches_authorizes) {
     key_setup(ROM_KEY_SLOT);
     memset(s_anchor, 0xC3, sizeof(s_anchor));
-    public_key_digests[ROM_KEY_SLOT].digest = s_anchor;
+    memcpy(fake_rom_key_digests[ROM_KEY_SLOT], s_anchor, sizeof(s_anchor));
     fake_hmac_digest(0, s_anchor);
     ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_OK);
     ASSERT_TRUE(g_hmac.last_data == s_pubkey);
@@ -167,7 +167,7 @@ TEST(rom_key_digest_matches_authorizes) {
 TEST(rom_key_digest_mismatch_is_unauthorized) {
     key_setup(ROM_KEY_SLOT);
     memset(s_anchor, 0xC3, sizeof(s_anchor));
-    public_key_digests[ROM_KEY_SLOT].digest = s_anchor;
+    memcpy(fake_rom_key_digests[ROM_KEY_SLOT], s_anchor, sizeof(s_anchor));
     ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
     ASSERT_EQ_INT(g_halt.count, 0);
 }
@@ -175,7 +175,7 @@ TEST(rom_key_digest_mismatch_is_unauthorized) {
 TEST(rom_key_digest_fault_halts) {
     key_setup(ROM_KEY_SLOT);
     memset(s_anchor, 0xC3, sizeof(s_anchor));
-    public_key_digests[ROM_KEY_SLOT].digest = s_anchor;
+    memcpy(fake_rom_key_digests[ROM_KEY_SLOT], s_anchor, sizeof(s_anchor));
     expect_hmac_halt_on_each_fault(call_is_key_authorized);
 }
 
@@ -422,9 +422,12 @@ static void pqc_key_setup(uint32_t slot) {
 // PQC, ROM and OTP, so only the rule under test can refuse a key.
 static void anchors_all_match(void) {
     memset(s_anchor, 0x5C, sizeof(s_anchor));
-    for (uint32_t i = 0; i < NUM_PUBLIC_KEY_DIGESTS; ++i) public_key_digests[i].digest = s_anchor;
-    for (uint32_t i = 0; i < NUM_PQC_PUBLIC_KEY_DIGESTS; ++i)
-        pqc_public_key_digests[i].digest = s_anchor;
+    for (uint32_t i = 0; i < NUM_PUBLIC_KEY_DIGESTS; ++i) {
+        memcpy(fake_rom_key_digests[i], s_anchor, sizeof(s_anchor));
+    }
+    for (uint32_t i = 0; i < NUM_PQC_PUBLIC_KEY_DIGESTS; ++i) {
+        memcpy(fake_pqc_rom_key_digests[i], s_anchor, sizeof(s_anchor));
+    }
     for (uint32_t b = 0; b < NUM_OTP_BANKS; ++b) {
         fake_fuses_set_bytes(k_otp_banks[b].bank, s_anchor, sizeof(s_anchor));
     }
@@ -473,9 +476,8 @@ TEST(pqc_empty_anchor_is_unauthorized) {
     static const uint8_t zero[32] = {0};
     anchors_all_match();
     pqc_key_setup(PQC_ROM_SLOT_FIRST);
-    pqc_public_key_digests[0].digest = NULL;
-    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
-    pqc_public_key_digests[0].digest = zero;
+    memset(fake_pqc_rom_key_digests[0], 0, sizeof(fake_pqc_rom_key_digests[0]));
+    memset(g_hmac.default_digest, 0, sizeof(g_hmac.default_digest));
     ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
     pqc_key_setup(k_pqc_otp_banks[0].slot);
     fake_fuses_set_bytes(k_pqc_otp_banks[0].bank, zero, sizeof(zero));
@@ -773,6 +775,21 @@ TEST(classical_verify_length_mismatch_fails_before_otbn) {
     }
 }
 
+TEST(classical_verify_records_the_class_only_on_a_pass) {
+    key_setup(ROM_KEY_SLOT);
+    ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_OK);
+    ASSERT_EQ_INT(g_rom.vrec_classic_sets, 1);
+    ASSERT_EQ_INT(g_rom.vrec_pqc_sets, 0);
+
+    test_fixture_reset();
+    key_setup(ROM_KEY_SLOT);
+    g_otbn.default_rc = -1;
+    ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+    ASSERT_EQ_INT(g_rom.vrec_classic_sets, 0);
+}
+
 int main(void) {
     RUN_TEST(sha256_returns_the_engine_digest);
     RUN_TEST(sha256_engine_fault_halts);
@@ -811,5 +828,6 @@ int main(void) {
     RUN_TEST(pqc_verify_wrong_region_length_halts);
     RUN_TEST(pqc_verify_shape_mismatch_fails_before_the_accelerator);
     RUN_TEST(classical_verify_length_mismatch_fails_before_otbn);
+    RUN_TEST(classical_verify_records_the_class_only_on_a_pass);
     return unit_report();
 }

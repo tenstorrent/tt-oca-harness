@@ -30,6 +30,7 @@
 #include "hmac_sha256.h"
 #include "kdf.h"
 #include "lifecycle.h"
+#include "oca_boot.h"
 #include "rom_mmio.h"
 #include "errors.h"
 #include "harden.h"
@@ -172,9 +173,11 @@ static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
-    if (rsa_3072_verify(digest, signature->bytes, public_key->bytes) != 0) {
+    const int rc = rsa_3072_verify(digest, signature->bytes, public_key->bytes);
+    if (rc != 0 || harden_u32((uint32_t)rc) != 0u) {
         return OCA_FAIL_SIGNATURE;
     }
+    vrec_set_classic();
     return OCA_OK;
 }
 
@@ -747,10 +750,10 @@ static oca_result_t plat_get_signature_cohort_enforce(uint8_t out[8]) {
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
-    const uint32_t algs =
-        (mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR) &
-         SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bm) >>
-        SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bp;
+    const uint32_t required =
+        mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR);
+    const uint32_t algs = (required & SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bm) >>
+                          SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bp;
     if ((algs & ~OCA_COHORT_KNOWN_BITS) != 0u) {
         rom_posture_halt(algs);
     }

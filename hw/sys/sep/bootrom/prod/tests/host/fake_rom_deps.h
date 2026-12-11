@@ -14,6 +14,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "key_digests.h"
+
 typedef struct {
     // --- script --------------------------------------------------------------
     uint32_t lc_state;
@@ -44,7 +46,12 @@ typedef struct {
 
 extern fake_rom_deps_t g_rom;
 
-// Also clears public_key_digests and pqc_public_key_digests.
+// The digests the ROM key tables point at, one 32-byte buffer per slot. All zero
+// is an empty slot.
+extern uint8_t fake_rom_key_digests[NUM_PUBLIC_KEY_DIGESTS][32];
+extern uint8_t fake_pqc_rom_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS][32];
+
+// Also zeroes every ROM key digest.
 void fake_rom_deps_reset(void);
 
 #endif // FAKE_ROM_DEPS_H

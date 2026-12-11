@@ -53,6 +53,7 @@
 static const uint8_t *g_body;
 static const uint8_t *g_payload;
 static size_t g_payload_len;
+static uint8_t g_sig_classes;
 
 const uint8_t *rom_oca_body(void) {
     return g_body;
@@ -62,6 +63,9 @@ const uint8_t *rom_oca_payload(void) {
 }
 size_t rom_oca_payload_len(void) {
     return g_payload_len;
+}
+uint8_t rom_oca_sig_classes(void) {
+    return g_sig_classes;
 }
 
 const uint8_t *rom_oca_manifest_hash(void) {
@@ -326,7 +330,7 @@ static uint32_t try_manifest_slot(uint32_t src_addr, bool from_spi, int64_t regi
     oca_validation_context_init(&vctx);
 
     report_status(STATUS_TYPE_INFO, SEP_MSG_CHECK_MANIFEST_HASH);
-    r = oca_validate_manifest(body, pk.body_size, sep_oca_callbacks(), &vctx);
+    r = rom_oca_validate_manifest(body, pk.body_size, sep_oca_callbacks(), &vctx, &g_sig_classes);
     if (r != OCA_OK) {
         report_status(STATUS_TYPE_WARN, status_for_result(r));
         return OCA_BOOT_ERR_RESULT(r);

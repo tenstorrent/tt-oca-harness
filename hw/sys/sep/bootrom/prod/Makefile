@@ -112,7 +112,7 @@ OBJS := $(BUILD_DIR)/vector.o $(BUILD_DIR)/rom_main.o $(BUILD_DIR)/rom_metadata.
 	$(BUILD_DIR)/rsa_verify.o $(BUILD_DIR)/otbn_driver.o \
 	$(BUILD_DIR)/aes_driver.o $(BUILD_DIR)/kdf.o $(BUILD_DIR)/key_digests.o \
 	$(BUILD_DIR)/sep_entropy.o \
-	$(BUILD_DIR)/oca_platform.o \
+	$(BUILD_DIR)/oca_platform.o $(BUILD_DIR)/oca_vrec.o \
 	$(BUILD_DIR)/rsa_3072_app_otbn.o \
 	$(BUILD_DIR)/abr_driver.o
 

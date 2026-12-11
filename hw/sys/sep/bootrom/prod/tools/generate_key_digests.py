@@ -295,10 +295,10 @@ def main():
         f.write('#include "key_digests.h"\n\n')
         for d in digest_defs:
             f.write(d + "\n\n")
-        f.write("public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS] = {\n")
+        f.write("const public_key_info_t public_key_digests[NUM_PUBLIC_KEY_DIGESTS] = {\n")
         f.write("\n".join(entries) + "\n")
         f.write("};\n\n")
-        f.write("public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS] = {\n")
+        f.write("const public_key_info_t pqc_public_key_digests[NUM_PQC_PUBLIC_KEY_DIGESTS] = {\n")
         f.write("\n".join(pqc_entries) + "\n")
         f.write("};\n")
 
