@@ -285,7 +285,7 @@ class _PinWatch:
         "wvalid wready wlast wstrb rvalid rready rid rresp rdata rlast bvalid bready bid bresp"
     ).split()
 
-    def __init__(self, bus: str, lite: list[int | None]) -> None:
+    def __init__(self, bus: str, lite: list[int | None] | None = None) -> None:
         dut = cocotb.top
         self._clk = dut.clk_i
         self._s = {n: getattr(dut, f"{bus}_{n}") for n in self._SIGS}
