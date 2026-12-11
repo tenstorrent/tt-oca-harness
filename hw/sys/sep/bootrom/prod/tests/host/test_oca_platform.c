@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "abr_driver.h"
 #include "errors.h"
 #include "fake_abr.h"
 #include "fake_abr_drv.h"
@@ -51,6 +52,7 @@ static void key_setup(uint32_t slot) {
     s_key = (oca_crypto_blob_t){
         .bytes = s_pubkey,
         .field_length = RSA_PUBKEY_BYTES,
+        .length = RSA_PUBKEY_BYTES,
         .kind = OCA_BLOB_PUBLIC_KEY,
         .encoding = OCA_ENCODING_RAW,
         .primitive_type = OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256,
@@ -59,6 +61,7 @@ static void key_setup(uint32_t slot) {
     s_sig = s_key;
     s_sig.bytes = s_signature;
     s_sig.field_length = sizeof(s_signature);
+    s_sig.length = sizeof(s_signature);
     s_sig.kind = OCA_BLOB_SIGNATURE;
     memset(s_select, 0, sizeof(s_select));
     s_select[slot / 8u] = (uint8_t)(1u << (slot % 8u));
@@ -134,6 +137,11 @@ static void call_verify_signature(void) {
 
 static void call_is_key_authorized(void) {
     (void)s_cb->is_key_authorized(&s_key, s_select);
+}
+
+static oca_crypto_blob_t s_pqc_key;
+static void call_pqc_is_key_authorized(void) {
+    (void)s_cb->is_key_authorized(&s_pqc_key, s_select);
 }
 
 TEST(sha256_engine_fault_halts) {
@@ -367,6 +375,404 @@ TEST(read_locked_otp_anchor_is_unavailable) {
     }
 }
 
+#define MLDSA87_PUBKEY_BYTES 2592u
+#define PQC_ROM_SLOT_FIRST 8u
+
+static uint8_t s_pqc_pubkey[MLDSA87_PUBKEY_BYTES];
+
+static const struct {
+    uint32_t slot;
+    uint32_t bank;
+    uint32_t lock;
+} k_pqc_otp_banks[] = {
+    {18u, SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_BASE_ADDR,
+     SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH0_READ_LOCK_bp},
+    {19u, SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_BASE_ADDR,
+     SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH1_READ_LOCK_bp},
+    {21u, SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_BASE_ADDR,
+     SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH0_READ_LOCK_bp},
+    {23u, SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_BASE_ADDR,
+     SEP_EFUSE_MAP__LOCKS__SYS_PUBK_PQC_HASH_READ_LOCK_bp},
+    {25u, SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_BASE_ADDR,
+     SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH1_READ_LOCK_bp},
+};
+#define NUM_PQC_OTP_BANKS (sizeof(k_pqc_otp_banks) / sizeof(k_pqc_otp_banks[0]))
+
+static void select_slot(uint32_t slot) {
+    memset(s_select, 0, sizeof(s_select));
+    s_select[slot / 8u] = (uint8_t)(1u << (slot % 8u));
+}
+
+// A RAW ML-DSA-87 key and the slot that names it.
+static void pqc_key_setup(uint32_t slot) {
+    for (uint32_t i = 0; i < MLDSA87_PUBKEY_BYTES; ++i) s_pqc_pubkey[i] = (uint8_t)(i * 11u + 3u);
+    s_pqc_key = (oca_crypto_blob_t){
+        .bytes = s_pqc_pubkey,
+        .field_length = MLDSA87_PUBKEY_BYTES,
+        .length = MLDSA87_PUBKEY_BYTES,
+        .kind = OCA_BLOB_PUBLIC_KEY,
+        .encoding = OCA_ENCODING_RAW,
+        .primitive_type = OCA_PRIMITIVE_ML_DSA_87,
+        .key_algorithm = OCA_KEY_ALGO_PQC,
+    };
+    select_slot(slot);
+}
+
+// Every anchor the device holds equals the digest the HMAC fake returns, classical and
+// PQC, ROM and OTP, so only the rule under test can refuse a key.
+static void anchors_all_match(void) {
+    memset(s_anchor, 0x5C, sizeof(s_anchor));
+    for (uint32_t i = 0; i < NUM_PUBLIC_KEY_DIGESTS; ++i) public_key_digests[i].digest = s_anchor;
+    for (uint32_t i = 0; i < NUM_PQC_PUBLIC_KEY_DIGESTS; ++i)
+        pqc_public_key_digests[i].digest = s_anchor;
+    for (uint32_t b = 0; b < NUM_OTP_BANKS; ++b) {
+        fake_fuses_set_bytes(k_otp_banks[b].bank, s_anchor, sizeof(s_anchor));
+    }
+    for (uint32_t b = 0; b < NUM_PQC_OTP_BANKS; ++b) {
+        fake_fuses_set_bytes(k_pqc_otp_banks[b].bank, s_anchor, sizeof(s_anchor));
+    }
+    memcpy(g_hmac.default_digest, s_anchor, sizeof(s_anchor));
+}
+
+static oca_result_t authorize_pqc(void) {
+    return s_cb->is_key_authorized(&s_pqc_key, s_select);
+}
+
+TEST(pqc_rom_slots_authorize_on_matching_digest) {
+    for (uint32_t slot = PQC_ROM_SLOT_FIRST; slot < PQC_ROM_SLOT_FIRST + NUM_PQC_PUBLIC_KEY_DIGESTS;
+         ++slot) {
+        test_fixture_reset();
+        anchors_all_match();
+        pqc_key_setup(slot);
+        ASSERT_EQ_INT(authorize_pqc(), OCA_OK);
+        ASSERT_EQ_INT(g_hmac.sha_calls, 1);
+        ASSERT_TRUE(g_hmac.last_data == s_pqc_pubkey);
+        ASSERT_EQ_INT(g_hmac.last_len, MLDSA87_PUBKEY_BYTES);
+    }
+}
+
+TEST(pqc_otp_slots_authorize_on_matching_digest) {
+    for (uint32_t b = 0; b < NUM_PQC_OTP_BANKS; ++b) {
+        test_fixture_reset();
+        anchors_all_match();
+        pqc_key_setup(k_pqc_otp_banks[b].slot);
+        ASSERT_EQ_INT(authorize_pqc(), OCA_OK);
+        ASSERT_EQ_INT(g_hmac.last_len, MLDSA87_PUBKEY_BYTES);
+    }
+}
+
+TEST(pqc_digest_mismatch_is_unauthorized) {
+    anchors_all_match();
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    g_hmac.default_digest[31] ^= 0x01u;
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    ASSERT_EQ_INT(g_halt.count, 0);
+}
+
+TEST(pqc_empty_anchor_is_unauthorized) {
+    static const uint8_t zero[32] = {0};
+    anchors_all_match();
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    pqc_public_key_digests[0].digest = NULL;
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    pqc_public_key_digests[0].digest = zero;
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    pqc_key_setup(k_pqc_otp_banks[0].slot);
+    fake_fuses_set_bytes(k_pqc_otp_banks[0].bank, zero, sizeof(zero));
+    memset(g_hmac.default_digest, 0, sizeof(g_hmac.default_digest));
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+}
+
+TEST(pqc_key_shape_mismatch_is_unauthorized_before_hashing) {
+    static const oca_primitive_type_t wrong_primitive[] = {
+        OCA_PRIMITIVE_ML_DSA_65, OCA_PRIMITIVE_ML_DSA_44, OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256,
+        OCA_PRIMITIVE_NONE};
+    static const size_t wrong_length[] = {0u, MLDSA87_PUBKEY_BYTES - 1u, MLDSA87_PUBKEY_BYTES + 1u};
+    anchors_all_match();
+    for (uint32_t i = 0; i < sizeof(wrong_primitive) / sizeof(wrong_primitive[0]); ++i) {
+        pqc_key_setup(PQC_ROM_SLOT_FIRST);
+        s_pqc_key.primitive_type = wrong_primitive[i];
+        ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    s_pqc_key.encoding = OCA_ENCODING_DER;
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    for (uint32_t i = 0; i < sizeof(wrong_length) / sizeof(wrong_length[0]); ++i) {
+        pqc_key_setup(PQC_ROM_SLOT_FIRST);
+        s_pqc_key.length = wrong_length[i];
+        ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+    ASSERT_EQ_INT(g_hmac.calls, 0);
+}
+
+TEST(pqc_select_outside_the_pqc_band_is_unauthorized) {
+    static const uint32_t refused[] = {0u,  5u,  6u,  7u,  14u, 15u, 16u, 17u,
+                                       20u, 22u, 24u, 26u, 27u, 31u, 64u, 127u};
+    anchors_all_match();
+    for (uint32_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i) {
+        pqc_key_setup(refused[i]);
+        ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    memset(s_select, 0, sizeof(s_select));
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    s_select[(PQC_ROM_SLOT_FIRST + 1u) / 8u] |= (uint8_t)(1u << ((PQC_ROM_SLOT_FIRST + 1u) % 8u));
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    ASSERT_EQ_INT(g_hmac.calls, 0);
+}
+
+TEST(pqc_read_locked_otp_anchor_is_unavailable) {
+    for (uint32_t b = 0; b < NUM_PQC_OTP_BANKS; ++b) {
+        test_fixture_reset();
+        anchors_all_match();
+        pqc_key_setup(k_pqc_otp_banks[b].slot);
+        fake_fuses_set_lock(k_pqc_otp_banks[b].lock);
+        ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_CALLBACK_UNAVAILABLE);
+        ASSERT_EQ_INT(g_hmac.calls, 0);
+        ASSERT_EQ_INT(g_halt.count, 0);
+    }
+}
+
+TEST(pqc_digest_fault_halts) {
+    anchors_all_match();
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    fake_hmac_fail(0, FAKE_HMAC_FIFO_TIMEOUT);
+    ASSERT_EQ_INT(run_until_halt(call_pqc_is_key_authorized), 0);
+    ASSERT_EQ_INT(g_halt.kind, FAKE_HALT_CRYPTO_FAULT);
+    ASSERT_EQ_INT(g_halt.engine, ROM_ENGINE_HMAC);
+}
+
+TEST(classical_key_length_must_be_exact) {
+    static const size_t wrong_length[] = {0u, RSA_PUBKEY_BYTES - 1u, RSA_PUBKEY_BYTES + 1u};
+    anchors_all_match();
+    for (uint32_t i = 0; i < sizeof(wrong_length) / sizeof(wrong_length[0]); ++i) {
+        key_setup(ROM_KEY_SLOT);
+        s_key.length = wrong_length[i];
+        ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+    key_setup(ROM_KEY_SLOT);
+    ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_OK);
+}
+
+TEST(classical_select_in_the_pqc_band_is_unauthorized) {
+    static const uint32_t refused[] = {8u, 13u, 18u, 19u, 21u, 23u, 25u};
+    anchors_all_match();
+    for (uint32_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i) {
+        key_setup(refused[i]);
+        ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+}
+
+TEST(class_comes_from_key_algorithm_not_primitive) {
+    anchors_all_match();
+    // An ML-DSA-87 key labelled classical is refused by the classical shape rule.
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    s_pqc_key.key_algorithm = OCA_KEY_ALGO_CLASSIC;
+    ASSERT_EQ_INT(authorize_pqc(), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    // An RSA key labelled PQC is refused by the PQC shape rule.
+    key_setup(PQC_ROM_SLOT_FIRST);
+    s_key.key_algorithm = OCA_KEY_ALGO_PQC;
+    ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+}
+
+#define MLDSA87_SIG_BYTES 4627u
+#define PQC_SIGNED_REGION_BYTES 5903u
+
+static uint8_t s_pqc_signature[MLDSA87_SIG_BYTES];
+static uint8_t s_pqc_body[PQC_SIGNED_REGION_BYTES + 1u];
+static oca_crypto_blob_t s_pqc_sig;
+static size_t s_pqc_len;
+static volatile oca_result_t s_verify_rc;
+
+// An ML-DSA-87 signature, key and signed region with the sizes the PQC layout fixes.
+static void pqc_verify_setup(void) {
+    pqc_key_setup(PQC_ROM_SLOT_FIRST);
+    for (uint32_t i = 0; i < MLDSA87_SIG_BYTES; ++i) s_pqc_signature[i] = (uint8_t)(i * 5u + 7u);
+    s_pqc_sig = s_pqc_key;
+    s_pqc_sig.bytes = s_pqc_signature;
+    s_pqc_sig.field_length = MLDSA87_SIG_BYTES;
+    s_pqc_sig.length = MLDSA87_SIG_BYTES;
+    s_pqc_sig.kind = OCA_BLOB_SIGNATURE;
+    s_pqc_len = PQC_SIGNED_REGION_BYTES;
+    s_verify_rc = OCA_OK;
+}
+
+static void call_pqc_verify(void) {
+    s_verify_rc = s_cb->verify_signature(&s_pqc_sig, &s_pqc_key, s_pqc_body, s_pqc_len);
+}
+
+static void call_classic_verify(void) {
+    s_verify_rc = s_cb->verify_signature(&s_sig, &s_key, s_signed_region, sizeof(s_signed_region));
+}
+
+// The verify ended in the ABR fault halt, and recorded no class as verified.
+static void expect_abr_halt(int raw_known, uint32_t raw) {
+    ASSERT_EQ_INT(run_until_halt(call_pqc_verify), 0);
+    ASSERT_EQ_INT(g_halt.count, 1);
+    ASSERT_EQ_INT(g_halt.kind, FAKE_HALT_CRYPTO_FAULT);
+    ASSERT_EQ_INT(g_halt.engine, ROM_ENGINE_ABR);
+    ASSERT_EQ_INT(g_halt.code, ROM_ERR_CRYPTO_HW_FAULT_ABR);
+    if (raw_known) ASSERT_EQ_INT(g_halt.raw, raw);
+    ASSERT_EQ_INT(g_rom.vrec_pqc_sets, 0);
+}
+
+// The pass token the ROM hands the driver, learned from one accepted verify.
+static uint32_t pqc_pass_token(void) {
+    pqc_verify_setup();
+    (void)run_until_halt(call_pqc_verify);
+    const uint32_t token = g_abr_drv.last_pass_token;
+    test_fixture_reset();
+    pqc_verify_setup();
+    return token;
+}
+
+TEST(pqc_verify_accepts_the_pass_verdict) {
+    pqc_verify_setup();
+    ASSERT_EQ_INT(run_until_halt(call_pqc_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_OK);
+    ASSERT_TRUE(g_abr_drv.identity_calls >= 1u);
+    ASSERT_EQ_INT(g_abr_drv.verify_calls, 1);
+    ASSERT_TRUE(g_abr_drv.last_message == s_pqc_body);
+    ASSERT_EQ_INT(g_abr_drv.last_message_len, PQC_SIGNED_REGION_BYTES);
+    ASSERT_TRUE(g_abr_drv.last_public_key == s_pqc_pubkey);
+    ASSERT_TRUE(g_abr_drv.last_signature == s_pqc_signature);
+    ASSERT_EQ_INT(g_rom.vrec_pqc_sets, 1);
+    ASSERT_EQ_INT(g_rom.vrec_classic_sets, 0);
+    ASSERT_EQ_INT(g_otbn.calls, 0);
+    ASSERT_EQ_INT(g_halt.count, 0);
+}
+
+TEST(pqc_verify_invalid_signature_fails_the_slot) {
+    static const uint32_t stages[] = {ABR_DRV_STAGE_ARGS, ABR_DRV_STAGE_STREAM_WAIT,
+                                      ABR_DRV_STAGE_VERDICT};
+    for (uint32_t i = 0; i < sizeof(stages) / sizeof(stages[0]); ++i) {
+        test_fixture_reset();
+        pqc_verify_setup();
+        g_abr_drv.verify_rc = ABR_DRV_ERR_SIG_INVALID;
+        g_abr_drv.verdict_pass = 0;
+        g_abr_drv.diag.stage = stages[i];
+        ASSERT_EQ_INT(run_until_halt(call_pqc_verify), 1);
+        ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+        ASSERT_EQ_INT(g_rom.vrec_pqc_sets, 0);
+        ASSERT_EQ_INT(g_halt.count, 0);
+    }
+}
+
+TEST(pqc_verify_incoherent_invalid_signature_halts) {
+    pqc_verify_setup();
+    g_abr_drv.verify_rc = ABR_DRV_ERR_SIG_INVALID;
+    g_abr_drv.verdict_pass = 0;
+    g_abr_drv.diag.stage = ABR_DRV_STAGE_DONE;
+    expect_abr_halt(0, 0u);
+
+    test_fixture_reset();
+    pqc_verify_setup();
+    g_abr_drv.verify_rc = ABR_DRV_ERR_SIG_INVALID;
+    g_abr_drv.diag.stage = ABR_DRV_STAGE_VERDICT;
+    expect_abr_halt(0, 0u);
+}
+
+TEST(pqc_verify_ok_without_the_pass_verdict_halts) {
+    const uint32_t token = pqc_pass_token();
+    const uint32_t wrong[] = {0u, 0xFFFFFFFFu, ~token, token ^ 1u, ABR_DRV_VERDICT_KEY};
+    for (uint32_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); ++i) {
+        test_fixture_reset();
+        pqc_verify_setup();
+        g_abr_drv.verdict_pass = 0;
+        g_abr_drv.verdict_value = wrong[i];
+        expect_abr_halt(0, 0u);
+    }
+}
+
+TEST(pqc_verify_driver_errors_halt_with_the_raw_code) {
+    static const int errors[] = {ABR_DRV_ERR_TIMEOUT, ABR_DRV_ERR_HW,    ABR_DRV_ERR_IDENTITY,
+                                 ABR_DRV_ERR_FAULT,   ABR_DRV_ERR_STATE, ABR_DRV_ERR_PARAM};
+    for (uint32_t i = 0; i < sizeof(errors) / sizeof(errors[0]); ++i) {
+        test_fixture_reset();
+        pqc_verify_setup();
+        g_abr_drv.verify_rc = errors[i];
+        g_abr_drv.verdict_pass = 0;
+        expect_abr_halt(1, (uint32_t)errors[i]);
+    }
+}
+
+TEST(pqc_verify_identity_failure_halts_before_verifying) {
+    pqc_verify_setup();
+    g_abr_drv.identity_rc = ABR_DRV_ERR_IDENTITY;
+    expect_abr_halt(1, (uint32_t)ABR_DRV_ERR_IDENTITY);
+    ASSERT_EQ_INT(g_abr_drv.verify_calls, 0);
+}
+
+TEST(pqc_verify_wrong_region_length_halts) {
+    static const size_t wrong[] = {0u, PQC_SIGNED_REGION_BYTES - 1u, PQC_SIGNED_REGION_BYTES + 1u};
+    for (uint32_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); ++i) {
+        test_fixture_reset();
+        pqc_verify_setup();
+        s_pqc_len = wrong[i];
+        expect_abr_halt(1, (uint32_t)ABR_DRV_ERR_PARAM);
+        ASSERT_EQ_INT(g_abr_drv.verify_calls, 0);
+    }
+}
+
+TEST(pqc_verify_shape_mismatch_fails_before_the_accelerator) {
+    for (int c = 0; c < 7; ++c) {
+        test_fixture_reset();
+        pqc_verify_setup();
+        switch (c) {
+        case 0:
+            s_pqc_key.primitive_type = OCA_PRIMITIVE_ML_DSA_65;
+            break;
+        case 1:
+            s_pqc_key.encoding = OCA_ENCODING_DER;
+            break;
+        case 2:
+            s_pqc_key.length = MLDSA87_PUBKEY_BYTES - 1u;
+            break;
+        case 3:
+            s_pqc_sig.primitive_type = OCA_PRIMITIVE_ML_DSA_65;
+            break;
+        case 4:
+            s_pqc_sig.encoding = OCA_ENCODING_DER;
+            break;
+        case 5:
+            s_pqc_sig.length = MLDSA87_SIG_BYTES - 1u;
+            break;
+        default:
+            s_pqc_sig.length = MLDSA87_SIG_BYTES + 1u;
+            break;
+        }
+        ASSERT_EQ_INT(run_until_halt(call_pqc_verify), 1);
+        ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+        ASSERT_EQ_INT(g_abr_drv.verify_calls, 0);
+        ASSERT_EQ_INT(g_halt.count, 0);
+    }
+}
+
+TEST(classical_verify_length_mismatch_fails_before_otbn) {
+    for (int c = 0; c < 4; ++c) {
+        test_fixture_reset();
+        key_setup(ROM_KEY_SLOT);
+        switch (c) {
+        case 0:
+            s_key.length = RSA_PUBKEY_BYTES - 1u;
+            break;
+        case 1:
+            s_key.length = RSA_PUBKEY_BYTES + 1u;
+            break;
+        case 2:
+            s_sig.length = sizeof(s_signature) - 1u;
+            break;
+        default:
+            s_sig.length = sizeof(s_signature) + 1u;
+            break;
+        }
+        ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+        ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+        ASSERT_EQ_INT(g_otbn.calls, 0);
+    }
+}
+
 int main(void) {
     RUN_TEST(sha256_returns_the_engine_digest);
     RUN_TEST(sha256_engine_fault_halts);
@@ -385,5 +791,25 @@ int main(void) {
     RUN_TEST(read_locked_revocation_is_refused);
     RUN_TEST(unlocked_otp_anchor_authorizes);
     RUN_TEST(read_locked_otp_anchor_is_unavailable);
+    RUN_TEST(pqc_rom_slots_authorize_on_matching_digest);
+    RUN_TEST(pqc_otp_slots_authorize_on_matching_digest);
+    RUN_TEST(pqc_digest_mismatch_is_unauthorized);
+    RUN_TEST(pqc_empty_anchor_is_unauthorized);
+    RUN_TEST(pqc_key_shape_mismatch_is_unauthorized_before_hashing);
+    RUN_TEST(pqc_select_outside_the_pqc_band_is_unauthorized);
+    RUN_TEST(pqc_read_locked_otp_anchor_is_unavailable);
+    RUN_TEST(pqc_digest_fault_halts);
+    RUN_TEST(classical_key_length_must_be_exact);
+    RUN_TEST(classical_select_in_the_pqc_band_is_unauthorized);
+    RUN_TEST(class_comes_from_key_algorithm_not_primitive);
+    RUN_TEST(pqc_verify_accepts_the_pass_verdict);
+    RUN_TEST(pqc_verify_invalid_signature_fails_the_slot);
+    RUN_TEST(pqc_verify_incoherent_invalid_signature_halts);
+    RUN_TEST(pqc_verify_ok_without_the_pass_verdict_halts);
+    RUN_TEST(pqc_verify_driver_errors_halt_with_the_raw_code);
+    RUN_TEST(pqc_verify_identity_failure_halts_before_verifying);
+    RUN_TEST(pqc_verify_wrong_region_length_halts);
+    RUN_TEST(pqc_verify_shape_mismatch_fails_before_the_accelerator);
+    RUN_TEST(classical_verify_length_mismatch_fails_before_otbn);
     return unit_report();
 }

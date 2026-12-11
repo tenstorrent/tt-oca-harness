@@ -38,9 +38,11 @@ OCA_SRCS := $(HOST_DIR)/test_oca_platform.c $(FAKE_SRCS) $(HOST_DIR)/fake_hmac.c
 	$(HOST_DIR)/fake_rom_deps.c $(PROD_DIR)/src/oca_platform.c
 SPI_SRCS := $(HOST_DIR)/test_ot_spi_dma.c $(FAKE_SRCS) $(HOST_DIR)/fake_halt.c \
 	$(PROD_DIR)/src/sep_ot_spi.c
+VREC_SRCS := $(HOST_DIR)/test_oca_vrec.c $(HOST_DIR)/fake_halt.c $(PROD_DIR)/src/oca_vrec.c
 ABR_TEST := $(BUILD)/test_abr_driver
 OCA_TEST := $(BUILD)/test_oca_platform
 SPI_TEST := $(BUILD)/test_ot_spi_dma
+VREC_TEST := $(BUILD)/test_oca_vrec
 
 # Drivers that include sep.h need the ROM's full register include set, and C11 for
 # the static_assert the generated headers close with. The mock is force-included
@@ -48,7 +50,8 @@ SPI_TEST := $(BUILD)/test_ot_spi_dma
 # a source includes first.
 ROM_CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -MMD -MP
 ROM_CPPFLAGS := -DDEBUG -include $(HOST_DIR)/mock/rom_mmio.h -I$(HOST_DIR)/mock -I$(HOST_DIR) \
-	-I$(PROD_DIR)/include -I$(ROM_BUILD) $(call ocah_fw_reg_includes,sep) $(call ocah_fw_reg_includes,smc)
+	-I$(PROD_DIR)/include -I$(ROM_BUILD) $(OCA_CFLAGS) $(call ocah_fw_reg_includes,sep) \
+	$(call ocah_fw_reg_includes,smc)
 
 DMA_SRCS := $(HOST_DIR)/test_sep_dma.c $(HOST_DIR)/fake_sep_dma.c $(PROD_DIR)/src/sep_dma.c
 DMA_TEST := $(BUILD)/test_sep_dma
@@ -62,10 +65,12 @@ CLEAR_TESTS := $(foreach n,$(SCRUB_LENS),$(BUILD)/test_rom_mem_clear_$(n))
 CLEAR_SHARED_OBJS := $(ROM_BUILD)/fake_sep_dma.o $(ROM_BUILD)/sep_dma.o
 
 .PHONY: all clean
-all: $(ABR_TEST) $(OCA_TEST) $(SPI_TEST) $(DMA_TEST) $(CLEAR_TESTS) scrub-length-must-be-words
+all: $(ABR_TEST) $(OCA_TEST) $(SPI_TEST) $(VREC_TEST) $(DMA_TEST) $(CLEAR_TESTS) \
+		scrub-length-must-be-words
 	$(ABR_TEST)
 	$(OCA_TEST)
 	$(SPI_TEST)
+	$(VREC_TEST)
 	$(DMA_TEST)
 	$(foreach t,$(CLEAR_TESTS),$(t) &&) true
 
@@ -83,6 +88,7 @@ $(ROM_INC)/.stamp: $(PROD_DIR)/include | $(BUILD)
 ABR_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(ABR_SRCS)))
 OCA_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(OCA_SRCS)))
 SPI_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(SPI_SRCS)))
+VREC_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(VREC_SRCS)))
 vpath %.c $(HOST_DIR) $(PROD_DIR)/src
 
 $(ABR_TEST): $(ABR_OBJS)
@@ -94,10 +100,13 @@ $(OCA_TEST): $(OCA_OBJS)
 $(SPI_TEST): $(SPI_OBJS)
 	$(CC) $(SANITIZE) -o $@ $^
 
+$(VREC_TEST): $(VREC_OBJS)
+	$(CC) $(SANITIZE) -o $@ $^
+
 $(BUILD)/%.o: %.c $(BUILD)/cflags $(ROM_INC)/.stamp $(ROM_BUILD)/smc_local_base.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS) -c -o $@ $<
 
--include $(sort $(ABR_OBJS:.o=.d) $(OCA_OBJS:.o=.d) $(SPI_OBJS:.o=.d))
+-include $(sort $(ABR_OBJS:.o=.d) $(OCA_OBJS:.o=.d) $(SPI_OBJS:.o=.d) $(VREC_OBJS:.o=.d))
 
 $(ROM_BUILD)/cflags: FORCE | $(ROM_BUILD)
 	@echo '$(CC) $(ROM_CFLAGS) $(SANITIZE) $(ROM_CPPFLAGS)' | cmp -s - $@ || echo '$(CC) $(ROM_CFLAGS) $(SANITIZE) $(ROM_CPPFLAGS)' > $@

@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "boot_straps.h"
+#include "oca_validator.h"
 
 // Error codes reported through rom_err_fail() and the MANIFEST_ERR= marker.
 // 0x0003 is the manifest subsystem nibble that DV and log tooling match on.
@@ -36,6 +37,26 @@
 #define OCA_BOOT_ERR_FLASH_READ 0x00030107u // flash transport reported a failed read
 #define OCA_BOOT_ERR_MANIFEST_ALIGNMENT 0x00030108u      // manifest source is not 8-byte aligned
 #define OCA_BOOT_ERR_MANIFEST_OFFSET_INVALID 0x00030109u // SMC published the invalid offset
+
+// Verified-class record (src/oca_vrec.c): one hardened word per signature class,
+// written by plat_verify_signature only after that class's verdict token checks.
+void vrec_set_classic(void);
+void vrec_set_pqc(void);
+
+// sig_classes bits: the signature classes verified for this boot.
+#define OCA_SIG_CLASS_CLASSIC 0x01u
+#define OCA_SIG_CLASS_PQC 0x02u
+
+// Clears the record, then runs oca_validate_manifest(). An OCA_OK result is
+// checked before it is returned: under secure boot the record must hold exactly
+// the classes secure_boot_control enforces, and vctx must agree and say the
+// manifest was authenticated; without secure boot the record must be empty. Any
+// mismatch halts with ROM_ERR_VERDICT_INCOHERENT. *sig_classes is then set from
+// the record, 0 without secure boot. Any other result is returned unchanged and
+// leaves *sig_classes alone.
+oca_result_t rom_oca_validate_manifest(const uint8_t *body, size_t body_size,
+                                       const oca_callbacks_t *cb, oca_validation_context_t *vctx,
+                                       uint8_t *sig_classes);
 
 // Load, authenticate and stage a manifest + payload into SEP SRAM.
 //
