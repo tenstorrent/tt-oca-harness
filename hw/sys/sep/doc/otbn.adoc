@@ -50,10 +50,8 @@ connections are described in the integration details below.
 * AXI4-lite control/status bus slave interface
 
 The OTBN host path is the most complex OpenTitan path. The crypto interconnect
-applies a `CACHE_MODIFIABLE` bit fix before the `axi_dw_converter`, because the
-VeeR CPU may emit non-modifiable cache attributes for MMIO accesses that would
-be rejected by the AXI-to-AXI-Lite converter. After data-width conversion and
-AXI-Lite isolation, `sep_crypto_otbn_wrapper` bridges the request to TL-UL and
+converts it to 32-bit AXI4-Lite in `prim_axi_to_axil_dw`. After that conversion
+and AXI-Lite isolation, `sep_crypto_otbn_wrapper` bridges the request to TL-UL and
 drives the standard `otbn` core configured with `Stub = 0` and
 `RegFile = RegFileFF`.
 

@@ -685,6 +685,7 @@ sources:
       - hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
       - hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
+      - hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
       - hw/common/ocah_prim/rtl/prim_axi_user_override.sv
       - hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv

@@ -180,6 +180,10 @@ limited in terms of tool support, so we _highly discourage_ their use as
 they are not uniformly supported by open source tools. As an
 alternative, struct types can be used instead to bundle groups of input
 or output signals to make ports more abstract.
+* Connect an AXI4-Lite register block that is narrower than its full-AXI port
+through `prim_axi_to_axil_dw` rather than a separate `axi_dw_converter` and
+`axi_to_axi_lite`. The primitive narrows the data width before it converts to
+AXI4-Lite, and it accepts a single wide beat whatever its AxCACHE.
 * Refer to a package member as `pkg::name`. Import a member by name only
 where a module uses it often, such as the states of an FSM, and then import
 every literal of that enum. Do not use wildcard `import pkg::*;`.
