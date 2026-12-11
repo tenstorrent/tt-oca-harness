@@ -4865,7 +4865,7 @@ test that owns the feature, or states why no pass or fail value exists.
 |Words per share are graded end to end: a wrong count breaks the delivered-key results of the open sideload tests for HMAC, AES, KMAC, OTBN and the ABR seeds.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |Each OpenTitan wrapper path is 64-bit AXI, narrowed to 32-bit AXI, converted to AXI4-Lite, isolated, then bridged to TL-UL.
-|The bridge chain is graded by use of every accelerator register in `sep_reg_bit_bash_rand_test` and `sep_hmac_kmac_cpu_crypto_smoke_test`.
+|The bridge chain is graded by the reset reads of the accelerator registers and a masked storage touch of one register per accelerator in `sep_reg_bit_bash_rand_test`, and by `sep_hmac_kmac_cpu_crypto_smoke_test`.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |HMAC masks its host address to a 13-bit (8 KB) window that holds the register space and the message FIFO window at offset 0x1000.
 |The HMAC window width and the FIFO offset are graded by use: a digest needs the FIFO window.
