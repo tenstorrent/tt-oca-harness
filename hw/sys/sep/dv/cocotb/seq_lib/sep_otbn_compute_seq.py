@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 import cocotb
 from cocotb.triggers import ClockCycles
-from env.sep_rv32_asm import ECALL, ZERO, addi, branch, csrr, csrw, jal, jalr, lui, lw, sw
+from env.sep_rv32_asm import ECALL, ZERO, add, addi, branch, csrr, csrw, jal, jalr, li, lui, lw, sw
 from env.sep_seeded_rng import SepSeededRng
 
 from seq_lib.sep_otbn_seq import (
@@ -493,6 +493,15 @@ _FWD_LANES = WLEN // 32
 # 0x4000; a drawn word stays within the signed 12-bit load/store offset.
 FWD_SCRATCH = 0x4000
 _FWD_SCRATCH_WORDS = 0x800 // (WLEN // 8)
+# Fixed store-to-load chain after the drawn pattern: word n of 0x1A0 up takes
+# d(n) and is loaded in the next instruction; d(n + 1) is that loaded value plus
+# _FWD_CHAIN_STEP, and the word after the chain takes d(_FWD_CHAIN). The step is
+# odd, so the _FWD_CHAIN + 1 values differ. Each pair is a store whose load
+# is the next instruction, at a new address with a new value.
+FWD_DMEM_T = 0x1A0
+_FWD_CHAIN = 32
+_FWD_CHAIN_D0 = 0x6A09_E667
+_FWD_CHAIN_STEP = 0x9E37_79B9
 
 
 @dataclass(frozen=True)
@@ -503,7 +512,8 @@ class SepOtbnFwdPlan:
     flight: a load of the stored word in the next instruction, a load of
     another lane of that word, and a load of another word. The same pattern
     then runs on a drawn word of the scratch half of DMEM, which the bus does
-    not see, and the loaded values go to word R.
+    not see, and the loaded values go to word R. A fixed chain of store and
+    load pairs follows, from word 0x1A0 up.
     """
 
     seed: int
@@ -567,8 +577,27 @@ class SepOtbnFwdPlan:
             sw(15, ZERO, FWD_DMEM_R + 0xC),
             sw(16, ZERO, FWD_DMEM_R + 0x18),
             sw(17, ZERO, FWD_DMEM_R + 0x1C),
+            *self._chain_prog(),
             ECALL,
         )
+
+    @staticmethod
+    def _chain_prog() -> list[int]:
+        """sw then lw of each chain word; x18 holds d(n), x20 the step."""
+        out = [*li(18, _FWD_CHAIN_D0), *li(20, _FWD_CHAIN_STEP)]
+        for n in range(_FWD_CHAIN):
+            off = FWD_DMEM_T + 4 * n
+            out += [sw(18, ZERO, off), lw(19, ZERO, off), add(18, 19, 20)]
+        out.append(sw(18, ZERO, FWD_DMEM_T + 4 * _FWD_CHAIN))
+        return out
+
+    @staticmethod
+    def _chain_golden() -> dict[int, int]:
+        """d(n) at chain word n (base-insns.yml LW, SW, ADD)."""
+        return {
+            FWD_DMEM_T + 4 * n: (_FWD_CHAIN_D0 + n * _FWD_CHAIN_STEP) & 0xFFFF_FFFF
+            for n in range(_FWD_CHAIN + 1)
+        }
 
     @property
     def scratch_addr(self) -> int:
@@ -598,13 +627,14 @@ class SepOtbnFwdPlan:
                 FWD_DMEM_R + 0x1C: self.w,
             }
         )
+        out.update(self._chain_golden())
         return out
 
     def summary(self) -> str:
         return (
             f"seed={self.seed} v=0x{self.v:08x} w=0x{self.w:08x} lane_i={self.lane_i} "
             f"lane_j={self.lane_j} lane_k={self.lane_k} scratch=0x{self.scratch_addr:04x} "
-            f"s_i={self.s_i} s_j={self.s_j}"
+            f"s_i={self.s_i} s_j={self.s_j} chain={_FWD_CHAIN}@0x{FWD_DMEM_T:03x}"
         )
 
 

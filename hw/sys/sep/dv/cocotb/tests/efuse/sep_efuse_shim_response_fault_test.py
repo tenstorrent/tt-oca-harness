@@ -14,7 +14,9 @@ shows ``read_done``, ``read_status`` 1 and no busy, and the program shows ``prog
 Leg D (step 13): two SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` with AWPROT
 0b101 and 0b000 each land; then a read and a write of the SHIM register
 ``EFUSE_BANK_INIT_TIME``, one from each master, in flight together over a sweep of
-launch offsets: each read returns the value before or after the write.
+launch offsets: each read returns the value before or after the write. Then one
+halfword read and one halfword write of ``EFUSE_BANK_INIT_TIME`` on the CPU-LSU
+master, and the reset value.
 Leg E (step 14): a held program with the program timeout disabled and its cycle count
 0 waits busy for the response and completes with status 0 after the release.
 Leg F (step 15): ``EFUSE_PROGRAM_REQ_TIMEOUT`` back at its reset value;
@@ -191,6 +193,15 @@ Checkers:
                     program command to bit h and a READ command reach the command tap,
                     and the register still holds the value after them),
                     ``CTRL-SHIM-INIT-RESTORE`` (the register reads 0x20 after the leg).
+  CTRL-SHIM-HALF-REACH  neither halfword access timed out or got DECERR, so both
+                    reached the SHIM; any other response is the SHIM's answer (OBS).
+  CTRL-SHIM-HALF-BUS  the halfword read and write of ``EFUSE_BANK_INIT_TIME`` (step 13d)
+                    are LSU-legal ``lh`` and ``sh`` shapes at the ``s_axi`` port: one AR
+                    and one AW handshake, each with the register address, AxLEN 0,
+                    AxSIZE 1, AxBURST INCR, AxPROT 0b001, AxUSER the SEP source ID and
+                    the ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
+                    handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID.
+                    ``CTRL-SHIM-HALF-RESTORE``: the register reads 0x20 after the leg.
   CHK-SENSE-STATUS-CTRLWORD and CHK-SENSE-STATUS-CTRLWORD-FEAT also run with
                     ``case=lc_state`` on every seed (``LC_STATE`` word, staged away from
                     its reset value); ``CTRL-SENSE-STATUS-CTRLWORD-INJ`` shows that the
@@ -221,9 +232,14 @@ for the program and the READ issued after the large value is written to
 bounds a command. Bit h enters the shadow golden only when the READ shows it
 programmed).
 
+``OBS-SHIM-HALF`` (the response codes and the read data of the halfword read and
+write of the SHIM register, and the register value after them; the reference SHIM
+answers these, and no document states how its register takes a halfword access).
+
 Draws after the ones above: spare bits g and h (distinct from a to f and s),
 ``init_time_low`` (bits 5 to 0 of the init time), ``conc_ext_reads`` (which master
-reads in the sweep), and a register-value stream ``SepSeededRng(seed ^ 0x53524652)``.
+reads in the sweep), a register-value stream ``SepSeededRng(seed ^ 0x53524652)``,
+and the halfword stream ``SepSeededRng(seed ^ 0x53484846)`` (the written halfword).
 
 FCOV: the graded window is open over the second injected sense and the held program,
 each to its own grade. The control sense and the first injected sense are graded
@@ -278,7 +294,7 @@ from env.sep_efuse_test_lib import (
     rst_pulse,
     set_shadow_golden,
 )
-from env.sep_fabric_common import RESP_OKAY
+from env.sep_fabric_common import RESP_DECERR, RESP_NAME, RESP_OKAY, SEP_SOURCE_ID, lsu_attrs
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -329,6 +345,20 @@ _EXCL = {"lock": 1}
 _CONC_D_MAX = 128
 # Salt of the stream that draws the SHIM and timeout register values.
 _REG_SALT = 0x5352_4652
+# Salt of the stream that draws the halfword written to the SHIM register.
+_HALF_SALT = 0x5348_4846
+# A CPU-LSU lh or sh to region 2 (0x2000_0000): one beat, INCR, AxPROT 0b001
+# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:881,
+# :898). crt0 marks region 2 side-effect (fw/startup/crt0.s:44-51), so the access
+# keeps AxSIZE 1 and carries AxCACHE 0. AxID 0 for the load and 1 for the store is
+# the choice of this leaf.
+_HALF_SIZE = 1
+_HALF_BYTES = 2
+_BURST_INCR = 1
+_LSU_PROT = 0b001
+_HALF_IDS = {"ar": 0, "aw": 1}
+# WSTRB of a halfword at byte 0 of the 64-bit s_axi data bus.
+_HALF_STRB = 0x3
 # One shadow word per 32-bit register of the MAP window.
 _N_WORDS = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE") // 4
 # READ commands of one sense: ST_READ issues a single READ command for all shadow
@@ -907,16 +937,23 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             if self.rd_known(dut.m_axi_awvalid) & 1 and self.rd_known(dut.m_axi_awready) & 1:
                 out.append(self.rd_known(dut.m_axi_awprot) & _AXPROT_BITS)
 
-    async def _axlock_mon(self, out: list[tuple[str, int]]) -> None:
-        """(channel, AxLOCK) of every AR and AW handshake on ``m_axi``, into ``out``."""
+    async def _hs_mon(
+        self, port: str, fields: dict[str, tuple[str, ...]], out: list[tuple[str, dict]]
+    ) -> None:
+        """(channel, {field: value}) of every handshake on ``port`` (``s_axi`` or ``m_axi``).
+
+        ``fields`` maps each watched channel to the fields sampled at its handshake.
+        """
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            for ch in ("ar", "aw"):
-                valid = self.rd_known(getattr(dut, f"m_axi_{ch}valid")) & 1
-                if valid and self.rd_known(getattr(dut, f"m_axi_{ch}ready")) & 1:
-                    out.append((ch, self.rd_known(getattr(dut, f"m_axi_{ch}lock")) & 1))
+            for ch, names in fields.items():
+                valid = self.rd_known(getattr(dut, f"{port}_{ch}valid")) & 1
+                if valid and self.rd_known(getattr(dut, f"{port}_{ch}ready")) & 1:
+                    out.append(
+                        (ch, {f: self.rd_known(getattr(dut, f"{port}_{ch}{f}")) for f in names})
+                    )
 
     async def _port_hs_mon(self, out: list[tuple[int, str, str]]) -> None:
         """Handshakes on the CPU-LSU (``s_axi``) and SMN-inbound (``m_axi``) ports.
@@ -1131,8 +1168,8 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         val = rng.getrandbits(32) & _SHIM_MASK
         if val == _SHIM_RESET:
             val ^= _SHIM_MASK & -_SHIM_MASK
-        locks: list[tuple[str, int]] = []
-        mon = cocotb.start_soon(self._axlock_mon(locks))
+        hs: list[tuple[str, dict]] = []
+        mon = cocotb.start_soon(self._hs_mon("m_axi", {"ar": ("lock",), "aw": ("lock",)}, hs))
         prev, rb = _SHIM_RESET, _SHIM_RESET
         for pair, data in enumerate((val, _SHIM_RESET)):
             r, _t0, _t1 = await self._acc(SepAxiOp.READ, _SHIM_ADDR, ext=True, attrs=_EXCL)
@@ -1156,6 +1193,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             )
             prev = data
         mon.cancel()
+        locks = [(ch, f["lock"] & 1) for ch, f in hs]
         exp_locks = [("ar", 1), ("aw", 1)] * 2
         self._ctrl(
             "SHIM-EXCL-LOCK",
@@ -1165,6 +1203,110 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
         self._ctrl(
             "SHIM-EXCL-RESTORE",
+            rb & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
+        )
+
+    async def _shim_half_leg(self, rng: SepSeededRng) -> None:
+        """Step 13d: one halfword read and one halfword write of the SHIM register.
+
+        Both are CPU-LSU ``lh`` / ``sh`` shapes to ``EFUSE_BANK_INIT_TIME``. The
+        reference SHIM answers them, so their responses, the read data and the
+        register value after them are logged (``OBS-SHIM-HALF``). Grades
+        ``CTRL-SHIM-HALF-REACH``, ``CTRL-SHIM-HALF-BUS`` and ``CTRL-SHIM-HALF-RESTORE``.
+        """
+        half = rng.getrandbits(8 * _HALF_BYTES)
+        self.chk.info("DRAW", draw="shim_half", value=f"0x{half:04x}")
+        ax = (
+            "addr",
+            "len",
+            "size",
+            "burst",
+            "prot",
+            "user",
+            "cache",
+            "region",
+            "qos",
+            "lock",
+            "id",
+        )
+        fields = {"ar": ax, "aw": ax, "w": ("strb", "last", "user")}
+        hs: list[tuple[str, dict]] = []
+        mon = cocotb.start_soon(self._hs_mon("s_axi", fields, hs))
+        common = {
+            "addr": _SHIM_ADDR,
+            "length": _HALF_BYTES,
+            "size": _HALF_SIZE,
+            "burst": _BURST_INCR,
+            "prot": _LSU_PROT,
+            "user": SEP_SOURCE_ID,
+        }
+        rd = SepAxiAccessSeq(
+            "srf_lsu_half_read",
+            op=SepAxiOp.READ,
+            axi_id=_HALF_IDS["ar"],
+            attrs=lsu_attrs(_SHIM_ADDR, _HALF_SIZE),
+            allow_ungraded_read_resp=True,
+            **common,
+        )
+        await self.start_seq(rd)
+        wr = SepAxiAccessSeq(
+            "srf_lsu_half_write",
+            op=SepAxiOp.WRITE,
+            wdata=half,
+            axi_id=_HALF_IDS["aw"],
+            attrs=lsu_attrs(_SHIM_ADDR, _HALF_SIZE, write=True),
+            allow_unverified_write_resp=True,
+            **common,
+        )
+        await self.start_seq(wr)
+        mon.cancel()
+        after = await self._rd(_SHIM_ADDR)
+        self.chk.obs(
+            "SHIM-HALF",
+            rresp=RESP_NAME.get(rd.resp_code, rd.resp_code),
+            rdata=f"0x{rd.rdata & 0xFFFF:04x}",
+            bresp=RESP_NAME.get(wr.resp_code, wr.resp_code),
+            wdata=f"0x{half:04x}",
+            after=f"0x{after:08x}",
+            reset=f"0x{_SHIM_RESET:08x}",
+            graded=0,
+        )
+        # A response other than TIMEOUT or DECERR is the answer of the SHIM; DECERR
+        # is the fabric's answer to an address it does not route
+        # (hw/sys/sep/doc/fabric.adoc:72-75).
+        self._ctrl(
+            "SHIM-HALF-REACH",
+            all(not q.timed_out and q.resp_code != RESP_DECERR for q in (rd, wr)),
+            rresp=RESP_NAME.get(-1 if rd.timed_out else rd.resp_code, rd.resp_code),
+            bresp=RESP_NAME.get(-1 if wr.timed_out else wr.resp_code, wr.resp_code),
+        )
+        got = {ch: [f for c, f in hs if c == ch] for ch in fields}
+        exp_ax = {k: v for k, v in common.items() if k != "length"} | {"len": 0}
+        exp = {
+            ch: [{**exp_ax, **lsu_attrs(_SHIM_ADDR, _HALF_SIZE), "id": _HALF_IDS[ch]}]
+            for ch in ("ar", "aw")
+        }
+        exp["w"] = [{"strb": _HALF_STRB, "last": 1, "user": SEP_SOURCE_ID}]
+
+        def fmt(beats: list[dict[str, int]]) -> str:
+            return "|".join(",".join(f"{k}=0x{v:x}" for k, v in b.items()) for b in beats) or "none"
+
+        self._ctrl(
+            "SHIM-HALF-BUS",
+            got == exp,
+            ar=fmt(got["ar"]),
+            aw=fmt(got["aw"]),
+            w=fmt(got["w"]),
+            exp_ar=fmt(exp["ar"]),
+            exp_aw=fmt(exp["aw"]),
+            exp_w=fmt(exp["w"]),
+        )
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        rb = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "SHIM-HALF-RESTORE",
             rb & _SHIM_MASK == _SHIM_RESET,
             got=f"0x{rb:08x}",
             exp=f"0x{_SHIM_RESET:08x}",
@@ -1950,14 +2092,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         self.chk.info("DRAW", draw="init_time_low", value=init_low)
         self.chk.info("DRAW", draw="conc_ext_reads", value=int(ext_reads))
         reg_rng = SepSeededRng(seed ^ _REG_SALT)
+        half_rng = SepSeededRng(seed ^ _HALF_SALT)
 
         # Step 13: SMN-inbound writes with AWPROT 0b101 and 0b000, a concurrent read
         # and write of the SHIM register from the two masters, then exclusive read and
-        # write pairs of it from the SMN-inbound master.
+        # write pairs of it from the SMN-inbound master, then a halfword read and write
+        # of it from the CPU-LSU master.
         await self._reset_to_frontdoor(sense_bound)
         await self._axprot_leg(reg_rng)
         await self._shim_conc_leg(reg_rng, ext_reads)
         await self._shim_excl_leg(reg_rng)
+        await self._shim_half_leg(half_rng)
 
         # Step 14: a held program with the program timeout disabled and its cycle
         # count 0.

@@ -80,10 +80,30 @@ remain available on AXI4-Lite and become TL-UL byte masks):
   below 2^48 with one 64-bit write, then polled until it reads at or above the
   load (``doc/programmer/src/sep-smc-common.adoc``, Reference Counter), counts
   across bit 48.
+* slot pipes (SMN master, through two more inbound filter entries that admit the
+  remap page and the filter pages; ``hw/sys/sep/doc/fabric.adoc``, System
+  Interface initiator; AXI4 channel independence): for each of the 96 slots
+  (16 alias remap, 16 AP and 16 STEE output remap, 32 outbound and 16 inbound
+  filter entries), one 64-bit register of the slot is read (V0), then written
+  with P and read back. P differs from V0 in a field that does nothing in the slot's state (the alias region start or
+  the output remap offset with the region valid bit clear, the filter start
+  address with the entry disabled); P is V0 on a slot that is live. On inbound
+  filter entries 14 and 15 the CPU-LSU master then reads bits 31:0 of the
+  register and writes them back, and the SMN master reads P
+  (``INFO-SLOT-PROT``). With BREADY held low, eight 4-byte filler writes to
+  the warm-bank ``SCRATCH`` registers (each writes the value read before) and a
+  write of P to the slot register leave the master, then a read of the slot
+  register completes while no B has been taken. On every slot but the inbound
+  filter entries, whose outer demux passes one write at a time, two writes of
+  P are issued back to back with a read of the register 0 to 5 clocks after
+  the first, once for each offset. Every write answers OKAY and every read
+  answers OKAY with P, a single value whatever the order, because every write
+  in these steps stores P. Then V0 is written and read back.
 
 Randomization (``SepSeededRng`` from the run seed): the order of the nine
-arming writes and the order of the stalled blocks. The hold length, the
-addresses and the write data are fixed.
+arming writes, the order of the stalled blocks, and the order of the six read
+offsets of each slot (each attempt prints its offset in ``INFO-SLOT-AWHELD``).
+The hold length, the addresses and the write data are fixed.
 
 Checkers:
   CHK-ARMED       the six counts not written by the open tests read 0x1.
@@ -106,6 +126,11 @@ Checkers:
                   not seen.
   CHK-REFCNT-CARRY  a read after the load reaches the load, and a later read
                   is at or above 2^48 and within 2^20 of the load.
+  CHK-SLOT-PIPE-EXT  every slot-pipe write and read answers OKAY, each slot
+                  register reads P after P is written, every later read before
+                  the restore returns P, the register reads V0 after the
+                  restore, and the CPU-LSU read of inbound filter entries 14
+                  and 15 returns bits 31:0 of P.
   CTRL-ARMED       reset reads and the three registers the open tests write.
   CTRL-VEC-LIVE    a mailbox push raises vector bit 0 and its release drops it.
   CTRL-LANE-FILL   each masked-lane store left the master as one W beat,
@@ -114,6 +139,9 @@ Checkers:
                    within 32 clocks while the response channel was held, with
                    no B or R taken. This is a stimulus requirement; no spec
                    states the depth.
+  CTRL-SLOT-FILL   nine AW, nine W, one AR and one R handshake on the SMN
+                   master with no B taken while BREADY was held, for each
+                   slot. This is a stimulus requirement.
 """
 
 from __future__ import annotations
@@ -140,6 +168,7 @@ from env.sep_seeded_rng import SepSeededRng
 from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
+    INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
     SEP_CPU_CTRL,
     SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0,
     RegBlock,
@@ -148,7 +177,29 @@ from sep_reg_meta import (
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_dma_ops import _D, ST_BUSY, ST_DONE, ST_ERROR, SepDmaOps
-from seq_lib.sep_fabric_csr_bank_seq import ALIAS_ATTRS, ALIAS_BASE, ALIAS_END, ALIAS_START
+from seq_lib.sep_fabric_csr_bank_seq import (
+    ALIAS_ATTRS,
+    ALIAS_BASE,
+    ALIAS_END,
+    ALIAS_REGIONS,
+    ALIAS_START,
+    ALIAS_STRIDE,
+    AP_BASE,
+    F_ENTRY_ENABLED,
+    FILTER_CONFIG,
+    FILTER_START_ADDR,
+    FILTER_STRIDE,
+    INFILT_BASE,
+    INFILT_ENTRIES,
+    OUTFILT_BASE,
+    OUTFILT_ENTRIES,
+    OUTFILT_STRIDE,
+    REMAP_ATTRS,
+    REMAP_OFFSET_MASK,
+    REMAP_REGIONS,
+    REMAP_STRIDE,
+    STEE_BASE,
+)
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_irq_aggregator_seq import dma_reg_unmapped_addr
 from seq_lib.sep_mailbox_iface_seq import SepMbox
@@ -205,6 +256,8 @@ IN_ENTRY = {
     "bus_err": 6,
     "held_smu": 7,
     "refcnt": 8,
+    "slot_remap": 9,
+    "slot_filter": 10,
 }
 
 # Writable sep_cpu_ctrl registers whose fields all sit in bits 31:0. A 4-byte
@@ -256,6 +309,73 @@ PULSE_REGS = ("TIMEOUT_CLEAR", "DMA_BUS_ERR_CLEAR", "PERIPH_BUS_ERR_CLEAR")
 PULSE_IDS = (0, 1)
 DMA_ERR_STATUS = SEP_CPU_CTRL.addr("DMA_BUS_ERR_STATUS")
 DMA_REG_PATH = SEP_CPU_CTRL.field_mask("DMA_BUS_ERR_STATUS", "reg_path_err")
+# Remap and filter slots: one 64-bit register per slot, the register that holds
+# the slot's live state, that state's mask, and the field the leg writes P into.
+_REMAP_VALID = RegBlock("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0_").field_mask(
+    "REGION_REGION_ATTRS", "valid"
+)
+_FILTER_START = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.mask("START_ADDR")
+SLOT_BANKS = (
+    # kind, count, base, stride, register, state register, state mask, P field
+    (
+        "alias",
+        ALIAS_REGIONS,
+        ALIAS_BASE,
+        ALIAS_STRIDE,
+        ALIAS_START,
+        ALIAS_ATTRS,
+        _AM.field_mask("REGION_REGION_ATTRS", "valid"),
+        _AM.field_mask("REGION_REGION_START", "start_addr"),
+    ),
+    (
+        "ap",
+        REMAP_REGIONS,
+        AP_BASE,
+        REMAP_STRIDE,
+        REMAP_ATTRS,
+        REMAP_ATTRS,
+        _REMAP_VALID,
+        REMAP_OFFSET_MASK,
+    ),
+    (
+        "stee",
+        REMAP_REGIONS,
+        STEE_BASE,
+        REMAP_STRIDE,
+        REMAP_ATTRS,
+        REMAP_ATTRS,
+        _REMAP_VALID,
+        REMAP_OFFSET_MASK,
+    ),
+    (
+        "outfilt",
+        OUTFILT_ENTRIES,
+        OUTFILT_BASE,
+        OUTFILT_STRIDE,
+        FILTER_START_ADDR,
+        FILTER_CONFIG,
+        F_ENTRY_ENABLED,
+        _FILTER_START,
+    ),
+    (
+        "infilt",
+        INFILT_ENTRIES,
+        INFILT_BASE,
+        FILTER_STRIDE,
+        FILTER_START_ADDR,
+        FILTER_CONFIG,
+        F_ENTRY_ENABLED,
+        _FILTER_START,
+    ),
+)
+SLOT_REMAP_SPAN = (ALIAS_BASE, STEE_BASE + REMAP_REGIONS * REMAP_STRIDE - 1)
+SLOT_FILTER_SPAN = (OUTFILT_BASE, INFILT_BASE + INFILT_ENTRIES * FILTER_STRIDE - 1)
+SLOT_PROT_SLOTS = (14, 15)  # inbound filter slots that get a CPU-LSU access first
+# The B return path from the system CSR to the SMN master holds 8 responses, so
+# eight filler writes with BREADY held leave the next write's B in the slot.
+SLOT_FILL = 8
+SLOT_AR_OFFSETS = 6
+SLOT_PATTERN = 0x9E37_79B9_7F4A_7C15
 
 BLOCKS = (
     "sys_in",
@@ -283,6 +403,14 @@ class _Cfg:
         rng.shuffle(self.arm_order)
         self.block_order = list(BLOCKS)
         rng.shuffle(self.block_order)
+        self.slot_k: dict[tuple[str, int], list[int]] = {}
+        for kind, n, *_ in SLOT_BANKS:
+            if kind == "infilt":
+                continue
+            for i in range(n):
+                ks = list(range(SLOT_AR_OFFSETS))
+                rng.shuffle(ks)
+                self.slot_k[(kind, i)] = ks
 
     def draw_lines(self) -> list[str]:
         return [
@@ -382,6 +510,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         "CHK-CSR-HELD",
         "CHK-REFCNT-CARRY",
         "CHK-CLEAR-PAIR",
+        "CHK-SLOT-PIPE-EXT",
     )
 
     # ---- log helpers -----------------------------------------------------------
@@ -465,6 +594,8 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             ),
             ("held_warm", _WARM.addr(HELD_WARM[0]), _WARM.addr(HELD_WARM[-1]) + 7),
             ("refcnt", REFCNT, REFCNT + 7),
+            ("slot_remap", *SLOT_REMAP_SPAN),
+            ("slot_filter", *SLOT_FILTER_SPAN),
             (
                 "to_clear",
                 SEP_CPU_CTRL.addr("TIMEOUT_CLEAR"),
@@ -1147,6 +1278,145 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         self._pass("CHK-REFCNT-CARRY", line)
 
     # ---- scenario ------------------------------------------------------------------------
+    # ---- slot pipe leg -------------------------------------------------------------
+    def _ext_wr(self, addr: int, v: int, i: int, size: int = 3):
+        nb = 1 << size
+        return self.env.ext_axi_agent.driver.axi.init_write(
+            address=addr,
+            data=(v & ((1 << (8 * nb)) - 1)).to_bytes(nb, "little"),
+            size=size,
+            awid=i,
+            prot=0,
+        )
+
+    def _ext_rd(self, addr: int, i: int):
+        return self.env.ext_axi_agent.driver.axi.init_read(
+            address=addr, length=8, size=3, arid=i, prot=0
+        )
+
+    async def _ext_rd64(self, addr: int, what: str) -> tuple[int, int]:
+        ev = self._ext_rd(addr, 0)
+        code = await self._ev_resp(ev, "CHK-SLOT-PIPE-EXT", what)
+        return code, int.from_bytes(bytes(ev.data.data), "little")
+
+    async def _ext_wr64(self, addr: int, v: int, what: str) -> int:
+        return await self._ev_resp(self._ext_wr(addr, v, 0), "CHK-SLOT-PIPE-EXT", what)
+
+    async def _slot_fill(self, x: int, val: int, fill: list, tag: str) -> tuple:
+        """Fillers with BREADY held, then a write of val to slot x and a read of x."""
+        mark = self.mon_m.mark()
+        evs = []
+        try:
+            self.hold_m.hold("b")
+            for n in range(SLOT_FILL):
+                a, v = fill[n % len(fill)]
+                evs.append(self._ext_wr(a, v, n % len(HELD_IDS), size=2))
+            evs.append(self._ext_wr(x, val, 0))
+            for _ in range(REQ_BOUND):
+                await RisingEdge(cocotb.top.clk_i)
+                if self.mon_m.count(mark, "w") == SLOT_FILL + 1:
+                    break
+            await ClockCycles(cocotb.top.clk_i, HELD_SETTLE)
+            rd = self._ext_rd(x, 1)
+            try:
+                await with_timeout(rd.wait(), EV_TIMEOUT_NS, "ns")
+            except SimTimeoutError:
+                self._ctl_fail(
+                    "CTRL-SLOT-FILL",
+                    f"{tag} read did not complete in {EV_TIMEOUT_NS} ns with B held",
+                )
+            await ReadOnly()
+            held = {c: self.mon_m.count(mark, c) for c in ("aw", "w", "ar", "b", "r")}
+            held["waiting"] = int(self.mon_m.valid_waiting("b"))
+            await RisingEdge(cocotb.top.clk_i)
+        finally:
+            self.hold_m.release_all()
+        codes = [await self._ev_resp(ev, "CHK-SLOT-PIPE-EXT", f"{tag} fill b") for ev in evs]
+        codes.append(await self._ev_resp(rd, "CHK-SLOT-PIPE-EXT", f"{tag} fill read"))
+        return held, codes, int.from_bytes(bytes(rd.data.data), "little")
+
+    async def _slot_awheld(self, x: int, val: int, k: int, tag: str) -> tuple:
+        """Two writes of val back to back, and a read of x issued k clocks after the first."""
+        w = [self._ext_wr(x, val, 0), self._ext_wr(x, val, 1)]
+        if k:
+            await ClockCycles(cocotb.top.clk_i, k)
+        rd = self._ext_rd(x, 2)
+        codes = [await self._ev_resp(ev, "CHK-SLOT-PIPE-EXT", f"{tag} k={k} b") for ev in w]
+        codes.append(await self._ev_resp(rd, "CHK-SLOT-PIPE-EXT", f"{tag} k={k} r"))
+        return codes, int.from_bytes(bytes(rd.data.data), "little")
+
+    async def _slot_pipe_leg(self) -> None:
+        """Pipelined SMN-master accesses to every remap and filter slot (CHK-SLOT-PIPE-EXT)."""
+        warm = [_WARM.addr(r) for r in HELD_WARM]
+        fill = [(a, await self._lsu_rd(a)) for a in warm]
+        want = {"aw": SLOT_FILL + 1, "w": SLOT_FILL + 1, "ar": 1, "b": 0, "r": 1, "waiting": 1}
+        bad: list[str] = []
+        n_slots = n_live = 0
+        for kind, n, base, stride, reg, state, live_mask, pmask in SLOT_BANKS:
+            for i in range(n):
+                tag = f"{kind}[{i}]"
+                slot = base + i * stride
+                x = slot + reg
+                code, v0 = await self._ext_rd64(x, f"{tag} read")
+                scode, st = await self._ext_rd64(slot + state, f"{tag} state read")
+                if code != RESP_OKAY or scode != RESP_OKAY:
+                    bad.append(f"{tag} pre-read resp={code},{scode}")
+                    continue
+                live = bool(st & live_mask)
+                val = v0 if live else v0 ^ ((SLOT_PATTERN * (n_slots + 1)) & pmask)
+                if not live and val == v0:
+                    raise AssertionError(f"test bug: {tag} pattern does not change the field")
+                wc = await self._ext_wr64(x, val, f"{tag} write P")
+                rc, got = await self._ext_rd64(x, f"{tag} read P")
+                if (wc, rc) != (RESP_OKAY, RESP_OKAY) or got != val:
+                    bad.append(f"{tag} P=0x{val:x} resp={wc},{rc} got=0x{got:x}")
+                if kind == "infilt" and i in SLOT_PROT_SLOTS:
+                    lo = await self._lsu_rd(x)
+                    await self._lsu_wr(x, lo)
+                    rc, got = await self._ext_rd64(x, f"{tag} read after LSU")
+                    self.logger.info(
+                        "INFO-SLOT-PROT LOG seed=%d %s lsu_rd=0x%08x", self.c.seed, tag, lo
+                    )
+                    if lo != val & 0xFFFF_FFFF or rc != RESP_OKAY or got != val:
+                        bad.append(f"{tag} lsu_rd=0x{lo:08x} after=0x{got:x} P=0x{val:x}")
+                held, codes, rdata = await self._slot_fill(x, val, fill, tag)
+                if held != want:
+                    self._ctl_fail("CTRL-SLOT-FILL", f"{tag} held={held} want={want}")
+                if any(c != RESP_OKAY for c in codes) or rdata != val:
+                    bad.append(f"{tag} fill resp={codes} rd=0x{rdata:x} P=0x{val:x}")
+                for k in self.c.slot_k.get((kind, i), []):
+                    cs, rd = await self._slot_awheld(x, val, k, tag)
+                    self.logger.info(
+                        "INFO-SLOT-AWHELD LOG seed=%d %s k=%d resp=%s",
+                        self.c.seed,
+                        tag,
+                        k,
+                        ",".join(RESP_NAME.get(c, str(c)) for c in cs),
+                    )
+                    if any(c != RESP_OKAY for c in cs) or rd != val:
+                        bad.append(f"{tag} k={k} resp={cs} rd=0x{rd:x} P=0x{val:x}")
+                wc = await self._ext_wr64(x, v0, f"{tag} restore")
+                rc, got = await self._ext_rd64(x, f"{tag} read restore")
+                if (wc, rc) != (RESP_OKAY, RESP_OKAY) or got != v0:
+                    bad.append(f"{tag} restore V0=0x{v0:x} resp={wc},{rc} got=0x{got:x}")
+                n_slots += 1
+                n_live += int(live)
+        line = (
+            f"slots={n_slots} live={n_live} fill={SLOT_FILL} ar_offsets={SLOT_AR_OFFSETS} "
+            f"fails={len(bad)}"
+        )
+        if bad:
+            self._fail("CHK-SLOT-PIPE-EXT", line + " " + "; ".join(bad[:8]))
+        self.logger.info(
+            "CTRL-SLOT-FILL PASS seed=%d slots=%d each fill: %d AW, %d W, one AR and one R "
+            "taken with no B while BREADY was held",
+            self.c.seed,
+            n_slots,
+            SLOT_FILL + 1,
+            SLOT_FILL + 1,
+        )
+        self._pass("CHK-SLOT-PIPE-EXT", line)
+
     async def run_scenario(self) -> None:
         seed = self.random_seed()
         self.c = c = _Cfg(seed)
@@ -1201,6 +1471,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         await self._held_leg()
         await self._clear_pair_leg()
         await self._refcnt_carry_leg()
+        await self._slot_pipe_leg()
         await self.mon_s.stop()
         await self.mon_m.stop()
         await self.out.stop()
@@ -1212,6 +1483,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             "CHK-CSR-HELD": 1,
             "CHK-REFCNT-CARRY": 1,
             "CHK-CLEAR-PAIR": 1,
+            "CHK-SLOT-PIPE-EXT": 1,
         }
         if self.counts != expect:
             raise AssertionError(f"CHK-COUNT FAIL seed={seed} counts={self.counts} expect={expect}")

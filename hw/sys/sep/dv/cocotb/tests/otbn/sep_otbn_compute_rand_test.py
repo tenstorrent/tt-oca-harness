@@ -18,10 +18,12 @@ result against an independent Python golden. Every run walks:
   another word, each in the instruction after the store, then the same
   store-to-load pattern on a drawn word of the DMEM scratch half (0x4000 up,
   which only OTBN code reaches: doc/theory_of_operation.md:12, :40-41), whose
-  loaded values the program copies to the bus-visible half. Each load returns
-  the last value stored at its address, and DMEM holds every stored word
-  afterwards (base-insns.yml LW, SW). It runs outside the graded window and
-  labels no FCOV bin.
+  loaded values the program copies to the bus-visible half, then a fixed chain
+  of 32 store-and-load pairs from DMEM 0x1A0 up, each load in the instruction
+  after its store and each next stored value the loaded one plus a fixed odd
+  step. Each load returns the last value stored at its address, and DMEM holds
+  every stored word afterwards (base-insns.yml LW, SW, ADD). It runs outside the
+  graded window and labels no FCOV bin.
 
 Distinct from sep_otbn_mem_smoke_test (write/readback, no EXECUTE) and from
 sep_km_otbn_sideload_kat_test (WSR reconstruct, no ALU golden).
@@ -120,16 +122,19 @@ class sep_otbn_compute_rand_test(sep_base_test):
         status, polls = await otbn.execute_to_end()
         err = await otbn.read_errbits()
         offs = sorted(golden)
-        got = [await otbn.read_dmem(off) for off in offs]
+        # A host read of OTBN memory away from IDLE gets no response (it hangs at
+        # LOCKED), so the words are read only at IDLE.
+        idle = status == OTBN_STATUS_IDLE
+        got = [await otbn.read_dmem(off) for off in offs] if idle else []
         exp = [golden[off] for off in offs]
         self.chk.ok(
             "OTBN-FWD",
-            status == OTBN_STATUS_IDLE and err == 0 and got == exp,
+            idle and err == 0 and got == exp,
             status=f"0x{status:02x}",
             polls=polls,
             err_bits=f"0x{err:08x}",
             lanes=f"{plan.lane_i}/{plan.lane_j}/{plan.lane_k}",
-            got=_hex_words(got),
+            got=_hex_words(got) if idle else "not_read",
             exp=_hex_words(exp),
         )
 

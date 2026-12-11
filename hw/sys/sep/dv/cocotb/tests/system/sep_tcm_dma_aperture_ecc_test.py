@@ -163,6 +163,26 @@ Checkers:
                  (``hw/sys/sep/doc/dma.adoc:102-107``); the destination is a 64-bit
                  SYS_ADDR pointer (``theory_of_operation.md:312-314``), above the
                  32-bit range limit.
+  CHK-TCM-COLD-RESET after DMA traffic into one drawn DCCM word (a word
+                 write, a word read and a 1-byte write that sets
+                 ``host_path_err``), a cold reset (``rst_ni``) returns
+                 ``DMA_BUS_ERR_STATUS`` to its RDL reset value
+                 (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
+                 ``DMA_BUS_ERR_STATUS``). Controls (else CTRL-MISSING):
+                 ``host_path_err`` reads 0 before the 1-byte write and 1 just
+                 before the reset (CTRL-TCM-COLD-PRE), and ``dbg_sep_reset_n_o`` reads 0 on the
+                 last clock of the hold (CTRL-TCM-COLD-PULSE).
+  CHK-TCM-COLD-RT after the cold reset and the range set-up, a new word
+                 copied from the SRAM to the same DCCM word and back to an SRAM
+                 staging word that holds its complement ends each copy with
+                 DONE at 1 and ERROR at 0 and reads back the new word
+                 (``hw/sys/sep/doc/cpu.adoc``, Local Memory;
+                 ``hw/sys/sep/doc/dma.adoc:62-63``). The word held the
+                 pre-reset word or its 1-byte update, neither equal to the new
+                 word, so a write that does not land fails on data.
+                 Control (else CTRL-MISSING): PR-XBAR-TCM shows one AW and one AR
+                 at the 8-byte word of the DCCM word after the reset
+                 (CTRL-TCM-COLD-XBAR).
   OBS-TCM-RESTART  a two-chunk copy of 16 bytes stops after its first 8-byte
                  chunk; TOTAL_DATA_SIZE is then written to 8, the bytes already
                  moved, and GO is written alone (INITIAL_TRANSFER 0). No text
@@ -305,6 +325,10 @@ ABORT_POLLS = 200  # STATUS reads in a wait for ABORTED
 RESTART_CHUNK = 8
 RESTART_SRC = SRAM_BASE + 0x0_E100
 RESTART_DST = SRAM_BASE + 0x0_E200
+# Source and readback words of the cold-reset leg.
+COLD_STAGE = SRAM_BASE + 0x0_E300
+COLD_HOLD = 20  # clk_i cycles of the rst_ni hold
+COLD_CPU_BOUND = 20_000  # clk_i cycles from the SRAM zeroing to the CPU reset release
 
 
 def bank_row(mem: str, addr: int) -> tuple[int, int]:
@@ -478,6 +502,11 @@ class _Cfg:
         ]
         rng.shuffle(self.soc)
         self.restart_data = [uniq32() for _ in range(2 * RESTART_CHUNK // WORD_BYTES)]
+        # Cold-reset leg: one DCCM word, its word before the reset and after it.
+        dccm_base, dccm_sz = MEMS["DCCM"]
+        self.cold_addr = dccm_base + WORD_BYTES * rng.randrange(dccm_sz // WORD_BYTES)
+        self.cold_pre = uniq32()
+        self.cold_post = uniq32()
 
     def draw_lines(self) -> list[str]:
         out = []
@@ -501,6 +530,7 @@ class _Cfg:
             + " ".join(f"{sm}@0x{sa:08x}->{dm}@0x{da:08x}" for (sm, sa), (dm, da) in self.t2t)
         )
         out.append(f"abort words={self.abort_words} dst=0x{self.abort_dst:08x}")
+        out.append(f"cold=DCCM@0x{self.cold_addr:08x}")
         out.append(
             "soc="
             + " ".join(
@@ -601,6 +631,8 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         "CHK-TCM-SOC-SYS-HI",
         "CHK-TCM-ZF-SYS-HI",
         "CHK-TCM-SOC-SIZE",
+        "CHK-TCM-COLD-RESET",
+        "CHK-TCM-COLD-RT",
     )
 
     # ---- primitives --------------------------------------------------------------
@@ -1486,6 +1518,97 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self._word_xfer()
         await self._clear_bus_err()
 
+    # ---- cold reset ---------------------------------------------------------------------
+    async def _wait_cpu_release(self) -> int:
+        """Clocks until ``sep_cpu_reset_n_o`` reads 1; raises after ``COLD_CPU_BOUND``."""
+        top = cocotb.top
+        for cycle in range(COLD_CPU_BOUND):
+            await ReadOnly()
+            if self.rd(top.sep_cpu_reset_n_o, allow_unknown=True):
+                await RisingEdge(top.clk_i)
+                return cycle
+            await RisingEdge(top.clk_i)
+        raise AssertionError(
+            f"CPU reset release FAIL: sep_cpu_reset_n_o did not read 1 within "
+            f"{COLD_CPU_BOUND} clocks after the SRAM zeroing"
+        )
+
+    async def _cold_reset(self) -> None:
+        """CHK-TCM-COLD-RESET and CHK-TCM-COLD-RT: a cold reset after DMA traffic into the DCCM."""
+        c = self.plan
+        src, rb = COLD_STAGE, COLD_STAGE + 0x10
+        await self._write_tcm("DCCM", c.cold_addr, c.cold_pre, src, "cold pre write")
+        st, _, after, *_ = await self._read_tcm(
+            "DCCM", c.cold_addr, c.cold_pre, rb, "cold pre read"
+        )
+        # A 1-byte write into the word sets host_path_err (hw/sys/sep/doc/dma.adoc:122-125).
+        await self.dma.clean_state()
+        clr = await self._clear_bus_err()
+        await self.dma.program_transfer(src=src, dst=c.cold_addr, total=1, chunk=1, width_enc=0)
+        await self.dma.go()
+        sub = await self.dma.poll_status(
+            lambda s: bool(s.done or s.error), self.dma.done_bound(WORD_BYTES), "cold pre 1-byte"
+        )
+        flag = await self._bus_err()
+        hpe = int(bool(flag & DMA_HOST_PATH_BIT))
+        pre = (
+            f"addr=0x{c.cold_addr:08x} pre_read_error={st.error} pre_read=0x{after:08x} "
+            f"expect=0x{c.cold_pre:08x} flag_before_1byte=0x{clr:x} sub_error={sub.error} "
+            f"host_path_err={hpe}"
+        )
+        if st.error or after != c.cold_pre or clr or not hpe:
+            self._missing("CTRL-TCM-COLD-PRE", pre)
+        self.logger.info("CTRL-TCM-COLD-PRE: %s", pre)
+
+        res = await self.pulse_rst_ni(hold_cycles=COLD_HOLD)
+        cpu_clks = await self._wait_cpu_release()
+        pulse = (
+            f"hold={COLD_HOLD} sep_reset_n_at_hold_end={res['sep_reset_n_at_hold_end']} "
+            f"release_clks={res['release_clks']} cpu_release_clks={cpu_clks}"
+        )
+        if res["sep_reset_n_at_hold_end"] != 0:
+            self._missing("CTRL-TCM-COLD-PULSE", pulse)
+        self.logger.info("CTRL-TCM-COLD-PULSE: %s", pulse)
+
+        got = await self._bus_err()
+        fc = field_compare(got, DMA_STATUS_RESET, DMA_STATUS_MASK)
+        line = (
+            "contract=hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc DMA_BUS_ERR_STATUS "
+            f"after_cold_reset {fc.fields()} host_path_err_before=1"
+        )
+        if not fc.ok:
+            self._fail("CHK-TCM-COLD-RESET", line)
+        self._pass("CHK-TCM-COLD-RESET", line)
+
+        await self.dma.program_range(0x0, 0xFFFF_FFFF, valid=True)
+        await self._word_xfer()
+        mark = self.xbar_tap.mark()
+        await self.mem.fill(src, [c.cold_post])
+        wst, _, _ = await self._copy(src, c.cold_addr, "cold post write")
+        rst, before, after, *_ = await self._read_tcm(
+            "DCCM", c.cold_addr, c.cold_post, rb, "cold post read"
+        )
+        word = c.cold_addr & ~7
+        aws = [
+            b for b in self.xbar_tap.since(mark, "aw") if b.addr is not None and b.addr & ~7 == word
+        ]
+        ars = [
+            b for b in self.xbar_tap.since(mark, "ar") if b.addr is not None and b.addr & ~7 == word
+        ]
+        xbar = f"addr=0x{c.cold_addr:08x} aw={len(aws)} ar={len(ars)} expect=1/1"
+        if len(aws) != 1 or len(ars) != 1:
+            self._missing("CTRL-TCM-COLD-XBAR", xbar)
+        self.logger.info("CTRL-TCM-COLD-XBAR: %s", xbar)
+        line = (
+            "contract=hw/sys/sep/doc/cpu.adoc Local Memory,hw/sys/sep/doc/dma.adoc:62-63 "
+            f"addr=0x{c.cold_addr:08x} write_{wst.fmt()} read_{rst.fmt()} "
+            f"staging_before=0x{before:08x} data=0x{after:08x} expect=0x{c.cold_post:08x} "
+            f"pre_reset_word=0x{c.cold_pre:08x}"
+        )
+        if wst.error or not wst.done or rst.error or not rst.done or after != c.cold_post:
+            self._fail("CHK-TCM-COLD-RT", line)
+        self._pass("CHK-TCM-COLD-RT", line)
+
     # ---- scenario ---------------------------------------------------------------------
     async def run_scenario(self) -> None:
         seed = self.random_seed()
@@ -1540,6 +1663,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self._abort_recover()
         await self._soc_legs()
         await self._restart()
+        await self._cold_reset()
 
         self.sampler.stop()
         await self.tcm_tap.stop()

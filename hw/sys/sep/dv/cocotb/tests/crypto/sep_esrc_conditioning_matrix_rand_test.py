@@ -231,7 +231,7 @@ Checkers:
                        all 20 bits set, then 0, then its saved value, and BYPASS its saved
                        value at each step (sw = rw, entropy_source.rdl:607, :613).
   CHK-COND-DIVIDE-CSR  in the same window, each GENERATOR_k_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE
-                       reads back 0, 1, 2, 3 and then its saved code (sw = rw,
+                       reads back 0, 1, 2, 3, 4, 5, 31 and then its saved code (sw = rw,
                        entropy_source.rdl:676-786).
   CHK-COND-APT-HI-CSR  in the same window, APT_PROPORTION_1BIT.LIMIT reads back all 16 bits
                        set, then 0, then its saved value (sw = rw, entropy_source.rdl:396).
@@ -473,7 +473,7 @@ def _val(reg: str, **fields: int) -> int:
 
 
 # CHK-COND-DIVIDE-CSR: the divide codes written to each lane before its saved code.
-DIVIDE_WALK = (0, 1, 2, 3)
+DIVIDE_WALK = (0, 1, 2, 3, 4, 5, 31)
 GEN_SAMPLE_CLK = tuple(
     sym(f"ENTROPY_SOURCE_GENERATOR_{k}_SAMPLE_CLK_CONFIG_REG_ADDR") for k in range(NUM_LANES)
 )
@@ -1968,7 +1968,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         return await self.setup.wait_probe(lambda: self.rd(dut.esrc_ro_enable_o) == 0, RO_OFF_CLKS)
 
     async def _clkdiv_csr(self) -> None:
-        """Every SAMPLE_CLK_DIV and APT high-limit bit and the divide codes 0-3 of every lane.
+        """Every SAMPLE_CLK_DIV and APT high-limit bit, and DIVIDE_WALK on every lane.
 
         All of RING_OSC_ENABLE is 0 for the writes: software changes a lane's division
         only while that generator is disabled (architecture.adoc:75), the policy is

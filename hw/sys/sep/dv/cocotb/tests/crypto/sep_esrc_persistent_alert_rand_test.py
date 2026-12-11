@@ -42,7 +42,9 @@ draws the order of the 42 target legs of CHK-SM-ERR (one leg for each of the
 three targets without lanes, one leg for each of the 12 lanes of each of
 the three lane targets, and one leg for each of the three tests of the
 ``top_ht`` target), and for each leg the counter within the target
-(``slot``) and the bit below that counter's width (CC_TARGETS).
+(``slot``) and the bit below that counter's width (CC_TARGETS). Ten slot-walk
+legs follow, one for each counter of the ``total`` and ``alert`` targets
+(CC_SLOT_WALK), in slot order, each with a bit drawn from the same stream.
 
 Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
@@ -72,6 +74,19 @@ Checkers:
                   window T has ended, ALERT = PF = 1, and ANY_FAIL_COUNT never
                   read above T. Control: the clean noise ran for at least
                   W + W/8 words after the break words.
+  CHK-PF-HANG-WRAP  every trip ended by a TRNG reset: before the reset, two
+                  clean window wraps (``esrc_window_wrap_o``) in AlertHang, then
+                  MAIN_SM_STATUS.ALERT reads 1: AlertHang lasts until a reset or
+                  a MODULE_ENABLE clear and ALERT is sticky until a write of one
+                  (architecture.adoc:137). Control: ALERT read 1 before the
+                  wraps and both wraps came within one window of words each.
+                  Negative control: ``+sep_esrc_hang_wrap_ctrl`` writes one to
+                  ALERT before the graded read.
+  OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
+                  ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
+                  wraps. Logged, not graded: entropy_source.rdl:660 says a passing
+                  window "may" clear the alert counters, which states no value
+                  in AlertHang.
   OBS-PF-TRIP-LATENCY  every trip: T, ANY_FAIL_COUNT at the first poll with
                   ALERT = 1, and the word and window of that poll relative to
                   the end of window T. Logged, not graded: no text states the
@@ -343,6 +358,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_persistent_alert_rand_test"
 
 ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
+ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
 TOTAL_ADDRS = tuple(
     sym(f"ENTROPY_SOURCE_{name}_TOTAL_FAILS_REG_ADDR")
     for name in ("REPCNT", "APT_HI", "APT_LO", "MARKOV_HI", "MARKOV_LO")
@@ -358,6 +374,7 @@ WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
 STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+HANG_WRAPS = 2  # clean window wraps the leaf waits for in AlertHang
 
 
 def _fm(reg: str, field: str) -> tuple[int, int]:
@@ -374,6 +391,7 @@ M_BUSY, _ = _fm("SHA256_STATUS", "BUSY")
 M_ANY, _ = _fm("ALERT_SUMMARY_FAIL_COUNTS", "ANY_FAIL_COUNT")
 M_THR, _ = _fm("ALERT_THRESHOLD", "THRESHOLD")
 M_ERR, ERR_BP = _fm("MAIN_SM_STATUS", "ERR")
+M_CLR_OK, _ = _fm("MAIN_SM_STATUS", "ALERT_CNTR_CLR_OK")
 M_STATE, _ = _fm("MAIN_SM_STATUS", "STATE")
 M_BYPASS_COMP, BYPASS_COMP_BP = _fm("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
 STATE_BITS = M_STATE.bit_length()
@@ -417,6 +435,8 @@ LANE_SLOTS = 8
 TOP_HT_TESTS = ("repcnt", "adaptp", "markov")
 CC_CODE_SHIFT = 5
 CC_TARGET_SALT = 0x5E9C_C7A6
+# Targets whose every counter gets its own leg after the drawn legs.
+CC_SLOT_WALK = ("total", "alert")
 CC_TARGETS: dict[str, tuple[int, int, tuple[tuple[str, int], ...]]] = {
     "window": (1, 1, (("u_window_cntr", 16),)),
     "lane_rep": (2, NUM_LANES, tuple((f"repcnt_cntr{s}", 16) for s in range(LANE_SLOTS))),
@@ -479,6 +499,7 @@ SHARD_EVIDENCE = {
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -496,6 +517,7 @@ SHARD_EVIDENCE = {
     3: (
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
         "CHK-PF-HALT",
@@ -624,7 +646,8 @@ def draw_cc_legs(seed: int) -> tuple[CcLeg, ...]:
     top_ht runs once for each test, so every seed injects each test counter of
     every lane and each test of the 32-bit health test alone after a TRNG reset.
     The order of the legs, and the counter within the target and a bit below its
-    width of each leg, are drawn.
+    width of each leg, are drawn. The slot-walk legs follow in a fixed order: each
+    counter of every CC_SLOT_WALK target once, with a drawn bit.
     """
     rng = SepSeededRng(seed ^ CC_TARGET_SALT)
     picks = [(name, lane) for name, (_, lanes, _) in CC_TARGETS.items() for lane in range(lanes)]
@@ -635,6 +658,9 @@ def draw_cc_legs(seed: int) -> tuple[CcLeg, ...]:
         slot = rng.randrange(len(counters))
         bit = rng.randrange(counters[slot][1])
         legs.append(CcLeg(name, lane, slot, bit))
+    for name in CC_SLOT_WALK:
+        for slot, (_, width) in enumerate(CC_TARGETS[name][2]):
+            legs.append(CcLeg(name, 0, slot, rng.randrange(width)))
     return tuple(legs)
 
 
@@ -685,6 +711,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -1625,6 +1652,66 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return res
 
+    async def _hang_wrap(self, thr: int, win: int) -> None:
+        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and ALERT stays 1.
+
+        AlertHang lasts until a reset or a MODULE_ENABLE clear, and ALERT is sticky
+        until a write of one or the reset (architecture.adoc:137). The leaf waits
+        for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean noise, then reads
+        MAIN_SM_STATUS. With ``+sep_esrc_hang_wrap_ctrl`` it writes one to ALERT
+        before that read, which turns the check red. ALERT_CNTR_CLR_OK,
+        ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
+        OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
+        """
+        dut = cocotb.top
+        sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
+        afc0 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
+        any0 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        bound = self._word_bound(win + 2, 0)
+        wraps = 0
+        for _ in range(HANG_WRAPS):
+            took = await self.setup.wait_probe(
+                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
+            )
+            if took is None:
+                break
+            wraps += 1
+        if "sep_esrc_hang_wrap_ctrl" in cocotb.plusargs:
+            await self._wr(ESRC_MAIN_SM_STATUS, M_ALERT)
+        sm1 = await self._rd(ESRC_MAIN_SM_STATUS)
+        st1 = await self._rd(ESRC_INTR_STATUS)
+        afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
+        any1 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        self.chk.ctrl(
+            "PF-HANG-WRAP",
+            sm0 & M_ALERT != 0 and wraps == HANG_WRAPS,
+            thr=thr,
+            alert_before=int(sm0 & M_ALERT != 0),
+            wraps=wraps,
+            expect_wraps=HANG_WRAPS,
+            bound=bound,
+        )
+        self.chk.ok(
+            "PF-HANG-WRAP",
+            sm1 & M_ALERT != 0,
+            thr=thr,
+            win=win,
+            alert=int(sm1 & M_ALERT != 0),
+            expect_alert=1,
+            pf=int(st1 & M_PF != 0),
+            wraps=wraps,
+        )
+        self.chk.obs(
+            "PF-HANG-COUNTS",
+            thr=thr,
+            clr_ok_before=int(sm0 & M_CLR_OK != 0),
+            clr_ok_after=int(sm1 & M_CLR_OK != 0),
+            alert_fail_counts_before=f"0x{afc0:08x}",
+            alert_fail_counts_after=f"0x{afc1:08x}",
+            any_fail_before=any0,
+            any_fail_after=any1,
+        )
+
     async def _trip_r(self, thr: int, win: int) -> dict:
         """Trip ended by a TRNG reset; grades RECOVER (trng_reset)."""
         open_graded_window(TEST, self.logger)
@@ -1650,6 +1737,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # No CTRL write from here to the grade: MODULE_ENABLE keeps its reset value 1
         # (entropy_source.adoc:112), so only the reset can end AlertHang. The live
         # start writes the clean limits of the reset window and no CTRL.
+        await self._hang_wrap(thr, win)
         mark = await self._trng_reset()
         alert_r = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_r = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0

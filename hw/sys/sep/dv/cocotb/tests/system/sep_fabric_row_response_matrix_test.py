@@ -390,6 +390,35 @@ CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
 accesses of each batch were outstanding together and a response waited on
 READY. INFO-ROW-HOLD logs the outstanding depth and the READY wait cycles.
 
+eFuse register leg (after the extension leg, window closed, the target-leg
+entries still enabled; its draws come from their own stream):
+
+CHK-ROW-EFUSE-LOCK: after an LSU write of a drawn word to the eFuse
+``EFUSE_READ_REQ_TIMEOUT``, an SI exclusive read (ARLOCK 1) returns that word
+under the RDL field mask (every field sw = rw, hw = r,
+``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176``). CTRL-ROW-EFUSE-LOCK:
+the SI address handshake of the exclusive read and of an exclusive write
+(AWLOCK 1) of a second drawn word carried the register address, the AxID,
+AxSIZE 2 and AxLOCK 1. OBS-ROW-EFUSE-LOCK-RESP logs both response codes and the
+LSU read after the exclusive write: no accepted text states the exclusive
+response of this register or whether the exclusive write lands.
+
+CHK-ROW-EFUSE-HOLD: four AxIDs, each bound to one of the eFuse
+``EFUSE_READ_REQ_TIMEOUT``, ``EFUSE_PROGRAM_REQ_TIMEOUT``, ``EFUSE_PROGRAM_ADDR``
+and ``EFUSE_READ_ADDR`` registers (every field sw = rw, hw = r,
+``efuse_interface_ctrl.rdl:161-215``), issue five SI writes of distinct drawn
+words each, round robin over the IDs, all together under one BREADY hold. Every
+write returns OKAY, and an LSU read of each register returns the last word of
+its ID (same-ID writes complete in order, IHI 0022 A6.2). CTRL-ROW-EFUSE-HOLD:
+at least 19 writes were outstanding together on the SI pins and a write
+response waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
+
+OBS-ROW-SHIM-LONG: an SI 128-beat 64-bit INCR write at the eFuse shim word,
+each 32-bit lane the LSU-read value of the word; the response code and the LSU
+read of the word after it are logged: the beats past the 4-byte shim window
+reach the adopter's shim, whose answer no text states. CTRL-ROW-SHIM-LONG: the
+SI AW handshake carried the shim word, AxLEN 127, AxSIZE 3 and AxBURST INCR.
+
 Not graded: the Forwarded and adopter-defined rows; the response of a burst to
 a register region (the specification states none), except a burst to the crypto
 region or across the SPI host extent end; any AxSIZE 3 access except the pool
@@ -706,6 +735,36 @@ _TGT_SALT = 0x5447_4154
 _EXT_ATTR_SALT = 0x4541_5452
 # Default SI request attributes of that leg; AxLOCK is set per access.
 _PLAIN_ATTRS = {"prot": SI_PROT, "user": 0, "cache": 0, "qos": 0, "region": 0}
+# Separates the eFuse register leg from every other stream.
+_EFUSE_REG_SALT = 0x4546_5247
+# eFuse interface controller registers of that leg: every field sw = rw, hw = r
+# (hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176, 178-193, 195-204, 206-215).
+EFUSE_RD_TIMEOUT = sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR
+EFUSE_HOLD_REGS = (
+    EFUSE_RD_TIMEOUT,
+    sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR,
+    sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR,
+    sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR,
+)
+# Writes per AxID of the eFuse BREADY-hold batch, on four IDs that differ in the
+# low two bits. The sysperiph crossbar admits four writes per ID (MaxMstTrans 4,
+# hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar_pkg.sv:206); its
+# demultiplexer spill and the inbound cut
+# (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:488-496)
+# hold four more write responses past that count, so twenty writes are admitted.
+EFUSE_HOLD_WRITES = 5
+# The SI path buffers 18 write responses between the m_axi pins and the eFuse
+# register file: inbound cut 2, sysperiph crossbar 6, local crossbar 6, crypto
+# demultiplexer 2, eFuse wrapper multiplexer 2. One more outstanding write
+# leaves a response waiting at the eFuse register path.
+EFUSE_HOLD_MIN_OUTSTANDING = 19
+# BREADY hold of that batch, in clk_i cycles: well past the time the twenty
+# writes take to reach the register file.
+EFUSE_B_HOLD = 2048
+# Beats of the long shim write: 64-bit beats, 1 KiB in one 4 KiB page
+# (IHI 0022 A3.4.1), 256 beats after the 32-bit downsizer.
+SHIM_LONG_BEATS = 128
+assert SHIM_WORD % AXI_PAGE + 8 * SHIM_LONG_BEATS <= AXI_PAGE
 
 
 def _load_checksum_golden(writes: list[tuple[int, int, int]], order: str) -> int:
@@ -860,6 +919,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-WDT-EXCL",
         "CHK-ROW-SHIM-HOLD",
         "CHK-ROW-EXT-HOLD",
+        "CHK-ROW-EFUSE-LOCK",
+        "CHK-ROW-EFUSE-HOLD",
     )
 
     # ------------------------------------------------------------------ access
@@ -4359,6 +4420,168 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         await self._hold_shim(rng)
         await self._hold_ext(rng)
 
+    async def _excl_efuse(self, rng: SepSeededRng) -> None:
+        """CHK-ROW-EFUSE-LOCK, CTRL-ROW-EFUSE-LOCK and OBS-ROW-EFUSE-LOCK-RESP: an
+        exclusive read and write of an eFuse interface controller register."""
+        addr = EFUSE_RD_TIMEOUT
+        mask = rr.reg_by_word()[addr].word_mask(addr)
+        _r, before = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        before &= mask
+        staged = rng.getrandbits(32) & mask
+        while staged == before:
+            staged = rng.getrandbits(32) & mask
+        wnew = rng.getrandbits(32) & mask
+        while wnew in (before, staged):
+            wnew = rng.getrandbits(32) & mask
+        aid = rng.randrange(1, 64)
+        await self._lsu(SepAxiOp.WRITE, addr, wdata=staged, lsu_shape=True)
+        drawn = {**_PLAIN_ATTRS, "lock": 1}
+        want = {"addr": addr, "id": aid, "size": 2, "lock": 1}
+        r, seen_r = await self._si_attrs(SepAxiOp.READ, addr, drawn, axi_id=aid)
+        w, seen_w = await self._si_attrs(SepAxiOp.WRITE, addr, drawn, wdata=wnew, axi_id=aid)
+        _r, after = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        for d, seen in (("R", seen_r), ("W", seen_w)):
+            self._ctrl(
+                "ROW-EFUSE-LOCK",
+                seen is not None and all(seen.get(k) == v for k, v in want.items()),
+                f"dir={d} si=[{_attr_txt(seen)}] want=[{_attr_txt(want)}]",
+            )
+        got = r.rdata & mask
+        self.logger.info(
+            "OBS-ROW-EFUSE-LOCK-RESP LOG: addr=0x%08x axid=%d rresp=%s bresp=%s "
+            "wdata=0x%08x lsu_after=0x%08x (no accepted specification value)",
+            addr,
+            aid,
+            _RN.get(r.resp_code, r.resp_code),
+            _RN.get(w.resp_code, w.resp_code),
+            wnew,
+            after & mask,
+        )
+        line = f"addr=0x{addr:08x} axid={aid} lsu_wrote=0x{staged:08x} rdata=0x{got:08x}"
+        if got == staged:
+            self.logger.info("CHK-ROW-EFUSE-LOCK PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-EFUSE-LOCK", line)
+        await self._lsu(SepAxiOp.WRITE, addr, wdata=before, lsu_shape=True)
+        _r, back = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        if back & mask != before:
+            raise AssertionError(
+                f"clean-up: 0x{addr:08x} reads 0x{back & mask:08x}, wrote 0x{before:08x}"
+            )
+
+    async def _hold_efuse(self, rng: SepSeededRng) -> None:
+        """CHK-ROW-EFUSE-HOLD and CTRL-ROW-EFUSE-HOLD: writes of four AxIDs to
+        four eFuse registers under one BREADY hold."""
+        master = self.env.ext_axi_agent.driver.axi
+        n_id = len(EFUSE_HOLD_REGS)
+        ids = [4 * rng.randrange(1, 16) + k for k in range(n_id)]
+        masks = [rr.reg_by_word()[a].word_mask(a) for a in EFUSE_HOLD_REGS]
+        before = []
+        for a, m in zip(EFUSE_HOLD_REGS, masks):
+            _r, v = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+            before.append(v & m)
+        values: list[list[int]] = []
+        for m, b in zip(masks, before):
+            vals: list[int] = []
+            while len(vals) < EFUSE_HOLD_WRITES:
+                v = rng.getrandbits(32) & m
+                if v != b and v not in vals:
+                    vals.append(v)
+            values.append(vals)
+        order = [k for _ in range(EFUSE_HOLD_WRITES) for k in range(n_id)]
+        seq = [(k, values[k][j // n_id]) for j, k in enumerate(order)]
+
+        def write(j: int):
+            k, v = seq[j]
+            return master.write_bytes_result(
+                EFUSE_HOLD_REGS[k],
+                v.to_bytes(4, "little"),
+                size=2,
+                id=ids[k],
+                prot=SI_PROT,
+                check_response=False,
+                timeout_ns=self.cfg.axi_timeout_ns,
+            )
+
+        wres, obs = await self._pipe_batch(
+            AxiTimingProfile(b_ready_delay=EFUSE_B_HOLD), write, len(seq)
+        )
+        lsu = []
+        for a, m in zip(EFUSE_HOLD_REGS, masks):
+            _r, v = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+            lsu.append(v & m)
+        info = (
+            f"target=efuse axids={ids} writes_outstanding={obs['wr_max']} "
+            f"b_wait={obs['b_wait']} hold={EFUSE_B_HOLD}"
+        )
+        self.logger.info("INFO-ROW-HOLD LOG: %s", info)
+        ctrl = self._ctrl(
+            "ROW-EFUSE-HOLD",
+            obs["wr_max"] >= EFUSE_HOLD_MIN_OUTSTANDING and obs["b_wait"] > 0,
+            f"{info} min={EFUSE_HOLD_MIN_OUTSTANDING} (target-side BREADY not probed)",
+        )
+        last = [vals[-1] for vals in values]
+        ok = all(x.resp == OKAY for x in wres) and lsu == last
+        line = (
+            f"addrs={[hex(a) for a in EFUSE_HOLD_REGS]} axids={ids} "
+            f"before={[hex(v) for v in before]} wdata={[[hex(v) for v in vs] for vs in values]} "
+            f"write_resp={[_RN.get(x.resp) for x in wres]} "
+            f"lsu_read={[hex(v) for v in lsu]} expect_last={[hex(v) for v in last]}"
+        )
+        if ok and ctrl:
+            self.logger.info("CHK-ROW-EFUSE-HOLD PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-EFUSE-HOLD", line)
+        for a, m, b in zip(EFUSE_HOLD_REGS, masks, before):
+            await self._lsu(SepAxiOp.WRITE, a, wdata=b, lsu_shape=True)
+            _r, back = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+            if back & m != b:
+                raise AssertionError(f"clean-up: 0x{a:08x} reads 0x{back & m:08x}, wrote 0x{b:08x}")
+
+    async def _shim_long_write(self, rng: SepSeededRng) -> None:
+        """OBS-ROW-SHIM-LONG: a 128-beat 64-bit INCR write at the shim word, CTRL-ROW-SHIM-LONG."""
+        _r, before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        before &= 0xFFFF_FFFF
+        hs = cocotb.start_soon(_capture_si("aw", ("addr", "len", "size", "burst")))
+        s = await self._si(
+            SepAxiOp.WRITE,
+            SHIM_WORD,
+            size=3,
+            wdata=int.from_bytes(before.to_bytes(4, "little") * (2 * SHIM_LONG_BEATS), "little"),
+            length=8 * SHIM_LONG_BEATS,
+            burst=AXI_INCR,
+            rng=rng,
+        )
+        seen = take_handshake(hs)
+        _r, after = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        self._ctrl(
+            "ROW-SHIM-LONG",
+            seen is not None
+            and seen["addr"] == SHIM_WORD
+            and seen["len"] == SHIM_LONG_BEATS - 1
+            and seen["size"] == 3
+            and seen["burst"] == AXI_INCR,
+            f"seen=[{_attr_txt(seen)}] expect=addr 0x{SHIM_WORD:08x} "
+            f"len {SHIM_LONG_BEATS - 1} size 3 burst INCR",
+        )
+        self.logger.info(
+            "OBS-ROW-SHIM-LONG LOG: addr=0x%08x beats=%d wdata=0x%08x bresp=%s "
+            "lsu_before=0x%08x lsu_after=0x%08x (adopter-defined)",
+            SHIM_WORD,
+            SHIM_LONG_BEATS,
+            before,
+            _RN.get(s.resp_code, s.resp_code),
+            before,
+            after & 0xFFFF_FFFF,
+        )
+
+    async def _efuse_reg_leg(self) -> None:
+        """eFuse register exclusive pair and BREADY hold, and the long shim write."""
+        rng = SepSeededRng(self.random_seed() ^ _EFUSE_REG_SALT)
+        await self._excl_efuse(rng)
+        await self._hold_efuse(rng)
+        await self._shim_long_write(rng)
+
     async def _target_legs(self) -> None:
         """Window closed: SI accesses with drawn attributes and bursts to the
         targets the SI reaches, LSU tag IDs, and concurrent SRAM WRAP bursts. The
@@ -4407,6 +4630,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             await self._sram_wrap_leg()
             await self._wdt_pipe_leg()
             await self._ext_attr_leg()
+            await self._efuse_reg_leg()
         finally:
             self.cfg.axi_timeout_ns = saved
             await self._tgt_entries(False)

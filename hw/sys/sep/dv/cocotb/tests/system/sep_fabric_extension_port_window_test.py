@@ -1654,12 +1654,25 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         self.logger.error("%s: %s", name, msg)
         raise AssertionError(f"{name}: {msg}")
 
-    async def _queue_wait(self, name: str, what: str, done) -> int:
-        """Clocks until ``done()`` holds; fails ``name`` after QUEUE_BOUND_CYCLES."""
+    async def _queue_wait(
+        self, name: str, what: str, done, m: dict | None = None, taps: tuple[str, ...] = ()
+    ) -> int:
+        """Clocks until ``done()`` holds; fails ``name`` after QUEUE_BOUND_CYCLES.
+
+        ``done()`` is read only once every tap in ``taps`` has sampled past its
+        mark in ``m``. At the bound, a tap that never sampled raises
+        ``TapIdleError``.
+        """
+
+        def sampled() -> bool:
+            return all(self.taps[t].clk > m[t].clk for t in taps)
+
         for n in range(QUEUE_BOUND_CYCLES):
-            if done():
+            if sampled() and done():
                 return n
             await RisingEdge(cocotb.top.clk_i)
+        for t in taps:
+            self._since(m, t)
         if done():
             return QUEUE_BOUND_CYCLES
         self._queue_fail(name, f"{what} not seen within {QUEUE_BOUND_CYCLES} clocks")
@@ -1690,7 +1703,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         }
 
     async def _lsu_queue_leg(self) -> None:
-        """Step 14: LSU reads queued at the crossbar's LSU port behind a full ``sep_external`` path.
+        """Contract 2.52, steps 1 to 4: LSU reads queued behind a full ``sep_external`` path.
 
         The bench responder holds one read burst at a time (``ar_ready`` is low
         while it drives R). An SI INCR burst read with RREADY held at the SI
@@ -1751,6 +1764,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                     "CTRL-MISSING EXT-LSU-QUEUE",
                     "the burst AR on PR-EXT",
                     lambda: p["burst"] in [b.addr for b in self._since(m, "PR-EXT", "ar")],
+                    m,
+                    ("PR-EXT",),
                 )
                 t_si = [
                     cocotb.start_soon(seq.read_bytes_result(a, BUS_BYTES, id=k, **kw))

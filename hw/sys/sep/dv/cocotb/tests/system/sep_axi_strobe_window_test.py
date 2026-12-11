@@ -65,6 +65,33 @@ register owns is a partial write: the access receives SLVERR and the block's
   CHK-AES-SUBWORD-BUSERR-CLEAR : after a write of ``PERIPH_BUS_ERR_CLEAR.aes``,
                    the AES bit of ``PERIPH_BUS_ERR_STATUS`` reads 0
                    (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
+
+Entropy-source byte-store leg (``seq_lib/sep_esrc_strobe_seq.py`` states the
+contract), after the AES leg, with the owner window closed:
+
+  CTRL-ESRC-STROBE-UNLOCKED : FIPS_LOCK.LOCK reads 0 before the leg.
+  CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
+                   compared field outside its lane and writes the field bits
+                   inside it, at a prime with the walked fields at 1 and at 0.
+  CHK-ESRC-FIPS-LOCK-HOLD : a byte store to lane 1 of FIPS_LOCK leaves LOCK 0.
+  CTRL-ESRC-INTR-TEST-PRE : INTR_STATUS reads 0 after its clear, per lane.
+  CHK-ESRC-INTR-TEST-LANE : a byte store of one lane's INTR_TEST bits sets
+                   that lane's INTR_STATUS bits and no other.
+  CHK-ESRC-INTR-STATUS-CLEAR : a write of one to those bits clears them.
+  CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
+                   within the poll bound.
+  CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
+  CHK-ESRC-RO-NO-POP : a FIFO_RDATA write leaves RPTR in place.
+  CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
+  CHK-ESRC-DEBUG-SELECT-WALK : DEBUG_CTRL reads back every SELECT_SIGNAL value
+                   0..255 and SELECT_FREQ_DIV 0..7 as written.
+  CTRL-ESRC-RW-OVERLAP : at least one read-write pair had both accesses in
+                   flight together.
+  CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
+                   flight together, the write reads back as written and the
+                   read returns the ALERT_THRESHOLD reset value, both OKAY.
+  INFO-ESRC-INTR-TEST-READ, INFO-ESRC-RO-WRITE : responses with no
+                   specification line, logged only.
 """
 
 from __future__ import annotations
@@ -86,6 +113,7 @@ from seq_lib.sep_axi_strobe_window_seq import (
     SepAxiStrobeWindow,
     SepAxiStrobeWindowCfg,
 )
+from seq_lib.sep_esrc_strobe_seq import SepEsrcStrobe, SepEsrcStrobeCfg
 
 TEST = "sep_axi_strobe_window_test"
 
@@ -125,6 +153,17 @@ async def _capture_wstrb() -> int:
 @pyuvm.test()
 class sep_axi_strobe_window_test(sep_base_test):
     """Byte-lane masking on narrow writes; OTBN window accesses logged, not graded."""
+
+    required_evidence = (
+        "CHK-ESRC-STROBE",
+        "CHK-ESRC-FIPS-LOCK-HOLD",
+        "CHK-ESRC-INTR-TEST-LANE",
+        "CHK-ESRC-INTR-STATUS-CLEAR",
+        "CHK-ESRC-RO-NO-POP",
+        "CHK-ESRC-VALUE-WALK",
+        "CHK-ESRC-DEBUG-SELECT-WALK",
+        "CHK-ESRC-RW-PAIR",
+    )
 
     async def run_scenario(self) -> None:
         cfg = SepAxiStrobeWindowCfg(self.random_seed())
@@ -178,6 +217,10 @@ class sep_axi_strobe_window_test(sep_base_test):
 
         await self._aes_subword(cfg.seed)
 
+        esrc_cfg = SepEsrcStrobeCfg(cfg.seed)
+        self.logger.info("ESRC strobe config: %s", esrc_cfg.summary())
+        await SepEsrcStrobe(self, esrc_cfg).run()
+
         # Config report, not a checker: the size axis is the SIZE_BYTES loop, and
         # the module selftest pins its shape at import.
         self.logger.info(
@@ -195,7 +238,7 @@ class sep_axi_strobe_window_test(sep_base_test):
         side-effect AxCACHE of ``lsu_attrs``."""
         attrs = lsu_attrs(addr, _AXSIZE[length], write=op is SepAxiOp.WRITE)
         seq = SepAxiAccessSeq(
-            f"aes_subword_{op.value}_0x{addr:08x}_l{length}",
+            f"lsu_{op.value}_0x{addr:08x}_l{length}",
             op=op,
             addr=addr,
             wdata=wdata,

@@ -277,6 +277,17 @@ Checks:
                   The port ARLEN and ARSIZE are logged, not graded.
                   CTRL-DBGID-EXT-RD-ORDER: PR-EXT shows the debug-master AR and
                   then the LSU AR, and their ARIDs differ in bit 4.
+  CHK-DBGID-EFUSE-RD: (entry S, initiator-mix leg) the bench LSU master
+                  writes a drawn word other than the RDL reset value to the eFuse
+                  ``EFUSE_READ_REQ_TIMEOUT``; a debug-master 32-bit read returns
+                  it in ``sbdata`` with ``sberror`` 0, and a bench LSU read
+                  after it returns it too, both under the RDL field mask (every
+                  field sw=rw, hw=r,
+                  ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176``). After
+                  the instance the bench LSU master writes the RDL reset value
+                  back (CTRL-RESTORE). CTRL-DBGID-EFUSE-RD-ORDER: PR-DBG-SB shows
+                  one AR at the register for the debug-master read and
+                  PR-LSU-XBAR one AR at the register for the LSU read after it.
   CHK-DBGID-POOL-WR: (entry S, initiator-mix leg) with one inbound filter
                   entry admitting the 8 bytes of the entropy-pool ``STATUS``
                   (read and write allowed, ``allow_ns`` 0, AxPROT 0), 64-bit
@@ -383,7 +394,7 @@ Checks:
                   ``onwrite = woset``,
                   ``hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45``).
                   The debug master reaches the system CSRs and ``sep_crypto``
-                  (``hw/sys/sep/doc/fabric.adoc:144-145``;
+                  (``hw/sys/sep/doc/fabric.adoc:290``;
                   ``sep_axi_connectivity.svg:129``, ``:136``).
   CHK-DBG-SBA-CRYPTO: (entry S) the debug master reaches every crypto-port
                   target (``sep_axi_connectivity.svg:129``). For the read-write
@@ -661,6 +672,9 @@ _DBGID_DRAW_SALT = 0x4442_4944
 # Separates the extension-port read pair of the initiator-mix leg from the
 # other streams of the same seed.
 _DBGID_EXT_RD_SALT = 0x4445_5852
+# Separates the eFuse register read pair of the initiator-mix leg from the other
+# streams of the same seed.
+_DBGID_EFUSE_RD_SALT = 0x4445_4652
 # The ABR register of the ABR leg: global_intr_en_r, fields error_en and notif_en,
 # sw = rw, reset 0
 # (vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:476-485).
@@ -711,6 +725,12 @@ CRYPTO_RW_TARGETS = tuple(
         ("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL", "EFUSE_READ_REQ_TIMEOUT"),
     )
 )
+# The eFuse register of the initiator-mix read pair: every field sw=rw, hw=r
+# (hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176).
+_EFUSE_CTRL = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
+EFUSE_RD_TIMEOUT = _EFUSE_CTRL.addr("EFUSE_READ_REQ_TIMEOUT")
+EFUSE_RD_TIMEOUT_MASK = _EFUSE_CTRL.mask32("EFUSE_READ_REQ_TIMEOUT")
+EFUSE_RD_TIMEOUT_RESET = _EFUSE_CTRL.reset32("EFUSE_READ_REQ_TIMEOUT")
 # A write of 0 to ALERT_TEST raises no alert (every field is a write-1 test bit).
 AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
 # The Reserved row between the OTBN window and AES: a word there reaches the
@@ -1055,12 +1075,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.logger.error("CTRL-MISSING %s: %s", name, line)
             self.failures.append(f"CTRL-MISSING {name}: {line}")
 
-    async def _inst_open(self, *, axprot: bool = True, reads: bool = True) -> None:
+    async def _inst_open(
+        self, *, axprot: bool = True, reads: bool = True, writes: bool = True
+    ) -> None:
         """Start one graded instance: both labels 0, the AxPROT tap, the owner window.
 
-        ``reads=False`` marks an instance whose debug master only writes. No
-        window opens after a FAIL. Every label and window write runs after a
-        clock edge, outside a read-only phase.
+        ``reads=False`` marks an instance whose debug master only writes, and
+        ``writes=False`` one whose debug master only reads. No window opens
+        after a FAIL. Every label and window write runs after a clock edge,
+        outside a read-only phase.
         """
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
@@ -1068,6 +1091,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         set_dbg_axprot_pass(False)
         self.axp_tap = SepFabricTap("PR-DBG-SB").start() if axprot else None
         self.axp_reads = reads
+        self.axp_writes = writes
         await RisingEdge(clk)
         if not self.failures:
             open_graded_window(TEST, self.logger)
@@ -1076,18 +1100,23 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     def _grade_axprot(self) -> bool:
         """CHK-DBG-AXPROT on the AR and AW records of the instance.
 
-        In a write-only instance the AR record must be empty.
+        In a write-only instance the AR record must be empty, and in a
+        read-only instance the AW record.
         """
         ok = True
+        only = {
+            "ar": None if self.axp_reads else "writes",
+            "aw": None if self.axp_writes else "reads",
+        }
         for ch in ("ar", "aw"):
             self.n_checks += 1
             try:
-                if ch == "ar" and not self.axp_reads:
+                if only[ch]:
                     self.axp_tap.check_life()
-                    n = sum(1 for b in self.axp_tap.beats if b.ch == "ar")
+                    n = sum(1 for b in self.axp_tap.beats if b.ch == ch)
                     msg = (
-                        f"master=dbg ch=ar count={n} expect_count=0 "
-                        "(the debug master only writes in this instance)"
+                        f"master=dbg ch={ch} count={n} expect_count=0 "
+                        f"(the debug master only {only[ch]} in this instance)"
                     )
                     if n:
                         self.logger.error("CHK-DBG-AXPROT FAIL: %s", msg)
@@ -2038,8 +2067,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         return seq.resp_code, int(seq.rdata) & ((1 << (8 * length)) - 1)
 
     async def _initiator_mix_leg(self) -> None:
-        """CHK-DBGID-SHIM, CHK-DBGID-EXT, CHK-DBGID-EXT-RD, CHK-DBGID-POOL-WR and
-        CHK-DBGID-POOL-RD.
+        """CHK-DBGID-SHIM, CHK-DBGID-EXT, CHK-DBGID-EXT-RD, CHK-DBGID-EFUSE-RD,
+        CHK-DBGID-POOL-WR and CHK-DBGID-POOL-RD.
 
         Each target takes a debug-master access and then an access of another
         initiator, so the target sees requests of two initiators in turn.
@@ -2048,6 +2077,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._mix_shim(rng)
         await self._mix_ext(rng)
         await self._mix_ext_read()
+        await self._mix_efuse_read()
         await self._mix_pool(rng)
 
     async def _mix_shim(self, rng: SepSeededRng) -> None:
@@ -2163,7 +2193,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             replies["lsu"],
         )
         ext = SepFabricTap("PR-EXT").start()
-        await self._inst_open()
+        await self._inst_open(writes=False)
         order = []
         for who in ("dbg", "lsu"):
             self._ext_program(RESP_OKAY, replies[who])
@@ -2201,6 +2231,60 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         await self._inst_close(0)
         await ext.stop()
+
+    async def _mix_efuse_read(self) -> None:
+        """``EFUSE_READ_REQ_TIMEOUT``: bench LSU write of a drawn word, debug-master
+        read, then bench LSU read. The pair has its own stream.
+        """
+        clk = cocotb.top.clk_i
+        addr, mask = EFUSE_RD_TIMEOUT, EFUSE_RD_TIMEOUT_MASK
+        rng = SepSeededRng(self.random_seed() ^ _DBGID_EFUSE_RD_SALT)
+        value = rng.getrandbits(32) & mask
+        while value == EFUSE_RD_TIMEOUT_RESET & mask:
+            value = rng.getrandbits(32) & mask
+        self.logger.info("INFO-DRAW mix_efuse_rd addr=0x%08x value=0x%08x", addr, value)
+        await self._lsu(SepAxiOp.WRITE, addr, value, lsu_shape=True)
+        await self._inst_open(writes=False)
+        sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
+        rd, err = await self.dmi.sba_read(addr, size=4)
+        await ClockCycles(clk, SETTLE)
+        sb_ar = self._beats(self.sb_tap, sb_m, "ar")
+        lx_dbg = self._beats(self.lx_tap, lx_m, "ar")
+        lx_m = self.lx_tap.mark()
+        got = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        await ClockCycles(clk, SETTLE)
+        lx_ar = self._beats(self.lx_tap, lx_m, "ar")
+        for who, data, rsp in (("dbg", rd, f"sberror={err}"), ("lsu", got, "rresp=OKAY")):
+            fc = field_compare(data, value, mask)
+            self._grade(
+                "CHK-DBGID-EFUSE-RD",
+                fc.ok and (who == "lsu" or err == 0),
+                f"dir={who} addr=0x{addr:08x} rdata=0x{data & WORD32:08x} "
+                f"expect=0x{value:08x} field_mask=0x{mask:x} {rsp}",
+            )
+        self._ctrl(
+            "DBGID-EFUSE-RD-ORDER",
+            [b.addr for b in sb_ar] == [addr]
+            and [b.addr for b in lx_ar] == [addr]
+            and not any(b.addr == addr for b in lx_dbg),
+            f"PR-DBG-SB ar={[hex(b.addr) for b in sb_ar]} "
+            f"arid={[hex(b.id) for b in sb_ar]} then PR-LSU-XBAR "
+            f"ar={[hex(b.addr) for b in lx_ar]} arid={[hex(b.id) for b in lx_ar]}: "
+            f"one AR at 0x{addr:08x} each, the debug-master read first",
+        )
+        await self._inst_close(0)
+        await self._lsu(SepAxiOp.WRITE, addr, EFUSE_RD_TIMEOUT_RESET, lsu_shape=True)
+        rb = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        if (rb ^ EFUSE_RD_TIMEOUT_RESET) & mask:
+            raise AssertionError(
+                f"clean-up: EFUSE_READ_REQ_TIMEOUT reads 0x{rb:08x}, "
+                f"wrote 0x{EFUSE_RD_TIMEOUT_RESET:08x}"
+            )
+        self.logger.info(
+            "CTRL-RESTORE: EFUSE_READ_REQ_TIMEOUT=0x%08x readback=0x%08x",
+            EFUSE_RD_TIMEOUT_RESET,
+            rb,
+        )
 
     async def _mix_pool(self, rng: SepSeededRng) -> None:
         """Entropy-pool STATUS legs; inbound entry ``IN_ENTRY_POOL`` is reset afterwards,
@@ -3368,6 +3452,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self.n_checks = 0
         self.axp_tap = None
         self.axp_reads = True
+        self.axp_writes = True
         if self.entry_c:
             self.required_evidence = (
                 "CHK-DTMCS",
@@ -3415,6 +3500,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DBGID-SHIM",
                 "CHK-DBGID-EXT",
                 "CHK-DBGID-EXT-RD",
+                "CHK-DBGID-EFUSE-RD",
                 "CHK-DBGID-POOL-WR",
                 "CHK-DBGID-POOL-RD",
                 "CHK-DBG-ABR-WR",

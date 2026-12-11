@@ -169,6 +169,19 @@ Checkers:
                    reads back bypass 1 and HEALTH_TEST_CTRL.ENABLE reads back 7
                    before the windows, and the lane-byte control compares at
                    least W zero strobes with no mismatch.
+  CHK-ESRC-HT-STICKY
+                   only the repetition tester on, window 2048: after a wrap,
+                   stuck1 on every lane until HEALTH_TEST_STATUS bit 0 reads 1,
+                   then ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` = 1 before the next
+                   wrap. HEALTH_TEST_STATUS latches its failure bits until a
+                   write of one (entropy_source.rdl:352), so after that wrap bit 0
+                   reads 1, and after a write of one to the read value bit 0 reads
+                   0. Control (CTRL-ESRC-HT-STICKY): bit 0 read 1 before the
+                   bypass write, fewer than W words from the first wrap to the
+                   write, CTRL reads back bypass 1, and fewer than 2W words lie
+                   between the two wraps, so the bypass write lands inside the
+                   window. Negative control: ``+sep_esrc_sticky_ctrl`` writes one
+                   to bit 0 before the graded read.
   CHK-HT-MKV-HI-COUNTS
                    the Markov-high limit trial (compressor in use, ALERT_THRESHOLD
                    at its field maximum): MARKOV_HI_TOTAL_FAILS.FAIL_COUNT > 0
@@ -253,6 +266,10 @@ INTR_STATUS.HEALTH_TEST_FAILED before and after the constant-zero windows of
 CHK-ESRC-HT-BYPASS (not graded: entropy_source.rdl:840-847, :860-867 do not state
 which testers feed the totals, and the per-generator testers still see the stuck
 lanes in bypass; no open specification question).
+OBS-ESRC-HT-STICKY-ANY, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT before the bypass
+write and after the wrap of CHK-ESRC-HT-STICKY: no text states whether a window
+whose failure latched before the bypass counts as a failing window. No
+specification question: the count is diagnostic only.
 """
 
 from __future__ import annotations
@@ -368,7 +385,8 @@ FULL_WATERMARK = {"a": MARKOV_HI, "b": APT_HI}
 # 2: the repetition enable leg and the limit trials, which its grade reads (the
 #    Markov-high trial also grades the Markov-high counters), then the all-off
 #    leg and the threshold copy leg.
-# 3: the constant-zero, constant-ones and bypass-zero legs; the ones leg reads the zero leg.
+# 3: the constant-zero, constant-ones, bypass-zero and bypass-sticky legs; the ones leg
+#    reads the zero leg.
 # 4: the full-window leg.
 SHARD_EVIDENCE = {
     1: (
@@ -393,6 +411,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-TOP-HI",
         "CHK-HT-TOP-ONE",
         "CHK-ESRC-HT-BYPASS",
+        "CHK-ESRC-HT-STICKY",
     ),
     4: (
         "CHK-HT-FULL-APT",
@@ -690,6 +709,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
         "CHK-ESRC-HT-BYPASS",
+        "CHK-ESRC-HT-STICKY",
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-WINDOW-LEN",
         "CHK-HT-RESET-WINDOW",
@@ -752,6 +772,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             apt_hi_zero = await self._guard(self._zero_leg(), ("HT-TOP-ZERO", "HT-TOP-HI"), None)
             await self._guard(self._ones_leg(apt_hi_zero), ("HT-TOP-ONE",), None)
             await self._bypass_zero_leg()
+            await self._bypass_sticky_leg()
         if runs(4):
             await self._guard(self._full_window_leg(), ("HT-FULL-APT", "HT-FULL-MKV"), None)
         close_graded_window(self.logger)
@@ -1891,6 +1912,70 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             intr_health_failed=int(bool(i1)),
             window=w,
         )
+
+    async def _bypass_sticky_leg(self) -> None:
+        """A repetition failure inside a window, then the compressor bypassed before
+        the wrap that ends the window.
+
+        HEALTH_TEST_STATUS latches its failure bits until a write of one
+        (entropy_source.rdl:352), so bit 0 still reads 1 after that wrap, and reads 0
+        after a write of one to it (CHK-ESRC-HT-STICKY). ANY_FAIL_COUNT across the
+        wrap is OBS-ESRC-HT-STICKY-ANY. With ``+sep_esrc_sticky_ctrl`` the leg writes
+        one to bit 0 before the graded read, which turns the check red.
+        """
+        w = RESET_WINDOW
+        try:
+            await self._start(w)
+            await self._write_reset_limits()
+            await self._ht_ctrl(enable=HT_EN_REP)
+            open_graded_window(TEST, self.logger)
+            wrap0 = await self._wait_wrap(w)
+            self.noise.set_lanes([Stuck(1)] * NUM_LANES)
+            bound = self._word_bound(REP_WAIT_SLACK + RESET_REP_LIMIT + 1, 0)
+            t0 = self._now()
+            bit0 = 0
+            while not bit0 and self._now() - t0 <= bound:
+                bit0, _ = await self._rep_rd()
+            any_pre = await self._any_fail()
+            ctrl = await self._rd(A_CTRL)
+            await self._wr(A_CTRL, (ctrl | M_CTRL_BYPASS) & ENTROPY_SOURCE.mask("CTRL"))
+            ctrl_rb = await self._rd(A_CTRL)
+            switch_words = self.noise.word - wrap0
+            self.noise.set_lanes(self.plan.balanced)
+            wrap1 = await self._wait_wrap(w)
+            any_post = await self._any_fail()
+            if "sep_esrc_sticky_ctrl" in cocotb.plusargs:
+                await self._wr(A_HT_STATUS, 1 << BIT_REP)
+            status = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
+            await self._wr(A_HT_STATUS, status)
+            cleared = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
+        except (TrialTimeout, EsrcStrobeTimeout) as exc:
+            close_graded_window(self.logger)
+            reason = _timeout_reason(exc)
+            self.chk.ctrl("ESRC-HT-STICKY", False, reason=reason, bound=exc.bound)
+            self.chk.ok("ESRC-HT-STICKY", False, reason=reason, bound=exc.bound)
+            return
+        close_graded_window(self.logger)
+        bypass = (ctrl_rb & M_CTRL_BYPASS) >> P_CTRL_BYPASS
+        self.chk.ctrl(
+            "ESRC-HT-STICKY",
+            bit0 == 1 and switch_words < w and bypass == 1 and wrap1 - wrap0 < 2 * w,
+            status_bit0_before_bypass=bit0,
+            switch_words=switch_words,
+            bypass=bypass,
+            wrap_words=wrap1 - wrap0,
+            window=w,
+        )
+        self.chk.ok(
+            "ESRC-HT-STICKY",
+            (status >> BIT_REP) & 1 == 1 and cleared & (1 << BIT_REP) == 0,
+            status=f"0x{status:02x}",
+            expect_bit0=1,
+            status_after_w1c=f"0x{cleared:02x}",
+            expect_bit0_after_w1c=0,
+            window=w,
+        )
+        self.chk.obs("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
 
     async def _ones_leg(self, apt_hi_zero: int | None) -> None:
         """Constant ones with the compressor in use and whitening off."""
