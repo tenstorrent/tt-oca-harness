@@ -680,7 +680,8 @@ Observation probe groups:
   `spi_lsio_trigger_probe_o`, `dma_busy_probe_o`). Owner:
   `sep_spi_ot_dma_tx_test`. Users: `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_irq_error_lock_rand_test`, `sep_dma_abort_recovery_rand_test`,
-  `sep_spi_dma_handshake_rand_test` and the FCOV sampler (`u_sep_fcov`,
+  `sep_spi_dma_handshake_rand_test`, `sep_reset_mid_transfer_recovery_test`
+  (`dma_busy_probe_o`) and the FCOV sampler (`u_sep_fcov`,
   which reads `spi_tx_qd_probe_o` and `dma_busy_probe_o`).
 * SPI host alert tap (`spi_alert_tx_probe_o[1:0]`): the `fatal_fault` alert
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1

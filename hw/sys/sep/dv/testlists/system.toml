@@ -868,3 +868,16 @@ tags = ["outbound", "fabric", "dma", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+sep_outbound_depth=64"]
+
+[[tests]]
+# CPU-LSU accesses to the reset controller and a scratch register with drawn AXI
+# attributes, exclusive pairs and long or WRAP bursts to unused offsets, and a
+# walk of the legal alias base values with the reset base restored after each.
+name = "sep_fabric_csr_attr_walk_test"
+module = "system.sep_fabric_csr_attr_walk_test"
+seed = 1
+timeout_sec = 900
+tags = ["fabric", "axi", "attributes", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]

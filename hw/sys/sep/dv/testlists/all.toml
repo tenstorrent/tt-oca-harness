@@ -80,7 +80,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 309
+expected_count = 310
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -331,6 +331,7 @@ tests = [
     "sep_cpu_dbg_reset_independence_test",
     "sep_esrc_persistent_alert_rand_test_shard2",
     "sep_axi_id_routing_test",
+    "sep_fabric_csr_attr_walk_test",
     "sep_axi_map_refuse_test",
     "sep_fabric_output_remap_datapath_proxy_test",
     "sep_cpu_lsu_alias_window_twin_test",
@@ -563,6 +564,7 @@ tests = [
     "sep_fabric_deadspace_decode_test",
     "sep_axi_map_refuse_test",
     "sep_axi_id_routing_test",
+    "sep_fabric_csr_attr_walk_test",
     "sep_axi_strobe_window_test",
     "sep_axi_partial_lane_read_test",
     "sep_axi_order_sweep_test",
@@ -1029,7 +1031,7 @@ tests = [
 # Convenience group of the fabric and remap tests.
 # The `all`, `cpu_stub` and `cpu` groups hold the same tests.
 name = "fabric_remap"
-expected_count = 10
+expected_count = 11
 tests = [
     "sep_fabric_inbound_rebase_test",
     "sep_fabric_filter_match_priority_rand_test",
@@ -1041,6 +1043,7 @@ tests = [
     "sep_cpu_lsu_alias_window_twin_test",
     "sep_fabric_dma_endpoint_matrix_test",
     "sep_fabric_dma_endpoint_matrix_test_slverr",
+    "sep_fabric_csr_attr_walk_test",
 ]
 
 [[groups]]

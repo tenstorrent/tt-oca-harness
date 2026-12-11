@@ -49,7 +49,8 @@ read-back ``SEP_GLOBAL_BASE_ADDR`` and the read-back ``SEP_REGION_SIZE``
 zero-extended to 56 bits, with no X or Z bit.
 
 CHK-REBASE-HIGH: configuration E puts the window at a seeded 16 MiB-aligned
-base with bits [55:32] and 31 at 1 and bits [30:24] seeded below 0x7F. The SRAM
+base with bits [55:32] and 31 at 1 and bits [30:24] seeded below 0x7F, then
+at two pinned bases with bits [30:24] = 0x23 and 0x7F (window end 2^56). The SRAM
 entry and the plain SRAM entry admit the probes. The SI writes a drawn 64-bit
 word inside the window, writes a second drawn word at a plain SRAM address
 below 2^32, reads the window back at the plain-written word and reads the plain
@@ -159,6 +160,9 @@ _BASE_D_SALT = 0x5245_4244
 # Configuration E: a 16 MiB-aligned base with bits [55:32] and 31 at 1.
 BASE_E_HIGH = BASE_D_HIGH | 0x8000_0000
 _BASE_E_SALT = 0x5245_4245
+# Pinned configuration E base bits [30:24]: 0x23 sets end bits 26 and 29, and 0x7F
+# puts the window end at exactly 2^56.
+BASE_E_PINNED = (0x23, 0x7F)
 LSU_PROT = 0b001
 
 
@@ -719,11 +723,15 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
             raise AssertionError(f"{chk} FAIL: {line}")
         return line
 
-    async def _high_base_cells(self) -> None:
-        """CHK-REBASE-HIGH: 8-byte accesses at an aligned base above 2^55, then below 2^32."""
+    async def _high_base_cells(self, rng: SepSeededRng, field: int | None) -> list[str]:
+        """CHK-REBASE-HIGH: 8-byte accesses at an aligned base above 2^55, then below 2^32.
+
+        ``field`` pins base bits [30:24]; None draws them below 0x7F. Failure lines
+        are returned so the caller raises them after the later steps."""
         d = self.d
-        rng = SepSeededRng(self.random_seed() ^ _BASE_E_SALT)
-        base = BASE_E_HIGH | (rng.randrange(0, 0x7F) << 24)
+        if field is None:
+            field = rng.randrange(0, 0x7F)
+        base = BASE_E_HIGH | (field << 24)
         p = q = d.o
         while p in (d.o, d.o2, 0):
             p = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
@@ -740,6 +748,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         await self.infilt.program(0, _entry(sram_g, sram_g + SRAM_SIZE - 1))
         await self.infilt.program(1, _entry(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1))
         cells = []
+        fails = []
         for name, op, ga, data in (
             ("high_wr", SepAxiOp.WRITE, sram_g + p, w_hi),
             ("low_wr", SepAxiOp.WRITE, SRAM_BASE + q, w_lo),
@@ -748,18 +757,31 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         ):
             r = rebase(ga, self.ap_base, self.ap_size)
             assert r.in_window == name.startswith("high") and r.forwarded
-            cells.append(
-                await self._wide_cell(name, op, ga, r.local, data, length=8, chk="CHK-REBASE-HIGH")
-            )
+            try:
+                cells.append(
+                    await self._wide_cell(
+                        name, op, ga, r.local, data, length=8, chk="CHK-REBASE-HIGH"
+                    )
+                )
+            except AssertionError as err:
+                fails.append(str(err))
+                self.logger.error("%s", err)
+        if fails:
+            return fails
         self.logger.info(
-            "CHK-REBASE-HIGH PASS: cfg=E base=0x%014x size=0x%x [%s]",
+            "CHK-REBASE-HIGH PASS: cfg=E base=0x%014x size=0x%x end=0x%x [%s]",
             base,
             REGION,
+            base + REGION,
             "] [".join(cells),
         )
+        return fails
 
-    async def _wide_base_cells(self) -> None:
-        """CHK-REBASE-WIDE: rebase and pass-through at an unaligned 56-bit base."""
+    async def _wide_base_cells(self) -> list[str]:
+        """CHK-REBASE-WIDE: rebase and pass-through at an unaligned 56-bit base.
+
+        Every cell runs; the failure lines are returned so the caller raises them
+        after the later steps."""
         d = self.d
         rng = SepSeededRng(self.random_seed() ^ _BASE_D_SALT)
         base = BASE_D_HIGH | (rng.randrange(0, 0x7F) << 24) | rng.getrandbits(24) | BASE_D_ONES
@@ -777,6 +799,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         word[k_wr] = b_wr
         word[k_pl] = b_pl
         cells = []
+        fails = []
         for name, op, ga, data in (
             ("win_rd", SepAxiOp.READ, sram_g + d.o + k_rd, m1[k_rd]),
             ("win_wr", SepAxiOp.WRITE, sram_g + d.o2 + k_wr, b_wr),
@@ -785,16 +808,23 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         ):
             r = rebase(ga, self.ap_base, self.ap_size)
             assert r.in_window == name.startswith("win") and r.forwarded
-            cells.append(await self._wide_cell(name, op, ga, r.local, data))
+            try:
+                cells.append(await self._wide_cell(name, op, ga, r.local, data))
+            except AssertionError as err:
+                fails.append(str(err))
+                self.logger.error("%s", err)
         want = int.from_bytes(word, "little")
         direct = await self._lsu_rd(SRAM_BASE + d.o2, 8, shaped=True)
         line = (
             f"cfg=D base=0x{base:014x} size=0x{REGION:x} cells={len(cells)} "
             f"lsu_direct=0x{direct:016x} expected=0x{want:016x} [" + "] [".join(cells) + "]"
         )
-        if len(cells) != 4 or direct != want:
-            raise AssertionError(f"CHK-REBASE-WIDE FAIL: {line}")
+        if fails or len(cells) != 4 or direct != want:
+            fails.append(f"CHK-REBASE-WIDE FAIL: {line}")
+            self.logger.error("%s", fails[-1])
+            return fails
         self.logger.info("CHK-REBASE-WIDE PASS: %s", line)
+        return fails
 
     async def _reset_window_cells(self) -> None:
         """CHK-REBASE-RESET: the window at the RDL reset aperture.
@@ -1116,10 +1146,13 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         self._close()
 
         # Step 37a: configuration E, an aligned base with the high bits set.
-        await self._high_base_cells()
+        rng_e = SepSeededRng(self.random_seed() ^ _BASE_E_SALT)
+        deferred = []
+        for field in (None, *BASE_E_PINNED):
+            deferred += await self._high_base_cells(rng_e, field)
 
         # Step 37b: configuration D, an unaligned base with the high bits set.
-        await self._wide_base_cells()
+        deferred += await self._wide_base_cells()
 
         # Step 38: clean-up.
         await self.infilt.set_enabled(0, False)
@@ -1137,3 +1170,5 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         await self.xext.stop()
         await self.csr.stop()
         await self.inflt.stop()
+        if deferred:
+            raise AssertionError("; ".join(deferred))

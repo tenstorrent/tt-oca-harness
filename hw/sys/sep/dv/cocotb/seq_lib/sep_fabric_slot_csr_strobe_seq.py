@@ -366,16 +366,22 @@ class SepFabricSlotCsrStrobe:
             del self._w_channel.send
 
     def _fill_for(
-        self, reg: RegModel, acc: Access, rng: SepSeededRng | None = None
+        self,
+        reg: RegModel,
+        acc: Access,
+        rng: SepSeededRng | None = None,
+        fill: int | None = None,
     ) -> tuple[int, bool]:
-        """Seeded inactive-lane fill, and whether it would move ``reg``.
+        """Inactive-lane fill (seeded unless ``fill`` is given), and whether it would move ``reg``.
 
         Guarded bits are always 1 on an inactive lane. The flag says the fill
         differs from the register on at least one writable inactive bit, so a
         block that ignored the strobe would read back changed.
         """
         en = lane_bits(acc.offset, acc.nbytes)
-        fill = (rng or self.rng).getrandbits(64) | (reg.guard_mask & ~en)
+        if fill is None:
+            fill = (rng or self.rng).getrandbits(64)
+        fill |= reg.guard_mask & ~en
         moved = (fill ^ reg.value) & reg.rw_mask & ~en
         moved |= fill & ~reg.value & reg.set_mask & ~en
         return fill, bool(moved)
@@ -417,9 +423,10 @@ class SepFabricSlotCsrStrobe:
         *,
         locked: bool,
         rng: SepSeededRng | None = None,
+        fill: int | None = None,
     ) -> int:
         """One strobed write with inactive-lane fill; returns the response code."""
-        fill, moved = self._fill_for(reg, acc, rng)
+        fill, moved = self._fill_for(reg, acc, rng, fill)
         if not locked:
             self.stats["inactive_fill_writes"] += moved
         self._arm_fill(fill)
@@ -519,6 +526,26 @@ class SepFabricSlotCsrStrobe:
         await RisingEdge(cocotb.top.clk_i)
         self.slot_probe_after = self._slot_probe()
 
+    async def _held_lanes(self, slot: SlotModel, reg: RegModel) -> None:
+        """Set every writable bit, then write 0 to lane 2 alone with all-ones fill.
+
+        The second write leaves lanes 0, 1 and 3 to 7 holding 1 while the W beat
+        carries 1 on them, so a block that took an inactive lane, or cleared a
+        held bit, reads back changed.
+        """
+        ones = (1 << 64) - 1
+        for acc, data, fill in ((Access(0, 8), ones & ~reg.guard_mask, 0), (Access(2, 1), 0, ones)):
+            resp = await self._write(reg, acc, data, locked=False, fill=fill)
+            if resp != RESP_OKAY:
+                self.mismatches.append(
+                    f"CHK-SLOT-STROBE {reg.tag} held-lane +{acc.offset}/{acc.nbytes}B write "
+                    f"resp={RESP_NAME.get(resp, resp)} on an unlocked slot"
+                )
+            reg.apply_write(acc.offset, acc.nbytes, data)
+            slot.settle()
+            self.stats["held_lane_writes"] += 1
+            await self._read(reg, Access(0, 8), "CHK-SLOT-STROBE")
+
     async def _strobe_sweep(self) -> None:
         order = list(self.slots)
         self.rng.shuffle(order)
@@ -526,6 +553,8 @@ class SepFabricSlotCsrStrobe:
             regs = list(slot.regs.values())
             self.rng.shuffle(regs)
             for reg in regs:
+                if slot.is_filter and reg.name == "FILTER_CONFIG":
+                    await self._held_lanes(slot, reg)
                 for acc in self._plan():
                     data = self._data_for(reg, acc)
                     before = reg.value

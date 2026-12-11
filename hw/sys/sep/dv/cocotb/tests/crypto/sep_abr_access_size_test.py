@@ -195,7 +195,7 @@ from typing import Any
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import Expected, expected_unbacked, sep_map_row
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
@@ -212,7 +212,6 @@ from env.sep_spec_tables import abr_offsets, window
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from seq_lib.sep_abr_bus_seq import (
-    ACCESS_TIMEOUT_CYCLES,
     ERROR_COUNT,
     ERROR_INTR_EN,
     GLOBAL_INTR_EN,
@@ -232,6 +231,7 @@ from seq_lib.sep_abr_bus_seq import (
     identity_bytes,
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_axi_held_pipe_seq import held_reads, held_writes, wait_until
 from seq_lib.sep_inbound_attr_seq import (
     BURST_INCR,
     CACHE_MODIFIABLE,
@@ -291,11 +291,6 @@ PARTIAL_RUNS: tuple[tuple[int, int, int], ...] = (
 
 # Pipelined accesses past the map end, per direction.
 PIPE_DEPTH = 3
-# Bound, in system clocks, on the fabric taking the requests of the pipelined
-# leg while the responses are held.
-PIPE_ISSUE_CYCLES = 200
-# Clock edges each held channel stays held once the requests are in.
-PIPE_HOLD_CYCLES = 16
 # The sideband leg drives the SMN inbound master: its AW/W attributes are
 # whatever the system sends, while the CPU LSU issues only the AxCACHE and
 # AxREGION values cpu.adoc:120-124 lists.
@@ -442,47 +437,6 @@ def _partial_resp(addr: int) -> int:
     """
     code = _unbacked(addr, "w").resp
     return RESP_SLVERR if code == RESP_OKAY else code
-
-
-async def _wait_until(cond: Callable[[], bool], cycles: int) -> bool:
-    """Wait up to ``cycles`` system clocks for ``cond``; return whether it held."""
-    clk = cocotb.top.clk_i
-    for _ in range(cycles):
-        if cond():
-            return True
-        await RisingEdge(clk)
-    return cond()
-
-
-class _HandshakeCount:
-    """Clocks with VALID and READY both high on one channel of a TB master port.
-
-    Sampled in ReadOnly after each clock edge while started.
-    """
-
-    def __init__(self, bus: str, channel: str) -> None:
-        top: Any = cocotb.top
-        self._valid = getattr(top, f"{bus}_{channel}valid")
-        self._ready = getattr(top, f"{bus}_{channel}ready")
-        self.count = 0
-        self._task: Any = None
-
-    def start(self) -> None:
-        self._task = cocotb.start_soon(self._run())
-
-    def stop(self) -> int:
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
-        return self.count
-
-    async def _run(self) -> None:
-        clk = cocotb.top.clk_i
-        while True:
-            await RisingEdge(clk)
-            await ReadOnly()
-            if str(self._valid.value) == "1" and str(self._ready.value) == "1":
-                self.count += 1
 
 
 def _beat_txt(beat: int | None) -> str:
@@ -1369,48 +1323,27 @@ class sep_abr_access_size_test(sep_base_test):
     async def _errslv_pipelined(self, cfg: SepAbrAccessSizeCfg, primes: dict[int, int]) -> None:
         """64-bit reads and writes past the map end, several outstanding at once.
 
-        The requests go straight to the VIP master so that they overlap; the
-        SEP sequencer awaits each access. RREADY is held while the reads go
-        out; W, then BREADY, is held while the writes go out. Each hold ends
-        after PIPE_HOLD_CYCLES clocks.
+        ``seq_lib/sep_axi_held_pipe_seq.py`` issues them: RREADY is held while
+        the reads go out; W, then BREADY, is held while the writes go out.
         """
         drv = self.abr.driver(BUS)
-        chans = drv.channels
-        r_hold, w_hold, b_hold = chans["r_ready_delay"], chans["w_delay"], chans["b_ready_delay"]
         watch = AbrBusWatch((BUS,))
         rec = watch.rec[BUS]
-        w_count = _HandshakeCount(BUS, "w")
         x0, _w0, e0 = self._ahb_counts()
         watch.start()
         try:
-            r_hold.pause = True
-            rd_evs = [drv.init_read(addr, 8, arid=aid, size=3) for addr, aid in cfg.pipe_rd]
-            await _wait_until(lambda: len(rec.ar) >= PIPE_DEPTH, PIPE_ISSUE_CYCLES)
-            await ClockCycles(self.clk, PIPE_HOLD_CYCLES)
-            r_hold.pause = False
-            await _wait_until(lambda: all(ev.is_set() for ev in rd_evs), ACCESS_TIMEOUT_CYCLES)
+            rd_evs = await held_reads(drv, rec, cfg.pipe_rd, length=8, size=3)
             x1, _w1, e1 = self._ahb_counts()
-
-            w_count.start()
-            w_hold.pause = True
-            b_hold.pause = True
-            wr_evs = [
-                drv.init_write(addr, data.to_bytes(8, "little"), awid=aid, size=3)
-                for addr, aid, data in cfg.pipe_wr
-            ]
-            await _wait_until(lambda: len(rec.aw) >= PIPE_DEPTH, PIPE_ISSUE_CYCLES)
-            aw_before_w = len(rec.aw)
-            await ClockCycles(self.clk, PIPE_HOLD_CYCLES)
-            w_in_hold = w_count.stop()
-            w_hold.pause = False
-            await ClockCycles(self.clk, PIPE_HOLD_CYCLES)
-            wr_in_b_hold = len(rec.aw) - len(rec.b)
-            b_hold.pause = False
-            await _wait_until(lambda: all(ev.is_set() for ev in wr_evs), ACCESS_TIMEOUT_CYCLES)
+            held = await held_writes(
+                drv,
+                rec,
+                BUS,
+                [(addr, aid, data.to_bytes(8, "little")) for addr, aid, data in cfg.pipe_wr],
+                size=3,
+            )
+            wr_evs = held.evs
             x2, _w2, e2 = self._ahb_counts()
         finally:
-            r_hold.pause = w_hold.pause = b_hold.pause = False
-            w_count.stop()
             watch.stop()
         self._ahb_accesses += len(rd_evs) + len(wr_evs)
         if e2 != e0:
@@ -1423,16 +1356,16 @@ class sep_abr_access_size_test(sep_base_test):
         ctrl = (
             f"ar_before_first_r={rec.ar_before_first_r} r_stall_clocks={rec.r_stall_cycles} "
             f"max_rd_outstanding={rec.max_rd_outstanding} max_outstanding={rec.max_outstanding} "
-            f"aw_in_w_hold={aw_before_w} w_in_w_hold={w_in_hold} "
-            f"max_wr_outstanding={rec.max_wr_outstanding} wr_in_b_hold={wr_in_b_hold} "
+            f"aw_in_w_hold={held.aw_in_w_hold} w_in_w_hold={held.w_in_w_hold} "
+            f"max_wr_outstanding={rec.max_wr_outstanding} wr_in_b_hold={held.wr_in_b_hold} "
             f"b_stall_clocks={rec.b_stall_cycles}"
         )
         if not (
             rec.ar_before_first_r >= 2
             and rec.r_stall_cycles > 0
-            and aw_before_w >= 1
-            and w_in_hold == 0
-            and wr_in_b_hold >= 2
+            and held.aw_in_w_hold >= 1
+            and held.w_in_w_hold == 0
+            and held.wr_in_b_hold >= 2
             and rec.b_stall_cycles > 0
         ):
             raise AssertionError(
@@ -1781,7 +1714,7 @@ class sep_abr_access_size_test(sep_base_test):
         nbytes = 4 * WRAP_BEATS
 
         async def handshake(task: Any) -> Any:
-            await _wait_until(task.done, BEAT_WAIT_CYCLES)
+            await wait_until(task.done, BEAT_WAIT_CYCLES)
             return take_handshake(task)
 
         def shape(addr: int, axi_id: int, burst: int, beats_n: int) -> dict[str, int]:

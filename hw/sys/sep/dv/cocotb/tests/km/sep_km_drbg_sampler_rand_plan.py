@@ -92,6 +92,8 @@ ST_PREFETCHED = _ST["PREFETCHED"]["bm"]
 ST_TIMEOUT_ERR = _ST["TIMEOUT_ERR"]["bm"]
 ST_STREAM_ERR = _ST["STREAM_ERR"]["bm"]
 ST_STICKY = ST_TIMEOUT_ERR | ST_STREAM_ERR
+ST_COUNT_BAD = _ST["COUNT_BAD"]["bm"]
+ST_COUNT_GOOD = _ST["COUNT_GOOD"]["bm"]
 # The four one-bit fields DRBG_READY, PREFETCHED, TIMEOUT_ERR and STREAM_ERR.
 ST_FLAGS = ST_DRBG_READY | ST_PREFETCHED | ST_TIMEOUT_ERR | ST_STREAM_ERR
 COUNT_BAD_MAX = (1 << _ST["COUNT_BAD"]["bw"]) - 1
@@ -117,6 +119,21 @@ def status_write(**fields: int) -> int:
 # CFG.RSVD (15:1) is sw = rw (km_drbg_sampler.rdl), so a word write keeps it.
 CFG_PREFETCH = _f(KM_SMP, "CFG_REG", "PREFETCH")["bm"]
 CFG_RSVD = _f(KM_SMP, "CFG_REG", "RSVD")["bm"]
+
+
+def status_after_write(before: int, data: int, lanes: int) -> int:
+    """STATUS after a write of ``data`` to the byte lanes set in ``lanes``.
+
+    TIMEOUT_ERR and STREAM_ERR clear where a strobed data bit is 1; COUNT_BAD
+    and COUNT_GOOD clear to 0 when their strobed data is non-zero
+    (km_drbg_sampler.rdl, STATUS). DRBG_READY and PREFETCHED keep ``before``.
+    ``lanes`` covers each count field whole or not at all.
+    """
+    out = before & ~(data & lanes & ST_STICKY)
+    for bm in (ST_COUNT_BAD, ST_COUNT_GOOD):
+        if data & lanes & bm:
+            out &= ~bm
+    return out
 
 
 def cfg(timeout: int, prefetch: int) -> int:

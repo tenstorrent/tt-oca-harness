@@ -382,26 +382,36 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         self._grade("CHK-IFU-UBASE", a1 is not None and a1 - a0 == expect, line)
 
     def _check_ubase_dma(self, text: str) -> None:
-        """CHK-DMA-UBASE and CHK-DMA-UBASE1-END on the four DMA records."""
+        """CHK-DMA-UBASE and CHK-DMA-UBASE1-END on the four DMA records. Every record
+        is graded before the step fails."""
+        bad = []
+
+        def each(grade, *args) -> None:
+            try:
+                grade(*args)
+            except AssertionError as exc:
+                bad.append(str(exc))
+
         recs = list(_UB_DMA_RE.finditer(text))
         if sorted(m.group("dir") for m in recs) != ["rd", "wr"]:
-            self._missing(f"UBASE-DMA rd and wr (found {len(recs)})")
+            each(self._missing, f"UBASE-DMA rd and wr (found {len(recs)})")
         for m in recs:
             r = self._fields(m, _UB_DMA_KEYS)
             got = [r[f"w{i}"] for i in range(_WORDS)]
             exp = [r[f"e{i}"] for i in range(_WORDS)]
             st = r["st"]
-            self._grade(
+            each(
+                self._grade,
                 "CHK-DMA-UBASE",
                 bool(st & ST_DONE) and not st & ST_ERROR and got == exp,
                 f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} "
                 f"phys={r['phys']:#010x} st={st:#x} got={[hex(v) for v in got]} "
                 f"expect={[hex(v) for v in exp]} (cpu.adoc:50-52,59-63)",
             )
-            self._check_status_clear(f"UBASE-DMA/{m.group('dir')}", r)
+            each(self._check_status_clear, f"UBASE-DMA/{m.group('dir')}", r)
         recs1 = list(_UB1_RE.finditer(text))
         if sorted(m.group("dir") for m in recs1) != ["rd", "wr"]:
-            self._missing(f"UBASE-DMA1 rd and wr (found {len(recs1)})")
+            each(self._missing, f"UBASE-DMA1 rd and wr (found {len(recs1)})")
         for m in recs1:
             r = self._fields(m, _UB1_KEYS)
             st = r["st"]
@@ -417,13 +427,16 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
                 int(bool(st & ST_ERROR)),
                 words,
             )
-            self._grade(
+            each(
+                self._grade,
                 "CHK-DMA-UBASE1-END",
                 ended,
                 f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} st={st:#x} "
                 f"ended={int(ended)} expect_ended=1",
             )
-            self._check_status_clear(f"UBASE-DMA1/{m.group('dir')}", r)
+            each(self._check_status_clear, f"UBASE-DMA1/{m.group('dir')}", r)
+        if bad:
+            raise AssertionError("; ".join(bad))
 
     def _check_contend(self, text: str) -> None:
         """CHK-FETCH-CONTEND, CHK-DMA-CONTEND and CTRL-FETCH-CONTEND-OVERLAP."""

@@ -1081,14 +1081,20 @@ class CiReq:
     # Expected read data of the ``1 << size`` bytes, or None when not graded.
     want_data: int | None = None
     label: str = ""
+    # AxPROT, and the lock/cache/qos/region attributes; None keeps the VIP default.
+    prot: int | None = None
+    attrs: dict[str, int] | None = None
 
     @property
     def nbytes(self) -> int:
         return 1 << self.size
 
     def fmt(self) -> str:
-        return f"{self.label} {self.op} 0x{self.addr:08x} size={self.size} id={self.axi_id}" + (
-            f" wdata=0x{self.wdata:0{2 * self.nbytes}x}" if self.op == "w" else ""
+        attr = "" if self.prot is None else f" prot=0b{self.prot:03b}"
+        attr += "".join(f" {k}=0x{v:x}" for k, v in sorted((self.attrs or {}).items()))
+        return (
+            f"{self.label} {self.op} 0x{self.addr:08x} size={self.size} id={self.axi_id}{attr}"
+            + (f" wdata=0x{self.wdata:0{2 * self.nbytes}x}" if self.op == "w" else "")
         )
 
 
@@ -1149,6 +1155,8 @@ class SepCryptoIcBus:
             check_response=False,
             timeout_ns=max(1, int(timeout_cycles * self.period)),
             allow_timeout=True,
+            prot=req.prot,
+            attrs=req.attrs,
         )
         if req.op == "r":
             res = await self.master.read_bytes_result(req.addr, req.nbytes, **kw)

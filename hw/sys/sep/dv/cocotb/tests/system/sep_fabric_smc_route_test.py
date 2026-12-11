@@ -113,13 +113,36 @@ address bits 31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``,
   address (IHI 0022, "Narrow transfers") with the written data on them. Each read
   returns the written byte or halfword.
 
+The field leg runs after the attribute checks, at the configuration base. Its
+accesses carry the attributes of a VeeR EL2 access that is not a side-effect
+access: AxSIZE 3, AxCACHE ``0b1111``, AxPROT ``0b001``, AxREGION address bits
+31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``, ``sep-cpu-axprot-table``),
+and an AxID below 4, the LSU bus-buffer tag. A seeded stream of its own draws the
+first AxID, an AxUSER with bits 8:7 set (the second access complements bits 11:4
+and the AxID bits 1:0), a ``cacheable`` value from 1 to 14 and the words. One
+8-byte word inside the aperture is written and read directly; one alias region
+(``alias_remap.rdl``, REGION_ATTRS) maps an SMU-window page at AxREGION ``0xB``
+onto an aperture page with the drawn ``cacheable``, and one word of it is written
+and read through the alias.
+
+* CHK-SMC-FIELDS: each access takes one PR-SMC address beat at the predicted
+  address and no PR-OUT beat and answers OKAY, the read returns the written
+  word, the AxPROT and the whole AxUSER are the issued values (CHK-SMC-ATTR), and
+  AxCACHE is the issued ``0b1111`` on the direct word and the region's
+  ``cacheable`` on the alias word: SEP forwards AxCACHE unchanged, and an alias
+  hit replaces it with ``REGION_ATTRS.cacheable`` (``cpu.adoc``, memory
+  attributes). AxREGION at the SMC port is logged, not graded: no tap records
+  it.
+* CHK-SMC-ID: the B or R response of each access carries the issued AxID (AMBA
+  IHI 0022, transaction identifiers: a response carries the ID of its request).
+
 Read data with an X or Z bit fails the read in the AXI master (VCS; Verilator is
 2-state).
 
 Run mode: no_cpu, ``lsu_stub_all_live``, ``+skip_fuse_sense``. RANDCFG: the
 configuration, the issued AxPROT bits 0 and 2 and the issued AxUSER values are
 drawn; the base-draw leg draws the base bits, the word offset, the byte offset
-and the data. One run covers the checks of its configuration
+and the data; the field leg draws its AxID, AxUSER, ``cacheable`` and words. One run covers the checks of its configuration
 only. Both configurations are covered by seed draws over merged regressions; no
 testlist entry forces a configuration.
 """
@@ -156,15 +179,17 @@ from env.sep_lcc_golden import LCC_FEAT_CTRL
 from env.sep_rebase_model import XBAR_LIMIT
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import SEP_CPU_CTRL
+from sep_reg_meta import SEP_CPU_CTRL, SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
+from seq_lib.sep_fabric_csr_bank_seq import ALIAS_ATTRS, ALIAS_BASE, ALIAS_STRIDE
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_fabric_local_alias_seq import (
     ADDEND_MASK,
     IDX_START,
     N_REGIONS,
     PAGE,
+    VALID_HI,
     SepLocalAlias,
     remapped_addr,
 )
@@ -215,6 +240,25 @@ _ALIAS_REGIONS = (N_REGIONS - 3, N_REGIONS - 2, N_REGIONS - 1)
 _LSU_PROT = 0b001
 _BEYOND_MARK = 0x2D4B_0008
 
+# Field leg: an 8-byte aperture word reached directly, then one reached through
+# an alias region whose source page has AxREGION 0xB (an SMU-window page, clear
+# of the base-draw pages and of both configuration apertures).
+_FIELD_SALT = 0x534D_4346
+_FIELD_DIRECT = 0xC000
+_FIELD_TARGET = 0xD000
+_FIELD_SRC = SMU_BASE + 0x3040_0000
+_FIELD_REGION = N_REGIONS - 4
+_CACHEABLE_MASK = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_mask(
+    "REGION_REGION_ATTRS", "cacheable"
+)
+_CACHEABLE_LSB = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_lsb(
+    "REGION_REGION_ATTRS", "cacheable"
+)
+# LSU AxID values: the VeeR EL2 LSU issues its bus-buffer tag, below
+# LSU_NUM_NBLOAD = 4
+# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+_LSU_ID_MASK = 0b11
+
 
 class _Csr(SepAxiRegDriver):
     _DRIVER_TAG = "SMCROUTE"
@@ -236,6 +280,7 @@ class sep_fabric_smc_route_test(sep_base_test):
         user: int = 0,
         size: int = 2,
         attrs: dict[str, int] | None = None,
+        axi_id: int = 0,
     ) -> SepAxiAccessSeq:
         """One single-beat LSU access of ``1 << size`` bytes. ``ungraded`` lets the
         caller log a response that the specification does not state; a missing
@@ -258,6 +303,7 @@ class sep_fabric_smc_route_test(sep_base_test):
             size=size,
             expect_error=expect_error,
             user=user,
+            axi_id=axi_id,
             **kw,
         )
         # The s_axi monitor fails an unannounced DECERR beat; a refused or
@@ -784,6 +830,118 @@ class sep_fabric_smc_route_test(sep_base_test):
             beyond,
         )
 
+    async def _alias_cacheable(self, src: int, tgt: int, cacheable: int, valid: bool) -> None:
+        """Alias region ``_FIELD_REGION`` from ``src`` onto ``tgt`` with REGION_ATTRS.cacheable."""
+        off = (((tgt >> IDX_START) - (src >> IDX_START)) & ADDEND_MASK) << IDX_START
+        if remapped_addr(off, src) != tgt:
+            raise RuntimeError(f"alias offset 0x{off:x} does not map 0x{src:x} to 0x{tgt:x}")
+        cfg = SimpleNamespace(region=_FIELD_REGION, src_page=src, offset=off)
+        await SepLocalAlias(self).program(cfg, valid=valid)
+        attrs = ALIAS_BASE + _FIELD_REGION * ALIAS_STRIDE + ALIAS_ATTRS
+        cache_hi = ((cacheable << _CACHEABLE_LSB) & _CACHEABLE_MASK) >> 32
+        hi = (off >> 32) | (VALID_HI if valid else 0) | cache_hi
+        await self.csr._wr(attrs + 4, hi)
+        got = await self.csr._rd(attrs + 4)
+        line = f"region={_FIELD_REGION} attrs_hi=0x{got:08x} expect=0x{hi:08x}"
+        assert got == hi, f"CTRL-SMC-ALIAS-ATTRS FAIL: {line}"
+        self.logger.info("CTRL-SMC-ALIAS-ATTRS LOG: %s", line)
+
+    async def _field_access(
+        self, write: bool, local: int, pred: int, axi_id: int, user: int, cache: int, data: int
+    ) -> int:
+        """One 8-byte aperture access with the LSU attributes of a cacheable access.
+
+        CHK-SMC-FIELDS: one PR-SMC address beat at ``pred`` with AxCACHE ``cache``
+        and the issued AxPROT and AxUSER (CHK-SMC-ATTR). CHK-SMC-ID: the response
+        carries the issued AxID. Returns the read data of a read.
+        """
+        op = SepAxiOp.WRITE if write else SepAxiOp.READ
+        m = self._mark()
+        seq = await self._lsu(
+            op,
+            local,
+            data=data,
+            prot=_LSU_PROT,
+            user=user,
+            size=3,
+            attrs=lsu_attrs(local, 3, write=write),
+            axi_id=axi_id,
+        )
+        ch = "aw" if write else "ar"
+        beats = self.taps["PR-SMC"].since(m["PR-SMC"])
+        addr_beats = [b for b in beats if b.ch == ch]
+        b = addr_beats[0] if len(addr_beats) == 1 else None
+        c = self._counts(m)
+        out_seen = c["out_aw"] + c["out_ar"]
+        line = (
+            f"dir={'W' if write else 'R'} local=0x{local:08x} pred=0x{pred:014x} "
+            f"seen={_hx(b.addr if b else None)} cache_issued=0x{lsu_attrs(local, 3)['cache']:x} "
+            f"cache_expect=0x{cache:x} cache_seen={_hx(b.cache if b else None)} "
+            f"region_issued=0x{local >> 28:x} smc_beats={len(addr_beats)} out_seen={out_seen} "
+            f"resp={RESP_NAME.get(seq.resp_code, seq.resp_code)}"
+        )
+        ok = (
+            seq.resp_code == RESP_OKAY
+            and b is not None
+            and (b.addr, b.cache) == (pred, cache)
+            and out_seen == 0
+        )
+        assert ok, f"CHK-SMC-FIELDS FAIL: {line}"
+        self._chk_attr(local, beats, {ch: (_LSU_PROT, user)})
+        self.logger.info("CHK-SMC-FIELDS PASS: %s", line)
+        id_line = (
+            f"dir={'W' if write else 'R'} local=0x{local:08x} id_issued={axi_id} "
+            f"id_resp={_hx(seq.resp_id)} smc_id_seen={_hx(b.id)}"
+        )
+        assert seq.resp_id == axi_id, f"CHK-SMC-ID FAIL: {id_line}"
+        self.logger.info("CHK-SMC-ID PASS: %s", id_line)
+        return 0 if write else seq.rdata
+
+    async def _field_leg(self, base: int) -> None:
+        """AxCACHE, AxUSER and AxID of 8-byte aperture accesses, direct and through an alias."""
+        rng = SepSeededRng(self.random_seed() ^ _FIELD_SALT)
+        k = rng.randrange(1, _LSU_ID_MASK + 1)
+        x = rng.getrandbits(8) | 0x18
+        users = ((x << 4) | SEP_SOURCE_ID, ((x ^ 0xFF) << 4) | SEP_SOURCE_ID)
+        cacheable = rng.randrange(1, 0xF)
+        direct = base + _FIELD_DIRECT + 8 * rng.randrange(PAGE // 8)
+        tgt_page = base + _FIELD_TARGET
+        word = 8 * rng.randrange(PAGE // 8)
+        self.logger.info(
+            "INFO-SMC-FIELDS-RAND: id=%d/%d user=0x%03x/0x%03x cacheable=0x%x direct=0x%08x "
+            "alias_src=0x%08x alias_tgt=0x%08x",
+            k,
+            k ^ _LSU_ID_MASK,
+            users[0],
+            users[1],
+            cacheable,
+            direct,
+            _FIELD_SRC + word,
+            tgt_page + word,
+        )
+        await self._alias_cacheable(_FIELD_SRC, tgt_page, cacheable, valid=True)
+        cells = (
+            (direct, direct, 0xF),
+            (_FIELD_SRC + word, tgt_page + word, cacheable),
+        )
+        for r, (local, pred, cache) in enumerate(cells):
+            axi_id = k ^ (_LSU_ID_MASK * r)
+            marker = rng.getrandbits(64)
+            await self._field_access(True, local, pred, axi_id, users[r], cache, marker)
+            got = await self._field_access(False, local, pred, axi_id, users[r], cache, 0)
+            assert got == marker, (
+                f"CHK-SMC-FIELDS FAIL: local=0x{local:08x} rdata=0x{got:016x} "
+                f"wr=0x{marker:016x}: the read did not return the written word"
+            )
+        await self._alias_cacheable(_FIELD_SRC, tgt_page, 0, valid=False)
+        self.logger.info(
+            "CHK-SMC-FIELDS PASS: direct AxCACHE 0xF kept, alias AxCACHE 0x%x from "
+            "REGION_ATTRS.cacheable, AxUSER bits 11:4 both ways, AxID %d and %d echoed",
+            cacheable,
+            k,
+            k ^ _LSU_ID_MASK,
+        )
+
     def _ctl_attr(self) -> None:
         """Control of CHK-SMC-ATTR: both AxPROT[1] values and two source IDs per direction."""
         parts = []
@@ -867,7 +1025,7 @@ class sep_fabric_smc_route_test(sep_base_test):
         self.attr_seen: dict[str, set] = {}
         self.required_evidence = (
             ("CHK-SMC-ROUTE", "CHK-SMC-STATIC-ROW") if cfg == "A" else ("CHK-SMC-FIRST-MATCH",)
-        ) + ("CHK-SMC-ATTR", "CHK-SMC-BASE", "CHK-SMC-SUBWORD")
+        ) + ("CHK-SMC-ATTR", "CHK-SMC-BASE", "CHK-SMC-SUBWORD", "CHK-SMC-FIELDS", "CHK-SMC-ID")
         self.base_rng = SepSeededRng(self.random_seed() ^ _BASE_SALT)
         bases = self._draw_bases(cfg)
         self.logger.info(
@@ -916,6 +1074,7 @@ class sep_fabric_smc_route_test(sep_base_test):
             await self._config_b(base)
         self._ctl_attr()
         close_graded_window(self.logger)
+        await self._field_leg(base)
         await self._resp_leg(base)
         await self._aperture_change(cfg)
         for b in bases:

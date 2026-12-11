@@ -97,6 +97,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     field of bits 6:0 is graded on its isolate request and
                     engine reset taps: each tap moves once per write that
                     changes its field and never otherwise.
+  CHK-SWRST-HOLD    last, with the Key Manager field at 1 and every domain field
+                    at 0, a word store of all ones to bits 63:32 leaves the
+                    64-bit readback of bits 6:0 unchanged.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -218,6 +221,8 @@ from cocotb.triggers import FallingEdge, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_decode_resp import sep_map_rows
+from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
+from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
 from env.sep_reset_taps import (
@@ -819,6 +824,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         "CHK-ISO-PATHS",
         "CHK-ISO-ACK-AFTER-DRAIN",
         "CHK-ISO-WR-SLVERR",
+        "CHK-SWRST-HOLD",
     )
     min_evidence = len(required_evidence)
 
@@ -876,6 +882,64 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         if seq.timed_out:
             raise AssertionError(f"{op.value} @0x{addr:08x} size={size} got no response")
         return seq
+
+    async def _lsu_acc(self, op: SepAxiOp, addr: int, size: int, data: int = 0) -> SepAxiAccessSeq:
+        """One access shaped as the VeeR LSU issues it (``lsu_attrs``, AxPROT 0b001)."""
+        code = _SIZE_CODE[size]
+        seq = SepAxiAccessSeq(
+            f"swiso_lsu_{op.value}_0x{addr:08x}_{size}",
+            op=op,
+            addr=addr,
+            wdata=data,
+            length=size,
+            size=code,
+            prot=AXPROT_LSU,
+            user=SEP_SOURCE_ID,
+            attrs=lsu_attrs(addr, code, write=op is SepAxiOp.WRITE),
+            allow_unverified_write_resp=op is SepAxiOp.WRITE,
+        )
+        await self.start_seq(seq)
+        if seq.timed_out:
+            raise AssertionError(f"{op.value} @0x{addr:08x} size={size} got no response")
+        return seq
+
+    async def _hold_leg(self) -> None:
+        """CHK-SWRST-HOLD: a write of bits 63:32 alone leaves every field as it was.
+
+        With the Key Manager field at 1 and every domain field at 0, a word store
+        to bits 63:32 with every data bit 1 strobes no byte of bits 6:0, so the
+        64-bit read-back shows the same fields. Then a halfword store to bits
+        31:16, whose result no document states, is logged (OBS-SWRST-HALF;
+        CTRL-SWRST-HALF: it answers in the bounded wait). The leg ends by writing
+        the RDL reset value back.
+        """
+        held = 1 << IPRST["km"]
+        await self._lsu_acc(SepAxiOp.WRITE, SW, 4, held)
+        wr = await self._lsu_acc(SepAxiOp.WRITE, SW + 4, 4, 0xFFFF_FFFF)
+        rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
+        fields = int(rd.rdata) & SW_FIELDS
+        self._chk(
+            "CHK-SWRST-HOLD",
+            rd.resp_code == RESP_OKAY and fields == held,
+            f"held_fields=0b{held:07b} addr=0x{SW + 4:08x} size=4 data=0xffffffff "
+            f"resp={RESP_NAME.get(wr.resp_code, wr.resp_code)} "
+            f"readback_resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
+            f"readback_fields=0b{fields:07b}",
+        )
+        half = await self._lsu_acc(SepAxiOp.WRITE, SW + 2, 2, 0xFFFF)
+        self.logger.info("CTRL-SWRST-HALF LOG: halfword store at 0x%08x answered", SW + 2)
+        rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
+        self.logger.info(
+            "OBS-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
+            "readback=0x%016x held_fields=0b%07b",
+            SW + 2,
+            RESP_NAME.get(half.resp_code, half.resp_code),
+            RESP_NAME.get(rd.resp_code, rd.resp_code),
+            int(rd.rdata),
+            held,
+        )
+        await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
+        self.sw = SW_DEFAULT & SW_FIELDS
 
     async def _sw_read64(self) -> int:
         seq = await self._acc(SepAxiOp.READ, SW, 8)
@@ -977,6 +1041,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await self._leg_b()
             if self.key_beat:
                 await self._leg_key_beat()
+            await self._hold_leg()
         finally:
             self.hold.release_all()
             await self._gate(False)

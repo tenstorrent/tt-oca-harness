@@ -12,7 +12,16 @@ result against an independent Python golden. Every run walks:
   with its ``jalr x0, x1, 0`` return, ``bn.add`` then ``bn.addc`` with the
   carry set, and ``bn.addm`` with a + b > MOD. The goldens follow
   vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/base-insns.yml and
-  bignum-insns.yml. The seed sets the operands only (RANDCFG).
+  bignum-insns.yml. The seed sets the operands only (RANDCFG);
+* after the capabilities, a store-to-load program (CHK-OTBN-FWD): ``lw`` of
+  the lane a ``sw`` just stored, of another lane of that 256-bit word, and of
+  another word, each in the instruction after the store, then the same
+  store-to-load pattern on a drawn word of the DMEM scratch half (0x4000 up,
+  which only OTBN code reaches: doc/theory_of_operation.md:12, :40-41), whose
+  loaded values the program copies to the bus-visible half. Each load returns
+  the last value stored at its address, and DMEM holds every stored word
+  afterwards (base-insns.yml LW, SW). It runs outside the graded window and
+  labels no FCOV bin.
 
 Distinct from sep_otbn_mem_smoke_test (write/readback, no EXECUTE) and from
 sep_km_otbn_sideload_kat_test (WSR reconstruct, no ALU golden).
@@ -42,6 +51,7 @@ from seq_lib.sep_otbn_compute_seq import (
     SepOtbnCapPlan,
     SepOtbnCompute,
     SepOtbnComputeCfg,
+    SepOtbnFwdPlan,
     cap_golden,
     cap_prog,
     cap_stage,
@@ -49,6 +59,8 @@ from seq_lib.sep_otbn_compute_seq import (
 from seq_lib.sep_otbn_seq import OTBN_STATUS_IDLE
 
 _NAME = "sep_otbn_compute_rand_test"
+# The store-to-load program draws on a seeded stream of its own.
+_FWD_SALT = 0x4F46_5744
 
 # clk_i edges between a gate or label write and the next one, so the sampler
 # sees each value on at least one edge.
@@ -91,11 +103,35 @@ class sep_otbn_compute_rand_test(sep_base_test):
         self._cap_window_ok = True
         for k, kind in enumerate(CAP_KINDS, start=1):
             await self._run_capability(otbn, cap, k, kind)
+        await self._run_forwarding(otbn, SepOtbnFwdPlan.from_seed(seed ^ _FWD_SALT))
 
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report()
         self.chk.finish()
+
+    async def _run_forwarding(self, otbn: SepOtbnCompute, plan: SepOtbnFwdPlan) -> None:
+        """CHK-OTBN-FWD: loads issued right after stores return the stored values."""
+        self.logger.info("OTBN store-to-load RANDCFG %s", plan.summary())
+        golden = plan.golden()
+        stage = plan.stage()
+        stage.update({off: w ^ 0xFFFF_FFFF for off, w in golden.items() if off not in stage})
+        await otbn.stage_program(plan.prog(), stage)
+        status, polls = await otbn.execute_to_end()
+        err = await otbn.read_errbits()
+        offs = sorted(golden)
+        got = [await otbn.read_dmem(off) for off in offs]
+        exp = [golden[off] for off in offs]
+        self.chk.ok(
+            "OTBN-FWD",
+            status == OTBN_STATUS_IDLE and err == 0 and got == exp,
+            status=f"0x{status:02x}",
+            polls=polls,
+            err_bits=f"0x{err:08x}",
+            lanes=f"{plan.lane_i}/{plan.lane_j}/{plan.lane_k}",
+            got=_hex_words(got),
+            exp=_hex_words(exp),
+        )
 
     async def _run_capability(
         self, otbn: SepOtbnCompute, cap: SepOtbnCapPlan, k: int, kind: str

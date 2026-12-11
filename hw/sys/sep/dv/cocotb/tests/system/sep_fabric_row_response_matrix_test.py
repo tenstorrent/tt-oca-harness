@@ -559,6 +559,10 @@ TGT_WRITE_REGS = (
 # four per target, MaxMstTrans), the READY hold in clk_i cycles, and the words.
 WDT_PIPE_DEPTH = 4
 WDT_PIPE_HOLD = 256
+# RREADY hold on the long dead-span reads of the DMA and SPI host pages: long
+# enough for the R beats to back up through the input fabric to the page's
+# error port.
+REGPAGE_R_HOLD = 400
 WDT_PIPE_MIN_OUTSTANDING = 3
 WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
 WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
@@ -2953,6 +2957,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         dead: bool,
         lock: bool = False,
         attrs: SepInboundAttrs | None = None,
+        r_hold: int = 0,
     ) -> None:
         """One SI burst of 32-bit beats into a register page.
 
@@ -2972,6 +2977,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ``lock``: one beat with AxLOCK 1, an exclusive-legal shape (IHI 0022
         A7.2.4). No SEP document states whether a register target has an
         exclusive monitor, so its response is logged like a burst beat.
+        ``r_hold``: cycles the SI master holds RREADY low from the issue of the
+        read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
+        records that R beats waited on it.
         """
         write = op is SepAxiOp.WRITE
         d = "W" if write else "R"
@@ -2984,7 +2992,20 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             a.attrs["lock"] = 1
         words = [self.page_rng.getrandbits(32) for _ in addrs] if write else [0] * nbeats
         before = await self._page_keep_snapshot(row) if write and dead else None
-        s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
+        hold = {"r_wait": 0}
+        if r_hold:
+            drv = self.env.ext_axi_agent.driver.axi.driver
+            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0}
+            watch = cocotb.start_soon(_watch_si_depth(obs))
+            drv.set_timing(AxiTimingProfile(r_ready_delay=r_hold))
+            try:
+                s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
+            finally:
+                drv.set_timing(AxiTimingProfile())
+                watch.kill()
+            hold = obs
+        else:
+            s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
         detail = list(self.env.ext_axi_monitor.last_beat_detail) if not write else []
         tag = (
             f"row={row} dir={d} burst={kind} start=0x{start:08x} len={nbeats - 1} size=2 "
@@ -2994,6 +3015,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             "ROW-REGPAGE-BURST-SHAPE", self._shape_ok(ax, start, nbeats, burst), f"{tag} ax={ax}"
         )
         self.page_counts[f"{row}_{kind}_{d}_{'dead' if dead else 'reg'}"] += 1
+        if r_hold:
+            self._ctrl(
+                "ROW-REGPAGE-RHOLD",
+                hold["r_wait"] > 0,
+                f"{tag} r_hold={r_hold} r_wait_cycles={hold['r_wait']}",
+            )
 
         exp_id = a.axi_id
         if write:
@@ -3063,7 +3090,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             first, end = self._dead_span(base)
             for op in (SepAxiOp.WRITE, SepAxiOp.READ):
                 start = first + 4 * rng.randrange(0, (end - first) // 4 - AXI_MAX_BEATS + 1)
-                await self._page_burst(row, op, start, AXI_MAX_BEATS, AXI_INCR, dead=True)
+                hold = REGPAGE_R_HOLD if op is SepAxiOp.READ else 0
+                await self._page_burst(
+                    row, op, start, AXI_MAX_BEATS, AXI_INCR, dead=True, r_hold=hold
+                )
                 nbeats = rng.choice(WRAP_BEATS)
                 win = 4 * nbeats
                 lo = -(-first // win) * win

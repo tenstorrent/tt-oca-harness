@@ -241,6 +241,19 @@ Checkers:
                        FIPS_LOCK.LOCK reads 0 (entropy_source.rdl:927), ``esrc_ro_enable_o``
                        reads 0 and RING_OSC_ENABLE reads 0 before the writes;
                        ``CTRL-COND-CLKDIV-RESTORE``: RING_OSC_ENABLE reads its saved value after.
+  CHK-COND-DIV-HOLD    after CHK-COND-DIV-CSR: SAMPLE_CLK_DIV = 2**DIV_HOLD_TOP_BIT is written
+                       with RING_OSC_ENABLE.ENABLE clear, every lane is then enabled
+                       (sep-programming.adoc:417, :434-435) for one byte period of that value
+                       (value + 1 cycles, entropy_source.rdl:613) plus DIV_HOLD_MARGIN
+                       clocks, and SAMPLE_CLK_DIV and BYPASS read back the written value
+                       while held and their saved values after the restore (sw = rw,
+                       entropy_source.rdl:607, :613). Controls ``CTRL-COND-DIV-HOLD``:
+                       FIPS_LOCK.LOCK reads 0 (entropy_source.rdl:927), ``esrc_ro_enable_o``
+                       reads 0 before the write and non-zero after the enable, and the
+                       lanes stay on for at least the byte period;
+                       ``CTRL-COND-DIV-HOLD-RESTORE``: RING_OSC_ENABLE reads its saved value
+                       after. ``OBS-COND-DIV-CADENCE`` logs FIFO_STATUS.LEVEL before and
+                       after the hold: no text states a FIFO level for this cadence.
 Logged only: ``INFO-COND-PASSTHRU-OUTCOUNT`` logs every
 ``SHA256_STATUS.OUTPUT_COUNT`` read polled in the pass-through window
 (entropy_source.adoc:206 "remains 0 while idle or bypassed"). No bus read in the
@@ -465,6 +478,13 @@ GEN_SAMPLE_CLK = tuple(
     sym(f"ENTROPY_SOURCE_GENERATOR_{k}_SAMPLE_CLK_CONFIG_REG_ADDR") for k in range(NUM_LANES)
 )
 RO_ENABLE_MASK = ENTROPY_SOURCE.mask("RING_OSC_ENABLE")
+# CHK-COND-DIV-HOLD: SAMPLE_CLK_DIV held with the lanes on is 2**DIV_HOLD_TOP_BIT, so one
+# byte period counts through every value below it. Each step of DIV_HOLD_TOP_BIT doubles
+# the hold.
+DIV_HOLD_TOP_BIT = 13
+DIV_HOLD = 1 << DIV_HOLD_TOP_BIT
+# Clocks the lanes stay on past one byte period of DIV_HOLD.
+DIV_HOLD_MARGIN = 64
 # DECORRELATOR_CTRL.SAMPLE_CLK_DIV reset value, the reference of the period ratio.
 RESET_DIV = _get(ENTROPY_SOURCE.reset("DECORRELATOR_CTRL"), "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
 # Clocks between two reference walks: half a reference period, so the disable of the
@@ -704,6 +724,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         "CHK-COND-DIV-CSR",
         "CHK-COND-DIVIDE-CSR",
         "CHK-COND-APT-HI-CSR",
+        "CHK-COND-DIV-HOLD",
     )
 
     async def run_scenario(self) -> None:
@@ -725,6 +746,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         for leg in plan.legs:
             await getattr(self, f"_leg_{leg}")()
         await self._clkdiv_csr()
+        await self._div_hold()
         close_graded_window(self.logger)
         await self.noise.stop()
         self.chk.finish()
@@ -2025,6 +2047,80 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 **{k.lower(): f"0x{x:x}" for k, x in keep.items()},
                 **{f"{k.lower()}_read": f"0x{x:x}" for k, x in kept.items()},
             )
+
+    async def _div_hold(self) -> None:
+        """SAMPLE_CLK_DIV = DIV_HOLD for one byte period with every lane on, then restored.
+
+        The value is written with RING_OSC_ENABLE.ENABLE clear and the lanes are enabled
+        after it (sep-programming.adoc:417, :434-435). SAMPLE_CLK_DIV and BYPASS are sw = rw
+        (entropy_source.rdl:607, :613) and FIPS_LOCK.LOCK = 0 leaves them open (:927), so
+        both read back the written value while held and their saved values after. No text
+        states a FIFO level for this cadence, so FIFO_STATUS.LEVEL is logged only.
+        """
+        dut = cocotb.top
+        lock = _get(await self._rd(ESRC_FIPS_LOCK), "FIPS_LOCK", "LOCK")
+        ro_saved = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
+        dc_saved = await self._rd(ESRC_DECORRELATOR_CTRL)
+        bypass = _get(dc_saved, "DECORRELATOR_CTRL", "BYPASS")
+
+        def grade(step: str, rb: int, div: int) -> None:
+            got = _get(rb, "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
+            byp = _get(rb, "DECORRELATOR_CTRL", "BYPASS")
+            self.chk.ok(
+                "COND-DIV-HOLD",
+                got == div and byp == bypass,
+                step=step,
+                write=f"0x{div:x}",
+                read=f"0x{got:x}",
+                bypass=f"0x{bypass:03x}",
+                bypass_read=f"0x{byp:03x}",
+            )
+
+        off = await self._lanes_off()
+        await self._wr(
+            ESRC_DECORRELATOR_CTRL,
+            _val("DECORRELATOR_CTRL", BYPASS=bypass, SAMPLE_CLK_DIV=DIV_HOLD),
+        )
+        level_before = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
+        await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
+        on = await self.setup.wait_probe(lambda: self.rd(dut.esrc_ro_enable_o) != 0, RO_OFF_CLKS)
+        t0 = self._now()
+        await ClockCycles(dut.clk_i, DIV_HOLD + 1 + DIV_HOLD_MARGIN)
+        held = self._now() - t0
+        rb_held = await self._rd(ESRC_DECORRELATOR_CTRL)
+        level_after = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
+        self.chk.ctrl(
+            "COND-DIV-HOLD",
+            lock == 0 and off is not None and on is not None and held >= DIV_HOLD + 1,
+            fips_lock=lock,
+            off_clks=-1 if off is None else off,
+            on_clks=-1 if on is None else on,
+            held_clks=held,
+            top_bit=DIV_HOLD_TOP_BIT,
+        )
+        grade("held", rb_held, DIV_HOLD)
+        self.chk.obs(
+            "COND-DIV-CADENCE",
+            div=f"0x{DIV_HOLD:x}",
+            held_clks=held,
+            level_before=level_before,
+            level_after=level_after,
+        )
+        await self._lanes_off()
+        await self._wr(ESRC_DECORRELATOR_CTRL, dc_saved)
+        await self._wr(ESRC_RING_OSC_ENABLE, ro_saved)
+        grade(
+            "restore",
+            await self._rd(ESRC_DECORRELATOR_CTRL),
+            _get(dc_saved, "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV"),
+        )
+        ro_back = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
+        self.chk.ctrl(
+            "COND-DIV-HOLD-RESTORE",
+            ro_back == ro_saved,
+            ring_osc_enable=f"0x{ro_back:08x}",
+            saved=f"0x{ro_saved:08x}",
+        )
 
     async def _set_div(self, div: int) -> None:
         """Lanes off, SAMPLE_CLK_DIV = ``div``, lanes on; raises if the lanes do not stop.

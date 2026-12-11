@@ -84,7 +84,8 @@ Mechanism and Token Submission):
                     drawn ``AxPROT``: a read at byte offset 3 and three to five drawn
                     reads (offset 0 to 3) or writes (drawn strobe) of the shim window,
                     a page word outside the MMR window (reads only) or an address
-                    outside the page and the shim window. A read at offset o answers
+                    outside the page and the shim window, and one write above the
+                    shim window with address bits 30 and 24 set. A read at offset o answers
                     SLVERR with bytes o to 3 of 0xBADCAB1E, a write answers SLVERR
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:164-167``).
   CHK-JTAG-BP       eight JTAG reads in flight with RREADY held low for 16 cycles after
@@ -225,6 +226,9 @@ FULL_STRB = 0xF
 # AxPROT: the VIP default (non-secure data, unprivileged) and its bitwise inverse.
 PROT_DEFAULT = 0b010
 PROT_FLIP = 0b101
+# Address bits that a denied write sets above the shim window, outside the page and the
+# shim window; the token word address has both clear.
+HIGH_ADDR_BITS = (1 << 30) | (1 << 24)
 # Accesses in flight per backpressure pipeline, and the cycles RREADY or BREADY stays
 # low after the first RVALID or BVALID.
 BP_ACCESSES = 8
@@ -268,8 +272,9 @@ def _attr_draw(seed: int) -> dict:
 
     The token word gets a full write of ``base`` with ``PROT_FLIP``, then four partial
     writes (strobes 0x8 and 0x1 and two drawn), each read back, interleaved with denied
-    accesses: one read at byte offset 3 and three to five drawn reads (offset 0 to 3)
-    or writes (drawn strobe). Every access draws its AxPROT. Every byte written to the
+    accesses: one read at byte offset 3, three to five drawn reads (offset 0 to 3)
+    or writes (drawn strobe), and one write (drawn strobe) above the shim window with
+    ``HIGH_ADDR_BITS`` set. Every access draws its AxPROT. Every byte written to the
     token word is non-zero, so a write that ignored WSTRB would clear a byte. The
     backpressure leg reads ``BP_ACCESSES - 1`` denied words and the token word, then
     writes ``BP_ACCESSES - 1`` denied words and ``final`` to the token word.
@@ -312,6 +317,17 @@ def _attr_draw(seed: int) -> dict:
             step["strb"] = rng.choice((*PARTIAL_STRB, FULL_STRB))
             step["data"] = rng.getrandbits(32)
         steps.append(step)
+    hi_lo, hi_hi = DENY_SPANS["outside"][-1]
+    steps.append(
+        {
+            "kind": "deny",
+            "op": "wr",
+            "addr": 4 * rng.randrange(-(-hi_lo // 4), hi_hi // 4) | HIGH_ADDR_BITS,
+            "prot": rng.randrange(0, 8),
+            "strb": rng.choice((*PARTIAL_STRB, FULL_STRB)),
+            "data": rng.getrandbits(32),
+        }
+    )
     rng.shuffle(steps)
     return {
         "ch": ch,

@@ -144,6 +144,15 @@ CHK-POOL-QUEUED-RESP parts bp-write and bp-read: one B (R) per request on the ta
 at the master, no response VALID falls before its ready (IHI 0022E A3.2.1), each
 write answers SLVERR and each read OKAY with the fixed fifo_level.
 
+Cold-reset leg, after the graded window: EDN and ESRC refill the pool to a level
+of at least 1 and are disabled. CHK-POOL-WR-RESET: a 64-bit write to STATUS
+answers BRESP=SLVERR and leaves fifo_level unchanged (entropy_pool.adoc:38-39).
+CTRL-POOL-WR-RESET: the tap entropy_pool_axi_hs_o shows one AW and one B at the
+pool port for that write. Then rst_ni is pulsed, which resets the local crossbar
+and the pool (reset_controller.adoc:70-74). No text states fifo_level after the
+reset, so OBS-POOL-RESET-EMPTY logs the STATUS response and level and the DATA
+response after it.
+
 RANDCFG: extra accepted pops, the attribute-leg draws and the backpressure ID
 rotation come from the run seed. Every seed walks the high-bit mirrors of the live
 registers (the offsets that catch a truncated decode) and all three unique-dead
@@ -1525,13 +1534,90 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         close_graded_window(self.logger)
 
         capture.cancel()
+        level_wr = await self._write_before_reset(pool)
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report(), (
             "sep_drbg_scoreboard report failed (CHK5_pool beat floor or CHK1..CHK4)"
         )
         self.logger.info("CHK5_pool PASS: observe-mode pool adapter beats reached the floor")
+        await self._reset_after_write(pool, level_wr)
         self.logger.info("entropy-pool aperture ALL CHECKS PASS")
+
+    async def _write_before_reset(self, pool: _LevelStepPool) -> int:
+        """CTRL-POOL-WR-RESET and CHK-POOL-WR-RESET: a refused write to a non-empty pool.
+
+        EDN and ESRC refill the pool to a level of at least 1 and are disabled
+        again, so the level is fixed. A 64-bit write to STATUS answers
+        BRESP=SLVERR and leaves fifo_level unchanged
+        (hw/sys/sep/doc/entropy_pool.adoc:38-39). CTRL-POOL-WR-RESET: the tap
+        ``entropy_pool_axi_hs_o`` shows one AW and one B handshake at the pool
+        port for the write, so the write reached the pool. Returns the level.
+        """
+        await pool.enable_edn()
+        await pool.enable_esrc()
+        for _ in range(FILL_POLL_CAP):
+            if pool_level(await pool.status()) >= 1:
+                break
+            await ClockCycles(cocotb.top.clk_i, 20)
+        else:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-WR-RESET: the pool did not refill in {FILL_POLL_CAP} "
+                "status polls after the EDN and ESRC re-enable"
+            )
+        await pool.disable_edn()
+        await pool.disable_esrc()
+        level = await self._arm_not_full_no_ack(pool)
+        watch = _PoolHsWatch().start()
+        try:
+            wr = await pool.access(POOL_STATUS, write=True, wdata=WORD_ONES, expect_error=True)
+            await ClockCycles(cocotb.top.clk_i, 2)
+        finally:
+            watch.stop()
+        after = pool_level(await pool.status())
+        if level < 1 or watch.hs["aw"] != 1 or watch.hs["b"] != 1:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-WR-RESET: level={level} (expected >= 1), pool port "
+                f"AW handshakes={watch.hs['aw']} B handshakes={watch.hs['b']} (expected 1 each)"
+            )
+        self.logger.info(
+            "CTRL-POOL-WR-RESET seen: write @0x%08x took 1 AW and 1 B at the pool port, "
+            "level %d before the cold reset",
+            POOL_STATUS,
+            level,
+        )
+        ok = wr.resp_code == RESP_SLVERR and not wr.timed_out and after == level
+        detail = (
+            f"write @0x{POOL_STATUS:08x} resp={wr.resp_code} timed_out={wr.timed_out} "
+            f"fifo_level {level} -> {after}, expected SLVERR and the level unchanged"
+        )
+        if not ok:
+            raise AssertionError(f"CHK-POOL-WR-RESET FAIL: {detail}")
+        self.logger.info("CHK-POOL-WR-RESET PASS: %s", detail)
+        return level
+
+    async def _reset_after_write(self, pool: _LevelStepPool, level: int) -> None:
+        """OBS-POOL-RESET-EMPTY: the pool after a cold reset, logged and not graded.
+
+        ``rst_ni`` resets the local crossbar and the entropy pool
+        (hw/sys/sep/doc/reset_controller.adoc:70-74). No text states the
+        ``fifo_level`` after the reset, so the STATUS response and level and the
+        DATA response after the pulse are logged only.
+        """
+        await self.pulse_rst_ni()
+        st = await pool.access(POOL_STATUS, allow_timeout=True)
+        pop = await pool.access(POOL_POP, allow_timeout=True)
+        got = pool_level(st.rdata) if st.resp_code == RESP_OKAY else None
+        self.logger.info(
+            "OBS-POOL-RESET-EMPTY level_before=%d status_resp=%d status_timed_out=%s "
+            "fifo_level=%s data_resp=%d data_timed_out=%s reason=post_reset_level_not_stated",
+            level,
+            st.resp_code,
+            st.timed_out,
+            got,
+            pop.resp_code,
+            pop.timed_out,
+        )
 
     async def _graded(self, pool: _LevelStepPool, cfg: SepEntropyPoolCfg, cause0: int):
         """The graded window body: fill, refusals, stall, pops and drain to empty."""

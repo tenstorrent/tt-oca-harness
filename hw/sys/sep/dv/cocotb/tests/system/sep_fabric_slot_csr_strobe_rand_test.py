@@ -20,7 +20,10 @@ Checkers:
                    in one granule reads back widened to it. The fill is
                    counted on the s_axi pins and at the W port of each slot
                    register block (tb_top.sv fabric_slot_w_*): the two counts
-                   match, and every slot's block saw fill.
+                   match, and every slot's block saw fill. Before its plan,
+                   each FILTER_CONFIG takes a 64-bit write that sets every
+                   writable bit, then a write of 0 to lane 2 alone with 1 on
+                   every inactive lane: only lane 2 clears.
   CHK-SLOT-PIPE    per slot, a write and a read issued together on s_axi: once
                    with BREADY and RREADY held, once with W ahead of AW. On the
                    s_axi pins, both are accepted and unanswered in one cycle;
@@ -67,6 +70,18 @@ rule at these registers. CTRL-SLOT-PROT: the s_axi handshake of each access
 carried the drawn AxPROT and AxCACHE. INFO-SLOT-PROT: the response of each access
 and the value a read with the default attributes returns after the write.
 
+Logged, not graded: last, two inbound entries admit the slot registers to the
+SMN-inbound master (m_axi). On every slot, one writable register takes an 8-byte
+read and then a write of the read data, once with AxPROT 0b110 and once with
+0b011; then every other filter entry is locked over s_axi and its FILTER_CONFIG
+takes the same accesses. No specification states an AxPROT[0] or AxPROT[2] rule
+at these registers. CTRL-SLOT-SIPROT: each m_axi handshake carried its AxPROT,
+each access answered in the bounded wait, and each write to an unlocked slot made
+one W beat at the slot register-block ports. INFO-SLOT-SIPROT: each response and
+read datum. CHK-SLOT-SILOCK (graded): each locked entry reads back its model value
+after the two m_axi writes of its model value with the lowest writable bit
+inverted (hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84 locked).
+
 FCOV: owner window of this leaf (sep_filter_match_cg.cp_locked_range_write)
 opens for one refused START_ADDR, END_ADDR or unused-word write and the reads
 after it at a time, after the read before it matched the model. The held
@@ -112,6 +127,8 @@ from seq_lib.sep_fabric_slot_csr_strobe_seq import (
     RANGE_REGS,
     RESP_DECERR,
     RESP_NAME,
+    RESP_OKAY,
+    Access,
     SepFabricSlotCsrStrobe,
 )
 
@@ -121,6 +138,11 @@ _PROT_SALT = 0x5107_9907
 PROT_REGS = 4
 # AxCACHE the VIP drives when a sequence names none (env/sep_axi_agent.py).
 VIP_CACHE = 0b0011
+# AxPROT pairs of the SMN-inbound accesses: bit 1 at the allow_ns of the
+# admitting entries, bits 0 and 2 each 0 in one access and 1 in the other.
+SI_PROTS = (0b110, 0b011)
+# The two inbound entries that admit the slot registers to m_axi.
+SI_ADMIT_SLOTS = (14, 15)
 # +sep_slot_leg value that selects the lock-race leaf.
 LOCKRACE_LEG = "lockrace"
 SWEEP_EVIDENCE = (
@@ -131,7 +153,20 @@ SWEEP_EVIDENCE = (
     "CHK-SLOT-HOLE",
     "CHK-SLOT-FINAL",
     "CHK-SLOT-COLDRST",
+    "CHK-SLOT-SILOCK",
 )
+
+
+async def _capture_si_prot(channel: str) -> int:
+    """AxPROT of the next ``channel`` handshake on the m_axi pins."""
+    dut = cocotb.top
+    valid = getattr(dut, f"m_axi_{channel}valid")
+    ready = getattr(dut, f"m_axi_{channel}ready")
+    prot = getattr(dut, f"m_axi_{channel}prot")
+    while True:
+        await RisingEdge(dut.clk_i)
+        if valid.value == 1 and ready.value == 1:
+            return int(prot.value)
 
 
 async def _capture_attrs(channel: str) -> tuple[int, int]:
@@ -234,6 +269,11 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         assert st["strobe_writes"] == 11 * n_regs, (
             f"CHK-SLOT-STROBE FAIL: {st['strobe_writes']} writes, planned {11 * n_regs}"
         )
+        n_filters = sum(1 for s in sweep.slots if s.is_filter)
+        assert st["held_lane_writes"] == 2 * n_filters, (
+            f"CHK-SLOT-STROBE FAIL: {st['held_lane_writes']} held-lane writes, planned "
+            f"{2 * n_filters}"
+        )
         assert st["strobe_writes_moved"] and st["inactive_fill_writes"], (
             "CHK-SLOT-STROBE FAIL: no write moved a register, or no inactive-lane fill "
             "differed from the register; the sweep proved nothing"
@@ -246,12 +286,14 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         b_beats, b_fill, b_seen = sweep.slot_probe_before
         a_beats, a_fill, a_seen = sweep.slot_probe_after
         self.logger.info(
-            "CHK-SLOT-STROBE PASS: %d strobed writes (%d moved the register, %d carried "
+            "CHK-SLOT-STROBE PASS: %d strobed writes and %d held-lane FILTER_CONFIG writes "
+            "(%d moved the register, %d carried "
             "inactive-lane fill that differed from it); W beats with inactive-lane data: "
             "%d of %d on s_axi, %d of %d at the slot register-block ports; fill seen at "
             "%d of %d slot ports (vector 0x%024x, 0x%024x before); %d reads matched the "
             "RDL model",
             st["strobe_writes"],
+            st["held_lane_writes"],
             st["strobe_writes_moved"],
             st["inactive_fill_writes"],
             st["w_beats_inactive_data"],
@@ -350,6 +392,7 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         )
         await self._cold_reset_leg(sweep, n_regs)
         await self._prot_leg(sweep)
+        await self._si_prot_leg(sweep)
 
     async def _cold_reset_leg(self, sweep: SepFabricSlotCsrStrobe, n_regs: int) -> None:
         """CHK-SLOT-COLDRST: a cold reset returns every slot register, locks included, to reset."""
@@ -472,3 +515,97 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         set_open_value_leg_pass(None, self.logger)
         for text in obs:
             self.logger.info("INFO-SLOT-PROT %s", text)
+
+    async def _si_access(self, reg, op: SepAxiOp, prot: int, data: int = 0):
+        """One 8-byte m_axi access with ``prot``; returns (result, AxPROT on the pins)."""
+        drv = self.env.ext_axi_agent.driver.axi
+        cap = cocotb.start_soon(_capture_si_prot("ar" if op is SepAxiOp.READ else "aw"))
+        if op is SepAxiOp.READ:
+            res = await drv.read_bytes_result(
+                reg.addr, 8, size=3, prot=prot, check_response=False, allow_timeout=True
+            )
+        else:
+            res = await drv.write_bytes_result(
+                reg.addr,
+                data.to_bytes(8, "little"),
+                size=3,
+                prot=prot,
+                check_response=False,
+                allow_timeout=True,
+            )
+        seen = cap.result() if cap.done() else None
+        cap.cancel()
+        return res, seen
+
+    async def _si_prot_leg(self, sweep: SepFabricSlotCsrStrobe) -> None:
+        """SMN-inbound reads and writes with AxPROT[0] and AxPROT[2] at 0 and 1 on every slot.
+
+        CTRL-SLOT-SIPROT: each m_axi handshake carried the access's AxPROT, each
+        access answered in the bounded wait, and each write to an unlocked slot
+        made one W beat at the slot register-block ports. CHK-SLOT-SILOCK: a
+        write to a locked filter entry leaves it unchanged. INFO-SLOT-SIPROT:
+        each response and read datum.
+        """
+        chk = "CTRL-SLOT-SIPROT"
+        lo = min(r.addr for r in sweep.regs)
+        hi = max(r.addr + r.width // 8 for r in sweep.regs) - 1
+        infilt = {s.index: s for s in sweep.slots if s.bank == "infilt"}
+        admit = [infilt[i] for i in SI_ADMIT_SLOTS]
+        for slot in admit:
+            await sweep._admit(slot, lo, hi, chk)
+        order = [s for s in sweep.slots if s not in admit] + admit
+        bad = []
+        obs = []
+        locks = []
+        for locked in (False, True):
+            if locked:
+                for slot in order:
+                    if not slot.is_filter or slot in admit:
+                        continue
+                    cfg = slot.regs["FILTER_CONFIG"]
+                    lock = cfg.guard_mask | cfg.value
+                    resp = await sweep._write(cfg, Access(0, 8), lock, locked=False)
+                    cfg.apply_write(0, 8, lock)
+                    slot.locked = True
+                    locks.append(slot)
+                    if resp != RESP_OKAY:
+                        bad.append(f"{cfg.tag} lock write resp={RESP_NAME.get(resp, resp)}")
+            for slot in locks if locked else order:
+                reg = next(r for r in slot.regs.values() if r.writable)
+                for prot in SI_PROTS:
+                    rd, rd_seen = await self._si_access(reg, SepAxiOp.READ, prot)
+                    data = int.from_bytes(rd.data_bytes[:8].ljust(8, b"\0"), "little")
+                    beats = sweep._slot_probe()[0]
+                    # A locked entry takes a write that would move it if taken.
+                    wdata = reg.value ^ (reg.rw_mask & -reg.rw_mask) if locked else data
+                    wr, wr_seen = await self._si_access(reg, SepAxiOp.WRITE, prot, wdata)
+                    await RisingEdge(cocotb.top.clk_i)
+                    w_delta = sweep._slot_probe()[0] - beats
+                    for op, res, seen in (("R", rd, rd_seen), ("W", wr, wr_seen)):
+                        if res.timed_out or seen != prot:
+                            bad.append(
+                                f"{reg.tag} {op} prot=0b{prot:03b} seen={seen} "
+                                f"timed_out={res.timed_out}"
+                            )
+                    if not locked and w_delta != 1:
+                        bad.append(f"{reg.tag} W prot=0b{prot:03b} slot_w_beats_delta={w_delta}")
+                    obs.append(
+                        f"reg={reg.tag} locked={int(locked)} prot=0b{prot:03b} "
+                        f"rd_resp={RESP_NAME.get(rd.resp, rd.resp)} rdata=0x{data:016x} "
+                        f"wdata=0x{wdata:016x} "
+                        f"wr_resp={RESP_NAME.get(wr.resp, wr.resp)} slot_w_beats_delta={w_delta}"
+                    )
+                if locked:
+                    await sweep._read(reg, Access(0, 8), "CHK-SLOT-SILOCK")
+        self._verdict(sweep, chk)
+        line = f"slots={len(order)} locked_entries={len(locks)} accesses={len(obs) * 2}"
+        assert not bad, f"{chk} FAIL: {line} mismatches={len(bad)}: " + "; ".join(bad[:4])
+        self.logger.info("%s LOG: %s; every handshake carried its AxPROT", chk, line)
+        self._verdict(sweep, "CHK-SLOT-SILOCK")
+        self.logger.info(
+            "CHK-SLOT-SILOCK PASS: %d locked filter entries kept their model value after "
+            "two m_axi writes each",
+            len(locks),
+        )
+        for text in obs:
+            self.logger.info("INFO-SLOT-SIPROT %s", text)

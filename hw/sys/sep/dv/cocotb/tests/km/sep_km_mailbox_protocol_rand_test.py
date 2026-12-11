@@ -111,6 +111,44 @@ Checkers:
   CHK-MBX-RDATA-WR a 32-bit write to SEP_READ_DATA (sw=r) pushes nothing, pops
                nothing and sets no sticky error: SEP_STATUS and
                SEP_IRQ_STATUS stay at the empty golden
+  CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
+               +1 of a register (+3 of SEP_STATUS) carries a fill on the
+               register's unstrobed bytes and 0 on every other unstrobed lane.
+               An unstrobed lane carries no data (AMBA AXI, IHI 0022, "Write
+               strobes"), and the strobed byte holds only sw=r reserved or
+               separator bits, so each register has one allowed value: the
+               value before the store. The response is OKAY or SLVERR, never
+               DECERR; either one leaves that value. Per register
+               (km_mailbox_sep.rdl):
+                 SEP_IRQ_ENABLE 0 with fill 0x00 or 0x1F reads 0; 0x1F with
+                   fill 0x1F or 0x00 reads 0x1F (fields [4:0] sw=rw hw=r,
+                   rsvd[31:5] sw=r)
+                 SEP_CTRL 0 with fill 0x00 or 0x03 reads 0; 0x3 with fill 0x07
+                   or 0x00 reads 0x3. FLUSH is "Cleared by hardware when flush completes"
+                   (rdl:359), so a store that took the fill bit 2 also reads 0x3
+                   once the empty FIFOs flush
+                 SEP_WRITE_SEPARATOR 0 with fill 0x01 reads 0; 1 with fill
+                   0x01 reads 1, and the next
+                   SEP_WRITE_DATA word (OKAY, inbound_depth 1) clears it: "Write
+                   1 to set message separator on next inbound write. Cleared
+                   by hardware when that write completes" (rdl:48)
+                 SEP_IRQ_STATUS with inbound_overflow and outbound_underflow
+                   latched (a write to the full inbound FIFO, an empty
+                   SEP_READ_DATA read, then a flush), fill 0x1C on bits 4:2
+                   ("Sticky, write 1 to clear", rdl:234/245/256): bits 4:2 read
+                   0b011, as before; SEP_STATUS keeps its copies
+                 SEP_STATUS with the same stickies, fill 0xF0 on byte 2 (bits
+                   23:20, "Sticky, write 1 to clear", rdl:140/151/162/173): bits
+                   23:20 read 0b1001, as before; SEP_IRQ_STATUS keeps its copies
+               A cell whose fill differs from the value held fails a store
+               that takes the fill; a cell whose fill equals it fails a store
+               that clears the unstrobed bytes.
+               flushed_by_km, outbound_overflow and inbound_underflow stay 0:
+               only the KM sets them, and KM is held
+  CTRL-MBX-SUBWORD-FILL each store reads its value before the store, and the
+               s_axi pins show AWVALID and WVALID first high in the same cycle
+               and one W beat with the single strobe of the written byte and
+               the fill on its unstrobed lanes
 
 Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
 ``+sep_shard=1`` runs every leg except the register-write backpressure leg and
@@ -156,11 +194,12 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_chk_log import word_digest
 from env.sep_reg_meta import CHeaderRegBlock, ip_c_header
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
 from seq_lib.sep_km_mailbox_bp_seq import ORDERS, MboxAccess, SepKmMailboxBp, profile_for
 from seq_lib.sep_km_mailbox_seq import (
@@ -170,7 +209,9 @@ from seq_lib.sep_km_mailbox_seq import (
     KM_IRQ_EN_FLUSHED_BY_KM,
     KM_IRQ_EN_INBOUND_OVERFLOW,
     KM_IRQ_EN_INBOUND_SPACE_AVAIL,
+    KM_IRQ_EN_OUTBOUND_DATA_AVAIL,
     KM_IRQ_EN_OUTBOUND_UNDERFLOW,
+    KM_IRQ_FLUSHED_BY_KM,
     KM_IRQ_INBOUND_OVERFLOW,
     KM_IRQ_INBOUND_SPACE_AVAIL,
     KM_IRQ_OUTBOUND_UNDERFLOW,
@@ -189,10 +230,12 @@ from seq_lib.sep_km_mailbox_seq import (
     KM_STATUS_INBOUND_EMPTY,
     KM_STATUS_INBOUND_FULL,
     KM_STATUS_INBOUND_OVERFLOW,
+    KM_STATUS_INBOUND_UNDERFLOW,
     KM_STATUS_OUTBOUND_DEPTH_LSB,
     KM_STATUS_OUTBOUND_DEPTH_MASK,
     KM_STATUS_OUTBOUND_EMPTY,
     KM_STATUS_OUTBOUND_FULL,
+    KM_STATUS_OUTBOUND_OVERFLOW,
     KM_STATUS_OUTBOUND_UNDERFLOW,
     RESP_DECERR,
     RESP_OKAY,
@@ -240,6 +283,8 @@ _SUBWORD = (
     (KM_MBOX_READ_DATA, 2, 2, False),
     (KM_MBOX_READ_DATA, 3, 1, False),
 )
+# s_axi data width in bytes: the fill and the strobe sit on lanes of this beat.
+_S_AXI_BYTES = 8
 
 
 def _spread(draw: int, bits: tuple[int, ...]) -> int:
@@ -366,6 +411,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-RD",
             "CHK-MBX-BP-REG",
             "CHK-MBX-RDATA-WR",
+            "CHK-MBX-SUBWORD-FILL",
         )
         shard = sep_shard(
             self,
@@ -404,6 +450,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         if shard != 2:
             await self._chk_rdata_wr(cfg)
             await self._obs_subword(cfg)
+            await self._chk_subword_fill(cfg)
 
     def _mbox_wr_err_count(self) -> int:
         return self.rd(cocotb.top.km_mbox_sep_wr_err_count_o)
@@ -1031,3 +1078,205 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self.mb.write_irq_status(
             (1 << KM_IRQ_INBOUND_OVERFLOW) | (1 << KM_IRQ_OUTBOUND_UNDERFLOW)
         )
+
+    async def _watch_fill_beat(self, obs: dict) -> None:
+        """Sample the s_axi pins for one fill store.
+
+        Records the first cycle AWVALID and WVALID are high and every W
+        handshake as (WSTRB, WDATA).
+        """
+        dut = cocotb.top
+        cycle = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            cycle += 1
+            if obs["aw"] is None and dut.s_axi_awvalid.value == 1:
+                obs["aw"] = cycle
+            if dut.s_axi_wvalid.value == 1:
+                if obs["w"] is None:
+                    obs["w"] = cycle
+                if dut.s_axi_wready.value == 1:
+                    obs["beats"].append(
+                        (self.rd(dut.s_axi_wstrb), self.rd(dut.s_axi_wdata, allow_unknown=True))
+                    )
+
+    async def _fill_store(self, name: str, reg: int, off: int, fill: int, pre: int) -> int:
+        """One 1-byte write of 0x00 at ``reg + off`` with the register-relative
+        ``fill`` on the other bytes of the register and 0 on every other inactive
+        lane of the beat; returns the response.
+
+        The write goes on the CPU-LSU splice with no timing profile, so AW and W
+        leave together. CTRL-MBX-SUBWORD-FILL grades that on the s_axi pins: AWVALID
+        and WVALID first high in the same cycle, and one W beat with the single
+        strobe of byte ``off`` and the fill on its inactive lanes.
+        """
+        addr = self.mb.base + reg
+        lane0 = addr % _S_AXI_BYTES
+        assert (fill >> (8 * off)) & 0xFF == 0 and lane0 + 4 <= _S_AXI_BYTES, (
+            f"test bug: fill 0x{fill:08x} covers the strobed byte +{off} of {name}"
+        )
+        beat_fill = fill << (8 * lane0)
+        strb = 1 << (lane0 + off)
+        active = 0xFF << (8 * (lane0 + off))
+        obs = {"aw": None, "w": None, "beats": []}
+        lane_fill = SepWLaneFill(self.env.axi_agent)
+        watch = cocotb.start_soon(self._watch_fill_beat(obs))
+        lane_fill.arm(beat_fill)
+        try:
+            resp, _ = await self.bp.ungraded(reg + off, 1, 0)
+        finally:
+            watch.kill()
+            lane_fill.restore()
+        beats = obs["beats"]
+        ok = (
+            obs["aw"] is not None
+            and obs["aw"] == obs["w"]
+            and len(beats) == 1
+            and beats[0][0] == strb
+            and beats[0][1] & ~active == beat_fill
+        )
+        assert ok, (
+            f"CTRL-MBX-SUBWORD-FILL FAIL: reg={name}: s_axi first AWVALID cycle {obs['aw']}, "
+            f"first WVALID cycle {obs['w']}, W beats {[(hex(b), hex(d)) for b, d in beats]}; "
+            f"expected AW and W in one cycle and one beat with WSTRB=0x{strb:02x} and "
+            f"0x{beat_fill:016x} on the inactive lanes"
+        )
+        assert resp in (RESP_OKAY, RESP_SLVERR), (
+            f"CHK-MBX-SUBWORD-FILL FAIL: reg={name} 1-byte write at +{off} resp={resp}, "
+            "expected OKAY or SLVERR"
+        )
+        self.logger.info(
+            "CTRL-MBX-SUBWORD-FILL PASS: reg=%s pre=0x%08x read before the store; s_axi AWVALID "
+            "and WVALID first high in cycle %d; one W beat WSTRB=0x%02x WDATA=0x%016x",
+            name,
+            pre,
+            obs["aw"],
+            beats[0][0],
+            beats[0][1],
+        )
+        return resp
+
+    async def _grade_fill(self, name: str, reg: int, off: int, fill: int, exp: int) -> None:
+        """Read ``reg`` (it must read ``exp``), store into it with ``fill``, and read
+        it again: the single allowed outcome of the store is ``exp``."""
+        pre = await self.mb._rd32(reg)
+        assert pre == exp, (
+            f"CHK-MBX-SUBWORD-FILL FAIL: setup: reg={name} reads 0x{pre:08x} before the "
+            f"store, expected 0x{exp:08x}"
+        )
+        resp = await self._fill_store(name, reg, off, fill, pre)
+        got = await self.mb._rd32(reg)
+        assert got == exp, (
+            f"CHK-MBX-SUBWORD-FILL FAIL: reg={name} byte +{off} write with fill 0x{fill:08x} "
+            f"(resp={resp}) reads 0x{got:08x}, expected 0x{exp:08x}: an unstrobed lane "
+            "carries no data"
+        )
+        self.logger.info(
+            "CHK-MBX-SUBWORD-FILL PASS reg=%s byte=+%d fill=0x%08x resp=%d rdata=0x%08x "
+            "(expected 0x%08x)",
+            name,
+            off,
+            fill,
+            resp,
+            got,
+            exp,
+        )
+
+    async def _chk_subword_fill(self, cfg: SepKmMboxProtoCfg) -> None:
+        # Pre-state from _obs_subword: both FIFOs empty, both stickies clear.
+        # SEP_CTRL and SEP_IRQ_ENABLE are written 0 here so the leg owns them.
+        await self.mb.write_ctrl(0)
+        await self.mb.write_irq_enable(0)
+        await self._expect_status("CHK-MBX-SUBWORD-FILL setup", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-SUBWORD-FILL setup", inbound_depth=0)
+        en_all = sum(
+            1 << b
+            for b in (
+                KM_IRQ_EN_OUTBOUND_DATA_AVAIL,
+                KM_IRQ_EN_INBOUND_SPACE_AVAIL,
+                KM_IRQ_EN_INBOUND_OVERFLOW,
+                KM_IRQ_EN_OUTBOUND_UNDERFLOW,
+                KM_IRQ_EN_FLUSHED_BY_KM,
+            )
+        )
+        ctrl_resp = (1 << KM_CTRL_INBOUND_OVERFLOW_RESP) | (1 << KM_CTRL_OUTBOUND_UNDERFLOW_RESP)
+        ctrl_flush = ctrl_resp | (1 << KM_CTRL_FLUSH)
+
+        # Cells whose fill differs from the value held fail a store that takes
+        # the fill; the cells whose fill equals it fail a store that clears the
+        # unstrobed bytes.
+        await self._grade_fill("SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, 1, 0, 0)
+        await self._grade_fill("SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, 1, en_all, 0)
+        await self.mb.write_irq_enable(en_all)
+        await self._grade_fill("SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, 1, en_all, en_all)
+        await self._grade_fill("SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, 1, 0, en_all)
+        await self.mb.write_irq_enable(0)
+
+        await self._grade_fill("SEP_CTRL", KM_MBOX_CTRL, 1, 0, 0)
+        await self._grade_fill("SEP_CTRL", KM_MBOX_CTRL, 1, ctrl_resp, 0)
+        await self.mb.write_ctrl(ctrl_resp)
+        await self._grade_fill("SEP_CTRL", KM_MBOX_CTRL, 1, ctrl_flush, ctrl_resp)
+        await self._grade_fill("SEP_CTRL", KM_MBOX_CTRL, 1, 0, ctrl_resp)
+        await self.mb.write_ctrl(0)
+
+        await self._grade_fill(
+            "SEP_WRITE_SEPARATOR", KM_MBOX_WRITE_SEPARATOR, 1, _WSEP_ARMED, _WSEP_RESET
+        )
+        await self.mb._wr32(KM_MBOX_WRITE_SEPARATOR, _WSEP_ARMED)
+        await self._grade_fill(
+            "SEP_WRITE_SEPARATOR", KM_MBOX_WRITE_SEPARATOR, 1, _WSEP_ARMED, _WSEP_ARMED
+        )
+        resp = await self.mb.write_data_raw(cfg.fill_words[0])
+        assert resp == RESP_OKAY, (
+            f"CHK-MBX-SUBWORD-FILL FAIL: SEP_WRITE_DATA after the separator store resp={resp}"
+        )
+        await self._expect_status("CHK-MBX-SUBWORD-FILL FAIL", inbound_depth=1)
+        wsep = await self._expect_wsep(
+            "CHK-MBX-SUBWORD-FILL", "after the inbound word", _WSEP_RESET
+        )
+        self.logger.info(
+            "CHK-MBX-SUBWORD-FILL PASS reg=SEP_WRITE_SEPARATOR the next inbound word (OKAY, "
+            "inbound_depth 1) clears it: rdata=0x%08x (expected 0x%08x)",
+            wsep,
+            _WSEP_RESET,
+        )
+        await self._flush("CHK-MBX-SUBWORD-FILL")
+
+        # Latch inbound_overflow and outbound_underflow in both copies: a write
+        # to the full inbound FIFO and a read of the empty outbound FIFO. The
+        # flush empties inbound and keeps both stickies (CHK-FLUSH).
+        for word in cfg.fill_words:
+            resp = await self.mb.write_data_raw(word)
+            assert resp == RESP_OKAY, f"CHK-MBX-SUBWORD-FILL setup: fill write resp={resp}"
+        resp = await self.mb.write_data_raw(cfg.overflow_word, expect_error=True)
+        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL setup: write-to-full resp={resp}"
+        resp, _data = await self.mb.read_data_raw(expect_error=True)
+        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL setup: empty READ_DATA resp={resp}"
+        await self._flush("CHK-MBX-SUBWORD-FILL setup")
+        sticky = {"inbound_overflow": 1, "outbound_underflow": 1}
+        irq_w1c = sum(
+            1 << b
+            for b in (KM_IRQ_INBOUND_OVERFLOW, KM_IRQ_OUTBOUND_UNDERFLOW, KM_IRQ_FLUSHED_BY_KM)
+        )
+        st_w1c = sum(
+            1 << b
+            for b in (
+                KM_STATUS_INBOUND_OVERFLOW,
+                KM_STATUS_OUTBOUND_OVERFLOW,
+                KM_STATUS_INBOUND_UNDERFLOW,
+                KM_STATUS_OUTBOUND_UNDERFLOW,
+            )
+        )
+        await self._grade_fill(
+            "SEP_IRQ_STATUS", KM_MBOX_IRQ_STATUS, 1, irq_w1c, _pack_irq(inbound_depth=0, **sticky)
+        )
+        await self._expect_status("CHK-MBX-SUBWORD-FILL FAIL", inbound_depth=0, **sticky)
+        await self._grade_fill(
+            "SEP_STATUS", KM_MBOX_STATUS, 3, st_w1c, _pack_status(inbound_depth=0, **sticky)
+        )
+        await self._expect_irq("CHK-MBX-SUBWORD-FILL FAIL", inbound_depth=0, **sticky)
+
+        await self.mb.write_status(_STICKY_STATUS)
+        await self.mb.write_irq_status(_STICKY_IRQ)
+        await self._expect_status("CHK-MBX-SUBWORD-FILL teardown", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-SUBWORD-FILL teardown", inbound_depth=0)

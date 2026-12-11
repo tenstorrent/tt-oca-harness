@@ -684,6 +684,14 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
                 f"CHK-ALIAS-CLASS FAIL: region-bit-29 miss 0x{far:08x} resp={_rname(resp)}"
             )
             self._check_cache(bi, bo, hit=False, write=write, issued=cfg.axcache)
+            self.logger.info(
+                "CHK-ALIAS-CLASS PASS: region=%d valid=1 class=far dir=%s src=0x%08x "
+                "axregion=0x%x resp=OKAY at the source address",
+                cfg.region,
+                "W" if write else "R",
+                far,
+                far >> 28,
+            )
 
         # Step 11: valid-clear run, the six classes, read and write.
         await alias.program(
@@ -718,8 +726,13 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         await self.tap_out.stop()
         await self.tap_pr_out.stop()
 
-        # Step 14: secure DMA copies through two unaligned local alias bases.
-        await self._local_base_leg(alias)
+        # Step 14: secure DMA copies through two unaligned local alias bases. A failure
+        # is raised after the closing controls, so they still report.
+        local_base_fail: AssertionError | None = None
+        try:
+            await self._local_base_leg(alias)
+        except AssertionError as exc:
+            local_base_fail = exc
 
         assert self.n_cache_in >= 1, "CTRL-ALIAS-CACHE-IN FAIL: no AxCACHE probe ran"
         self.logger.info(
@@ -735,6 +748,8 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             f"CTRL-ALIAS-RAND FAIL: {line}"
         )
         self.logger.info("CTRL-ALIAS-RAND LOG: %s", line)
+        if local_base_fail is not None:
+            raise local_base_fail
 
 
 def _hx(v) -> str:

@@ -40,7 +40,12 @@ Checkers:
                   sense done and answer OKAY. Zero-reset rows count on a four-state
                   simulator only; on Verilator they log ``INFO-CSR-RESET LOG``.
   CHK-CSR-RW      ``EFUSE_PROGRAM_CTRL``, ``EFUSE_PROGRAM_ADDR`` and ``EFUSE_READ_ADDR``
-                  read back the drawn pattern; a write of 0x71 to the status register
+                  read back the drawn pattern; the two address registers and
+                  ``EFUSE_READ_REQ_TIMEOUT`` and ``EFUSE_PROGRAM_REQ_TIMEOUT``
+                  (drawn pattern not the reset value) read back the pattern, its
+                  complement under the field mask and the pattern again, and the
+                  timeouts then their step 7 value (``efuse_interface_ctrl.rdl``:
+                  every field ``sw = rw``); a write of 0x71 to the status register
                   leaves 0x1; with ``efuse_read_addr_error`` set, a write of 0x71 plus
                   ``efuse_read_addr_error_clear`` leaves 0x1, so a lost write fails.
   CHK-TOKEN-RW    each token array reads back the eight words written in drawn order.
@@ -216,6 +221,9 @@ _GRADED = (
     (_RA, READ_ADDR_ADDR),
 )
 _DATA_REGS = ("EFUSE_PROGRAM_INTERFACE_READ_DATA", "EFUSE_READ_INTERFACE_READ_DATA")
+# Step 8 draws the two timeout patterns from a stream of its own, so the plan
+# draws keep their values.
+_TMO_SALT = 0x544D_4F57
 
 # Reset values from the reset column of efuse_interface_ctrl.adoc. efuse_sense_done
 # has no reset value: its description and the sense-completion indicator of
@@ -664,11 +672,13 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             match_vals.append(v)
 
         # Step 7: timeout counts with enable 0 (logged control).
+        step7 = {}
         for name, key in (
             (_RD_TMO, "read_req_timeout_cycles"),
             (_PG_TMO, "program_req_timeout_cycles"),
         ):
             wr = int(p.draws[key])
+            step7[name] = wr
             await self._wr(_IC.addr(name), wr)
             got, _ok, _c = await self._rd(_IC.addr(name))
             self._log(
@@ -688,24 +698,40 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             _RA: int(p.draws["read_addr_pattern"]),
         }
         self.reg_model = {_STATUS: _RESET_EXP[_STATUS], _RD: _RESET_EXP[_RD], **pats}
+        # The address and timeout registers take the pattern, its complement
+        # under the field mask and the pattern again, so every field bit is
+        # written both ways; each timeout then gets its step 7 value back.
+        tmo_rng = SepSeededRng(self.random_seed() ^ _TMO_SALT)
+        for name in (_RD_TMO, _PG_TMO):
+            mask = _IC.mask32(name)
+            pats[name] = _RESET_EXP[name]
+            while pats[name] in (_RESET_EXP[name], step7[name]):
+                pats[name] = tmo_rng.getrandbits(32) & mask
         for name, addr in (
             (_PG, PROGRAM_CTRL_ADDR),
             (_PA, PROGRAM_ADDR_ADDR),
             (_RA, READ_ADDR_ADDR),
+            (_RD_TMO, _IC.addr(_RD_TMO)),
+            (_PG_TMO, _IC.addr(_PG_TMO)),
         ):
             pat = pats[name]
-            ok_w, code = await self._wr(addr, pat, ungraded=True)
-            got, _ok, _c = await self._rd(addr)
-            cmp = field_compare(got, pat, _IC.mask32(name))
-            self.chk.ok(
-                "CSR-RW",
-                ok_w and cmp.ok and pat != _RESET_EXP[name],
-                reg=name,
-                wr=f"0x{pat:08x}",
-                got=f"0x{got & _IC.mask32(name):08x}",
-                resp=_RESP.get(code, code),
-                rsvd=f"0x{cmp.rsvd:x}",
-            )
+            mask = _IC.mask32(name)
+            vals = (pat,) if name == _PG else (pat, ~pat & mask, pat)
+            if name in (_RD_TMO, _PG_TMO):
+                vals += (step7[name],)
+            for val in vals:
+                ok_w, code = await self._wr(addr, val, ungraded=True)
+                got, _ok, _c = await self._rd(addr)
+                cmp = field_compare(got, val, mask)
+                self.chk.ok(
+                    "CSR-RW",
+                    ok_w and cmp.ok and pat != _RESET_EXP[name],
+                    reg=name,
+                    wr=f"0x{val:08x}",
+                    got=f"0x{got & mask:08x}",
+                    resp=_RESP.get(code, code),
+                    rsvd=f"0x{cmp.rsvd:x}",
+                )
 
         # Step 9: write of 1 to read-only status bits; response code not graded.
         _ok_w, wr_code = await self._wr(STATUS_ADDR, _STATUS_RO_WRITE, ungraded=True)

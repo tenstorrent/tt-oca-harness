@@ -118,6 +118,20 @@ Checkers:
                   CTRL-SMP-CFG-SUBWORD-SEED, the word write reads back;
                   CTRL-SMP-CFG-SUBWORD-RESTORE, a word write restores CFG and
                   at least one store had to change it.
+  CHK-SMP-STATUS-SUBWORD  after the CFG stores and before the CFG restore, with
+                  no DATA read between: a word write of 1 to TIMEOUT_ERR and
+                  STREAM_ERR (``onwrite = woclr``) and a word write of 1 to
+                  COUNT_GOOD alone ("Writing any non-zero value clears the field
+                  to 0; writing 0 has no effect", km_drbg_sampler.rdl, STATUS;
+                  architecture.adoc:846-848), then a byte store of 0x0C to lane 1
+                  (COUNT_BAD). TIMEOUT_ERR, STREAM_ERR, COUNT_BAD and COUNT_GOOD
+                  end in an outcome AXI allows (IHI 0022 Issue H.c, B1.1, "Write
+                  strobes"): OKAY with the strobed lane written (COUNT_BAD 0) or
+                  the whole bus word written (all four 0); on SLVERR either of
+                  those or STATUS unchanged; never DECERR. DRBG_READY and
+                  PREFETCHED (sw = r) are not graded. Control
+                  CTRL-SMP-STATUS-SUBWORD-SEED: the clears answer OKAY and
+                  COUNT_BAD reads non-zero before the store.
   CHK-SMP-TRNG    the first DATA read after a TRNG reset with the KM held in
                   software reset completes OKAY with STREAM_ERR 0, COUNT_BAD 0
                   and DRBG_ERR 0. The pulse is seen on the reset-sequencer
@@ -402,6 +416,7 @@ _REQUIRED = (
     "CHK-SMP-PRE-ACTIVE",
     "CHK-SMP-WR",
     "CHK-SMP-CFG-SUBWORD",
+    "CHK-SMP-STATUS-SUBWORD",
     "CHK-SMP-TRNG",
     "CHK-SMP-STRM",
     "CHK-SMP-IRQ-GATE",
@@ -434,6 +449,11 @@ class _Ops:
 # whole-word write would clear PREFETCH, then lane 0 with 0, then lane 1 with
 # all ones while PREFETCH reads 0, so a whole-word write would set it.
 _CFG_SUBWORD = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFEFE), (0, 1, 0x00), (1, 1, 0xFF))
+# Byte store (byte offset, size, data) to STATUS lane 1, COUNT_BAD. The bus word
+# carries the data on every lane, so a whole-word write also writes 1 to
+# TIMEOUT_ERR and STREAM_ERR and a non-zero value to COUNT_GOOD.
+_STATUS_SUBWORD = (1, 1, 0x0C)
+_STATUS_GRADED = pl.ST_STICKY | pl.ST_COUNT_BAD | pl.ST_COUNT_GOOD
 
 
 def _h(v: int) -> str:
@@ -967,6 +987,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 whole_word=_h(full),
             )
             cur = r.value
+        await self._status_subword()
         restore = await self._run([kp.wr(pl.A_CFG, before.value, raw=True), kp.rd(pl.A_CFG)])
         self.chk.ctrl(
             "SMP-CFG-SUBWORD-RESTORE",
@@ -974,6 +995,54 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             cfg=_h(restore[1].value),
             before=_h(before.value),
             stores_that_must_change=live,
+        )
+
+    async def _status_subword(self) -> None:
+        """A byte store to STATUS lane 1 ends in an outcome AXI allows.
+
+        The word writes before it clear TIMEOUT_ERR, STREAM_ERR and COUNT_GOOD
+        and leave COUNT_BAD, so an OKAY store must change STATUS: both the
+        merged lane and the whole word clear COUNT_BAD. No DATA read runs
+        between the clears and the store.
+        """
+        off, size, data = _STATUS_SUBWORD
+        a = pl.A_STATUS
+        res = await self._run(
+            [
+                kp.wr(a, pl.ST_STICKY),
+                kp.wr(a, pl.CLR_GOOD_LOW),
+                kp.rd(a),
+                kp.stb(a + off, data, size),
+                kp.rd(a),
+            ]
+        )
+        before, st, r = res[2], res[3], res[4]
+        cur = self._status(before.value)
+        self.chk.ctrl(
+            "SMP-STATUS-SUBWORD-SEED",
+            before.known and res[0].slv == 0 and res[1].slv == 0 and pl.st(cur, "COUNT_BAD") != 0,
+            before=_h(before.value),
+            count_bad=pl.st(cur, "COUNT_BAD"),
+            clear_slv=[res[0].slv, res[1].slv],
+        )
+        lanes = kp.stb_lane_mask(a + off, size)
+        word = kp.stb_bus_word(data, size)
+        merged = pl.status_after_write(cur, word, lanes)
+        full = pl.status_after_write(cur, word, pl.WORD_MASK)
+        known = before.known and r.known and st.flags_known
+        slv, dec = (st.slv, st.dec) if known else (None, None)
+        allowed = {v & _STATUS_GRADED for v in ((cur, merged, full) if slv else (merged, full))}
+        self.chk.ok(
+            "SMP-STATUS-SUBWORD",
+            known and not dec and (self._status(r.value) & _STATUS_GRADED) in allowed,
+            before=_h(before.value),
+            rdata=_h(r.value),
+            offset=off,
+            size=size,
+            data=_h(data),
+            slverr=slv,
+            decerr=dec,
+            allowed=",".join(_h(v) for v in sorted(allowed)),
         )
 
     # Step 5.

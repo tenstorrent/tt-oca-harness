@@ -341,6 +341,9 @@ GAP_WORD = 0x1200_0000
 LOWADDR_HI = 0x0FFF_FFFF
 SMU_BASE_FIELD = SEP_CPU_CTRL.field_mask("SMU_GLOBAL_BASE_ADDR", "addr")
 SMU_SIZE_FIELD = SEP_CPU_CTRL.field_mask("SMU_REGION_SIZE", "size")
+# Base of the SMU window while its size holds all ones: the window then spans
+# 0x1_0000_0000 to 0x1_FFFF_FFFE, clear of every SEP register below 4 GiB.
+SMU_WALK_PARK = 1 << 32
 # The moved SMU pair: base and size are software fields (sw = rw,
 # hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:216-232). The window
 # sits above the SMC aperture of the SMC memory-model bench, 0x4000_0000 +
@@ -544,18 +547,34 @@ class _SmuAperture(SepAxiRegDriver):
 
         ``SMU_GLOBAL_BASE_ADDR.addr`` and ``SMU_REGION_SIZE.size`` are sw=rw
         (``sep_cpu_ctrl.rdl``), so each field reads back the value written under
-        its mask. The caller restores the reset pair.
+        its mask. The route demux sends the SMU window out of SEP before the
+        peripheral crossbar (``hw/sys/sep/doc/fabric.adoc:180-183``), so no step
+        may let the window cover this register page: the size is 0 while the base
+        moves, and the base sits at ``SMU_WALK_PARK`` while the size holds all ones.
+        The walk ends with both registers 0; the caller restores the reset pair.
         """
+        ones = (1 << 64) - 1
+        steps = (
+            (SMU_SIZE_REG, 0, None),
+            (SMU_BASE_REG, ones, "ones"),
+            (SMU_BASE_REG, SMU_WALK_PARK, None),
+            (SMU_SIZE_REG, ones, "ones"),
+            (SMU_SIZE_REG, 0, "zeros"),
+            (SMU_BASE_REG, 0, "zeros"),
+        )
+        masks = {SMU_BASE_REG: SMU_BASE_FIELD, SMU_SIZE_REG: SMU_SIZE_FIELD}
         lines = []
-        for name, pattern in (("ones", (1 << 64) - 1), ("zeros", 0)):
-            for addr, mask in ((SMU_BASE_REG, SMU_BASE_FIELD), (SMU_SIZE_REG, SMU_SIZE_FIELD)):
-                await self._wr(addr, pattern & 0xFFFF_FFFF)
-                await self._wr(addr + 4, pattern >> 32)
-                got = await self._rd(addr) | (await self._rd(addr + 4) << 32)
-                fc = field_compare(got, pattern & mask, mask)
-                line = f"{name} reg=0x{addr:x} {fc.fields()}"
-                assert fc.ok, f"CHK-OUT-SMU-CSR FAIL: {line}"
-                lines.append(line)
+        for addr, pattern, name in steps:
+            await self._wr(addr, pattern & 0xFFFF_FFFF)
+            await self._wr(addr + 4, pattern >> 32)
+            if name is None:
+                continue
+            mask = masks[addr]
+            got = await self._rd(addr) | (await self._rd(addr + 4) << 32)
+            fc = field_compare(got, pattern & mask, mask)
+            line = f"{name} reg=0x{addr:x} {fc.fields()}"
+            assert fc.ok, f"CHK-OUT-SMU-CSR FAIL: {line}"
+            lines.append(line)
         return "; ".join(lines)
 
 
@@ -1351,7 +1370,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         """Walk the SMU pair registers, then restore the reset pair."""
         mark = self.out.mark()
         line = await self.smu_ap.walk()
-        await self.smu_ap.program(SMU_BASE, SMU_SIZE, size_first=True)
+        await self.smu_ap.program(SMU_BASE, SMU_SIZE, size_first=False)
         beats = len(self.out.since(mark))
         assert beats == 0, f"CHK-OUT-SMU-CSR FAIL: {beats} PR-OUT beats during the walk"
         self.logger.info("CHK-OUT-SMU-CSR PASS: %s; reset pair restored, PR-OUT silent", line)

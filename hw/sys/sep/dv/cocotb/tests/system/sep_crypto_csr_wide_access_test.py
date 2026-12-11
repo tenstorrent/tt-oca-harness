@@ -105,6 +105,31 @@ so the two complementary writes carry the same value, flipping
 written back to its entry value from ``s_axi`` afterwards. RANDCFG: the
 sideband sets and the HMAC/KMAC values come from the run seed.
 
+Held-response legs (after the sideband leg). ``s_axi`` sends several 32-bit
+accesses to one aperture at once with W, then BREADY, and on reads RREADY,
+held (``seq_lib/sep_axi_held_pipe_seq.py``), so the responder of that
+aperture and the buffers in front of it fill.
+
+* AES, past the register map. The SEP memory map answers a write past the
+  AES extent, beyond the near span its note gives (offset 0x100 on), SLVERR
+  (``hw/sys/sep/regs/include/sep_memory_map.rdl`` lines 26-27, through
+  ``env/sep_decode_resp.py``): the wrapper of a vendored block answers the
+  part of the page the block does not decode, and SLVERR means the owner
+  refuses the access (``doc/trm/src/memory_map.adoc`` lines 86-87 and
+  100-104). So AES ``CTRL_SHADOWED``, ``CTRL_AUX_SHADOWED`` and ``STATUS`` read
+  the same before and after.
+* TRNG window. SEP forwards the whole window to ``ext_trng_axil``
+  (``hw/sys/sep/doc/memory_map.adoc`` lines 84-91). The DUT is the reference
+  integration with no TRNG fitted, which answers DECERR, 0xBADCAB1E / DECERR
+  (``sep_memory_map.rdl`` lines 35-36, the note read from the generated map);
+  a single-beat access returns that code verbatim through the AXI4-Lite
+  conversion (``doc/integrator/src/smu-sep.adoc`` lines 215-224). An adopter
+  TRNG answers its own codes, so these checks hold for the reference
+  integration only.
+
+RANDCFG: the AES and TRNG word offsets, the write data and the AES data come
+from the run seed.
+
 Checkers:
   CHK-WIDE-SPLIT   the 64-bit read equals the two 32-bit reads, at OTBN, HMAC,
                    AES, KMAC and ESRC
@@ -128,21 +153,37 @@ Checkers:
   CHK-WIDE-SIDEBAND-WR  each sideband write answers OKAY and the register then
                    reads the value written
   CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY
+  CTRL-AES-ERRSLV-PIPE  on s_axi: an AW and no W while W was held, and at
+                   least two writes without B at the end of the B hold, with
+                   B stalled
+  CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
+                   past-extent write code (SLVERR), and AES CTRL_SHADOWED,
+                   CTRL_AUX_SHADOWED and STATUS read the same before and after
+  CTRL-TRNG-PIPE   on s_axi: at least two reads accepted before the first R
+                   with R stalled, and the write counts of CTRL-AES-ERRSLV-PIPE
+  CHK-TRNG-PIPE-RD each held TRNG read answers DECERR with 0xBADCAB1E
+  CHK-TRNG-PIPE-WR each held TRNG write answers DECERR; the bus monitor saw
+                   one DECERR beat per TRNG access
 """
 
 from __future__ import annotations
+
+import re
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge, with_timeout
 from env.sep_axi_agent import SepAxiOp
+from env.sep_decode_resp import RESP_CODE, expected_unbacked, sep_map_row
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import CRYPTO_CONCURRENT_READS
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, KMAC, sym
+from seq_lib.sep_abr_bus_seq import AbrBusWatch, BusRecord, SepAbrBus
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
+from seq_lib.sep_axi_held_pipe_seq import HeldWrites, held_reads, held_writes
 from seq_lib.sep_ext_sideband_seq import open_ext_window, sideband_access, sideband_pair
 from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
 
@@ -228,6 +269,21 @@ SIDEBAND_REGS = (
 )
 AES_AUX_FIELD = "KEY_TOUCH_FORCES_RESEED"
 
+# Held-response legs: how many accesses each phase holds outstanding. DV-owned;
+# the graded claim is the response code of every access, which holds at any
+# depth.
+AES_PIPE_DEPTH = 3
+TRNG_PIPE_DEPTH = 8
+AES_SNAPSHOT = (
+    "AES_CTRL_SHADOWED_REG_ADDR",
+    "AES_CTRL_AUX_SHADOWED_REG_ADDR",
+    "AES_STATUS_REG_ADDR",
+)
+BUS = "s_axi"
+# The reference-integration answer in the TRNG row note of the generated map
+# (sep_memory_map.rdl:36).
+TRNG_REF_NOTE = re.compile(r"the reference integration answers (\w+), (0x[0-9A-Fa-f]+) / (\w+)\.")
+
 
 async def _ar_accepted_before_r() -> int:
     """AR handshakes on ``s_axi`` before its first R handshake.
@@ -254,7 +310,13 @@ async def _ar_accepted_before_r() -> int:
 class sep_crypto_csr_wide_access_test(sep_base_test):
     """64-bit CSR reads across every crypto host path the spec names."""
 
-    required_evidence = ("CHK-WIDE-SIDEBAND-WR", "CHK-WIDE-SIDEBAND-RD")
+    required_evidence = (
+        "CHK-WIDE-SIDEBAND-WR",
+        "CHK-WIDE-SIDEBAND-RD",
+        "CHK-AES-ERRSLV-PIPE-WR",
+        "CHK-TRNG-PIPE-RD",
+        "CHK-TRNG-PIPE-WR",
+    )
 
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu()
@@ -313,7 +375,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             len(self.full_sensitive),
         )
 
-        await self._sideband_leg()
+        rng = SepSeededRng(self.random_seed())
+        await self._sideband_leg(rng)
+        await self._aes_errslv_pipe(rng)
+        await self._trng_pipe(rng)
 
     async def _check_outstanding(self) -> None:
         """Eight concurrent 64-bit reads, distinct ids, distinct addresses.
@@ -604,9 +669,8 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             hi,
         )
 
-    async def _sideband_leg(self) -> None:
+    async def _sideband_leg(self, rng: SepSeededRng) -> None:
         """Seeded AW/W/AR sideband from m_axi into HMAC, KMAC and AES."""
-        rng = SepSeededRng(self.random_seed())
         sets = {
             n: (sideband_pair(rng, write=True), sideband_pair(rng, write=False))
             for n, _b, _r in SIDEBAND_REGS
@@ -703,3 +767,162 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 "a non-zero AxLEN; the filter matches only NS and the source ID)"
             )
         return acc
+
+    async def _held(
+        self, reads: list[tuple[int, int]], writes: list[tuple[int, int, int]]
+    ) -> tuple[BusRecord, list, HeldWrites]:
+        """32-bit ``reads`` with R held, then ``writes`` with W and B held, on ``s_axi``."""
+        drv = SepAbrBus(self).driver(BUS)
+        watch = AbrBusWatch((BUS,))
+        rec = watch.rec[BUS]
+        watch.start()
+        try:
+            rd_evs = await held_reads(drv, rec, reads, length=4, size=SIZE_4B) if reads else []
+            wr = await held_writes(
+                drv,
+                rec,
+                BUS,
+                [(a, i, d.to_bytes(4, "little")) for a, i, d in writes],
+                size=SIZE_4B,
+            )
+        finally:
+            watch.stop()
+        return rec, rd_evs, wr
+
+    @staticmethod
+    def _held_ctrl(tag: str, rec: BusRecord, wr: HeldWrites, *, reads: bool) -> str:
+        """CTRL-<tag>: the holds kept requests outstanding with the responses stalled."""
+        ctrl = (
+            f"ar_before_first_r={rec.ar_before_first_r} r_stall_clocks={rec.r_stall_cycles} "
+            f"max_rd_outstanding={rec.max_rd_outstanding} aw_in_w_hold={wr.aw_in_w_hold} "
+            f"w_in_w_hold={wr.w_in_w_hold} max_wr_outstanding={rec.max_wr_outstanding} "
+            f"wr_in_b_hold={wr.wr_in_b_hold} b_stall_clocks={rec.b_stall_cycles}"
+        )
+        rd_ok = not reads or (rec.ar_before_first_r >= 2 and rec.r_stall_cycles > 0)
+        wr_ok = (
+            wr.aw_in_w_hold >= 1
+            and wr.w_in_w_hold == 0
+            and wr.wr_in_b_hold >= 2
+            and rec.b_stall_cycles > 0
+        )
+        if not (rd_ok and wr_ok):
+            raise AssertionError(
+                f"CTRL-MISSING {tag}: {ctrl}; expected "
+                + ("at least two reads accepted before the first R with R held, " if reads else "")
+                + "at least one AW and no W handshake while W was held, and at least two "
+                "writes outstanding at the end of the B hold with B stalled"
+            )
+        return ctrl
+
+    @staticmethod
+    def _resp(ev) -> int:
+        return worst_resp(getattr(ev.data, "resp", None)) if ev.is_set() else -1
+
+    async def _aes_errslv_pipe(self, rng: SepSeededRng) -> None:
+        """Held 32-bit writes past the AES register map."""
+        row = sep_map_row(sym("AES_REG_MAP_BASE_ADDR"))
+        words = (row.end + 1 - row.past_from) // 4
+        writes = [
+            (row.past_from + 4 * rng.randrange(words), i, rng.getrandbits(32))
+            for i in range(AES_PIPE_DEPTH)
+        ]
+        exp = [expected_unbacked(a, "w") for a, _i, _d in writes]
+        snap = [sym(n) for n in AES_SNAPSHOT]
+        before = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
+        self.logger.info(
+            "AES held writes: %s",
+            " ".join(f"0x{a:08x}/id{i}/0x{d:08x}" for a, i, d in writes),
+        )
+        rec, _rd, wr = await self._held([], writes)
+        ctrl = self._held_ctrl("AES-ERRSLV-PIPE", rec, wr, reads=False)
+        self.logger.info("CTRL-AES-ERRSLV-PIPE seen: %s", ctrl)
+
+        after = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
+        fails = [
+            f"write 0x{a:08x} id={i}: resp={self._resp(ev)}, the map states {e.cell} ({e.column})"
+            for (a, i, _d), e, ev in zip(writes, exp, wr.evs, strict=True)
+            if e.column != "Past Extent" or self._resp(ev) != e.resp
+        ]
+        fails += [
+            f"{n} 0x{b:08x} -> 0x{x:08x}"
+            for n, b, x in zip(AES_SNAPSHOT, before, after, strict=True)
+            if b != x
+        ]
+        if fails:
+            raise AssertionError("CHK-AES-ERRSLV-PIPE-WR FAIL: " + "; ".join(fails))
+        self.logger.info(
+            "CHK-AES-ERRSLV-PIPE-WR PASS: %d writes past the AES map, at least two outstanding "
+            "with W then B held, each answered %s (Past Extent); CTRL_SHADOWED, "
+            "CTRL_AUX_SHADOWED and STATUS unchanged (%s)",
+            len(writes),
+            exp[0].cell,
+            " ".join(f"0x{v:08x}" for v in after),
+        )
+
+    async def _trng_pipe(self, rng: SepSeededRng) -> None:
+        """Held 32-bit reads and writes in the TRNG window."""
+        row = sep_map_row(sym("TRNG_REG_MAP_BASE_ADDR"))
+        note = TRNG_REF_NOTE.search(row.hole.text if row.hole else "")
+        if note is None:
+            raise ValueError(f"TRNG row gives no reference-integration answer: {row.hole}")
+        want_r, want_data, want_b = RESP_CODE[note[1]], int(note[2], 16), RESP_CODE[note[3]]
+        words = (row.end + 1 - row.base) // 4
+        reads = [(row.base + 4 * rng.randrange(words), i) for i in range(TRNG_PIPE_DEPTH)]
+        writes = [
+            (row.base + 4 * rng.randrange(words), i, rng.getrandbits(32))
+            for i in range(TRNG_PIPE_DEPTH)
+        ]
+        self.logger.info(
+            "TRNG held reads: %s | writes: %s",
+            " ".join(f"0x{a:08x}/id{i}" for a, i in reads),
+            " ".join(f"0x{a:08x}/id{i}/0x{d:08x}" for a, i, d in writes),
+        )
+        mon = self.env.axi_monitor
+        n_err = len(reads) + len(writes)
+        seen0 = mon.expected_decerr_seen
+        mon.arm_expected_decerr(n_err)
+        try:
+            rec, rd_evs, wr = await self._held(reads, writes)
+        finally:
+            seen = mon.expected_decerr_seen - seen0
+            mon.release_expected_decerr(n_err - seen)
+        ctrl = self._held_ctrl("TRNG-PIPE", rec, wr, reads=True)
+        self.logger.info("CTRL-TRNG-PIPE seen: %s", ctrl)
+
+        fails = []
+        for (addr, aid), ev in zip(reads, rd_evs, strict=True):
+            data = int.from_bytes(bytes(ev.data.data), "little") if ev.is_set() else None
+            if self._resp(ev) != want_r or data != want_data:
+                fails.append(f"read 0x{addr:08x} id={aid}: resp={self._resp(ev)} data={data}")
+        if fails:
+            raise AssertionError(
+                f"CHK-TRNG-PIPE-RD FAIL: {'; '.join(fails)}; the reference integration "
+                f"answers resp={want_r} 0x{want_data:08x} (sep_memory_map.rdl:36)"
+            )
+        self.logger.info(
+            "CHK-TRNG-PIPE-RD PASS: %d reads in the TRNG window, at least two outstanding with "
+            "R held, each answered %s with 0x%08x",
+            len(reads),
+            note[1],
+            want_data,
+        )
+
+        fails = [
+            f"write 0x{a:08x} id={i}: resp={self._resp(ev)}"
+            for (a, i, _d), ev in zip(writes, wr.evs, strict=True)
+            if self._resp(ev) != want_b
+        ]
+        if seen != n_err:
+            fails.append(f"the bus monitor saw {seen} DECERR beats, expected {n_err}")
+        if fails:
+            raise AssertionError(
+                f"CHK-TRNG-PIPE-WR FAIL: {'; '.join(fails)}; the reference integration "
+                f"answers resp={want_b} (sep_memory_map.rdl:36)"
+            )
+        self.logger.info(
+            "CHK-TRNG-PIPE-WR PASS: %d writes in the TRNG window, at least two outstanding "
+            "with W then B held, each answered %s; the bus monitor saw %d DECERR beats",
+            len(writes),
+            note[3],
+            seen,
+        )

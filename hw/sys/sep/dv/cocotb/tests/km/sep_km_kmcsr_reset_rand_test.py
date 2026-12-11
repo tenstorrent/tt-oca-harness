@@ -90,7 +90,57 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     lane-0 field bits of the data at 0. The exact value is
                     OBS-KMCSR-SUBWORD, since no KM register text states it.
                     Control CTRL-KMCSR-SUBWORD-LIVE: at least one store has an
-                    allowed set that excludes the unchanged value
+                    allowed set that excludes the unchanged value. Three more
+                    RECOVERABLE_ERR stores of all-ones data (lanes 1 to 3) over
+                    the set field read 1 (km_csr.rdl RECOVERABLE_ERR ``sw = rw``;
+                    RSVD ``sw = r``). Control CTRL-KMCSR-SUBWORD-SET: the field
+                    reads 1 before each of them
+  CHK-KMCSR-SUBWORD-STICKY  a sub-word store with data 1 on its unstrobed lanes
+                    to a sticky, write-1-to-clear or write-1-to-set register
+                    gives one value in every outcome AXI allows (lanes merged,
+                    whole word written, SLVERR with no change) and never answers
+                    DECERR, from the stated value before it:
+                    IRQ_STATUS (km_csr.rdl IRQ_STATUS, "Sticky, write 1 to
+                    clear"): two halfword stores to lanes 2 and 3, data 0x0F0F
+                    and 0xF0F0, each preset through IRQ_SET with the bits whose
+                    data is 0, read back the preset (AXI_SLVERR and AXI_DECERR,
+                    the POKE report bits, are not graded); IRQ_SET (km_csr.rdl
+                    IRQ_SET, RSVD [31:12] ``sw = w, hw = na``): a lane-1 byte
+                    store with AXI_SLVERR_SET and AXI_DECERR_SET data on lane 0
+                    leaves every other IRQ_STATUS bit 0 (its response is not
+                    graded; the two error bits are OBS-KMCSR-SUBWORD-STICKY);
+                    OTP_CHANGE_STATUS (km_csr.rdl, "Sticky, write 1 to clear"),
+                    cleared first: a halfword store to lanes 2 and 3 reads 0;
+                    OTP_READ_LOCK and OTP_READ_LOCK_COLD (km_csr.rdl, "Write 1 to
+                    set; writing 0 has no effect"), set in full first: a byte
+                    store of 0xFF to lane 0, then to lane 1, reads every field
+                    set. The OTP stores run after the last reset round
+  CHK-KMCSR-MBOX-REG  KM-side mailbox writes and lane-1 byte stores
+                    (km_mailbox_km.rdl): WRITE_SEPARATOR.SET reads 0 after a
+                    write of 0 and a store of 0x00, 1 after two writes of 1 and
+                    a store of 0x01, and 0 after the next KM_WRITE_DATA write
+                    ("Cleared by hardware when that write completes"); the host
+                    reads that word with OKAY and SEP STATUS.OUTBOUND_SEPARATOR
+                    reads 1 (km_mailbox_sep.rdl); IRQ_STATUS sticky bits read 0
+                    after a store of ones over clear bits, and INBOUND_UNDERFLOW,
+                    set by a KM read of the empty inbound FIFO, stays the only
+                    set bit after a store with data 0 on it; IRQ_ENABLE reads 0
+                    and 0x1F after stores of 0x00 over 0 and 0x1F over 0x1F;
+                    CTRL reads 0 and 0x03 after stores of 0x00 over 0 and 0x03
+                    over 0x03 (FLUSH stays 0 in the data). Full-word writes
+                    answer OKAY, stores never DECERR. Control
+                    CTRL-KMCSR-MBOX-REG-WR: the IRQ_ENABLE and CTRL writes
+                    answer OKAY
+  CHK-KMCSR-TB-TOGGLE  after CHK-KMCSR-TB-WR, a write of the complement of each
+                    drawn word, then of the word, to TB_RESULT, TB_SIGNATURE,
+                    TB_ERRCODE, TB_SUBTEST and TB_CMD_ARG reads back each value
+                    with OKAY (km_csr.rdl ``sw = rw, hw = r``), so every bit
+                    is written both ways; VUART_TX reads back the complement
+                    byte, the byte and the byte with bit 7 set, each written with
+                    DATA_VALID 0, and a byte store of that last byte to lane 0
+                    (bit 7 on the unstrobed DATA_VALID lane 3) reads back the
+                    same byte (TX_BYTE ``sw = rw``, RSVD0 ``sw = r``,
+                    DATA_VALID "cleared by hardware after one cycle")
   CHK-CSR-ENABLE    the CPU IRQ line 3 handler enters once when S AND E is non-zero and
                     never when it is zero; a masked bit still sets
   CHK-CSR-ENTRY     IRQ_ENTRY_ADDR resets to 0x10, takes any value while unlocked, keeps
@@ -366,6 +416,9 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         "CHK-KMCSR-MBOX-STICKY",
         "CHK-KMCSR-MBOX-RESP",
         "CHK-KMCSR-MBOX-FIFO",
+        "CHK-KMCSR-SUBWORD-STICKY",
+        "CHK-KMCSR-MBOX-REG",
+        "CHK-KMCSR-TB-TOGGLE",
     )
 
     # ------------------------------------------------------------------ main
@@ -443,6 +496,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         await self._irq_entry()
         await self._w1s_lane()
         await self._mbox_sticky()
+        await self._mbox_regs()
         await self._park_w(0, "before SRAM size walk")
         await self._entry_after_park()
         await self._sram_size()
@@ -451,6 +505,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             await self._park_w(k + 1, f"after SRAM round {rnd.index}")
             await self._sram_release(rnd)
         await self._reset_rounds()
+        await self._subword_otp()
 
         if not (self.swrst.value >> SW_RESET_N_BIT["km"]) & 1:
             await self.swrst.release("km")
@@ -863,6 +918,189 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             )
             live += self._grade_store("IRQ_SET", off, size, val, set_fields, None, st, after)
         self.chk.ctrl("KMCSR-SUBWORD-LIVE", live > 0, stores_that_must_change=live)
+        await self._run([kp.wr(pl.A_RECOV, pl.RECOV_FIELDS, raw=True)])
+        for off, size, val in pl.SUBWORD_RECOV_SET:
+            before, st, after = await self._run(
+                [
+                    kp.rd(pl.A_RECOV, raw=True),
+                    kp.stb(pl.A_RECOV + off, val, size),
+                    kp.rd(pl.A_RECOV, raw=True),
+                ]
+            )
+            self.chk.ctrl(
+                "KMCSR-SUBWORD-SET",
+                before.known and before.value & pl.RECOV_FIELDS == pl.RECOV_FIELDS,
+                reg="RECOVERABLE_ERR",
+                offset=off,
+                before=_h(before.value),
+            )
+            self._grade_store("RECOVERABLE_ERR", off, size, val, pl.RECOV_FIELDS, before, st, after)
+        await self._run([kp.wr(pl.A_RECOV, 0, raw=True)])
+        await self._subword_irq()
+
+    async def _subword_irq(self) -> None:
+        """IRQ_STATUS and IRQ_SET stores with data 1 on the unstrobed lanes.
+
+        IRQ_STATUS (``km_csr.rdl`` IRQ_STATUS, every field "Sticky, write 1 to
+        clear"): each store is preset through IRQ_SET with the bits whose data is
+        0 and has the data-1 bits clear, so every outcome AXI allows leaves the
+        preset. IRQ_SET (``km_csr.rdl`` IRQ_SET, RSVD [31:12] ``sw = w, hw = na``):
+        a lane-1 store carries only RSVD bits on its strobed lane, so no graded
+        IRQ_STATUS bit sets. AXI_SLVERR and AXI_DECERR are the POKE report bits
+        and are not graded.
+        """
+        f = pl.IRQ_GRADED
+        for off, size, val, preset in pl.SUBWORD_IRQ_STATUS:
+            _clr, _set, before, st, after = await self._run(
+                [
+                    self._raw_clear_irq(),
+                    kp.wr(pl.A_IRQ_SET, preset, raw=True),
+                    kp.rd(pl.A_IRQ_STATUS, raw=True),
+                    kp.stb(pl.A_IRQ_STATUS + off, val, size),
+                    kp.rd(pl.A_IRQ_STATUS, raw=True),
+                ]
+            )
+            self._grade_fixed(
+                "KMCSR-SUBWORD-STICKY",
+                "IRQ_STATUS",
+                f"stb{off}/{size}/{_h(val)}",
+                st,
+                after,
+                preset,
+                f,
+                store=True,
+                before=before,
+                expect_before=preset,
+            )
+        off, size, val = pl.SUBWORD_IRQ_SET_ERR
+        _clr, before, st, after = await self._run(
+            [
+                self._raw_clear_irq(),
+                kp.rd(pl.A_IRQ_STATUS, raw=True),
+                kp.stb(pl.A_IRQ_SET + off, val, size),
+                kp.rd(pl.A_IRQ_STATUS, raw=True),
+            ]
+        )
+        self._grade_fixed(
+            "KMCSR-SUBWORD-STICKY",
+            "IRQ_SET",
+            f"stb{off}/{size}/{_h(val)}",
+            st,
+            after,
+            0,
+            f,
+            store=True,
+            resp=False,
+            before=before,
+            expect_before=0,
+        )
+        self.chk.obs(
+            "KMCSR-SUBWORD-STICKY",
+            reg="IRQ_SET",
+            offset=off,
+            size=size,
+            err_bits=_h(after.value & (pl.IRQ_SLVERR | pl.IRQ_DECERR)),
+            st_slv=st.slv if st.flags_known else "X",
+            st_dec=st.dec if st.flags_known else "X",
+        )
+        await self._run([self._raw_clear_irq()])
+
+    async def _subword_otp(self) -> None:
+        """OTP_CHANGE_STATUS, OTP_READ_LOCK and OTP_READ_LOCK_COLD stores.
+
+        OTP_CHANGE_STATUS (``km_csr.rdl``: "Sticky, write 1 to clear"; RSVD
+        [31:9] ``sw = r``) is cleared first, so a halfword store to lanes 2 and
+        3 with ones on lanes 0 and 1 leaves 0 in every outcome AXI allows.
+        The read locks (``km_csr.rdl`` OTP_READ_LOCK, OTP_READ_LOCK_COLD:
+        "Write 1 to set; writing 0 has no effect"; ``onwrite = woset``; RSVD
+        [31:9] ``sw = r``) are set in full first. A byte store of 0xFF to lane 0
+        and then to lane 1 puts ones on the other, unstrobed lane, a write of 1
+        over a set bit, so every outcome reads every field set. The locks hold
+        until a warm or a cold reset, so this step runs after the last reset
+        round.
+        """
+        f = pl.OTP_CHANGE_FIELDS
+        _clr, before, st, after = await self._run(
+            [
+                kp.wr(pl.A_OTP_CHANGE, f, raw=True),
+                kp.rd(pl.A_OTP_CHANGE, raw=True),
+                kp.stb(pl.A_OTP_CHANGE + 2, 0xFFFF, 2),
+                kp.rd(pl.A_OTP_CHANGE, raw=True),
+            ]
+        )
+        self._grade_fixed(
+            "KMCSR-SUBWORD-STICKY",
+            "OTP_CHANGE_STATUS",
+            "stb2/2/0x0000ffff",
+            st,
+            after,
+            0,
+            f,
+            store=True,
+            before=before,
+            expect_before=0,
+        )
+        for reg, a, fields in (
+            ("OTP_READ_LOCK", pl.A_OTP_LOCK, pl.OTP_LOCK_FIELDS),
+            ("OTP_READ_LOCK_COLD", pl.A_OTP_LOCK_COLD, pl.OTP_COLD_FIELDS),
+        ):
+            ops = [kp.wr(a, fields, raw=True), kp.rd(a, raw=True)]
+            for lane in (0, 1):
+                ops += [kp.stb(a + lane, 0xFF, 1), kp.rd(a, raw=True)]
+            r = await self._run(ops)
+            for k, lane in enumerate((0, 1)):
+                self._grade_fixed(
+                    "KMCSR-SUBWORD-STICKY",
+                    reg,
+                    f"stb{lane}/1/0x000000ff",
+                    r[2 + 2 * k],
+                    r[3 + 2 * k],
+                    fields,
+                    fields,
+                    store=True,
+                    before=r[1 + 2 * k],
+                    expect_before=fields,
+                )
+
+    def _grade_fixed(
+        self,
+        chk: str,
+        reg: str,
+        step: str,
+        acc,
+        after,
+        expect: int,
+        fields: int,
+        *,
+        store: bool,
+        resp: bool = True,
+        before=None,
+        expect_before: int | None = None,
+    ) -> None:
+        """One access whose every AXI-allowed outcome gives ``expect``.
+
+        A full-word write answers OKAY. A sub-word store never answers DECERR;
+        SLVERR with no change gives ``expect`` too. ``resp`` False leaves the
+        response ungraded. ``before`` is the read before the access and must
+        give ``expect_before``.
+        """
+        known = after.known and acc.flags_known and (before is None or before.known)
+        slv, dec = (acc.slv, acc.dec) if acc.flags_known else (None, None)
+        resp_ok = not resp or (dec == 0 and (store or slv == 0))
+        pre_ok = before is None or before.value & fields == expect_before
+        got = after.value & fields
+        extra = {} if before is None else {"before": _h(before.value & fields)}
+        self.chk.ok(
+            chk,
+            known and resp_ok and pre_ok and got == expect,
+            reg=reg,
+            step=step,
+            **extra,
+            slverr=slv,
+            decerr=dec,
+            rdata=_h(got),
+            golden=_h(expect),
+        )
 
     def _grade_store(self, reg, off, size, val, fields, before, st, after) -> int:
         """CHK-KMCSR-SUBWORD on one store: an AXI-allowed outcome; OBS the exact value.
@@ -935,6 +1173,55 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 wr_val=_h(v),
                 rdata=_h(r.value) if r.known else "X",
             )
+        await self._tb_toggle()
+
+    async def _tb_toggle(self) -> None:
+        """Write the complement of each drawn software testbench word, then the value.
+
+        TB_RESULT, TB_SIGNATURE, TB_ERRCODE, TB_SUBTEST and TB_CMD_ARG
+        (``km_csr.rdl``, one field each, ``sw = rw, hw = r``) read back each
+        value written. VUART_TX (``km_csr.rdl`` VUART_TX: TX_BYTE ``sw = rw``;
+        RSVD0 [30:8] ``sw = r``; DATA_VALID "cleared by hardware after one
+        cycle") reads back the byte alone after writes of the complement byte,
+        the byte and the byte with bit 7 set, all with DATA_VALID 0. A byte
+        store of that last byte to lane 0 then puts bit 7 on the unstrobed lane
+        3 (DATA_VALID): lanes merged, whole word written (one DATA_VALID pulse)
+        and SLVERR with no change all read back the same byte.
+        """
+        p = self.plan
+        cells = [(reg, a, ~p.tb_values[reg] & pl.WORD_MASK) for reg, a in pl.TB_RW]
+        cells += [(reg, a, p.tb_values[reg]) for reg, a in pl.TB_RW]
+        b = p.vuart_byte
+        top = b | (1 << (pl.VUART_TX_BYTE.bit_length() - 1))
+        cells += [("VUART_TX", pl.A_VUART_TX, v) for v in (~b & pl.VUART_TX_BYTE, b, top)]
+        ops = []
+        for _, a, v in cells:
+            ops += [kp.wr(a, v), kp.rd(a, raw=True)]
+        ops += [kp.stb(pl.A_VUART_TX, top, 1), kp.rd(pl.A_VUART_TX, raw=True)]
+        r = await self._run(ops)
+        for k, (reg, _, v) in enumerate(cells):
+            self._grade_fixed(
+                "KMCSR-TB-TOGGLE",
+                reg,
+                f"wr{_h(v)}",
+                r[2 * k],
+                r[2 * k + 1],
+                v,
+                pl.WORD_MASK,
+                store=False,
+            )
+        self._grade_fixed(
+            "KMCSR-TB-TOGGLE",
+            "VUART_TX",
+            f"stb0/1/{_h(top)}",
+            r[-2],
+            r[-1],
+            top,
+            pl.WORD_MASK,
+            store=True,
+            before=r[-3],
+            expect_before=top,
+        )
 
     def _grade_vuart_status(self, slot: int) -> None:
         """Grade each VUART_STATUS field of result slot ``slot``.
@@ -1369,6 +1656,138 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             [kp.wr(pl.A_MBOX_KM_IRQ_STATUS, pl.MBOX_KM_IRQ_STICKY), self._raw_clear_irq()]
         )
         await self.poke.mbox.write_status(pl.MBOX_SEP_STICKY)
+
+    async def _mbox_regs(self) -> None:
+        """KM-side WRITE_SEPARATOR, IRQ_STATUS, IRQ_ENABLE and CTRL writes and stores.
+
+        Both FIFOs are empty and CTRL reads 0 (``_mbox_sticky`` drains them).
+        Every byte store goes to lane 1, where each register holds RSVD
+        (``sw = r``) only, with the data byte on the unstrobed lane 0 too, and
+        each is built so every outcome AXI allows gives one value
+        (``km_mailbox_km.rdl``):
+
+        * WRITE_SEPARATOR.SET (``sw = rw``, "Write 1 to set ... Cleared by
+          hardware when that write completes"): 0 after a write of 0 and after
+          a store of 0x00 over 0; 1 after two writes of 1 and after a store of
+          0x01 over 1; 0 after the next KM_WRITE_DATA write. The host reads that
+          word with OKAY and SEP STATUS.OUTBOUND_SEPARATOR reads 1
+          (``km_mailbox_sep.rdl``: "1 if the last word read from outbound FIFO
+          had the separator bit set").
+        * IRQ_STATUS sticky bits (OUTBOUND_OVERFLOW, INBOUND_UNDERFLOW,
+          FLUSHED_BY_SEP: "Sticky, write 1 to clear"): a store of ones over
+          clear bits leaves 0; after a KM read of the empty inbound FIFO
+          ("read attempted when empty") INBOUND_UNDERFLOW reads 1 and a store
+          with data 0 on it and 1 on the other two keeps exactly it.
+        * IRQ_ENABLE (``sw = rw``): a store of 0x00 over 0 reads 0; a store of
+          0x1F over 0x1F reads 0x1F.
+        * CTRL response fields (``sw = rw``): a store of 0x00 over 0 reads 0; a
+          store of 0x03 over 0x03 reads 0x03. FLUSH stays 0 in the data, so no
+          outcome flushes the FIFOs.
+        """
+        ws, ist = pl.A_MBOX_KM_WSEP, pl.A_MBOX_KM_IRQ_STATUS
+        ie, ct = pl.A_MBOX_KM_IRQ_ENABLE, pl.A_MBOX_KM_CTRL
+        s = pl.MBOX_KM_WSEP_SET
+        sticky, ufl = pl.MBOX_KM_IRQ_STICKY, pl.MBOX_KM_IRQ_IN_UFL
+        en, resp = pl.MBOX_KM_IRQ_EN_FIELDS, pl.MBOX_KM_CTRL_RESP
+        ops = [
+            kp.wr(ws, 0),
+            kp.rd(ws, raw=True),
+            kp.stb(ws + 1, 0x00, 1),
+            kp.rd(ws, raw=True),
+            kp.wr(ws, s),
+            kp.wr(ws, s),
+            kp.rd(ws, raw=True),
+            kp.stb(ws + 1, s, 1),
+            kp.rd(ws, raw=True),
+            kp.wr(pl.A_MBOX_KM_WDATA, pl.MBOX_SEP_WORD),
+            kp.rd(ws, raw=True),
+            kp.wr(ist, sticky, raw=True),
+            kp.rd(ist, raw=True),
+            kp.stb(ist + 1, sticky, 1),
+            kp.rd(ist, raw=True),
+            kp.rd(pl.A_MBOX_KM_RDATA, raw=True),
+            kp.rd(ist, raw=True),
+            kp.stb(ist + 1, sticky & ~ufl, 1),
+            kp.rd(ist, raw=True),
+            kp.wr(ist, sticky, raw=True),
+            kp.wr(pl.A_MBOX_KM_STATUS, pl.MBOX_KM_IN_UFL, raw=True),
+            kp.wr(ie, 0),
+            kp.stb(ie + 1, 0x00, 1),
+            kp.rd(ie, raw=True),
+            kp.wr(ie, en),
+            kp.stb(ie + 1, en, 1),
+            kp.rd(ie, raw=True),
+            kp.wr(ie, 0, raw=True),
+            kp.wr(ct, 0),
+            kp.stb(ct + 1, 0x00, 1),
+            kp.rd(ct, raw=True),
+            kp.wr(ct, resp),
+            kp.stb(ct + 1, resp, 1),
+            kp.rd(ct, raw=True),
+            kp.wr(ct, 0, raw=True),
+            self._raw_clear_irq(),
+        ]
+        r = await self._run(ops)
+        resp_rd, word = await self.poke.mbox.read_data_raw()
+        sep_status = await self.poke.mbox.read_status()
+        g = self._grade_fixed
+        wf = pl.MBOX_KM_WSEP_FIELDS
+        chk = "KMCSR-MBOX-REG"
+        reg = "WRITE_SEPARATOR"
+        g(chk, reg, "wr0", r[0], r[1], 0, wf, store=False)
+        g(chk, reg, "stb1/1/0x00", r[2], r[3], 0, wf, store=True, before=r[1], expect_before=0)
+        g(chk, reg, "wr1", r[4], r[6], s, wf, store=False)
+        g(chk, reg, "wr1-again", r[5], r[6], s, wf, store=False)
+        g(chk, reg, f"stb1/1/{_h(s)}", r[7], r[8], s, wf, store=True, before=r[6], expect_before=s)
+        g(chk, reg, "write-data", r[9], r[10], 0, wf, store=False, before=r[8], expect_before=s)
+        sep = sep_status & pl.MBOX_SEP_OUT_SEPARATOR
+        self.chk.ok(
+            chk,
+            resp_rd == RESP_OKAY and word == pl.MBOX_SEP_WORD and sep == pl.MBOX_SEP_OUT_SEPARATOR,
+            reg=reg,
+            step="host-read",
+            resp=resp_rd,
+            word=_h(word),
+            golden_word=_h(pl.MBOX_SEP_WORD),
+            sep_outbound_separator=int(bool(sep)),
+        )
+        reg = "IRQ_STATUS"
+        g(
+            chk,
+            reg,
+            f"stb1/1/{_h(sticky)}",
+            r[13],
+            r[14],
+            0,
+            sticky,
+            store=True,
+            before=r[12],
+            expect_before=0,
+        )
+        g(
+            chk,
+            reg,
+            f"stb1/1/{_h(sticky & ~ufl)}",
+            r[17],
+            r[18],
+            ufl,
+            sticky,
+            store=True,
+            before=r[16],
+            expect_before=ufl,
+        )
+        reg = "IRQ_ENABLE"
+        g(chk, reg, "stb1/1/0x00", r[22], r[23], 0, en, store=True)
+        g(chk, reg, f"stb1/1/{_h(en)}", r[25], r[26], en, en, store=True)
+        reg = "CTRL"
+        cf = pl.MBOX_KM_CTRL_FIELDS
+        g(chk, reg, "stb1/1/0x00", r[29], r[30], 0, cf, store=True)
+        g(chk, reg, f"stb1/1/{_h(resp)}", r[32], r[33], resp, cf, store=True)
+        self.chk.ctrl(
+            "KMCSR-MBOX-REG-WR",
+            all(r[k].flags_known and (r[k].slv, r[k].dec) == (0, 0) for k in (21, 24, 28, 31)),
+            regs="IRQ_ENABLE,CTRL",
+        )
 
     async def _entry_after_park(self) -> None:
         r = await self._run([kp.rd(pl.A_ENTRY), kp.rd(pl.A_ENTRY_LOCK)])

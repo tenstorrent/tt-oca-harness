@@ -278,6 +278,7 @@ from env.sep_efuse_test_lib import (
     rst_pulse,
     set_shadow_golden,
 )
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -321,6 +322,8 @@ _SHIM_MASK = _SHIM.mask_all("EFUSE_BANK_INIT_TIME")
 _PROT_PRIV_INSTR = 0b101
 _PROT_DATA = 0b000
 _AXPROT_BITS = 0b111
+# ARLOCK and AWLOCK 1: an exclusive access (AMBA AXI IHI 0022, A7.2).
+_EXCL = {"lock": 1}
 # Bound of the launch-offset sweep of the concurrent SHIM read and write, in clocks. It
 # bounds the sweep to 2 x 257 trials, which fits the testlist timeout.
 _CONC_D_MAX = 128
@@ -455,6 +458,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-SHIM-CONC",
         "CHK-TMO-OFF-HOLD",
         "CHK-SHIM-INIT-TIME",
+        "CHK-SHIM-EXCL",
         "CHK-SENSE-STATUS-CTRLWORD",
     )
 
@@ -855,7 +859,14 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
 
     async def _acc(
-        self, op: SepAxiOp, addr: int, data: int = 0, *, ext: bool, prot: int | None = None
+        self,
+        op: SepAxiOp,
+        addr: int,
+        data: int = 0,
+        *,
+        ext: bool,
+        prot: int | None = None,
+        attrs: dict[str, int] | None = None,
     ) -> tuple[SepAxiAccessSeq, int, int]:
         """One 32-bit access on the SMN-inbound master (``ext``) or the CPU-LSU master.
 
@@ -874,6 +885,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             length=4,
             size=2,
             prot=prot,
+            attrs=attrs,
         )
         t0 = self.clk
         if ext:
@@ -894,6 +906,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             await ReadOnly()
             if self.rd_known(dut.m_axi_awvalid) & 1 and self.rd_known(dut.m_axi_awready) & 1:
                 out.append(self.rd_known(dut.m_axi_awprot) & _AXPROT_BITS)
+
+    async def _axlock_mon(self, out: list[tuple[str, int]]) -> None:
+        """(channel, AxLOCK) of every AR and AW handshake on ``m_axi``, into ``out``."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            for ch in ("ar", "aw"):
+                valid = self.rd_known(getattr(dut, f"m_axi_{ch}valid")) & 1
+                if valid and self.rd_known(getattr(dut, f"m_axi_{ch}ready")) & 1:
+                    out.append((ch, self.rd_known(getattr(dut, f"m_axi_{ch}lock")) & 1))
 
     async def _port_hs_mon(self, out: list[tuple[int, str, str]]) -> None:
         """Handshakes on the CPU-LSU (``s_axi``) and SMN-inbound (``m_axi``) ports.
@@ -1095,6 +1118,56 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             got=f"0x{rb:08x}",
             exp=f"0x{_SHIM_RESET:08x}",
             before=f"0x{cur:08x}",
+        )
+
+    async def _shim_excl_leg(self, rng: SepSeededRng) -> None:
+        """Step 13c: two exclusive read and write pairs of the SHIM register.
+
+        Each pair is an SMN-inbound read, then write, of ``EFUSE_BANK_INIT_TIME`` with
+        ARLOCK and AWLOCK 1, followed by a CPU-LSU read. The first pair writes a drawn
+        value, the second the reset value 0x20. Grades ``CHK-SHIM-EXCL``,
+        ``CTRL-SHIM-EXCL-LOCK`` and ``CTRL-SHIM-EXCL-RESTORE``.
+        """
+        val = rng.getrandbits(32) & _SHIM_MASK
+        if val == _SHIM_RESET:
+            val ^= _SHIM_MASK & -_SHIM_MASK
+        locks: list[tuple[str, int]] = []
+        mon = cocotb.start_soon(self._axlock_mon(locks))
+        prev, rb = _SHIM_RESET, _SHIM_RESET
+        for pair, data in enumerate((val, _SHIM_RESET)):
+            r, _t0, _t1 = await self._acc(SepAxiOp.READ, _SHIM_ADDR, ext=True, attrs=_EXCL)
+            w, _t0, _t1 = await self._acc(SepAxiOp.WRITE, _SHIM_ADDR, data, ext=True, attrs=_EXCL)
+            rb = await self._rd(_SHIM_ADDR)
+            self._grade(
+                "SHIM-EXCL",
+                not r.timed_out
+                and not w.timed_out
+                and r.resp_code == RESP_OKAY
+                and w.resp_code == RESP_OKAY
+                and r.rdata & _SHIM_MASK == prev
+                and rb & _SHIM_MASK == data,
+                pair=pair,
+                resp=f"{r.resp_code},{w.resp_code}",
+                exp_resp=f"{RESP_OKAY},{RESP_OKAY}",
+                rd=f"0x{r.rdata:08x}",
+                exp_rd=f"0x{prev:08x}",
+                rb=f"0x{rb:08x}",
+                exp_rb=f"0x{data:08x}",
+            )
+            prev = data
+        mon.cancel()
+        exp_locks = [("ar", 1), ("aw", 1)] * 2
+        self._ctrl(
+            "SHIM-EXCL-LOCK",
+            locks == exp_locks,
+            lock=",".join(f"{c}{v}" for c, v in locks) or "none",
+            exp=",".join(f"{c}{v}" for c, v in exp_locks),
+        )
+        self._ctrl(
+            "SHIM-EXCL-RESTORE",
+            rb & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
         )
 
     async def _tmo_off_hold_leg(self, g: dict, poll_bound: int, hold_win: int) -> None:
@@ -1878,11 +1951,13 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         self.chk.info("DRAW", draw="conc_ext_reads", value=int(ext_reads))
         reg_rng = SepSeededRng(seed ^ _REG_SALT)
 
-        # Step 13: SMN-inbound writes with AWPROT 0b101 and 0b000, then a concurrent
-        # read and write of the SHIM register from the two masters.
+        # Step 13: SMN-inbound writes with AWPROT 0b101 and 0b000, a concurrent read
+        # and write of the SHIM register from the two masters, then exclusive read and
+        # write pairs of it from the SMN-inbound master.
         await self._reset_to_frontdoor(sense_bound)
         await self._axprot_leg(reg_rng)
         await self._shim_conc_leg(reg_rng, ext_reads)
+        await self._shim_excl_leg(reg_rng)
 
         # Step 14: a held program with the program timeout disabled and its cycle
         # count 0.

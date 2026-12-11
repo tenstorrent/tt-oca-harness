@@ -164,6 +164,29 @@ the unstrobed lanes set (``hw/sys/sep/doc/fabric.adoc:24-26``: write strobes
 reach the register). OBS-CI-WSTRB logs the strobed lanes and the write code.
 The register then gets its snapshot value back.
 
+CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on AxID 1, 2 and 3
+in a seeded order, then 0 (the VeeR EL2 LSU drives its four-entry bus-buffer
+index as AxID), each a write and a read of a Reserved-row word after OTBN
+(the crypto decode-error slave), of a lifecycle dead-span word and of the KM
+mailbox ``SEP_IRQ_ENABLE`` (sw=rw, a drawn value). Every response carries the
+issued ID (IHI 0022 A5.2), the Reserved-row and lifecycle accesses answer the
+code and read word of their memory-map cell, the KM write answers OKAY and the
+read returns the written value under the field mask, and no lifecycle register
+moves. ``SEP_IRQ_ENABLE`` then gets its snapshot value back.
+
+CHK-CI-ATTR: m_axi accesses in three steps of AxLOCK, AxCACHE, AxQOS, AxREGION
+and AxPROT[2,0]: a drawn value, its inverse, then 0 (AxPROT[1] stays 1, which
+inbound-filter entry 0 matches; AxCACHE is 0b111x and then 0b000x, legal per
+IHI 0022 A4.4). Each step writes a drawn value to the read-write
+``INTR_ENABLE`` of OTBN, HMAC, KMAC and ESRC and to the KM mailbox
+``SEP_IRQ_ENABLE``, 0 to AES ``ALERT_TEST`` and to the TRNG window base, and
+reads OTBN, HMAC and KM back and the TRNG base. Every host target is an
+AXI4-Lite endpoint (``hw/sys/sep/doc/crypto.adoc:86-90``,
+``hw/ip/key_manager/doc/architecture.adoc:254``) and AXI4-Lite has no exclusive
+access, so a register access answers OKAY, never EXOKAY, and each write lands
+(read back, OKAY, under the field mask); a TRNG access answers DECERR and the
+read word ``0xBADCAB1E``. The registers then get their snapshot values back.
+
 TRNG window passthrough. Every check above runs with the reference DECERR slave
 on the TRNG AXI-Lite port. After them the bench TRNG responder answers that port
 (the SEP input ``ext_trng_axil_resp_i``, docs/SEP_TB_ARCH.adoc): the leaf sets
@@ -245,7 +268,7 @@ from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_row_pass
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import ot_reg_offsets, register_fields, sym
+from sep_reg_meta import RegBlock, ot_reg_offsets, register_fields, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_deadspace_seq import (
     CI_AW_LAG_RANGE,
@@ -389,10 +412,41 @@ _CI_LIVE_EXTRA = ("HMAC_REG_MAP_BASE_ADDR", "KMAC_REG_MAP_BASE_ADDR")
 _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
 # (AxSIZE, byte offset) of each strobed write; byte lane 0 stays unstrobed.
 _CI_WSTRB_SHAPES = ((0, 1), (0, 2), (0, 3), (1, 2))
+_CI_ATTR_SALT = 0x4349_4154
+# Read-write crypto-port registers of the ID and attribute accesses. Every
+# field is sw=rw with no hardware write in the RDL, so a read returns the last
+# written value under the mask.
+_CI_RW = {
+    name: (RegBlock(blk).addr(reg), RegBlock(blk).mask32(reg))
+    for name, blk, reg in (
+        ("otbn", "OTBN", "INTR_ENABLE"),
+        ("hmac", "HMAC", "INTR_ENABLE"),
+        ("kmac", "KMAC", "INTR_ENABLE"),
+        ("esrc", "ENTROPY_SOURCE", "INTR_ENABLE"),
+        ("km", "KM_MAILBOX_SEP", "SEP_IRQ_ENABLE"),
+    )
+}
+# A write of 0 to ALERT_TEST raises no alert (every field is a write-1 test bit).
+_CI_AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
+# The Reserved row between the OTBN window and AES: a word there reaches the
+# crypto interconnect's decode-error slave.
+_CI_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
+_CI_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - _CI_HOLE) // 4
+# LSU AXI IDs: the VeeR EL2 LSU drives its bus-buffer index (LSU_NUM_NBLOAD 4)
+# as AxID (el2_lsu_bus_buffer.sv lsu_axi_awid/arid; the sep snapshot
+# common_defines.vh), so 0 to 3.
+_CI_LSU_IDS = (1, 2, 3)
+# Writes and reads of the attribute accesses: each register target takes a
+# write, and the starred ones a read of the value written.
+_CI_ATTR_READS = ("otbn", "hmac", "km")
 # Separates the read-data bit-7 stream from the other streams of this test.
 _TRNG_B7_SALT = 0x5244_4237
 # Port read-data bit that the two read-data reads set and then clear.
 _TRNG_B7 = 1 << 7
+
+
+def _h32(v) -> str:
+    return "none" if v is None else f"0x{v:08x}"
 
 
 def _rname(code) -> str:
@@ -891,6 +945,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             await self._ci_w_first(bus, cfg, dead, snaps, rng)
             await self._ci_narrow(bus, cfg, dead, snaps, rng)
             await self._ci_wstrb(bus, cfg, dead, snaps)
+            await self._ci_lsu_id(cfg, dead, snaps)
+            await self._ci_attr(bus, cfg)
         finally:
             try:
                 await bus.stop()
@@ -1182,6 +1238,176 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     # ------------------------------------------------------------------
     # TRNG window passthrough (bench TRNG responder on the AXI-Lite port).
     # ------------------------------------------------------------------
+    async def _ci_lsu(self, op: str, addr: int, wdata: int, axi_id: int, want: int) -> tuple:
+        """One CPU-LSU-shaped access with AxID ``axi_id``; returns code, data, RID/BID."""
+        is_rd = op == "r"
+        mon = self.env.axi_monitor
+        if want == RESP_DECERR:
+            mon.arm_expected_decerr(1)
+        seq = SepAxiAccessSeq(
+            f"ci_id{axi_id}_{op}_0x{addr:08x}",
+            op=SepAxiOp.READ if is_rd else SepAxiOp.WRITE,
+            addr=addr,
+            wdata=wdata,
+            length=4,
+            size=2,
+            axi_id=axi_id,
+            expect_error=want != RESP_OKAY,
+            prot=0b001,
+            user=SEP_SOURCE_ID,
+            attrs=lsu_attrs(addr, 2, write=not is_rd),
+        )
+        await self.start_seq(seq)
+        if want == RESP_DECERR and (seq.timed_out or seq.resp_code != RESP_DECERR):
+            mon.release_expected_decerr(1)
+        code = -1 if seq.timed_out else seq.resp_code
+        return code, (seq.rdata & 0xFFFF_FFFF) if is_rd else None, seq.resp_id
+
+    async def _ci_lsu_id(self, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict) -> None:
+        """CHK-CI-ID: LSU accesses on AxID 1 to 3, then 0, to three crypto ports.
+
+        The decode-error slave (a Reserved-row word after OTBN), the lifecycle
+        controller (a word of its dead span) and the KM mailbox
+        (``SEP_IRQ_ENABLE``) each take a write and a read per ID. Each answer
+        carries the issued ID (IHI 0022 A5.2: RID and BID match the ARID and
+        AWID of the transaction), the memory-map code and word of the cell, and
+        for the KM mailbox OKAY with the value just written.
+        """
+        rng = SepSeededRng(cfg.seed ^ _CI_ATTR_SALT ^ 0x4944)
+        ids = list(_CI_LSU_IDS)
+        for k in range(len(ids) - 1, 0, -1):
+            j = rng.randrange(k + 1)
+            ids[k], ids[j] = ids[j], ids[k]
+        ids.append(0)
+        life = cfg.windows["lifecycle"]
+        hole = _CI_HOLE + 4 * rng.randrange(_CI_HOLE_WORDS)
+        dword = 4 * rng.randrange(miss_lo(life) // 4, life.dead_hi // 4)
+        km, km_mask = _CI_RW["km"]
+        code, km_snap, _rid = await self._ci_lsu("r", km, 0, 0, RESP_OKAY)
+        if code != RESP_OKAY:
+            self._ci_raise(
+                "CHK-CI-ID", [f"km snapshot read resp={_rname(code)}"], "snapshot finding"
+            )
+        fails, lines = [], []
+        prev = km_snap & km_mask
+        for axi_id in ids:
+            v = prev
+            while v == prev:
+                v = rng.getrandbits(32) & km_mask
+            prev = v
+            plan = []
+            for name, addr in (("hole", hole), ("lifecycle", dword)):
+                for op in ("w", "r"):
+                    cell = expected_unbacked(addr, op)
+                    plan.append((name, op, addr, cell.resp, cell.rdata, 0))
+            plan += [("km", "w", km, RESP_OKAY, None, v), ("km", "r", km, RESP_OKAY, v, 0)]
+            for name, op, addr, want, want_rd, wdata in plan:
+                code, rd, rid = await self._ci_lsu(op, addr, wdata, axi_id, want)
+                got = rd & km_mask if name == "km" and rd is not None else rd
+                line = (
+                    f"{name} {op} 0x{addr:08x} id={axi_id} resp_id={rid} resp={_rname(code)} "
+                    f"expected {_rname(want)}"
+                    + ("" if op == "w" else f" rdata={_h32(rd)} expected {_h32(want_rd)}")
+                )
+                lines.append(line)
+                if rid != axi_id or code != want or (op == "r" and got != want_rd):
+                    fails.append(line)
+        fails += await dead.changed_registers(life, snaps["lifecycle"], "LSU id lifecycle")
+        await self._ci_lsu("w", km, km_snap, 0, RESP_OKAY)
+        self._ci_raise("CHK-CI-ID", fails, "ID finding(s)")
+        self.logger.info(
+            "CHK-CI-ID PASS: %d LSU accesses on IDs %s answered on the issued ID with the "
+            "memory-map cell or the written value: %s",
+            len(lines),
+            ids,
+            "; ".join(lines),
+        )
+
+    async def _ci_attr(self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg) -> None:
+        """CHK-CI-ATTR: m_axi accesses with drawn AxLOCK, AxCACHE, AxQOS, AxREGION, AxPROT.
+
+        Every target behind the crypto interconnect is an AXI4-Lite endpoint
+        (``hw/sys/sep/doc/crypto.adoc:86-90``; the KM mailbox SEP port,
+        ``hw/ip/key_manager/doc/architecture.adoc:254``), and AXI4-Lite has no
+        exclusive access (IHI 0022 B1.1), so an access with AxLOCK 1 answers
+        OKAY, never EXOKAY, and a write lands (A7.2.5). The attributes carry no
+        other meaning there. AxPROT[1] stays 1: inbound-filter entry 0 matches
+        non-secure traffic only (``hw/ip/axi_filter/doc/index.adoc:57-60``).
+        """
+        rng = SepSeededRng(cfg.seed ^ _CI_ATTR_SALT)
+        v = {
+            "lock": rng.getrandbits(1),
+            "qos": rng.getrandbits(4),
+            "region": rng.getrandbits(4),
+            # AxCACHE[3:2] needs AxCACHE[1] (IHI 0022 A4.4), so the drawn value
+            # is 0b111x and its inverse 0b000x.
+            "cache": 0b1110 | rng.getrandbits(1),
+        }
+        prot_v = 0b010 | (rng.getrandbits(1) << 2) | rng.getrandbits(1)
+        steps = (
+            (v, prot_v),
+            ({k: (~x) & (1 if k == "lock" else 0xF) for k, x in v.items()}, prot_v ^ 0b101),
+            ({k: 0 for k in v}, 0b010),
+        )
+        snap = {}
+        for name, (addr, _mask) in _CI_RW.items():
+            r = await bus.issue(CiReq("r", addr, 2, label=f"{name}-snap"))
+            if r.timed_out or r.resp != RESP_OKAY:
+                self._ci_raise("CHK-CI-ATTR", [f"snapshot {r.fmt()}"], "snapshot finding(s)")
+            snap[name] = r.data
+        trng = cfg.windows["trng"]
+        tw = trng.base
+        t_wresp, _ = self._ci_window_expect(trng, tw, "w", 2)
+        t_rresp, t_rdata = self._ci_window_expect(trng, tw, "r", 2)
+        last = {n: snap[n] & m for n, (_a, m) in _CI_RW.items()}
+        results, fails = [], []
+        for attrs, prot in steps:
+            kw = {"prot": prot, "attrs": dict(attrs)}
+            reqs = []
+            for name, (addr, mask) in _CI_RW.items():
+                w = last[name]
+                while w == last[name]:
+                    w = rng.getrandbits(32) & mask
+                last[name] = w
+                reqs.append(CiReq("w", addr, 2, w, 0, RESP_OKAY, label=name, **kw))
+            reqs.append(CiReq("w", _CI_AES_ALERT_TEST, 2, 0, 0, RESP_OKAY, label="aes", **kw))
+            reqs.append(CiReq("w", tw, 2, 0, 0, t_wresp, label="trng", **kw))
+            for name in _CI_ATTR_READS:
+                addr, mask = _CI_RW[name]
+                reqs.append(CiReq("r", addr, 2, 0, 0, RESP_OKAY, label=name, **kw))
+            reqs.append(CiReq("r", tw, 2, 0, 0, t_rresp, t_rdata, label="trng", **kw))
+            for req in reqs:
+                res = await bus.issue(req)
+                results.append(res)
+                bad = res.fail()
+                if not bad and req.op == "r" and req.label in _CI_RW:
+                    mask = _CI_RW[req.label][1]
+                    if res.data is None or res.data & mask != last[req.label]:
+                        bad = (
+                            f"{res.fmt()} expected 0x{last[req.label]:08x} under mask 0x{mask:08x}"
+                        )
+                if not bad and req.op == "w" and req.label in _CI_RW:
+                    chk = await bus.issue(CiReq("r", req.addr, 2, label=f"{req.label}-landed"))
+                    mask = _CI_RW[req.label][1]
+                    if (
+                        chk.timed_out
+                        or chk.resp != RESP_OKAY
+                        or (chk.data or 0) & mask != req.wdata
+                    ):
+                        bad = f"{res.fmt()} did not land: readback {chk.fmt()}"
+                if bad:
+                    fails.append(bad)
+        for name, (addr, _mask) in _CI_RW.items():
+            await bus.issue(CiReq("w", addr, 2, snap[name], 0, label=f"{name}-restore"))
+        self._ci_raise("CHK-CI-ATTR", fails, "attribute finding(s)")
+        self.logger.info(
+            "CHK-CI-ATTR PASS: %d m_axi accesses in three attribute steps (drawn, inverse, "
+            "zero) answered OKAY (DECERR in TRNG), never EXOKAY, every write landed and every "
+            "read returned the last written value: %s",
+            len(results),
+            "; ".join(r.fmt() for r in results),
+        )
+
     def _trng_drive_idle(self) -> None:
         """Drive every responder input to 0 (responder off, OKAY, data 0)."""
         top = cocotb.top

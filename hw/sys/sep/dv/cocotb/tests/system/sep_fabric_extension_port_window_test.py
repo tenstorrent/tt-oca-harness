@@ -109,10 +109,12 @@ Checks:
   PR-EXT request and one port reply beat before the initiator response) and,
   for the SI, CHK-EXT-REACH. The initiator's BRESP or RRESP equals the drawn
   code, and an OKAY read returns the drawn port word on the issued byte lanes.
-* CHK-EXT-PORT-STALL: twenty SI single-beat writes, five on each of IDs 0 to
-  3, issued at once, with BREADY held at the SI master, then twenty such reads
-  with RREADY held, each at its own word of the window above the shim. Every response
-  arrives within the bound and carries its own ID and the drawn port code, and
+* CHK-EXT-PORT-STALL: twenty SI single-beat writes, two, four, six and eight on
+  IDs 0 to 3, issued at once, with BREADY held at the SI master, then twenty such
+  reads with RREADY held, each at its own word of the window above the shim. Every
+  response arrives within the bound with the drawn port code; at the SI pins each
+  ID gets as many B (R with RLAST) handshakes as it issued requests, so a
+  response on the wrong ID changes a count; and
   every read returns the drawn port word (AMBA AXI IHI 0022, transaction ID
   and response signaling). PR-EXT shows one request at each issued address,
   twenty W beats for the writes and twenty port replies. Control
@@ -224,9 +226,12 @@ RESP_LEG_CODES = (RESP_OKAY, RESP_SLVERR, RESP_DECERR)
 RESP_LEG_SALT = 0x4558_5243
 # The port-stall leg: SI requests on STALL_IDS IDs, more than the inbound ID
 # remapper keeps in flight (four IDs of four transactions), B or R held at the
-# SI master, so the extension port cut fills (sep.sv u_sep_external_cut).
-STALL_N = 20
-STALL_IDS = 4
+# SI master, so the extension port cut fills (sep.sv u_sep_external_cut). Each
+# ID carries a different number of requests, so a response on the wrong ID
+# changes the per-ID response count.
+STALL_ID_COUNTS = (2, 4, 6, 8)
+STALL_IDS = len(STALL_ID_COUNTS)
+STALL_N = sum(STALL_ID_COUNTS)
 STALL_HOLD = 64
 STALL_SALT = 0x5354_4C4C
 # Bound of one port-stall access, in clocks on top of the held responses.
@@ -289,6 +294,53 @@ class _SepExtStall:
                     self.unknown += 1
                 elif int(v.value) == 1 and int(r.value) == 0:
                     self.stall[ch] += 1
+
+    def stop(self) -> None:
+        self._task.cancel()
+
+
+def _stall_ids() -> list[int]:
+    """AxID of each port-stall request: round robin over the IDs with requests left."""
+    left = list(STALL_ID_COUNTS)
+    ids = []
+    while len(ids) < STALL_N:
+        for k in range(STALL_IDS):
+            if left[k]:
+                ids.append(k)
+                left[k] -= 1
+    return ids
+
+
+class _SepSiResp:
+    """ID and response code of every SI B handshake, or R handshake with RLAST, on
+    the ``m_axi_*`` port, until stopped. A handshake whose ID or code resolves to X
+    or Z counts in ``unknown``.
+    """
+
+    def __init__(self, ch: str) -> None:
+        top = cocotb.top
+        self._v = getattr(top, f"m_axi_{ch}valid")
+        self._r = getattr(top, f"m_axi_{ch}ready")
+        self._id = getattr(top, f"m_axi_{ch}id")
+        self._resp = getattr(top, f"m_axi_{ch}resp")
+        self._last = top.m_axi_rlast if ch == "r" else None
+        self.beats: list[tuple[int, int]] = []
+        self.unknown = 0
+        self._task = cocotb.start_soon(self._run())
+
+    async def _run(self) -> None:
+        clk = cocotb.top.clk_i
+        while True:
+            await RisingEdge(clk)
+            await ReadOnly()
+            if self._v.value != 1 or self._r.value != 1:
+                continue
+            if self._last is not None and self._last.value != 1:
+                continue
+            if not (self._id.value.is_resolvable and self._resp.value.is_resolvable):
+                self.unknown += 1
+                continue
+            self.beats.append((int(self._id.value), int(self._resp.value)))
 
     def stop(self) -> None:
         self._task.cancel()
@@ -1431,7 +1483,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
 
     async def _stall_issue(self, op: SepAxiOp, addrs: list[int], data: list[int]) -> list:
-        """Issue one SI single beat per address on ID k % STALL_IDS at once, with B or R held."""
+        """Issue one SI single beat per address at once, on the IDs of ``_stall_ids``,
+        with B or R held."""
         seq = self.env.ext_axi_agent.driver.axi
         held = "b_ready_delay" if op is SepAxiOp.WRITE else "r_ready_delay"
         timeout_ns = int((STALL_BOUND_CYCLES + STALL_N * STALL_HOLD) * self.cfg.sys_clk_period_ns)
@@ -1442,15 +1495,13 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         try:
             if op is SepAxiOp.WRITE:
                 calls = [
-                    seq.write_bytes_result(
-                        a, d.to_bytes(BUS_BYTES, "little"), id=i % STALL_IDS, **kw
-                    )
-                    for i, (a, d) in enumerate(zip(addrs, data))
+                    seq.write_bytes_result(a, d.to_bytes(BUS_BYTES, "little"), id=k, **kw)
+                    for k, a, d in zip(_stall_ids(), addrs, data)
                 ]
             else:
                 calls = [
-                    seq.read_bytes_result(a, BUS_BYTES, id=i % STALL_IDS, **kw)
-                    for i, a in enumerate(addrs)
+                    seq.read_bytes_result(a, BUS_BYTES, id=k, **kw)
+                    for k, a in zip(_stall_ids(), addrs)
                 ]
             tasks = [cocotb.start_soon(c) for c in calls]
             return [await t for t in tasks]
@@ -1474,11 +1525,13 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             _program(op, (code,), (word,))
             m = self._mark()
             watch = _SepExtStall()
+            si = _SepSiResp("b" if op is SepAxiOp.WRITE else "r")
             try:
                 res = await self._stall_issue(op, addrs, data)
                 await ClockCycles(cocotb.top.clk_i, SHIM_TERM_SETTLE_CYCLES)
             finally:
                 watch.stop()
+                si.stop()
             ch = "aw" if op is SepAxiOp.WRITE else "ar"
             ext = self._since(m, "PR-EXT", ch)
             ext_w = self._since(m, "PR-EXT", "w")
@@ -1515,17 +1568,29 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 f"CHK-EXT-PORT-STALL FAIL: {tag}: no response within the bound for {stuck}"
             )
             bad = []
-            for i, (a, r) in enumerate(zip(addrs, res)):
+            for k, a, r in zip(_stall_ids(), addrs, res):
                 got_d = r.data if op is SepAxiOp.READ else word
-                if r.resp != code or r.observed_id != i % STALL_IDS or got_d != word:
+                if r.resp != code or got_d != word:
                     bad.append(
-                        f"id{i % STALL_IDS}@0x{a:08x}:resp={RESP_NAME.get(r.resp, r.resp)} "
-                        f"rid={r.observed_id}"
+                        f"id{k}@0x{a:08x}:resp={RESP_NAME.get(r.resp, r.resp)}"
                         + (f" data=0x{r.data:016x}" if op is SepAxiOp.READ else "")
                     )
+            per_id = [sum(1 for b_id, _ in si.beats if b_id == k) for k in range(STALL_IDS)]
+            codes = sorted({c for _, c in si.beats})
             assert not bad, (
                 f"CHK-EXT-PORT-STALL FAIL: {tag} word=0x{word:016x}: {bad}; each response must "
-                "carry its own ID, the port code and, for a read, the port word"
+                "carry the port code and, for a read, the port word"
+            )
+            assert (
+                si.unknown == 0
+                and len(si.beats) == STALL_N
+                and per_id == list(STALL_ID_COUNTS)
+                and codes == [code]
+            ), (
+                f"CHK-EXT-PORT-STALL FAIL: {tag}: SI {rsp_ch.upper()} handshakes "
+                f"{len(si.beats)} per-ID {per_id} codes {codes} unknown={si.unknown}, expected "
+                f"{STALL_N} handshakes, per-ID {list(STALL_ID_COUNTS)} (one per request on its "
+                f"own ID) and code {code}"
             )
             port = sorted(b.addr for b in ext)
             nrep = len(reply)
@@ -1536,11 +1601,13 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 f"{sorted(hex(x) for x in addrs)} once, {STALL_N} W beats and {STALL_N} replies"
             )
             self.logger.info(
-                "CHK-EXT-PORT-STALL PASS: %s word=0x%016x ids=0-%d each response on its own ID "
-                "with the port reply; PR-EXT %s=%d replies=%d",
+                "CHK-EXT-PORT-STALL PASS: %s word=0x%016x SI %s per-ID=%s expect=%s each "
+                "response on its own ID with the port reply; PR-EXT %s=%d replies=%d",
                 tag,
                 word,
-                STALL_IDS - 1,
+                rsp_ch.upper(),
+                per_id,
+                list(STALL_ID_COUNTS),
                 ch,
                 len(port),
                 nrep,
