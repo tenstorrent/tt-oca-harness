@@ -199,6 +199,7 @@ module avsbus_controller #(
   logic avs_got_pending_sdata_from_after_retry_frame;
   logic [7:0] avs_retry_countdown;
   logic [1:0] avs_sdata_interrupt_detect;
+  logic clear_avs_slave_issued_interrupt_pending;
   logic avs_max_retries_attempted;
   logic avs_retry_condition_detected;
 
@@ -1092,6 +1093,18 @@ module avsbus_controller #(
     end
   end
 
+  // A clear takes effect on the next rise strobe, where a slave still holding the interrupt
+  // sets the flag again in preference to the clear.
+  always_ff @(posedge clk_reg_i) begin
+    if (~reset_n_apb_clk_syncd) begin
+      clear_avs_slave_issued_interrupt_pending <= 1'b0;
+    end else if (rise_strobe) begin
+      clear_avs_slave_issued_interrupt_pending <= 1'b0;
+    end else if (R_avs_interrupt_clear_F_clear_avs_slave_issued_interrupt) begin
+      clear_avs_slave_issued_interrupt_pending <= 1'b1;
+    end
+  end
+
   // Detect slave interrupt:
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
@@ -1108,7 +1121,8 @@ module avsbus_controller #(
                )))
    begin
       R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b1;
-    end else if (R_avs_interrupt_clear_F_clear_avs_slave_issued_interrupt) begin
+    end else if (rise_strobe && (clear_avs_slave_issued_interrupt_pending ||
+                                 R_avs_interrupt_clear_F_clear_avs_slave_issued_interrupt)) begin
       R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b0;
     end
   end
