@@ -324,7 +324,12 @@ minor release it updates.
   override inventory (#4158). The SMU, SMC and SEP port tables state what
   `test_en_i` drives (#4123). The SMC `GLOBAL_BASE`, `LOCAL_BASE` and
   `REGION_SIZE` registers are in `smc_base_config` at `0xC001_0000`, where the
-  guides put them in the CPU Control block (#3916).
+  guides put them in the CPU Control block (#3916). The Integrator Guide states
+  that the STAP 3DCR `tms_hold` bit resets to 1, so the TAPs behind the STAP
+  host ports also stay in Test-Logic-Reset across the power-on release. The
+  board pull-down of TRST_n must be stronger than the pull-up of the TRST pad,
+  and a design can leave TRST_n unbonded only where a pull-down or a driver
+  holds TCK low (#4229).
 
 ### Removed
 
