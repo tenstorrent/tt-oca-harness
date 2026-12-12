@@ -66,6 +66,10 @@ QUIET_RISES = 1024
 _WAIT_RISES = 60000
 _POLL_LIMIT = 20000
 
+#: The AWREADY-low window that opens S4, in clk_smc_i rises. It outlasts the wait for the first
+#: stalled AW, so that AW cannot meet a rise with AWREADY high.
+_S4_AW_HOLD_RISES = 2 * _WAIT_RISES
+
 _PROBES = (
     "tb_zeroer_busy",
     "tb_zeroer_outstanding",
@@ -441,17 +445,26 @@ class smc_zeroer_busy_outstanding_test_seq(output_fabric_pass_all_cfg_seq):
 
         self._prime(_S4_DEST, _JOB_4K)
         stall_aw0, stall_w0 = wire.stall_aw, wire.stall_w
-        resp.enable_backpressure(channels=["aw"], stall_cycles=aw_stall)
+        # The repeating AW pattern holds AWREADY low for aw_stall rises and high for one, and it
+        # runs free of the job: an AW that arrives on the high rise is accepted with no stall, and
+        # a 4 KiB job has two AWs. AWREADY is therefore held low until the first AW of the job
+        # has waited aw_stall rises, and the repeating pattern takes over from there.
+        resp.enable_random_backpressure(channels=["aw"], stalls=[_S4_AW_HOLD_RISES])
         resp.enable_backpressure(channels=["w"], stall_cycles=w_stall)
         resp.set_response_delay(delays(), read=False, write=True)
         try:
             await self._start("S4", _S4_DEST, _JOB_4K)
+            await self._wait(
+                "S4: a SYS_OUT AW held for the drawn stall",
+                lambda: wire.stall_aw - stall_aw0 >= aw_stall,
+            )
+            resp.enable_backpressure(channels=["aw"], stall_cycles=aw_stall)
             await self._finish("S4", _S4_DEST, _JOB_4K)
         finally:
             resp.disable_backpressure()
             resp.clear_response_delay()
         aw_stalls, w_stalls = wire.stall_aw - stall_aw0, wire.stall_w - stall_w0
-        assert aw_stalls > 0 and w_stalls > 0 and applied[0] > 0, (
+        assert aw_stalls >= aw_stall and w_stalls > 0 and applied[0] > 0, (
             f"stimulus never applied: aw stall rises {aw_stalls}, w stall rises {w_stalls}, "
             f"B delay draws {applied[0]}"
         )
