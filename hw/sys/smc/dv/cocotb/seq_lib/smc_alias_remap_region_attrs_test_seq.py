@@ -2,9 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """An alias-remap region marked valid, and its attributes held across a write.
 
-`REGION_ATTRS` retains a field a write does not select. This leaf sets both
-attribute bits on one region and then writes the other half of the register,
-which is what puts that contract to the test.
+This leaf sets both attribute bits on one region, writes the other half of
+the register with a four-byte write, and requires both bits to still be set.
+This compare does not decide how a narrow write is treated: it holds for a
+block that ignores a write narrower than its access width and for one that
+applies it per byte lane, and fails only if a lane the write does not strobe
+changes. No document states which of the first two `REGION_ATTRS` does.
 
 **The region cannot match an address, by its own reset.** `alias_remap.rdl`
 makes `REGION_END` "End of remap region (non-inclusive)", and the generated map
@@ -39,10 +42,10 @@ with both attribute bits set. A dropped write would leave the offset at zero.
 **What a four-byte write does to `offset` is logged, not graded.** A second
 low-half write carries a non-zero word, and the register read after it is
 printed without a compare. The RDL declares a 64-bit access width and no
-document states what a write narrower than that does to a field:
-`hw/sys/smc/doc/memmap.adoc` (Generated Register Blocks) speaks of byte strobes
-only for bits that belong to no field. `REGION_ATTRS` is then restored to its
-reset and read back.
+document states what a write narrower than that does to a field of
+`REGION_ATTRS`: for the remap tables `hw/sys/smc/doc/memmap.adoc` (Generated
+Register Blocks) speaks of byte strobes only for bits that belong to no field.
+`REGION_ATTRS` is then restored to its reset and read back.
 """
 
 from __future__ import annotations
@@ -164,8 +167,9 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
         )
 
         # The low half only: the byte lanes of cacheable and valid are
-        # deasserted, so a field that retains has to keep its value across this
-        # write.
+        # deasserted. The compare below holds for a block that ignores this
+        # write and for one that applies it per byte lane; it fails only if a
+        # lane the write does not strobe changes.
         await self.csr_write("ATTRS_LOW_HALF", attrs, 0, length=4)
         held = await self.csr_read("ATTRS_HELD", attrs, length=8)
         assert held & _ATTR_BITS == _ATTR_BITS, (
@@ -199,10 +203,11 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
         self.offset_landed = 1
 
         # Observation, not graded. alias_remap.rdl declares a 64-bit access width
-        # and no document states what a narrower write does to a field
-        # (hw/sys/smc/doc/memmap.adoc, Generated Register Blocks, speaks of byte
-        # strobes only for bits that belong to no field), so the register read
-        # after this four-byte write is printed and nothing is required of it.
+        # and no document states what a narrower write does to a field of
+        # REGION_ATTRS (for the remap tables hw/sys/smc/doc/memmap.adoc, Generated
+        # Register Blocks, speaks of byte strobes only for bits that belong to no
+        # field), so the register read after this four-byte write is printed and
+        # nothing is required of it.
         await self.csr_write("ATTRS_NARROW_OBS", attrs, _LOW_PATTERN, length=4)
         seen = await self.csr_read("ATTRS_NARROW_OBS_RB", attrs, length=8)
         cocotb.log.info(

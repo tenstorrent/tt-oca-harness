@@ -39583,7 +39583,8 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
   and require 1.
 . Pulse eight more times ending low, write the completion and require the PLIC's completion strobe
   (`tb_plic_complete0`, watched from before the write) with `tb_plic_completer_dev` equal to 1,
-  require the pending bit 0 for 128 rises
+  require the pending bit 0 for 128 rises (the 64 and 128 rise counts of this procedure are bench
+  bounds; no document gives a cycle count from a claim or a completion to the pending bit or MEIP)
   and the claim 0.
 . Enable source 289; write mailbox 0 `IRQEN.wtirq` and push `WRITE_DATA`; wait up to 128 rises for
   raw bit 288; require `PENDING[9]` bit 1 set and `IRQS.wtirq` set; read the claim and require 289,
@@ -39605,11 +39606,12 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
 |`CHK-PLIC-REPEND-AFTER-COMPLETE` |With input 0 held high, source 1 must pend within 64 rises with
   MEIP rising, claim as 1 with MEIP falling within 64 rises of the PLIC's claim strobe, stay
   unpending through the pulses, and pend again within 64 rises of the completion strobe, taken by
-  the PLIC for source 1, with MEIP rising and claim as 1 again
+  the PLIC for source 1, with MEIP rising and claim as 1 again; 64 rises is a bench bound, not a
+  latency requirement
 |`CHK-PLIC-GATEWAY-ONE-IN-FLIGHT` |While a claim of source 1 is open, sixteen rising edges of raw
   bit 0 must leave the pending bit at 0 at every rise; after the completion, seen at the PLIC's
   completion strobe with source ID 1, with the input low the
-  pending bit must stay 0 for 128 rises and the claim must read 0
+  pending bit must stay 0 for 128 rises, a bench bound, and the claim must read 0
 |`CHK-PLIC-STICKY-STATUS` |After the claim and completion of source 289 mailbox 0 `IRQS.wtirq` must
   still be set and the source must pend and claim again; only the write-one-to-clear must clear it,
   with the completion that follows seen at the PLIC's completion strobe with source ID 289
@@ -50838,9 +50840,9 @@ draws nothing from the seed.
 * **The offset is zero at the moment `valid` is set.** `REGION_ATTRS.offset` is "added to bits [55:12] of the input address when it falls within the remap region", and the guard read requires it at its reset of zero. A later 64-bit write stores a non-zero offset, and the empty window is what keeps that offset from applying to any address.
 * **Nothing else is remapping.** All eight regions are read first and every one must have `valid` clear, so the region the leaf marks valid is the only one in the block and no rule of somebody else's can be what the readbacks report.
 * With both attribute bits still at their reset of 0, the register first takes a four-byte write at the low half, which leaves their lanes deasserted, and one at the upper half, which selects their lanes and writes the 0 they already hold; both bits have to read 0 after each. `valid` stays clear throughout, so neither write can open a remap.
-* The two attribute bits are then set together, the register is read back as a guard before anything depends on it, and **only the low four bytes** are written, with 0 -- the half bits [31:12] of `offset` occupy, with the byte lanes of `cacheable` and `valid` deasserted. Both attribute bits have to still be set, which is the retain behaviour of a field a write did not select, and the offset has to remain zero.
+* The two attribute bits are then set together, the register is read back as a guard before anything depends on it, and **only the low four bytes** are written, with 0 -- the half bits [31:12] of `offset` occupy, with the byte lanes of `cacheable` and `valid` deasserted. Both attribute bits have to still be set and the offset has to remain zero. This compare does not decide how a narrow write is treated: it holds for a block that ignores a write narrower than its access width and for one that applies it per byte lane, and fails only if a lane the write does not strobe changes. No document states which of the first two `REGION_ATTRS` does.
 * **A write shown to land is a 64-bit write.** `alias_remap.rdl` declares `REGION_ATTRS` with `regwidth = 64; accesswidth = 64` and makes `offset` [55:12] `sw = rw`. The whole register is written once with both attribute bits and the offset 0x00A5_C3C3_3C3C_3000, and the offset has to read back as written with both attribute bits set; a dropped write would leave the offset at zero.
-* **What a four-byte write does to `offset` is logged, not graded.** A second low-half write carries 0x5A5A_5000 and the register read after it is printed without a compare. The RDL declares a 64-bit access width and no document states what a narrower write does to a field: `hw/sys/smc/doc/memmap.adoc` (Generated Register Blocks) speaks of byte strobes only for bits that belong to no field. `REGION_ATTRS` is restored to its reset and read back.
+* **What a four-byte write does to `offset` is logged, not graded.** A second low-half write carries 0x5A5A_5000 and the register read after it is printed without a compare. The RDL declares a 64-bit access width and no document states what a narrower write does to a field of `REGION_ATTRS`: for the remap tables `hw/sys/smc/doc/memmap.adoc` (Generated Register Blocks) speaks of byte strobes only for bits that belong to no field. `REGION_ATTRS` is restored to its reset and read back.
 
 *Test Procedure*:
 
