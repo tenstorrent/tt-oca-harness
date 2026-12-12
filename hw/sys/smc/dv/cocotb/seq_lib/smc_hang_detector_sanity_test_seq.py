@@ -86,12 +86,16 @@ class smc_hang_detector_sanity_test_seq(SmcCsrSeq):
             {"tb_axi_hang_irq": 0, "tb_axi_hang_irq_sys": 0},
             "POISON_TEST_ONLY",
         )
-        await check_hang_status(self.csr_read, "POISON_TEST_ONLY", set())
+        await check_hang_status(
+            self.csr_read, "POISON_TEST_ONLY", set(), {"SYS": HANG_DET_IRQ_TEST}
+        )
         await self.csr_write(
             "HANG_SYS_EN_TEST", HANG_DET_SYS_AXI_CTRL, HANG_DET_ENABLE | HANG_DET_IRQ_TEST
         )
         await self._await_irqs(dut, {"tb_axi_hang_irq": 0}, "POISON_NO_IRQ_EN")
-        await check_hang_status(self.csr_read, "POISON_NO_IRQ_EN", set())
+        await check_hang_status(
+            self.csr_read, "POISON_NO_IRQ_EN", set(), {"SYS": HANG_DET_ENABLE | HANG_DET_IRQ_TEST}
+        )
         # irq_en and irq_test without enable: enable gates irq_o as well.
         await self.csr_write(
             "HANG_SYS_IRQEN_TEST", HANG_DET_SYS_AXI_CTRL, HANG_DET_IRQ_EN | HANG_DET_IRQ_TEST
@@ -101,7 +105,9 @@ class smc_hang_detector_sanity_test_seq(SmcCsrSeq):
             {"tb_axi_hang_irq": 0, "tb_axi_hang_irq_sys": 0},
             "POISON_NO_ENABLE",
         )
-        await check_hang_status(self.csr_read, "POISON_NO_ENABLE", set())
+        await check_hang_status(
+            self.csr_read, "POISON_NO_ENABLE", set(), {"SYS": HANG_DET_IRQ_EN | HANG_DET_IRQ_TEST}
+        )
         await self.csr_write("HANG_SYS_CLEAR_POISON", HANG_DET_SYS_AXI_CTRL, 0)
         await self._await_irqs(dut, {"tb_axi_hang_irq": 0}, "POISON_CLR")
         cocotb.log.info(

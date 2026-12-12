@@ -37,4 +37,4 @@ class smc_hang_data_timeout_window_test(smc_base_test):
         seq = smc_hang_data_timeout_window_test_seq("hang_data_timeout_window_seq")
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
         assert seq.phases == 8, f"phases {seq.phases}, want 8"
-        assert seq.accesses >= 60, f"only {seq.accesses} SEP_IN accesses issued, want >= 60"
+        assert seq.accesses >= 66, f"only {seq.accesses} SEP_IN accesses issued, want >= 66"
