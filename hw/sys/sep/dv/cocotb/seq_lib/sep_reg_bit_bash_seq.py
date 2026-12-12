@@ -782,9 +782,10 @@ class SepRegBitBash:
         self.lands_ok = 0
         self.touch_ok = 0
         # Falsifiable-only tallies, reported separately from the register
-        # count. A register whose software-usable mask is all ones has no
-        # out-of-mask bits, so its CHK-RO compare cannot fail; one with
-        # reserved=0 gives CHK-RESERVED nothing to catch. Counting those into
+        # count. ro_ok counts registers with out-of-mask bits that are not
+        # reserved, the only bits CHK-RO grades; reserved_ok counts registers
+        # with reserved bits, the only bits CHK-RESERVED grades. A register
+        # with neither gives that check nothing to catch. Counting those into
         # the PASS line would advertise evidence the sweep never produced.
         self.ro_ok = 0
         self.reserved_ok = 0
@@ -792,6 +793,11 @@ class SepRegBitBash:
         # bits [2:0] are pinned by that model compare, not by the move, so
         # they are not full-mask CHK-WRITE-LANDS evidence.
         self.lands_upper_ok = 0
+        # All-ones writes that read back every software-usable bit set.
+        self.lands_ones_ok = 0
+        # Registers cleared before the all-ones write because they already
+        # read the all-ones result.
+        self.ones_cleared = 0
 
     async def _rd(self, addr: int, *, name: str) -> tuple[int, int]:
         seq = SepAxiAccessSeq(
@@ -829,12 +835,29 @@ class SepRegBitBash:
         en = self.gen_enable
         wr = await self._wr(en.addr, 0, name=f"gen_off_{info.name}")
         assert wr == 0, f"{en.block}.{en.name} disable write resp={wr}"
+        rd, off = await self._rd(en.addr, name=f"gen_off_{info.name}")
+        assert rd == 0 and off & en.mask == 0, (
+            f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{off:08x} resp={rd} "
+            f"after the disable, expected 0 under mask 0x{en.mask:08x}"
+        )
         try:
             yield
         finally:
             wr = await self._wr(en.addr, en.reset, name=f"gen_on_{info.name}")
             assert wr == 0, f"{en.block}.{en.name} enable restore resp={wr}"
+            rd, on = await self._rd(en.addr, name=f"gen_on_{info.name}")
+            assert rd == 0 and on & en.mask == en.reset & en.mask, (
+                f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{on:08x} resp={rd} "
+                f"after the restore, expected 0x{en.reset & en.mask:08x} under mask "
+                f"0x{en.mask:08x}"
+            )
         self.gen_off_windows += 1
+        self.log.info(
+            "CTRL-GEN-OFF PASS: %s ring_osc_enable=0x%08x restored=0x%08x",
+            info.name,
+            off,
+            on,
+        )
 
     async def check_reset(self, info: RegInfo) -> str | None:
         resp, got = await self._rd(info.addr, name=f"{info.block}_{info.name}")
@@ -870,9 +893,23 @@ class SepRegBitBash:
         resp, before = await self._rd(info.addr, name=tag)
         assert resp == 0, f"{info.block}.{info.name} @0x{info.addr:08x} resp={resp} before write"
         inbound = _is_inbound_addr(info)
+        mask = write_mask(info)
+        # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
+        # bits, so each fails on its own fault. A register with no
+        # software-usable field (mask 0) has no reserved compare: its RDL
+        # `reserved` field is sw=rw storage (TIMEOUT_COUNT_*) and reads back
+        # what was written. A register whose write mask drops a field has none
+        # either.
+        rsvd = info.reserved if mask != 0 and mask == info.mask else 0
+        ro = ~(mask | rsvd) & 0xFFFF_FFFF
+
+        def check_reserved(after: int, step: str) -> None:
+            assert after & rsvd == 0, (
+                f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
+                f"0x{rsvd:08x} read 0x{after & rsvd:08x} after {step}"
+            )
 
         async def do_complement(entry: int) -> int:
-            mask = write_mask(info)
             pat = (~entry) & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_comp")
             assert wr == 0, f"{info.block}.{info.name} complement write resp={wr}"
@@ -885,36 +922,23 @@ class SepRegBitBash:
                     f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x} "
                     f"(same-beat wrap vs peer reset)"
                 )
-                upper = mask & ~_GRANULE
-                moved_upper = (entry ^ after) & upper
-                assert moved_upper == upper, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} upper "
-                    f"mask 0x{upper:08x} moved 0x{moved_upper:08x} "
-                    f"(before 0x{entry:08x} after 0x{after:08x})"
-                )
+                # The pattern is the complement of the entry value, so a
+                # readback equal to the wrap model has moved every bit of
+                # mask[31:3]; the compare above is the whole check.
                 self.lands_upper_ok += 1
                 return after
             moved = (entry ^ after) & 0xFFFF_FFFF
-            leaked = moved & ~mask
+            check_reserved(after, "complement")
+            if rsvd:
+                self.reserved_ok += 1
+            leaked = moved & ro
             assert leaked == 0, (
                 f"CHK-RO FAIL: {info.block}.{info.name} bits outside mask "
-                f"0x{mask:08x} moved 0x{leaked:08x} "
+                f"0x{mask:08x} and reserved 0x{rsvd:08x} moved 0x{leaked:08x} "
                 f"(before 0x{entry:08x} after 0x{after:08x})"
             )
-            if (~mask) & 0xFFFF_FFFF:
+            if ro:
                 self.ro_ok += 1
-            # A register with no software-usable field (mask 0) skips the
-            # reserved compare: its RDL `reserved` field is sw=rw storage
-            # (TIMEOUT_COUNT_*) and reads back what was written. A register
-            # whose write mask drops a field skips it too.
-            if mask != 0 and mask == info.mask:
-                reserved = after & info.reserved
-                assert reserved == 0, (
-                    f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
-                    f"0x{info.reserved:08x} read 0x{reserved:08x}"
-                )
-                if info.reserved:
-                    self.reserved_ok += 1
             if mask != 0:
                 landed = moved & mask
                 assert landed == mask, (
@@ -925,9 +949,40 @@ class SepRegBitBash:
                 self.lands_ok += 1
             return after
 
+        async def clear_before_ones(entry: int) -> int:
+            """Clear the writable bits when they already read as the all-ones result.
+
+            Otherwise a dropped all-ones write leaves the readback it grades.
+            """
+            if inbound:
+                if entry != inbound_addr_expected(info.name, 0xFFFF_FFFF):
+                    return entry
+                expected = inbound_addr_expected(info.name, 0)
+                pat = 0
+            else:
+                if mask == 0 or entry & mask != mask:
+                    return entry
+                pat = entry & ~mask & 0xFFFF_FFFF
+            wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
+            assert wr == 0, f"{info.block}.{info.name} pre-ones clear write resp={wr}"
+            rd, got = await self._rd(info.addr, name=f"{tag}_clear")
+            assert rd == 0, f"{info.block}.{info.name} pre-ones clear read resp={rd}"
+            if inbound:
+                assert got == expected, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"0x{got:08x}, expected 0x{expected:08x}"
+                )
+            else:
+                assert got & mask == 0, (
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"0x{got:08x} mask 0x{mask:08x}"
+                )
+            self.ones_cleared += 1
+            return got
+
         async def do_ones(entry: int) -> int:
-            mask = write_mask(info)
             pat = 0xFFFF_FFFF
+            entry = await clear_before_ones(entry)
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
             assert wr == 0, f"{info.block}.{info.name} all-ones write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_ones")
@@ -939,16 +994,18 @@ class SepRegBitBash:
                     f"0x{after:08x}, expected 0x{expected:08x}"
                 )
                 return after
-            leaked = (entry ^ after) & ~mask & 0xFFFF_FFFF
+            check_reserved(after, "all-ones")
+            leaked = (entry ^ after) & ro
             assert leaked == 0, (
-                f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask 0x{leaked:08x}"
+                f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask "
+                f"and reserved 0x{leaked:08x}"
             )
-            if mask != 0 and mask == info.mask:
-                reserved = after & info.reserved
-                assert reserved == 0, (
-                    f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
-                    f"after all-ones 0x{reserved:08x}"
+            if mask != 0:
+                assert after & mask == mask, (
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} all-ones read "
+                    f"0x{after:08x} mask 0x{mask:08x}"
                 )
+                self.lands_ones_ok += 1
             return after
 
         if ones_first:
@@ -959,16 +1016,19 @@ class SepRegBitBash:
             await do_ones(mid)
 
         wr = await self._wr(info.addr, info.reset, name=f"{tag}_restore")
-        assert wr == 0, f"{info.block}.{info.name} restore write resp={wr}"
+        assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore write resp={wr}"
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0 and got == info.reset, (
-            f"{info.block}.{info.name} restore read 0x{got:08x} "
-            f"resp={rd} != reset 0x{info.reset:08x}"
+        assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore read resp={rd}"
+        assert got == info.reset, (
+            f"CHK-WRITE FAIL: {info.block}.{info.name} restore read 0x{got:08x} "
+            f"!= reset 0x{info.reset:08x}"
         )
         self.write_ok += 1
 
-    async def touch_write(self, info: RegInfo, x: int) -> None:
+    async def touch_write(self, info: RegInfo, x: int) -> int:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.
+
+        Returns the readback the compare graded, before the restore.
 
         Inbound-filter START/END compare against the same-beat wrap model
         instead of ``x``: the peer is at reset here (each touch restores before
@@ -1012,11 +1072,13 @@ class SepRegBitBash:
                 f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} shadow restore resp={wr}"
             )
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0 and got == info.reset, (
+        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read resp={rd}"
+        assert got == info.reset, (
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read "
             f"0x{got:08x} != reset 0x{info.reset:08x}"
         )
         self.touch_ok += 1
+        return after
 
 
 def _selftest() -> None:
