@@ -122,9 +122,10 @@ def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int
     Spec-sourced: a side-effect access (AxSIZE <= 2) carries AxCACHE 0 and an
     8-byte aligned AxSIZE 3 access 0b1111; AxREGION is address bits [31:28]
     (hw/sys/sep/doc/cpu.adoc:120-124). Bench shaping with no specification
-    source: AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a write. No check
-    grades a value that depends on them. The keys are the ``attrs`` keys of the
-    SEP AXI agent sequences.
+    source: AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a write. No CHK
+    grades them; a bench control may compare them as stimulus at the ``s_axi``
+    port (CTRL-SHIM-HALF-BUS in ``tests/efuse/sep_efuse_shim_response_fault_test.py``).
+    The keys are the ``attrs`` keys of the SEP AXI agent sequences.
     """
     if size > 3 or (size == 3 and addr % 8):
         raise ValueError(f"no LSU access has AxSIZE {size} at 0x{addr:08x}")

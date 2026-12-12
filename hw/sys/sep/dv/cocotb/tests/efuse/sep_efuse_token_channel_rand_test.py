@@ -58,7 +58,9 @@ digest bits. From a held Match (CTRL-TOKEN-SDIS-BITS-HELD) it goes, and CHK-TOKE
 (shape ``right_after_drawn``) expects Match. No wrong-token
 attempt count or lockout exists (``token_processing.adoc``, Token Matching
 Mechanism and Attack Countermeasures, Token Submission), so a wrong token does not
-block the right one.
+block the right one. CHK-TOKEN-CODES then grades again, over every match-register
+read of the leaf (``scope=leaf``); its first grade, at the end of the FCOV window,
+logs ``scope=window``.
 
 After the SEC_DIS Mismatch of the walk, ``security_disable_o`` reads 0, and it
 read 1 before that go (CHK-SDIS-AFTER-FOREIGN; ``token_processing.adoc``, Post
@@ -1163,19 +1165,25 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             if ch != ch_g:
                 await self._gwb_leg(ch, f"gwb.{_CH_NAME[ch]}")
 
+        self._grade_codes("window")
+        close_graded_window(self.logger)
+        await self._multi_go()
+        await self._refill_cell()
+        await self._sdis_digest_bits()
+        self._grade_codes("leaf")
+        self.chk.finish()
+
+    def _grade_codes(self, scope: str) -> bool:
+        """CHK-TOKEN-CODES over every match-register read of the leaf so far."""
         seen = sorted(set(self.codes_seen))
-        self._grade(
+        return self._grade(
             "TOKEN-CODES",
             all(c in _ALLOWED for c in self.codes_seen) and len(self.codes_seen) > 0,
             allowed="00,15,2a",
             seen=",".join(f"{c:02x}" for c in seen),
             reads=len(self.codes_seen),
+            scope=scope,
         )
-        close_graded_window(self.logger)
-        await self._multi_go()
-        await self._refill_cell()
-        await self._sdis_digest_bits()
-        self.chk.finish()
 
     async def _refill_cell(self) -> None:
         """Rewrite k < 8 words of a settled array, then one graded go on the whole array."""

@@ -50,9 +50,14 @@ Failure and AlertHang). CTRL.MODULE_ENABLE is then cleared, which leaves
 AlertHang and keeps the sticky ALERT, so hardware does not set it again. A byte
 store of 0xFF to lane 0, with ones on lane 1, must leave ALERT and ERR as they
 read before it (CHK-ESRC-W1C-LANE; CTRL-ESRC-SM-ALERT-SET requires ALERT set
-before the store). A full-word write of one then clears ALERT, and every
-register the trip programs returns to its reset value. CTRL.MODULE_ENABLE stays
-0 at the end of the leg.
+before the store). A full-word write of one to ALERT and ERR must then read
+ALERT 0 (CTRL-ESRC-SM-ALERT-W1C; "Write one or reset the block to clear"), and
+the lane-0 store is graded only after that control: a bit that ignored every
+write would keep its value under any store. Clearing CTRL.MODULE_ENABLE "holds
+the main state machine idle" (``entropy_source.rdl`` CTRL), so no new entry into
+the alert path sets ALERT between the clear and its read. Every register the trip
+programs then returns to its reset value. CTRL.MODULE_ENABLE stays 0 at the end
+of the leg.
 
 FIFO_RDATA and BIW_OBS_RDATA are read-only (``sw = r``); a read of either pops
 one word ("Returns and removes the next BIW observe FIFO word"). A full-word
@@ -565,6 +570,24 @@ class SepEsrcStrobe:
         )
         await self._wr(sm, MAIN_SM_LANE0_DATA, 1)
         after = await self._rd(sm)
+        await self._wr(sm, keep)
+        cleared = await self._rd(sm)
+        _w, intr = register_fields(esrc_addr("INTR_STATUS"))
+        await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
+        for reg, _value in ALERT_TRIP:
+            await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
+        if cleared & alert:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-SM-ALERT-W1C: MAIN_SM_STATUS 0x{before:08x} -> 0x{cleared:08x}"
+                f" after a full-word write of 0x{keep:08x}, expected ALERT 0"
+            )
+        self.log.info(
+            "CTRL-ESRC-SM-ALERT-W1C seen: MAIN_SM_STATUS 0x%08x -> 0x%08x after a full-word"
+            " write of 0x%08x",
+            before,
+            cleared,
+            keep,
+        )
         if (before ^ after) & keep:
             self._fail(
                 f"CHK-ESRC-W1C-LANE FAIL: MAIN_SM_STATUS 0x{before:08x} -> 0x{after:08x}"
@@ -578,13 +601,6 @@ class SepEsrcStrobe:
                 after & keep,
                 MAIN_SM_LANE0_DATA,
             )
-        await self._wr(sm, keep)
-        _w, intr = register_fields(esrc_addr("INTR_STATUS"))
-        await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
-        for reg, _value in ALERT_TRIP:
-            await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
-        cleared = await self._rd(sm)
-        self.log.info("INFO-ESRC-SM-ALERT-CLEAR: MAIN_SM_STATUS=0x%08x after the clear", cleared)
 
     async def _ro_access(self, addr: int):
         """The full-word write to a read-only FIFO register."""

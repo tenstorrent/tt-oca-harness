@@ -108,9 +108,17 @@ _OKAY = 0
 
 _IFACE = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
 _MMR = RegBlock("SEP_EFUSE_WRAP_EFUSE_MMR")
-# Interface registers that the leaf writes with drawn distinct cycle counts, enable bit 0.
-_REGSEL_IFACE_REGS = ("EFUSE_READ_REQ_TIMEOUT", "EFUSE_PROGRAM_REQ_TIMEOUT")
-_REGSEL_IFACE_CYCLES_BITS = 28
+# Interface registers that the leaf writes with drawn distinct cycle counts, enable bit 0,
+# and the width of each cycle-count field.
+_REGSEL_IFACE_CYCLES_BITS = {
+    "EFUSE_READ_REQ_TIMEOUT": _IFACE.field_width(
+        "EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles"
+    ),
+    "EFUSE_PROGRAM_REQ_TIMEOUT": _IFACE.field_width(
+        "EFUSE_PROGRAM_REQ_TIMEOUT", "program_req_timeout_cycles"
+    ),
+}
+_REGSEL_IFACE_REGS = tuple(_REGSEL_IFACE_CYCLES_BITS)
 # Token words the leaf writes before it reads them.
 _REGSEL_TOKEN_REGS = tuple(f"RMA_CHIPLET_TOKEN_I_{i}_" for i in range(8))
 _REGSEL_PAIRS = (("iface", "shadow"), ("shadow", "iface"), ("shadow", "token"))
@@ -270,9 +278,10 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         )
         iface = {}
         for name in _REGSEL_IFACE_REGS:
-            value = rng.getrandbits(_REGSEL_IFACE_CYCLES_BITS)
+            bits = _REGSEL_IFACE_CYCLES_BITS[name]
+            value = rng.getrandbits(bits)
             while value in (0, _IFACE.reset(name), *iface.values()):
-                value = rng.getrandbits(_REGSEL_IFACE_CYCLES_BITS)
+                value = rng.getrandbits(bits)
             await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), value)
             iface[name] = value
         self.logger.info(

@@ -1218,6 +1218,13 @@ class SepAxiOrderSweep:
                     )
                     self.test.logger.error("%s", line)
                     raise AssertionError(line)
+            self.test.logger.info(
+                "CTRL-SI-BACKPRESSURE-PRIME PASS: bus=%s %s n=%d %s",
+                self.bus,
+                g.window,
+                len(g.regs),
+                " ".join(f"{i.block}.{i.name}=0x{v:08x}" for i, v in zip(g.regs, g.primes)),
+            )
 
             # Writes: each B carries its own ID and OKAY, and each register
             # then holds its value under the RDL write mask.

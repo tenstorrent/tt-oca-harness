@@ -119,9 +119,7 @@ Checks:
                   ``sbaccess64``/``32``/``16``/``8`` 1 (EL2 PRM ``sbcs``
                   table, upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``
                   at the Bender pin bff44253, ``Bender.yml:295``; the PRM is
-                  not vendored. The pinned
-                  ``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dbg/el2_dbg.sv:317``
-                  gives ``sbcs[4:0]`` = 0b01111). A read (``sbreadonaddr``)
+                  not vendored). A read (``sbreadonaddr``)
                   and a write of a drawn word at SRAM word 0 with ``sbaccess`` =
                   4 (128 bits) each end with ``sberror`` 4, show no beat on
                   PR-DBG-SB and leave SRAM word 0 unchanged (RISC-V Debug
@@ -135,11 +133,10 @@ Checks:
                   ``resumereq``: ``allresumeack`` and ``allhalted`` read 1,
                   ``dcsr.cause`` reads 2 (it read 3 before), ``dpc`` reads the
                   boot ROM base, ``tdata1.hit`` reads 1 (it read 0 before),
-                  and every command ends with ``cmderr`` 0 (RISC-V Debug
-                  Specification 0.13, Trigger Module and Core Debug
-                  Registers; VeeR EL2 PRM ``debugging.md`` at bff44253, Match
-                  Control Register; ``el2_dec_tlu_ctl.sv:1251``, ``:2528``,
-                  ``:2548``). Controls: CTRL-DBG-TRIG-PROG and
+                  and every command ends with ``cmderr`` 0 (VeeR EL2 PRM
+                  ``debugging.md`` at bff44253: the ``tselect``, ``tdata1``
+                  Match Control Register, ``tdata2``, ``dcsr`` and ``dpc``
+                  tables). Controls: CTRL-DBG-TRIG-PROG and
                   CTRL-DBG-TRIG-RESUME (the trigger cleared, the core resumes
                   and retires). OBS-DBG-BRKPT logs ``ext_debug_bus_o[258]``;
                   no SEP document states that lane, so it is not graded.
@@ -793,18 +790,16 @@ SBCS_SBACCESS_MASK = 0x7 << SBCS_SBACCESS_LSB
 # sbcs.sbaccess128 [4] and sbaccess64/32/16/8 [3:0]. The EL2 PRM sbcs table
 # (upstream tt-Cores-VeeR-EL2 docs/source/debugging.md at the Bender pin bff44253,
 # Bender.yml:295; the PRM is not vendored) gives sbaccess128 = 0 and the other
-# four = 1. The pinned
-# vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dbg/el2_dbg.sv:317 gives
-# sbcs[4:0] = 0b01111.
+# four = 1.
 SBCS_SBACCESS128 = 1 << 4
 SBCS_SBACCESS_LE64 = 0xF
 # sbcs.sberror 4: an access of unsupported size was requested (RISC-V Debug
 # Specification 0.13, sbcs).
 SBERROR_SIZE = 4
 
-# Trigger leg (entry C). CSR numbers and mcontrol fields: RISC-V Debug
-# Specification 0.13, Trigger Module (tselect 0x7a0, tdata1 0x7a1, tdata2 0x7a2)
-# and Core Debug Registers (dcsr 0x7b0, dpc 0x7b1).
+# Trigger leg (entry C). CSR numbers and mcontrol fields: VeeR EL2 PRM
+# debugging.md at the Bender pin bff44253, the tselect (0x7a0), tdata1 Match
+# Control Register (0x7a1), tdata2 (0x7a2), dcsr (0x7b0) and dpc (0x7b1) tables.
 CSR_TSELECT = 0x7A0
 CSR_TDATA1 = 0x7A1
 CSR_TDATA2 = 0x7A2
@@ -815,8 +810,7 @@ CSR_DPC = 0x7B1
 MCONTROL_EXEC = (2 << 28) | (1 << 27) | (1 << 12) | (1 << 6) | (1 << 2)
 MCONTROL_EXEC_LOAD_STORE = 0x7
 # mcontrol.hit, set by the core when the trigger matches (VeeR EL2 PRM
-# debugging.md at the Bender pin bff44253, Match Control Register, bit 20;
-# el2_dec_tlu_ctl.sv:2548 reads it at bit 20, :1251 and :2528 set it on a hit).
+# debugging.md at the Bender pin bff44253, Match Control Register, bit 20).
 MCONTROL_HIT = 1 << 20
 DCSR_CAUSE_LSB = 6
 CAUSE_TRIGGER = 2
@@ -3370,12 +3364,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         ``resumereq``. The core resumes and the trigger enters Debug Mode before
         the spin loop runs again: ``dmstatus.allresumeack`` and ``allhalted`` read
         1, ``dcsr.cause`` reads 2 (trigger), ``dpc`` reads the boot ROM base
-        (RISC-V Debug Specification 0.13, Trigger Module ``mcontrol`` and Core
-        Debug Registers ``dcsr`` and ``dpc``: for ``jal x0, 0`` the address of the
+        (VeeR EL2 PRM ``debugging.md`` at bff44253, the Match Control Register,
+        ``dcsr`` and ``dpc`` tables: for ``jal x0, 0`` the address of the
         triggering instruction and of the next one are both the ROM base) and
-        ``tdata1.hit`` reads 1 (VeeR EL2 PRM ``debugging.md`` at bff44253, Match
-        Control Register: the core sets ``hit`` when the trigger matches;
-        ``el2_dec_tlu_ctl.sv:1251``, ``:2528``, ``:2548``), and every
+        ``tdata1.hit`` reads 1 (the same PRM, Match Control Register: the core
+        sets ``hit`` when the trigger matches), and every
         command ends with ``cmderr`` 0. Controls: CTRL-DBG-TRIG-PROG
         (``allhalted`` and ``dcsr.cause`` 3 before the resume, ``tdata1`` and
         ``tdata2`` read back the trigger with ``hit`` 0) and CTRL-DBG-TRIG-RESUME (``tdata1``

@@ -108,9 +108,15 @@ Checkers:
                m_axi ports show the accesses outstanding together (two or
                more for a concurrent call) and the response held with its
                valid at 1 and its ready at 0 for at least one clock
-  CHK-MBX-RDATA-WR a 32-bit write to SEP_READ_DATA (sw=r) pushes nothing, pops
-               nothing and sets no sticky error: SEP_STATUS and
-               SEP_IRQ_STATUS stay at the empty golden
+  CHK-MBX-RDATA-WR a 32-bit write to SEP_READ_DATA (sw=r) pushes no word into
+               either FIFO and sets no sticky error: SEP_STATUS and
+               SEP_IRQ_STATUS stay at the empty golden. The outbound FIFO is
+               empty (KM held), so a pop by the write is not observable and
+               is not graded
+  CTRL-MBX-RDATA-WR-REACH the SEP_READ_DATA write answers OKAY or SLVERR, never
+               DECERR: the mailbox register block, not the fabric decode,
+               answered it, so the write reached the block that
+               CHK-MBX-RDATA-WR grades
   CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
                +1 of a register (+3 of SEP_STATUS) carries a fill on the
                register's unstrobed bytes and 0 on every other unstrobed lane.
@@ -157,7 +163,8 @@ and the register-write backpressure leg only, from the reset state, and requires
 CHK-HELD, CHK-IDLE and CHK-MBX-BP-REG. The two shards together require every
 check of the leaf.
 
-Logged only: the response of the SEP_READ_DATA write (OBS-MBX-RDATA-WR), the
+Logged only: which of OKAY and SLVERR the SEP_READ_DATA write answers
+(OBS-MBX-RDATA-WR), the
 read data of the held empty reads (INFO-MBX-BP-RD), and every sub-word or
 unaligned access to SEP_WRITE_DATA+1..3 and SEP_READ_DATA+1..3 with its
 response, data and the STATUS it leaves (OBS-MBX-SUBWORD). No register text
@@ -1046,19 +1053,33 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self.mb.write_irq_enable(0)
 
     async def _chk_rdata_wr(self, cfg: SepKmMboxProtoCfg) -> None:
-        # SEP_READ_DATA is sw=r (km_mailbox_sep.rdl). No register text states the
-        # response to a write, so only its effect is graded: no FIFO pop, no push,
-        # no sticky error. The response is logged.
+        # SEP_READ_DATA is sw=r (km_mailbox_sep.rdl). No register text states
+        # which of OKAY and SLVERR answers a write; DECERR is the interconnect's
+        # answer for an address with no target, so it means the write never
+        # reached the mailbox. The outbound FIFO is empty with the KM held, so
+        # the effect graded is no push and no sticky error.
+        # One credit: a DECERR fails CTRL-MBX-RDATA-WR-REACH below and is not
+        # counted a second time by the monitor.
         mon = self.env.axi_monitor
         mon.arm_expected_decerr(1)
         resp, _ = await self.bp.ungraded(KM_MBOX_READ_DATA, 4, cfg.rdata_wr)
         if resp != RESP_DECERR:
             mon.release_expected_decerr(1)
+        assert resp in (RESP_OKAY, RESP_SLVERR), (
+            f"CTRL-MBX-RDATA-WR-REACH FAIL: the 32-bit write of 0x{cfg.rdata_wr:08x} to "
+            f"SEP_READ_DATA answered resp={resp}, expected OKAY or SLVERR (not DECERR)"
+        )
+        self.logger.info(
+            "CTRL-MBX-RDATA-WR-REACH PASS: the 32-bit write of 0x%08x to SEP_READ_DATA "
+            "answered resp=%d (expected OKAY or SLVERR, not DECERR)",
+            cfg.rdata_wr,
+            resp,
+        )
         await self._expect_status("CHK-MBX-RDATA-WR FAIL", inbound_depth=0)
         await self._expect_irq("CHK-MBX-RDATA-WR FAIL", inbound_depth=0)
         self.logger.info(
             "CHK-MBX-RDATA-WR PASS: a 32-bit write of 0x%08x to SEP_READ_DATA (sw=r) left "
-            "SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no push, no pop, no sticky",
+            "SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no push, no sticky",
             cfg.rdata_wr,
         )
         self.logger.info("OBS-MBX-RDATA-WR resp=%d", resp)

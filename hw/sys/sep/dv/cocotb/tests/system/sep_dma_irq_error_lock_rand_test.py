@@ -277,6 +277,10 @@ Checkers:
                     of the same seed (CHK-DMA-OPCODE-ERR, CHK-DMA-ASID-ERR,
                     CHK-DMA-ALIGN-ERR and CHK-DMA-SIZE-ERR kind total) are the
                     live control of each bit; the line logs their ERROR_CODE.
+                    With ``+sep_shard``, the pairs and the opcode, ASID and
+                    alignment controls run in shard 2, and the kind-total
+                    control runs in shard 1, whose line the shard-2 line logs
+                    as ``-``.
   INFO-DMA-ERR-PREC  a copy with the drawn reserved opcode from a source in the
                     AXI extension aperture outside the eFuse shim CSR window,
                     which goes "out of SEP on the AXI extension port"
@@ -340,7 +344,8 @@ Checkers:
                     CFG_REGWEN reads True. Control
                     (``CTRL-DMA-REGWEN-CLR``, else CTRL-MISSING): in each L5
                     tied-off trial, with BUSY=1 just before the ABORT,
-                    CFG_REGWEN reads False.
+                    CFG_REGWEN reads False. With ``+sep_shard``, the check
+                    runs in shard 1 and its control in shard 4.
   INFO-DMA-REGWEN-ERR per L2 kind, after ERROR rises and before any STATUS
                     write: CFG_REGWEN and STATUS.BUSY, logged.
                     ``dma.hjson:352-353`` states only the idle and busy values.
@@ -571,8 +576,9 @@ DST_ERR_MASK = _D.field_mask("ERROR_CODE", "dst_addr_error")
 BUS_ERR_MASK = _D.field_mask("ERROR_CODE", "bus_error")
 # Two-fault starts: every pair of four independent configuration faults, each
 # named as the run that grades its bit alone (``total`` is the L2
-# TOTAL_DATA_SIZE 0 kind). ``total`` comes last, so the first fault of a pair
-# always has a configuration-error copy size.
+# TOTAL_DATA_SIZE 0 kind, graded in shard 1; the pairs and the other three
+# single-fault runs are in shard 2). ``total`` comes last, so the first fault
+# of a pair always has a configuration-error copy size.
 MULTI_ERR_BIT = {
     "opc": OPCODE_ERR_MASK,
     "asid": ASID_ERR_MASK,

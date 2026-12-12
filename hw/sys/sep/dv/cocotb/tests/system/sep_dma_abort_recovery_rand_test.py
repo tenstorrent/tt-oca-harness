@@ -232,6 +232,7 @@ from seq_lib.sep_dma_ops import (
     SepMemWords,
     asid_word,
     control_word,
+    dma_asid_codes,
 )
 
 TEST = "sep_dma_abort_recovery_rand_test"
@@ -240,7 +241,9 @@ TEST = "sep_dma_abort_recovery_rand_test"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
-ASID_SEP = asid_word(7, 7)
+# Both sides in the SEP address space: ADDR_SPACE_ID OT_ADDR (dma.hjson enum).
+_OT_ADDR = dma_asid_codes()["OT_ADDR"]
+ASID_SEP = asid_word(_OT_ADDR, _OT_ADDR)
 
 MAX_REDRAW = 8
 MAX_LANDING = 8

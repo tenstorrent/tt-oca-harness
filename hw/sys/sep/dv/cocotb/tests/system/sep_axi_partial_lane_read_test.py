@@ -95,6 +95,8 @@ read returns the addressed bytes of the register (IHI 0022 A3.4.3).
                    every narrow read is followed by an aligned 4-byte read that
                    returns the whole word, and each register is written back to
                    its RDL reset and reads back that value.
+  CTRL-SYSCSR-NARROW-RD-AR : s_axi presented each narrow read of this leg at
+                   the drawn address and AxSIZE.
 
 FCOV: ``sep_cpu_ctrl_reg_cg.cp_sw_debug`` samples only in the owner window of
 this leaf. The window opens after the whole CHK-CSR-LANE walk has passed, holds
@@ -157,6 +159,7 @@ _HMAC_CFG_GRADED = HMAC.mask("CFG") & ~HMAC.unreset_mask("CFG")
 _HMAC_CFG_RESET = HMAC.reset_raw("CFG") & _HMAC_CFG_GRADED
 _KMAC_PREFIX_0 = KMAC.addr("PREFIX_0_")
 _KMAC_PREFIX_0_RESET = KMAC.reset32("PREFIX_0_")
+_KMAC_PREFIX_0_MASK = KMAC.mask32("PREFIX_0_")
 _KMAC_MSG_FIFO = sym("KMAC_MSG_FIFO_MEM_BASE_ADDR")
 # Byte offset of the partial write inside PREFIX_0: a 1-byte strobe misses the
 # other three bytes of its one 32-bit field.
@@ -400,15 +403,16 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         await self.start_seq(seq)
         return seq
 
-    async def _presented_read(self, addr: int, length: int, size: int) -> SepAxiAccessSeq:
+    async def _presented_read(
+        self, addr: int, length: int, size: int, ctrl: str = "CRYPTO-NARROW-RD-AR"
+    ) -> SepAxiAccessSeq:
         """A read whose s_axi AR handshake is held against ``addr`` and ``size``."""
         task = cocotb.start_soon(capture_addr_handshake("ar"))
         seq = await self._lsu(SepAxiOp.READ, addr, length, size)
         ar = take_handshake(task)
         if ar is None or ar["addr"] != addr or ar["size"] != size:
             raise AssertionError(
-                f"CTRL-MISSING CRYPTO-NARROW-RD-AR: drawn addr=0x{addr:08x} size={size}, "
-                f"presented {ar}"
+                f"CTRL-MISSING {ctrl}: drawn addr=0x{addr:08x} size={size}, presented {ar}"
             )
         return seq
 
@@ -507,7 +511,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         await self._crypto_write("KMAC.PREFIX_0", _KMAC_PREFIX_0, prefix)
         targets = (
             ("HMAC.CFG", _HMAC_CFG, _HMAC_CFG_RESET, _HMAC_CFG_GRADED, _HMAC_NARROW),
-            ("KMAC.PREFIX_0", _KMAC_PREFIX_0, prefix, 0xFFFF_FFFF, _KMAC_NARROW),
+            ("KMAC.PREFIX_0", _KMAC_PREFIX_0, prefix, _KMAC_PREFIX_0_MASK, _KMAC_NARROW),
         )
         rows: list[str] = []
         for name, addr, word, graded, narrow in targets:
@@ -572,7 +576,9 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         await self._obs_kmac_msgfifo_read()
 
         await self._crypto_write("KMAC.PREFIX_0", _KMAC_PREFIX_0, _KMAC_PREFIX_0_RESET)
-        await self._crypto_word("KMAC.PREFIX_0", _KMAC_PREFIX_0, _KMAC_PREFIX_0_RESET, 0xFFFF_FFFF)
+        await self._crypto_word(
+            "KMAC.PREFIX_0", _KMAC_PREFIX_0, _KMAC_PREFIX_0_RESET, _KMAC_PREFIX_0_MASK
+        )
         self.logger.info(
             "CHK-CRYPTO-NARROW-RD PASS: %d narrow reads OKAY with the addressed bytes [%s]; "
             "each aligned read after them returned the whole word; KMAC.PREFIX_0 "
@@ -634,7 +640,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
                 lane_mask = (1 << (8 * nbytes)) - 1
                 exp = (word >> (8 * off)) & lane_mask
                 lane_graded = (graded >> (8 * off)) & lane_mask
-                seq = await self._lsu(SepAxiOp.READ, addr + off, nbytes, size)
+                seq = await self._presented_read(addr + off, nbytes, size, "SYSCSR-NARROW-RD-AR")
                 got = seq.rdata & lane_graded
                 if seq.resp_code != RESP_OKAY or got != exp & lane_graded:
                     raise AssertionError(
@@ -648,6 +654,11 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             await self._crypto_word(name, addr, reset, graded, tag)
         assert len(rows) == len(_SCRATCH_NARROW) + 2 * _REMAP_COPIES * len(_REMAP_NARROW), (
             f"{tag} FAIL: graded {len(rows)} narrow reads"
+        )
+        self.logger.info(
+            "CTRL-SYSCSR-NARROW-RD-AR seen: %d narrow reads presented at the drawn address "
+            "and AxSIZE",
+            len(rows),
         )
         self.logger.info(
             "%s PASS: %d narrow reads OKAY with the addressed bytes [%s]; each aligned read "

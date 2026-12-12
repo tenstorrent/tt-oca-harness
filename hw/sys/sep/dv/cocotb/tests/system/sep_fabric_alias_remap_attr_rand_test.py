@@ -74,8 +74,9 @@ carries the VeeR LSU attributes (AxPROT 0b001, SEP source ID, AxREGION address
 bits [31:28], AxCACHE 0xF on a 64-bit access and 0 on a 32-bit one, per
 ``hw/sys/sep/doc/cpu.adoc``; WUSER = SEP source ID on a write is bench shaping
 with no specification source): the SRAM staging and destination accesses, the
-SEP_LOCAL_BASE_ADDR writes and read-backs (two 32-bit accesses each), the STATUS
-read after DONE and the STATUS W1C write and read. The secure DMA register
+SEP_LOCAL_BASE_ADDR writes and read-backs (one 64-bit access each, as the RDL
+``accesswidth`` is 64, with the 64-bit attributes), the STATUS read after DONE
+and the STATUS W1C write and read. The secure DMA register
 programming and the bounded DONE poll are set-up traffic and use the bench
 default attributes.
 

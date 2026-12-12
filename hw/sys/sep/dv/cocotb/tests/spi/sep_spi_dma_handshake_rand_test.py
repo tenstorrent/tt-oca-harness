@@ -1874,12 +1874,12 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             )
         self.logger.info(
             "INFO-PLAN seed=%d runs=depth,reference,trigger,lanes,normal,handshake,masked,stop,clear,"
-            "clear_comp,masked_alt,tx_term,clear_outside_range,clear_bus0,clear_buserr,"
-            "clear_walk_reset graded=trigger,lanes,"
+            "clear_comp,masked_alt,tx_term,clear_outside_range,clear_bus0,clear_unaligned,"
+            "clear_buserr,clear_walk_reset graded=trigger,lanes,"
             "handshake,masked,stop,clear,clear_comp,masked_alt,tx_term checks=CHK-HS-MASKED,"
             "CHK-HS-GO,CHK-HS-STOP,CHK-HS-NOCHUNK,CHK-HS-DATA,CHK-HS-TRIG-EQ,CHK-HS-TRIG-TX,"
             "CHK-HS-LANE-RX,CHK-HS-CLR,CHK-HS-CLR-IDX,CHK-DMA-CLR-BUS0,CHK-DMA-CLR-BUS0-ABORT,"
-            "CHK-DMA-CLR-BUSERR,CHK-DMA-CLR-WALK-RST,"
+            "CHK-DMA-CLR-UNALIGNED,CHK-DMA-CLR-BUSERR,CHK-DMA-CLR-WALK-RST,"
             "CHK-SPI-SESSION-FRAMES,CHK-SPI-SB-RX,CHK-SPI-WIRE",
             cfg.seed,
         )

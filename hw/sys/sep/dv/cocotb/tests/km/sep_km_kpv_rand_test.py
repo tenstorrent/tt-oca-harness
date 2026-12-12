@@ -1505,11 +1505,14 @@ class sep_km_kpv_rand_test(sep_base_test):
             self._erase_done(r[5:7], s)
             self._erase_done(r[12:14], s)
             self._erase_done(r[n_walk : n_walk + 2], s)
+            for op, x in zip(grp, r, strict=True):
+                if op.code == kp.OP_POLL:
+                    self._ctrl(x.value)
             pairs = list(zip(grp[:n_walk], r[:n_walk], strict=True))
             reads = [self._ctrl(x.value) for op, x in pairs if op.code == kp.OP_RD]
             writes = [x for op, x in pairs if op.code in (kp.OP_WR, kp.OP_WR2)]
             wr_ok = all(x.flags_known and x.slv == 0 and x.dec == 0 for x in writes)
-            race += bool(r[12].value & m.ERASE)
+            race += bool(self._ctrl(r[12].value) & m.ERASE)
             end.append(reads[-1])
             changed += [*reads[1:5], reads[6]] == [both, both, 0, m.SEALED, m.RETIRED]
             if tuple(reads) == expect and wr_ok:

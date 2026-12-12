@@ -72,6 +72,10 @@ Checkers:
                   ``otp_fuse_controller.adoc``, Fuse Sensing and Boot Sequencing). The
                   shadow APB response tap shows the write reach the shadow file with
                   ``pslverr`` 1 before sense done (``CTRL-WIN-PRESENSE-WR-REACH``).
+                  After sense done in the same epoch, a frontdoor read of the word
+                  returns the staged word (``part=readback``), so a write that lands
+                  after the sense has loaded the word fails; the sense overwrites a
+                  write that lands before it, and no read can see that write.
   CHK-SHIM-CUT-RESET  after a cold reset that cut a frontdoor program of one spare bit
                   in one write state of the reference SHIM, and the sense that
                   follows, ``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL`` and
@@ -117,12 +121,6 @@ and the fall. ``rst_ni`` clears the tapped register, so the tap is not read afte
 the fall. ``CTRL-WIN-PRESENSE-REACH``: during the pre-sense JTAG read the same tap
 shows ``pready`` 1 with ``pslverr`` 1 while ``sep_fuse_sense_done_o`` reads 0, so the
 read reached the shadow file and not only the JTAG lifecycle filter.
-``CTRL-SHIM-CUT``: for each cut, the rising-edge sample of the SHIM debug output
-``efuse_debug_bus_o`` (bits 11:8, the write state) before the ``rst_ni`` fall shows
-the target write state with ``rst_ni`` 1 and the go write retired, no rising edge
-lies between that sample and the fall, and the next sample, with ``rst_ni`` low,
-shows the idle write state. ``CTRL-SHIM-CUT-COUNT``: all seven write states from
-``INIT`` to ``READ_BACK_WAIT`` were sampled as cut targets in the leaf.
 ``CTRL-SHIM-CUT-ADDR``: before each go, ``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
 address, which is not its reset value, so the reset half of CHK-SHIM-CUT-RESET grades
 a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
@@ -143,6 +141,11 @@ LOG``), and the outcome of the read the reset cut is logged
 (``INFO-WIN-CUT-READ LOG``).
 No source states whether the target bit of a program cut by a cold reset is set in
 the fuse bank; each cut logs the bit after the next sense (``OBS-SHIM-CUT-BIT LOG``).
+No eFuse document or SHIM RDL states the encoding of the SHIM write state on
+``efuse_debug_bus_o`` (bits 11:8). The bench uses it to time each cut and logs, per
+cut, the sample before the ``rst_ni`` fall, the clocks to the fall and the sample
+with ``rst_ni`` low (``OBS-SHIM-CUT LOG``), and the number of write states sampled
+as cut targets (``OBS-SHIM-CUT-COUNT LOG``).
 The timeout write and readback is re-logged as ``INFO-CSR-RW LOG``; ``CHK-UNMAPPED-LIVE`` of
 ``sep_unmapped_access_policy_test`` grades it.
 The FCOV graded window is closed around these controls.
@@ -288,8 +291,9 @@ _SENSE_BOUND = 20_000
 # Step 22 draws use their own salted stream, so they do not shift the draws of steps 1-21.
 _SHIM_SALT = 0x5348_4D43
 # Write-state field of efuse_debug_bus_o (bits 11:8) and its codes, in the
-# declaration order of the reference SHIM write FSM. They time the cut only; no
-# expected value comes from them.
+# declaration order of the reference SHIM write FSM. No eFuse document or SHIM RDL
+# states this encoding, so the codes only time the cut and the samples are logged
+# (OBS-SHIM-CUT, OBS-SHIM-CUT-COUNT); no graded value comes from them.
 _DBG_WR_LSB = 8
 _DBG_WR_MASK = 0xF
 _SHIM_WR_IDLE = 0
@@ -1122,8 +1126,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
         ``rst_ni`` clears the shadow response register, so this write is the first
         shadow-file access of the epoch and the shadow file sees it while sensing runs.
-        The write carries the complement of the staged word; the sense that follows
-        loads every word from the bank, so the step 22 sweep grades the word as staged.
+        The write carries the complement of the staged word. CHK-WIN-PRESENSE-WRITE
+        grades its response here and, after sense done in the same epoch, the word
+        (``_presense_readback``).
         """
         dut = cocotb.top
         idx, staged = self._presense_wr
@@ -1164,6 +1169,35 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             wdata=f"0x{~staged & _WORD:08x}",
             resp=_RESP.get(resp, resp),
             sense_done_at_resp=sense_at_resp,
+            part="resp",
+        )
+
+    async def _presense_readback(self, cut_bit: int) -> None:
+        """CHK-WIN-PRESENSE-WRITE, readback: after sense done in the epoch of the
+        pre-sense write, a frontdoor read of word i returns the staged word.
+
+        A write that lands after the sense has loaded word i leaves its complement
+        there and fails. A write that lands before the sense loads word i is
+        overwritten by the sense, so no read can see it. When the first cut targets
+        a bit of word i, that bit is left out: no source states what a cut program
+        leaves in the bank.
+        """
+        idx, staged = self._presense_wr
+        keep = _WORD
+        if cut_bit // 32 == idx:
+            keep &= ~(1 << (cut_bit % 32)) & _WORD
+        addr = SHADOW_BASE + 4 * idx
+        got, ok, code = await self._rd(addr)
+        self.chk.ok(
+            "WIN-PRESENSE-WRITE",
+            ok and got & keep == staged & keep,
+            word=idx,
+            addr=f"0x{addr:08x}",
+            got=f"0x{got & keep:08x}",
+            exp=f"0x{staged & keep:08x}",
+            keep=f"0x{keep:08x}",
+            resp=_RESP.get(code, code),
+            part="readback",
         )
 
     async def _shim_cut(
@@ -1233,16 +1267,18 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         post = self._wr_state()
-        self.chk.ctrl(
+        self.chk.obs(
             "SHIM-CUT",
-            live is not None and live["rst_ni"] == 1 and edges[0] == 0 and post == _SHIM_WR_IDLE,
             state=state,
             bit=bit,
             state_sample="none" if live is None else live["state_sample"],
-            exp_sample=code,
+            bench_code=code,
+            rst_ni_at_sample="none" if live is None else live["rst_ni"],
             init_skipped=skipped,
             edges_to_fall=edges[0],
             state_in_reset=post,
+            bench_idle=_SHIM_WR_IDLE,
+            graded=0,
         )
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
@@ -1252,6 +1288,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         if sense is None:
             raise AssertionError(f"sense did not complete within {_SENSE_BOUND} clocks")
         await ClockCycles(dut.clk_i, 20)
+        if presense_write:
+            await self._presense_readback(bit)
 
         exp = {name: _RESET_EXP[name] for name in (_STATUS, _PG, _PA)}
         got = {}
@@ -1293,12 +1331,12 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             init_len_min=min(full) if full else "none",
             init_left=min(full) - sum(cut) if full else "none",
         )
-        self.chk.ctrl(
+        self.chk.obs(
             "SHIM-CUT-COUNT",
-            sampled == set(_SHIM_WR_CODE),
             sampled=len(sampled),
-            exp=len(_SHIM_WR_CODE),
+            states=len(_SHIM_WR_CODE),
             missing=",".join(s for s in _SHIM_WR_CODE if s not in sampled) or "none",
+            graded=0,
         )
 
         img = p.image.words

@@ -125,8 +125,9 @@ Checkers:
                  starts with the address inside the range show no such bit in
                  ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
                  back (CTRL-TCM-SOC-RANGE-RB); ERROR_CODE reads 0 after the STATUS
-                 clear before each start (CTRL-TCM-SOC-PRE), and SRC_ADDR_HI,
-                 DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before GO
+                 clear before each start (CTRL-TCM-SOC-PRE), and ADDR_SPACE_ID
+                 (src_asid and dst_asid), SRC_ADDR_HI, DST_ADDR_HI and
+                 TRANSFER_WIDTH read back as drawn before GO
                  (CTRL-TCM-SOC-PROG, every start of the leg), else CTRL-MISSING.
   CHK-TCM-SOC-TIED  each start that selects a tied-off address space and passes
                  the configuration checks (the two in-range twins, SYS_ADDR to
@@ -248,7 +249,16 @@ from env.sep_seeded_rng import SepSeededRng
 from env.sep_tcm_flip import DATA_BITS, WORD_BITS, bit_mask, tcm_flip
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, sym
-from seq_lib.sep_dma_ops import _D, OP_COPY, OP_ZERO, SepDmaOps, SepMemWords
+from seq_lib.sep_dma_ops import (
+    _D,
+    OP_COPY,
+    OP_ZERO,
+    SepDmaOps,
+    SepMemWords,
+    asid_word,
+    dma_asid_codes,
+    dma_width_codes,
+)
 from seq_lib.sep_irq_aggregator_seq import DMA_CLEAR_ADDR, DMA_HOST_PATH_BIT, DMA_STATUS_ADDR
 
 TEST = "sep_tcm_dma_aperture_ecc_test"
@@ -291,8 +301,14 @@ RANGE_REGS = (
     ("ENABLED_MEMORY_RANGE_LIMIT", 0xFFFF_FFFF),
     ("RANGE_VALID", 0x1),
 )
-WIDTH_ENC = 2  # TRANSFER_WIDTH: 4-byte beats
-WIDTH_OF = {1: 0, 2: 1, 4: 2}  # TRANSFER_WIDTH encoding of a beat size in bytes
+# TRANSFER_WIDTH encodings (dma.hjson TRANSFER_WIDTH enum) of a beat size in bytes.
+_WIDTH_CODES = dma_width_codes()
+WIDTH_OF = {
+    1: _WIDTH_CODES["ONE_BYTE"],
+    2: _WIDTH_CODES["TWO_BYTE"],
+    4: _WIDTH_CODES["FOUR_BYTE"],
+}
+WIDTH_ENC = WIDTH_OF[4]
 WORD_BYTES = 4
 DBG_HI, DBG_LO = 367, 364
 # ext_debug_bus_o[367:364] lanes: ICCM single, ICCM double, DCCM single, DCCM double.
@@ -310,8 +326,11 @@ ROW_MASK = (1 << ROW_BITS) - 1
 RESP_OKAY = 0
 RESP_ERR = (2, 3)  # SLVERR, DECERR
 
-# Address-space IDs (dma.hjson ADDR_SPACE_ID enums): OT_ADDR, SYS_ADDR, SOC_ADDR.
-ASID_OT, ASID_SYS, ASID_CTN = 0x7, 0x9, 0xA
+# Address-space IDs (dma.hjson ADDR_SPACE_ID enum): OT_ADDR, SYS_ADDR, SOC_ADDR.
+_ASID_CODES = dma_asid_codes()
+ASID_OT = _ASID_CODES["OT_ADDR"]
+ASID_SYS = _ASID_CODES["SYS_ADDR"]
+ASID_CTN = _ASID_CODES["SOC_ADDR"]
 ASID_NAME = {ASID_OT: "OT", ASID_SYS: "SYS", ASID_CTN: "CTN"}
 EC_SRC_ADDR = _D.field_mask("ERROR_CODE", "src_addr_error")
 EC_DST_ADDR = _D.field_mask("ERROR_CODE", "dst_addr_error")
@@ -1324,10 +1343,11 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             chunk=0 if kind == "size_err" else nbytes,
             width_enc=WIDTH_OF[nbytes],
         )
-        # SRC_ADDR_HI, DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before
-        # GO (sw=rw in secure_dma.rdl).
+        # ADDR_SPACE_ID, SRC_ADDR_HI, DST_ADDR_HI and TRANSFER_WIDTH read back as
+        # drawn before GO (sw=rw in secure_dma.rdl).
+        written = {**written, "ADDR_SPACE_ID": asid_word(sa, da)}
         prog = []
-        for reg in ("SRC_ADDR_HI", "DST_ADDR_HI", "TRANSFER_WIDTH"):
+        for reg in ("ADDR_SPACE_ID", "SRC_ADDR_HI", "DST_ADDR_HI", "TRANSFER_WIDTH"):
             mask = _D.mask32(reg)
             got = await self.dma.rd(_D.addr(reg)) & mask
             prog.append((reg, got, written[reg] & mask))
@@ -1558,7 +1578,9 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         # A 1-byte write into the word sets host_path_err (hw/sys/sep/doc/dma.adoc:122-125).
         await self.dma.clean_state()
         clr = await self._clear_bus_err()
-        await self.dma.program_transfer(src=src, dst=c.cold_addr, total=1, chunk=1, width_enc=0)
+        await self.dma.program_transfer(
+            src=src, dst=c.cold_addr, total=1, chunk=1, width_enc=WIDTH_OF[1]
+        )
         await self.dma.go()
         sub = await self.dma.poll_status(
             lambda s: bool(s.done or s.error), self.dma.done_bound(WORD_BYTES), "cold pre 1-byte"

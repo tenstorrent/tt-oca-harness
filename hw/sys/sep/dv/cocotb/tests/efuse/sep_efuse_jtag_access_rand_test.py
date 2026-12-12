@@ -77,10 +77,11 @@ Mechanism and Token Submission):
   CHK-JTAG-ATTR     after the end of the held matches, on a seeded stream of its own:
                     a drawn token word, written with ``AxPROT`` 0b101 and then with
                     the strobes 0x8, 0x1 and two drawn partial strobes (each at the
-                    address of its lowest strobed byte, with drawn ``AxPROT``), reads
-                    back after each write with only the strobed bytes replaced (AMBA
-                    AXI IHI 0022 write strobes; ``hw/ip/efuse/regs/efuse_mmr.rdl``:
-                    the token words are ``sw = rw``). Interleaved denied accesses with
+                    address of its lowest strobed byte, with drawn ``AxPROT``),
+                    completes each write and reads back after each write with only
+                    the strobed bytes replaced (AMBA AXI IHI 0022 write strobes;
+                    ``hw/ip/efuse/regs/efuse_mmr.rdl``: the token words are
+                    ``sw = rw``). Interleaved denied accesses with
                     drawn ``AxPROT``: a read at byte offset 3 and three to five drawn
                     reads (offset 0 to 3) or writes (drawn strobe) of the shim window,
                     a page word outside the MMR window (reads only) or an address
@@ -578,14 +579,15 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             allow_timeout=True,
         )
 
-    async def _attr_read_token(self, prot: int, want: int, **fields) -> None:
-        """CHK-JTAG-ATTR: an aligned JTAG read of the token word returns ``want``."""
+    async def _attr_read_token(self, prot: int, want: int, wr_timed_out: bool, **fields) -> None:
+        """CHK-JTAG-ATTR: the JTAG write before it completed, and an aligned JTAG read
+        of the token word returns ``want``."""
         a = self.attr
         r = (await self._jpipe([OcahAxiPipelineOp.read(a["addr"], prot=prot)])).results[0]
         self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, r.resp)
         self.chk.ok(
             "JTAG-ATTR",
-            not r.timed_out and r.data == want,
+            not wr_timed_out and not r.timed_out and r.data == want,
             state=self.state,
             tgt="token_word",
             op="rd",
@@ -594,6 +596,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             data=f"0x{r.data:08x}",
             want=f"0x{want:08x}",
             timed_out=int(r.timed_out),
+            wr_timed_out=int(wr_timed_out),
             **fields,
         )
 
@@ -601,7 +604,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         """JTAG accesses with drawn AxPROT, byte strobes and unaligned addresses.
 
         CHK-JTAG-ATTR: a token word, written with a full strobe and then with partial
-        strobes, reads back with only the strobed bytes replaced (AMBA AXI IHI 0022,
+        strobes, completes each write and reads back with only the strobed bytes
+        replaced (AMBA AXI IHI 0022,
         write strobes: WSTRB marks the byte lanes that hold valid data; the token words
         are ``sw = rw`` in ``hw/ip/efuse/regs/efuse_mmr.rdl``). A denied read at byte
         offset o answers SLVERR with bytes o to 3 of ``DENY_RDATA``, and a denied
@@ -614,7 +618,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         ).results[0]
         self._allow_resp({"op": "wr", "cls": "token_word", "addr": a["addr"]}, r.resp)
         cur = a["base"]
-        await self._attr_read_token(PROT_FLIP, cur, step="base", wprot=PROT_FLIP)
+        await self._attr_read_token(PROT_FLIP, cur, r.timed_out, step="base", wprot=PROT_FLIP)
         for st in a["steps"]:
             if st["kind"] == "token":
                 mask = _byte_mask(st["strb"])
@@ -628,12 +632,12 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 await self._attr_read_token(
                     st["rprot"],
                     cur,
+                    r.timed_out,
                     step="strobe",
                     strb=f"0x{st['strb']:x}",
                     wprot=st["wprot"],
                     wdata=f"0x{st['data']:08x}",
                     before=f"0x{before:08x}",
-                    wr_timed_out=int(r.timed_out),
                 )
                 continue
             if st["op"] == "rd":

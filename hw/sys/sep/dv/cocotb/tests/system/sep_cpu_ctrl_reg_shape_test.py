@@ -64,7 +64,9 @@ Checkers:
                   yet implemented";
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:116``).
   CHK-CC-FIELDS   the field bits of each register above after each write of
-                  the field-vector leg, against the write model.
+                  the field-vector leg, against the write model. Each line
+                  logs the response of its write (``resp=``), so an inert
+                  write is shown to have arrived.
   Each graded readback and response prints its own ``CHK-<name> PASS`` line.
   CHK-SCR-SHAPE   the low word of each written scratch register (64-bit
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
@@ -596,17 +598,17 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- field-vector leg -----------------------------------------------------
 
-    def _fields_check(self, name: str, step: str, got: int, exp: int) -> None:
+    def _fields_check(self, name: str, step: str, got: int, exp: int, resp: int) -> None:
         field = SEP_CPU_CTRL.mask_all(name) & M32
         fc = field_compare(got, exp & field, field)
-        line = f"reg={name} step={step} {fc.fields()}"
+        line = f"reg={name} step={step} resp={resp} {fc.fields()}"
         assert fc.ok, f"CHK-CC-FIELDS FAIL: {line}"
         self.logger.info("CHK-CC-FIELDS PASS: %s", line)
         self.cc_fields += 1
 
     async def _fields_step(self, name: str, step: str, value: int, lane: str, exp: int) -> None:
-        await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
-        self._fields_check(name, step, await self._read64(SEP_CPU_CTRL.addr(name)), exp)
+        resp = await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
+        self._fields_check(name, step, await self._read64(SEP_CPU_CTRL.addr(name)), exp, resp)
 
     async def _field_vectors(self) -> None:
         """Write 1, hold under a high-half write, write 0, hold again; locks, W1P, RO, WO."""
@@ -639,7 +641,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                 "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=64 resp=%d", name, M64, resp
             )
             self._fields_check(
-                name, "write1/64", await self._read64(addr), SEP_CPU_CTRL.reset(name)
+                name, "write1/64", await self._read64(addr), SEP_CPU_CTRL.reset(name), resp
             )
         close_graded_window(self.logger)
         n_exp = 4 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)

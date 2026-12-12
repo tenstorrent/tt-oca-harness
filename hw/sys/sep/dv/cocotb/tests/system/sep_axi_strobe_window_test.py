@@ -95,6 +95,9 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-SM-ALERT-SET : MAIN_SM_STATUS.ALERT reads 1 after the
                    failing-window trip and CTRL.MODULE_ENABLE=0, before the
                    lane-0 store.
+  CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a full-word
+                   write of one, with CTRL.MODULE_ENABLE at 0; the
+                   MAIN_SM_STATUS lane-0 grade of CHK-ESRC-W1C-LANE follows it.
   CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
                    within the poll bound.
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
@@ -110,8 +113,6 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
                    flight together, the write reads back as written and the
                    read returns the ALERT_THRESHOLD reset value, both OKAY.
-  INFO-ESRC-SM-ALERT-CLEAR : MAIN_SM_STATUS after the write-one clear and the
-                   trip registers' restore, logged only.
   INFO-ESRC-INTR-TEST-READ, INFO-ESRC-RO-WRITE : responses with no
                    specification line, logged only.
 """

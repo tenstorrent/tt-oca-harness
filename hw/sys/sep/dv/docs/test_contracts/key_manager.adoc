@@ -1364,7 +1364,8 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   outstanding writes, then read `SEP_CTRL`, `SEP_IRQ_ENABLE`, `SEP_STATUS` and
   `SEP_IRQ_STATUS` as four outstanding reads with RREADY held
   (CHK-MBX-BP-REG). Restore both registers to 0.
-. Write a drawn word to `SEP_READ_DATA` (CHK-MBX-RDATA-WR, OBS-MBX-RDATA-WR).
+. Write a drawn word to `SEP_READ_DATA` (CTRL-MBX-RDATA-WR-REACH,
+  CHK-MBX-RDATA-WR, OBS-MBX-RDATA-WR).
 . Sub-word accesses: a byte or halfword write to `SEP_WRITE_DATA` + 1, + 2
   and + 3 and a read of `SEP_READ_DATA` + 1, + 2 and + 3, each followed by a
   read of `SEP_STATUS` (OBS-MBX-SUBWORD); then flush and write-1-to-clear the
@@ -1439,9 +1440,11 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |Control of CHK-MBX-BP-FIFO, CHK-MBX-BP-RD and CHK-MBX-BP-REG. For every profiled call, a monitor on the `sep_uvm_top` `m_axi` ports, sampled at each falling clock edge, shows the accesses of the call outstanding together (AW handshakes not yet answered by a B handshake, or AR not yet answered by R: at least 2 for a concurrent call, 1 for a single access), the B or R valid at 1 with its ready at 0 for at least one sample, and no unknown sample. The drawn hold is logged with the measured one; the measured hold is not compared with the drawn value, because the VIP counts its ready delay from the request phase and the response may arrive later. A VIP that ignores the timing profile or serialises the concurrent calls fails. Evidence: `CTRL-MBX-BP-SHAPE PASS: <leg> aw=<n> b=<n> ar=<n> r=<n> w_out=<n> r_out=<n> b_held=<n> r_held=<n> unknown=0 drawn_hold=<n>`.
 
 |CHK-MBX-RDATA-WR
-|A 32-bit write to `SEP_READ_DATA` (`sw = r`) pushes no word, pops none and sets no sticky error: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after it. Anchor: the status golden. Evidence: `CHK-MBX-RDATA-WR PASS`.
+|A 32-bit write to `SEP_READ_DATA` (`sw = r`) pushes no word into either FIFO and sets no sticky error: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after it. The outbound FIFO is empty because the KM is held, so a pop by the write leaves the same status and is not graded here. Anchor: the status golden. Evidence: `CHK-MBX-RDATA-WR PASS`.
+|CTRL-MBX-RDATA-WR-REACH
+|Control of CHK-MBX-RDATA-WR. The `SEP_READ_DATA` write answers OKAY or SLVERR, never DECERR. DECERR is the interconnect's answer for an address with no target (AMBA AXI, IHI 0022, "Read and write response structure"), and the mailbox page is a mapped target (`km_mailbox_sep` in `hw/sys/sep/regs/sep.rdl`, inside the crypto region of `hw/sys/sep/doc/fabric.adoc`), so a non-DECERR answer shows the write reached the mailbox register block. A write the fabric refuses fails. Evidence: `CTRL-MBX-RDATA-WR-REACH PASS: ... answered resp=<n>`.
 |OBS-MBX-RDATA-WR
-|The response of the `SEP_READ_DATA` write. Logged: no register text states the response to a write of a read-only mailbox register; a DECERR is credited to the monitor so it is not counted as an unexpected error.
+|Which of OKAY and SLVERR the `SEP_READ_DATA` write answers. Logged: no register text states the response to a write of a read-only mailbox register. A DECERR fails CTRL-MBX-RDATA-WR-REACH; the monitor holds one DECERR credit for the write so that failure is counted once.
 |OBS-MBX-SUBWORD
 |Per sub-word or unaligned access to `SEP_WRITE_DATA` + 1 to + 3 and `SEP_READ_DATA` + 1 to + 3: the response, the read data and the `SEP_STATUS` it leaves. Logged: no register text states the result of a sub-word mailbox access (open spec question).
 |CHK-MBX-SUBWORD-FILL

@@ -14,9 +14,11 @@ shows ``read_done``, ``read_status`` 1 and no busy, and the program shows ``prog
 Leg D (step 13): two SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` with AWPROT
 0b101 and 0b000 each land; then a read and a write of the SHIM register
 ``EFUSE_BANK_INIT_TIME``, one from each master, in flight together over a sweep of
-launch offsets: each read returns the value before or after the write. Then one
-halfword read and one halfword write of ``EFUSE_BANK_INIT_TIME`` on the CPU-LSU
-master, and the reset value.
+launch offsets: each read returns the value before or after the write. Then two
+exclusive pairs (ARLOCK and AWLOCK 1) from the SMN-inbound master, each a read and a
+write of ``EFUSE_BANK_INIT_TIME`` followed by a CPU-LSU read: both get OKAY and the
+write lands. Then one halfword read and one halfword write of
+``EFUSE_BANK_INIT_TIME`` on the CPU-LSU master, and the reset value.
 Leg E (step 14): a held program with the program timeout disabled and its cycle count
 0 waits busy for the response and completes with status 0 after the release.
 Leg E2 (step 14b): ``EFUSE_BANK_INIT_TIME`` at 2^16 + 256 for one priming READ of
@@ -185,6 +187,17 @@ Checkers:
                     ports comes before the earlier of the B and R handshakes),
                     ``CTRL-SHIM-CONC-RESTORE``
                     (the register reads 0x20 after the leg).
+  CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
+                    and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
+                    value before the pair, and the CPU-LSU read after it returns the
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:206-207``:
+                    the register sits on an AXI4-Lite interface, which has no exclusive
+                    access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
+                    support answers OKAY and performs the access, IHI 0022 A7.2.5).
+                    Controls: ``CTRL-SHIM-EXCL-LOCK`` (the AR and AW handshakes at the
+                    ``m_axi`` port carry ARLOCK 1 and AWLOCK 1, in the order AR, AW,
+                    AR, AW), ``CTRL-SHIM-EXCL-RESTORE`` (the register reads 0x20 after
+                    the second pair).
   CHK-TMO-OFF-HOLD  a held program of spare bit g with ``EFUSE_PROGRAM_REQ_TIMEOUT`` 0:
                     ``program_busy`` 1 and ``program_done`` 0 at every clock of the held
                     window and every frontdoor read; after the release done 1, status 0,
@@ -241,7 +254,8 @@ Checkers:
   CTRL-SHIM-HALF-BUS  the halfword read and write of ``EFUSE_BANK_INIT_TIME`` (step 13d)
                     are LSU-legal ``lh`` and ``sh`` shapes at the ``s_axi`` port: one AR
                     and one AW handshake, each with the register address, AxLEN 0,
-                    AxSIZE 1, AxBURST INCR, AxPROT 0b001, AxUSER the SEP source ID, the
+                    AxSIZE 1, AxBURST INCR, AxPROT 0b001 (``hw/sys/sep/doc/cpu.adoc``,
+                    table ``sep-cpu-axprot-table``, LSU row), AxUSER the SEP source ID, the
                     ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
                     handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID, bench
                     shaping: WUSER has no defined attribute
@@ -427,9 +441,9 @@ _TMO_LONG_HOLD = _TMO_LONG_T + _TMO_LONG_MARGIN
 # DV tolerance over T from the busy rise to the done; no document states a bound.
 _TMO_LONG_TOL = 8
 # A CPU-LSU lh or sh to region 2 (0x2000_0000): one beat, INCR, AxPROT 0b001
-# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:881,
-# :898). crt0 marks region 2 side-effect (fw/startup/crt0.s:44-51), so the access
-# keeps AxSIZE 1 and carries AxCACHE 0. AxID 0 for the load and 1 for the store is
+# (hw/sys/sep/doc/cpu.adoc, table sep-cpu-axprot-table, LSU row). crt0 marks region 2
+# side-effect (fw/startup/crt0.s:44-51), so the access keeps AxSIZE 1 and carries
+# AxCACHE 0. AxID 0 for the load and 1 for the store is
 # the choice of this leaf.
 _HALF_SIZE = 1
 _HALF_BYTES = 2

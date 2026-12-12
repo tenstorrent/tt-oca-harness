@@ -28,7 +28,9 @@ Contract:
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
   a scratch word and the eFuse shim. Every written value differs from the
-  register's RDL reset value, so a dropped write fails the read.
+  register's RDL reset value, so a dropped write fails the read. On the Secure
+  DMA, watchdog, HMAC, SPI host and eFuse shim registers the second ID's value
+  also differs from the first ID's, so a dropped second-ID write fails too.
 * A write and a read on each of the same two IDs at the extension port window
   each answer with their own ID (IHI 0022 A5.2). The response code and the read
   data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
@@ -242,10 +244,11 @@ class _Cfg:
         self.sram = tuple(rng.getrandbits(32) for _ in self.id_pair)
         self.id_scratch = tuple(rng.getrandbits(32) & self.scratch_mask for _ in self.id_pair)
         self.ext = tuple(rng.getrandbits(32) for _ in self.id_pair)
-        self.id_values = {
-            name: tuple(rng.randrange(1, block.mask32(reg) + 1) for _ in self.id_pair)
-            for name, block, reg in ID_REGS
-        }
+        self.id_values = {}
+        for name, block, reg in ID_REGS:
+            mask = block.mask32(reg)
+            v0 = rng.randrange(1, mask + 1)
+            self.id_values[name] = (v0, _draw_avoiding(rng, mask, (0, v0)))
         self.rst_field = {k: rng.choice(RST_WALK_FIELDS) for k in ("single", 0xE, 0xF, "inflight")}
         first = rng.choice(RST_WALK_FIELDS)
         self.rst_id_fields = (first, rng.choice([f for f in RST_WALK_FIELDS if f != first]))
