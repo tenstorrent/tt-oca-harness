@@ -36,8 +36,10 @@ _HANDLER_INSN = 0x0000_006F
 
 # STATUS_ENCODE(STATUS_TYPE_INFO, SEP_MSG_WARM_RESET_JUMP) with SEP_STATUS_ID 1 (BL0).
 _STATUS_WARM_RESET_JUMP = 0x0101_0068
-# Out-of-range value only cold_boot writes to the handler slot.
-_COLD_POISON = 0xFFFF_FFFF
+# STATUS_ENCODE(STATUS_TYPE_DEBUG, SEP_MSG_BOOTROM_START): the cold path's first status word.
+_STATUS_BOOTROM_START = 0x8001_0044
+# Out-of-range value the ROM leaves in the handler slot on both the warm and the cold path.
+_SLOT_POISON = 0xFFFF_FFFF
 
 # Covers real fuse sense, which completes before the core is released.
 _MAX_RUN_CYCLES = 400_000
@@ -113,6 +115,8 @@ class _WarmDispatchObserver:
         self.status_seq: list[int] = []
         self.pcs: set[int] = set()
         self.retired = 0
+        # The cold path scrubs DCCM; the warm path never touches it.
+        self.dccm_active = False
 
     async def run(self, dut) -> None:
         rd = self._test.rd
@@ -133,11 +137,14 @@ class _WarmDispatchObserver:
             if rd(dut.cpu_trace_valid_o):
                 self.retired += 1
                 self.pcs.add(rd(dut.cpu_trace_addr_o) & 0xFFFF_FFFF)
-            # Stop after the slot's zero write; any cold-boot write precedes the jump.
+            # Counted once the CPU runs, so the TCM image load before it does not count.
+            if self.retired and rd(dut.dbg_dccm_active_o):
+                self.dccm_active = True
+            # Stop after the slot's poison write; any cold-boot write precedes the jump.
             if (
                 _STATUS_WARM_RESET_JUMP in self.status_seq
                 and _HANDLER_ADDR in self.pcs
-                and self.cold7_seq[-1] == 0
+                and self.cold7_seq[-1] == _SLOT_POISON
             ):
                 log.info("warm dispatch observed at cycle %d; stopping sampler", cycle)
                 return
@@ -194,28 +201,34 @@ class _WarmDispatchObserver:
         # The slot is one-shot, so a later reset cannot re-enter a stale handler.
         last_seed = max(i for i, v in enumerate(self.cold7_seq) if v == _HANDLER_ADDR)
         after_seed = [hex(v) for v in self.cold7_seq[last_seed + 1 :]]
-        assert after_seed == ["0x0"], (
+        assert after_seed == [hex(_SLOT_POISON)], (
             f"cold_scratch[7] after the seed 0x{_HANDLER_ADDR:08x} went {after_seed}, "
-            f"expected exactly ['0x0']: the ROM must write 0 to the slot before it jumps "
-            f"to the handler. Sequence: {cold7_hex}"
+            f"expected exactly ['{_SLOT_POISON:#x}']: the ROM must poison the slot before it "
+            f"jumps to the handler, so a reset before BL1 re-arms it hangs. "
+            f"Sequence: {cold7_hex}"
         )
         log.info(
-            "CHK-WARM-POISONED PASS: cold_scratch[7] went 0x%08x -> 0x0 on the accept path",
+            "CHK-WARM-POISONED PASS: cold_scratch[7] went 0x%08x -> 0x%08x on the accept path",
             _HANDLER_ADDR,
+            _SLOT_POISON,
         )
 
-        # Not keyed on BOOTROM_START: the boot flow emits it before the scratch-7 decision.
-        assert _COLD_POISON not in self.cold7_seq, (
-            f"cold_scratch[7] took cold_boot's out-of-range poison "
-            f"0x{_COLD_POISON:08x}: the ROM fell through to cold_boot instead of "
-            f"dispatching to the warm handler. Sequence: {cold7_hex}"
+        # The slot value cannot tell the paths apart: both leave the same poison.
+        assert _STATUS_BOOTROM_START not in self.status_seq, (
+            f"cold_scratch[1] took BOOTROM_START 0x{_STATUS_BOOTROM_START:08x}: the ROM "
+            f"fell through to cold_boot instead of dispatching to the warm handler. "
+            f"Sequence: {status_hex}"
+        )
+        assert not self.dccm_active, (
+            "the CPU accessed DCCM; only the cold path does, so the ROM did not take the "
+            "warm path alone"
         )
         assert not console, (
             f"ROM produced console output, which only happens on the cold-boot "
             f"path (every simputs call sits downstream of cold_boot): {console}"
         )
         log.info(
-            "CHK-WARM-NO-COLD: cold_boot's 0x%08x poison never appeared and "
-            "no cold-path console output",
-            _COLD_POISON,
+            "CHK-WARM-NO-COLD: no BOOTROM_START 0x%08x, no DCCM access and no cold-path "
+            "console output",
+            _STATUS_BOOTROM_START,
         )

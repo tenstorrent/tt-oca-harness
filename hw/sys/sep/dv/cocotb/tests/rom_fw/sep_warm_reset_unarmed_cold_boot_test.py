@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pyuvm
 from rom_fw.sep_warm_dispatch_base import (
-    COLD_POISON,
+    SLOT_POISON,
     STATUS_BOOTROM_START,
     STATUS_PRESTART_DONE,
     STATUS_WARM_HANG,
@@ -30,14 +30,14 @@ class sep_warm_reset_unarmed_cold_boot_test(sep_warm_dispatch_base):
     # None means "must NOT be armed" -- the base asserts +sep_cold_scratch7 is
     # absent, because a deposit would silently move this run onto another leg.
     seed = None
-    # The early-out and cold_boot's first stores are within the first few hundred
-    # instructions; nothing here waits on a transport.
+    # The poison follows the reset-entry checks, a few thousand instructions in;
+    # nothing here waits on a transport.
     max_run_cycles = 200_000
     progress_every = 25_000
 
     async def run_scenario(self) -> None:
         console = await self.bring_up_to_dispatch()
-        obs = await self.sample_until(STATUS_PRESTART_DONE)
+        obs = await self.sample_until(None, stop_cold7=SLOT_POISON)
 
         status_seq = obs["status_seq"]
         cold7_seq = obs["cold7_seq"]
@@ -58,13 +58,13 @@ class sep_warm_reset_unarmed_cold_boot_test(sep_warm_dispatch_base):
 
         # CHK-POISON: cold_boot ran, and wrote the value the spec asks for. This
         # is the one word that places execution on the early-out.
-        assert COLD_POISON in cold7_seq, (
-            f"cold_scratch[7] never took cold_boot's 0x{COLD_POISON:08x} poison; "
+        assert SLOT_POISON in cold7_seq, (
+            f"cold_scratch[7] never took cold_boot's 0x{SLOT_POISON:08x} poison; "
             f"observed {cold7_hex}. Either the beqz did not reach cold_boot, or "
             f"cold_boot poisons with some other value -- writing 0 there would "
             f"make an unarmed warm reset indistinguishable from an armed one"
         )
-        self.logger.info("CHK-POISON: cold_scratch[7] took 0x%08x", COLD_POISON)
+        self.logger.info("CHK-POISON: cold_scratch[7] took 0x%08x", SLOT_POISON)
 
         # CHK-COLD-PROGRESS: it went on to boot rather than stopping at the
         # dispatch. Two words from two different points in cold_boot.

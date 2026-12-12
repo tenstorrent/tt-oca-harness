@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import pyuvm
 from rom_fw.sep_warm_dispatch_base import (
-    COLD_POISON,
     RANGE_BASE,
     RANGE_END,
+    SLOT_POISON,
     STATUS_BOOTROM_START,
     STATUS_PRESTART_DONE,
     STATUS_WARM_HANG,
@@ -101,12 +101,12 @@ class sep_warm_reset_below_range_hang_test(sep_warm_dispatch_base):
                 f"writes: the ROM fell through the dispatch into a normal boot. "
                 f"Observed {status_hex}"
             )
-        assert COLD_POISON not in cold7_seq, (
-            f"cold_scratch[7] held cold_boot's poison 0x{COLD_POISON:08x} "
+        assert SLOT_POISON not in cold7_seq, (
+            f"cold_scratch[7] held cold_boot's poison 0x{SLOT_POISON:08x} "
             f"({cold7_hex}): execution reached cold_boot"
         )
         self.logger.info(
-            "CHK-NO-COLD-FALLTHROUGH: no cold_boot status word and no 0x%08x poison", COLD_POISON
+            "CHK-NO-COLD-FALLTHROUGH: no cold_boot status word and no 0x%08x poison", SLOT_POISON
         )
 
         # CHK-PRE-C: the dispatch stopped the ROM before the C runtime. The

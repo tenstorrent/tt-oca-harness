@@ -309,6 +309,11 @@ those tests.
 |`SEP-ROM-CPU-140` |Invalid warm handler hangs, never cold-boots |<<sep-rom-vplan-warm-reset>>, <<sep-rom-vplan-runtime-warm-reset>> |4
 |`SEP-ROM-CPU-150` |Stack and C globals live in DCCM, not SRAM |<<sep-rom-vplan-spec-graded>> |1
 |`SEP-ROM-CPU-160` |DCCM left deterministic before the C runtime reads it |<<sep-rom-vplan-spec-graded>> |1
+|`SEP-ROM-CPU-170` |DMA aborted and drained before any DCCM use |<<sep-rom-vplan-reset-entry>> |4
+|`SEP-ROM-CPU-180` |Inbound rules closed and verified, or halt, before DCCM use |<<sep-rom-vplan-reset-entry>> |10
+|`SEP-ROM-CPU-190` |DMA enabled range verified at [S20] |<<sep-rom-vplan-reset-entry>> |1
+|`SEP-ROM-CPU-200` |NMI vector owned on the cold path, locked vector halts |<<sep-rom-vplan-reset-entry>> |4
+|`SEP-ROM-CPU-210` |Reset-entry halt is terminal across CPU-only resets |<<sep-rom-vplan-reset-entry>> |9
 |`SEP-ROM-PMP-010` |Fetch only from ROM until hand-off release |<<sep-rom-vplan-spec-graded>> |2
 |`SEP-ROM-PMP-020` |Fences must bind machine mode (lock/Smepmp) |<<sep-rom-vplan-spec-graded>> |1
 |`SEP-ROM-PMP-030` |Next-stage regions RW- until hand-off |<<sep-rom-vplan-spec-graded>> |2
@@ -443,7 +448,7 @@ holds the stimulus, the checkers and the requirements.
 |===
 |Test |Procedure group |Expected outcome
 |`sep_firmware_mbist_fail_test` |<<sep-rom-vplan-dft-gate>> |terminal ROM_ERR_DFT_GATE_BLOCKED: cold_scratch[1] WARN 0x08010219 then 0x0F01D001, SMC scratch[10]=0xFFFFFFFD, silent console, PC spin <=64 B.
-|`sep_scratch_7_test` |<<sep-rom-vplan-warm-reset>> |warm jump: cold_scratch[1]=0x01010068 (WARM_RESET_JUMP), cold_scratch[7] 0xC0000100->0x0, instruction retired at 0xC0000100, no console.
+|`sep_scratch_7_test` |<<sep-rom-vplan-warm-reset>> |warm jump: cold_scratch[1]=0x01010068 (WARM_RESET_JUMP), cold_scratch[7] 0xC0000100->0xFFFFFFFF, instruction retired at 0xC0000100, no BOOTROM_START, no DCCM access, no console.
 |`sep_firmware_mbist_only_fail_test` |<<sep-rom-vplan-dft-gate>> |scratch[10]=0x00000012; cold_scratch[1] 0x08010219 then 0x0F01D001 (ROM_ERR_DFT_GATE_BLOCKED); silent console; PC spins; no boot.
 |`sep_firmware_mbist_pass_test` |<<sep-rom-vplan-gate-bypass>> |boots; cold_scratch[1] shows PRESTART_DONE 0x80010056 and never WARN 0x08010219 or ROM_ERR_DFT_GATE_BLOCKED 0x0F01D001; SMC scratch[10] stays 0; SMC_MEM_CHK and CHIP_ID= printed.
 |`sep_firmware_repair_bypass_test` |<<sep-rom-vplan-gate-bypass>> |boots with mem_repair_success clear because STRAPS_LO[13] is strapped: PRESTART_DONE, SMC_MEM_CHK, CHIP_ID= and BL1 PASS; no 0x08010219 or 0x0F01D001; SMC scratch[10] stays 0.
@@ -456,13 +461,32 @@ holds the stimulus, the checkers and the requirements.
 |`sep_warm_reset_invalid_hang_test` |<<sep-rom-vplan-warm-reset>> |terminal hang: cold_scratch[1]=0x0F010069 (WARM_RESET_HANG), no 0x01010068, no cold-boot words or poison, silent console, PC spin <=64 B.
 |`sep_warm_reset_below_range_hang_test` |<<sep-rom-vplan-warm-reset>> |cold_scratch[1]=0x0F010069 (WARM_RESET_HANG); no 0x01010068 jump, no BOOTROM_START/PRESTART_DONE, no 0xFFFFFFFF poison, silent console; PC spins within 64 B.
 |`sep_warm_reset_unarmed_cold_boot_test` |<<sep-rom-vplan-warm-reset>> |cold_scratch[7] 0 -> 0xFFFFFFFF; cold_scratch[1] shows 0x80010044 then 0x80010056; no WARM_RESET_JUMP or WARM_RESET_HANG.
-|`sep_warm_reset_bad_target_exception_test` |<<sep-rom-vplan-warm-reset>> |0x01010068 (WARM_RESET_JUMP) then 0x0F010028 (GENERAL_EXCEPTION); mepc 0xC0000200 and mcause 2 in later cold_scratch[1] words; cold_scratch[0]=0xDEADBEEF; no BOOTROM_START, no poison.
-|`sep_runtime_warm_reset_valid_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset jumps: 0x01010068, cold_scratch[7] 0xC0000100 -> 0, only the handler retires, no DCCM access.
+|`sep_warm_reset_bad_target_exception_test` |<<sep-rom-vplan-warm-reset>> |0x01010068 (WARM_RESET_JUMP) then 0x0F010028 (GENERAL_EXCEPTION); mepc 0xC0000200 and mcause 2 in later cold_scratch[1] words; cold_scratch[0]=0xDEADBEEF; no BOOTROM_START; cold_scratch[7] takes only the warm poison 0xFFFFFFFF.
+|`sep_runtime_warm_reset_valid_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset jumps: 0x01010068, cold_scratch[7] 0xC0000100 -> 0xFFFFFFFF, only the handler retires, no DCCM access.
 |`sep_runtime_warm_reset_zero_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset with slot 0 cold boots: cold_scratch[7] 0 -> 0xFFFFFFFF, 0x80010044 then 0x80010056, no warm decision.
 |`sep_runtime_warm_reset_below_range_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset with 0xBFFFFFFC hangs: 0x0F010069, PC spin inside warm_reset_hang, no cold boot, no DCCM access.
 |`sep_runtime_warm_reset_upper_bound_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset with 0xC0040000 hangs: 0x0F010069, PC spin inside warm_reset_hang, no cold boot, no DCCM access.
 |`sep_runtime_warm_reset_bad_instruction_test` |<<sep-rom-vplan-runtime-warm-reset>> |runtime warm reset jumps to an all-zero ICCM word: 0x01010068 then 0x0F010028 with mcause 2 and mepc 0xC0000200, cold_scratch[0]=0xDEADBEEF, no cold boot.
-|`sep_runtime_warm_reset_one_shot_rearm_test` |<<sep-rom-vplan-runtime-warm-reset>> |first runtime warm reset jumps and clears the slot; the next one cold boots on the cleared slot; after a re-arm the third jumps to 0xC0000100 again.
+|`sep_runtime_warm_reset_one_shot_rearm_test` |<<sep-rom-vplan-runtime-warm-reset>> |first runtime warm reset jumps and leaves the slot at 0xFFFFFFFF; the next one hangs with 0x0F010069, no cold boot; after a re-arm the third jumps to 0xC0000100 again.
+|`sep_rom_inbound_filter_reentry_open_unlocked_test` |<<sep-rom-vplan-reset-entry>> |rule 1 open: closed before the first DCCM access; reaches RUNTIME_INIT_OK.
+|`sep_rom_inbound_filter_reentry_last_rule_test` |<<sep-rom-vplan-reset-entry>> |rule 15 open: closed; reaches RUNTIME_INIT_OK.
+|`sep_rom_inbound_filter_reentry_several_open_test` |<<sep-rom-vplan-reset-entry>> |rules 0, 7, 15 open: all closed; reaches RUNTIME_INIT_OK.
+|`sep_rom_inbound_filter_reentry_locked_test` |<<sep-rom-vplan-reset-entry>> |rule 5 locked: 0x0F01A105, FAIL verdict, no DCCM access.
+|`sep_rom_inbound_filter_reentry_locked_and_open_test` |<<sep-rom-vplan-reset-entry>> |rule 3 open, rule 9 locked: rule 3 closed, then 0x0F01A109.
+|`sep_rom_inbound_filter_reentry_two_locked_test` |<<sep-rom-vplan-reset-entry>> |rules 4 and 11 locked: 0x0F01A104.
+|`sep_rom_inbound_filter_reentry_locked_disabled_test` |<<sep-rom-vplan-reset-entry>> |rule 6 locked, disabled: reaches RUNTIME_INIT_OK.
+|`sep_rom_inbound_filter_reentry_stuck_test` |<<sep-rom-vplan-reset-entry>> |rule 2 held enabled: 0x0F01A202.
+|`sep_rom_inbound_filter_reentry_glitched_read_test` |<<sep-rom-vplan-reset-entry>> |rule 8 open, first close-pass read glitched: closed; reaches RUNTIME_INIT_OK.
+|`sep_rom_inbound_filter_reentry_clean_test` |<<sep-rom-vplan-reset-entry>> |nothing seeded: no filter write; reaches RUNTIME_INIT_OK.
+|`sep_rom_nmi_vector_reentry_locked_test` |<<sep-rom-vplan-reset-entry>> |SEP_NMI_VEC locked: 0x0F01A006, no write to the vector.
+|`sep_rom_nmi_vector_reentry_stale_unlocked_test` |<<sep-rom-vplan-reset-entry>> |stale unlocked vector replaced by rom_nmi_halt, unlocked.
+|`sep_rom_nmi_vector_reentry_nmi_on_cold_path_test` |<<sep-rom-vplan-reset-entry>> |NMI in the close pass: 0x0F01A007 through rom_nmi_halt, the stale vector never retires.
+|`sep_rom_nmi_vector_reentry_clean_test` |<<sep-rom-vplan-reset-entry>> |after a full reset SEP_NMI_VEC is rom_nmi_halt, unlocked.
+|`sep_rom_dma_reentry_abort_dccm_test` |<<sep-rom-vplan-reset-entry>> |inbound DMA into DCCM at the reset: no W beat after ABORTED, ABORTED before the first DCCM access; reaches RUNTIME_INIT_OK.
+|`sep_rom_dma_reentry_abort_rom_transfer_test` |<<sep-rom-vplan-reset-entry>> |reset during the first DMA transfer of the ROM boot: the same checks.
+|`sep_rom_dma_reentry_abort_timeout_test` |<<sep-rom-vplan-reset-entry>> |STATUS.aborted held clear: 0x0F01A003.
+|`sep_rom_dma_reentry_abort_reabort_timeout_test` |<<sep-rom-vplan-reset-entry>> |STATUS.aborted held clear from the second quiesce: 0x0F01A004.
+|`sep_rom_dma_reentry_abort_range_test` |<<sep-rom-vplan-reset-entry>> |locked range other than the whole space: 0x0F01A005 at [S20].
 |===
 
 ==== Fuses, lifecycle and secure-boot decision
@@ -1196,7 +1220,7 @@ PASS record of its own.
 |`sep_warm_reset_invalid_hang_test` |+sep_cold_scratch7=C0040000 (ICCM base + size, the smallest out-of-range address); TEST_DEV. DV shortcut: +sep_cold_scratch7 deposit; tcm_load_i backdoor preload of boot_rom.itcm/dtcm.hex into ICCM/DCCM before reset. |terminal hang: cold_scratch[1]=0x0F010069 (WARM_RESET_HANG), no 0x01010068, no cold-boot words or poison, silent console, PC spin <=64 B. |`CHK-STIMULUS-HANDLER`, `CHK-SEED`, `CHK-WARM-REJECT`, `CHK-NO-JUMP`, `CHK-NO-COLD-FALLTHROUGH`, `CHK-PRE-C`, `CHK-HANG` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-140`
 |`sep_warm_reset_below_range_hang_test` |+sep_cold_scratch7=BFFFFFFC (SEP_ICCM_MEM_BASE-4). DV shortcut: +sep_cold_scratch7 testbench deposit; tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |cold_scratch[1]=0x0F010069 (WARM_RESET_HANG); no 0x01010068 jump, no BOOTROM_START/PRESTART_DONE, no 0xFFFFFFFF poison, silent console; PC spins within 64 B. |`CHK-SEED`, `CHK-WARM-REJECT-LOW`, `CHK-NO-JUMP`, `CHK-NO-COLD-FALLTHROUGH`, `CHK-PRE-C`, `CHK-HANG` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-140`
 |`sep_warm_reset_unarmed_cold_boot_test` |No +sep_cold_scratch7, so cold_scratch[7] stays at reset value 0. DV shortcut: tcm_load_i backdoor stages ROM .itcm/.dtcm hex with valid ECC before reset |cold_scratch[7] 0 -> 0xFFFFFFFF; cold_scratch[1] shows 0x80010044 then 0x80010056; no WARM_RESET_JUMP or WARM_RESET_HANG. |`CHK-UNARMED`, `CHK-POISON`, `CHK-COLD-PROGRESS`, `CHK-NO-WARM-DECISION` |`SEP-ROM-CPU-110`
-|`sep_warm_reset_bad_target_exception_test` |+sep_cold_scratch7=C0000200 (in ICCM, 4-byte aligned) with stage_tcm off so ICCM holds all-zero words. DV shortcut: +sep_cold_scratch7 testbench deposit; ICCM left at its default zero fill with valid ECC |0x01010068 (WARM_RESET_JUMP) then 0x0F010028 (GENERAL_EXCEPTION); mepc 0xC0000200 and mcause 2 in later cold_scratch[1] words; cold_scratch[0]=0xDEADBEEF; no BOOTROM_START, no poison. |`CHK-SEED`, `CHK-ACCEPT`, `CHK-EXCEPTION`, `CHK-MEPC`, `CHK-MCAUSE`, `CHK-VERDICT-FAIL`, `CHK-NO-COLD-FALLTHROUGH` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-070`
+|`sep_warm_reset_bad_target_exception_test` |+sep_cold_scratch7=C0000200 (in ICCM, 4-byte aligned) with stage_tcm off so ICCM holds all-zero words. DV shortcut: +sep_cold_scratch7 testbench deposit; ICCM left at its default zero fill with valid ECC |0x01010068 (WARM_RESET_JUMP) then 0x0F010028 (GENERAL_EXCEPTION); mepc 0xC0000200 and mcause 2 in later cold_scratch[1] words; cold_scratch[0]=0xDEADBEEF; no BOOTROM_START; cold_scratch[7] takes only the warm poison 0xFFFFFFFF. |`CHK-SEED`, `CHK-ACCEPT`, `CHK-EXCEPTION`, `CHK-MEPC`, `CHK-MCAUSE`, `CHK-VERDICT-FAIL`, `CHK-NO-COLD-FALLTHROUGH` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-070`
 |===
 
 *Added checker contracts:*
@@ -1207,8 +1231,8 @@ PASS record of its own.
 |`sep_scratch_7_test` |`CHK-COLD7-SEED` |cold_scratch[7] held the seeded handler address.
 |`sep_scratch_7_test` |`CHK-WARM-ANNOUNCE` |cold_scratch[1] held 0x01010068.
 |`sep_scratch_7_test` |`CHK-WARM-JUMP` |An instruction retired at the handler address.
-|`sep_scratch_7_test` |`CHK-WARM-POISONED` |After the seed, cold_scratch[7] changed exactly once, to 0.
-|`sep_scratch_7_test` |`CHK-WARM-NO-COLD` |cold-boot poison 0xFFFFFFFF never written and console empty.
+|`sep_scratch_7_test` |`CHK-WARM-POISONED` |After the seed, cold_scratch[7] changed exactly once, to 0xFFFFFFFF.
+|`sep_scratch_7_test` |`CHK-WARM-NO-COLD` |No BOOTROM_START 0x80010044 in cold_scratch[1], no DCCM access and an empty console. The slot value cannot tell the paths apart, since both leave 0xFFFFFFFF.
 |`sep_warm_reset_invalid_hang_test` |`CHK-STIMULUS-HANDLER` |The seed equals the ICCM end, is non-zero, is out of range and differs from the cold poison (pre-sim self-check).
 |`sep_warm_reset_invalid_hang_test` |`CHK-SEED` |cold_scratch[7] held the seed.
 |`sep_warm_reset_invalid_hang_test` |`CHK-WARM-REJECT` |cold_scratch[1] reaches 0x0F010069.
@@ -1250,7 +1274,7 @@ PASS record of its own.
 . Wait for the vector.S DCCM scrub store of the cold boot, which follows the last MMIO access of vector.S, or for the handler's `j .`, so no CPU LSU AXI transaction is outstanding at the reset.
 . Write the member's slot value through runtime_cold_scratch7_we_i and runtime_cold_scratch7_wdata_i and wait for runtime_cold_scratch7_ack_o.
 . Pulse wdt_rst_ni_i low until 4 clk_i cycles after sep_cpu_reset_n falls, with rst_ni and sep_reset_n held high.
-. Judge the epoch after the reset with the member's checker. `one_shot_rearm` takes two more warm resets: one with the consumed slot and one after a re-arm.
+. Judge the epoch after the reset with the member's checker. `one_shot_rearm` takes two more warm resets: one with the poisoned slot, from the handler, and one after a re-arm, from the warm_reset_hang spin.
 
 *Checkers:*
 
@@ -1273,12 +1297,12 @@ PASS record of its own.
 [cols="3,4,4,4,2",options="header"]
 |===
 |Test |Stimulus |Expected |Checkers it adds |Requirements
-|`sep_runtime_warm_reset_valid_test` |+runtime_warm_case=valid writes 0xC0000100; +sep_iccm_word=C0000100:0000006f. DV shortcut: runtime cold_scratch[7] write through the testbench port; +sep_iccm_word ICCM poke with ECC and tcm_load_i ROM staging. |0x01010068 first, cold_scratch[7] 0xC0000100 -> 0, only the handler retires afterwards, no cold-boot status, no verdict, no DCCM access, empty console. |`CHK-RUNTIME-WARM-VALID` |`SEP-ROM-CPU-110`, `SEP-ROM-CPU-120`, `SEP-ROM-CPU-130`
+|`sep_runtime_warm_reset_valid_test` |+runtime_warm_case=valid writes 0xC0000100; +sep_iccm_word=C0000100:0000006f. DV shortcut: runtime cold_scratch[7] write through the testbench port; +sep_iccm_word ICCM poke with ECC and tcm_load_i ROM staging. |0x01010068 first, cold_scratch[7] 0xC0000100 -> 0xFFFFFFFF, only the handler retires afterwards, no cold-boot status, no verdict, no DCCM access, empty console. |`CHK-RUNTIME-WARM-VALID` |`SEP-ROM-CPU-110`, `SEP-ROM-CPU-120`, `SEP-ROM-CPU-130`
 |`sep_runtime_warm_reset_zero_test` |+runtime_warm_case=zero writes 0. DV shortcut: runtime cold_scratch[7] write through the testbench port. |cold boot: cold_scratch[7] 0 -> 0xFFFFFFFF, 0x80010044 then 0x80010056, no 0x01010068 or 0x0F010069. |`CHK-RUNTIME-WARM-ZERO` |`SEP-ROM-CPU-110`
 |`sep_runtime_warm_reset_below_range_test` |+runtime_warm_case=below writes 0xBFFFFFFC, the largest address below ICCM, which is also above the SEP SRAM window. DV shortcut: runtime cold_scratch[7] write through the testbench port. |0x0F010069 first, PC spin inside warm_reset_hang, no 0x01010068, no cold-boot status or poison, no verdict, no DCCM access, empty console. |`CHK-RUNTIME-WARM-BELOW`, `CHK-HANG` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-140`
 |`sep_runtime_warm_reset_upper_bound_test` |+runtime_warm_case=upper writes 0xC0040000, the ICCM end. DV shortcut: runtime cold_scratch[7] write through the testbench port. |0x0F010069 first, PC spin inside warm_reset_hang, no 0x01010068, no cold-boot status or poison, no verdict, no DCCM access, empty console. |`CHK-RUNTIME-WARM-UPPER`, `CHK-HANG` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-140`
-|`sep_runtime_warm_reset_bad_instruction_test` |+runtime_warm_case=bad_instruction writes 0xC0000200 with ICCM left at its zero fill. DV shortcut: runtime cold_scratch[7] write through the testbench port. |0x01010068 first, then 0x0F010028 with mcause 2 and mepc 0xC0000200 in later cold_scratch[1] words; cold_scratch[7] -> 0; cold_scratch[0] 0 -> 0xDEADBEEF; spin inside trap_vector_early; no cold boot, no DCCM access. |`CHK-RUNTIME-WARM-BAD-INSTRUCTION` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-070`
-|`sep_runtime_warm_reset_one_shot_rearm_test` |+runtime_warm_case=one_shot_rearm writes 0xC0000100, resets, resets again from the handler without a write, then writes 0xC0000100 again and resets. DV shortcut: as `sep_runtime_warm_reset_valid_test`. |first reset jumps and leaves cold_scratch[7] at 0; the second cold boots without retiring the handler; the third jumps to 0xC0000100 again. |`CHK-RUNTIME-WARM-ONE-SHOT-REARM` |`SEP-ROM-CPU-130`
+|`sep_runtime_warm_reset_bad_instruction_test` |+runtime_warm_case=bad_instruction writes 0xC0000200 with ICCM left at its zero fill. DV shortcut: runtime cold_scratch[7] write through the testbench port. |0x01010068 first, then 0x0F010028 with mcause 2 and mepc 0xC0000200 in later cold_scratch[1] words; cold_scratch[7] -> 0xFFFFFFFF; cold_scratch[0] 0 -> 0xDEADBEEF; spin inside trap_vector_early; no cold boot, no DCCM access. |`CHK-RUNTIME-WARM-BAD-INSTRUCTION` |`SEP-ROM-CPU-120`, `SEP-ROM-CPU-070`
+|`sep_runtime_warm_reset_one_shot_rearm_test` |+runtime_warm_case=one_shot_rearm writes 0xC0000100, resets, resets again from the handler without a write, then writes 0xC0000100 again and resets. DV shortcut: as `sep_runtime_warm_reset_valid_test`. |first reset jumps and leaves cold_scratch[7] at 0xFFFFFFFF; the second hangs with 0x0F010069 and does not cold boot, without retiring the handler; the third jumps to 0xC0000100 again. |`CHK-RUNTIME-WARM-ONE-SHOT-REARM` |`SEP-ROM-CPU-130`
 |===
 
 *Added checker contracts:*
@@ -1286,12 +1310,61 @@ PASS record of its own.
 [cols="3,2,5",options="header"]
 |===
 |Test |Checker |Contract
-|`sep_runtime_warm_reset_valid_test` |`CHK-RUNTIME-WARM-VALID` |After the reset cold_scratch[1] takes 0x01010068 first and never 0x0F010069, BOOTROM_START, PRESTART_DONE or 0x0F010028; cold_scratch[7] changes once, to 0; the handler retires and is the only PC afterwards; no DCCM access, verdict or console line.
+|`sep_runtime_warm_reset_valid_test` |`CHK-RUNTIME-WARM-VALID` |After the reset cold_scratch[1] takes 0x01010068 first and never 0x0F010069, BOOTROM_START, PRESTART_DONE or 0x0F010028; cold_scratch[7] changes once, to 0xFFFFFFFF; the handler retires and is the only PC afterwards; no DCCM access, verdict or console line.
 |`sep_runtime_warm_reset_zero_test` |`CHK-RUNTIME-WARM-ZERO` |After the reset the ROM cold boots to the DCCM scrub as in `CHK-RUNTIME-WARM-FIRST-START`, with no warm decision.
 |`sep_runtime_warm_reset_below_range_test` |`CHK-RUNTIME-WARM-BELOW` |After the reset cold_scratch[1] takes 0x0F010069 first and never 0x01010068, BOOTROM_START or PRESTART_DONE; cold_scratch[7] never takes 0xFFFFFFFF; the spin PCs are inside warm_reset_hang; no DCCM access, verdict or console line.
 |`sep_runtime_warm_reset_upper_bound_test` |`CHK-RUNTIME-WARM-UPPER` |As `CHK-RUNTIME-WARM-BELOW`, for 0xC0040000.
-|`sep_runtime_warm_reset_bad_instruction_test` |`CHK-RUNTIME-WARM-BAD-INSTRUCTION` |After the reset cold_scratch[1] takes 0x01010068 first, then 0x0F010028 followed by mcause 2 and mepc 0xC0000200, and never 0x0F010069, BOOTROM_START or PRESTART_DONE; cold_scratch[7] changes once, to 0; cold_scratch[0] changes once, 0 -> 0xDEADBEEF; the spin PCs are inside trap_vector_early; no DCCM access or console line.
-|`sep_runtime_warm_reset_one_shot_rearm_test` |`CHK-RUNTIME-WARM-ONE-SHOT-REARM` |The first reset passes the `CHK-RUNTIME-WARM-VALID` checks and leaves cold_scratch[7] at 0; the second cold boots to the DCCM scrub and the handler does not retire; the third, after a re-arm, passes the `CHK-RUNTIME-WARM-VALID` checks again.
+|`sep_runtime_warm_reset_bad_instruction_test` |`CHK-RUNTIME-WARM-BAD-INSTRUCTION` |After the reset cold_scratch[1] takes 0x01010068 first, then 0x0F010028 followed by mcause 2 and mepc 0xC0000200, and never 0x0F010069, BOOTROM_START or PRESTART_DONE; cold_scratch[7] changes once, to 0xFFFFFFFF; cold_scratch[0] changes once, 0 -> 0xDEADBEEF; the spin PCs are inside trap_vector_early; no DCCM access or console line.
+|`sep_runtime_warm_reset_one_shot_rearm_test` |`CHK-RUNTIME-WARM-ONE-SHOT-REARM` |The first reset passes the `CHK-RUNTIME-WARM-VALID` checks and leaves cold_scratch[7] at 0xFFFFFFFF; the second hangs with 0x0F010069 as in `CHK-RUNTIME-WARM-BELOW`, with no BOOTROM_START and no DCCM access, and the handler does not retire; the third, after a re-arm, passes the `CHK-RUNTIME-WARM-VALID` checks again.
+|===
+
+[[sep-rom-vplan-reset-entry]]
+===== Reset entry after a CPU-only reset
+
+*Tests:* 20.
+
+*Base:* `sep_rom_inbound_filter_reentry_test.py`, `sep_rom_nmi_vector_reentry_test.py` and `sep_rom_dma_reentry_abort_test.py` in `hw/sys/sep/dv/cocotb/tests/rom_fw/`, on `sep_warm_dispatch_base.py`. A plusarg selects the member.
+
+*Objective:* A reset of the SEP CPU alone leaves the inbound filter rules, the secure DMA and `SEP_NMI_VEC` as the previous stage left them. On its cold path the ROM takes `SEP_NMI_VEC`, drains the DMA, closes the open inbound rules, drains the DMA again and verifies the rules and the vector before it uses DCCM, or halts with a `0x0F01Axxx` code; at [S20] it verifies the DMA range.
+
+*Procedure:*
+
+. Cold boot the production ROM with cold_scratch[7] at 0 and wait for its DCCM scrub, where no CPU LSU AXI transaction is outstanding.
+. Leave the member's state: inbound rule storage and `SEP_NMI_VEC` through the testbench deposits, or DMA registers through `m_axi` and an inbound rule over the DMA block.
+. Deposit cold_scratch[7] = 0 and pulse wdt_rst_ni_i, as `sep_runtime_warm_dispatch_test` does.
+. Grade the next ROM run: either it reaches RUNTIME_INIT_OK with no `0x0F01Axxx` word, or it halts with the member's code in reset_check_halt.
+
+*Checkers:* a halt leaves exactly the member's `0x0F01Axxx` word after PRESTART_DONE (the PMP fences go in before the checks), the FAIL verdict, no RUNTIME_INIT_OK, no DCCM access, cold_scratch[7] poisoned once and a PC spin inside reset_check_halt; a further pulse of wdt_rst_ni_i then spins in warm_reset_hang with the halt word, the verdict and the poison unchanged and no DCCM access (CHK-HALT-FINAL). A run that passes reaches RUNTIME_INIT_OK after BOOTROM_START, with cold_scratch[7] poisoned and no `0x0F01Axxx` word. Codes come from `rom_reset_checks.h` through `rom_err_word()`.
+
+*Anti-vacuity:* every deposit reads back before the reset. The halting members fail on a ROM without the checks: it boots past the seeded state. The DCCM member fails on such a ROM because the engine is never aborted, so `aborted` never sets. The DCCM member times the ROM's first DCCM use by the retirement of its scrub store, since the DMA reaches DCCM through the core's DMA port and shares the DCCM access probe. The glitched-read member requires `inbound_rule_glitch_fired_o`, and the members that close a rule or write the vector require the write probes to see those writes, so the probes' silence in `clean` and `locked` means something.
+
+*Observation:* cold_scratch[0], [1] and [7] per reset epoch, retired PC trace, dbg_dccm_active_o, inbound_rule_enabled_o, inbound_rule_aw_o, nmi_vec_probe_o, nmi_vec_aw_o, the DMA tap.
+
+*Members:*
+
+[cols="4,3,5,2",options="header"]
+|===
+|Test |Stimulus |Expected |Requirements
+|`sep_rom_inbound_filter_reentry_open_unlocked_test` |+inbound_reentry_case=open_unlocked |rule 1 open: closed before the first DCCM access; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_last_rule_test` |+inbound_reentry_case=last_rule |rule 15 open: closed; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_several_open_test` |+inbound_reentry_case=several_open |rules 0, 7, 15 open: all closed; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_locked_test` |+inbound_reentry_case=locked |rule 5 locked: 0x0F01A105, FAIL verdict, no DCCM access. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_locked_and_open_test` |+inbound_reentry_case=locked_and_open |rule 3 open, rule 9 locked: rule 3 closed, then 0x0F01A109. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_two_locked_test` |+inbound_reentry_case=two_locked |rules 4 and 11 locked: 0x0F01A104. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_locked_disabled_test` |+inbound_reentry_case=locked_disabled |rule 6 locked, disabled: reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_stuck_test` |+inbound_reentry_case=stuck |rule 2 held enabled: 0x0F01A202. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_glitched_read_test` |+inbound_reentry_case=glitched_read |rule 8 open, first close-pass read glitched: closed; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_inbound_filter_reentry_clean_test` |+inbound_reentry_case=clean |nothing seeded: no filter write; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-180`
+|`sep_rom_nmi_vector_reentry_locked_test` |+nmi_reentry_case=locked |SEP_NMI_VEC locked: 0x0F01A006, no write to the vector. |`SEP-ROM-CPU-200`
+|`sep_rom_nmi_vector_reentry_stale_unlocked_test` |+nmi_reentry_case=stale_unlocked |stale unlocked vector replaced by rom_nmi_halt, unlocked. |`SEP-ROM-CPU-200`
+|`sep_rom_nmi_vector_reentry_nmi_on_cold_path_test` |+nmi_reentry_case=nmi_on_cold_path |NMI in the close pass: 0x0F01A007 through rom_nmi_halt, the stale vector never retires. |`SEP-ROM-CPU-200`
+|`sep_rom_nmi_vector_reentry_vector_rewritten_test` |+nmi_reentry_case=vector_rewritten |vector rewritten in the close pass, then an NMI: 0x0F010028 with mcause 1 and mepc at the vector from trap_vector_early, the faulted fetch at the vector is the only ICCM trace entry, the FAIL verdict, cold_scratch[7] poisoned once; CHK-HALT-FINAL with 0x0F010028. |`SEP-ROM-CPU-200`, `SEP-ROM-CPU-210`
+|`sep_rom_nmi_vector_reentry_clean_test` |+nmi_reentry_case=clean |after a full reset SEP_NMI_VEC is rom_nmi_halt, unlocked. |`SEP-ROM-CPU-200`
+|`sep_rom_dma_reentry_abort_dccm_test` |+dma_reentry_case=dccm |inbound DMA into DCCM at the reset: no W beat after ABORTED, ABORTED before the first DCCM access; reaches RUNTIME_INIT_OK. |`SEP-ROM-CPU-170`
+|`sep_rom_dma_reentry_abort_rom_transfer_test` |+dma_reentry_case=rom_transfer |reset during the first DMA transfer of the ROM boot: the same checks. |`SEP-ROM-CPU-170`
+|`sep_rom_dma_reentry_abort_timeout_test` |+dma_reentry_case=timeout |STATUS.aborted held clear: 0x0F01A003. |`SEP-ROM-CPU-170`
+|`sep_rom_dma_reentry_abort_reabort_timeout_test` |+dma_reentry_case=reabort_timeout |STATUS.aborted held clear from the second quiesce: 0x0F01A004. |`SEP-ROM-CPU-170`
+|`sep_rom_dma_reentry_abort_range_test` |+dma_reentry_case=range |locked range other than the whole space: 0x0F01A005 at [S20]. |`SEP-ROM-CPU-190`
 |===
 
 [[sep-rom-vplan-dft-gate]]

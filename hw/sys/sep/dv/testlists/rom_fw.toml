@@ -1133,7 +1133,7 @@ args = [
 ]
 
 [[tests]]
-# Jump, unarmed warm reset cold boots, runtime re-arm jumps again: the slot is one-shot.
+# Jump, unarmed warm reset hangs, runtime re-arm jumps again: the slot is one-shot.
 name = "sep_runtime_warm_reset_one_shot_rearm_test"
 module = "rom_fw.sep_runtime_warm_dispatch_test"
 target = "rom_boot"
@@ -4904,4 +4904,309 @@ run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# Rule 1 open across a CPU-only reset: the ROM closes it before DCCM and boots.
+name = "sep_rom_inbound_filter_reentry_open_unlocked_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=open_unlocked",
+]
+
+[[tests]]
+# Rule 15 open: the loop bound of the close and verify passes.
+name = "sep_rom_inbound_filter_reentry_last_rule_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=last_rule",
+]
+
+[[tests]]
+# Rules 0, 7 and 15 open: all three closed.
+name = "sep_rom_inbound_filter_reentry_several_open_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=several_open",
+]
+
+[[tests]]
+# Rule 5 enabled and locked: halt 0x0F01A105 before DCCM.
+name = "sep_rom_inbound_filter_reentry_locked_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=locked",
+]
+
+[[tests]]
+# Rule 3 open and rule 9 locked: rule 3 closed, then halt 0x0F01A109.
+name = "sep_rom_inbound_filter_reentry_locked_and_open_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=locked_and_open",
+]
+
+[[tests]]
+# Rules 4 and 11 locked: halt names the first, 0x0F01A104.
+name = "sep_rom_inbound_filter_reentry_two_locked_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=two_locked",
+]
+
+[[tests]]
+# Rule 6 locked but disabled: not an open path, so the ROM boots.
+name = "sep_rom_inbound_filter_reentry_locked_disabled_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=locked_disabled",
+]
+
+[[tests]]
+# Rule 2 open with its enable held at 1: halt 0x0F01A202.
+name = "sep_rom_inbound_filter_reentry_stuck_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=stuck",
+]
+
+[[tests]]
+# Rule 8 open; its first close-pass read returns disabled, the second read still closes it.
+name = "sep_rom_inbound_filter_reentry_glitched_read_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=glitched_read",
+]
+
+[[tests]]
+# No rule left open: the ROM boots and writes no filter register.
+name = "sep_rom_inbound_filter_reentry_clean_test"
+module = "rom_fw.sep_rom_inbound_filter_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+inbound_reentry_case=clean",
+]
+
+[[tests]]
+# SEP_NMI_VEC locked across a CPU-only reset: halt 0x0F01A006 without a write.
+name = "sep_rom_nmi_vector_reentry_locked_test"
+module = "rom_fw.sep_rom_nmi_vector_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+nmi_reentry_case=locked",
+]
+
+[[tests]]
+# An unlocked SEP_NMI_VEC left by a previous stage: the ROM points it at rom_nmi_halt.
+name = "sep_rom_nmi_vector_reentry_stale_unlocked_test"
+module = "rom_fw.sep_rom_nmi_vector_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+nmi_reentry_case=stale_unlocked",
+]
+
+[[tests]]
+# An NMI during the inbound close pass halts 0x0F01A007 through rom_nmi_halt.
+name = "sep_rom_nmi_vector_reentry_nmi_on_cold_path_test"
+module = "rom_fw.sep_rom_nmi_vector_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+nmi_reentry_case=nmi_on_cold_path",
+]
+
+[[tests]]
+# An NMI through a vector rewritten during the close pass faults into trap_vector_early,
+# whose halt survives a second CPU-only reset.
+name = "sep_rom_nmi_vector_reentry_vector_rewritten_test"
+module = "rom_fw.sep_rom_nmi_vector_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+nmi_reentry_case=vector_rewritten",
+]
+
+[[tests]]
+# After a full reset the ROM leaves SEP_NMI_VEC at rom_nmi_halt, unlocked.
+name = "sep_rom_nmi_vector_reentry_clean_test"
+module = "rom_fw.sep_rom_nmi_vector_reentry_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+nmi_reentry_case=clean",
+]
+
+[[tests]]
+# An inbound DMA into DCCM running at a CPU-only reset is drained before the ROM uses DCCM.
+name = "sep_rom_dma_reentry_abort_dccm_test"
+module = "rom_fw.sep_rom_dma_reentry_abort_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_lsu_demux_underflow_waive",
+  "+dma_reentry_case=dccm",
+]
+
+[[tests]]
+# A CPU-only reset during the first DMA transfer of the ROM's own boot: the next run drains it first.
+name = "sep_rom_dma_reentry_abort_rom_transfer_test"
+module = "rom_fw.sep_rom_dma_reentry_abort_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+  "+sep_lsu_demux_underflow_waive",
+  "+dma_reentry_case=rom_transfer",
+]
+
+[[tests]]
+# STATUS.aborted held clear: the first quiesce halts 0x0F01A003.
+name = "sep_rom_dma_reentry_abort_timeout_test"
+module = "rom_fw.sep_rom_dma_reentry_abort_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+dma_reentry_case=timeout",
+]
+
+[[tests]]
+# STATUS.aborted held clear from the second quiesce: halt 0x0F01A004.
+name = "sep_rom_dma_reentry_abort_reabort_timeout_test"
+module = "rom_fw.sep_rom_dma_reentry_abort_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+dma_reentry_case=reabort_timeout",
+]
+
+[[tests]]
+# A locked DMA range other than the whole space: halt 0x0F01A005 at [S20].
+name = "sep_rom_dma_reentry_abort_range_test"
+module = "rom_fw.sep_rom_dma_reentry_abort_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "warm_reset", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+  "+dma_reentry_case=range",
 ]
