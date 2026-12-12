@@ -122,4 +122,23 @@ if { [llength $jtag2axi_resets] > 0 } {
 }
 unset -nocomplain obj jtag2axi_resets
 
+# IC_RESET override gate sets: prim_and2(pwr_on_rst_ni, ~dbg_disable_i.<level>) on the
+# asynchronous set of each gate flop. Guarded per entry: a gate exists only when its
+# parameters gate a slice. Each set net is its OWN reset in every run, because the debug
+# level also asserts it (an input at the block top, a flop of the primary reset domain in
+# a parent run). The set net asserts each time pwr_on_rst_ni asserts, by structure; the
+# SETUP_RESET_OVERLAP waivers of the set nets record this.
+foreach {rst_name rst_net} {
+    ic_reset_smc_gate_set_n {u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and/out_o[0]}
+    ic_reset_sep_gate_set_n {u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_set_and/out_o[0]}
+} {
+    set _gate_obj [get_nets -quiet [cdc_inst $rst_net]]
+    if { [sizeof_collection $_gate_obj] > 0 } {
+        create_reset -name $rst_name -async -type reset -value low $_gate_obj
+    } else {
+        puts "WARNING: dtp.resets: no net matches '[cdc_inst $rst_net]' - reset '$rst_name' skipped"
+    }
+    unset _gate_obj
+}
+
 rename _dtp_gen_reset {}

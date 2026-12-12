@@ -78,6 +78,12 @@ waive_violation -add {SMU_RDC_CORRUPT_sep_reset_into_primary_reset_logic} \
     -exact_match {RdcSourceResets:ResetName} \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
+# The lifecycle controller debug levels into the DTP IC_RESET override gate flops.
+waive_violation -add {SMU_RDC_CORRUPT_lifecycle_level_to_dtp_ic_reset_gate} \
+    -comment {Debug level flop of the lifecycle controller (dbg_disable_q_n0_scan.stap_smc or .stap_sep, reset to 1 = closed by the primary reset) into the DTP IC_RESET override gate flop of the same level (u_gate_n0_scan, reset by its own set net ic_reset_smc_gate_set_n or ic_reset_sep_gate_set_n). When the primary reset asserts, the level goes to 1 asynchronously. The same change reaches the D input of the gate flop and, through prim_inv and prim_and2, its asynchronous set. The set forces the flop to 1 (closed) whatever D captures, and holds it while the level is 1, so a capture at the reset edge can only end in the closed state, which is the state that the reset asks for. No gated IC_RESET override acts while the primary reset is asserted or at the first clock edge after it releases.} \
+    -filter [apply_modprefix [apply_prefix {(ReasonInfoList:ReasonInfo:ReasonCode == "NO_BLOCKING_METHOD") AND (((SrcObject == "${PREFIX}gen_sep.u_sep/u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_smc") AND (DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]")) OR ((SrcObject == "${PREFIX}gen_sep.u_sep/u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep") AND (DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_n0_scan/q_o/Q[0]"))) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
+
 # =============================================================================
 # Warning-class dispositions
 # =============================================================================

@@ -306,28 +306,39 @@ The TDR length is `2 * (SMC ports + SEP ports + external ports) + 1`. Programmin
 order and `reset_enable` polarity are in the DTP JTAG chapter of the Technical
 Reference Manual.
 
+Some overrides are gated by a debug level of the SEP lifecycle controller. The
+"Debug level" columns below give the level of each port; "none" means that the
+override acts in every lifecycle state. While the level is closed, the DTP
+forces the `.ovrd` bit of the port to 0. The SMC reset unit and the SEP main
+reset multiplexer then select the functional reset at once. The SEP reset
+controller synchronizes the per-IP selects with 2 flops on `clk_smu_i`, so these
+ports select the functional reset 2 `clk_smu_i` edges later, or at once at a
+primary reset. The TDR keeps the written value. The DTP chapter of the Technical
+Reference Manual gives the timing of the gate.
+
 === SMC slice (TDI to TDO)
 
 The SMC slice covers the SMC reset domains and the 32 managed-subsystem (SS)
 cold and warm resets. Vector index `[31]` of each SS field is nearer TDI than
 `[0]`.
 
-[cols="<35%,<65%",options="header"]
+[cols="<35%,<40%,<25%",options="header"]
 |===
-|Port |Reset domain
-|`ss_warm_reset_n[31:0]` |Per-subsystem warm reset
-|`ss_cold_reset_n[31:0]` |Per-subsystem cold reset
-|`cold_reset_n` |SMC cold reset
-|`cool_reset_n` |SMC cool reset
-|`warm_reset_n` |SMC warm reset
-|`fuse_reset_n` |Fuse reset (nearest the SEP slice)
+|Port |Reset domain |Debug level
+|`ss_warm_reset_n[31:0]` |Per-subsystem warm reset |`stap_smc`
+|`ss_cold_reset_n[31:0]` |Per-subsystem cold reset |`stap_smc`
+|`cold_reset_n` |SMC cold reset |none
+|`cool_reset_n` |SMC cool reset |none
+|`warm_reset_n` |SMC warm reset |none
+|`fuse_reset_n` |Fuse reset (nearest the SEP slice) |`stap_smc`
 |===
 
 === SEP slice (TDI to TDO)
 
 When `CFG.SEP=1` the SEP slice covers the SEP main reset and the crypto, Key
 Manager, and TRNG resets consumed by `sep_reset_ctrl`. `abr_jtag_rst_n` is
-nearest TDI.
+nearest TDI. Every port of the SEP slice is gated by the `stap_sep` debug
+level.
 
 [cols="<35%,<65%",options="header"]
 |===
@@ -350,6 +361,12 @@ outside the SMU. OCAH does not name its ports. Set the SMU type parameter
 width, and route `jtag_ic_reset_ext_o` to that logic. The parameter default
 (`jtag_tap_pkg::jtag_ic_reset_default_t`) is a single-override stub. Clear
 `JTAG_IC_RESET_ENABLE` when no external overrides are required.
+
+By default every external override is gated by the `stap_smc` debug level, as
+the SMC subsystem overrides are. Clear `CFG.JTAG_IC_RESET_EXT_GATE`
+when an external port must act in every lifecycle state, for example a
+chip-level reset of the adopter. The gate does not change the obligation of the
+consumer to synchronize the override and to bypass it in test mode.
 
 Declare a new external override at each half's MSB so already-assigned TDR
 positions do not shift. Extra subsystem reset controls beyond the SMC slice
@@ -375,6 +392,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_RUNBIST_ENABLE` |1 |Yes |
 |`JTAG_TMP_ENABLE` |1 |Yes |
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
+|`JTAG_IC_RESET_EXT_GATE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_GATE`; the SMU sets `JTAG_IC_RESET_SMC_GATE_MASK` from `smc_pkg::JtagSmcResetOvrdGateMask` and `JTAG_IC_RESET_SEP_GATE` from `CFG.SEP`
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
 |`JTAG_STAP_IO_ENABLE` |1 |Yes |
@@ -1015,7 +1033,7 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o` (packed struct with `.ovrd` override enables and `.val` active-low override values)
+|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o` (packed struct with `.ovrd` override enables and `.val` active-low override values); the fuse and subsystem `.ovrd` bits are 0 while the `stap_smc` debug level is closed
 |===
 
 === DFD Signals

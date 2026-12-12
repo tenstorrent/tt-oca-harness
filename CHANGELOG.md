@@ -38,6 +38,16 @@ minor release it updates.
   reports, is `8'h01`. This value identifies the PTAP instruction map with the
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00`.
+- The JTAG IC_RESET overrides of the SMC fuse reset, the SMC subsystem cold and
+  warm resets and the external slice are gated by the SMC debug level
+  (`stap_smc`), and the SEP slice by the SEP debug level (`stap_sep`). The SMC
+  cold, cool and warm overrides stay open in each
+  lifecycle state. The gate closes with no clock edge and masks the override
+  without a change to the TDR, so a debugger writes the pair again after each
+  open.
+  `smu_cfg_t.JTAG_IC_RESET_EXT_GATE` removes the gate from the external slice;
+  the DTP parameters `JTAG_IC_RESET_SMC_GATE_MASK`, `JTAG_IC_RESET_SEP_GATE`
+  and `JTAG_IC_RESET_EXT_GATE` select the gated ports and default to no gate.
 
 ### Removed
 

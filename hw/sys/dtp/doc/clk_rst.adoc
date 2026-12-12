@@ -19,7 +19,7 @@ The DTP operates in two clock domains (<<dtp-clock-domains-table>>).
 |System clock
 |`clk_i`
 |Main clock for cross-trigger logic and AXI interfaces. All CTN and CSR
-logic runs in this domain.
+logic runs in this domain. The IC_RESET override gate flops also run on it.
 
 |JTAG clock
 |TCK
@@ -111,6 +111,74 @@ OCAH-defined. The external slice is adopter-defined: its width and fields come
 from the SMU type parameter `ic_reset_ext_t`. The Integrator Guide records the
 SMU-composed port map.
 
+[[dtp-ic-reset-gate]]
+== IC_RESET Override Gate
+
+An IC_RESET override can be gated by a debug level of `dbg_disable_i`. The level
+is 0 (open) or 1 (closed). While the level is closed, the DTP forces the `.ovrd`
+bit of the port to 0. The consumer then selects its functional reset, at once or
+after its synchronizer, as given below. <<dtp-ic-reset-gate-table>> gives the
+parameters that select the gated ports.
+
+[[dtp-ic-reset-gate-table]]
+[cols="<35%,<25%,<40%",options="header"]
+.IC_RESET override gate parameters
+|===
+|Parameter |Level |Gated ports
+
+|`JTAG_IC_RESET_SMC_GATE_MASK`
+|`dbg_disable_i.stap_smc`
+|Each SMC slice port whose mask bit is 1. Default `'0`: no SMC port is gated.
+
+|`JTAG_IC_RESET_SEP_GATE`
+|`dbg_disable_i.stap_sep`
+|Every SEP slice port when 1. Default 0.
+
+|`JTAG_IC_RESET_EXT_GATE`
+|`dbg_disable_i.stap_smc`
+|Every external slice port when 1. Default 0.
+|===
+
+The gate uses the raw level at the DTP port, not its TCK synchronizer. Each
+used level has one gate flop on `clk_i`, which stays out of scan:
+
+* Close: the raw level at 1, or `pwr_on_rst_ni` at 0, sets the gate flop
+  asynchronously. The gated `.ovrd` bits go to 0 with no `clk_i` edge and no
+  TCK edge.
+* Open: the gate flop clears at the first `clk_i` edge after the raw level is
+  0.
+
+The gate sets the time at which a `.ovrd` output of the DTP changes. A consumer
+that uses the `.ovrd` bit directly as the select of a reset multiplexer follows
+the gate at once. A consumer that synchronizes the `.ovrd` bit follows the gate
+after its synchronizer. In the SMU, the SMC reset multiplexers and the SEP main
+reset multiplexer use the `.ovrd` bits directly. The SEP reset controller
+synchronizes the selects of the 7 SEP per-IP resets with 2 flops on
+`clk_smu_i`, so these ports follow the gate 2 `clk_smu_i` edges later. A primary
+reset clears these synchronizers asynchronously: at a primary reset, the per-IP
+ports follow their functional reset at once.
+
+The gate masks only `.ovrd`. `.val`, the TDR contents and the IC_RESET capture
+do not change, so a readback shows the written value, not its effect. A pair
+that the TDR holds through a close acts again when the gate opens. The
+Programmer's Guide gives the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-gated-ports[rules] for a
+gated port.
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-gated-ports[rules]
+for a gated port.
+endif::backend-pdf[]
+
+The DTP defaults gate no port. The SMU gates the SMC fuse override and the 32
+subsystem cold and 32 subsystem warm overrides with `stap_smc`, every SEP slice
+port with `stap_sep`, and the external slice with `stap_smc` unless
+`CFG.JTAG_IC_RESET_EXT_GATE` is 0. The SMC cold, cool and warm overrides are not
+gated. A scan pattern cannot load a gate flop, because the flop is out of scan.
+In the SMU, `pwr_on_rst_ni` follows the scan reset in test mode, so a scan reset
+closes the gate.
+
 [[dtp-clock-stop]]
 == Clock Stop
 
@@ -197,7 +265,8 @@ endif::backend-pdf[]
 <<dtp-clock-tree>> shows which DTP blocks use the system clock and which use TCK.
 The DTP has two clocks and no clock gates. `clk_i`, the system clock (`clk_smu_i`
 in the SMU), clocks the whole cross-trigger network, the AXI side of the three
-JTAG2AXI bridges and the synchronizers of their three `dbg_disable_i` fields. TCK,
+JTAG2AXI bridges, the synchronizers of their three `dbg_disable_i` fields and the
+IC_RESET override gate flops. TCK,
 from `jtag_ptap_client_tap_ctrl_i.tck`, clocks the rest of the JTAG interface unit. Each block is tinted by the clock that runs it, and each
 clock has one arrow into each hierarchy it reaches. CDC badges mark the blocks that
 synchronize a signal from another domain: the cross-trigger port input
@@ -235,6 +304,9 @@ and a reset ends on the bottom edge of the flop it resets.
   every Case 3 bit is set. `sep_lifecycle_ctrl` meets both in the
   SMU; an integrator driving `dbg_disable_i` from elsewhere must too.
   `u_trst_n_and` ANDs it with the TRST pin to form the combined TRST.
+* `pwr_on_rst_ni` ANDed with the inverted raw `dbg_disable_i.stap_smc` or
+  `.stap_sep` sets each IC_RESET override gate flop, so the gate is closed until
+  the level opens (<<dtp-ic-reset-gate>>).
 * The combined TRST resets the TAP controller, including its Test-Logic-Reset flop,
   the TMP controller and the TDO retiming flop. It also resets the hold flops of the
   3DCR and IC_RESET TDRs, the 3DCR scan register and the STAPs, and leaves unchanged

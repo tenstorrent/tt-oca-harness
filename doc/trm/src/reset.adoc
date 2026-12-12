@@ -104,6 +104,21 @@ Each port carries an override-enable bit and an active-low reset value. The
 Integrator Guide records the SMU port map, including how to size the external
 slice.
 
+The SMC cold, cool and warm overrides act in every lifecycle state. A debug
+level gates each other override: the SMC debug level gates the SMC fuse and
+subsystem overrides and, by default, the external slice, and the SEP debug level
+gates the SEP slice. When a level closes, the gated override enables go to 0
+with no clock edge. The SEP per-IP resets follow 2 SMU clock (`clk_smu_i`) edges
+later, or at once at a primary reset, because the SEP reset controller
+synchronizes their selects. The DTP
+ifdef::backend-html5[]
+xref:dtp:clk_rst.adoc#dtp-ic-reset-gate[IC_RESET override gate]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<dtp-ic-reset-gate,IC_RESET override gate>>
+endif::backend-pdf[]
+gives the timing.
+
 For the detailed reset controller design, sequencing FSM, reset register
 interface, and clock-reset interaction, refer to the Clock and Reset Management
 chapter:

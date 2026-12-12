@@ -1020,7 +1020,7 @@ chapter of the Technical Reference Manual gives the transition rules.
 ==== Security Disable Recovery
 
 SEC_DIS recovers an A0 part whose fuse sensing fails, for debug. It is a JTAG
-procedure:
+procedure. Do the steps in this order:
 
 . Present the SEC_DIS token through `SEC_DISABLE_TOKEN_I` following
   <<sep-token-matching>>, and poll `SEC_DISABLE_TOKEN_MATCH` until it reads the
@@ -1029,8 +1029,16 @@ procedure:
   match holds from cold-reset release: fuse sensing does not start, every shadow
   register keeps its reset value, and SEP samples the secure test-mode request
   one cycle after cold-reset release.
-. Override `sep_reset_n` through the SEP slice of the IC_RESET TDR to release the
-  SEP reset, which a match alone does not release.
+. After cold-reset release, release the SEP reset with the `sep_reset_n`
+  override in the SEP slice of the IC_RESET TDR. A match alone does not release
+  it.
+
+The `stap_sep` debug level gates the SEP slice (<<dtp-ic-reset-gated-ports>>),
+and the override has no effect while that level is closed. On a part whose fuse
+sensing fails, the level is closed until a match, and also while the cold reset
+of step 2 is asserted. Thus an override without a match does not release the SEP
+reset. An override written before the match has no effect until the level opens.
+The TDR keeps it, so it then acts with no new write.
 
 Without the cold reset, the shadow registers keep whatever the failed sense
 loaded before the match, and the secure test-mode request is never sampled.

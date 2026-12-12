@@ -58,7 +58,8 @@ because their expected values come from OTP shadows. SEC_DIS requires only a
 valid digest: its expected value is implemented in gates, so a SEC_DIS match
 holds before fuse sensing completes. A match forces feature control on, stops
 fuse sensing, and opens eFuse shadow-map reads. It does not release SEP reset;
-the IC_RESET `sep_reset_n` override does. The
+the IC_RESET `sep_reset_n` override does, after the match opens the `stap_sep`
+debug level that gates the override in the SMU. The
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#sep-sec-dis-recovery[SEC_DIS recovery sequence]
 endif::backend-html5[]

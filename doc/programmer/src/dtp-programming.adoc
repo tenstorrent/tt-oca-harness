@@ -498,6 +498,50 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/dtp/clk_rst.html#dt
 endif::backend-pdf[]
 gives the TDR slice order.
 
+[[dtp-ic-reset-gated-ports]]
+===== Gated Ports
+
+In the SMU, some overrides are gated by a debug level
+(<<dtp-ic-reset-gated-ports-table>>). When the level closes, the port changes
+to its functional reset, whatever the TDR holds. The SMC cold, cool and warm
+overrides are not gated: they act in every lifecycle state.
+
+[[dtp-ic-reset-gated-ports-table]]
+[cols="<45%,<30%,<25%",options="header"]
+.Gated IC_RESET overrides in the SMU
+|===
+|Overrides |Debug level |STAP of the same level
+
+|SMC fuse reset, the 32 subsystem cold resets and the 32 subsystem warm resets
+|Case 2 (`stap_smc`)
+|SMC debug STAP
+
+|Every SEP slice port: SEP main reset and the per-IP resets
+|Case 3 (`stap_sep`)
+|SEP debug STAP
+
+|External slice, unless the integrator sets `JTAG_IC_RESET_EXT_GATE` to 0
+|Case 2 (`stap_smc`)
+|SMC debug STAP
+|===
+
+The third column gives the debug STAP that the same level enables. Security
+disable opens every debug level, and with it every gated port. The gate closes
+with no clock edge when the level closes, and opens one SMU clock (`clk_smu_i`)
+edge after the level opens. The SMC ports and the SEP main reset port follow the
+gate at once. The 7 SEP per-IP ports follow the gate 2 SMU clock edges later,
+because the SEP reset controller synchronizes their selects; at a primary reset,
+they follow their functional reset at once. The timing of an external port is
+that of its consumer.
+
+The gate masks the override; it does not clear the TDR. The rules for a tool
+that uses a gated port are:
+
+* Write the override pair after each open of its level.
+* A pair in the TDR has no effect while the level is closed.
+* The IC_RESET readback shows the written value, not its effect. Use the
+  level of the port to know if a written pair acts.
+
 [[dtp-sep-reset-vector]]
 ==== SEP Reset Vector Redirect
 
@@ -506,7 +550,9 @@ the SEP Core Debug STAP. To start the SEP CPU from a memory other than the Boot
 ROM for bring-up or failure analysis:
 
 . Hold the SEP CPU in reset, for example with the SEP main-reset IC_RESET
-  override (<<dtp-ic-reset-overrides>>).
+  override (<<dtp-ic-reset-overrides>>). That override is gated by the SEP
+  debug level (<<dtp-ic-reset-gated-ports>>), which the SEP Core Debug STAP
+  also needs.
 . Select the reset-vector TDR with JTAG instruction opcode `0x18` and shift in
   the alternate address. The TDR stores address bits [31:1]; bit 0 is zero.
 . Release the reset.

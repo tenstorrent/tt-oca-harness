@@ -579,6 +579,10 @@ module smu #(
     .JTAG_IC_RESET_SMC_ENABLE (1'b1),
     .JTAG_IC_RESET_SEP_ENABLE (CFG.SEP),
     .JTAG_IC_RESET_EXT_ENABLE (CFG.JTAG_IC_RESET_ENABLE),
+    // The chip-level cold, cool and warm overrides stay open in every lifecycle state.
+    .JTAG_IC_RESET_SMC_GATE_MASK (smc_pkg::JtagSmcResetOvrdGateMask),
+    .JTAG_IC_RESET_SEP_GATE   (CFG.SEP),
+    .JTAG_IC_RESET_EXT_GATE   (CFG.JTAG_IC_RESET_EXT_GATE),
     .JTAG_SMC_DBG_ENABLE      (CFG.JTAG_SMC_DBG_ENABLE),
     .JTAG_SEP_DBG_ENABLE      (CFG.SEP),
     .JTAG_STAP_IO_ENABLE      (CFG.JTAG_STAP_IO_ENABLE),
@@ -1422,6 +1426,16 @@ module smu #(
 
   `OCAH_ASSERT_STATIC(SepAbrSramLatency_A, !CFG.SEP || CFG.SEP_ABR_SRAM_LATENCY >= 1,
                       "CFG.SEP_ABR_SRAM_LATENCY must be at least 1")
+
+  `OCAH_ASSERT_STATIC(
+      JtagSmcResetOvrdGateMask_A,
+      !smc_pkg::JtagSmcResetOvrdGateMask.cold_reset_n_ovrd &&
+      !smc_pkg::JtagSmcResetOvrdGateMask.cool_reset_n_ovrd &&
+      !smc_pkg::JtagSmcResetOvrdGateMask.warm_reset_n_ovrd &&
+      smc_pkg::JtagSmcResetOvrdGateMask.fuse_reset_n_ovrd &&
+      (&smc_pkg::JtagSmcResetOvrdGateMask.ss_cold_reset_n_ovrd) &&
+      (&smc_pkg::JtagSmcResetOvrdGateMask.ss_warm_reset_n_ovrd),
+      "smc_pkg::JtagSmcResetOvrdGateMask must gate the fuse and subsystem overrides only")
   // verilog_format: on
 
 endmodule

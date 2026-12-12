@@ -485,6 +485,17 @@ package smc_pkg;
     jtag_smc_reset_ctrl_val_t val;
   } jtag_smc_reset_ctrl_t;
 
+  // SMC IC_RESET overrides that the SMC debug level gates: the fuse override and the subsystem
+  // cold and warm overrides. The cold, cool and warm overrides are not gated.
+  localparam jtag_smc_reset_ctrl_ovrd_t JtagSmcResetOvrdGateMask = '{
+      ss_warm_reset_n_ovrd: '1,
+      ss_cold_reset_n_ovrd: '1,
+      cold_reset_n_ovrd: 1'b0,
+      cool_reset_n_ovrd: 1'b0,
+      warm_reset_n_ovrd: 1'b0,
+      fuse_reset_n_ovrd: 1'b1
+  };
+
   /////////
   // RAS //
   /////////

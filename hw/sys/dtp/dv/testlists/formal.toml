@@ -63,6 +63,13 @@ name = "dtp_ctn_toggle_fpv"
 module = "ctn_toggle_fpv"
 tags = ["formal"]
 
+# Sanity check for the IC_RESET override gate PR; not a DV test and not an
+# item of the plan section, so no group lists it.
+[[tests]]
+name = "dtp_ic_reset_gate_fpv"
+module = "ic_reset_gate_fpv"
+tags = ["formal", "sanity"]
+
 # `smoke` is the fast gate; `fpv` is every formal item of the plan section.
 [[groups]]
 name = "smoke"

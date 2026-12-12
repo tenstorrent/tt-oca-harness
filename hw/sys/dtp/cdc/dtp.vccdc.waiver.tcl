@@ -142,6 +142,22 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_ctp_primary_outputs} \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
 #=======================================================================================================================
+# CDC_UNSYNC_NOSCHEME : IC_RESET override gate flops to the gated .ovrd outputs
+#=======================================================================================================================
+# Each gated .ovrd bit is the TDR .ovrd bit AND NOT the gate flop of its debug level:
+#   gen_ic_reset_smc_gate.u_gate_n0_scan -> jtag_ic_reset_smc_o.ovrd, jtag_ic_reset_ext_o.ovrd
+#   gen_ic_reset_sep_gate.u_gate_n0_scan -> jtag_ic_reset_sep_o.ovrd
+# The gate flops are on clk_i. The output delays of these ports stay on JTAG_TCK for the TDR
+# path, so the tool reports the gate flop as an unsynchronized clk_i source. A gate exists
+# only when the gate parameters of the instance are set. The SMU twin is
+# SMU_CDC_UNSYNC_NOSCHEME_dtp_ic_reset_ext_ovrd.
+#=======================================================================================================================
+waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_ic_reset_gate_ovrd} \
+    -comment {Gated IC_RESET .ovrd outputs (jtag_ic_reset_smc_o, jtag_ic_reset_sep_o, jtag_ic_reset_ext_o). The outputs are quasi-static selects of reset multiplexers. They change with a TDR bit on TCK, with no clock when the gate closes (asynchronous set of the gate flop), and at a clk_i edge when the gate opens. Each consumer uses them as an asynchronous select in front of a reset synchronizer, or synchronizes them with 2 flops.} \
+    -filter [apply_modprefix [apply_prefix {(Tag == "CDC_UNSYNC_NOSCHEME") AND (((SrcObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]") AND ((DestObject == "${PREFIX}jtag_ic_reset_smc_o.ovrd") OR (DestObject == "${PREFIX}jtag_ic_reset_ext_o.ovrd"))) OR ((SrcObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_n0_scan/q_o/Q[0]") AND (DestObject == "${PREFIX}jtag_ic_reset_sep_o.ovrd"))) AND (Module == "${MODPREFIX}dtp")}]] \
+    -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
+
+#=======================================================================================================================
 # RULE INFO:
 #=======================================================================================================================
 # INTEGRITY_ASYNCRESET_COMBO_MUX : JTAG TAP async resets gated by prim_and2 / prim_or2
@@ -158,11 +174,26 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_ctp_primary_outputs} \
 #     enable/control register survives Test-Logic-Reset. reset_hold is a TCK flop (Update-DR, TRST-reset to 1);
 #     under TRST both OR inputs fall together, so the output is monotonic.
 # Primitive cells keep each reset path a single known cell that synthesis cannot merge (W402b).
+# The set cells of the IC_RESET override gates are not TAP resets: they are excluded here and
+# ocah_dtp_INTEGRITY_ASYNCRESET_COMBO_MUX_ic_reset_gate_set covers them.
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_INTEGRITY_ASYNCRESET_COMBO_MUX_prim_and2_resets} \
     -comment {Single-cell async reset gating in the JTAG TAP. prim_and2 combines two active-low resets and asserts on either; prim_or2 masks the TLR reset with a TCK-domain hold bit (config_hold_sticky, reset_hold) that changes only at Update-DR, never in Test-Logic-Reset, and under TRST both inputs fall together so the output is monotonic. All inputs are TCK-domain, so no glitch can form at the reset pin; primitive cells keep the path from being merged by synthesis (W402b).} \
-    -filter [apply_modprefix {(Tag == "INTEGRITY_ASYNCRESET_COMBO_MUX") AND (ContainerInstance =~ "*u_jtag_intf_unit/*") AND ((Module == "${MODPREFIX}prim_and2") OR (Module == "${MODPREFIX}jtag_ic_reset_reg") OR ((Module == "${MODPREFIX}prim_or2") AND (ContainerInstance =~ "*u_jtag_ic_reset_reg/*")))}] \
+    -filter [apply_modprefix [apply_prefix {(Tag == "INTEGRITY_ASYNCRESET_COMBO_MUX") AND (ContainerInstance =~ "*u_jtag_intf_unit/*") AND ((Module == "${MODPREFIX}prim_and2") OR (Module == "${MODPREFIX}jtag_ic_reset_reg") OR ((Module == "${MODPREFIX}prim_or2") AND (ContainerInstance =~ "*u_jtag_ic_reset_reg/*"))) AND (ContainerInstance != "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and") AND (ContainerInstance != "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_set_and")}]] \
     -app { cdc } -tag { INTEGRITY_ASYNCRESET_COMBO_MUX } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
+
+#=======================================================================================================================
+# INTEGRITY_ASYNCRESET_COMBO_MUX : IC_RESET override gate set cells
+#=======================================================================================================================
+# The asynchronous set of each IC_RESET override gate flop (gen_ic_reset_smc_gate and
+# gen_ic_reset_sep_gate, u_gate_n0_scan, ResetValue 1) is one prim_and2 cell:
+#   set_n = pwr_on_rst_ni AND NOT level    (level = dbg_disable_i.stap_smc or .stap_sep)
+# A gate exists only when the gate parameters of the instance are set.
+#=======================================================================================================================
+waive_violation -add {ocah_dtp_INTEGRITY_ASYNCRESET_COMBO_MUX_ic_reset_gate_set} \
+    -comment {Set of each IC_RESET override gate flop through one prim_and2 cell: set_n = pwr_on_rst_ni AND NOT level, with prim_inv on the debug level (dbg_disable_i.stap_smc or .stap_sep). The inputs are the power-on reset and a level that one flop drives (the lifecycle controller in the SMU). Each input closes the gate when it asserts: the flop goes to 1 and masks the gated .ovrd outputs. The flop can open only when pwr_on_rst_ni is released and the level is 0, and then only at a clk_i edge. Primitive cells keep the path a single known cell that synthesis cannot merge.} \
+    -filter [apply_modprefix [apply_prefix {(Tag == "INTEGRITY_ASYNCRESET_COMBO_MUX") AND (Module == "${MODPREFIX}prim_and2") AND (((ContainerInstance == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and") AND (SeqElement == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o[0]")) OR ((ContainerInstance == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_set_and") AND (SeqElement == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_n0_scan/q_o[0]")))}]] \
+    -app { cdc } -tag { INTEGRITY_ASYNCRESET_COMBO_MUX } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
 
 #=======================================================================================================================
 # RULE INFO:
@@ -312,3 +343,9 @@ waive_violation -add {ocah_dtp_cdc_SETUP_RESET_OVERLAP_tlr_reset_to_siblings} \
     -comment {Declared edges tlr_reset -> {stap_sep_dbg_rst, stap_io_rst, stap_3dcr_rst, stap_extra0_rst, stap_smc_dbg_rst, ic_reset_ctrl_rst_n}. tlr_reset is the JTAG TAP Test-Logic-Reset flop output (sibling of the STAP/IC gated resets under trst_n_combined). Per IEEE 1149.1, TLR resets all TAP/SIB state, so the TLR flop output fans into the same TAP-side reset tree that the STAP and IC reset gates drive. Sibling-to-sibling overlap within the JTAG TCK domain, not a cross-hierarchy hazard.} \
     -filter {(Tag == "SETUP_RESET_OVERLAP") AND (SrcRstInfo:ResetName == "tlr_reset") AND ((DesRstInfo:ResetName == "stap_sep_dbg_rst") OR (DesRstInfo:ResetName == "stap_io_rst") OR (DesRstInfo:ResetName == "stap_3dcr_rst") OR (DesRstInfo:ResetName == "stap_extra0_rst") OR (DesRstInfo:ResetName == "stap_smc_dbg_rst") OR (DesRstInfo:ResetName == "ic_reset_ctrl_rst_n"))} \
     -app { cdc } -tag { SETUP_RESET_OVERLAP } -user { bmelton } -timestamp { 17-05-2026 17:30:00 }
+
+# Edges: pwr_on_rst_ni and the primary reset -> IC_RESET override gate set nets
+waive_violation -add {ocah_dtp_cdc_SETUP_RESET_OVERLAP_ic_reset_gate_set} \
+    -comment {Edges pwr_on_rst_ni (POWERGOOD_STABLE_N in the SMU run) and, in the SMU run, PRIMARY_RESET_N_SMC_CLK -> ic_reset_smc_gate_set_n and ic_reset_sep_gate_set_n. Each set net is prim_and2(pwr_on_rst_ni, prim_inv(level)) on the asynchronous set of one IC_RESET override gate flop, so the set net asserts each time pwr_on_rst_ni asserts, by structure. dtp.resets.tcl declares each set net as its own reset because the debug level also asserts it. The primary reset sets the level flop to 1 (closed), which also asserts the set net. Each source can only assert the set net, which closes the gate.} \
+    -filter [apply_prefix {(Tag == "SETUP_RESET_OVERLAP") AND ((SrcRstInfo:ResetName == "pwr_on_rst_ni") OR (SrcRstInfo:ResetName == "POWERGOOD_STABLE_N") OR (SrcRstInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK")) AND (((DesRstInfo:ResetName == "ic_reset_smc_gate_set_n") AND (DesRstInfo:ResetObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and/out_o[0]")) OR ((DesRstInfo:ResetName == "ic_reset_sep_gate_set_n") AND (DesRstInfo:ResetObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_set_and/out_o[0]")))}] \
+    -app { cdc } -tag { SETUP_RESET_OVERLAP } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }

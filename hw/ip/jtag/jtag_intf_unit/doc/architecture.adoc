@@ -142,6 +142,32 @@ disable field.
 |`dbg_disable_i.sep_otp_jtag2axi`
 |===
 
+[[jiu-ic-reset-gate]]
+==== IC_RESET Override Gate
+
+Three parameters select the IC_RESET overrides that a debug level gates.
+`IC_RESET_SMC_GATE_MASK` has one bit for each `.ovrd` bit of the SMC
+slice, and gates the selected bits with `dbg_disable_i.stap_smc`.
+`IC_RESET_SEP_GATE` gates the full SEP slice with `dbg_disable_i.stap_sep`.
+`IC_RESET_EXT_GATE` gates the full external slice with
+`dbg_disable_i.stap_smc`. The defaults gate no port, and the interface unit
+then has no gate flop.
+
+The gate does not use the TCK synchronizers. For each used level, one gate flop
+on `clk_i`, out of scan, holds the gate:
+
+* `pwr_on_rst_ni` ANDed with the inverted raw level is the asynchronous set of
+  the flop. The set uses `prim_inv` and `prim_and2` cells. When the raw level
+  goes to 1, the flop goes to 1 (closed) with no clock edge.
+* The flop loads the raw level at each `clk_i` edge, so it goes to 0 (open) at
+  the first `clk_i` edge after the raw level is 0.
+
+While a gate flop is 1, the interface unit forces the gated `.ovrd` bits of its
+outputs to 0. `.val`, the TDR and its capture value do not change. A gated
+output bit is the AND of a TCK-domain TDR bit and the inverted `clk_i`-domain
+gate flop. Each consumer either synchronizes the override or uses it as the
+select of an asynchronous reset multiplexer.
+
 [[jiu-ijtag-network]]
 === iJTAG Network
 

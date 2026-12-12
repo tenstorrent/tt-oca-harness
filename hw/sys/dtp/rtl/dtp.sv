@@ -70,6 +70,16 @@ module dtp
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // External IC_RESET TDR slice type (.ovrd/.val)
                                                                            // Stub default is for standalone elaboration; integrators override per slice.
 
+  parameter logic [$bits(ic_reset_smc_t)/2-1:0]  JTAG_IC_RESET_SMC_GATE_MASK = '0,  // One bit per SMC
+                                                                                    // IC_RESET .ovrd bit;
+                                                                                    // 1 gates that override
+                                                                                    // by
+                                                                                    // dbg_disable_i.stap_smc.
+  parameter bit  JTAG_IC_RESET_SEP_GATE = 0,  // 1 gates each SEP IC_RESET override by
+                                              // dbg_disable_i.stap_sep.
+  parameter bit  JTAG_IC_RESET_EXT_GATE = 0,  // 1 gates each external IC_RESET override by
+                                              // dbg_disable_i.stap_smc.
+
   parameter type  smc_jtag_axi_req_t = jtag_dbg_56_64_2_12_axi_req_t,  // SMC fabric debug AXI request type.
   parameter type  smc_jtag_axi_resp_t = jtag_dbg_56_64_2_12_axi_resp_t,  // SMC fabric debug AXI response type.
 
@@ -266,6 +276,9 @@ module dtp
     .ic_reset_smc_t      (ic_reset_smc_t),
     .ic_reset_sep_t      (ic_reset_sep_t),
     .ic_reset_ext_t      (ic_reset_ext_t),
+    .IC_RESET_SMC_GATE_MASK (JTAG_IC_RESET_SMC_GATE_MASK),
+    .IC_RESET_SEP_GATE   (JTAG_IC_RESET_SEP_GATE),
+    .IC_RESET_EXT_GATE   (JTAG_IC_RESET_EXT_GATE),
     .smc_jtag_axi_req_t  (smc_jtag_axi_req_t),
     .smc_jtag_axi_resp_t (smc_jtag_axi_resp_t),
     .smc_otp_axil_req_t  (smc_otp_axil_req_t),

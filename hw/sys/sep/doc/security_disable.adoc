@@ -39,10 +39,11 @@ Lifecycle Controller chapter.
 A match does not release the SEP reset, which stays held until fuse sensing
 completes. To boot a part whose fuse sensing does not complete, override
 `sep_reset_n` through the SEP slice of the IC_RESET TDR (see
-{dtp-ic-reset-overrides-ref} in the DTP chapter). The override and the token
-match are independent JTAG steps: the override alone releases the reset but
-leaves the life-cycle control closed, so recovering such a part for debug
-takes both.
+{dtp-ic-reset-overrides-ref} in the DTP chapter). In the SMU, the `stap_sep`
+debug level gates this override, and on such a part only a match opens that
+level. An override without a match has no effect. Recovering such a part for
+debug thus takes both JTAG steps in this order: first the token match,
+then the override.
 
 [[sec-dis-fuse-sensing-and-shadow-map]]
 == Fuse Sensing and the Shadow Map
