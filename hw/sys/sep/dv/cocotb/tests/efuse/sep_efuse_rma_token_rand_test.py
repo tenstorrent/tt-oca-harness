@@ -498,10 +498,21 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         self.logger.info("CHK-IRQ-39 PASS: sep_internal_interrupts[39] (PIC source 40) asserted")
         await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
+        pre = await self._present_sip(sip_token ^ 1)
         code = await self._present_sip(sip_token)
+        assert pre == TOKEN_MISMATCH and code == TOKEN_MATCH, (
+            f"CTRL-STICKY-RETRY-FRESH FAIL: wrong-token hash code 0x{pre:02x} "
+            f"(want 0x{TOKEN_MISMATCH:02x}), then valid retry code 0x{code:02x} "
+            f"(want 0x{TOKEN_MATCH:02x})"
+        )
+        self.logger.info(
+            "CTRL-STICKY-RETRY-FRESH PASS: wrong-token hash code=0x%02x, then valid retry "
+            "code=0x%02x",
+            pre,
+            code,
+        )
         fault = await self._rd_fault()
         irq = self._irq39()
-        assert code == TOKEN_MATCH, f"valid retry after release must match, got 0x{code:02x}"
         assert fault & FAULT_RMA_SIP, f"sticky SIP fault cleared on retry: 0x{fault:x}"
         assert irq == 1, "irq39 dropped on a valid-token retry"
         wr_code = await self._wr_fault(0)
@@ -690,7 +701,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._mismatch_then_match(image, TOKEN_RMA_CHIPLET, cfg.chiplet_token)
 
         self.logger.info(
-            "CHK-RANDCFG PASS: SIP and CHIPLET match+mismatch walked; tokens from seed %d", cfg.seed
+            "INFO-RANDCFG: SIP and CHIPLET match+mismatch walked; tokens from seed %d", cfg.seed
         )
 
         await self._token_fault_path(cfg)

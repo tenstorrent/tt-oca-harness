@@ -586,8 +586,8 @@ and `fw/drivers/sep_efuse.h` use the same derived table.
 |A wrong token gives the mismatch code `0x2a`, the program of the `LC_STATE` bit returns `PROGRAM_ERR`, and LC does not change. Evidence: `CHK-MISMATCH PASS: <RMA_SIP\|RMA_CHIPLET> wrong token code=0x2a program saw_err=1, LC stayed <state>`.
 |CHK-MATCH
 |A legal token updates LC (PROD → `RMA_SIP_1` → `RMA_CHIP_1`).
-|CHK-RANDCFG
-|SIP and CHIPLET both walked match and mismatch; tokens from the seed.
+|INFO-RANDCFG
+|A record, not a graded check: SIP and CHIPLET both walked match and mismatch, with the tokens from the seed. The CHK-MISMATCH and CHK-MATCH lines of each walk carry the grade. Record: `INFO-RANDCFG: SIP and CHIPLET match+mismatch walked; tokens from seed <n>`.
 |CTRL-PROG-FRESH
 |Control, not a check. Before each program the test expects refused (the CHK-MISMATCH program and the CHK-TOKEN-REHASH-REVOKE program, on both channels), an `EFUSE_PROGRAM_CTRL` read returns OKAY with `program_done` 0 or `program_status` 0. `program_done` resets to 0, is cleared when the next go is accepted, and a refused request leaves it set and sets `program_status` (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`, `EFUSE_PROGRAM_CTRL`, `program_done` and `program_status`). So a poll that ends on done with status 1 reads the refusal of this go, and a lost go cannot pass on the state an earlier refusal left. Before the SIP mismatch program the state is the reset state; before each rehash program a resense has run; before the CHIPLET mismatch program the flow runs a resense when the `OBS-PROG-RMA` spare program was refused. A pre-state with both bits 1 fails the leaf. Evidence: `CTRL-PROG-FRESH PASS: <RMA_SIP\|RMA_CHIPLET> site=<mismatch\|rehash> LC_STATE bit <n> program_done=<0\|1> program_status=<0\|1> pctl=0x<v> resp_ok=1`.
 |CHK-TOKEN-REHASH-REVOKE
@@ -606,6 +606,8 @@ and `fw/drivers/sep_efuse.h` use the same derived table.
 |From a cold-reset re-sense, two instances that disagree force `6'b111111`, set SIP fault bit 0 of `TOKEN_MATCH_FAULT` and raise `sep_internal_interrupts[39]` (`hw/sys/sep/doc/token_processing.adoc:134-140`). Control: `CTRL-DISAGREE-PRE` reads the fault register and the interrupt at 0 before the injection. Evidence: `CHK-DISAGREE PASS: instance disagree -> code=0x3f FAULT 0x00000000 -> <v> irq39 0 -> 1`.
 |CHK-ERROR-CODE
 |A redundancy fault writes `6'b111111` on every match-status bit.
+|CTRL-STICKY-RETRY-FRESH
+|Control, not a check: after the collapse inject is released, a hash of a wrong token (the legal token with bit 0 flipped) gives the mismatch code `0x2a`, and then the valid-token retry gives the match code `0x15`. The digest of the collapse leg survives and the compare is combinational (`hw/sys/sep/doc/token_processing.adoc:51-53`), so without the wrong-token hash the status would read `0x15` before the retry starts; each code differs from the state before its go, so a lost go fails the leaf. Evidence: `CTRL-STICKY-RETRY-FRESH PASS: wrong-token hash code=0x2a, then valid retry code=0x15`.
 |CHK-STICKY
 |A valid-token retry and a write-0 leave `TOKEN_MATCH_FAULT` and irq39 asserted (`sw=r` until reset). The evidence line carries the write BRESP: `CHK-STICKY PASS: valid retry code=0x<c>, FAULT=0x<v> irq39=1 after the write-0 (BRESP=<r>), so the fault and the interrupt stayed set`.
 |CHK-FAULT-WR-RESP
