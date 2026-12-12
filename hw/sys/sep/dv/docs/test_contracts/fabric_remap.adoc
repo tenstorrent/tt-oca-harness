@@ -2857,7 +2857,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Source Module*: `sep_fabric_remap_filter_csr_bank_test`
 
-*BFM / Model*: ocah_axi_vip (LSU master); the RDL reset values of `FILTER_CONFIG` from the register export; `dbg_sep_reset_n_o` (approved); `rst_ni` port; PR-OUT and PR-SMC; BH-SMC (`smc_global_base_addr_i` and `smc_region_size_i` driven before reset release, SMC responder); `smn_outbound_rd_addr_data_i` driven 1 for the outbound reads; `SepFilterBank` for the outbound filter pair.
+*BFM / Model*: ocah_axi_vip (LSU master, and the SMN inbound master for the AP and STEE concurrent accesses); the RDL reset values of `FILTER_CONFIG` from the register export; `dbg_sep_reset_n_o` (approved); `rst_ni` port; PR-OUT and PR-SMC; BH-SMC (`smc_global_base_addr_i` and `smc_region_size_i` driven before reset release, SMC responder); `smn_outbound_rd_addr_data_i` driven 1 for the outbound reads; `SepFilterBank` for the outbound filter pair.
 
 *Randomization*: RANDCFG, reseed 1. The lock and reset steps are deterministic over all 48 entries. The seed picks the two entries that CHK-WOSET locks first and the pattern of the post-reset write.
 
@@ -2872,6 +2872,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 [arabic]
 . Before reset release, drive the SMC aperture (BH-SMC). After the legs of the open test, check the AP and STEE `REGION_ATTRS`, the SMU base and size at their RDL reset values, SMC fuse sense done and `smn_outbound_rd_addr_data_i` at 1 (GUARD-ONEBEAT).
 . Program an outbound filter pair over the full address range. Read one word of the AP region, of the STEE region and of the SMU aperture with AxLEN 0 (CHK-OUT-ONEBEAT, CTRL-ONEBEAT-LAST). Write a marker to the SMC aperture and read it back, both with AxLEN 0 (CHK-SMC-ONEBEAT, CTRL-ONEBEAT-LAST).
+. Before the woset leg of the open test, for each of the 96 register blocks (16 alias-remap, 16 AP and 16 STEE output-remap regions, 32 outbound and 16 inbound filter entries): a lone write to register A, then a write to A and a read of register B issued together (pair a); a lone read of A, then a write to A and a read of B issued together (pair b); pairs a and b with AR held 0, 1, 2 and 3 cycles after AW and W; then a write to A and a write to B issued back to back. Every access is single beat, AxSIZE 2, AxCACHE 0, ID 0, with BREADY and RREADY never held low, and every written value is drawn inside the register's R/W mask and differs from the value it holds. The alias-remap and filter blocks run on the LSU master with A and B in different 8-byte words (`REGION_START`/`REGION_END`, `START_ADDR`/`END_ADDR` low words, with START and END in different 4 KiB granules). Each AP and STEE region is one 8-byte word, so it runs on the SMN inbound master through an inbound filter window with A, B and the read on one word. Read each written register back, and write each AP and STEE `REGION_ATTRS` low word back to its RDL reset (CHK-CSR-CONC-RW, CTRL-CSR-CONC-OVERLAP, OBS-CSR-CONC-RD).
 . Set `FILTER_CONFIG.locked` on every entry not yet locked and read every entry back (CHK-LOCK-ALL).
 . Pulse `rst_ni`; check `dbg_sep_reset_n_o` at the end of the hold; wait for release, fuse sense done and the SRAM zeroing (CHK-LOCK-RESET).
 . Read the `FILTER_CONFIG` lo and hi words of every entry (CHK-LOCK-RESET).
@@ -2900,6 +2901,15 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |CHK-LOCK-RESET
 |The cold reset holds `dbg_sep_reset_n_o` at 0 at the end of the `rst_ni` hold. After release every entry's `FILTER_CONFIG` lo and hi words read the RDL reset value of that bank, `locked` 0 included. A write to the lo word of each formerly locked entry answers OKAY and reads back as written, changed from its pre-write value.
 |`hw/sys/sep/doc/clk_rst.adoc:57-58` (cold reset asserts `sep_reset_n`, which feeds the system peripherals); `filter_ctrl.rdl:15-86` (field resets); `hw/ip/axi_filter/doc/index.adoc:155-162` (writes refused only while locked)
+|CHK-CSR-CONC-RW
+|Every access of the concurrent and back-to-back shapes answers OKAY; a concurrent read of a register that no access in flight writes returns the last value written to it; each written register then reads back its last write under its RDL R/W mask, so a write that does not land fails on every seed. A DUT that drops, reorders or corrupts the second access held while the first is in flight fails.
+|AMBA IHI 0022 (AXI-Lite OKAY response; A6, ordering); `hw/ip/axi_alias_remap/regs/alias_remap.rdl`, `hw/ip/output_remap/regs/output_remap.rdl`, `hw/ip/axi_filter/regs/filter_ctrl.rdl` (fields, access and reset)
+|CTRL-CSR-CONC-OVERLAP
+|(Control of CHK-CSR-CONC-RW) At the master port, the AR handshake of each pair comes before its B handshake and the AW handshake before its R handshake, and the second AW of the back-to-back writes comes before the first B. A master that serializes the accesses fails it.
+|AMBA IHI 0022 A3.2 (handshake)
+|OBS-CSR-CONC-RD
+|Logged only. The value returned by the same-word concurrent read of an AP or STEE region, which can be the value before or after the write in flight; no text orders a read against a write in flight to the same word.
+|None
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

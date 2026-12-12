@@ -63,3 +63,35 @@ ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut 
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
+CHECKSUM: "2481795133 1465707996"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
+ANNOTATION: "FSM-PARAM-DEAD: efuse_reg_select takes SUPPLEMENTARY_SHADOW_REG_MAP (3'd4, hw/ip/efuse/rtl/efuse_pkg.sv:43) only at hw/ip/efuse/rtl/efuse_interface_controller.sv:376, in the HasSupplementaryFuses arm at :370. hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1, which selects the arm at :357-369 that never assigns value 4, and SUPPLEMENTARY_FUSE_WORDS keeps its default 0 (:98; not set at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:465-505), so HasSupplementaryFuses (:106) is 0 as well. No next-state assignment enters or leaves SUPPLEMENTARY_SHADOW_REG_MAP. NOT waived: the transitions among SHADOW_REG_MAP, EFUSE_CSR_REG_MAP, EFUSE_MMR_REG_MAP and ERR_DECODE."
+Fsm efuse_reg_select "1465707996"
+Transition EFUSE_CSR_REG_MAP->SUPPLEMENTARY_SHADOW_REG_MAP "1->4"
+Transition EFUSE_MMR_REG_MAP->SUPPLEMENTARY_SHADOW_REG_MAP "2->4"
+Transition ERR_DECODE->SUPPLEMENTARY_SHADOW_REG_MAP "3->4"
+Transition SHADOW_REG_MAP->SUPPLEMENTARY_SHADOW_REG_MAP "0->4"
+Transition SUPPLEMENTARY_SHADOW_REG_MAP->EFUSE_CSR_REG_MAP "4->1"
+Transition SUPPLEMENTARY_SHADOW_REG_MAP->EFUSE_MMR_REG_MAP "4->2"
+Transition SUPPLEMENTARY_SHADOW_REG_MAP->ERR_DECODE "4->3"
+Transition SUPPLEMENTARY_SHADOW_REG_MAP->SHADOW_REG_MAP "4->0"
+
+
+
+CHECKSUM: "1531021405 639010794"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
+ANNOTATION: "SEP-FSM-FORMAL-UNREACH: each waived arc needs a bus response in the same cycle that the request is first presented. SendRead->Error (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1014) and SendRead->SendWrite (:1022) need read_rsp_valid in DmaSendRead. SendWrite->Error (:1041), SendWrite->ShaWait (:1052), SendWrite->ShaFinalize (:1057) and SendWrite->AddrSetup (:1072) need write_rsp_valid in DmaSendWrite. ClearIntrSrc->Error (:763) needs intr_clear_tlul_rsp_valid in DmaClearIntrSrc. The response mux (:588-638, :675-678) takes these from three ports. The system port is tied off: sys_i is '0 at hw/sys/sep/rtl/sep_dma_wrap.sv:176, so no system response is ever valid. The control port is tied off: ctn_tl_d2h.d_valid is 1'b0 at hw/sys/sep/rtl/sep_dma_wrap.sv:387. The host port goes through u_tlul_to_axi_lite_dma, which takes a request (a_ready) only in IDLE (hw/common/axi/tlul_to_axi_lite.sv:155) and gives a response (d_valid) only in TL_D_RESP (:239), so its response never comes in the cycle the request is presented. Proven unreachable by SymbiYosys abc pdr with only reset assumptions."
+Fsm ctrl_state_q "639010794"
+Transition DmaClearIntrSrc->DmaError "172->86"
+Transition DmaSendRead->DmaError "67->86"
+Transition DmaSendRead->DmaSendWrite "67->148"
+Transition DmaSendWrite->DmaAddrSetup "148->240"
+Transition DmaSendWrite->DmaError "148->86"
+Transition DmaSendWrite->DmaShaFinalize "148->49"
+Transition DmaSendWrite->DmaShaWait "148->122"
+
+CHECKSUM: "2062078294 3756206910"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
+ANNOTATION: "SEP-FSM-FORMAL-UNREACH: ST_BYTE_ASSEMBLY->ST_STREAM_ERR (hw/ip/key_manager/rtl/km_drbg_sampler.sv:373) needs stream_err_pulse, which is tvalid_q && !drbg_tready_q && !tvalid (:274). ST_BYTE_ASSEMBLY is entered only from ST_REQUEST, which drives tready=1 (:360), and ST_BYTE_ASSEMBLY also drives tready=1 (:371). The stream TREADY includes tready (:218) and drbg_tready_q registers it (:266), so drbg_tready_q is 1 in every ST_BYTE_ASSEMBLY cycle and stream_err_pulse is 0 there. Proven unreachable by SymbiYosys abc pdr with only reset assumptions."
+Fsm state_q "3110847551"
+Transition ST_BYTE_ASSEMBLY->ST_STREAM_ERR "2->5"

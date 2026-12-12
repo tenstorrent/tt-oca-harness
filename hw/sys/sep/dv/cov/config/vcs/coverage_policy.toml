@@ -90,7 +90,7 @@ args = ["-elfile", "{path}"]
 # RTL ties in the CPU wrapper, reset control, IO/SPI, watchdog, DMA, CPU control
 # regblock and mailbox unit: single-master demux and remap fields, constant
 # bridge response fields, and parameter-dead bridge branches.
-# SEP_FCOV.adoc, "CPU, reset, IO, watchdog, DMA and mailbox ties".
+# SEP_FCOV.adoc, "System logic ties".
 [[native_files]]
 tool = "vcs"
 role = "exclude"
@@ -126,5 +126,35 @@ args = ["-elfile", "{path}"]
 tool = "vcs"
 role = "exclude"
 path = "sep_cond_branch_exclusions.el"
+apply_phase = "report"
+args = ["-elfile", "{path}"]
+
+# System CSR address bits that the crossbar and system CSR address decode keep
+# at 0 for every initiator address. SEP_FCOV.adoc, "Address decode bounds",
+# "System CSR bank".
+[[native_files]]
+tool = "vcs"
+role = "exclude"
+path = "sep_syscsr_decode_bound_exclusions.el"
+apply_phase = "report"
+args = ["-elfile", "{path}"]
+
+# Input-independent constants: values built only from RTL literals, elaborated
+# parameters or reset values and carried through flops, arbiters, FIFOs, spill
+# registers or synchronizers, with no dependence on a port, CSR, traffic or seed.
+# SEP_FCOV.adoc, "Constant ties".
+[[native_files]]
+tool = "vcs"
+role = "exclude"
+path = "sep_const_tie_exclusions.el"
+apply_phase = "report"
+args = ["-elfile", "{path}"]
+
+# Decode-bounded address bits outside the system CSR bank, one tag per area.
+# See SEP_FCOV.adoc "Address decode bounds".
+[[native_files]]
+tool = "vcs"
+role = "exclude"
+path = "sep_decode_bound_exclusions.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
