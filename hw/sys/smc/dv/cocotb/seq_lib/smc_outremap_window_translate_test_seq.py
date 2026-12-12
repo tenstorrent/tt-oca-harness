@@ -300,8 +300,9 @@ class smc_outremap_window_translate_test_seq(SmcCsrSeq):
         # order compare above accepts. output_remap.rdl makes REGION_ATTRS storage
         # (`valid` [63], offset [55:0]), so the register has to read the offset with
         # `valid` clear, and a write issued after the clear has to land at its own
-        # address with the remapped address untouched ("a clear region passes
-        # accesses unchanged").
+        # address with the remapped address untouched (`valid`: "If set, accesses to
+        # this region are remapped by offset; if clear, they pass through with their
+        # address unchanged").
         await self.csr_read("M0_VALID_CLEAR_RB", _attrs("MMODE", 0), _M_TARGET[0], length=_WORD)
         after_addr = _MMODE + _GROUP_BASE + _WORD * _GROUP
         after_target = _M_TARGET[0] + _GROUP_BASE + _WORD * _GROUP

@@ -98,7 +98,10 @@ _MIN_SWEPT_SOURCES = 16
 
 # The IRQ crosses smc_peripherals_cdc's flop plus a synchroniser, so a sample
 # taken immediately after a CSR write would read the pre-write value. Bounded:
-# expiry is a failure and reports the last value seen.
+# expiry is a failure and reports the last value seen. Both numbers are bench
+# bounds, not latency requirements: no document gives a cycle count for the
+# interrupt output. `_IRQ_BOUND` is how long a wait for the line may last, and
+# `_HOLD` is how long the line is sampled to show that it stays at a level.
 _IRQ_BOUND = 512
 _HOLD = 32
 
