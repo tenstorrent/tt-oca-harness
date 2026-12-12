@@ -5837,7 +5837,7 @@ qualified as `{imem, idx, wdata}` fails.
 
 *BFM / Model*: ocah_axi_vip (CPU-LSU master); the EDN command port probe `edn_csrng_cmd_valid_o`, `edn_csrng_cmd_ready_o` and `edn_csrng_cmd_bus_o` (observation taps, listed in SEP_TB_ARCH); the `pool_edn_*` probes. No force, no inject.
 
-*Randomization*: RAND-REP, reseed 4 (the leaf's reseed, unchanged): over the four seeds K takes both plan values and the drawn clens cover each clen bit. A separate `SepSeededRng` stream, salted from the run seed so that the earlier draws keep their mapping, draws the clen of the Instantiate (1 to 12), the clen of the Reseed (1 to 12, such that bits 0 and 1 of the clen are set in at least one of the two) and the additional-data words of both commands and of the Instantiate with flag0 True. K is the `RESEED_INTERVAL` value of the plan (3 or 4).
+*Randomization*: RAND-REP, reseed 4 (the leaf's reseed, unchanged): over the four seeds K takes both plan values and the drawn clen values cover each clen bit. A separate `SepSeededRng` stream, salted from the run seed so that the earlier draws keep their mapping, draws the clen of the Instantiate (1 to 12), the clen of the Reseed (1 to 12, such that bits 0 and 1 of the clen are set in at least one of the two) and the additional-data words of both commands and of the Instantiate with flag0 True. K is the `RESEED_INTERVAL` value of the plan (3 or 4).
 
 *Objective*: EDN in software port mode passes each word that software writes to `SW_CMD_REQ` to CSRNG unchanged, and the Generate beyond the CSRNG `RESEED_INTERVAL` is acknowledged with status 4 and raises the hardware-instance exception interrupt.
 
@@ -5885,7 +5885,7 @@ qualified as `{imem, idx, wdata}` fails.
 |`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md:17-19` ("need to be re-configured"); `doc/programmer/src/sep-programming.adoc:507-519`; `vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/registers.md:265,268`
 |`_edn_swcmd_recover`
 |INFO-EDN-SWCMD-PLAN
-|The plan of the leg: K, both clens and a digest of each data block.
+|The plan of the leg: K, both clen values and a digest of each data block.
 |none
 |none (not graded)
 |INFO-EDN-SWCMD-FIPS

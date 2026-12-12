@@ -291,7 +291,7 @@ static int umode_leg(void) {
 #define BASE_U4 (WINDOW_BASE + 4u)
 #define BASE_LOW_ONES (WINDOW_BASE | 0x00FFFFFFu)
 // The address of phys in the window at base b.
-#define ALIAS_AT(b, phys) ((phys) + ((b) - TARGET_BASE))
+#define ALIAS_AT(b, phys) ((phys) + ((b)-TARGET_BASE))
 #define SLED0_PHYS (SRAM_PHYS + 0x1000u)
 #define SLED1_PHYS (SRAM_PHYS + 0x2000u)
 // Sled words below and above each sled address.
@@ -311,8 +311,7 @@ static int umode_leg(void) {
 #define DMA_POLL_ITERS 20000
 #define DMA_END (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ERROR_bm)
 #define DMA_W1C \
-    (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ERROR_bm | \
-     SECURE_DMA__STATUS__CHUNK_DONE_bm)
+    (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ERROR_bm | SECURE_DMA__STATUS__CHUNK_DONE_bm)
 
 static uint32_t lcg_next(uint32_t *x) {
     *x = *x * 1664525u + 1013904223u;
@@ -392,9 +391,8 @@ static void ubase_ifu_leg(void) {
 
 // One 16-byte DMA copy src -> dst at the current base. e are the source words
 // staged at src_phys, the destination at dst_phys starts as their complement.
-static void ubase_dma_copy(const char *dir, uint32_t base, uint32_t x, uint32_t phys,
-                           uint32_t src, uint32_t src_phys, uint32_t dst, uint32_t dst_phys,
-                           int *errors) {
+static void ubase_dma_copy(const char *dir, uint32_t base, uint32_t x, uint32_t phys, uint32_t src,
+                           uint32_t src_phys, uint32_t dst, uint32_t dst_phys, int *errors) {
     uint32_t e[UB_WORDS];
     uint32_t seed = UB_SEED ^ src_phys;
     for (uint32_t i = 0; i < UB_WORDS; i++) {
@@ -450,8 +448,8 @@ static int ubase_dma_legs(void) {
     ubase_dma_copy("rd", BASE_U4, xr, UB_SRC_PHYS, xr, UB_SRC_PHYS, UB_DST_PHYS, UB_DST_PHYS,
                    &errors);
     uint32_t xw = ALIAS_AT(BASE_U4, UB_WDST_PHYS);
-    ubase_dma_copy("wr", BASE_U4, xw, UB_WDST_PHYS, UB_WSRC_PHYS, UB_WSRC_PHYS, xw,
-                   UB_WDST_PHYS, &errors);
+    ubase_dma_copy("wr", BASE_U4, xw, UB_WDST_PHYS, UB_WSRC_PHYS, UB_WSRC_PHYS, xw, UB_WDST_PHYS,
+                   &errors);
     // Base b0 + 1: an aligned alias address reaches phys - 1 after the remap.
     uint32_t seed = UB_SEED;
     for (uint32_t i = 0; i < 2u * UB_WORDS; i++) {

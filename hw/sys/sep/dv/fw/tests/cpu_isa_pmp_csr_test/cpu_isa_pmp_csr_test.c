@@ -512,9 +512,9 @@ static const uint32_t k_perf_ev[3][4] = {
 static const uint32_t k_perf_inh[3] = {0u, 0u, 0x20u};
 static volatile uint32_t g_perf_buf[2];
 
-// Between the two mcountinhibit writes: 5 mul, 3 div, 7 lw and 6 sw. inh is
+// Between the two mcountinhibit writes: 5 mul, 3 div, 7 lw and 6 sw. inhibit is
 // the mcountinhibit value of the first write (0 enables every counter).
-static void __attribute__((noinline)) perf_block(volatile uint32_t *buf, uint32_t inh) {
+static void __attribute__((noinline)) perf_block(volatile uint32_t *buf, uint32_t inhibit) {
     __asm__ volatile("li a0, 0x12345\n"
                      "li a1, 7\n"
                      "li t1, 0x5a\n"
@@ -525,7 +525,7 @@ static void __attribute__((noinline)) perf_block(volatile uint32_t *buf, uint32_
                      ".rept 6\n sw t1, 4(%0)\n .endr\n"
                      "csrw 0x320, %2\n"
                      :
-                     : "r"(buf), "r"(inh), "r"(HPM_INHIBIT)
+                     : "r"(buf), "r"(inhibit), "r"(HPM_INHIBIT)
                      : "a0", "a1", "t1", "memory");
 }
 

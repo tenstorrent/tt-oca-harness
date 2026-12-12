@@ -32,14 +32,14 @@
 module sep_smc_route_mem #(
   parameter type axi_req_t  = logic,
   parameter type axi_resp_t = logic,
-  parameter int unsigned UserWidth = 12
+  parameter int unsigned USER_WIDTH = 12
 ) (
   input  logic      clk_i,
   input  logic      rst_ni,
   input  logic      en_i,
   input  logic [1:0] bresp_i,
   input  logic [1:0] rresp_i,
-  input  logic [UserWidth-1:0] rsp_user_i,
+  input  logic [USER_WIDTH-1:0] rsp_user_i,
   input  axi_req_t  req_i,
   output axi_resp_t resp_o
 );

@@ -415,16 +415,16 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
         # Each value with its complement drives every address bit above [1:0]
         # and every data bit to both 1 and 0 on every seed.
         addrs = (addr, addr ^ ADDR_ALIGNED_MASK)
-        datas = (data, data ^ DATA64_MASK)
+        data_words = (data, data ^ DATA64_MASK)
         self.logger.info(
             "INFO-PORT-RAND: seed=%d addr=0x%08x/0x%08x data=0x%016x/0x%016x",
             self.random_seed(),
             addrs[0],
             addrs[1],
-            datas[0],
-            datas[1],
+            data_words[0],
+            data_words[1],
         )
-        await self._lane_leg(veh, rng, addrs, datas)
+        await self._lane_leg(veh, rng, addrs, data_words)
         await self._pending_leg(veh, rng)
         await self._reset_leg(veh, rng)
         await self._downstream_leg(veh, rng)
@@ -434,11 +434,11 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
         veh: AdapterPortVehicle,
         rng: SepSeededRng,
         addrs: tuple[int, int],
-        datas: tuple[int, int],
+        data_words: tuple[int, int],
     ) -> None:
         # architecture.adoc:81-82 (write forwarded), :83-84 (read lane, other
         # lane zero), :88 (the downstream response, OKAY from the responder).
-        accesses = [("write", a, d) for a in addrs for d in datas]
+        accesses = [("write", a, d) for a in addrs for d in data_words]
         accesses += [("read", a, None) for a in addrs]
         holds = []
         for kind, a, dt in accesses:
@@ -483,7 +483,7 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             "CHK-PORT-LANE PASS: %d writes (each address with each data word) and "
             "%d reads at 0x%08x and 0x%08x answered OKAY, reads in the lane address "
             "bit [2] selects with the other lane zero",
-            len(addrs) * len(datas),
+            len(addrs) * len(data_words),
             len(addrs),
             addrs[0],
             addrs[1],
