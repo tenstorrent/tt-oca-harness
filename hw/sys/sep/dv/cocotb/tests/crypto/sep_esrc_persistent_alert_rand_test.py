@@ -20,8 +20,8 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
 Key Manager and every crypto engine are held. The noise model drives
 ``balanced`` on all 12 lanes from before the first TRNG reset release; a burst
 drives ``stuck0`` on all lanes for whole windows (W strobes of
@@ -654,6 +654,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
     async def run_scenario(self) -> None:
         dut = cocotb.top
         shard = sep_shard(self, SHARD_EVIDENCE)
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         seed = self.random_seed()
         plan = draw_plan(seed, shard)

@@ -300,7 +300,7 @@ def _lc_disable_mask(*names: str) -> int:
 
 
 DBG1_MASK = _lc_disable_mask(
-    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "debug_reserved_dbg1"
+    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "entropy_dbg", "debug_reserved_dbg1"
 )
 DBG2_MASK = _lc_disable_mask("sip_debug", "debug_reserved_dbg2")
 FUNC_MASK = _lc_disable_mask("func_reserved")

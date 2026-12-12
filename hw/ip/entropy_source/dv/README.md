@@ -77,7 +77,8 @@ Tests
   counters.
 * `entropy_source_integrated_test` — production-DUT entropy generation,
   bit-exact compressor-bypass FIFO packing, AXI4-Lite FIFO auto-pop and write
-  gating, hardware-sourced FIFO and health interrupts, hardened-pointer and
+  gating, the FIFO access gate (`fifo_access_en_i`) on all three readable
+  FIFOs, hardware-sourced FIFO and health interrupts, hardened-pointer and
   parity fault propagation, health counters and recovery, the 32-bit health
   test held off in compressor bypass, automatic tuning, SHA progress,
   debug-monitor routing, and downsampling.

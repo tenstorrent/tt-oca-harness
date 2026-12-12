@@ -161,8 +161,8 @@ that must not leave the block in the field. The output FIFO holds the words
 that seed the DRBG. The two observe FIFOs hold entropy ahead of conditioning,
 which SP 800-90B treats as a validation-time interface that may be disabled in
 the field. `FIPS_LOCK` freezes their capture enables until reset, but only once
-it is set. A single access enable from the integration gates all three in
-hardware, whatever the register configuration holds.
+it is set. A single access enable from the integration, `fifo_access_en_i`,
+gates all three in hardware, whatever the register configuration holds.
 
 <<entropy-source-fifo-table>> lists the three FIFOs and the condition under
 which each captures while access is enabled.
@@ -211,10 +211,6 @@ the lifecycle controller, as the
 ifdef::backend-html5[xref:sep:trng.adoc#sep-entropy-fifo-access[SEP TRNG chapter]]
 ifdef::backend-pdf[<<sep-entropy-fifo-access,SEP TRNG chapter>>]
 describes.
-
-NOTE: The access enable is specified ahead of the hardware. Until the RTL
-implements it, the three FIFOs are always accessible, subject only to
-`FIPS_LOCK`.
 
 == Reset
 
