@@ -527,8 +527,10 @@ def reset_unit_u32(symbol: str) -> int:
 # levels of hw/sys/smc/doc/clk_rst.adoc, the fuse reset of hw/sys/smc/doc/
 # port_table.adoc `smc_fuse_reset_n_delayed_o`, plus the per-subsystem warm
 # and cold vectors, whose widths are the RDL fields RESET_UNIT.SS_WARM_RESET_N /
-# SS_COLD_RESET_N (generated `reset_unit.h`). No document fixes the order of
-# the leaves inside a half, so that order is a DV-owned golden.
+# SS_COLD_RESET_N (generated `reset_unit.h`). The order of the leaves inside a
+# half is the table "SMC slice (TDI to TDO)" of
+# doc/integrator/src/smu-composition.adoc: declaration order is the scan order
+# from TDI to TDO, the first field nearest TDI.
 # smc_jtag_reset_ctrl_test drives `cool_reset_n` and `ss_warm_reset_n[0]` one
 # at a time and requires the matching reset pin -- and only that pin -- to
 # move, which fails on a wrong position of either leaf, a swapped half or a

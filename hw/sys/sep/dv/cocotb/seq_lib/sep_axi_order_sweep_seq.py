@@ -30,6 +30,9 @@ Ordering is a fabric property and applies to every register; transfer size is
 a lane property and needs one target. So the sweep runs 4-byte beats over the
 whole inventory, and crosses ordering with 1/2/4-byte sizes on the scratch
 words, where a narrow write has no side effect and the lane model is exact.
+The readback cannot tell a narrow write from a 4-byte beat whose WSTRB covers
+the same lanes, so each cell's AW and W are also sampled on the pins: AWSIZE,
+AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT).
 sep_axi_strobe_window_test owns the strobe and window-data axis at default
 timing; the size cells here exist to cross size WITH ordering, which no other
 test does.
@@ -39,7 +42,7 @@ walk never does: it issues one access at a time. The leg targets
 SEP_SCRATCH_COLD, plain RW storage behind the system-CSR ``axi_to_axi_lite``
 bridge, which splits bursts and keeps the AXI IDs it needs for the responses
 (hw/sys/sep/doc/fabric.adoc, Interconnect). AXI orders responses of one ID in
-request order (IHI 0022 A6), so a path that reorders, drops or re-labels a
+request order (IHI 0022H A6), so a path that reorders, drops or re-labels a
 same-ID read response hands a request its neighbour's word. A B carries no
 data, so the four same-ID B beats are graded by ID, OKAY, rank timing (each
 after the AW and W of its rank) and the readback of every register. One target and a
@@ -49,9 +52,12 @@ outstanding to another target, so a second target would serialize the leg.
 * CTRL-BRIDGE-ID-PRIME: every register of the leg reads back its distinct
   primed value before the reads, so each read beat has one register it can
   match.
-* CTRL-BRIDGE-ID-DEPTH: on the pins, at least BRIDGE_ID_DEPTH_FLOOR AR (AW)
-  handshakes of the leg ID by the cycle of the first R (B) handshake of that
-  ID. Without it the leg could pass one access at a time.
+* CTRL-BRIDGE-ID-DEPTH: at least BRIDGE_ID_DEPTH_FLOOR AR (AW) handshakes of
+  the leg by the cycle of the first R (B) handshake of the leg ID on the pins,
+  and at least BRIDGE_ID_DEPTH_FLOOR AR (AW) handshakes of the leg at the
+  system-CSR AXI-Lite port behind the bridge by the cycle of the first R (B)
+  handshake on that port (``watch_sys_csr_lite``). Without it the leg could
+  pass one access at a time.
 * CHK-BRIDGE-ID-ORDER: each R beat, sampled from the channel, carries the leg
   ID, OKAY, RLAST and the primed value of the register named by the AR of the
   same rank. Each B carries the leg ID and OKAY and follows the AW and W of the
@@ -82,6 +88,11 @@ from seq_lib.sep_reg_bit_bash_seq import (
 )
 
 RESP_OKAY = 0
+# The record each cell failure is reported under.
+LAND = "CHK-ORDER-LAND"
+DISPLACE = "CHK-ORDER-DISPLACE"
+STIM = "CTRL-MISSING ORDER-STIM"
+BEAT = "CTRL-MISSING ORDER-BEAT"
 SIZE_BYTES = {0: 1, 1: 2, 2: 4}
 SIZE_4B = 2
 
@@ -218,9 +229,12 @@ WRITE_ORDERS: tuple[tuple[str, int, int], ...] = (
 )
 
 
-# The same-ID leg. The system-CSR bridge holds four transactions
-# (sep_system_peripherals_xbar.sv, MaxTxns), so the leg issues four, and
-# requires three in flight on the pins before the first response.
+# The same-ID leg. hw/sys/sep/doc/fabric.adoc (Interconnect) states that the
+# system-CSR axi_to_axi_lite bridge retains the AXI IDs it needs for the
+# responses; no document states how many transactions it holds. Four requests,
+# with three in flight before the first response on the pins and on the
+# AXI-Lite port, is a stimulus size, and CTRL-BRIDGE-ID-DEPTH fails if the path
+# does not hold that many.
 BRIDGE_ID_BLOCK = "SEP_SCRATCH_WRAP_SCRATCH_COLD"
 BRIDGE_ID_REQUESTS = 4
 BRIDGE_ID_DEPTH_FLOOR = 3
@@ -358,25 +372,32 @@ class _PinWatch:
 
     A field that resolves to X or Z is recorded as -1, which matches no ID,
     address, response or value.
+
+    ``lite`` is the handshake list of a running ``watch_sys_csr_lite`` task
+    with ``rsp``: a request address, or ``None`` for a response.
     """
 
     _SIGS = (
-        "arvalid arready arid araddr awvalid awready awid awaddr wvalid wready wlast "
-        "rvalid rready rid rresp rdata rlast bvalid bready bid bresp"
+        "arvalid arready arid araddr awvalid awready awid awaddr awlen awsize "
+        "wvalid wready wlast wstrb rvalid rready rid rresp rdata rlast bvalid bready bid bresp"
     ).split()
 
-    def __init__(self, bus: str) -> None:
+    def __init__(self, bus: str, lite: list[int | None] | None = None) -> None:
         dut = cocotb.top
         self._clk = dut.clk_i
         self._s = {n: getattr(dut, f"{bus}_{n}") for n in self._SIGS}
+        self.strb_bytes = len(self._s["wstrb"])
         self.cycle = 0
+        # (cycle, id, addr) for AR; (cycle, id, addr, len, size) for AW.
         self.ar: list[tuple[int, int, int]] = []
-        self.aw: list[tuple[int, int, int]] = []
-        self.w: list[tuple[int, int]] = []
+        self.aw: list[tuple[int, int, int, int, int]] = []
+        # (cycle, wlast, wstrb)
+        self.w: list[tuple[int, int, int]] = []
         self.r: list[tuple[int, int, int, int, int]] = []
         self.b: list[tuple[int, int, int]] = []
         # Cycles each channel held VALID high with READY low.
         self.stall: dict[str, int] = defaultdict(int)
+        self.lite = lite
         self._task = None
 
     def _v(self, name: str) -> int:
@@ -414,9 +435,9 @@ class _PinWatch:
             if self._hs("ar"):
                 self.ar.append((c, v("arid"), v("araddr")))
             if self._hs("aw"):
-                self.aw.append((c, v("awid"), v("awaddr")))
+                self.aw.append((c, v("awid"), v("awaddr"), v("awlen"), v("awsize")))
             if self._hs("w"):
-                self.w.append((c, v("wlast")))
+                self.w.append((c, v("wlast"), v("wstrb")))
             if self._hs("r"):
                 self.r.append((c, v("rid"), v("rresp"), v("rdata"), v("rlast")))
             if self._hs("b"):
@@ -620,6 +641,8 @@ class SepAxiOrderSweep:
         self.cross_covered: dict[tuple[str, int], int] = defaultdict(int)
         self.blocks_hit: set[str] = set()
         self.witnessed = 0
+        # Cells whose AW and W on the pins matched the cell, per transfer size.
+        self.beats: dict[int, int] = defaultdict(int)
         self.stim_seen: dict[str, int] = defaultdict(int)
         self.hs_seen: dict[str, int] = defaultdict(int)
         self.dropped: dict[tuple[str, str, str, int], str] = {}
@@ -683,15 +706,37 @@ class SepAxiOrderSweep:
             resp = await self._wr(info.addr, data, size=size)
         return resp
 
-    async def run_cell(self, cell: OrderCell) -> str | None:
-        """None when the cell passed. A string names the failure."""
+    def _grade_beats(self, cell: OrderCell, pins: _PinWatch, writes: int) -> str | None:
+        """CTRL-ORDER-BEAT: the profiled write went out at the size the cell asked for.
+
+        The readback cannot tell a 1- or 2-byte write from a 4-byte beat whose
+        WSTRB covers the same lanes, so the size cell is graded on the pins:
+        each write is one AW with AWADDR at the register, AWLEN 0 and AWSIZE
+        the cell's size, and one W with WLAST and the WSTRB of a narrow
+        transfer at that address (IHI 0022H A3.4.3, Data read and write
+        structure: the strobe marks the byte lanes the transfer addresses).
+        Returns the failure, or None.
+        """
+        info = cell.info
+        nbytes = SIZE_BYTES[cell.size]
+        strb = ((1 << nbytes) - 1) << (info.addr % pins.strb_bytes)
+        aws = [(a, ln, sz) for _c, _i, a, ln, sz in pins.aw]
+        ws = [(last, st) for _c, last, st in pins.w]
+        if aws != [(info.addr, 0, cell.size)] * writes or ws != [(1, strb)] * writes:
+            return (
+                f"write 0x{info.addr:08x} presented AW (addr, len, size) "
+                f"{[(hex(a), ln, sz) for a, ln, sz in aws]} and W (wlast, wstrb) "
+                f"{[(last, hex(st)) for last, st in ws]}, expected {writes} x "
+                f"AW (0x{info.addr:08x}, 0, {cell.size}) and W (1, 0x{strb:x}); "
+                f"the {nbytes}-byte cell did not go out as a {nbytes}-byte transfer"
+            )
+        return None
+
+    async def run_cell(self, cell: OrderCell) -> tuple[str, str] | None:
+        """None when the cell passed, else (record, failure)."""
         drv = self._driver()
         info = cell.info
         nbytes = SIZE_BYTES[cell.size]
-        # A narrow write is compared on the lanes it addresses. Whether the
-        # lanes it does NOT address survive is the strobe contract, checked by
-        # sep_axi_strobe_window_test; here the question is whether the write
-        # arrived at all under this channel ordering.
         lane_mask = (1 << (8 * nbytes)) - 1
         # The compare covers the whole software-usable word, not just the
         # lanes written. A narrow write must deliver its own lanes AND leave
@@ -729,28 +774,38 @@ class SepAxiOrderSweep:
         mon = self._mon
         mon.arm_write_order()
         drv.set_timing(cell.profile)
+        pins = _PinWatch(self.bus).start()
         try:
             resp = await self._commit(info, cell.value, size=cell.size)
+            await pins.settle()
             # Sample before the readback and the witness write, or the
             # measurement describes those instead of the profiled write.
             stim, hs = mon.last_write_stim, mon.last_write_hs
             cyc = mon.write_order_cycles
             if resp != RESP_OKAY:
                 return (
+                    LAND,
                     f"{tag} write 0x{info.addr:08x} resp={resp}, expected "
-                    f"OKAY -- all three orderings are legal AXI"
+                    f"OKAY -- all three orderings are legal AXI",
                 )
+            beat_miss = self._grade_beats(cell, pins, 2 if "SHADOWED" in info.name else 1)
+            if beat_miss is not None:
+                return BEAT, f"{tag} {beat_miss}"
+            self.beats[nbytes] += 1
             # Read at default timing so the compare tests the write, not the read.
             drv.set_timing(AxiTimingProfile())
             resp, after = await self._rd(info.addr)
         finally:
+            pins.stop()
             drv.set_timing(AxiTimingProfile())
 
         if resp != RESP_OKAY:
-            return f"{tag} readback resp={resp}"
+            return LAND, f"{tag} readback resp={resp}"
 
-        # The AXI lane rule: the addressed lanes take the new data, every
-        # other lane keeps what it held.
+        # The AXI lane rule (IHI 0022H A3.4.3): the addressed lanes take the
+        # new data, every other lane keeps what it held. The strobe reaches the
+        # register: hw/sys/sep/doc/fabric.adoc:24-25, "Write strobes remain
+        # available on AXI4-Lite".
         want = (prime & ~lane_mask) | (cell.value & lane_mask)
         if (after & mask) != (want & mask):
             if (after & mask & lane_mask) == (prime & mask & lane_mask):
@@ -767,9 +822,10 @@ class SepAxiOrderSweep:
             else:
                 hint = ""
             return (
+                LAND,
                 f"{tag} 0x{info.addr:08x}: wrote 0x{cell.value:08x} over "
                 f"0x{prime:08x}, read 0x{after:08x}, expected 0x{want:08x} "
-                f"under mask 0x{mask:08x} ({cell.profile.summary()}){hint}"
+                f"under mask 0x{mask:08x} ({cell.profile.summary()}){hint}",
             )
 
         # Displaced-write check: the NEXT write in this block must land on the
@@ -781,9 +837,9 @@ class SepAxiOrderSweep:
             resp, wbefore = await self._rd(wit.addr)
             if resp != RESP_OKAY:
                 return (
+                    DISPLACE,
                     f"{tag} witness {wit.block}.{wit.name} "
-                    f"(0x{wit.addr:08x}) resp={resp} before the follow-on "
-                    f"write"
+                    f"(0x{wit.addr:08x}) resp={resp} before the follow-on write",
                 )
             # The follow-on value has to differ from what the witness already
             # holds. A value the register happens to contain would read back
@@ -796,56 +852,63 @@ class SepAxiOrderSweep:
             resp = await self._commit(wit, wvalue)
             if resp != RESP_OKAY:
                 return (
+                    DISPLACE,
                     f"{tag} follow-on write to {wit.block}.{wit.name} "
                     f"(0x{wit.addr:08x}) resp={resp}, expected OKAY -- the "
                     f"{cell.order} access left the block unable to accept the "
-                    f"next write"
+                    f"next write",
                 )
             resp, wafter = await self._rd(wit.addr)
             if resp != RESP_OKAY:
                 return (
+                    DISPLACE,
                     f"{tag} witness {wit.block}.{wit.name} readback "
-                    f"resp={resp} after the follow-on write"
+                    f"resp={resp} after the follow-on write",
                 )
             if (wafter & wmask) != (wvalue & wmask):
                 return (
+                    DISPLACE,
                     f"{tag} follow-on write to {wit.block}.{wit.name} "
                     f"(0x{wit.addr:08x}) wrote 0x{wvalue:08x} over "
                     f"0x{wbefore:08x}, read 0x{wafter:08x} under mask "
                     f"0x{wmask:08x} -- a pending-write flag left set by the "
-                    f"{cell.order} access displaced the next write in the block"
+                    f"{cell.order} access displaced the next write in the block",
                 )
             # The swept register must not have taken the witness write either.
             resp, again = await self._rd(info.addr)
             if resp != RESP_OKAY:
-                return f"{tag} 0x{info.addr:08x} re-read resp={resp}"
+                return DISPLACE, f"{tag} 0x{info.addr:08x} re-read resp={resp}"
             if (again & mask) != (want & mask):
                 return (
+                    DISPLACE,
                     f"{tag} 0x{info.addr:08x} changed to 0x{again:08x} when "
                     f"{wit.name} was written -- the {cell.order} access left "
-                    f"this register latched as the target"
+                    f"this register latched as the target",
                 )
             self.witnessed += 1
 
         self.test.logger.info(
-            "CHK-ORDER-STIM %s: requested=%s presented=%s handshake=%s "
-            "(awv=%s wv=%s awhs=%s whs=%s) %s.%s",
+            "CTRL-ORDER-STIM %s: requested=%s presented=%s handshake=%s "
+            "(awv=%s wv=%s awhs=%s whs=%s) awsize=%d wstrb=0x%x %s.%s",
             "OK " if stim == cell.order else "DIFF",
             cell.order,
             stim,
             hs,
             *cyc,
+            pins.aw[0][4],
+            pins.w[0][2],
             info.block,
             info.name,
         )
         if stim != cell.order:
             return (
+                STIM,
                 f"{tag} requested {cell.order} but presented {stim} "
                 f"(awvalid cycle {cyc[0]}, wvalid cycle {cyc[1]}); the "
-                f"ordering under test never reached the bus"
+                f"ordering under test never reached the bus",
             )
         # AXI lets a slave take AW and W in either order whatever order they
-        # are presented in (IHI 0022 A3.3.1), so the handshake is logged above
+        # are presented in (IHI 0022H A3.3.1), so the handshake is logged above
         # and not graded.
         self.stim_seen[stim] += 1
         if hs is not None:
@@ -876,7 +939,8 @@ class SepAxiOrderSweep:
             allow_timeout=True,
         )
         self._driver().set_timing(AxiTimingProfile())
-        watch = _PinWatch(self.bus).start()
+        lite_task, lite = self.test.watch_sys_csr_lite(write=values is not None, rsp=True)
+        watch = _PinWatch(self.bus, lite).start()
         try:
             if values is None:
                 calls = [master.read_bytes_result(i.addr, nbytes, **kw) for i in leg.regs]
@@ -890,6 +954,7 @@ class SepAxiOrderSweep:
             await watch.settle()
         finally:
             watch.stop()
+            lite_task.kill()
         stuck = [i.name for i, r in zip(leg.regs, results) if r.timed_out]
         if stuck:
             op = "read" if values is None else "write"
@@ -906,39 +971,71 @@ class SepAxiOrderSweep:
         Returns the request addresses in handshake order, which is the order
         the same-ID responses must follow.
         """
-        addrs = [a for _c, _i, a in reqs]
-        ids = {i for _c, i, _a in reqs}
+        addrs = [r[2] for r in reqs]
+        ids = {r[1] for r in reqs}
         if ids != {leg.axi_id} or sorted(addrs) != sorted(i.addr for i in leg.regs):
             self._fail(
                 "CHK-BRIDGE-ID-ORDER",
                 f"{op} id={leg.axi_id}: requests on the pins "
-                f"{[(i, hex(a)) for _c, i, a in reqs]} are not the leg's "
+                f"{[(r[1], hex(r[2])) for r in reqs]} are not the leg's "
                 f"{len(leg.regs)} requests on one ID",
             )
         return addrs
 
-    def _grade_depth(self, op: str, leg: SameIdLeg, reqs: list, resps: list) -> None:
-        """CTRL-BRIDGE-ID-DEPTH: requests accepted by the first response's cycle."""
-        key = "ar_before_first_r" if op == "read" else "aw_before_first_b"
+    def _grade_depth(self, op: str, leg: SameIdLeg, w: _PinWatch) -> None:
+        """CTRL-BRIDGE-ID-DEPTH: requests accepted by the first response's cycle.
+
+        Counted on each side of the path against that side's own first
+        response: on the pins, and at the system-CSR AXI-Lite port behind the
+        bridge. The pins sit upstream of the inbound filter and the crossbar,
+        and on s_axi the pin response path is long enough that a port taking one
+        request at a time still accepts three before the first R reaches the
+        pins. The AXI-Lite count stops at the first R (B) on that port, so a
+        port that holds one request at a time counts one. Both counts must
+        meet the floor.
+        """
+        reqs, resps = (w.ar, w.r) if op == "read" else (w.aw, w.b)
+        ch, rsp = ("ar", "r") if op == "read" else ("aw", "b")
         if not resps:
             self._fail("CTRL-MISSING BRIDGE-ID-DEPTH", f"{op} id={leg.axi_id}: no response")
         first = resps[0][0]
-        depth = sum(1 for c, _i, _a in reqs if c <= first)
-        if depth < BRIDGE_ID_DEPTH_FLOOR:
+        depth = sum(1 for r in reqs if r[0] <= first)
+        words = {i.addr & ~0x7 for i in leg.regs}
+        lite_depth = 0
+        for a in w.lite:
+            if a is None:
+                if lite_depth:
+                    break
+            elif (a & ~0x7) in words:
+                lite_depth += 1
+        else:
+            self._fail(
+                "CTRL-MISSING BRIDGE-ID-DEPTH",
+                f"{op} id={leg.axi_id}: no AXI-Lite {rsp.upper()} handshake after "
+                f"{lite_depth} AXI-Lite {ch.upper()} handshake(s) of the leg",
+            )
+        if min(depth, lite_depth) < BRIDGE_ID_DEPTH_FLOOR:
             line = (
                 f"CTRL-MISSING BRIDGE-ID-DEPTH: bus={self.bus} {op} id={leg.axi_id} "
-                f"{key}={depth} floor {BRIDGE_ID_DEPTH_FLOOR}; the leg did not hold "
-                "same-ID requests in flight, so its order check proves nothing"
+                f"{ch}_before_first_{rsp}={depth} "
+                f"lite_{ch}_before_first_lite_{rsp}={lite_depth} "
+                f"floor {BRIDGE_ID_DEPTH_FLOOR}; the leg did not hold same-ID requests "
+                "in flight through the system-CSR bridge, so its order check proves nothing"
             )
             self.test.logger.error("%s", line)
             raise AssertionError(line)
         self.test.logger.info(
-            "CTRL-BRIDGE-ID-DEPTH PASS: bus=%s %s id=%d %s=%d floor %d",
+            "CTRL-BRIDGE-ID-DEPTH PASS: bus=%s %s id=%d %s_before_first_%s=%d "
+            "lite_%s_before_first_lite_%s=%d floor %d",
             self.bus,
             op,
             leg.axi_id,
-            key,
+            ch,
+            rsp,
             depth,
+            ch,
+            rsp,
+            lite_depth,
             BRIDGE_ID_DEPTH_FLOOR,
         )
 
@@ -975,7 +1072,7 @@ class SepAxiOrderSweep:
         # Reads: the k-th R beat of the ID answers the k-th AR on the pins.
         w = await self._concurrent(leg, None)
         order = self._grade_requests("read", leg, w.ar)
-        self._grade_depth("read", leg, w.ar, w.r)
+        self._grade_depth("read", leg, w)
         expected = list(order)
         if len(w.r) != len(expected):
             self._fail(
@@ -1006,16 +1103,18 @@ class SepAxiOrderSweep:
         # and each register then holds the value written to it.
         w = await self._concurrent(leg, leg.writes)
         order = self._grade_requests("write", leg, w.aw)
-        self._grade_depth("write", leg, w.aw, w.b)
+        self._grade_depth("write", leg, w)
         if len(w.b) != len(order) or len(w.w) != len(order):
             self._fail(
                 "CHK-BRIDGE-ID-ORDER",
                 f"write id={leg.axi_id}: {len(w.b)} B and {len(w.w)} W beat(s) "
                 f"for {len(order)} writes",
             )
-        for k, ((cyc, bid, bresp), (aw_cyc, _i, addr), (w_cyc, wlast)) in enumerate(
-            zip(w.b, w.aw, w.w)
-        ):
+        for k, (
+            (cyc, bid, bresp),
+            (aw_cyc, _i, addr, _len, _sz),
+            (w_cyc, wlast, _strb),
+        ) in enumerate(zip(w.b, w.aw, w.w)):
             if (bid, bresp, wlast) != (leg.axi_id, RESP_OKAY, 1) or cyc <= max(aw_cyc, w_cyc):
                 self._fail(
                     "CHK-BRIDGE-ID-ORDER",
@@ -1833,7 +1932,7 @@ def _selftest() -> None:
     # not shrink below its floor.
     m = SepAxiOrderSweepCfg(1, bus="m_axi")
     assert len(m.cells) >= M_AXI_CELL_FLOOR, (
-        f"CHK-COVERAGE FAIL: m_axi walk built {len(m.cells)} cells, below the floor of "
+        f"CTRL-MISSING COVERAGE: m_axi walk built {len(m.cells)} cells, below the floor of "
         f"{M_AXI_CELL_FLOOR}; a map or routing change removed registers the "
         f"inbound master can still reach"
     )

@@ -27,8 +27,8 @@ alias of `smu` (`hw/common/dv/configs/duts.toml`), so the two names resolve to
 one config, one build cache and one identity; logs carry `DUT_TAG=WRAPPER`.
 The `SEP=0` composition (`smu #(.CFG(smu_pkg::NoSepCfg))`: no crossbar, direct ID converters,
 SEP aperture and lifecycle tie-offs) is not elaborated by this package; the
-names that need it, and the JTAG2AXI abort scenario, which needs an OTP
-interface that hangs, are catalogued in
+names that need it, and the JTAG2AXI abort scenario, which the bridge as built
+cannot perform, are catalogued in
 `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`.
 
 **What it verifies.** With `elaboration` firmware, four surfaces of the SMU at its
@@ -211,7 +211,7 @@ checkers, and for `smu_dtp_jtag_smoke_test` the step-order fence.
 |---|---|---|---|
 | `smu_dtp_jtag_smoke_test` | primary TAP: IDCODE, BYPASS latency, TRST and power-on reset back to Test-Logic-Reset | the embedded DTP's `ir_decode`, `idcode`, `bypass` | `+SMU_PTAP_IDCODE_NEGATIVE` |
 | `smu_jtag_reset_override_test` | IC_RESET TDR: the external and SMC cold-reset slices overridden one at a time, readback of the 155-bit register | `ic_reset_tdr` | `+SMU_IC_RESET_SCOREBOARD_NEGATIVE` |
-| `smu_smc_dtp_jtag2axi_smoke_test` | SMC-fabric JTAG2AXI: CAPS, SINGLE_OP 32- and 64-bit write/readback, series INCR write/readback | the embedded DTP's `jtag2axi_req` (passive monitor on the DTP's SMC debug port) and `jtag2axi_status` | `+SMU_J2A_SCOREBOARD_NEGATIVE` |
+| `smu_smc_dtp_jtag2axi_smoke_test` | SMC-fabric JTAG2AXI: DTMCS, 32- and 64-bit System Bus Access write/readback | the embedded DTP's `jtag2axi_req` (passive monitor on the DTP's SMC debug port) and `jtag2axi_status` | `+SMU_J2A_SCOREBOARD_NEGATIVE` |
 | `smu_boot_stall_jtag_cold_reset_matrix_test` | DEBUG_CONTROL boot stall across cold reset, TRST and the GPIO pad, on the real eFuse sense | `debug_control_tdr`, `boot_gate` | `+SMU_DEBUG_CONTROL_SCOREBOARD_NEGATIVE`, `+SMU_BOOT_GATE_SCOREBOARD_NEGATIVE` |
 | `smu_ext_boot_seq_gate_test` | the external boot-sequence gate on the SMC fuse-reset release | `boot_gate` | `+SMU_BOOT_GATE_SCOREBOARD_NEGATIVE` |
 | `smu_smc_mailbox_sanity_test` | SMC outbound mailbox 0 over the SMC-fabric JTAG2AXI bridge: idle STATUS and ERROR_FLAGS, IRQEN write, readback and clear | the embedded DTP's `ir_decode`, `jtag2axi_req`, `jtag2axi_status` | `+SMU_MBX_JTAG_READY_NEGATIVE`, `+SMU_MBX_STATUS_NEGATIVE`, `+SMU_MBX_ERR_FLAGS_NEGATIVE`, `+SMU_MBX_IRQEN_NEGATIVE`, `+SMU_MBX_IRQEN_CLR_NEGATIVE`, `+SMU_J2A_SCOREBOARD_NEGATIVE` |
@@ -270,7 +270,7 @@ Every directory and top-level file under `dv/` is listed here.
 | `docs/` | `index.adoc` and the three chapters: `SMU_TB_ARCH.adoc`, `SMU_VPLAN.adoc`, `SMU_FCOV.adoc` |
 | `fw/` | this root's own firmware: `build_firmware.py`, `common/` (SMC and SEP start-up and linker files), `tests/` (the SMC smoke, the SEP smoke and the two SEP arm images). The `sep_real_fw` images come from `hw/sys/sep/dv/fw/` instead |
 | `tb/` | `tb_wrapper_top.sv` (the HDL top, `smu_wrapper_uvm_top`, one module in two shapes: the cocotb port list and the SV-UVM harness), `smu_tb_signal_list.svh` (the single declaration of its TB signals, expanded as ports or as internal signals), `smu_tb_if.sv` (the SMU-local TB interface of the SV-UVM shape), `sep_boot_rom_zero.hex` (the SEP boot ROM init file of the SV-UVM shape) and `smu_wrapper_public_scope.vlt` (the Verilator public-signal scope `smu_sim_cfg.toml` `[build.verilator].public_scope` names) |
-| `uvm/{env,seq_lib,tests}/` | the SV-UVM realization (`--framework uvm`): `env/` holds the bench constants, the two cfg levels, the virtual sequencer, the SMU-level reference models, the reset-release monitor, `smu_scoreboard` and `smu_env`; `seq_lib/` the JTAG and JTAG2AXI operation sequences, `smu_base_test_seq` and one scenario sequence per bound test; `tests/` `smu_base_test`, one thin test class per scenario and the `smu_tests.sv` manifest the top includes |
+| `uvm/{env,seq_lib,tests}/` | the SV-UVM realization (`--framework uvm`): `env/` holds the bench constants, the two cfg levels, the virtual sequencer, the SMU-level reference models, the reset-release monitor, `smu_scoreboard` and `smu_env`; `seq_lib/` `smu_base_test_seq`, which starts the DTP operation sequences of `dtp_seq_lib_pkg` and packs the JTAG2AXI DMI scans through the `dtp_env_pkg` codec, and one scenario sequence per bound test; `tests/` `smu_base_test`, one thin test class per scenario and the `smu_tests.sv` manifest the top includes |
 | `testlists/` | `all.toml`, the SMU regression and the one root `smu_sim_cfg.toml` selects |
 | `tools/` | `smu_wrapper_tb_readiness_test.py`, the static readiness gates below |
 | `smu_sim_cfg.toml` | the `--dut smu` launch config: Bender targets, the single compile profile, run modes, `c_build` stages, the coverage scope and policy files |

@@ -377,6 +377,7 @@ SystemCsrDemuxPorts
   // TCM (ICCM/DCCM) memory interface types
   // Request struct: from CPU to TCM macros (active-high signals from EL2 core)
   typedef struct packed {
+    // Keep first: the synthesis constraints find it as the MSB of the flattened port.
     logic                                                               clk;
 
     logic [pt.ICCM_NUM_BANKS-1:0]                                       iccm_clken;

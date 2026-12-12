@@ -107,7 +107,9 @@ ranges.
 |=================================================================
 
 A range map that is malformed, overlapping or outside the shadow array fails
-elaboration rather than silently losing protection.
+elaboration rather than silently losing protection. The `OCAH_ASSERT_STATIC`
+checks `Class1ShadowRangesValid_A`, `Class1ShadowCountFits_A` and
+`SecretShadowRangesValid_A` in `efuse_shadow_regs` make this check.
 
 == Downstream Lock Path
 
@@ -129,11 +131,15 @@ does not reveal or alter the lock values.
 * The `_n0_scan` suffix is a Class 1 marker and takes precedence over any
 enclosing scan hierarchy. Do not rename it; the exclusion is carried entirely by
 the signal name, as there is no separate constraint list in this repository.
-* `efuse_shadow_regs` also declares `chiplet_state_change_completed_n0_scan` and
-`sop_state_change_completed_n0_scan`. These serve the SEP RMA token / LC state
-transition path. In the SMC instance `HAS_LC_STATE` is `1'b0` and both are driven
-to a constant `1'b1`, so they hold no SMC state; they are expected to be
-constant-propagated away.
+* `efuse_shadow_regs` also declares the flops
+`chiplet_state_change_completed_n0_scan`, `sip_state_change_completed_n0_scan`
+and `sensed_rma_sip_diff_n0_scan`. These serve the SEP RMA token / LC state
+transition path. In the SMC instance `HAS_LC_STATE` is `1'b0`. The two
+`state_change_completed` flags reset to `1'b0` and set to `1'b1` in the first
+clock cycle in which the controller neither preloads nor senses fuses and no
+shadow-register access is in progress. They then keep `1'b1` until the next
+reset, and no logic reads them. `sensed_rma_sip_diff_n0_scan` resets to `2'b10`
+and the SMC instance never writes it. None of the three holds lock state.
 * Adding a secret or a new integrity-critical field to the SMC fuse map requires
 extending `Class1ShadowRanges` (and, for a confidentiality asset,
 `SECRET_SHADOW_RANGES` plus a real `secure_tm_i` source). Adding the register to
@@ -147,4 +153,7 @@ covers `HARNESS_LOCKS` itself and its slot assignment,
 `smc_efuse_map_lock_field_enforce_test` checks software lock enforcement on
 each field of the map, and `smc_efuse_lock_guard_test` checks that a software
 lock set through the `HARNESS_LOCKS` shadow refuses shadow reads and writes of
-the locked field.
+the locked field. `smc_efuse_locked_access_interrupt_test` checks the sequential
+consumer: a write to the write-locked `JTAG_PUBLIC_IDENTITY` and a read of the
+read-locked `JTAG_PUBLIC_IDENTITY` each complete with SLVERR and pulse the
+locked-field access interrupt one time.

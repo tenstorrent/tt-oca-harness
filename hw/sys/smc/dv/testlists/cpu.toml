@@ -195,6 +195,7 @@ name = "smc_mutex_semaphore_test"
 module = { cocotb = "smc_mutex_semaphore_test", uvm = "smc_mutex_semaphore_test" }
 seed = 1
 timeout_sec = 1800
+args = ["+smc_mutex_sva_need_grant_release"]
 tags = ["ci"]
 run_modes = ["smoke"]
 

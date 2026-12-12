@@ -12,8 +12,8 @@ no writes at all"). On the SEP, JTAG may reach only the eFuse MMR token block
 -- the token-input arrays, TOKEN_EOP and the match-status registers -- and
 every other access completes with an error response
 (``hw/sys/sep/doc/otp_fuse_controller.adoc``). Neither chapter names the AXI
-response code, so a refusal is checked as SLVERR or DECERR, and the code is
-recorded.
+response code, and System Bus Access reports either as one bus error, so a
+refusal is checked as a bus error, and the status is recorded.
 
 S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with
     0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with
@@ -25,9 +25,6 @@ S2: a SEP OTP read and write of MAP SPARE0 are refused, the read with
 S3: the cool reset pin holds the SMC in reset while it is asserted, and after
     the release an SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 again returns
     SUCCESS with that word.
-S4: an SMC OTP series read of JTAG_PUBLIC_IDENTITY word 0 with pipeline depth
-    3, so the bridge issues three reads ahead of the data shifts, completes
-    with SUCCESS.
 """
 
 from __future__ import annotations
@@ -44,18 +41,12 @@ from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_OP_READ,
     J2A_OP_WRITE,
-    J2A_STATUS_BUSY,
     J2A_STATUS_DECERR,
-    J2A_STATUS_SLVERR,
     J2A_STATUS_SUCCESS,
-    SMC_OTP_AXSIZE_4B,
     SMC_OTP_ERR_DECODE_DATA,
+    jtag2axi_start,
+    jtag2axi_wait,
     make_smu_jtag_tap,
-    otp_jtag2axi_series_data_no_incr,
-    otp_jtag2axi_series_no_incr_read,
-    pack_otp_single_op,
-    require_jtag_tdo_resolved,
-    unpack_otp_single_op,
 )
 from seq_lib.smu_lifecycle_table import lc_raw_from_shadow_preload, lc_state_name
 from seq_lib.smu_otp_bridges_under_dbg_disable_seq import (
@@ -74,10 +65,6 @@ SEP_MMR_STATUS = c_header_u32(
     _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR"
 )
 PATTERN = 0x0BAD_F00D
-SERIES_DEPTH = 3
-#: hw/ip/jtag/jtag_ptap/doc/architecture.adoc, AXI_SERIES_CTRL pl_depth: "The first
-#: pl_depth + 1 reads will return DEADBEEF marker data."
-SERIES_PENDING_MARKER = 0xDEAD_BEEF
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
 REFUSED = "refused"
@@ -113,8 +100,8 @@ def smc_public_identity_word_from_preload() -> int:
 
 
 def _verdict(status: int) -> int | str:
-    """Fold the two AXI error responses into one verdict; keep every other status."""
-    return REFUSED if status in (J2A_STATUS_SLVERR, J2A_STATUS_DECERR) else status
+    """Name a bus error a refusal; keep every other status."""
+    return REFUSED if status == J2A_STATUS_DECERR else status
 
 
 class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
@@ -122,21 +109,11 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
 
     def __init__(self, test) -> None:
         super().__init__(test)
-        self.steps = {"S1": False, "S2": False, "S3": False, "S4": False}
+        self.steps = {"S1": False, "S2": False, "S3": False}
 
-    async def _otp_op(self, jtag, reg: str, op: int, addr: int, data: int = 0):
-        raw = pack_otp_single_op(op, addr, data, wstrb=0xF, size=SMC_OTP_AXSIZE_4B)
-        await jtag.write(reg, raw)
-        require_jtag_tdo_resolved(f"{reg} issue @0x{addr:08x}")
-        await ClockCycles(self.dut.clk_smu_i, 32)
-        status, rdata = J2A_STATUS_BUSY, 0
-        for _ in range(OTP_POLL):
-            capt = await jtag.read(reg, shift_value=0)
-            require_jtag_tdo_resolved(f"{reg} poll @0x{addr:08x}")
-            status, rdata = unpack_otp_single_op(capt)
-            if status != J2A_STATUS_BUSY:
-                break
-            await ClockCycles(self.dut.clk_smu_i, 16)
+    async def _otp_op(self, jtag, target: str, op: int, addr: int, data: int = 0):
+        access = await jtag2axi_start(jtag, op, addr, data, target=target)
+        status, rdata = await jtag2axi_wait(jtag, access, poll_limit=OTP_POLL)
         return status, int(rdata) & 0xFFFF_FFFF
 
     async def _smc_reset(self) -> int:
@@ -169,7 +146,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         if idcode != DTP_DEFAULT_IDCODE:
             raise AssertionError(f"TAP not answering: IDCODE 0x{idcode:08x}")
 
-        smc = "SMC_OTP_AXI_SINGLE_OP"
+        smc = "smc_otp"
         raw = (
             await self._otp_op(jtag, smc, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, smc, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN))[0],
@@ -193,7 +170,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         )
         self.steps["S1"] = True
 
-        sep = "SEP_OTP_AXI_SINGLE_OP"
+        sep = "sep_otp"
         raw = (
             await self._otp_op(jtag, sep, J2A_OP_READ, SEP_EFUSE_SPARE0),
             (await self._otp_op(jtag, sep, J2A_OP_WRITE, SEP_EFUSE_SPARE0, PATTERN))[0],
@@ -232,26 +209,6 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
             evidence="CHK-OTP-PROD-SMC-RESET",
         )
         self.steps["S3"] = True
-
-        series = await otp_jtag2axi_series_no_incr_read(
-            jtag, SMC_PUBLIC_IDENTITY, pipeline_depth=SERIES_DEPTH
-        )
-        # The helper shifted the data register twice. The specification gives the marker to the
-        # first pl_depth + 1 shifts, so shifts 2 and 3 must capture it and shift 5 must capture
-        # read data. Shift 4 is recorded and not graded: the bridge returns read data there
-        # (its marker count is pl_depth), one shift earlier than the sentence above says.
-        shifts = [int(series[1]) & 0xFFFF_FFFF]
-        for _ in range(SERIES_DEPTH):
-            await ClockCycles(self.dut.clk_smu_i, 64)
-            shifts.append(await otp_jtag2axi_series_data_no_incr(jtag, 0))
-        self._log_chk("CHK-OTP-PROD-SMC-SERIES", (series[0], [f"0x{w:08x}" for w in shifts]))
-        sb.expect_eq(
-            "CHK-OTP-PROD-SMC-SERIES",
-            (series[0], shifts[0], shifts[1], shifts[3]),
-            (J2A_STATUS_SUCCESS, SERIES_PENDING_MARKER, SERIES_PENDING_MARKER, identity),
-            evidence="CHK-OTP-PROD-SMC-SERIES",
-        )
-        self.steps["S4"] = True
 
     def _log_chk(self, name: str, observed) -> None:
         self.log.info("%s %s", name, observed)

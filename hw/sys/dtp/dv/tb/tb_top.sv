@@ -22,11 +22,14 @@
 //                   virtual type; cocotb binds them through OcahAxiConfig at
 //                   the real bus geometry).
 //
-// cocotb (`--dut dtp`) drives the clock, resets, and stimulus members by
-// hierarchical handle and attaches its BFMs to the interface scopes. The
-// `UVM` define (`--framework uvm`) adds the harness block at the end of the
-// module: the clock generator, the test classes, the uvm_config_db
-// publication of every instance, and run_test().
+// The clock generator ahead of the harness block toggles the system clock
+// once a framework sets its period on dtp_tb_if; cocotb on Verilator drives
+// the clock itself and leaves the period 0. cocotb (`--dut dtp`) drives the
+// resets and stimulus members by hierarchical handle and attaches its BFMs to
+// the interface scopes. The `UVM` define
+// (`--framework uvm`) adds the harness block at the end of the module: the
+// test classes, the uvm_config_db publication of every instance, and
+// run_test().
 //
 // The shared JTAG master drives the DUT's primary TAP at pin level through
 // u_jtag_if. The TAP controller is inside `dtp` (jtag_tap_ctrlr in
@@ -169,6 +172,15 @@ module tb_top
   logic [31:0] sep_otp_axil_wvalid_count;
   logic [31:0] sep_otp_axil_arvalid_count;
 
+  // JTAG2AXI bridge-port response-VALID-high cycle counters since rst_n_i
+  // last released.
+  logic [31:0] smc_axi_bvalid_count;
+  logic [31:0] smc_axi_rvalid_count;
+  logic [31:0] smc_otp_axil_bvalid_count;
+  logic [31:0] smc_otp_axil_rvalid_count;
+  logic [31:0] sep_otp_axil_bvalid_count;
+  logic [31:0] sep_otp_axil_rvalid_count;
+
   // JTAG2AXI bridge-port READY-stall counters: cycles a request VALID waits
   // on a low READY while dtp_tb_if.axi_sva_en is set, the antecedent of the
   // port's ocah_axi_sva VALID_HELD and PAYLOAD_STABLE rules.
@@ -181,6 +193,22 @@ module tb_top
   logic [31:0] sep_otp_axil_aw_stall_count;
   logic [31:0] sep_otp_axil_w_stall_count;
   logic [31:0] sep_otp_axil_ar_stall_count;
+
+  // JTAG2AXI bridge-port open-request counters: cycles in which AWVALID or
+  // ARVALID is high while an earlier accepted AW or AR on the port awaits its
+  // B or last R. The cycle of the handshake that closes it does not count.
+  logic        smc_axi_xfer_open;
+  logic        smc_otp_axil_xfer_open;
+  logic        sep_otp_axil_xfer_open;
+  logic [31:0] smc_axi_open_request_count;
+  logic [31:0] smc_otp_axil_open_request_count;
+  logic [31:0] sep_otp_axil_open_request_count;
+  logic        smc_axi_xfer_start;
+  logic        smc_axi_xfer_end;
+  logic        smc_otp_axil_xfer_start;
+  logic        smc_otp_axil_xfer_end;
+  logic        sep_otp_axil_xfer_start;
+  logic        sep_otp_axil_xfer_end;
 
   // SMC OTP AXI-Lite manager flattened for the shared ocah_axi_vip responder.
   logic [dtp_dv_cfg_pkg::OtpAxilAddrWidth-1:0] smc_otp_axil_awaddr;
@@ -704,6 +732,62 @@ module tb_top
     end
   end
 
+  assign smc_axi_xfer_start = (m_axi_awvalid & m_axi_awready) | (m_axi_arvalid & m_axi_arready);
+  assign smc_axi_xfer_end = (m_axi_bvalid & m_axi_bready) |
+      (m_axi_rvalid & m_axi_rready & m_axi_rlast);
+  assign smc_otp_axil_xfer_start = (smc_otp_axil_awvalid & smc_otp_axil_awready) |
+      (smc_otp_axil_arvalid & smc_otp_axil_arready);
+  assign smc_otp_axil_xfer_end = (smc_otp_axil_bvalid & smc_otp_axil_bready) |
+      (smc_otp_axil_rvalid & smc_otp_axil_rready);
+  assign sep_otp_axil_xfer_start = (sep_otp_axil_awvalid & sep_otp_axil_awready) |
+      (sep_otp_axil_arvalid & sep_otp_axil_arready);
+  assign sep_otp_axil_xfer_end = (sep_otp_axil_bvalid & sep_otp_axil_bready) |
+      (sep_otp_axil_rvalid & sep_otp_axil_rready);
+
+  always_ff @(posedge clk_i or negedge rst_n_i) begin
+    if (!rst_n_i) begin
+      smc_axi_xfer_open               <= 1'b0;
+      smc_otp_axil_xfer_open          <= 1'b0;
+      sep_otp_axil_xfer_open          <= 1'b0;
+      smc_axi_open_request_count      <= '0;
+      smc_otp_axil_open_request_count <= '0;
+      sep_otp_axil_open_request_count <= '0;
+    end else begin
+      if (smc_axi_xfer_start) smc_axi_xfer_open <= 1'b1;
+      else if (smc_axi_xfer_end) smc_axi_xfer_open <= 1'b0;
+      if (smc_otp_axil_xfer_start) smc_otp_axil_xfer_open <= 1'b1;
+      else if (smc_otp_axil_xfer_end) smc_otp_axil_xfer_open <= 1'b0;
+      if (sep_otp_axil_xfer_start) sep_otp_axil_xfer_open <= 1'b1;
+      else if (sep_otp_axil_xfer_end) sep_otp_axil_xfer_open <= 1'b0;
+      smc_axi_open_request_count <= smc_axi_open_request_count +
+          {31'b0, smc_axi_xfer_open & ~smc_axi_xfer_end & (m_axi_awvalid | m_axi_arvalid)};
+      smc_otp_axil_open_request_count <= smc_otp_axil_open_request_count +
+          {31'b0, smc_otp_axil_xfer_open & ~smc_otp_axil_xfer_end &
+           (smc_otp_axil_awvalid | smc_otp_axil_arvalid)};
+      sep_otp_axil_open_request_count <= sep_otp_axil_open_request_count +
+          {31'b0, sep_otp_axil_xfer_open & ~sep_otp_axil_xfer_end &
+           (sep_otp_axil_awvalid | sep_otp_axil_arvalid)};
+    end
+  end
+
+  always_ff @(posedge clk_i or negedge rst_n_i) begin
+    if (!rst_n_i) begin
+      smc_axi_bvalid_count      <= '0;
+      smc_axi_rvalid_count      <= '0;
+      smc_otp_axil_bvalid_count <= '0;
+      smc_otp_axil_rvalid_count <= '0;
+      sep_otp_axil_bvalid_count <= '0;
+      sep_otp_axil_rvalid_count <= '0;
+    end else begin
+      smc_axi_bvalid_count      <= smc_axi_bvalid_count + {31'b0, m_axi_bvalid};
+      smc_axi_rvalid_count      <= smc_axi_rvalid_count + {31'b0, m_axi_rvalid};
+      smc_otp_axil_bvalid_count <= smc_otp_axil_bvalid_count + {31'b0, smc_otp_axil_bvalid};
+      smc_otp_axil_rvalid_count <= smc_otp_axil_rvalid_count + {31'b0, smc_otp_axil_rvalid};
+      sep_otp_axil_bvalid_count <= sep_otp_axil_bvalid_count + {31'b0, sep_otp_axil_bvalid};
+      sep_otp_axil_rvalid_count <= sep_otp_axil_rvalid_count + {31'b0, sep_otp_axil_rvalid};
+    end
+  end
+
   // Reset-assertion counters: observables the scoreboard predictors
   // re-baseline on (CSR shadow, TAP instruction) without an edge wait in
   // class code, assigned into dtp_tb_if in this core for both realizations.
@@ -725,6 +809,78 @@ module tb_top
       stop_clks_change_count <= stop_clks_change_count + 32'd1;
       if ($realtime != clk_i_rise_time)
         stop_clks_off_edge_count <= stop_clks_off_edge_count + 32'd1;
+    end
+  end
+
+  // JTAG2AXI bridge reset: every bridge synchronizes scan_rst_ni while
+  // test_en_i is 1 and rst_n_i otherwise, into clk_i and into TCK. Per bridge
+  // (bit order as dtp_tb_if.j2a_b_hold), from its tdr2axi: the two
+  // synchronized resets, the rising edges of each one's clock with j2a_rst_n
+  // high and that reset low, taken between its fall and its rise, and the
+  // changes no reset rule allows. The edge counters take blocking
+  // assignments when the edge triggers, so they count the edge whose
+  // nonblocking update releases a synchronizer. The rule checks read the
+  // DUT's reset inputs, which change before anything derived from them.
+  logic        j2a_rst_n;
+  logic [31:0] j2a_rst_assert_count = '0;
+  logic [2:0]  j2a_arst_clk_n;
+  logic [2:0]  j2a_arst_tck_n;
+  logic [2:0]  j2a_tck;
+  assign j2a_rst_n = u_tb_if.test_en ? u_tb_if.scan_rst_n : rst_n_i;
+  always @(negedge j2a_rst_n) j2a_rst_assert_count <= j2a_rst_assert_count + 32'd1;
+  assign j2a_arst_clk_n = {
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.arst_clk_n,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.arst_clk_n,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.arst_clk_n
+  };
+  assign j2a_arst_tck_n = {
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.arst_tck_n,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.arst_tck_n,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.arst_tck_n
+  };
+  assign j2a_tck = {
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_tck,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_tck,
+    u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.i_tck
+  };
+  for (genvar b = 0; b < 3; b++) begin : g_j2a_release
+    logic [31:0] clk_edges     = '0;
+    logic [31:0] tck_edges     = '0;
+    logic [31:0] clk_fall_edge = '0;
+    logic [31:0] tck_fall_edge = '0;
+    logic [31:0] clk_fall_errs = '0;
+    logic [31:0] tck_fall_errs = '0;
+    logic [31:0] clk_rise_errs = '0;
+    logic [31:0] tck_rise_errs = '0;
+    logic [7:0]  clk_release_edges = '0;
+    logic [7:0]  tck_release_edges = '0;
+    realtime     tck_rise_time     = 0.0;
+    always @(posedge clk_i) begin
+      if (j2a_rst_n === 1'b1 && j2a_arst_clk_n[b] === 1'b0) clk_edges = clk_edges + 32'd1;
+    end
+    always @(posedge j2a_tck[b]) begin
+      tck_rise_time = $realtime;
+      if (j2a_rst_n === 1'b1 && j2a_arst_tck_n[b] === 1'b0) tck_edges = tck_edges + 32'd1;
+    end
+    always @(negedge j2a_arst_clk_n[b]) begin
+      clk_fall_edge = clk_edges;
+      if ((u_tb_if.test_en ? u_tb_if.scan_rst_n : rst_n_i) === 1'b1)
+        clk_fall_errs = clk_fall_errs + 32'd1;
+    end
+    always @(negedge j2a_arst_tck_n[b]) begin
+      tck_fall_edge = tck_edges;
+      if ((u_tb_if.test_en ? u_tb_if.scan_rst_n : rst_n_i) === 1'b1)
+        tck_fall_errs = tck_fall_errs + 32'd1;
+    end
+    always @(posedge j2a_arst_clk_n[b]) begin
+      clk_release_edges = 8'(clk_edges - clk_fall_edge);
+      if (!u_tb_if.test_en && (rst_n_i !== 1'b1 || $realtime != clk_i_rise_time))
+        clk_rise_errs = clk_rise_errs + 32'd1;
+    end
+    always @(posedge j2a_arst_tck_n[b]) begin
+      tck_release_edges = 8'(tck_edges - tck_fall_edge);
+      if (!u_tb_if.test_en && (rst_n_i !== 1'b1 || $realtime != tck_rise_time))
+        tck_rise_errs = tck_rise_errs + 32'd1;
     end
   end
 
@@ -982,20 +1138,14 @@ module tb_top
     .smc_otp_axil_req_t       (dtp_dv_cfg_pkg::otp_axil_req_t),
     .smc_otp_axil_resp_t      (dtp_dv_cfg_pkg::otp_axil_resp_t),
     .sep_otp_axil_req_t       (dtp_dv_cfg_pkg::otp_axil_req_t),
-    .sep_otp_axil_resp_t      (dtp_dv_cfg_pkg::otp_axil_resp_t),
-    .SMC_OTP_RD_PL_DEPTH      (dtp_dv_cfg_pkg::SmcOtpRdPlDepth),
-    .SMC_OTP_WR_PL_DEPTH      (dtp_dv_cfg_pkg::SmcOtpWrPlDepth),
-    .SEP_OTP_RD_PL_DEPTH      (dtp_dv_cfg_pkg::SepOtpRdPlDepth),
-    .SEP_OTP_WR_PL_DEPTH      (dtp_dv_cfg_pkg::SepOtpWrPlDepth),
-    .SMC_RD_PL_DEPTH          (dtp_dv_cfg_pkg::SmcRdPlDepth),
-    .SMC_WR_PL_DEPTH          (dtp_dv_cfg_pkg::SmcWrPlDepth)
+    .sep_otp_axil_resp_t      (dtp_dv_cfg_pkg::otp_axil_resp_t)
   ) u_dut (
     .clk_i                            (clk_i),
     .rst_n_i                          (rst_n_i),
     .pwr_on_rst_ni                    (pwr_on_rst_ni),
 
-    // DFT scan reset, held at its functional value; DFT mode is outside the
-    // bench's scope (DTP_VPLAN)
+    // DFT controls, driven by the sequences through dtp_tb_if
+    .test_en_i                       (u_tb_if.test_en),
     .scan_rst_ni                      (u_tb_if.scan_rst_n),
 
     // Lifecycle debug gating: active-high disables pre-resolved per
@@ -1135,114 +1285,6 @@ module tb_top
     .dbg_disable_i  (dbg_disable)
   );
 
-  // JTAG2AXI bridge coverage. The TCK-domain points come from each bridge's
-  // own bookkeeping through hierarchical references: the single-op
-  // registers, and through the bound dtp_j2a_state_flags the transaction its
-  // AXI state machine completes, its SINGLE_OP update and disable, and its
-  // CDC's TCK-side clear. Bus-timing bins use the flat AXI pins.
-  dtp_jtag2axi_fcov u_dtp_jtag2axi_fcov (
-    .tck_i             (jtag_tck),
-    .tap_rst_ni        (jtag_tap_rst_n),
-    .clk_i             (clk_i),
-    .rst_ni            (rst_n_i),
-    .tap_state_i       (jtag_ptap_state),
-    .inst_decoded_i    (jtag_ptap_inst_decoded),
-    .dbg_disable_i     (dbg_disable),
-
-    .smc_axi_status_i  (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.last_single_op_status_tclk),
-    .smc_axi_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_op_pending_tclk),
-    .smc_axi_op_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_tx_op_tclk),
-    .smc_axi_addr_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_tx_addr_tclk),
-    .smc_axi_size_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_tx_axi_size_tclk),
-    .smc_axi_wstrb_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_tx_wstrb_tclk),
-    .smc_axi_beat_done_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_done_o),
-    .smc_axi_beat_resp_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_resp_o),
-    .smc_axi_beat_mode_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_mode_o),
-    .smc_axi_beat_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_op_o),
-    .smc_axi_beat_size_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_size_o),
-    .smc_axi_beat_req_size_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_req_size_o),
-    .smc_axi_beat_offset_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_offset_o),
-    .smc_axi_sticky_i        (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.sticky_o),
-    .smc_axi_clear_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.clear_pending_o),
-    .smc_axi_abort_i         (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.abort_o),
-    .smc_axi_single_upd_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.single_upd_o),
-    .smc_axi_scan_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.scan_op_o),
-    .smc_axi_sec_dis_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.sec_dis_o),
-    .smc_axi_fsm_idle_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.idle_o),
-    .smc_axi_awvalid_i (m_axi_awvalid),
-    .smc_axi_awready_i (m_axi_awready),
-    .smc_axi_wvalid_i  (m_axi_wvalid),
-    .smc_axi_wready_i  (m_axi_wready),
-    .smc_axi_bvalid_i  (m_axi_bvalid),
-    .smc_axi_bready_i  (m_axi_bready),
-    .smc_axi_arvalid_i (m_axi_arvalid),
-    .smc_axi_arready_i (m_axi_arready),
-    .smc_axi_rvalid_i  (m_axi_rvalid),
-    .smc_axi_rready_i  (m_axi_rready),
-
-    .smc_otp_status_i  (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.last_single_op_status_tclk),
-    .smc_otp_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_op_pending_tclk),
-    .smc_otp_op_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_tx_op_tclk),
-    .smc_otp_addr_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_tx_addr_tclk),
-    .smc_otp_size_i    ({1'b0, u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_tx_axi_size_tclk}),
-    .smc_otp_wstrb_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_tx_wstrb_tclk),
-    .smc_otp_beat_done_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_done_o),
-    .smc_otp_beat_resp_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_resp_o),
-    .smc_otp_beat_mode_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_mode_o),
-    .smc_otp_beat_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_op_o),
-    .smc_otp_beat_size_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_size_o),
-    .smc_otp_beat_req_size_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_req_size_o),
-    .smc_otp_beat_offset_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_offset_o),
-    .smc_otp_sticky_i        (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.sticky_o),
-    .smc_otp_clear_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.clear_pending_o),
-    .smc_otp_abort_i         (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.abort_o),
-    .smc_otp_single_upd_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.single_upd_o),
-    .smc_otp_scan_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.scan_op_o),
-    .smc_otp_sec_dis_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.sec_dis_o),
-    .smc_otp_fsm_idle_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.idle_o),
-    .smc_otp_awvalid_i (smc_otp_axil_awvalid),
-    .smc_otp_awready_i (smc_otp_axil_awready),
-    .smc_otp_wvalid_i  (smc_otp_axil_wvalid),
-    .smc_otp_wready_i  (smc_otp_axil_wready),
-    .smc_otp_bvalid_i  (smc_otp_axil_bvalid),
-    .smc_otp_bready_i  (smc_otp_axil_bready),
-    .smc_otp_arvalid_i (smc_otp_axil_arvalid),
-    .smc_otp_arready_i (smc_otp_axil_arready),
-    .smc_otp_rvalid_i  (smc_otp_axil_rvalid),
-    .smc_otp_rready_i  (smc_otp_axil_rready),
-
-    .sep_otp_status_i  (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.last_single_op_status_tclk),
-    .sep_otp_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_op_pending_tclk),
-    .sep_otp_op_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_tx_op_tclk),
-    .sep_otp_addr_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_tx_addr_tclk),
-    .sep_otp_size_i    ({1'b0, u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_tx_axi_size_tclk}),
-    .sep_otp_wstrb_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_tx_wstrb_tclk),
-    .sep_otp_beat_done_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_done_o),
-    .sep_otp_beat_resp_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_resp_o),
-    .sep_otp_beat_mode_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_mode_o),
-    .sep_otp_beat_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_op_o),
-    .sep_otp_beat_size_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_size_o),
-    .sep_otp_beat_req_size_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_req_size_o),
-    .sep_otp_beat_offset_i   (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_offset_o),
-    .sep_otp_sticky_i        (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.sticky_o),
-    .sep_otp_clear_pending_i (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.clear_pending_o),
-    .sep_otp_abort_i         (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.abort_o),
-    .sep_otp_single_upd_i    (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.single_upd_o),
-    .sep_otp_scan_op_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.scan_op_o),
-    .sep_otp_sec_dis_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.sec_dis_o),
-    .sep_otp_fsm_idle_i      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.idle_o),
-    .sep_otp_awvalid_i (sep_otp_axil_awvalid),
-    .sep_otp_awready_i (sep_otp_axil_awready),
-    .sep_otp_wvalid_i  (sep_otp_axil_wvalid),
-    .sep_otp_wready_i  (sep_otp_axil_wready),
-    .sep_otp_bvalid_i  (sep_otp_axil_bvalid),
-    .sep_otp_bready_i  (sep_otp_axil_bready),
-    .sep_otp_arvalid_i (sep_otp_axil_arvalid),
-    .sep_otp_arready_i (sep_otp_axil_arready),
-    .sep_otp_rvalid_i  (sep_otp_axil_rvalid),
-    .sep_otp_rready_i  (sep_otp_axil_rready)
-  );
-
   // Debug-TDR coverage (TMP / IC_RESET / DEBUG_CONTROL / clock stop / CAPS):
   // flattened TDR outputs, the boundary-scan chrst_n and the clock-stop
   // pins, plus the TMP unit, the IC_RESET hold bit, the PTAP 3DCR select
@@ -1274,6 +1316,194 @@ module tb_top
     .tmp_escape_cond_i     (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_tmp_controller.u_jtag_tmp.bypass_escape_condition),
     .ic_reset_hold_i       (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_ic_reset_reg.u_jtag_ic_reset_reg.reset_hold),
     .jtag_clock_stop_i     (u_dut.jtag_clock_stop)
+  );
+
+  // JTAG2AXI coverage: each bridge's DMI strobes, captured status, update
+  // value, dmireset, Debug Module dmactive, System Bus Access request and
+  // errors, the DMI requests its Debug Module accepts, and its security
+  // select, synchronized disable and the handshakes between the bridge and
+  // its demultiplexer, its synchronized resets, and its DMI state machine
+  // and sticky status, through hierarchical references into its
+  // jtag_dmi2axi, and its port's handshake signals, in the bit order of
+  // dtp_tb_if.j2a_b_hold; and the TAP, system, test-mode and scan resets.
+  dtp_j2a_fcov u_dtp_j2a_fcov (
+    .tck_i           (jtag_tck),
+    .tap_rst_ni      (jtag_tap_rst_n),
+    .capture_en_i    ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_capture_en,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_capture_en,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_capture_en
+    }),
+    .update_en_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_update_en,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_update_en,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_update_en
+    }),
+    .dmireset_i      ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dtmcs_dmireset,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dtmcs_dmireset,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dtmcs_dmireset
+    }),
+    .capture_status_i({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_capture[1:0],
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_capture[1:0],
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_capture[1:0]
+    }),
+    .update_dmi_i    ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_bridge_tdr,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_bridge_tdr,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_bridge_tdr
+    }),
+    .dmactive_i      ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmactive,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmactive,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.dmactive
+    }),
+    .clk_i           (u_dut.u_jtag_intf_unit.u_jtag_ptap.clk_i),
+    .rst_ni          (u_dut.u_jtag_intf_unit.u_jtag_ptap.rst_n_i),
+    .sba_grant_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_req && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_gnt,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_req && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_gnt,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.mem_req && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.mem_gnt
+    }),
+    .sba_write_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_we,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_we,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.mem_we
+    }),
+    .sba_size_i      ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbaccess,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbaccess,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sbaccess
+    }),
+    .sba_offset_i    ({
+      {1'b0, u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_addr[1:0]},
+      {1'b0, u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.mem_addr[1:0]},
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.mem_addr[2:0]
+    }),
+    .sba_autoinc_i   ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbautoincrement,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbautoincrement,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sbautoincrement
+    }),
+    .sba_carry_i     ({
+      1'b0,
+      1'b0,
+      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sbaddress_sba >> 32) != (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sbaddress_csr >> 32)
+    }),
+    .sba_error_valid_i ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sberror_valid,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sberror_valid,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sberror_valid
+    }),
+    .sba_error_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sberror,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sberror,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sberror
+    }),
+    .sba_bresp_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_axi_rsp.b.resp,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_axi_rsp.b.resp,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.i_axi_rsp.b.resp
+    }),
+    .sba_rresp_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_axi_rsp.r.resp,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_axi_rsp.r.resp,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.i_axi_rsp.r.resp
+    }),
+    .dm_req_i        ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.dmi_req_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.dmi_req_ready
+    }),
+    .dm_req_dmi_i    ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.dmi_req,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.dmi_req
+    }),
+    .dm_sbcs_i       ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.sbcs_q,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.sbcs_q,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.sbcs_q
+    }),
+    .dm_sbbusy_i     ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbbusy,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.sbbusy,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.sbbusy
+    }),
+    .capture_sbbusy_i({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_capture[23],
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_capture[23],
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_capture[23]
+    }),
+    .port_awvalid_i  ({sep_otp_axil_awvalid, smc_otp_axil_awvalid, m_axi_awvalid}),
+    .port_awready_i  ({sep_otp_axil_awready, smc_otp_axil_awready, m_axi_awready}),
+    .port_wvalid_i   ({sep_otp_axil_wvalid, smc_otp_axil_wvalid, m_axi_wvalid}),
+    .port_wready_i   ({sep_otp_axil_wready, smc_otp_axil_wready, m_axi_wready}),
+    .port_bvalid_i   ({sep_otp_axil_bvalid, smc_otp_axil_bvalid, m_axi_bvalid}),
+    .port_bready_i   ({sep_otp_axil_bready, smc_otp_axil_bready, m_axi_bready}),
+    .port_arvalid_i  ({sep_otp_axil_arvalid, smc_otp_axil_arvalid, m_axi_arvalid}),
+    .port_arready_i  ({sep_otp_axil_arready, smc_otp_axil_arready, m_axi_arready}),
+    .port_rvalid_i   ({sep_otp_axil_rvalid, smc_otp_axil_rvalid, m_axi_rvalid}),
+    .port_rready_i   ({sep_otp_axil_rready, smc_otp_axil_rready, m_axi_rready}),
+    .port_rlast_i    ({1'b1, 1'b1, m_axi_rlast}),
+    .sec_select_i    ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.security_select_q,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.security_select_q,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.security_select_q
+    }),
+    .sec_disable_i   ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.security_disable_i,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.security_disable_i,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.security_disable_i
+    }),
+    .bridge_requesting_i ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.bridge_requesting,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.bridge_requesting,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.bridge_requesting
+    }),
+    .bridge_aw_hs_i  ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_req.aw_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_resp.aw_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_req.aw_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_resp.aw_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_req.aw_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_resp.aw_ready
+    }),
+    .bridge_ar_hs_i  ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_req.ar_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_resp.ar_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_req.ar_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_resp.ar_ready,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_req.ar_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_resp.ar_ready
+    }),
+    .bridge_done_i   ({
+      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_resp.b_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_req.b_ready) || (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_resp.r_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.bridge_req.r_ready),
+      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_resp.b_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_req.b_ready) || (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_resp.r_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.bridge_req.r_ready),
+      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_resp.b_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_req.b_ready) || (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_resp.r_valid && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_req.r_ready && u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.bridge_resp.r.last)
+    }),
+    .por_ni          (pwr_on_rst_ni),
+    .trst_ni         (jtag_trst),
+    .tap_state_i     (jtag_ptap_state),
+    .test_en_i       (u_tb_if.test_en),
+    .scan_rst_ni     (u_tb_if.scan_rst_n),
+    .arst_clk_ni     (j2a_arst_clk_n),
+    .arst_tck_ni     (j2a_arst_tck_n),
+    .fsm_busy_i      ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0
+    }),
+    .sticky_i        ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.error_q != '0,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.error_q != '0,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.error_q != '0
+    }),
+    .dtmcs_select_i  ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dtmcs_scan_ctrl_i.select,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dtmcs_scan_ctrl_i.select,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dtmcs_scan_ctrl_i.select
+    }),
+    .dmi_select_i    ({
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.dmi_scan_ctrl_i.select,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.dmi_scan_ctrl_i.select,
+      u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.dmi_scan_ctrl_i.select
+    })
   );
 
   // Scan-network coverage (iJTAG SIBs / STAP 3DCR / scan-side debug
@@ -1434,6 +1664,23 @@ module tb_top
   assign u_tb_if.stop_clks_change_count   = stop_clks_change_count;
   assign u_tb_if.stop_clks_off_edge_count = stop_clks_off_edge_count;
   assign u_tb_if.tap_state            = jtag_ptap_state;
+  assign u_tb_if.j2a_rst_n            = j2a_rst_n;
+  assign u_tb_if.j2a_rst_assert_count = j2a_rst_assert_count;
+  assign u_tb_if.j2a_arst_clk_n       = j2a_arst_clk_n;
+  assign u_tb_if.j2a_arst_tck_n       = j2a_arst_tck_n;
+  assign u_tb_if.j2a_clk_release_edges = {g_j2a_release[2].clk_release_edges,
+                                          g_j2a_release[1].clk_release_edges,
+                                          g_j2a_release[0].clk_release_edges};
+  assign u_tb_if.j2a_tck_release_edges = {g_j2a_release[2].tck_release_edges,
+                                          g_j2a_release[1].tck_release_edges,
+                                          g_j2a_release[0].tck_release_edges};
+  assign u_tb_if.j2a_release_err_count =
+      g_j2a_release[0].clk_fall_errs + g_j2a_release[0].tck_fall_errs +
+      g_j2a_release[0].clk_rise_errs + g_j2a_release[0].tck_rise_errs +
+      g_j2a_release[1].clk_fall_errs + g_j2a_release[1].tck_fall_errs +
+      g_j2a_release[1].clk_rise_errs + g_j2a_release[1].tck_rise_errs +
+      g_j2a_release[2].clk_fall_errs + g_j2a_release[2].tck_fall_errs +
+      g_j2a_release[2].clk_rise_errs + g_j2a_release[2].tck_rise_errs;
 
   // Decoded-IR observable (dtp_tb_if) and boundary-scan control
   // observables (dtp_scan_if) for the basic-JTAG instruction checks.
@@ -1967,6 +2214,12 @@ module tb_top
   assign u_tb_if.sep_otp_axil_awvalid_count = sep_otp_axil_awvalid_count;
   assign u_tb_if.sep_otp_axil_wvalid_count  = sep_otp_axil_wvalid_count;
   assign u_tb_if.sep_otp_axil_arvalid_count = sep_otp_axil_arvalid_count;
+  assign u_tb_if.smc_axi_bvalid_count       = smc_axi_bvalid_count;
+  assign u_tb_if.smc_axi_rvalid_count       = smc_axi_rvalid_count;
+  assign u_tb_if.smc_otp_axil_bvalid_count  = smc_otp_axil_bvalid_count;
+  assign u_tb_if.smc_otp_axil_rvalid_count  = smc_otp_axil_rvalid_count;
+  assign u_tb_if.sep_otp_axil_bvalid_count  = sep_otp_axil_bvalid_count;
+  assign u_tb_if.sep_otp_axil_rvalid_count  = sep_otp_axil_rvalid_count;
 
   // Bridge-port READY-stall counter mirrors for sequences.
   assign u_tb_if.smc_axi_aw_stall_count      = smc_axi_aw_stall_count;
@@ -1978,104 +2231,9 @@ module tb_top
   assign u_tb_if.sep_otp_axil_aw_stall_count = sep_otp_axil_aw_stall_count;
   assign u_tb_if.sep_otp_axil_w_stall_count  = sep_otp_axil_w_stall_count;
   assign u_tb_if.sep_otp_axil_ar_stall_count = sep_otp_axil_ar_stall_count;
-
-  // JTAG2AXI bridge state for the stall and reset-abort scenarios and for
-  // the coverage instance. Each bridge's AXI state machine is decoded by
-  // state name, inside the bridge's own scope, into idle, write-path
-  // (address, data, response wait), and read-path (address, data wait) flags
-  // by the bound dtp_j2a_state_flags instance, beside the transaction the
-  // state machine completes, the SINGLE_OP update, and the CDC's TCK-side
-  // clear; the pending register rides beside them. The sticky flags catch
-  // the CDC's TCK-side isolate-and-clear on the system clock.
-  bind jtag2axi dtp_j2a_state_flags u_dv_state_flags (
-    .idle_i          (axi_state_q_tclk == AXI_IDLE),
-    .write_path_i    ((axi_state_q_tclk == AXI_SEND_ADDR_W) || (axi_state_q_tclk == AXI_SEND_DATA_W) ||
-                      (axi_state_q_tclk == AXI_WAIT_BRESP)),
-    .read_path_i     ((axi_state_q_tclk == AXI_SEND_ADDR_R) || (axi_state_q_tclk == AXI_WAIT_RDATA)),
-    .beat_done_i     (fsm_updates_bresp_status_tclk_comb || fsm_updates_rdata_status_tclk_comb),
-    .beat_resp_i     (next_status_tclk_comb),
-    .beat_mode_i     ({current_tx_is_from_single_buffer_tclk,
-                       current_is_series_data_with_error_status_op_tclk,
-                       current_incr_series_addr_tclk}),
-    .beat_op_i       (current_op_tclk),
-    .beat_size_i     (current_axi_axsize_tclk),
-    .beat_req_size_i (3'(current_jtag_size_tclk)),
-    .beat_offset_i   (3'(current_addr_tclk % (DATA_WIDTH / 8))),
-    .sticky_i        (sticky_axi_status_tclk),
-    .clear_pending_i (src_clear_pending_tclk),
-    .abort_i         ({single_op_aborted_tclk, series_aborted_tclk}),
-    .single_upd_i    (update_en_i && select_AXISingleOp_i),
-    .scan_op_i       (shift_register_q_tclk[1:0]),
-    .sec_dis_i       (security_disable_i),
-    .idle_o          (),
-    .write_path_o    (),
-    .read_path_o     (),
-    .beat_done_o     (),
-    .beat_resp_o     (),
-    .beat_mode_o     (),
-    .beat_op_o       (),
-    .beat_size_o     (),
-    .beat_req_size_o (),
-    .beat_offset_o   (),
-    .sticky_o        (),
-    .clear_pending_o (),
-    .abort_o         (),
-    .single_upd_o    (),
-    .scan_op_o       (),
-    .sec_dis_o       ()
-  );
-  logic smc_axi_cdc_clear_seen;
-  logic smc_otp_cdc_clear_seen;
-  logic sep_otp_cdc_clear_seen;
-  always_ff @(posedge clk_i or negedge pwr_on_rst_ni) begin
-    if (!pwr_on_rst_ni || u_tb_if.cdc_clear_seen_clear) begin
-      smc_axi_cdc_clear_seen <= 1'b0;
-      smc_otp_cdc_clear_seen <= 1'b0;
-      sep_otp_cdc_clear_seen <= 1'b0;
-    end else begin
-      if (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.src_clear_pending_o)
-        smc_axi_cdc_clear_seen <= 1'b1;
-      if (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_axi_cdc.src_clear_pending_o)
-        smc_otp_cdc_clear_seen <= 1'b1;
-      if (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_axi_cdc.src_clear_pending_o)
-        sep_otp_cdc_clear_seen <= 1'b1;
-    end
-  end
-  assign u_tb_if.smc_axi_fsm_idle       = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.idle_o;
-  assign u_tb_if.smc_axi_fsm_write_path = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.write_path_o;
-  assign u_tb_if.smc_axi_fsm_read_path  = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.read_path_o;
-  assign u_tb_if.smc_axi_op_pending     = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.single_op_pending_tclk;
-  assign u_tb_if.smc_axi_cdc_clear_seen = smc_axi_cdc_clear_seen;
-  assign u_tb_if.smc_axi_fsm_beat_done = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_dv_state_flags.beat_done_o;
-  assign u_tb_if.smc_otp_fsm_idle       = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.idle_o;
-  assign u_tb_if.smc_otp_fsm_write_path = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.write_path_o;
-  assign u_tb_if.smc_otp_fsm_read_path  = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.read_path_o;
-  assign u_tb_if.smc_otp_op_pending     = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.single_op_pending_tclk;
-  assign u_tb_if.smc_otp_cdc_clear_seen = smc_otp_cdc_clear_seen;
-  assign u_tb_if.smc_otp_fsm_beat_done = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.u_dv_state_flags.beat_done_o;
-  assign u_tb_if.sep_otp_fsm_idle       = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.idle_o;
-  assign u_tb_if.sep_otp_fsm_write_path = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.write_path_o;
-  assign u_tb_if.sep_otp_fsm_read_path  = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.read_path_o;
-  assign u_tb_if.sep_otp_op_pending     = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.single_op_pending_tclk;
-  assign u_tb_if.sep_otp_cdc_clear_seen = sep_otp_cdc_clear_seen;
-  assign u_tb_if.sep_otp_fsm_beat_done = u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.u_dv_state_flags.beat_done_o;
-
-  // Phase of the CDC clear sequences, read from the smc_axi bridge's AW
-  // crossing, whose reset controller has one half in i_src on TCK and one in
-  // i_dst on the system clock. The bridges' controllers run in lockstep (dtp_tb_if),
-  // so this crossing stands for every crossing of every bridge.
-  assign u_tb_if.j2a_cdc_aclk_clear =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_dst.i_cdc_reset_ctrlr_half.initiator_state_q.name() == "CLEAR");
-  assign u_tb_if.j2a_cdc_aclk_wait_clear_phase_ack =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_dst.i_cdc_reset_ctrlr_half.initiator_state_q.name() == "WAIT_CLEAR_PHASE_ACK");
-  assign u_tb_if.j2a_cdc_aclk_post_clear =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_dst.i_cdc_reset_ctrlr_half.initiator_state_q.name() == "POST_CLEAR");
-  assign u_tb_if.j2a_cdc_aclk_finished =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_dst.i_cdc_reset_ctrlr_half.initiator_state_q.name() == "FINISHED");
-  assign u_tb_if.j2a_cdc_tck_dst_wait_ack =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst.state_q.name() == "WAIT_DOWNSTREAM_ACK");
-  assign u_tb_if.j2a_cdc_aclk_dst_wait_ack =
-      (u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.u_axi_cdc.i_cdc_fifo_gray_clearable_aw.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst.state_q.name() == "WAIT_DOWNSTREAM_ACK");
+  assign u_tb_if.smc_axi_open_request_count      = smc_axi_open_request_count;
+  assign u_tb_if.smc_otp_axil_open_request_count = smc_otp_axil_open_request_count;
+  assign u_tb_if.sep_otp_axil_open_request_count = sep_otp_axil_open_request_count;
 
   // XTRIG CSR AXI-Lite initiator: the shared ocah_axi_vip master (SV-UVM
   // agent or cocotb BFM) drives the CSR port (the initiator mirror of the
@@ -2579,21 +2737,22 @@ module tb_top
     .rvalid  (xtrig_axil_rvalid)
   );
 
-`ifdef UVM
-  // ------------------------------------------------------------------
-  // SV-UVM harness (`--framework uvm`): the system clock generator, the
-  // test classes, uvm_config_db publication of every interface instance,
-  // and run_test().
-  // ------------------------------------------------------------------
-  import uvm_pkg::*;
-
-  // System clock with the period the env publishes on dtp_tb_if from the
-  // seeded test cfg (dtp_test_cfg.sys_clk_c), from the time it is published;
-  // TCK is bit-banged by the VIP driver.
+  // System clock with the period on dtp_tb_if, from the time a framework sets
+  // it: the cocotb base test from DtpEnvCfg on every simulator but Verilator,
+  // the SV-UVM env from the seeded test cfg (dtp_test_cfg.sys_clk_c). A new
+  // period takes effect from the half period after the current one. TCK is
+  // bit-banged by the JTAG master.
   initial begin
     wait (u_tb_if.clk_period_ns != 0);
     forever #(u_tb_if.clk_period_ns * 0.5ns) u_tb_if.clk = ~u_tb_if.clk;
   end
+
+`ifdef UVM
+  // ------------------------------------------------------------------
+  // SV-UVM harness (`--framework uvm`): the test classes, uvm_config_db
+  // publication of every interface instance, and run_test().
+  // ------------------------------------------------------------------
+  import uvm_pkg::*;
 
   // Non-reusable test classes compile as part of this top (module scope).
   `include "dtp_tests.sv"

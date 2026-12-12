@@ -28,6 +28,7 @@ import importlib.util
 import re
 import sys
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from functools import lru_cache
 from pathlib import Path
 
@@ -662,6 +663,10 @@ class RegInfo:
     # Bits held by fields with no RDL reset (word_unreset_mask). ``reset`` is a
     # 0 placeholder on these bits, not a POR value.
     unreset: int = 0
+    # The shared-model register instance this row was read from
+    # (``ocah_regwalk.RegInst``), so a walk asks the shared ``reset_reason`` /
+    # ``write_reason`` about the same record. None on a hand-built row.
+    inst: object | None = dc_field(default=None, compare=False, repr=False)
 
     @property
     def reserved(self) -> int:
@@ -931,6 +936,7 @@ def iter_register_walk() -> RegisterWalk:
                 _storage_mask(reg.fields) & 0xFFFF_FFFF,
                 access[reg.addr],
                 word_unreset_mask(reg.addr),
+                reg,
             )
         )
     unknown_block = len(no_instance)

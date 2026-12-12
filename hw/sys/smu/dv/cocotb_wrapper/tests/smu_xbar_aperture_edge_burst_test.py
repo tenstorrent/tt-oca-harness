@@ -6,13 +6,14 @@ The crossbar decodes a transaction on its first address against [base,
 base + size) in a 57-bit sum (``hw/sys/smu/doc/index.adoc``, "SMU aperture
 decode and routing"), so a multi-beat burst whose later beats leave the window
 goes whole to the subordinate its first address selects. On the ``--dut smu``
-production wrapper built with compile_smu_chiplet the SEP aperture is placed
-over the SEP debug system bus at an unaligned base and size, at the carry edge
-of the address space, wider than the SEP inbound space and adjacent to the SMC
-window; the ext_in master issues single beats and INCR, WRAP and FIXED bursts
-at each edge, and the leaf grades the port each one is counted at, the beat
-count, RLAST, the write beats and the single write response. The leaf runs on
-VCS only: it reads the crossbar target-port checker inputs by hierarchy.
+production wrapper built with compile_smu_chiplet the 16 MiB SEP aperture is
+placed over the SEP debug system bus at an unaligned base, at the carry edge of
+the address space and on either side of the SMC window; sizes other than the
+reset one are offered to the read-only SEP_REGION_SIZE and REGION_SIZE and
+graded as ignored. The ext_in master issues single beats and INCR, WRAP and
+FIXED bursts at each edge, and the leaf grades the port each one is counted at,
+the beat count, RLAST, the write beats and the single write response. The leaf
+runs on VCS only: it reads the crossbar target-port checker inputs by hierarchy.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_xbar_aperture_edge_burst_test --target compile_smu_chiplet --tool vcs

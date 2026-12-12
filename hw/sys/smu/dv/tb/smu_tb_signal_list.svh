@@ -71,13 +71,20 @@
 // Bit 0 arms it, bits [2:1] select the LC_STATE bit and bit 3 the rail
 // (0 = n rail, 1 = p rail); a drive of 1 is the n rail of bit 0.
 `SMU_TB_IN(logic [3:0], lc_sigint_inject_i)
-// DTP JTAG2AXI traffic into the SMC. dbg_disable.smc_jtag2axi stops the
-// bridge from launching a transaction at all (jtag2axi.sv: the update is
-// gated by `!security_disable_i`), so counting AW/AR here is how a test
-// tells "debug is gated" from "the signal merely says so".
+// DTP JTAG2AXI traffic into the SMC. dbg_disable.smc_jtag2axi steers every
+// request of the bridge to its error slave, so none reaches this port, and
+// counting AW/AR here is how a test tells "debug is gated" from "the signal
+// merely says so".
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_aw_count_o)
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_ar_count_o)
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_b_count_o)
+// The same port's R handshakes of last beats, and the BRESP and RRESP of the
+// last B and R handshakes. System Bus Access reports SLVERR and DECERR alike
+// as sberror 2, so the response code a target returns to the bridge is
+// observable only here.
+`SMU_TB_OUT(logic [31:0], dtp_smc_dbg_r_count_o)
+`SMU_TB_OUT(logic [1:0], dtp_smc_dbg_bresp_o)
+`SMU_TB_OUT(logic [1:0], dtp_smc_dbg_rresp_o)
 // The same port's request VALIDs, sampled on every clock so a test can tell
 // a closed bridge from a tap that never resolves.
 `SMU_TB_OUT(logic, dtp_smc_dbg_aw_valid_o)

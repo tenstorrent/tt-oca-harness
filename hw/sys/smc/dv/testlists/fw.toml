@@ -20,7 +20,7 @@ schema_version = 1
 #
 # No `ci` tag and not in `smoke` or `hosted`: the hosted runners have no
 # RISC-V toolchain. The per-PR gate is `smoke`; nightly and weekly schedule
-# `hosted` (`all` minus the leaves in this file and the three SMC_DUAL leaves).
+# `hosted` (`all` minus the `fw` group and the seven leaves the `hosted` comment of `all.toml` names).
 #
 # In the `all` group. The pass magic 0xACAFACA1 lands in CPU_CTRL SCRATCH_0 and
 # the image occupies scratch banks 0-3 only, as smc_scratch_map_pkg's decode
@@ -282,10 +282,7 @@ args = [
 
 [[tests]]
 # CPU loads and stores in I3C instance 5's CSR window; the SEP_IN leaves reach
-# the I3C windows from outside the cluster only. In `held_out`, not `fw` or
-# `all`: the cluster's MMIO port address set ends at 0xC003EFFF, so the first
-# load from 0xC003F000 takes a load access fault. The leaf joins `fw` and
-# `all` when the regenerated cluster covers the window.
+# the I3C windows from outside the cluster only. In `fw` and `all`.
 name = "smc_fw_i3c5_csr_access_test"
 module = "smc_fw_i3c5_csr_access_test"
 seed = 1

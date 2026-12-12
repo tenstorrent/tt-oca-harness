@@ -3,7 +3,8 @@
 """AXI channel-ordering sweep: every legal AW/W ordering at the s_axi ingress lands.
 
 no_cpu / +skip_fuse_sense. AXI write address and write data are independent
-channels with no ordering requirement between them (IHI 0022 A3.3), so all
+channels with no ordering requirement between them (Arm IHI 0022H, AMBA AXI
+and ACE Protocol Specification, A3.3 Relationships between the channels), so all
 three orderings are legal stimulus and each must leave the written value in
 the addressed register. The orderings are presented at the s_axi fabric
 ingress, and the contract is end to end: each one must land at every
@@ -29,13 +30,25 @@ addresses. A pending flag left set by the ordering makes the following W
 handshake commit to the wrong target, which the land check cannot see because
 it reads the register that was written, not the neighbour that was corrupted.
 
-CHK-ORDER-XSIZE: all nine (ordering x size) cells produced a data compare, so
-the ordering axis is proven crossed with the lane axis and not only at the bus
-width.
+CTRL-ORDER-XSIZE: a coverage control. All nine (ordering x size) cells
+produced a data compare, so the ordering axis is crossed with the lane axis and
+not only at the bus width. A missing cell fails the test as
+CTRL-MISSING ORDER-XSIZE.
 
-CHK-ORDER-STIM: the ordering each cell presented on the bus, read off the AW/W
-valid assertions, matches the ordering it requested, and all three orderings
-were presented.
+CTRL-ORDER-BEAT: a control on the bench's own master, not a check of the DUT,
+which drives none of the graded fields. Each profiled write went out on the
+pins at the size its cell asked for: one AW with AWADDR at the register, AWLEN 0 and the cell's AWSIZE,
+and one W with WLAST and the WSTRB of a narrow transfer at that address
+(IHI 0022H A3.4.3). The readback alone cannot tell a 1- or 2-byte write from a
+4-byte beat whose WSTRB covers the same lanes, so XSIZE counts only cells that
+pass this check. AWSIZE and WSTRB are printed on each CTRL-ORDER-STIM line. A
+mismatch fails the test as CTRL-MISSING ORDER-BEAT.
+
+CTRL-ORDER-STIM: a control on the bench, not a check of the DUT. The ordering
+each cell presented on the bus, read off the AW/W valid assertions, matches the
+ordering it requested, and all three orderings were presented. The VALID
+signals are driven by the bench's own master, so this line proves the stimulus
+reached its case; a mismatch fails the test as CTRL-MISSING ORDER-STIM.
 
 CTRL-BRIDGE-ID-PRIME, CTRL-BRIDGE-ID-DEPTH, CHK-BRIDGE-ID-ORDER: before the
 walk, same-ID reads and then same-ID writes on one non-zero ID, held in flight
@@ -44,7 +57,9 @@ SEP_SCRATCH_COLD registers. Each R beat on the pins returns the leg ID and the
 primed value of the register named by the AR of the same rank; each B returns
 the leg ID after the AW and W of that rank; each register then holds the value
 written to it. The depth control requires three requests accepted by the first
-response. The leg raises on its first miss, and the walk does not run.
+response on the pins, and three accepted at the system-CSR AXI-Lite port behind
+the bridge by the first response on that port. The leg raises on its first
+miss, and the walk does not run.
 
 Before the walk, the s_axi leaf also makes responses queue inside the fabric,
 from the two masters that may legally do so (hw/sys/sep/doc/fabric.adoc,
@@ -87,7 +102,7 @@ is written only with it. Every response is OKAY on its tag, every read
 returns the modelled word, and the pin-depth control requires at least two
 accesses in flight at the s_axi pins.
 
-CHK-COVERAGE: the cell tally is logged, including every cell that could not run
+CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
 never reads as a full sweep.
 """
@@ -146,12 +161,13 @@ class sep_axi_order_sweep_test(sep_base_test):
         if self.SWEEP_BUS == "s_axi":
             await self.run_ready_pressure()
 
-        fails: list[str] = []
+        fails: dict[str, int] = {}
         for cell in cfg.cells:
             miss = await sweep.run_cell(cell)
             if miss is not None:
-                fails.append(miss)
-                self.logger.error("CHK-ORDER-LAND FAIL: %s", miss)
+                rec, msg = miss
+                fails[rec] = fails.get(rec, 0) + 1
+                self.logger.error("%s FAIL: %s", rec, msg)
             elif cell.key in sweep.dropped:
                 self.logger.info(
                     "CHK-ORDER-LAND DROP: %s %dB %s.%s not driven (%s)",
@@ -165,22 +181,22 @@ class sep_axi_order_sweep_test(sep_base_test):
         report = sweep.coverage_report(cfg)
         if fails:
             raise AssertionError(
-                f"CHK-ORDER-LAND FAIL: {len(fails)} cell(s) lost, corrupted or "
-                f"displaced the write under a legal channel ordering; "
-                f"coverage {report}"
+                " ".join(f"{rec} FAIL: {n} cell(s);" for rec, n in sorted(fails.items()))
+                + f" a legal channel ordering lost, mis-sized, corrupted or displaced "
+                f"the write; coverage {report}"
             )
 
         compares = sum(sweep.covered.values())
-        assert compares >= self.CELL_FLOOR, (
-            f"CHK-COVERAGE FAIL: the walk ran {compares} cells, below the "
-            f"floor of {self.CELL_FLOOR}; a shrinking walk must not pass "
-            f"silently ({cfg.summary()})"
-        )
         assert compares == cfg.n_cells(), (
             f"CHK-ORDER-LAND FAIL: {compares} of {cfg.n_cells()} cells "
             f"produced a data compare ({report}); every legal ordering must be "
             "exercised at every swept register, not just the ones that "
             "happened to run"
+        )
+        assert compares >= self.CELL_FLOOR, (
+            f"CTRL-MISSING COVERAGE: the configuration built {compares} cells, below the "
+            f"floor of {self.CELL_FLOOR}; a shrinking walk must not pass "
+            f"silently ({cfg.summary()})"
         )
         self.logger.info(
             "CHK-ORDER-LAND PASS: %d cell(s) verified across %d block(s)",
@@ -188,13 +204,25 @@ class sep_axi_order_sweep_test(sep_base_test):
             len(sweep.blocks_hit),
         )
 
+        beats = sum(sweep.beats.values())
+        assert beats == compares, (
+            f"CTRL-MISSING ORDER-BEAT: {beats} of {compares} cell(s) had their AW and W "
+            f"graded on the pins ({report})"
+        )
+        self.logger.info(
+            "CTRL-ORDER-BEAT PASS: %d cell(s) presented one AW at the cell's AWSIZE "
+            "with AWLEN 0 and one W with WLAST and the narrow-transfer WSTRB, by size %s",
+            beats,
+            " ".join(f"{k}B={v}" for k, v in sorted(sweep.beats.items())),
+        )
+
         missing_cross = cfg.cross_cells() - set(sweep.cross_covered)
         assert not missing_cross, (
-            f"CHK-ORDER-XSIZE FAIL: {sorted(missing_cross)} produced no data "
+            f"CTRL-MISSING ORDER-XSIZE: {sorted(missing_cross)} produced no data "
             f"compare ({report}); the ordering axis is not crossed with size"
         )
         self.logger.info(
-            "CHK-ORDER-XSIZE PASS: %d/%d (ordering x size) cell(s) verified",
+            "CTRL-ORDER-XSIZE PASS: %d/%d (ordering x size) cell(s) verified",
             len(sweep.cross_covered),
             len(cfg.cross_cells()),
         )
@@ -215,26 +243,26 @@ class sep_axi_order_sweep_test(sep_base_test):
             sweep.witnessed,
         )
 
-        # CHK-ORDER-STIM: the ordering each cell PRESENTED on the bus, read
+        # CTRL-ORDER-STIM: the ordering each cell PRESENTED on the bus, read
         # off the AW/W valid assertions rather than taken from the profile
         # that was requested. run_cell fails a cell whose presentation does
         # not match, so reaching here means all three orderings were driven.
         want = {o for o, _a, _w in WRITE_ORDERS}
         assert set(sweep.stim_seen) == want, (
-            f"CHK-ORDER-STIM FAIL: presented {sorted(sweep.stim_seen)}, expected {sorted(want)}"
+            f"CTRL-MISSING ORDER-STIM: presented {sorted(sweep.stim_seen)}, expected {sorted(want)}"
         )
         self.logger.info(
-            "CHK-ORDER-STIM PASS: presented %s; slave handshake %s",
+            "CTRL-ORDER-STIM PASS: presented %s; slave handshake %s",
             " ".join(f"{k}={v}" for k, v in sorted(sweep.stim_seen.items())),
             " ".join(f"{k}={v}" for k, v in sorted(sweep.hs_seen.items())),
         )
 
         self.logger.info(
-            "CHK-COVERAGE PASS: %d cell(s) run, at or above the floor of %d",
+            "CTRL-COVERAGE PASS: %d cell(s) run, at or above the floor of %d",
             compares,
             self.CELL_FLOOR,
         )
-        self.logger.info("CHK-COVERAGE: %s", report)
+        self.logger.info("CTRL-COVERAGE: %s", report)
         self.logger.info(
-            "CHK-RANDCFG PASS: %d/%d cells from seed %d", compares, cfg.n_cells(), cfg.seed
+            "CTRL-RANDCFG PASS: %d/%d cells from seed %d", compares, cfg.n_cells(), cfg.seed
         )

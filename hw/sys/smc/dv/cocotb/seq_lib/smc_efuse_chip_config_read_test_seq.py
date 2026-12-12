@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""eFuse-derived chip-config read depth test."""
+"""Chip-config reset-constant read test."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ CHIP_CONFIG_EFUSE_READS = [
 
 
 class smc_efuse_chip_config_read_test_seq(SmcCsrSeq):
-    """Use chip-config fields as the eFuse observable surface."""
+    """Read the chip-config version and chiplet-type registers against their reset constants."""
 
     def __init__(self, name: str = "smc_efuse_chip_config_read_test_seq") -> None:
         super().__init__(name)
