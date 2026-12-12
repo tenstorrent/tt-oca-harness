@@ -89,11 +89,16 @@
 #define SMU_BL1_MEAS_SLOT_SMC_BL1 2u
 
 // Time limits on the SEP's REFERENCE_COUNTER, which counts clk_ref_i. Debug builds may
-// shorten them for timeout tests; release builds may not. SMU_BL1_SEP_CLK_PER_REF_MAX bounds
-// the SEP core clock (clk_smu_i) as a multiple of clk_ref_i, for the wait that ends a limit
-// on mcycle should the counter stop.
+// shorten the confirmation and park limits for timeout tests; release builds may not. Each
+// other wait has its own fixed limit. SMU_BL1_SEP_CLK_PER_REF_MAX bounds the SEP core clock
+// (clk_smu_i) as a multiple of clk_ref_i, for the wait that ends a limit on mcycle should the
+// counter stop.
 #define SMU_BL1_REF_HZ 100000000u
 #define SMU_BL1_SEP_CLK_PER_REF_MAX 32u
+#define SMU_BL1_SRAM_INIT_TIMEOUT_US 10000u // the SMC Boot ROM publishing its SRAM zone
+#define SMU_BL1_PULSE_TIMEOUT_US 10000u     // a hart 0 reset pulse completing
+#define SMU_BL1_DMA_IDLE_TIMEOUT_US 10000u  // the SMC data accelerator going idle
+#define SMU_BL1_CSRNG_TIMEOUT_US 10000u     // each CSRNG command or genbits wait
 #define SMU_BL1_CONFIRM_TIMEOUT_US_DEFAULT 100000u
 #define SMU_BL1_PARK_TIMEOUT_US_DEFAULT 10000u
 #ifndef SMU_BL1_CONFIRM_TIMEOUT_US

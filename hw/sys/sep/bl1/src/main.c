@@ -3,8 +3,9 @@
 
 // SEP BL1: stages SMC BL1 into SMC SRAM, measures it, releases SMC hart 0 into it and confirms
 // it is running. Each step posts one status value; the sequence and its failure handling are
-// the state machine of the SEP BL1 stage document. Before the release an error only stops
-// SEP BL1; after it, hart 0 is held in reset and the failure is measured as well.
+// the state machine of the SEP BL1 stage document. An error once RESET_VECTOR[0] may hold the
+// SMC BL1 entry holds hart 0 in reset and points the vector back at the SMC Boot ROM; once the
+// release write has been issued, the failure is measured as well.
 
 #include "bl1_csrng.h"
 #include "bl1_flow.h"
@@ -26,9 +27,6 @@
 #include "sep_bl1_status.h"
 #include "sep_entropy.h"
 #include "smu_bl1_contract.h"
-
-// Bound on the wait for the SMC Boot ROM to publish its SRAM zone.
-#define BL1_SRAM_INIT_WAIT_US SMU_BL1_PARK_TIMEOUT_US
 
 #define RECORD_KIND_OFFSET 0x24u
 #define RECORD_DIGEST_OFFSET 0x28u
@@ -98,7 +96,7 @@ static void report(void) {
 }
 
 __attribute__((noreturn)) static void finish(uint32_t verdict) {
-    bl1_ring_flush();
+    get_bl1_state()->warnings |= bl1_ring_flush();
     report();
     bl1_verdict(verdict);
     __asm__ volatile("csrci mstatus, 8");
@@ -117,14 +115,20 @@ static void extend_failure_record(uint32_t error) {
     (void)bl1_pcr_extend(st->soft_pcr[SMU_BL1_MEAS_SLOT_SMC_BL1], rec, BL1_RECORD_BYTES, sha256);
 }
 
-void bl1_stop_failed(uint32_t error, uint32_t detail, int contain) {
+void bl1_stop_failed(uint32_t error, uint32_t detail) {
+    static int stopping;
     struct bl1_state *st = get_bl1_state();
+    // A failure inside this function, from a driver it calls, stops without the measurement.
+    const int first = !stopping;
+    stopping = 1;
+    if (bl1_smc_vector_set()) {
+        const int held = bl1_smc_hold();
+        if (!bl1_smc_restore_vector() || !held) detail |= BL1_DETAIL_CONTAIN_FAILED;
+        if (first && bl1_smc_release_issued()) extend_failure_record(error);
+    }
+    if (bl1_ring_attached() && !bl1_smc_uncore_up()) bl1_ring_detach();
     st->error = error;
     st->detail = detail;
-    if (contain) {
-        bl1_smc_hold();
-        extend_failure_record(error);
-    }
     bl1_post_detail(detail);
     bl1_post(BL1_STATUS_ERROR, error);
     finish(SEP_BL1_TEST_FAIL_CODE);
@@ -132,18 +136,18 @@ void bl1_stop_failed(uint32_t error, uint32_t detail, int contain) {
 
 // The SEP ROM's entropy bring-up stops through here when it fails.
 void rom_err_fail_ext(uint32_t error_code) {
-    bl1_stop_failed(SEP_BL1_ERR_ENTROPY, error_code, 0);
+    bl1_stop_failed(SEP_BL1_ERR_ENTROPY, error_code);
 }
 
-static void require(bl1_result_t r, uint32_t detail, int contain) {
-    if (r != BL1_OK) bl1_stop_failed(r, detail, contain);
+static void require(bl1_result_t r, uint32_t detail) {
+    if (r != BL1_OK) bl1_stop_failed(r, detail);
 }
 
 static void secure_state_check(const struct bl0_state *s0, const uint8_t *manifest_body) {
     uint32_t detail = 0;
     const uint32_t before = get_bl1_state()->warnings;
     require(bl1_recheck_secure_state(s0, manifest_body, &detail, &get_bl1_state()->warnings),
-            detail, 0);
+            detail);
     post_warnings(before);
 }
 
@@ -155,7 +159,7 @@ static void check_zones(void) {
     const uint32_t size_reg = SMU_BL1_SEP_VIEW(SMU_BL1_SMC_SCRATCH(SMU_BL1_SCRATCH_SAFE_SIZE));
     struct bl1_smc_zone_regs regs;
 
-    struct bl1_deadline d = bl1_deadline_us(BL1_SRAM_INIT_WAIT_US);
+    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_SRAM_INIT_TIMEOUT_US);
     bl1_post_cpu_ctrl(status_reg);
     do {
         regs.status_lo = bl1_read32(status_reg);
@@ -168,7 +172,7 @@ static void check_zones(void) {
     regs.size_hi = bl1_read32(size_reg + 4u);
 
     const uint32_t before = get_bl1_state()->warnings;
-    require(bl1_check_smc_zone(&regs, &get_bl1_state()->warnings), 0, 0);
+    require(bl1_check_smc_zone(&regs, &get_bl1_state()->warnings), 0);
     post_warnings(before);
 }
 
@@ -185,7 +189,7 @@ static void measure(const struct bl1_image_desc *img, const uint8_t *digest) {
     bl1_record_serialize(&rec, st->smc_bl1_record);
     require(bl1_pcr_extend(st->soft_pcr[SMU_BL1_MEAS_SLOT_SMC_BL1], st->smc_bl1_record,
                            BL1_RECORD_BYTES, sha256),
-            0, 0);
+            0);
 }
 
 int main(void) {
@@ -204,7 +208,7 @@ int main(void) {
     const uint32_t sram_bytes =
         (mfst >= SEP_TOP_SEP_SRAM_BASE_ADDR && mfst < sram_end) ? sram_end - mfst : 0u;
     require(bl1_check_handoff(s0, (const uint8_t *)(uintptr_t)mfst, sram_bytes, &handoff, &detail),
-            detail, 0);
+            detail);
     bl1_step(SEP_BL1_HANDOFF_OK);
 
     const uint8_t *manifest_body = (const uint8_t *)(uintptr_t)handoff.manifest_addr;
@@ -214,23 +218,23 @@ int main(void) {
     check_zones();
     bl1_step(SEP_BL1_ZONES_OK);
     const uint32_t before_ring = st->warnings;
-    st->warnings |= bl1_ring_attach();
+    st->warnings |= bl1_smc_uncore_up() ? bl1_ring_attach() : BL1_WARN_STATUS_RING;
     post_warnings(before_ring);
 
     struct bl1_image_desc img;
-    require(bl1_find_smc_image(handoff.payload, handoff.payload_len, &img), 0, 0);
-    require(bl1_check_smc_image(&img), 0, 0);
+    require(bl1_find_smc_image(handoff.payload, handoff.payload_len, &img), 0);
+    require(bl1_check_smc_image(&img), 0);
     bl1_step(SEP_BL1_IMAGE_LOCATED);
 
     // From here until the re-hash, no status goes to SMC SRAM.
     const uint32_t before_park = st->warnings;
-    require(bl1_smc_park(&detail, &st->warnings), detail, 0);
+    require(bl1_smc_park(&detail, &st->warnings), detail);
     post_warnings(before_park);
     bl1_ring_suspend();
     bl1_step(SEP_BL1_SMC_PARKED);
 
     uint8_t digest[BL1_DIGEST_BYTES];
-    require(bl1_stage_smc_image(&img, digest), 0, 0);
+    require(bl1_stage_smc_image(&img, digest), 0);
     bl1_step(SEP_BL1_STAGED_VERIFIED);
     measure(&img, digest);
     bl1_step(SEP_BL1_MEASURED);
@@ -239,7 +243,7 @@ int main(void) {
     bl1_step(SEP_BL1_SECURE_STATE_RECHECKED);
 
     bl1_mbox_drain();
-    require(bl1_open_smc_path(&detail), detail, 0);
+    require(bl1_open_smc_path(&detail), detail);
     bl1_step(SEP_BL1_FILTER_OPEN);
 
     // The SEP ROM brings the entropy chain up only for its own crypto, which a boot without
@@ -247,32 +251,36 @@ int main(void) {
     // locks, so it is brought up only when it is down.
     if (!bl1_entropy_chain_up()) (void)sep_entropy_init();
     uint32_t challenge[2];
-    require(bl1_csrng_challenge(challenge), 0, 0);
+    require(bl1_csrng_challenge(challenge), 0);
     uint64_t ch = (uint64_t)challenge[1] << 32 | challenge[0];
     ((volatile uint32_t *)challenge)[0] = 0;
     ((volatile uint32_t *)challenge)[1] = 0;
 
     if (st->step != BL1_STEP_TOKEN(SEP_BL1_FILTER_OPEN) ||
         harden_u32(st->step) != BL1_STEP_TOKEN(SEP_BL1_FILTER_OPEN)) {
-        bl1_stop_failed(SEP_BL1_ERR_RELEASE, BL1_DETAIL_RELEASE_STEP, 0);
+        bl1_stop_failed(SEP_BL1_ERR_RELEASE, BL1_DETAIL_RELEASE_STEP);
     }
     const uint32_t entry = (uint32_t)(img.load_addr + img.entry_point);
-    require(bl1_smc_release(entry, digest, img.hash, &detail), detail, 1);
+    require(bl1_smc_release(entry, digest, img.hash, &detail), detail);
     bl1_step(SEP_BL1_RELEASED);
 
     bl1_mbox_send_challenge(ch);
     bl1_step(SEP_BL1_CHALLENGE_SENT);
     const bl1_result_t confirmed = bl1_mbox_await_confirmation(ch);
     *(volatile uint64_t *)&ch = 0;
-    require(confirmed, 0, 1);
+    require(confirmed, 0);
     bl1_step(SEP_BL1_CONFIRMED);
 
-    require(bl1_rehash_smc_image(&img, digest), 0, 1);
+    if (!bl1_smc_uncore_up()) bl1_stop_failed(SEP_BL1_ERR_REHASH, BL1_DETAIL_REHASH_UNCORE);
+    require(bl1_rehash_smc_image(&img, digest), 0);
     bl1_step(SEP_BL1_REHASH_OK);
-    bl1_ring_flush();
+    if (!bl1_smc_uncore_up()) bl1_stop_failed(SEP_BL1_ERR_REHASH, BL1_DETAIL_REHASH_UNCORE);
+    const uint32_t before_flush = st->warnings;
+    st->warnings |= bl1_ring_flush();
+    post_warnings(before_flush);
 
     if (!bl1_smc_restore_vector()) {
-        bl1_stop_failed(SEP_BL1_ERR_RELEASE, BL1_DETAIL_RELEASE_VECTOR, 1);
+        bl1_stop_failed(SEP_BL1_ERR_RELEASE, BL1_DETAIL_RELEASE_VECTOR);
     }
     bl1_step(SEP_BL1_VECTOR_RESTORED);
     bl1_step(SEP_BL1_DONE);

@@ -31,5 +31,16 @@ int bl1_smc_hold(void);
 // Points RESET_VECTOR[0] back at the SMC Boot ROM. Returns nonzero once it reads back.
 int bl1_smc_restore_vector(void);
 
+// Nonzero once bl1_smc_release() has begun writing RESET_VECTOR[0] with the SMC BL1 entry.
+int bl1_smc_vector_set(void);
+
+// Nonzero once bl1_smc_release() has begun the write that starts hart 0 at the SMC BL1 entry,
+// so SMC BL1 may have run. Set before that write, whether or not it completes.
+int bl1_smc_release_issued(void);
+
+// Reads RESET_CTRL and returns nonzero when the SMC uncore is out of reset, so SMC SRAM can be
+// accessed.
+int bl1_smc_uncore_up(void);
+
 // The last value read from, or written to, RESET_CTRL.
 uint32_t bl1_smc_reset_ctrl(void);

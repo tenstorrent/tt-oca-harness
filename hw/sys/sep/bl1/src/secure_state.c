@@ -3,7 +3,7 @@
 
 // The live inputs of the secure-state check. The two reporters follow the SEP ROM's
 // (oca_platform.c) semantics, but read the fuse shadows now rather than the values the ROM
-// latched, which is the point of the re-check.
+// latched.
 
 #include "bl1_mmio.h"
 #include "bl1_secure_state.h"

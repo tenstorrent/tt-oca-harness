@@ -34,6 +34,14 @@
 
 static uint32_t g_reset_ctrl;
 
+// How far the release has gone. It lives in .bss, which a SEP warm reset keeps. Any value but
+// RELEASE_NONE and RELEASE_VECTOR_SET reads as issued, so a corrupted word errs towards
+// containment.
+#define RELEASE_NONE 0u
+#define RELEASE_VECTOR_SET 0x5A3Cu
+#define RELEASE_ISSUED 0xA5C3F00Fu
+static volatile uint32_t g_release;
+
 static uint32_t cpu_ctrl_read(uint32_t reg) {
     bl1_post_cpu_ctrl(reg);
     return bl1_read32(reg);
@@ -68,7 +76,7 @@ static int pulse_core0(void) {
     cpu_ctrl_write(PULSE_COUNT, PULSE_COUNT_VALUE);
     cpu_ctrl_write(RESET_CTRL, SMU_BL1_RESET_CTRL_PULSE_CORE0);
     g_reset_ctrl = SMU_BL1_RESET_CTRL_PULSE_CORE0;
-    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_PARK_TIMEOUT_US);
+    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_PULSE_TIMEOUT_US);
     bl1_post_cpu_ctrl(RESET_CTRL);
     do {
         g_reset_ctrl = bl1_read32(RESET_CTRL);
@@ -90,7 +98,7 @@ static int wait_scratch_bit(uint32_t idx, uint32_t bit, uint32_t us) {
 }
 
 static int dma_idle(void) {
-    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_PARK_TIMEOUT_US);
+    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_DMA_IDLE_TIMEOUT_US);
     do {
         uint32_t busy = 0;
         for (uint32_t n = 0; n < SMC_DMA_CHANNELS; n++) {
@@ -127,6 +135,7 @@ bl1_result_t bl1_smc_park(uint32_t *detail, uint32_t *warnings) {
     }
 
     if (!dma_idle()) return park_failed(detail, BL1_DETAIL_PARK_DMA_BUSY);
+    if (!bl1_smc_uncore_up()) return park_failed(detail, BL1_DETAIL_PARK_RESET_CTRL);
     return BL1_OK;
 }
 
@@ -148,11 +157,13 @@ bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_
     }
     if (!bl1_digest_equal(staged, expected))
         return release_failed(detail, BL1_DETAIL_RELEASE_DIGEST);
+    g_release = RELEASE_VECTOR_SET;
     if (!set_vector0(entry)) return release_failed(detail, BL1_DETAIL_RELEASE_VECTOR);
     if (!bl1_digest_equal(staged, expected))
         return release_failed(detail, BL1_DETAIL_RELEASE_DIGEST);
     // A held hart 0 starts at entry when its reset bit is set. A pulse would first release it
     // for the pulse's pre-wait and then reset it again.
+    g_release = RELEASE_ISSUED;
     if (held) {
         cpu_ctrl_write(RESET_CTRL, SMU_BL1_RESET_CTRL_IDLE);
         if (!reset_ctrl_idle()) return release_failed(detail, BL1_DETAIL_RELEASE_PULSE);
@@ -170,4 +181,17 @@ int bl1_smc_hold(void) {
 
 int bl1_smc_restore_vector(void) {
     return set_vector0(SMU_BL1_SMC_ROM_RESET_VECTOR);
+}
+
+int bl1_smc_vector_set(void) {
+    return g_release != RELEASE_NONE;
+}
+
+int bl1_smc_release_issued(void) {
+    return g_release != RELEASE_NONE && g_release != RELEASE_VECTOR_SET;
+}
+
+int bl1_smc_uncore_up(void) {
+    g_reset_ctrl = cpu_ctrl_read(RESET_CTRL);
+    return (g_reset_ctrl & SMU_BL1_RESET_CTRL_UNCORE_BIT) != 0u;
 }

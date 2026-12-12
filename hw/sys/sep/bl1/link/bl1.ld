@@ -10,9 +10,11 @@
  * The LSU cannot reach ICCM, so everything BL1 loads or stores lives in DCCM, and .rodata is
  * merged into .data. The SEP Boot ROM copies the image into ICCM as one blob; start.S copies
  * .data from the ROM's SRAM copy of that blob, whose address bl0_state carries, at the
- * offset the load address below gives it. BL1 keeps the ROM's stack, which starts just below
- * bl0_state's reserve and grows down: through bl1_state's reserve first, then towards .bss.
+ * offset the load address below gives it. The stack starts just below bl1_state and grows down
+ * towards .bss; at least BL1_STACK_MIN bytes separate the two.
  */
+
+BL1_STACK_MIN = 4096;
 
 OUTPUT_ARCH("riscv")
 
@@ -60,8 +62,25 @@ SECTIONS {
         __bss_end = .;
     } > dccm
 
+    .comment 0 : { *(.comment) }
+    .riscv.attributes 0 : { KEEP(*(.riscv.attributes)) }
+    .debug_info 0 : { *(.debug_info) }
+    .debug_abbrev 0 : { *(.debug_abbrev) }
+    .debug_line 0 : { *(.debug_line) }
+    .debug_line_str 0 : { *(.debug_line_str) }
+    .debug_str 0 : { *(.debug_str) }
+    .debug_aranges 0 : { *(.debug_aranges) }
+    .debug_rnglists 0 : { *(.debug_rnglists) }
+    .debug_loclists 0 : { *(.debug_loclists) }
+    .debug_frame 0 : { *(.debug_frame) }
+    .symtab 0 : { *(.symtab) }
+    .strtab 0 : { *(.strtab) }
+    .shstrtab 0 : { *(.shstrtab) }
+
+    /DISCARD/ : { *(.eh_frame .eh_frame_hdr .note.* .rela.*) }
+
     ASSERT(__data_load_start + (__data_end - __data_start) <= ORIGIN(iccm) + LENGTH(iccm),
            "BL1 load image overflows ICCM")
-    ASSERT(__bss_end <= ORIGIN(dccm) + LENGTH(dccm),
-           "BL1 data overflows its DCCM window and would overlap bl1_state")
+    ASSERT(__bss_end <= ORIGIN(dccm) + LENGTH(dccm) - BL1_STACK_MIN,
+           "BL1 data leaves less than BL1_STACK_MIN bytes of stack below bl1_state")
 }

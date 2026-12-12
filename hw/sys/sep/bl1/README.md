@@ -32,4 +32,5 @@ headers, so a value the two sides disagree on stops it.
 | `link/bl1.ld` | Code in ICCM; data in DCCM below `bl1_state` and `bl0_state` |
 
 `src/handoff.c`, `measure.c`, `message.c`, `secure_state_cmp.c` and `zones.c` touch no
-hardware; `make -C hw/sys/smu/bl1 host-test` tests them on the host.
+hardware, and `csrng.c`, `ring.c` and `dma_guard.c` run against a fake register bus;
+`make -C hw/sys/smu/bl1 host-test` tests all of them on the host.

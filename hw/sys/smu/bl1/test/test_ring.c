@@ -135,7 +135,7 @@ static void suspend_flush(void) {
     CHECK_EQ(ring_mem->writes, before);
     CHECK_EQ(*ring_word(SEP_RING, HEAD), 1u);
 
-    bl1_ring_flush();
+    CHECK_EQ(bl1_ring_flush(), 0u);
     CHECK_EQ(*ring_word(SEP_RING, ENTRY(1)), 0x01020102u);
     CHECK_EQ(*ring_word(SEP_RING, ENTRY(2)), 0x01020103u);
     CHECK_EQ(*ring_word(SEP_RING, HEAD), 3u);
@@ -145,10 +145,37 @@ static void suspend_flush(void) {
     CHECK_EQ(*ring_word(SEP_RING, HEAD), 4u);
 }
 
+// Entries past BL1_RING_HOLD_MAX are dropped, and the flush reports it once.
+static void hold_overflow(void) {
+    setup(SEP_RING, ROM_ENTRIES, 0, 0);
+    CHECK_EQ(bl1_ring_attach(), 0u);
+    bl1_ring_suspend();
+    for (uint32_t i = 0; i < BL1_RING_HOLD_MAX + 3u; i++) bl1_ring_put(0x01020100u + i);
+    CHECK_EQ(bl1_ring_flush(), BL1_WARN_STATUS_RING);
+    CHECK_EQ(bl1_ring_flush(), 0u);
+}
+
+// A detached ring takes no more writes.
+static void detach(void) {
+    setup(SEP_RING, ROM_ENTRIES, 0, 0);
+    CHECK_EQ(bl1_ring_attach(), 0u);
+    CHECK(bl1_ring_attached());
+    bl1_ring_suspend();
+    bl1_ring_put(0x01020101u);
+    unsigned before = ring_mem->writes;
+    bl1_ring_detach();
+    CHECK(!bl1_ring_attached());
+    CHECK_EQ(bl1_ring_flush(), 0u);
+    bl1_ring_put(0x01020102u);
+    CHECK_EQ(ring_mem->writes, before);
+}
+
 void test_ring(void) {
     positive();
     bad_rings();
     snapshot();
     local_head();
     suspend_flush();
+    hold_overflow();
+    detach();
 }

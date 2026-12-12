@@ -17,9 +17,11 @@ void bl1_warm_arm(void) {
     bl1_write32(WARM_HANDLER_SLOT, (uint32_t)(uintptr_t)bl1_warm_entry);
 }
 
+void bl1_trap_main(uint32_t mcause) {
+    bl1_stop_failed(SEP_BL1_ERR_TRAP, mcause);
+}
+
 void bl1_warm_main(void) {
-    const uint32_t step = bl1_last_step();
-    const int released = step >= SEP_BL1_RELEASED && step <= SEP_BL1_DONE;
-    if (!released) bl1_smc_hold();
-    bl1_stop_failed(SEP_BL1_ERR_WARM_RESET, step, released);
+    if (!bl1_smc_vector_set()) bl1_smc_hold();
+    bl1_stop_failed(SEP_BL1_ERR_WARM_RESET, bl1_last_step());
 }

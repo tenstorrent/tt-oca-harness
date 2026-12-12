@@ -36,6 +36,7 @@ static struct {
     uint32_t ctrl;
     int regwen_locked;
     int genbits_never_valid;
+    int ctrl_off_ignored;          // a CTRL write that turns the software interface off is dropped
     uint32_t fail_acmd;            // a command with this acmd acknowledges with an error
     uint32_t err_code_on_generate; // ERR_CODE raised by a generate
     uint32_t ack, cmd_sts, err_code;
@@ -83,7 +84,10 @@ static void csrng_write(void *ctx, uint32_t off, uint32_t value) {
     switch (SEP_TOP_CSRNG_BASE_ADDR + off) {
     case SEP_TOP_CSRNG_CTRL_BASE_ADDR:
         if (f.num_ctrl_writes < MAX_LOG) f.ctrl_writes[f.num_ctrl_writes++] = value;
-        if (!f.regwen_locked) f.ctrl = value;
+        if (!f.regwen_locked &&
+            !(f.ctrl_off_ignored && FIELD(value, CSRNG__CTRL__SW_APP_ENABLE) == MUBI4_F)) {
+            f.ctrl = value;
+        }
         break;
     case SEP_TOP_CSRNG_CMD_REQ_BASE_ADDR:
         if (!sw_app_on()) {
@@ -133,6 +137,7 @@ static void setup(void) {
              (MUBI4_F << CSRNG__CTRL__FIPS_FORCE_ENABLE_bp);
     fake_bus_reset();
     fake_bus_map(SEP_TOP_CSRNG_BASE_ADDR, 0x100u, csrng_read, csrng_write, NULL);
+    fake_bus_map_clock();
     fake_bus_map(SEP_TOP_ENTROPY_SOURCE_CTRL_BASE_ADDR, 4u, single_read, single_write,
                  &f.esrc_ctrl);
     fake_bus_map(SEP_TOP_EDN_CTRL_BASE_ADDR, 4u, single_read, single_write, &f.edn_ctrl);
@@ -208,6 +213,18 @@ static void generate_failures(void) {
     CHECK_EQ(c[0] | c[1], 0u);
     check_cleanup();
 
+    // The instance must be gone and the interface off before the challenge counts.
+    setup();
+    f.fail_acmd = ACMD_UNINSTANTIATE;
+    CHECK_EQ(run(c), SEP_BL1_ERR_ENTROPY);
+    CHECK_EQ(c[0] | c[1], 0u);
+    check_cleanup();
+
+    setup();
+    f.ctrl_off_ignored = 1;
+    CHECK_EQ(run(c), SEP_BL1_ERR_ENTROPY);
+    CHECK_EQ(c[0] | c[1], 0u);
+
     setup();
     f.err_code_on_generate = CSRNG__ERR_CODE__SFIFO_GENBITS_ERR_bm;
     CHECK_EQ(run(c), SEP_BL1_ERR_ENTROPY);
@@ -239,7 +256,9 @@ static void chain_down(void) {
     f.regwen_locked = 1;
     CHECK_EQ(run(c), SEP_BL1_ERR_ENTROPY);
     CHECK_EQ(c[0] | c[1], 0u);
-    CHECK_EQ(f.num_cmds + f.cmds_while_sw_app_off, 0u);
+    CHECK_EQ(f.num_ctrl_writes + f.num_cmds + f.cmds_while_sw_app_off, 0u);
+    // A locked REGWEN is not a chain that is down: the SEP ROM must not bring it up again.
+    CHECK(bl1_entropy_chain_up());
 }
 
 void test_csrng(void) {

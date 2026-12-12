@@ -9,11 +9,6 @@
 
 #include "bl1_result.h"
 
-// Bound on each CSRNG poll, in register reads.
-#ifndef BL1_CSRNG_POLL_LIMIT
-#define BL1_CSRNG_POLL_LIMIT 100000u
-#endif
-
 // Requires the entropy chain the SEP ROM brought up (entropy source, CSRNG and EDN enabled)
 // and CSRNG's REGWEN open. Instantiates an instance seeded from the entropy source, generates
 // one 128-bit block and keeps 64 bits of it, then uninstantiates and disables the software

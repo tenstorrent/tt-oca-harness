@@ -9,7 +9,8 @@
 
 #include <stdint.h>
 
-// Entries held between bl1_ring_suspend() and bl1_ring_flush(); later ones are dropped.
+// Entries held between bl1_ring_suspend() and bl1_ring_flush(); later ones are dropped and
+// counted.
 #define BL1_RING_HOLD_MAX 32u
 
 // Locates the ring from SMC scratch 11 and checks that its header and every entry lie inside
@@ -24,5 +25,12 @@ void bl1_ring_put(uint32_t word);
 // Stops all writes to SMC SRAM until bl1_ring_flush().
 void bl1_ring_suspend(void);
 
-// Writes the held entries in order and resumes direct writes.
-void bl1_ring_flush(void);
+// Writes the held entries in order and resumes direct writes. Returns BL1_WARN_STATUS_RING
+// when entries were dropped while suspended, otherwise 0.
+uint32_t bl1_ring_flush(void);
+
+// Nonzero while the ring is in use.
+int bl1_ring_attached(void);
+
+// Stops using the ring: nothing held or posted later is written to SMC SRAM.
+void bl1_ring_detach(void);

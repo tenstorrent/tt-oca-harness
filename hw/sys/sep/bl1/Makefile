@@ -71,7 +71,7 @@ CFLAGS := -std=c11 -Os -g $(ARCHFLAGS) $(BUILD_DEFINES) $(EXTRA_DEFINES) $(INCLU
 	-ffreestanding -fno-builtin -fno-common -ffunction-sections -fdata-sections \
 	-Wall -Wextra -Werror --specs=$(PICOLIBC_SPECS) -MMD -MP
 LDFLAGS := $(ARCHFLAGS) -nostdlib -nostartfiles -static \
-	-Wl,--gc-sections -Wl,--no-relax -Wl,-Map=$(OUT_DIR)/$(NAME).map
+	-Wl,--gc-sections -Wl,--no-relax -Wl,--orphan-handling=error -Wl,-Map=$(OUT_DIR)/$(NAME).map
 
 SRCS := $(SEP_BL1_DIR)/src/start.S \
 	$(addprefix $(SEP_BL1_DIR)/src/,main.c status.c handoff.c measure.c message.c \
@@ -137,6 +137,17 @@ $(SMC_ROM_DIS):
 	  "make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug" >&2; exit 1
 
 $(OBJS): $(SMC_LOCAL_BASE_H) $(SMC_ROM_PARK_H)
+
+# Objects also depend on the compiler and the flags, which Make does not track by itself. The
+# stamp is rewritten only when either changes.
+BUILD_STAMP := $(OBJ_DIR)/build.stamp
+BUILD_ID = $(shell $(GCC) --version 2>/dev/null | head -1) $(CFLAGS)
+$(OBJS): $(BUILD_STAMP)
+$(BUILD_STAMP): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(subst ','\'',$(BUILD_ID))' > $@.new
+	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
+FORCE:
 
 check-consts: $(SMC_LOCAL_BASE_H)
 	@for f in $(CONST_CHECKS); do \

@@ -4,6 +4,7 @@
 #include "bl1_csrng.h"
 
 #include "bl1_mmio.h"
+#include "bl1_time.h"
 #include "csrng.h"
 #include "edn.h"
 #include "entropy_source.h"
@@ -38,14 +39,20 @@ int bl1_entropy_chain_up(void) {
            field(SEP_TOP_EDN_CTRL_BASE_ADDR, EDN__CTRL__EDN_ENABLE_bm, EDN__CTRL__EDN_ENABLE_bp) ==
                MUBI4_TRUE &&
            field(SEP_TOP_CSRNG_CTRL_BASE_ADDR, CSRNG__CTRL__ENABLE_bm, CSRNG__CTRL__ENABLE_bp) ==
-               MUBI4_TRUE &&
-           (bl1_read32(SEP_TOP_CSRNG_REGWEN_BASE_ADDR) & CSRNG__REGWEN__REGWEN_bm) != 0u;
+               MUBI4_TRUE;
+}
+
+// Writes CTRL and requires it to read back, which needs REGWEN open.
+static int set_ctrl(uint32_t value) {
+    bl1_write32(SEP_TOP_CSRNG_CTRL_BASE_ADDR, value);
+    return bl1_read32(SEP_TOP_CSRNG_CTRL_BASE_ADDR) == value;
 }
 
 static int poll(uint32_t addr, uint32_t bm) {
-    for (uint32_t i = 0; i < BL1_CSRNG_POLL_LIMIT; i++) {
+    struct bl1_deadline d = bl1_deadline_us(SMU_BL1_CSRNG_TIMEOUT_US);
+    do {
         if (bl1_read32(addr) & bm) return 1;
-    }
+    } while (!bl1_expired(&d));
     return 0;
 }
 
@@ -79,18 +86,26 @@ bl1_result_t bl1_csrng_challenge(uint32_t challenge[2]) {
 
     challenge[0] = 0;
     challenge[1] = 0;
-    if (!bl1_entropy_chain_up()) return SEP_BL1_ERR_ENTROPY;
+    if (!bl1_entropy_chain_up() ||
+        (bl1_read32(SEP_TOP_CSRNG_REGWEN_BASE_ADDR) & CSRNG__REGWEN__REGWEN_bm) == 0u) {
+        return SEP_BL1_ERR_ENTROPY;
+    }
 
-    bl1_write32(SEP_TOP_CSRNG_CTRL_BASE_ADDR, CSRNG_CTRL(MUBI4_TRUE));
-    if (issue(CMD_INSTANTIATE) && acknowledged_ok() && generate((uint32_t *)block)) {
+    if (set_ctrl(CSRNG_CTRL(MUBI4_TRUE)) && issue(CMD_INSTANTIATE) && acknowledged_ok() &&
+        generate((uint32_t *)block)) {
         challenge[0] = block[0];
         challenge[1] = block[1];
         ok = 1;
     }
     // Uninstantiating erases the instance, so nothing later can draw on this seed.
-    if (issue(CMD_UNINSTANTIATE)) (void)acknowledged_ok();
-    bl1_write32(SEP_TOP_CSRNG_CTRL_BASE_ADDR, CSRNG_CTRL(MUBI4_FALSE));
+    if (!issue(CMD_UNINSTANTIATE) || !acknowledged_ok()) ok = 0;
+    if (!set_ctrl(CSRNG_CTRL(MUBI4_FALSE))) ok = 0;
 
     for (uint32_t i = 0; i < GENBITS_BLOCK_WORDS; i++) block[i] = 0;
-    return ok ? BL1_OK : SEP_BL1_ERR_ENTROPY;
+    if (!ok) {
+        ((volatile uint32_t *)challenge)[0] = 0;
+        ((volatile uint32_t *)challenge)[1] = 0;
+        return SEP_BL1_ERR_ENTROPY;
+    }
+    return BL1_OK;
 }

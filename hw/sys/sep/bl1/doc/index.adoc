@@ -136,8 +136,8 @@ release hart 0 into SMC BL1 (<<sep-bl1-release>>).
 |`ERR_CONFIRM_TIMEOUT`, `ERR_CONFIRM_BAD`
 
 |`REHASH_OK`
-|Hash the image window again and compare it with the measured digest. Write the held status
-entries to the SEP status ring.
+|Require the SMC uncore out of reset, hash the image window again and compare it with the
+measured digest. Write the held status entries to the SEP status ring.
 |`ERR_REHASH`
 
 |`VECTOR_RESTORED`
@@ -149,9 +149,10 @@ entries to the SEP status ring.
 |—
 |===
 
-A failure before `RELEASED` leaves the SMC as it was after the park. A failure from
-`RELEASED` on is contained (<<sep-bl1-containment>>). Either way SEP BL1 writes the FAIL
-verdict.
+A failure before the release writes `RESET_VECTOR[0]` leaves the SMC as it was after the park.
+A later failure is contained (<<sep-bl1-containment>>). Either way SEP BL1 writes the FAIL
+verdict. A trap anywhere in SEP BL1 is `ERR_TRAP`, with `mcause` as the detail, and is handled
+like any other failure.
 
 SEP BL1 ends every boot the same way: it writes any held status entries to the ring, prints
 the debug report in debug builds (<<sep-bl1-report>>), writes the verdict to `cold_scratch[0]`
@@ -226,6 +227,10 @@ SEP BL1 reaches the SMC's `CPU_CTRL` registers through its SMC window. Its rules
   `0x10E` (hold core 0). Before the park it requires `RESET_CTRL` to read `0x10F`, and before
   the release `0x10F` or, after a forced park, `0x10E`; an uncore reset, bit 8 clear, would
   isolate the cluster and stall SEP accesses.
+* It requires the uncore out of reset before each phase that accesses SMC SRAM: before using
+  the status ring, at the end of the park (before staging), before the re-hash and its ring
+  flush, and before a failure writes to the ring. A failure with the uncore in reset reports
+  through `cold_scratch` only.
 * It never writes `RESET_TIMEOUT`, which governs only uncore resets.
 * It measures every time limit on the SEP's `REFERENCE_COUNTER`, which counts the always-on
   reference clock at `SMU_BL1_REF_HZ`, so a limit holds whatever the system clock and the PLL
@@ -234,7 +239,10 @@ SEP BL1 reaches the SMC's `CPU_CTRL` registers through its SMC window. Its rules
 * It programs `CORE_RESET_PULSE_COUNT` with its reset values before each pulse.
 * It writes `RESET_VECTOR[0]` high half first, then low, and reads both halves back twice.
 * A pulse is complete when `RESET_CTRL` reads `0x10F` again and `core_resets_done[0]` is set,
-  within the park time limit.
+  within `SMU_BL1_PULSE_TIMEOUT_US`.
+* Each wait has its own limit in `smu_bl1_contract.h`: the SMC Boot ROM's SRAM zone, the park,
+  a reset pulse, the data accelerator going idle, each CSRNG command and the confirmation. Only
+  the park and confirmation limits may be shortened, and only in debug builds.
 
 [[sep-bl1-park]]
 === Park
@@ -272,8 +280,10 @@ The release:
   leaves reset once.
 
 A release failure is `ERR_RELEASE`, with the detail naming the sub-step in
-`bl1_detail.h`. After the release SEP BL1 treats any failure as reachable by SMC BL1 and
-contains it.
+`bl1_detail.h`. SEP BL1 records that the release has begun immediately before it writes
+`RESET_VECTOR[0]`, and that the release was issued immediately before the pulse or the write
+that ends the hold, whether or not either completes. Containment follows those records, not the
+last status posted.
 
 [[sep-bl1-measurement]]
 == Measurement
@@ -323,28 +333,35 @@ Before the release SEP BL1 opens the SMC's path to SEP mailbox 0:
 A filter failure is `ERR_FILTER`, with the detail naming the sub-step: 1 locked with other
 settings, 2 readback, 3 aperture.
 
-The challenge is 64 bits from CSRNG's software interface. SEP BL1 turns the interface on,
-instantiates from the entropy source, generates one 128-bit block and keeps 64 bits of it,
-then uninstantiates and turns the interface off again. The SEP Boot ROM brings the entropy
-chain up only for its own cryptography, which a boot without secure boot does not run. If the
-chain is down, SEP BL1 brings it up with the ROM's own driver first; it never does so when the
-chain is up, since that would pulse its reset under the ROM's locks. There is no other source:
-a failure is `ERR_ENTROPY`.
+The challenge is 64 bits from CSRNG's software interface. SEP BL1 requires CSRNG's `REGWEN`
+open, turns the interface on and reads `CTRL` back, instantiates from the entropy source,
+generates one 128-bit block and keeps 64 bits of it, then uninstantiates and turns the
+interface off again, requiring the uninstantiate to complete and `CTRL` to read back. The SEP
+Boot ROM brings the entropy chain up only for its own cryptography, which a boot without secure
+boot does not run. If the chain is down, meaning the entropy source, EDN or CSRNG is not
+enabled, SEP BL1 brings it up with the ROM's own driver first; it never does so when the chain
+is up, since that would pulse its reset under the ROM's locks. There is no other source: a
+failure is `ERR_ENTROPY`.
 
 After the release SEP BL1 pushes `SEP1`, then the challenge's low and high words, to mailbox
 0's outbound port. It accepts the confirmation only if exactly three entries arrive on the
 inbound direction within `SMU_BL1_CONFIRM_TIMEOUT_US`, and they are `SMC1` followed by the
 same challenge. A missing entry is `ERR_CONFIRM_TIMEOUT`; anything else
-is `ERR_CONFIRM_BAD`. SEP BL1 clears its copies of the challenge once it has checked the
-confirmation, and never writes the challenge to SMC SRAM.
+is `ERR_CONFIRM_BAD`. SEP BL1 clears its copies of the challenge and of the received entries
+once it has checked the confirmation or the wait has ended, and never writes the challenge to
+SMC SRAM. The reference SMC BL1 clears its own copy, which is on its stack in SMC SRAM, once it
+has sent the confirmation.
 
 [[sep-bl1-containment]]
 == Failure after the release
 
-Once hart 0 may be running SMC BL1, a failure:
+Once the release has begun writing `RESET_VECTOR[0]`, a failure:
 
 . holds hart 0 in reset (`RESET_CTRL` = `0x10E`);
-. extends a kind 2 record into slot 2;
+. points `RESET_VECTOR[0]` back at the SMC Boot ROM, so a later core reset re-enters
+  immutable code;
+. adds `BL1_DETAIL_CONTAIN_FAILED` to the detail if the hold or the vector does not read back;
+. once the release has been issued, extends a kind 2 record into slot 2;
 . reports the error, and stops with the FAIL verdict.
 
 [[sep-bl1-warm-reset]]
@@ -356,10 +373,14 @@ survives the reset, so `bl1_state` still names the last completed step.
 
 The warm-reset entry sets the stack and a trap vector that stops the hart, then:
 
+* holds hart 0 in reset, and contains it as <<sep-bl1-containment>> describes if the release
+  had begun;
 * reports `ERR_WARM_RESET` with the interrupted step's status value as detail;
-* holds hart 0 in reset;
-* if the step was `RELEASED` or later, extends a kind 2 record into slot 2;
 * stops with the FAIL verdict.
+
+The entry stays armed after `DONE`: a later SEP warm reset holds a healthy hart 0 and reports
+`ERR_WARM_RESET` with `DONE` as the step. A later stage that allows SEP warm resets must write
+its own entry to `cold_scratch[7]`, or clear it, before it runs.
 
 [[sep-bl1-status]]
 == Status reporting
@@ -385,6 +406,7 @@ the detail words.
 |`0x0144` |`WARN_STATUS_RING` |The SEP status ring is not usable
 |`0x0145` |`WARN_PARK_FORCED` |Hart 0 did not park on request and was held in reset
 |`0x0180`–`0x0193` |`ERR_*` |The failures named in <<sep-bl1-flow-table>>
+|`0x0194` |`ERR_TRAP` |A trap in SEP BL1; detail = `mcause`
 |===
 
 Status goes to three places:
@@ -402,7 +424,8 @@ only if `BUFFER_READY` is set and the header and every entry lie inside the ROM'
 region; otherwise it raises `WARN_STATUS_RING` and reports through `cold_scratch` only. It
 reads the entry count and write index once and keeps them, so a header changed later cannot
 redirect a store. From `SMC_PARKED` until `REHASH_OK` it writes nothing to SMC SRAM beyond the
-image: it holds status entries and writes them, in order, after the re-hash.
+image: it holds up to 32 status entries and writes them, in order, after the re-hash. Entries
+past 32 are dropped, and the flush raises `WARN_STATUS_RING`.
 
 [[sep-bl1-report]]
 === Debug report

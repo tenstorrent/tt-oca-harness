@@ -19,11 +19,13 @@ static struct {
     int suspended;
     uint32_t held[BL1_RING_HOLD_MAX];
     uint32_t num_held;
+    uint32_t num_dropped;
 } ring;
 
 uint32_t bl1_ring_attach(void) {
     ring.base = 0;
     ring.num_held = 0;
+    ring.num_dropped = 0;
     if ((bl1_read32(SMU_BL1_SEP_VIEW(SMU_BL1_SMC_SCRATCH(SMU_BL1_SCRATCH_STATUS_TO_SEP))) &
          SMU_BL1_STATUS_BUFFER_READY) == 0u) {
         return BL1_WARN_STATUS_RING;
@@ -60,17 +62,31 @@ void bl1_ring_put(uint32_t word) {
         write_entry(word);
     } else if (ring.num_held < BL1_RING_HOLD_MAX) {
         ring.held[ring.num_held++] = word;
+    } else {
+        ring.num_dropped++;
     }
+}
+
+int bl1_ring_attached(void) {
+    return ring.base != 0u;
+}
+
+void bl1_ring_detach(void) {
+    ring.base = 0;
+    ring.num_held = 0;
 }
 
 void bl1_ring_suspend(void) {
     ring.suspended = 1;
 }
 
-void bl1_ring_flush(void) {
+uint32_t bl1_ring_flush(void) {
     ring.suspended = 0;
     if (ring.base != 0u) {
         for (uint32_t i = 0; i < ring.num_held; i++) write_entry(ring.held[i]);
     }
     ring.num_held = 0;
+    const uint32_t dropped = ring.num_dropped;
+    ring.num_dropped = 0;
+    return dropped != 0u ? BL1_WARN_STATUS_RING : 0u;
 }

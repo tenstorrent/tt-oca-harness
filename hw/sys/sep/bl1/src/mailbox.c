@@ -108,17 +108,20 @@ bl1_result_t bl1_mbox_await_confirmation(uint64_t challenge) {
     uint32_t words[BL1_MSG_WORDS];
     uint32_t count = 0;
     struct bl1_deadline d = bl1_deadline_us(SMU_BL1_CONFIRM_TIMEOUT_US);
+    bl1_result_t r = SEP_BL1_ERR_CONFIRM_TIMEOUT;
     while (count < BL1_MSG_WORDS) {
         if ((bl1_read32(MBOX_STATUS) & AXIL_MAILBOX__STATUS__EMPTY_bm) == 0u) {
             words[count++] = bl1_read32(MBOX_READ_DATA);
         } else if (bl1_expired(&d)) {
-            return SEP_BL1_ERR_CONFIRM_TIMEOUT;
+            break;
         }
     }
     // A fourth entry means the message was not exactly the confirmation.
-    bl1_result_t r = (bl1_read32(MBOX_STATUS) & AXIL_MAILBOX__STATUS__EMPTY_bm)
-                         ? bl1_check_confirmation(words, count, challenge)
-                         : SEP_BL1_ERR_CONFIRM_BAD;
+    if (count == BL1_MSG_WORDS) {
+        r = (bl1_read32(MBOX_STATUS) & AXIL_MAILBOX__STATUS__EMPTY_bm)
+                ? bl1_check_confirmation(words, count, challenge)
+                : SEP_BL1_ERR_CONFIRM_BAD;
+    }
     for (uint32_t i = 0; i < BL1_MSG_WORDS; i++) ((volatile uint32_t *)words)[i] = 0;
     return r;
 }

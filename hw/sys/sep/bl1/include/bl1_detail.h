@@ -27,6 +27,13 @@
 #define BL1_DETAIL_RELEASE_STEP 0x5u       // the step token was not FILTER_OPEN
 #define BL1_DETAIL_RELEASE_PULSE 0x6u      // the pulse did not complete, or the hold did not clear
 
+// SEP_BL1_ERR_REHASH: the sub-step that failed; 0 when the re-hash differs.
+#define BL1_DETAIL_REHASH_UNCORE 0x1u // the SMC uncore was in reset
+
+// Added to any detail when hart 0 did not read back held, or RESET_VECTOR[0] did not read back
+// the SMC Boot ROM's reset vector, after a failure.
+#define BL1_DETAIL_CONTAIN_FAILED 0x80000000u
+
 // SEP_BL1_ERR_FILTER: the sub-step that failed.
 #define BL1_DETAIL_FILTER_LOCKED 0x1u   // entry 15 was locked with different settings
 #define BL1_DETAIL_FILTER_READBACK 0x2u // entry 15 did not read back as written

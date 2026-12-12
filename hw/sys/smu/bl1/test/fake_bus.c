@@ -4,6 +4,7 @@
 #include "fake_bus.h"
 
 #include "bl1_mmio.h"
+#include "bl1_time.h"
 #include "unit.h"
 
 #define FAKE_BUS_REGIONS 8u
@@ -64,4 +65,31 @@ void bl1_write32(uint32_t addr, uint32_t value) {
         r->writes++;
         r->write(r->ctx, addr - r->base, value);
     }
+}
+
+#define CLOCK_STEP_US 10u
+
+static uint32_t clock_read(void *ctx, uint32_t off) {
+    (void)off;
+    uint32_t *now = ctx;
+    *now += CLOCK_STEP_US * BL1_REF_TICKS_PER_US;
+    return *now;
+}
+
+static void clock_write(void *ctx, uint32_t off, uint32_t value) {
+    (void)ctx;
+    (void)off;
+    (void)value;
+}
+
+static uint32_t ref_now;
+
+void fake_bus_map_clock(void) {
+    fake_bus_map(BL1_REF_COUNTER, 4u, clock_read, clock_write, &ref_now);
+}
+
+uint32_t bl1_mcycle(void) {
+    static uint32_t cycle;
+    cycle += CLOCK_STEP_US * BL1_REF_TICKS_PER_US * SMU_BL1_SEP_CLK_PER_REF_MAX;
+    return cycle;
 }
