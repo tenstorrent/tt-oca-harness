@@ -26,6 +26,7 @@
 #include <stdint.h>
 
 #include "bl0_state.h"
+#include "abr_driver.h"
 #include "aes_driver.h"
 #include "hmac_sha256.h"
 #include "kdf.h"
@@ -37,6 +38,7 @@
 #include "sep_helpers.h"
 #include "status_values.h"
 #include "key_digests.h"
+#include "oca_layout_pqc.h"
 #include "rom_virt_console.h"
 #include "rsa_verify.h"
 #include "sep_addr.h"
@@ -127,12 +129,87 @@ static oca_result_t plat_sha256(const uint8_t *msg, size_t msg_len, uint8_t out_
 
 // -- signature verification -------------------------------------------------
 
+// The verdict the ROM asks the ML-DSA driver to return for a valid signature. Fixed,
+// so it needs no entropy, and none of the values the driver refuses as a token.
+#define OCA_PQC_PASS_TOKEN 0x2E7B91D4u
+_Static_assert(OCA_PQC_PASS_TOKEN != 0u && OCA_PQC_PASS_TOKEN != 0xFFFFFFFFu &&
+                   OCA_PQC_PASS_TOKEN != ABR_DRV_VERDICT_KEY,
+               "the driver refuses this pass token");
+
+// The stages at which the driver reports an invalid signature: the challenge it
+// refuses before loading anything, a verdict before the message was requested, and
+// the verdict itself.
+static bool invalid_signature_stage(uint32_t stage) {
+    return stage == ABR_DRV_STAGE_ARGS || stage == ABR_DRV_STAGE_STREAM_WAIT ||
+           stage == ABR_DRV_STAGE_VERDICT;
+}
+
+// ML-DSA-87 (FIPS 204, pure, empty context) on the Adams Bridge accelerator, over
+// the signed region in SEP SRAM. A signature the accelerator refuses fails the
+// slot; any other driver outcome is a device fault and halts.
+static oca_result_t verify_pqc(const oca_crypto_blob_t *signature,
+                               const oca_crypto_blob_t *public_key, const uint8_t *signed_region,
+                               size_t signed_region_len) {
+    if (signature->primitive_type != OCA_PRIMITIVE_ML_DSA_87 ||
+        public_key->primitive_type != OCA_PRIMITIVE_ML_DSA_87 ||
+        signature->encoding != OCA_ENCODING_RAW || public_key->encoding != OCA_ENCODING_RAW ||
+        signature->length != OCA_PQC_ML_DSA_87_SIGNATURE_BYTES ||
+        signature->field_length < OCA_PQC_ML_DSA_87_SIGNATURE_BYTES ||
+        public_key->length != OCA_PQC_ML_DSA_87_PUBLIC_KEY_BYTES ||
+        public_key->field_length < OCA_PQC_ML_DSA_87_PUBLIC_KEY_BYTES) {
+        return OCA_FAIL_SIGNATURE;
+    }
+    // The layout fixes the signed region, and the driver needs a length that no
+    // unauthenticated field chose.
+    if (signed_region_len != OCA_PQC_SIGNED_REGION_END) {
+        rom_crypto_fault_halt(ROM_ENGINE_ABR, (uint32_t)ABR_DRV_ERR_PARAM);
+    }
+    if (harden_u32((uint32_t)signed_region_len) != OCA_PQC_SIGNED_REGION_END) {
+        return OCA_FAIL_SIGNATURE;
+    }
+
+    const int id = abr_drv_check_identity();
+    if (id != ABR_DRV_OK) {
+        rom_crypto_fault_halt(ROM_ENGINE_ABR, (uint32_t)id);
+    }
+    if (harden_u32((uint32_t)id) != (uint32_t)ABR_DRV_OK) {
+        return OCA_FAIL_SIGNATURE;
+    }
+
+    uint32_t verdict = ~OCA_PQC_PASS_TOKEN;
+    abr_drv_diag_t diag;
+    diag.stage = ABR_DRV_STAGE_ARGS;
+    const int rc =
+        abr_mldsa87_verify(public_key->bytes, signature->bytes, signed_region,
+                           (uint32_t)signed_region_len, OCA_PQC_PASS_TOKEN, &verdict, &diag);
+
+    if (rc == ABR_DRV_OK && verdict == OCA_PQC_PASS_TOKEN &&
+        harden_u32((uint32_t)rc) == (uint32_t)ABR_DRV_OK &&
+        harden_u32(verdict) == OCA_PQC_PASS_TOKEN) {
+        vrec_set_pqc();
+        simputs("MLDSA_VERIFY_OK\n");
+        return OCA_OK;
+    }
+    if (rc == ABR_DRV_ERR_SIG_INVALID &&
+        harden_u32((uint32_t)rc) == (uint32_t)ABR_DRV_ERR_SIG_INVALID &&
+        verdict != OCA_PQC_PASS_TOKEN && harden_u32(verdict) != OCA_PQC_PASS_TOKEN &&
+        invalid_signature_stage(diag.stage)) {
+        return OCA_FAIL_SIGNATURE;
+    }
+    // A pass without its verdict, or an invalid signature reported where the
+    // driver cannot find one, means a check disagreed: report where it ended.
+    const bool coded = rc != ABR_DRV_OK && rc != ABR_DRV_ERR_SIG_INVALID;
+    rom_crypto_fault_halt(ROM_ENGINE_ABR, coded ? (uint32_t)rc : diag.stage);
+    return OCA_FAIL_SIGNATURE;
+}
+
 static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
                                           const oca_crypto_blob_t *public_key,
                                           const uint8_t *signed_region, size_t signed_region_len) {
     uint8_t digest[32];
 
-    if (signature == NULL || public_key == NULL || signed_region == NULL) {
+    if (signature == NULL || public_key == NULL || signed_region == NULL ||
+        signature->bytes == NULL || public_key->bytes == NULL) {
         return OCA_FAIL_INVALID_ARG;
     }
 
@@ -143,9 +220,17 @@ static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
     // Does not return on failure, but does fail the secure boot process.
     ENTROPY_PREREQ();
 
+    // The class comes from key_algorithm, never from primitive_type, as in
+    // plat_is_key_authorized.
+    if (public_key->key_algorithm == OCA_KEY_ALGO_PQC) {
+        return verify_pqc(signature, public_key, signed_region, signed_region_len);
+    }
+    if (public_key->key_algorithm != OCA_KEY_ALGO_CLASSIC) {
+        return OCA_FAIL_SIGNATURE;
+    }
+
     // RSA-3072 PKCS#1 v1.5 / SHA-256 only. ECDSA P-256 (0x05) is a valid OCA
-    // primitive the ROM has no verifier for, and the PQC variants carry no
-    // native signature the library can check either. Refusing here is the clean
+    // primitive the ROM has no verifier for. Refusing here is the clean
     // "unsupported" the format expects -- never a pass.
     if (signature->primitive_type != OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256 ||
         public_key->primitive_type != OCA_PRIMITIVE_RSA_3072_PKCS1V15_SHA256) {
@@ -158,10 +243,12 @@ static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
         return OCA_FAIL_SIGNATURE;
     }
 
-    // field_length is the manifest field width, not the encoded length, so this
-    // is a "does the field even hold the primitive" check.
+    // field_length is the manifest field width and length the encoded size; a raw
+    // RSA-3072 key and signature have exactly one size each.
     if (signature->field_length < OCA_RSA3072_SIGNATURE_BYTES ||
-        public_key->field_length < OCA_RSA3072_PUBKEY_BYTES) {
+        public_key->field_length < OCA_RSA3072_PUBKEY_BYTES ||
+        signature->length != OCA_RSA3072_SIGNATURE_BYTES ||
+        public_key->length != OCA_RSA3072_PUBKEY_BYTES) {
         return OCA_FAIL_SIGNATURE;
     }
 
@@ -348,10 +435,6 @@ _Static_assert(NUM_PQC_PUBLIC_KEY_DIGESTS ==
                    OCA_KEY_SLOT_ROM_PQC_LAST - OCA_KEY_SLOT_ROM_PQC_FIRST + 1u,
                "the PQC ROM band and pqc_public_key_digests must be the same size");
 
-// The public key bytes each class's anchor digest covers: the RSA-3072 modulus
-// (the exponent is pinned to F4), or the whole raw ML-DSA-87 public key.
-#define OCA_MLDSA87_PUBKEY_BYTES 2592u
-
 // Low 32 flags of a 16-byte OCA flag field, for the console echoes below.
 static uint32_t oca_flags_low32(const uint8_t *f) {
     return (uint32_t)f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16) | ((uint32_t)f[3] << 24);
@@ -448,7 +531,7 @@ static uint32_t anchored_key_bytes(const oca_crypto_blob_t *key) {
         simputs("PUBK_ENCODING_UNSUPPORTED\n");
         return 0u;
     }
-    const uint32_t key_bytes = pqc ? OCA_MLDSA87_PUBKEY_BYTES : OCA_RSA3072_PUBKEY_BYTES;
+    const uint32_t key_bytes = pqc ? OCA_PQC_ML_DSA_87_PUBLIC_KEY_BYTES : OCA_RSA3072_PUBKEY_BYTES;
     if (key->field_length < key_bytes) {
         simputs("PUBK_FIELD_TOO_SMALL\n");
         return 0u;
@@ -457,7 +540,7 @@ static uint32_t anchored_key_bytes(const oca_crypto_blob_t *key) {
         simputs("PUBK_LENGTH_INVALID\n");
         return 0u;
     }
-    return pqc ? OCA_MLDSA87_PUBKEY_BYTES : OCA_RSA3072_MODULUS_BYTES;
+    return pqc ? OCA_PQC_ML_DSA_87_PUBLIC_KEY_BYTES : OCA_RSA3072_MODULUS_BYTES;
 }
 
 static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
