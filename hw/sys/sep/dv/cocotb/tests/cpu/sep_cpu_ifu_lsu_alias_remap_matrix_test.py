@@ -68,8 +68,9 @@ firmware prints one record per leg (fw cpu_alias_remap_test.c header):
   ERROR and every destination word equals its source word, so the alias of
   phys reaches phys. The destination holds the complement before the copy.
 * CHK-DMA-UBASE1-END: with base b0 + 1 the DMA reads and writes an aligned alias
-  address, so the remapped address is unaligned; each copy ends with DONE or
-  ERROR (STATUS). OBS-UBASE-DMA1 logs the status and the destination words:
+  address, so the remapped address is unaligned; the base register reads back
+  b0 + 1 right after its write (sep_cpu_ctrl.rdl:184-196) and each copy ends
+  with DONE or ERROR (STATUS). OBS-UBASE-DMA1 logs the status and the destination words:
   AMBA AXI leaves the read lanes below the start address undefined, and no
   text states which bytes an unaligned write with a full strobe updates.
 
@@ -172,7 +173,7 @@ _UB_DMA_KEYS = ("base", "x", "phys", "st", "stc") + tuple(
     k for i in range(_WORDS) for k in (f"w{i}", f"e{i}")
 )
 _UB_DMA_RE = _record_re("UBASE-DMA", _UB_DMA_KEYS, r" dir=(?P<dir>rd|wr)")
-_UB1_KEYS = ("base", "x", "st", "stc") + tuple(f"w{i}" for i in range(_WORDS))
+_UB1_KEYS = ("base", "brb", "x", "st", "stc") + tuple(f"w{i}" for i in range(_WORDS))
 _UB1_RE = _record_re("UBASE-DMA1", _UB1_KEYS, r" dir=(?P<dir>rd|wr)")
 _CONT_KEYS = ("n", "calls", "busy", "sum", "st", "stc", "nbad", "csrc", "cdst")
 _CONT_RE = _record_re("CONTEND", _CONT_KEYS)
@@ -430,9 +431,10 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             each(
                 self._grade,
                 "CHK-DMA-UBASE1-END",
-                ended,
-                f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} st={st:#x} "
-                f"ended={int(ended)} expect_ended=1",
+                ended and r["brb"] == r["base"],
+                f"dir={m.group('dir')} base={r['base']:#010x} brb={r['brb']:#010x} "
+                f"x={r['x']:#010x} st={st:#x} ended={int(ended)} expect_ended=1 "
+                f"expect_brb=base (sep_cpu_ctrl.rdl:184-196)",
             )
             each(self._check_status_clear, f"UBASE-DMA1/{m.group('dir')}", r)
         if bad:

@@ -67,7 +67,8 @@ CHK-REBASE-WIDE: configuration D puts the window at a seeded base that the
 SRAM entry admit the probes. A byte read and a byte write at seeded offsets
 inside the window reach the ``env.sep_rebase_model`` local address on PR-XEXT
 and answer OKAY; a byte write and a byte read at the plain SRAM address pass
-unchanged. The plain write lands on a byte other than the window write's.
+unchanged. The plain write lands on a byte other than the window write's,
+and each written byte differs from the W byte it replaces.
 The read data is the staged byte, and the LSU read-back of the written word
 shows both bytes merged into W (AMBA AXI IHI 0022 A3.4.3: only the strobed byte
 lanes update). The graded LSU accesses of configuration D (the
@@ -788,14 +789,20 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         k_rd, k_wr, k_pl = (rng.randrange(0, 8) for _ in range(3))
         while k_pl == k_wr:
             k_pl = rng.randrange(0, 8)
-        b_wr, b_pl = rng.getrandbits(8), rng.getrandbits(8)
+        prior = d.w.to_bytes(8, "little")
+        b_wr = prior[k_wr]
+        while b_wr == prior[k_wr]:
+            b_wr = rng.getrandbits(8)
+        b_pl = prior[k_pl]
+        while b_pl == prior[k_pl]:
+            b_pl = rng.getrandbits(8)
         assert base + REGION <= ADDR_56 + 1
         await self._write_aperture(base, shaped=True)
         sram_g = self._global(SRAM_BASE)
         await self.infilt.program(0, _entry(sram_g, sram_g + SRAM_SIZE - 1))
         await self.infilt.program(1, _entry(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1))
         m1 = d.m1.to_bytes(8, "little")
-        word = bytearray(d.w.to_bytes(8, "little"))
+        word = bytearray(prior)
         word[k_wr] = b_wr
         word[k_pl] = b_pl
         cells = []
@@ -817,6 +824,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         direct = await self._lsu_rd(SRAM_BASE + d.o2, 8, shaped=True)
         line = (
             f"cfg=D base=0x{base:014x} size=0x{REGION:x} cells={len(cells)} "
+            f"prior_wr=0x{prior[k_wr]:02x} prior_pl=0x{prior[k_pl]:02x} "
             f"lsu_direct=0x{direct:016x} expected=0x{want:016x} [" + "] [".join(cells) + "]"
         )
         if fails or len(cells) != 4 or direct != want:

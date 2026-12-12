@@ -1251,6 +1251,13 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             self._ctrl_missing(f"CHK-DMA-RESET-POINT point={kind}: programmed at reset {same}")
         await self._program_space()
         await self._phase_setup(words)
+        rb = {r: (await ops.rd(_D.addr(r))) & _D.mask32(r) for r in armed}
+        arm_line = f"point={kind} " + " ".join(
+            f"{r}=0x{rb[r]:x}/0x{v & _D.mask32(r):x}" for r, v in armed.items()
+        )
+        if any(rb[r] != v & _D.mask32(r) for r, v in armed.items()):
+            self._ctrl_missing(f"CTRL-DMA-RESET-POINT-ARMED {arm_line}")
+        self.logger.info("CTRL-DMA-RESET-POINT-ARMED PASS seed=%d %s", c.seed, arm_line)
         m_go = self.tap.mark()
         out: dict = {}
         sampler = cocotb.start_soon(

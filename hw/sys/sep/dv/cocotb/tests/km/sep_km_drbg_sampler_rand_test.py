@@ -118,13 +118,19 @@ Checkers:
                   CTRL-SMP-CFG-SUBWORD-SEED, the word write reads back;
                   CTRL-SMP-CFG-SUBWORD-RESTORE, a word write restores CFG and
                   at least one store had to change it.
-  CHK-SMP-STATUS-SUBWORD  after the CFG stores and before the CFG restore, with
-                  no DATA read between: a word write of 1 to TIMEOUT_ERR and
+  CHK-SMP-STATUS-SUBWORD  after the CFG stores and before the CFG restore, a
+                  stalled DATA read at timeout 1 (SLVERR) sets TIMEOUT_ERR; then,
+                  with no DATA read between: a word write of 1 to TIMEOUT_ERR and
                   STREAM_ERR (``onwrite = woclr``) and a word write of 1 to
-                  COUNT_GOOD alone ("Writing any non-zero value clears the field
-                  to 0; writing 0 has no effect", km_drbg_sampler.rdl, STATUS;
-                  architecture.adoc:846-848), then a byte store of 0x0C to lane 1
-                  (COUNT_BAD). TIMEOUT_ERR, STREAM_ERR, COUNT_BAD and COUNT_GOOD
+                  COUNT_GOOD alone clear TIMEOUT_ERR (1 before), STREAM_ERR and
+                  COUNT_GOOD to 0 and leave COUNT_BAD (non-zero) unchanged
+                  ("Writing any non-zero value clears the field to 0; writing 0
+                  has no effect", km_drbg_sampler.rdl, STATUS;
+                  architecture.adoc:846-848). STREAM_ERR and COUNT_GOOD read 0
+                  before the clears on the stalled stream (logged); CHK-SMP-STRM
+                  and CHK-SMP-CNT grade their clears from 1 and from a non-zero
+                  count. Then a byte store of 0x0C to the COUNT_BAD lane (1).
+                  TIMEOUT_ERR, STREAM_ERR, COUNT_BAD and COUNT_GOOD
                   end in an outcome AXI allows (IHI 0022 Issue H.c, B1.1, "Write
                   strobes"): OKAY with the strobed lane written (COUNT_BAD 0) or
                   the whole bus word written (all four 0); on SLVERR either of
@@ -229,9 +235,11 @@ Checkers:
                   0, and the next DATA read of one full beat answers OKAY with
                   that beat's word, with no byte of the partial beat, COUNT_GOOD
                   1, COUNT_BAD 0 and no error (architecture.adoc:871-872, 823-824).
-                  Controls: ``CTRL-SMP-ASM-RST-PRE``, CFG reads timeout 0 before
-                  the reset; ``CTRL-SMP-ASM-RST-LIVE``, the clock before the
-                  sampler TREADY falls shows TVALID 1 and TREADY 1 (a beat was
+                  Controls: ``CTRL-SMP-ASM-RST-PRE``, before the reset CFG reads
+                  timeout 0, STREAM_ERR 1, COUNT_BAD non-zero and
+                  IRQ_STATUS.DRBG_ERR 1 (left set by CHK-SMP-PRE-HELD-WD);
+                  ``CTRL-SMP-ASM-RST-LIVE``, the clock before the sampler
+                  TREADY falls shows TVALID 1 and TREADY 1 (a beat was
                   in transfer when the reset reached the read), and the KM is
                   still held when the source drops its beats.
   CHK-SMP-STRM-CTRL
@@ -449,10 +457,10 @@ class _Ops:
 # whole-word write would clear PREFETCH, then lane 0 with 0, then lane 1 with
 # all ones while PREFETCH reads 0, so a whole-word write would set it.
 _CFG_SUBWORD = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFEFE), (0, 1, 0x00), (1, 1, 0xFF))
-# Byte store (byte offset, size, data) to STATUS lane 1, COUNT_BAD. The bus word
+# Byte store (byte offset, size, data) to the STATUS lane of COUNT_BAD. The bus word
 # carries the data on every lane, so a whole-word write also writes 1 to
 # TIMEOUT_ERR and STREAM_ERR and a non-zero value to COUNT_GOOD.
-_STATUS_SUBWORD = (1, 1, 0x0C)
+_STATUS_SUBWORD = (pl.ST_COUNT_BAD_LANE, 1, 0x0C)
 _STATUS_GRADED = pl.ST_STICKY | pl.ST_COUNT_BAD | pl.ST_COUNT_GOOD
 
 
@@ -998,32 +1006,60 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         )
 
     async def _status_subword(self) -> None:
-        """A byte store to STATUS lane 1 ends in an outcome AXI allows.
+        """Word clears of STATUS, then a byte store to the COUNT_BAD lane.
 
-        The word writes before it clear TIMEOUT_ERR, STREAM_ERR and COUNT_GOOD
-        and leave COUNT_BAD, so an OKAY store must change STATUS: both the
-        merged lane and the whole word clear COUNT_BAD. No DATA read runs
-        between the clears and the store.
+        A stalled DATA read at timeout 1 sets TIMEOUT_ERR and raises COUNT_BAD.
+        The word writes clear TIMEOUT_ERR, STREAM_ERR and COUNT_GOOD and leave
+        COUNT_BAD; the STATUS reads before and after them grade that. The
+        stream is stalled and no withdrawal has run, so STREAM_ERR and
+        COUNT_GOOD read 0 before the clears (logged). The byte store then ends
+        in an outcome AXI allows; an OKAY store must change STATUS, because
+        both the merged lane and the whole word clear COUNT_BAD. No DATA read
+        runs between the clears and the store.
         """
         off, size, data = _STATUS_SUBWORD
         a = pl.A_STATUS
         res = await self._run(
             [
+                kp.wr(pl.A_CFG, pl.cfg(1, 0)),
+                kp.rd(pl.A_DATA),
+                kp.rd(a),
                 kp.wr(a, pl.ST_STICKY),
                 kp.wr(a, pl.CLR_GOOD_LOW),
                 kp.rd(a),
                 kp.stb(a + off, data, size),
                 kp.rd(a),
+                kp.wr(pl.A_IRQ_STATUS, pl.IRQ_DRBG_ERR),
             ]
         )
-        before, st, r = res[2], res[3], res[4]
+        pre_clear, before, st, r = res[2], res[5], res[6], res[7]
+        pc = self._status(pre_clear.value)
         cur = self._status(before.value)
+        cleared = ("TIMEOUT_ERR", "STREAM_ERR", "COUNT_GOOD")
+        self.chk.ok(
+            "SMP-STATUS-SUBWORD",
+            pre_clear.known
+            and before.known
+            and res[1].slv == 1
+            and pl.st(pc, "TIMEOUT_ERR") == 1
+            and pl.st(pc, "COUNT_BAD") != 0
+            and all(pl.st(cur, f) == 0 for f in cleared)
+            and pl.st(cur, "COUNT_BAD") == pl.st(pc, "COUNT_BAD"),
+            step="clear",
+            data_slv=res[1].slv,
+            pre_clear=_h(pre_clear.value),
+            after_clear=_h(before.value),
+            timeout_err=[pl.st(pc, "TIMEOUT_ERR"), pl.st(cur, "TIMEOUT_ERR")],
+            stream_err=[pl.st(pc, "STREAM_ERR"), pl.st(cur, "STREAM_ERR")],
+            count_good=[pl.st(pc, "COUNT_GOOD"), pl.st(cur, "COUNT_GOOD")],
+            count_bad=[pl.st(pc, "COUNT_BAD"), pl.st(cur, "COUNT_BAD")],
+        )
         self.chk.ctrl(
             "SMP-STATUS-SUBWORD-SEED",
-            before.known and res[0].slv == 0 and res[1].slv == 0 and pl.st(cur, "COUNT_BAD") != 0,
+            before.known and res[3].slv == 0 and res[4].slv == 0 and pl.st(cur, "COUNT_BAD") != 0,
             before=_h(before.value),
             count_bad=pl.st(cur, "COUNT_BAD"),
-            clear_slv=[res[0].slv, res[1].slv],
+            clear_slv=[res[3].slv, res[4].slv],
         )
         lanes = kp.stb_lane_mask(a + off, size)
         word = kp.stb_bus_word(data, size)
@@ -1707,7 +1743,9 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         L.add("post", kp.rd(pl.A_STATUS))
         L.add("pdata", kp.rd(pl.A_PDATA))
         L.add("irq", kp.rd(pl.A_IRQ_STATUS))
-        L.add(None, *_clear_ops(), kp.wr(pl.A_CFG, pl.cfg(pl.RESET_T, 0)))
+        # STREAM_ERR and IRQ_STATUS.DRBG_ERR stay set into the assembly-reset
+        # leg, which requires the KM reset to clear them.
+        L.add(None, kp.wr(pl.A_CFG, pl.cfg(pl.RESET_T, 0)))
         span: dict = {}
 
         async def on_sync(_k: int) -> None:
@@ -1780,6 +1818,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         L.add(None, kp.wr(pl.A_CFG, pl.cfg(0, 0)))
         L.add("cfg", kp.rd(pl.A_CFG))
         L.add("pre", kp.rd(pl.A_STATUS))
+        L.add("irq_pre", kp.rd(pl.A_IRQ_STATUS))
         L.add(None, kp.sync())
         L.add("data", kp.rd(pl.A_DATA))
         self._gate(False)
@@ -1799,6 +1838,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             raise AssertionError("POKE result with an unknown bit before the KM reset")
         pre_cfg = pre_res[L.at["cfg"]].value
         pre = self._status(pre_res[L.at["pre"]].value)
+        irq_pre = self._irq(pre_res[L.at["irq_pre"]].value)
         park = cocotb.start_soon(self.swrst.park("km"))
         smp: list[tuple[int, int, int]] = []
         cut = None
@@ -1840,10 +1880,16 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         )
         self.chk.ctrl(
             "SMP-ASM-RST-PRE",
-            pre_cfg == pl.cfg(0, 0) and pre_cfg != pl.CFG_RESET,
+            pre_cfg == pl.cfg(0, 0)
+            and pre_cfg != pl.CFG_RESET
+            and pl.st(pre, "STREAM_ERR") == 1
+            and pl.st(pre, "COUNT_BAD") != 0
+            and irq_pre & pl.IRQ_DRBG_ERR,
             cfg=_h(pre_cfg),
             count_good=pl.st(pre, "COUNT_GOOD"),
             count_bad=pl.st(pre, "COUNT_BAD"),
+            stream_err=pl.st(pre, "STREAM_ERR"),
+            drbg_err=int(bool(irq_pre & pl.IRQ_DRBG_ERR)),
         )
         L2 = _Ops()
         L2.add("cfg", kp.rd(pl.A_CFG))

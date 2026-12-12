@@ -26,8 +26,9 @@ Contract:
   ``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``),
   so the two IDs are an ID from 0 to 3 and that ID with bits 1:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
-  DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller
-  (its RDL reset value), a scratch word and the eFuse shim (its RDL reset value).
+  DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
+  a scratch word and the eFuse shim. Every written value differs from the
+  register's RDL reset value, so a dropped write fails the read.
 * A write and a read on each of the same two IDs at the extension port window
   each answer with their own ID (IHI 0022 A5.2). The response code and the read
   data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
@@ -38,15 +39,16 @@ Contract:
   moves the window by writing the register, and the remaps use bits 31:0).
 * With the base at 0xE000_0000 and at 0xF000_0000, the attribute write and read
   of ``SW_RESET_N`` are repeated with AxREGION 0xE and 0xF: the CPU reaches the
-  register at base + (``SW_RESET_N`` - 0x1000_0000), the alias remap rewrites
-  only the address (``hw/ip/axi_window_remap/rtl/axi_window_remap.sv``), and
-  the LSU splice drives the remapped request.
+  register at base + (``SW_RESET_N`` - 0x1000_0000), AxREGION carries bits
+  31:28 of the address the core issued, before the alias remap
+  (``hw/sys/sep/doc/cpu.adoc:123-124``), and the LSU splice drives the
+  remapped request.
 * A read 8 bytes past ``SW_RESET_N`` and a write of ``SW_RESET_N`` issued
   together on the two IDs both complete: the read answers as the memory map
   states for an access past the last register of the reset controller
   (``env/sep_decode_resp.py`` ``expected_unbacked``, from
   ``hw/sys/sep/regs/include/sep_memory_map.rdl``), the write answers OKAY, and
-  ``SW_RESET_N`` then reads its RDL reset value. The two addresses lie in
+  ``SW_RESET_N`` then reads the written value. The two addresses lie in
   different 8-byte blocks: the LSU does not issue an access while one to the
   same 8-byte block waits for its response
   (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``,
@@ -63,13 +65,19 @@ Checkers:
                       controller with AxREGION 0xE and 0xF), the write
                       answers OKAY, the read answers OKAY and returns the
                       written value under the field mask. The reset controller
-                      value is the RDL reset value of ``SW_RESET_N``, so the
-                      write leaves every engine reset as it was.
+                      value is the RDL reset value of ``SW_RESET_N`` with one
+                      drawn engine reset field cleared; the restore write and
+                      read of the RDL reset value then answer OKAY and return
+                      it.
   CHK-CSRATTR-ID      per target, the write and the read on each of the two IDs
                       answer OKAY and the read returns the value written on that
-                      ID under the field mask. The Secure DMA, watchdog, crypto
-                      and SPI host registers are then written back to their RDL
-                      reset value and read back.
+                      ID under the field mask. The reset controller values
+                      clear one drawn engine reset field each (a different field
+                      per ID); the eFuse shim values are drawn, differ from the
+                      RDL reset value and from each other. The Secure DMA,
+                      watchdog, crypto, SPI host, reset controller and eFuse
+                      shim registers are then written back to their RDL reset
+                      value and read back.
   CHK-CSRATTR-ID-ECHO at the first extension port word above the eFuse shim
                       window, the B and R handshakes on ``s_axi`` carry the first
                       ID and then the second ID, once each.
@@ -90,8 +98,11 @@ Checkers:
                       return it.
   CHK-CSRATTR-INFLIGHT the read past ``SW_RESET_N`` answers the memory map
                       response code and read data, the write of ``SW_RESET_N``
-                      answers OKAY, and the follow-up read of ``SW_RESET_N``
-                      answers OKAY with its RDL reset value under the field mask.
+                      (the RDL reset value with one drawn engine reset field
+                      cleared) answers OKAY, the follow-up read of
+                      ``SW_RESET_N`` answers OKAY with the written value under
+                      the field mask, and the restore write and read of the RDL
+                      reset value answer OKAY and return it.
   CHK-CSRATTR-END     after the walk, a read of ``SEP_LOCAL_BASE_ADDR`` through
                       the CPU-LSU agent sequence answers OKAY and returns the
                       RDL reset value 0xD000_0000; the shared scoreboard judges
@@ -106,8 +117,8 @@ Logged, not graded:
                         controller.
 Controls (not counted):
   CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of each attribute
-                      access carry the LSU AxLEN, AxBURST, AxLOCK, AxCACHE,
-                      AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
+                      access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
+                      AxCACHE, AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
                       of the two IDs once, so ID bits 1:0 are each 0 on one and 1
                       on the other.
@@ -201,6 +212,20 @@ def _lsu(addr: int, *, write: bool = False, region: int | None = None) -> dict:
     return kw
 
 
+def _rst_cleared(field: str) -> int:
+    """The ``SW_RESET_N`` RDL reset value with engine reset ``field`` cleared."""
+    return RST_VALUE & ~SEP_RESET_CTRL.field_mask("SW_RESET_N", field) & 0xFFFF_FFFF
+
+
+def _draw_avoiding(rng: SepSeededRng, hi: int, avoid: tuple[int, ...]) -> int:
+    """One value from 0 to ``hi`` that is none of the distinct values ``avoid``."""
+    v = rng.randrange(0, hi + 1 - len(avoid))
+    for a in sorted(avoid):
+        if v >= a:
+            v += 1
+    return v
+
+
 class _Cfg:
     """Every drawn value of the leaf, from one seeded stream."""
 
@@ -221,6 +246,13 @@ class _Cfg:
             name: tuple(rng.randrange(1, block.mask32(reg) + 1) for _ in self.id_pair)
             for name, block, reg in ID_REGS
         }
+        self.rst_field = {k: rng.choice(RST_WALK_FIELDS) for k in ("single", 0xE, 0xF, "inflight")}
+        first = rng.choice(RST_WALK_FIELDS)
+        self.rst_id_fields = (first, rng.choice([f for f in RST_WALK_FIELDS if f != first]))
+        shim_mask = SHIM.mask32(SHIM_REG)
+        shim_reset = SHIM.reset32(SHIM_REG) & shim_mask
+        v0 = _draw_avoiding(rng, shim_mask, (shim_reset,))
+        self.shim_values = (v0, _draw_avoiding(rng, shim_mask, (shim_reset, v0)))
 
     def draw_line(self) -> str:
         return (
@@ -228,6 +260,8 @@ class _Cfg:
             f"scratch_data=0x{self.scratch_data:08x} "
             f"attr_id={self.attr_id} id_pair={self.id_pair} id_values="
             + ",".join(f"{k}:{tuple(f'0x{v:08x}' for v in vs)}" for k, vs in self.id_values.items())
+            + f" rst_field={self.rst_field} rst_id_fields={self.rst_id_fields} "
+            f"shim_values={tuple(f'0x{v:08x}' for v in self.shim_values)}"
         )
 
     def id_targets(self) -> list[tuple]:
@@ -239,11 +273,17 @@ class _Cfg:
         for name, block, reg in ID_REGS:
             a = block.addr(reg)
             out.append((name, (a, a), block.mask32(reg), self.id_values[name], block.reset32(reg)))
-        out.append(("reset_ctrl", (RST_ADDR,) * 2, RST_MASK, (RST_VALUE,) * 2, None))
+        rst = tuple(_rst_cleared(f) for f in self.rst_id_fields)
+        out.append(("reset_ctrl", (RST_ADDR,) * 2, RST_MASK, rst, RST_VALUE))
         out.append(("scratch", (self.scratch_addr,) * 2, self.scratch_mask, self.id_scratch, None))
-        shim = SHIM.reset32(SHIM_REG)
         out.append(
-            ("efuse_shim", (SHIM.addr(SHIM_REG),) * 2, SHIM.mask32(SHIM_REG), (shim,) * 2, None)
+            (
+                "efuse_shim",
+                (SHIM.addr(SHIM_REG),) * 2,
+                SHIM.mask32(SHIM_REG),
+                self.shim_values,
+                SHIM.reset32(SHIM_REG),
+            )
         )
         return out
 
@@ -344,7 +384,11 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 return
 
     # ---- single-beat attribute passes -----------------------------------------
-    async def _attr_pass(self, name, addr, mask, value, axi_id, region=None) -> list[str]:
+    async def _attr_pass(
+        self, name, addr, mask, value, axi_id, region=None, restore=None
+    ) -> list[str]:
+        """One attribute write and read; with ``restore``, then a write and read of
+        ``restore`` with the same attributes, graded on the same line."""
         fails: list[str] = []
         aw: dict = {}
         ar: dict = {}
@@ -356,7 +400,14 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         watch = cocotb.start_soon(self._ax_seen("ar", addr, ar))
         rresp, got = await self._read(addr, axi_id, region)
         await watch
-        exp = {**lsu_attrs(addr), "prot": LSU_PROT, "user": SEP_SOURCE_ID, "len": 0}
+        exp = {
+            **lsu_attrs(addr),
+            "prot": LSU_PROT,
+            "user": SEP_SOURCE_ID,
+            "len": 0,
+            "burst": 1,
+            "size": 2,
+        }
         if region is not None:
             exp["region"] = region
         ctrl_ok = (
@@ -380,7 +431,17 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             f"rresp={RESP_NAME.get(rresp, rresp)} wdata=0x{value:08x} rdata=0x{got:08x} "
             f"mask=0x{mask:08x} expect=OKAY,OKAY,rdata==wdata"
         )
-        if bresp == OKAY and rresp == OKAY and got == (value & mask):
+        ok = bresp == OKAY and rresp == OKAY and got == (value & mask)
+        if restore is not None:
+            rb = await self._write(addr, restore, axi_id, region)
+            rr, back = await self._read(addr, axi_id, region)
+            back &= mask
+            ok = ok and rb == OKAY and rr == OKAY and back == (restore & mask)
+            line += (
+                f"; restore wdata=0x{restore:08x} bresp={RESP_NAME.get(rb, rb)} "
+                f"rresp={RESP_NAME.get(rr, rr)} rdata=0x{back:08x} expect=OKAY,OKAY,rdata==wdata"
+            )
+        if ok:
             self.logger.info("CHK-CSRATTR-SINGLE PASS: %s", line)
             self.n_checks += 1
         else:
@@ -497,9 +558,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                     f"reset_ctrl@base=0x{value:08x}",
                     RST_ADDR,
                     RST_MASK,
-                    RST_VALUE,
+                    _rst_cleared(self.plan.rst_field[value >> 28]),
                     self.plan.attr_id,
                     region=value >> 28,
+                    restore=RST_VALUE,
                 )
             out.append(await self._base_set(BASE_RESET))
             line = f"seed={self.plan.seed} " + " ".join(
@@ -557,9 +619,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         the second, issued together, then a read of ``SW_RESET_N``."""
         rid, wid = self.plan.id_pair
         exp = expected_unbacked(RST_PAST, "r")
+        wval = _rst_cleared(self.plan.rst_field["inflight"])
         mark = self.mon_s.mark()
         rev = self._init_read(RST_PAST, rid)
-        wev = self._init_write(RST_ADDR, RST_VALUE, wid)
+        wev = self._init_write(RST_ADDR, wval, wid)
         rraw = await self._wait(rev, f"read @0x{RST_PAST:08x}")
         wraw = await self._wait(wev, f"write @0x{RST_ADDR:08x}")
         await ClockCycles(cocotb.top.clk_i, 2)
@@ -584,20 +647,28 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         bresp = worst_resp(getattr(wraw, "resp", None))
         rresp2, got = await self._read(RST_ADDR, rid)
         got &= RST_MASK
+        rb = await self._write(RST_ADDR, RST_VALUE, wid)
+        rr, back = await self._read(RST_ADDR, wid)
+        back &= RST_MASK
         line = (
             f"seed={self.plan.seed} past=0x{RST_PAST:08x} id={rid} "
             f"rresp={RESP_NAME.get(rresp, rresp)} rdata=0x{rdata:08x} "
             f"expect={RESP_NAME[exp.resp]},0x{exp.rdata:08x} ({exp.row}, {exp.column}); "
-            f"SW_RESET_N=0x{RST_ADDR:08x} id={wid} bresp={RESP_NAME.get(bresp, bresp)}; "
+            f"SW_RESET_N=0x{RST_ADDR:08x} id={wid} wdata=0x{wval:08x} "
+            f"bresp={RESP_NAME.get(bresp, bresp)}; "
             f"readback rresp={RESP_NAME.get(rresp2, rresp2)} rdata=0x{got:08x} "
-            f"expect=0x{RST_VALUE & RST_MASK:08x}"
+            f"expect=0x{wval & RST_MASK:08x}; restore bresp={RESP_NAME.get(rb, rb)} "
+            f"rresp={RESP_NAME.get(rr, rr)} rdata=0x{back:08x} expect=0x{RST_VALUE & RST_MASK:08x}"
         )
         if (
             rresp == exp.resp
             and rdata == exp.rdata
             and bresp == OKAY
             and rresp2 == OKAY
-            and got == (RST_VALUE & RST_MASK)
+            and got == (wval & RST_MASK)
+            and rb == OKAY
+            and rr == OKAY
+            and back == (RST_VALUE & RST_MASK)
         ):
             self.logger.info("CHK-CSRATTR-INFLIGHT PASS: %s", line)
             self.n_checks += 1
@@ -652,7 +723,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         rows = []
         ok = True
         for field in RST_WALK_FIELDS:
-            value = RST_VALUE & ~SEP_RESET_CTRL.field_mask("SW_RESET_N", field) & 0xFFFF_FFFF
+            value = _rst_cleared(field)
             bresp = await self._write(RST_ADDR, value, self.plan.attr_id)
             rresp, got = await self._read(RST_ADDR, self.plan.attr_id)
             got &= RST_MASK
@@ -726,7 +797,14 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
 
         p = self.plan
         fails: list[str] = []
-        fails += await self._attr_pass("reset_ctrl", RST_ADDR, RST_MASK, RST_VALUE, p.attr_id)
+        fails += await self._attr_pass(
+            "reset_ctrl",
+            RST_ADDR,
+            RST_MASK,
+            _rst_cleared(p.rst_field["single"]),
+            p.attr_id,
+            restore=RST_VALUE,
+        )
         fails += await self._attr_pass(
             "scratch", p.scratch_addr, p.scratch_mask, p.scratch_data, p.attr_id
         )

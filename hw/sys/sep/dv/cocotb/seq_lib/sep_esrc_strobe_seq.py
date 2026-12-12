@@ -14,7 +14,9 @@ register model (``register_fields``): a read-write field takes the strobed
 bytes and keeps the others, a ``woset`` field only sets on a strobed 1, and a
 read-only, write-only, volatile or ``woclr`` field is not compared. The
 register is first written with a full word and read back; that read-back is
-the old value of the byte store. Every byte store carries ones on the byte lanes
+the old value of the byte store. Where the drawn byte equals the prime on the
+compared bits of its lane, the lowest of those bits is flipped, so a lost store
+changes the read-back. Every byte store carries ones on the byte lanes
 its WSTRB leaves low, as a CPU store does: VeeR EL2 shifts the whole source
 register onto the bus without masking it
 (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``:439).
@@ -33,11 +35,24 @@ other lanes must stay 0. The status bits are then all set by one full-word
 INTR_TEST write and cleared one lane at a time by byte stores to INTR_STATUS:
 after each store the bits of the cleared lanes read 0 and the bits of the other
 lanes still read 1 (CHK-ESRC-W1C-LANE; INTR_STATUS ``woclr``, the ones on the
-unstrobed lanes clear nothing). A byte store to lane 0 of MAIN_SM_STATUS leaves
-ALERT and ERR (``woclr``, lane 1) as they read before it. That phase runs with CTRL.MODULE_ENABLE and
+unstrobed lanes clear nothing). That phase runs with CTRL.MODULE_ENABLE and
 FIFO_CTRL.ENABLE at 0, so no entropy-path event sets a status bit while it
 runs ("Clearing this field holds the main state machine idle"; FIFO_CTRL
 ENABLE "Enables FIFO writes").
+
+MAIN_SM_STATUS.ALERT (``woclr``, lane 1) is set before its lane store: the leg
+stops the noise driver, holds the raw noise at 0, and arms a short failing-window
+trip (ALERT_THRESHOLD, HEALTH_TEST_WINDOW_SIZE and HEALTH_TEST_CTRL as
+``seq_lib/sep_esrc_alert_seq.py`` sets them). Constant noise fails the
+repetition test in each window, and the threshold count of failing windows
+latches ALERT (``hw/ip/entropy_source/doc/architecture.adoc``, Persistent
+Failure and AlertHang). CTRL.MODULE_ENABLE is then cleared, which leaves
+AlertHang and keeps the sticky ALERT, so hardware does not set it again. A byte
+store of 0xFF to lane 0, with ones on lane 1, must leave ALERT and ERR as they
+read before it (CHK-ESRC-W1C-LANE; CTRL-ESRC-SM-ALERT-SET requires ALERT set
+before the store). A full-word write of one then clears ALERT, and every
+register the trip programs returns to its reset value. CTRL.MODULE_ENABLE stays
+0 at the end of the leg.
 
 FIFO_RDATA and BIW_OBS_RDATA are read-only (``sw = r``); a read of either pops
 one word ("Returns and removes the next BIW observe FIFO word"). A full-word
@@ -68,7 +83,7 @@ apart in either order. Each access is one LSU-shape beat on its own ID. The
 register block takes one request per clock, so a read and a write that reach
 it together are serialised. The write must read back as written and the read
 must return the ALERT_THRESHOLD reset value, which nothing in this test
-writes (read-write fields in ``entropy_source.rdl``).
+writes before the pairs (read-write fields in ``entropy_source.rdl``).
 """
 
 from __future__ import annotations
@@ -81,16 +96,23 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_fabric_common import lsu_kw
 from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_seeded_rng import SepSeededRng
-from sep_reg_meta import register_fields, sym, word_reset
+from sep_reg_meta import ENTROPY_SOURCE, register_fields, sym, word_reset
 
-from seq_lib.sep_esrc_bringup_seq import SW_RESET_N, TRNG_SW_RST_N_MASK
+from seq_lib.sep_esrc_alert_seq import TRIP_THRESHOLD, TRIP_WINDOW
+from seq_lib.sep_esrc_bringup_seq import (
+    DECOR_CTRL_DIV8,
+    RING_OSC_ALL_ON,
+    SW_RESET_N,
+    TRNG_SW_RST_N_MASK,
+)
 
 # Seed salt: the draws of this leg do not shift the other streams of the test.
 ESRC_STROBE_SALT = 0x4553_5243
-# Bound on the wait for the first main-FIFO word: FIFO_STATUS polls spaced by
-# FIFO_POLL_CYCLES clk_i edges. A FIFO still empty after it fails the leaf. At the
-# reset DECORRELATOR_CTRL.SAMPLE_CLK_DIV (63) and HEALTH_TEST_WINDOW_SIZE (2048)
-# the boot window takes 2048 * 64 = 131072 clk_i cycles, inside the bound.
+# Bound on the wait for the first main-FIFO word and for the ALERT latch: status
+# polls spaced by FIFO_POLL_CYCLES clk_i edges. A FIFO still empty, or an ALERT
+# still 0, after it fails the leaf. At the reset DECORRELATOR_CTRL.SAMPLE_CLK_DIV
+# (63) and HEALTH_TEST_WINDOW_SIZE (2048) the boot window takes 2048 * 64 = 131072
+# clk_i cycles, inside the bound.
 FIFO_POLL_CYCLES = 512
 FIFO_POLL_LIMIT = 400
 # Read-write pairs: issue skews 0..RW_SKEW_MAX clocks in either order, RW_PAIRS of
@@ -102,6 +124,19 @@ RW_WR_ID = 2
 RW_DRAIN = 2000
 # Data on the byte lanes a store's WSTRB leaves low.
 JUNK = (1 << 64) - 1
+# The failing-window trip of the MAIN_SM_STATUS store: (register, value) pairs.
+ALERT_TRIP = (
+    ("ALERT_THRESHOLD", TRIP_THRESHOLD),
+    ("HEALTH_TEST_WINDOW_SIZE", TRIP_WINDOW),
+    (
+        "HEALTH_TEST_CTRL",
+        ENTROPY_SOURCE.value("HEALTH_TEST_CTRL", ENABLE=0x7, REPETITION_LIMIT=5),
+    ),
+    ("DECORRELATOR_CTRL", DECOR_CTRL_DIV8),
+    ("RING_OSC_ENABLE", RING_OSC_ALL_ON),
+)
+# Byte stored to lane 0 of MAIN_SM_STATUS; JUNK puts ones on the ALERT lane.
+MAIN_SM_LANE0_DATA = 0xFF
 
 
 def esrc_addr(reg: str) -> int:
@@ -226,6 +261,15 @@ _WALK_BITS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 )
 
 
+def differ_on_lane(data: int, prime: int, graded: int, lane: int) -> int:
+    """``data`` with the lowest graded bit of ``lane`` flipped when its graded bits
+    equal the prime's, so a lost store changes the read-back."""
+    lane_graded = graded & (0xFF << (8 * lane))
+    if lane_graded and not ((data << (8 * lane)) ^ prime) & lane_graded:
+        data ^= (lane_graded & -lane_graded) >> (8 * lane)
+    return data
+
+
 class SepEsrcStrobeCfg:
     """The seeded byte stores of the leg: one per (register, prime, lane)."""
 
@@ -236,9 +280,11 @@ class SepEsrcStrobeCfg:
         for reg, names, lanes in _MERGE_TARGETS:
             ones = sum(field_mask(reg, n) for n in names)
             reset = word_reset(esrc_addr(reg))
+            graded = graded_mask(esrc_addr(reg))
             for prime in ((reset & ~ones) | ones, reset & ~ones):
                 for lane in lanes:
-                    stores.append(EsrcStore(reg, prime, lane, 1, rng.getrandbits(8)))
+                    data = differ_on_lane(rng.getrandbits(8), prime, graded, lane)
+                    stores.append(EsrcStore(reg, prime, lane, 1, data))
         self.stores = tuple(stores)
         self.fips_lock_byte = rng.getrandbits(8)
         dbg = graded_mask(esrc_addr("DEBUG_CTRL"))
@@ -345,9 +391,10 @@ class SepEsrcStrobe:
             await self._rw_pairs()
             for reg, _names, _lanes in _MERGE_TARGETS:
                 await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
-            self._junk_ctrl_line()
         finally:
             await noise.stop()
+        await self._main_sm_keep()
+        self._junk_ctrl_line()
         if self.fails:
             raise AssertionError(f"ESRC strobe leg: {len(self.fails)} failure(s): {self.fails[0]}")
 
@@ -453,7 +500,7 @@ class SepEsrcStrobe:
         await self._wr(fifo_ctrl, word_reset(fifo_ctrl))
 
     async def _w1c_lanes(self, status: int, test: int, all_bits: int) -> None:
-        """INTR_STATUS cleared lane by lane; MAIN_SM_STATUS lane-0 store keeps ALERT and ERR."""
+        """INTR_STATUS cleared lane by lane."""
         await self._wr(test, all_bits)
         got = await self._rd(status)
         if got & all_bits != all_bits:
@@ -480,23 +527,64 @@ class SepEsrcStrobe:
                 self.log.info(
                     "CHK-ESRC-W1C-LANE PASS: INTR_STATUS lane %d clear read 0x%08x", lane, got
                 )
-        sm = esrc_addr("MAIN_SM_STATUS")
-        keep = field_mask("MAIN_SM_STATUS", "ALERT") | field_mask("MAIN_SM_STATUS", "ERR")
+
+    async def _main_sm_keep(self) -> None:
+        """With ALERT latched, a lane-0 store to MAIN_SM_STATUS keeps ALERT and ERR."""
+        ctrl, sm = esrc_addr("CTRL"), esrc_addr("MAIN_SM_STATUS")
+        ctrl_off = word_reset(ctrl) & ~field_mask("CTRL", "MODULE_ENABLE")
+        alert = field_mask("MAIN_SM_STATUS", "ALERT")
+        keep = alert | field_mask("MAIN_SM_STATUS", "ERR")
+        cocotb.top.esrc_noise_ext_i.value = 0
+        await self._wr(ctrl, ctrl_off)
+        for reg, value in ALERT_TRIP:
+            await self._wr(esrc_addr(reg), value)
+        await self._wr(ctrl, word_reset(ctrl))
+        st = await self._rd(sm)
+        polls = 0
+        while not st & alert:
+            polls += 1
+            if polls > FIFO_POLL_LIMIT:
+                raise AssertionError(
+                    f"CTRL-MISSING ESRC-SM-ALERT-SET: MAIN_SM_STATUS=0x{st:08x} after"
+                    f" {FIFO_POLL_LIMIT * FIFO_POLL_CYCLES} clk_i cycles of constant noise"
+                )
+            await ClockCycles(cocotb.top.clk_i, FIFO_POLL_CYCLES)
+            st = await self._rd(sm)
+        await self._wr(ctrl, ctrl_off)
         before = await self._rd(sm)
-        await self._wr(sm, 0, 1)
+        if not before & alert:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-SM-ALERT-SET: MAIN_SM_STATUS=0x{before:08x} after"
+                " CTRL.MODULE_ENABLE=0, expected ALERT set"
+            )
+        self.log.info(
+            "CTRL-ESRC-SM-ALERT-SET seen: MAIN_SM_STATUS=0x%08x after %d poll(s) and"
+            " CTRL.MODULE_ENABLE=0",
+            before,
+            polls,
+        )
+        await self._wr(sm, MAIN_SM_LANE0_DATA, 1)
         after = await self._rd(sm)
         if (before ^ after) & keep:
             self._fail(
                 f"CHK-ESRC-W1C-LANE FAIL: MAIN_SM_STATUS 0x{before:08x} -> 0x{after:08x}"
-                " after a lane-0 store"
+                f" after store 0x{MAIN_SM_LANE0_DATA:02x}@lane0, ALERT/ERR not kept"
             )
         else:
             self.log.info(
-                "CHK-ESRC-W1C-LANE PASS: MAIN_SM_STATUS ALERT/ERR 0x%08x -> 0x%08x after a"
-                " lane-0 store",
+                "CHK-ESRC-W1C-LANE PASS: MAIN_SM_STATUS ALERT/ERR 0x%08x -> 0x%08x after"
+                " store 0x%02x@lane0",
                 before & keep,
                 after & keep,
+                MAIN_SM_LANE0_DATA,
             )
+        await self._wr(sm, keep)
+        _w, intr = register_fields(esrc_addr("INTR_STATUS"))
+        await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
+        for reg, _value in ALERT_TRIP:
+            await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
+        cleared = await self._rd(sm)
+        self.log.info("INFO-ESRC-SM-ALERT-CLEAR: MAIN_SM_STATUS=0x%08x after the clear", cleared)
 
     async def _ro_access(self, addr: int):
         """The full-word write to a read-only FIFO register."""
@@ -727,3 +815,17 @@ class SepEsrcStrobe:
                 RW_SKEW_MAX,
                 rd_want,
             )
+
+
+def _selftest() -> None:
+    """Every byte store to a lane with graded bits differs there from its prime."""
+    for seed in range(8):
+        for s in SepEsrcStrobeCfg(seed).stores:
+            lane_graded = graded_mask(esrc_addr(s.reg)) & (0xFF << (8 * s.lane))
+            assert not lane_graded or ((s.data << (8 * s.lane)) ^ s.prime) & lane_graded, (
+                f"{s.reg} lane {s.lane}: store 0x{s.data:02x} equals prime 0x{s.prime:08x}"
+                f" on graded bits 0x{lane_graded:08x}"
+            )
+
+
+_selftest()

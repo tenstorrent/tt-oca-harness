@@ -89,7 +89,9 @@ Checkers:
                      (memory_map.adoc:109-113). CTRL-WALK-HIGH-WRITE shows that
                      a write which does reach X changes it.
   CHK-WALK-PROT      every entry's FILTER_CONFIG is written and read from the
-                     CPU-LSU with AxPROT 0b001, then with AxPROT 0b010: each
+                     CPU-LSU with AxPROT 0b001, then with AxPROT 0b010 and a
+                     pattern that differs from the first in the RW fields
+                     (the value before each write is read and logged): each
                      write answers OKAY and each read answers OKAY with the RW
                      fields written (filter_ctrl.rdl FILTER_CONFIG, sw = rw;
                      the entry stays disabled and unlocked). AxPROT is not a
@@ -413,13 +415,21 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
         """CHK-WALK-PROT: every entry's FILTER_CONFIG under AxPROT 0b001, then 0b010."""
         for e in range(INFILT_N_ENTRIES):
             cfg = INFILT_BASE + e * FILTER_STRIDE + FILTER_CONFIG
+            prev = None
             for prot in PROT_PASSES:
+                # The second pass writes a pattern that differs from the first
+                # in the RW fields, so a dropped write reads back changed bits.
                 val = (rng.getrandbits(32) & PROT_CFG_MASK) | F_READ_ALLOWED
+                while prev is not None and not (val ^ prev) & FILTER_CFG_LO_FIELDS:
+                    val = (rng.getrandbits(32) & PROT_CFG_MASK) | F_READ_ALLOWED
+                pre, _ = await self._cfg_access(SepAxiOp.READ, cfg, prot)
                 wr, aw = await self._cfg_access(SepAxiOp.WRITE, cfg, prot, val)
                 rd, ar = await self._cfg_access(SepAxiOp.READ, cfg, prot)
                 got = rd.rdata & 0xFFFF_FFFF
                 line = (
-                    f"entry={e} prot=0b{prot:03b} wrote=0x{val:08x} wr_ok={wr.resp_ok} "
+                    f"entry={e} prot=0b{prot:03b} pre=0x{pre.rdata & 0xFFFF_FFFF:08x} "
+                    f"prev={'none' if prev is None else f'0x{prev:08x}'} "
+                    f"wrote=0x{val:08x} wr_ok={wr.resp_ok} "
                     f"rd_ok={rd.resp_ok} read=0x{got:08x} rw_mask=0x{FILTER_CFG_LO_FIELDS:08x} "
                     f"dbw={(got >> DBW_LSB) & DBW_MASK} dbw_exp={DBW_RO_VAL}"
                 )
@@ -433,6 +443,7 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
                     and (got >> DBW_LSB) & DBW_MASK == DBW_RO_VAL,
                     line,
                 )
+                prev = val
         self.logger.info(
             "CTRL-WALK-PROT-ISSUE PASS: %d s_axi AW and AR handshake pairs carried the "
             "AxPROT of their pass",

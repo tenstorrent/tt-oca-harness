@@ -182,7 +182,9 @@ lifecycle block (in CSRNG and EDN, in the miss page) answer the memory-map code
 of the word, a read the bytes of the stated read word at its offset, and no
 live register moves. CHK-CI-NARROW-TRNG: the same shapes in the TRNG window
 answer DECERR and the bytes of ``0xBADCAB1E`` (``memory_map.adoc:89-91``: a
-single-beat access with no TRNG fitted).
+single-beat access with no TRNG fitted). CTRL-CI-NARROW-ISSUE: each of these
+requests shows its byte or halfword AxSIZE on the AW or AR handshake of the
+m_axi pins.
 
 OBS-CI-NARROW-LIVE: byte and halfword reads of a live register of every crypto
 leg (OTBN, AES, HMAC, KMAC, CSRNG, EDN, ESRC, KM mailbox, lifecycle, ABR) and a
@@ -197,9 +199,9 @@ the unstrobed lanes set (``hw/sys/sep/doc/fabric.adoc:24-26``: write strobes
 reach the register). OBS-CI-WSTRB logs the strobed lanes and the write code.
 The register then gets its snapshot value back.
 
-CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on AxID 1, 2 and 3
-in a seeded order, then 0 (the VeeR EL2 LSU drives its four-entry bus-buffer
-index as AxID), each a write and a read of a Reserved-row word after OTBN
+CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on every AxID 0 to 7
+in a seeded order (the LSU master carries 3-bit IDs, ``hw/sys/sep/doc/cpu.adoc``),
+each a write and a read of a Reserved-row word after OTBN
 (the crypto decode-error slave), of a lifecycle dead-span word and of the KM
 mailbox ``SEP_IRQ_ENABLE`` (sw=rw, a drawn value). Every response carries the
 issued ID (IHI 0022 A5.2), the Reserved-row and lifecycle accesses answer the
@@ -219,6 +221,9 @@ AXI4-Lite endpoint (``hw/sys/sep/doc/crypto.adoc:86-90``,
 access, so a register access answers OKAY, never EXOKAY, and each write lands
 (read back, OKAY, under the field mask); a TRNG access answers DECERR and the
 read word ``0xBADCAB1E``. The registers then get their snapshot values back.
+CTRL-CI-ATTR-ISSUE: each of these requests shows its AxSIZE and its step's
+AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR handshake of the
+m_axi pins.
 
 TRNG window passthrough. Every check above runs with the reference DECERR slave
 on the TRNG AXI-Lite port. After them the bench TRNG responder answers that port
@@ -473,10 +478,9 @@ _CI_AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
 # crypto interconnect's decode-error slave.
 _CI_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
 _CI_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - _CI_HOLE) // 4
-# LSU AXI IDs: the VeeR EL2 LSU drives its bus-buffer index (LSU_NUM_NBLOAD 4)
-# as AxID (el2_lsu_bus_buffer.sv lsu_axi_awid/arid; the sep snapshot
-# common_defines.vh), so 0 to 3.
-_CI_LSU_IDS = (1, 2, 3)
+# LSU AXI IDs: the LSU master carries 3-bit IDs (hw/sys/sep/doc/cpu.adoc),
+# so every ID 0 to 7.
+_CI_LSU_IDS = tuple(range(8))
 # Writes and reads of the attribute accesses: each register target takes a
 # write, and the starred ones a read of the value written.
 _CI_ATTR_READS = ("otbn", "hmac", "km")
@@ -1123,6 +1127,22 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         data = None if op == "w" or exp.rdata is None else lane(exp.rdata, addr, 1 << size)
         return exp.resp, data
 
+    def _ci_issue_ctl(self, ctl: str, what: str, results: list) -> None:
+        """Each m_axi request reached the pins with its requested size and attributes."""
+        fails = [f for r in results if (f := r.issue_fail())]
+        for line in fails:
+            self.logger.error("%s FAIL: CTRL-MISSING %s", ctl, line)
+        if fails:
+            raise AssertionError(f"{ctl} FAIL: {len(fails)} {what} request(s) off the pins")
+        self.logger.info(
+            "%s PASS: %s %d request(s) carried the requested size and attributes on the "
+            "AW/AR handshake: %s",
+            ctl,
+            what,
+            len(results),
+            "; ".join(f"{r.req.fmt()} pins {r.issue_fmt()}" for r in results),
+        )
+
     def _ci_raise(self, chk: str, fails: list[str], what: str) -> None:
         for line in fails:
             self.logger.error("%s FAIL: %s", chk, line)
@@ -1303,6 +1323,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         op, word + off, size, wdata, rng.randrange(CI_ID_SPACE), want, data, name
                     )
                     results.append(await bus.issue(req))
+            self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", name, results)
             fails = [f for r in results if (f := r.fail())]
             fails += await dead.changed_registers(win, snaps[name], f"m_axi narrow {name}")
             self._ci_raise(chk, fails, f"{name} narrow finding(s)")
@@ -1424,7 +1445,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         return code, (seq.rdata & 0xFFFF_FFFF) if is_rd else None, seq.resp_id
 
     async def _ci_lsu_id(self, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict) -> None:
-        """CHK-CI-ID: LSU accesses on AxID 1 to 3, then 0, to three crypto ports.
+        """CHK-CI-ID: LSU accesses on every 3-bit AxID, in a seeded order, to three crypto ports.
 
         The decode-error slave (a Reserved-row word after OTBN), the lifecycle
         controller (a word of its dead span) and the KM mailbox
@@ -1438,7 +1459,6 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         for k in range(len(ids) - 1, 0, -1):
             j = rng.randrange(k + 1)
             ids[k], ids[j] = ids[j], ids[k]
-        ids.append(0)
         life = cfg.windows["lifecycle"]
         hole = _CI_HOLE + 4 * rng.randrange(_CI_HOLE_WORDS)
         dword = 4 * rng.randrange(miss_lo(life) // 4, life.dead_hi // 4)
@@ -1559,6 +1579,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     fails.append(bad)
         for name, (addr, _mask) in _CI_RW.items():
             await bus.issue(CiReq("w", addr, 2, snap[name], 0, label=f"{name}-restore"))
+        self._ci_issue_ctl("CTRL-CI-ATTR-ISSUE", "attribute-step", results)
         self._ci_raise("CHK-CI-ATTR", fails, "attribute finding(s)")
         self.logger.info(
             "CHK-CI-ATTR PASS: %d m_axi accesses in three attribute steps (drawn, inverse, "

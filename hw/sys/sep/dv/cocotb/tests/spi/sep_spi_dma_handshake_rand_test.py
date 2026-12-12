@@ -265,8 +265,8 @@ Checkers:
                   before it (AXI4 W beats follow AW order). Logged: the text
                   states no clock, count or strobe of a clear write.
   CHK-DMA-CLR-BUS0 clear-bus run (``variant=bus0``, CLEAR_INTR_BUS = 0): no
-                  AW at CLR_ADDR, the word of INTR_SRC_ADDR_0, on the DMA
-                  master tap and that SRAM word still holds its sentinel after
+                  AW in the word of CLR_ADDR, the word of INTR_SRC_ADDR_0, on
+                  the DMA master tap and that SRAM word still holds its sentinel after
                   the run. Contract:
                   CLEAR_INTR_BUS "0: CTN/System fabric 1: OT-internal
                   crossbar" (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/
@@ -302,8 +302,8 @@ Checkers:
                   word at CLR_ADDR after the run, logged. No text states where
                   a clear write to an address with bits 1:0 set lands.
   INFO-DMA-CLR-RANGE clear-range, clear-bus and clear-unaligned runs
-                  (``variant=``): the AWs of the DMA master tap at CLR_ADDR
-                  and their B
+                  (``variant=``): the AWs of the DMA master tap in the word
+                  of CLR_ADDR and their B
                   responses, that SRAM word after the run, the chunks moved,
                   STATUS, ERROR_CODE and CONTROL.GO, logged. The range check
                   of the clear write stays logged; the bus 0 route is graded
@@ -329,7 +329,7 @@ DMA_CHUNK_DONE=1 in the handshake run (``CTRL-HS-INTR-EN``). A missing control l
 CTRL-MISSING and fails the leaf.
 
 Probes: ``spi_lsio_trigger_probe_o``, ``dma_busy_probe_o``, ``spi_tx_qd_probe_o``
-(logged), ``dma_axi_req_probe_o`` (handshake, interrupt-clear and complement runs), ``dbg_sep_reset_n_o``, ``sep_internal_interrupts_probe_o`` bit 9, the
+(logged), ``dma_axi_req_probe_o`` (handshake, interrupt-clear, complement and clear-walk reset runs), ``dbg_sep_reset_n_o``, ``sep_internal_interrupts_probe_o`` bit 9, the
 SPI pad ports and lane taps, and the register frontdoor over ``s_axi``.
 
 Clear-stage abort, bus error and reset (after the clear-range, clear-bus and
@@ -345,8 +345,12 @@ clear-unaligned runs):
                   equals the source words (``secure_dma.rdl:241-244,308-309``
                   CONTROL.ABORT, STATUS.ABORTED; ``sep-programming.adoc``:
                   "request `CONTROL.ABORT` and wait for `STATUS.ABORTED`
-                  before reusing its buffers or configuration"). Control:
-                  CTRL-DMA-CLR-BUS0 of the same run.
+                  before reusing its buffers or configuration"). Controls:
+                  CTRL-DMA-CLR-BUS0 of the same run, and
+                  ``CTRL-DMA-CLR-BUS0-STUCK`` (else CTRL-MISSING): before the
+                  ABORT write STATUS reads BUSY=1 and DONE=0 and CONTROL.GO
+                  reads 1, so the ABORT ends a transfer that waits on the
+                  clear write.
   CHK-DMA-CLR-BUSERR clear-error run: the interrupt-clear run with
                   INTR_SRC_ADDR_0 at the base of the AXI extension aperture,
                   which leaves SEP on the extension port
@@ -382,7 +386,10 @@ clear-unaligned runs):
                   before that rise and 1 on the last clock before the
                   ``rst_ni`` fall (BUSY "may be set as long as hardware
                   handshake mode is active and triggered", ``secure_dma.rdl``
-                  STATUS.BUSY). The BUSY samples of the window are logged.
+                  STATUS.BUSY), and the DMA master tap, from the mark before
+                  GO to the clock before the ``rst_ni`` fall, shows no AW in
+                  the word of CLR_ADDR and no AR. The BUSY samples of the
+                  window are logged.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense, both simulators,
 ``+sep_spi_four_lane``. Every draw comes from ``SepSeededRng`` and the run seed.
@@ -1354,7 +1361,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         hs_enable = int(bool(control & HS_ENABLE_MASK))
         clr_rb = (await self.mem.read(CLR_ADDR, 1))[0]
         moved = sum(self._filled(await self.mem.read(HS_DST, nw), cfg.n))
-        clr_idx = [i for i, b in enumerate(ev.aw) if b.addr == CLR_ADDR]
+        clr_idx = [i for i, b in enumerate(ev.aw) if (b.addr & ~0x3) == CLR_ADDR]
         line = (
             f"variant={variant} "
             + " ".join(f"{k}=0x{rb[k]:x}/0x{want[k]:x}" for k in rb)
@@ -1467,6 +1474,17 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
     async def _bus0_abort(self, rng: SepSeededRng) -> None:
         """CHK-DMA-CLR-BUS0-ABORT: ABORT out of the unanswered clear write, then a clean copy."""
         dma = self.dma
+        # The transfer waits on the unanswered clear write: BUSY=1, DONE=0 and
+        # GO=1 before the ABORT, so ABORTED below ends a stuck transfer.
+        st_pre = await dma.read_status()
+        go_pre = int(bool(await dma.rd(DMA_CONTROL) & GO_MASK))
+        stuck = (
+            f"variant=bus0 busy={int(bool(st_pre.busy))} done={int(bool(st_pre.done))} "
+            f"go={go_pre} expect=busy1_done0_go1 {st_pre.fmt()}"
+        )
+        if not (st_pre.busy and not st_pre.done and go_pre):
+            self._ctrl_missing("CTRL-DMA-CLR-BUS0-STUCK", stuck)
+        self.logger.info("CTRL-DMA-CLR-BUS0-STUCK PASS seed=%d %s", self.cfg_.seed, stuck)
         await dma.abort()
         st = None
         for _ in range(ABORT_POLL_BOUND):
@@ -1583,8 +1601,10 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         Samples the trigger and BUSY probes on every clock in the read-only
         phase. Returns the clocks to the rise (None when the probe did not rise
         within ``bound`` clocks; then ``rst_ni`` is not driven), BUSY on the
-        clock before the rise and BUSY on each clock from the rise to the last
-        clock before the fall.
+        clock before the rise, BUSY on each clock from the rise to the last
+        clock before the fall, and the DMA tap mark taken on the clock of the
+        fall, which covers the beats up to the clock before it (None when
+        ``rst_ni`` is not driven).
         """
         dut = cocotb.top
         clk = dut.clk_i
@@ -1597,15 +1617,16 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
                 break
             busy_pre = busy
         else:
-            return {"rise": None, "busy_pre": busy_pre, "busy": []}
+            return {"rise": None, "busy_pre": busy_pre, "busy": [], "tap": None}
         trace = [busy]
         for _ in range(delay - 1):
             await RisingEdge(clk)
             await ReadOnly()
             trace.append(self.rd(dut.dma_busy_probe_o))
         await RisingEdge(clk)
+        m_fall = self.dtap.mark()
         dut.rst_ni.value = 0
-        return {"rise": k, "busy_pre": busy_pre, "busy": trace}
+        return {"rise": k, "busy_pre": busy_pre, "busy": trace, "tap": m_fall}
 
     async def _clear_walk_reset(self) -> None:
         """CHK-DMA-CLR-WALK-RST: rst_ni falls while the engine passes the unset clear sources."""
@@ -1630,19 +1651,37 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             if got != v:
                 rb_bad.append(f"{name}=0x{got:x}/0x{v:x}")
         bound = cfg.seg_clks(rx_bytes)
+        self.dtap.start()
+        m_tap = self.dtap.mark()
         hit = cocotb.start_soon(self._reset_after_trigger(delay, bound))
         await self._hs_start(
             mask=cfg.mask_on, total=cfg.n * cfg.chunk, dst_words=cfg.n * cfg.cw, rx_bytes=rx_bytes
         )
         w = await hit
+        # The clear write of source 10 and the source read follow the walk of
+        # sources 0..9: neither shows on the DMA master before the rst_ni fall.
+        ev = self.dtap.between(m_tap, w["tap"]) if w["tap"] is not None else None
+        await self.dtap.stop()
+        clr_aw = None if ev is None else sum(1 for b in ev.aw if (b.addr & ~0x3) == CLR_ADDR)
+        ar_pre = None if ev is None else len(ev.ar)
         busy = w["busy"]
         ctrl = (
             f"readback_bad={','.join(rb_bad) or '-'} walk_delay={delay} "
             f"trig_rise_clks={w['rise'] if w['rise'] is not None else '-'} bound={bound} "
             f"busy_pre_rise={w['busy_pre']} busy_last={busy[-1] if busy else '-'} "
-            f"busy_trace={''.join(map(str, busy)) or '-'}"
+            f"busy_trace={''.join(map(str, busy)) or '-'} "
+            f"clear_aw_pre_fall={'-' if clr_aw is None else clr_aw} "
+            f"ar_pre_fall={'-' if ar_pre is None else ar_pre} expect_aw=0 expect_ar=0"
         )
-        if rb_bad or w["rise"] is None or w["busy_pre"] != 0 or not busy or busy[-1] != 1:
+        if (
+            rb_bad
+            or w["rise"] is None
+            or w["busy_pre"] != 0
+            or not busy
+            or busy[-1] != 1
+            or clr_aw != 0
+            or ar_pre != 0
+        ):
             self._ctrl_missing("CTRL-DMA-CLR-WALK-RST", ctrl)
         self.logger.info("CTRL-DMA-CLR-WALK-RST PASS seed=%d %s", cfg.seed, ctrl)
         await self._cold_reset("clear_walk_release", session=False)
@@ -1891,8 +1930,9 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         self.spi = SepSpiHostOps(self, clock=self.pads.now)
         self.dma = SepDmaOps(self)
         self.mem = SepMemWords(self)
-        # Runs only inside the handshake and interrupt-clear runs, never across
-        # an rst_ni pulse.
+        # Runs only inside the handshake and interrupt-clear runs and never
+        # across an rst_ni release; the clear-walk reset run stops it after the
+        # rst_ni fall it drives.
         self.dtap = SepDmaTap(dut)
         self.wire = SepSpiWireMonitor(dut, name="sep_spi_hs_wire")
         self.flash = OcahSpiFlash(

@@ -340,14 +340,16 @@ four SRAM windows are refused: each write answers SLVERR and leaves SRAM
 unchanged, and every read beat answers SLVERR
 (``hw/sys/sep/doc/fabric.adoc:62-65``).
 
-CHK-ROW-WDT-PIPE: four SI writes of 0 to the watchdog ``INTR_STATE`` with one
-AxID, issued together while BREADY is held, each answer OKAY and leave the word
-as the LSU read it before (``onwrite = woclr``,
-``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-115``);
-then four SI reads with one AxID of ``INTR_STATE``, ``WKUP_THOLD_LO``,
-``INTR_STATE``, ``WKUP_THOLD_LO``, issued together while RREADY is held, answer
-OKAY with the two LSU-read values in issue order (one AxID keeps the responses in
-order, IHI 0022 A6). ``WKUP_THOLD_LO`` is set to differ from ``INTR_STATE``
+CHK-ROW-WDT-PIPE: an LSU write of the bark bit to the watchdog ``INTR_TEST``
+sets that bit in ``INTR_STATE``
+(``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-129``);
+four SI writes of 0 to ``INTR_STATE`` with one AxID, issued together while
+BREADY is held, each answer OKAY and leave the word, bark bit set, as the LSU
+read it before (``onwrite = woclr``); then four SI reads with one AxID of
+``INTR_STATE``, ``WKUP_THOLD_LO``, ``INTR_STATE``, ``WKUP_THOLD_LO``, issued
+together while RREADY is held, answer OKAY with the two LSU-read values in issue
+order (one AxID keeps the responses in order, IHI 0022 A6); last, an LSU write of
+the bark bit to ``INTR_STATE`` clears it. ``WKUP_THOLD_LO`` is set to differ from ``INTR_STATE``
 first, so a swapped response fails. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins at
 least three accesses of each batch were outstanding together and a response
 waited on READY.
@@ -645,6 +647,10 @@ REGPAGE_W_HOLD = 200
 WDT_PIPE_MIN_OUTSTANDING = 3
 WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
 WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
+WDT_INTR_TEST = sep_reg.WDT_TIMER_INTR_TEST_REG_ADDR
+# INTR_STATE and INTR_TEST field wdog_timer_bark
+# (vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:109-129).
+WDT_BARK = 1 << 1
 TRNG_BASE = sep_reg.TRNG_REG_MAP_BASE_ADDR
 TRNG_SIZE = sep_reg.TRNG_REG_MAP_SIZE
 # With no adopter TRNG fitted the TRNG window answers DECERR with 0xBADCAB1E
@@ -4107,6 +4113,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         drv = getattr(master, "driver", None)
         if drv is None or not hasattr(drv, "set_timing"):
             raise RuntimeError("no VIP master with set_timing() behind the m_axi agent")
+        await self._lsu(SepAxiOp.WRITE, WDT_INTR_TEST, wdata=WDT_BARK, lsu_shape=True)
         _r, state = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         _r, thold = await self._lsu(SepAxiOp.READ, WDT_THOLD_LO, lsu_shape=True)
         if thold == state:
@@ -4147,6 +4154,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 watch.kill()
             batches[name] = (res, obs)
         _r, after = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
+        await self._lsu(SepAxiOp.WRITE, WDT_INTR_STATE, wdata=WDT_BARK, lsu_shape=True)
+        _r, cleared = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         wres, wobs = batches["W"]
         rres, robs = batches["R"]
         got_rd = [int.from_bytes(x.data_bytes, "little") if x.data_bytes else x.data for x in rres]
@@ -4161,14 +4170,17 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             f"min={WDT_PIPE_MIN_OUTSTANDING} hold={WDT_PIPE_HOLD}",
         )
         ok = (
-            all(x.resp == OKAY for x in wres)
+            state & WDT_BARK
+            and all(x.resp == OKAY for x in wres)
             and after == state
+            and not cleared & WDT_BARK
             and all(x.resp == OKAY for x in rres)
             and got_rd == want_rd
         )
         line = (
             f"axid={aid} write_resp={[_RN.get(x.resp) for x in wres]} "
             f"intr_state_before=0x{state:08x} intr_state_after=0x{after:08x} "
+            f"bark_mask=0x{WDT_BARK:08x} intr_state_w1c=0x{cleared:08x} "
             f"read_addrs={[hex(a) for a in rd_addrs]} read_resp={[_RN.get(x.resp) for x in rres]} "
             f"rdata={[hex(v) for v in got_rd]} expect={[hex(v) for v in want_rd]}"
         )

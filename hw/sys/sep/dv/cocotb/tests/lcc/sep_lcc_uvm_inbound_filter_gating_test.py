@@ -50,8 +50,9 @@ Checkers (each logs positive evidence):
     and both DEMOTE registers still read demote 1, lock 0 (demote is
     write-1-to-set). CTRL-LCC-HS-RHOLD / -BHOLD show a response waited on the
     held READY.
-  * CHK-LCC-HS-WLEAD  a DEMOTE_1 write with AW paused behind W completes OKAY and
-    leaves the register unchanged (AXI IHI 0022 A3.3.1 allows W before AW).
+  * CHK-LCC-HS-WLEAD  a DEMOTE_1 write with AW paused behind W completes OKAY with
+    one AW handshake and leaves the register unchanged (AXI IHI 0022 A3.3.1 allows
+    W before AW). CTRL-LCC-HS-AWPAUSE shows no AW handshake in the paused window.
   * CHK-DBG-REACH  with the filter bypassed, an external write and read-back of a
     Scratch SRAM word return OKAY and the written value, and the control bus
     reads the same value: the port reaches a unit the connectivity matrix
@@ -246,19 +247,26 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             try:
                 ev = drv.init_write(LCC_DEMOTE_1, DEMOTE_BIT.to_bytes(4, "little"), awid=0, size=2)
                 await ClockCycles(cocotb.top.clk_i, _HS_W_LEAD)
-                w_first = mon.count(m0, "w") > 0 and mon.count(m0, "aw") == 0
+                w_lead, aw_lead = mon.count(m0, "w"), mon.count(m0, "aw")
+                self._hs_ctrl(
+                    "LCC-HS-AWPAUSE",
+                    aw_lead == 0,
+                    f"w={w_lead} aw={aw_lead} after {_HS_W_LEAD} clocks",
+                )
             finally:
                 aw.pause = False
             await self._hs_wait([ev], "W-lead write")
             self.logger.info(
-                "INFO-LCC-HS-WLEAD W handshake before AW at the m_axi pins: %s", w_first
+                "INFO-LCC-HS-WLEAD W handshake before AW at the m_axi pins: %s",
+                w_lead > 0,
             )
             resp = worst_resp(ev.data.resp)
+            aw_n = mon.count(m0, "aw")
             v = await self._ctl_read(LCC_DEMOTE_1)
             self._hs_chk(
                 "LCC-HS-WLEAD",
-                resp == 0 and v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == DEMOTE_BIT,
-                f"write with AW held {_HS_W_LEAD} clocks behind W: bresp={resp}, "
+                resp == 0 and aw_n == 1 and v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == DEMOTE_BIT,
+                f"write with AW held {_HS_W_LEAD} clocks behind W: bresp={resp}, aw={aw_n}, "
                 f"DEMOTE_1=0x{v:08x}, want demote|lock=0x{DEMOTE_BIT:x}",
             )
         finally:

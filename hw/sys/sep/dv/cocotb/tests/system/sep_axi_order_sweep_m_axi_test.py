@@ -46,6 +46,10 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     window (hw/sys/sep/doc/dma.adoc); each register then reads
                     back, under its RDL software mask, the last value written
                     to it (same-ID writes to one register complete in order).
+  CTRL-INB-BP-PRIME before the write set, each register is written with the
+                    complement of its final value under its RDL software mask
+                    and reads it back, so a held write that never lands
+                    cannot match.
   CHK-INB-BP-READ   per ARID, one R beat per planned read, in plan order,
                     RLAST 1, RRESP OKAY and the register's value under its RDL
                     software mask, or SLVERR with read data 0xBADCAB1E past the
@@ -79,7 +83,9 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     the m_axi pins show B (R) VALID without READY and AW (AR)
                     VALID without READY.
   CHK-INB-TGT-WRITE per target, four registers (SRAM words) on four IDs, each
-                    register on its own ID (three on the crypto region), and
+                    register on its own ID (three on the crypto region),
+                    primed first as CTRL-INB-TGT-PRIME (the complement of its
+                    final value under its mask, read back), and
                     at least 20 single-beat writes in all, the same count on
                     each ID: every write answers OKAY, and each
                     register then reads back, under its RDL software mask, the
@@ -435,6 +441,34 @@ class InboundBackpressureLeg:
             )
         return worst_resp(ev.data.resp), _rdata(ev)
 
+    async def _wr(self, addr: int, value: int) -> int:
+        ev = self.m.init_write(addr, value, awid=0, size=SIZE_4B)
+        if await _wait_all([ev], DRAIN_CAP) < 0:
+            self._fail(
+                "GUARD-INB-BP-LIVE", f"write 0x{addr:08x} did not return in {DRAIN_CAP} clocks"
+            )
+        return worst_resp(ev.data.resp)
+
+    async def _prime(self, name: str, cells: list[tuple[int, int, int]]) -> None:
+        """Write each (addr, mask, final) cell with ``final ^ mask`` and read it back.
+
+        The prime differs from the final value in every software bit, so a held
+        write that never lands reads back as the prime.
+        """
+        bad: list[str] = []
+        for addr, mask, final in cells:
+            prime = (final ^ mask) & 0xFFFF_FFFF
+            wresp = await self._wr(addr, prime)
+            rresp, got = await self._rd(self.m, addr, lsu=False)
+            if wresp != RESP_OKAY or rresp != RESP_OKAY or (got & mask) != (prime & mask):
+                bad.append(
+                    f"0x{addr:08x} wrote 0x{prime:08x} resp={wresp}, read 0x{got:08x} "
+                    f"resp={rresp} mask 0x{mask:08x}"
+                )
+        if bad:
+            self._ctrl_missing(name, "; ".join(bad[:6]))
+        self.log.info("CTRL-%s seen: %d cell(s) primed off their final value", name, len(cells))
+
     async def run(self, seed: int) -> None:
         cfg = InboundBpCfg(SepSeededRng(seed ^ _INB_BP_SALT))
         self.log.info("INB-BP config: seed=%d %s", seed, cfg.summary())
@@ -512,6 +546,14 @@ class InboundBackpressureLeg:
         return out
 
     async def _write_hold(self, cfg: InboundBpCfg) -> None:
+        await self._prime(
+            "INB-BP-PRIME",
+            [
+                (i.addr, write_mask(i), cfg.final[i.addr])
+                for regs in cfg.regs.values()
+                for i in regs
+            ],
+        )
         m0 = self.pin.mark()
         issued = list(cfg.writes)
         stall, wait, took = await self._held_set(
@@ -774,6 +816,9 @@ class InboundBackpressureLeg:
         wch = self.m.channels["w_delay"]
         w_depth = wch.queue_occupancy_limit
         for t in cfg.cells:
+            await self._prime(
+                "INB-TGT-PRIME", [(c.addr, c.mask, cfg.final[c.addr]) for c in cfg.cells[t]]
+            )
             # An unbounded W queue keeps the master issuing AWs while W stalls.
             wch.queue_occupancy_limit = -1
             try:

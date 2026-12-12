@@ -10,14 +10,16 @@ running on the KM CPU can present a transaction to them.
 
 Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
 
-  * :141-142 new transactions on an isolated path complete with SLVERR;
-  * :145 a domain's reset asserts once all of its paths report isolated;
-  * :146 the release reopens the paths;
-  * :156 the Key Manager domain isolates all five key paths and the eFuse path.
+  * :140-142 new transactions on an isolated path complete with SLVERR and
+    read data 0x1501A7ED in each 32-bit word;
+  * :144 a domain's reset asserts once all of its paths report isolated;
+  * :145 the release reopens the paths;
+  * :155 the Key Manager domain isolates all five key paths and the eFuse path.
 
 The ROM is an access server: per inbound mailbox word it stores 0 to, or
 loads from, the KM bus address in the word and publishes the IRQ_STATUS AXI
-error bits read before and after the access, and the loaded word
+error bits read before and after the access. It stores KM SRAM word1 on
+every leg: the loaded word for a load, 0x5A5AA5A5 for a store
 (``km_fw/km_rom_iso.S``). The host draws the destination order from the seed
 and, per destination (AES, KMAC, OTBN, HMAC, ABR key aperture), runs these legs.
 Every store goes to KEY_SHARE0 word 0 and every graded load to KEY_CTRL, which
@@ -30,11 +32,15 @@ KEY_SHARE0 word 0 and logs its response and data (``OBS-KM-KEYSHARE-RD``):
                               IRQ_STATUS error bits 0 and data 0 (KEY_CTRL
                               reset; no leg sets key_valid).
                               It is the control of CHK-KM-ISO-LOAD.
+                              CTRL-KM-LOAD-LIVE-WORD1-<DEST> requires word1 to
+                              hold 0x5A5AA5A5 after the live store leg, so the
+                              data 0 is the loaded word and not a value an
+                              earlier leg left.
   * CHK-KM-ISO-LOAD-<DEST>    engine held in reset, key path isolated: a load
                               gets one R handshake with SLVERR while the stage
                               reports isolated; IRQ_STATUS AXI_SLVERR = 1 and
-                              AXI_DECERR = 0. ``OBS-KM-ISO-LOAD-DATA`` logs the
-                              data word, which no TT text states.
+                              AXI_DECERR = 0, and the loaded word is
+                              0x1501A7ED.
 
   * CHK-KM-PATH-LIVE-<DEST>   engine released: one B handshake on the key
                               isolate stage, OKAY, path not isolated;
@@ -101,6 +107,10 @@ TEST = "sep_km_isolate_termination_test"
 RESULT_MAGIC = 0xB1
 PARK_MARK = 0xFF
 PARK_WORD = 0
+# KM SRAM word1 after a store leg (km_rom_iso.S STORE_MARK).
+STORE_MARK = 0x5A5A_A5A5
+# Read data of a new transaction on an isolated path (reset_controller.adoc:140-142).
+ISO_READ_DATA = 0x1501_A7ED
 AXI_ERR_BITS = AXI_SLVERR | AXI_DECERR
 
 # The KM SRAM word the ROM stores a load result to (km_sram_probe_o bits 63:32).
@@ -226,26 +236,31 @@ class sep_km_isolate_termination_test(sep_base_test):
     required_evidence = (
         "CHK-KM-PATH-LIVE-AES",
         "CHK-KM-LOAD-LIVE-AES",
+        "CTRL-KM-LOAD-LIVE-WORD1-AES",
         "CHK-KM-ISO-LOAD-AES",
         "CHK-KM-ISO-TERM-AES",
         "CHK-KM-ISO-REOPEN-AES",
         "CHK-KM-PATH-LIVE-KMAC",
         "CHK-KM-LOAD-LIVE-KMAC",
+        "CTRL-KM-LOAD-LIVE-WORD1-KMAC",
         "CHK-KM-ISO-LOAD-KMAC",
         "CHK-KM-ISO-TERM-KMAC",
         "CHK-KM-ISO-REOPEN-KMAC",
         "CHK-KM-PATH-LIVE-OTBN",
         "CHK-KM-LOAD-LIVE-OTBN",
+        "CTRL-KM-LOAD-LIVE-WORD1-OTBN",
         "CHK-KM-ISO-LOAD-OTBN",
         "CHK-KM-ISO-TERM-OTBN",
         "CHK-KM-ISO-REOPEN-OTBN",
         "CHK-KM-PATH-LIVE-HMAC",
         "CHK-KM-LOAD-LIVE-HMAC",
+        "CTRL-KM-LOAD-LIVE-WORD1-HMAC",
         "CHK-KM-ISO-LOAD-HMAC",
         "CHK-KM-ISO-TERM-HMAC",
         "CHK-KM-ISO-REOPEN-HMAC",
         "CHK-KM-PATH-LIVE-ABR",
         "CHK-KM-LOAD-LIVE-ABR",
+        "CTRL-KM-LOAD-LIVE-WORD1-ABR",
         "CHK-KM-ISO-LOAD-ABR",
         "CHK-KM-ISO-TERM-ABR",
         "CHK-KM-ISO-REOPEN-ABR",
@@ -393,15 +408,22 @@ class sep_km_isolate_termination_test(sep_base_test):
         )
 
     def _grade_iso(
-        self, dest: KmDest, leg, expect: int, chk: str = "CHK-KM-ISO-TERM", hs: str = "b_hs"
+        self,
+        dest: KmDest,
+        leg,
+        expect: int,
+        chk: str = "CHK-KM-ISO-TERM",
+        hs: str = "b_hs",
+        data: int | None = None,
     ) -> None:
         """One handshake (B of a store, R of a load, named by ``hs``), SLVERR, stage
-        isolated for the whole leg; AXI_SLVERR only."""
+        isolated for the whole leg; AXI_SLVERR only; a load returns ISO_READ_DATA."""
         pre, post, events, low, xz = leg
         want_resp = RESP_SLVERR
         resp = [(_resp_name(r), i) for _, _, r, i in events]
         ok = (
-            pre == 0
+            (data is None or data == ISO_READ_DATA)
+            and pre == 0
             and post == expect
             and xz == 0
             and low == 0
@@ -417,7 +439,8 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"AXI_SLVERR={int(bool(post & AXI_SLVERR))} AXI_DECERR={int(bool(post & AXI_DECERR))} "
             f"(want post=0x{expect:02x}) {hs}={len(events)} (want 1) resp,iso={resp} "
             f"(want [('{_resp_name(want_resp)}', 1)]) isolated_low_clocks={low} (want 0) "
-            f"unknown_clocks={xz}",
+            f"unknown_clocks={xz}"
+            + ("" if data is None else f" data=0x{data:08x} (want 0x{ISO_READ_DATA:08x})"),
         )
 
     async def _dest_legs(self, dest: KmDest) -> None:
@@ -431,9 +454,16 @@ class sep_km_isolate_termination_test(sep_base_test):
 
         live = await self._store_leg(dest, "live")
         self._grade_open("CHK-KM-PATH-LIVE", dest, live)
+        store_word1 = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
         live_load = await self._store_leg(dest, "live_load", load=True)
         # The live load grades its data, so an unknown loaded word fails it.
         data = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
+        self._grade(
+            store_word1 == STORE_MARK,
+            f"CTRL-KM-LOAD-LIVE-WORD1-{dest.name.upper()}",
+            f"KM SRAM word1=0x{store_word1:08x} after the live store leg "
+            f"(want 0x{STORE_MARK:08x}), 0x{data:08x} after the live load",
+        )
         self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, data=data)
         pre, post, events, _, xz = await self._store_leg(
             dest, "live_share_load", load=True, addr=dest.key_addr
@@ -469,14 +499,16 @@ class sep_km_isolate_termination_test(sep_base_test):
         self._grade_iso(dest, await self._store_leg(dest, "isolated_fcov"), AXI_SLVERR)
         close_graded_window(self.logger)
 
+        iso_load = await self._store_leg(dest, "isolated_load", load=True)
+        # The isolated load grades its data, so an unknown loaded word fails it.
         self._grade_iso(
             dest,
-            await self._store_leg(dest, "isolated_load", load=True),
+            iso_load,
             AXI_SLVERR,
             chk="CHK-KM-ISO-LOAD",
             hs="r_hs",
+            data=self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32,
         )
-        self.logger.info("OBS-KM-ISO-LOAD-DATA dest=%s data=0x%08x", dest.name, self.load_data)
 
         await self._set_reset(dest.rst_bit, held=False, tag=f"{dest.name}_release")
         await self._await_bit(gated, 1, f"{dest.name} engine reset released")

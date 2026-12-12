@@ -32,8 +32,10 @@ Definitions (shared rules of the DMA entries):
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from env.sep_axi_agent import SepAxiOp
 from sep_reg_meta import RegBlock, sym
@@ -132,6 +134,39 @@ def control_word(
 def addr_cfg(inc: bool, wrap: bool) -> int:
     """SRC_CONFIG / DST_CONFIG value."""
     return (CFG_INCREMENT if inc else 0) | (CFG_WRAP if wrap else 0)
+
+
+_DMA_HJSON = (
+    Path(__file__).resolve().parents[6]
+    / "vendor"
+    / "lowRISC"
+    / "opentitan"
+    / "upstream"
+    / "hw"
+    / "ip"
+    / "dma"
+    / "data"
+    / "dma.hjson"
+)
+
+
+def dma_asid_codes() -> dict[str, int]:
+    """Name -> value of the ADDR_SPACE_ID ``src_asid`` enum in dma.hjson.
+
+    ``dst_asid`` carries the same enum. Raises if OT_ADDR, SOC_ADDR or SYS_ADDR is
+    not parsed.
+    """
+    text = _DMA_HJSON.read_text(encoding="utf-8")
+    at = text.find('{ name: "ADDR_SPACE_ID"')
+    fld = text.find('name: "src_asid"', at) if at >= 0 else -1
+    start = text.find("enum:", fld) if fld >= 0 else -1
+    end = text.find("]", start) if start >= 0 else -1
+    body = text[start:end] if end >= 0 else ""
+    codes = {n: int(v, 0) for v, n in re.findall(r'value:\s*"(\w+)"\s*name:\s*"(\w+)"', body)}
+    need = {"OT_ADDR", "SOC_ADDR", "SYS_ADDR"}
+    if not need <= set(codes):
+        raise KeyError(f"ADDR_SPACE_ID.src_asid enum not parsed from {_DMA_HJSON}: {codes}")
+    return codes
 
 
 def asid_word(src_asid: int, dst_asid: int) -> int:

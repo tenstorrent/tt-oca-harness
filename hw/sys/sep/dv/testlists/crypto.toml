@@ -593,7 +593,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=2"]
 
 [[tests]]
-# Shard 3 of 4 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs. The regression runs the shards; the
+# Shard 3 of 4 of sep_esrc_health_pattern_rand_test: the constant-zero, constant-ones, bypass-zero and bypass-sticky legs. The regression runs the shards; the
 # shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard3"
 module = "crypto.sep_esrc_health_pattern_rand_test"

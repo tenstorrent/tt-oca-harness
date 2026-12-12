@@ -189,16 +189,21 @@ Checkers:
                        unchanged (ToO:191-193); ``FATAL_ALERT_CAUSE``
                        (``otbn.hjson`` :672-673). The B response codes are logged
                        (``INFO-OTBN-LOCKED-MEMWR-RESP``): no sentence states them.
+                       Control ``CTRL-OTBN-LOCKED-MEMWR-REACH``: both writes get
+                       a B response and neither is DECERR, so both reached
+                       OTBN and the fabric did not decode them away.
   CHK-OTBN-LOCKED-READ the last bus access of the leaf: with ``STATUS`` read as
                        0xFF, one host read of IMEM word 0 gets an R response
-                       within the agent timeout, with OKAY and data 0. "If OTBN
+                       within the agent timeout, with data 0. "If OTBN
                        is busy or locked, read accesses return 0 and write
                        accesses are ignored." (``registers.md`` :302-303 IMEM,
                        :318-319 DMEM); "When OTBN is in any state other than
                        idle, reads return zero" (ToO:30). No R within the
-                       timeout fails the check. The read is the last access of
-                       the leaf, so a read without a response stalls no other
-                       check.
+                       timeout fails the check. No sentence states the R
+                       response code; it is logged
+                       (``INFO-OTBN-LOCKED-READ-RESP``, ``graded=none``). The
+                       read is the last access of the leaf, so a read without
+                       a response stalls no other check.
   CHK-OTBN-SWERR-RECOV with ``software_errs_fatal`` = 0 the same program ends with
                        ``STATUS`` = 0x00 (never 0xFF), ``done`` = 1 and
                        ``ERR_BITS.illegal_insn`` (bit 3) set. "All software
@@ -2035,6 +2040,12 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             ("dmem", OTBN_DMEM_BASE + 4 * p.lmw_dmem_idx, p.lmw_dmem_val),
         )
         bresp = [await self._wr_b(addr, val, refused=True) for _, addr, val in words]
+        self._ctrl(
+            "OTBN-LOCKED-MEMWR-REACH",
+            all(b != "DECERR" and not b.startswith("none") for b in bresp),
+            mems=",".join(m for m, _, _ in words),
+            bresp=",".join(bresp),
+        )
         st = await self._rd(A_STATUS, M_STATUS)
         err_after = await self._rd(A_ERR_BITS, M_ERR_BITS)
         fatal_after = await self._rd(A_FATAL, M_FATAL)
@@ -2074,7 +2085,6 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             "status": f"0x{st:02x}",
             "expect": f"0x{ST_LOCKED:02x}",
             "addr": f"0x{addr:08x}",
-            "loaded": f"0x{OTBN_UNIMP_PROG[0]:08x}",
         }
         if st != ST_LOCKED:
             self._grade("OTBN-LOCKED-READ", False, result="no LOCKED before the read", **fields)
@@ -2100,15 +2110,14 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             return
         self._grade(
             "OTBN-LOCKED-READ",
-            rd.resp_ok and rd.rdata == 0,
+            rd.rdata == 0,
             rdata=f"0x{rd.rdata:08x}",
             expect_rdata="0x00000000",
-            rresp=resp_name(rd.resp_code),
-            expect_rresp="OKAY",
             bound_clk=bound_clk,
             spec=spec,
             **fields,
         )
+        self.chk.info("OTBN-LOCKED-READ-RESP", rresp=resp_name(rd.resp_code), graded="none")
 
     async def _sw_error_recov(self) -> int:
         """The ``unimp`` program with ``software_errs_fatal`` = 0; returns its ERR_BITS."""

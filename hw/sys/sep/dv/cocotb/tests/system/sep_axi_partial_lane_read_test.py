@@ -37,12 +37,13 @@ aes.adoc:29), so a narrow read returns the addressed bytes of the register
 (IHI 0022 A3.4.3), and "A narrow read inside a register returns OKAY"
 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408,
 PERIPH_BUS_ERR_STATUS description). Each access
-carries the LSU attributes: AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000,
-the LSU value for a side-effect region (cpu.adoc:120-122; crt0 marks the
-crypto region side-effect), AxREGION address[31:28] (cpu.adoc:122-123), and
-``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER on a write, which the
-LSU ties to the same value (hw/sys/sep/rtl/sep_cpu.sv:520). Each read is one beat at its exact address and
-size, as the LSU issues it to a side-effect region.
+carries the LSU attributes cpu.adoc states: AxPROT 0b001 (cpu.adoc:83-92),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:120-122; crt0
+marks the crypto region side-effect), AxREGION address[31:28]
+(cpu.adoc:122-123), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
+carries ``SEP_SOURCE_ID`` as bench shaping: it has no defined attribute
+(doc/integrator/src/smu-composition.adoc:206-208). Each read is one beat at its
+exact address and size, as the LSU issues it to a side-effect region.
 
   CHK-CRYPTO-NARROW-RD : an HMAC ``CFG`` byte read at +1 returns bits [15:8]
                    of the RDL reset on the bits that have one (``digest_size``,
@@ -54,28 +55,31 @@ size, as the LSU issues it to a side-effect region.
                    OKAY and is followed by an aligned 4-byte read that answers
                    OKAY and returns the whole graded word. ``PREFIX_0`` is then
                    written back to its RDL reset and reads back that value.
-  CTRL-CRYPTO-NARROW-RD-AR : s_axi presented each narrow read, and the
-                   MSG_FIFO read below, at the drawn address and AxSIZE.
-  OBS-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
-                   (``KMAC_MSG_FIFO_MEM_BASE_ADDR``). kmac.rdl declares the
-                   window and the OpenTitan register text calls it write-only;
-                   no text states the response or data of a read. The line logs
-                   the response, the data and ``PERIPH_BUS_ERR_STATUS`` after
-                   the read.
+  CTRL-CRYPTO-NARROW-RD-AR : s_axi presented each narrow read at the drawn
+                   address and AxSIZE.
   CTRL-CRYPTO-NARROW-BUSERR-PRE : the KMAC bit of ``PERIPH_BUS_ERR_STATUS``
-                   reads 0 before the MSG_FIFO read, so a set bit after it
-                   comes from that read.
+                   reads 0 before the partial write, so a set bit after it
+                   comes from that write.
+  CTRL-CRYPTO-NARROW-BUSERR-AW : s_axi presented the partial write, a byte
+                   write at ``PREFIX_0`` +1, at that address and AxSIZE 0, so
+                   its strobe misses three bytes the register owns.
   CTRL-CRYPTO-NARROW-BUSERR-SET : the KMAC bit of ``PERIPH_BUS_ERR_STATUS``
-                   is set after the MSG_FIFO read, so the clear below has a
-                   latched bit to clear. Reach, not a graded value: the RDL
-                   description (sep_cpu_ctrl.rdl:403-408) names unmapped offsets
-                   and partial writes, and only the bridge RTL states that this
-                   read latches the bit.
+                   is set after the partial write, so the clear below has a
+                   latched bit to clear: the bit latches on "a partial write: a
+                   byte strobe that misses a byte the register owns"
+                   (sep_cpu_ctrl.rdl:403-406). The line logs the write response.
   CHK-CRYPTO-NARROW-BUSERR-CLEAR : after a write of
                    ``PERIPH_BUS_ERR_CLEAR.kmac``, the KMAC bit of
                    ``PERIPH_BUS_ERR_STATUS`` reads 0: the bit "is held until the
                    matching PERIPH_BUS_ERR_CLEAR bit is written"
                    (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
+  OBS-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
+                   (``KMAC_MSG_FIFO_MEM_BASE_ADDR``) after the clear. kmac.rdl
+                   declares the window and the OpenTitan register text calls it
+                   write-only; no text states the response or data of a read,
+                   or whether it latches the KMAC bit. The line logs the
+                   response, the data and ``PERIPH_BUS_ERR_STATUS`` after the
+                   read; a write of ``PERIPH_BUS_ERR_CLEAR.kmac`` follows.
 
 System CSR narrow-read leg. The warm scratch bank and the AP and STEE output
 remap banks are 64-bit register blocks behind an AXI4-Lite port, so a narrow
@@ -154,6 +158,9 @@ _HMAC_CFG_RESET = HMAC.reset_raw("CFG") & _HMAC_CFG_GRADED
 _KMAC_PREFIX_0 = KMAC.addr("PREFIX_0_")
 _KMAC_PREFIX_0_RESET = KMAC.reset32("PREFIX_0_")
 _KMAC_MSG_FIFO = sym("KMAC_MSG_FIFO_MEM_BASE_ADDR")
+# Byte offset of the partial write inside PREFIX_0: a 1-byte strobe misses the
+# other three bytes of its one 32-bit field.
+_KMAC_PARTIAL_OFF = 1
 _PERIPH_ERR_STATUS = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_STATUS")
 _PERIPH_ERR_CLEAR = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_CLEAR")
 _PERIPH_ERR_KMAC = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_STATUS", "kmac")
@@ -374,8 +381,8 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         *,
         ungraded: bool = False,
     ) -> SepAxiAccessSeq:
-        """One single-beat s_axi access with the LSU AxPROT, AxUSER, AxREGION, WUSER and
-        side-effect AxCACHE of ``lsu_attrs``."""
+        """One single-beat s_axi access with the LSU AxPROT and AxUSER, and the
+        AxREGION and side-effect AxCACHE of ``lsu_attrs``."""
         attrs = lsu_attrs(addr, size, write=op is SepAxiOp.WRITE)
         seq = SepAxiAccessSeq(
             f"crypto_narrow_{op.value}_0x{addr:08x}_l{length}",
@@ -387,17 +394,16 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             user=SEP_SOURCE_ID,
             prot=AXPROT_LSU,
             attrs=attrs,
-            allow_ungraded_read_resp=ungraded,
+            allow_ungraded_read_resp=ungraded and op is SepAxiOp.READ,
+            allow_unverified_write_resp=ungraded and op is SepAxiOp.WRITE,
         )
         await self.start_seq(seq)
         return seq
 
-    async def _presented_read(
-        self, addr: int, length: int, size: int, *, ungraded: bool = False
-    ) -> SepAxiAccessSeq:
+    async def _presented_read(self, addr: int, length: int, size: int) -> SepAxiAccessSeq:
         """A read whose s_axi AR handshake is held against ``addr`` and ``size``."""
         task = cocotb.start_soon(capture_addr_handshake("ar"))
-        seq = await self._lsu(SepAxiOp.READ, addr, length, size, ungraded=ungraded)
+        seq = await self._lsu(SepAxiOp.READ, addr, length, size)
         ar = take_handshake(task)
         if ar is None or ar["addr"] != addr or ar["size"] != size:
             raise AssertionError(
@@ -434,6 +440,58 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         if not seq.resp_ok:
             raise AssertionError(f"PERIPH_BUS_ERR_STATUS read resp={seq.resp_code} not OKAY")
         return seq.rdata
+
+    async def _kmac_buserr_clear(self) -> None:
+        clr = await self._lsu(SepAxiOp.WRITE, _PERIPH_ERR_CLEAR, 4, 2, wdata=_PERIPH_CLEAR_KMAC)
+        if not clr.resp_ok:
+            raise AssertionError(f"PERIPH_BUS_ERR_CLEAR write resp={clr.resp_code} not OKAY")
+
+    async def _kmac_partial_write(self) -> tuple[int, SepAxiAccessSeq]:
+        """One byte write inside ``PREFIX_0``, whose strobe misses three bytes the
+        register owns; returns ``PERIPH_BUS_ERR_STATUS`` after it and the write.
+
+        The AW handshake is held against the drawn address and AxSIZE 0
+        (CTRL-CRYPTO-NARROW-BUSERR-AW), so the write reached s_axi as a partial write.
+        """
+        addr = _KMAC_PREFIX_0 + _KMAC_PARTIAL_OFF
+        mon = self.env.axi_monitor
+        mon.arm_expected_decerr(1)
+        task = cocotb.start_soon(capture_addr_handshake("aw"))
+        part = await self._lsu(SepAxiOp.WRITE, addr, 1, 0, wdata=0, ungraded=True)
+        aw = take_handshake(task)
+        if part.resp_code != RESP_DECERR:
+            mon.release_expected_decerr(1)
+        if aw is None or aw["addr"] != addr or aw["size"] != 0:
+            raise AssertionError(
+                f"CTRL-MISSING CRYPTO-NARROW-BUSERR-AW: drawn addr=0x{addr:08x} size=0, "
+                f"presented {aw}"
+            )
+        self.logger.info(
+            "CTRL-CRYPTO-NARROW-BUSERR-AW seen: KMAC.PREFIX_0 byte write presented at "
+            "0x%08x AxSIZE 0",
+            addr,
+        )
+        return await self._periph_err_status(), part
+
+    async def _obs_kmac_msgfifo_read(self) -> None:
+        """OBS-KMAC-MSGFIFO-RD: one 4-byte read of the MSG_FIFO window, logged only,
+        then PERIPH_BUS_ERR_CLEAR.kmac so the leg ends with the bit clear."""
+        mon = self.env.axi_monitor
+        mon.arm_expected_decerr(1)
+        fifo = await self._lsu(SepAxiOp.READ, _KMAC_MSG_FIFO, 4, 2, ungraded=True)
+        if fifo.resp_code != RESP_DECERR:
+            mon.release_expected_decerr(1)
+        status = await self._periph_err_status()
+        self.logger.info(
+            "OBS-KMAC-MSGFIFO-RD: addr=0x%08x resp=%d data=0x%08x periph_bus_err_status=0x%08x "
+            "(no SEP or KMAC text states the response of a MSG_FIFO read or whether it "
+            "latches the kmac bit)",
+            _KMAC_MSG_FIFO,
+            fifo.resp_code,
+            fifo.rdata,
+            status,
+        )
+        await self._kmac_buserr_clear()
 
     async def _chk_crypto_narrow(self) -> None:
         """HMAC and KMAC narrow reads at odd lanes; the module docstring states the contract."""
@@ -474,44 +532,31 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         if pre & _PERIPH_ERR_KMAC:
             raise AssertionError(
                 f"CTRL-MISSING CRYPTO-NARROW-BUSERR-PRE: PERIPH_BUS_ERR_STATUS=0x{pre:08x} "
-                "before the MSG_FIFO read, expected kmac bit 0"
+                "before the partial write, expected kmac bit 0"
             )
         self.logger.info(
             "CTRL-CRYPTO-NARROW-BUSERR-PRE seen: PERIPH_BUS_ERR_STATUS=0x%08x before the "
-            "MSG_FIFO read",
+            "partial write",
             pre,
         )
-        mon = self.env.axi_monitor
-        mon.arm_expected_decerr(1)
-        fifo = await self._presented_read(_KMAC_MSG_FIFO, 4, 2, ungraded=True)
-        if fifo.resp_code != RESP_DECERR:
-            mon.release_expected_decerr(1)
         self.logger.info(
-            "CTRL-CRYPTO-NARROW-RD-AR seen: %d narrow reads and the MSG_FIFO read "
-            "presented at the drawn address and AxSIZE",
+            "CTRL-CRYPTO-NARROW-RD-AR seen: %d narrow reads presented at the drawn address "
+            "and AxSIZE",
             len(rows),
         )
-        status = await self._periph_err_status()
-        self.logger.info(
-            "OBS-KMAC-MSGFIFO-RD: addr=0x%08x resp=%d data=0x%08x periph_bus_err_status=0x%08x",
-            _KMAC_MSG_FIFO,
-            fifo.resp_code,
-            fifo.rdata,
-            status,
-        )
+        status, part = await self._kmac_partial_write()
         if not status & _PERIPH_ERR_KMAC:
             raise AssertionError(
                 f"CTRL-MISSING CRYPTO-NARROW-BUSERR-SET: PERIPH_BUS_ERR_STATUS=0x{status:08x} "
-                f"after the MSG_FIFO read resp={fifo.resp_code}, expected kmac bit set"
+                f"after the partial write resp={part.resp_code}, expected kmac bit set"
             )
         self.logger.info(
             "CTRL-CRYPTO-NARROW-BUSERR-SET seen: PERIPH_BUS_ERR_STATUS=0x%08x after the "
-            "MSG_FIFO read",
+            "partial write resp=%d",
             status,
+            part.resp_code,
         )
-        clr = await self._lsu(SepAxiOp.WRITE, _PERIPH_ERR_CLEAR, 4, 2, wdata=_PERIPH_CLEAR_KMAC)
-        if not clr.resp_ok:
-            raise AssertionError(f"PERIPH_BUS_ERR_CLEAR write resp={clr.resp_code} not OKAY")
+        await self._kmac_buserr_clear()
         cleared = await self._periph_err_status()
         if cleared & _PERIPH_ERR_KMAC:
             raise AssertionError(
@@ -524,6 +569,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             status,
             cleared,
         )
+        await self._obs_kmac_msgfifo_read()
 
         await self._crypto_write("KMAC.PREFIX_0", _KMAC_PREFIX_0, _KMAC_PREFIX_0_RESET)
         await self._crypto_word("KMAC.PREFIX_0", _KMAC_PREFIX_0, _KMAC_PREFIX_0_RESET, 0xFFFF_FFFF)

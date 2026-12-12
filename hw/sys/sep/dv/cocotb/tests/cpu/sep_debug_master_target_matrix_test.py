@@ -403,16 +403,23 @@ Checks:
                   hardware write): a 4-byte debug-master write of a drawn word
                   that the bench LSU master reads back under the RDL field mask,
                   and a debug-master read that returns, under the mask, the drawn
-                  word the bench LSU master wrote just before; ``sberror`` reads 0
-                  for both. A debug-master write of 0 to AES ``ALERT_TEST`` shows
+                  word the bench LSU master wrote just before, which differs from
+                  the debug-master word and from the RDL reset under the mask;
+                  ``sberror`` reads 0 for both. A target whose mask has one bit
+                  has no such third value: its read returns the debug-master word
+                  under the mask with one AR beat at the target address on
+                  PR-DBG-SB. A debug-master write of 0 to AES ``ALERT_TEST`` shows
                   one B beat on PR-DBG-SB that answers OKAY and ``sberror`` 0. A
                   read and a write of the TRNG window base, which answers DECERR
                   with no TRNG fitted (``hw/sys/sep/doc/memory_map.adoc:89-91``;
-                  read word 0xBADCAB1E, TRNG note of ``sep_memory_map.rdl``), and
-                  of a drawn word of the Reserved row after the OTBN window (its
-                  memory-map cell, ``env/sep_decode_resp.py``) each show one R or B
-                  beat with that code, the read that word in the 32-bit lane of
-                  the access, and ``sberror`` not 0.
+                  read word 0xBADCAB1E, TRNG note of ``sep_memory_map.rdl``) each
+                  show one R or B beat with that code, the read that word in the
+                  32-bit lane of the access, and ``sberror`` not 0. A read and a
+                  write of a drawn word of the Reserved row after the OTBN window
+                  each show one R or B beat and ``sberror`` not 0; the memory-map
+                  cell is stated at the SEP inbound AXI port
+                  (``hw/sys/sep/doc/memory_map.adoc:69-72``), so OBS-DBG-SBA-CRYPTO-HOLE
+                  logs the code and the read lane of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
@@ -480,7 +487,6 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from env.sep_axi_agent import SepAxiOp
-from env.sep_decode_resp import expected_unbacked
 from env.sep_efuse_plan import DFT_GATE_BITS, shadow_addr
 from env.sep_efuse_test_lib import SepEfuseFd
 from env.sep_fabric_common import (
@@ -733,8 +739,7 @@ EFUSE_RD_TIMEOUT_MASK = _EFUSE_CTRL.mask32("EFUSE_READ_REQ_TIMEOUT")
 EFUSE_RD_TIMEOUT_RESET = _EFUSE_CTRL.reset32("EFUSE_READ_REQ_TIMEOUT")
 # A write of 0 to ALERT_TEST raises no alert (every field is a write-1 test bit).
 AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
-# The Reserved row between the OTBN window and AES: a word there reaches the
-# crypto interconnect's decode-error slave and answers the memory-map cell.
+# The Reserved row between the OTBN window and AES.
 CRYPTO_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
 CRYPTO_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - CRYPTO_HOLE) // 4
 # With no TRNG fitted the TRNG window answers DECERR (hw/sys/sep/doc/memory_map.adoc:89-91)
@@ -2585,11 +2590,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         CHK-DBG-SBA-CRYPTO grades, for each read-write target, a debug-master
         write of a drawn word that the bench LSU master then reads back under the
         RDL field mask, and a debug-master read of a second drawn word that the
-        bench LSU master wrote first; both with ``sberror`` 0. A write of 0 to AES
-        ``ALERT_TEST`` answers OKAY with ``sberror`` 0. A read and a write of the
-        TRNG window and of a drawn word of the Reserved row after OTBN each show
-        one R or B beat on PR-DBG-SB with the memory-map code (the read also its
-        word in the 32-bit lane) and ``sberror`` not 0.
+        bench LSU master wrote first, distinct from the debug-master word and the
+        reset under the mask; both with ``sberror`` 0. A one-bit target has no
+        such word: its read is graded against the debug-master word with one AR
+        beat at the target on PR-DBG-SB. A write of 0 to AES ``ALERT_TEST``
+        answers OKAY with ``sberror`` 0. A read and a write of the TRNG window
+        each show one R or B beat on PR-DBG-SB with the memory-map code (the read
+        also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
+        write of a drawn word of the Reserved row after OTBN each show one R or B
+        beat and ``sberror`` not 0; OBS-DBG-SBA-CRYPTO-HOLE logs the code and lane.
         """
         clk = cocotb.top.clk_i
         rng = SepSeededRng(self.random_seed() ^ _CRYPTO_SALT)
@@ -2598,15 +2607,20 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             wr = rng.getrandbits(32)
             while not (wr ^ reset) & mask:
                 wr = rng.getrandbits(32)
-            new = rng.getrandbits(32)
-            while not (new ^ wr) & mask:
+            new = None
+            if bin(mask).count("1") >= 2:
                 new = rng.getrandbits(32)
+                while not (new ^ wr) & mask or not (new ^ reset) & mask:
+                    new = rng.getrandbits(32)
             draws.append((name, addr, mask, reset, wr, new))
         hole = CRYPTO_HOLE + 4 * rng.randrange(CRYPTO_HOLE_WORDS)
         self.logger.info(
             "INFO-DRAW crypto hole=0x%08x %s",
             hole,
-            " ".join(f"{n}:wr=0x{w:08x},new=0x{v:08x}" for n, _a, _m, _r, w, v in draws),
+            " ".join(
+                f"{n}:wr=0x{w:08x},new={'-' if v is None else f'0x{v:08x}'}"
+                for n, _a, _m, _r, w, v in draws
+            ),
         )
         await self._inst_open()
         for name, addr, mask, reset, wr, new in draws:
@@ -2620,15 +2634,29 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"target={name} dir=W addr=0x{addr:08x} wr=0x{wr:08x} lsu_rb=0x{got:08x} "
                 f"field_mask=0x{mask:x} sberror={err}",
             )
-            await self._lsu(SepAxiOp.WRITE, addr, new)
-            data, err = await self.dmi.sba_read(addr)
-            fc = field_compare(data, new, mask)
-            self._grade(
-                "CHK-DBG-SBA-CRYPTO",
-                fc.ok and err == 0,
-                f"target={name} dir=R addr=0x{addr:08x} lsu_wr=0x{new:08x} sbdata={_h(data, 8)} "
-                f"field_mask=0x{mask:x} sberror={err}",
-            )
+            if new is not None:
+                await self._lsu(SepAxiOp.WRITE, addr, new)
+                data, err = await self.dmi.sba_read(addr)
+                fc = field_compare(data, new, mask)
+                self._grade(
+                    "CHK-DBG-SBA-CRYPTO",
+                    fc.ok and err == 0,
+                    f"target={name} dir=R addr=0x{addr:08x} lsu_wr=0x{new:08x} "
+                    f"sbdata={_h(data, 8)} field_mask=0x{mask:x} sberror={err}",
+                )
+            else:
+                sm = self.sb_tap.mark()
+                data, err = await self.dmi.sba_read(addr)
+                await ClockCycles(clk, SETTLE)
+                ar = [b.addr for b in self._beats(self.sb_tap, sm, "ar")]
+                fc = field_compare(data, wr, mask)
+                self._grade(
+                    "CHK-DBG-SBA-CRYPTO",
+                    fc.ok and err == 0 and ar == [addr],
+                    f"target={name} dir=R addr=0x{addr:08x} dbg_wr=0x{wr:08x} "
+                    f"sbdata={_h(data, 8)} field_mask=0x{mask:x} sberror={err} "
+                    f"ar={' '.join(_h(a, 8) for a in ar) or '-'}",
+                )
             await self._lsu(SepAxiOp.WRITE, addr, reset)
         sm = self.sb_tap.mark()
         err = await self.dmi.sba_write(AES_ALERT_TEST, 0)
@@ -2642,11 +2670,6 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         for name, addr in (("TRNG", TRNG_BASE), ("CRYPTO_HOLE", hole)):
             for d in ("r", "w"):
-                if name == "TRNG":
-                    code, word = RESP_DECERR, TRNG_RDATA if d == "r" else None
-                else:
-                    exp = expected_unbacked(addr, d)
-                    code, word = exp.resp, exp.rdata
                 sm = self.sb_tap.mark()
                 if d == "r":
                     _data, err = await self.dmi.sba_read(addr)
@@ -2655,6 +2678,23 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 await ClockCycles(clk, SETTLE)
                 rsp = self._beats(self.sb_tap, sm, d if d == "r" else "b")
                 lane = lane32(rsp[0].data, addr) if d == "r" and len(rsp) == 1 else None
+                if name == "CRYPTO_HOLE":
+                    self._grade(
+                        "CHK-DBG-SBA-CRYPTO",
+                        len(rsp) == 1 and err != 0,
+                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
+                        f"sberror={err}",
+                    )
+                    self.logger.info(
+                        "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s "
+                        "(memory_map.adoc states the cell at the SEP inbound AXI port only)",
+                        d.upper(),
+                        addr,
+                        " ".join(_h(b.resp, 1) for b in rsp) or "-",
+                        _h(lane, 8),
+                    )
+                    continue
+                code, word = RESP_DECERR, TRNG_RDATA if d == "r" else None
                 self._grade(
                     "CHK-DBG-SBA-CRYPTO",
                     len(rsp) == 1

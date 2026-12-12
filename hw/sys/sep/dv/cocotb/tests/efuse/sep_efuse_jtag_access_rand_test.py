@@ -96,6 +96,9 @@ Mechanism and Token Submission):
                     denied write SLVERR, the token read returns the word the attribute
                     leg left, and an aligned read after the writes returns the drawn
                     word.
+  CTRL-JTAG-BP-HOLD  on the j_axi pins at least two reads and two writes of the
+                    pipelines were outstanding together, and an R and a B response
+                    waited on the held READY.
   OBS-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
                     the two pipelines: AXI lets a slave accept or stall, so no stall
                     count is graded.
@@ -256,6 +259,8 @@ HIGH_ADDR_BITS = (1 << 30) | (1 << 24)
 # low after the first RVALID or BVALID.
 BP_ACCESSES = 8
 BP_HOLD = 16
+# Fewest requests of one pipeline outstanding together on the j_axi pins.
+BP_MIN_DEPTH = 2
 # READY-hold leg on the token block. Between the j_axi pins and the token registers,
 # the JTAG access demultiplexer of the eFuse wrapper holds two R and two B responses
 # in its slave-side spill registers after it retires them, so it admits two more
@@ -668,14 +673,44 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         (``hw/sys/sep/doc/otp_fuse_controller.adoc:164-167``); the token read in the
         read pipeline returns the word the attribute leg left, and an aligned read
         after the write pipeline returns ``final`` (AXI4-Lite returns the responses of
-        one channel in request order, IHI 0022 part B). ``OBS-JTAG-BP-STALL`` logs the
+        one channel in request order, IHI 0022 part B). ``CTRL-JTAG-BP-HOLD``: on the
+        j_axi pins at least ``BP_MIN_DEPTH`` reads and ``BP_MIN_DEPTH`` writes were
+        outstanding together, and an R and a B response waited on the held READY.
+        ``OBS-JTAG-BP-STALL`` logs the
         cycles AWVALID, WVALID and ARVALID waited on a low READY: AXI lets a slave
         accept or stall, so the stall is not graded.
         """
         a = self.attr
-        ops = [OcahAxiPipelineOp.read(addr, prot=prot) for addr, prot in a["bp_rd"]]
-        ops.append(OcahAxiPipelineOp.read(a["addr"], prot=PROT_DEFAULT))
-        rd = await self._jpipe(ops, r_hold=BP_HOLD)
+        mon = SepAxiChanMon("j_axi").start()
+        try:
+            mark = mon.mark()
+            ops = [OcahAxiPipelineOp.read(addr, prot=prot) for addr, prot in a["bp_rd"]]
+            ops.append(OcahAxiPipelineOp.read(a["addr"], prot=PROT_DEFAULT))
+            rd = await self._jpipe(ops, r_hold=BP_HOLD)
+            r_wait = mon.waiting_clocks("r")
+            ops = [
+                OcahAxiPipelineOp.write(addr, data, prot=prot) for addr, data, prot in a["bp_wr"]
+            ]
+            ops.append(OcahAxiPipelineOp.write(a["addr"], a["final"], prot=PROT_DEFAULT))
+            b_before = mon.waiting_clocks("b")
+            wr = await self._jpipe(ops, b_hold=BP_HOLD)
+            b_wait = mon.waiting_clocks("b") - b_before
+            await RisingEdge(cocotb.top.clk_i)
+            beats = mon.since(mark)
+        finally:
+            await mon.stop()
+        rd_depth = _hold_depth([b for b in beats if b.ch in ("ar", "r")], "ar", "r")
+        wr_depth = _hold_depth([b for b in beats if b.ch in ("aw", "b")], "aw", "b")
+        self.chk.ctrl(
+            "JTAG-BP-HOLD",
+            rd_depth >= BP_MIN_DEPTH and wr_depth >= BP_MIN_DEPTH and r_wait > 0 and b_wait > 0,
+            state=self.state,
+            rd_depth=rd_depth,
+            wr_depth=wr_depth,
+            r_wait=r_wait,
+            b_wait=b_wait,
+            min_depth=BP_MIN_DEPTH,
+        )
         *deny, tok = rd.results
         self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, tok.resp)
         bad = [
@@ -698,9 +733,6 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             want=f"0x{self.attr_cur:08x}",
             r_hold=BP_HOLD,
         )
-        ops = [OcahAxiPipelineOp.write(addr, data, prot=prot) for addr, data, prot in a["bp_wr"]]
-        ops.append(OcahAxiPipelineOp.write(a["addr"], a["final"], prot=PROT_DEFAULT))
-        wr = await self._jpipe(ops, b_hold=BP_HOLD)
         *deny_w, tok_w = wr.results
         self._allow_resp({"op": "wr", "cls": "token_word", "addr": a["addr"]}, tok_w.resp)
         bad = [

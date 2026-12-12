@@ -1278,12 +1278,41 @@ class CiReq:
         )
 
 
+# Request-channel fields sampled at each m_axi AW and AR handshake.
+CI_AX_FIELDS = ("id", "addr", "size", "lock", "cache", "prot", "qos", "region")
+
+
 @dataclass(frozen=True)
 class CiResult:
     req: CiReq
     resp: int
     data: int | None
     timed_out: bool
+    # Request-channel fields of the request's handshake on the m_axi pins, or
+    # None when no handshake on its ID and word was seen.
+    issued: dict[str, int | None] | None = None
+
+    def issue_fail(self) -> str:
+        """Empty when the handshake on the pins carries the requested size,
+        AxPROT and lock/cache/qos/region attributes; a field the request
+        leaves to the VIP default is logged, not graded."""
+        r = self.req
+        if self.issued is None:
+            return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
+        want = {"size": r.size, **(r.attrs or {})}
+        if r.prot is not None:
+            want["prot"] = r.prot
+        bad = [
+            f"{k}={self.issued.get(k)} expected {v}"
+            for k, v in want.items()
+            if self.issued.get(k) != v
+        ]
+        return f"{r.fmt()} pins {self.issue_fmt()}: {' '.join(bad)}" if bad else ""
+
+    def issue_fmt(self) -> str:
+        if self.issued is None:
+            return "none"
+        return " ".join(f"{k}={'X' if v is None else hex(v)}" for k, v in self.issued.items())
 
     def fail(self) -> str:
         """Empty when the answer matches the request's graded fields."""
@@ -1318,15 +1347,55 @@ class SepCryptoIcBus:
         self.period = test.cfg.sys_clk_period_ns
         self.mon = SepAxiChanMon("m_axi")
         self.hold = SepAxiReadyHold(test, "m_axi")
+        self.ax: dict[str, list[dict[str, int | None]]] = {"aw": [], "ar": []}
+        self._ax_task = None
 
     def start(self) -> "SepCryptoIcBus":
         self.mon.start()
+        self._ax_task = cocotb.start_soon(self._ax_watch())
         return self
 
     async def stop(self) -> None:
         self.hold.release_all()
         self.drv.set_timing(AxiTimingProfile())
+        if self._ax_task is not None:
+            self._ax_task.kill()
+            self._ax_task = None
         await self.mon.stop()
+
+    async def _ax_watch(self) -> None:
+        """Record the request-channel fields of every AW and AR handshake."""
+        top = cocotb.top
+        pins = {
+            ch: (
+                getattr(top, f"m_axi_{ch}valid"),
+                getattr(top, f"m_axi_{ch}ready"),
+                {f: getattr(top, f"m_axi_{ch}{f}") for f in CI_AX_FIELDS},
+            )
+            for ch in self.ax
+        }
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            for ch, (valid, ready, fields) in pins.items():
+                v, r = valid.value, ready.value
+                if v.is_resolvable and r.is_resolvable and int(v) and int(r):
+                    self.ax[ch].append(
+                        {
+                            f: (int(s.value) if s.value.is_resolvable else None)
+                            for f, s in fields.items()
+                        }
+                    )
+
+    def _issued(self, ch: str, mark: int, req: CiReq) -> dict[str, int | None] | None:
+        for hs in self.ax[ch][mark:]:
+            if (
+                hs["id"] == req.axi_id
+                and hs["addr"] is not None
+                and hs["addr"] & ~3 == req.addr & ~3
+            ):
+                return hs
+        return None
 
     async def issue(self, req: CiReq, timeout_cycles: int = CI_DRAIN_CYCLES) -> CiResult:
         kw = dict(
@@ -1338,14 +1407,16 @@ class SepCryptoIcBus:
             prot=req.prot,
             attrs=req.attrs,
         )
+        ch = "ar" if req.op == "r" else "aw"
+        mark = len(self.ax[ch])
         if req.op == "r":
             res = await self.master.read_bytes_result(req.addr, req.nbytes, **kw)
             data = None if res.timed_out else int.from_bytes(res.data_bytes, "little")
-            return CiResult(req, res.resp, data, res.timed_out)
+            return CiResult(req, res.resp, data, res.timed_out, self._issued(ch, mark, req))
         res = await self.master.write_bytes_result(
             req.addr, req.wdata.to_bytes(req.nbytes, "little"), **kw
         )
-        return CiResult(req, res.resp, None, res.timed_out)
+        return CiResult(req, res.resp, None, res.timed_out, self._issued(ch, mark, req))
 
     async def held(
         self, reqs: list[CiReq], hold: int, w_lead: int = 0

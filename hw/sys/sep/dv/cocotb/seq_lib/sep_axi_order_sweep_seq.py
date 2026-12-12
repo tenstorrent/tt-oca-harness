@@ -1261,7 +1261,13 @@ class SepAxiOrderSweep:
                         "CHK-SI-BACKPRESSURE",
                         f"{g.window} read: R at cycle {cyc} rid={rid} matches no request",
                     )
-                got = lane_value(addr_of[rid], SIZE_BYTES[SIZE_4B], rdata) if rdata >= 0 else -1
+                if rdata < 0:
+                    self._fail(
+                        "CHK-SI-BACKPRESSURE",
+                        f"{g.window} read: {names[rid]} rid={rid} rdata is X or Z, expected "
+                        f"0x{want[rid]:08x} under mask 0x{masks[rid]:08x}",
+                    )
+                got = lane_value(addr_of[rid], SIZE_BYTES[SIZE_4B], rdata)
                 if (rresp, rlast) != (RESP_OKAY, 1) or (got & masks[rid]) != want[rid]:
                     self._fail(
                         "CHK-SI-BACKPRESSURE",

@@ -497,6 +497,7 @@ from seq_lib.sep_dma_ops import (
     SepMemWords,
     asid_word,
     control_word,
+    dma_asid_codes,
     transfer_width_word,
 )
 
@@ -604,10 +605,11 @@ RELEASE_EVENTS = {
     "done": (ST_DONE, INTR_DONE, "src9"),
     "chunk": (ST_CHUNK_DONE, INTR_CHUNK_DONE, "src10"),
 }
-# L5: tied-off address spaces, SOC_ADDR 0xa and SYS_ADDR 0x9 (dma.hjson, ADDR_SPACE_ID).
-ASID_OT = 0x7
-ASID_SYS = 0x9
-ASID_CTN = 0xA
+# L5: tied-off address spaces SOC_ADDR and SYS_ADDR (dma.hjson, ADDR_SPACE_ID enum).
+_ASID_CODES = dma_asid_codes()
+ASID_OT = _ASID_CODES["OT_ADDR"]
+ASID_SYS = _ASID_CODES["SYS_ADDR"]
+ASID_CTN = _ASID_CODES["SOC_ADDR"]
 ASID_TIEOFF = (("src", ASID_SYS), ("src", ASID_CTN), ("dst", ASID_SYS), ("dst", ASID_CTN))
 # L5 tied-side address trials of each tied ASID: (side, address, first source
 # word complemented). ``a`` is the drawn address A and ``not_a`` its aligned
@@ -2274,14 +2276,16 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
 
     # ---- L5 ------------------------------------------------------------------
     async def _l5_copy(
-        self, asid: int, addrs: dict[str, int] | None = None
+        self, asid: int, addrs: dict[str, int] | None = None, readback: tuple[str, ...] = ()
     ) -> tuple[DmaStatus, int | None, int, int]:
         """The L5 copy with ADDR_SPACE_ID ``asid``.
 
         ``addrs`` replaces the SRAM source or destination with the tied-side
-        address (``src``/``src_hi`` or ``dst``/``dst_hi``). Returns (last STATUS,
-        index of the first STATUS read with DONE or None, STATUS reads with
-        ERROR, window in STATUS reads).
+        address (``src``/``src_hi`` or ``dst``/``dst_hi``). Each register named in
+        ``readback`` is read before GO into ``l5_rb`` (name -> (written, read),
+        both under the RDL field mask). Returns (last STATUS, index of the first
+        STATUS read with DONE or None, STATUS reads with ERROR, window in STATUS
+        reads).
         """
         c = self.cfg_t
         ops = self.ops
@@ -2290,6 +2294,10 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             **{"src": c.src, "dst": c.dst, **(addrs or {})}, total=c.hi_size, chunk=c.hi_size
         )
         self.l5_written = {"ADDR_SPACE_ID": asid, **written}
+        self.l5_rb = {
+            r: (written[r] & _D.mask32(r), (await ops.rd(_D.addr(r))) & _D.mask32(r))
+            for r in readback
+        }
         await ops.go(opcode=OP_COPY, initial=1)
         window = ops.done_bound(c.hi_size)
         st, first_done, err_reads = None, None, 0
@@ -2395,7 +2403,22 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if flip:
             await self.mem.fill(c.src, [~c.words[0] & ALL_ONES])
         open_graded_window(TEST, self.logger)
-        st, tie_done_at, err_reads, window = await self._l5_copy(word, addrs)
+        rb_regs = (f"{side.upper()}_ADDR_LO", f"{side.upper()}_ADDR_HI") if addrs else ()
+        if flip:
+            w0 = (await self.mem.read(c.src, 1))[0]
+        st, tie_done_at, err_reads, window = await self._l5_copy(word, addrs, rb_regs)
+        if addrs:
+            rb_line = " ".join(f"{r}=0x{g:x}/0x{w:x}" for r, (w, g) in self.l5_rb.items())
+            bad = [r for r, (w, g) in self.l5_rb.items() if w != g]
+            if flip:
+                rb_line += f" src_word0=0x{w0:08x}/0x{~c.words[0] & ALL_ONES:08x}"
+                if w0 != ~c.words[0] & ALL_ONES:
+                    bad.append("src_word0")
+            head = f"side={side} asid=0x{asid:x} tied_addr={which}"
+            if bad:
+                self._ctrl_missing("CTRL-DMA-L5-TIED-ADDR", f"{head} {rb_line} mismatch={bad}")
+            self.logger.info("CTRL-DMA-L5-TIED-ADDR PASS seed=%d %s %s", c.seed, head, rb_line)
+            tied += f"readback[{rb_line}] "
         ecode = await ops.rd(ERROR_CODE)
         # The tied-off start does not complete (dma.adoc:74), so the ABORT hits an
         # ongoing operation and sets STATUS.ABORTED once complete

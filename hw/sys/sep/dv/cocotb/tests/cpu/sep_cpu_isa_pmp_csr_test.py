@@ -115,22 +115,23 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   incremented"), "Core Wake-Up Events" (PMU run request) and the ``mpmc``
   table (halt R0/W1, haltie R/W).
 * CHK-MPC-HALT (host) at ``REQ halt`` the bench raises
-  ``tb_mpc_debug_halt_req`` and drops it when the halt acknowledge rises,
-  within ``HALT_BOUND`` clocks (a missing acknowledge fails the check); then
-  the trace is quiet for ``HALT_IDLE`` clocks within ``HALT_BOUND`` and stays
-  quiet for ``HOLD_IDLE`` further clocks; ``tb_mpc_debug_run_req`` rises and a
-  retirement follows within ``RUN_BOUND`` clocks; the run request drops
-  ``RUN_HOLD`` clocks later. PRM at bff44253, ``power.md``: the Debug Resume
-  Requests table (MPC Halt = 1, MPC Run = 0: "Waiting for MPC Run"), the
+  ``tb_mpc_debug_halt_req`` for ``HALT_REQ_HOLD`` clocks and drops it; a run
+  of ``HALT_IDLE`` quiet trace clocks starts within ``HALT_BOUND`` clocks of
+  the raise, and the trace has no record from that start to ``HOLD_IDLE``
+  clocks after the drop; ``tb_mpc_debug_run_req`` rises and a retirement
+  follows within ``RUN_BOUND`` clocks; the run request drops ``RUN_HOLD``
+  clocks later. PRM at bff44253, ``power.md``: the Debug Resume Requests
+  table (MPC Halt = 1, MPC Run = 0: "Waiting for MPC Run"), the
   ``mpc_debug_halt_req`` and ``mpc_debug_run_req`` rows ("The core exits the
-  halt state and starts execution again"; the request drops on the
-  acknowledge). The acknowledges have no bench probe: the leg reads them on
-  ``ext_debug_bus_o`` (bit 256 MPC halt, bit 260 PMU halt) at the positions of
-  ``hw/sys/sep/rtl/sep.sv`` to time the drop only, and logs their rises
-  (``OBS-CPU-DBGLANE``). No cited specification gives the bit positions, so
-  no value is graded on them.
-* CHK-PMU-HALT (host) then ``tb_cpu_halt_req`` the same way (dropped on the
-  ``cpu_halt_ack`` rise), and the wake-up through ``i_cpu_run_req_i``. PMU run
+  halt state and starts execution again"). The halt is graded on the CPU
+  trace only. The halt acknowledges and the halt status have no bench probe,
+  and no cited specification places them on ``ext_debug_bus_o``
+  (``port_table.adoc``: "24 lanes of 16 bits"; ``interrupts.adoc`` names only
+  ``[367:364]``). ``OBS-CPU-DBGLANE`` logs the clocks from each halt request
+  to bit 256 (MPC halt) and bit 260 (PMU halt) at the positions of
+  ``hw/sys/sep/rtl/sep.sv``, and the rises of the logged bits; not graded.
+* CHK-PMU-HALT (host) then ``tb_cpu_halt_req`` the same way, and the wake-up
+  through ``i_cpu_run_req_i``. PMU run
   handshake (also in CHK-FWHALT):
   ``o_cpu_run_ack_o`` is 0 before the request, rises within ``ACK_BOUND``
   clocks of it and stays 1 while the request is held; the bench drops the
@@ -254,6 +255,9 @@ HOLD_IDLE = 1024
 RUN_BOUND = 2048
 ACK_BOUND = 2048
 RUN_HOLD = 64
+# Clocks the bench holds an MPC or PMU halt request: room for a quiet run of
+# HALT_IDLE clocks that starts within HALT_BOUND clocks of the raise.
+HALT_REQ_HOLD = HALT_BOUND + HALT_IDLE
 # mcycle delta allowed across the firmware halt: the instructions around the
 # halt and the wake-up, far below the HALT_IDLE + HOLD_IDLE halted clocks.
 FWHALT_MCYCLE_MAX = 512
@@ -264,9 +268,10 @@ PERF_EVENTS = ((9, 10, 11, 12), (12, 9, 10, 11))
 # Third pass: reserved event 100 and 1000 (above the highest event, 516) on
 # mhpmevent4 and mhpmevent6, mhpmcounter5 held by its mcountinhibit bit.
 HPM_HOLD_EVENTS = (9, 100, 11, 1000)
-# ext_debug_bus_o bits logged in OBS-CPU-DBGLANE; the two halt acknowledges also
-# time the halt-request drop. The positions are those of hw/sys/sep/rtl/sep.sv; no
-# cited specification states them, so nothing is graded on them.
+# ext_debug_bus_o bits logged in OBS-CPU-DBGLANE, with the clocks from each halt
+# request to its acknowledge bit. The positions are those of hw/sys/sep/rtl/sep.sv;
+# no cited specification states them (port_table.adoc: 24 lanes of 16 bits;
+# interrupts.adoc: only [367:364]), so no check reads them.
 DBGLANE_BITS = (
     ("mpc_debug_halt_ack", 256),
     ("mpc_debug_run_ack", 257),
@@ -862,32 +867,47 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         """Clocks with a trace record among the next ``clocks``."""
         return sum([await self._clock() for _ in range(clocks)])
 
-    async def _wait_ack(self, bit: int) -> int | None:
-        """Clocks to ``ext_debug_bus_o[bit]`` at 1, if within ``HALT_BOUND``."""
-        dut = cocotb.top
-        for n in range(1, HALT_BOUND + 1):
-            await self._clock()
-            v = dut.ext_debug_bus_o.value
-            s = getattr(v, "binstr", None) or str(v)
-            if s[len(s) - 1 - bit] == "1":
-                return n
-        return None
+    @staticmethod
+    def _lane(bit: int) -> str:
+        """``ext_debug_bus_o[bit]`` as a character of its binary string."""
+        v = cocotb.top.ext_debug_bus_o.value
+        s = getattr(v, "binstr", None) or str(v)
+        return s[len(s) - 1 - bit]
+
+    async def _held_halt(self, pin: str, ack: int, r: dict) -> None:
+        """Hold ``pin`` at 1 for ``HALT_REQ_HOLD`` clocks and drop it. Records the
+        clocks to the start of the first ``HALT_IDLE`` quiet clocks (``halt``),
+        the trace records from that start to the drop (``held_active``) and the
+        clocks to the first 1 on ``ext_debug_bus_o[ack]`` (``req_to_ack``, logged
+        only)."""
+        await self._drive(pin, 1)
+        quiet = 0
+        for n in range(1, HALT_REQ_HOLD + 1):
+            active = await self._clock()
+            if r["req_to_ack"] is None and self._lane(ack) == "1":
+                r["req_to_ack"] = n
+            if r["halt"] is not None:
+                r["held_active"] += int(active)
+                continue
+            quiet = 0 if active else quiet + 1
+            if quiet >= HALT_IDLE:
+                r["halt"] = n - HALT_IDLE
+        await self._drive(pin, 0)
 
     async def _halt_req(self, pin: str | None, r: dict, ack: int = 0) -> bool:
-        """Raise ``pin`` until ``ext_debug_bus_o[ack]`` rises and drop it, then wait
-        for the trace to go quiet and count the trace records of the next
-        ``HOLD_IDLE`` clocks. ``pin`` None leaves the halt to the firmware. False
-        when the acknowledge never rose or the core never went quiet."""
-        if pin is not None:
-            await self._drive(pin, 1)
-            r["halt_ack"] = await self._wait_ack(ack)
-            await self._drive(pin, 0)
-            if r["halt_ack"] is None:
-                return False
-        r["halt"] = await self._wait_quiet(HALT_BOUND, HALT_IDLE)
+        """Halt the core and count the trace records of the ``HOLD_IDLE`` clocks
+        after the halt. ``pin`` None leaves the halt to the firmware; otherwise
+        the bench holds ``pin`` for ``HALT_REQ_HOLD`` clocks. False when the core
+        never went quiet."""
+        r.update(halt=None, held_active=0)
+        if pin is None:
+            r["halt"] = await self._wait_quiet(HALT_BOUND, HALT_IDLE)
+        else:
+            r["req_to_ack"] = None
+            await self._held_halt(pin, ack, r)
         if r["halt"] is None:
             return False
-        r["held_active"] = await self._active(HOLD_IDLE)
+        r["held_active"] += await self._active(HOLD_IDLE)
         return True
 
     async def _run_req(self, pin: str, ack: str | None, r: dict) -> None:
@@ -991,17 +1011,16 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
 
     def _halt_body(self, r: dict) -> tuple[list[str], str]:
         bad = []
-        if "halt_ack" in r and r["halt_ack"] is None:
-            bad.append(f"halt ack did not rise within {HALT_BOUND} of the request")
-        elif r.get("halt") is None:
+        held = "req_to_ack" in r
+        if r.get("halt") is None:
             bad.append(f"no {HALT_IDLE} quiet clocks within {HALT_BOUND} of the request")
         elif r.get("held_active"):
-            bad.append("trace records after the halt request dropped")
+            bad.append("trace records after the core went quiet")
         body = (
-            f"req_to_ack={r.get('halt_ack', 'na')} "
-            f"{'drop' if 'halt_ack' in r else 'req'}_to_quiet={r.get('halt')} "
-            f"quiet_run={HALT_IDLE} "
-            f"active_in_{HOLD_IDLE}_after_drop={r.get('held_active')}"
+            f"req_to_quiet={r.get('halt')} quiet_run={HALT_IDLE} "
+            f"req_hold={HALT_REQ_HOLD if held else 'na'} "
+            f"active_after_quiet_to_{HOLD_IDLE}_after_{'drop' if held else 'quiet'}"
+            f"={r.get('held_active')}"
         )
         return bad, body
 
@@ -1119,9 +1138,14 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
 
     def _obs_lane(self) -> None:
         self.logger.info(
-            "OBS-CPU-DBGLANE LOG rises %s: ext_debug_bus_o bit positions of sep.sv, "
-            "stated by no cited specification; not graded",
+            "OBS-CPU-DBGLANE LOG rises %s mpc_req_to_ack(bit%d)=%s pmu_req_to_ack(bit%d)=%s: "
+            "ext_debug_bus_o bit positions of sep.sv, stated by no cited specification "
+            "(port_table.adoc: 24 lanes of 16 bits; interrupts.adoc: only [367:364]); not graded",
             " ".join(f"{k}={v}" for k, v in self.lane_rises.items()),
+            ACK_MPC_HALT,
+            self.hl["mpc"].get("req_to_ack"),
+            ACK_PMU_HALT,
+            self.hl["pmu"].get("req_to_ack"),
         )
 
     async def _release_cells(self, bits: int) -> None:

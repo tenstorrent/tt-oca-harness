@@ -74,7 +74,9 @@ required checks; it grades nothing). Each walk names its required checks
   1 + demote
     * CHK-DEMOTE-NOSTROBE  a 4-byte write to the upper word of DEMOTE_1 and
                            DEMOTE_2, with the demote and lock bits on the
-                           unstrobed byte-0 lane, sets neither bit.
+                           unstrobed byte-0 lane, sets neither bit. The write
+                           sets ``rsvd`` bit 32, which reads back 1
+                           (CTRL-DEMOTE-NOSTROBE-LANDED).
     * CHK-DEMOTE-OPEN      DEMOTE_1+DEMOTE_2 in PROD is observable in FEAT_CTRL,
                            so the cell below cannot pass vacuously.
     * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted.
@@ -194,6 +196,7 @@ from env.sep_lcc_golden import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
+from sep_reg_meta import sep_reg
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_efuse_rma_token_seq import (
     TOKEN_CMP_INJECT_COLLAPSE,
@@ -219,6 +222,8 @@ from seq_lib.sep_lcc_inbound_filter_gating_seq import (
 )
 
 _MAX_SENSE_CYCLES = 20_000
+# Byte offset of the upper 32-bit word of a 64-bit DEMOTE register.
+_DEMOTE_HI_OFF = sep_reg.SEP_LIFECYCLE_CTRL_DEMOTE_REG_WIDTH // 16
 
 # Starting states this test knows how to walk. A leaf that asks for anything
 # else is a testlist/registry mistake, not a DUT failure, so it fails loudly.
@@ -725,17 +730,36 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         demote and lock at their reset value 0 (``sep_lifecycle_ctrl.rdl``, register
         ``DEMOTE``: ``onwrite = woset``). ``CHK-DEMOTE-OPEN`` then sets both demote
         bits, which a lock set here would refuse.
+
+        The upper-word write sets ``rsvd`` bit 32 (``sep_lifecycle_ctrl.rdl``,
+        ``rsvd [63:2]``, ``onwrite = woset``). ``CTRL-DEMOTE-NOSTROBE-LANDED`` requires
+        bit 0 of the upper word to read 1, so the write reached the register and a
+        dropped write cannot pass the check.
         """
         got = {}
         for group, base in ((1, LCC_DEMOTE_1), (2, LCC_DEMOTE_2)):
+            hi_addr = base + _DEMOTE_HI_OFF
             wr = SepAxiAccessSeq(
-                f"demote{group}_nostrobe", op=SepAxiOp.WRITE, addr=base + 4, wdata=0
+                f"demote{group}_nostrobe", op=SepAxiOp.WRITE, addr=hi_addr, wdata=1
             )
             await self._write_strobed_out(
                 wr, DEMOTE_FIELD_MASK, addr=base, ctrl="DEMOTE-NOSTROBE-BYTE0"
             )
             rd = SepAxiAccessSeq(f"demote{group}_nostrobe_rd", op=SepAxiOp.READ, addr=base)
             await self.start_seq(rd)
+            rd_hi = SepAxiAccessSeq(f"demote{group}_nostrobe_rd_hi", op=SepAxiOp.READ, addr=hi_addr)
+            await self.start_seq(rd_hi)
+            hi = rd_hi.rdata & 0xFFFF_FFFF
+            assert hi & 1, (
+                f"CTRL-MISSING DEMOTE-NOSTROBE-LANDED: DEMOTE_{group} upper word "
+                f"0x{hi:08x} after a write of 0x1, expect bit 0 set"
+            )
+            self.logger.info(
+                "CTRL-DEMOTE-NOSTROBE-LANDED LOG group=%d addr=0x%08x upper=0x%08x",
+                group,
+                hi_addr,
+                hi,
+            )
             got[group] = (int(wr.resp_code), int(rd.resp_ok), rd.rdata & DEMOTE_FIELD_MASK)
         ok = all(r_ok == 1 and bits == 0 for _, r_ok, bits in got.values())
         line = " ".join(

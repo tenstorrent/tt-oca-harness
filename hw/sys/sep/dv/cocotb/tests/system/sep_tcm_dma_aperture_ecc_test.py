@@ -125,7 +125,9 @@ Checkers:
                  starts with the address inside the range show no such bit in
                  ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
                  back (CTRL-TCM-SOC-RANGE-RB); ERROR_CODE reads 0 after the STATUS
-                 clear before each start, else CTRL-MISSING.
+                 clear before each start (CTRL-TCM-SOC-PRE), and SRC_ADDR_HI,
+                 DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before GO
+                 (CTRL-TCM-SOC-PROG, every start of the leg), else CTRL-MISSING.
   CHK-TCM-SOC-TIED  each start that selects a tied-off address space and passes
                  the configuration checks (the two in-range twins, SYS_ADDR to
                  SOC_ADDR inside the range, SOC_ADDR to SYS_ADDR outside it, a zero
@@ -1311,8 +1313,9 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         pre = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
         if pre:
             self._missing(_soc_chk(kind), f"{name} ERROR_CODE=0x{pre:x} after the STATUS clear")
+        self.logger.info("CTRL-TCM-SOC-PRE: %s ERROR_CODE=0x%x expect=0x0", name, pre)
         await self.dma.set_asid(sa, da)
-        await self.dma.program_transfer(
+        written = await self.dma.program_transfer(
             src=sl,
             dst=dl,
             src_hi=sh,
@@ -1321,6 +1324,17 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             chunk=0 if kind == "size_err" else nbytes,
             width_enc=WIDTH_OF[nbytes],
         )
+        # SRC_ADDR_HI, DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before
+        # GO (sw=rw in secure_dma.rdl).
+        prog = []
+        for reg in ("SRC_ADDR_HI", "DST_ADDR_HI", "TRANSFER_WIDTH"):
+            mask = _D.mask32(reg)
+            got = await self.dma.rd(_D.addr(reg)) & mask
+            prog.append((reg, got, written[reg] & mask))
+        line = f"{name} " + " ".join(f"{n.lower()}=0x{g:x}/0x{w:x}" for n, g, w in prog)
+        if any(g != w for _, g, w in prog):
+            self._missing("CTRL-TCM-SOC-PROG", line)
+        self.logger.info("CTRL-TCM-SOC-PROG: %s", line)
         await self.dma.go(opcode=op)
         window = self.dma.done_bound(nbytes)
         res = {"window": window}

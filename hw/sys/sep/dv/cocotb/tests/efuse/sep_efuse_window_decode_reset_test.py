@@ -874,7 +874,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
         # Step 18: the 256 shadow words equal the model.
         mism = []
-        for i in range(256):
+        for i in range(NUM_FUSE_WORDS):
             v, _ok, _c = await self._rd(SHADOW_BASE + 4 * i)
             if v != self.model[i]:
                 mism.append(f"{i}:0x{v:08x}/0x{self.model[i]:08x}")
@@ -882,7 +882,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             "WIN-DECODE",
             not mism,
             win="sweep",
-            words=256,
+            words=NUM_FUSE_WORDS,
             mismatches=len(mism),
             first=",".join(mism[:4]) or "none",
         )

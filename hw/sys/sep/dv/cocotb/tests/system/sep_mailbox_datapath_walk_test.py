@@ -36,7 +36,13 @@ byte k of STATUS and a 2-byte read at STATUS + 2j returns bytes 2j and 2j + 1.
 The expected value is the RDL reset of STATUS (empty set, full and both
 level-above-threshold flags clear): no entry is queued and both thresholds are
 at reset. Every byte offset 0 to 7 and every half-word offset of every
-mailbox is read, and each read must answer OKAY.
+mailbox is read, and each read must answer OKAY. STATUS is non-zero only in
+byte 0, so the same reads then go to READ_DATA: ``axil_mailbox.rdl``
+(READ_DATA) states that a read of any size or alignment pops one whole entry
+and returns only the byte lanes it requests. Before each read the peer pushes
+one entry of eight distinct non-zero bytes, drawn per mailbox, and the read
+must return the bytes of that entry that its address and size select, so a
+read that returns another lane fails at every offset.
 
 CHK-MBX-H2P-WALK / CHK-MBX-P2H-WALK: 128 words per mailbox per direction pop
 in push order and bit-exact.
@@ -84,8 +90,8 @@ so no push reached a mailbox other than its own.
 
 Run mode: no_cpu (CPU-LSU master) with the external SMN master and
 +skip_fuse_sense (the mailbox has no OTP/LC dependency; the filter windows are
-programmed explicitly). The mailbox order, the walk's start bit, the strobe runs
-and data, the zero-strobe position, the fill data, and every inbound request
+programmed explicitly). The mailbox order, the walk's start bit, the lane-read
+entries, the strobe runs and data, the zero-strobe position, the fill data, and every inbound request
 attribute come from SepSeededRng.
 """
 
@@ -96,7 +102,10 @@ from typing import Any
 import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
+from env.sep_mbox_golden import READ_DATA
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_inbound_attr_seq import SepInboundAttrTally
 from seq_lib.sep_inbound_filter_rule_seq import (
     INFILT_N_ENTRIES,
@@ -407,7 +416,8 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
             )
 
     async def _status_lanes(self) -> None:
-        """Narrow host reads of STATUS return its RDL reset in their lanes."""
+        """Narrow host reads of STATUS return its RDL reset in their lanes, and
+        narrow host reads of READ_DATA return a drawn entry in their lanes."""
         reads = [(k, 1) for k in range(WORD_BYTES)] + [(k, 2) for k in range(0, WORD_BYTES, 2)]
         for m in range(MAILBOX_COUNT):
             p = self.ports[m]
@@ -419,15 +429,52 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
                     f"STATUS+{k} returned 0x{got:x} "
                     f"resp={rc}, want 0x{want:x} resp={RESP_OKAY}"
                 )
+        entries = []
+        for m in range(MAILBOX_COUNT):
+            p = self.ports[m]
+            lanes: list[int] = []
+            while len(lanes) < WORD_BYTES:
+                b = self.cfg_walk.rng.randrange(1, 256)
+                if b not in lanes:
+                    lanes.append(b)
+            word = sum(b << (8 * i) for i, b in enumerate(lanes))
+            entries.append(f"{m}:0x{word:016x}")
+            for k, n in reads:
+                await self._push(p, "p2h", word, 0, WORD_BYTES)
+                want = (word >> (8 * k)) & ((1 << (8 * n)) - 1)
+                rc, got = await self._host_data_part(p, k, n)
+                assert rc == RESP_OKAY and got == want, (
+                    f"CHK-MBX-STATUS-LANE FAIL: mailbox {m} host {n}-byte read of "
+                    f"READ_DATA+{k} (entry 0x{word:016x}) returned 0x{got:x} "
+                    f"resp={rc}, want 0x{want:x} resp={RESP_OKAY}"
+                )
         self.logger.info(
             "CHK-MBX-STATUS-LANE PASS: %d mailboxes x %d narrow host reads of STATUS "
             "(1-byte at +0..+%d, 2-byte at even offsets) return the RDL reset 0x%x "
-            "in their lanes, all OKAY",
+            "in their lanes, and the same %d narrow host reads of READ_DATA, each "
+            "popping one peer-pushed entry with %d distinct non-zero bytes, return "
+            "the bytes of that entry in their lanes, all OKAY; entries %s",
             MAILBOX_COUNT,
             len(reads),
             WORD_BYTES - 1,
             ST_RESET,
+            len(reads),
+            WORD_BYTES,
+            " ".join(entries),
         )
+
+    async def _host_data_part(self, port: SepMboxWalkPort, k: int, n: int) -> tuple[int, int]:
+        """One single-beat host read of ``n`` bytes at READ_DATA + k: it pops one
+        entry. Returns (response, the bytes read)."""
+        seq = SepAxiAccessSeq(
+            "mbx_walk_host_data_part",
+            op=SepAxiOp.READ,
+            addr=port.host + READ_DATA + k,
+            length=n,
+            size=n.bit_length() - 1,
+        )
+        await self.start_seq(seq)
+        return seq.resp_code, seq.rdata
 
     def _grade_peer(self, what: str, rc: int, rid: int | None, a) -> None:
         self.tally.graded_resp(a, rc)

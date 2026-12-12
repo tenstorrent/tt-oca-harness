@@ -89,10 +89,10 @@ at or above 4 GiB, clear of every local address. Three local-master alias
 regions (``hw/ip/axi_alias_remap/regs/alias_remap.rdl``, REGION_ATTRS.offset:
 the offset is added to address bits 55:12) map three pages of the SMU window
 onto the first aperture page, the last aperture page and the page just above
-the aperture. The aperture accesses carry the attributes of a VeeR EL2
-side-effect access: AxPROT ``0b001``, AxCACHE 0, SEP's source ID, AxREGION
-address bits 31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``,
-``sep-cpu-axprot-table``).
+the aperture. The aperture accesses carry the attributes of an LSU side-effect
+access: AxPROT ``0b001`` (``hw/sys/sep/doc/cpu.adoc``, ``sep-cpu-axprot-table``),
+AxCACHE 0 and AxREGION address bits 31:28 (``cpu.adoc``, memory attributes),
+SEP's source ID, AxQOS 0 and AxLOCK 0.
 
 * CHK-SMC-BASE: per base, a word write then read at a drawn offset of the first
   page and at the last word of the aperture each take one PR-SMC beat at the
@@ -105,7 +105,9 @@ address bits 31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``,
   reset (``fabric.adoc``, output fabric); in configuration A it returns to the
   peripheral crossbar, as in CHK-SMC-STATIC-ROW. CTRL-SMC-BASE-INPUTS: the DUT
   aperture inputs hold the base and the 16 MiB size on every clock of the
-  accesses of that base.
+  accesses of that base. CTRL-SMC-BASE-ALIAS: each of the three alias regions
+  reads back the START, END and ATTRS it was written, so the page above the
+  aperture is mapped when its DECERR is graded.
 * CHK-SMC-SUBWORD: per base, a byte write and read at word offset 1 or 3 (drawn),
   then a halfword write and read at word offset 2, in the same aperture word,
   each take one PR-SMC beat at the alias-remapped byte address, with the issued
@@ -114,10 +116,11 @@ address bits 31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``,
   returns the written byte or halfword.
 
 The field leg runs after the attribute checks, at the configuration base. Its
-accesses carry the attributes of a VeeR EL2 access that is not a side-effect
-access: AxSIZE 3, AxCACHE ``0b1111``, AxPROT ``0b001``, AxREGION address bits
-31:28, AxQOS 0, AxLOCK 0 (``hw/sys/sep/doc/cpu.adoc``, ``sep-cpu-axprot-table``),
-and an AxID below 4, the LSU bus-buffer tag. A seeded stream of its own draws the
+accesses carry the attributes of an LSU access that is not a side-effect access:
+AxSIZE 3, AxPROT ``0b001`` (``hw/sys/sep/doc/cpu.adoc``, ``sep-cpu-axprot-table``),
+AxCACHE ``0b1111`` and AxREGION address bits 31:28 (``cpu.adoc``, memory
+attributes), AxQOS 0, AxLOCK 0, and an AxID below 4 (a DV stimulus choice; the
+ID check grades the echo, not the range). A seeded stream of its own draws the
 first AxID, an AxUSER with bits 8:7 set (the second access complements bits 11:4
 and the AxID bits 1:0), a ``cacheable`` value from 1 to 14 and the words. One
 8-byte word inside the aperture is written and read directly; one alias region
@@ -182,13 +185,22 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
-from seq_lib.sep_fabric_csr_bank_seq import ALIAS_ATTRS, ALIAS_BASE, ALIAS_STRIDE
+from seq_lib.sep_fabric_csr_bank_seq import (
+    ALIAS_ATTRS,
+    ALIAS_BASE,
+    ALIAS_END,
+    ALIAS_START,
+    ALIAS_STRIDE,
+)
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_fabric_local_alias_seq import (
     ADDEND_MASK,
+    END_MASK,
     IDX_START,
     N_REGIONS,
+    OFFSET_MASK,
     PAGE,
+    START_MASK,
     VALID_HI,
     SepLocalAlias,
     remapped_addr,
@@ -234,9 +246,9 @@ _HI_BITS = 24  # base bits 55:32
 # Three SMU-window pages that the alias regions map onto the aperture.
 _SRC_PAGE = SMU_BASE + 0x0040_0000
 _ALIAS_REGIONS = (N_REGIONS - 3, N_REGIONS - 2, N_REGIONS - 1)
-# VeeR EL2 side-effect access: AxPROT 0b001, AxCACHE 0, AxREGION addr[31:28],
-# AxQOS 0, AxLOCK 0
-# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+# LSU side-effect access: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc,
+# sep-cpu-axprot-table), AxCACHE 0 and AxREGION addr[31:28] (cpu.adoc, memory
+# attributes).
 _LSU_PROT = 0b001
 _BEYOND_MARK = 0x2D4B_0008
 
@@ -254,9 +266,8 @@ _CACHEABLE_MASK = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_ma
 _CACHEABLE_LSB = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_lsb(
     "REGION_REGION_ATTRS", "cacheable"
 )
-# LSU AxID values: the VeeR EL2 LSU issues its bus-buffer tag, below
-# LSU_NUM_NBLOAD = 4
-# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+# LSU AxID values below 4: a DV stimulus choice. The ID check grades the echo of
+# the issued AxID (AMBA IHI 0022, transaction identifiers), not a value range.
 _LSU_ID_MASK = 0b11
 
 
@@ -687,6 +698,28 @@ class sep_fabric_smc_route_test(sep_base_test):
             pages[name] = (src, off)
         return pages
 
+    async def _chk_alias_regions(self, pages: dict[str, tuple[int, int]]) -> None:
+        """CTRL-SMC-BASE-ALIAS: each mapping region reads back its START, END and
+        ATTRS (offset and valid), all three RW fields (alias_remap.rdl)."""
+        for i, (name, (src, off)) in enumerate(pages.items()):
+            region = _ALIAS_REGIONS[i]
+            base = ALIAS_BASE + region * ALIAS_STRIDE
+            want = {
+                "start": src & START_MASK,
+                "end": (src + PAGE) & END_MASK,
+                "attrs": (off & OFFSET_MASK) | (VALID_HI << 32),
+            }
+            got = {}
+            for reg, roff in (("start", ALIAS_START), ("end", ALIAS_END), ("attrs", ALIAS_ATTRS)):
+                lo = await self.csr._rd(base + roff)
+                hi = await self.csr._rd(base + roff + 4)
+                got[reg] = (hi << 32) | lo
+            line = f"page={name} region={region} " + " ".join(
+                f"{r}=0x{got[r]:016x}/0x{want[r]:016x}" for r in want
+            )
+            assert got == want, f"CTRL-SMC-BASE-ALIAS FAIL: {line} (read/expect)"
+            self.logger.info("CTRL-SMC-BASE-ALIAS LOG: %s (read/expect)", line)
+
     async def _smc_beat(
         self, chk: str, write: bool, local: int, pred: int, size: int, data: int = 0
     ) -> int:
@@ -775,6 +808,7 @@ class sep_fabric_smc_route_test(sep_base_test):
         seen: set = set()
         sampler = cocotb.start_soon(self._aperture_inputs(seen))
         pages = await self._map_pages(base)
+        await self._chk_alias_regions(pages)
 
         src, off = pages["first"]
         local = src + 4 * rng.randrange(PAGE // 4)
@@ -790,6 +824,9 @@ class sep_fabric_smc_route_test(sep_base_test):
             assert rd == marker, (
                 f"CHK-SMC-BASE FAIL: addr=0x{w_pred:014x} rdata=0x{rd:08x} wr=0x{marker:08x}: "
                 "the read did not return the written word"
+            )
+            self.logger.info(
+                "CHK-SMC-BASE PASS: addr=0x%014x rdata=0x%08x wr=0x%08x", w_pred, rd, marker
             )
             if w_pred == pred:
                 # Byte then halfword in the same aperture word.
@@ -932,6 +969,9 @@ class sep_fabric_smc_route_test(sep_base_test):
             assert got == marker, (
                 f"CHK-SMC-FIELDS FAIL: local=0x{local:08x} rdata=0x{got:016x} "
                 f"wr=0x{marker:016x}: the read did not return the written word"
+            )
+            self.logger.info(
+                "CHK-SMC-FIELDS PASS: local=0x%08x rdata=0x%016x wr=0x%016x", local, got, marker
             )
         await self._alias_cacheable(_FIELD_SRC, tgt_page, 0, valid=False)
         self.logger.info(

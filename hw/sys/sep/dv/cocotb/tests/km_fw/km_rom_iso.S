@@ -18,8 +18,10 @@
 #              The image W1Cs the two AXI error bits of IRQ_STATUS, reads
 #              IRQ_STATUS back, issues the access, polls IRQ_STATUS a
 #              bounded number of times for an AXI error bit, reads IRQ_STATUS
-#              once more and publishes the result. A load first stores the
-#              loaded word to KM SRAM word1 (0 for a store leg).
+#              once more and publishes the result. Before the poll the image
+#              stores KM SRAM word1: the loaded word for a load, STORE_MARK
+#              for a store, so the word a load reports is not a value an
+#              earlier store leg left in word1.
 #   word == 0  the image publishes the park marker and spins on one jump
 #              instruction, so it issues no data access while the host resets
 #              the Key Manager.
@@ -57,6 +59,7 @@
                         KM_CSR__IRQ_STATUS_REG__AXI_DECERR_bm)
     .equ POLL_LIMIT,   32
     .equ PARK_MARK,    0xFF
+    .equ STORE_MARK,   0x5A5AA5A5
 
     .section .text
     .globl _start
@@ -86,14 +89,14 @@ next_leg:
     lw    x7, 0(x9)
     andi  x7, x7, AXI_ERR_BITS
 
-    addi  x11, x0, 0
+    li    x11, STORE_MARK
     bnez  x14, do_load
     sw    x0, 0(x2)                # the store under test
     j     poll_start
 do_load:
     lw    x11, 0(x2)               # the load under test
 poll_start:
-    sw    x11, 4(x10)              # KM SRAM word1: loaded word, 0 for a store
+    sw    x11, 4(x10)              # KM SRAM word1: loaded word, STORE_MARK for a store
 
     addi  x12, x0, POLL_LIMIT
 poll_loop:

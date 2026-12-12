@@ -680,6 +680,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
     required_evidence = (
         "CHK-XBAR",
         "CHK-XBAR-RSV",
+        "CHK-XBAR-HIADDR",
         "CHK-XBAR-EFUSE",
         "CHK-XBAR-SIZE",
         "CHK-XBAR-SRAM-TOP",

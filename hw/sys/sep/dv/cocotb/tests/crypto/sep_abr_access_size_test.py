@@ -119,7 +119,9 @@ written. ``CTRL-ABR-SIDEBAND-AW`` compares the AW and W fields
 at the ``m_axi`` handshake with the draw. ``CHK-ABR-SIDEBAND-LOCK``: one
 AWLOCK=1 write with no exclusive read before it answers OKAY (the port is an
 AXI4 slave, line 53; AMBA AXI IHI 0022 Issue E A7.2.3 and A7.2.5 give the
-response, A7.2.4 the exclusive-legal address). ``OBS-ABR-SIDEBAND-LOCK`` logs
+response, A7.2.4 the exclusive-legal address); ``CTRL-ABR-SIDEBAND-LOCK-AW``
+requires AWLOCK=1 at that write's ``m_axi`` AW handshake before the check.
+``OBS-ABR-SIDEBAND-LOCK`` logs
 whether that write updated the register: no SEP document states whether the
 ABR path has an exclusive monitor.
 
@@ -141,7 +143,9 @@ wait clocks of each pair against those of the same read and write issued alone.
 ``global_intr_en_r`` / ``error_intr_en_r`` granule from the SMN inbound master
 (``m_axi``), the one master that may issue bursts (``hw/sys/sep/doc/fabric.adoc``
 lines 38-39), through an inbound filter entry with ``allow_burst`` set (lines
-261-262).
+261-262). ``CTRL-ABR-WRAP-ALLOW`` reads the entry's ``FILTER_CONFIG`` back and
+requires ``allow_burst`` set before the bursts: a burst no entry admits gets
+DECERR from the filter (``hw/ip/axi_filter/doc/index.adoc`` lines 63, 148-153).
 The ``sep_crypto`` demux answers an access whose AxLEN is non-zero with DECERR
 on every beat and no beat reaches an accelerator (``crypto.adoc`` lines
 173-179, ``adams_bridge.adoc`` lines 105-110). The read must return two R beats,
@@ -154,10 +158,11 @@ written. ``CTRL-ABR-WRAP-AX`` compares AxBURST, AxLEN, AxSIZE, AxADDR and AxID a
 each burst's ``m_axi`` handshake with the issued shape, and the W beat count of
 the write, before the check that grades the burst, and requires AxBURST INCR
 and AxLEN 0 on each single-beat access before the check that uses it. The register reads of this leg
-use ``s_axi`` with the attributes the LSU drives to a side-effect region:
-AxPROT ``0b001`` (``cpu.adoc`` lines 83-92), AxCACHE ``0b0000`` and AxREGION
-address[31:28] (lines 120-123), and ``SepSourceId`` in AxUSER (lines 48-49) and
-in WUSER on a write (``hw/sys/sep/rtl/sep_cpu.sv`` line 520).
+use ``s_axi`` with the LSU attributes ``cpu.adoc`` states for a side-effect
+region: AxPROT ``0b001`` (lines 83-92), AxCACHE ``0b0000`` and AxREGION
+address[31:28] (lines 120-123), and ``SepSourceId`` in AxUSER (lines 48-49).
+WUSER carries ``SepSourceId`` as bench shaping: it has no defined attribute
+(``doc/integrator/src/smu-composition.adoc`` lines 206-208).
 
 ``CHK-ABR-KV-FIELD-WR`` writes, at AxSIZE=2 on ``s_axi`` with the same LSU
 attributes and the enable bit 0,
@@ -232,6 +237,7 @@ from seq_lib.sep_abr_bus_seq import (
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_axi_held_pipe_seq import held_reads, held_writes, wait_until
+from seq_lib.sep_fabric_csr_bank_seq import F_ALLOW_BURST
 from seq_lib.sep_inbound_attr_seq import (
     BURST_INCR,
     CACHE_MODIFIABLE,
@@ -1518,8 +1524,23 @@ class sep_abr_access_size_test(sep_base_test):
         data = cfg.sb_data[2]
         if not exclusive_legal(reg.addr, 4, 1):
             raise AssertionError(f"AWLOCK leg: 0x{reg.addr:08x} is not an exclusive-legal word")
+        aw_task = cocotb.start_soon(capture_ax("aw", EXT))
         acc = await self._access(
             AbrAccess(EXT, "wr", reg.addr, wdata=data), sb={"lock": 1}, tap=False
+        )
+        aw = take_handshake(aw_task)
+        # --- CTRL-ABR-SIDEBAND-LOCK-AW ----------------------------------------
+        seen_lock = None if aw is None else aw["lock"]
+        if seen_lock != 1:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIDEBAND-LOCK-AW: AWLOCK={seen_lock} at the {EXT} AW "
+                f"handshake of the write to 0x{reg.addr:08x}, expected 1"
+            )
+        self.logger.info(
+            "CTRL-ABR-SIDEBAND-LOCK-AW seen: AWLOCK=1 at the %s AW handshake of the write to "
+            "0x%08x",
+            EXT,
+            reg.addr,
         )
         got = await self._word(reg, chk="CHK-ABR-SIDEBAND-LOCK")
         if acc.resp != RESP_OKAY:
@@ -1651,10 +1672,11 @@ class sep_abr_access_size_test(sep_base_test):
     ) -> AbrAccess:
         """One access through the SEP sequencer of ``acc.bus``; ``burst`` None keeps INCR.
 
-        On s_axi it carries what the LSU drives to a side-effect region
-        (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000 and AxREGION
-        = address[31:28] (:120-123), and SepSourceId in AxUSER (:48-49) and, on
-        a write, in WUSER (hw/sys/sep/rtl/sep_cpu.sv:520). On m_axi it carries
+        On s_axi it carries the LSU attributes cpu.adoc states for a side-effect
+        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000 and
+        AxREGION = address[31:28] (:120-123), and SepSourceId in AxUSER (:48-49).
+        WUSER carries SepSourceId as bench shaping: it has no defined attribute
+        (doc/integrator/src/smu-composition.adoc:206-208). On m_axi it carries
         the AxUSER, AxPROT, AxLOCK, AxCACHE, AxQOS, AxREGION and WUSER of ``sb``;
         an absent key keeps the VIP default, and the caller grades the access.
         ``tap=False`` skips CTRL-ABR-AHB-TAP, for an access whose landing no
@@ -1706,14 +1728,31 @@ class sep_abr_access_size_test(sep_base_test):
         filt = SepInboundFilter(self)
         await filt.disable_all()
         abr = window("ABR")
+        rule = SepInboundFilterCfg(entry=0, allow_addr=abr.base)
         await filt.program_rule(
-            SepInboundFilterCfg(entry=0, allow_addr=abr.base),
+            rule,
             read_allowed=True,
             write_allowed=True,
             allow_burst=True,
             end_addr=abr.end,
         )
         try:
+            # --- CTRL-ABR-WRAP-ALLOW ------------------------------------------
+            # A burst no entry admits answers DECERR from the filter
+            # (hw/ip/axi_filter/doc/index.adoc:63, 148-153), the same code the
+            # WRAP checks grade, so the entry must hold allow_burst=1.
+            cfg_word = await filt.read_cpu(rule.cfg_addr)
+            if not cfg_word & F_ALLOW_BURST:
+                raise AssertionError(
+                    f"CTRL-MISSING ABR-WRAP-ALLOW: entry {rule.entry} FILTER_CONFIG "
+                    f"0x{cfg_word:08x} at 0x{rule.cfg_addr:08x}, expected allow_burst "
+                    f"(0x{F_ALLOW_BURST:08x}) set"
+                )
+            self.logger.info(
+                "CTRL-ABR-WRAP-ALLOW seen: entry %d FILTER_CONFIG 0x%08x has allow_burst set",
+                rule.entry,
+                cfg_word,
+            )
             await self._wrap_legs(cfg)
         finally:
             await filt.disable_all()

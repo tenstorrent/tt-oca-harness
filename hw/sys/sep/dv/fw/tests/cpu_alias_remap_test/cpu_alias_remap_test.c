@@ -57,11 +57,12 @@
 //     (dir=wr). The destination holds the complement of e before the copy; w is
 //     the destination after it. st is STATUS at the end of the run; stc is
 //     STATUS read right after the write of 1 to DONE, ERROR and CHUNK_DONE.
-//   UBASE-DMA1 dir= base= x= st= stc= w0= w1= w2= w3=
+//   UBASE-DMA1 dir= base= brb= x= st= stc= w0= w1= w2= w3=
 //     With base b0 + 1 the DMA reads the aligned alias address x (dir=rd) and
-//     writes it (dir=wr), so the address after the remap is unaligned. The
-//     record logs the status, stc as in UBASE-DMA and the destination words
-//     around the target.
+//     writes it (dir=wr), so the address after the remap is unaligned. brb is
+//     the base register read right after the write of base. The record logs
+//     the status, stc as in UBASE-DMA and the destination words around the
+//     target.
 //
 // Contention leg: the secure DMA copies CONT_LEN bytes inside the SRAM while
 // the CPU calls a counting loop in the SRAM (a0 + n after n iterations) until
@@ -426,12 +427,14 @@ static void ubase_dma_copy(const char *dir, uint32_t base, uint32_t x, uint32_t 
 static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t dst,
                             uint32_t log_phys, int *errors) {
     wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_U1);
+    uint32_t brb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     uint32_t stc;
     uint32_t st = dma_copy(src, dst, 4u * UB_WORDS, &stc, errors);
     wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
     sep_mbx_puts("UBASE-DMA1 dir=");
     sep_mbx_puts(dir);
     put_field("base", BASE_U1);
+    put_field("brb", brb);
     put_field("x", x);
     put_field("st", st);
     put_field("stc", stc);

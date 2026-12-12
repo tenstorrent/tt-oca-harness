@@ -62,9 +62,13 @@ register owns is a partial write: the access receives SLVERR and the block's
                    Not graded: ``IV_0`` takes a write only while AES is idle
                    (OpenTitan AES registers text, IV), and this leaf does not
                    establish idle.
+  CTRL-AES-SUBWORD-BUSERR-HELD : the AES bit of ``PERIPH_BUS_ERR_STATUS``,
+                   read just before the clear, is still set, so the clear
+                   meets a latched bit.
   CHK-AES-SUBWORD-BUSERR-CLEAR : after a write of ``PERIPH_BUS_ERR_CLEAR.aes``,
                    the AES bit of ``PERIPH_BUS_ERR_STATUS`` reads 0
-                   (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
+                   (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159). The line
+                   reports the HELD read and the read after the clear.
 
 Entropy-source byte-store leg (``seq_lib/sep_esrc_strobe_seq.py`` states the
 contract), after the AES leg, with the owner window closed:
@@ -86,7 +90,11 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-W1C-SET : INTR_STATUS reads every bit set after a full-word
                    INTR_TEST write.
   CHK-ESRC-W1C-LANE : byte stores to INTR_STATUS clear only their own lane's
-                   bits, and a lane-0 store to MAIN_SM_STATUS leaves ALERT and ERR.
+                   bits, and with ALERT latched a lane-0 store of 0xFF to
+                   MAIN_SM_STATUS, with ones on lane 1, leaves ALERT and ERR.
+  CTRL-ESRC-SM-ALERT-SET : MAIN_SM_STATUS.ALERT reads 1 after the
+                   failing-window trip and CTRL.MODULE_ENABLE=0, before the
+                   lane-0 store.
   CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
                    within the poll bound.
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
@@ -102,6 +110,8 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
                    flight together, the write reads back as written and the
                    read returns the ALERT_THRESHOLD reset value, both OKAY.
+  INFO-ESRC-SM-ALERT-CLEAR : MAIN_SM_STATUS after the write-one clear and the
+                   trip registers' restore, logged only.
   INFO-ESRC-INTR-TEST-READ, INFO-ESRC-RO-WRITE : responses with no
                    specification line, logged only.
 """
@@ -387,6 +397,16 @@ class sep_axi_strobe_window_test(sep_base_test):
             al_data,
         )
 
+        held = await self._csr_read(_PERIPH_ERR_STATUS)
+        if not held & _PERIPH_ERR_AES:
+            raise AssertionError(
+                f"CTRL-MISSING AES-SUBWORD-BUSERR-HELD: PERIPH_BUS_ERR_STATUS=0x{held:08x} "
+                "before PERIPH_BUS_ERR_CLEAR.aes, expected aes bit set"
+            )
+        self.logger.info(
+            "CTRL-AES-SUBWORD-BUSERR-HELD seen: PERIPH_BUS_ERR_STATUS=0x%08x before the clear",
+            held,
+        )
         clr = await self._lsu(SepAxiOp.WRITE, _PERIPH_ERR_CLEAR, 4, _PERIPH_CLEAR_AES)
         if not clr.resp_ok:
             raise AssertionError(f"PERIPH_BUS_ERR_CLEAR write resp={clr.resp_code} not OKAY")
@@ -394,11 +414,11 @@ class sep_axi_strobe_window_test(sep_base_test):
         if cleared & _PERIPH_ERR_AES:
             raise AssertionError(
                 f"CHK-AES-SUBWORD-BUSERR-CLEAR FAIL: PERIPH_BUS_ERR_STATUS=0x{cleared:08x} "
-                f"after PERIPH_BUS_ERR_CLEAR.aes (before 0x{after_sub:08x}), expected aes bit 0"
+                f"after PERIPH_BUS_ERR_CLEAR.aes (before 0x{held:08x}), expected aes bit 0"
             )
         self.logger.info(
             "CHK-AES-SUBWORD-BUSERR-CLEAR PASS: PERIPH_BUS_ERR_STATUS 0x%08x -> 0x%08x "
             "after PERIPH_BUS_ERR_CLEAR.aes",
-            after_sub,
+            held,
             cleared,
         )

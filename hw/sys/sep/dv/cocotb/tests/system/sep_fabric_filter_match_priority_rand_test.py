@@ -54,8 +54,8 @@ Legs:
   contiguous pages, with ``src_id`` nonzero and equal to the probe source ID
   (a drawn value inbound, SEP's ID outbound). Two probes per entry at the page
   base and top admit only through the 4 KiB widening, and a read and a write
-  on the page below and the page above every window match no entry
-  (CHK-FILT-PAGE). Each entry reads back the page base and top
+  on the page below and the page above every window match no entry and
+  reach no PR-XEXT, PR-CSR or PR-OUT tap (CHK-FILT-PAGE). Each entry reads back the page base and top
   (CHK-FILT-PAGE-RB, ``filter_ctrl.rdl:94-102``). Outbound probes carry the
   VeeR LSU attributes. The leg runs with the FCOV graded window closed and
   draws from its own salted stream of the run seed.
@@ -1697,6 +1697,10 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             r = await self._run(p)
             self._count(inst, r.verdict)
             if k is None:
+                assert r.target_seen == 0 and r.out_seen == 0, (
+                    f"CHK-FILT-PAGE FAIL: inst={inst} edge={edge} dir={p.dir} addr=0x{p.faddr:x} "
+                    f"outside probe reached PR-XEXT/PR-CSR={r.target_seen} PR-OUT={r.out_seen}"
+                )
                 decerr += int(r.resp == RESP_DECERR)
                 win = "none"
             else:
@@ -1705,7 +1709,7 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             seen = r.target_seen if inst == "in" else r.out_seen
             self.logger.info(
                 "CHK-FILT-PAGE PASS: inst=%s edge=%s entry=%s window=%s dir=%s addr=0x%x len=%d "
-                "src_cfg=%d fuser=%d expect=%s got=%s seen=%d",
+                "src_cfg=%d fuser=%d expect=%s got=%s seen=%d target_seen=%d out_seen=%d",
                 inst,
                 edge,
                 "none" if k is None else k,
@@ -1718,6 +1722,8 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 r.verdict.resp,
                 _RESP.get(r.resp),
                 seen,
+                r.target_seen,
+                r.out_seen,
             )
         assert okay == 2 * n and decerr == 2 * len(outside), (
             f"CHK-FILT-PAGE FAIL: inst={inst} edge_okay={okay}/{2 * n} "

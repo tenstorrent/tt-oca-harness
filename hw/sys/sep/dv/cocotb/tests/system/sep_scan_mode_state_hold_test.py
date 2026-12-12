@@ -91,6 +91,14 @@ Checkers:
                         and the digest is the bound TOKEN_ZERO digest, so a go
                         that is not frozen clears the valid bit and replaces
                         the digest with the TOKEN_OTHER digest.
+  CTRL-SECDIS-FREEZE-GO  the eight token writes and the go write of that
+                        frozen go each answer OKAY, so the go reached the
+                        token block.
+  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall, the same TOKEN_OTHER go
+                        with test_en_i = 0 clears the valid bit on at least
+                        one clock (``token_processing.adoc:52``: a new start
+                        clears validity), so the engine that the frozen go
+                        reached is live.
   CHK-SCAN-SHADOW-WR    strap-1 leg, after the boot, secure_tm_o = 1: with
                         test_en_i = 0 and then with test_en_i = 1, a
                         frontdoor write of SIP_DIS word 0 with its lowest 0
@@ -141,6 +149,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import word_digest
 from env.sep_efuse_plan import (
     CH_SEC_DIS,
@@ -159,7 +168,10 @@ from env.sep_efuse_plan import (
     feat_ctrl_profile,
     field_n_words,
     field_word,
+    poll_code,
     shadow_addr,
+    token_go_op,
+    token_write_ops,
     words_token,
 )
 from env.sep_efuse_test_lib import (
@@ -171,6 +183,7 @@ from env.sep_efuse_test_lib import (
     sig_bits,
     wait_bit,
 )
+from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
@@ -977,9 +990,19 @@ class sep_scan_mode_state_hold_test(sep_base_test):
 
         await RisingEdge(dut.clk_i)
         watch = cocotb.start_soon(_watch())
-        code_te, reads_te = await sec_dis_go(
-            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        go_ops = [*token_write_ops(CH_SEC_DIS, TOKEN_OTHER, range(8)), token_go_op(CH_SEC_DIS)]
+        go_resp = []
+        for addr, data in go_ops:
+            wr = await self.fd.access(SepAxiOp.WRITE, addr, data, unverified_write=True)
+            go_resp.append((addr, wr.resp_code))
+        code_te, reads_te = await poll_code(
+            self.fd.rd, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH
         )
+        go_line = "test_en_i=1 token=TOKEN_OTHER writes=" + ",".join(
+            f"0x{a:08x}:{resp_name(c)}" for a, c in go_resp
+        )
+        assert all(c == 0 for _, c in go_resp), f"CTRL-MISSING SECDIS-FREEZE-GO: {go_line}"
+        self.logger.info("CTRL-SECDIS-FREEZE-GO seen: %s exp=OKAY", go_line)
         # The poll returns None when no read in MATCH_READS gave the mismatch code;
         # one more read gives the code the register holds at the end of the poll.
         last_te = (await self.fd.rd(MATCH_ADDR[CH_SEC_DIS])) & MATCH_STATUS_MASK
@@ -1008,6 +1031,40 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             _hex(last_te, 2),
             go["secdis"],
         )
+
+        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit.
+        cleared: list = []
+        n_live = [0]
+
+        async def _watch_clear() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                x = self._sample()
+                n_live[0] += 1
+                if x["dvalid"] == 0:
+                    cleared.append(x["t"])
+
+        await RisingEdge(dut.clk_i)
+        watch = cocotb.start_soon(_watch_clear())
+        code_live, reads_live = await sec_dis_go(
+            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        )
+        await ClockCycles(dut.clk_i, H)
+        await ReadOnly()
+        end = self._sample()
+        watch.kill()
+        live = (
+            f"test_en_i=0 token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
+            f"mismatch_code_seen={int(code_live is not None)} reads={reads_live} "
+            f"valid_end={end['dvalid']} digest_end={_hex(end['digest'], 64)}"
+        )
+        assert cleared, f"CTRL-MISSING SECDIS-FREEZE-LIVE: {live}"
+        self.logger.info(
+            "CTRL-SECDIS-FREEZE-LIVE seen: contract=hw/sys/sep/doc/token_processing.adoc:52 %s",
+            live,
+        )
+        await RisingEdge(dut.clk_i)
 
     # -- leaf ------------------------------------------------------------------
 

@@ -4,8 +4,8 @@
 
 With ``+skip_fuse_sense`` the shadow registers do not sense the fuse bank. The
 ``+sep_shadow_reg_preload=<file>`` plusarg names a 256-word ``$readmemh`` image that the
-shadow file takes in place of the sense (``hw/ip/efuse/rtl/efuse_shadow_regs.sv``; listed
-in ``README.md``). The testlist entry stages the committed default image.
+shadow file takes in place of the sense (``doc/integrator/src/defines.adoc``, ``SIMULATION``,
+the ``+sep_shadow_reg_preload`` row). The testlist entry stages the committed default image.
 
 ``CHK-PRELOAD-MAP`` grades every software-readable shadow word over AXI against the
 golden ``SepEfuseImage`` built from the same file: ``LC_STATE`` differential-encoded, every

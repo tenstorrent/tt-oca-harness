@@ -189,9 +189,9 @@ per-clock compare through the leg.
                   ``WDOG_BITE_THOLD``: the exclusive read returns the stored
                   value, and a normal read then answers OKAY with the value of
                   the exclusive write (AMBA AXI protocol specification
-                  (IHI 0022), A7.2: with no access between them the exclusive
-                  write updates the location, with or without exclusive
-                  support at the slave). No SEP document states whether the
+                  (IHI 0022 Issue E), A7.2: with no access between them the
+                  exclusive write updates the location, with or without
+                  exclusive support at the slave). No SEP document states whether the
                   watchdog supports exclusive access, so the response codes of
                   the exclusive read and write are logged as
                   ``OBS-WDT-MAXI-EXCL-RESP`` and not graded. The register is
@@ -204,9 +204,9 @@ per-clock compare through the leg.
                   ``WKUP_THOLD_HI`` and ``WKUP_THOLD_LO``, one drawn ID per
                   register, all answer OKAY after the release; with RREADY held
                   low, as many reads answer OKAY with the last value written to
-                  their register (IHI 0022, A3.2.1: a source holds VALID until
-                  READY; A6, transaction ordering: accesses with one ID to one
-                  address take effect and respond in issue order).
+                  their register (IHI 0022 Issue E, A3.2.1: a source holds VALID
+                  until READY; A6, transaction ordering: accesses with one ID to
+                  one address take effect and respond in issue order).
                   The four registers are then written back to their RDL reset
                   and read back. Control ``CTRL-WDT-MAXI-HOLD``: responses
                   wait with READY low for at least half of ``WDT_HOLD_QUEUE``

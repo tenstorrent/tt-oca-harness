@@ -148,7 +148,8 @@ Checkers:
                     ``rd_addr_data_i``), two 8-byte LSU reads of the SMU window
                     behind the enabled SMU pair answer OKAY, leave once on
                     PR-OUT (CHK-OUT-CAPTURE) and return that value on all 64
-                    bits: the outbound path carries R data unchanged. The two
+                    bits: the outbound path carries R data unchanged (AMBA
+                    IHI 0022, read data channel). The two
                     words are drawn on their own seeded stream, the second
                     with address bits 16, 19, 21 and 23 cleared that the first
                     sets. The reads carry the attributes of a VeeR EL2 load
@@ -330,8 +331,9 @@ PAIR_AP_ZERO = (30, 31)
 # CHK-OUT-RDATA: its own seeded stream, and the read-data bits the second word
 # clears. The reads are VeeR EL2 loads that are not side-effect accesses: AxSIZE 3
 # at an 8-byte-aligned address, AxCACHE 0b1111, AxPROT 0b001, AxREGION addr[31:28],
-# AxQOS 0, AxLOCK 0
-# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+# AxQOS 0, AxLOCK 0. AxPROT: hw/sys/sep/doc/cpu.adoc, sep-cpu-axprot-table, LSU
+# row; AxCACHE and AxREGION: the LSU paragraph of hw/sys/sep/doc/cpu.adoc below
+# the processor feature table.
 _RDATA_SALT = 0x5244_4154
 RDATA_FLIP = (1 << 16) | (1 << 19) | (1 << 21) | (1 << 23)
 _LSU_PROT = 0b001
@@ -784,7 +786,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 "INFO-OUT-WUSER: class=%s dir=W wuser_issued=0x%03x wuser_seen=0x%03x "
                 "awuser_seen=0x%03x (no contract)",
                 cls,
-                user,
+                SEP_SOURCE_ID,
                 seen_w.user,
                 b.user,
             )

@@ -102,6 +102,10 @@ Checkers:
                    (``architecture.adoc:421-433``, "CTRL[64]"; ``:458-461``).
                    Control: CTRL-KPV-CYCLE-CHANGE, each slot reads 0x3, 0, 0x9
                    and 0xB in turn, so a CTRL that ignores writes fails.
+                   Control: CTRL-KPV-CYCLE-WR, the KM-AXIV tap of crossbar port
+                   0 (KPV) counts one AW and one W handshake per write of the
+                   walks (the back-to-back write counts two), so a write that
+                   never reaches the KPV fails.
   CHK-KPV-CTRL-SUBWORD  at the end of each walk, a byte store of 0x0F to CTRL
                    lane 1 of the retired slot, a bounded poll until the erase
                    bit reads 0, then a read: CTRL reads 0xB on all 64 slots and
@@ -113,7 +117,8 @@ Checkers:
                    are set already (``onwrite = woset``) and whose erase on a
                    sealed slot leaves it retired (``architecture.adoc:427-431``;
                    "repeating the erase changes nothing", ``:458-461``). The
-                   line counts the SLVERR answers.
+                   line counts the SLVERR answers. Control:
+                   CTRL-KPV-SUBWORD-LAND (below).
   CHK-KPV-RESET    CTRL of the 12 drawn slots reads 0 after the power-up cold
                    reset, after a warm reset (SW_RESET_N bit 0) that follows
                    locked, sealed and retired slots, and after a cold reset
@@ -149,6 +154,13 @@ Checkers:
                    response. Control CTRL-KPV-SCR-SUBWORD-STATE: ENABLE and LOCK
                    read 0 before the first set, ENABLE alone 1 before the second
                    and both 1 before the third.
+  CTRL-KPV-SUBWORD-LAND  each POKE list that holds sub-word stores (CTRL and
+                   KPV_SCRAMBLER_CTRL) shows, on the KM AXI-adapter write
+                   capture (``km_axi_subword_wr_count_o``, ``km_axi_wr_addr_o``,
+                   ``km_axi_wr_strb_o``), one sub-word write handshake per store,
+                   in order, each at the word address of its target with the
+                   strobes of its lanes, so a store that never reaches the bus
+                   fails.
   CHK-KSCR-RST     a warm reset keeps the KPV scrambler enable, lock and key (the
                    24 cells still read D); a cold reset clears KPV_SCRAMBLER_CTRL.
                    Controls: the enable-0 twin cells and the enable-1 cells read D;
@@ -202,7 +214,7 @@ from dataclasses import dataclass, field
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env import sep_km_poke as kp
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog, word_digest
@@ -284,6 +296,10 @@ _REQUIRED = (
 )
 
 _KPV_READ_OPS = (kp.OP_RD, kp.OP_RDBLK, kp.OP_RDLOOP, kp.OP_POLL)
+# Bus writes of one POKE op; a back-to-back write issues two.
+_WRITES_PER_OP = {kp.OP_WR: 1, kp.OP_WR2: 2, kp.OP_STB: 1}
+# KM-AXIV port bit of the KPV on the KM crossbar (SEP_TB_ARCH.adoc, KM-AXIV).
+_KPV_PORT = 1 << 0
 
 # Byte store (byte offset, size, data) to CTRL lane 1, whose bits are RSVD
 # (31:4, sw = r). The bus word carries the data on every lane, so lane 0 holds
@@ -384,10 +400,63 @@ class sep_km_kpv_rand_test(sep_base_test):
 
     async def _run(self, ops, **kw) -> list[kp.PokeResult]:
         kw.setdefault("on_sync", self._tap_sync)
+        stores = [op for op in ops if op.code == kp.OP_STB]
+        landed: list[tuple[int, int]] = []
+        watch = cocotb.start_soon(self._watch_subword(landed)) if stores else None
+        cnt0 = self.rd(cocotb.top.km_axi_subword_wr_count_o)
         res = await self.poke.run(ops, allow_unknown=True, **kw)
+        if watch is not None:
+            watch.cancel()
+            delta = (self.rd(cocotb.top.km_axi_subword_wr_count_o) - cnt0) & m.WORD
+            self._grade_subword_land(stores, landed, delta)
         for r in res:
             self._check_result(r)
         return res
+
+    async def _watch_subword(self, landed: list[tuple[int, int]]) -> None:
+        """Append (address, strobes) of each sub-word write handshake of the KM AXI adapter."""
+        top = cocotb.top
+        prev = self.rd(top.km_axi_subword_wr_count_o)
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            cur = self.rd(top.km_axi_subword_wr_count_o)
+            if cur != prev:
+                landed.append((self.rd(top.km_axi_wr_addr_o), self.rd(top.km_axi_wr_strb_o)))
+                prev = cur
+
+    def _grade_subword_land(
+        self, stores: list[kp.PokeOp], landed: list[tuple[int, int]], delta: int
+    ) -> None:
+        """Each store of a POKE list is one sub-word write at its word address and lanes."""
+        want = []
+        for op in stores:
+            addr, size = op.words[1], (op.words[0] >> 16) & 0xFFFF
+            want.append((addr & ~3, ((1 << size) - 1) << (addr & 3)))
+        bad = [
+            f"{i}:{_h(w[0])}/0x{w[1]:x}->{_h(g[0])}/0x{g[1]:x}"
+            for i, (w, g) in enumerate(zip(want, landed, strict=False))
+            if w != g
+        ]
+        self.chk.ctrl(
+            "KPV-SUBWORD-LAND",
+            landed == want and delta == len(stores),
+            stores=len(stores),
+            count_delta=delta,
+            landed=len(landed),
+            first_addr=_h(want[0][0]),
+            first_strb=f"0x{want[0][1]:x}",
+            first_bad=",".join(bad[:4]) or "-",
+        )
+
+    async def _count_kpv_writes(self, n: dict[str, int]) -> None:
+        """Count the AW and W handshakes of the KPV port of the KM crossbar, once per clock."""
+        top = cocotb.top
+        while True:
+            await FallingEdge(top.clk_i)
+            await ReadOnly()
+            n["aw"] += self.rd(top.km_cpu_axi_port_aw_hs_o, _KPV_PORT)
+            n["w"] += self.rd(top.km_cpu_axi_port_w_hs_o, _KPV_PORT)
 
     async def _run_groups(self, groups: list[list[kp.PokeOp]]) -> list[list[kp.PokeResult]]:
         """Run op groups packed into as few lists as fit; a group never splits."""
@@ -1412,7 +1481,20 @@ class sep_km_kpv_rand_test(sep_base_test):
                     kp.rd(a),
                 ]
             )
+        n_wr = sum(_WRITES_PER_OP.get(op.code, 0) for g in groups for op in g)
+        hs = {"aw": 0, "w": 0}
+        counter = cocotb.start_soon(self._count_kpv_writes(hs))
         res = await self._run_groups(groups)
+        counter.cancel()
+        self.chk.ctrl(
+            "KPV-CYCLE-WR",
+            hs["aw"] == n_wr and hs["w"] == n_wr,
+            slots=len(slots),
+            writes=n_wr,
+            aw_hs=hs["aw"],
+            w_hs=hs["w"],
+            **tag,
+        )
         ok = changed = race = 0
         sub_ok = sub_slv = 0
         bad = []

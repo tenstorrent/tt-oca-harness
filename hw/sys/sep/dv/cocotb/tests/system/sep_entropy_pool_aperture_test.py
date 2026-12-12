@@ -18,8 +18,9 @@ and the fill-stall cause to stay set. Drain-under-fill is not claimed.
 CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS fill_stall is
 also raised to the PIC): every STATUS read from the read at empty to the read
 after the drain returns fill_stall equal to [37] sampled before and after it; a
-read whose two samples differ is counted and not graded. At least one graded read
-has both 0 and one has both 1. No document states a point where fill_stall
+read whose two samples differ is counted and not graded. The bp-read batch is in
+flight together, so one [37] sample before it and one after it bracket each of its
+reads. At least one graded read has both 0 and one has both 1. No document states a point where fill_stall
 clears; CHK-STALL-CLEAR grades the [37] fall after the EDN and ESRC re-enable,
 and the STATUS read after it must have [37] 0 before and after the read and
 fill_stall 0, by the equality.
@@ -170,6 +171,8 @@ offsets. Run mode: no_cpu with +skip_fuse_sense and +esrc_noise_force.
 
 from __future__ import annotations
 
+import functools
+
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
@@ -271,10 +274,9 @@ ATTR_FIELDS = ("id", "user", "prot", "lock", "cache", "qos", "region")
 ATTR_SEEDED_READS = 4
 # Keeps the attribute draws apart from the SepEntropyPoolCfg stream of the same seed.
 ATTR_STREAM = 0x5A17_7E57
-# Distinct IDs of a backpressure leg; DV-owned. The inbound path keeps at most four
-# distinct IDs in flight (u_inbound_to_sep_id_remap in
-# hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv), so a fifth
-# would stall the issue before the pool.
+# Distinct IDs of a backpressure leg; DV-owned. No document states how many distinct
+# IDs the inbound path keeps in flight, and no check depends on it: the leg issues
+# until a response waits at the pool port, or fails on CTRL-MISSING POOL-BACKPRESSURE.
 BP_IDS = 4
 
 
@@ -546,21 +548,30 @@ class _StallEdge:
         self.spanned = 0
         self.last: tuple[int, int, int] | None = None  # ([37] before, fill_stall, [37] after)
 
-    async def status(self, read) -> int:
+    async def around(self, run):
+        """Await ``run()``; return its result and [37] sampled before and after it."""
         pre = await self.sample(IRQ_FILL_STALL)
-        st = await read()
+        out = await run()
         post = await self.sample(IRQ_FILL_STALL)
+        return out, pre, post
+
+    def grade(self, st: int, pre: int, post: int) -> None:
+        """Grade one STATUS word against the [37] samples around its read."""
         flag = pool_flag(st, ST_FILL_STALL)
         self.last = (pre, flag, post)
         if pre != post:
             self.spanned += 1
-            return st
+            return
         if flag != post:
             raise AssertionError(
                 f"CHK-STALL-EDGE FAIL: STATUS fill_stall={flag} but [37]={post} before and "
                 f"after the read (status=0x{st:x} level={pool_level(st)})"
             )
         self.counts[flag] += 1
+
+    async def status(self, read) -> int:
+        st, pre, post = await self.around(read)
+        self.grade(st, pre, post)
         return st
 
 
@@ -577,6 +588,15 @@ class _LevelStepPool(SepEntropyPool):
         if self.edge is None:
             return await super().status()
         return await self.edge.status(super().status)
+
+    async def status_access(self, **kw) -> SepAxiAccessSeq:
+        """``access(POOL_STATUS, **kw)``; with ``edge`` set, an OKAY read is graded by it."""
+        if self.edge is None:
+            return await self.access(POOL_STATUS, **kw)
+        seq, pre, post = await self.edge.around(lambda: self.access(POOL_STATUS, **kw))
+        if not kw.get("write", False) and seq.resp_code == RESP_OKAY and not seq.timed_out:
+            self.edge.grade(seq.rdata, pre, post)
+        return seq
 
     async def access(self, addr: int, *, lsu: bool = False, **kw) -> SepAxiAccessSeq:
         """``lsu=True`` issues the 64-bit access with the VeeR LSU attributes."""
@@ -923,7 +943,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 f"CHK-WRITE-DATA-WALK FAIL: write @0x{addr:08x} data 0x{word:016x} "
                 f"resp={wr.resp_code} timed_out={wr.timed_out}, expected SLVERR"
             )
-            st = await pool.access(POOL_STATUS, lsu=True)
+            st = await pool.status_access(lsu=True)
             assert st.resp_code == RESP_OKAY, f"pool status resp={st.resp_code}, expected OKAY"
             after = pool_level(st.rdata)
             assert after == level, (
@@ -965,13 +985,11 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             for write in (False, True):
                 axid = rng.randrange(msb, 1 << width) if half == "top1" else rng.randrange(1, msb)
                 plan.append((half, write, axid))
-        seen: list[tuple[str, str, int, int]] = []
+        seen: list[tuple[str, str, int, int, int, int | None]] = []
         for half, write, axid in plan:
             ch = "aw" if write else "ar"
             a_task = cocotb.start_soon(_capture_id_at(ch, POOL_STATUS))
-            seq = await pool.access(
-                POOL_STATUS, lsu=True, write=write, expect_error=write, axi_id=axid
-            )
+            seq = await pool.status_access(lsu=True, write=write, expect_error=write, axi_id=axid)
             pin = take_handshake(a_task)
             if seq.timed_out or seq.resp_id != axid:
                 raise AssertionError(
@@ -980,14 +998,20 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 )
             want_resp = RESP_SLVERR if write else RESP_OKAY
             assert seq.resp_code == want_resp, (
-                f"pool {ch} {half} resp={seq.resp_code}, expected {want_resp}"
+                f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} "
+                f"resp={seq.resp_code}, expected {want_resp}"
             )
-            if not write:
-                got = pool_level(seq.rdata)
-                assert got == level, f"pool status fifo_level={got}, expected {level}"
-            seen.append((ch, half, axid, -1 if pin is None else pin))
-        log = " ".join(f"{ch}:{half}:id={axid}:pin={pin}" for ch, half, axid, pin in seen)
-        for ch, half, axid, pin in seen:
+            got = None if write else pool_level(seq.rdata)
+            assert got is None or got == level, (
+                f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} STATUS "
+                f"fifo_level={got}, expected {level}"
+            )
+            seen.append((ch, half, axid, -1 if pin is None else pin, seq.resp_code, got))
+        log = " ".join(
+            f"{ch}:{half}:id={axid}:pin={pin}:resp={resp}" + ("" if lv is None else f":level={lv}")
+            for ch, half, axid, pin, resp, lv in seen
+        )
+        for ch, half, axid, pin, _resp, _lv in seen:
             if pin != axid or bool(pin & msb) != (half == "top1"):
                 raise AssertionError(
                     f"CTRL-MISSING POOL-ID-TOP: {ch} {half} AxID={axid} showed {pin} at the "
@@ -998,8 +1022,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         )
         self.logger.info(
             "CHK-POOL-ID-ECHO PASS: part=s_axi %d accesses, each response ID equal to its "
-            "AxID (%s)",
+            "AxID, reads OKAY with fifo_level %d, writes SLVERR (%s)",
             len(seen),
+            level,
             log,
         )
 
@@ -1220,7 +1245,8 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             for write, plan in ((False, reads), (True, writes)):
                 ch = "aw" if write else "ar"
                 for label, shape, draw in plan:
-                    seq, a, w = await self._attr_access(label, shape, draw, write=write)
+                    run = functools.partial(self._attr_access, label, shape, draw, write=write)
+                    (seq, a, w), pre, post = await self._edge.around(run)
                     addr = shape[0]
                     want = {f: draw[f] for f in ATTR_FIELDS} | {"addr": addr}
                     if (
@@ -1291,6 +1317,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                                 f"CHK-POOL-ATTR-READ FAIL: {label} STATUS read {want} "
                                 f"fifo_level={got}, expected {want_level}"
                             )
+                        self._edge.grade(seq.rdata, pre, post)
                     attr_reads.append(f"{label}@0x{addr & 0xFF:02x}:resp={seq.resp_code}")
         finally:
             mon.close_error_rdata_window()
@@ -1422,6 +1449,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
 
         chan.pause = True
         try:
+            pre = await self._edge.sample(IRQ_FILL_STALL)
             evs = [issue(0)]
             await _issue_until(evs, issue, waiting)
             if not waiting():
@@ -1433,6 +1461,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             await ClockCycles(cocotb.top.clk_i, QUEUE_HOLD)
             chan.pause = False
             got = await _wait_events(evs, QUEUE_WAIT_CAP)
+            post = await self._edge.sample(IRQ_FILL_STALL)
             await ClockCycles(cocotb.top.clk_i, 2)
         finally:
             chan.pause = False
@@ -1460,12 +1489,16 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         else:
             # STATUS is a non-destructive read of fifo_level (entropy_pool.adoc:34-35).
             want_resp, want = RESP_OKAY, level
-            levels = [pool_level(int.from_bytes(bytes(ev.data.data), "little")) for ev in evs]
+            words = [int.from_bytes(bytes(ev.data.data), "little") for ev in evs]
+            levels = [pool_level(st) for st in words]
             if any(r != want_resp for r in resps) or any(lv != want for lv in levels):
                 raise AssertionError(
                     f"CHK-POOL-QUEUED-RESP FAIL: part={part} rresp={resps} fifo_level={levels}, "
                     f"expected resp {want_resp} and level {want} each"
                 )
+            # Every read of the batch lies between the two [37] samples.
+            for st in words:
+                self._edge.grade(st, pre, post)
         st = await pool.status()
         self._level_pair(graded0, "write" if write else "status", level, pool_level(st), part)
         self.logger.info(

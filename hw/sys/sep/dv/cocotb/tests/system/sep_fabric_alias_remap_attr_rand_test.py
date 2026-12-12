@@ -71,8 +71,9 @@ splice of this run mode joins after the CPU alias remaps, so the DMA master is
 the master whose remap is graded. Bits [31:30] are 1 in every legal base, so
 they do not move. Every graded access and every write whose effect is graded
 carries the VeeR LSU attributes (AxPROT 0b001, SEP source ID, AxREGION address
-bits [31:28], AxCACHE 0xF on a 64-bit access and 0 on a 32-bit one, WUSER = SEP
-source ID on a write): the SRAM staging and destination accesses, the
+bits [31:28], AxCACHE 0xF on a 64-bit access and 0 on a 32-bit one, per
+``hw/sys/sep/doc/cpu.adoc``; WUSER = SEP source ID on a write is bench shaping
+with no specification source): the SRAM staging and destination accesses, the
 SEP_LOCAL_BASE_ADDR writes and read-backs (two 32-bit accesses each), the STATUS
 read after DONE and the STATUS W1C write and read. The secure DMA register
 programming and the bounded DONE poll are set-up traffic and use the bench

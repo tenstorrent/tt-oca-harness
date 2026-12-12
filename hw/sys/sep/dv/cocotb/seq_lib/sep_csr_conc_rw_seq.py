@@ -44,7 +44,9 @@ the first B handshake. A master that serializes the accesses fails it.
 
 Values come from ``SepSeededRng`` inside each register's R/W mask, and each
 write differs from the value the register holds, so a write that does not land
-fails the serial readback on every seed.
+fails the serial readback on every seed. Before the first write of B, a serial
+read of B gives the value it holds, and a serial readback of B follows that
+write, so the concurrent reads of B are graded against a write that landed.
 """
 
 from __future__ import annotations
@@ -463,7 +465,9 @@ class SepCsrConcRw:
 
     async def run_block(self, blk: CsrBlock) -> None:
         """Pairs a and b at each AR offset, then the back-to-back writes, on one block."""
+        self.model[blk.wr_b.addr] = await self._serial(blk.bus, blk.label, "rd", blk.wr_b)
         await self._write(blk, blk.wr_b)
+        await self._readback(blk, blk.wr_b, "setup")
         gaps = []
         for ar_offset in AR_OFFSETS:
             await self._write(blk, blk.wr_a)

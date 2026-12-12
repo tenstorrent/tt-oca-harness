@@ -97,6 +97,8 @@ ST_COUNT_GOOD = _ST["COUNT_GOOD"]["bm"]
 # The four one-bit fields DRBG_READY, PREFETCHED, TIMEOUT_ERR and STREAM_ERR.
 ST_FLAGS = ST_DRBG_READY | ST_PREFETCHED | ST_TIMEOUT_ERR | ST_STREAM_ERR
 COUNT_BAD_MAX = (1 << _ST["COUNT_BAD"]["bw"]) - 1
+# The byte lane of STATUS that holds COUNT_BAD.
+ST_COUNT_BAD_LANE = _ST["COUNT_BAD"]["bp"] // 8
 COUNT_GOOD_MAX = (1 << _ST["COUNT_GOOD"]["bw"]) - 1
 TIMEOUT_MAX = (1 << _f(KM_SMP, "CFG_REG", "TIMEOUT")["bw"]) - 1
 

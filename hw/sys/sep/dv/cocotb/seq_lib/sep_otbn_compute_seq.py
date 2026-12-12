@@ -502,6 +502,11 @@ FWD_DMEM_T = 0x1A0
 _FWD_CHAIN = 32
 _FWD_CHAIN_D0 = 0x6A09_E667
 _FWD_CHAIN_STEP = 0x9E37_79B9
+# The 256-bit words the bus-visible part of the program stages or grades (P, Q,
+# R and the chain). The scratch word is drawn outside them, and its bus-visible
+# alias (the scratch offset with bit 14 clear) holds two sentinels, so a DMEM
+# that drops address bit 14 overwrites a sentinel.
+_FWD_BUS_WORDS = range(FWD_DMEM_P // (WLEN // 8), (FWD_DMEM_T + 4 * _FWD_CHAIN) // (WLEN // 8) + 1)
 
 
 @dataclass(frozen=True)
@@ -512,8 +517,9 @@ class SepOtbnFwdPlan:
     flight: a load of the stored word in the next instruction, a load of
     another lane of that word, and a load of another word. The same pattern
     then runs on a drawn word of the scratch half of DMEM, which the bus does
-    not see, and the loaded values go to word R. A fixed chain of store and
-    load pairs follows, from word 0x1A0 up.
+    not see, and the loaded values go to word R. The bus-visible alias of the
+    two scratch lanes holds sentinels that must survive. A fixed chain of store
+    and load pairs follows, from word 0x1A0 up.
     """
 
     seed: int
@@ -527,6 +533,8 @@ class SepOtbnFwdPlan:
     s_word: int
     s_i: int
     s_j: int
+    sent_i: int
+    sent_j: int
 
     @classmethod
     def from_seed(cls, seed: int) -> "SepOtbnFwdPlan":
@@ -544,10 +552,15 @@ class SepOtbnFwdPlan:
         lane_i = rng.randrange(_FWD_LANES)
         lane_j = (lane_i + rng.randrange(1, _FWD_LANES)) % _FWD_LANES
         lane_k = rng.randrange(_FWD_LANES)
-        s_word = rng.randrange(_FWD_SCRATCH_WORDS)
+        s_word = rng.choice([n for n in range(_FWD_SCRATCH_WORDS) if n not in _FWD_BUS_WORDS])
         s_i = rng.randrange(_FWD_LANES)
         s_j = (s_i + rng.randrange(1, _FWD_LANES)) % _FWD_LANES
-        return cls(seed, v, w, p, q, lane_i, lane_j, lane_k, s_word, s_i, s_j)
+        while len(words) < 4 + 2 * _FWD_LANES:
+            x = rng.getrandbits(32)
+            if x not in words:
+                words.append(x)
+        sent_i, sent_j = words[-2:]
+        return cls(seed, v, w, p, q, lane_i, lane_j, lane_k, s_word, s_i, s_j, sent_i, sent_j)
 
     def prog(self) -> tuple[int, ...]:
         """lw/sw over DMEM, each load issued in the instruction after a store."""
@@ -603,10 +616,16 @@ class SepOtbnFwdPlan:
     def scratch_addr(self) -> int:
         return FWD_SCRATCH + (WLEN // 8) * self.s_word
 
+    def _sentinels(self) -> dict[int, int]:
+        """The bus-visible alias of the two scratch lanes, each holding a sentinel."""
+        alias = (WLEN // 8) * self.s_word
+        return {alias + 4 * self.s_i: self.sent_i, alias + 4 * self.s_j: self.sent_j}
+
     def stage(self) -> dict[int, int]:
         out = {FWD_DMEM_P + 4 * n: x for n, x in enumerate(self.p)}
         out.update({FWD_DMEM_Q + 4 * n: x for n, x in enumerate(self.q)})
         out.update({_FWD_V: self.v, _FWD_W: self.w})
+        out.update(self._sentinels())
         return out
 
     def golden(self) -> dict[int, int]:
@@ -628,13 +647,16 @@ class SepOtbnFwdPlan:
             }
         )
         out.update(self._chain_golden())
+        # The scratch stores never reach the bus-visible half.
+        out.update(self._sentinels())
         return out
 
     def summary(self) -> str:
         return (
             f"seed={self.seed} v=0x{self.v:08x} w=0x{self.w:08x} lane_i={self.lane_i} "
             f"lane_j={self.lane_j} lane_k={self.lane_k} scratch=0x{self.scratch_addr:04x} "
-            f"s_i={self.s_i} s_j={self.s_j} chain={_FWD_CHAIN}@0x{FWD_DMEM_T:03x}"
+            f"s_i={self.s_i} s_j={self.s_j} sentinels=0x{self.sent_i:08x}/0x{self.sent_j:08x} "
+            f"chain={_FWD_CHAIN}@0x{FWD_DMEM_T:03x}"
         )
 
 

@@ -217,8 +217,10 @@ Checkers:
                     its timeout sets only its status bit, so no write-1-to-clear bit
                     needs a clear (``doc/programmer/src/smc-programming.adoc:1809-1811``).
   CHK-TMO-LONG-NEXT  ``leg=read``: the READ after it, with the timeout disabled, ends with
-                    ``read_done`` 1 and ``read_status`` 0. Done of the timed READ clears
-                    when the next go is accepted, and the status reports the new READ
+                    ``read_done`` 1 and ``read_status`` 0, and ``efuse_read_done_o``
+                    is 0 on at least one clock between its go and its done
+                    (``done_cleared``). Done of the timed READ clears when the next
+                    go is accepted, and the status reports the new READ
                     (``efuse_interface_ctrl.rdl:127,133``).
                     Controls: ``CTRL-TMO-LONG-INIT-ARMED`` (the SHIM register reads
                     2^16 + 256), ``CTRL-TMO-LONG-PRIME`` (the priming READ ends with done
@@ -239,9 +241,11 @@ Checkers:
   CTRL-SHIM-HALF-BUS  the halfword read and write of ``EFUSE_BANK_INIT_TIME`` (step 13d)
                     are LSU-legal ``lh`` and ``sh`` shapes at the ``s_axi`` port: one AR
                     and one AW handshake, each with the register address, AxLEN 0,
-                    AxSIZE 1, AxBURST INCR, AxPROT 0b001, AxUSER the SEP source ID and
-                    the ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
-                    handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID.
+                    AxSIZE 1, AxBURST INCR, AxPROT 0b001, AxUSER the SEP source ID, the
+                    ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
+                    handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID, bench
+                    shaping: WUSER has no defined attribute
+                    (``doc/integrator/src/smu-composition.adoc:206-208``).
                     ``CTRL-SHIM-HALF-RESTORE``: the register reads 0x20 after the leg.
   CHK-SENSE-STATUS-CTRLWORD and CHK-SENSE-STATUS-CTRLWORD-FEAT also run with
                     ``case=lc_state`` on every seed (``LC_STATE`` word, staged away from
@@ -582,15 +586,31 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         word = await direct_word(self, spare["addr"] // 32)
         return word, (word >> spare["bit"]) & 1
 
-    async def _otp_read_obs(self, bit_addr: int, bound: int) -> tuple[int, int, int] | None:
+    async def _otp_read_obs(
+        self, bit_addr: int, bound: int, cleared: dict | None = None
+    ) -> tuple[int, int, int] | None:
         """(read_done, read_status, data) of the OTP word that holds ``bit_addr``.
 
         Polls ``EFUSE_READ_CTRL`` every 8 clocks for ``read_done``; None at the bound.
         It never raises on ``read_status`` or a missing done, so a log-only record can
         report every outcome. ``read_enable`` is cleared before it returns.
+
+        With ``cleared`` it records, from the go write to the first poll with
+        ``read_done`` 1, the clocks with ``efuse_read_done_o`` 0 (``clks``) and the
+        polls with ``read_done`` 0 (``polls``).
         """
         dut = cocotb.top
         await self._wr(READ_ADDR_ADDR, read_addr_word(bit_addr // 32 * 32))
+        low = {"clks": 0, "polls": 0}
+
+        async def _sample() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if not self.rd_known(dut.efuse_read_done_o) & 1:
+                    low["clks"] += 1
+
+        task = cocotb.start_soon(_sample()) if cleared is not None else None
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
         out = None
         start = self.clk
@@ -599,7 +619,11 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             if v & _M_RD_DONE:
                 out = (1, _b(v, _M_RD_STATUS), await self._rd(_RD_DATA_ADDR))
                 break
+            low["polls"] += 1
             await ClockCycles(dut.clk_i, 8)
+        if task is not None:
+            task.kill()
+            cleared.update(low)
         await self._wr(READ_CTRL_ADDR, 0)
         return out
 
@@ -1362,7 +1386,9 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             bresp=RESP_NAME.get(-1 if wr.timed_out else wr.resp_code, wr.resp_code),
         )
         got = {ch: [f for c, f in hs if c == ch] for ch in fields}
-        exp_ax = {k: v for k, v in common.items() if k != "length"} | {"len": 0}
+        exp_ax = {k: v for k, v in common.items() if k != "length"} | {
+            "len": 0,
+        }
         exp = {
             ch: [{**exp_ax, **lsu_attrs(_SHIM_ADDR, _HALF_SIZE), "id": _HALF_IDS[ch]}]
             for ch in ("ar", "aw")
@@ -1635,12 +1661,15 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
         await self._wr(READ_CTRL_ADDR, 0)
         await self._wr(_RD_TMO_ADDR, _RD_TMO_RESET)
-        nxt = await self._otp_read_obs(32 * r, poll_bound)
+        low: dict = {}
+        nxt = await self._otp_read_obs(32 * r, poll_bound, cleared=low)
         self._grade(
             "TMO-LONG-NEXT",
-            nxt is not None and nxt[1] == 0,
+            nxt is not None and nxt[1] == 0 and low["clks"] > 0,
             leg="read",
             rd="none" if nxt is None else f"{nxt[0]}/{nxt[1]}",
+            done_cleared=low["clks"],
+            done_low_polls=low["polls"],
         )
         init_rb = await self._rd(_SHIM_ADDR) & _SHIM_MASK
         tmo_rb = await self._rd(_RD_TMO_ADDR) & _RD_TMO_MASK

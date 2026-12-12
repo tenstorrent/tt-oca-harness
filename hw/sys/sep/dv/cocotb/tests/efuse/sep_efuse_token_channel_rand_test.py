@@ -52,9 +52,10 @@ SEC_DIS digest bits, last: a token is redrawn until its SHA-256 digest (the
 big-endian 256-bit value) differs from the bench SEC_DIS digest at every bit of
 ``_SDIS_DIGEST_BITS``: bits at which the digests of ``TOKEN_T1``, ``TOKEN_OTHER``
 and ``TOKEN_ONES`` equal the bench SEC_DIS digest. ``INFO-TOKEN-SDIS-BITS`` logs
-the token and those digest bits. From a held Match (CTRL-TOKEN-SDIS-BITS-HELD) it
-goes, and CHK-TOKEN (shape ``digest_bits``) expects Mismatch; the right token then
-goes, and CHK-TOKEN (shape ``right_after_drawn``) expects Match. No wrong-token
+a digest of the token (``word_digest``, the token itself is not logged) and those
+digest bits. From a held Match (CTRL-TOKEN-SDIS-BITS-HELD) it goes, and CHK-TOKEN
+(shape ``digest_bits``) expects Mismatch; the right token then goes, and CHK-TOKEN
+(shape ``right_after_drawn``) expects Match. No wrong-token
 attempt count or lockout exists (``token_processing.adoc``, Token Matching
 Mechanism and Attack Countermeasures, Token Submission), so a wrong token does not
 block the right one.
@@ -1224,7 +1225,7 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
         )
         self.chk.info(
             "TOKEN-SDIS-BITS",
-            token=f"0x{tok:064x}",
+            token_sha=word_digest(tok),
             bits=",".join(str(b) for b in _SDIS_DIGEST_BITS),
             token_digest_bits="".join(str(v) for v in bits(tok)),
             right_digest_bits="".join(str(v) for v in bits(right)),

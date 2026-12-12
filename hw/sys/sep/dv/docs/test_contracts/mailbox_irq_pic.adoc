@@ -1701,13 +1701,13 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 |INFO-BRIDGE-HOLE
 |Logged only, no pass or fail. For one read of an unbacked word: the initiator (`lsu` or `si`), the block, the address, the response, the read data, `PERIPH_BUS_ERR_STATUS` after the access (`periph_status`), vector bit 42 (`vec42`) and the fault pulses of the access (`err_pulse`); for an `lsu` read also the response and read data the generated memory map states for the word (`map`, from `env/sep_decode_resp.py` `expected_unbacked`), and the read holds a DECERR credit on the bus monitor only where `map` is DECERR. The specification does not state whether a fault in a block outside the `PERIPH_BUS_ERR_STATUS` bits, or a fault from the external master, latches a bit.
 |CHK-WDT-MAXI-EXCL
-|An exclusive read and an exclusive write with one ID and no other access between them to `WDOG_BITE_THOLD`: the exclusive read returns the stored value, and a normal read then answers OKAY with the value of the exclusive write (AMBA AXI IHI 0022 A7.2: with no access between them the exclusive write updates the location, with or without exclusive support at the slave). The register then reads back its RDL reset 0 after a write of it (`integration/rdl/sep/aon_timer.rdl:86`). A DUT that drops the exclusive write, returns another value or answers the normal read with an error fails. Anchor: the `m_axi` read data. Evidence: `CHK-WDT-MAXI-EXCL PASS seed=<S> reg=WDOG_BITE_THOLD @0x<a> id=<i> pre=0x<v> rdata=0x<v> rresp=<r> wdata=0x<v> bresp=<r> readback=0x<v> nresp=OKAY restore=ok`.
+|An exclusive read and an exclusive write with one ID and no other access between them to `WDOG_BITE_THOLD`: the exclusive read returns the stored value, and a normal read then answers OKAY with the value of the exclusive write (AMBA AXI IHI 0022 Issue E A7.2: with no access between them the exclusive write updates the location, with or without exclusive support at the slave). The register then reads back its RDL reset 0 after a write of it (`integration/rdl/sep/aon_timer.rdl:86`). A DUT that drops the exclusive write, returns another value or answers the normal read with an error fails. Anchor: the `m_axi` read data. Evidence: `CHK-WDT-MAXI-EXCL PASS seed=<S> reg=WDOG_BITE_THOLD @0x<a> id=<i> pre=0x<v> rdata=0x<v> rresp=<r> wdata=0x<v> bresp=<r> readback=0x<v> nresp=OKAY restore=ok`.
 |CTRL-WDT-MAXI-LOCK
 |(Control of CHK-WDT-MAXI-EXCL) The AR and AW handshakes of the exclusive pair on `m_axi` carry ARLOCK 1 and AWLOCK 1, so the pair is exclusive at the DUT port. A miss logs `CTRL-MISSING` and fails the leaf. Evidence: `CTRL-WDT-MAXI-LOCK seen seed=<S> reg=WDOG_BITE_THOLD @0x<a> id=<i> arlock=1 awlock=1 expect=1,1`.
 |OBS-WDT-MAXI-EXCL-RESP
 |Logged only. The response codes of the exclusive read and write. No SEP document states whether the watchdog supports exclusive access, so the codes are logged without a verdict.
 |CHK-WDT-MAXI-HOLD
-|With BREADY held low, 5 writes to each of `WDOG_BARK_THOLD`, `WDOG_BITE_THOLD`, `WKUP_THOLD_HI` and `WKUP_THOLD_LO` on one drawn ID per register all answer OKAY after the release; with RREADY held low, as many reads answer OKAY with the last value written to their register, under the field mask (IHI 0022 A3.2.1: a source holds VALID until READY; A6: accesses with one ID to one address take effect and respond in issue order). After the leg each register reads back its RDL reset 0 after a write of it (`integration/rdl/sep/aon_timer.rdl:38`, `:45`, `:86`, `:93`). A DUT that drops an access under the hold, reorders it within an ID or returns another value fails. Anchor: the `m_axi` responses and read data. Evidence: `CHK-WDT-MAXI-HOLD PASS seed=<S> ch=<b|r> accesses=20 expect=OKAY [<reg> id=<i> resp=OKAY ...]` and `CHK-WDT-MAXI-HOLD PASS seed=<S> restore regs=... expect=OKAY,RDL reset all ok`.
+|With BREADY held low, 5 writes to each of `WDOG_BARK_THOLD`, `WDOG_BITE_THOLD`, `WKUP_THOLD_HI` and `WKUP_THOLD_LO` on one drawn ID per register all answer OKAY after the release; with RREADY held low, as many reads answer OKAY with the last value written to their register, under the field mask (IHI 0022 Issue E A3.2.1: a source holds VALID until READY; A6: accesses with one ID to one address take effect and respond in issue order). After the leg each register reads back its RDL reset 0 after a write of it (`integration/rdl/sep/aon_timer.rdl:38`, `:45`, `:86`, `:93`). A DUT that drops an access under the hold, reorders it within an ID or returns another value fails. Anchor: the `m_axi` responses and read data. Evidence: `CHK-WDT-MAXI-HOLD PASS seed=<S> ch=<b|r> accesses=20 expect=OKAY [<reg> id=<i> resp=OKAY ...]` and `CHK-WDT-MAXI-HOLD PASS seed=<S> restore regs=... expect=OKAY,RDL reset all ok`.
 |CTRL-WDT-MAXI-HOLD
 |(Control of CHK-WDT-MAXI-HOLD) The responses waited with READY low for at least 128 clocks (half the 256-clock hold), and after the release each ID has one response per access. A miss logs `CTRL-MISSING` and fails the leaf. Evidence: `CTRL-WDT-MAXI-HOLD seen seed=<S> ch=<b|r> waiting_clocks=<n> per_id=<map> expect>=128,<map>`.
 |INFO-WDT-MAXI-HOLD
@@ -1886,7 +1886,7 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 Each entry of this bucket is an extension leg of an open test. It runs in the testlist entry of the open test and adds only the cells named in its *Test Coverage* field. The shared rules of <<sep-vplan-phase3-mailbox-irq-pic>> apply.
 
 [[sep_mailbox_datapath_walk_test_p4_status_lane_leg]]
-===== 3.25 `sep_mailbox_datapath_walk_test`, extension leg: narrow host reads of STATUS
+===== 3.25 `sep_mailbox_datapath_walk_test`, extension leg: narrow host reads of STATUS and READ_DATA
 
 *Phase*: 4
 
@@ -1894,13 +1894,13 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Run mode*: `no_cpu` (`lsu_stub_all_live`) plus the external SMN-inbound master, `+skip_fuse_sense`, 1 seed, as the entry of the open test (<<sep_mailbox_datapath_walk_test>>).
 
-*Source Module*: `sep_mailbox_datapath_walk_test` (after CHK-MBX-EMPTY, before the first push)
+*Source Module*: `sep_mailbox_datapath_walk_test` (after CHK-MBX-EMPTY, before the walk's first push)
 
-*BFM / Model*: ocah_axi_vip (CPU-LSU master). No inject.
+*BFM / Model*: ocah_axi_vip (CPU-LSU master and SMN-inbound master). No inject.
 
-*Randomization*: none. Every byte offset and every half-word offset of `STATUS` is read in every mailbox on every seed. The leg adds no draw, so no draw of the open legs moves.
+*Randomization*: the eight distinct non-zero bytes of each mailbox's lane-read entry and the attributes of each peer push, from the walk's seeded stream after the zero-strobe plan. Every byte offset and every half-word offset of `STATUS` and `READ_DATA` is read in every mailbox on every seed.
 
-*Objective*: A mailbox register is decoded by the 8-byte slot the address falls in (`hw/sys/sep/doc/mailbox.adoc:53-55`), and an AXI narrow read returns the byte lanes its address and size select (AMBA AXI, IHI 0022, A3.4.3, narrow transfers). So a 1-byte host read at `STATUS` + _k_ returns byte _k_ of `STATUS`, and a 2-byte read at `STATUS` + 2_j_ returns bytes 2_j_ and 2_j_ + 1. With no entry queued and both thresholds at reset, `STATUS` holds its RDL reset: `empty` 1, `full` 0, both level-above-threshold flags 0 (`hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:55-73`; `WIRQT` and `RIRQT` reset to 0, `:109`, `:119`).
+*Objective*: A mailbox register is decoded by the 8-byte slot the address falls in (`hw/sys/sep/doc/mailbox.adoc:53-55`), and an AXI narrow read returns the byte lanes its address and size select (AMBA AXI, IHI 0022, A3.4.3, narrow transfers). So a 1-byte host read at `STATUS` + _k_ returns byte _k_ of `STATUS`, and a 2-byte read at `STATUS` + 2_j_ returns bytes 2_j_ and 2_j_ + 1. With no entry queued and both thresholds at reset, `STATUS` holds its RDL reset: `empty` 1, `full` 0, both level-above-threshold flags 0 (`hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:55-73`; `WIRQT` and `RIRQT` reset to 0, `:109`, `:119`). `STATUS` is non-zero only in byte 0, so the same reads also go to `READ_DATA`: a read of any size or alignment pops one whole entry and returns only the byte lanes it requests (`axil_mailbox.rdl:34-38`). No read-write mailbox register holds a value that is non-zero in every byte: `WIRQT` and `RIRQT` reduce a value at or above the depth to depth - 1 (`:108`, `:118`), and `IRQEN` has three bits.
 
 *Test Coverage*: Host reads of a mailbox register at byte offsets 1 to 7 and half-word offsets 2, 4 and 6 of the register, single-beat (`AxLEN` 0, `AxSIZE` 0 or 1), on all eight outbound ports. The open test reads every register with 8-byte accesses at the register base only.
 
@@ -1910,6 +1910,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 [arabic]
 . After CHK-MBX-EMPTY, for each mailbox, read `STATUS` of the outbound port with a 1-byte host read at each offset 0 to 7 and a 2-byte host read at each offset 0, 2, 4 and 6 (CHK-MBX-STATUS-LANE).
+. For each mailbox, draw one 64-bit entry of eight distinct non-zero bytes. Before each of the same twelve reads, now at `READ_DATA` of the outbound port, push the entry with a 64-bit peer write of `WRITE_DATA` on the inbound port (CHK-MBX-STATUS-LANE).
 
 *Checkers*:
 
@@ -1917,10 +1918,10 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |===
 |Checker |Contract |Source
 |CHK-MBX-STATUS-LANE
-|Each read answers OKAY and returns the bytes of the `STATUS` RDL reset that its address and size select: 0x01 at offset 0, 0x00 at offsets 1 to 7, 0x0001 at half-word offset 0 and 0x0000 at half-word offsets 2, 4 and 6. A DUT that decodes a register by the full address, or returns the wrong lane, fails. Evidence: `CHK-MBX-STATUS-LANE PASS: 8 mailboxes x 12 narrow host reads of STATUS (1-byte at +0..+7, 2-byte at even offsets) return the RDL reset 0x1 in their lanes, all OKAY`.
-|`hw/sys/sep/doc/mailbox.adoc:53-55`; `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:55-73`, `:109`, `:119`; IHI 0022, A3.4.3
+|Each read answers OKAY and returns the bytes of the `STATUS` RDL reset that its address and size select: 0x01 at offset 0, 0x00 at offsets 1 to 7, 0x0001 at half-word offset 0 and 0x0000 at half-word offsets 2, 4 and 6. Each `READ_DATA` read answers OKAY and returns the bytes of the pushed entry that its address and size select. The entry's bytes are distinct, so a DUT that returns another lane (for example byte _k_ on lane 0) fails at every offset other than 0; a DUT that decodes a register by the full address fails too. Evidence: `CHK-MBX-STATUS-LANE PASS: 8 mailboxes x 12 narrow host reads of STATUS (1-byte at +0..+7, 2-byte at even offsets) return the RDL reset 0x1 in their lanes, and the same 12 narrow host reads of READ_DATA, each popping one peer-pushed entry with 8 distinct non-zero bytes, return the bytes of that entry in their lanes, all OKAY; entries ...`.
+|`hw/sys/sep/doc/mailbox.adoc:53-55`; `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:34-38`, `:55-73`, `:109`, `:119`; IHI 0022, A3.4.3
 |===
 
-*Scope limit*: The leg reads `STATUS` only. `READ_DATA` pops on a read and `ERROR` clears on a read, so neither is read narrow here. The inbound port is not read narrow.
+*Scope limit*: The leg reads `STATUS` and `READ_DATA` only. `ERROR` clears on a read, so it is not read narrow here. The inbound port is not read narrow.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

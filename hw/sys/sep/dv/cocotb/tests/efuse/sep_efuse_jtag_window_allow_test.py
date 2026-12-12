@@ -46,10 +46,17 @@ interface register, the shadow word and the token word and its value come from t
   * INFO-REGSEL-TIMING: per pair, the clocks of the two AR handshakes, of the two R
     handshakes and of the tap rise. No frontdoor signal shows that the two APB transfers
     are back to back; the FSM coverage of the controller's window select is that evidence.
+  * CTRL-REGSEL-TOKEN-WRITE and CTRL-REGSEL-IFACE-WRITE: every JTAG write that stages a value
+    for the pairs (the eight token words, the two timeout registers) and every restore write
+    of a timeout register answers OKAY.
   * CHK-REGSEL-READ: every read of every pair returns OKAY and its stated value: an interface
-    register its RDL reset (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-193``), a token
-    word the value the leaf wrote to it (``sw = rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``),
-    and a shadow word the sensed image word (``hw/sys/sep/doc/otp_fuse_controller.adoc:77-79``).
+    register the value the leaf wrote to it, a drawn cycle count with the enable bit 0, distinct
+    from the other timeout register and from the RDL reset
+    (``sw = rw``, ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-193``), a token word the value
+    the leaf wrote to it (``sw = rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``), and a shadow
+    word the sensed image word (``hw/sys/sep/doc/otp_fuse_controller.adoc:77-79``). The
+    shadow draw takes only non-zero words whose value no other staged word holds, so a read
+    that reaches another register reads a different value.
 """
 
 from __future__ import annotations
@@ -101,8 +108,9 @@ _OKAY = 0
 
 _IFACE = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
 _MMR = RegBlock("SEP_EFUSE_WRAP_EFUSE_MMR")
-# Interface registers with a nonzero RDL reset that the leaf never writes.
+# Interface registers that the leaf writes with drawn distinct cycle counts, enable bit 0.
 _REGSEL_IFACE_REGS = ("EFUSE_READ_REQ_TIMEOUT", "EFUSE_PROGRAM_REQ_TIMEOUT")
+_REGSEL_IFACE_CYCLES_BITS = 28
 # Token words the leaf writes before it reads them.
 _REGSEL_TOKEN_REGS = tuple(f"RMA_CHIPLET_TOKEN_I_{i}_" for i in range(8))
 _REGSEL_PAIRS = (("iface", "shadow"), ("shadow", "iface"), ("shadow", "token"))
@@ -238,6 +246,13 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         )
         self.logger.info("CHK-JTAG-OUTSIDE-NO-SHIM PASS: %s", line)
 
+    async def _regsel_write(self, tag: str, name: str, addr: int, value: int) -> None:
+        """One JTAG write that must answer OKAY; any other response fails ``tag``."""
+        code, _ = await self.jtag_axil_op(write=True, addr=addr, wdata=value)
+        assert code == RESP_OKAY, (
+            f"{tag} FAIL: JTAG {name} @0x{addr:08x} write 0x{value:08x} resp={code}, expected OKAY"
+        )
+
     async def _regsel_pairs(self, image) -> None:
         """Pipelined JTAG read pairs, each pair across two eFuse windows, graded per read."""
         dut = cocotb.top
@@ -248,10 +263,28 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
             value = rng.getrandbits(32)
             while value in (0, 0xBADCAB1E):
                 value = rng.getrandbits(32)
-            code, _ = await self.jtag_axil_op(write=True, addr=_MMR.addr(name), wdata=value)
-            assert code == RESP_OKAY, f"JTAG {name} write not OKAY (resp={code})"
+            await self._regsel_write("CTRL-REGSEL-TOKEN-WRITE", name, _MMR.addr(name), value)
             tokens[name] = value
-        shadow_words = [w for name in image.check_fields() for w in image.expected_field(name)]
+        self.logger.info(
+            "CTRL-REGSEL-TOKEN-WRITE PASS: okay=%d of %d", len(tokens), len(_REGSEL_TOKEN_REGS)
+        )
+        iface = {}
+        for name in _REGSEL_IFACE_REGS:
+            value = rng.getrandbits(_REGSEL_IFACE_CYCLES_BITS)
+            while value in (0, _IFACE.reset(name), *iface.values()):
+                value = rng.getrandbits(_REGSEL_IFACE_CYCLES_BITS)
+            await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), value)
+            iface[name] = value
+        self.logger.info(
+            "CTRL-REGSEL-IFACE-WRITE PASS: phase=stage okay=%d of %d %s",
+            len(iface),
+            len(_REGSEL_IFACE_REGS),
+            " ".join(f"{n}=0x{v:08x}" for n, v in iface.items()),
+        )
+        staged = [w for name in image.check_fields() for w in image.expected_field(name)]
+        values = [v for _, v in staged]
+        shadow_words = [(a, v) for a, v in staged if v != 0 and values.count(v) == 1]
+        assert shadow_words, "SETUP FAIL reason=no_unique_shadow_word"
 
         def draw(window: str) -> tuple[str, int, int, int]:
             """(label, address, expected, mask) of one read of ``window``."""
@@ -260,7 +293,7 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
                 return f"shadow@0x{addr:08x}", addr, expected, _M32
             if window == "iface":
                 name = rng.choice(_REGSEL_IFACE_REGS)
-                return name, _IFACE.addr(name), _IFACE.reset(name), _IFACE.mask(name)
+                return name, _IFACE.addr(name), iface[name], _IFACE.mask(name)
             name = rng.choice(_REGSEL_TOKEN_REGS)
             return name, _MMR.addr(name), tokens[name], _M32
 
@@ -349,6 +382,15 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
                 )
         finally:
             mon.cancel()
+
+        for name in _REGSEL_IFACE_REGS:
+            reset = _IFACE.reset(name)
+            await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), reset)
+        self.logger.info(
+            "CTRL-REGSEL-IFACE-WRITE PASS: phase=restore okay=%d of %d",
+            len(_REGSEL_IFACE_REGS),
+            len(_REGSEL_IFACE_REGS),
+        )
 
         for kind in _REGSEL_PAIRS:
             pairs = issued[kind]
