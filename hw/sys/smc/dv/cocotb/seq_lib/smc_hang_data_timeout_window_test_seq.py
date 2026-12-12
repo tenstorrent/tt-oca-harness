@@ -428,6 +428,16 @@ class smc_hang_data_timeout_window_test_seq(SmcCsrSeq):
                 ctrl,
                 HANG_DET_ARMED if armed else 0,
             )
+            if armed:
+                thr = await self.csr_read(f"HANG_{name}_THR_{label}_RB", timeout)
+                assert thr & HANG_DET_THR_VALUE == THRESHOLD, (
+                    f"{label}: {name} threshold reads 0x{thr:x} after 0x{THRESHOLD:x} was written"
+                )
+            got = await self.csr_read(f"HANG_{name}_CTRL_{label}_RB", ctrl)
+            want = HANG_DET_ARMED if armed else 0
+            assert got & HANG_DET_FIRE == want, (
+                f"{label}: {name} CTRL reads 0x{got:x} after 0x{want:x} was written"
+            )
 
     async def _at_window(self, name: str) -> int:
         wname = f"{name} window"
@@ -489,6 +499,9 @@ class smc_hang_data_timeout_window_test_seq(SmcCsrSeq):
             f"{name}: HANG_DET_DATA_ACCEL_CTRL=0x{clear_rd:x} with CTRL=0x{keep:x} and the "
             "stall held, irq bit reads 1"
         )
+        assert clear_rd & HANG_DET_FIRE == keep, (
+            f"{name}: HANG_DET_DATA_ACCEL_CTRL reads 0x{clear_rd:x} after 0x{keep:x} was written"
+        )
         held = await self._window_low(f"{name} held window", HELD_WINDOW_RISES)
         watch.stop = True
         await watch_task
@@ -522,6 +535,10 @@ class smc_hang_data_timeout_window_test_seq(SmcCsrSeq):
         rd = await self.csr_read(f"HANG_DATA_CTRL_{tag}_RB", HANG_DET_DATA_ACCEL_CTRL)
         assert not rd & HANG_DET_IRQ, (
             f"{name}: HANG_DET_DATA_ACCEL_CTRL=0x{rd:x} with CTRL=0x{value:x}, irq bit reads 1"
+        )
+        assert rd & HANG_DET_FIRE == value, (
+            f"{name}: HANG_DET_DATA_ACCEL_CTRL reads 0x{rd:x} after 0x{value:x} was written, so "
+            "the gated combination was not in the register during the window"
         )
         await self.csr_write(f"HANG_DATA_CTRL_{tag}_OFF", HANG_DET_DATA_ACCEL_CTRL, 0)
         data, raw, _, _ = self._sample(f"{name} after off")

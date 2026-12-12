@@ -32,7 +32,7 @@ class smc_i2c_p0_fifo_test(smc_base_test):
             type(self).__name__,
             # Stimulus floor, literal here rather than read from `seq.accesses`: it sits below the
             # run-to-run minimum because the ACQ/TX threshold IRQ polls are timing-dependent.
-            min_csr_accesses=36,
+            min_csr_accesses=37,
             csr_accesses=seq.accesses,
             proxy=False,
             details=f"ACQ+TX threshold IRQs acq={seq.acq_ok} tx={seq.tx_ok}",

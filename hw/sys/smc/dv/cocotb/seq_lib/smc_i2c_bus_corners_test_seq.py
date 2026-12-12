@@ -141,7 +141,12 @@ class smc_i2c_bus_corners_test_seq(SmcCsrSeq):
         await self.csr_write(f"{label}_TIMING1", I2C0_TIMING1, _pack_timing1(2, 2))
         await self.csr_write(f"{label}_TIMING2", I2C0_TIMING2, _pack_timing2(5, 4))
         await self.csr_write(f"{label}_TIMING3", I2C0_TIMING3, _pack_timing3(2, 5))
-        await self.csr_write(f"{label}_TIMING4", I2C0_TIMING4, _pack_timing4(4, t_buf))
+        timing4 = _pack_timing4(4, t_buf)
+        await self.csr_write(f"{label}_TIMING4", I2C0_TIMING4, timing4)
+        timing4_back = await self.csr_read(f"{label}_TIMING4_RB", I2C0_TIMING4)
+        assert timing4_back == timing4, (
+            f"{label}: TIMING4 reads 0x{timing4_back:08x} after 0x{timing4:08x} was written"
+        )
         await self.csr_write(
             f"{label}_FIFO_RST",
             I2C0_FIFO_CTRL,

@@ -295,6 +295,12 @@ class smc_i2c_controller_edge_timing_test_seq(smc_i2c_controller_scl_events_test
         await self.csr_write(f"{name}_TIMING2", I2C0_TIMING2, timing2)
         await self.csr_read(f"{name}_TIMING2_RB", I2C0_TIMING2, expected=timing2)
         await self.csr_write(f"{name}_STRETCH_TIMEOUT", I2C0_TIMEOUT_CTRL, STRETCH_TIMEOUT_ZERO)
+        for reg, addr, want in (
+            ("TIMING1", I2C0_TIMING1, timing1),
+            ("TIMEOUT_CTRL", I2C0_TIMEOUT_CTRL, STRETCH_TIMEOUT_ZERO),
+        ):
+            got = await self.csr_read(f"{name}_{reg}_LANDED", addr)
+            assert got == want, f"{name}: {reg} reads 0x{got:08x} after 0x{want:08x} was written"
         self.slave.write_mem(0x70, bytes((0x61, 0x62)))
         starts = self.slave.starts
         await self._queue(name, "WRR")
