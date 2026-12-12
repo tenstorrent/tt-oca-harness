@@ -22,14 +22,14 @@ The images, their payload configurations and scenario_addrs.txt come from
 
 from __future__ import annotations
 
-import hashlib
+import importlib.util
 import re
-import struct
+import sys
 from pathlib import Path
 
 import cocotb
-import yaml
 from cocotb.triggers import ClockCycles, First, RisingEdge, Timer
+from cocotb.utils import get_sim_time
 
 from seq_lib.esrc_noise import SmuEsrcNoiseDriver
 
@@ -40,53 +40,33 @@ SMC_ROM_DIS = REPO_ROOT / "hw/sys/smc/bootrom/prod/build/release_hci/disasm/prod
 SMU_BL1_DIR = REPO_ROOT / "hw/sys/smu/bl1"
 IMAGE_DIR = SMU_BL1_DIR / "build/debug/images"
 
-BL1_FW_ID = 0x02
-SMC_BL1_TYPE = b"OCAHSMC BLSTAGE1"
 TAG_SEP = 0x53455031  # "SEP1"
 TAG_SMC = 0x534D4331  # "SMC1"
 IMAGE_WINDOW = (0xC008_0000, 0xC00C_0000)
-DIGEST_BYTES = 32
-RECORD_BYTES = 76
-RECORD_KIND_STAGED = 1
-RECORD_KIND_FAILURE = 2
 SMC_BL1_POST_PHASE = 0x8
 
-# Every step of a boot that parks hart 0 on request, in posting order.
-BOOT_STATUSES = (
-    "STARTED",
-    "WARM_HANDLER_ARMED",
-    "HANDOFF_OK",
-    "SECURE_STATE_OK",
-    "ZONES_OK",
-    "IMAGE_LOCATED",
-    "SMC_PARK_REQUESTED",
-    "SMC_PARKED",
-    "STAGED_VERIFIED",
-    "MEASURED",
-    "SECURE_STATE_RECHECKED",
-    "FILTER_OPEN",
-    "RELEASED",
-    "CHALLENGE_SENT",
-    "CONFIRMED",
-    "REHASH_OK",
-    "VECTOR_RESTORED",
-    "DONE",
-)
+
+def _load_bl1_expect():
+    path = SMU_BL1_DIR / "test/bl1_expect.py"
+    spec = importlib.util.spec_from_file_location("bl1_expect", path)
+    module = importlib.util.module_from_spec(spec)
+    # Registered first: a dataclass looks its module up while the module runs.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# The expectations shared with the smu-vp judges.
+bl1_expect = _load_bl1_expect()
+BOOT_STATUSES = bl1_expect.BOOT_STATUSES
+BL1_FW_ID = bl1_expect.BL1_FW_ID
+DIGEST_BYTES = bl1_expect.DIGEST_BYTES
+header_defines = bl1_expect.header_defines
+read_addresses = bl1_expect.read_addresses
 
 # objdump -d instruction lines: "<addr>:\t<raw bytes>\t<mnemonic>[\t<operands>]".
 _INSN_RE = re.compile(r"^\s*([0-9a-f]+):\t[^\t]*\t(\S+)\s*(\S*)")
 _SYMBOL_RE = re.compile(r"^[0-9a-f]+ <([^>]+)>:\s*$")
-_DEFINE_RE = re.compile(r"^#define\s+(?P<name>\w+)\s+\(?(?P<value>0x[0-9a-fA-F]+|\d+)u?\)?\b")
-
-
-def header_defines(path: Path, prefix: str) -> dict[str, int]:
-    """A C header's ``#define <prefix>* <number>`` values, keyed without the prefix."""
-    values = {}
-    for line in Path(path).read_text().splitlines():
-        match = _DEFINE_RE.match(line.strip())
-        if match and match.group("name").startswith(prefix):
-            values[match.group("name")[len(prefix) :]] = int(match.group("value"), 0)
-    return values
 
 
 def rom_park_loop(dis: Path) -> int:
@@ -102,44 +82,6 @@ def rom_park_loop(dis: Path) -> int:
         if op == "wfi" and op2 == "j" and target == f"{addr:x}":
             return addr
     raise AssertionError(f"{dis}: secondary_main has no `wfi; j` park loop")
-
-
-def read_addresses(path: Path) -> dict[str, int]:
-    """The ``NAME 0xVALUE`` lines of scenario_addrs.txt."""
-    return {
-        name: int(value, 16)
-        for name, value in (line.split() for line in Path(path).read_text().splitlines() if line)
-    }
-
-
-def smc_bl1_of(image: str) -> tuple[int, int, bytes]:
-    """(load_addr, entry_point, bytes) of the SMC BL1 an image carries."""
-    payload = yaml.safe_load((IMAGE_DIR / f"{image}.payload.yaml").read_text())
-    entry = next(e for e in payload["payload_images"] if e["type"].encode() == SMC_BL1_TYPE)
-    data = (SMU_BL1_DIR / entry["path"]).read_bytes()
-    return entry["load_addr"], entry.get("entry_point", 0), data
-
-
-def smc_record(image: str, kind: int, error: int = 0) -> bytes:
-    """The slot-2 record: the staged SMC BL1, or a failure after its release."""
-    load_addr, entry_point, data = smc_bl1_of(image)
-    digest = hashlib.sha256(data).digest() if kind == RECORD_KIND_STAGED else bytes(DIGEST_BYTES)
-    return struct.pack(
-        "<16sQQII32sI", SMC_BL1_TYPE, load_addr, entry_point, len(data), kind, digest, error
-    )
-
-
-def pcr_extend(pcr: bytes, record: bytes) -> bytes:
-    """``SHA256(pcr || SHA256(record))``, the SEP ROM's soft-PCR construction."""
-    return hashlib.sha256(pcr + hashlib.sha256(record).digest()).digest()
-
-
-def slot2_staged(image: str) -> bytes:
-    return pcr_extend(bytes(DIGEST_BYTES), smc_record(image, RECORD_KIND_STAGED))
-
-
-def slot2_failed_after_release(image: str, error: int) -> bytes:
-    return pcr_extend(slot2_staged(image), smc_record(image, RECORD_KIND_FAILURE, error))
 
 
 def match_ordered(found: list[str], expected, label: str) -> list[str]:
@@ -161,6 +103,7 @@ class SmuBl1Boot:
         self.dut = cocotb.top
         self.log = test.logger
         self.image = image
+        self.smc_image = bl1_expect.smc_image(IMAGE_DIR, image)
         self.status = header_defines(SEP_BL1_INCLUDE / "sep_bl1_status.h", "SEP_BL1_")
         self.names = {}
         for name, value in self.status.items():
@@ -220,8 +163,9 @@ class SmuBl1Boot:
         verdicts = {self.status["TEST_PASS_CODE"], self.status["TEST_FAIL_CODE"]}
         sig = self.dut.sep_cold_scratch_0_o
         dut = self.dut
-        waited = 0
+        start = get_sim_time("us")
         while self._rd(sig, "cold_scratch[0]") not in verdicts:
+            waited = int(get_sim_time("us") - start)
             if waited >= self.VERDICT_US:
                 raise AssertionError(
                     f"no SEP BL1 verdict in {waited} us; statuses: {self.statuses()[-8:]}"
@@ -229,7 +173,6 @@ class SmuBl1Boot:
             # A sim-time heartbeat: a clock-counting one would wake Python on every edge.
             heartbeat = Timer(self.HEARTBEAT_US, "us")
             if await First(sig.value_change, heartbeat) is heartbeat:
-                waited += self.HEARTBEAT_US
                 self.log.info(
                     "BL1 boot: %d us; SEP PC %#x, cold_scratch[1] %#010x, SMC scratch 8 %#x, "
                     "scratch 9 %#x, hart 0 PC %#x",
@@ -331,15 +274,16 @@ class SmuBl1Boot:
         self._check_mailbox(challenge_sent=True, confirmed=True)
         self._check_harts(hart0_in_bl1=True)
         slots = await self._slots()
-        want = slot2_staged(self.image)
+        want = bl1_expect.slot2_staged(self.smc_image)
         self._check(slots[2] == want, f"slot 2 {slots[2].hex()}, expected {want.hex()}")
         await self._check_bl0_slots(slots)
         self._report("SMU first-stage boot")
         self.log.info("CHK-SMU-BL1-BOOT: PASS slot 2 %s", slots[2].hex())
 
     async def judge_failed(self, error: str, *, released: bool, before=()) -> None:
-        """SEP BL1 stopped with ``error`` after ``before``. Unless ``released``, hart 0 never
-        ran SMC BL1; once released, hart 0 is held in reset and slot 2 adds a failure record."""
+        """SEP BL1 stopped with ``error`` after ``before``. Unless ``released``, hart 0 was never
+        pulsed and is not in SMC BL1; once released, hart 0 is held in reset and slot 2 adds a
+        failure record."""
         verdict = await self.wait_verdict()
         value = self.status[error]
         self._check(verdict == self.status["TEST_FAIL_CODE"], f"verdict {verdict:#x}")
@@ -350,8 +294,14 @@ class SmuBl1Boot:
         if released:
             ctrl = self._rd(self.dut.smc_reset_ctrl_o, "RESET_CTRL")
             self._check(ctrl == self.addr["RESET_CTRL_HOLD_CORE0"], f"RESET_CTRL {ctrl:#x}")
-            want = slot2_failed_after_release(self.image, value)
+            want = bl1_expect.slot2_failed_after_release(self.smc_image, value)
             self._check(slots[2] == want, f"slot 2 {slots[2].hex()}, expected {want.hex()}")
+        else:
+            self._check(self.pulses == 0, f"{self.pulses} hart 0 reset pulses before the release")
+            pc = self._rd(self.dut.smc_hart_pc_0_o, "hart 0 pc")
+            self._check(
+                not IMAGE_WINDOW[0] <= pc < IMAGE_WINDOW[1], f"SMC hart 0 PC {pc:#x} is in SMC BL1"
+            )
         await self._check_bl0_slots(slots)
         self._report(f"SMU first-stage boot ending in {error}")
         self.log.info("CHK-SMU-BL1-FAIL: PASS %s", error)

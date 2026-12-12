@@ -13,10 +13,11 @@ from functools import cached_property
 from pathlib import Path
 
 import pytest
-import yaml
 from sepvp import paths
 from sepvp.smu_harness import SmuBootConfig, SmuVpHarness
 from sepvp.smu_judges import (
+    BL1_FW_ID,
+    BOOT_STATUSES,
     RECORD_KIND_FAILURE,
     RECORD_KIND_STAGED,
     SmcImage,
@@ -26,36 +27,15 @@ from sepvp.smu_judges import (
     slot2_failed_after_release,
     slot2_staged,
 )
-
-# Every state transition of a boot that parks hart 0 on request, in posting order.
-BOOT_STATUSES = (
-    "STARTED",
-    "WARM_HANDLER_ARMED",
-    "HANDOFF_OK",
-    "SECURE_STATE_OK",
-    "ZONES_OK",
-    "IMAGE_LOCATED",
-    "SMC_PARK_REQUESTED",
-    "SMC_PARKED",
-    "STAGED_VERIFIED",
-    "MEASURED",
-    "SECURE_STATE_RECHECKED",
-    "FILTER_OPEN",
-    "RELEASED",
-    "CHALLENGE_SENT",
-    "CONFIRMED",
-    "REHASH_OK",
-    "VECTOR_RESTORED",
-    "DONE",
+from sepvp.smu_judges import (
+    smc_image as load_smc_image,
 )
+
 SMC_BL1_CONSOLE = ("SMC BL1", "SMC BL1 done")
 SEP_BL1_INCLUDE = paths.OCAH_ROOT / "hw/sys/sep/bl1/include"
 SMU_BL1_DIR = paths.OCAH_ROOT / "hw/sys/smu/bl1"
 IMAGE_DIR = SMU_BL1_DIR / "build/debug/images"
 SMC_ROM = paths.OCAH_ROOT / "hw/sys/smc/bootrom/prod/build/debug/bin/prod_rom.bin"
-SMC_BL1_TYPE = b"OCAHSMC BLSTAGE1"
-# SEP BL1 posts its status under this firmware ID.
-BL1_FW_ID = 0x02
 BUILD_HINT = {
     paths.BOOTCODE_ELF: "make -C hw/sys/sep/bootrom/prod toolchain-images",
     SMC_ROM: "make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1 "
@@ -76,8 +56,7 @@ def pytest_collection_modifyitems(config, items):
 
 def _bl1_defines(header: str, prefix: str) -> dict[str, int]:
     """A SEP BL1 header's ``<prefix>*`` values, keyed without the prefix."""
-    names = header_defines(SEP_BL1_INCLUDE / header, prefix)
-    return {name[len(prefix) :]: value for name, value in names.items()}
+    return header_defines(SEP_BL1_INCLUDE / header, prefix)
 
 
 def _require(path: Path, hint: str) -> Path:
@@ -112,10 +91,8 @@ class SmuBoot:
     def smc_image(self, name: str = "smu_bl1_image") -> SmcImage:
         """The SMC BL1 an image carries, read from the payload configuration it was packed
         from."""
-        payload = yaml.safe_load((IMAGE_DIR / f"{name}.payload.yaml").read_text())
-        entry = next(e for e in payload["payload_images"] if e["type"].encode() == SMC_BL1_TYPE)
-        data = _require(SMU_BL1_DIR / entry["path"], IMAGES_HINT).read_bytes()
-        return SmcImage(SMC_BL1_TYPE, entry["load_addr"], entry.get("entry_point", 0), data)
+        _require(IMAGE_DIR / f"{name}.payload.yaml", IMAGES_HINT)
+        return load_smc_image(IMAGE_DIR, name)
 
     def staged_smc_bl1(self, name: str = "smu_bl1_image", offset: int = 0x10000) -> int:
         """SEP-view address of the SMC BL1 payload inside the boot image staged in SMC SRAM."""
@@ -176,10 +153,11 @@ class SmuBoot:
         reset_ctrl=None,
     ):
         """SEP BL1 stopped with ``error`` after posting ``before`` in order. Unless
-        ``released``, the SMC was never released. Once released, hart 0 is held in reset and
-        slot 2 carries a failure record after the staged one; ``image`` names the boot image
-        whose SMC BL1 was staged, or None when the exact slot-2 value is not graded.
-        ``reset_ctrl`` is the RESET_CTRL value SEP BL1 last read, when graded."""
+        ``released``, the SMC was never released and SMC BL1 printed nothing. Once released,
+        hart 0 is held in reset and slot 2 carries a failure record after the staged one;
+        ``image`` names the boot image whose SMC BL1 was staged, or None when the exact slot-2
+        value is not graded. ``reset_ctrl`` is the RESET_CTRL value SEP BL1 last read, when
+        graded."""
         value = self.status[error]
         report = {"BL1_ERROR": value}
         if detail is not None:
@@ -187,8 +165,10 @@ class SmuBoot:
         if reset_ctrl is not None:
             report["BL1_RESET_CTRL"] = reset_ctrl
         expect = [*before, error]
+        smc_counts = None
         if not released:
             forbid = ["RELEASED"]
+            smc_counts = {"SMC BL1": 0}
         else:
             forbid = ["DONE"]
             report["BL1_RESET_CTRL"] = self.addr["RESET_CTRL_HOLD_CORE0"]
@@ -196,7 +176,12 @@ class SmuBoot:
             if image is not None:
                 report["BL1_PCR2"] = slot2_failed_after_release(self.smc_image(image), value)
         judge_smu_boot(
-            result, verdict="FAILED", expect_status=expect, forbid_status=forbid, report=report
+            result,
+            verdict="FAILED",
+            expect_status=expect,
+            forbid_status=forbid,
+            smc_counts=smc_counts,
+            report=report,
         )
 
     def run(self, name, *, image="smu_bl1_image", lifecycle="prod", smc_knobs=(), sep_knobs=()):
