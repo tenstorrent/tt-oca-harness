@@ -43,11 +43,20 @@ FAMILY_ORDER = (
     "measurement",
 )
 # Cold scratch past the verdict word, SMC scratch and SMC DFX_CTRL_STATUS; the model drops ROM
-# and ICCM writes, and a pre-boot write to cold scratch 0 would forge the run's verdict.
+# and ICCM writes, and a pre-boot write to cold scratch 0 would forge the run's verdict. The
+# inbound filter rules, the secure DMA range and control registers, and SEP_NMI_VEC with its lock
+# hold state that a CPU-only reset leaves to the ROM.
+#
+# The model applies init writes in the order a case lists them and reads each one back, so a
+# case writes every value before the lock that protects it: a rule's low word before LOCKED in
+# its high word, the DMA range before RANGE_REGWEN, and SEP_NMI_VEC before SEP_NMI_VEC_LOCK.
 _INIT_WRITE_WINDOWS = (
     (0x10802004, 0x10802040),
     (0x40039080, 0x40039100),
     (0x40017000, 0x40017004),
+    (0x10A21000, 0x10A21200),
+    (0x10800024, 0x10800048),
+    (0x10A30180, 0x10A30190),
 )
 _SLOTS = ("primary", "backup")
 _BASE_INIS = {"secure", "insecure"}
