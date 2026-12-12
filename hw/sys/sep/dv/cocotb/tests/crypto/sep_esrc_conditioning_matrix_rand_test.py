@@ -2104,8 +2104,10 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         control cannot hold for 0 when the ``held`` of D_ref contains 0, so the walk of
         D_ref repeats, REF_WALK_SHIFT_CLKS clocks later each time, up to REF_WALK_TRIES
         times until its ``held`` has no 0. The lanes are enabled together through
-        RING_OSC_ENABLE.ENABLE (entropy_source.rdl:563); which bit drives which lane
-        is not stated, so every bit is switched at once. Each value is written with
+        RING_OSC_ENABLE.ENABLE. Bit i enables lane i (entropy_source.rdl:563,
+        architecture.adoc:119), and CHK-COND-ONE-LANE grades that map; this leg
+        grades the divider, not the lane map, so every bit is switched at once and
+        every lane strobes under the written value. Each value is written with
         every lane disabled and then the lanes are enabled, the order of
         ``doc/programmer/src/sep-programming.adoc:417-419,435``. Anchor:
         ``esrc_ro_enable_o`` and ``esrc_decor_valid_o``.
