@@ -7,7 +7,8 @@ The sequence records what a lock check grades and leaves the verdict to the call
 * ``pre_req_err``: ``efuse_req_error`` after a write-one clear before the go. A refused
   request graded on a flag that was already set cannot pass, so the caller requires 0.
 * ``done``, ``status``: ``read_done`` / ``read_status`` or ``program_done`` /
-  ``program_status`` when the bounded poll sees done.
+  ``program_status`` of the poll read that ends the poll. The poll ends only on done
+  1 and raises at its bound, so ``done`` is 1 and the bound carries the done claim.
 * ``pre_done``: the done bit read just before the go.
 * ``busy_seen``: a poll read after the go saw done 0 or the busy bit 1.
 * ``fresh``: done and status come from this go, not from the previous request.
@@ -15,8 +16,8 @@ The sequence records what a lock check grades and leaves the verdict to the call
   set (``efuse_interface_ctrl.rdl``, ``read_done`` / ``program_done``), so a lost
   go exits the poll on the previous done. ``fresh`` is 1 when ``pre_done`` is 0,
   when ``busy_seen`` is 1, or when ``efuse_req_error`` went from cleared to set
-  (the refusal of this go). Otherwise it is 0, and a caller must not grade
-  ``done`` or ``status`` as the result of this request.
+  (the refusal of this go). Otherwise it is 0, and a caller that grades ``status``
+  as the result of this request requires ``fresh`` 1.
 * ``req_err``: ``efuse_req_error`` after done.
 * ``data``: ``EFUSE_READ_INTERFACE_READ_DATA`` read while the read is still enabled
   (read requests only).
@@ -139,7 +140,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
                 f"{ctrl_reg} {done_f} never set within {self.poll_bound} reads "
                 f"({self.kind} request at bit {self.bit_addr})"
             )
-        self.done = 1
+        self.done = int(bool(ctrl & done_m))
         self.status = int(bool(ctrl & status_m))
         if data_reg is not None:
             self.data = await self._access(SepAxiOp.READ, ifc.addr(data_reg))

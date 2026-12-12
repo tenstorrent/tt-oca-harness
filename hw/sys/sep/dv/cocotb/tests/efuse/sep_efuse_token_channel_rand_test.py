@@ -39,9 +39,11 @@ Partial refill, last: a drawn channel takes its right token with k drawn words
 (CTRL-TOKEN-REFILL requires the settle go to end at ``0x2a``). The k words
 then take their right-token words with no go between, and one go follows.
 CHK-TOKEN (shape ``refill``) expects the code of the array as it stands, Match: the
-engine streams the array rather than taking a snapshot, and the array has no reset
-and no erasure (``token_processing.adoc``, introduction, Token Submission,
-Matching Logic Countermeasures). Every graded go starts from a held code other than
+go hashes the array as it stands at the go, with no copy kept from the earlier go,
+and the array has no reset and no erasure (``token_processing.adoc``, introduction,
+Token Submission, Matching Logic Countermeasures). No word is written during the
+hash, so the cell does not tell a streaming engine from one that copies the array
+at the go. Every graded go starts from a held code other than
 its expected final code, so a go that has no effect fails. Two exceptions: the
 second go of the go-while-busy leg, which is written to a busy channel, and the
 re-go after sense of the pre-sense cell, which must read ``0x00`` before its

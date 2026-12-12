@@ -185,11 +185,18 @@ class sep_efuse_policy_lock_test(sep_base_test):
             **self._req_fields(r),
         )
 
+    @staticmethod
+    def _rd_fields(rd: sep_efuse_lock_req_seq) -> dict[str, Any]:
+        """Freshness fields of the read that checks a program's OTP word."""
+        return {"rd_pre_done": rd.pre_done, "rd_busy_seen": rd.busy_seen, "rd_fresh": rd.fresh}
+
+    # A lost go exits the poll on the done and status of the previous request, so a
+    # verdict needs ``fresh``: the status comes from this go.
     def _accepted(self, r: sep_efuse_lock_req_seq) -> bool:
-        return r.pre_req_err == 0 and r.done == 1 and r.status == 0 and r.req_err == 0
+        return r.pre_req_err == 0 and r.fresh == 1 and r.status == 0 and r.req_err == 0
 
     def _refused(self, r: sep_efuse_lock_req_seq) -> bool:
-        return r.pre_req_err == 0 and r.done == 1 and r.status == 1 and r.req_err == 1
+        return r.pre_req_err == 0 and r.fresh == 1 and r.status == 1 and r.req_err == 1
 
     async def _direct(self, word: int, where: str) -> sep_efuse_lock_req_seq:
         r = await self._req("read", WORD_BITS * word)
@@ -253,6 +260,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
                 otp=_h(r.data),
                 staged=_h(staged[k]),
                 policy_fuse_bits=_h(_vword(burned, k)),
+                **self._req_fields(r),
             )
         ctl_bits = (1 << write_lock_bit(leg["ctl_w"])) | (1 << read_lock_bit(leg["ctl_r"]))
         for k, (resp, got) in enumerate(await self._lock_words()):
@@ -347,6 +355,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             shadow=_h(sgot),
             shadow_want=_h(self.shadow[j]),
             **self._req_fields(r),
+            **self._rd_fields(rd),
         )
 
     async def _prog_lands(self, name: str, field: str, rec: dict, where: str) -> None:
@@ -363,6 +372,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             otp=_h(rd.data),
             want=_h(want),
             **self._req_fields(r),
+            **self._rd_fields(rd),
         )
         self.otp[i] = want
 
@@ -436,6 +446,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             shadow=_h(got),
             shadow_want=_h(self.shadow[i]),
             **self._req_fields(r),
+            **self._rd_fields(rd),
         )
         self.otp[i] = want
         for f, cell in leg["cells"].items():
@@ -575,6 +586,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
                 otp=_h(rd.data),
                 otp_want=_h(self.otp[i]),
                 **self._req_fields(r),
+                **self._rd_fields(rd),
             )
             await self._locked_shadow(f, sb)
         jt = self.leg["jtag"]

@@ -15,9 +15,10 @@ golden. Token values come from the run seed. Both SIP and CHIPLET kinds
 walk match and mismatch.
 
 After that walk, the same test covers the token-comparator redundancy
-fault path: common-mode invert of a match (legal mismatch, no sticky),
-common-mode invert of a mismatch (legal match, no sticky -- the fail-open
-hole), collapsed pair, 6'b111111 on the match status, sticky bit / IRQ
+fault path: common-mode invert of a finished match (legal mismatch, no
+sticky), common-mode invert of a finished mismatch (legal match, no sticky --
+the fail-open hole), each forced after the status reached its terminal code
+with no new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed pair, 6'b111111 on the match status, sticky bit / IRQ
 survive a valid-token retry, and ``sep_internal_interrupts[39]`` (PIC source
 40). Collapse and disagreement have no frontdoor; the tb injects them on the
 RMA_SIP comparator rails. A cold reset clears the sticky fault bits and the
@@ -86,6 +87,7 @@ from seq_lib.sep_efuse_rma_token_seq import (
     TOKEN_SEC_DISABLE,
     SepRmaTokenCfg,
     SepRmaTokenMatchSeq,
+    SepRmaTokenStatusSeq,
     rma_lc_bit,
     rma_lc_raw,
 )
@@ -349,6 +351,58 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         cocotb.top.token_cmp_fault_inject_i.value = mode
         await ClockCycles(cocotb.top.clk_i, 2)
 
+    async def _common_mode_leg(
+        self, token: int, pre_want: int, mode: int, forced: int, ctrl: str, chk: str
+    ) -> None:
+        """Force a unanimous legal pair on a finished RMA_SIP compare; grade no fault.
+
+        The pair rules hold when comparison is valid
+        (``token_processing.adoc:132-133``), so the fault check means something
+        only on a valid comparison. A terminal code proves one (Idle ``0x00`` is
+        no valid comparison, ``:118``), and it holds until the next go. The token is presented with the inject off, then the
+        inject forces the other legal code with no new go. A status read equal
+        to the forced code proves the forced pair reached the gated rails of a
+        valid comparison (CTRL line); FAULT and irq39 are then read with the
+        inject held.
+        """
+        pre = await self._present_sip(token)
+        assert pre == pre_want, (
+            f"{ctrl} FAIL: RMA_SIP token gave code 0x{pre:02x} with the inject off, "
+            f"want 0x{pre_want:02x}"
+        )
+        await self._set_inject(mode)
+        status = SepRmaTokenStatusSeq(TOKEN_RMA_SIP)
+        await self.start_seq(status)
+        if status.match_code != forced:
+            msg = (
+                f"pre=0x{pre:02x} forced=0x{status.match_code:02x} want 0x{forced:02x}: "
+                "the inject did not reach the rails of the finished comparison"
+            )
+            self.logger.error("%s FAIL: %s", ctrl, msg)
+            raise AssertionError(f"{ctrl} FAIL: {msg}")
+        self.logger.info(
+            "%s PASS: compare finished at code=0x%02x, then the inject forced code=0x%02x "
+            "with no new go",
+            ctrl,
+            pre,
+            status.match_code,
+        )
+        fault = await self._rd_fault()
+        irq = self._irq39()
+        await self._set_inject(TOKEN_CMP_INJECT_OFF)
+        if fault != 0 or irq != 0:
+            msg = (
+                f"a unanimous legal pair on a valid comparison set a fault: "
+                f"code=0x{status.match_code:02x} FAULT=0x{fault:x} irq39={irq}"
+            )
+            self.logger.error("%s FAIL: %s", chk, msg)
+            raise AssertionError(f"{chk} FAIL: {msg}")
+        self.logger.info(
+            "%s PASS: unanimous legal pair code=0x%02x on a valid comparison -> FAULT=0x0 irq39=0",
+            chk,
+            status.match_code,
+        )
+
     async def _token_fault_path(self, cfg: SepRmaTokenCfg) -> None:
         fault = await self._rd_fault()
         irq = self._irq39()
@@ -357,50 +411,22 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
 
         sip_token = cfg.sip_token
-        await self._set_inject(TOKEN_CMP_INJECT_COMMON)
-        code = await self._present_sip(sip_token)
-        fault = await self._rd_fault()
-        irq = self._irq39()
-        # The inject overwrites the gated comparator outputs, so the presented
-        # token does not reach this code: it is the forced value read back
-        # through the CSR. The contract here is the FAULT half -- three
-        # instances that agree and each drive a legal pair must not raise a
-        # redundancy fault, whatever polarity they agree on. The code read is a
-        # CSR-path liveness check, not a comparison the DUT performed.
-        assert code == TOKEN_MISMATCH, (
-            f"unanimous legal mismatch pair should read back 6'b101010 through "
-            f"the status CSR, got 0x{code:02x}"
+        await self._common_mode_leg(
+            sip_token,
+            TOKEN_MATCH,
+            TOKEN_CMP_INJECT_COMMON,
+            TOKEN_MISMATCH,
+            "CTRL-COMMON-MODE-VLD",
+            "CHK-COMMON-MODE",
         )
-        assert fault == 0 and irq == 0, (
-            f"a unanimous legal pair must not set a sticky fault: FAULT=0x{fault:x} irq39={irq}"
+        await self._common_mode_leg(
+            sip_token ^ 1,
+            TOKEN_MISMATCH,
+            TOKEN_CMP_INJECT_COMMON_MATCH,
+            TOKEN_MATCH,
+            "CTRL-COMMON-MODE-MATCH-VLD",
+            "CHK-COMMON-MODE-MATCH",
         )
-        self.logger.info(
-            "CHK-COMMON-MODE PASS: unanimous legal mismatch pair -> code=0x%02x, "
-            "no sticky fault, irq39=0",
-            code,
-        )
-        await self._set_inject(TOKEN_CMP_INJECT_OFF)
-
-        await self._set_inject(TOKEN_CMP_INJECT_COMMON_MATCH)
-        code = await self._present_sip(sip_token ^ 1)
-        fault = await self._rd_fault()
-        irq = self._irq39()
-        # Same shape as above: the forced value, not a token comparison. What is
-        # under test is that agreement plus legal pairs means no fault -- the
-        # detector must not fire merely because the result is a match.
-        assert code == TOKEN_MATCH, (
-            f"unanimous legal match pair should read back 6'b010101 through the "
-            f"status CSR, got 0x{code:02x}"
-        )
-        assert fault == 0 and irq == 0, (
-            f"a unanimous legal pair must not set a sticky fault: FAULT=0x{fault:x} irq39={irq}"
-        )
-        self.logger.info(
-            "CHK-COMMON-MODE-MATCH PASS: all-three invert of mismatch -> "
-            "code=0x%02x, no sticky, irq39=0",
-            code,
-        )
-        await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
         await self._set_inject(TOKEN_CMP_INJECT_COLLAPSE)
         code = await self._present_sip(sip_token)

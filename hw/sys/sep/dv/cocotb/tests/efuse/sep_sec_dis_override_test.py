@@ -2,9 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """SEC_DIS token-match override of LCC ``FEAT_CTRL``, plus the sense-gated reset.
 
-RAND-NONE. Real fuse sense (no ``+skip_fuse_sense``). The comparator hashes
-the written ``SEC_DISABLE_TOKEN_I`` and compares it to the metal expected
-digest ``SEP_SEC_DISABLE_TOKEN``. ``tb_top`` binds that parameter to
+RAND-NONE for the graded stimulus: directed match, mismatch and restore. The
+seed picks the eFuse image; the graded fields (``LC_STATE``, ``SIP_DIS``,
+``SYS_DIS``, ``LOCKS``) are pinned and word 0 of ``SIP_UID`` is kept off the
+deny marker, so no graded field depends on the draw. Real fuse sense (no
+``+skip_fuse_sense``). The comparator hashes the written ``SEC_DISABLE_TOKEN_I``
+and compares it to the metal expected digest ``SEP_SEC_DISABLE_TOKEN``. ``tb_top`` binds that parameter to
 SHA-256 of the all-zero 32-byte token so a frontdoor write of zeros can
 match. A nonzero token still mismatches. On match, ``sec_dis`` asserts and
 ``FEAT_CTRL`` follows ``feat_ctrl_expected(..., sec_dis=1)`` (all features
@@ -1324,7 +1327,7 @@ class sep_sec_dis_override_test(sep_base_test):
         trace = _EdgeTrace(self._dbg_sample, cocotb.top.clk_i).start()
         pre = await self._present_jtag(_MATCH_TOKEN, "CHK-SENSE-GATED-RESET")
         assert pre.match_code == TOKEN_MATCH, (
-            f"CHK-SENSE-GATED-RESET FAIL: zero token code=0x{(pre.match_code or 0):02x} "
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
         )
         self.logger.info(
