@@ -361,6 +361,11 @@ SUBWORD_TARGETS = (
     ("cpu_ctrl_nmi_vec", sep_reg.SEP_CPU_CTRL_SEP_NMI_VEC_REG_ADDR, True),
     ("spi_csid", sep_reg.SPI_CONTROLLER_CSID_REG_ADDR, True),
     ("spi_configopts", sep_reg.SPI_CONTROLLER_CONFIGOPTS_REG_ADDR, True),
+    (
+        "esrc_markov_thresholds",
+        sep_reg.ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_REG_ADDR,
+        True,
+    ),
     ("km_mbox_irq_enable", rr.KM_IRQ_ENABLE, True),
     ("otbn_imem", sep_reg.OTBN_IMEM_MEM_BASE_ADDR, True),
     ("efuse_shadow", sep_reg.SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, False),
