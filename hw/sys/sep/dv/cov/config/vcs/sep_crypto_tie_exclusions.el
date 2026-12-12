@@ -169,7 +169,7 @@ Toggle hwif_in.SEP_IRQ_STATUS.outbound_underflow.next "logic hwif_in.SEP_IRQ_STA
 Toggle hwif_in.SEP_IRQ_STATUS.flushed_by_km.next "logic hwif_in.SEP_IRQ_STATUS.flushed_by_km.next"
 
 CHECKSUM: "2772866781 740540854"
-ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:33,78,413-414; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:975 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:415"
+ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:33,78,413-414; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:979 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:415"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_STATUS.inbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.inbound_depth.next[7:0]"
 Toggle hwif_in.SEP_STATUS.outbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.outbound_depth.next[7:0]"
@@ -288,7 +288,7 @@ Toggle edn_alert_rx_i[1].ping_p "logic edn_alert_rx_i[1].ping_p"
 Toggle edn_alert_rx_i[1].ping_n "logic edn_alert_rx_i[1].ping_n"
 
 CHECKSUM: "2550488390 2486335419"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:160, hw/sys/sep/rtl/sep_crypto.sv:467"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
 Toggle drbg_axis_req_o[0].tstrb "logic drbg_axis_req_o[0].tstrb[3:0]"
 Toggle drbg_axis_req_o[1].tstrb "logic drbg_axis_req_o[1].tstrb[3:0]"
@@ -315,21 +315,20 @@ Toggle edn_alert_rx_i[1].ping_p "logic edn_alert_rx_i[1].ping_p"
 Toggle edn_alert_rx_i[1].ping_n "logic edn_alert_rx_i[1].ping_n"
 
 CHECKSUM: "251540385 1629975084"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:160, hw/sys/sep/rtl/sep_crypto.sv:467"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle edn_axis_o[0].tstrb "logic edn_axis_o[0].tstrb[3:0]"
 Toggle edn_axis_o[1].tstrb "logic edn_axis_o[1].tstrb[3:0]"
 Toggle edn_axis_o[2].tstrb "logic edn_axis_o[2].tstrb[3:0]"
 
 CHECKSUM: "251540385 1629975084"
-ANNOTATION: "SEP-DRBG-INPUT-TIE: sep_trng ties edn_native_req_i=EDN_REQ_DEFAULT ('0), otp_en_csrng_sw_app_read_i=MuBi8True and lc_hw_debug_en_i=Off; with EDN_NATIVE_ENDPOINT_COUNT=0 drbg drives edn_native_rsp_o[0]=EDN_RSP_DEFAULT, and every CSRNG HW app above index 0 is CSRNG_REQ_DEFAULT ('0). hw/sys/sep/rtl/sep_trng.sv:148-150,158,164-165; hw/ip/drbg/rtl/drbg.sv:206-213,289-295; vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_pkg.sv:26-27, vendor/lowRISC/opentitan/upstream/hw/ip/csrng/rtl/csrng_pkg.sv:74"
+ANNOTATION: "SEP-DRBG-INPUT-TIE: sep_trng ties edn_native_req_i=EDN_REQ_DEFAULT ('0) and otp_en_csrng_sw_app_read_i=MuBi8True; with EDN_NATIVE_ENDPOINT_COUNT=0 drbg drives edn_native_rsp_o[0]=EDN_RSP_DEFAULT, and every CSRNG HW app above index 0 is CSRNG_REQ_DEFAULT ('0). hw/sys/sep/rtl/sep_trng.sv:152-154,162,168; hw/ip/drbg/rtl/drbg.sv:206-213,289-295; vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_pkg.sv:26-27, vendor/lowRISC/opentitan/upstream/hw/ip/csrng/rtl/csrng_pkg.sv:74"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle edn_native_req_i[0].edn_req "logic edn_native_req_i[0].edn_req"
 Toggle edn_native_rsp_o[0].edn_bus "logic edn_native_rsp_o[0].edn_bus[31:0]"
 Toggle edn_native_rsp_o[0].edn_fips "logic edn_native_rsp_o[0].edn_fips"
 Toggle edn_native_rsp_o[0].edn_ack "logic edn_native_rsp_o[0].edn_ack"
 Toggle otp_en_csrng_sw_app_read_i "logic otp_en_csrng_sw_app_read_i[7:0]"
-Toggle lc_hw_debug_en_i "logic lc_hw_debug_en_i[3:0]"
 Toggle csrng_hw_req[1].genbits_ready "logic csrng_hw_req[1].genbits_ready"
 Toggle csrng_hw_req[1].csrng_req_bus "logic csrng_hw_req[1].csrng_req_bus[31:0]"
 Toggle csrng_hw_req[1].csrng_req_valid "logic csrng_hw_req[1].csrng_req_valid"
@@ -383,7 +382,7 @@ Toggle resp_code_q [0] "logic resp_code_q[1:0]"
 Toggle resp_code_d [0] "logic resp_code_d[1:0]"
 
 CHECKSUM: "3888234644 481058055"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:160, hw/sys/sep/rtl/sep_crypto.sv:467"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axis_adapter
 Toggle edn_axis_o[0].tstrb "logic edn_axis_o[0].tstrb[3:0]"
 Toggle edn_axis_o[1].tstrb "logic edn_axis_o[1].tstrb[3:0]"
@@ -416,7 +415,7 @@ Toggle crypto_alert_rx[10].ping_p "logic crypto_alert_rx[10].ping_p"
 Toggle crypto_alert_rx[10].ping_n "logic crypto_alert_rx[10].ping_n"
 
 CHECKSUM: "3536466054 1976754700"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:160, hw/sys/sep/rtl/sep_crypto.sv:467"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle drbg_int_axis_req[0].tstrb "logic drbg_int_axis_req[0].tstrb[3:0]"
 Toggle drbg_int_axis_req[1].tstrb "logic drbg_int_axis_req[1].tstrb[3:0]"
@@ -453,7 +452,7 @@ Toggle otbn_axil_isolated_resp.r.resp [0] "logic otbn_axil_isolated_resp.r.resp[
 Toggle otbn_axil_isolated_resp.b.resp [0] "logic otbn_axil_isolated_resp.b.resp[1:0]"
 
 CHECKSUM: "3536466054 1976754700"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:256,268 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:128,138, into hw/sys/sep/rtl/sep_crypto.sv:636 (abr_key) and :523 (otbn_key)"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:256,268 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:128,138, into hw/sys/sep/rtl/sep_crypto.sv:639 (abr_key) and :523 (otbn_key)"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_key_axil_isolated_resp.r.resp [0] "logic otbn_key_axil_isolated_resp.r.resp[1:0]"
 Toggle otbn_key_axil_isolated_resp.b.resp [0] "logic otbn_key_axil_isolated_resp.b.resp[1:0]"
@@ -663,7 +662,7 @@ Toggle abr_axi_req_cache_forced.ar.cache [1] "logic abr_axi_req_cache_forced.ar.
 
 CHECKSUM: "3682768782 1232921383"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
-ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
+ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,508,533,558,583; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 Toggle alert_rx_i[1].ping_p "logic alert_rx_i[1].ping_p"
@@ -671,7 +670,7 @@ Toggle alert_rx_i[1].ping_n "logic alert_rx_i[1].ping_n"
 
 CHECKSUM: "641139231 197321661"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
-ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
+ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,508,533,558,583; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 Toggle alert_rx_i[1].ping_p "logic alert_rx_i[1].ping_p"
@@ -679,7 +678,7 @@ Toggle alert_rx_i[1].ping_n "logic alert_rx_i[1].ping_n"
 
 CHECKSUM: "2867756884 1126145373"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
-ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
+ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:302,508,533,558,583; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 
@@ -774,7 +773,7 @@ Toggle unused_arb_data_o "logic unused_arb_data_o[0:0]"
 
 CHECKSUM: "3497888529 1638301416"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
-ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so this input port holds 0. hw/sys/sep/rtl/sep_crypto.sv:953; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:928)."
+ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so this input port holds 0. hw/sys/sep/rtl/sep_crypto.sv:957; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:932)."
 Toggle endpoint_cancel_i "net endpoint_cancel_i[0:0]"
 
 CHECKSUM: "3937190293 4128385299"
@@ -1472,7 +1471,7 @@ Block 3 "1175359921" "in_range = 1'b0;"
 
 CHECKSUM: "1383645957 3878295570"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-KM-EFUSE-ADDR-BASE: hw/ip/key_manager/rtl/key_manager.sv:347-350 force addr[31:12] to OTP_EFUSE_REMAP_BASE & ~OtpPageMask (hw/sys/sep/rtl/sep_crypto.sv:977 = 0x1093_0000; hw/ip/key_manager/rtl/km_intf_pkg.sv:171-174), and axi_lite_isolate u_km_efuse_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:747-762) passes the address or drives 0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:296, :305, :361, :370). The bits where the base is 0 are always 0. NOT waived: addr bits 28, 23, 20, 17, 16 and [11:0]."
+ANNOTATION: "SEP-KM-EFUSE-ADDR-BASE: hw/ip/key_manager/rtl/key_manager.sv:347-350 force addr[31:12] to OTP_EFUSE_REMAP_BASE & ~OtpPageMask (hw/sys/sep/rtl/sep_crypto.sv:981 = 0x1093_0000; hw/ip/key_manager/rtl/km_intf_pkg.sv:171-174), and axi_lite_isolate u_km_efuse_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:747-762) passes the address or drives 0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:296, :305, :361, :370). The bits where the base is 0 are always 0. NOT waived: addr bits 28, 23, 20, 17, 16 and [11:0]."
 Toggle km_efuse_axil_req_i.aw.addr [31:29] "logic km_efuse_axil_req_i.aw.addr[31:0]"
 Toggle km_efuse_axil_req_i.aw.addr [27:24] "logic km_efuse_axil_req_i.aw.addr[31:0]"
 Toggle km_efuse_axil_req_i.aw.addr [22:21] "logic km_efuse_axil_req_i.aw.addr[31:0]"
@@ -1539,19 +1538,19 @@ Toggle token_expected_i "logic token_expected_i[255:0]"
 
 CHECKSUM: "2089434843 2770224500"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:289-290 drive dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 in the always_comb block that bypasses the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
+ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:292-293 drive dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 in the always_comb block that bypasses the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 
 CHECKSUM: "1383645957 3878295570"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 only forward it, and its internal error slave (:186-191) is the same axi_err_slv. The lifecycle port is the u_lifecycle_axi_to_axi_lite slave response (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194); the eFuse port is the u_sep_efuse_axi_dw_conv slave response (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:177-201) in front of u_sep_efuse_axi_to_axi_lite (:204-231). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 only forward it, and its internal error slave (:186-191) is the same axi_err_slv. The lifecycle port is the u_lifecycle_axi_to_axi_lite slave response (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:170-197); the eFuse port is the u_sep_efuse_axi_dw_conv slave response (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:177-201) in front of u_sep_efuse_axi_to_axi_lite (:204-231). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle sep_efuse_axi_resp_o.b.user "logic sep_efuse_axi_resp_o.b.user[11:0]"
 Toggle sep_efuse_axi_resp_o.r.user "logic sep_efuse_axi_resp_o.r.user[11:0]"
 
 CHECKSUM: "2089434843 2770224500"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 only forward it, and its internal error slave (:186-191) is the same axi_err_slv. The lifecycle port is the u_lifecycle_axi_to_axi_lite slave response (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194); the eFuse port is the u_sep_efuse_axi_dw_conv slave response (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:177-201) in front of u_sep_efuse_axi_to_axi_lite (:204-231). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 only forward it, and its internal error slave (:186-191) is the same axi_err_slv. The lifecycle port is the u_lifecycle_axi_to_axi_lite slave response (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:170-197); the eFuse port is the u_sep_efuse_axi_dw_conv slave response (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:177-201) in front of u_sep_efuse_axi_to_axi_lite (:204-231). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle lifecycle_axi_resp_o.b.user "logic lifecycle_axi_resp_o.b.user[11:0]"
 Toggle lifecycle_axi_resp_o.r.user "logic lifecycle_axi_resp_o.r.user[11:0]"
 
@@ -1789,7 +1788,7 @@ Toggle s_axil_rdata [31:26] "logic s_axil_rdata[31:0]"
 
 CHECKSUM: "2671987447 2027082395"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-EFUSE-REMAP-BASE: efuse_req_o address bits [31:12] come from OTP_EFUSE_REMAP_BASE (hw/ip/key_manager/rtl/key_manager.sv:347-350, OtpPageMask at hw/ip/key_manager/rtl/km_intf_pkg.sv:172-174), bound to a package constant at hw/sys/sep/rtl/sep_crypto.sv:977. NOT waived: page-offset bits [11:2]."
+ANNOTATION: "SEP-KM-EFUSE-REMAP-BASE: efuse_req_o address bits [31:12] come from OTP_EFUSE_REMAP_BASE (hw/ip/key_manager/rtl/key_manager.sv:347-350, OtpPageMask at hw/ip/key_manager/rtl/km_intf_pkg.sv:172-174), bound to a package constant at hw/sys/sep/rtl/sep_crypto.sv:981. NOT waived: page-offset bits [11:2]."
 Toggle efuse_req_o.aw.addr [31:12] "logic efuse_req_o.aw.addr[31:0]"
 Toggle efuse_req_o.ar.addr [31:12] "logic efuse_req_o.ar.addr[31:0]"
 

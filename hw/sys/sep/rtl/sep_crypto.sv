@@ -445,6 +445,8 @@ module sep_crypto #(
     .abr_axi_isolated_resp_i      (abr_axi_isolated_resp)
   );
 
+  lc_ctrl_pkg::lc_tx_t lc_hw_debug_en;
+
   // Internal entropy complex: coordinated reset/isolation, ESRC, and DRBG.
   // Source muxes and post-mux adapters remain below.
   sep_trng #(
@@ -461,6 +463,7 @@ module sep_crypto #(
     .csrng_axil_resp_o         (csrng_axil_isolated_resp),
     .edn_axil_req_i            (edn_axil_isolated_req),
     .edn_axil_resp_o           (edn_axil_isolated_resp),
+    .lc_hw_debug_en_i          (lc_hw_debug_en),
     .drbg_axis_req_o           (drbg_int_axis_req),
     .drbg_axis_rsp_i           (drbg_int_axis_rsp),
     .csrng_alert_rx_i          (crypto_alert_rx[8:7]),
@@ -758,6 +761,7 @@ module sep_crypto #(
     .shadow_regs_i        (shadow_regs_o),
     .feat_ctrl_o          (feat_ctrl_o),
     .dbg_disable_o        (dbg_disable_o),
+    .lc_hw_debug_en_o     (lc_hw_debug_en),
     .sep_fuse_dft_disable_o (sep_fuse_dft_disable_o),
     .smc_fuse_dft_disable_o (smc_fuse_dft_disable_o),
     .lcc_demote_state_1_o (lcc_demote_state_1_o),
