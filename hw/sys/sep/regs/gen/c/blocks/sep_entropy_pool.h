@@ -26,7 +26,7 @@ extern "C" {
 #define SEP_ENTROPY_POOL__STATUS__FILL_STALL_bm 0x80
 #define SEP_ENTROPY_POOL__STATUS__FILL_STALL_bp 7
 #define SEP_ENTROPY_POOL__STATUS__FILL_STALL_bw 1
-// The pool detected a FIFO integrity error
+// Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
 #define SEP_ENTROPY_POOL__STATUS__POOL_ERROR_bm 0x100
 #define SEP_ENTROPY_POOL__STATUS__POOL_ERROR_bp 8
 #define SEP_ENTROPY_POOL__STATUS__POOL_ERROR_bw 1
@@ -38,7 +38,7 @@ typedef union {
         uint64_t pool_low :1;
         // The EDN fill request exceeded the configured stall threshold
         uint64_t fill_stall :1;
-        // The pool detected a FIFO integrity error
+        // Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
         uint64_t pool_error :1;
         uint64_t :55;
     } f;
@@ -46,19 +46,25 @@ typedef union {
 } sep_entropy_pool__STATUS_t;
 
 // reg - sep_entropy_pool::IRQ_CAUSE
+// Interrupt cause: the pool occupancy is below the configured low watermark
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_LOW_bm 0x1
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_LOW_bp 0
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_LOW_bw 1
+// Interrupt cause: the EDN fill request exceeded the configured stall threshold
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__FILL_STALL_bm 0x2
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__FILL_STALL_bp 1
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__FILL_STALL_bw 1
+// Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_ERROR_bm 0x4
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_ERROR_bp 2
 #define SEP_ENTROPY_POOL__IRQ_CAUSE__POOL_ERROR_bw 1
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Interrupt cause: the pool occupancy is below the configured low watermark
         uint64_t pool_low :1;
+        // Interrupt cause: the EDN fill request exceeded the configured stall threshold
         uint64_t fill_stall :1;
+        // Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
         uint64_t pool_error :1;
         uint64_t :61;
     } f;

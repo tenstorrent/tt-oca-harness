@@ -20,7 +20,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>8</td><td>pool_error</td><td>R</td><td>-</td><td>The pool detected a FIFO integrity error</td></tr>
+<tr><td>8</td><td>pool_error</td><td>R</td><td>-</td><td>Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero</td></tr>
 <tr><td>7</td><td>fill_stall</td><td>R</td><td>-</td><td>The EDN fill request exceeded the configured stall threshold</td></tr>
 <tr><td>6</td><td>pool_low</td><td>R</td><td>-</td><td>The pool occupancy is below the configured low watermark</td></tr>
 <tr><td>5:0</td><td>fifo_level</td><td>R</td><td>-</td><td>Current number of available 64-bit entropy words</td></tr>
@@ -29,9 +29,9 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>2</td><td>pool_error</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>1</td><td>fill_stall</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>0</td><td>pool_low</td><td>R</td><td>-</td><td>-</td></tr>
+<tr><td>2</td><td>pool_error</td><td>R</td><td>-</td><td>Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero</td></tr>
+<tr><td>1</td><td>fill_stall</td><td>R</td><td>-</td><td>Interrupt cause: the EDN fill request exceeded the configured stall threshold</td></tr>
+<tr><td>0</td><td>pool_low</td><td>R</td><td>-</td><td>Interrupt cause: the pool occupancy is below the configured low watermark</td></tr>
 </table>
 <h3 id="DATA">DATA</h3>
 <table>

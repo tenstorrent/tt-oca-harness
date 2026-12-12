@@ -44,7 +44,7 @@ and control interfaces.
 |Native EDN |`edn_native_req_i` / `edn_native_rsp_o` (one pair per native endpoint, present when `EDN_NATIVE_ENDPOINT_COUNT > 0`). Raw `edn_pkg` req/rsp handshake for consumers that bypass AXI-Stream buffering, such as the SEP entropy-pool FIFO fill path.
 |CSRNG AXI-Lite (64-bit) |`csrng_axil_req_i` / `csrng_axil_rsp_o`. Control-plane access to the CSRNG register set for instantiation, reseeding, and status monitoring.
 |EDN AXI-Lite (64-bit) |`edn_axil_req_i` / `edn_axil_rsp_o`. Control-plane access to the EDN register set for mode configuration and status.
-|Life-cycle / OTP |`otp_en_csrng_sw_app_read_i` (MuBi8) and `lc_hw_debug_en_i` (lc_tx_t). These signals gate CSRNG software application read access based on device life-cycle state.
+|Life-cycle / OTP |`otp_en_csrng_sw_app_read_i` (MuBi8) enables the CSRNG software reads of `GENBITS` and `INT_STATE_VAL`; any value other than true makes `GENBITS` read zero and blocks the internal-state read. `lc_hw_debug_en_i` (lc_tx_t) selects the diversification value that CSRNG XORs with each seed from the entropy source: the non-production value when it is on, the production value otherwise. It does not gate a register read.
 |Alerts |Two alert pairs (CSRNG and EDN) following the OpenTitan alert protocol.
 |Interrupts |CSRNG: command done, entropy request, hardware instance exception, fatal error. EDN: command done, fatal error.
 |===

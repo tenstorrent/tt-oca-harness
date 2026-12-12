@@ -432,7 +432,8 @@ register literals. Several control fields use MuBi4 encodings, for which true is
 ** program `MAX_NUM_REQS_BETWEEN_RESEEDS`; and
 ** set `BOOT_REQ_MODE` false and `AUTO_REQ_MODE` true.
 . Enable the approved ring oscillators and sample clocks in
-  `ESRC.RING_OSC_ENABLE`.
+  `ESRC.RING_OSC_ENABLE`. Bit _i_ of `ENABLE` enables noise ring _i_ and the
+  decorrelator of generator lane _i_.
 . Poll `ESRC.MAIN_SM_STATUS.BOOT_PHASE_DONE` with a bounded timeout. While
   waiting, fail initialization if `MAIN_SM_STATUS.ALERT`,
   `MAIN_SM_STATUS.ERR`, or `INTR_STATUS.PERSISTENT_FAILURE` asserts.
@@ -499,6 +500,20 @@ distinguish:
   `INTR_STATUS`);
 * CSRNG command, exception, recoverable-alert, or fatal-alert failure; and
 * EDN command, recoverable-alert, or fatal-alert failure.
+
+An entropy-source `INTR_STATUS.FIFO_ERROR` is a level interrupt: it sets again
+after a write-one clear while its source stays asserted. End the source first,
+as the
+ifdef::backend-html5[]
+xref:ocah-docs:ip:entropy_source/doc/index.adoc#entropy-source-fifo-error-table[FIFO integrity errors table]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/ip/entropy_source/doc/index.html#entropy-source-fifo-error-table[FIFO integrity errors table]
+endif::backend-pdf[]
+in the Technical Reference Manual gives, then clear the bit. A parity error
+ends when a read pops the bad word. A pointer error in the output FIFO or the
+BIW observe FIFO ends only with the TRNG restart below. A FIFO error does not
+stop the seed stream to the DRBG.
 
 The boot policy must define whether any such failure stops secure boot or
 enters a platform recovery flow. Continuing into an entropy-dependent

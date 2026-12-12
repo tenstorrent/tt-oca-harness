@@ -23,7 +23,7 @@ Read-only entropy pool FIFO; DATA reads drain conditioned entropy supplied by th
 |===
 | Bits | Field | Access | Reset | Description
 | 63:9 | `Reserved` | - | - a| Reserved
-| 8 | `pool_error` | R | - a| The pool detected a FIFO integrity error
+| 8 | `pool_error` | R | - a| Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
 | 7 | `fill_stall` | R | - a| The EDN fill request exceeded the configured stall threshold
 | 6 | `pool_low` | R | - a| The pool occupancy is below the configured low watermark
 | 5:0 | `fifo_level` | R | - a| Current number of available 64-bit entropy words
@@ -36,9 +36,9 @@ Read-only entropy pool FIFO; DATA reads drain conditioned entropy supplied by th
 |===
 | Bits | Field | Access | Reset | Description
 | 63:3 | `Reserved` | - | - a| Reserved
-| 2 | `pool_error` | R | - a| -
-| 1 | `fill_stall` | R | - a| -
-| 0 | `pool_low` | R | - a| -
+| 2 | `pool_error` | R | - a| Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero
+| 1 | `fill_stall` | R | - a| Interrupt cause: the EDN fill request exceeded the configured stall threshold
+| 0 | `pool_low` | R | - a| Interrupt cause: the pool occupancy is below the configured low watermark
 |===
 
 [#reg-{regmap-instance}-sep_entropy_pool-DATA]
