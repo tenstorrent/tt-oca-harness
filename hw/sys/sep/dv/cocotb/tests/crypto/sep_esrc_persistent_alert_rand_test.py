@@ -1243,8 +1243,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         With ``extra_fail`` the stuck noise also fills window ``target`` + 1 up to
         W/8 words before its end, so that window fails too. Polls ALERT, PF and
-        ANY_FAIL_COUNT at least until word o + 2W + W/8, the end of window
-        ``target`` + 1 plus the margin. With ``trip`` the polls go on until ALERT
+        ANY_FAIL_COUNT at least until the end of the clean window that follows the
+        last failing window plus the margin: word o + 2W + W/8, or o + 3W + W/8
+        with ``extra_fail``. With ``trip`` the polls go on until ALERT
         reads 1, at most o + LAT_WINDOWS x W words. Without ``trip`` the polls go
         on to word o + LAT_WINDOWS x W, the alert bound of the trip legs, so a
         late alert inside that bound fails the leg. Every poll from word o on is
@@ -1317,7 +1318,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         await self._to_clean()
         switch = poll_word()
         if o is not None and res["reason"] is None:
-            end = o + 2 * win + win // TAIL_DIV
+            end = o + (3 if extra_fail else 2) * win + win // TAIL_DIV
             last = o + LAT_WINDOWS * win
             need = end if trip else last
             bound = self._word_bound(LAT_WINDOWS * win, win)
