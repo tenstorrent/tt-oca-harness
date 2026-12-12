@@ -3446,7 +3446,7 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |ACCEPT-PROBE
 |Sampling flop and synchronizer. `sep_esrc_observe_fifo_rand_test` grades the synchronizer depth (CHK-SYNC-DEPTH) and requires 32 consecutive LSB-first samples with none lost or repeated (CHK-OBS-SEQ) from the synchronizer output tap `esrc_noise_bit_o`. CHK-OBS-OVF-KEEP requires the same of 63 observe words whose sample edges sweep the `clk_i` period, including edges on a `clk_i` rising edge (CTRL-OBS-OVF-CLK-EDGE). The decorrelator input tap `esrc_decor_noise_o` equals the synchronizer output on every counted clock of one lane per seed (CHK-OBS-NOISE-TO-DECOR). The leaf makes no claim about metastability.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
-|The main FIFO has 64 entries of 32 data bits plus 4 odd-parity bits, with pointer and parity checks and an optional churn mode. The stream ports carry each word as it is written into the FIFO.
+|The main FIFO has 64 entries of 32 data bits plus four byte-wise even parity bits, with pointer and parity checks and an optional churn mode. The stream ports carry each word as it is written into the FIFO.
 |-
 |ACCEPT-PROBE
 |Integrity part: CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PARITY-PRE-POP, CHK-FIFO-INTEG-PTR, CHK-FIFO-INTEG-W1C, CHK-FIFO-PTR-SET, CHK-FIFO-PTR-W1C and CHK-FIFO-ERR-EFFECT of `sep_esrc_fifo_flow_rand_test`, with FIFO_ERROR as the expected response. The ESRC FIFO integrity inject (a one-bit force of a stored parity bit and of one pointer-copy bit) is an added hook (error inject), and the seven checks use it. The flow part is graded in `sep_esrc_fifo_flow_rand_test`.
