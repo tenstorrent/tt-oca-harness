@@ -18,8 +18,8 @@ After that walk, the same test covers the token-comparator redundancy
 fault path: common-mode invert of a finished match (legal mismatch, no
 sticky), common-mode invert of a finished mismatch (legal match, no sticky --
 the fail-open hole), each forced after the status reached its terminal code
-with no new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed pair, 6'b111111 on the match status, sticky bit / IRQ
-survive a valid-token retry, and ``sep_internal_interrupts[39]`` (PIC source
+with no new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed
+pair, 6'b111111 on the match status, sticky bit / IRQ survive a valid-token retry, and ``sep_internal_interrupts[39]`` (PIC source
 40). Collapse and disagreement have no frontdoor; the tb injects them on the
 RMA_SIP comparator rails. A cold reset clears the sticky fault bits and the
 interrupt, and the detector re-arms after it (CHK-FAULT-RESET). At RMA_CHIP_1
