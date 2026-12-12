@@ -269,17 +269,20 @@ write, and scan can control and load the flops of the debug module. With 0, the
 RTL has no multiplexer on this reset, and these flops stay on the `RESET_CTRL`
 reset in test mode.
 
-In test mode with the parameter set, the SMC STAP disable is the only harness
-gate of JTAG access to the debug module. In a build without SEP (`CFG.SEP` = 0)
-the SMC STAP disable is constant 0, so in that build this gate does not exist.
-In the address map of this repository, no bus initiator reaches the debug
-module: the SMC local crossbar has no address rule for the debug-module window,
-so the JTAG-to-AXI bridge and the other SMC initiators receive DECERR there, and
-the DMI of the debug module has one source, the debug transport module behind
-the SMC STAP. An integration that adds a rule for this window must gate it.
+In test mode with the parameter set, the SMC STAP disable is the only control
+that blocks JTAG access to the debug module. In a build without SEP (`CFG.SEP`
+= 0) the SMC STAP disable is constant 0. Such a build must keep
+`CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` at 0, or set `CFG.JTAG_SMC_DBG_ENABLE` to 0.
+In the address map of this repository, only the harts of the CPU cluster reach
+the debug module over a bus. The SMC local crossbar has no address rule for the
+debug-module window, so the JTAG-to-AXI bridge and the other SMC initiators
+receive DECERR there. The DMI of the debug module has one source, the debug
+transport module behind the SMC STAP. An integration that adds a rule for this
+window must gate it.
 Qualification of the test mode and of scan access with the life-cycle state is a
-duty of the integration. A build that sets the parameter must provide it, and
-must apply one reset pulse after power-up before it uses test mode.
+duty of the integration. A build that sets the parameter must provide this
+qualification, and must assert `scan_rst_ni` once after power-up, before it uses
+test mode.
 
 === Power-Good and Cold Reset
 

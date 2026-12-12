@@ -82,8 +82,9 @@ module smc_cpu_wrapper #(
   input  wire logic fuse_reset_ni,      // Active-low reset for the scratch RAM zero-fill sequencer;
                                         // its release starts the zero-fill.
   input  wire logic scan_rst_ni,        // Active-low scan reset that replaces the cluster uncore
-                                        // and debug resets and the cluster reset synchronizer
-                                        // outputs while test_en_i is high.
+                                        // reset, the cluster reset synchronizer outputs and, with
+                                        // DM_TEST_RST_BYPASS_ENABLE, the debug reset while
+                                        // test_en_i is high.
 
   input  wire logic chiplet_is_primary_i,  // High on the primary chiplet; reported by cpu_ctrl in
                                            // SMC_ATTRIBUTES.
@@ -247,7 +248,7 @@ module smc_cpu_wrapper #(
       .sel_i   (test_en_i),
       .rst_no  (cpu_debug_reset_n)
     );
-  end else begin : gen_debug_reset_func
+  end else begin : gen_no_debug_reset_scan_bypass
     assign cpu_debug_reset_n = debug_reset_n;
   end
 

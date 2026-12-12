@@ -115,8 +115,8 @@ package smu_pkg;
                                         // mode without a RESET_CTRL write. Set it only when the
                                         // test mode and scan access are qualified by the
                                         // life-cycle state. With SEP = 0 the SMC STAP
-                                        // disable is constant 0, so the debug module then
-                                        // has no harness gate of JTAG access in test mode.
+                                        // disable is constant 0: keep this field 0, or set
+                                        // JTAG_SMC_DBG_ENABLE = 0.
                                         // Forwarded to the SMC DM_TEST_RST_BYPASS_ENABLE.
 
     // SEP

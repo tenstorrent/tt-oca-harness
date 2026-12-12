@@ -256,15 +256,18 @@ and a reset ends on the bottom edge of the flop it resets.
   register (a boundary-scan instruction such as EXTEST, CLAMP or HIGHZ stays
   active), the IC_RESET enable and control registers (the overrides), the
   DEBUG_CONTROL register (clock stop and boot-stall override), the TMP
-  bypass-escape bit, the 3DCR bits of the PTAP and of the STAPs, the DFT and
-  DFD SIB bits, the DTMCS and DMI registers of the JTAG2AXI bridges, and the
-  `rst_n` and `chrst_n` that leave on the host scan control. Only TRST or the
-  power-on reset clears them; a tester must use TRST in place of a TMS reset
-  while `test_en_i` is high. Qualification of the test mode and of scan access with the
-  life-cycle state is a duty of the integration. A build that sets the
-  parameter must provide it, and must apply one reset pulse after power-up
-  before it uses test mode. When it is 0, the default, `test_en_i` does not
-  change these resets.
+  bypass-escape bit, the 3DCR bits of the PTAP and of the STAPs, the SIB bit of
+  each STAP, the DFT and DFD SIB bits, the DTMCS and DMI registers of the
+  JTAG2AXI bridges, and the `rst_n` and `chrst_n` that leave on the host scan
+  control. Only TRST or the power-on reset clears them; a tester must use TRST
+  in place of a TMS reset while `test_en_i` is high. With
+  `JTAG_TEST_RST_BYPASS_ENABLE` = 1, change `test_en_i` only while TRST is low.
+  TRST and `pwr_on_rst_ni` must arrive scan-controlled. Qualification of the
+  test mode and of scan access with the life-cycle state is a duty of the
+  integration. A build that sets the parameter must provide this
+  qualification, and must assert TRST once after power-up, before it uses test
+  mode. When the parameter is 0, the default, `test_en_i` does not change these
+  resets.
 
 The two-flop `cla_clock_stop` synchronizer in the DEBUG_CONTROL TDR has no reset.
 `test_en_i` drives the test mode of the JTAG2AXI bridges. While `test_en_i` is 1,
