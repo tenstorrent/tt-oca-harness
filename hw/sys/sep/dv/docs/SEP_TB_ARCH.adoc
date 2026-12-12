@@ -1712,6 +1712,21 @@ Exceptions (a closed set):
   not land. Outside that cycle the ROM's own reads and writes of the slot, the
   status words and the trace port the checkers read are not forced. Owner:
   `sep_runtime_warm_dispatch_test`.
+* *Reset-entry state deposits and forces* — the state a CPU-only reset leaves
+  to the ROM, with the same handshake and per-simulator mechanics as the
+  runtime warm-handler deposit. `runtime_inbound_rule_we_i` writes inbound
+  filter rule `runtime_inbound_rule_idx_i` (enable, read and write permission,
+  lock and window); `runtime_nmi_vec_we_i` writes `SEP_NMI_VEC` and its lock.
+  `inbound_rule_hold_enabled_i` holds a rule's enable at 1;
+  `inbound_rule_glitch_read_i` makes the next read of a rule return it
+  disabled, without changing the stored value, and sets bit i of
+  `inbound_rule_glitch_fired_o` once it has; `nmi_force_i` holds the core's
+  NMI input; `dma_aborted_hold_low_i` stops the secure DMA setting
+  `STATUS.aborted`. `inbound_rule_enabled_o`, `inbound_rule_locked_o`,
+  `inbound_rule_aw_o`, `nmi_vec_probe_o`, `nmi_vec_lock_probe_o` and
+  `nmi_vec_aw_o` observe the same state. Owners:
+  `sep_rom_inbound_filter_reentry_test`, `sep_rom_nmi_vector_reentry_test`,
+  `sep_rom_dma_reentry_abort_test`.
 * *Observation-only XMR probe ports* — continuous assigns out of the DUT for
   scoreboards that have no CSR mirror (entropy CHK chain, IRQ aggregate,
   `drbg_csrng_axil_chan_o` / `drbg_edn_axil_chan_o` at each DUT lane

@@ -607,7 +607,22 @@ class sep_base_test(uvm_test):
             self._set_if_exists(dut, pin, 0)
         for pin in ("rom_flip_i", "rom_flip_index_i", "rom_flip_mask_i"):
             self._set_if_exists(dut, pin, 0)
-        for pin in ("runtime_cold_scratch7_we_i", "runtime_cold_scratch7_wdata_i"):
+        for pin in (
+            "runtime_cold_scratch7_we_i",
+            "runtime_cold_scratch7_wdata_i",
+            "runtime_inbound_rule_we_i",
+            "runtime_inbound_rule_idx_i",
+            "runtime_inbound_rule_cfg_i",
+            "runtime_inbound_rule_start_i",
+            "runtime_inbound_rule_end_i",
+            "inbound_rule_hold_enabled_i",
+            "inbound_rule_glitch_read_i",
+            "runtime_nmi_vec_we_i",
+            "runtime_nmi_vec_i",
+            "runtime_nmi_vec_lock_i",
+            "nmi_force_i",
+            "dma_aborted_hold_low_i",
+        ):
             self._set_if_exists(dut, pin, 0)
         # Idle the master strobes from t=0 (valid=0, ready=1) so a test that
         # does not construct OcahAxiMasterAgent still presents a resolved idle

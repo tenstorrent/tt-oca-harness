@@ -8,13 +8,14 @@ second ROM entry is a CPU warm reset with ``rst_ni`` and ``sep_reset_n`` held re
 ``+runtime_warm_case`` selects the value and the expected leg of the ``vector.S`` dispatch
 (rom.adoc SEP-ROM-CPU-110 to -140): ``valid`` jumps to a ``j .`` handler, ``zero`` cold
 boots, ``below`` and ``upper`` hang, ``bad_instruction`` jumps to an all-zero ICCM word
-and faults, and ``one_shot_rearm`` shows that one jump consumes the slot and that a
-re-armed slot is taken again.
+and faults, and ``one_shot_rearm`` shows that a jump leaves the slot poisoned, that a
+reset before the handler re-arms it hangs, and that a re-armed slot is taken again.
 
 Every warm reset lands where no CPU LSU AXI transaction is outstanding: in the cold
 boot's DCCM scrub, which follows the last MMIO access of ``vector.S`` and touches only
-DCCM, or at the handler's ``j .`` in ICCM. The first ROM start therefore stops inside
-``vector.S``, before any C code, peripheral set-up or ``cold_scratch[0]`` verdict.
+DCCM, at the handler's ``j .`` in ICCM, or in the ``warm_reset_hang`` spin. The first ROM
+start therefore stops inside ``vector.S``, before any C code, peripheral set-up or
+``cold_scratch[0]`` verdict.
 
 Scope limits: the reset source is the ``wdt_rst_ni`` input, not a watchdog bite, and the
 interrupted code is the ROM's own cold boot, not a BL1 image.
@@ -22,22 +23,24 @@ interrupted code is the ROM's own cold boot, not a BL1 image.
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
 from rom_fw.sep_warm_dispatch_base import (
-    COLD_POISON,
     RANGE_BASE,
     RANGE_END,
+    SLOT_POISON,
     STATUS_BOOTROM_START,
     STATUS_GENERAL_EXCEPTION,
     STATUS_PRESTART_DONE,
     STATUS_WARM_HANG,
     STATUS_WARM_JUMP,
     VERDICT_FAIL,
+    Epoch,
+    EpochMonitor,
+    hx,
+    rom_symbols,
     sep_warm_dispatch_base,
 )
 from sep_reg_meta import sym
@@ -52,22 +55,14 @@ _MCAUSE_ILLEGAL_INSN = 0x0000_0002
 _SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 _SRAM_END = _SRAM_BASE + sym("SEP_SRAM_MEM_SIZE")
 
-# `sw zero, 0(t0)`: the DCCM scrub store of vector.S, the cold boot's first DCCM access.
-_SW_ZERO_T0 = 0x0002_A023
 # The scrub loop is `sw zero; addi; bltu`.
 _SCRUB_LOOP_BYTES = 12
-
-_WORD = 0xFFFF_FFFF
 
 # Bounds on event waits, not settle times.
 _BOOT_LIMIT = 400_000
 _DECISION_LIMIT = 200_000
-_HANDSHAKE_LIMIT = 64
 # The scrub loop stores to DCCM within a few instructions of its first PC.
 _SCRUB_PROBE_LIMIT = 256
-_RESET_EDGE_LIMIT = 4_096
-# wdt_rst_ni_i stays low this many clk_i cycles after sep_cpu_reset_n falls.
-_WARM_HOLD_CYCLES = 4
 
 _ROM_SYMBOLS = ("_start", "warm_reset_hang", "cold_boot", "trap_vector_early", "trap_vector")
 
@@ -90,135 +85,6 @@ _CASES = {
 }
 
 
-def _hx(values) -> list[str]:
-    return [hex(v) for v in values]
-
-
-def _rom_symbols(build_dir: str) -> dict[str, int]:
-    path = os.path.join(build_dir, "boot_rom.sym")
-    out: dict[str, int] = {}
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            parts = line.split()
-            if len(parts) == 3:
-                out[parts[2]] = int(parts[0], 16)
-    missing = [name for name in _ROM_SYMBOLS if name not in out]
-    assert not missing, f"{path} has no {missing}; rebuild the production ROM"
-    return out
-
-
-@dataclass
-class _Epoch:
-    """One run of the CPU between two sep_cpu_reset_n edges.
-
-    The sequences hold (cycle, value) for every change after the reset release; the
-    ``*_start`` values are what the register held at the release.
-    """
-
-    index: int
-    start: int
-    status_start: int
-    cold7_start: int
-    verdict_start: int
-    status: list[tuple[int, int]] = field(default_factory=list)
-    cold7: list[tuple[int, int]] = field(default_factory=list)
-    verdict: list[tuple[int, int]] = field(default_factory=list)
-    first_pc: int | None = None
-    # PC -> cycle of its first retirement.
-    pcs: dict[int, int] = field(default_factory=dict)
-    last_pc: int | None = None
-    retired: int = 0
-    dccm_first: int | None = None
-    scrub_pc: int | None = None
-    fall: int | None = None
-    pc_at_fall: int | None = None
-
-    @staticmethod
-    def vals(seq: list[tuple[int, int]]) -> list[int]:
-        return [v for _, v in seq]
-
-
-class _EpochMonitor:
-    """Sample the scratch words, the trace port and the resets on every clk_i edge."""
-
-    def __init__(self, test: sep_warm_dispatch_base, cold_lo: int, cold_hi: int) -> None:
-        self._test = test
-        self._cold_lo = cold_lo
-        self._cold_hi = cold_hi
-        self.cycle = 0
-        self.epochs: list[_Epoch] = []
-        self.retired_in_reset = 0
-        self.sep_reset_low = 0
-        self.cold_reset_low = 0
-
-    async def run(self) -> None:
-        dut = cocotb.top
-        rd = self._test.rd
-        prev_cpu_rst = 0
-        while True:
-            await RisingEdge(dut.clk_i)
-            self.cycle += 1
-            if rd(dut.rst_ni, allow_unknown=True) != 1:
-                if self.epochs:
-                    self.cold_reset_low += 1
-                prev_cpu_rst = 0
-                continue
-            cpu_rst = rd(dut.sep_cpu_reset_n_o)
-            if not cpu_rst:
-                if prev_cpu_rst and self.epochs:
-                    ep = self.epochs[-1]
-                    ep.fall = self.cycle
-                    ep.pc_at_fall = ep.last_pc
-                if self.epochs:
-                    self.retired_in_reset += rd(dut.cpu_trace_valid_o)
-                    self.sep_reset_low += 1 - rd(dut.dbg_sep_reset_n_o)
-                prev_cpu_rst = 0
-                continue
-            probe = rd(dut.scratch_cold_probe_o)
-            status = (probe >> 32) & _WORD
-            cold7 = (probe >> 224) & _WORD
-            verdict = probe & _WORD
-            if not prev_cpu_rst:
-                self.epochs.append(_Epoch(len(self.epochs), self.cycle, status, cold7, verdict))
-            prev_cpu_rst = 1
-            ep = self.epochs[-1]
-            for seq, start, value in (
-                (ep.status, ep.status_start, status),
-                (ep.cold7, ep.cold7_start, cold7),
-                (ep.verdict, ep.verdict_start, verdict),
-            ):
-                if value != (seq[-1][1] if seq else start):
-                    seq.append((self.cycle, value))
-            if rd(dut.cpu_trace_valid_o):
-                # cpu_trace_addr_o is already a byte PC.
-                pc = rd(dut.cpu_trace_addr_o)
-                insn = rd(dut.cpu_trace_insn_o)
-                ep.retired += 1
-                ep.last_pc = pc
-                ep.pcs.setdefault(pc, self.cycle)
-                if ep.first_pc is None:
-                    ep.first_pc = pc
-                if (
-                    ep.scrub_pc is None
-                    and insn == _SW_ZERO_T0
-                    and self._cold_lo <= pc < self._cold_hi
-                ):
-                    ep.scrub_pc = pc
-            if ep.dccm_first is None and rd(dut.dbg_dccm_active_o):
-                ep.dccm_first = self.cycle
-
-    def summary(self) -> str:
-        if not self.epochs:
-            return "the CPU never left reset"
-        ep = self.epochs[-1]
-        last = "none" if ep.last_pc is None else hex(ep.last_pc)
-        return (
-            f"epoch {ep.index}: cold_scratch[1] {_hx(ep.vals(ep.status))} from "
-            f"0x{ep.status_start:08x}, cold_scratch[7] {_hx(ep.vals(ep.cold7))} from "
-            f"0x{ep.cold7_start:08x}, retired {ep.retired}, last PC {last}"
-        )
-
-
 @pyuvm.test()
 class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
     """Arm cold_scratch[7] after the ROM has started; prove the second dispatch."""
@@ -238,13 +104,13 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         self._check_stimulus(name, case)
         self.stage_tcm = case.handler
 
-        syms = _rom_symbols(self.rom_build_dir)
+        syms = rom_symbols(self.rom_build_dir, _ROM_SYMBOLS)
         self._rom_sym = syms
         assert syms["_start"] == sym("SEP_BOOT_ROM_MEM_BASE_ADDR"), (
             f"ROM _start 0x{syms['_start']:08x} is not the Boot ROM base "
             f"0x{sym('SEP_BOOT_ROM_MEM_BASE_ADDR'):08x}; the ROM build does not match the map"
         )
-        self._mon = _EpochMonitor(self, syms["cold_boot"], syms["trap_vector_early"])
+        self._mon = EpochMonitor(self, syms["cold_boot"], syms["trap_vector_early"])
         cocotb.start_soon(self._mon.run())
 
         self._console = await self.bring_up_to_dispatch()
@@ -257,8 +123,8 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             "CHK-RUNTIME-WARM-FIRST-START PASS: first PC 0x%08x (_start), cold_scratch[7] "
             "0x0 -> 0x%08x, cold_scratch[1] %s, DCCM scrub entered at 0x%08x",
             first.first_pc,
-            COLD_POISON,
-            _hx(first.vals(first.status)),
+            SLOT_POISON,
+            hx(first.vals(first.status)),
             first.scrub_pc,
         )
         await getattr(self, f"_run_{name}")(case.value, first)
@@ -282,7 +148,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             )
         v = case.value
         if v:
-            assert v != COLD_POISON, (
+            assert v != SLOT_POISON, (
                 f"0x{v:08x} is cold_boot's own poison; a cold boot would leave the same value"
             )
         if name in ("valid", "one_shot_rearm", "bad_instruction"):
@@ -303,25 +169,14 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             "the console decoder stopped before the check, so an empty console proves nothing"
         )
 
-    def _cold7(self) -> int:
-        return (self.rd(cocotb.top.scratch_cold_probe_o) >> 224) & _WORD
-
-    async def _wait_for(self, cond, what: str, limit: int) -> None:
-        clk = cocotb.top.clk_i
-        for _ in range(limit):
-            if cond():
-                return
-            await RisingEdge(clk)
-        assert cond(), f"{what} did not happen within {limit} clk_i cycles; {self._mon.summary()}"
-
     @staticmethod
-    def _scrub_loop(ep: _Epoch) -> set[int]:
+    def _scrub_loop(ep: Epoch) -> set[int]:
         return set(range(ep.scrub_pc, ep.scrub_pc + _SCRUB_LOOP_BYTES, 4))
 
-    async def _cold_boot_to_scrub(self, index: int) -> _Epoch:
+    async def _cold_boot_to_scrub(self, index: int) -> Epoch:
         """Wait for epoch ``index`` to reach the DCCM scrub and grade its cold boot."""
         mon = self._mon
-        await self._wait_for(
+        await self.wait_for(
             lambda: len(mon.epochs) > index and mon.epochs[index].scrub_pc is not None,
             f"the DCCM scrub of CPU run {index}",
             _BOOT_LIMIT,
@@ -333,26 +188,26 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             f"run {index}: first retired PC 0x{ep.first_pc:08x} is not _start "
             f"0x{self._rom_sym['_start']:08x}; the CPU did not fetch the ROM reset vector"
         )
-        assert c7 and c7[0] == COLD_POISON, (
-            f"run {index}: cold_scratch[7] went {_hx(c7)} from 0x{ep.cold7_start:08x}; "
-            f"cold_boot writes 0x{COLD_POISON:08x} first (boot-flow.adoc)"
+        assert c7 and c7[0] == SLOT_POISON, (
+            f"run {index}: cold_scratch[7] went {hx(c7)} from 0x{ep.cold7_start:08x}; "
+            f"cold_boot writes 0x{SLOT_POISON:08x} first (boot-flow.adoc)"
         )
         assert STATUS_BOOTROM_START in st and STATUS_PRESTART_DONE in st, (
-            f"run {index}: cold_scratch[1] {_hx(st)} lacks BOOTROM_START or PRESTART_DONE"
+            f"run {index}: cold_scratch[1] {hx(st)} lacks BOOTROM_START or PRESTART_DONE"
         )
         assert st.index(STATUS_BOOTROM_START) < st.index(STATUS_PRESTART_DONE), (
-            f"run {index}: PRESTART_DONE came before BOOTROM_START in {_hx(st)}"
+            f"run {index}: PRESTART_DONE came before BOOTROM_START in {hx(st)}"
         )
         assert STATUS_WARM_JUMP not in st and STATUS_WARM_HANG not in st, (
-            f"run {index}: a warm decision word appears in {_hx(st)} on the cold path"
+            f"run {index}: a warm decision word appears in {hx(st)} on the cold path"
         )
         assert not ep.verdict, (
-            f"run {index}: cold_scratch[0] went {_hx(ep.vals(ep.verdict))} before the DCCM "
+            f"run {index}: cold_scratch[0] went {hx(ep.vals(ep.verdict))} before the DCCM "
             f"scrub; no verdict exists that early"
         )
         # The scrub writes DCCM, so the probe must rise here; that makes its silence on the
         # warm path evidence.
-        await self._wait_for(
+        await self.wait_for(
             lambda: ep.dccm_first is not None,
             f"dbg_dccm_active_o during the DCCM scrub of CPU run {index}",
             _SCRUB_PROBE_LIMIT,
@@ -364,79 +219,13 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         )
         return ep
 
-    async def runtime_write_cold7(self, value: int) -> None:
-        """Arm cold_scratch[7] through the tb deposit handshake and read it back."""
-        dut = cocotb.top
-        mon = self._mon
-        assert self.rd(dut.runtime_cold_scratch7_ack_o) == 0, (
-            "runtime_cold_scratch7_ack_o is high before the request; the deposit handshake "
-            "is not idle"
-        )
-        before = self._cold7()
-        assert before != value, (
-            f"cold_scratch[7] already holds 0x{value:08x}; the readback could not show "
-            f"that the deposit took"
-        )
-        requested = mon.cycle
-        dut.runtime_cold_scratch7_wdata_i.value = value
-        dut.runtime_cold_scratch7_we_i.value = 1
-        await self._wait_for(
-            lambda: self.rd(dut.runtime_cold_scratch7_ack_o) == 1,
-            "runtime_cold_scratch7_ack_o rise",
-            _HANDSHAKE_LIMIT,
-        )
-        acked = mon.cycle
-        readback = self._cold7()
-        assert acked - requested == 1, (
-            f"runtime_cold_scratch7_ack_o rose {acked - requested} clk_i cycles after the request; "
-            f"the deposit contract is one cycle"
-        )
-        dut.runtime_cold_scratch7_we_i.value = 0
-        await self._wait_for(
-            lambda: self.rd(dut.runtime_cold_scratch7_ack_o) == 0,
-            "runtime_cold_scratch7_ack_o fall after the request dropped",
-            _HANDSHAKE_LIMIT,
-        )
-        assert readback == value, (
-            f"cold_scratch[7] read 0x{readback:08x} at the deposit ack, not 0x{value:08x}; "
-            f"the tb deposit does not reach the slot the ROM reads"
-        )
-        self.logger.info(
-            "CHK-RUNTIME-WARM-DEPOSIT PASS: cold_scratch[7] 0x%08x -> 0x%08x, ack %d clk_i "
-            "after the request, readback 0x%08x, ack dropped with the request",
-            before,
-            value,
-            acked - requested,
-            readback,
-        )
-
-    async def pulse_cpu_warm_reset(self) -> None:
-        """Pulse wdt_rst_ni_i alone through one sep_cpu_reset_n fall and rise."""
-        dut = cocotb.top
-        mon = self._mon
-        prev = mon.epochs[-1]
-        n = len(mon.epochs)
-        dut.wdt_rst_ni_i.value = 0
-        await self._wait_for(
-            lambda: prev.fall is not None,
-            "sep_cpu_reset_n_o fall after wdt_rst_ni_i went low",
-            _RESET_EDGE_LIMIT,
-        )
-        await ClockCycles(dut.clk_i, _WARM_HOLD_CYCLES)
-        dut.wdt_rst_ni_i.value = 1
-        await self._wait_for(
-            lambda: len(mon.epochs) > n,
-            "sep_cpu_reset_n_o rise after wdt_rst_ni_i was released",
-            _RESET_EDGE_LIMIT,
-        )
-
-    async def _warm_reset(self, quiet_pcs: set[int], cold7_expected: int) -> _Epoch:
+    async def _warm_reset(self, quiet_pcs: set[int], cold7_expected: int) -> Epoch:
         """Warm reset at a quiet point; grade the edge and the ROM re-entry."""
         mon = self._mon
         prev = mon.epochs[-1]
         await self.pulse_cpu_warm_reset()
         ep = mon.epochs[prev.index + 1]
-        await self._wait_for(
+        await self.wait_for(
             lambda: ep.first_pc is not None,
             "the first retirement after the warm reset",
             _DECISION_LIMIT,
@@ -444,7 +233,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         assert prev.pc_at_fall in quiet_pcs, (
             f"the CPU reset fell with the last retired PC at "
             f"{'none' if prev.pc_at_fall is None else hex(prev.pc_at_fall)}, outside the quiet "
-            f"point {_hx(sorted(quiet_pcs))}; an LSU transaction may have straddled the reset"
+            f"point {hx(sorted(quiet_pcs))}; an LSU transaction may have straddled the reset"
         )
         assert mon.cold_reset_low == 0 and mon.sep_reset_low == 0, (
             f"rst_ni was low for {mon.cold_reset_low} and sep_reset_n for {mon.sep_reset_low} "
@@ -475,13 +264,13 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         )
         return ep
 
-    async def _arm_and_reset(self, value: int, quiet_pcs: set[int]) -> _Epoch:
+    async def _arm_and_reset(self, value: int, quiet_pcs: set[int]) -> Epoch:
         await self.runtime_write_cold7(value)
         return await self._warm_reset(quiet_pcs, value)
 
-    async def _expect_handler(self, ep: _Epoch) -> None:
+    async def _expect_handler(self, ep: Epoch) -> None:
         """Grade an accepted dispatch into the `j .` handler."""
-        await self._wait_for(
+        await self.wait_for(
             lambda: _HANDLER in ep.pcs,
             f"retirement at the handler 0x{_HANDLER:08x}",
             _DECISION_LIMIT,
@@ -490,7 +279,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         st = ep.vals(ep.status)
         c7 = ep.vals(ep.cold7)
         assert st and st[0] == STATUS_WARM_JUMP, (
-            f"cold_scratch[1] after the warm reset went {_hx(st)}; the accept arm writes "
+            f"cold_scratch[1] after the warm reset went {hx(st)}; the accept arm writes "
             f"WARM_JUMP 0x{STATUS_WARM_JUMP:08x} first"
         )
         for word, label in (
@@ -499,56 +288,66 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             (STATUS_PRESTART_DONE, "PRESTART_DONE"),
             (STATUS_GENERAL_EXCEPTION, "GENERAL_EXCEPTION"),
         ):
-            assert word not in st, f"cold_scratch[1] took {label} on the accept arm: {_hx(st)}"
+            assert word not in st, f"cold_scratch[1] took {label} on the accept arm: {hx(st)}"
         # Only the ROM can write the slot here: the handler is `j .` and the deposit is idle.
-        assert c7 == [0], (
-            f"cold_scratch[7] went {_hx(c7)} from 0x{ep.cold7_start:08x}; the ROM must write "
-            f"0 once before the jump (SEP-ROM-CPU-130) and must not poison it as a cold boot"
+        assert c7 == [SLOT_POISON], (
+            f"cold_scratch[7] went {hx(c7)} from 0x{ep.cold7_start:08x}; the ROM must write "
+            f"0x{SLOT_POISON:08x} once before the jump (SEP-ROM-CPU-130)"
         )
         assert ep.dccm_first is None, (
             f"DCCM access at cycle {ep.dccm_first} on the warm path; the dispatch must not "
             f"touch DCCM (SEP-ROM-CPU-110)"
         )
-        assert not ep.verdict, f"cold_scratch[0] went {_hx(ep.vals(ep.verdict))} on a jump"
+        assert not ep.verdict, f"cold_scratch[0] went {hx(ep.vals(ep.verdict))} on a jump"
         assert not quiesce["moved"] and quiesce["pcs"] == {_HANDLER}, (
-            f"after the jump the CPU retired {_hx(sorted(quiesce['pcs']))} with status moved="
+            f"after the jump the CPU retired {hx(sorted(quiesce['pcs']))} with status moved="
             f"{quiesce['moved']}; expected the handler 0x{_HANDLER:08x} alone"
         )
         self._assert_console_alive()
         assert not self._console, f"ROM printed {self._console}; the warm path runs no C code"
         self.logger.info(
-            "warm jump: status 0x%08x at cycle %d, cold_scratch[7] 0x%08x -> 0x0 at cycle %d, "
-            "handler 0x%08x first retired at cycle %d",
+            "warm jump: status 0x%08x at cycle %d, cold_scratch[7] 0x%08x -> 0x%08x at cycle "
+            "%d, handler 0x%08x first retired at cycle %d",
             STATUS_WARM_JUMP,
             ep.status[0][0],
             ep.cold7_start,
+            SLOT_POISON,
             ep.cold7[0][0],
             _HANDLER,
             ep.pcs[_HANDLER],
         )
 
-    async def _run_valid(self, value: int, first: _Epoch) -> None:
+    async def _run_valid(self, value: int, first: Epoch) -> None:
         ep = await self._arm_and_reset(value, self._scrub_loop(first))
         await self._expect_handler(ep)
         self.logger.info(
-            "CHK-RUNTIME-WARM-VALID PASS: WARM_JUMP, cold_scratch[7] cleared to 0, handler "
-            "0x%08x retired alone, no DCCM access",
+            "CHK-RUNTIME-WARM-VALID PASS: WARM_JUMP, cold_scratch[7] poisoned to 0x%08x, "
+            "handler 0x%08x retired alone, no DCCM access",
+            SLOT_POISON,
             _HANDLER,
         )
 
-    async def _run_zero(self, value: int, first: _Epoch) -> None:
+    async def _run_zero(self, value: int, first: Epoch) -> None:
         ep = await self._arm_and_reset(value, self._scrub_loop(first))
         await self._cold_boot_to_scrub(ep.index)
         self.logger.info(
             "CHK-RUNTIME-WARM-ZERO PASS: slot 0 cold booted: cold_scratch[7] 0x0 -> 0x%08x, "
             "cold_scratch[1] %s, no warm decision",
-            COLD_POISON,
-            _hx(ep.vals(ep.status)),
+            SLOT_POISON,
+            hx(ep.vals(ep.status)),
         )
 
-    async def _run_hang(self, value: int, first: _Epoch, token: str) -> None:
+    async def _run_hang(self, value: int, first: Epoch, token: str) -> None:
         ep = await self._arm_and_reset(value, self._scrub_loop(first))
-        await self._wait_for(
+        await self._expect_hang(ep, value, token)
+
+    def _hang_loop(self) -> set[int]:
+        lo, hi = self._rom_sym["warm_reset_hang"], self._rom_sym["cold_boot"]
+        return set(range(lo, hi, 4))
+
+    async def _expect_hang(self, ep: Epoch, value: int, token: str) -> None:
+        """Grade a reject: WARM_HANG, no cold boot, no DCCM access, a spin in warm_reset_hang."""
+        await self.wait_for(
             lambda: STATUS_WARM_HANG in ep.vals(ep.status),
             f"WARM_HANG 0x{STATUS_WARM_HANG:08x} after the warm reset",
             _DECISION_LIMIT,
@@ -557,7 +356,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         st = ep.vals(ep.status)
         c7 = ep.vals(ep.cold7)
         assert st[0] == STATUS_WARM_HANG, (
-            f"cold_scratch[1] after the warm reset went {_hx(st)}; the reject arm writes "
+            f"cold_scratch[1] after the warm reset went {hx(st)}; the reject arm writes "
             f"WARM_HANG first"
         )
         for word, label in (
@@ -565,20 +364,19 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             (STATUS_BOOTROM_START, "BOOTROM_START"),
             (STATUS_PRESTART_DONE, "PRESTART_DONE"),
         ):
-            assert word not in st, f"cold_scratch[1] took {label} on the reject arm: {_hx(st)}"
-        assert COLD_POISON not in c7, (
-            f"cold_scratch[7] went {_hx(c7)}: the ROM fell through to cold_boot after "
+            assert word not in st, f"cold_scratch[1] took {label} on the reject arm: {hx(st)}"
+        assert SLOT_POISON not in c7, (
+            f"cold_scratch[7] went {hx(c7)}: the ROM fell through to cold_boot after "
             f"rejecting 0x{value:08x} (SEP-ROM-CPU-140)"
         )
         assert ep.dccm_first is None, (
             f"DCCM access at cycle {ep.dccm_first} on the reject arm (SEP-ROM-CPU-110)"
         )
-        assert not ep.verdict, f"cold_scratch[0] went {_hx(ep.vals(ep.verdict))} on the hang"
+        assert not ep.verdict, f"cold_scratch[0] went {hx(ep.vals(ep.verdict))} on the hang"
         self.assert_hung(quiesce, STATUS_WARM_HANG)
-        lo, hi = self._rom_sym["warm_reset_hang"], self._rom_sym["cold_boot"]
-        assert all(lo <= pc < hi for pc in quiesce["pcs"]), (
-            f"the spin PCs {_hx(sorted(quiesce['pcs']))} are outside warm_reset_hang "
-            f"[0x{lo:08x}, 0x{hi:08x})"
+        assert quiesce["pcs"] <= self._hang_loop(), (
+            f"the spin PCs {hx(sorted(quiesce['pcs']))} are outside warm_reset_hang "
+            f"[0x{self._rom_sym['warm_reset_hang']:08x}, 0x{self._rom_sym['cold_boot']:08x})"
         )
         self._assert_console_alive()
         assert not self._console, f"ROM printed {self._console}; the reject arm runs no C code"
@@ -587,18 +385,18 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             "cold boot, no DCCM access",
             token,
             value,
-            _hx(sorted(quiesce["pcs"])),
+            hx(sorted(quiesce["pcs"])),
         )
 
-    async def _run_below(self, value: int, first: _Epoch) -> None:
+    async def _run_below(self, value: int, first: Epoch) -> None:
         await self._run_hang(value, first, "CHK-RUNTIME-WARM-BELOW")
 
-    async def _run_upper(self, value: int, first: _Epoch) -> None:
+    async def _run_upper(self, value: int, first: Epoch) -> None:
         await self._run_hang(value, first, "CHK-RUNTIME-WARM-UPPER")
 
-    async def _run_bad_instruction(self, value: int, first: _Epoch) -> None:
+    async def _run_bad_instruction(self, value: int, first: Epoch) -> None:
         ep = await self._arm_and_reset(value, self._scrub_loop(first))
-        await self._wait_for(
+        await self.wait_for(
             lambda: VERDICT_FAIL in ep.vals(ep.verdict),
             f"FAIL verdict 0x{VERDICT_FAIL:08x} after the warm reset",
             _DECISION_LIMIT,
@@ -607,15 +405,15 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         st = ep.vals(ep.status)
         c7 = ep.vals(ep.cold7)
         assert st and st[0] == STATUS_WARM_JUMP, (
-            f"cold_scratch[1] after the warm reset went {_hx(st)}; an in-range target must be "
+            f"cold_scratch[1] after the warm reset went {hx(st)}; an in-range target must be "
             f"accepted with WARM_JUMP first"
         )
         assert STATUS_GENERAL_EXCEPTION in st, (
-            f"cold_scratch[1] {_hx(st)} never took GENERAL_EXCEPTION after the jump"
+            f"cold_scratch[1] {hx(st)} never took GENERAL_EXCEPTION after the jump"
         )
         after_exc = st[st.index(STATUS_GENERAL_EXCEPTION) :]
         assert value in after_exc and _MCAUSE_ILLEGAL_INSN in after_exc, (
-            f"trap_vector_early reported {_hx(after_exc)}; expected mcause "
+            f"trap_vector_early reported {hx(after_exc)}; expected mcause "
             f"{_MCAUSE_ILLEGAL_INSN} and mepc 0x{value:08x}"
         )
         for word, label in (
@@ -623,13 +421,13 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             (STATUS_BOOTROM_START, "BOOTROM_START"),
             (STATUS_PRESTART_DONE, "PRESTART_DONE"),
         ):
-            assert word not in st, f"cold_scratch[1] took {label} after the bad jump: {_hx(st)}"
-        assert c7 == [0], (
-            f"cold_scratch[7] went {_hx(c7)} from 0x{ep.cold7_start:08x}; the ROM must write "
-            f"0 once before the jump and must not reach cold_boot"
+            assert word not in st, f"cold_scratch[1] took {label} after the bad jump: {hx(st)}"
+        assert c7 == [SLOT_POISON], (
+            f"cold_scratch[7] went {hx(c7)} from 0x{ep.cold7_start:08x}; the ROM must write "
+            f"0x{SLOT_POISON:08x} once before the jump and must not reach cold_boot"
         )
         assert ep.verdict_start == 0 and ep.vals(ep.verdict) == [VERDICT_FAIL], (
-            f"cold_scratch[0] went {_hx(ep.vals(ep.verdict))} from 0x{ep.verdict_start:08x}; "
+            f"cold_scratch[0] went {hx(ep.vals(ep.verdict))} from 0x{ep.verdict_start:08x}; "
             f"expected one fresh 0x{VERDICT_FAIL:08x} from trap_vector_early"
         )
         assert ep.dccm_first is None, (
@@ -639,7 +437,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         assert (
             not quiesce["moved"] and quiesce["pcs"] and all(lo <= pc < hi for pc in quiesce["pcs"])
         ), (
-            f"after the fault the CPU retired {_hx(sorted(quiesce['pcs']))} with status "
+            f"after the fault the CPU retired {hx(sorted(quiesce['pcs']))} with status "
             f"moved={quiesce['moved']}; expected the spin inside trap_vector_early "
             f"[0x{lo:08x}, 0x{hi:08x})"
         )
@@ -647,7 +445,7 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
         assert not self._console, f"ROM printed {self._console}; the early trap runs no C code"
         self.logger.info(
             "CHK-RUNTIME-WARM-BAD-INSTRUCTION PASS: WARM_JUMP to 0x%08x, cold_scratch[7] "
-            "cleared, GENERAL_EXCEPTION with mcause %d and mepc 0x%08x, cold_scratch[0] "
+            "poisoned, GENERAL_EXCEPTION with mcause %d and mepc 0x%08x, cold_scratch[0] "
             "0x0 -> 0x%08x, spin in trap_vector_early, no cold boot",
             value,
             _MCAUSE_ILLEGAL_INSN,
@@ -655,27 +453,31 @@ class sep_runtime_warm_dispatch_test(sep_warm_dispatch_base):
             VERDICT_FAIL,
         )
 
-    async def _run_one_shot_rearm(self, value: int, first: _Epoch) -> None:
+    async def _run_one_shot_rearm(self, value: int, first: Epoch) -> None:
         jump1 = await self._arm_and_reset(value, self._scrub_loop(first))
         await self._expect_handler(jump1)
-        assert self._cold7() == 0, (
-            f"cold_scratch[7] reads 0x{self._cold7():08x} in the handler; the jump must "
-            f"consume the slot"
+        assert self.cold7() == SLOT_POISON, (
+            f"cold_scratch[7] reads 0x{self.cold7():08x} in the handler; the jump must "
+            f"leave the poison 0x{SLOT_POISON:08x}"
         )
-        self.logger.info("one-shot: warm reset 1 jumped and left cold_scratch[7] at 0x0")
+        self.logger.info(
+            "one-shot: warm reset 1 jumped and left cold_scratch[7] at 0x%08x", SLOT_POISON
+        )
 
-        cold = await self._warm_reset({_HANDLER}, 0)
-        await self._cold_boot_to_scrub(cold.index)
-        assert _HANDLER not in cold.pcs, (
+        # A second reset before the handler re-arms the slot: no cold boot.
+        hang = await self._warm_reset({_HANDLER}, SLOT_POISON)
+        await self._expect_hang(hang, SLOT_POISON, "one-shot: unarmed warm reset 2")
+        assert _HANDLER not in hang.pcs, (
             f"the handler 0x{_HANDLER:08x} retired after an unarmed warm reset; the ROM "
             f"reused a consumed pointer"
         )
-        self.logger.info("one-shot: warm reset 2 without a re-arm cold booted")
 
-        jump2 = await self._arm_and_reset(value, self._scrub_loop(cold))
+        # The handler re-arms the slot, as BL1 does on every entry; the next reset re-enters it.
+        jump2 = await self._arm_and_reset(value, self._hang_loop())
         await self._expect_handler(jump2)
         self.logger.info(
-            "CHK-RUNTIME-WARM-ONE-SHOT-REARM PASS: jump, slot 0x0, unarmed reset cold "
-            "booted, re-armed reset jumped to 0x%08x again",
+            "CHK-RUNTIME-WARM-ONE-SHOT-REARM PASS: jump left 0x%08x, the unarmed reset hung "
+            "with WARM_HANG and no cold boot, the re-armed reset jumped to 0x%08x again",
+            SLOT_POISON,
             _HANDLER,
         )

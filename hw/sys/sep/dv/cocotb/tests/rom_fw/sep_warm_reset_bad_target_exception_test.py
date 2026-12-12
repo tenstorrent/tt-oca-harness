@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import pyuvm
 from rom_fw.sep_warm_dispatch_base import (
-    COLD_POISON,
     RANGE_BASE,
     RANGE_END,
+    SLOT_POISON,
     STATUS_BOOTROM_START,
     STATUS_GENERAL_EXCEPTION,
     STATUS_WARM_HANG,
@@ -151,8 +151,13 @@ class sep_warm_reset_bad_target_exception_test(sep_warm_dispatch_base):
             f"cold_scratch[1] held 0x{STATUS_BOOTROM_START:08x} (BOOTROM_START): "
             f"the ROM cold booted rather than dispatching. Observed {status_hex}"
         )
-        assert COLD_POISON not in cold7_seq, (
-            f"cold_scratch[7] held cold_boot's poison 0x{COLD_POISON:08x} "
-            f"({cold7_hex}): execution reached cold_boot"
+        # The warm path poisons the slot once before the jump; cold_boot would write it again.
+        last_seed = max(i for i, v in enumerate(cold7_seq) if v == _BAD_TARGET)
+        after_seed = cold7_seq[last_seed + 1 :]
+        assert after_seed == [SLOT_POISON], (
+            f"cold_scratch[7] after the seed went {[hex(v) for v in after_seed]}, expected "
+            f"exactly [{SLOT_POISON:#x}], the warm path's poison ({cold7_hex})"
         )
-        self.logger.info("CHK-NO-COLD-FALLTHROUGH: no BOOTROM_START, no poison")
+        self.logger.info(
+            "CHK-NO-COLD-FALLTHROUGH: no BOOTROM_START; the slot took only the warm poison"
+        )

@@ -2897,6 +2897,179 @@ module sep_uvm_top
     end
 
     // ------------------------------------------------------------------
+    // State a previous stage leaves for the ROM: inbound rules, NMI vector
+    // ------------------------------------------------------------------
+    // The same deposit mechanics as runtime_cold_scratch7_deposit, for the
+    // system-CSR state that a CPU-only reset keeps. The rule storage sits in a
+    // generate scope, so every index below is a constant.
+`define SEP_SYS_CSR `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
+`define INBOUND_RULE(r) `SEP_SYS_CSR.gen_inbound_filter_reg[r]
+`define INBOUND_RULE_CFG(r) `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.FILTER_CONFIG
+    for (genvar r = 0; r < sep_pkg::InboundFilterNumFilters; r++) begin : gen_tb_inbound_rule
+        assign inbound_rule_enabled_o[r] = `INBOUND_RULE_CFG(r).entry_enabled.value;
+        assign inbound_rule_locked_o[r]  = `INBOUND_RULE_CFG(r).locked.value;
+
+        task static deposit(input logic [3:0] cfg, input logic [55:0] start_addr,
+                               input logic [55:0] end_addr);
+`ifdef VERILATOR
+            `INBOUND_RULE_CFG(r).entry_enabled.value = cfg[0];
+            `INBOUND_RULE_CFG(r).read_allowed.value  = cfg[1];
+            `INBOUND_RULE_CFG(r).write_allowed.value = cfg[2];
+            `INBOUND_RULE_CFG(r).locked.value        = cfg[3];
+            `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.START_ADDR.start_addr.value =
+                start_addr;
+            `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.END_ADDR.end_addr.value =
+                end_addr;
+`else
+            force `INBOUND_RULE_CFG(r).entry_enabled.value = cfg[0];
+            force `INBOUND_RULE_CFG(r).read_allowed.value  = cfg[1];
+            force `INBOUND_RULE_CFG(r).write_allowed.value = cfg[2];
+            force `INBOUND_RULE_CFG(r).locked.value        = cfg[3];
+            force `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.START_ADDR.start_addr.value =
+                start_addr;
+            force `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.END_ADDR.end_addr.value =
+                end_addr;
+            @(posedge clk_i);
+            release `INBOUND_RULE_CFG(r).entry_enabled.value;
+            release `INBOUND_RULE_CFG(r).read_allowed.value;
+            release `INBOUND_RULE_CFG(r).write_allowed.value;
+            release `INBOUND_RULE_CFG(r).locked.value;
+            release `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.START_ADDR.start_addr.value;
+            release `INBOUND_RULE(r).u_inbound_filter_reg.field_storage.END_ADDR.end_addr.value;
+`endif
+        endtask
+
+        // Stuck enable: software writes to the field do not take while held.
+`ifdef VERILATOR
+        // The storage updates on posedge; restoring it on negedge means every
+        // read, which samples on the next posedge, sees 1.
+        always @(negedge clk_i) begin
+            if (inbound_rule_hold_enabled_i[r] === 1'b1) begin
+                `INBOUND_RULE_CFG(r).entry_enabled.value = 1'b1;
+            end
+        end
+`else
+        always @(posedge inbound_rule_hold_enabled_i[r]) begin
+            force `INBOUND_RULE_CFG(r).entry_enabled.value = 1'b1;
+        end
+        always @(negedge inbound_rule_hold_enabled_i[r]) begin
+            release `INBOUND_RULE_CFG(r).entry_enabled.value;
+        end
+`endif
+
+        // One glitched read: entry_enabled reads 0 from the AR handshake of the
+        // next read of this rule until its R handshake, then the stored value
+        // is put back.
+        logic glitch_saved;
+        logic glitch_fired = 1'b0;
+        assign inbound_rule_glitch_fired_o[r] = glitch_fired;
+        always @(posedge inbound_rule_glitch_read_i[r]) begin
+            @(posedge clk_i iff (`INBOUND_RULE(r).filter_reg_req.ar_valid === 1'b1 &&
+                                 `INBOUND_RULE(r).filter_reg_resp.ar_ready === 1'b1));
+            glitch_saved = `INBOUND_RULE_CFG(r).entry_enabled.value;
+`ifdef VERILATOR
+            `INBOUND_RULE_CFG(r).entry_enabled.value = 1'b0;
+`else
+            force `INBOUND_RULE_CFG(r).entry_enabled.value = 1'b0;
+`endif
+            @(posedge clk_i iff (`INBOUND_RULE(r).filter_reg_resp.r_valid === 1'b1 &&
+                                 `INBOUND_RULE(r).filter_reg_req.r_ready === 1'b1));
+`ifdef VERILATOR
+            `INBOUND_RULE_CFG(r).entry_enabled.value = glitch_saved;
+`else
+            force `INBOUND_RULE_CFG(r).entry_enabled.value = glitch_saved;
+            @(posedge clk_i);
+            release `INBOUND_RULE_CFG(r).entry_enabled.value;
+`endif
+            glitch_fired = 1'b1;
+            $display("%0t: [tb] inbound rule %0d: one read returned entry_enabled 0 (stored %0b)",
+                     $time, r, glitch_saved);
+        end
+    end
+
+    assign inbound_rule_aw_o =
+        `SEP_SYS_CSR.sep_system_csr_axil_reqs[sep_pkg::INBOUND_FILTER].aw_valid;
+
+    initial begin : runtime_inbound_rule_deposit
+        runtime_inbound_rule_ack_o = 1'b0;
+        forever begin
+            @(posedge runtime_inbound_rule_we_i);
+            if (runtime_inbound_rule_we_i === 1'b1) begin
+                case (runtime_inbound_rule_idx_i)
+`define INBOUND_RULE_DEPOSIT(n) \
+                    n: gen_tb_inbound_rule[n].deposit(runtime_inbound_rule_cfg_i, \
+                        runtime_inbound_rule_start_i, runtime_inbound_rule_end_i);
+                    `INBOUND_RULE_DEPOSIT(0)  `INBOUND_RULE_DEPOSIT(1)
+                    `INBOUND_RULE_DEPOSIT(2)  `INBOUND_RULE_DEPOSIT(3)
+                    `INBOUND_RULE_DEPOSIT(4)  `INBOUND_RULE_DEPOSIT(5)
+                    `INBOUND_RULE_DEPOSIT(6)  `INBOUND_RULE_DEPOSIT(7)
+                    `INBOUND_RULE_DEPOSIT(8)  `INBOUND_RULE_DEPOSIT(9)
+                    `INBOUND_RULE_DEPOSIT(10) `INBOUND_RULE_DEPOSIT(11)
+                    `INBOUND_RULE_DEPOSIT(12) `INBOUND_RULE_DEPOSIT(13)
+                    `INBOUND_RULE_DEPOSIT(14) `INBOUND_RULE_DEPOSIT(15)
+`undef INBOUND_RULE_DEPOSIT
+                    default: $fatal(1, "[tb] runtime_inbound_rule_idx_i=%0d has no rule",
+                                    runtime_inbound_rule_idx_i);
+                endcase
+                $display("%0t: [tb] inbound rule %0d = cfg 0x%0h window 0x%014h..0x%014h",
+                         $time, runtime_inbound_rule_idx_i, runtime_inbound_rule_cfg_i,
+                         runtime_inbound_rule_start_i, runtime_inbound_rule_end_i);
+                runtime_inbound_rule_ack_o = 1'b1;
+                wait (runtime_inbound_rule_we_i !== 1'b1);
+                runtime_inbound_rule_ack_o = 1'b0;
+            end
+        end
+    end
+
+`define SEP_CPU_CTRL_REG `SEP_SYS_CSR.u_sep_cpu_ctrl_reg
+    assign nmi_vec_probe_o = {`SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC.nmi_vec.value, 1'b0};
+    assign nmi_vec_lock_probe_o = `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC_LOCK.lock.value;
+    assign nmi_vec_aw_o = `SEP_CPU_CTRL_REG.s_axil_awvalid &&
+        (`SEP_CPU_CTRL_REG.s_axil_awaddr == ($bits(`SEP_CPU_CTRL_REG.s_axil_awaddr))'(
+             sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_SEP_NMI_VEC_BASE_ADDR -
+             sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR));
+
+    initial begin : runtime_nmi_vec_deposit
+        runtime_nmi_vec_ack_o = 1'b0;
+        forever begin
+            @(posedge runtime_nmi_vec_we_i);
+            if (runtime_nmi_vec_we_i === 1'b1) begin
+`ifdef VERILATOR
+                `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC.nmi_vec.value = runtime_nmi_vec_i[31:1];
+                `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC_LOCK.lock.value = runtime_nmi_vec_lock_i;
+`else
+                force `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC.nmi_vec.value =
+                    runtime_nmi_vec_i[31:1];
+                force `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC_LOCK.lock.value =
+                    runtime_nmi_vec_lock_i;
+                @(posedge clk_i);
+                release `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC.nmi_vec.value;
+                release `SEP_CPU_CTRL_REG.field_storage.SEP_NMI_VEC_LOCK.lock.value;
+`endif
+                $display("%0t: [tb] SEP_NMI_VEC = 0x%08x, lock %0b (runtime_nmi_vec_we_i)",
+                         $time, {runtime_nmi_vec_i[31:1], 1'b0}, runtime_nmi_vec_lock_i);
+                runtime_nmi_vec_ack_o = 1'b1;
+                wait (runtime_nmi_vec_we_i !== 1'b1);
+                runtime_nmi_vec_ack_o = 1'b0;
+            end
+        end
+    end
+`undef SEP_CPU_CTRL_REG
+`undef INBOUND_RULE_CFG
+`undef INBOUND_RULE
+`undef SEP_SYS_CSR
+
+    // A raised NMI, independent of the watchdog bark that drives the input.
+    always @(posedge nmi_force_i) force `SEP_CORE.u_sep_cpu.nmi_int_i = 1'b1;
+    always @(negedge nmi_force_i) release `SEP_CORE.u_sep_cpu.nmi_int_i;
+
+    // STATUS.aborted sets only through this enable; software can still clear it.
+    always @(posedge dma_aborted_hold_low_i)
+        force `SEP_CORE.u_sep_dma_wrap.u_secure_dma.hw2reg.status.aborted.de = 1'b0;
+    always @(negedge dma_aborted_hold_low_i)
+        release `SEP_CORE.u_sep_dma_wrap.u_secure_dma.hw2reg.status.aborted.de;
+
+    // ------------------------------------------------------------------
     // KM VUART_STATUS.PRINT_ENABLE drive.
     // ------------------------------------------------------------------
     // km_csr.rdl gives PRINT_ENABLE as "Set by testbench" (sw = r, hw = w, no
@@ -6832,6 +7005,18 @@ module sep_uvm_top
     assign rom_flip_mask_i          = '0;
     assign runtime_cold_scratch7_we_i    = 1'b0;
     assign runtime_cold_scratch7_wdata_i = '0;
+    assign runtime_inbound_rule_we_i     = 1'b0;
+    assign runtime_inbound_rule_idx_i    = '0;
+    assign runtime_inbound_rule_cfg_i    = '0;
+    assign runtime_inbound_rule_start_i  = '0;
+    assign runtime_inbound_rule_end_i    = '0;
+    assign inbound_rule_hold_enabled_i   = '0;
+    assign inbound_rule_glitch_read_i    = '0;
+    assign runtime_nmi_vec_we_i          = 1'b0;
+    assign runtime_nmi_vec_i             = '0;
+    assign runtime_nmi_vec_lock_i        = 1'b0;
+    assign nmi_force_i                   = 1'b0;
+    assign dma_aborted_hold_low_i        = 1'b0;
 
     // Test classes compile as part of this top (module scope).
     `include "sep_tests.sv"

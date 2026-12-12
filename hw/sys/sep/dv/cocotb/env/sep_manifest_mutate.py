@@ -576,6 +576,38 @@ def rom_boot_err(name: str) -> int:
     return _c_define(_OCA_BOOT_H, name)
 
 
+_ROM_RESET_CHECKS_H = _SEP_ROOT / "bootrom" / "prod" / "include" / "rom_reset_checks.h"
+
+
+def rom_err_word(name: str, index: int | None = None) -> int:
+    """The cold_scratch[1] word a reset-entry check leaves when it halts.
+
+    ``name`` is a ``*_CODE`` or ``*_BASE`` macro in rom_reset_checks.h; ``index`` is
+    OR-ed into a ``*_BASE`` code, which carries an inbound rule index in its low byte.
+    The word is ``STATUS_ENCODE(STATUS_TYPE_ERROR, code)`` (errors.h).
+    """
+    import re
+
+    text = _ROM_RESET_CHECKS_H.read_text()
+    m = re.search(
+        rf"^#define\s+{re.escape(name)}\s+\(?\s*(0[xX][0-9a-fA-F]+|\d+)\s*\)?", text, re.M
+    )
+    if m is None:
+        raise KeyError(f"{_ROM_RESET_CHECKS_H} does not define {name}")
+    code = int(m.group(1), 0)
+    if index is not None:
+        if not name.endswith("_BASE"):
+            raise ValueError(f"{name} is not a *_BASE code; it takes no index")
+        if not 0 <= index <= 0xFF:
+            raise ValueError(f"rule index {index} does not fit the code's low byte")
+        code |= index
+    return (
+        (_c_define(_ERRORS_H, "STATUS_TYPE_ERROR") << 24)
+        | (_c_define(_ERRORS_H, "STATUS_ID_BL0") << 16)
+        | code
+    )
+
+
 # ---------------------------------------------------------------------------
 # Structural and anti-rollback fields
 # ---------------------------------------------------------------------------
@@ -1611,6 +1643,8 @@ def _selftest_pqc(buf: bytes, name: str) -> bool:
 
 def _selftest() -> int:
     """Check the layout assumptions against every packed image on disk."""
+    word = rom_err_word("ROM_ERR_INBOUND_RULE_LOCKED_BASE", 5)
+    assert word == 0x0F01A105, f"rom_err_word(LOCKED_BASE, 5) = {word:#010x}"
     images = sorted(BUILD_DIR.glob("oca_*_boot.bin"))
     if not images:
         print(f"no packed images in {BUILD_DIR}; run `make oca-images` first")

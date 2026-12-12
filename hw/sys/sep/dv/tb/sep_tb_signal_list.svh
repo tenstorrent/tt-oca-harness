@@ -463,6 +463,49 @@
 `SEP_TB_IN(logic, runtime_cold_scratch7_we_i)
 `SEP_TB_IN(logic [31:0], runtime_cold_scratch7_wdata_i)
 `SEP_TB_OUT(logic, runtime_cold_scratch7_ack_o)
+// Runtime inbound-rule deposit, with the same handshake as the slot deposit. A
+// rising edge of runtime_inbound_rule_we_i writes inbound filter rule
+// runtime_inbound_rule_idx_i: runtime_inbound_rule_cfg_i is {locked,
+// write_allowed, read_allowed, entry_enabled}, and the window is
+// runtime_inbound_rule_start_i..runtime_inbound_rule_end_i.
+// runtime_inbound_rule_ack_o rises after the write and falls when the request
+// drops. Default 0: no rule is written.
+`SEP_TB_IN(logic, runtime_inbound_rule_we_i)
+`SEP_TB_IN(logic [3:0], runtime_inbound_rule_idx_i)
+`SEP_TB_IN(logic [3:0], runtime_inbound_rule_cfg_i)
+`SEP_TB_IN(logic [55:0], runtime_inbound_rule_start_i)
+`SEP_TB_IN(logic [55:0], runtime_inbound_rule_end_i)
+`SEP_TB_OUT(logic, runtime_inbound_rule_ack_o)
+// While bit i of inbound_rule_hold_enabled_i is 1, rule i's entry_enabled is
+// held at 1 whatever software writes. A rising edge of bit i of
+// inbound_rule_glitch_read_i arms rule i: its next register read returns
+// entry_enabled 0, and the stored value is unchanged afterwards.
+`SEP_TB_IN(logic [15:0], inbound_rule_hold_enabled_i)
+`SEP_TB_IN(logic [15:0], inbound_rule_glitch_read_i)
+// Bit i rises when rule i's armed read has returned entry_enabled 0, and stays
+// high.
+`SEP_TB_OUT(logic [15:0], inbound_rule_glitch_fired_o)
+// Rule i's stored entry_enabled and locked bits.
+`SEP_TB_OUT(logic [15:0], inbound_rule_enabled_o)
+`SEP_TB_OUT(logic [15:0], inbound_rule_locked_o)
+// A write request (AW valid) to the inbound filter registers this cycle.
+`SEP_TB_OUT(logic, inbound_rule_aw_o)
+// Runtime NMI vector deposit, with the same handshake: a rising edge of
+// runtime_nmi_vec_we_i writes runtime_nmi_vec_i[31:1] to SEP_NMI_VEC and
+// runtime_nmi_vec_lock_i to SEP_NMI_VEC_LOCK.
+`SEP_TB_IN(logic, runtime_nmi_vec_we_i)
+`SEP_TB_IN(logic [31:0], runtime_nmi_vec_i)
+`SEP_TB_IN(logic, runtime_nmi_vec_lock_i)
+`SEP_TB_OUT(logic, runtime_nmi_vec_ack_o)
+// The stored SEP_NMI_VEC (bit 0 reads 0) and SEP_NMI_VEC_LOCK, and a write
+// request (AW valid) to SEP_NMI_VEC this cycle.
+`SEP_TB_OUT(logic [31:0], nmi_vec_probe_o)
+`SEP_TB_OUT(logic, nmi_vec_lock_probe_o)
+`SEP_TB_OUT(logic, nmi_vec_aw_o)
+// While 1, the core's NMI input is held asserted.
+`SEP_TB_IN(logic, nmi_force_i)
+// While 1, the secure DMA cannot set STATUS.aborted.
+`SEP_TB_IN(logic, dma_aborted_hold_low_i)
 
 // ------------------------------------------------------------------
 // Flat CPU-LSU AXI manager (cocotbext-axi AxiMaster, prefix s_axi)
