@@ -408,7 +408,7 @@ AES_CTRL_RESET = word_reset(AES_CTRL_SHADOWED) & AES_CTRL_FIELD_MASK
 AES_CTRL_ECB256_ENC = build_aes_ctrl(sideload=False, operation=AES_OP_ENC) & AES_CTRL_FIELD_MASK
 
 # s_axi ARIDs for the drain-window legs. Neither is ID 0, which the background
-# entropy FIFO drain uses: the fabric holds a read back while reads with the
+# entropy FIFO drain uses where it runs: the fabric holds a read back while reads with the
 # same ID are outstanding to another target, and a background read held that
 # way at the head of the AR channel would hold the arrival read back with it.
 # The arrival read has its own ID so its AR handshake is found on the bus.
@@ -1066,7 +1066,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         The drain reads must go out in the same cycle as the reset request. A
         sequencer write can wait behind a background sequence read (the
-        entropy FIFO drain) for an unknown number of cycles. The value is the
+        entropy FIFO drain, where it runs) for an unknown number of cycles. The value is the
         same one ``SepCryptoResetIso.assert_reset`` writes, and the B response
         is checked here.
         """
@@ -1704,13 +1704,20 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             return
         # The cycle after URND's own ack retires the request. That drop is
         # the handshake ending, not the KMAC reset cancelling it. A word that
-        # changes with ack low is URND's own pop, which the caller grades.
+        # changes with ack low is URND's own pop, which the caller grades; a
+        # changed edn_fips under an unchanged word is not a pop.
         if pre["ack"]:
             return
         if pre["req"] and not cur["req"]:
             raise AssertionError(
                 f"{tag} FAIL: KMAC reset dropped URND edn_req {where} "
                 f"(pre bus=0x{pre['bus']:08x}) with edn_ack low"
+            )
+        if pre["req"] and cur["bus"] == pre["bus"] and cur["fips"] != pre["fips"]:
+            raise AssertionError(
+                f"{tag} FAIL: KMAC reset rewrote URND edn_fips "
+                f"{int(pre['fips'])}->{int(cur['fips'])} {where} with edn_bus "
+                f"0x{pre['bus']:08x} unchanged and edn_ack low"
             )
 
     def _last_urnd_ack(self, before: int) -> tuple[int, int] | None:
@@ -2162,10 +2169,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     self.logger.error(msg)
                     raise AssertionError(msg)
                 await ClockCycles(clk, attempt % _EDN_HOLD_STEP)
-                # A sequencer write waits behind the background entropy FIFO
-                # drain read for an unknown number of cycles, which would
-                # erase the step offset. The direct write does not queue
-                # behind it.
+                # A sequencer write can wait behind a background sequence read
+                # (the entropy FIFO drain, where it runs) for an unknown number
+                # of cycles, which would erase the step offset. The direct write
+                # does not queue behind it.
                 await self._request_reset_direct(ENG_KMAC.rst_bit)
                 for _ in range(_EDN_DROP_CYCLES):
                     if seen:
@@ -2460,7 +2467,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         """Request the reset of ``eng`` and count the acknowledges of its cancel window.
 
         With ``direct`` the reset is written on the AXI master itself, so the
-        write does not wait behind the background entropy FIFO drain read.
+        write does not wait behind a background sequence read such as the
+        entropy FIFO drain.
         """
         clk = cocotb.top.clk_i
         if direct:
@@ -3297,7 +3305,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # The entropy complex resets as one domain, so pulsing only its bit must
         # not reach the accelerators. Both results are re-established here: the
         # domain walk above secure-wiped AES and cleared HMAC. The scoreboard's
-        # FIFO drainer is an ESRC CSR client and is already stopped, which is the
+        # FIFO drainer, where it runs, is an ESRC CSR client and is already stopped, which is the
         # same quiesce firmware owes the TRNG before requesting its reset.
         h_digest = await self._run_hmac()
         c_block = await self._run_aes()
