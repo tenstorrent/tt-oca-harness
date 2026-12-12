@@ -19,9 +19,12 @@ CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-39: STATUS fill_stall is
 also raised to the PIC): every STATUS read from the read at empty to the read
 after the drain returns fill_stall equal to [37] sampled before and after it; a
 read whose two samples differ is counted and not graded. At least one graded read
-has both 0 and one has both 1. No document states a point where fill_stall
-clears; CHK-STALL-CLEAR grades the [37] fall after the EDN and ESRC re-enable,
-and the STATUS read after it must have [37] 0 before and after the read and
+has both 0 and one has both 1. CHK-STALL-CLEAR grades the [37] fall after the
+EDN and ESRC re-enable: fill_stall reports a live stall with no software clear
+(hw/sys/sep/doc/entropy_pool.adoc:34-37; hw/sys/sep/doc/interrupts.adoc:221-222,
+"fault: EDN not making progress"; sep_entropy_pool.rdl STATUS.fill_stall, sw = r),
+so it falls once EDN makes progress again. No document states the clock of the
+fall. The STATUS read after it must have [37] 0 before and after the read and
 fill_stall 0, by the equality.
 
 CHK-POP-DATA: each accepted pop after CHK-HALF-READ, the drain pops included,
