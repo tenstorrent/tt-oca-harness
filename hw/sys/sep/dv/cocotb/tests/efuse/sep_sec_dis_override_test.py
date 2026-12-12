@@ -7,13 +7,12 @@ seed picks the eFuse image; the graded fields (``LC_STATE``, ``SIP_DIS``,
 ``SYS_DIS``, ``LOCKS``) are pinned and word 0 of ``SIP_UID`` is kept off the
 deny marker, so no graded field depends on the draw. Real fuse sense (no
 ``+skip_fuse_sense``). The comparator hashes the written ``SEC_DISABLE_TOKEN_I``
-and compares it to the metal expected digest ``SEP_SEC_DISABLE_TOKEN``. ``tb_top`` binds that parameter to
-SHA-256 of the all-zero 32-byte token so a frontdoor write of zeros can
-match. A nonzero token still mismatches. On match, ``sec_dis`` asserts and
-``FEAT_CTRL`` follows ``feat_ctrl_expected(..., sec_dis=1)`` (all features
-on). A later mismatch drops ``sec_dis`` and restores the fail-closed PROD
-golden. The test does not
-force ``sec_dis``.
+and compares it to the metal expected digest ``SEP_SEC_DISABLE_TOKEN``.
+``tb_top`` binds that parameter to SHA-256 of the all-zero 32-byte token so a
+frontdoor write of zeros can match. A nonzero token still mismatches. On match,
+``sec_dis`` asserts and ``FEAT_CTRL`` follows ``feat_ctrl_expected(...,
+sec_dis=1)`` (all features on). A later mismatch drops ``sec_dis`` and restores
+the fail-closed PROD golden. The test does not force ``sec_dis``.
 
 hw/sys/sep/doc/security_disable.adoc: a match does not release the SEP
 reset. The IC_RESET ``sep_reset_n`` override is an independent step: it

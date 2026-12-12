@@ -14,18 +14,19 @@ match, the program is rejected, and LC/FEAT_CTRL stay at the pre-attempt
 golden. Token values come from the run seed. Both SIP and CHIPLET kinds
 walk match and mismatch.
 
-After that walk, the same test covers the token-comparator redundancy
-fault path: common-mode invert of a finished match (legal mismatch, no
-sticky), common-mode invert of a finished mismatch (legal match, no sticky --
-the fail-open hole), each forced after the status reached its terminal code
-with no new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed
-pair, 6'b111111 on the match status, sticky bit / IRQ survive a valid-token retry, and ``sep_internal_interrupts[39]`` (PIC source
-40). Collapse and disagreement have no frontdoor; the tb injects them on the
-RMA_SIP comparator rails. A cold reset clears the sticky fault bits and the
-interrupt, and the detector re-arms after it (CHK-FAULT-RESET). At RMA_CHIP_1
-a JTAG read of TOKEN_MATCH_FAULT equals the AXI read (CHK-JTAG-FAULT). Last,
-after a second cold-reset re-sense shows the SIP fault bit and the interrupt at
-0 (CTRL-DISAGREE-PRE), a two-instance disagreement sets both (CHK-DISAGREE).
+After that walk, the same test covers the token-comparator redundancy fault
+path: common-mode invert of a finished match (legal mismatch, no sticky),
+common-mode invert of a finished mismatch (legal match, no sticky -- the
+fail-open hole), each forced after the status reached its terminal code with no
+new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed pair,
+6'b111111 on the match status, sticky bit / IRQ survive a valid-token retry, and
+``sep_internal_interrupts[39]`` (PIC source 40). Collapse and disagreement have
+no frontdoor; the tb injects them on the RMA_SIP comparator rails. A cold reset
+clears the sticky fault bits and the interrupt, and the detector re-arms after
+it (CHK-FAULT-RESET). At RMA_CHIP_1 a JTAG read of TOKEN_MATCH_FAULT equals the
+AXI read (CHK-JTAG-FAULT). Last, after a second cold-reset re-sense shows the
+SIP fault bit and the interrupt at 0 (CTRL-DISAGREE-PRE), a two-instance
+disagreement sets both (CHK-DISAGREE).
 
 Between the SIP and the CHIPLET walk, with LC_STATE at RMA_SIP, one zero bit of
 a spare field with no write lock in the image is programmed through
@@ -359,8 +360,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         The pair rules hold when comparison is valid
         (``token_processing.adoc:132-133``), so the fault check means something
         only on a valid comparison. A terminal code proves one (Idle ``0x00`` is
-        no valid comparison, ``:118``), and it holds until the next go. The token is presented with the inject off, then the
-        inject forces the other legal code with no new go. A status read equal
+        no valid comparison, ``:118``), and it holds until the next go. The
+        token is presented with the inject off, then the inject forces the other
+        legal code with no new go. A status read equal
         to the forced code proves the forced pair reached the gated rails of a
         valid comparison (CTRL line); FAULT and irq39 are then read with the
         inject held.
