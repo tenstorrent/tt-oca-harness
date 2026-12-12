@@ -379,6 +379,40 @@ module smu_wrapper_uvm_top
     .ecc_inject_dbe_i     (1'b0)
   );
 
+  // Reset-epoch rule of the SMC cluster's MMIO port, the same bind as
+  // hw/sys/smc/dv/tb/tb_top.sv. Port expressions are elaborated in
+  // smc_4core_cpu's scope: the cluster side of u_mmio_axi_isolate.
+  // smu_smc_mmio_reset_fcov reads the instance's event outputs.
+  bind smc_4core_cpu smc_cpu_mmio_epoch_sva #(
+      .ID_WIDTH(smc_pkg::SmcCpuMmioAxiIdWidth)
+  ) u_smc_cpu_mmio_epoch_sva (
+      .clk_i           (clk_i),
+      .rst_isolate_ni  (rst_isolate_ni),
+      .rst_uncore_ni   (rst_uncore_ni),
+      .isolate_flush_i (isolate_flush_i),
+      .ar_valid_i      (mmio_axi_cpu_req.ar_valid),
+      .ar_ready_i      (mmio_axi_cpu_resp.ar_ready),
+      .ar_id_i         (mmio_axi_cpu_req.ar.id),
+      .r_valid_i       (mmio_axi_cpu_resp.r_valid),
+      .r_ready_i       (mmio_axi_cpu_req.r_ready),
+      .r_id_i          (mmio_axi_cpu_resp.r.id),
+      .r_last_i        (mmio_axi_cpu_resp.r.last),
+      .aw_valid_i      (mmio_axi_cpu_req.aw_valid),
+      .aw_ready_i      (mmio_axi_cpu_resp.aw_ready),
+      .aw_id_i         (mmio_axi_cpu_req.aw.id),
+      .b_valid_i       (mmio_axi_cpu_resp.b_valid),
+      .b_ready_i       (mmio_axi_cpu_req.b_ready),
+      .b_id_i          (mmio_axi_cpu_resp.b.id),
+      .cluster_rst_e_o (),
+      .rd_inflight_o   (),
+      .wr_inflight_o   (),
+      .rd_answered_e_o (),
+      .wr_answered_e_o (),
+      .rd_cleared_e_o  (),
+      .wr_cleared_e_o  (),
+      .cleared_by_o    ()
+  );
+
   wire [smc_pkg::NumGpioWraps-1:0] gpio_pad_io;
   logic [smc_pkg::NumMailboxes-1:0] ext_mailbox_interrupts;
   logic [31:0] smc_scratch_0_q;
@@ -2034,6 +2068,28 @@ module smu_wrapper_uvm_top
     .secure_tm_i                 (tb_secure_tm),
     .sep_efuse_shim_resp_valid_i (tb_efuse_shim_resp_valid)
   );
+
+  // SMC cluster MMIO accesses in flight at an IC_RESET fuse or warm reset of
+  // the cluster, and their outcome. The events are the outputs of the
+  // smc_cpu_mmio_epoch_sva instance bound into the SMC's smc_4core_cpu above.
+  `define SMU_TB_MMIO_EPOCH u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_smc_cpu_mmio_epoch_sva
+  smu_smc_mmio_reset_fcov u_smu_smc_mmio_reset_fcov (
+    .clk_smc_i           (u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.clk_i),
+    .powergood_i         (powergood_i),
+    .fuse_reset_n_ovrd_i (u_dut.u_smu.jtag_smc_reset_ctrl.ovrd.fuse_reset_n_ovrd),
+    .fuse_reset_n_val_i  (u_dut.u_smu.jtag_smc_reset_ctrl.val.fuse_reset_n_val),
+    .warm_reset_n_ovrd_i (u_dut.u_smu.jtag_smc_reset_ctrl.ovrd.warm_reset_n_ovrd),
+    .warm_reset_n_val_i  (u_dut.u_smu.jtag_smc_reset_ctrl.val.warm_reset_n_val),
+    .cluster_rst_e_i     (`SMU_TB_MMIO_EPOCH.cluster_rst_e_o),
+    .rd_inflight_i       (`SMU_TB_MMIO_EPOCH.rd_inflight_o),
+    .wr_inflight_i       (`SMU_TB_MMIO_EPOCH.wr_inflight_o),
+    .rd_answered_e_i     (`SMU_TB_MMIO_EPOCH.rd_answered_e_o),
+    .wr_answered_e_i     (`SMU_TB_MMIO_EPOCH.wr_answered_e_o),
+    .rd_cleared_e_i      (`SMU_TB_MMIO_EPOCH.rd_cleared_e_o),
+    .wr_cleared_e_i      (`SMU_TB_MMIO_EPOCH.wr_cleared_e_o),
+    .cleared_by_i        (`SMU_TB_MMIO_EPOCH.cleared_by_o)
+  );
+  `undef SMU_TB_MMIO_EPOCH
 
   // SEP_PRESENT drops the SEP-only points on the no-SEP elaboration.
   smu_clk_fcov #(
