@@ -397,6 +397,12 @@ def _fm(reg: str, field: str) -> tuple[int, int]:
     return meta["bm"], meta["bp"]
 
 
+def _fw(reg: str, field: str) -> int:
+    """Width in bits of one RDL field."""
+    bm, bp = _fm(reg, field)
+    return (bm >> bp).bit_length()
+
+
 M_ALERT, _ = _fm("MAIN_SM_STATUS", "ALERT")
 M_BOOT, _ = _fm("MAIN_SM_STATUS", "BOOT_PHASE_DONE")
 M_PF, _ = _fm("INTR_STATUS", "PERSISTENT_FAILURE")
@@ -435,16 +441,20 @@ CNTR_BITS = ENTROPY_SOURCE.mask("REPCNT_TOTAL_FAILS").bit_length()
 # Counter-copy inject targets after REPCNT_TOTAL_FAILS (code 0), selected by
 # esrc_cntr_inject_bit_i[7:5] with the bench variables esrc_cntr_inj_lane and
 # esrc_cntr_inj_slot (docs/SEP_TB_ARCH.adoc): name -> (code, lane target, the
-# counters that the slot selects as (label, width)). The widths are the prim_count
-# widths of the RTL instances, bench values that bound the drawn bit, not goldens:
-# u_window_cntr 16 (entropy_generator_complex.sv), the per-lane test counters 16
+# counters that the slot selects as (label, width)). The widths bound the drawn
+# bit; they are not goldens. The totals, the any-alert fails and the alert
+# counters take the width of their RDL field (entropy_source.rdl *_TOTAL_FAILS
+# FAIL_COUNT, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT, ALERT_FAIL_COUNTS). The
+# window counter and the per-lane test counters have no RDL field, so they take
+# the prim_count width of the RTL instance: u_window_cntr 16
+# (entropy_generator_complex.sv) and the per-lane test counters 16
 # (entropy_health_test.sv RegWidth, one gen_cntrs entry per bit of the 8-bit lane
-# stream), and the u_entropy_src_cntr_reg_* RegWidth of entropy_source.sv: the
-# totals 32, the any-alert fails 16 and the alert counters 4.
+# stream).
 LANE_SLOTS = 8
 CC_CODE_SHIFT = 5
 CC_TARGET_SALT = 0x5E9C_C7A6
 PF_ROW_SALT = 0x7A1E_B007
+TOTAL_NAMES = ("apt_hi", "apt_lo", "markov_hi", "markov_lo")
 CC_TARGETS: dict[str, tuple[int, bool, tuple[tuple[str, int], ...]]] = {
     "window": (1, False, (("u_window_cntr", 16),)),
     "lane_rep": (2, True, tuple((f"repcnt_cntr{s}", 16) for s in range(LANE_SLOTS))),
@@ -454,17 +464,17 @@ CC_TARGETS: dict[str, tuple[int, bool, tuple[tuple[str, int], ...]]] = {
         5,
         False,
         (
-            ("apt_hi", 32),
-            ("apt_lo", 32),
-            ("markov_hi", 32),
-            ("markov_lo", 32),
-            ("any_alert_fails", 16),
+            *((n, _fw(f"{n.upper()}_TOTAL_FAILS", "FAIL_COUNT")) for n in TOTAL_NAMES),
+            ("any_alert_fails", M_ANY.bit_length()),
         ),
     ),
     "alert": (
         6,
         False,
-        tuple((f"{n}_alert", 4) for n in ("repcnt", "apt_hi", "apt_lo", "markov_hi", "markov_lo")),
+        tuple(
+            (f"{n}_alert", _fw("ALERT_FAIL_COUNTS", f"{n.upper()}_FAIL_COUNT"))
+            for n in ("repcnt", *TOTAL_NAMES)
+        ),
     ),
 }
 # A write with no bit set: a write of 0 to ERR (and to ALERT).
