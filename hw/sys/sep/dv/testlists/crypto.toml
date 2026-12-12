@@ -579,8 +579,8 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 3 of sep_esrc_health_pattern_rand_test: the repetition enable leg and the limit trials (the Markov-high trial also grades
-# the Markov-high failure counters). The regression runs the shards; the shards together grade every check of the whole leaf
+# Shard 2 of 3 of sep_esrc_health_pattern_rand_test: the repetition enable leg, the limit trials (the Markov-high trial also grades
+# the Markov-high failure counters), the all-testers-off leg and the recommended-threshold copy leg. The regression runs the shards; the shards together grade every check of the whole leaf
 # (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard2"
 module = "crypto.sep_esrc_health_pattern_rand_test"
@@ -593,7 +593,8 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=2"]
 
 [[tests]]
-# Shard 3 of 3 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs. The regression runs the shards; the
+# Shard 3 of 3 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs, and the constant-zero leg with the
+# compressor bypassed. The regression runs the shards; the
 # shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard3"
 module = "crypto.sep_esrc_health_pattern_rand_test"

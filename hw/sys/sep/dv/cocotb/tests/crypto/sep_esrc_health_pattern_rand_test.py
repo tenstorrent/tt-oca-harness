@@ -203,7 +203,7 @@ Checkers:
                    carries a = T - 17 ones inside the first window after the
                    release. At the first wrap, bit 3 of GENERATOR_k_HEALTH_STATUS
                    reads 0: the TRNG reset clears the tester state and counters
-                   (architecture.adoc:270-271, :226-227; reset_controller.adoc:
+                   (architecture.adoc:270-271, :276-277; reset_controller.adoc:
                    203-204). At most 17 strobes come before the decorrelator bypass
                    acts, so the window holds at most a + 17 = T ones. ENABLE bit 1
                    stays 1 from the p ones to the grade, so no tester clear acts.
@@ -492,8 +492,7 @@ class OnesRuns(LanePattern):
         return f"ones_runs({self.length})"
 
 
-# Reset limits of the window 2048 (the RDL reset column).
-RESET_APT_1BIT = _freset("APT_PROPORTION_1BIT", "LIMIT")
+# Reset repetition limit of the window 2048 (the RDL reset column).
 RESET_REP_LIMIT = _freset("HEALTH_TEST_CTRL", "REPETITION_LIMIT")
 
 
@@ -1832,6 +1831,9 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         # HEALTH_TEST_STATUS can come only from the 32-bit high side.
         await self._wr(A_APT_LO, ENTROPY_SOURCE.value("APT_PROPORTION_LO", LIMIT=0))
         apt_lo = (await self._rd(A_APT_LO)) & M_APT_LO
+        apt_hi_limit = (
+            (await self._rd(A_APT_1BIT)) & _fbm("APT_PROPORTION_1BIT", "LIMIT")
+        ) >> _fbp("APT_PROPORTION_1BIT", "LIMIT")
         lo0 = (await self._rd(A_TOTALS["APT_LO_TOTAL_FAILS"])) & M_TOTAL
         await self._drain()
         open_graded_window(TEST, self.logger)
@@ -1878,7 +1880,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             fifo_word=f"0x{fifo_word:08x}",
             ones_lanes=bin(fifo_word).count("1"),
             window=w,
-            apt_hi_limit=RESET_APT_1BIT,
+            apt_hi_limit=apt_hi_limit,
             status=f"0x{s1:02x}",
             apt_hi_total=a1,
             ctrl_before=f"0x{s0:02x}",
