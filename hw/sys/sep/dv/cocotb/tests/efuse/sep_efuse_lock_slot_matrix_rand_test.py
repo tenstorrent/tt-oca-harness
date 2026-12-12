@@ -168,13 +168,22 @@ Checkers:
                     write fails. ``INFO-LOCK-EXEMPT-WR-RESP`` logs the write
                     response: no text states it. A resense then restores the
                     staged word (base post-sense compare) before the program.
-  CHK-LOCK-ORDER    order cell: a shadow write lands only before the lock, the lock bit
-                    survives a write of 0 to ``LOCKS``, a later write of a third bit
-                    leaves the shadow unchanged. ``CHK-LOCK-ORDER-RESP`` grades the
-                    response of every field write after the lock as SLVERR
-                    (``otp_fuse_controller.adoc:117-120``). No TT text states the
-                    response code of the legal writes (the field writes before the
-                    lock, the lock write and the zero writes to ``LOCKS``), so
+  CHK-LOCK-ORDER    order cell: the lock is a runtime write of the slot's write-lock bit
+                    to the ``LOCKS`` shadow, and the lock bit survives a write of 0 to
+                    ``LOCKS``. On ``SIP_DIS`` and ``SYS_DIS`` a shadow write lands only
+                    before the lock and a later write of a third bit leaves the shadow
+                    unchanged; on ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` every
+                    shadow write lands, the third bit included, because their shadow
+                    stays writable under the write lock
+                    (``otp_fuse_controller.adoc:128-138``). A landed write takes the
+                    RDL write rule of its word. ``CHK-LOCK-ORDER-RESP`` grades the
+                    response of every field write after the lock on ``SIP_DIS`` and
+                    ``SYS_DIS`` as SLVERR (``otp_fuse_controller.adoc:117-120``); on
+                    the two writable policy fields no write is blocked, and the line
+                    is ``CHK-LOCK-ORDER-RESP N/A``. No TT text states the response
+                    code of the legal writes (the field writes before the lock, the
+                    lock write, the zero writes to ``LOCKS`` and the post-lock writes
+                    of the two policy fields, ``after_lock_wr_resp``), so
                     ``OBS-LOCK-ORDER-RESP`` logs them.
   CHK-LOCK-SLOT0-STORE order cell, after CHK-LOCK-ORDER: a write of ``LOCKS`` bits [1:0]
                     (slot 0, ``LC_STATE``) reads both bits 1, and a later write of 0
@@ -314,6 +323,7 @@ from env.sep_efuse_plan import (
     bit_address,
     feat_ctrl_profile,
     field_n_words,
+    field_offset,
     field_used_masks,
     field_word,
     plan,
@@ -324,6 +334,7 @@ from env.sep_efuse_plan import (
     read_lock_bit,
     require_addr_readback,
     shadow_addr,
+    shadow_sw_written,
     slot_n_words,
     slot_used_masks,
     write_lock_bit,
@@ -405,7 +416,7 @@ _EVIDENCE = {
     ),
     "single_bit": ("CHK-LOCK-CELL", "CHK-GUARD-NOPULSE"),
     "exempt": ("CHK-LOCK-EXEMPT", "CHK-LOCK-READ", "CHK-LOCK-EXEMPT-WR", "CHK-LOCK-EXEMPT-PROG"),
-    "order": ("CHK-LOCK-ORDER", "CHK-LOCK-ORDER-RESP", "CHK-LOCK-SLOT0-STORE"),
+    "order": ("CHK-LOCK-ORDER", "CHK-LOCK-SLOT0-STORE"),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
 _KIND_CHECK = {k: v[0] for k, v in _EVIDENCE.items()}
@@ -790,6 +801,8 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             self.required_evidence += ("CHK-LOCK-READ-DONE",)
         if kind == "single_bit" and p.leg["lock_kind"] == "read":
             self.required_evidence += ("CHK-LOCK-READ",)
+        if kind == "order" and not p.leg["lands_under_lock"]:
+            self.required_evidence += ("CHK-LOCK-ORDER-RESP",)
         free_uid = _free_uid_slots(p.leg["layout"]) if kind == "lock_leg" else []
         if free_uid:
             self.required_evidence += ("CHK-UID-RDLOCK-PROG",)
@@ -1700,8 +1713,10 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         leg = self.plan.leg
         img = self.plan.image
         slot, perm = leg["slot"], list(leg["permutation"])
+        lands = bool(leg["lands_under_lock"])
         name = LOCK_SLOT_FIELD[slot]
         n = field_n_words(name)
+        off = field_offset(name)
         staged = [img.words[field_word(name) + k] & _WORD for k in range(n)]
         (wa, ba), (wb, bb), (wc, bc) = (tuple(x) for x in leg["bits_abc"])
 
@@ -1735,7 +1750,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         ok = True
         trace = []
 
-        blocked_resps: list[int] = []
+        after_lock_resps: list[int] = []
         legal_resps: list[int] = []
         zero_resps: list[int] = []
 
@@ -1744,7 +1759,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             value[word] |= 1 << bit
             for k in range(n):
                 resp = await self._wr(shadow_addr(name, k), value[k], shadow=True)
-                (blocked_resps if locked else legal_resps).append(resp)
+                (after_lock_resps if locked else legal_resps).append(resp)
+                if not locked or lands:
+                    gold[k] = shadow_sw_written(off + 4 * k, gold[k], value[k])
 
         for action in perm:
             if action == "lock":
@@ -1755,8 +1772,6 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             else:
                 word, bit = (wa, ba) if action == "write_a" else (wb, bb)
                 await _write_field(word, bit)
-                if not locked:
-                    gold[word] |= 1 << bit
             shadow = self._probe(name)
             locks = await self._locks()
             locks_exp = (1 << lock_bit) if locked else 0
@@ -1797,15 +1812,23 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             legal_wr_resp="/".join(resp_name(r) for r in legal_resps),
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),
+            after_lock_wr_resp="/".join(resp_name(r) for r in after_lock_resps) or "none",
         )
-        self._grade(
-            "LOCK-ORDER-RESP",
-            bool(blocked_resps) and all(r == RESP_SLVERR for r in blocked_resps),
-            field=name,
-            blocked_wr_resp="/".join(resp_name(r) for r in blocked_resps) or "none",
-            exp_resp="SLVERR",
-            n_blocked=len(blocked_resps),
-        )
+        if lands:
+            self.logger.info(
+                "CHK-LOCK-ORDER-RESP N/A seed=%d field=%s reason=write_not_blocked",
+                self.random_seed(),
+                name,
+            )
+        else:
+            self._grade(
+                "LOCK-ORDER-RESP",
+                bool(after_lock_resps) and all(r == RESP_SLVERR for r in after_lock_resps),
+                field=name,
+                blocked_wr_resp="/".join(resp_name(r) for r in after_lock_resps) or "none",
+                exp_resp="SLVERR",
+                n_blocked=len(after_lock_resps),
+            )
         ok = self._grade(
             "LOCK-ORDER",
             ok,
@@ -1814,6 +1837,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             shadow=_hexf(name, final, "0x"),
             exp=_hexf(name, gold, "0x"),
             lock_after_zero=lock_after_zero,
+            lands_under_lock=int(lands),
             third_bit_landed=third,
             locks=f"0x{locks_after:016x}",
             lock_bit=lock_bit,

@@ -445,7 +445,17 @@ for _f in LOCK_SLOT_FIELD:
 if slot_fields("SPARE7") != ("SPARE7", "SPARE7_HI") or slot_n_words("SPARE7") != 6:
     raise RuntimeError("lock slot 40 does not span SPARE7 and SPARE7_HI (192 bits)")
 _UID_LOCK_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
-_ORDER_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS"))
+# Order-cell slots. A set write lock refuses a shadow write of SIP_DIS and SYS_DIS; the
+# shadow of REQUIRED_SIGNERS and REQUIRED_ALGS stays writable under it, and their lock
+# takes effect only as a runtime shadow write (otp_fuse_controller.adoc, Shadow Register
+# and JTAG Access Control).
+ORDER_LANDS_UNDER_LOCK = frozenset(
+    slot for _n, slot, shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS if shadow
+)
+_ORDER_SLOTS = (
+    *(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS")),
+    *sorted(ORDER_LANDS_UNDER_LOCK),
+)
 # otp_fuse_controller.adoc LOCK field: 43 slots, write lock at bit 2s, read lock at 2s+1.
 for _s, (_n, _wb, _rb) in enumerate(LOCK_SLOTS):
     if (_wb, _rb) != (2 * _s, 2 * _s + 1) or _n not in FIELD_NAMES:
@@ -1957,8 +1967,9 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     slots; slot order 1..42; the zero bit of each program slot; the read bit of
     each read-locked field and unlocked neighbour; the shadow-write bit of each
     shadow-write field. Single bit: slot, kind, twin neighbour. Exempt: the
-    ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot, permutation, bits a,
-    b, c, control slot and bit. Chain: round count, version field, index class and
+    ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot (``SIP_DIS``,
+    ``SYS_DIS``, ``REQUIRED_SIGNERS``, ``REQUIRED_ALGS``), permutation, bits a, b, c,
+    control slot and bit. Chain: round count, version field, index class and
     index, then per round field, bit and read-back flag.
     """
     d = SepEfuseDraws(seed)
@@ -2045,6 +2056,7 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
         abc = d.sample("order_bits_abc", zero_bits(img, fname), 3)
         ctl_slot = d.choice("control_slot", [s for s in _ORDER_SLOTS if s != slot])
         leg.update(slot=slot, permutation=perm, bits_abc=abc, control_slot=ctl_slot)
+        leg["lands_under_lock"] = slot in ORDER_LANDS_UNDER_LOCK
         leg["control_bit"] = _pick_bit(d, "control_bit", img, LOCK_SLOT_FIELD[ctl_slot])
     else:
         rounds = d.randrange("round_count", 1, 5)
@@ -2698,7 +2710,9 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
     left unburned (one of the twelve); a value of each policy field; per policy field the
     bits ``prog_a``, ``prog_b``, ``sw_a``, ``sw_b``; the program bit and the shadow-write
     bit of the write-lock control; the field and bit of the program after the resense and
-    the non-exempt field and bit of the shadow write after the resense.
+    the non-exempt field and bit of the shadow write after the resense; the non-exempt
+    field of the JTAG shadow writes, its bit before and its bit under the write lock, and
+    the JTAG bit of each exempt field under the write lock.
     """
     d = SepEfuseDraws(seed)
     ctl_w = d.choice("ctl_w_slot", POLICY_CTL_SLOTS)
@@ -2726,6 +2740,19 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
         "post_sw_field", [f for f in POLICY_FIELDS if f not in POLICY_SHADOW_WRITABLE]
     )
     post_sw = _pick_cell_bit(d, "post_sw", img, post_sw_field, taken)
+    jtag_field = d.choice(
+        "jtag_field", [f for f in POLICY_FIELDS if f not in POLICY_SHADOW_WRITABLE]
+    )
+    jtag = {
+        "field": jtag_field,
+        "open": _pick_cell_bit(d, "jtag_open", img, jtag_field, taken),
+        "locked": _pick_cell_bit(d, "jtag_locked", img, jtag_field, taken),
+        "exempt": {
+            f: _pick_cell_bit(d, f"jtag_exempt.{f}", img, f, taken)
+            for f in POLICY_FIELDS
+            if f in POLICY_SHADOW_WRITABLE
+        },
+    }
     reg, word, bit = lock_word_location(fresh)
     leg = {
         "ctl_w": ctl_w,
@@ -2743,6 +2770,7 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
         "ctl_cells": ctl_cells,
         "post_prog": {"field": post_prog_field, **post_prog},
         "post_sw": {"field": post_sw_field, **post_sw},
+        "jtag": jtag,
     }
     return _make_plan(T_POLICY_LOCK, seed, d, LC_TEST_DEV, FIXED_SIP_DIS, FIXED_SYS_DIS, img, leg)
 

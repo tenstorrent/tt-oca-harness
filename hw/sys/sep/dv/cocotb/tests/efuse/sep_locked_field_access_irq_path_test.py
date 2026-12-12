@@ -322,10 +322,14 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         # Contrast: a SECURE_TM_UNLOCK spare still takes a write with the strap
         # up, so the deny above is the lock and not a dead write path.
         un_wr, un_irq = await self._access_watching(
-            drv, cfg.unlocked_field, write=True, wdata=cfg.unlocked_write
+            drv,
+            cfg.unlocked_field,
+            write=True,
+            wdata=cfg.unlocked_write,
+            word_idx=cfg.unlocked_word,
         )
         assert un_wr.resp_ok, f"contrast write resp={un_wr.resp_code}"
-        un_rd, _ = await self._access_watching(drv, cfg.unlocked_field)
+        un_rd, _ = await self._access_watching(drv, cfg.unlocked_field, word_idx=cfg.unlocked_word)
         assert un_rd.rdata == cfg.unlocked_write and un_irq == 0, (
             f"CHK-SECTM-CONTRAST FAIL: {cfg.unlocked_field} readback 0x{un_rd.rdata:08x}, "
             f"expected 0x{cfg.unlocked_write:08x} -- the strap disabled more than the lock; "
@@ -450,7 +454,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         read-lock check below would compare against a value the field never
         held, so the leaf fails here. Returns the probed word.
         """
-        word = SepEfuseImage.field(cfg.read_field).word
+        word = SepEfuseImage.field(cfg.read_field).word + cfg.read_word
         shadow = shadow_word(self, word)
         if shadow != cfg.read_pattern:
             close_graded_window(self.logger)
@@ -486,9 +490,15 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         tag = self._tag(run, 1)
         set_ef_hold_tag(tag, self.logger)
         un_wr, un_irq = await self._access_watching(
-            drv, cfg.unlocked_field, write=True, wdata=cfg.unlocked_write
+            drv,
+            cfg.unlocked_field,
+            write=True,
+            wdata=cfg.unlocked_write,
+            word_idx=cfg.unlocked_word,
         )
-        un_rd, un_rd_irq = await self._access_watching(drv, cfg.unlocked_field)
+        un_rd, un_rd_irq = await self._access_watching(
+            drv, cfg.unlocked_field, word_idx=cfg.unlocked_word
+        )
         low_after = await self._irq_low()
         self._grade(
             "UNLOCKED",
@@ -527,7 +537,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         """
         tag = self._tag(run, 2)
         set_ef_hold_tag(tag, self.logger)
-        pre, pre_irq = await self._access_watching(drv, cfg.write_field)
+        pre, pre_irq = await self._access_watching(drv, cfg.write_field, word_idx=cfg.write_word)
         self._grade(
             "WRITE-LOCK",
             pre.resp_ok and pre.rdata == cfg.write_pattern and not pre_irq,
@@ -546,11 +556,16 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         set_ef_hold_tag(tag, self.logger)
         mark = vec.mark()
         wr, wr_irq = await self._access_watching(
-            drv, cfg.write_field, write=True, wdata=cfg.write_pattern ^ 0xFFFF_FFFF, locked=True
+            drv,
+            cfg.write_field,
+            write=True,
+            wdata=cfg.write_pattern ^ 0xFFFF_FFFF,
+            word_idx=cfg.write_word,
+            locked=True,
         )
         wr_low = await self._irq_low()
         set_ef_hold_tag(0, self.logger)
-        post, post_irq = await self._access_watching(drv, cfg.write_field)
+        post, post_irq = await self._access_watching(drv, cfg.write_field, word_idx=cfg.write_word)
         self._check_pulse(run, "write_lock", wr_irq, wr_low, post_irq)
         self._grade(
             "WRITE-LOCK",
@@ -595,7 +610,9 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         tag = self._tag(run, 4)
         set_ef_hold_tag(tag, self.logger)
         mark = vec.mark()
-        rd, rd_irq = await self._access_watching(drv, cfg.read_field, locked=True)
+        rd, rd_irq = await self._access_watching(
+            drv, cfg.read_field, word_idx=cfg.read_word, locked=True
+        )
         rd_low = await self._irq_low()
         set_ef_hold_tag(0, self.logger)
         self._check_pulse(run, "read_lock", rd_irq, rd_low)
