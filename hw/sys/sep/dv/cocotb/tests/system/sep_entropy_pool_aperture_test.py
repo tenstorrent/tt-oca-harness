@@ -13,7 +13,7 @@ after ESRC disable plus EDN_ENABLE=False with the pool not full: the stall
 threshold is not stated, so STATUS is polled up to STALL_POLL_CAP clocks and
 the time to the flag is logged (INFO-POOL-STALL-TIME). CHK-STALL-DURATION holds
 the same stall STALL_THRESH * 3 clocks after the flag rose and requires [37]
-and the fill-stall cause to stay set. Drain-under-fill is not claimed.
+to read 1 on every clock of that hold and the fill-stall cause to stay set. Drain-under-fill is not claimed.
 
 CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-39: STATUS fill_stall is
 also raised to the PIC): every STATUS read from the read at empty to the read
@@ -147,8 +147,8 @@ from seq_lib.sep_entropy_pool_seq import (
 TEST = "sep_entropy_pool_aperture_test"
 
 # CHK-POOL-LEVEL-STEP access classes (hw/sys/sep/doc/entropy_pool.adoc:31 a DATA
-# read pops one word; :34 STATUS and IRQ_CAUSE are non-destructive; :38-39 a
-# write changes no state; :42-43 a refused upper-word DATA read does not pop).
+# read pops one word; :34 STATUS and IRQ_CAUSE are non-destructive; :40-41 a
+# write changes no state; :44-45 a refused upper-word DATA read does not pop).
 STEP_CLASSES = ("pop", "status", "cause", "write", "upper_data")
 # DV-owned ceiling of the fill-stall poll, in clocks. The threshold is not stated
 # (sep_entropy_pool.rdl STATUS.fill_stall: "the configured stall threshold"), so
@@ -1211,17 +1211,20 @@ class sep_entropy_pool_aperture_test(sep_base_test):
 
         # The flag reports a fill request that is still outstanding, so holding the
         # same stall for STALL_THRESH * 3 more clocks (a DV-chosen hold) must leave
-        # [37] asserted. A counter that wrapped, or a flag that self-cleared, would
-        # drop the fault here and let a real EDN outage go unreported.
-        await ClockCycles(cocotb.top.clk_i, STALL_THRESH * 3)
-        assert await self._irq(IRQ_FILL_STALL) == 1, (
-            f"CHK-STALL-DURATION FAIL: [37] dropped after {STALL_THRESH * 3} further cycles of the same "
-            f"stall; the flag tracks the live stall state, so a saturated counter "
-            f"cannot clear it without an edn_ack"
+        # [37] asserted on every clock. A counter that wrapped, or a flag that
+        # self-cleared, would drop the fault here and let a real EDN outage go
+        # unreported, even if it rose again before the end of the hold.
+        hold = STALL_THRESH * 3
+        low_clks = [clk for clk in range(1, hold + 1) if await self._irq(IRQ_FILL_STALL) != 1]
+        assert not low_clks, (
+            f"CHK-STALL-DURATION FAIL: [37] read 0 on {len(low_clks)} of the {hold} clocks "
+            f"of the same stall (first at clock {low_clks[0] if low_clks else None}); the "
+            f"flag tracks the live stall state, so a saturated counter cannot clear it "
+            f"without an edn_ack"
         )
         self.logger.info(
-            "CHK-STALL-DURATION PASS: [37] still 1 %d cycles after the flag rose",
-            STALL_THRESH * 3,
+            "CHK-STALL-DURATION PASS: [37]=1 on every one of the %d clocks after the flag rose",
+            hold,
         )
         cause_held = await pool.irq_cause()
         self.logger.info("INFO-POOL-CAUSE-HELD cause=0x%x", cause_held)
