@@ -35,8 +35,9 @@ if (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP) != (
 # of 64-bit words (hw/sys/sep/doc/trng.adoc:35-37). The live STATUS.level /
 # pool_edn_req_o compare grades fullness, not this constant.
 FIFO_DEPTH = 32
-# DV-owned fill-stall poll ceiling in core cycles. Not a specification value;
-# the stall flag is the verdict, and this bound only names the wait.
+# DV unit in core cycles for the fill-stall poll cap (STALL_POLL_CAP) and the
+# CHK-STALL-DURATION hold. Not a specification value; the stall flag is the
+# verdict, and this unit only sizes the wait and the hold.
 STALL_THRESH = 4096
 
 RESP_OKAY = 0
