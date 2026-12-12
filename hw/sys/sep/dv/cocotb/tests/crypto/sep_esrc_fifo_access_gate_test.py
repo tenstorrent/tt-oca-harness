@@ -184,17 +184,17 @@ class sep_esrc_fifo_access_gate_test(sep_base_test):
         )
 
         clk_ps = round(self.cfg.sys_clk_period_ns * 1000)
-        t_open = get_sim_time("ps")
+        t_open = int(get_sim_time("ps"))
         demote = SepLccDemoteSeq(group=1)
         await self.start_seq(demote)
         await self._check_feat(demote_1=1)
         first: dict[str, tuple[int, int]] = {}
-        while len(first) < len(FIFOS) and (get_sim_time("ps") - t_open) // clk_ps <= HOLD_CLKS:
+        while len(first) < len(FIFOS) and (int(get_sim_time("ps")) - t_open) // clk_ps <= HOLD_CLKS:
             for name in FIFOS:
                 if name not in first:
                     status = await esrc._rd(STATUS[name])
                     if _get(status, f"{name}_STATUS", "LEVEL"):
-                        first[name] = (status, (get_sim_time("ps") - t_open) // clk_ps)
+                        first[name] = (status, (int(get_sim_time("ps")) - t_open) // clk_ps)
         opened = []
         for name in FIFOS:
             if name in first:
