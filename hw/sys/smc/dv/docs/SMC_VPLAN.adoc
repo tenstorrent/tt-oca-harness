@@ -1568,7 +1568,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_cla_irq_w2c_release_test` |3 |The CLA debug interrupt held through a `CDbgEapStatus` W2C write with `EnableEap` set, and released by clearing `EnableEap` then writing the W2C bit (#3389).
 |`smc_dfd_cla_clock_halt_release_test` |2, held out |`halt_clock_global_or_o` must deassert once the clock-halt action drops and `DisableGlobalClockHalt` is set (#3390).
 |`smc_dfd_clock_gate_access_test` |3 |CLA and DST register accesses under the DFD clock gate, the CLA evaluating with the clock unforced, and `EnableCla` gating the CLA before and after `ClaLock`.
-|`smc_dfd_cla_match_event_rules_test` |3 |The positive and negative match codes graded against the two measured bus states, `Muxselseg4` to `Muxselseg7` left without effect, the time match dead under every match value, and the GPIO-toggle action driving no pad.
+|`smc_dfd_cla_match_event_rules_test` |3 |The positive and negative match codes graded against the two measured bus states, `Muxselseg4` to `Muxselseg7` left without effect, the time match dead under every match value, the GPIO-toggle action driving no pad, the CLA timestamp advancing at the `clk_ref_i` rate, and `xtrig_clk_halt_mask` bit 0 gating the cross-trigger and halt-clock outputs.
 |`smc_dfd_cla_irq_plic_source_test` |3 |The CLA debug interrupt raising PLIC pending source 322 with the clock-stop source 321 idle.
 |`smc_dfd_trace_sink_concurrent_test` |3 |The trace sink read out through its MMR port while the trace is still writing it.
 |`smc_dfd_sanity_test` |1 |Run diagnostic CSR reads as the public DFD bounded checker.
@@ -58369,7 +58369,9 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers and to
 `DEBUG_BUS_MUX`, 4-byte accesses to `DEBUG_CTRL`; bench probes `tb_core2pad_o` and `tb_core2pad_en_o`
-sampled on every `clk_smc_i` rise, and `tb_cla_interrupt`; bench signal `tb_fuse_sense_done`
+sampled on every `clk_smc_i` rise, and `tb_cla_interrupt`; bench probes `tb_cla_xtrigger_ss` and
+`tb_cla_halt_clock_global` sampled on every `clk_smc_i` rise; `clk_ref_i` rises counted; bench signal
+`tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -58377,7 +58379,7 @@ sampled on every `clk_smc_i` rise, and `tb_cla_interrupt`; bench signal `tb_fuse
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The positive and negative match codes graded against the two measured bus states, `Muxselseg4` to `Muxselseg7` left without effect on both mux registers, the time match dead under every match value, and the GPIO-toggle action driving no pad.
+*Objective*: The positive and negative match codes graded against the two measured bus states, `Muxselseg4` to `Muxselseg7` left without effect on both mux registers, the time match dead under every match value, the GPIO-toggle action driving no pad, the CLA timestamp advancing at the `clk_ref_i` rate, and `xtrig_clk_halt_mask` bit 0 gating the cross-trigger and halt-clock outputs.
 
 *Test Coverage*:
 
@@ -58386,6 +58388,8 @@ draws nothing from the seed.
 * `dfx_ctrl_status.rdl` `DEBUG_BUS_MUX.Muxselseg4` to `Muxselseg7` and `dfd_cla.rdl` `CDbgMuxSelLo.Muxselseg4` to `Muxselseg7`: with the bus in state B every value of each field is written on each register and the snapshot read; `Muxselseg0` of each register is walked from 1 until the snapshot moves, then returned to 0.
 * `dfd.adoc` Actions and Cross-Triggering, GPIO toggle: `tb_core2pad_o` and `tb_core2pad_en_o` are sampled on every `clk_smc_i` rise over a 4096-cycle baseline with the pair live on action 0, then every `Action0` value of node 0 pair 0 is fired under the activating relation with the sampler running and `tb_cla_interrupt` read after each; the bits that move in each window are recorded.
 * `dfd.adoc` SMC CLA event types, Time match: with `CDbgClaTimeMatch` at 0, at 1 and at all ones, `EventType0` of node 0 pair 1 is swept over its 64 indices with the bus held in B, the live indices recorded, and `CDbgClaTimestamp` read after each sweep.
+* `dfd.adoc` Design-for-Debug and Trace, the wrapper counting `clk_ref_i` edges into the CLA time tick under timestamp scheme 0, the edges read as one per `clk_ref_i` cycle: `CDbgClaTimestamp` is read twice, at least 64 `clk_ref_i` rises apart, with the rises counted from the first read response to the second. `DEBUG_CTRL` is then written with `cg_en` 1 and `force_clk_en` 0 (`dfx_ctrl_status.rdl`: 1 stops the clock to the debug-bus muxes and the CLA), held across 4 `clk_ref_i` rises, written back to `force_clk_en` 1, and after 8 more rises a second window of at least 64 is read the same way.
+* `dfd.adoc` Design-for-Debug, bit 0 of `xtrig_clk_halt_mask`, whose polarity is in `dfx_ctrl_status.rdl` `DEBUG_CTRL.xtrig_clk_halt_mask` ("enables every CLA cross-trigger output lane together with the CLA halt-clock request; 0 holds them all inactive"), with the codes of Action Codes and its sentence on the cross-trigger stretch: with the bit at 0, `Action0` codes 7 and 8 are each fired on node 0 pair 0 from a quiet relation with `tb_cla_xtrigger_ss` sampled from before the code is selected; the bit is set with `CDbgClaXtriggerTimestretch` at its reset value 0 and the lanes sampled with the pair quiet; both stretch fields are written 3 and the lanes sampled again; codes 7 and 8 are each fired again the same way; with the bit at 0 and `DisableGlobalClockHalt` at 0 code 1 is fired with `tb_cla_halt_clock_global` sampled the same way; the pair is then quieted, the bit set, and cleared again.
 
 *Test Procedure*:
 
@@ -58401,12 +58405,14 @@ Drive `smc_dfd_cla_match_event_rules_test_seq`. Each checker below is a named co
 |`CHK-DFX-MUXSEL47-NO-EFFECT` |All 64 values of each of `Muxselseg4` to `Muxselseg7` on `DEBUG_BUS_MUX` and on `CDbgMuxSelLo` leave the snapshot at state B, 512 samples, while a value of `Muxselseg0` on each register moves it and 0 brings it back; a moved snapshot under the idle selects, or no moving control, fails it
 |`CHK-CLA-GPIO-ACTION-NO-PAD` |Every `tb_core2pad_o` and `tb_core2pad_en_o` bit that moves across the 64 `Action0` values also moved on its own during the baseline window (the AVSBus clock pad is one), the sweep is sampled on at least 1024 rises, and `tb_cla_interrupt` reads 1 on at least one value; a bit moved only under the sweep, or a sweep that fires no action, fails it
 |`CHK-CLA-TIME-MATCH-DEAD` |The live `EventType0` index set is non-empty, not the whole range, and identical with `CDbgClaTimeMatch` at 0, 1 and all ones, while `CDbgClaTimestamp` reads past 1; a set that changes with the match value fails it
+|`CHK-CLA-TIMESTAMP-REF-RATE` |In each of the two windows, the one with the DFD clock running from the start and the one after it was stopped and restarted, the advance of `CDbgClaTimestamp` between the two reads is within 3 of the `clk_ref_i` rises counted between the two read responses, at least 64; an advance more than 3 counts off the rises of either window fails it
+|`CHK-CLA-XTRIG-HALT-MASK` |With bit 0 of `xtrig_clk_halt_mask` at 0, `tb_cla_xtrigger_ss` reads 0 before, on every sampled clock while codes 7 and 8 are fired, and after, and `tb_cla_halt_clock_global` reads 0 on every sampled clock while code 1 is fired. With the bit at 1 and the stretch at 0 the lanes read `0b11` with the pair quiet, held from those firings; with the stretch at 3 they read `0b00`; code 7 then raises `0b01` and no other lane over its samples, code 8 `0b10`, and the lanes read `0b00` 16 cycles after each; the halt request reads 1. With the bit cleared again both outputs read 0. An output that rises with the bit at 0, a lane not held or not released as the stretch sentence says, a code that raises another lane or none, or a halt request that stays 0 with the bit at 1 fails it
 |===
 
 
-*Pass Criteria*: `CHK-CLA-GPIO-ACTION-NO-PAD`, `CHK-CLA-MATCH-NEGATE`, `CHK-CLA-TIME-MATCH-DEAD`, `CHK-DFX-MUXSEL47-NO-EFFECT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-CLA-GPIO-ACTION-NO-PAD`, `CHK-CLA-MATCH-NEGATE`, `CHK-CLA-TIME-MATCH-DEAD`, `CHK-CLA-TIMESTAMP-REF-RATE`, `CHK-CLA-XTRIG-HALT-MASK`, `CHK-DFX-MUXSEL47-NO-EFFECT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The relation encodings are not stated, so the relation under which a positive code fires is measured and the negative code is held to its complement under that same relation. The event index of the time match is not stated, so the time match is graded as a set comparison over every index.
+*Scope limit*: The relation encodings are not stated, so the relation under which a positive code fires is measured and the negative code is held to its complement under that same relation. The event index of the time match is not stated, so the time match is graded as a set comparison over every index. The timestamp is held to its rate only: no document gives it an absolute value or says how it treats the cycles the DFD clock was stopped for, so a count offset is not seen and the advance across the stop is not compared. That the clock stopped is not observed in this leaf; card 591 grades the gated accesses. The length of a stretched cross-trigger pulse is not measured: the lanes are only required to read 0 again 16 cycles after the action ends.
 '''''
 
 [[sec-593-smc_dfd_cla_irq_plic_source_test]]

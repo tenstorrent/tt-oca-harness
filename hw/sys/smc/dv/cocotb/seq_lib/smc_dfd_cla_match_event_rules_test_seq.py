@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Grade the CLA match-event sense, the dead time match, the idle mux selects and the GPIO action.
+"""Grade the CLA match-event sense, time match, idle mux selects, actions and timestamp rate.
 
 Every address, field position, width, reset value and software-access type
 comes from the generated register map through :mod:`seq_lib.smc_rdl_regmap`
@@ -12,7 +12,7 @@ and its identifier and normal modes read through the node 0 pair 0 snapshot as
 states A and B. The vendored RTL is not a source for any value this sequence
 programs or compares against.
 
-Four sentences are graded, each on the measured states:
+Six sentences are graded, the first four on the measured states:
 
 * `dfd_cla.rdl` `CDbgSignalMask<k>Lo` / `CDbgSignalMatch<k>Lo`: "The positive
   match event (0x2) fires when debug_bus & mask = match; the negative match
@@ -42,6 +42,41 @@ Four sentences are graded, each on the measured states:
   pair 0 fired under the activating relation; the bits that move during the
   sweep are a subset of the bits that move on their own during the baseline
   (the AVSBus clock pad among them), and the sweep raises `tb_cla_interrupt`.
+* `dfd.adoc` Trace: "SMC selects local CLA timestamp scheme 0, advanced by the
+  wrapper's reference clock-derived `time_tick`", and Design-for-Debug: the
+  wrapper "counts `clk_ref_i` edges into the CLA time tick"; `dfd_cla.rdl`
+  `CDbgClaTimestamp`: "Increments on time_tick". The document's edges are read
+  as one per `clk_ref_i` cycle. `CDbgClaTimestamp` is read twice with the
+  rises of `clk_ref_i` counted from the first read response to the second;
+  the timestamp advances by that count, within the slack of the two read
+  sample points. The DFD clock is then stopped (`dfx_ctrl_status.rdl`
+  `DEBUG_CTRL.cg_en`: "1 stops the clock to the debug-bus muxes and the CLA
+  unless force_clk_en is 1") across several `clk_ref_i` cycles and started
+  again, and a second window is held to the same rate. Only the rate is
+  compared: no document says how the timestamp treats the cycles the clock
+  was stopped for.
+* `dfd.adoc` Design-for-Debug: "Bit 0 of `xtrig_clk_halt_mask` in the DFX CSRs
+  masks the CLA cross-trigger and halt-clock outputs, with every cross-trigger
+  lane masked together"; the polarity is in `dfx_ctrl_status.rdl`
+  `DEBUG_CTRL.xtrig_clk_halt_mask`: "Bit 0 (register bit 7) enables every CLA
+  cross-trigger output lane together with the CLA halt-clock request; 0 holds
+  them all inactive". Action Codes gives the codes: 7 and 8 are cross-trigger
+  0 and 1 out, 1 is the clock halt, whose request is held until the SMC
+  primary reset; and the duration: "Each cross-trigger output is the action
+  ORed with a pulse of `Xtrigger0Stretch` or `Xtrigger1Stretch` plus one
+  cycles started by its rising edge. With the stretch at 0, its reset value,
+  the first rising edge holds the output at 1 until the SMC primary reset or
+  until a nonzero stretch is written."
+  With the mask bit at 0 each cross-trigger code is fired on node 0 pair 0,
+  the lanes of `xtrigger_ss_o` sampled on every clock from before the action
+  is selected: no lane reads 1. With the bit set and the stretch still 0 both
+  lanes read 1 with the pair quiet, held from those firings. A nonzero
+  stretch is written and both lanes read 0; code 7 then raises lane 0 alone
+  and code 8 lane 1 alone, and each lane reads 0 again once the pair is
+  quiet. The clock-halt code is then fired with `DisableGlobalClockHalt` 0 and
+  the mask at 0, where `halt_clock_global_or_o` stays 0; with the action
+  deselected, setting the mask bit raises it, and clearing the bit lowers it
+  and leaves the cross-trigger lanes at 0.
 """
 
 from __future__ import annotations
@@ -68,6 +103,8 @@ CHK_NEGATE = "CHK-CLA-MATCH-NEGATE"
 CHK_MUXSEL = "CHK-DFX-MUXSEL47-NO-EFFECT"
 CHK_TIME = "CHK-CLA-TIME-MATCH-DEAD"
 CHK_GPIO = "CHK-CLA-GPIO-ACTION-NO-PAD"
+CHK_TS_RATE = "CHK-CLA-TIMESTAMP-REF-RATE"
+CHK_MASK = "CHK-CLA-XTRIG-HALT-MASK"
 
 _SETTLE_CYCLES = 16
 # dfd_cla.rdl: the (positive, negative) match-event codes of the four
@@ -83,6 +120,62 @@ _PADS = ("tb_core2pad_o", "tb_core2pad_en_o")
 # Clock rises over which the pads are watched with no action changing, so a
 # pad that moves on its own (a clock output) is told from one an action moves.
 _PAD_BASELINE_CYCLES = 4096
+
+
+# dfd.adoc Action Codes: 1 is the clock halt, 7 and 8 are cross-trigger 0 and 1 out.
+_ACTION_CLOCK_HALT = 1
+_ACTION_XTRIGGER = (7, 8)
+_XTRIGGER_PIN = "tb_cla_xtrigger_ss"
+_HALT_PIN = "tb_cla_halt_clock_global"
+# clk_ref_i rises between the two timestamp reads, and the difference allowed
+# between that count and the timestamp advance: one count for each read's
+# sample point inside its access and one for the clock-domain crossing.
+_TS_WINDOW_REF_EDGES = 64
+_TS_SLACK = 3
+# clk_ref_i rises the DFD clock is held stopped for, and the rises waited after
+# the restart before the second window opens.
+_TS_STOP_REF_EDGES = 4
+_TS_RESTART_REF_EDGES = 8
+# dfd.adoc Action Codes: a nonzero stretch ends the hold of a cross-trigger
+# output; the pulse is the stretch plus one cycles, shorter than a settle.
+_XTRIGGER_STRETCH = 3
+
+
+class _PinOr:
+    """Per clk_smc_i rise, the OR of every sample of one bench probe."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.seen = 0
+        self.samples = 0
+        self.stop = False
+
+    async def run(self) -> None:
+        top = cocotb.top
+        while not self.stop:
+            await RisingEdge(top.clk_smc_i)
+            await ReadOnly()
+            value = getattr(top, self.name).value
+            assert value.is_resolvable, f"{self.name} is X/Z ({value})"
+            self.seen |= int(value)
+            self.samples += 1
+
+
+class _RefEdges:
+    """Count of clk_ref_i rising edges since the task started.
+
+    `clk_ref_i` of the testbench top is the oscillator input of the bench PLL
+    model, which passes it to the DUT reference clock unchanged.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.stop = False
+
+    async def run(self) -> None:
+        while not self.stop:
+            await RisingEdge(cocotb.top.clk_ref_i)
+            self.count += 1
 
 
 class _PadSampler:
@@ -116,6 +209,7 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
         self.sampled_mux = -1
         self.states: tuple[int, int] = (0, 0)
         self.logical_op = -1
+        self.quiet_op = -1
         self.match_results: dict[tuple[int, str, int, int], tuple[int, int]] = {}
         self.match_relations: list[int] = []
         self.idle_samples = 0
@@ -151,7 +245,7 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
         )
         self.value_checks += 1
 
-    async def _ctrl(self, label: str) -> None:
+    async def _ctrl(self, label: str, global_halt_disable: int = 1) -> None:
         ctrl = cla_register("CDbgClaCtrlStatus")
         chain = cla_field(ctrl, "ClaChainLoopDelay")
         await self._write(
@@ -161,7 +255,7 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
                 {
                     "EnableCla": 1,
                     "EnableEap": 1,
-                    "DisableGlobalClockHalt": 1,
+                    "DisableGlobalClockHalt": global_halt_disable,
                     "DisableLocalClockHalt": 1,
                     "ClaChainLoopDelay": (ctrl.reset_word & chain.mask) >> chain.offset,
                 },
@@ -476,6 +570,222 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
     def _live_by_value(self) -> dict[str, list[int]]:
         return {hex(value): live for value, live in self.live_sets.items()}
 
+    async def _rate_window(self, label: str) -> tuple[int, int, int]:
+        """Two timestamp reads a window apart: (first word, second word, clk_ref_i rises)."""
+        timestamp = cla_register("CDbgClaTimestamp")
+        edges = _RefEdges()
+        task = cocotb.start_soon(edges.run())
+        first = await self._read(timestamp, f"rate_{label}_first")
+        start = edges.count
+        await ClockCycles(cocotb.top.clk_ref_i, _TS_WINDOW_REF_EDGES)
+        second = await self._read(timestamp, f"rate_{label}_second")
+        counted = edges.count - start
+        edges.stop = True
+        await task
+        assert counted >= _TS_WINDOW_REF_EDGES, (
+            f"{counted} clk_ref_i rises between the two reads [{label}], want at least "
+            f"{_TS_WINDOW_REF_EDGES}"
+        )
+        return first, second, counted
+
+    async def _timestamp_rate(self) -> None:
+        debug_ctrl = dfd_register("dfx_ctrl/DEBUG_CTRL")
+        running = await self._rate_window("running")
+        await self._write_check(debug_ctrl, {"cg_en": 1}, "ts_stop")
+        await ClockCycles(cocotb.top.clk_ref_i, _TS_STOP_REF_EDGES)
+        await self._write_check(debug_ctrl, {"force_clk_en": 1}, "ts_restart")
+        await ClockCycles(cocotb.top.clk_ref_i, _TS_RESTART_REF_EDGES)
+        restarted = await self._rate_window("restarted")
+        for when, (first, second, counted) in (
+            ("with the DFD clock running from the start", running),
+            (
+                f"after the DFD clock was stopped across {_TS_STOP_REF_EDGES} clk_ref_i rises "
+                f"and restarted",
+                restarted,
+            ),
+        ):
+            advance = second - first
+            assert abs(advance - counted) <= _TS_SLACK, (
+                f"{CHK_TS_RATE} FAIL: {when}, CDbgClaTimestamp advanced by {advance} "
+                f"(0x{first:x} to 0x{second:x}) across {counted} clk_ref_i rises, want the "
+                f"same count within {_TS_SLACK}"
+            )
+        self.value_checks += 4
+        cocotb.log.info(
+            "%s: CDbgClaTimestamp advanced by %d (0x%x to 0x%x) across %d clk_ref_i rises "
+            "counted between the two read responses, and by %d (0x%x to 0x%x) across %d "
+            "after the DFD clock was stopped across %d clk_ref_i rises and restarted, each "
+            "within %d of the count",
+            CHK_TS_RATE,
+            running[1] - running[0],
+            running[0],
+            running[1],
+            running[2],
+            restarted[1] - restarted[0],
+            restarted[0],
+            restarted[1],
+            restarted[2],
+            _TS_STOP_REF_EDGES,
+            _TS_SLACK,
+        )
+
+    async def _fire_watched(self, pin: str, action: int, label: str) -> _PinOr:
+        """Fire one action on node 0 pair 0 from a quiet pair; return the probe's OR."""
+        await self._pair(0, {"LogicalOp": self.quiet_op}, f"{label}_quiet")
+        await self._clear(0, label)
+        assert await self._status(0, f"{label}_idle") == 0, (
+            f"CDbgEapStatus.Node0Eap0 reads 1 on LogicalOp {self.quiet_op} after the W2C [{label}]"
+        )
+        watch = _PinOr(pin)
+        task = cocotb.start_soon(watch.run())
+        await ClockCycles(cocotb.top.clk_smc_i, 1)
+        await self._pair(0, {"LogicalOp": self.logical_op, "Action0": action}, f"{label}_fire")
+        await self._settle()
+        fired = await self._status(0, f"{label}_fired")
+        watch.stop = True
+        await task
+        assert fired == 1, (
+            f"CDbgEapStatus.Node0Eap0 reads 0 with Action0={action} on activating LogicalOp "
+            f"{self.logical_op} [{label}], so the action was not fired"
+        )
+        assert watch.samples >= _SETTLE_CYCLES, f"{watch.samples} samples of {pin} [{label}]"
+        return watch
+
+    async def _quiet_relation(self) -> int:
+        """A relation value measured to leave node 0 pair 0 clear after the W2C."""
+        reg = cla_register("CDbgNode0Eap0")
+        for value in range(1 << cla_field(reg, "LogicalOp").width):
+            if value == self.logical_op:
+                continue
+            await self._pair(0, {"LogicalOp": value}, f"quiet_op{value}")
+            await self._clear(0, f"quiet_op{value}")
+            if not await self._status(0, f"quiet_op{value}"):
+                self.value_checks += 1
+                return value
+        raise AssertionError(
+            f"every LogicalOp value other than {self.logical_op} left node 0 pair 0 set, so no "
+            f"action can be fired from a quiet pair"
+        )
+
+    async def _mask_gates_outputs(self) -> None:
+        debug_ctrl = dfd_register("dfx_ctrl/DEBUG_CTRL")
+        self.quiet_op = await self._quiet_relation()
+        stretch = cla_register("CDbgClaXtriggerTimestretch")
+        both = (1 << len(_ACTION_XTRIGGER)) - 1
+
+        # Mask bit 0: no lane reads 1, before, while and after each code is fired.
+        await self._write_check(debug_ctrl, {"force_clk_en": 1}, "xmask0")
+        await self._settle()
+        before = self._pin(_XTRIGGER_PIN)
+        blocked = {}
+        for action in _ACTION_XTRIGGER:
+            watch = await self._fire_watched(_XTRIGGER_PIN, action, f"xt{action}_m0")
+            blocked[action] = watch.seen
+        await self._pair(0, {"LogicalOp": self.quiet_op}, "xt_m0_quiet")
+        await self._settle()
+        after = self._pin(_XTRIGGER_PIN)
+        assert before == 0 and after == 0, (
+            f"{CHK_MASK} FAIL: xtrigger_ss_o read 0b{before:02b} before and 0b{after:02b} "
+            f"after the cross-trigger codes were fired with xtrig_clk_halt_mask bit 0 at 0"
+        )
+        for action in _ACTION_XTRIGGER:
+            assert blocked[action] == 0, (
+                f"{CHK_MASK} FAIL: xtrigger_ss_o lanes 0b{blocked[action]:02b} rose with "
+                f"Action0={action} fired and xtrig_clk_halt_mask bit 0 at 0"
+            )
+
+        # Mask bit 1, stretch 0: both lanes held from the firings above, the pair quiet.
+        await self._write_check(debug_ctrl, {"force_clk_en": 1, "xtrig_clk_halt_mask": 1}, "xmask1")
+        await self._settle()
+        held = self._pin(_XTRIGGER_PIN)
+        assert held == both, (
+            f"{CHK_MASK} FAIL: xtrigger_ss_o reads 0b{held:02b} with xtrig_clk_halt_mask bit 0 "
+            f"at 1, the pair quiet and the stretch at 0 after both cross-trigger codes were "
+            f"fired; dfd.adoc Action Codes holds each output at 1 from its first rising edge, "
+            f"want 0b{both:02b}"
+        )
+
+        # A nonzero stretch ends the hold; each code then raises its own lane alone.
+        await self._write_check(
+            stretch,
+            {"Xtrigger0Stretch": _XTRIGGER_STRETCH, "Xtrigger1Stretch": _XTRIGGER_STRETCH},
+            "stretch",
+        )
+        await self._settle()
+        released = self._pin(_XTRIGGER_PIN)
+        assert released == 0, (
+            f"{CHK_MASK} FAIL: xtrigger_ss_o reads 0b{released:02b} with the pair quiet after "
+            f"a nonzero stretch was written; dfd.adoc Action Codes ends the hold there"
+        )
+        passed_lanes = {}
+        for lane, action in enumerate(_ACTION_XTRIGGER):
+            watch = await self._fire_watched(_XTRIGGER_PIN, action, f"xt{action}_m1")
+            passed_lanes[action] = watch.seen
+            await self._pair(0, {"LogicalOp": self.quiet_op}, f"xt{action}_m1_quiet")
+            await self._settle()
+            idle = self._pin(_XTRIGGER_PIN)
+            assert watch.seen == 1 << lane, (
+                f"{CHK_MASK} FAIL: xtrigger_ss_o lanes 0b{watch.seen:02b} rose with "
+                f"Action0={action} fired and xtrig_clk_halt_mask bit 0 at 1; dfd.adoc Action "
+                f"Codes gives this code lane {lane} alone, 0b{1 << lane:02b}"
+            )
+            assert idle == 0, (
+                f"{CHK_MASK} FAIL: xtrigger_ss_o reads 0b{idle:02b} with the pair quiet "
+                f"{_SETTLE_CYCLES} cycles after Action0={action}, stretch {_XTRIGGER_STRETCH}"
+            )
+
+        await self._write_check(debug_ctrl, {"force_clk_en": 1}, "hmask0")
+        await self._ctrl("halt_allowed", global_halt_disable=0)
+        assert self._pin(_HALT_PIN) == 0, f"{_HALT_PIN} is 1 before the clock-halt action fired"
+        masked = await self._fire_watched(_HALT_PIN, _ACTION_CLOCK_HALT, "halt_m0")
+        await self._pair(0, {"LogicalOp": self.quiet_op}, "halt_quiet")
+        await self._settle()
+        assert masked.seen == 0 and self._pin(_HALT_PIN) == 0, (
+            f"{CHK_MASK} FAIL: halt_clock_global_or_o rose with the clock-halt action fired "
+            f"and xtrig_clk_halt_mask bit 0 at 0"
+        )
+        await self._write_check(debug_ctrl, {"force_clk_en": 1, "xtrig_clk_halt_mask": 1}, "hmask1")
+        await self._settle()
+        passed = self._pin(_HALT_PIN)
+        assert passed == 1, (
+            f"{CHK_MASK} FAIL: halt_clock_global_or_o is 0 with xtrig_clk_halt_mask bit 0 at 1 "
+            f"after the clock-halt action fired with DisableGlobalClockHalt at 0; dfd.adoc "
+            f"holds the request until the SMC primary reset"
+        )
+        await self._write_check(debug_ctrl, {"force_clk_en": 1}, "hmask_off")
+        await self._settle()
+        cleared = self._pin(_HALT_PIN)
+        assert cleared == 0, (
+            f"{CHK_MASK} FAIL: halt_clock_global_or_o still 1 with xtrig_clk_halt_mask bit 0 "
+            f"cleared again"
+        )
+        lanes_cleared = self._pin(_XTRIGGER_PIN)
+        assert lanes_cleared == 0, (
+            f"{CHK_MASK} FAIL: xtrigger_ss_o reads 0b{lanes_cleared:02b} with "
+            f"xtrig_clk_halt_mask bit 0 cleared again"
+        )
+        self.value_checks += 14
+        cocotb.log.info(
+            "%s: with xtrig_clk_halt_mask bit 0 at 0, Action0 = %d and %d fired on node 0 pair "
+            "0 left both xtrigger_ss_o lanes at 0 on every sampled clock and the clock-halt "
+            "action left halt_clock_global_or_o at 0 over %d samples; with the bit at 1 and "
+            "the stretch at 0 the lanes read 0b%s with the pair quiet, 0b%s once the stretch "
+            "was %d, then 0b%s and 0b%s under the two codes, and the held halt request read "
+            "%d; with the bit cleared again the request read %d and the lanes 0b%s",
+            CHK_MASK,
+            _ACTION_XTRIGGER[0],
+            _ACTION_XTRIGGER[1],
+            masked.samples,
+            format(held, "02b"),
+            format(released, "02b"),
+            _XTRIGGER_STRETCH,
+            format(passed_lanes[_ACTION_XTRIGGER[0]], "02b"),
+            format(passed_lanes[_ACTION_XTRIGGER[1]], "02b"),
+            passed,
+            cleared,
+            format(lanes_cleared, "02b"),
+        )
+
     # -- body -------------------------------------------------------------
 
     async def body(self) -> None:
@@ -492,6 +802,8 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
         await self._idle_selects()
         await self._gpio_action()
         await self._time_match()
+        await self._timestamp_rate()
+        await self._mask_gates_outputs()
 
         for reg in (
             cla_register("CDbgNode0Eap0"),
@@ -499,6 +811,7 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
             *(cla_register(f"CDbgSignalMask{i}Lo") for i in range(len(_MATCH_CODES))),
             *(cla_register(f"CDbgSignalMatch{i}Lo") for i in range(len(_MATCH_CODES))),
             cla_register("CDbgClaCtrlStatus"),
+            cla_register("CDbgClaXtriggerTimestretch"),
             cla_register("CDbgMuxSelLo"),
             dfd_register("dfx_ctrl/DEBUG_BUS_MUX"),
             clk,
