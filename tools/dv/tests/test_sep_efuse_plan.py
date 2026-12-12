@@ -102,7 +102,7 @@ class PrestageRuntimeEqualityTest(unittest.TestCase):
             if v.get("fixed_from") == "efuse_plan"
         }
         self.assertEqual(plan_keys, set(P.PRESTAGED_TESTS))
-        self.assertEqual(len(plan_keys), 10)
+        self.assertEqual(len(plan_keys), 11)
         for test in FIXED_IMAGE_TESTS:
             self.assertNotIn(test, dv_sim_prestage.EFUSE_IMAGE_REGISTRY)
 
@@ -165,8 +165,14 @@ class ImageRuleTest(unittest.TestCase):
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    self.assertEqual(img.field_int("LOCKS_SPARE") >> 18, 0)
-                    if test not in (P.T_FIELD_LAYOUT, P.T_IF_STATUS, P.T_LOCK_SLOT):
+                    if test != P.T_POLICY_LOCK:
+                        self.assertEqual(img.field_int("LOCKS_SPARE") >> 18, 0)
+                    if test not in (
+                        P.T_FIELD_LAYOUT,
+                        P.T_IF_STATUS,
+                        P.T_LOCK_SLOT,
+                        P.T_POLICY_LOCK,
+                    ):
                         self.assertEqual(img.field_int("LOCKS"), 0)
                         self.assertEqual(img.field_int("LOCKS_SPARE"), 0)
                     legal = P.vector_filter_legal(p.sip_dis, p.sys_dis)
@@ -195,6 +201,36 @@ class ImageRuleTest(unittest.TestCase):
         nz = [p.image.words[i] for i in range(10, 255)]
         self.assertNotIn(0, nz)
         self.assertEqual(len(set(nz)), len(nz), "words 10..254 are not distinct")
+
+    def test_policy_lock_plan_cells(self) -> None:
+        """Policy lock fuses burned but one, controls locked, every cell bit fresh."""
+        for seed in range(1, 201):
+            p = P.plan(P.T_POLICY_LOCK, seed)
+            leg, img = p.leg, p.image
+            locks = img.field_int("LOCKS") | img.field_int("LOCKS_SPARE") << 64
+            with self.subTest(seed=seed):
+                self.assertEqual(
+                    locks & P.POLICY_LOCK_VECTOR,
+                    P.POLICY_LOCK_VECTOR ^ (1 << leg["fresh"]["vec_bit"]),
+                )
+                ctl = {leg["ctl_w"], leg["ctl_r"]}
+                self.assertEqual(len(ctl), 2)
+                self.assertTrue(ctl <= set(P.POLICY_CTL_SLOTS))
+                self.assertEqual(
+                    locks & ~P.POLICY_LOCK_VECTOR,
+                    (1 << P.write_lock_bit(leg["ctl_w"])) | (1 << P.read_lock_bit(leg["ctl_r"])),
+                )
+                for k, s in enumerate(leg["rt"]):
+                    self.assertIn(s, P.POLICY_RT_SLOTS[k])
+                    self.assertEqual(P.read_lock_bit(s) // 32, k)
+                recs = [r for c in leg["cells"].values() for r in c.values()]
+                recs += [*leg["ctl_cells"].values(), leg["post_prog"], leg["post_sw"]]
+                addrs = [r["addr"] for r in recs]
+                self.assertEqual(len(set(addrs)), len(addrs))
+                for r in recs:
+                    word = img.words[r["addr"] // 32]
+                    self.assertEqual((word >> r["bit"]) & 1, 0, r)
+                self.assertNotIn(leg["post_sw"]["field"], P.POLICY_SHADOW_WRITABLE)
 
     def test_field_layout_redraws_or_flags_adjacent_words(self) -> None:
         for seed in range(1, 41):

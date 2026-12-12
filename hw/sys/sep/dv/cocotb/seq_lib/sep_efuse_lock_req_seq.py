@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+"""One read-interface or program request on one OTP bit, with its sticky status.
+
+The sequence records what a lock check grades and leaves the verdict to the caller:
+
+* ``pre_req_err``: ``efuse_req_error`` after a write-one clear before the go. A refused
+  request graded on a flag that was already set cannot pass, so the caller requires 0.
+* ``done``, ``status``: ``read_done`` / ``read_status`` or ``program_done`` /
+  ``program_status`` when the bounded poll sees done.
+* ``req_err``: ``efuse_req_error`` after done.
+* ``data``: ``EFUSE_READ_INTERFACE_READ_DATA`` read while the read is still enabled
+  (read requests only).
+* ``clr_req_err``: ``efuse_req_error`` read back after the write-one clear that follows
+  a set flag, or None when the flag was clear.
+
+A refused request completes at once with done 1 and status 1, and sets the sticky
+``efuse_req_error`` (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, fields
+``efuse_req_error``, ``efuse_program_go``, ``efuse_read_go``;
+``hw/ip/efuse/doc/architecture.adoc``, Hardware vs. Software Locks). The enable is
+cleared after done and before any later request, because a program enable left set
+starves the read on the shared command channel. A poll that does not see done within
+``poll_bound`` reads raises and names the request.
+"""
+
+from __future__ import annotations
+
+from env.sep_axi_agent import SepAxiItem, SepAxiOp
+from pyuvm import uvm_sequence
+from sep_reg_meta import EFUSE_INTERFACE_CTRL
+
+_ST = "EFUSE_INTERFACE_CTRL_STATUS"
+_STATUS_ADDR = EFUSE_INTERFACE_CTRL.addr(_ST)
+_REQ_ERR = EFUSE_INTERFACE_CTRL.field_mask(_ST, "efuse_req_error")
+_REQ_ERR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(_ST, "efuse_req_error_clear")
+
+# kind -> (address register, control register, go | enable, done, status, data register)
+_REGS = {
+    "read": (
+        "EFUSE_READ_ADDR",
+        "EFUSE_READ_CTRL",
+        ("efuse_read_go", "read_enable"),
+        "read_done",
+        "read_status",
+        "EFUSE_READ_INTERFACE_READ_DATA",
+    ),
+    "program": (
+        "EFUSE_PROGRAM_ADDR",
+        "EFUSE_PROGRAM_CTRL",
+        ("efuse_program_go", "program_enable", "efuse_data"),
+        "program_done",
+        "program_status",
+        None,
+    ),
+}
+
+
+class sep_efuse_lock_req_seq(uvm_sequence):
+    """One ``read`` or ``program`` request on bit ``bit_addr``; records, never grades.
+
+    A read request takes the word-aligned bit address of the word it reads.
+    """
+
+    def __init__(
+        self, kind: str, bit_addr: int, *, poll_bound: int = 200, name: str = "lock_req"
+    ) -> None:
+        super().__init__(f"{name}_{kind}_{bit_addr}")
+        if kind not in _REGS:
+            raise ValueError(f"request kind {kind!r} is not read or program")
+        self.kind = kind
+        self.bit_addr = bit_addr
+        self.poll_bound = poll_bound
+        self.pre_req_err: int | None = None
+        self.done: int | None = None
+        self.status: int | None = None
+        self.req_err: int | None = None
+        self.data: int | None = None
+        self.clr_req_err: int | None = None
+
+    async def _access(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
+        item = SepAxiItem(f"{self.kind}_0x{addr:08x}")
+        item.op = op
+        item.addr = addr
+        item.length = 4
+        item.size = 2
+        item.wdata = data
+        await self.start_item(item)
+        await self.finish_item(item)
+        return int(item.rdata or 0) & 0xFFFF_FFFF
+
+    async def _clear_req_err(self) -> int:
+        await self._access(SepAxiOp.WRITE, _STATUS_ADDR, _REQ_ERR_CLEAR)
+        return int(bool(await self._access(SepAxiOp.READ, _STATUS_ADDR) & _REQ_ERR))
+
+    async def body(self) -> None:
+        addr_reg, ctrl_reg, go_fields, done_f, status_f, data_reg = _REGS[self.kind]
+        ifc = EFUSE_INTERFACE_CTRL
+        addr_addr, ctrl_addr = ifc.addr(addr_reg), ifc.addr(ctrl_reg)
+        placed = self.bit_addr << ifc.field_lsb(addr_reg, "efuse_addr")
+        if self.bit_addr < 0 or placed & ~ifc.field_mask(addr_reg, "efuse_addr"):
+            raise ValueError(f"bit address {self.bit_addr:#x} does not fit {addr_reg}")
+        self.pre_req_err = await self._clear_req_err()
+        await self._access(SepAxiOp.WRITE, addr_addr, placed)
+        got = await self._access(SepAxiOp.READ, addr_addr)
+        if got != placed:
+            raise AssertionError(
+                f"CHK-EFUSE-ADDR-RB FAIL: {addr_reg} read 0x{got:08x} after write 0x{placed:08x}"
+            )
+        go = sum(ifc.field_mask(ctrl_reg, f) for f in go_fields)
+        await self._access(SepAxiOp.WRITE, ctrl_addr, go)
+        done_m, status_m = ifc.field_mask(ctrl_reg, done_f), ifc.field_mask(ctrl_reg, status_f)
+        for _ in range(self.poll_bound):
+            ctrl = await self._access(SepAxiOp.READ, ctrl_addr)
+            if ctrl & done_m:
+                break
+        else:
+            await self._access(SepAxiOp.WRITE, ctrl_addr, 0)
+            raise AssertionError(
+                f"{ctrl_reg} {done_f} never set within {self.poll_bound} reads "
+                f"({self.kind} request at bit {self.bit_addr})"
+            )
+        self.done = 1
+        self.status = int(bool(ctrl & status_m))
+        if data_reg is not None:
+            self.data = await self._access(SepAxiOp.READ, ifc.addr(data_reg))
+        await self._access(SepAxiOp.WRITE, ctrl_addr, 0)
+        self.req_err = int(bool(await self._access(SepAxiOp.READ, _STATUS_ADDR) & _REQ_ERR))
+        if self.req_err:
+            self.clr_req_err = await self._clear_req_err()

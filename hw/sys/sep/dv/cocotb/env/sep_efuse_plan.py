@@ -72,6 +72,7 @@ from sep_efuse_image import (  # noqa: E402
     LC_RMA_CHIP_0,
     LC_RMA_SIP_0,
     LC_TEST_DEV,
+    LOCK_FIELD_BITS,
     NUM_FUSE_WORDS,
     SHADOW_BASE,
     WORD_BITS,
@@ -418,6 +419,11 @@ if {LOCK_SLOT_FIELD[s] for s in POLICY_SLOTS} != {
     n for n, _slot, _shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS
 }:
     raise RuntimeError("POLICY_LOCK_FIELDS slots disagree with the generated lock vector")
+
+
+# Every LOCKS_SPARE bit that a slot owns: the write and read locks of slots 32-42, the
+# reserved read-lock bits of the policy slots included.
+_LOCKS_SLOT_SPARE = sum(1 << (b - 64) for _n, *bits in LOCK_SLOTS for b in bits if b >= 64)
 
 
 def write_lock_bit(slot: int) -> int:
@@ -914,8 +920,8 @@ def build_image(
     ``pins`` sets named fields last.
     """
     img = SepEfuseImage()
-    if lock_bits >> 64 & ~_LOCKS_ASSIGNED_SPARE:
-        raise ValueError("lock vector sets an unassigned LOCKS_SPARE bit")
+    if lock_bits >> 64 & ~_LOCKS_SLOT_SPARE:
+        raise ValueError("lock vector sets a LOCKS_SPARE bit that no slot owns")
     img.set_int("LOCKS", lock_bits & _MASK64)
     img.set_int("LOCKS_SPARE", lock_bits >> 64)
     img.set_int("LC_STATE", lc_encode(lc_raw))
@@ -1147,6 +1153,7 @@ T_SECURE_TM = "sep_efuse_secure_tm_matrix_rand_test"
 T_JTAG_ACCESS = "sep_efuse_jtag_access_rand_test"
 T_SEC_DIS_TIMING = "sep_sec_dis_timing_rand_test"
 T_SHIM_FAULT = "sep_efuse_shim_response_fault_test"
+T_POLICY_LOCK = "sep_efuse_policy_lock_test"
 
 # Tests whose t=0 image has a seed-drawn dimension; dv_sim_prestage stages these.
 PRESTAGED_TESTS: tuple[str, ...] = (
@@ -1160,6 +1167,7 @@ PRESTAGED_TESTS: tuple[str, ...] = (
     T_SECURE_TM,
     T_JTAG_ACCESS,
     T_SEC_DIS_TIMING,
+    T_POLICY_LOCK,
 )
 
 _TIMEOUT_CYCLES_RESET = EFUSE_INTERFACE_CTRL.field_reset(
@@ -1951,7 +1959,7 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             d, "twin_bit", img, LOCK_SLOT_FIELD[twin], zero=lk == _LOCK_KIND_W
         )
     elif kind == "exempt":
-        lock_bits = _MASK64 | (_LOCKS_ASSIGNED_SPARE << 64)
+        lock_bits = _MASK64 | (_LOCKS_SLOT_SPARE << 64)
         img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_, lock_bits=lock_bits)
         leg["class_key_bit"] = _pick_bit(d, "class_key_bit", img, "CLASS_KEY", zero=False)
         leg["locks_bit"] = _pick_bit(d, "locks_bit", img, "LOCKS", zero=False)
@@ -2478,6 +2486,191 @@ def plan_shim_response_fault(seed: int) -> SepEfusePlan:
     return _make_plan(T_SHIM_FAULT, seed, d, LC_TEST_DEV, FIXED_SIP_DIS, FIXED_SYS_DIS, img, leg)
 
 
+# --------------------------------------------------------------------------
+# sep_efuse_policy_lock_test
+# --------------------------------------------------------------------------
+
+# The six signing-policy fields and the two whose shadow stays writable under the
+# write lock (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control).
+POLICY_FIELDS: tuple[str, ...] = tuple(
+    n for n, _slot, _shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS
+)
+POLICY_SHADOW_WRITABLE: frozenset[str] = frozenset(
+    n for n, _slot, shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS if shadow
+)
+# Fields whose lock the leaf never sets: the lifecycle word, the disable vectors and the
+# single-bit boot fields, the token digests, the KM secrets and public identities.
+_POLICY_LOCK_SKIP = frozenset(
+    (
+        "LC_STATE",
+        "SBOOT_DIS",
+        "TRANSIENT_RMA_EN",
+        "SIP_DIS",
+        "SYS_DIS",
+        *DIGEST_FIELDS,
+        *SECRET_FIELDS,
+        "SEP_CHIPLET_ID",
+        "SEP_SIP_ID",
+        "SEP_SYS_ID",
+    )
+)
+# Control slots with a staged fuse lock: the non-policy neighbours of a policy slot, so a
+# lock mask shifted by one slot or widened to every slot fails a control.
+POLICY_CTL_SLOTS: tuple[int, ...] = tuple(
+    sorted(
+        {
+            n
+            for s in POLICY_SLOTS
+            for n in (s - 1, s + 1)
+            if 0 < n < len(LOCK_SLOTS)
+            and n not in POLICY_SLOTS
+            and LOCK_SLOT_FIELD[n] not in _POLICY_LOCK_SKIP
+        }
+    )
+)
+# Runtime reach slots of the three lock words (LOCKS word 0, word 1, LOCKS_SPARE): one
+# non-policy slot per word whose runtime read lock rides in the same write as the policy
+# read locks of that word.
+POLICY_RT_SLOTS: tuple[tuple[int, ...], ...] = tuple(
+    tuple(
+        s
+        for s in range(lo, hi)
+        if s not in POLICY_SLOTS
+        and s not in POLICY_CTL_SLOTS
+        and LOCK_SLOT_FIELD[s] not in _POLICY_LOCK_SKIP
+    )
+    for lo, hi in ((1, 16), (16, 32), (32, len(LOCK_SLOTS)))
+)
+POLICY_LOCK_VECTOR = sep_efuse_field_map.POLICY_LOCK_MASK
+_POLICY_LOCK_BITS: tuple[int, ...] = tuple(
+    b for b in range(LOCK_FIELD_BITS) if (POLICY_LOCK_VECTOR >> b) & 1
+)
+# Zero bits each policy field needs: the open program, the locked program, the open and
+# the locked shadow write, and the program and shadow write after the resense.
+_POLICY_CELL_BITS = 6
+
+
+def lock_word_location(vec_bit: int) -> tuple[str, int, int]:
+    """(register, word, bit) of bit ``vec_bit`` of the 96-bit lock vector."""
+    word = vec_bit // WORD_BITS
+    if word < 2:
+        return "LOCKS", word, vec_bit % WORD_BITS
+    return "LOCKS_SPARE", 0, vec_bit % WORD_BITS
+
+
+def _writable_mask(name: str, word: int) -> int:
+    """RDL software-writable bits of shadow word ``word`` of ``name``."""
+    return _shadow_write_masks()[field_offset(name) + 4 * word][0]
+
+
+# Bits that otp_fuse_controller.adoc (Fuse Fields) names reserved inside an RDL field that
+# spans them: SIGNATURE_REVOKE bits [23:16] and [63:40], VERIFIER_REVOKE bits 0 and 64.
+_POLICY_SPEC_RESERVED: dict[str, int] = {
+    "SIGNATURE_REVOKE": (0xFF << 16) | (((1 << 24) - 1) << 40),
+    "VERIFIER_REVOKE": (1 << 0) | (1 << 64),
+}
+
+
+def _cell_mask(name: str) -> list[int]:
+    """Per word, the used bits that the RDL makes software-writable and the spec does not
+    name reserved."""
+    rsvd = _POLICY_SPEC_RESERVED.get(name, 0)
+    return [
+        u & _writable_mask(name, w) & ~(rsvd >> (WORD_BITS * w))
+        for w, u in enumerate(field_used_masks(name))
+    ]
+
+
+def _draw_policy_value(d: SepEfuseDraws, name: str) -> int:
+    """A staged value inside the cell mask: every word non-zero, enough zero bits."""
+    masks = _cell_mask(name)
+
+    def _draw() -> int:
+        return sum(
+            (d.rng.getrandbits(WORD_BITS) & m) << (WORD_BITS * w) for w, m in enumerate(masks)
+        )
+
+    def _ok(v: int) -> bool:
+        words = [(v >> (WORD_BITS * w)) & m for w, m in enumerate(masks)]
+        zeros = sum(bin(m & ~x).count("1") for m, x in zip(masks, words))
+        return all(words) and zeros >= 2 * _POLICY_CELL_BITS
+
+    return int(d.until(f"value.{name}", _draw, _ok))
+
+
+def _pick_cell_bit(
+    d: SepEfuseDraws, name: str, img: SepEfuseImage, field_name: str, taken: set
+) -> dict[str, Any]:
+    """A zero, used, software-writable bit of ``field_name`` not in ``taken``."""
+    masks = _cell_mask(field_name)
+    rec = _pick_bit(
+        d,
+        name,
+        img,
+        field_name,
+        keep=lambda c: (masks[c[0]] >> c[1]) & 1 and (field_name, c[0], c[1]) not in taken,
+    )
+    taken.add((field_name, rec["word"], rec["bit"]))
+    return rec
+
+
+def plan_policy_lock(seed: int) -> SepEfusePlan:
+    """Control slots, reach slots, fresh lock fuse, policy values, then the cell bits.
+
+    Order: the write-lock control slot and the read-lock control slot (two distinct
+    ``POLICY_CTL_SLOTS``); one runtime reach slot per lock word; the policy lock fuse bit
+    left unburned (one of the twelve); a value of each policy field; per policy field the
+    bits ``prog_a``, ``prog_b``, ``sw_a``, ``sw_b``; the program bit and the shadow-write
+    bit of the write-lock control; the field and bit of the program after the resense and
+    the non-exempt field and bit of the shadow write after the resense.
+    """
+    d = SepEfuseDraws(seed)
+    ctl_w = d.choice("ctl_w_slot", POLICY_CTL_SLOTS)
+    ctl_r = d.choice("ctl_r_slot", [s for s in POLICY_CTL_SLOTS if s != ctl_w])
+    rt = [d.choice(f"rt_slot.{i}", cands) for i, cands in enumerate(POLICY_RT_SLOTS)]
+    fresh = d.choice("fresh_lock_bit", _POLICY_LOCK_BITS)
+    locks = (POLICY_LOCK_VECTOR & ~(1 << fresh)) | (1 << write_lock_bit(ctl_w))
+    locks |= 1 << read_lock_bit(ctl_r)
+    values = {f: _draw_policy_value(d, f) for f in POLICY_FIELDS}
+    pins = {"LOCKS": locks & _MASK64, "LOCKS_SPARE": locks >> 64, **values}
+    img = build_image(lc_raw=LC_TEST_DEV, sip_dis=FIXED_SIP_DIS, sys_dis=FIXED_SYS_DIS, pins=pins)
+    taken: set = set()
+    cells = {
+        f: {
+            k: _pick_cell_bit(d, f"{k}.{f}", img, f, taken)
+            for k in ("prog_a", "prog_b", "sw_a", "sw_b")
+        }
+        for f in POLICY_FIELDS
+    }
+    ctl_field = LOCK_SLOT_FIELD[ctl_w]
+    ctl_cells = {k: _pick_cell_bit(d, f"ctl_{k}", img, ctl_field, taken) for k in ("prog", "sw")}
+    post_prog_field = d.choice("post_prog_field", POLICY_FIELDS)
+    post_prog = _pick_cell_bit(d, "post_prog", img, post_prog_field, taken)
+    post_sw_field = d.choice(
+        "post_sw_field", [f for f in POLICY_FIELDS if f not in POLICY_SHADOW_WRITABLE]
+    )
+    post_sw = _pick_cell_bit(d, "post_sw", img, post_sw_field, taken)
+    reg, word, bit = lock_word_location(fresh)
+    leg = {
+        "ctl_w": ctl_w,
+        "ctl_r": ctl_r,
+        "rt": rt,
+        "fresh": {
+            "vec_bit": fresh,
+            "reg": reg,
+            "word": word,
+            "bit": bit,
+            "addr": bit_address(reg, word, bit),
+        },
+        "locks": locks,
+        "cells": cells,
+        "ctl_cells": ctl_cells,
+        "post_prog": {"field": post_prog_field, **post_prog},
+        "post_sw": {"field": post_sw_field, **post_sw},
+    }
+    return _make_plan(T_POLICY_LOCK, seed, d, LC_TEST_DEV, FIXED_SIP_DIS, FIXED_SYS_DIS, img, leg)
+
+
 PLANNERS: dict[str, Callable[[int], SepEfusePlan]] = {
     T_WINDOW_DECODE: plan_window_decode_reset,
     T_FIELD_LAYOUT: plan_field_layout,
@@ -2492,6 +2685,7 @@ PLANNERS: dict[str, Callable[[int], SepEfusePlan]] = {
     T_JTAG_ACCESS: plan_jtag_access,
     T_SEC_DIS_TIMING: plan_sec_dis_timing,
     T_SHIM_FAULT: plan_shim_response_fault,
+    T_POLICY_LOCK: plan_policy_lock,
 }
 
 
