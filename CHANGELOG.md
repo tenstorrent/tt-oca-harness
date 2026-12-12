@@ -39,7 +39,9 @@ minor release it updates.
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00`.
 - The `OCH_VER` parameter of `jtag_ptap`, `jtag_intf_unit` and `jtag_caps_reg`
-  is `OCAH_VER`, and the JTAG_CAPS field `[7:0]` is `ocah_ver`.
+  is `OCAH_VER`, and the JTAG_CAPS field `[7:0]` is `ocah_ver`. A design that
+  instantiates one of these modules directly and sets `OCH_VER` must set
+  `OCAH_VER`. The `dtp` and `smu` instances need no change.
 - `tools/dv/run_dv.py` exports the repository root as `OCAH_ROOT` instead of
   `OCH_ROOT`, and the DV flows and the DTP filelist
   `hw/sys/dtp/rtl/config/dtp.f` read `OCAH_ROOT`.
