@@ -1600,10 +1600,12 @@ class sep_base_test(uvm_test):
 
         seq = SepEsrcAlertReadSeq()
         await self.start_seq(seq)
-        assert seq.csrng_err == 0, f"CSRNG ERR_CODE=0x{seq.csrng_err:08x}"
-        assert seq.csrng_alert == 0, f"CSRNG RECOV_ALERT=0x{seq.csrng_alert:08x}"
-        assert seq.edn_err == 0, f"EDN ERR_CODE=0x{seq.edn_err:08x}"
-        assert seq.edn_alert == 0, f"EDN RECOV_ALERT=0x{seq.edn_alert:08x}"
+        assert seq.csrng_err == 0, f"CHK-ALERTS-ZERO FAIL: CSRNG ERR_CODE=0x{seq.csrng_err:08x}"
+        assert seq.csrng_alert == 0, (
+            f"CHK-ALERTS-ZERO FAIL: CSRNG RECOV_ALERT=0x{seq.csrng_alert:08x}"
+        )
+        assert seq.edn_err == 0, f"CHK-ALERTS-ZERO FAIL: EDN ERR_CODE=0x{seq.edn_err:08x}"
+        assert seq.edn_alert == 0, f"CHK-ALERTS-ZERO FAIL: EDN RECOV_ALERT=0x{seq.edn_alert:08x}"
         self.logger.info(
             "CHK-ALERTS-ZERO PASS: CSRNG/EDN ERR_CODE=0 RECOV_ALERT=0 (0x%x 0x%x 0x%x 0x%x)",
             seq.csrng_err,
