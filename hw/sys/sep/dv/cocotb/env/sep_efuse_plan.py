@@ -199,10 +199,11 @@ def bit_address(name: str, word: int = 0, bit: int = 0) -> int:
     """Program or read bit address: 8 times the byte offset of the word plus the bit.
 
     ``hw/sys/sep/doc/otp_fuse_controller.adoc``, section Fuse Fields;
-    ``hw/ip/efuse/doc/interface.adoc``.
+    ``hw/ip/efuse/doc/interface.adoc``. A word past the field addresses the later
+    fields under its lock slot (``slot_fields``).
     """
-    if not 0 <= word < field_n_words(name) or not 0 <= bit < WORD_BITS:
-        raise ValueError(f"{name}: word {word} bit {bit} is outside the field")
+    if not 0 <= word < slot_n_words(name) or not 0 <= bit < WORD_BITS:
+        raise ValueError(f"{name}: word {word} bit {bit} is outside the field and its slot")
     return 8 * (field_offset(name) + 4 * word) + bit
 
 
@@ -288,20 +289,24 @@ def field_used_masks(name: str) -> list[int]:
     return [WORD_MASK] * field_n_words(name)
 
 
-def zero_bits(image: SepEfuseImage, name: str) -> list[tuple[int, int]]:
-    """(word, bit) of every used bit of ``name`` that reads 0 in ``image``."""
+def zero_bits(image: SepEfuseImage, name: str, *, slot: bool = False) -> list[tuple[int, int]]:
+    """(word, bit) of every used bit of ``name`` that reads 0 in ``image``.
+
+    With ``slot``, the words of the later fields under the lock slot of ``name`` follow
+    its own words (see ``slot_fields``).
+    """
     base = field_word(name)
     out: list[tuple[int, int]] = []
-    for w, used in enumerate(field_used_masks(name)):
+    for w, used in enumerate(slot_used_masks(name) if slot else field_used_masks(name)):
         value = image.words[base + w]
         out.extend((w, b) for b in range(WORD_BITS) if (used >> b) & 1 and not (value >> b) & 1)
     return out
 
 
-def used_bits(name: str) -> list[tuple[int, int]]:
-    """(word, bit) of every used bit of ``name``."""
+def used_bits(name: str, *, slot: bool = False) -> list[tuple[int, int]]:
+    """(word, bit) of every used bit of ``name``; ``slot`` as for ``zero_bits``."""
     out: list[tuple[int, int]] = []
-    for w, used in enumerate(field_used_masks(name)):
+    for w, used in enumerate(slot_used_masks(name) if slot else field_used_masks(name)):
         out.extend((w, b) for b in range(WORD_BITS) if (used >> b) & 1)
     return out
 
@@ -402,6 +407,43 @@ LOCK_SLOTS = _lock_slots()
 LOCK_SLOT_FIELD: tuple[str, ...] = tuple(s[0] for s in LOCK_SLOTS)
 SLOT_OF_FIELD: dict[str, int] = {n: i for i, n in enumerate(LOCK_SLOT_FIELD)}
 SLOT_OF_FIELD["SPARE7_HI"] = SLOT_OF_FIELD["SPARE7"]
+
+
+def slot_fields(name: str) -> tuple[str, ...]:
+    """``name`` and the later fields under its lock slot, in word order.
+
+    otp_fuse_controller.adoc gives spare7 (slot 40) 192 bits; the RDL holds it as
+    ``SPARE7`` and ``SPARE7_HI``. A field with no lock slot stands alone.
+    """
+    slot = SLOT_OF_FIELD.get(name)
+    if slot is None:
+        return (name,)
+    w0 = field_word(name)
+    return tuple(
+        sorted(
+            (f for f in FIELD_NAMES if SLOT_OF_FIELD.get(f) == slot and field_word(f) >= w0),
+            key=field_word,
+        )
+    )
+
+
+def slot_n_words(name: str) -> int:
+    return sum(field_n_words(f) for f in slot_fields(name))
+
+
+def slot_used_masks(name: str) -> list[int]:
+    """Per-word used-bit masks of ``slot_fields(name)``, back to back."""
+    return [m for f in slot_fields(name) for m in field_used_masks(f)]
+
+
+# The fields of one slot are contiguous, so word k of the slot span is word k past the
+# first field.
+for _f in LOCK_SLOT_FIELD:
+    _span = slot_fields(_f)
+    if any(field_word(a) + field_n_words(a) != field_word(b) for a, b in zip(_span, _span[1:])):
+        raise RuntimeError(f"the fields of the lock slot of {_f} are not contiguous: {_span}")
+if slot_fields("SPARE7") != ("SPARE7", "SPARE7_HI") or slot_n_words("SPARE7") != 6:
+    raise RuntimeError("lock slot 40 does not span SPARE7 and SPARE7_HI (192 bits)")
 _UID_LOCK_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
 _ORDER_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS"))
 # otp_fuse_controller.adoc LOCK field: 43 slots, write lock at bit 2s, read lock at 2s+1.
@@ -1120,12 +1162,15 @@ def _pick_bit(
     *,
     zero: bool = True,
     keep: Callable[[tuple[int, int]], bool] | None = None,
+    slot: bool = False,
 ) -> dict[str, Any]:
     """Draw a (word, bit) of ``field_name``: a used bit at 0 in ``image`` (or any used bit).
 
-    ``keep``, when given, drops the (word, bit) candidates it rejects.
+    ``keep``, when given, drops the (word, bit) candidates it rejects. With ``slot`` the
+    draw covers every field under the lock slot of ``field_name``, and ``word`` counts
+    from the first word of ``field_name``.
     """
-    cands = zero_bits(image, field_name) if zero else used_bits(field_name)
+    cands = zero_bits(image, field_name, slot=slot) if zero else used_bits(field_name, slot=slot)
     if keep is not None:
         cands = [c for c in cands if keep(c)]
     if not cands:
@@ -1256,6 +1301,13 @@ _FIELD_LAYOUT_N_CLASSES = {
     "SYSCLK_FREQ_MHZ": 3,
     "PUBK_REVOKE": 4,
 }
+# Used bits of the 64-bit policy fields that their class draws: required_co_signers
+# [1:0] and bits [1:0] of the root_algs, verifier_algs and first co_signer_algs nibble.
+# The rest of the used bits is drawn after the class (see plan_field_layout).
+_FIELD_LAYOUT_CLASS_BITS = {
+    "REQUIRED_SIGNERS": 0x3 << _rdl_lsb("REQUIRED_SIGNERS", "required_co_signers"),
+    "REQUIRED_ALGS": sum(0x3 << _rdl_lsb("REQUIRED_ALGS", nib) for nib in _ALGS_NIBBLES),
+}
 # A word of TRANSIENT_RMA_EN is redrawn through SBOOT_DIS, which sets it.
 _FIELD_LAYOUT_GROUP = {"TRANSIENT_RMA_EN": "SBOOT_DIS"}
 # Bound of the redraws of one adjacent pair before SETUP FAIL.
@@ -1297,7 +1349,11 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
 
     Order: narrow fields, each class then value (``SBOOT_DIS``, with
     ``TRANSIENT_RMA_EN`` = 1 - ``SBOOT_DIS``; ``STATUS_RPT``; ``REQUIRED_SIGNERS``;
-    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``PUBK_REVOKE``);
+    the three ``REQUIRED_ALGS`` class nibbles; ``SYSCLK_FREQ_MHZ``; ``PUBK_REVOKE``).
+    ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` then draw the rest of their used bits
+    (``required_co_signers``, ``co_signer_owner`` and ``root_owner``; every two used
+    bits of each ``REQUIRED_ALGS`` nibble): every rest bit set, or a random value, each
+    with a 1 in word 0, so the graded word 0 is never 0;
     the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
     ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
     ``jtag_id_i[31:1]`` (procedure step 4). Each word of ``FIELD_LAYOUT_REACH``
@@ -1331,6 +1387,20 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
         lambda: _revoke_multi(rng),
     )
 
+    def draw_rest(name: str, pfx: str) -> int:
+        """Used bits of ``name`` outside its class bits: all set, or random with a 1 in
+        word 0."""
+        rest = NARROW_USED[name] & ~_FIELD_LAYOUT_CLASS_BITS[name]
+        if d.randrange(f"{pfx}{name}.rest.class", 0, 2) == 0:
+            return int(d.put(f"{pfx}{name}.rest.value", rest))
+        return int(
+            d.until(
+                f"{pfx}{name}.rest.value",
+                lambda: rng.getrandbits(rest.bit_length()) & rest,
+                lambda v: v & WORD_MASK != 0,
+            )
+        )
+
     def draw_field(name: str, pfx: str = "") -> None:
         """Draw one graded narrow field (class then value) into ``narrow``.
 
@@ -1341,10 +1411,13 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             narrow["SBOOT_DIS"] = v << _rdl_lsb("SBOOT_DIS", "disable_secure_boot")
             narrow["TRANSIENT_RMA_EN"] = d.put(f"{pfx}TRANSIENT_RMA_EN.value", 1 - v)
             classes["SBOOT_DIS"] = c
-        elif name in ("STATUS_RPT", "REQUIRED_SIGNERS"):
+        elif name == "STATUS_RPT":
             c, v = cls_value(f"{pfx}{name}", four)
-            fld = "rpt" if name == "STATUS_RPT" else "required_co_signers"
-            narrow[name] = v << _rdl_lsb(name, fld)
+            narrow[name] = v << _rdl_lsb(name, "rpt")
+            classes[name] = c
+        elif name == "REQUIRED_SIGNERS":
+            c, v = cls_value(f"{pfx}{name}", four)
+            narrow[name] = (v << _rdl_lsb(name, "required_co_signers")) | draw_rest(name, pfx)
             classes[name] = c
         elif name == "REQUIRED_ALGS":
             algs, cl = 0, []
@@ -1352,7 +1425,7 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
                 c, v = cls_value(f"{pfx}REQUIRED_ALGS.{nib}", four)
                 algs |= v << _rdl_lsb("REQUIRED_ALGS", nib)
                 cl.append(c)
-            narrow[name] = algs
+            narrow[name] = algs | draw_rest(name, pfx)
             classes[name] = tuple(cl)
         elif name == "SYSCLK_FREQ_MHZ":
             c, v = cls_value(f"{pfx}SYSCLK_FREQ_MHZ", ((1,), (2047,), tuple(range(2, 2047))))
@@ -1930,14 +2003,15 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             *prog_slots,
         ]
         leg["program_bits"] = {
-            s: _pick_bit(d, f"program_bit.{s}", img, LOCK_SLOT_FIELD[s]) for s in prog_set
+            s: _pick_bit(d, f"program_bit.{s}", img, LOCK_SLOT_FIELD[s], slot=True)
+            for s in prog_set
         }
         read_slots = [
             s for s in range(1, len(LOCK_SLOTS)) if layout.get(s) in (_LOCK_KIND_R, _LOCK_KIND_WR)
         ]
         read_slots += [n for n in sorted(neighbours) if 1 <= n < len(LOCK_SLOTS)]
         leg["read_bits"] = {
-            s: _pick_bit(d, f"read_bit.{s}", img, LOCK_SLOT_FIELD[s], zero=False)
+            s: _pick_bit(d, f"read_bit.{s}", img, LOCK_SLOT_FIELD[s], zero=False, slot=True)
             for s in read_slots
         }
         leg["shadow_write_bits"] = {
@@ -1992,8 +2066,10 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
                 for s in range(1, len(LOCK_SLOTS))
                 if LOCK_SLOT_FIELD[s] not in excluded
             ]
-            fname = d.choice(f"round.{rnd}.field", [f for f in fields if zero_bits(ref, f)])
-            bit = _pick_bit(d, f"round.{rnd}.bit", ref, fname)
+            fname = d.choice(
+                f"round.{rnd}.field", [f for f in fields if zero_bits(ref, f, slot=True)]
+            )
+            bit = _pick_bit(d, f"round.{rnd}.bit", ref, fname, slot=True)
             ref.words[field_word(fname) + bit["word"]] |= 1 << bit["bit"]
             chain.append(bit)
         leg.update(rounds=chain, version_field=version, index_class=idx_class, version_index=index)

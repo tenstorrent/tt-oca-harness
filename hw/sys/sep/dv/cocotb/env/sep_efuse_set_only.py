@@ -155,14 +155,15 @@ class SepEfuseSetOnlyCfg:
         assert 0 <= word_idx < fld.n_words, (
             f"{name} pinned to word {word_idx}, which is outside its {fld.n_words}-word extent"
         )
-        sensed, set_bits = _draw_masks(rng, used_mask)
+        word_mask = (used_mask >> (WORD_BITS * word_idx)) & WORD_MASK
+        sensed, set_bits = _draw_masks(rng, word_mask)
         assert sensed and set_bits
         assert (sensed & set_bits) == 0
-        assert (sensed | set_bits) == ((sensed | set_bits) & used_mask)
+        assert (sensed | set_bits) == ((sensed | set_bits) & word_mask)
         return SepEfuseSetOnlyField(
             name=name,
             word_idx=word_idx,
-            used_mask=used_mask,
+            used_mask=word_mask,
             sensed=sensed,
             set_bits=set_bits,
         )
@@ -197,6 +198,7 @@ class SepEfuseSetOnlyCfg:
     def _draw_writable(rng: SepSeededRng, name: str, used_mask: int) -> SepEfuseWritableField:
         fld = SepEfuseImage.field(name)
         word_idx = rng.randrange(fld.n_words)
+        used_mask = (used_mask >> (WORD_BITS * word_idx)) & WORD_MASK
         bits = _used_bits(used_mask)
         if not bits:
             raise ValueError(f"{name} used_mask 0x{used_mask:x} has no bits")

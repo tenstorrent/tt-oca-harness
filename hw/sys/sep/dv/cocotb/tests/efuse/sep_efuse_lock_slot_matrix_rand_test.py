@@ -324,6 +324,8 @@ from env.sep_efuse_plan import (
     read_lock_bit,
     require_addr_readback,
     shadow_addr,
+    slot_n_words,
+    slot_used_masks,
     write_lock_bit,
 )
 from env.sep_efuse_test_lib import (
@@ -522,8 +524,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return 0 if seq.resp_ok else seq.resp_code
 
     def _probe(self, name: str) -> list[int]:
-        """Words of ``name`` at the sensed-shadow output ``efuse_shadow_probe_o``."""
-        w0, n = field_word(name), field_n_words(name)
+        """Words of ``name`` and the later fields of its lock slot at the sensed-shadow
+        output ``efuse_shadow_probe_o``."""
+        w0, n = field_word(name), slot_n_words(name)
         mask = ((1 << (32 * n)) - 1) << (32 * w0)
         v = self.rd_known(cocotb.top.efuse_shadow_probe_o, mask) >> (32 * w0)
         return [(v >> (32 * k)) & _WORD for k in range(n)]
@@ -532,9 +535,10 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return probe_words(self, cocotb.top.efuse_shadow_probe_o, 256)
 
     async def _fd_words(self, name: str) -> tuple[list[int], int]:
-        """Frontdoor words of ``name`` and the OR of the non-OKAY response codes."""
+        """Frontdoor words of ``name`` and the later fields of its lock slot, and the OR of
+        the non-OKAY response codes."""
         words, bad = [], 0
-        for k in range(field_n_words(name)):
+        for k in range(slot_n_words(name)):
             seq = await self._rd(shadow_addr(name, k))
             words.append(seq.rdata & _WORD)
             bad |= 0 if seq.resp_ok else max(seq.resp_code, 1)
@@ -561,7 +565,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         """
         w0 = field_word(name)
         ok = True
-        for k in range(field_n_words(name)):
+        for k in range(slot_n_words(name)):
             staged = self.plan.image.words[w0 + k] & _WORD
             self._require_not_marker(name, k, staged)
             seq = await self._rd(shadow_addr(name, k), blocked=True)
@@ -883,7 +887,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         name = LOCK_SLOT_FIELD[slot]
         wl, rl = kind in _KIND_W, kind in _KIND_R
         w0 = field_word(name)
-        staged = [self.plan.image.words[w0 + k] & _WORD for k in range(field_n_words(name))]
+        staged = [self.plan.image.words[w0 + k] & _WORD for k in range(slot_n_words(name))]
         ok = True
         f: dict[str, Any] = {"slot": slot, "field": name, "wl": int(wl), "rl": int(rl)}
         f["staged"] = _hexf(name, staged)
@@ -1168,7 +1172,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             if (layout.get(slot, "none") in _KIND_R) != locked:
                 continue
             name = LOCK_SLOT_FIELD[slot]
-            for k in range(field_n_words(name)):
+            for k in range(slot_n_words(name)):
                 staged = self.plan.image.words[field_word(name) + k] & _WORD
                 if staged and (name, k) not in written:
                     out.append((slot, k))
@@ -1307,11 +1311,12 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return out
 
     def _bank_zeros(self, name: str) -> list[int]:
-        """Bit addresses of the used bits of ``name`` that read 0 in the bank."""
+        """Bit addresses of the used bits of ``name`` and the later fields of its lock slot
+        that read 0 in the bank."""
         bank, w0 = self.bank.read(), field_word(name)
         return [
             bit_address(name, k, b)
-            for k, used in enumerate(field_used_masks(name))
+            for k, used in enumerate(slot_used_masks(name))
             for b in range(WORD_BITS)
             if (used >> b) & 1 and not (bank[w0 + k] >> b) & 1
         ]

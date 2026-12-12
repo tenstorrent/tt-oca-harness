@@ -1347,12 +1347,16 @@ class sep_km_otp_interface_rand_test(sep_base_test):
             ("REQUIRED_SIGNERS", self.rep.signers_bit),
         ):
             fld = SepEfuseImage.field(name)
-            staged = self.fp.words[fld.word]
-            want = staged | (1 << bit)
-            _, wr_ok = await self._host(SepAxiOp.WRITE, fld.shadow_addr, want)
-            got, rd_ok = await self._host(SepAxiOp.READ, fld.shadow_addr)
+            word, wbit = divmod(bit, m.WORD_BITS)
+            addr = fld.shadow_addr + 4 * word
+            staged = self.fp.words[fld.word + word]
+            want = staged | (1 << wbit)
+            _, wr_ok = await self._host(SepAxiOp.WRITE, addr, want)
+            got, rd_ok = await self._host(SepAxiOp.READ, addr)
             landed += int(rd_ok and got == want)
-            host.append(f"{name}:{_h(staged)}->{_h(got)} wr_ok={int(wr_ok)} rd_ok={int(rd_ok)}")
+            host.append(
+                f"{name}.w{word}:{_h(staged)}->{_h(got)} wr_ok={int(wr_ok)} rd_ok={int(rd_ok)}"
+            )
         self.logger.info("INFO-SHADOW-WRITES %s", " ".join(host))
         self.notkm_a = pre
         await self._run([kp.delay(QUIET)])

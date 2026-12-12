@@ -335,7 +335,7 @@ class ImageRuleTest(unittest.TestCase):
 
     def test_field_layout_redraw_is_logged_with_its_class(self) -> None:
         seen = 0
-        for seed in range(1, 4001):
+        for seed in range(1, 20001):
             p = P.plan(P.T_FIELD_LAYOUT, seed)
             lines = p.log_lines()
             for key in p.draws:
@@ -345,7 +345,7 @@ class ImageRuleTest(unittest.TestCase):
                     self.assertIn(key.replace(".class", ".value"), p.draws)
             if seen:
                 break
-        self.assertGreater(seen, 0, "no seed of 1..4000 made a narrow redraw")
+        self.assertGreater(seen, 0, "no seed of 1..20000 made a narrow redraw")
 
     def test_lock_slot_bits_follow_the_spec_layout(self) -> None:
         self.assertEqual(len(P.LOCK_SLOTS), 43)
@@ -361,6 +361,39 @@ class ImageRuleTest(unittest.TestCase):
         self.assertEqual(P.POLICY_SLOTS, {8, 21, 22, 32, 41, 42})
         for s in range(43):
             self.assertEqual((P.write_lock_bit(s), P.read_lock_bit(s)), (2 * s, 2 * s + 1))
+
+    def test_exempt_image_burns_every_slot_lock_bit(self) -> None:
+        exempt = 0
+        for seed in range(1, 401):
+            p = P.plan(P.T_LOCK_SLOT, seed)
+            if p.leg["kind"] != "exempt":
+                continue
+            exempt += 1
+            locks = p.image.field_int("LOCKS") | (p.image.field_int("LOCKS_SPARE") << 64)
+            self.assertEqual(locks, (1 << (2 * len(P.LOCK_SLOTS))) - 1)
+        self.assertGreater(exempt, 0, "no seed of 1..400 drew the exempt cell")
+
+    def test_slot_40_draws_cover_spare7_and_spare7_hi(self) -> None:
+        self.assertEqual(P.slot_fields("SPARE7"), ("SPARE7", "SPARE7_HI"))
+        self.assertEqual(P.slot_n_words("SPARE7"), 6)
+        words = set()
+        for seed in range(1, 401):
+            leg = P.plan(P.T_LOCK_SLOT, seed).leg
+            for key in ("program_bits", "read_bits"):
+                words |= {r["word"] for s, r in leg.get(key, {}).items() if s == 40}
+        self.assertTrue(words & {0, 1, 2, 3} and words & {4, 5}, words)
+
+    def test_field_layout_policy_words_are_drawn_and_anchored(self) -> None:
+        seen = {"REQUIRED_SIGNERS": 0, "REQUIRED_ALGS": 0}
+        for seed in range(1, 201):
+            p = P.plan(P.T_FIELD_LAYOUT, seed)
+            for name in seen:
+                w0 = P.field_word(name)
+                self.assertNotEqual(p.image.words[w0], 0)
+                self.assertEqual(p.image.words.count(p.image.words[w0]), 1)
+                seen[name] |= p.leg["narrow"][name]
+        for name, bits in seen.items():
+            self.assertEqual(bits, P.NARROW_USED[name], name)
 
     def test_bit_address_rule(self) -> None:
         self.assertEqual(P.bit_address("LC_STATE", 0, 1), 8 * 0xC + 1)
