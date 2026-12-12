@@ -105,7 +105,7 @@ domain and grey lines are in the `clk_i` domain or are controls.
 
 == Decorrelation and BIW Mixing
 
-Each sampled noise bit enters a serial decorrelator (`entropy_decorrelator`), which shifts bits through a 29-stage shift register with XOR feedback from the last stage, as <<entropy-decorrelator-diagram>> shows. A downsample counter counting up to `DECORRELATOR_CTRL.SAMPLE_CLK_DIV` latches the top 8 bits of the shift register as an entropy byte every `SAMPLE_CLK_DIV` + 1 `clk_i` cycles, 64 cycles at the reset value of 63, and pulses the byte-valid strobe for one cycle. The byte is ANDed with `DECORRELATOR_MASK.ENTROPY_BYTE_MASK`, so a cleared mask bit reads as zero; the mask and the divider are shared by all 12 lanes. Setting a lane's bit in `DECORRELATOR_CTRL.BYPASS` forces the feedback to zero, so raw noise bits shift through the chain unmixed; the byte is still taken from the top 8 stages, downsampled and masked.
+Each sampled noise bit enters a serial decorrelator (`entropy_decorrelator`), which shifts bits through a 29-stage shift register with XOR feedback from the last stage, as <<entropy-decorrelator-diagram>> shows. A downsample counter counting up to `DECORRELATOR_CTRL.SAMPLE_CLK_DIV` latches the top 8 bits of the shift register as an entropy byte every `SAMPLE_CLK_DIV` + 1 `clk_i` cycles, not sample-clock cycles, 64 cycles at the reset value of 63, and pulses the byte-valid strobe for one cycle. The byte is ANDed with `DECORRELATOR_MASK.ENTROPY_BYTE_MASK`, so a cleared mask bit reads as zero; the mask and the divider are shared by all 12 lanes. Setting a lane's bit in `DECORRELATOR_CTRL.BYPASS` forces the feedback to zero, so raw noise bits shift through the chain unmixed; the byte is still taken from the top 8 stages, downsampled and masked.
 
 [[entropy-decorrelator-diagram]]
 .Entropy source decorrelator
@@ -113,16 +113,25 @@ image::entropy-source-decorrelator.svg[alt="Entropy source decorrelator: noise_i
 
 <<entropy-decorrelator-diagram>> shows one lane's decorrelator. The chain shifts on every `clk_i` cycle while `enable_i` is high, and the eight taps from `ff_stage[21]` to `ff_stage[28]` join into one byte-wide bundle. The output register loads when the counter reaches `sample_clk_div_i`, and the counter returns to zero. While `enable_i` is low, the chain holds its contents and the counter holds at zero, so a `sample_clk_div_i` written before enable sets the first sample's distance.
 
-The 12 decorrelated byte streams are combined by the Barak-Impagliazzo-Wigderson (BIW) stage, which uses four `gf_muladd` instances performing y = a*b + c in GF(2^8) with the AES field polynomial (0x1B). The 12 input bytes are grouped into three sets of four and reduced to a single 32-bit word. This mixing step improves the statistical independence of the output without introducing significant latency.
+The 12 decorrelated byte streams are combined by the Barak-Impagliazzo-Wigderson (BIW) stage, which uses four `gf_muladd` instances performing y = a*b + c in GF(2^8) with the AES field polynomial (0x1B). The 12 input bytes are grouped into three sets of four and reduced to a single 32-bit word: byte _k_ of the word, for _k_ from 0 to 3, is lane _k_ × lane _k_+4 + lane _k_+8, with byte 0 in bits [31:24]. This mixing step improves the statistical independence of the output without introducing significant latency. The stage offers a word in each `clk_i` cycle in which at least one lane strobes a new byte, and the word uses the latest byte of every lane.
+
+[[entropy-source-lane-enable]]
+`RING_OSC_ENABLE.ENABLE` bit _i_ enables noise ring _i_ and the decorrelator of lane _i_. When only some lanes are enabled, the BIW stage continues to offer words:
+
+* A disabled lane strobes no byte and holds its last byte, or zero if it has not strobed since reset. The BIW word and the <<entropy-source-bypass-packing,bypass words>> use that held byte.
+* Lanes that become enabled in the same cycle strobe together, so the stage offers one word every `SAMPLE_CLK_DIV` + 1 `clk_i` cycles. Lanes that become enabled in different cycles strobe in different cycles, and each strobe gives a word.
+* The stage stops offering words only when no lane is enabled.
+
+Because a held byte is constant, the set of enabled lanes changes the words. For example, while lane _k_+4 holds zero, lane _k_ adds nothing to byte _k_. The 32-bit health test monitors the words that result.
 
 [[entropy-source-bypass-packing]]
 With `CTRL.BYPASS_ENTROPY_COMPRESSOR` set, the BIW stage is skipped and each selected decorrelator output reaches the output select as three 32-bit words, written to the FIFO in the order word 0, word 1, word 2. Word _n_ carries the bytes of generators 4__n__ to 4__n__+3, with generator 4__n__+__k__ in bits [8__k__+7:8__k__]: word 0 is {generator 3, generator 2, generator 1, generator 0}, with generator 0 in bits [7:0], word 1 carries generators 7 to 4 and word 2 generators 11 to 8. All three words come from the same decorrelator output.
 
 == Health Testing
 
-Health tests operate at two levels. Each of the 12 `entropy_generator` instances runs an 8-bit `entropy_health_test` on its individual decorrelated output. At the top level, a second 32-bit `entropy_health_test` instance monitors the post-BIW (or post-bypass) stream.
+Health tests operate at two levels. Each of the 12 `entropy_generator` instances runs an 8-bit `entropy_health_test` on its individual decorrelated output. These per-lane results go only to `GENERATOR_i_HEALTH_STATUS`, to the lane's auto-tune FSM and to `INTR_STATUS.AUTOTUNE_FAIL`. At the top level, a second 32-bit `entropy_health_test` instance monitors the post-BIW stream. Only this test drives `HEALTH_TEST_STATUS`, `INTR_STATUS.HEALTH_TEST_FAILED`, the boot gate and the persistent-failure counter. With `CTRL.BYPASS_ENTROPY_COMPRESSOR` set, this test is disabled and clock-gated off, and no window counts as failing.
 
-The health test wrapper instantiates three OpenTitan-derived test modules. The repetition count test (`entropy_src_repcnt_ht`) tracks consecutive identical values per bit lane and flags when a threshold is exceeded. The adaptive proportion test (`entropy_src_adaptp_ht`) accumulates per-bit ones counts within a configurable window and compares the maximum and minimum lane counts against high and low thresholds. The Markov test (`entropy_src_markov_ht`) counts bit-pair transitions and compares to high and low thresholds at window boundaries. Window synchronization is driven by a `prim_count` counter in the `entropy_generator_complex`.
+The health test wrapper instantiates three OpenTitan-derived test modules. The repetition count test (`entropy_src_repcnt_ht`) counts consecutive identical values on each bit, starting at one, and fails when the count reaches `HEALTH_TEST_CTRL.REPETITION_LIMIT`: a run of `REPETITION_LIMIT` identical values fails, and a run one value shorter passes. This is the SP 800-90B cutoff _C_, so firmware programs _C_ itself, for example the value of `RECOMMENDED_THRESHOLDS.RCT_LIMIT`. The test compares the first value after it is enabled with zero, so a run of zeros at the start counts one more than its length. The adaptive proportion test (`entropy_src_adaptp_ht`) accumulates per-bit ones counts within a configurable window and compares the maximum and minimum lane counts against high and low thresholds. The Markov test (`entropy_src_markov_ht`) counts bit-pair transitions and compares to high and low thresholds at window boundaries. Window synchronization is driven by a `prim_count` counter in the `entropy_generator_complex`.
 
 Health test thresholds, enable bits, and window sizes are all programmable through the CSR interface. Test status is reported as an 8-bit vector where bit 0 indicates a repetition count failure, bit 3 an adaptive proportion failure, and bits 4-5 Markov high/low failures.
 
@@ -165,7 +174,26 @@ When the SHA-256 whitener is enabled via the CSR, the 32-bit BIW output stream f
 
 == Output FIFO
 
-The conditioned entropy stream is stored in a 64-entry FIFO (`entropy_fifo`). Each entry is 36 bits wide: 32 data bits plus 4 byte-wise odd parity bits. The FIFO includes pointer integrity checking (normal and inverted pointer pairs with mismatch detection) and parity verification on reads. An optional churn mode XORs the incoming data with a word read from the diametrically opposite FIFO position, improving entropy distribution. Overflow, underflow, parity error, and pointer error conditions are all reported to the CSR block and can trigger interrupts.
+The conditioned entropy stream is stored in a 64-entry FIFO (`entropy_fifo`). Each entry is 36 bits wide: 32 data bits plus 4 byte-wise even parity bits. The FIFO includes pointer integrity checking (duplicated pointer counters with mismatch detection) and a parity check of the word at the head of the FIFO, as <<entropy-source-fifo-error-table>> gives. An optional churn mode XORs the incoming data with a word read from the diametrically opposite FIFO position, improving entropy distribution. Overflow, underflow, parity error, and pointer error conditions are all reported to the CSR block and can trigger interrupts.
+
+[[entropy-source-fifo-error-table]]
+.FIFO integrity errors
+[cols="<12%,<30%,<30%,<28%",options="header"]
+|===
+|Error |Detected when |Source asserted until |FIFO while asserted
+
+|Parity
+|The word at the head of a non-empty FIFO fails its byte parity. The check applies to a word when it reaches the head, before software reads it. The other stored words are not checked.
+|The bad word leaves the head: a read of the data register pops it, or a flush or reset empties the FIFO.
+|Captures and pops as usual. A read returns the bad word.
+
+|Pointer
+|The two copies of the read or write pointer disagree. The error shows one clock cycle after the mismatch.
+|A flush or the entropy-source reset (`rst_ni`) sets both copies again. The output FIFO and the BIW observe FIFO have no flush, so only the reset ends the error. In the raw-noise observe FIFO, `NOISE_OBS_CTRL.FLUSH` and a change of the selected lane also end it.
+|Accepts no push and no pop. A read returns the head word and does not pop.
+|===
+
+Both errors set `INTR_STATUS.FIFO_ERROR`. The bit is a level interrupt: a write of one clears it, and it sets again while its source stays asserted. `FIFO_CTRL.ENABLE` gates only the FIFO write and ends neither error. A FIFO error does not set `MAIN_SM_STATUS.ALERT` and does not move the main FSM to `AlertHang`. It does not stop the stream to the DRBG, which takes each word before the FIFO.
 
 The `entropy_stream_data_o` and `entropy_stream_vld_o` top-level ports carry each word as it is written into the FIFO, not the FIFO read data, and there is no backpressure. In SEP they connect to the DRBG seed path, which distributes the generated random data to the entropy consumers.
 

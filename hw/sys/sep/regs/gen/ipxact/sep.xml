@@ -5581,7 +5581,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>FIFO_ERROR</ipxact:name>
-            <ipxact:description>Indicates a FIFO integrity error. Write one to clear.</ipxact:description>
+            <ipxact:description>Indicates a parity or pointer error in the output FIFO or in an observe FIFO. Write one to clear; the bit sets again while the error stays asserted.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6049,7 +6049,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>REPETITION_LIMIT</ipxact:name>
-            <ipxact:description>Maximum allowed per-lane repetition count before the test fails. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
+            <ipxact:description>Repetition count at which the test fails: a run of this many identical values on one bit fails, and a run one value shorter passes. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6260,7 +6260,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>ENABLE</ipxact:name>
-            <ipxact:description>Enables each generator noise ring oscillator. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
+            <ipxact:description>Bit i enables noise ring oscillator i and the decorrelator of generator lane i. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6350,7 +6350,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SAMPLE_CLK_DIV</ipxact:name>
-            <ipxact:description>Sets the generator byte-output period to this value plus one sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
+            <ipxact:description>Sets the generator byte-output period to this value plus one, counted in entropy-source clock cycles, not sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7360,7 +7360,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>FLUSH</ipxact:name>
-            <ipxact:description>Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.</ipxact:description>
+            <ipxact:description>Write one to discard buffered raw-noise words. A LANE_SEL write that changes the selected lane also flushes the FIFO.</ipxact:description>
             <ipxact:bitOffset>1</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7373,7 +7373,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>LANE_SEL</ipxact:name>
-            <ipxact:description>Selects generator lane 0 through 11; other values select lane 0. Changing lanes restarts packing and flushes buffered words.</ipxact:description>
+            <ipxact:description>Selects generator lane 0 through 11; values 12 to 15 select lane 0. A write that changes the selected lane restarts packing and flushes buffered words. A write that keeps the selected lane, such as 14 over 0, does neither.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -12356,7 +12356,7 @@ Setting this bit to 1 will copy the result to the keyvault when it is ready.</ip
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>pool_error</ipxact:name>
-            <ipxact:description>The pool detected a FIFO integrity error</ipxact:description>
+            <ipxact:description>Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -12369,6 +12369,7 @@ Setting this bit to 1 will copy the result to the keyvault when it is ready.</ip
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>pool_low</ipxact:name>
+            <ipxact:description>Interrupt cause: the pool occupancy is below the configured low watermark</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -12376,6 +12377,7 @@ Setting this bit to 1 will copy the result to the keyvault when it is ready.</ip
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>fill_stall</ipxact:name>
+            <ipxact:description>Interrupt cause: the EDN fill request exceeded the configured stall threshold</ipxact:description>
             <ipxact:bitOffset>1</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -12383,6 +12385,7 @@ Setting this bit to 1 will copy the result to the keyvault when it is ready.</ip
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>pool_error</ipxact:name>
+            <ipxact:description>Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero</ipxact:description>
             <ipxact:bitOffset>2</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>

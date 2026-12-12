@@ -108,7 +108,9 @@ not here; see <<sep-non-pic-paths>>.
 
 |`16`
 |Entropy source IRQ
-|OpenTitan entropy source interrupt
+|Entropy source interrupt: the OR of the entropy source `INTR_STATUS` bits that
+`INTR_ENABLE` enables. Each bit is a level interrupt: a write of one clears it,
+and it sets again while its source stays asserted.
 
 |`17`
 |External TRNG IRQ

@@ -119,7 +119,7 @@ addrmap entropy_source {
             hw = rw;
             level intr;
             woclr;
-            desc = "Indicates a FIFO integrity error. Write one to clear.";
+            desc = "Indicates a parity or pointer error in the output FIFO or in an observe FIFO. Write one to clear; the bit sets again while the error stays asserted.";
         } FIFO_ERROR[4:4] = 0x0;
         field {
             sw = rw;
@@ -317,7 +317,7 @@ addrmap entropy_source {
         field {
             sw = rw;
             hw = r;
-            desc = "Maximum allowed per-lane repetition count before the test fails. FIPS_LOCK.LOCK prevents software changes.";
+            desc = "Repetition count at which the test fails: a run of this many identical values on one bit fails, and a run one value shorter passes. FIPS_LOCK.LOCK prevents software changes.";
             swwel = true;  // Locked by FIPS_LOCK.LOCK: certified-config field, SW writes ignored while locked (cleared only by reset).
         } REPETITION_LIMIT[15:8] = 25;
     };
@@ -560,7 +560,7 @@ addrmap entropy_source {
         field {
             sw = rw;
             hw = r;
-            desc = "Enables each generator noise ring oscillator. FIPS_LOCK.LOCK prevents software changes.";
+            desc = "Bit i enables noise ring oscillator i and the decorrelator of generator lane i. FIPS_LOCK.LOCK prevents software changes.";
             swwel = true;  // Locked by FIPS_LOCK.LOCK: certified-config field, SW writes ignored while locked (cleared only by reset).
         } ENABLE[11:0] = 0xFFF;
         field {
@@ -608,7 +608,7 @@ addrmap entropy_source {
         field {
             sw = rw;
             hw = r;
-            desc = "Sets the generator byte-output period to this value plus one sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.";
+            desc = "Sets the generator byte-output period to this value plus one, counted in entropy-source clock cycles, not sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.";
             swwel = true;  // Locked by FIPS_LOCK.LOCK: certified-config field, SW writes ignored while locked (cleared only by reset).
         } SAMPLE_CLK_DIV[31:12] = 63;
     };
@@ -1037,12 +1037,12 @@ addrmap entropy_source {
             sw = w;
             hw = r;
             singlepulse;
-            desc = "Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.";
+            desc = "Write one to discard buffered raw-noise words. A LANE_SEL write that changes the selected lane also flushes the FIFO.";
         } FLUSH[1:1] = 0x0;
         field {
             sw = rw;
             hw = r;
-            desc = "Selects generator lane 0 through 11; other values select lane 0. Changing lanes restarts packing and flushes buffered words.";
+            desc = "Selects generator lane 0 through 11; values 12 to 15 select lane 0. A write that changes the selected lane restarts packing and flushes buffered words. A write that keeps the selected lane, such as 14 over 0, does neither.";
         } LANE_SEL[7:4] = 4'h0;
     };
 

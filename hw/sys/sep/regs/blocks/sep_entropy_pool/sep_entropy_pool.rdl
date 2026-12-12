@@ -29,7 +29,7 @@ addrmap sep_entropy_pool {
         field {
             sw = r;
             hw = w;
-            desc = "The pool detected a FIFO integrity error";
+            desc = "Pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero";
         } pool_error[8:8];
     } STATUS @0x0;
 
@@ -39,14 +39,17 @@ addrmap sep_entropy_pool {
         field {
             sw = r;
             hw = w;
+            desc = "Interrupt cause: the pool occupancy is below the configured low watermark";
         } pool_low[0:0];
         field {
             sw = r;
             hw = w;
+            desc = "Interrupt cause: the EDN fill request exceeded the configured stall threshold";
         } fill_stall[1:1];
         field {
             sw = r;
             hw = w;
+            desc = "Interrupt cause: pool FIFO pointer-integrity error. The pool FIFO has no pointer-integrity check in this configuration, so this field reads zero";
         } pool_error[2:2];
     } IRQ_CAUSE @0x8;
 

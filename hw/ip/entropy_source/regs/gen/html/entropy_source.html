@@ -128,7 +128,7 @@
 <tr><td>11:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>8</td><td>FIFO_OVERFLOW</td><td>RW1C</td><td>0x0</td><td>Indicates that a main FIFO write was discarded while full. Write one to clear.</td></tr>
 <tr><td>7:5</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>4</td><td>FIFO_ERROR</td><td>RW1C</td><td>0x0</td><td>Indicates a FIFO integrity error. Write one to clear.</td></tr>
+<tr><td>4</td><td>FIFO_ERROR</td><td>RW1C</td><td>0x0</td><td>Indicates a parity or pointer error in the output FIFO or in an observe FIFO. Write one to clear; the bit sets again while the error stays asserted.</td></tr>
 <tr><td>3:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>0</td><td>HEALTH_TEST_FAILED</td><td>RW1C</td><td>0x0</td><td>Indicates a failure in the 32-bit entropy-stream health tests. Write one to clear.</td></tr>
 </table>
@@ -208,7 +208,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>15:8</td><td>REPETITION_LIMIT</td><td>RW</td><td>0x19</td><td>Maximum allowed per-lane repetition count before the test fails. FIPS_LOCK.LOCK prevents software changes.</td></tr>
+<tr><td>15:8</td><td>REPETITION_LIMIT</td><td>RW</td><td>0x19</td><td>Repetition count at which the test fails: a run of this many identical values on one bit fails, and a run one value shorter passes. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 <tr><td>7:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>2:0</td><td>ENABLE</td><td>RW</td><td>0x7</td><td>Enables the repetition-count, adaptive-proportion, and Markov tests in bits 0, 1, and 2. Disabling a test clears its state.</td></tr>
 </table>
@@ -271,7 +271,7 @@
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>23:12</td><td>SAMPLE_CLK_ENABLE</td><td>RW</td><td>0xFFF</td><td>Enables the shared sample-clock ring oscillator when any bit is set. FIPS_LOCK.LOCK prevents software changes.</td></tr>
-<tr><td>11:0</td><td>ENABLE</td><td>RW</td><td>0xFFF</td><td>Enables each generator noise ring oscillator. FIPS_LOCK.LOCK prevents software changes.</td></tr>
+<tr><td>11:0</td><td>ENABLE</td><td>RW</td><td>0xFFF</td><td>Bit i enables noise ring oscillator i and the decorrelator of generator lane i. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 </table>
 <h3 id="RING_OSC_TUNE">RING_OSC_TUNE</h3>
 <table>
@@ -289,7 +289,7 @@
 <h3 id="DECORRELATOR_CTRL">DECORRELATOR_CTRL</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:12</td><td>SAMPLE_CLK_DIV</td><td>RW</td><td>0x3F</td><td>Sets the generator byte-output period to this value plus one sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.</td></tr>
+<tr><td>31:12</td><td>SAMPLE_CLK_DIV</td><td>RW</td><td>0x3F</td><td>Sets the generator byte-output period to this value plus one, counted in entropy-source clock cycles, not sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 <tr><td>11:0</td><td>BYPASS</td><td>RW</td><td>0x0</td><td>Bypasses the LFSR feedback path independently for each generator. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 </table>
 <h3 id="DECORRELATOR_MASK">DECORRELATOR_MASK</h3>
@@ -555,9 +555,9 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>7:4</td><td>LANE_SEL</td><td>RW</td><td>0x0</td><td>Selects generator lane 0 through 11; other values select lane 0. Changing lanes restarts packing and flushes buffered words.</td></tr>
+<tr><td>7:4</td><td>LANE_SEL</td><td>RW</td><td>0x0</td><td>Selects generator lane 0 through 11; values 12 to 15 select lane 0. A write that changes the selected lane restarts packing and flushes buffered words. A write that keeps the selected lane, such as 14 over 0, does neither.</td></tr>
 <tr><td>3:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>1</td><td>FLUSH</td><td>W 1P</td><td>0x0</td><td>Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.</td></tr>
+<tr><td>1</td><td>FLUSH</td><td>W 1P</td><td>0x0</td><td>Write one to discard buffered raw-noise words. A LANE_SEL write that changes the selected lane also flushes the FIFO.</td></tr>
 <tr><td>0</td><td>RAW_ENABLE</td><td>RW</td><td>0x0</td><td>Enables LSB-first packing of selected-lane samples into 32-bit observe words. FIPS_LOCK.LOCK prevents software changes.</td></tr>
 </table>
 <h3 id="NOISE_OBS_STATUS">NOISE_OBS_STATUS</h3>

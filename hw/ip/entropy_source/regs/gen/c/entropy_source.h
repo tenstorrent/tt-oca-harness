@@ -128,7 +128,7 @@ typedef union {
 #define ENTROPY_SOURCE__INTR_STATUS__HEALTH_TEST_FAILED_bp 0
 #define ENTROPY_SOURCE__INTR_STATUS__HEALTH_TEST_FAILED_bw 1
 #define ENTROPY_SOURCE__INTR_STATUS__HEALTH_TEST_FAILED_reset 0x0
-// Indicates a FIFO integrity error. Write one to clear.
+// Indicates a parity or pointer error in the output FIFO or in an observe FIFO. Write one to clear; the bit sets again while the error stays asserted.
 #define ENTROPY_SOURCE__INTR_STATUS__FIFO_ERROR_bm 0x10
 #define ENTROPY_SOURCE__INTR_STATUS__FIFO_ERROR_bp 4
 #define ENTROPY_SOURCE__INTR_STATUS__FIFO_ERROR_bw 1
@@ -168,7 +168,7 @@ typedef union {
         // Indicates a failure in the 32-bit entropy-stream health tests. Write one to clear.
         uint32_t HEALTH_TEST_FAILED :1;
         uint32_t :3;
-        // Indicates a FIFO integrity error. Write one to clear.
+        // Indicates a parity or pointer error in the output FIFO or in an observe FIFO. Write one to clear; the bit sets again while the error stays asserted.
         uint32_t FIFO_ERROR :1;
         uint32_t :3;
         // Indicates that a main FIFO write was discarded while full. Write one to clear.
@@ -446,7 +446,7 @@ typedef union {
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__ENABLE_bp 0
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__ENABLE_bw 3
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__ENABLE_reset 0x7
-// Maximum allowed per-lane repetition count before the test fails. FIPS_LOCK.LOCK prevents software changes.
+// Repetition count at which the test fails: a run of this many identical values on one bit fails, and a run one value shorter passes. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__REPETITION_LIMIT_bm 0xff00
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__REPETITION_LIMIT_bp 8
 #define ENTROPY_SOURCE__HEALTH_TEST_CTRL__REPETITION_LIMIT_bw 8
@@ -456,7 +456,7 @@ typedef union {
         // Enables the repetition-count, adaptive-proportion, and Markov tests in bits 0, 1, and 2. Disabling a test clears its state.
         uint32_t ENABLE :3;
         uint32_t :5;
-        // Maximum allowed per-lane repetition count before the test fails. FIPS_LOCK.LOCK prevents software changes.
+        // Repetition count at which the test fails: a run of this many identical values on one bit fails, and a run one value shorter passes. FIPS_LOCK.LOCK prevents software changes.
         uint32_t REPETITION_LIMIT :8;
         uint32_t :16;
     } f;
@@ -621,7 +621,7 @@ typedef union {
 
 // reg - entropy_source::RING_OSC_ENABLE
 // Controls noise and sample-clock ring oscillators.
-// Enables each generator noise ring oscillator. FIPS_LOCK.LOCK prevents software changes.
+// Bit i enables noise ring oscillator i and the decorrelator of generator lane i. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__RING_OSC_ENABLE__ENABLE_bm 0xfff
 #define ENTROPY_SOURCE__RING_OSC_ENABLE__ENABLE_bp 0
 #define ENTROPY_SOURCE__RING_OSC_ENABLE__ENABLE_bw 12
@@ -633,7 +633,7 @@ typedef union {
 #define ENTROPY_SOURCE__RING_OSC_ENABLE__SAMPLE_CLK_ENABLE_reset 0xfff
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Enables each generator noise ring oscillator. FIPS_LOCK.LOCK prevents software changes.
+        // Bit i enables noise ring oscillator i and the decorrelator of generator lane i. FIPS_LOCK.LOCK prevents software changes.
         uint32_t ENABLE :12;
         // Enables the shared sample-clock ring oscillator when any bit is set. FIPS_LOCK.LOCK prevents software changes.
         uint32_t SAMPLE_CLK_ENABLE :12;
@@ -688,7 +688,7 @@ typedef union {
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__BYPASS_bp 0
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__BYPASS_bw 12
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__BYPASS_reset 0x0
-// Sets the generator byte-output period to this value plus one sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.
+// Sets the generator byte-output period to this value plus one, counted in entropy-source clock cycles, not sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__SAMPLE_CLK_DIV_bm 0xfffff000
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__SAMPLE_CLK_DIV_bp 12
 #define ENTROPY_SOURCE__DECORRELATOR_CTRL__SAMPLE_CLK_DIV_bw 20
@@ -697,7 +697,7 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Bypasses the LFSR feedback path independently for each generator. FIPS_LOCK.LOCK prevents software changes.
         uint32_t BYPASS :12;
-        // Sets the generator byte-output period to this value plus one sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.
+        // Sets the generator byte-output period to this value plus one, counted in entropy-source clock cycles, not sample-clock cycles. FIPS_LOCK.LOCK prevents software changes.
         uint32_t SAMPLE_CLK_DIV :20;
     } f;
     uint32_t w;
@@ -1461,12 +1461,12 @@ typedef union {
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_bp 0
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_bw 1
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_reset 0x0
-// Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.
+// Write one to discard buffered raw-noise words. A LANE_SEL write that changes the selected lane also flushes the FIFO.
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__FLUSH_bm 0x2
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__FLUSH_bp 1
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__FLUSH_bw 1
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__FLUSH_reset 0x0
-// Selects generator lane 0 through 11; other values select lane 0. Changing lanes restarts packing and flushes buffered words.
+// Selects generator lane 0 through 11; values 12 to 15 select lane 0. A write that changes the selected lane restarts packing and flushes buffered words. A write that keeps the selected lane, such as 14 over 0, does neither.
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__LANE_SEL_bm 0xf0
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__LANE_SEL_bp 4
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__LANE_SEL_bw 4
@@ -1475,10 +1475,10 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Enables LSB-first packing of selected-lane samples into 32-bit observe words. FIPS_LOCK.LOCK prevents software changes.
         uint32_t RAW_ENABLE :1;
-        // Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.
+        // Write one to discard buffered raw-noise words. A LANE_SEL write that changes the selected lane also flushes the FIFO.
         uint32_t FLUSH :1;
         uint32_t :2;
-        // Selects generator lane 0 through 11; other values select lane 0. Changing lanes restarts packing and flushes buffered words.
+        // Selects generator lane 0 through 11; values 12 to 15 select lane 0. A write that changes the selected lane restarts packing and flushes buffered words. A write that keeps the selected lane, such as 14 over 0, does neither.
         uint32_t LANE_SEL :4;
         uint32_t :24;
     } f;

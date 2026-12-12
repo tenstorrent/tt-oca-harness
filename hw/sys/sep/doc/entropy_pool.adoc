@@ -33,8 +33,10 @@ fill path and the entropy it carries.
   genuine zero word.
 * `STATUS` and `IRQ_CAUSE` are non-destructive reads. `STATUS` reports pool
   occupancy (`fifo_level`), the low-watermark condition (`pool_low`), an EDN fill
-  stall (`fill_stall`) and a FIFO integrity fault (`pool_error`); the latter
-  three are also raised to the PIC (see the {sep-interrupts-ref}).
+  stall (`fill_stall`) and a FIFO pointer-integrity fault (`pool_error`); the
+  latter three are also raised to the PIC (see the {sep-interrupts-ref}). The
+  pool FIFO has no pointer-integrity check in this configuration, so
+  `pool_error` reads zero in `STATUS` and in `IRQ_CAUSE`.
 * The pool is read-only. A write to any offset terminates with `BRESP=SLVERR`
   and changes no state.
 * All three registers are 64-bit access-width (`STATUS`, `IRQ_CAUSE` and `DATA`
