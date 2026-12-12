@@ -343,19 +343,19 @@ class smc_infilt_default_liveness_test_seq(SmcCsrSeq):
             length=8,
         )
         if start is not None:
-            # filter_ctrl.rdl (START_ADDR): when both ends land in one granule the
-            # hardware writes the granule-rounded range back; otherwise the programmed
-            # values read back. The exact read-back below holds only for a range that
-            # spans granules or equals its rounded form, so any other range is refused
-            # here, before it is written.
+            # filter_ctrl.rdl (START_ADDR): while START_ADDR and END_ADDR lie in one granule
+            # the hardware writes the granule-rounded range back; otherwise the programmed
+            # values read back. That holds between the two writes below as well, where the
+            # new start meets the end the entry still holds. A start on a granule base and
+            # an end on a granule top are their own rounded forms in every such state, so
+            # the exact read-back below applies to them; any other range is refused here,
+            # before it is written.
             granule = _GRANULE_BURST if word & _ALLOW_BURST else _GRANULE_WORD
             assert end is not None and start <= end, f"inbound filter entry {entry}: bad range"
-            assert start // granule != end // granule or (
-                start % granule == 0 and end % granule == granule - 1
-            ), (
-                f"inbound filter entry {entry}: 0x{start:x}..0x{end:x} lies in one "
-                f"0x{granule:x}-byte granule and is not aligned to it, so the hardware would "
-                "write the rounded range back and the exact read-back below does not apply"
+            assert start % granule == 0 and end % granule == granule - 1, (
+                f"inbound filter entry {entry}: 0x{start:x}..0x{end:x} is not aligned to the "
+                f"0x{granule:x}-byte granule, so the hardware may write a rounded range back "
+                "and the exact read-back below does not apply"
             )
             await self.csr_write(f"IB{entry}_START", _reg("START_ADDR", entry), start, length=8)
             await self.csr_write(f"IB{entry}_END", _reg("END_ADDR", entry), end, length=8)
