@@ -5789,13 +5789,13 @@ qualified as `{imem, idx, wdata}` fails.
 |CHK-ESRC-GATE-READ
 |With access disabled, every read of each RDATA register returns 0, each `FIFO_STATUS` reads the same value as before the reads, and `INTR_STATUS.FIFO_UNDERFLOW` reads 0. The FIFOs are empty here, so no read can return a held word, and the observe FIFOs have no underflow status: this grades the main FIFO pop gate, because a read that pops the empty main FIFO sets `FIFO_UNDERFLOW` (`entropy_source.rdl`, `FIFO_RDATA`). Zero read data over a held word and the observe FIFO pop gates are graded on the entropy source bench (Scope limit).
 |CHK-ESRC-GATE-OPEN
-|After `DEMOTE_1`, each FIFO reaches `LEVEL` above 0 within `HOLD_CLKS` clocks of the `DEMOTE_1` write, one read of its RDATA register advances `RPTR` by one (mod 64), and the main and BIW words read are not 0. The capture bound is the length of the CHK-ESRC-GATE-CAPTURE window, so that window is long enough for each FIFO to capture.
+|After `DEMOTE_1`, each FIFO reaches `LEVEL` above 0 within `HOLD_CLKS` clocks of the `DEMOTE_1` write, one read of its RDATA register advances `RPTR` by one (modulo the `RPTR` field range in `entropy_source.rdl`), and the main and BIW words read are not 0. The capture bound is the length of the CHK-ESRC-GATE-CAPTURE window, so that window is long enough for each FIFO to capture.
 |CTRL-ESRC-GATE-SEC-DIS
 |`SEC_DIS` reads 0, so `FEAT_CTRL` is not forced open (`hw/sys/sep/doc/lifecycle_controller.adoc:68`).
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Scope limit*: One PROD cell and its `DEMOTE_1` cell. The other lifecycle states follow from `FEAT_CTRL`, which the lifecycle feature-control tests grade. That held words survive a close and an open, and that an empty main FIFO read with access disabled sets no underflow, are graded on the entropy source bench (`entropy_source_integrated_test`). The noise observe word value is not graded, because the bench noise force does not reach the pre-decorrelator samples.
+*Scope limit*: One PROD cell and its `DEMOTE_1` cell. The other lifecycle states follow from `FEAT_CTRL`, which the lifecycle feature-control tests grade. That held words survive a close and an open, that a refused read over a held word returns 0, and that the observe FIFO pops are gated, are graded on the entropy source bench (`entropy_source_integrated_test`). The noise observe word value is not graded, because the bench noise force does not reach the pre-decorrelator samples.
 
 '''''

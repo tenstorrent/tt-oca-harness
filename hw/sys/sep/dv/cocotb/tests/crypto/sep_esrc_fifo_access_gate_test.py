@@ -82,6 +82,11 @@ UNDERFLOW = INTR["FIFO_UNDERFLOW"]["bm"]
 LANE0_EXT_CLK = ENTROPY_SOURCE.fields("RING_OSC_CTRL")["SAMPLE_CLK_SELECT"]["reset"] & ~1
 
 
+def _rptr_wrap(name: str) -> int:
+    meta = ENTROPY_SOURCE.fields(f"{name}_STATUS")["RPTR"]
+    return (meta["bm"] >> meta["bp"]) + 1
+
+
 def _get(value: int, reg: str, field: str) -> int:
     meta = ENTROPY_SOURCE.fields(reg)[field]
     return (value & meta["bm"]) >> meta["bp"]
@@ -208,7 +213,7 @@ class sep_esrc_fifo_access_gate_test(sep_base_test):
                 capture_clk is not None
                 and capture_clk <= HOLD_CLKS
                 and _get(status, f"{name}_STATUS", "LEVEL") > 0
-                and _get(popped, f"{name}_STATUS", "RPTR") == (rptr + 1) % 64
+                and _get(popped, f"{name}_STATUS", "RPTR") == (rptr + 1) % _rptr_wrap(name)
                 and (name == "NOISE_OBS" or word != 0)
             )
             opened.append(ok)
