@@ -42,6 +42,8 @@ class smc_jtag_dm_haltgroup_test(smc_base_test):
             min_csr_accesses=0,
             proxy=False,
             details="CPU JTAG DMI: dmcs2 halt group 1 membership, propagation and hgselect",
-            expected_bytes=b"".join(w.to_bytes(4, "big") for w in (joined, joined, joined, 0, 0)),
+            expected_bytes=b"".join(
+                w.to_bytes(4, "big") for w in (0, joined, joined, joined, 0, 0)
+            ),
             observed_bytes=b"".join(w.to_bytes(4, "big") for w in seq.group_trace),
         )
