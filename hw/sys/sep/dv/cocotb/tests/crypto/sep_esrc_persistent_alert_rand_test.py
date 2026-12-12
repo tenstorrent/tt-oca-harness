@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ESRC persistent-failure threshold: trip, no trip, gap, disable, halt and exit.
 
-Contract (``hw/ip/entropy_source/doc/architecture.adoc:146`` and ``:168``;
+Contract (``hw/ip/entropy_source/doc/architecture.adoc:146``, ``:167`` and ``:169``;
 ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:71``, ``:140``,
 ``:209``, ``:409``, ``:411``, ``:728``, ``:762``):
   * ``ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`` counts consecutive failing
@@ -263,12 +263,13 @@ window n - 1 comes after word (n - 2) x W: CHK-PF-TRIP-COUNT, CHK-PF-TRIP-HOLD
 and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
-REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:134``). The window that holds
-word 201 fails and ends at or before word 200 + W; each later stuck window fails
-too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
-limit W/4). So the wrap that ends failing window n - 1 comes at or before word
-(n - 1) x W + 200, and a read issued more than one word after it reads n - 1.
+REPETITION_LIMIT = 200 from word 201. A run of REPETITION_LIMIT identical values
+fails (``architecture.adoc:134``), so word 201 is past the limit (conservative).
+The window that holds word 201 fails and ends at or before word 200 + W; each
+later stuck window fails too (its run stays above the limit, and its lanes hold
+0 ones, under the APT low limit W/4). So the wrap that ends failing window n - 1
+comes at or before word (n - 1) x W + 200, and a read issued more than one word
+after it reads n - 1.
 The three checks fail with ``reason=late:count_<n - 1>`` when the last read that
 read below n - 1 was issued after word (n - 1) x W + 201 (``last_below_issue``,
 ``expect_last_below_issue_max``). The word is taken at the issue of the read, so
@@ -476,7 +477,7 @@ DRAIN_ROUNDS = 64
 TAIL_DIV = 8
 # A trip waits for ALERT up to this many windows of words from the start of
 # window T: window T, the window in which the design acts, and two windows of
-# slack. A wait bound only; the trip latency is logged, not graded.
+# slack. A wait bound only; CHK-PF-TRIP-LATENCY grades the trip window.
 LAT_WINDOWS = 4
 # Words from the strobe that ends window T + 1 to a read that must see ALERT: the
 # main state machine sets ALERT a few clocks after that window end, inside one
@@ -2189,7 +2190,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
-        architecture.adoc:146 (the full entropy-source reset clears it). The main
+        architecture.adoc:167 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
         run last.
         """
@@ -2300,7 +2301,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl MAIN_SM_STATUS.ERR ("Latches an illegal state or
         health-test counter integrity error"), architecture.adoc:134 (the window
-        counter is a prim_count) and :137 (the full entropy-source reset clears
+        counter is a prim_count) and :167 (the full entropy-source reset clears
         ERR). Each leg: a TRNG reset (the previous inject drops before the release,
         so the copies start equal), INTR_ENABLE all ones, then the ``leg=set``
         sequence of _sm_err_leg on one copy of the drawn counter. The control reads
