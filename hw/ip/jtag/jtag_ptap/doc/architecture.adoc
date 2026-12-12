@@ -224,8 +224,10 @@ reset control these resets, and Test-Logic-Reset does not reset the
 instruction register, the IC_RESET enable and control registers, DEBUG_CONTROL,
 the TMP bypass-escape bit, the PTAP and STAP 3DCR bits, the SIB bits and the
 DTMCS and DMI registers of the JTAG2AXI bridges. Use TRST to clear them while
-`test_en_i` is high. When `TEST_RST_BYPASS_ENABLE` is 0, the
-default, `test_en_i` does not change these resets.
+`test_en_i` is high. With `TEST_RST_BYPASS_ENABLE` = 1, change `test_en_i` only
+while TRST is low. TRST and `pwr_on_rst_ni` must arrive scan-controlled. When
+`TEST_RST_BYPASS_ENABLE` is 0, the default, `test_en_i` does not change these
+resets.
 
 === TDR Multiplexer
 

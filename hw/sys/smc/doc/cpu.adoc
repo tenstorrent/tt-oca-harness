@@ -511,9 +511,15 @@ conditions.
 
 Debug-module reset is separately controlled by `CPU_CTRL.RESET_CTRL`; its
 reset value holds the debug module in reset, also in test mode unless the
-build sets `CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (see the SMC clock and reset
-chapter). Separate control does not make
-debug memory accesses independent of cluster reset or boundary isolation.
+build sets `CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (see
+ifdef::backend-html5[]
+xref:smc:clk_rst.adoc#smc-debug-reset-test-mode[Debug-Module Reset in Test Mode]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-debug-reset-test-mode,Debug-Module Reset in Test Mode>>
+endif::backend-pdf[]
+). Separate control does not make debug memory accesses independent of cluster
+reset or boundary isolation.
 Per-core boot addresses are controlled by the `RESET_VECTOR` registers
 described above.
 
