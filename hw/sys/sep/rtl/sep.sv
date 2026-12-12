@@ -598,6 +598,12 @@ module sep #(
     .out_o (sep_core_tap_trst_n)
   );
 
+  // The core debug module takes DMI requests only while SEP core debug is permitted. The level
+  // is on clk_i, the clock of the debug module, so the gate needs no synchronizer. The level
+  // flop is outside scan, and test mode does not change the gate.
+  logic sep_cpu_dmi_core_enable;
+  assign sep_cpu_dmi_core_enable = dmi_core_enable_i & ~dbg_disable_o.stap_sep;
+
   sep_cpu u_sep_cpu (
     .clk_i                          (clk_i),
     .rst_ni                         (sep_cpu_reset_n),
@@ -629,7 +635,7 @@ module sep #(
     .test_en_i                      (test_en_i),
 
     // DMI port for uncore
-    .dmi_core_enable_i              (dmi_core_enable_i),
+    .dmi_core_enable_i              (sep_cpu_dmi_core_enable),
     .dmi_uncore_enable_i            (dmi_uncore_enable_i),
     .dmi_uncore_en_o                (dmi_uncore_en_o),
     .dmi_uncore_wr_en_o             (dmi_uncore_wr_en_o),

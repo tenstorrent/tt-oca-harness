@@ -106,3 +106,22 @@ waive_violation -add {SEP_SETUP_RESET_DRIVING_NON_ASYNC_PIN_TRNG_CSR_QE} -commen
 waive_violation -add {SEP_SETUP_ASYNCRESET_UNUSED_INDIRECT} -comment {AND-tree / conditioner-consumed resets have no direct async-pin fanout by construction.} -filter [apply_prefix {((Reset:ResetName == "WDT_RST_NI") OR (Reset:ResetName == "WDT_RESET_N_SMC_CLK")) OR (Reset:ResetName == "SEP_SW_RST_KM")}] -app { cdc } -tag { SETUP_ASYNCRESET_UNUSED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 waive_violation -add {SEP_SETUP_CLOCK_UNUSED_BOUNDARY_CLKS} -comment {Output-port memory clocks (PKA IMEM/DMEM, CPU TCM, SRAM, boot ROM, Adams Bridge, KM ROM/SRAM) clock no internal sequentials by construction.} -filter [apply_prefix {(Clock:ClkName =~ "SEPCLK_PKA_*") OR (Clock:ClkName == "SEPCLK_CPU_TCM") OR (Clock:ClkName == "SEPCLK_SRAM") OR (Clock:ClkName == "SEPCLK_BOOT_ROM") OR (Clock:ClkName == "SEPCLK_ABR_MEM") OR (Clock:ClkName =~ "SEPCLK_KM_*")}] -app { cdc } -tag { SETUP_CLOCK_UNUSED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 waive_violation -add {SEP_SETUP_MULTIPLE_CONSTRAINTS_SCAN_RESET} -comment {Intentional mode split: scan reset declared for role modeling, case-pinned inactive in the functional scenario.} -filter [apply_prefix {(InstanceName == "scan_rst_ni")}] -app { cdc } -tag { SETUP_MULTIPLE_CONSTRAINTS } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
+
+#=======================================================================================================================
+# SETUP_RESET_DRIVING_NON_ASYNC_PIN / INTEGRITY_RESET_ASYNC_AND_SYNC_USAGE : SEP core debug-disable level as DMI gate
+#=======================================================================================================================
+# dbg_disable_q_n0_scan.stap_sep (sep_lifecycle_ctrl, SEP clk_i) resets the SEP CPU debug TAP through
+# u_sep_core_tap_dbg_rst_sync, so the tool infers it as an asynchronous reset. sep.sv also uses the same
+# level as data: dmi_core_enable of the VeeR debug module = dmi_core_enable_i AND NOT the level. The debug
+# module (veer/dbg) runs on SEP clk_i through the VeeR clock gates (free_cg2 -> free_l2clk, then the
+# dbg_free_cgc, sb_free_cgc and per-register clock gates); there is no divider and no other clock.
+#=======================================================================================================================
+waive_violation -add {SEP_SETUP_RESET_DRIVING_NON_ASYNC_PIN_dmi_core_enable_gate} \
+    -comment {The SEP core debug-disable level (flop dbg_disable_q_n0_scan.stap_sep on SEP clk_i) also gates the DMI request and write strobes of the VeeR debug module. The debug module registers and clock-gate enables that it reaches are on the same SEP clk_i (through the VeeR clock gates only), so this data use is synchronous on the same clock. Its use as the asynchronous reset of the SEP CPU debug TAP is a separate path through u_sep_core_tap_dbg_rst_sync.} \
+    -filter [apply_prefix {(ResetName == "${PREFIX}u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep") AND (NonResetInstance =~ "${PREFIX}u_sep_cpu/u_el2_veer_wrapper/veer/dbg/*")}] \
+    -app { cdc } -tag { SETUP_RESET_DRIVING_NON_ASYNC_PIN } -user { bmelton } -timestamp { 08-12-2026 23:30:00 }
+
+waive_violation -add {SEP_INTEGRITY_RESET_ASYNC_AND_SYNC_USAGE_dmi_core_enable_gate} \
+    -comment {The SEP core debug-disable level (flop dbg_disable_q_n0_scan.stap_sep on SEP clk_i) is the asynchronous reset of the SEP CPU debug TAP through u_sep_core_tap_dbg_rst_sync, and a synchronous data input of the VeeR debug module (DMI request gate) on the same SEP clk_i. The two uses are separate paths; the data use is synchronous on the same clock.} \
+    -filter [apply_prefix {(ResetObject == "${PREFIX}u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep/Q") AND (Instance2 =~ "${PREFIX}u_sep_cpu/u_el2_veer_wrapper/veer/dbg/*")}] \
+    -app { cdc } -tag { INTEGRITY_RESET_ASYNC_AND_SYNC_USAGE } -user { bmelton } -timestamp { 08-12-2026 23:30:00 }

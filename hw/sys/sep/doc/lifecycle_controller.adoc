@@ -801,6 +801,9 @@ gated by `secure_tm` -- see <<secure-tm-vs-scandump>>.
 Case 3 is closed. The SEP CPU then starts at the Boot ROM base whatever the
 TDR holds.
 
+|SEP CPU debug module DMI requests |Case 3 |The debug module takes no DMI
+request while Case 3 is closed.
+
 |Secure external DFT iJTAG path |Case 3 |The DFT secure chain SIB. Reaching it
 grants test access only, under the `secure_tm` rule of
 <<secure-tm-vs-scandump>>.
@@ -840,7 +843,8 @@ own. Without the flop, an edge that changes several decode inputs at once, such
 as the release of the shadow map when fuse sensing completes, could glitch a bit
 to enabled long enough for TCK to capture it. The two OTP JTAG2AXIL disables are
 constant 0 and do not pass through the flop. The SEP CPU takes `stap_sep` on
-`clk_i` directly, with no synchronizer, to select its reset vector. `sep.sv`
+`clk_i` directly, with no synchronizer, to select its reset vector and to
+gate the DMI requests to its debug module. `sep.sv`
 also takes `stap_sep` directly as an asynchronous reset of the SEP CPU debug
 TAP, released on TCK.
 

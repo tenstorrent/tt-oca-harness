@@ -290,10 +290,12 @@ endif::backend-html5[]
 == Debug
 
 The VeeR EL2 debug module is reached from the DTP SEP debug STAP through the
-core's JTAG TAP. TAP access is already gated by lifecycle state, so the DMI
-core aperture is left enabled at the SMU and does not take a second lifecycle
-check. The DMI uncore aperture is unused: the debug module's AXI master already
-reaches the rest of the SEP fabric.
+core's JTAG TAP. The debug module takes DMI requests only while SEP core debug
+is permitted: the SEP clears the DMI core enable of the CPU while
+`dbg_disable_o.stap_sep` of the Life Cycle Controller is 1, in addition to the
+lifecycle gate of the STAP and the TAP hold of <<cpu-reset-vector>>. The DMI
+uncore aperture is unused: the debug module's AXI master already reaches the
+rest of the SEP fabric.
 
 A debugger write of `dmcontrol.ndmreset` = 1 resets the VeeR EL2 core complex
 only: the hart and its CSRs, the PIC, the PMP, the core DMA slave port and the
