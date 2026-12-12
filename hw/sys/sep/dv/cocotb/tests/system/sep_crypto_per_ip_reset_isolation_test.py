@@ -1739,11 +1739,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         it on ``edn_bus``; the next ``edn_req`` pops it ("the next request will
         change the prior data by popping the data FIFO",
         vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160).
-        The pop puts the next FIFO word on ``edn_bus`` before ``edn_ack``:
-        ``edn_ack_sm`` pops in ``Idle`` and acknowledges from ``AckPls``
-        (vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_ack_sm.sv:73-88),
-        and the bus is the FIFO output (edn_core.sv:976). The bus reads 0 when
-        the pop empties the FIFO. A KMAC software reset leaves the other
+        The pop puts the next word on ``edn_bus`` on the cycle ``edn_req`` rises,
+        before ``edn_ack`` (the waveform in the same document, :155-164). No
+        document states the bus value when the pop empties the FIFO, so a 0 word
+        on the edge is logged as OBS-EDN-EDGE-ZERO. A KMAC software reset leaves the other
         clients unaffected (hw/sys/sep/doc/reset_controller.adoc:162-166). So
         the last URND acknowledge before the edge must carry ``word``: a
         different word there means the edge cleared a word that URND never
@@ -1846,6 +1845,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         kmac_live = 0
         kmac_idle = 0
         popped = 0
+        urnd_armed = 0
 
         async def watch() -> None:
             nonlocal prev_ack, prev_rst, prev_urnd, prev_kmac, cycle
@@ -1874,7 +1874,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 prev_kmac = kmac
 
         async def take_edge(where: str) -> dict:
-            nonlocal kmac_live, kmac_idle, popped
+            nonlocal kmac_live, kmac_idle, popped, urnd_armed
             edge.clear()
             await self.rst.assert_reset(ENG_KMAC.rst_bit)
             for _ in range(_EDN_DROP_CYCLES):
@@ -1900,6 +1900,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             self._require_urnd_undisturbed(tag, where_txt, snap["urnd_pre"], snap["urnd"])
             pre_u = snap["urnd_pre"]
             cur_u = snap["urnd"]
+            if pre_u["req"] and not pre_u["ack"] and not cur_u["ack"]:
+                urnd_armed += 1
             if (
                 pre_u["req"]
                 and not pre_u["ack"]
@@ -1912,6 +1914,15 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     tag, where_txt, snap["ack_cycle"], pre_u["bus"], cur_u["bus"]
                 )
                 popped += 1
+                if cur_u["bus"] == 0:
+                    self.logger.info(
+                        "OBS-EDN-EDGE-ZERO: %s URND edn_bus read 0 on the edge %s after the "
+                        "pop of 0x%08x; no document states the bus value of an emptied "
+                        "endpoint FIFO",
+                        tag,
+                        where,
+                        pre_u["bus"],
+                    )
                 self.logger.info(
                     "%s %s: URND bus 0x%08x->0x%08x with edn_ack low: the pop of the "
                     "word acknowledged to URND %d cycles before the edge; with the "
@@ -1985,6 +1996,18 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     f"edge across {steady} offsets, so the walk never showed a "
                     "sibling beat completing"
                 )
+            if urnd_armed < 1:
+                raise AssertionError(
+                    f"{tag} FAIL: no KMAC reset edge across {steady} offsets found URND "
+                    "edn_req high with edn_ack low, so the walk never graded a waiting "
+                    "URND beat"
+                )
+            if not popped:
+                self.logger.info(
+                    "INFO-EDN-EDGE-POPPED: %s no URND word changed on an edge with "
+                    "edn_ack low, so the popped-word rule graded no edge",
+                    tag,
+                )
             await self._arm_kmac_edn(tag)
             snap = await take_edge("after a KMAC edn_req")
             pre_k = snap["kmac_pre"]
@@ -2022,7 +2045,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 )
                 self.logger.info(
                     "%s PASS: URND was not disturbed on any of the %d reset edges "
-                    "and acknowledged its own beat on %d of them; %d URND words "
+                    "and acknowledged its own beat on %d of them; %d edges found "
+                    "a URND edn_req waiting with edn_ack low and kept it; %d URND words "
                     "that changed on an edge with edn_ack low were each the pop of "
                     "the last word acknowledged to URND before it, and URND's next "
                     "acknowledge carried the staged word; "
@@ -2034,6 +2058,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     tag,
                     steady + 1,
                     urnd_completions,
+                    urnd_armed,
                     popped,
                     kmac_live,
                     pre_k["bus"],
@@ -2042,7 +2067,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             else:
                 self.logger.info(
                     "%s PASS: URND was not disturbed on any of the %d reset edges "
-                    "and acknowledged its own beat on %d of them; %d URND words "
+                    "and acknowledged its own beat on %d of them; %d edges found "
+                    "a URND edn_req waiting with edn_ack low and kept it; %d URND words "
                     "that changed on an edge with edn_ack low were each the pop of "
                     "the last word acknowledged to URND before it, and URND's next "
                     "acknowledge carried the staged word; "
@@ -2052,6 +2078,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     tag,
                     steady + 1,
                     urnd_completions,
+                    urnd_armed,
                     popped,
                     kmac_live,
                     kmac_idle,
