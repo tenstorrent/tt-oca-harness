@@ -94,6 +94,8 @@ model of the staged data and the fabric taps:
                   destination equals the value the CPU read before the GO; the
                   CPU first changes the word, and CTRL-DMA-KM-MBOX-RD-LIVE fails
                   the leaf unless that value differs from the reset value 0.
+                  CTRL-DMA-KM-MBOX-RD-STAGED fails the leaf unless the CPU read
+                  of the staged destination is the complement of that value.
                   On each leg the DMA master tap shows the AW or AR at the
                   ``SEP_IRQ_ENABLE`` address.
 * CHK-DMA-FILT-RANGE every outbound filter entry of the out_setup and stack
@@ -1811,13 +1813,26 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             data_ok = r["readback"] == r["written"] and r["restored"] == r["before"]
             expect = "readback equal to the written value and restored equal to the value before"
         else:
-            vals = f"cpu_value=0x{r['src_v']:08x} dst_value=0x{r['dst']:08x}"
+            vals = (
+                f"cpu_value=0x{r['src_v']:08x} staged=0x{r['staged']:08x} "
+                f"dst_value=0x{r['dst']:08x}"
+            )
             # A copy of the reset value 0 also passes a read answered by a zero hole.
             if r["src_v"] == 0:
                 msg = f"CTRL-MISSING DMA-KM-MBOX-RD-LIVE: {vals}; expected cpu_value != 0"
                 self.logger.error(msg)
                 raise AssertionError(msg)
             self.logger.info("CTRL-DMA-KM-MBOX-RD-LIVE seen: %s", vals)
+            # The destination already holds the write leg's value, which equals the
+            # CPU value, so a lost staging write would let a DMA that moves nothing pass.
+            if r["staged"] != (~r["src_v"] & 0xFFFF_FFFF):
+                msg = (
+                    f"CTRL-MISSING DMA-KM-MBOX-RD-STAGED: {vals}; expected staged equal to "
+                    "the complement of cpu_value"
+                )
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-DMA-KM-MBOX-RD-STAGED seen: %s", vals)
             data_ok = r["dst"] == r["src_v"]
             expect = "the destination equal to the CPU read of SEP_IRQ_ENABLE"
         line = (

@@ -1285,10 +1285,20 @@ static void nc_legs(void) {
         wr(KM_IRQ_ENABLE, e1 ^ (KM_IRQ_EN_FIELDS & ~s1));
         uint32_t v1 = rd(KM_IRQ_ENABLE);
         wr(d, ~v1);
+        uint32_t staged = rd(d);
         mark('C', "nc_km_rd");
         e = nc_run(KM_IRQ_ENABLE, d);
         wr(KM_IRQ_ENABLE, e1);
-        nc_rec("km_rd", e, 1, v1, rd(d));
+        rec("NC");
+        sep_mbx_puts(" tgt=km_rd");
+        kv("end", e);
+        kv("pre", g_pre);
+        kv("st", g_isr_st);
+        kv("ec", g_isr_ec);
+        kv("dst", rd(d));
+        kv("src_v", v1);
+        kv("staged", staged);
+        end();
         if (e == 2u)
             timed_out = 1;
         else
