@@ -101,7 +101,7 @@ _LINE_POLLS = 64
 # so a FAIL that ends the sim right after still finds the release sampled.
 _LABEL_CLK = 3
 
-# PIC sources (hw/sys/sep/doc/interrupts.adoc:185-186 source 33 Crypto alert,
+# PIC sources (hw/sys/sep/doc/interrupts.adoc:187-188 source 33 Crypto alert,
 # :206-208 source 35 Adams Bridge error, :210-212 source 36 Adams Bridge
 # notification); vector bit i is PIC source i + 1 (:22-23).
 _SRC_CRYPTO_ALERT = pic("Crypto alert")

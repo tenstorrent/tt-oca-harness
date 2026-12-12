@@ -39,7 +39,7 @@ records, the trace events, the pulse counts and the field record:
                   ``docs/source/error-protection.md:375`` and ``:429``, ``:433``:
                   the count rises for each correctable error detected on a fetch
                   or on a retired load; ``:247``: every fetch error is counted,
-                  independent of execution; ``hw/sys/sep/doc/interrupts.adoc:426-428``:
+                  independent of execution; ``hw/sys/sep/doc/interrupts.adoc:428-430``:
                   bit 367 pulses once per ICCM single-bit error). Each load of
                   the straight-line DCCM leg retires. A correctable store is not
                   driven, so the store clause of ``:382`` is not graded.
@@ -57,7 +57,7 @@ records, the trace events, the pulse counts and the field record:
                   trap, with mcause 0x1 (instruction access fault) and mscause
                   1, and no NMI; the ``iccm_ue`` window holds one trace
                   exception event with ecause 1
-                  (``hw/sys/sep/doc/interrupts.adoc:379-390`` and ``:405-406``;
+                  (``hw/sys/sep/doc/interrupts.adoc:381-392`` and ``:407-408``;
                   ``sep_cpu_ctrl.rdl``, ``SEP_NMI_VEC``: an uncorrectable ICCM
                   fetch error raises an instruction access fault through
                   mtvec, not the NMI).
@@ -69,7 +69,7 @@ records, the trace events, the pulse counts and the field record:
 * CHK-TCM-DBG366  inside the ``iccm_ue`` window (the fetch of the ICCM word
                   with the double-bit flip) bit 366 pulses at least once and
                   every bit-366 pulse there is one clock wide
-                  (``hw/sys/sep/doc/interrupts.adoc:426-428``: bit 366 is the
+                  (``hw/sys/sep/doc/interrupts.adoc:428-430``: bit 366 is the
                   ICCM double-bit lane, driven as single-cycle pulses). Control:
                   ``sep_ras_o.iccm_ecc_ue`` rises in the same window.
 * CHK-TCM-NO-PIC  the meip words equal their baseline and MICECT reads 0 after
@@ -1063,7 +1063,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
             raise AssertionError(msg)
         widths = [p.width for p in self._pulses_in(win)[BIT_I_DB]]
         body = (
-            f"contract=hw/sys/sep/doc/interrupts.adoc:426-428 window=iccm_ue "
+            f"contract=hw/sys/sep/doc/interrupts.adoc:428-430 window=iccm_ue "
             f"pulses={len(widths)} widths={widths[:8]} expect_width=1 ras_ue_rises={len(rises)}"
         )
         if not widths or any(w != 1 for w in widths):

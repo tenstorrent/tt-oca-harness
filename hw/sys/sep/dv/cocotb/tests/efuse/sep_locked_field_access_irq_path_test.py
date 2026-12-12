@@ -5,7 +5,7 @@
 no_cpu, real fuse sense, LC_PROD. Stages write-lock and read-lock on two
 seed-selected SPARE fields plus an unlocked contrast in the same OTP image,
 then accesses the *shadow* aperture. Source 34 (vector bit [33]) is the eFuse
-locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:199-204;
+locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:201-206;
 :22-23, bit i is PIC source i + 1): a one-cycle pulse for each shadow read or
 write that a field lock blocks, also stated in
 hw/sys/sep/doc/otp_fuse_controller.adoc:112-115. The probe is sampled on every
@@ -185,7 +185,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         read path, so a read path that returns 0 at secure_tm=1 cannot hide a
         refused write that landed in the shadow.
 
-        CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:199-204;
+        CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:201-206;
         otp_fuse_controller.adoc:112-115): low at the clock edge before the
         refused write, high at exactly one clock edge of its watched window
         (``_access_watching``), and low at every clock edge of the readback
@@ -425,7 +425,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-LF-IRQ-DEASSERT: a blocked access pulses [33] for one clock.
 
-        interrupts.adoc:199-204 and otp_fuse_controller.adoc:112-115: one
+        interrupts.adoc:201-206 and otp_fuse_controller.adoc:112-115: one
         high clock edge in the watched window of the access
         (``_access_watching``), low at the clock edge after that window, and no
         high clock edge in the window of the read that follows a locked write.
@@ -476,7 +476,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         The access is the first of its segment after a reset, so the field
         holds the staged ``unlocked_pattern`` and the line is low before it
         (CTRL-IRQ-IDLE). An unlocked access is no locked-field access
-        violation (interrupts.adoc:199-204), so [33] does not rise.
+        violation (interrupts.adoc:201-206), so [33] does not rise.
         """
         if cfg.unlocked_write == cfg.unlocked_pattern:
             raise AssertionError(

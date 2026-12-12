@@ -64,7 +64,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    ``LC_STATE`` shadow, which ignores its lock bits
                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:126-127``,
                    ``:285-286``), and source 34 pulses for a shadow access
-                   that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:198-204``;
+                   that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:200-206``;
                    ``otp_fuse_controller.adoc:117-120``).
 * CHK-ALERT-MEIP   meip[1] bit 1 (edge source 33) reads 1 after each alert
                    kind, before its meigwclr write.
@@ -133,11 +133,11 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    gateway: ``meip`` bit 17 reads 0 before a pulse of the
                    drawn width (at least two clocks), 1 after the input
                    drops, 1 after the drawn hold with the input low, and 0
-                   after the ``meigwclr`` write (``hw/sys/sep/doc/interrupts.adoc:120-122``).
+                   after the ``meigwclr`` write (``hw/sys/sep/doc/interrupts.adoc:122-124``).
 * CHK-SRC17-LEVEL  source 17 in an active-high level gateway: ``meip`` bit 17
                    reads 0 with the input low, 1 with the input high, 1 after
                    a ``meigwclr`` write with the input high, 1 after the
-                   drawn hold, and 0 after the input drops (``interrupts.adoc:115-119``:
+                   drawn hold, and 0 after the input drops (``interrupts.adoc:117-121``:
                    the source follows the input, with no edge detection or
                    pulse stretching; PRM ``interrupts.md:69``). Control:
                    ``CTRL-SRC17-DRIVE`` (on the ``pic_rd_data_probe_o`` copies

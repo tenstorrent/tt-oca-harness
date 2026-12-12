@@ -164,7 +164,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     TRNG-only reset reads its RDL reset value after the
                     release: the TRNG reset is a full-IP reset in which "all
                     entropy-source CSRs and FIPS_LOCK return to reset values"
-                    (``hw/ip/entropy_source/doc/architecture.adoc:224-227``).
+                    (``hw/ip/entropy_source/doc/architecture.adoc:273-276``).
                     Control: FIPS_LOCK reads 1 after the set, before the reset.
   * CHK-TRNG-NEIGHBORS  idle HMAC DIGEST and AES DATA_OUT survive a shared
                     TRNG-only reset. SW_RESET_N inside the window shows the

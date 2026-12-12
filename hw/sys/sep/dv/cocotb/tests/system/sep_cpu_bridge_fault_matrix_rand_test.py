@@ -95,7 +95,7 @@ Checkers:
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
-                  ``hw/sys/sep/doc/interrupts.adoc:254-258`` (source 43 is the
+                  ``hw/sys/sep/doc/interrupts.adoc:256-260`` (source 43 is the
                   OR of the AES and watchdog bits). Control: a full-strobe
                   write of the RDL reset value to the same register before the
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
@@ -103,7 +103,7 @@ Checkers:
                   status to 0 and vector bit 42 to 0.
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
-                  (``interrupts.adoc:22-23``; source rows ``:237-243``,
+                  (``interrupts.adoc:22-23``; source rows ``:239-245``,
                   ``:245-250``, ``:252-264``).
   INFO-SRC41-COINCIDENT, INFO-SRC42-COINCIDENT, INFO-SRC43-COINCIDENT
                   logged only: the number of rises of that bit at which
@@ -146,7 +146,7 @@ Checkers:
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
-                  ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
+                  ``hw/sys/sep/doc/interrupts.adoc:247-248`` source 42 "DMA
                   host-path integrity/bus fault";
                   ``hw/sys/sep/doc/dma.adoc:135-136`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell

@@ -6,10 +6,10 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc`` Health Testing and SHA-
 Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
   * Each of the 12 generators runs the repetition, adaptive-proportion (APT) and
     Markov testers on its own byte stream, with one shared set of limits and
-    one shared window (architecture.adoc:122, :124, :126). A failure latches
+    one shared window (architecture.adoc:131, :124, :126). A failure latches
     ``GENERATOR_n_HEALTH_STATUS`` with the ``HEALTH_TEST_STATUS`` allocation:
     bit 0 repetition, bit 3 APT, bits 4 and 5 Markov high and low
-    (architecture.adoc:126; entropy_source.adoc:423).
+    (architecture.adoc:135; entropy_source.adoc:423).
   * ``HEALTH_TEST_CTRL.ENABLE`` bits 0, 1 and 2 enable the repetition, APT and
     Markov testers; disabling a tester clears its state (entropy_source.adoc:256).
   * ``REPETITION_LIMIT`` is the maximum run, ``PROB_01_THRESHOLD`` the maximum and
@@ -32,10 +32,10 @@ Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
     one count and alternation count are 0, below the maximum one count
     (``APT_PROPORTION_1BIT``, entropy_source.rdl:394) and the maximum alternation
     count (``PROB_01_THRESHOLD``, entropy_source.rdl:340). No high-side test fails:
-    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:126), ``APT_HI_TOTAL_FAILS`` and
+    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:135), ``APT_HI_TOTAL_FAILS`` and
     ``MARKOV_HI_TOTAL_FAILS`` (entropy_source.rdl:831, :851) stay 0.
   * With whitening on, 16 input words give 8 digest words
-    (architecture.adoc:142; entropy_source.adoc:104).
+    (architecture.adoc:172; entropy_source.adoc:104).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
@@ -194,7 +194,7 @@ Checkers:
                    carries a = T - 17 ones inside the first window after the
                    release. At the first wrap, bit 3 of GENERATOR_k_HEALTH_STATUS
                    reads 0: the TRNG reset clears the tester state and counters
-                   (architecture.adoc:220-221, :226-227; reset_controller.adoc:
+                   (architecture.adoc:269-270, :226-227; reset_controller.adoc:
                    203-204). At most 17 strobes come before the decorrelator bypass
                    acts, so the window holds at most a + 17 = T ones. ENABLE bit 1
                    stays 1 from the p ones to the grade, so no tester clear acts.
@@ -427,7 +427,7 @@ P_CTRL_BYPASS = _fbp("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
 # Clocks the leaf holds an FCOV leg pass label before it writes 0.
 LEG_LABEL_CLKS = 2
 
-# Status bit allocation (architecture.adoc:126).
+# Status bit allocation (architecture.adoc:135).
 BIT_REP, BIT_APT, BIT_MKV_HI, BIT_MKV_LO = 0, 3, 4, 5
 GRADED_BITS = (1 << BIT_REP) | (1 << BIT_APT) | (1 << BIT_MKV_HI) | (1 << BIT_MKV_LO)
 TRIP_BIT = {"rep": BIT_REP, "mkv_hi": BIT_MKV_HI, "mkv_lo": BIT_MKV_LO}
@@ -1665,7 +1665,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _presha(self, status: int, repcnt_total: int, window: int) -> None:
         """Whitener input words against digest words over a span between quiet clocks.
 
-        architecture.adoc:142: 16 input words give 8 digest words. The tap
+        architecture.adoc:172: 16 input words give 8 digest words. The tap
         (``env/sep_esrc_sha_tap.py``) traces every clock from the drained FIFO until
         PRESHA_PUSHES + PRESHA_TAIL input words; between its first and last quiet clock
         2 x output words == INPUT_COUNT(first) + input words - INPUT_COUNT(last).

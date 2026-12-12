@@ -11,7 +11,7 @@ BIW Mixing, SHA-256 Whitening):
     constant byte (architecture.adoc:107; entropy_source.adoc:388, :398).
   * With ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` set, the twelve bytes reach the FIFO
     as three 32-bit words in word order 0, 1, 2; generator 4n+k is in bits
-    [8k+7:8k] of word n (architecture.adoc:118; entropy_source.adoc:108).
+    [8k+7:8k] of word n (architecture.adoc:127; entropy_source.adoc:108).
   * ``DOWNSAMPLE_RATE`` = N selects every (N+1)th decorrelator output while the
     compressor is bypassed (entropy_source.adoc:106).
   * ``DECORRELATOR_CTRL.SAMPLE_CLK_DIV`` = D sets the byte period to D + 1 cycles
@@ -19,12 +19,12 @@ BIW Mixing, SHA-256 Whitening):
     its divider holds at zero, so a D written before the enable sets the distance
     to the first sample (architecture.adoc:114). The lanes are enabled through
     ``RING_OSC_ENABLE.ENABLE``, "the approved ring oscillators and sample clocks"
-    (sep-programming.adoc:434-435; entropy_source.rdl:563). No text states which
+    (sep-programming.adoc:434-436; entropy_source.rdl:563). No text states which
     bit enables which lane, so the divider legs switch all twelve lanes together.
   * With ``SHA256_WHITENING_ENABLE`` = 1, 16 input words give 8 digest words
-    (architecture.adoc:142) and ``SHA256_STATUS.OUTPUT_COUNT`` reports 8 and
+    (architecture.adoc:172) and ``SHA256_STATUS.OUTPUT_COUNT`` reports 8 and
     counts down to 0; it stays 0 while bypassed (entropy_source.adoc:206). With
-    it clear the BIW words reach the FIFO unchanged (architecture.adoc:142;
+    it clear the BIW words reach the FIFO unchanged (architecture.adoc:172;
     entropy_source.adoc:104).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
@@ -84,14 +84,14 @@ Checkers:
                        while disabled would hold at D and k' at D_ref (``held``, from
                        the divider trace): such a DUT gives an offset of
                        L - min(k, D), so it then fails.
-  CHK-COND-SHA         16 whitener input words give 8 output words (architecture.adoc:142),
+  CHK-COND-SHA         16 whitener input words give 8 output words (architecture.adoc:172),
                        exact: over the span between the first and the last quiet clock
                        of the window (SHA256_STATUS BUSY = 0 and OUTPUT_COUNT = 0, no
                        input or output word within two clocks), 2 x output words ==
                        INPUT_COUNT(first) + input words - INPUT_COUNT(last). Input words
                        are strobes of ``esrc_whiten_push_o``; output words are strobes of
                        ``esrc_compress_vld_o``, the word written into the FIFO
-                       (architecture.adoc:148); INPUT_COUNT is the words of the open
+                       (architecture.adoc:197); INPUT_COUNT is the words of the open
                        input block (entropy_source.adoc:207). At a quiet clock no digest
                        is in processing or output, so every block completed in the span
                        gave all its 8 words in the span. Control: at least one digest
@@ -101,7 +101,7 @@ Checkers:
                        idle or bypassed" (entropy_source.adoc:206). In the whitened
                        window every OUTPUT_COUNT step of the status tap is -1 on a clock
                        after a FIFO word (``esrc_compress_vld_o``, no backpressure,
-                       architecture.adoc:148), and a step without a word is only the
+                       architecture.adoc:197), and a step without a word is only the
                        0 -> 8 of a new digest; each run from 8 holds exactly 8 steps
                        and ends at 0, and at least one run completes. In the
                        pass-through window OUTPUT_COUNT is 0 on every clock.
@@ -109,7 +109,7 @@ Checkers:
                        window after the first quiet clock of the status tap, with no
                        whitener input word and no FIFO word within ``QUIET_GUARD``
                        clocks of its bus window, holds the field meanings
-                       (entropy_source.rdl:78, :83, :88; architecture.adoc:142, one
+                       (entropy_source.rdl:78, :83, :88; architecture.adoc:172, one
                        block is 16 words and gives 8 digest words). The count starts
                        at the first BUSY rise after the quiet clock, where a block of
                        16 words is complete. With n = 16 plus the input words from
@@ -120,7 +120,7 @@ Checkers:
                        digest word is pending, == the pending words when a digest has
                        given some but not all of its words, and 0 or 8 when it has
                        given none. Digest words reach the FIFO with no backpressure
-                       (architecture.adoc:148), so no quiet read falls inside the
+                       (architecture.adoc:197), so no quiet read falls inside the
                        output of a digest and no graded read expects a non-zero
                        OUTPUT_COUNT; the check grades the 0 only, and
                        CHK-COND-SHA-COUNT grades the count on the status tap. Control:
@@ -138,16 +138,16 @@ Checkers:
   CHK-COND-DS-WORDS    at N_r, with constant lane bits that make the three words differ,
                        every output of the interval span is three words of
                        ``esrc_compress_data_o`` (the word written into the FIFO,
-                       architecture.adoc:148) equal to the packing of the masked lane
-                       bytes, word 0 first (architecture.adoc:118; entropy_source.adoc:108).
+                       architecture.adoc:197) equal to the packing of the masked lane
+                       bytes, word 0 first (architecture.adoc:127; entropy_source.adoc:108).
   CHK-COND-CTRL-CELL   for (BYPASS_ENTROPY_COMPRESSOR, SHA256_WHITENING_ENABLE) in (1, 1),
                        (1, 0), (0, 1), (0, 0) with FIFO_CTRL.ENABLE = 0: FIFO_STATUS LEVEL
                        and write pointer read before and after a window are equal while
                        ``esrc_compress_vld_o`` offers at least one word in it
-                       (entropy_source.rdl FIFO_CTRL.ENABLE; architecture.adoc:150). The
+                       (entropy_source.rdl FIFO_CTRL.ENABLE; architecture.adoc:199). The
                        window is 4 x (n + 1) strobe periods, n the strobes to the first
                        offered word: 16 with the compressor in use and whitening on (a
-                       16-word block, architecture.adoc:142), else 1. The cell 100
+                       16-word block, architecture.adoc:172), else 1. The cell 100
                        write lands while the whitener hashes a block, so cell 010
                        also grades that SHA256_WHITENING_ENABLE = 1 conditions
                        blocks again (entropy_source.rdl SHA256_WHITENING_ENABLE):
@@ -176,7 +176,7 @@ Checkers:
                        that first clock. Basis, the same all-lanes basis as
                        CHK-COND-FIRST-STROBE: the lanes are enabled together through
                        ``RING_OSC_ENABLE.ENABLE``, "the approved ring oscillators and
-                       sample clocks" (sep-programming.adoc:434-435; entropy_source.rdl:563),
+                       sample clocks" (sep-programming.adoc:434-436; entropy_source.rdl:563),
                        and while ``enable_i`` is low "the chain holds its contents and the
                        counter holds at zero" (architecture.adoc:114). Every bit is 0, so
                        the grade does not depend on which bit drives which lane.
@@ -212,7 +212,7 @@ Checkers:
                        ORDER_WINDOW_WORDS offered words, ORDER_WINDOW_WORDS <= K <=
                        FIFO_DEPTH - 1, FIFO_OVERFLOW 0 after the window, LEVEL 0 after
                        the K pops, exactly one matching slice (entropy_source.rdl
-                       FIFO_CTRL.ENABLE, INTR_STATUS.FIFO_OVERFLOW; architecture.adoc:146,
+                       FIFO_CTRL.ENABLE, INTR_STATUS.FIFO_OVERFLOW; architecture.adoc:176,
                        :150).
   CHK-COND-HT-OFF      with ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` = 1 the 32-bit health test
                        is clock-gated off (architecture.adoc:47-48; trng.adoc:64-65):
@@ -939,7 +939,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         stage state before one start strobe fixes every later byte. The model is
         ``SepEntropyGolden``'s decorrelator, seeded with that state only. With the
         compressor bypassed (``bypass``), output k is three words written from the
-        clock of its strobe to the next (architecture.adoc:118).
+        clock of its strobe to the next (architecture.adoc:127).
         """
         plan = self.plan
         mask = plan.decor_mask
@@ -1026,7 +1026,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
 
         CHK-COND-LANES-OFF grades on the all-lanes basis of CHK-COND-FIRST-STROBE:
         the lanes are enabled together through RING_OSC_ENABLE.ENABLE, "the approved
-        ring oscillators and sample clocks" (sep-programming.adoc:434-435;
+        ring oscillators and sample clocks" (sep-programming.adoc:434-436;
         entropy_source.rdl:563), and while ``enable_i`` is low "the chain holds its
         contents and the counter holds at zero" (architecture.adoc:114). Every bit
         is written 0, so the grade does not depend on which bit drives which lane.
@@ -1499,7 +1499,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
 
         entropy_source.adoc:106: DOWNSAMPLE_RATE = N selects every (N+1)th decorrelator
         output while BIW extraction is bypassed; entropy_source.adoc:108 and
-        architecture.adoc:118: each selected output is three FIFO words. Control,
+        architecture.adoc:127: each selected output is three FIFO words. Control,
         compressor in use and whitening off: every decorrelator output is one BIW word
         (architecture.adoc:115) that reaches the FIFO unchanged (entropy_source.adoc:104),
         whatever the rate, so CTRL_SPAN_OUTPUTS words take exactly CTRL_SPAN_OUTPUTS
@@ -1659,7 +1659,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         between the last words of two outputs is exact when both lie the same
         number of clocks after their last strobe. The lane bits are DS_WORD_BITS
         with feedback bypassed and the mask M, so every selected output is the same
-        three words (architecture.adoc:118), and they differ from each other.
+        three words (architecture.adoc:127), and they differ from each other.
         """
         plan = self.plan
         await self._wr(
@@ -1731,7 +1731,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
 
         entropy_source.rdl FIFO_CTRL.ENABLE "Enables FIFO writes ... Words offered to
         the FIFO are also the DRBG seed stream, which this field does not gate";
-        architecture.adoc:148, :150: ``esrc_compress_vld_o`` carries each offered
+        architecture.adoc:197, :150: ``esrc_compress_vld_o`` carries each offered
         word and ENABLE gates only the FIFO write. Per cell, after a drain, FIFO_STATUS
         is read before and after a window that holds at least one offered word;
         LEVEL and the write pointer (WPTR) stay. The offered words come from the
@@ -1742,7 +1742,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         0, entropy_source.adoc:106) or a BIW word passed through (one BIW word per
         strobe, architecture.adoc:115); BLOCK_WORDS with the compressor in use and
         whitening on, since the whitener gives no word before a block of 16 input
-        words (architecture.adoc:142).
+        words (architecture.adoc:172).
         """
         dut = cocotb.top
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
@@ -2499,7 +2499,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         busy_ok, _, _ = await self._poll(
             ESRC_SHA256_STATUS, "SHA256_STATUS", "BUSY", lambda v: v == 0, busy_cap
         )
-        # FIFO_CTRL.ENABLE gates the FIFO write (architecture.adoc:150): with it 0
+        # FIFO_CTRL.ENABLE gates the FIFO write (architecture.adoc:199): with it 0
         # since the drain, the pass-through window starts from an empty FIFO.
         reflush = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
         self.chk.ctrl("COND-REFLUSH", reflush == 0, level=reflush)
@@ -2602,7 +2602,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
 
         The anchor is the first clock after the first quiet tap clock q0 where BUSY
         rises: a digest is then in processing (entropy_source.rdl:78), so the 16 words
-        of one block (architecture.adoc:142) are complete and the open input block
+        of one block (architecture.adoc:172) are complete and the open input block
         holds 0 words. The words in the open block at clock c are 16 plus the input
         words from the anchor to c (negative before the anchor). The INPUT_COUNT that
         the tap reads at q0 is graded against that count too.
@@ -2610,7 +2610,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         A read samples the register on a clock of its bus window ``[start - 1, end]``.
         Only a read with no input or FIFO word within ``QUIET_GUARD`` clocks of that
         window is graded, so the expected fields hold on every clock it can sample.
-        With no backpressure on the FIFO words (architecture.adoc:148) no graded read
+        With no backpressure on the FIFO words (architecture.adoc:197) no graded read
         falls inside the output of a digest, so each graded read expects
         OUTPUT_COUNT = 0 (or 0 or 8 before a digest gives its first word). The control
         logs the graded reads that expect a non-zero OUTPUT_COUNT."""

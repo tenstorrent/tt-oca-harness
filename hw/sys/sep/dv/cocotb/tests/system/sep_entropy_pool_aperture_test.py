@@ -15,7 +15,7 @@ the time to the flag is logged (INFO-POOL-STALL-TIME). CHK-STALL-DURATION holds
 the same stall STALL_THRESH * 3 clocks after the flag rose and requires [37]
 and the fill-stall cause to stay set. Drain-under-fill is not claimed.
 
-CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS fill_stall is
+CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-39: STATUS fill_stall is
 also raised to the PIC): every STATUS read from the read at empty to the read
 after the drain returns fill_stall equal to [37] sampled before and after it; a
 read whose two samples differ is counted and not graded. At least one graded read
@@ -32,7 +32,7 @@ CHK-HALF-READ: a 32-bit read at a register's upper word is refused with RDATA 0
 and does not pop. CHK-WRITE-ORDER: aw-first and w-first writes each get one
 SLVERR and leave the pool level unchanged.
 
-CHK-POOL-LEVEL-STEP (hw/sys/sep/doc/entropy_pool.adoc:31-43): every pool
+CHK-POOL-LEVEL-STEP (hw/sys/sep/doc/entropy_pool.adoc:31-45): every pool
 access followed by a 64-bit STATUS read, with no captured pool EDN beat from
 the issue of the STATUS read before the access to the end of the STATUS read
 after it, moves fifo_level by exactly the OKAY DATA pops between: one lower for
@@ -53,13 +53,13 @@ and R at once, so INFO-POOL-QUEUED-WAIT gives the clocks a B (R) waited with its
 ready low; a B (R) that falls before its ready in those clocks fails the check
 (IHI 0022 A3.2.1). CHK-POOL-QUEUED-RESP: the tap shows exactly one B per AW and
 one R per AR, the master gets one response per request, each write answers
-SLVERR (entropy_pool.adoc:38-39), and the reads answer in issue order (one ID):
+SLVERR (entropy_pool.adoc:40-41), and the reads answer in issue order (one ID):
 OKAY with the next packed word while the pool holds a word, then SLVERR
 (entropy_pool.adoc:31-33). The read leg starts in the drain at level 1
 or 2, so it has OKAY reads followed by empty reads. CHK-POOL-LEVEL-STEP grades
 the level across each leg.
 
-IRQ_CAUSE (hw/sys/sep/doc/entropy_pool.adoc:34-37; sep_entropy_pool.rdl
+IRQ_CAUSE (hw/sys/sep/doc/entropy_pool.adoc:34-39; sep_entropy_pool.rdl
 IRQ_CAUSE fields pool_low and fill_stall, and the STATUS fields of the same
 names): no document states whether IRQ_CAUSE is live or latched, so only a cause
 bit whose STATUS flag reads 1 at the read before it is graded; a live and a
@@ -356,7 +356,7 @@ class _LevelStep:
 class _StallEdge:
     """CHK-STALL-EDGE: STATUS fill_stall equals aggregate [37] at every STATUS read.
 
-    hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS reports the EDN fill stall
+    hw/sys/sep/doc/entropy_pool.adoc:34-39: STATUS reports the EDN fill stall
     (``fill_stall``), and the same condition is also raised to the PIC, which is
     aggregate bit [37]. [37] is sampled before the read issues and after it
     returns. A read whose two samples differ spans a [37] transition and is

@@ -41,7 +41,7 @@ kind has one defect only, and the controller reports every detected error in
 ERROR_CODE (OpenTitan DMA ``programmers_guide.md:102-103``). The hash opcode of
 each hash kind is drawn from SHA-256, SHA-384 and SHA-512 ("inline hashing
 requires 4-byte transfers", ``hw/sys/sep/doc/dma.adoc:137``; opcodes 1, 2 and
-3, ``doc/programmer/src/sep-programming.adoc:772-773``). After a write of 1 to
+3, ``doc/programmer/src/sep-programming.adoc:787-788``). After a write of 1 to
 STATUS.ERROR, with no reset, ERROR and ERROR_CODE read 0 and a legal copy
 completes with the destination equal to the source. Control: the hash of the
 same opcode at encoding 2 completes with ERROR clear.
@@ -141,7 +141,7 @@ destination equals the source.
 
 Leg L5, tied-off address spaces: "Selecting the tied-off CTN or SYS address
 space does not complete." (``hw/sys/sep/doc/dma.adoc:74``); "the other address
-spaces are tied off and never complete" (``doc/programmer/src/sep-programming.adoc:750-751``).
+spaces are tied off and never complete" (``doc/programmer/src/sep-programming.adoc:765-766``).
 The ASID encodings are SOC_ADDR 0xa and SYS_ADDR 0x9 (ADDR_SPACE_ID enums,
 ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:253-259,272-278``).
 Four trials, each from a cold reset: the L4 copy (SRAM source to SRAM

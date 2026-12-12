@@ -14,11 +14,11 @@ Entropy Source):
   * A ``FLUSH`` write discards the buffered words (entropy_source.adoc:827).
   * A word offered while full is discarded and sets ``NOISE_OBS_OVERFLOW`` or
     ``BIW_OBS_OVERFLOW``, which clear by write-one (entropy_source.adoc:134, :136).
-    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:189),
+    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:238),
     whose overflow is a write discarded while full (entropy_source.rdl:129): a full
     observe FIFO keeps its words and discards the incoming word.
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
-    (entropy_source.rdl:926, :987, :1034; architecture.adoc:243-245).
+    (entropy_source.rdl:926, :987, :1034; architecture.adoc:292-294).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the
@@ -67,7 +67,7 @@ Checkers:
                     words). A lane change lowers LEVEL.
   CHK-OBS-OVERFLOW  plateau D = 64, overflow bit 1, LEVEL D after two fill times, W1C
                     clears. D: the observe FIFOs use the same FIFO as the 64-entry
-                    output FIFO (architecture.adoc:189, :146).
+                    output FIFO (architecture.adoc:238, :146).
                     Control: the overflow bit reads 0 before the leg and 1 after
                     the drain, before the write-one.
   CHK-OBS-LOCK      locked at 1: L + 2 words delivered, last two noise words equal the
@@ -131,7 +131,7 @@ Checkers:
                     the predicted set, at least one, each inside kept words 1 to 63
                     and with bit k unequal to bit k - 1.
   CHK-OBS-POP-LEVEL with RAW_ENABLE read back 0 on both observe FIFOs after the overflow
-                    leg (capture stops, architecture.adoc:182, :186): each
+                    leg (capture stops, architecture.adoc:231, :186): each
                     NOISE_OBS_RDATA / BIW_OBS_RDATA pop lowers that FIFO's LEVEL by
                     exactly 1 (entropy_source.rdl NOISE_OBS_RDATA, BIW_OBS_RDATA:
                     "Returns and removes"), for every pop of the drain. In the same
@@ -139,9 +139,9 @@ Checkers:
                     value, and (WPTR - RPTR) mod 64 equals LEVEL mod 64 at every
                     status read (NOISE_OBS_STATUS, BIW_OBS_STATUS WPTR and RPTR; the
                     observe FIFOs use the same 64-entry FIFO as the output FIFO,
-                    architecture.adoc:189, :146).
+                    architecture.adoc:238, :146).
   CHK-OBS-BIW-DRAIN same drain: the BIW observe FIFO reads LEVEL 64 before the first
-                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:189,
+                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:238,
                     :146: the same 64-entry FIFO as the output FIFO).
 Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
 observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
@@ -234,7 +234,7 @@ DRAW_TRIES = 16
 FIFO_DEPTH_MAX = 64
 ALL_ONES = 0xFFFF_FFFF
 # Observe FIFO depth: the observe FIFOs use the same FIFO as the output FIFO
-# (hw/ip/entropy_source/doc/architecture.adoc:189), which holds 64 entries (:146).
+# (hw/ip/entropy_source/doc/architecture.adoc:238), which holds 64 entries (:146).
 OBS_FIFO_DEPTH = 64
 # Words of the overflow sequence: two more than the drain bound.
 OVF_SEQ_WORDS = FIFO_DEPTH_MAX + 2

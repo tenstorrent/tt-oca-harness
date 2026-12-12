@@ -59,7 +59,7 @@ Checkers:
                  the aperture reads) equals the lane of the error the read
                  meets: none 0b0000, ICCM single 0b1000, ICCM double 0b0100,
                  DCCM single 0b0010, DCCM double 0b0001
-                 (``hw/sys/sep/doc/interrupts.adoc:426-428``: the ICCM and DCCM
+                 (``hw/sys/sep/doc/interrupts.adoc:428-430``: the ICCM and DCCM
                  single- and double-bit error signals are mirrored there, most
                  significant first; the DMA-path errors of ``:414-416`` are in
                  the same section). An X or Z sample of the nibble fails. The
@@ -108,7 +108,7 @@ Checkers:
                  DONE at 1, ERROR at 0, ERROR_CODE at 0 and ``host_path_err``
                  at 0, and every DCCM word reads back its new source word
                  (``secure_dma.adoc``, CONTROL.ABORT and STATUS.ABORTED;
-                 ``doc/programmer/src/sep-programming.adoc:814-815``). Control:
+                 ``doc/programmer/src/sep-programming.adoc:829-830``). Control:
                  ABORTED reads 0 before the GO, and the PR-TCM tap shows at
                  least one DCCM write and fewer DCCM writes than the copy has
                  words when the ABORT write returns, so the copy runs at the
@@ -1098,7 +1098,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         bad = await self._read_words("DCCM", dst, c.recover_data, "recovery readback")
         hpe = int(bool(berr & DMA_HOST_PATH_BIT))
         line = (
-            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:814-815 "
+            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:829-830 "
             f"dst=0x{dst:08x} words={n} dccm_writes_first={first} dccm_writes_at_abort={at_abort} "
             f"dccm_writes_aborted_run={total} abort_{st.fmt()} recovery_done={rst.done} "
             f"recovery_error={rst.error} recovery_error_code=0x{ecode:x} host_path_err={hpe} "

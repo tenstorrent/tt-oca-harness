@@ -13780,7 +13780,7 @@ module sep_fcov (
       bins mitie_clear_no_trap = {2'd2};
       bins mtie_msie_only_no_trap = {2'd3};
     }
-    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:304-305: the pin drives
+    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:306-307: the pin drives
     // mip.MSIP; :261: the pin bypasses the PIC).
     cp_soft_pin: coverpoint s.sp iff (s.sp_v) {
       bins pin1_msip1 = {2'd0};
@@ -24949,7 +24949,7 @@ module sep_fcov (
       bins mldsa_ignored = {1'b0}; bins mlkem_ignored = {1'b1};
     }
     // PIC sources 35 (error) and 36 (notification) of ABR, vector bits 34 and
-    // 35 (hw/sys/sep/doc/interrupts.adoc:206-212).
+    // 35 (hw/sys/sep/doc/interrupts.adoc:208-214).
     cp_abr_pic: coverpoint s.ap iff (s.ap_v) {
       bins error_rise_on_trig = {2'd0};
       bins error_fall_on_w1c = {2'd1};

@@ -239,7 +239,7 @@ Multi-chunk start contract (CHK-DMA-GO-CHUNKS): "A start is a write of
 `INITIAL_TRANSFER` set, or a later chunk, with `GO` alone" (``dma.adoc:83-85``);
 "For a transfer in several chunks without hardware handshake, wait for
 `STATUS.CHUNK_DONE` after each chunk and start the next one by writing
-`CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`" (``sep-programming.adoc:777-779``);
+`CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`" (``sep-programming.adoc:792-794``);
 STATUS.CHUNK_DONE: "Transfer of a single chunk is complete. Only raised for
 multi-chunk memory-to-memory transfers" (``secure_dma.rdl:329-330``).
 DONE = 0 at those stops: "**Transfer Completion:** An interrupt is raised when
@@ -258,7 +258,7 @@ memory-to-memory transfers. Cleared automatically by the hardware when starting
 the transfer of a new chunk." (``secure_dma.adoc:322-324``); "Chunk completion
 applies to multi-chunk transfers without hardware handshake"
 (``hw/sys/sep/doc/dma.adoc:134``); and the stop and next GO of
-``sep-programming.adoc:777-779``. A transfer of L bytes in chunks of
+``sep-programming.adoc:792-794``. A transfer of L bytes in chunks of
 L/k therefore stops k-1 times and takes k GO writes.
 
 CFG_REGWEN contract (CHK-DMA-CFG-REGWEN): "In the idle state, this register is
@@ -343,7 +343,7 @@ stay logged.
 Continuation contract (CHK-DMA-CONT-CFG): "The engine takes `OPCODE` and
 `DIGEST_SWAP` at the first start of a transfer and keeps them for its later
 chunks." (``hw/sys/sep/doc/dma.adoc:85-86``); "The opcode and `DIGEST_SWAP` of
-the first start hold for the whole transfer." (``sep-programming.adoc:779-780``).
+the first start hold for the whole transfer." (``sep-programming.adoc:794-795``).
 CONTROL.OPCODE and CONTROL.DIGEST_SWAP are ``sw = rw`` (``secure_dma.rdl:207-210``,
 ``:224-230``), so a CONTROL read returns the value of the last write.
 
