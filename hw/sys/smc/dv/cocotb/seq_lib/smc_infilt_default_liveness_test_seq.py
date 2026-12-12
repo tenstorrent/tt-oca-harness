@@ -340,6 +340,16 @@ class smc_infilt_default_liveness_test_seq(SmcCsrSeq):
         if start is not None:
             await self.csr_write(f"IB{entry}_START", _reg("START_ADDR", entry), start, length=8)
             await self.csr_write(f"IB{entry}_END", _reg("END_ADDR", entry), end, length=8)
+            # filter_ctrl.rdl (START_ADDR): when both ends land in one granule the
+            # hardware writes the granule-rounded range back. Every range passed here
+            # either equals its rounded form or spans granules, so the written words
+            # read back; a caller with an unaligned one-granule range must not use this.
+            for name, want in (("START_ADDR", start), ("END_ADDR", end)):
+                got = await self.csr_read(f"IB{entry}_{name}_RB", _reg(name, entry), length=8)
+                assert got == want, (
+                    f"inbound filter entry {entry} {name} reads 0x{got:x} after 0x{want:x} "
+                    "was written"
+                )
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()

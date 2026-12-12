@@ -284,7 +284,14 @@ class smc_outfilt_addr_match_test_seq(SmcCsrSeq):
             f"0x{_C2[0]:x}..0x{_C2[1]:x}: {' '.join(c2)}",
         )
 
-        c3 = await self._case("C3", _C3, _C3_PROBES)
+        # C3 reads its range back before the probe, as C8 does: C2 left
+        # 0x0200_6040..0x0200_6047 in the entry, which also misses 0x0200_4800, so a range
+        # write that did not take would let the probe land for the wrong reason.
+        await self._program("C3", _C3[0], _C3[1], _C3[2])
+        await self.csr_read("C3_START_RB", _outbound("START_ADDR"), expected=_C3[0], length=_WORD)
+        await self.csr_read("C3_END_RB", _outbound("END_ADDR"), expected=_C3[1], length=_WORD)
+        c3 = [await self._probe(addr, denied) for addr, denied in _C3_PROBES]
+        await self.csr_write("C3_OFF_END", _outbound("FILTER_CONFIG"), DISABLED, length=_WORD)
         self._stamp("C3")
         self._chk(
             "CHK-OUT-DISABLED-NO-MATCH",
