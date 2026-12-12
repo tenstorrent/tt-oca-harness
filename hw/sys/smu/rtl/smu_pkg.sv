@@ -65,7 +65,7 @@ package smu_pkg;
                                         // SEP JTAG ID codes.
     logic [3:0]  JTAG_IDCODE_SI_REV;    // Silicon revision in the DTP IDCODE, and the version
                                         // in the SMC CPU and SEP JTAG ID codes.
-    logic [7:0]  JTAG_OCH_VER;          // DTP IP major version reported over JTAG.
+    logic [7:0]  JTAG_OCAH_VER;         // DTP IP major version reported over JTAG.
 
     // Cross-trigger
     int unsigned XTRIG_NUM_CTP;           // External cross-trigger port count, at least 1;
@@ -173,7 +173,7 @@ package smu_pkg;
       JTAG_IDCODE_MFR_ID: 11'h000,
       JTAG_IDCODE_PART_NUM: 16'h0000,
       JTAG_IDCODE_SI_REV: 4'h0,
-      JTAG_OCH_VER: 8'h01,
+      JTAG_OCAH_VER: 8'h01,
       XTRIG_NUM_CTP: dtp_pkg::DefaultNumCtp,
       XTRIG_NUM_INT_CT: dtp_pkg::DefaultNumIntCt - XtrigSmcIntCtLanes,
       XTRIG_NUM_CLK_STOP_REQ: dtp_pkg::DefaultNumClkStopReq - XtrigSmcClkStopLanes,
@@ -210,7 +210,7 @@ package smu_pkg;
       JTAG_IDCODE_MFR_ID: 11'h000,
       JTAG_IDCODE_PART_NUM: 16'h0000,
       JTAG_IDCODE_SI_REV: 4'h0,
-      JTAG_OCH_VER: 8'h01,
+      JTAG_OCAH_VER: 8'h01,
       XTRIG_NUM_CTP: dtp_pkg::DefaultNumCtp,
       XTRIG_NUM_INT_CT: dtp_pkg::DefaultNumIntCt - XtrigSmcIntCtLanes,
       XTRIG_NUM_CLK_STOP_REQ: dtp_pkg::DefaultNumClkStopReq - XtrigSmcClkStopLanes,
