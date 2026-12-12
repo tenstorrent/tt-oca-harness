@@ -50,9 +50,10 @@ zero-extended to 56 bits, with no X or Z bit.
 
 CHK-REBASE-BASE-LOW: ``SEP_GLOBAL_BASE_ADDR`` is a multiple of 4 KiB, so bits
 [11:0] read as zero and ignore writes (``sep_cpu_ctrl.rdl``). After two 32-bit
-LSU writes of configuration B's base with bits [11:0] set, the raw 64-bit
-read-back and ``sep_global_base_addr_o`` both equal that base rounded down to
-4 KiB, with no X or Z bit.
+LSU writes of configuration B's base plus 4 KiB with bits [11:0] set, the raw
+64-bit read-back and ``sep_global_base_addr_o`` both equal that value rounded
+down to 4 KiB, with no X or Z bit. The written base differs from configuration
+B's above bit 11, so a dropped write fails.
 
 CHK-REBASE-LANE: at the rounded base, a 1-byte SI read of window offset
 ``0x7066`` returns byte 6 of the 8-byte SRAM word staged at local
@@ -372,7 +373,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
     async def _base_low_bits_cells(self) -> None:
         """CHK-REBASE-BASE-LOW, then CHK-REBASE-LANE at the rounded base."""
         g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
-        written = BASE_B | BASE_WRITE_LOW_BITS
+        written = (self.ap_base + GLOBAL_BASE_GRANULE) | BASE_WRITE_LOW_BITS
         want = written & ~(GLOBAL_BASE_GRANULE - 1)
         await self._lsu_wr(g, written & 0xFFFF_FFFF)
         await self._lsu_wr(g + 4, written >> 32)
