@@ -1025,6 +1025,10 @@ module smu_wrapper_uvm_top
         u_dut.u_smu.gen_sep.u_sep.mpc_reset_run_req_i;
   assign sep_mpc_debug_run_o =
         u_dut.u_smu.gen_sep.u_sep.mpc_debug_run_req_i;
+  assign sep_mpc_debug_halt_o =
+        u_dut.u_smu.gen_sep.u_sep.mpc_debug_halt_req_i;
+  assign sep_cpu_halt_req_o =
+        u_dut.u_smu.gen_sep.u_sep.cpu_halt_req_i;
   assign sep_cpu_run_req_o =
         u_dut.u_smu.gen_sep.u_sep.cpu_run_req_i;
   assign sep_halt_status_o =

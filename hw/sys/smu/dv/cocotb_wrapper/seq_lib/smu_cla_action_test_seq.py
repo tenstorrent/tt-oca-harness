@@ -15,6 +15,13 @@ S1: CUSTOMACTION0/1 "select the bit position of custom action bus to be set
     when EAP trigger is met" (``dfd_cla.rdl``), so each custom action k in
     0..15, programmed alone with both custom enables, drives exactly bit k of
     the custom action bus, and a pair with neither custom enable clears it.
+    ``dfd.adoc`` (table "SMC CLA signals in the SMU") wires bits 0 to 4 to the
+    SEP CPU debug controls: "0 `mpc_debug_halt_req`, 1 `mpc_debug_run_req`,
+    2 inverted onto `mpc_reset_run_req` so that 1 starts the SEP CPU in debug
+    mode out of reset, 3 `cpu_halt_req`, 4 `cpu_run_req`. Bits 5 to 15 are
+    unconnected." With each k raised alone the five SEP inputs are sampled at
+    the SEP boundary and compared with that row: only the input of bit k
+    moves, and bits 5 to 15 move none.
 S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive"
     (``dfx_ctrl_status.rdl``): with every mask bit clear, the pair programmed
     with the two cross-trigger action codes leaves both SMC cross-trigger
@@ -52,7 +59,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     pack_debug_control,
 )
-from seq_lib.smu_tb_pins import smu_scope
+from seq_lib.smu_tb_pins import smu_scope, tb_pin
 
 CTRLSTATUS = smc_indexed_addr("SMC_TOP_SMC_CLA_CLA_CDBGCLACTRLSTATUS_BASE_ADDR", 0)
 EAP0 = smc_indexed_addr("SMC_TOP_SMC_CLA_CLA_CDBGNODE0EAP0_BASE_ADDR", 0)
@@ -97,6 +104,25 @@ STRETCH_BOTH = _field(
 ) | _field("DFD_CLA__CDBGCLAXTRIGGERTIMESTRETCH__", "XTRIGGER1STRETCH", XTRIGGER_STRETCH)
 PULSE_DRAIN_CYCLES = 2000
 
+# hw/sys/smc/doc/dfd.adoc, table "SMC CLA signals in the SMU": "Custom action bits 0 to 4
+# (`cla_ext_action_custom_o`) | SEP CPU debug controls: 0 `mpc_debug_halt_req`, 1
+# `mpc_debug_run_req`, 2 inverted onto `mpc_reset_run_req` so that 1 starts the SEP CPU in debug
+# mode out of reset, 3 `cpu_halt_req`, 4 `cpu_run_req`. Bits 5 to 15 are unconnected."
+# Each row: the bench probe of the SEP boundary input, its custom action bit, and whether the
+# bit reaches the input inverted.
+SEP_DEBUG_CONTROLS = (
+    ("mpc_debug_halt_req", "sep_mpc_debug_halt_o", 0, False),
+    ("mpc_debug_run_req", "sep_mpc_debug_run_o", 1, False),
+    ("mpc_reset_run_req", "sep_mpc_reset_run_o", 2, True),
+    ("cpu_halt_req", "sep_cpu_halt_req_o", 3, False),
+    ("cpu_run_req", "sep_cpu_run_req_o", 4, False),
+)
+
+
+def sep_controls_want(bus: int) -> tuple[int, ...]:
+    """The five SEP CPU debug control inputs dfd.adoc gives for a custom action bus value."""
+    return tuple(((bus >> bit) & 1) ^ int(inverted) for _, _, bit, inverted in SEP_DEBUG_CONTROLS)
+
 
 def eap_custom(k: int) -> int:
     """Node 0 pair firing custom action k on both custom slots."""
@@ -140,17 +166,37 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         await self._wr(jtag, EAP1, 0, "EAP1")
         await ClockCycles(self.dut.clk_smu_i, SETTLE_CYCLES)
 
+    def _sep_controls(self) -> tuple[int, ...]:
+        """The five SEP CPU debug control inputs at the SEP boundary, X-strict."""
+        return tuple(
+            sample(tb_pin(self.dut, probe), probe) for _, probe, _, _ in SEP_DEBUG_CONTROLS
+        )
+
     async def _custom(self, jtag, sb) -> None:
         observed, want = {}, {}
+        sep_observed, sep_want = {}, {}
         for k in range(NUM_CUSTOM):
             await self._program(jtag, CTRL_ENABLE, eap_custom(k))
             observed[k] = self._smu("cla_ext_action_custom")
             want[k] = 1 << k
+            sep_observed[k] = self._sep_controls()
+            sep_want[k] = sep_controls_want(1 << k)
         await self._program(jtag, CTRL_ENABLE, EAP_ALWAYS)
         observed["cleared"] = self._smu("cla_ext_action_custom")
         want["cleared"] = 0
+        sep_observed["cleared"] = self._sep_controls()
+        sep_want["cleared"] = sep_controls_want(0)
         self._log(f"CHK-CLA-CUSTOM-ACTION {observed}")
+        names = tuple(name for name, _, _, _ in SEP_DEBUG_CONTROLS)
+        self._log(f"CHK-CLA-CUSTOM-ACTION SEP controls {names} per custom action {sep_observed}")
         sb.expect_eq("CHK-CLA-CUSTOM-ACTION", observed, want, evidence="CHK-CLA-CUSTOM-ACTION")
+        sb.expect_eq(
+            f"CHK-CLA-CUSTOM-ACTION SEP CPU debug controls {names}: bits 0 to 4 each move only "
+            "their own input (bit 2 inverted), bits 5 to 15 move none",
+            sep_observed,
+            sep_want,
+            evidence="CHK-CLA-CUSTOM-ACTION",
+        )
         self.steps["S1"] = True
 
     async def _watch_lanes(self, seen: list[int], stop: list[bool]) -> None:

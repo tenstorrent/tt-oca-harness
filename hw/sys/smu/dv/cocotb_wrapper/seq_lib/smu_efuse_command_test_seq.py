@@ -8,9 +8,15 @@ each on the subsystem's fuse-command port, which leaves the SMU for the eFuse
 shim of the wrapper. The SEP block is on the SEP map; the SMC block is reached
 through the SEP view of the SMC window. A command addresses the fuse bit
 written to EFUSE_READ_ADDR or EFUSE_PROGRAM_ADDR before the go bit; an
-address at or beyond the fuse array (the ``*_efuse_map`` size in bits plus the
-32 x WORDS supplementary bits, 128 words in the reference wrappers) is
-rejected with the sticky address error and never leaves as a command.
+address at or beyond the fuse array is rejected with the sticky address error
+and never leaves as a command (``efuse_interface_ctrl.rdl``, EFUSE_READ_ADDR
+and EFUSE_PROGRAM_ADDR: "at or beyond the implemented eFuse size is not
+issued"). The SMC array is the ``smc_efuse_map`` size in bits plus the
+32 x WORDS supplementary bits, 128 words in the reference wrappers; the SEP
+array is the ``sep_efuse_map`` size in bits alone
+(``hw/ip/efuse/doc/architecture.adoc``, "Supplementary Fuse Region": "The SEP
+has no supplementary fuse region"; ``hw/sys/sep/doc/otp_fuse_controller.adoc``:
+"The fuse map is exactly 8192 bits").
 
 S0..S3 are ``smu_dtp_sep_dm_dmi_test``. Then, for the SEP and then the SMC:
 S4: a read at bit address 0, and at the spare word with each address bit set
@@ -24,7 +30,7 @@ S5: programs of bits of the fuse word at the spare word complete without
     ``program_enable`` is cleared before the read: while it is set the controller
     gives the fuse-command port to the program interface
     (``efuse_interface_controller.sv``).
-S6: a read and a program one bit past the array complete with an error, set
+S6: a read and a program at the first address past the array complete with an error, set
     the sticky address errors, and the clear strobes clear them.
 S7 (before S5): the bank model fails the first program after reset
     (``+*_efuse_prog_fail_count=1``); every program ends with the SHIM's verify
@@ -80,11 +86,15 @@ READ_ADDR_ERROR_CLEAR = _f("EFUSE_INTERFACE_CTRL_STATUS__EFUSE_READ_ADDR_ERROR_C
 PROGRAM_ADDR_ERROR_CLEAR = _f("EFUSE_INTERFACE_CTRL_STATUS__EFUSE_PROGRAM_ADDR_ERROR_CLEAR_bm")
 
 #: Supplementary fuse words of the reference wrappers (the WORDS parameter of the
-#: example supplementary region); the fuse array is the map plus these words.
+#: example supplementary region, hw/ip/efuse/doc/architecture.adoc: "128 words in
+#: three lock regions"); the SMC fuse array is the map plus these words.
 SUPPLEMENTARY_WORDS = 128
 SEP_EFUSE_CTRL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR")
 SEP_MAP_BITS = 8 * c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIZE")
-SEP_FUSE_BITS = SEP_MAP_BITS + 32 * SUPPLEMENTARY_WORDS
+#: hw/ip/efuse/doc/architecture.adoc "Supplementary Fuse Region": "The SEP has no
+#: supplementary fuse region", so the SEP array ends with its map and the first
+#: address past it is SEP_MAP_BITS (8192, hw/sys/sep/doc/otp_fuse_controller.adoc).
+SEP_FUSE_BITS = SEP_MAP_BITS
 SMC_EFUSE_CTRL = c_header_u32(_SMC_ADDR_H, "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR")
 SMC_MAP_BITS = 8 * smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE")
 SMC_FUSE_BITS = SMC_MAP_BITS + 32 * SUPPLEMENTARY_WORDS
@@ -214,7 +224,7 @@ class smu_efuse_command_test_seq(smu_sep_sba_fabric_sweep_test_seq):
         await self._sb_ok(jtag, ctrl + STATUS, 2, READ_ADDR_ERROR_CLEAR | PROGRAM_ADDR_ERROR_CLEAR)
         cleared = await self._rd(jtag, ctrl + STATUS) & (READ_ADDR_ERROR | PROGRAM_ADDR_ERROR)
         self._log(
-            f"CHK-EFUSE-CMD-OOB {name} read={read_err} program={program_err} "
+            f"CHK-EFUSE-CMD-OOB {name} bit={fuse_bits} read={read_err} program={program_err} "
             f"sticky=0x{sticky:x} cleared=0x{cleared:x}"
         )
         sb.expect_eq(
