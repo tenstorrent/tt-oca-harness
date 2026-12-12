@@ -49,6 +49,7 @@ READBACK_FIELDS = (
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__STATUS_RESPONSE_bm")
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CMD_DATA_bm")
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CRC_bm")
+    | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CONST0_bm")
 )
 
 # clk_rst.adoc: avs_clock is GPIO 49; the GPIO numbers 50 and 51 for avs_mdata and avs_sdata

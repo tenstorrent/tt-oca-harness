@@ -341,12 +341,22 @@ def xunit_failure_messages(path: Path) -> list[str]:
     return messages
 
 
-def log_failure_messages(log_path: Path, policy: dict[str, Any]) -> list[str]:
-    """Every log line holding a fail-pattern match that no ignore pattern covers, in log order.
+def _reported_line_start(text: str, match: re.Match[str]) -> int:
+    """The offset of the line that holds the first non-blank character of `match`."""
+    matched = match.group(0)
+    # A match that opens with whitespace, such as `^\s*Error:`, may start on an earlier line
+    # than the one it reports.
+    first = match.start() + len(matched) - len(matched.lstrip())
+    return text.rfind("\n", 0, first) + 1
 
-    The fail and ignore patterns apply to the whole log as in the fail-pattern pass of
-    `parse_stage_result`, whether or not the parser reaches that pass. Each line is returned
-    once, whole and stripped. Returns [] for a missing log.
+
+def log_failure_messages(log_path: Path, policy: dict[str, Any]) -> list[str]:
+    """Log lines with a hard-fail match or an unignored fail-pattern match, in log order.
+
+    The patterns apply to the whole log as in the hard-fail and fail-pattern passes of
+    `parse_stage_result`, whether or not the parser reaches those passes; as there, the
+    ignore patterns cover fail-pattern matches only. Each line is returned once, whole and
+    stripped. Returns [] for a missing log.
     """
     if not log_path.is_file():
         return []
@@ -354,15 +364,14 @@ def log_failure_messages(log_path: Path, policy: dict[str, Any]) -> list[str]:
     if policy["strip_ansi"]:
         text = ANSI_ESCAPE_RE.sub("", text)
     starts: set[int] = set()
+    for pattern in policy["hard_fail_patterns"]:
+        for match in re.finditer(pattern, text, flags=re.MULTILINE):
+            starts.add(_reported_line_start(text, match))
     for pattern in policy["fail_patterns"]:
         for match in re.finditer(pattern, text, flags=re.MULTILINE):
-            matched = match.group(0)
-            if _is_ignored(matched.strip() or pattern, policy["ignore_patterns"]):
+            if _is_ignored(match.group(0).strip() or pattern, policy["ignore_patterns"]):
                 continue
-            # A match that opens with whitespace, such as `^\s*Error:`, may start on an
-            # earlier line than the one it reports.
-            first = match.start() + len(matched) - len(matched.lstrip())
-            starts.add(text.rfind("\n", 0, first) + 1)
+            starts.add(_reported_line_start(text, match))
     messages: list[str] = []
     for start in sorted(starts):
         end = text.find("\n", start)
@@ -381,20 +390,19 @@ def observed_failure_messages(
     log_path: Path,
     results_dir: Path,
 ) -> list[str]:
-    """The failure messages of a leaf, from the source its parser policy grades it by.
+    """The failure messages of a leaf: those of its structured results, then its log's.
 
-    A policy with structured results reads those files, which the framework writes. Any other
-    policy reads the log's fail-pattern lines; a results.xml beside such a leaf is the
-    runner's report of the graded status, never evidence.
+    A policy with structured results reads those files, which the framework writes, then the
+    log's failure lines (`log_failure_messages`), where a simulator reports an assertion that
+    the framework does not record. Any other policy reads the log only; a results.xml beside
+    such a leaf is the runner's report of the graded status, never evidence.
     """
     _, policy, _ = resolved_parser_policy(flow, tool, policies, simulators)
-    if policy["structured_results"]:
-        return [
-            message
-            for name in policy["structured_results"]
-            for message in xunit_failure_messages(results_dir / name)
-        ]
-    return log_failure_messages(log_path, policy)
+    messages: list[str] = []
+    for name in policy["structured_results"]:
+        messages.extend(xunit_failure_messages(results_dir / name))
+    messages.extend(log_failure_messages(log_path, policy))
+    return messages
 
 
 def _match_lines(patterns: list[str], text: str) -> list[str]:
