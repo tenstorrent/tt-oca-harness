@@ -38,7 +38,7 @@ _LAST = _INSTANCES - 1
 _ACCESS_FILTER_RESET_WORD = 0x00010100
 _PG_BASE = 0xC000_3000
 _PG_STRIDE = 0x10
-_PG_PINS = (0, 32, 66)
+_PG_PINS = (0, 32, 64, 66)
 _DISTINCT_INSTANCE = 60
 _EVENTS = (
     "SNAPSHOT_TAKEN",
@@ -285,7 +285,7 @@ class smc_gpio_intf_decode_map_test_seq(SmcRegblockFieldSweepSeq):
                 f"pin {pin}: ACCESS_FILTER at formula 0x{base + 8:08x} read 0x{got:08x}"
             )
             rows.append(f"pin {pin} base 0x{base:08x} ACCESS_FILTER@0x{base + 8:08x}=0x{got:08x}")
-        assert len(rows) == 3
+        assert len(rows) == len(_PG_PINS)
         self._stamp("FORMULA_COMPARE")
         self._chk(
             "FORMULA_COMPARE",

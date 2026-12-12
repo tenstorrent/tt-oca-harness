@@ -1145,6 +1145,8 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         if (
             flr.cool_low_ref <= 0
             or flr.mon.window_samples == 0
+            or flr.mon.cores_low != flr.mon.window_samples
+            or flr.mon.cold_low
             or flr.isolate_after != ISOLATE_SMC_BIT
             or flr.isolate_cleared != 0
             or (scratch_before, threshold_before) != (SCRATCH_REF, THRESHOLD_REF)
@@ -1152,7 +1154,8 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         ):
             fails.append(
                 f"CHK-FLR-ENTRY-PRIMARY: cool low {flr.cool_low_ref} ref, primary low "
-                f"{flr.mon.window_samples}, ISOLATE_REQ_SMC 0x{flr.isolate_after:x} -> "
+                f"{flr.mon.window_samples}, cores held {flr.mon.cores_low}, cold low "
+                f"{flr.mon.cold_low}, ISOLATE_REQ_SMC 0x{flr.isolate_after:x} -> "
                 f"0x{flr.isolate_cleared:x}, SCRATCH[0] 0x{scratch_before:x} -> "
                 f"0x{flr.scratch_after:x} (want 0x{SCRATCH_REF:x} -> 0x{SCRATCH_RESET:x}), "
                 f"threshold 0x{threshold_before:x} -> 0x{flr.threshold_after:x} (want "
@@ -1161,7 +1164,9 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         lines.append(
             (
                 "CHK-FLR-ENTRY-PRIMARY",
-                f"cool_from_flr low {flr.cool_low_ref} ref cycles, primary low, ISOLATE_REQ_SMC "
+                f"cool_from_flr low {flr.cool_low_ref} ref cycles, primary low="
+                f"{flr.mon.window_samples} edges, cores held {flr.mon.cores_low}/"
+                f"{flr.mon.window_samples}, ISOLATE_REQ_SMC "
                 f"0x{flr.isolate_after:x} -> 0x{flr.isolate_cleared:x}, SCRATCH[0] "
                 f"0x{scratch_before:X} -> 0x{flr.scratch_after:x}, threshold "
                 f"0x{threshold_before:x} -> 0x{flr.threshold_after:x} (pre-reset values read "

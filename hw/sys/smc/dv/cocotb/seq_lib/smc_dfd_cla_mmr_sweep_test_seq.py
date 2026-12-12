@@ -215,6 +215,12 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
         await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
         second = await self.csr_read(f"{ts.path}:ts_second", ts.addr, length=ts.width_bytes)
         self.timestamp_running = (first, second)
+        # dfd.adoc: CDbgClaTimestamp counts time_tick, so with EnableCla set two reads
+        # `_SETTLE_CYCLES` apart must differ upwards.
+        assert second > first, (
+            f"{ts.path} @ 0x{ts.addr:08x}: reads 0x{first:016x} then 0x{second:016x} "
+            f"{_SETTLE_CYCLES} clk_smc_i cycles later with EnableCla 1; the counter did not advance"
+        )
         await self.csr_write(
             f"{ts.path}:ts_write", ts.addr, _TIMESTAMP_VALUE, length=ts.width_bytes
         )
