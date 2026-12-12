@@ -56,8 +56,9 @@ Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
 the threshold blocks 0, 5 and 7, with no no-trip leg, and it does not grade
 CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD``
-at each trip, with the reason, and releases no cell by them. Shard 1 and the entry
-without ``+sep_shard`` grade both. The entry without
+at each trip, with the reason, and releases no cell by them. The exact peak
+of every trip is still graded there, by CTRL-PF-TRIP-LATENCY. Shard 1 and the
+entry without ``+sep_shard`` grade both. The entry without
 ``+sep_shard`` runs every leg, the ERR leg last.
 
 Checkers:
@@ -76,8 +77,9 @@ Checkers:
                   released only when the peak is exactly the number of failing
                   windows, the value CHK-PF-TRIP-HOLD grades; otherwise the leaf
                   logs INFO-PF-TRIP-COUNT-HOLD with the peak and releases none.
-                  This holds in shard 3 too, which does not grade the exact
-                  peak: with another peak it fills no trip cell.
+                  This holds in shard 3 too, where only CTRL-PF-TRIP-LATENCY
+                  grades the exact peak, after this release: with another peak
+                  it fills no trip cell.
   CHK-PF-TRIP-HOLD   every trip: at a read after the clean window that follows
                   the last failing window has ended, ALERT = PF = 1, and the
                   peak of ANY_FAIL_COUNT is the number of failing windows.
@@ -94,8 +96,11 @@ Checkers:
                   fails the first part; one that trips at the end of window
                   T + 2 or later fails the second. Control: BOOT_PHASE_DONE
                   reads 1 before the end, at least one poll falls in window
-                  T + 1 after the end of window T, and at least one poll comes
-                  after the end of window T + 1.
+                  T + 1 after the end of window T, at least one poll comes
+                  after the end of window T + 1, and the peak of
+                  ANY_FAIL_COUNT is T + ``t1_fail`` in every entry, shard 3
+                  included, so a trip drawn with ``t1_fail`` = 1 whose window
+                  T + 1 passes logs ``CTRL-MISSING PF-TRIP-LATENCY`` and fails.
   CHK-PF-BOOT-TRIP  one leg per leaf, at the drawn boot threshold: the boot
                   health-test phase starts with stuck noise (``_boot_leg``),
                   windows 1 to T + 1 fail, and ALERT reads 0 before window
@@ -1484,7 +1489,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         before that window can end, and 1 at every poll issued after it must have
         ended (``window_t1_split``). Control: BOOT_PHASE_DONE reads 1 at the polls
         before the end, at least one poll falls in window T + 1 after the end of
-        window T, and at least one poll comes after the end of window T + 1.
+        window T, at least one poll comes after the end of window T + 1, and the
+        peak of ANY_FAIL_COUNT is T + ``t1_fail``: window T + 1 failed exactly
+        when ``t1_fail`` is 1, so the graded row is the row that ran.
         """
         o = r.get("o")
         if r.get("reason") or o is None:
@@ -1493,13 +1500,17 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         sp = window_t1_split(r["recs"], r["last_below_issue"], o, win)
         f = self._split_fields(r, sp)
         boot = all(rec[3] for rec in sp["before"])
+        peak_exp = thr + int(t1_fail)
         self._ctrl(
             "PF-TRIP-LATENCY",
-            boot and f["polls_window_t1"] > 0 and f["polls_after"] > 0,
+            boot and f["polls_window_t1"] > 0 and f["polls_after"] > 0 and r["peak"] == peak_exp,
             thr=thr,
+            t1_fail=int(t1_fail),
             boot_done_before=int(boot),
             polls_window_t1=f["polls_window_t1"],
             polls_after=f["polls_after"],
+            any_fail_peak=r["peak"],
+            expect_any_fail_peak=peak_exp,
         )
         await self._grade(
             "PF-TRIP-LATENCY",
