@@ -45,7 +45,9 @@ minor release it updates.
   `hw/sys/dtp/rtl/config/dtp.f` read `OCAH_ROOT`.
 - The SEP DV firmware header `och_sep_common.h` is `ocah_sep_common.h`, and the
   `OCH_SEP_FIELD_RESET` macro of `hw/common/dv/fw/sep.h` is
-  `OCAH_SEP_FIELD_RESET`.
+  `OCAH_SEP_FIELD_RESET`. The header switch `OCH_SEP_DEBUG_REG_ACCESS` is
+  `OCAH_SEP_DEBUG_REG_ACCESS`. In a build that defines only the old name,
+  `CHECK_REG_ADDR` does no address check, and no diagnostic reports this.
 
 ### Removed
 
