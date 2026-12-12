@@ -8,8 +8,10 @@
  * status bit on both UART log engine wrappers, that the bit latches the error
  * as an event, so a clear holds once the engine is stopped, and that the engine
  * then runs a good transfer. A fetch error comes from pointing the engine at an
- * unmapped fabric address, and an entry aborted by one must not complete. The
- * status latches whether or not its interrupt is enabled. A write error cannot
+ * unmapped fabric address. The engine advances on error responses, so an entry
+ * whose every fetch fails still runs to its end and hardware clears its length:
+ * the status bit is the only indication that the entry failed. The status
+ * latches whether or not its interrupt is enabled. A write error cannot
  * be raised from firmware in this integration, so the write error bit is set
  * only through the interrupt-test register and is otherwise checked to stay
  * clear.
@@ -93,6 +95,10 @@ _Static_assert(UNMAPPED_ADDR + UNMAPPED_SPAN <= SMC_TOP_SMC_RESET_UNIT_BASE_ADDR
 #define LOG_BUF_BASE (SMC_TOP_SPM_MEMORY_BASE_ADDR + 0x40000u)
 #define GOOD_REGION_SIZE 0x100u /* 16-byte slots */
 #define GOOD_XFER_LEN 16u       /* fits the UART FIFOs, so loopback cannot overrun */
+/* Scenario B entry: long enough that the engine issues many fetch attempts. It equals the
+ * slot of the 4 KB region (UNMAPPED_SPAN over the 16 log entries), the longest length the
+ * engine does not clamp. */
+#define SCENARIO_B_LEN 256u
 
 /* Samples taken to show that a status bit stays clear or to wait for a latch.
  * Each sample is a register read across the fabric, so the window spans many
@@ -142,7 +148,7 @@ static void setup_uart_for_log_writes(void) {
     write_reg(WRAP0_UART_BASE + UART_IIR_OFF, 0x01u);
 }
 
-/* Show that the engine recovers after an aborted fetch: a 16-byte transfer
+/* Show that the engine recovers after a failed fetch: a 16-byte transfer
  * from SPM must complete, which hardware reports by clearing the entry length.
  * Expiry of the bound fails the test. */
 static void retire_fetch_err(void) {
@@ -332,9 +338,11 @@ int main(void) {
 
     //--------------------------------------------------------------------------
     // SCENARIO B: a long entry over a 4 KB unmapped region raises the fetch
-    // error and does not complete. A good transfer runs first and the status
-    // is shown to stay clear, so the poll can only be satisfied by this
-    // scenario's error.
+    // error and still runs to its end, with the error status latched (log
+    // engine architecture, "Errors and Interrupts": the FSMs advance on error
+    // responses and a cleared length does not prove delivery). A good transfer
+    // runs first and the status is shown to stay clear, so the poll can only be
+    // satisfied by this scenario's error.
     //--------------------------------------------------------------------------
     info_msg_s(0, "scenario B: sustained DECERR fetch on large region");
 
@@ -346,8 +354,7 @@ int main(void) {
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF, UNMAPPED_ADDR);
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF + 4, 0u);
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 1u);
-    /* Long enough that the engine issues many fetch attempts. */
-    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF, 256u);
+    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF, SCENARIO_B_LEN);
     {
         uint32_t timeout = 200000u;
         while (timeout > 0u &&
@@ -362,19 +369,38 @@ int main(void) {
                "(expected 0x1)");
     }
     {
-        /* The aborted transfer must leave its length set; a cleared length
-         * would mean the transfer completed and the error came from elsewhere. */
+        /* The entry must still be pending at the first error: hardware clears the length only
+         * when the entry's last byte is written, so the whole written length reads back here. An
+         * engine that drops the entry on the first error response has cleared it by now, and
+         * would otherwise satisfy the poll below at once. The length is then polled to the end
+         * of the entry: every fetch of the 256 bytes answers with an error, the engine advances
+         * on each, and hardware clears the length. The status must still be latched then,
+         * because nothing cleared it. */
         uint32_t len_b = read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK;
-        if (len_b == 0u) {
-            fail_at("FAIL: scenario B: LOG_CTRL[0] hwclr'd, so the transfer completed "
-                    "and the latched error did not come from this region");
+        info_msg_hex32_s(0, "  LOG_CTRL[0].LOG_LEN at the first error = ", len_b);
+        if (len_b != SCENARIO_B_LEN) {
+            fail_at("FAIL: scenario B: the entry is not pending with its whole length at the "
+                    "first error, so the engine dropped it instead of advancing");
         }
-        chk_ok("CHK-B-TRANSFER-ABORTED: LOG_CTRL[0] did not hwclr (expected nonzero)");
-        info_msg_hex32_s(0, "  observed LOG_CTRL[0].LOG_LEN = ", len_b);
+        uint32_t t = 2000000u;
+        while (t > 0u && (read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK) != 0u) {
+            t--;
+        }
+        if (t == 0u) {
+            info_msg_hex32_s(0, "FAIL: scenario B: entry never ended, LOG_CTRL[0]=",
+                             read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK);
+            fail_at("FAIL: scenario B: the engine did not advance on error responses");
+        }
+        if ((read_reg(WRAP0_LE_BASE + LE_INTR_STATUS_OFF) & BIT_FETCH_ERR) == 0u) {
+            fail_at("FAIL: scenario B: LOG_FETCH_ERR is clear at the end of the failed entry");
+        }
+        chk_ok("CHK-B-ENTRY-ENDS-WITH-ERROR: LOG_CTRL[0].LOG_LEN observed 0x100 at the "
+               "first error, then hwclr observed 0x0 with INTR_STATUS.LOG_FETCH_ERR 0x1 "
+               "(expected 0x100, then 0x0 and 0x1: the engine advances on error responses)");
     }
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
     clear_intr_or_fail(WRAP0_LE_BASE, BIT_FETCH_ERR, 0u,
-                       "FAIL: scenario B status would not clear after abort");
+                       "FAIL: scenario B status would not clear after the failed entry");
 
     //--------------------------------------------------------------------------
     // SCENARIO C: with the write error interrupt also enabled, a fetch error
@@ -421,7 +447,7 @@ int main(void) {
     }
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
     clear_intr_or_fail(WRAP0_LE_BASE, BIT_FETCH_ERR | BIT_WRITE_ERR, 0u,
-                       "FAIL: scenario C status would not clear after abort");
+                       "FAIL: scenario C status would not clear after the failed entry");
 
     //--------------------------------------------------------------------------
     // SCENARIO D: a fetch from an unmapped region on wrapper 1 sets that

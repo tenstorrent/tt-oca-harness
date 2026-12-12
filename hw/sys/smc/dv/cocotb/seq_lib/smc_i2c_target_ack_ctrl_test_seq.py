@@ -15,9 +15,10 @@ clear while it lasts so it cannot be read as the FIFO-full stretch that
 `smc_i2c_target_acq_stretch_test` already covers.
 
 The counter is a counter, not a flag. `NBYTES` is reloaded with fewer bytes
-than remain, so the target stretches a second time after consuming exactly
-that many, which is what shows the count decrementing per byte rather than
-simply enabling the rest of the transfer.
+than remain, so the target stretches again after consuming exactly that many,
+which is what shows the count decrementing per byte rather than simply
+enabling the rest of the transfer. The payload ends one byte past the last
+full reload, so every full reload is followed by a hold that measures it.
 
 `TARGET_ACK_CTRL.NBYTES` is writable only while the target is stretching for
 this reason (`i2c_core.sv` gates its write enable on that condition), so each
@@ -67,10 +68,12 @@ I2C0 = 0
 TARGET_ADDR = 0x24
 VIP_SPEED = 2_000_000
 
-#: Accepted in two reloads of this many bytes each, so the second stretch
-#: proves the count decrements per byte.
+#: Accepted in two reloads of this many bytes each and a last reload of one
+#: byte. The payload is one byte longer than the two full reloads cover, so the
+#: target holds once more after the second of them and the ACK count at that
+#: hold measures it as the count at the second hold measures the first.
 ACCEPT_CHUNK = 2
-ACCEPT_PAYLOAD = bytes((0x50 + i) & 0xFF for i in range(2 * ACCEPT_CHUNK))
+ACCEPT_PAYLOAD = bytes((0x50 + i) & 0xFF for i in range(2 * ACCEPT_CHUNK + 1))
 REJECT_PAYLOAD = bytes((0x60 + i) & 0xFF for i in range(3))
 
 CLOCK_GATE_CONTROL = smc_addr("SMC_TOP_SMC_BASE_CONFIG_CLOCK_GATE_CONTROL_BASE_ADDR")
@@ -190,16 +193,31 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
         task = cocotb.start_soon(self._transfer(master, ACCEPT_PAYLOAD, self.accept_acks))
 
         # NBYTES resets to 0, so the target holds at the first data byte and
-        # each reload covers exactly ACCEPT_CHUNK more. A payload of several
-        # chunks therefore has to stop the target once per chunk.
-        expected_rounds = len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK
-        for _ in range(expected_rounds):
+        # each reload covers exactly ACCEPT_CHUNK more. The payload ends one
+        # byte past the last full chunk, so the target also holds after every
+        # reload of ACCEPT_CHUNK; the last reload covers that one byte.
+        expected_rounds = -(-len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK)
+        assert len(ACCEPT_PAYLOAD) % ACCEPT_CHUNK == 1 and expected_rounds >= 3, (
+            f"ACCEPT: a {len(ACCEPT_PAYLOAD)}-byte payload does not hold the target after "
+            f"every reload of {ACCEPT_CHUNK}"
+        )
+        for hold in range(expected_rounds):
             await self._await_ack_ctrl_stretch("ACCEPT", task)
+            # The master has the address ACK and the ACKs of the bytes released so far;
+            # the byte the target holds on has none yet. A reload that releases more or
+            # fewer than ACCEPT_CHUNK bytes moves this count.
+            acked = len(self.accept_acks)
+            assert acked == 1 + hold * ACCEPT_CHUNK, (
+                f"ACCEPT: at hold {hold} the master holds {acked} ACK bits, not the "
+                f"{1 + hold * ACCEPT_CHUNK} (the address and {hold * ACCEPT_CHUNK} data "
+                f"bytes) that {hold} reloads of {ACCEPT_CHUNK} release"
+            )
             self.stretch_rounds += 1
-            await self.csr_write("I2C0_ACK_CTRL_NBYTES", I2C0_TARGET_ACK_CTRL, ACCEPT_CHUNK)
+            reload = min(ACCEPT_CHUNK, len(ACCEPT_PAYLOAD) - hold * ACCEPT_CHUNK)
+            await self.csr_write("I2C0_ACK_CTRL_NBYTES", I2C0_TARGET_ACK_CTRL, reload)
             read = await self.csr_read("I2C0_ACK_CTRL_NBYTES_RB", I2C0_TARGET_ACK_CTRL)
             assert read & I2C_TARGET_ACK_CTRL_NBYTES_BM, (
-                f"ACCEPT: TARGET_ACK_CTRL.NBYTES reads 0 straight after {ACCEPT_CHUNK} was "
+                f"ACCEPT: TARGET_ACK_CTRL.NBYTES reads 0 straight after {reload} was "
                 f"written while the target was stretching (0x{read:08x}); the write enable is "
                 f"open in exactly this condition"
             )
@@ -210,8 +228,7 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
                 await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
             else:
                 raise AssertionError(
-                    f"ACCEPT: the target kept stretching after NBYTES was reloaded with "
-                    f"{ACCEPT_CHUNK}"
+                    f"ACCEPT: the target kept stretching after NBYTES was reloaded with {reload}"
                 )
 
         # The payload is spent, so the rest of the transfer must run out
@@ -221,9 +238,8 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
                 break
             status = await self.csr_read("I2C0_STATUS_ACCEPT_END", I2C0_STATUS)
             assert not status & I2C_STATUS_ACK_CTRL_STRETCH, (
-                f"ACCEPT: the target stretched again after {self.stretch_rounds} reloads of "
-                f"{ACCEPT_CHUNK} covered the whole {len(ACCEPT_PAYLOAD)}-byte payload "
-                f"(STATUS=0x{status:08x})"
+                f"ACCEPT: the target stretched again after {self.stretch_rounds} reloads "
+                f"covered the whole {len(ACCEPT_PAYLOAD)}-byte payload (STATUS=0x{status:08x})"
             )
             await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
         else:
@@ -249,20 +265,17 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
         assert [e[1] for e in self.accepted[:-1]] == [e[1] for e in wanted[:-1]], (
             f"ACCEPT: the acquired bytes do not match the transfer: {self.accepted}"
         )
-        assert self.stretch_rounds == len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK, (
-            f"ACCEPT: the target stretched {self.stretch_rounds} times for "
-            f"{len(ACCEPT_PAYLOAD)} bytes reloaded {ACCEPT_CHUNK} at a time, not the "
-            f"{len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK} a counter that decrements per byte "
-            f"would give"
-        )
         cocotb.log.info(
             "CHK-I2C-TGT-ACK-CTRL-ACCEPT: with ACK Control Mode enabled and the acquisition "
             "FIFO proven to have room, the target held the bus %d times -- once per %d bytes "
-            "of the %d-byte payload -- and each reload of TARGET_ACK_CTRL.NBYTES released it "
-            "for exactly that many more. Every byte was acknowledged and acquired in order",
+            "of the %d-byte payload -- and each reload of TARGET_ACK_CTRL.NBYTES with %d "
+            "released it for exactly that many more, counted in the ACK bits the master held "
+            "at the next hold; the last reload covered the one byte left. Every byte was "
+            "acknowledged and acquired in order",
             self.stretch_rounds,
             ACCEPT_CHUNK,
             len(ACCEPT_PAYLOAD),
+            ACCEPT_CHUNK,
         )
 
     async def _reject_leg(self) -> None:
