@@ -79,11 +79,14 @@ Checkers:
                          reaches the head, before software reads it). Control:
                          CTRL-FIFO-INTEG-PARITY-PRE-POP, FIFO_ERROR reads 0 after the
                          intact pop and LEVEL >= 1 under the inject.
-  CHK-FIFO-INTEG-PTR     1 within 16 x the clean pop time after a pointer-copy error,
-                         one write (at least one stream word offered with ENABLE = 1)
-                         and one pop; the FIFO is first filled to 64 and popped down
-                         to H, so a misaddressed pop reads an entry with a matching
-                         parity.
+  CHK-FIFO-INTEG-PTR     with the pointer-copy inject held, FIFO_ERROR still reads 1
+                         within 16 x the clean pop time after one write (at least one
+                         stream word offered with ENABLE = 1, read back 1) and one pop.
+                         FIFO_ERROR reads 1 from CHK-FIFO-PTR-W1C on, so ``read_clk``
+                         is the time of the first read of the poll, not a detection
+                         latency; CHK-FIFO-PTR-SET grades the detection. The FIFO is
+                         first filled to 64 and popped down to H, so a misaddressed pop
+                         reads an entry with a matching parity.
   CHK-FIFO-INTEG-W1C     the parity trial bit reads 1, then 0 after the write-one clear.
   CHK-FIFO-PTR-SET       with the pointer-copy inject held and no pop or push, the first
                          INTR_STATUS read after the inject (at least 2 clocks plus one
@@ -143,7 +146,10 @@ Checkers:
                          and FIFO_ERROR reads 1 after its write-one clear
                          (architecture.adoc:181-194, :196; interrupts.adoc:109-113).
                          Control: CTRL-FIFO-ERR-EFFECT, FIFO_ERROR reads 1 and
-                         INTR_ENABLE reads back only FIFO_ERROR before the leg.
+                         INTR_ENABLE reads back only FIFO_ERROR before the leg,
+                         FIFO_CTRL.ENABLE reads back 1 after its write; in the pointer
+                         trial FIFO_UNDERFLOW, set by INTR_TEST, reads 1 before the
+                         write-one clear and 0 after it, so the clear landed.
 Logged only: ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
 names no partner for them).
 
@@ -1066,22 +1072,18 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         parity error leaves the FIFO capturing as usual; a pointer error blocks every push
         and holds until the entropy-source reset (architecture.adoc:190-193). Source 16 is
         the OR of the enabled INTR_STATUS bits (interrupts.adoc:109-113), so only the
-        FIFO_ERROR enable is set for the leg.
+        FIFO_ERROR enable is set for the leg. FIFO_CTRL.ENABLE gates only the FIFO write
+        and the stream runs whatever its value (architecture.adoc:200), so a stream word
+        does not show that the ENABLE write landed; the readback does.
         """
         close_graded_window(self.logger)
         err = await self._fifo_error()
         en = await self._set_enable(INTR_FIFO_ERROR)
         irq = self._pic16()
-        self.chk.ctrl(
-            "FIFO-ERR-EFFECT",
-            err == 1 and en == INTR_FIFO_ERROR,
-            trial=trial,
-            fifo_error=err,
-            intr_enable=f"0x{en:08x}",
-        )
         l0, w0, _ = _status(await self._rd(ESRC_FIFO_STATUS))
         tap0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
         streamed = await self._next_word()
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         offered = self.tap.words - tap0
@@ -1098,13 +1100,33 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             "level_after": l1,
             "wptr_after": w1,
         }
+        ctrl = {
+            "trial": trial,
+            "fifo_error": err,
+            "intr_enable": f"0x{en:08x}",
+            "enable_rb": enable_rb,
+        }
+        landed = True
         if trial == "pointer":
-            await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
-            relatch = await self._fifo_error()
+            # FIFO_UNDERFLOW sets only on a FIFO_RDATA read of the empty FIFO, so it
+            # reads 0 after the clear only if the clear write landed.
+            await self._wr(ESRC_INTR_TEST, INTR_FIFO_UNDERFLOW)
+            udf_set = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_UNDERFLOW")
+            await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR | INTR_FIFO_UNDERFLOW)
+            after = await self._rd(ESRC_INTR_STATUS)
+            relatch = _get(after, "INTR_STATUS", "FIFO_ERROR")
+            udf_after = _get(after, "INTR_STATUS", "FIFO_UNDERFLOW")
+            landed = udf_set == 1 and udf_after == 0
+            ctrl.update(udf_set=udf_set, udf_after_w1c=udf_after)
             fields["after_w1c"] = relatch
             fifo_ok = l1 == l0 and w1 == w0 and relatch == 1
         else:
             fifo_ok = l1 > l0 and (w1 - w0) % PTR_MOD == l1 - l0
+        self.chk.ctrl(
+            "FIFO-ERR-EFFECT",
+            err == 1 and en == INTR_FIFO_ERROR and enable_rb == 1 and landed,
+            **ctrl,
+        )
         self.chk.ok("FIFO-ERR-EFFECT", irq == 1 and streamed and alert == 0 and fifo_ok, **fields)
         await self._set_enable(INTR_ENABLE_ALL)
         open_graded_window(TEST, self.logger)
@@ -1264,6 +1286,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         )
         w0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        write_enable = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
         wbound = self._word_bound()
         t1 = self._now()
         while self.tap.words == w0 and self._now() - t1 <= wbound:
@@ -1276,13 +1299,18 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         )
         dut.esrc_fifo_ptr_inject_i.value = 0
         await ClockCycles(dut.clk_i, 2)
-        self.chk.ctrl("FIFO-INTEG-PTR", e0 == 0 and e1 == 0, ctrl_pre_error=e0 | e1)
+        self.chk.ctrl(
+            "FIFO-INTEG-PTR",
+            e0 == 0 and e1 == 0 and write_enable == 1,
+            ctrl_pre_error=e0 | e1,
+            write_enable_rb=write_enable,
+        )
         fields = {
             "pointer": plan.pointer,
             "copy": plan.copy,
             "bit": plan.ptr_bit,
             "held": held,
-            "detect_clk": clocks if detect else "none",
+            "read_clk": clocks if detect else "none",
             "clean_pop_clk": clean_pop,
             "bound": bound,
             "fifo_error": int(detect),
