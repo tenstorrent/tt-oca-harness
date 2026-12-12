@@ -90,10 +90,10 @@ HALF_UPPER = (
     ("irq-cause", POOL_IRQ_CAUSE + 4),
     ("data", POOL_POP + 4),
 )
-# Unique-dead extras: SLVERR even under a 2-bit [4:3] decode. All three are
-# walked every seed -- 0x18 is the unused [4:3]=11 code and catches a class the
-# other two do not, so a seeded pick of one could miss it.
-_UNIQUE_DEAD = (0x18, 0x40, 0x80)
+# Unique-dead offset: 0x18 is the unused [4:3]=11 code below the mirror bits,
+# so it is neither a live offset nor a high-bit mirror. A decode that maps that
+# code to a live register answers OKAY only there. It is walked every seed.
+_UNIQUE_DEAD = (0x18,)
 
 # Legal disable: MODULE_ENABLE=0, every other CTRL field at its reset (including
 # SHA256_WHITENING_ENABLE=1). A hand-cleared multi-bit field is an alert.
@@ -112,7 +112,7 @@ class SepEntropyPoolCfg:
     """RANDCFG: extra accepted pops.
 
     Every seed walks ``alias_offs`` (every high-bit mirror of each live
-    register) and all three unique-dead offsets (``unmapped_offs``). The
+    register) and the unique-dead offset (``unmapped_offs``). The
     seed only picks the extra pop count.
     """
 
@@ -205,7 +205,8 @@ def _selftest() -> None:
     assert {0x20, 0x28, 0x30, 0x100, 0x400, 0x800, 0x200, 0x208, 0x810} <= set(_ALIAS_UNMAPPED)
     cfg = SepEntropyPoolCfg(1)
     assert cfg.alias_offs == _ALIAS_UNMAPPED
-    assert cfg.unmapped_offs == (0x18, 0x40, 0x80)
+    assert cfg.unmapped_offs == (0x18,)
+    assert not set(cfg.unmapped_offs) & set(_ALIAS_UNMAPPED)
     assert 1 <= cfg.extra_pops <= 4
     # Every seed walks the full alias set.
     for pinned in (1, 2, 3):

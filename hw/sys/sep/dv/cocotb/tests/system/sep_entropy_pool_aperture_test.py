@@ -106,7 +106,7 @@ fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
 RANDCFG: extra accepted pops come from the run seed. Every seed walks every
 high-bit mirror of each live register (the live offset with one address bit
 set, for each bit above the highest live offset inside the 4 KB window) and
-all three unique-dead offsets. Run mode: no_cpu with
+the unique-dead offset 0x18. Run mode: no_cpu with
 +skip_fuse_sense and +esrc_noise_force.
 """
 
@@ -1045,13 +1045,14 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         finally:
             mon.close_error_rdata_window()
         self.logger.info(
-            "CHK-UNMAPPED PASS: %d alias (%d live registers x bits %d..%d) + %d "
-            "unique-dead offsets -> SLVERR rdata=0",
+            "CHK-UNMAPPED PASS: %d alias (%d live registers x bits %d..%d) + unique-dead [%s]: "
+            "%d distinct offsets -> SLVERR rdata=0",
             len(cfg.alias_offs),
             len(LIVE_OFFS),
             MIRROR_BITS[0],
             MIRROR_BITS[-1],
-            len(cfg.unmapped_offs),
+            ",".join(f"0x{o:x}" for o in cfg.unmapped_offs),
+            len({*cfg.alias_offs, *cfg.unmapped_offs}),
         )
 
         idle_high = self._ras.high_clocks_since(m_idle)
