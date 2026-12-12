@@ -197,7 +197,10 @@ in a second channel on the left of `u_smc_cpu`.
   in a life-cycle state in which the SMC is held.
 * `debug_reset_n` comes directly from `RESET_CTRL` and resets the debug module
   and its clock-enable logic. `RESET_CTRL` resets it to 0, so the debug module
-  stays in reset until software releases it.
+  stays in reset until software releases it. In test mode it stays on this
+  reset, unless the build sets `CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (SMC
+  parameter `DM_TEST_RST_BYPASS_ENABLE`, default 0); see
+  <<smc-debug-reset-test-mode>>.
 * `smc_cpu_jtag_reset_i`, which is active-high, resets the JTAG debug transport
   module and the DMI side of the debug module. `rst_telemetry_ni` resets the
   telemetry-clock side of `u_telemetry_receiver_wrap`.
@@ -255,6 +258,31 @@ output. It also resets the stages of each synchroniser and of the powergood
 and watchdog reset stretchers.
 `test_en_i` changes only while `scan_rst_ni` is low and the functional resets are
 stable.
+
+[[smc-debug-reset-test-mode]]
+=== Debug-Module Reset in Test Mode
+
+With `DM_TEST_RST_BYPASS_ENABLE` set to 1, `scan_rst_ni` replaces
+`debug_reset_n` after `u_smc_cpu_ctrl_wrap` while `test_en_i` is high. A scan
+reset that is high then releases the debug module without a `RESET_CTRL`
+write, and scan can control and load the flops of the debug module. With 0, the
+RTL has no multiplexer on this reset, and these flops stay on the `RESET_CTRL`
+reset in test mode.
+
+In test mode with the parameter set, the SMC STAP disable is the only control
+that blocks JTAG access to the debug module. In a build without SEP (`CFG.SEP`
+= 0) the SMC STAP disable is constant 0. Such a build must keep
+`CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` at 0, or set `CFG.JTAG_SMC_DBG_ENABLE` to 0.
+In the address map of this repository, only the harts of the CPU cluster reach
+the debug module over a bus. The SMC local crossbar has no address rule for the
+debug-module window, so the JTAG-to-AXI bridge and the other SMC initiators
+receive DECERR there. The DMI of the debug module has one source, the debug
+transport module behind the SMC STAP. An integration that adds a rule for this
+window must gate it.
+Qualification of the test mode and of scan access with the life-cycle state is a
+duty of the integration. A build that sets the parameter must provide this
+qualification, and must assert `scan_rst_ni` once after power-up, before it uses
+test mode.
 
 === Power-Good and Cold Reset
 

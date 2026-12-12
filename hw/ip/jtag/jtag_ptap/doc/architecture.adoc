@@ -217,6 +217,18 @@ registers of the JTAG2AXI bridges. The bridges themselves, which supply the
 value that each register captures, reset from `rst_n_i`
 (<<jtag2axi-system-reset>>).
 
+When `TEST_RST_BYPASS_ENABLE` is 1, `test_en_i` selects `jtag_trst_n` in place
+of both scan-control resets, `rst_n` and `chrst_n`, through hazard-free reset
+muxes in the TAP controller. While `test_en_i` is high, TRST and the power-on
+reset control these resets, and Test-Logic-Reset does not reset the
+instruction register, the IC_RESET enable and control registers, DEBUG_CONTROL,
+the TMP bypass-escape bit, the PTAP and STAP 3DCR bits, the SIB bits and the
+DTMCS and DMI registers of the JTAG2AXI bridges. Use TRST to clear them while
+`test_en_i` is high. With `TEST_RST_BYPASS_ENABLE` = 1, change `test_en_i` only
+while TRST is low. TRST and `pwr_on_rst_ni` must arrive scan-controlled. When
+`TEST_RST_BYPASS_ENABLE` is 0, the default, `test_en_i` does not change these
+resets.
+
 === TDR Multiplexer
 
 The PTAP implements an instruction-dependent data register multiplexer.

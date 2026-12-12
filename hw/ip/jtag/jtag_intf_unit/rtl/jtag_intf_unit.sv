@@ -27,7 +27,8 @@
 // STAP class, SIB, JTAG2AXI bridge or the extended STAP scan interface. The JTAG2AXI bridges
 // apply their disables on the AXI side, so those three bits are synchronized to clk_i; every
 // other bit is synchronized to TCK. pwr_on_rst_ni is also ANDed with TRST inside the PTAP;
-// rst_n_i, test_en_i and scan_rst_ni reach only the PTAP's JTAG2AXI bridges.
+// rst_n_i and scan_rst_ni reach only the PTAP's JTAG2AXI bridges. test_en_i reaches the bridges
+// and, with TEST_RST_BYPASS_ENABLE, the scan-control reset muxes of the PTAP's TAP controller.
 //
 // Exported controls:
 //
@@ -57,6 +58,8 @@ module jtag_intf_unit
                                            // setting.
   parameter bit  RUNBIST_ENABLE      = 1,  // Enables the optional RUNBIST instruction.
   parameter bit  TMP_ENABLE          = 1,  // Enables the TMP controller and its instructions.
+  parameter bit  TEST_RST_BYPASS_ENABLE = 0,  // Lets test_en_i select the combined TRST for the
+                                              // PTAP scan-control resets rst_n and chrst_n.
   parameter bit  IC_RESET_SMC_ENABLE = 0,  // Enables the SMC slice of the IC_RESET TDR.
   parameter bit  IC_RESET_SEP_ENABLE = 0,  // Enables the SEP slice of the IC_RESET TDR.
   parameter bit  IC_RESET_EXT_ENABLE = 0,  // Enables the external slice of the IC_RESET TDR.
@@ -110,7 +113,8 @@ module jtag_intf_unit
                                         // dbg_disable_i synchronizers.
   input  logic rst_n_i,                 // Active-low system reset for the JTAG2AXI bridges.
   input  logic test_en_i,               // DFT test-mode enable, active-high, for the JTAG2AXI
-                                        // bridges.
+                                        // bridges; with TEST_RST_BYPASS_ENABLE, also selects the
+                                        // combined TRST for the PTAP scan-control resets.
   input  logic scan_rst_ni,             // Scan reset, active-low, that resets the JTAG2AXI
                                         // bridges while test_en_i is high.
 
@@ -331,6 +335,7 @@ module jtag_intf_unit
     .HIGHZ_ENABLE        (HIGHZ_ENABLE),
     .RUNBIST_ENABLE      (RUNBIST_ENABLE),
     .TMP_ENABLE          (TMP_ENABLE),
+    .TEST_RST_BYPASS_ENABLE (TEST_RST_BYPASS_ENABLE),
     .IC_RESET_SMC_ENABLE (IC_RESET_SMC_ENABLE),
     .IC_RESET_SEP_ENABLE (IC_RESET_SEP_ENABLE),
     .IC_RESET_EXT_ENABLE (IC_RESET_EXT_ENABLE),

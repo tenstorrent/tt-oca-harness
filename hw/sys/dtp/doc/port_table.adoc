@@ -118,7 +118,7 @@ endif::backend-html5[]
 |`xtrig_ctp_ack_out_din_i` |`logic` |In |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out data input. Default: tie to '0 if unused. |GPIO pad ring
 |`xtrig_ctp_ack_out_din_en_o` |`logic` |Out |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out input enable. |GPIO pad ring
 
-|`test_en_i` |`logic` |In |1 |DFT test-mode enable (active high) for the JTAG2AXI bridges. Default: 0 in functional mode. |DFT controller
+|`test_en_i` |`logic` |In |1 |DFT test-mode enable (active high) for the JTAG2AXI bridges. With `JTAG_TEST_RST_BYPASS_ENABLE=1`, also selects the combined TRST for the PTAP scan-control resets `rst_n` and `chrst_n`. Default: 0 in functional mode. |DFT controller
 |`scan_rst_ni` |`logic` |In |1 |DFT scan reset (active low). Resets the JTAG2AXI bridges while `test_en_i` is 1. No other DTP logic has a reset synchronizer, so `rst_n_i` must arrive scan-controlled. |DFT controller, or tie high
 |===
 

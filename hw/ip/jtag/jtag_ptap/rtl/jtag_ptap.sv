@@ -74,6 +74,8 @@ module jtag_ptap
                                              // HIGHZ is decoded on inst_decoded_o regardless of this setting.
                    RUNBIST_ENABLE      = 1,  // Enables the optional RUNBIST instruction.
                    TMP_ENABLE          = 1,  // Enables the TMP controller and its instructions.
+                   TEST_RST_BYPASS_ENABLE = 0,  // Lets test_en_i select the combined TRST for the
+                                                // scan-control resets rst_n and chrst_n.
                    IC_RESET_SMC_ENABLE = 0,  // Enables the SMC slice of the IC_RESET TDR.
                    IC_RESET_SEP_ENABLE = 0,  // Enables the SEP slice of the IC_RESET TDR.
                    IC_RESET_EXT_ENABLE = 0,  // Enables the external slice of the IC_RESET TDR.
@@ -177,7 +179,9 @@ module jtag_ptap
     input  logic                     clk_i,  // System clock for the JTAG2AXI bridges.
     input  logic                     rst_n_i,  // Active-low system reset for the JTAG2AXI bridges.
     input  logic                     test_en_i,  // DFT test-mode enable, active-high, for the
-                                                 // JTAG2AXI bridges.
+                                                 // JTAG2AXI bridges; with TEST_RST_BYPASS_ENABLE,
+                                                 // also selects the combined TRST for the
+                                                 // scan-control resets.
     input  logic                     scan_rst_ni,  // Scan reset, active-low, that resets the
                                                    // JTAG2AXI bridges while test_en_i is high.
 
@@ -313,7 +317,8 @@ module jtag_ptap
     //--------------------------------------------------------------------------
 
     jtag_tap_ctrlr #(
-        .TMP_ENABLE (TMP_ENABLE)
+        .TMP_ENABLE             (TMP_ENABLE),
+        .TEST_RST_BYPASS_ENABLE (TEST_RST_BYPASS_ENABLE)
     ) u_jtag_tap_ctrlr (
         // Standard JTAG interface
         .client_tap_ctrl_i    (client_tap_ctrl_combined),
@@ -323,6 +328,9 @@ module jtag_ptap
 
         // RUNBIST instruction input
         .runbist_i            (inst_decoded_o[RUNBIST_INSTR] && RUNBIST_ENABLE),
+
+        // Scan test mode enable for the scan-control reset bypass
+        .test_en_i            (test_en_i),
 
         // Internal JTAG interface
         .host_tap_ctrl_o      (host_tap_ctrl_o),
