@@ -157,7 +157,8 @@ only the unstrobed bytes and states the write response and ``landing``:
 ``landed`` after CTRL-REG-SUBWORD-LAND, ``refused`` for a non-OKAY write (no text
 states the word after a refused write, so only the unstrobed bytes are graded), ``no_rw_strobed`` where the strobed bytes hold no ``sw = rw`` bit
 (the Key Manager mailbox interrupt-enable word and ``SW_RESET_N``). Control
-CTRL-REG-SUBWORD-LAND: on the scratch word and ``SEP_NMI_VEC`` the write answers
+CTRL-REG-SUBWORD-LAND: on the scratch word, ``SEP_NMI_VEC`` and the entropy source
+``MARKOV_TEST_PROB_THRESHOLDS`` word the write answers
 OKAY and the ``sw = rw`` bits of its strobed bytes read back as the written
 complement, so a dropped write is a recorded failure. Control
 CTRL-REG-SUBWORD-PRELOAD: each register target that takes the complement is first
@@ -384,7 +385,7 @@ SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # that hardware writes, or the RDL properties do not state the access.
 SUBWORD_KEEP_UNGRADED = frozenset(("efuse_shadow", "efuse_program_ctrl"))
 # Sub-word targets whose narrow write lands: the strobed bytes hold sw = rw bits.
-SUBWORD_LANDS = frozenset(("scratch", "cpu_ctrl_nmi_vec"))
+SUBWORD_LANDS = frozenset(("scratch", "cpu_ctrl_nmi_vec", "esrc_markov_thresholds"))
 # Sub-word access shapes: (AxSIZE, byte offset in the word).
 SUBWORD_SHAPES = ((0, 1), (1, 2))
 # The sub-word preload values come from their own stream, so the draws of the
