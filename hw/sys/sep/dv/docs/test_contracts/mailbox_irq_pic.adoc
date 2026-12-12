@@ -596,7 +596,7 @@ The shared config draws four distinct spares and stages `SIP_DIS` /
 *Test Procedure*:
 
 [arabic]
-. Stage write-lock and read-lock on two seed-selected spare fields, plus an unlocked spare as contrast, in one OTP image, and sense at `LC_PROD`.
+. Stage write-lock and read-lock on two seed-selected spare fields, plus an unlocked spare as contrast, in one OTP image, and sense at `LC_PROD`. Each of the three roles accesses one seeded word drawn over the whole lock slot of its spare: the eight words of the spare, or for spare 7 `SPARE7` words 0 to 3 and `SPARE7_HI` words 0 and 1. The staged pattern sits in that word, so a lock that misses part of its slot fails.
 . Access the shadow aperture for each of the three, watching the interrupt probe on every clock of each access.
 . Each locked access is the first locked access after a SEP reset (`rst_ni` pulse and re-sense), and `[33]` must be low before it (CTRL-IRQ-IDLE). Segment 1 starts after a reset: write and read back the unlocked spare (CHK-UNLOCKED), then read the write-locked spare, write its complement, and read it again (CHK-WRITE-LOCK). Segment 2 starts after its own reset: read the sensed shadow word of the read-locked spare at `efuse_shadow_probe_o` and require the staged pattern (CTRL-READ-STAGED), then read the read-locked spare (CHK-READ-LOCK). The reset restores every shadow from OTP, and the base test compares the shadow with the staged image after each sense.
 . After the mark taken before each locked access, require `[33]` to rise (CHK-SRC34-RISE), and log the other vector bits that moved in the clock of the rise (INFO-SRC34-COINCIDENT).
@@ -706,7 +706,7 @@ grades the rise on both lock flavours of one seed-selected spare; the
 . Write a seeded payload to `LOCKS`, `LOCKS_SPARE`, `LC_STATE`, `SIP_DIS` and `SYS_DIS` and read each back: the strap-low half, where every write must land.
 . Raise `test_en_strap_i` and re-sense, so the strap is latched into `secure_tm`. The re-sense reloads every shadow word from the OTP image, so each field's pre-write value in the half below is the sensed value again, not what the half above wrote.
 . Write the same payload to the same five fields, and read each back. Before each write, sample `[33]` at one clock edge; during the write, sample it at every clock edge.
-. Write a `SecureTmUnlock` spare with the strap still up.
+. Write a `SecureTmUnlock` spare with the strap still up, at a seeded word drawn over the whole lock slot of the spare (for spare 7, `SPARE7` words 0 to 3 and `SPARE7_HI` words 0 and 1).
 
 *Checkers*:
 
