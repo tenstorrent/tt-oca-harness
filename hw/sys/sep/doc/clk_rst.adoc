@@ -67,9 +67,182 @@ Reset scope determines which state survives a restart. In normal operation
 `SEP_NMI_VEC`, `SEP_NMI_VEC_LOCK`, `EXT_TRNG_SRC_SEL`, `EXT_TRNG_SRC_SEL_LOCK`,
 `SEP_GLOBAL_BASE_ADDR`, `SEP_LOCAL_BASE_ADDR`,
 `SMU_GLOBAL_BASE_ADDR` and `SMU_REGION_SIZE` therefore keep their values and
-locks across a watchdog restart. The boot ROM does not program `SEP_NMI_VEC`, so
-restarted firmware runs with the vector, and its lock if set, from before the
+locks across a watchdog restart. On its cold path the boot ROM points
+`SEP_NMI_VEC` at its own NMI halt and leaves it unlocked, and it stops if it
+finds the vector locked. On its warm path it does not touch the vector, so a
+warm handler runs with the vector, and its lock if set, from before the
 restart.
+
+<<sep-restart-paths>> shows each reset source, what it resets, and where the
+boot ROM then sends the SEP.
+
+[[sep-restart-paths]]
+.SEP restart paths
+[plantuml,sep-restart-paths,svg]
+----
+@startuml
+skinparam ActivityBackgroundColor #f0f8e6
+skinparam ActivityDiamondBackgroundColor #fdf6e3
+skinparam ActivityBorderColor #555555
+skinparam ArrowColor #333333
+skinparam defaultFontSize 12
+skinparam NoteBackgroundColor #ffffff
+
+start
+:Reset or watchdog event;
+
+switch (Source)
+case (Power-good low\nBP_RESETN cold reset\nCool reset: pin or isolation sequence\nJTAG cold, cool or SEP reset override)
+  :**Full SEP reset** (""sep_reset_n"")
+  All SEP state returns to its reset values:
+  * ""cold_scratch[7]"" = 0
+  * inbound filter rules disabled and unlocked
+  * secure DMA idle, its range unlocked
+  * ""SEP_NMI_VEC"" at its reset value, unlocked
+  * alias remap, TRNG select, engines at reset;
+case (SEP watchdog bite\nSMC watchdog second timeout)
+  :**Watchdog reset** (""wdt_rst_ni"")
+  Resets the CPU, the warm scratch bank
+  and the watchdog timer only;
+  :Kept as the previous stage left it:
+  * ""cold_scratch[7]""
+  * inbound filter rules and their locks
+  * secure DMA, including a running transfer
+  * ""SEP_NMI_VEC"" and its lock
+  * alias remap, TRNG select, engines; <<#ffe8cc>>
+case (Debugger\n""dmcontrol.ndmreset"")
+  :**Core reset**
+  Resets the VeeR EL2 core complex only;
+  :Kept: everything a watchdog reset keeps,
+  and the warm scratch bank; <<#ffe8cc>>
+case (SEP watchdog bark\nSMC watchdog first timeout\nSEP engine software reset)
+  :**No CPU reset**
+  A bark raises an NMI through ""SEP_NMI_VEC"".
+  An engine reset affects only its engine.;
+  stop
+endswitch
+
+:Boot ROM starts at the reset vector;
+:Read ""cold_scratch[7]"";
+
+switch (Slot value)
+case (Valid handler\n(ICCM or SEP SRAM))
+  :Status ""0x01010068"";
+  :""cold_scratch[7]"" = ""0xFFFFFFFF"";
+  :Jump to the BL1 warm handler.
+  It aborts the DMA, restores its own
+  configuration and re-arms the slot.;
+  stop
+case (""0xFFFFFFFF""\nor any other value)
+  :**Halt** ""WARM_RESET_HANG""
+  ""0x0F010069"", unless an earlier
+  halt left its code: that code stays; <<#ffe0e0>>
+  end
+case (0)
+  :Cold path: program PMP,
+  only the Boot ROM executable;
+  note right
+    Each halt below first sets
+    ""cold_scratch[7]"" to ""0xFFFFFFFF"":
+    it holds until a full reset.
+  end note
+  if (""SEP_NMI_VEC_LOCK"" clear?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A006""; <<#ffe0e0>>
+    end
+  endif
+  :Point ""SEP_NMI_VEC"" at the ROM NMI halt,
+  read it back, leave it unlocked;
+  note right
+    From here on, any NMI,
+    including a store bus error,
+    halts ""0x0F01A007"".
+  end note
+  if (Read back correctly?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A006""; <<#ffe0e0>>
+    end
+  endif
+  :Abort the DMA, wait until drained;
+  if (Drained?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A003""; <<#ffe0e0>>
+    end
+  endif
+  :Disable every enabled, unlocked inbound rule;
+  :Abort the DMA, wait until drained;
+  if (Drained?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A004""; <<#ffe0e0>>
+    end
+  endif
+  :Read every inbound rule
+  and the NMI vector again;
+  if (A rule enabled and locked?) then (no)
+  else (yes)
+    :**Halt** ""0x0F01A1ii""
+    (first locked rule //ii//); <<#ffe0e0>>
+    end
+  endif
+  if (All 16 rules disabled?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A2ii""
+    (first open rule //ii//); <<#ffe0e0>>
+    end
+  endif
+  if (NMI vector still the ROM's, unlocked?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A006""; <<#ffe0e0>>
+    end
+  endif
+  if (DMA still idle?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A004""; <<#ffe0e0>>
+    end
+  endif
+  :""cold_scratch[7]"" = ""0xFFFFFFFF"";
+  :Stack, DCCM scrub, ""rom_main"";
+  if (DMA range verified?) then (yes)
+  else (no)
+    :**Halt** ""0x0F01A005""; <<#ffe0e0>>
+    end
+  endif
+  :Secure boot of BL1
+  (other ROM halts: status table);
+  :BL1 runs and arms ""cold_scratch[7]""
+  with its warm handler;
+  stop
+endswitch
+
+legend right
+  |= Colour |= Meaning |
+  |<#ffe8cc>    | State that survives the reset |
+  |<#ffe0e0>    | Halt. ""cold_scratch[1]"" holds the status word; a fatal ""0x0F01Axxx""\nhalt also writes ""0xDEADBEEF"" to ""cold_scratch[0]"". Only a full\nSEP reset leaves a halt. |
+  |= Symbol |= Meaning |
+  | ⊗ | Halted |
+  | ◉ | Firmware running |
+endlegend
+@enduml
+----
+
+After any reset other than a full SEP reset, the SEP either runs the warm
+handler BL1 armed in `cold_scratch[7]` or halts in the boot ROM, and a halted
+SEP needs a full SEP reset. The
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#sep-prod-rom-boot-flow[boot flow]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-prod-rom-boot-flow[boot flow]
+endif::backend-pdf[]
+and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#sep-prod-rom-status-errors[status and error reporting]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-prod-rom-status-errors[status and error reporting]
+endif::backend-pdf[]
+sections of the SEP Boot ROM appendix in the Programmer's Guide give the
+warm and cold decision and the status words.
 
 A watchdog restart also does not return the cryptographic engines or
 their software reset requests to cold-reset defaults; see the
