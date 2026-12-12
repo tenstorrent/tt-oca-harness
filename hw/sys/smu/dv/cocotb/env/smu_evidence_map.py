@@ -5290,7 +5290,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-NOALIGN",
             "CHK-SEP-NOALIGN",
-            "0x0400_F040 written to SEP_GLOBAL_BASE_ADDR reads back and reaches the port as "
+            "0x0400_FFFF written to SEP_GLOBAL_BASE_ADDR reads back and reaches the port as "
             "0x0400_F000; at that base SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
             "after 0x1000_0840 is offered, E-8 is counted at sep_in, E moves no counter and the "
             "word 8 bytes below the offered end answers DECERR with no counter moving; with base "

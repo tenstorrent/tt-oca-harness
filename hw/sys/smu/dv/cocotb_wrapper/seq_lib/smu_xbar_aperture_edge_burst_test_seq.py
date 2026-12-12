@@ -29,7 +29,7 @@ word below it, and the S5 bursts end at the SEP end.
 
 S1:  sensing, SMC inbound filter entry 0 over the whole space over JTAG2AXI,
      the SEP debug module active; every crossbar subordinate counter sampled.
-S2:  SEP base written 0x0400_F040, read back and decoded as B=0x0400_F000
+S2:  SEP base written 0x0400_FFFF, read back and decoded as B=0x0400_F000
      (end E=0x0500_F000); SEP_REGION_SIZE offered
      0x1000_0840 and read back; a word written and read at B, a read at B-8,
      single write and read at E-8, single read and write at E, a read 8 bytes
@@ -119,6 +119,7 @@ from seq_lib.smu_xbar_decerr_burst_response_test_seq import (
 from seq_lib.smu_xbar_reset_held_target_test_seq import smu_xbar_reset_held_target_test_seq
 
 _SEP_ADDR_H = Path(__file__).resolve().parents[6] / "hw/sys/sep/regs/gen/c/sep_addr.h"
+_SEP_CPU_CTRL_H = _SEP_ADDR_H.parent / "blocks" / "sep_cpu_ctrl.h"
 SRAM_LOCAL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_SRAM_BASE_ADDR")
 SCRATCH_COLD_LOCAL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR")
 
@@ -133,9 +134,12 @@ SEP_APERTURE_LOCAL_BASE = 0x1000_0000
 SEP_SIZE = SEP_REGION_SIZE_RESET
 SMC_SIZE = SMC_REGION_SIZE_RESET
 # Aperture bases and probe addresses. SEP_B0 is 4 KiB aligned and not 16 MiB aligned; S2
-# writes it with bits [11:0] set, which read as zero.
+# writes it with every bit below the SEP_GLOBAL_BASE_ADDR field set, which read as zero.
 SEP_B0 = 0x0400_F000
-SEP_B0_WRITTEN = SEP_B0 | 0x40
+SEP_BASE_LOW_BITS = (
+    1 << c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bp")
+) - 1
+SEP_B0_WRITTEN = SEP_B0 | SEP_BASE_LOW_BITS
 SEP_END0 = SEP_B0 + SEP_SIZE
 # The size S2 offers the read-only SEP_REGION_SIZE; were it taken, OFFERED_PROBE would decode
 # inside the aperture.
@@ -596,7 +600,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
 
     async def _s2_sep_edges(self) -> None:
         self._step(
-            "S2", "SEP base written 0x0400_F040, size offered 0x1000_0840; singles at B, E-8 and E"
+            "S2", "SEP base written 0x0400_FFFF, size offered 0x1000_0840; singles at B, E-8 and E"
         )
         placed = await self._place_sep("S2", SEP_B0, written=SEP_B0_WRITTEN)
         held = await self._sep_size_refused("S2", SEP_SIZE_OFFERED)
@@ -708,7 +712,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "s3_write": (self._moved_want(**{SEP_AW: 1}), _hx(REBASE_PROBE)),
                 "s3_sram_local": _hx(REBASE_WORD),
             },
-            "0x0400_F040 written to SEP_GLOBAL_BASE_ADDR reads back and decodes as 0x0400_F000; "
+            "0x0400_FFFF written to SEP_GLOBAL_BASE_ADDR reads back and decodes as 0x0400_F000; "
             "at that base SEP_REGION_SIZE and sep_xbar_region_size_o keep "
             "0x0100_0000 after 0x1000_0840 is offered, E-8 routes, E does not and the word 8 "
             "bytes below the offered end answers DECERR at no port; with base 0x0400_1000 the "
