@@ -602,8 +602,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
     def _check_pop_word(self, label: str, word: int) -> None:
         """CHK-POP-DATA: ``word`` is the next packed word of the captured beats.
 
-        The pool packs two EDN beats per 64-bit word in arrival order; the packing
-        order (which beat is high) is the one CHK-HALF-READ found. The cursor then
+        The pool packs two 32-bit EDN beats per 64-bit word in arrival order
+        (hw/sys/sep/doc/trng.adoc:35-37); the packing order (which beat is high) is
+        the one CHK-HALF-READ found. The cursor then
         moves two beats.
         """
         i = self._pop_next

@@ -31,8 +31,9 @@ if (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP) != (
     POOL_BASE + sym("ENTROPY_POOL_DATA_REG_OFFSET"),
 ):
     raise RuntimeError("entropy-pool RDL addresses do not match the EPOOL window")
-# Occupancy ceiling used only as the CHK-WRITE-SLVERR room bound. The live
-# STATUS.level / pool_edn_req_o compare grades fullness, not this constant.
+# Occupancy ceiling used only as the CHK-WRITE-SLVERR room bound: a 32-entry FIFO
+# of 64-bit words (hw/sys/sep/doc/trng.adoc:35-37). The live STATUS.level /
+# pool_edn_req_o compare grades fullness, not this constant.
 FIFO_DEPTH = 32
 # DV-owned fill-stall poll ceiling in core cycles. Not a specification value;
 # the stall flag is the verdict, and this bound only names the wait.
