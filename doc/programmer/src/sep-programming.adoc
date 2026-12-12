@@ -58,10 +58,13 @@ script enforces.
 
 [WARNING]
 ====
-The `SEP_NMI_VEC` reset value (`0xC000_0100`) is a placeholder. It does not
-point at a valid handler, and no part of the boot flow makes it one. Firmware
-must complete the following sequence before enabling the watchdog timer or any
-other NMI source:
+The `SEP_NMI_VEC` reset value (`0xC000_0100`) is a placeholder that does not
+point at a valid handler. On a cold boot the Boot ROM points the vector at its
+own NMI halt and leaves it unlocked, so BL1 receives it there: an NMI before
+BL1 installs its own handler stops the SEP with status `0x0F01A007`. The Boot
+ROM stops its cold path with `0x0F01A006` if it finds the vector locked.
+Firmware must complete the following sequence before enabling the watchdog
+timer or any other NMI source:
 
 . Place an NMI handler in ICCM.
 . Write the handler's address to `SEP_NMI_VEC`.
@@ -70,7 +73,8 @@ other NMI source:
   does not unlock it.
 . Only then enable the WDT.
 
-If a bark arrives while the reset value is still in place, the core jumps to
+Firmware that runs without the Boot ROM, such as a test image loaded straight
+into ICCM, starts with the reset value in place. A bark then jumps to
 `0xC000_0100` and executes whatever occupies that location: arbitrary
 instructions if the loaded image covers it. A fetch there that takes an
 uncorrectable ICCM ECC error raises an instruction access fault (`mcause`
@@ -199,6 +203,16 @@ A watchdog restart resets the SEP CPU and the watchdog, but not the
 cryptographic engines or their `SW_RESET_N` requests. Triage firmware
 must account for engine state that survived the restart, by resetting
 the engines or checking their state.
+
+The restart also keeps the inbound filter rules, the secure DMA (a transfer
+in progress included), the local-master alias remap, and `SEP_NMI_VEC` with
+its lock. A warm handler armed in `cold_scratch[7]` therefore aborts the DMA
+and restores its own filter, remap and vector configuration rather than
+assuming reset values. The Boot ROM poisons the slot before it jumps to the
+handler, so the slot reads `0xFFFFFFFF` on handler entry. The handler must
+re-arm it before it re-enables the watchdog; until it does, a further restart
+stops the SEP in the Boot ROM. Writing 0 to the slot to make the next restart
+cold boot is not supported; only a full SEP reset is.
 
 [[sep-pic]]
 ==== Programmable Interrupt Controller (PIC)
