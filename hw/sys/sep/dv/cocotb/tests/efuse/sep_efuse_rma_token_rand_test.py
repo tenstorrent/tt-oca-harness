@@ -218,7 +218,6 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         good = SepRmaTokenMatchSeq(kind, token)
         await self.start_seq(good)
-        assert good.matched is True, f"{name} legal token did not match"
         # token_processing.adoc:52, :127: a new start clears validity, so a wrong-token
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
@@ -226,15 +225,21 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._check_fresh(bit, name, "rehash")
         revoked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(revoked)
-        assert rehash.match_code == TOKEN_MISMATCH and revoked.saw_err, (
-            f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} match, then wrong-token hash code "
-            f"0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
+        assert (
+            good.match_code == TOKEN_MATCH
+            and rehash.match_code == TOKEN_MISMATCH
+            and revoked.saw_err
+        ), (
+            f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} legal token code "
+            f"0x{good.match_code:02x} (want 0x{TOKEN_MATCH:02x}), then wrong-token hash "
+            f"code 0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
             f"{bit} program saw_err={int(revoked.saw_err)} (want 1)"
         )
         self.logger.info(
-            "CHK-TOKEN-REHASH-REVOKE PASS: %s match, wrong-token hash code=0x%02x, "
-            "program saw_err=1",
+            "CHK-TOKEN-REHASH-REVOKE PASS: %s legal token code=0x%02x, wrong-token hash "
+            "code=0x%02x, program saw_err=1",
             name,
+            good.match_code,
             rehash.match_code,
         )
         good = SepRmaTokenMatchSeq(kind, token)
