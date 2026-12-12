@@ -186,6 +186,12 @@ Checkers:
                   is a ``prim_count``). Every counter of the six targets runs on
                   ``clk_i``, so the legs need no compressor setting. A TRNG reset
                   after the last target leg clears ERR for the illegal-state leg.
+  CTRL-SM-ERR-INTR-EN  the leg=set leg and each target leg, after its TRNG
+                  reset and before the window opens: INTR_ENABLE is written to all
+                  ones of its defined bits and read back; the readback must
+                  equal the written mask (``entropy_source.rdl`` INTR_ENABLE).
+                  The line logs the written value and the readback. A missing
+                  control fails the leaf and releases no cell of the next grade.
   CTRL-SM-ERR-TARGET  each target leg: the lane and slot variables read back
                   the drawn values, ``esrc_cntr_copy_err_o``, the copy mismatch
                   flag of the selected counter itself, reads 0 before the inject
@@ -2166,6 +2172,26 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self.chk.info("SM-ILLEGAL-PF", state_forced=f"0x{illegal:03x}", pf=pf1)
 
+    async def _intr_enable_all(self, **fields) -> None:
+        """CTRL-SM-ERR-INTR-EN: write all ones to the defined INTR_ENABLE bits and read them back.
+
+        The ERR legs grade INTR_STATUS.PERSISTENT_FAILURE with every interrupt
+        enabled; a TRNG reset returns INTR_ENABLE to 0, so each leg writes it
+        after its reset. The readback must equal the written mask
+        (entropy_source.rdl INTR_ENABLE).
+        """
+        wr = INTR_ENABLE_ALL
+        await self._wr(ESRC_INTR_ENABLE, wr)
+        rb = (await self._rd(ESRC_INTR_ENABLE)) & INTR_ENABLE_ALL
+        self._ctrl(
+            "SM-ERR-INTR-EN",
+            rb == INTR_ENABLE_ALL,
+            **fields,
+            wr=f"0x{wr:08x}",
+            rb=f"0x{rb:08x}",
+            expect_rb=f"0x{INTR_ENABLE_ALL:08x}",
+        )
+
     async def _err_read(self) -> tuple[int, int]:
         """One MAIN_SM_STATUS read: (the ERR field, the whole word)."""
         word = await self._rd(ESRC_MAIN_SM_STATUS)
@@ -2209,7 +2235,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # then one read of each. A poll would pair two reads after the inject and is
         # not used. The interrupt enables are written before the window opens, so
         # PIC source 16 follows each status bit (common rule "ESRC interrupt status").
-        await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+        await self._intr_enable_all(leg="set", target="repcnt")
         open_graded_window(TEST, self.logger)
         err0, w0 = await self._err_read()
         pf0 = await self._pf_read()
@@ -2337,7 +2363,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                         bound=exc.bound,
                     )
                 return
-            await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+            await self._intr_enable_all(leg="set", target=leg.target)
             open_graded_window(TEST, self.logger)
             err0, w0 = await self._err_read()
             pf0 = await self._pf_read()
