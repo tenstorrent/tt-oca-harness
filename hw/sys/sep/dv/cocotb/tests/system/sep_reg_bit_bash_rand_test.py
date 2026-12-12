@@ -9,8 +9,10 @@ reasoned skips, not the raw OFFSET export.
 The walk is per 32-bit word. A 64-bit or 256-bit register is one row per word,
 each at its own address and graded under that word's reset and masks, so an
 upper-word field (the filter ``locked`` bit, the remap ``valid`` bit, the high
-address bits) is reset-compared like a low-word one. An upper word with no
-field reads 0. The skips below apply per word as well.
+address bits) is reset-compared like a low-word one. Upper-word bits that no
+field holds have no stated read value: an upper word is graded only on its
+field bits, and an upper word with no field is skipped. The skips below apply
+per word as well.
 
 Two of those skips are read off the RDL rather than named: a write-only
 register returns no storage on a read, and a read-only register the RDL gives
