@@ -50,6 +50,7 @@ ST_FILL_STALL = _POOL.field_mask("STATUS", "fill_stall")
 ST_POOL_ERROR = _POOL.field_mask("STATUS", "pool_error")
 CAUSE_POOL_LOW = _POOL.field_mask("IRQ_CAUSE", "pool_low")
 CAUSE_FILL_STALL = _POOL.field_mask("IRQ_CAUSE", "fill_stall")
+CAUSE_POOL_ERROR = _POOL.field_mask("IRQ_CAUSE", "pool_error")
 
 
 def pool_level(status: int) -> int:

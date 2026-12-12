@@ -6,13 +6,13 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc`` Health Testing and SHA-
 Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
   * Each of the 12 generators runs the repetition, adaptive-proportion (APT) and
     Markov testers on its own byte stream, with one shared set of limits and
-    one shared window (architecture.adoc:131, :124, :126). A failure latches
+    one shared window (architecture.adoc:132, :124, :126). A failure latches
     ``GENERATOR_n_HEALTH_STATUS`` with the ``HEALTH_TEST_STATUS`` allocation:
     bit 0 repetition, bit 3 APT, bits 4 and 5 Markov high and low
-    (architecture.adoc:135; entropy_source.adoc:423).
+    (architecture.adoc:136; entropy_source.adoc:423).
   * ``HEALTH_TEST_CTRL.ENABLE`` bits 0, 1 and 2 enable the repetition, APT and
     Markov testers; disabling a tester clears its state (entropy_source.adoc:256).
-  * ``REPETITION_LIMIT`` is the maximum run, ``PROB_01_THRESHOLD`` the maximum and
+  * ``REPETITION_LIMIT`` is the run length that fails, ``PROB_01_THRESHOLD`` the maximum and
     ``PROB_10_THRESHOLD`` the minimum alternation count, ``APT_PROPORTION_1BIT``
     the maximum and ``APT_PROPORTION_LO`` the minimum one count per lane
     (entropy_source.adoc:254, :275, :276, :326, :336).
@@ -28,14 +28,14 @@ Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
     ``APT_HI_TOTAL_FAILS`` non-zero (entropy_source.adoc:67, :326); which tester
     instances that counter counts is not stated.
   * The BIW stage computes y = a*b + c in GF(2^8) on the 12 lane bytes
-    (architecture.adoc:115), so constant-zero lanes give a zero 32-bit word: its
+    (architecture.adoc:116), so constant-zero lanes give a zero 32-bit word: its
     one count and alternation count are 0, below the maximum one count
     (``APT_PROPORTION_1BIT``, entropy_source.rdl:394) and the maximum alternation
     count (``PROB_01_THRESHOLD``, entropy_source.rdl:340). No high-side test fails:
-    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:135), ``APT_HI_TOTAL_FAILS`` and
+    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:136), ``APT_HI_TOTAL_FAILS`` and
     ``MARKOV_HI_TOTAL_FAILS`` (entropy_source.rdl:831, :851) stay 0.
   * With whitening on, 16 input words give 8 digest words
-    (architecture.adoc:172; entropy_source.adoc:104).
+    (architecture.adoc:173; entropy_source.adoc:104).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
@@ -146,15 +146,24 @@ Checkers:
                    (entropy_source.rdl:394); C' copied into REPETITION_LIMIT
                    flips the result of a run length graded at C (C + 1 when
                    C' > C, C - 2 when C' < C).
-                   REPETITION_LIMIT is the "Maximum allowed" count
-                   (entropy_source.rdl:320) and RCT_LIMIT is the SP 800-90B
-                   cutoff C (:966), which fails at a run of C: runs of C - 1
-                   and C are logged as OBS-REC-COPY-BOUNDARY with their result.
-                   A run of C - 1 can count one more when the tester enable
-                   lands inside it, so passes are graded at C - 2 only.
                    Controls (CTRL-REC-COPY): the H readbacks, A + 1 within the
                    window, the cleared statuses and the ENABLE readback before
                    each trial.
+  CHK-REC-COPY-BOUNDARY
+                   with C copied into REPETITION_LIMIT and only the repetition
+                   tester on: runs of C - 1 ones, each followed by one zero, on
+                   all lanes latch nothing (part below_limit), and runs of C
+                   words latch exactly bit 0 in every generator (part
+                   at_limit). A run of REPETITION_LIMIT identical values fails
+                   and a run one value shorter passes (entropy_source.rdl:320;
+                   architecture.adoc:134). The tester compares its first value
+                   after the enable with zero, so a zero run at the enable
+                   counts one more (architecture.adoc:134); the zero runs of
+                   part below_limit are one word long, so the count stays below
+                   C (C is at least 3) wherever the enable lands. Controls:
+                   CTRL-REC-COPY-BOUNDARY, REPETITION_LIMIT reads back C before
+                   the two parts; CTRL-REC-COPY before each part; each part is
+                   the other's control at the same limit and ENABLE.
   CHK-ESRC-HT-BYPASS
                    ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` = 1: the 32-bit health test
                    is clock-gated off (architecture.adoc:47-48; trng.adoc:64-65),
@@ -194,7 +203,7 @@ Checkers:
                    carries a = T - 17 ones inside the first window after the
                    release. At the first wrap, bit 3 of GENERATOR_k_HEALTH_STATUS
                    reads 0: the TRNG reset clears the tester state and counters
-                   (architecture.adoc:269-270, :226-227; reset_controller.adoc:
+                   (architecture.adoc:270-271, :226-227; reset_controller.adoc:
                    203-204). At most 17 strobes come before the decorrelator bypass
                    acts, so the window holds at most a + 17 = T ones. ENABLE bit 1
                    stays 1 from the p ones to the grade, so no tester clear acts.
@@ -320,6 +329,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-COPY-BOUNDARY",
     ),
     3: (
         "CHK-HT-PRESHA",
@@ -427,7 +437,7 @@ P_CTRL_BYPASS = _fbp("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
 # Clocks the leaf holds an FCOV leg pass label before it writes 0.
 LEG_LABEL_CLKS = 2
 
-# Status bit allocation (architecture.adoc:135).
+# Status bit allocation (architecture.adoc:136).
 BIT_REP, BIT_APT, BIT_MKV_HI, BIT_MKV_LO = 0, 3, 4, 5
 GRADED_BITS = (1 << BIT_REP) | (1 << BIT_APT) | (1 << BIT_MKV_HI) | (1 << BIT_MKV_LO)
 TRIP_BIT = {"rep": BIT_REP, "mkv_hi": BIT_MKV_HI, "mkv_lo": BIT_MKV_LO}
@@ -467,6 +477,19 @@ class Bursts(LanePattern):
 
     def describe(self) -> str:
         return "bursts(" + ",".join(f"{s}+{c}" for s, c in self.spans) + ")"
+
+
+@dataclass(frozen=True)
+class OnesRuns(LanePattern):
+    """Runs of ``length`` ones, each followed by one zero."""
+
+    length: int
+
+    def bit(self, n: int) -> int:
+        return int(n % (self.length + 1) < self.length)
+
+    def describe(self) -> str:
+        return f"ones_runs({self.length})"
 
 
 # Reset limits of the window 2048 (the RDL reset column).
@@ -595,6 +618,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-TOP-ONE",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-COPY-BOUNDARY",
         "CHK-ESRC-HT-BYPASS",
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-WINDOW-LEN",
@@ -651,7 +675,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             limit_status = await self._limit_trials()
             self._grade_rep_enable(rep_before, rep_after, rep_top, limit_status)
             await self._guard(self._all_off_leg(), ("HT-ALL-OFF", "HT-ENABLE"), None)
-            await self._guard(self._rec_copy_leg(), ("REC-COPY",), None)
+            await self._guard(self._rec_copy_leg(), ("REC-COPY", "REC-COPY-BOUNDARY"), None)
         if runs(3):
             apt_hi_zero = await self._guard(self._zero_leg(), ("HT-TOP-ZERO", "HT-TOP-HI"), None)
             await self._guard(self._ones_leg(apt_hi_zero), ("HT-TOP-ONE",), None)
@@ -1485,14 +1509,20 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         return await self._gen_statuses()
 
     def _grade_rec(
-        self, part: str, st: list[int], bit: int | None, ready: bool = True, **fields
+        self,
+        part: str,
+        st: list[int],
+        bit: int | None,
+        ready: bool = True,
+        check: str = "REC-COPY",
+        **fields,
     ) -> None:
         """Nothing latched (``bit`` None), or exactly ``bit`` in every generator."""
         want = 0 if bit is None else 1 << bit
         mask = M_GEN if bit is None else GRADED_BITS
         ok = ready and len(st) == NUM_LANES and all(s & mask == want for s in st)
         self.chk.ok(
-            "REC-COPY",
+            check,
             ok,
             part=part,
             expect="pass" if bit is None else f"bit{bit}",
@@ -1569,21 +1599,15 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         run_pass, run_trip = c - 2, c + 1
         st = await self._rec_trial("rct_pass", HT_EN_REP, Square(run_pass, 0), rep_words(run_pass))
         self._grade_rec("rct_pass", st, None, run=run_pass, **common)
-        for run in (c - 1, c):
-            st = await self._rec_trial("boundary", HT_EN_REP, Square(run, 0), rep_words(run))
-            if all(s & M_GEN == 0 for s in st):
-                result = "pass"
-            elif all(s & GRADED_BITS == 1 << BIT_REP for s in st):
-                result = "trip"
-            else:
-                result = "mixed"
-            self.chk.obs(
-                "REC-COPY-BOUNDARY",
-                run=run,
-                result=result,
-                gen_status_all=[f"0x{s:02x}" for s in st],
-                **common,
-            )
+        # A run of C fails and a run of C - 1 passes (architecture.adoc:134,
+        # entropy_source.rdl:320). Only the ones runs are C - 1 long: the tester
+        # compares its first value with zero, so a zero run at the enable counts one
+        # more, and the single zeros stay below C.
+        self.chk.ctrl("REC-COPY-BOUNDARY", rep == c, repetition_limit=rep, limit=c)
+        st = await self._rec_trial("below_limit", HT_EN_REP, OnesRuns(c - 1), rep_words(c))
+        self._grade_rec("below_limit", st, None, check="REC-COPY-BOUNDARY", run=c - 1, **common)
+        st = await self._rec_trial("at_limit", HT_EN_REP, Square(c, 0), rep_words(c))
+        self._grade_rec("at_limit", st, BIT_REP, check="REC-COPY-BOUNDARY", run=c, **common)
         st = await self._rec_trial("rct_trip", HT_EN_REP, Square(run_trip, 0), rep_words(run_trip))
         self._grade_rec("rct_trip", st, BIT_REP, run=run_trip, **common)
         if c2 is not None:
@@ -1665,7 +1689,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _presha(self, status: int, repcnt_total: int, window: int) -> None:
         """Whitener input words against digest words over a span between quiet clocks.
 
-        architecture.adoc:172: 16 input words give 8 digest words. The tap
+        architecture.adoc:173: 16 input words give 8 digest words. The tap
         (``env/sep_esrc_sha_tap.py``) traces every clock from the drained FIFO until
         PRESHA_PUSHES + PRESHA_TAIL input words; between its first and last quiet clock
         2 x output words == INPUT_COUNT(first) + input words - INPUT_COUNT(last).

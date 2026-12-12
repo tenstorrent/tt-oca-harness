@@ -8,13 +8,14 @@ Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, ``NOISE_OB
 Entropy Source):
   * The noise observe FIFO sees the stream before the boot gate; the BIW observe
     FIFO captures after startup (architecture.adoc:42-43, :182, :186).
-  * ``LANE_SEL`` 0 to 11 selects the lane, other values select lane 0, and a lane
-    change flushes (entropy_source.adoc:825). A word holds 32 LSB-first
+  * ``LANE_SEL`` 0 to 11 selects the lane, values 12 to 15 select lane 0, a write
+    that changes the selected lane flushes, and a write that keeps it does not
+    (entropy_source.adoc:825, :827). A word holds 32 LSB-first
     pre-decorrelator samples of the selected lane (entropy_source.adoc:851).
   * A ``FLUSH`` write discards the buffered words (entropy_source.adoc:827).
   * A word offered while full is discarded and sets ``NOISE_OBS_OVERFLOW`` or
     ``BIW_OBS_OVERFLOW``, which clear by write-one (entropy_source.adoc:134, :136).
-    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:238),
+    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:239),
     whose overflow is a write discarded while full (entropy_source.rdl:129): a full
     observe FIFO keeps its words and discards the incoming word.
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
@@ -67,9 +68,17 @@ Checkers:
                     words). A lane change lowers LEVEL.
   CHK-OBS-OVERFLOW  plateau D = 64, overflow bit 1, LEVEL D after two fill times, W1C
                     clears. D: the observe FIFOs use the same FIFO as the 64-entry
-                    output FIFO (architecture.adoc:238, :146).
+                    output FIFO (architecture.adoc:239, :146).
                     Control: the overflow bit reads 0 before the leg and 1 after
                     the drain, before the write-one.
+  CHK-OBS-LANESEL-SAME a ``LANE_SEL`` write of 12 to 15 over 0 (lane 0 kept), with
+                    lane 0 at 1 and the sample clock stopped across the write: LEVEL
+                    after the write equals LEVEL before, that many words pop, each
+                    0xFFFFFFFF, and LEVEL then reads 0 (entropy_source.adoc:825: a write
+                    that keeps the selected lane does not flush; :827). A DUT that
+                    flushes on the write fails. Control: LEVEL is 4 or more before the
+                    write and ``LANE_SEL`` reads back the written value. A lane change
+                    lowers LEVEL in the same leaf (CHK-OBS-FLUSH).
   CHK-OBS-LOCK      locked at 1: L + 2 words delivered, last two noise words equal the
                     lane value; a FLUSH with old words of z and words of 1 - z buffered
                     and the sample clock stopped gives LEVEL 0, and every word popped
@@ -139,19 +148,18 @@ Checkers:
                     value, and (WPTR - RPTR) mod 64 equals LEVEL mod 64 at every
                     status read (NOISE_OBS_STATUS, BIW_OBS_STATUS WPTR and RPTR; the
                     observe FIFOs use the same 64-entry FIFO as the output FIFO,
-                    architecture.adoc:238, :146).
+                    architecture.adoc:239, :146).
   CHK-OBS-BIW-DRAIN same drain: the BIW observe FIFO reads LEVEL 64 before the first
-                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:238,
+                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:239,
                     :146: the same 64-entry FIFO as the output FIFO).
 Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
 observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
 ``INFO-FAST``
 logs the lost and repeated samples of a 64-bit sequence at a sample period of
-``2 x clk_i + 2 ps`` (no stated maximum sample rate). ``OBS-LANESEL-SAME`` logs
-LEVEL before and after a ``LANE_SEL`` write that keeps lane 0 (the ``LANE_SEL`` text
-flushes on a lane change, the ``FLUSH`` text on a ``LANE_SEL`` change; they disagree
-here).
+``2 x clk_i + 2 ps`` (no stated maximum sample rate). Not graded: the packer
+restart rule of a write that keeps the selected lane (entropy_source.adoc:825); the
+leaf has no observation of the packer phase at the write.
 """
 
 from __future__ import annotations
@@ -234,7 +242,7 @@ DRAW_TRIES = 16
 FIFO_DEPTH_MAX = 64
 ALL_ONES = 0xFFFF_FFFF
 # Observe FIFO depth: the observe FIFOs use the same FIFO as the output FIFO
-# (hw/ip/entropy_source/doc/architecture.adoc:238), which holds 64 entries (:146).
+# (hw/ip/entropy_source/doc/architecture.adoc:239), which holds 64 entries (:146).
 OBS_FIFO_DEPTH = 64
 # Words of the overflow sequence: two more than the drain bound.
 OVF_SEQ_WORDS = FIFO_DEPTH_MAX + 2
@@ -502,6 +510,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         "CHK-OBS-OVF-KEEP",
         "CHK-OBS-POP-LEVEL",
         "CHK-OBS-BIW-DRAIN",
+        "CHK-OBS-LANESEL-SAME",
     )
 
     async def run_scenario(self) -> None:
@@ -801,25 +810,52 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             cur = v
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, cur))
         close_graded_window(self.logger)
-        await self._lane_same_info()
+        await self._lane_same()
 
-    async def _lane_same_info(self) -> None:
-        """LEVEL around a LANE_SEL write that keeps lane 0 selected."""
+    async def _lane_same(self) -> None:
+        """CHK-OBS-LANESEL-SAME: a LANE_SEL write that keeps lane 0 keeps the buffered words."""
         sel = self.plan.same_sel
+        expect = _word(1)
         await self._pop_to_empty("noise")
-        self._drive(0, 0)
+        # Lane 0 carries 1 and every other lane 0, so every kept word reads all ones.
+        self._drive(0, 1)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
         b4 = self._bound("obs_4", WORDS_BEFORE_CHANGE * OBS_WORD_CAP * 20)
         ok4, _, _ = await self._poll_level("noise", lambda x: x >= WORDS_BEFORE_CHANGE, b4)
+        await self._stop_samples()
         before = await self._level("noise")
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, sel))
         after = await self._level("noise")
+        sel_rb = _get(await self._rd(ESRC_NOISE_OBS_CTRL), "NOISE_OBS_CTRL", "LANE_SEL")
+        words = [await self._pop("noise") for _ in range(after)]
+        level_end = await self._level("noise")
+        self._start_samples()
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, sel))
         await self._pop_to_empty("noise")
-        fields = {"sel": sel, "level_before": before, "level_after": after}
+        self.chk.ctrl(
+            "OBS-LANESEL-SAME",
+            ok4 and before >= WORDS_BEFORE_CHANGE and sel_rb == sel and _effective(sel) == 0,
+            sel=sel,
+            lane_sel_readback=sel_rb,
+            level_before=before,
+        )
+        mism = sum(1 for w in words if w != expect)
+        fields = {
+            "sel": sel,
+            "level_before": before,
+            "level_after": after,
+            "popped": len(words),
+            "expect": f"0x{expect:08x}",
+            "mismatches": mism,
+            "level_end": level_end,
+        }
         if not ok4:
             fields["reason"] = f"timeout:level_before bound={b4}"
-        self.chk.obs("LANESEL-SAME", **fields)
+        self.chk.ok(
+            "OBS-LANESEL-SAME",
+            ok4 and after == before and len(words) == before and mism == 0 and level_end == 0,
+            **fields,
+        )
 
     def _grade_lane(self, v, cur, z, ok4, ok8, before, after, words, b4, b8) -> None:
         expect = _word(z)

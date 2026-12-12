@@ -66,10 +66,18 @@ bit whose STATUS flag reads 1 at the read before it is graded; a live and a
 latched register both read 1 there. CHK-POOL-CAUSE-LOW: at empty, before the
 first fill, STATUS pool_low reads 1 (CTRL-POOL-CAUSE-LOW) and IRQ_CAUSE pool_low
 reads 1. CHK-POOL-CAUSE-STALL: the IRQ_CAUSE read after the STATUS read that
-shows fill_stall 1 has fill_stall 1. The other IRQ_CAUSE values separate the
-live and latched readings or are reserved bits, and are logged only
-(INFO-POOL-CAUSE-IDLE, INFO-POOL-CAUSE-HELD). Every IRQ_CAUSE read also gets an
-OKAY response and does not move fifo_level (CHK-POOL-LEVEL-STEP).
+shows fill_stall 1 has fill_stall 1. Apart from pool_error (CHK-POOL-ERROR-ZERO),
+the other IRQ_CAUSE values separate the live and latched readings or are
+reserved bits, and are logged only (INFO-POOL-CAUSE-IDLE, INFO-POOL-CAUSE-HELD).
+Every IRQ_CAUSE read also gets an OKAY response and does not move fifo_level
+(CHK-POOL-LEVEL-STEP).
+
+CHK-POOL-ERROR-ZERO (hw/sys/sep/doc/entropy_pool.adoc:34-39; sep_entropy_pool.rdl
+STATUS.pool_error and IRQ_CAUSE.pool_error): the pool FIFO has no
+pointer-integrity check in this configuration, so pool_error reads 0 in STATUS
+and in IRQ_CAUSE. Every OKAY 64-bit read of either register the leaf makes, from
+the read at empty to the read after the drain, must have pool_error 0; the leaf
+needs at least one graded read of each register.
 
 FCOV: the graded window (owner sep_entropy_pool_aperture_test) opens after
 CHK-POOL-LOW-HIGH, before the pool EDN capture and the entropy bring-up, so
@@ -115,6 +123,7 @@ from sep_base_test import sep_base_test
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_entropy_pool_seq import (
     CAUSE_FILL_STALL,
+    CAUSE_POOL_ERROR,
     CAUSE_POOL_LOW,
     FIFO_DEPTH,
     HALF_UPPER,
@@ -389,14 +398,48 @@ class _StallEdge:
         return st
 
 
+class _PoolErrorZero:
+    """CHK-POOL-ERROR-ZERO: pool_error reads 0 in every STATUS and IRQ_CAUSE read.
+
+    hw/sys/sep/doc/entropy_pool.adoc:38-39: the pool FIFO has no
+    pointer-integrity check in this configuration, so ``pool_error`` reads zero
+    in STATUS and in IRQ_CAUSE. The field masks come from the RDL export. Every
+    OKAY 64-bit read of either register is graded. The SEP AXI driver fails a
+    read whose RDATA has an X/Z bit (env/sep_axi_agent.py:220-221), so a graded
+    value is a known value. ``counts`` holds the graded reads per register.
+    """
+
+    MASKS = {POOL_STATUS: ST_POOL_ERROR, POOL_IRQ_CAUSE: CAUSE_POOL_ERROR}
+    NAMES = {POOL_STATUS: "STATUS", POOL_IRQ_CAUSE: "IRQ_CAUSE"}
+
+    def __init__(self) -> None:
+        self.counts = dict.fromkeys(self.MASKS, 0)
+
+    def note(self, addr: int, write: bool, nbytes: int, seq) -> None:
+        mask = self.MASKS.get(addr)
+        if mask is None or write or nbytes != 8 or seq.resp_code != RESP_OKAY:
+            return
+        if pool_flag(seq.rdata, mask):
+            raise AssertionError(
+                f"CHK-POOL-ERROR-ZERO FAIL: {self.NAMES[addr]}=0x{seq.rdata:x} has "
+                f"pool_error=1 (mask 0x{mask:x}), expected 0"
+            )
+        self.counts[addr] += 1
+
+    def summary(self) -> str:
+        return " ".join(f"{self.NAMES[a]}={n}" for a, n in self.counts.items())
+
+
 class _LevelStepPool(SepEntropyPool):
     """``SepEntropyPool`` whose every aperture access feeds ``_LevelStep``.
 
     With ``edge`` set, every STATUS read is also graded by ``_StallEdge``.
+    Every access is also graded by ``err`` (``_PoolErrorZero``).
     """
 
     step: _LevelStep | None = None
     edge: _StallEdge | None = None
+    err: _PoolErrorZero | None = None
 
     async def status(self) -> int:
         if self.edge is None:
@@ -407,6 +450,8 @@ class _LevelStepPool(SepEntropyPool):
         step = self.step
         issue_beats = len(step.beats) if step is not None else 0
         seq = await super().access(addr, **kw)
+        if self.err is not None:
+            self.err.note(addr, kw.get("write", False), kw.get("nbytes", 8), seq)
         if step is not None:
             step.note(addr, kw.get("write", False), kw.get("nbytes", 8), seq, issue_beats)
         return seq
@@ -852,6 +897,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         await self.bring_up_no_cpu()
         pool = _LevelStepPool(self)
         self._edge = pool.edge = _StallEdge(self._irq)
+        self._err = pool.err = _PoolErrorZero()
         check_tap_width(cocotb.top.sep_ras_probe_o)
         self._ras_lines = RasChkLines(self.logger, self.random_seed())
         self._ras = SepBitWatch(
@@ -1348,6 +1394,16 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             edge.counts[0],
             edge.counts[1],
             edge.spanned,
+        )
+        err = self._err
+        if 0 in err.counts.values():
+            raise AssertionError(
+                f"CHK-POOL-ERROR-ZERO FAIL: graded OKAY 64-bit reads {err.summary()}; "
+                "each register needs at least one"
+            )
+        self.logger.info(
+            "CHK-POOL-ERROR-ZERO PASS: pool_error=0 on every OKAY 64-bit read: %s",
+            err.summary(),
         )
         await self._ras.stop()
         await self._ack.stop()

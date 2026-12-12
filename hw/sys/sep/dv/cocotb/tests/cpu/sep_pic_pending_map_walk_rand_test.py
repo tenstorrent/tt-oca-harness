@@ -43,7 +43,8 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    the end on which ``STATUS.pool_error`` of the entropy pool
                    reads 0 (``hw/sys/sep/doc/interrupts.adoc``, source 39: tied
                    to zero; ``hw/sys/sep/doc/entropy_pool.adoc``: the PIC line
-                   follows ``pool_error``; both readings give 0 there).
+                   follows ``pool_error``, which reads zero in this
+                   configuration).
                    ``CTRL-POOL-ERROR``: the number of those clocks; 0 clocks,
                    an X on ``pool_error`` on any clock, or ``pool_error`` = 1
                    on any clock fails the leaf. The leaf injects no pool

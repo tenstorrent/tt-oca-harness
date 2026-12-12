@@ -5,7 +5,7 @@
 Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, ``INTR_STATUS``,
 ``FIFO_CTRL``, ``FIFO_STATUS``, ``FIFO_RDATA``; ``hw/ip/entropy_source/doc/architecture.adoc``,
 Output FIFO):
-  * The main FIFO has 64 entries (architecture.adoc:176). ``LEVEL`` counts the valid
+  * The main FIFO has 64 entries (architecture.adoc:177). ``LEVEL`` counts the valid
     words and ``RPTR``/``WPTR`` move modulo 64 (entropy_source.adoc:231-235). A write
     while full is discarded and sets ``FIFO_OVERFLOW`` (entropy_source.adoc:144).
   * With ``FIFO_CTRL.ENABLE`` = 0 writes stop and reads continue
@@ -14,17 +14,25 @@ Output FIFO):
   * ``ENTROPY_CHURN_ENABLE`` XORs each incoming word with the entry 32 positions
     ahead of the write pointer (entropy_source.adoc:219).
   * The stream port carries each word as it is written into the FIFO
-    (architecture.adoc:197).
-  * A parity error on a read word, or a pointer-copy mismatch, sets
-    ``INTR_STATUS.FIFO_ERROR``, which clears by write-one (architecture.adoc:176;
-    entropy_source.adoc:146).
+    (architecture.adoc:198).
+  * A parity error of the word at the head of a non-empty FIFO, checked when the word
+    reaches the head and before software reads it, or a pointer-copy mismatch sets
+    ``INTR_STATUS.FIFO_ERROR``, which clears by write-one (architecture.adoc:181-194,
+    :196; entropy_source.adoc:146). While a parity error is asserted the FIFO captures
+    and pops as usual; while a pointer error is asserted it accepts no push, and only
+    the entropy-source reset ends it (architecture.adoc:190-193).
+  * A FIFO error does not set ``MAIN_SM_STATUS.ALERT``, does not move the main FSM to
+    ``AlertHang`` and does not stop the stream (architecture.adoc:196). PIC source 16 is
+    the OR of the ``INTR_STATUS`` bits that ``INTR_ENABLE`` enables
+    (``hw/sys/sep/doc/interrupts.adoc``:109-113).
   * A source whose ``INTR_ENABLE`` bit is 0 raises no interrupt
     (``hw/ip/entropy_source/regs/entropy_source.rdl``:168-210): with every enable bit 0,
     PIC source 16 (bit 15 of ``sep_internal_interrupts``, ``hw/sys/sep/doc/interrupts.adoc``
     :22-24, :109-111) stays 0 while a FIFO overflow or underflow is live, and reads 1
     when only the enable bit of that live cause is set (:191, :196).
-  * ``FIFO_ERROR`` is a ``level intr`` field (entropy_source.rdl:117-123): while a
-    pointer-copy mismatch holds and FIFO_ERROR has set before any pop or push, a
+  * A pointer-copy mismatch shows as an error one clock cycle after it arises, with no
+    pop or push needed (architecture.adoc:191). ``FIFO_ERROR`` is a level interrupt
+    (entropy_source.rdl:117-123; architecture.adoc:196): while the mismatch holds, a
     write-one clear does not leave it at 0.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
@@ -56,35 +64,42 @@ Checkers:
                          inside read A or read B, 1 <= L(A) <= 62 and L(A) + t <= 64 (no
                          word can be discarded): L(B) == L(A) - 1 + t
                          (entropy_source.rdl FIFO_STATUS.LEVEL, FIFO_RDATA, FIFO_CTRL.ENABLE;
-                         architecture.adoc:197). Controls: CTRL-FIFO-POP-LIVE, graded
+                         architecture.adoc:198). Controls: CTRL-FIFO-POP-LIVE, graded
                          windows per L(A) class {1, mid, 62} and per kind {pop_only
                          (t = 0), push_pop (t >= 1)}, each above 0.
   CHK-FIFO-ORDER         64 popped words == 64 consecutive stream words at one d in 0..8.
   CHK-FIFO-CHURN         w_k XOR w_(k-32) == C for k = 32..63; control: churn off, every word == C.
   CHK-FIFO-NOERR         FIFO_ERROR reads 0 after each leg; control: INTR_TEST sets it.
   CHK-FIFO-INTEG-PARITY  0 after the intact pop; 1 after the pop of the corrupted entry,
-                         and that pop lowers LEVEL by 1. The value before that pop is
-                         logged (OBS-FIFO-INTEG-PARITY-PRE-POP).
+                         and that pop lowers LEVEL by 1.
+  CHK-FIFO-INTEG-PARITY-PRE-POP
+                         with the parity error forced in the head word and before its
+                         pop, FIFO_ERROR reads 1 within 16 x the clean pop time
+                         (architecture.adoc:186: the check applies to a word when it
+                         reaches the head, before software reads it). Control:
+                         CTRL-FIFO-INTEG-PARITY-PRE-POP, FIFO_ERROR reads 0 after the
+                         intact pop and LEVEL >= 1 under the inject.
   CHK-FIFO-INTEG-PTR     1 within 16 x the clean pop time after a pointer-copy error,
                          one write (at least one stream word offered with ENABLE = 1)
                          and one pop; the FIFO is first filled to 64 and popped down
                          to H, so a misaddressed pop reads an entry with a matching
                          parity.
   CHK-FIFO-INTEG-W1C     the parity trial bit reads 1, then 0 after the write-one clear.
+  CHK-FIFO-PTR-SET       with the pointer-copy inject held and no pop or push, the first
+                         INTR_STATUS read after the inject (at least 2 clocks plus one
+                         FIFO_STATUS read later) shows FIFO_ERROR = 1 (architecture.adoc:191,
+                         "The error shows one clock cycle after the mismatch"). Control:
+                         CTRL-FIFO-PTR-SET, FIFO_ERROR reads 0 after the clean pop and
+                         FIFO_CTRL.ENABLE reads 0 before the inject.
   CHK-FIFO-PTR-W1C       with the pointer-copy inject held and no pointer moved since it
-                         rose, FIFO_ERROR reads 1 after its write-one clear. Graded only
-                         when FIFO_ERROR reads 1 under the inject within 16 x the clean
-                         pop time, before any pop or push; otherwise
-                         INFO-FIFO-PTR-W1C logs set_under_inject=0 and the read after
-                         the clear (no text states when a pointer-copy mismatch sets
-                         FIFO_ERROR). Control: CTRL-FIFO-PTR-W1C logs the branch, and in
-                         the graded branch FIFO_ERROR reads 0 before the inject. In both
-                         branches the same write also clears FIFO_UNDERFLOW, set just
-                         before by INTR_TEST with no FIFO_RDATA read: it reads 1 before
-                         and 0 after, so the write landed. FIFO_CTRL.ENABLE reads 0
-                         before the inject, and FIFO_STATUS (LEVEL, WPTR, RPTR) reads
-                         the same just after the inject and after the clear, so no
-                         pointer moved in the window.
+                         rose, FIFO_ERROR reads 1 after its write-one clear. Control:
+                         CTRL-FIFO-PTR-W1C, FIFO_ERROR reads 0 before the inject; the
+                         same write also clears FIFO_UNDERFLOW, set just before by
+                         INTR_TEST with no FIFO_RDATA read: it reads 1 before and 0
+                         after, so the write landed. FIFO_CTRL.ENABLE reads 0 before the
+                         inject, and FIFO_STATUS (LEVEL, WPTR, RPTR) reads the same just
+                         after the inject and after the clear, so no pointer moved in
+                         the window.
   CHK-FIFO-FLAGS-CLEAR   FIFO_OVERFLOW and FIFO_UNDERFLOW read 0 after their write-one
                          clear (entropy_source.rdl FIFO_OVERFLOW, FIFO_UNDERFLOW);
                          control: CTRL-FIFO-FLAGS sees both at 1 before the clear.
@@ -104,13 +119,13 @@ Checkers:
                          between stream words of the fill, and LEVEL reads 64 after it
                          (``hw/ip/entropy_source/regs/entropy_source.rdl``:269 "Words
                          offered to the FIFO are also the DRBG seed stream";
-                         ``hw/ip/entropy_source/doc/architecture.adoc``:178-179 "The same
+                         ``hw/ip/entropy_source/doc/architecture.adoc``:227-228 "The same
                          words leave on ``entropy_stream_data_o`` whatever the FIFO does.");
                          control: CTRL-FIFO-STREAM-FULL, the fill offered at least two words.
   CHK-FIFO-TRNG-RESET    a TRNG reset taken with ENABLE = 1, LEVEL >= H and the producer
                          live gives LEVEL = 0, WPTR = 0, RPTR = 0 (the RDL reset values)
                          at the first FIFO_STATUS read after release
-                         (``hw/ip/entropy_source/doc/architecture.adoc``:221-222, :225-228
+                         (``hw/ip/entropy_source/doc/architecture.adoc``:270-271, :274-277
                          "This is a full-IP reset"; entropy_source.rdl FIFO_STATUS);
                          one FIFO_RDATA pop before the reset moves RPTR off 0;
                          control: CTRL-FIFO-TRNG-RESET, ENABLE reads 1 and
@@ -119,14 +134,18 @@ Checkers:
                          word from the end of the reset wait to the graded read,
                          BOOT_PHASE_DONE = 0 and FIFO_CTRL.ENABLE = 1 (its reset value)
                          after it.
+  CHK-FIFO-ERR-EFFECT    after the parity trial (source ended, FIFO_ERROR still 1) and
+                         after the pointer trial (mismatch held, inject released), with
+                         only INTR_ENABLE.FIFO_ERROR set: PIC source 16 reads 1, at least
+                         one stream word is offered after ENABLE = 1 within the per-word
+                         bound, and MAIN_SM_STATUS.ALERT reads 0. Parity: LEVEL rises
+                         and WPTR moves by the same count. Pointer: LEVEL and WPTR stay,
+                         and FIFO_ERROR reads 1 after its write-one clear
+                         (architecture.adoc:181-194, :196; interrupts.adoc:109-113).
+                         Control: CTRL-FIFO-ERR-EFFECT, FIFO_ERROR reads 1 and
+                         INTR_ENABLE reads back only FIFO_ERROR before the leg.
 Logged only: ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
-names no partner for them), ``OBS-FIFO-INTEG-PARITY-PRE-POP`` (FIFO_ERROR with the parity
-error forced and before the pop of that entry: the text states parity verification on
-reads and no check before the read), ``OBS-FIFO-ERR-ALERT`` (after the parity and the pointer
-trial, with FIFO_ERROR as read: the ESRC interrupt line, and LEVEL and WPTR before and
-after the stream offers a word with ENABLE = 1; no text states an alert or a write stop
-for a FIFO error, and the entropy source has no alert output at the SEP boundary, so the
-line records ``alert=none-at-sep-boundary``).
+names no partner for them).
 
 FCOV pass label ``u_sep_fcov.esrc_fifo_pass`` (``ESRC_FIFO_PASS_*``): the leaf pulses
 the bit of CHK-FIFO-FILL, CHK-FIFO-POP, each CHK-FIFO-POP-LIVE window and CHK-FIFO-CHURN
@@ -179,7 +198,7 @@ TEST = "sep_esrc_fifo_flow_rand_test"
 
 PARK = ("otbn", "aes", "hmac", "kmac", "abr")
 WINDOW = 2048
-DEPTH = 64  # architecture.adoc:176
+DEPTH = 64  # architecture.adoc:177
 PTR_MOD = 64
 STREAM_WINDOW_GAPS = 2  # the full-FIFO stream window spans this many fill word gaps
 ORDER_MAX_OFFSET = 8
@@ -361,13 +380,17 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-FIFO-CHURN",
         "CHK-FIFO-NOERR",
         "CHK-FIFO-INTEG-PARITY",
+        "CHK-FIFO-INTEG-PARITY-PRE-POP",
         "CHK-FIFO-INTEG-PTR",
+        "CHK-FIFO-PTR-SET",
+        "CHK-FIFO-PTR-W1C",
         "CHK-FIFO-INTEG-W1C",
         "CHK-FIFO-FLAGS-CLEAR",
         "CHK-FIFO-STREAM-FULL",
         "CHK-ESRC-LIVE-MASKED",
         "CHK-ESRC-LIVE-PIC16",
         "CHK-FIFO-TRNG-RESET",
+        "CHK-FIFO-ERR-EFFECT",
     )
 
     async def run_scenario(self) -> None:
@@ -603,7 +626,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             cur = _status(await self._rd(ESRC_FIFO_STATUS))
             bad += cur != (prev[0] - 1, prev[1], (prev[2] + 1) % PTR_MOD)
             prev = cur
-        # The stream port offers words whatever FIFO_CTRL.ENABLE is (architecture.adoc:199):
+        # The stream port offers words whatever FIFO_CTRL.ENABLE is (architecture.adoc:200):
         # the window stays open until one word is offered, and then LEVEL and WPTR must hold.
         bound = self._word_bound()
         t0 = self._now()
@@ -1036,31 +1059,54 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         )
 
     # --- integrity trials (steps 21-28) -------------------------------------------------
-    async def _err_alert_obs(self, trial: str) -> None:
-        """OBS-FIFO-ERR-ALERT: after a FIFO error, does the FIFO still take a stream word."""
+    async def _err_effect(self, trial: str) -> None:
+        """CHK-FIFO-ERR-EFFECT: the ESRC line, the stream, ALERT and the FIFO write after an error.
+
+        A FIFO error sets no ALERT and does not stop the stream (architecture.adoc:196). A
+        parity error leaves the FIFO capturing as usual; a pointer error blocks every push
+        and holds until the entropy-source reset (architecture.adoc:190-193). Source 16 is
+        the OR of the enabled INTR_STATUS bits (interrupts.adoc:109-113), so only the
+        FIFO_ERROR enable is set for the leg.
+        """
         close_graded_window(self.logger)
         err = await self._fifo_error()
+        en = await self._set_enable(INTR_FIFO_ERROR)
         irq = self._pic16()
+        self.chk.ctrl(
+            "FIFO-ERR-EFFECT",
+            err == 1 and en == INTR_FIFO_ERROR,
+            trial=trial,
+            fifo_error=err,
+            intr_enable=f"0x{en:08x}",
+        )
         l0, w0, _ = _status(await self._rd(ESRC_FIFO_STATUS))
         tap0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
-        await self._next_word()
+        streamed = await self._next_word()
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         offered = self.tap.words - tap0
         l1, w1, _ = _status(await self._rd(ESRC_FIFO_STATUS))
-        self.chk.obs(
-            "FIFO-ERR-ALERT",
-            trial=trial,
-            fifo_error=err,
-            esrc_irq=irq,
-            level_before=l0,
-            wptr_before=w0,
-            words_offered=offered,
-            level_after=l1,
-            wptr_after=w1,
-            fifo_error_after=await self._fifo_error(),
-            alert="none-at-sep-boundary",
-        )
+        alert = _get(await self._rd(ESRC_MAIN_SM_STATUS), "MAIN_SM_STATUS", "ALERT")
+        fields = {
+            "trial": trial,
+            "esrc_irq": irq,
+            "streamed": int(streamed),
+            "words_offered": offered,
+            "alert": alert,
+            "level_before": l0,
+            "wptr_before": w0,
+            "level_after": l1,
+            "wptr_after": w1,
+        }
+        if trial == "pointer":
+            await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+            relatch = await self._fifo_error()
+            fields["after_w1c"] = relatch
+            fifo_ok = l1 == l0 and w1 == w0 and relatch == 1
+        else:
+            fifo_ok = l1 > l0 and (w1 - w0) % PTR_MOD == l1 - l0
+        self.chk.ok("FIFO-ERR-EFFECT", irq == 1 and streamed and alert == 0 and fifo_ok, **fields)
+        await self._set_enable(INTR_ENABLE_ALL)
         open_graded_window(TEST, self.logger)
 
     async def _hold(self, fill_all: bool = False) -> tuple[bool, int]:
@@ -1090,20 +1136,37 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         dut = cocotb.top
         ok, held = await self._hold()
         e0 = await self._fifo_error()
+        t0 = self._now()
         await self._rd(ESRC_FIFO_RDATA)
+        clean_pop = max(1, self._now() - t0)
         e1 = await self._fifo_error()
         open_graded_window(TEST, self.logger)
         dut.esrc_fifo_parity_bit_i.value = plan.parity_bit
         dut.esrc_fifo_parity_inject_i.value = 1
         await ClockCycles(dut.clk_i, 2)
-        # No text states whether the parity check waits for the read, so the value
-        # before the pop is logged and not graded.
-        self.chk.obs(
-            "FIFO-INTEG-PARITY-PRE-POP",
-            fifo_error=await self._fifo_error(),
-            reason="time_of_parity_check_before_read_not_stated",
+        # The head word is checked before software reads it (architecture.adoc:186), so
+        # FIFO_ERROR sets with no pop. No latency is stated: the bound is 16 x the pop time.
+        bound = LAT_FACTOR * clean_pop
+        pre_set, _, pre_clk = await self._poll(
+            ESRC_INTR_STATUS, lambda v: _get(v, "INTR_STATUS", "FIFO_ERROR"), bool, bound
         )
         level_before = await self._level()
+        self.chk.ctrl(
+            "FIFO-INTEG-PARITY-PRE-POP",
+            e1 == 0 and level_before >= 1,
+            intact_pop_error=e1,
+            level_before_pop=level_before,
+        )
+        self.chk.ok(
+            "FIFO-INTEG-PARITY-PRE-POP",
+            pre_set,
+            fifo_error=int(pre_set),
+            set_clk=pre_clk if pre_set else "none",
+            clean_pop_clk=clean_pop,
+            bound=bound,
+            parity_bit=plan.parity_bit,
+            level_before_pop=level_before,
+        )
         await self._rd(ESRC_FIFO_RDATA)
         e2 = await self._fifo_error()
         level_after = await self._level()
@@ -1125,7 +1188,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         self.chk.ok(
             "FIFO-INTEG-PARITY", ok and e0 == 0 and e1 == 0 and e2 == 1 and popped, **fields
         )
-        await self._err_alert_obs("parity")
+        await self._err_effect("parity")
         before = await self._fifo_error()
         await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
         after = await self._fifo_error()
@@ -1147,13 +1210,26 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         dut.esrc_fifo_ptr_sel_i.value = (POINTERS.index(plan.pointer) << 1) | plan.copy
         dut.esrc_fifo_ptr_bit_i.value = plan.ptr_bit
         dut.esrc_fifo_ptr_inject_i.value = 1
+        t_inj = self._now()
         await ClockCycles(dut.clk_i, 2)
         # Both reads are under the inject: the status may show the forced copy.
         st_inject = _status(await self._rd(ESRC_FIFO_STATUS))
-        # The relatch is graded only when FIFO_ERROR sets before any FIFO operation.
         bound = LAT_FACTOR * clean_pop
-        held_set, _, set_clk = await self._poll(
-            ESRC_INTR_STATUS, lambda v: _get(v, "INTR_STATUS", "FIFO_ERROR"), bool, bound
+        # The mismatch shows one clock after it arises (architecture.adoc:191), well
+        # before this first read, and no pop or push precedes it.
+        set_v = await self._fifo_error()
+        set_clk = self._now() - t_inj
+        self.chk.ctrl(
+            "FIFO-PTR-SET", e1 == 0 and enable_rb == 0, pre_inject_error=e1, enable_rb=enable_rb
+        )
+        self.chk.ok(
+            "FIFO-PTR-SET",
+            set_v == 1,
+            fifo_error=set_v,
+            clk_since_inject=set_clk,
+            pointer=plan.pointer,
+            copy=plan.copy,
+            bit=plan.ptr_bit,
         )
         # FIFO_UNDERFLOW sets only on a FIFO_RDATA read of the empty FIFO, and none is
         # issued before the clear, so it reads 0 after the clear only if the clear landed.
@@ -1168,34 +1244,24 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         still = enable_rb == 0 and st_clear == st_inject
         self.chk.ctrl(
             "FIFO-PTR-W1C",
-            (e1 == 0 or not held_set) and landed and still,
-            branch="at_once" if held_set else "not_set",
+            e1 == 0 and landed and still,
             pre_inject_error=e1,
-            set_under_inject=int(held_set),
-            set_clk=set_clk if held_set else "none",
-            bound=bound,
             udf_set=udf_set,
             udf_after_w1c=udf_after,
             enable_rb=enable_rb,
             status_inject=list(st_inject),
             status_clear=list(st_clear),
         )
-        w1c = {
-            "set_under_inject": int(held_set),
-            "after_w1c": relatch,
-            "udf_after_w1c": udf_after,
-            "pointer": plan.pointer,
-            "copy": plan.copy,
-            "bit": plan.ptr_bit,
-        }
-        if held_set:
-            self.chk.ok("FIFO-PTR-W1C", relatch == 1 and landed and still, **w1c)
-        else:
-            self.chk.info(
-                "FIFO-PTR-W1C",
-                **w1c,
-                reason="set_timing_of_pointer_copy_mismatch_not_stated",
-            )
+        self.chk.ok(
+            "FIFO-PTR-W1C",
+            relatch == 1 and landed and still,
+            set_under_inject=set_v,
+            after_w1c=relatch,
+            udf_after_w1c=udf_after,
+            pointer=plan.pointer,
+            copy=plan.copy,
+            bit=plan.ptr_bit,
+        )
         w0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
         wbound = self._word_bound()
@@ -1228,6 +1294,5 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         self.chk.ok(
             "FIFO-INTEG-PTR", ok and detect and word_passed and e0 == 0 and e1 == 0, **fields
         )
-        await self._err_alert_obs("pointer")
-        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+        await self._err_effect("pointer")
         close_graded_window(self.logger)
