@@ -16,18 +16,20 @@ Mixed write (``CHK-LOCK-MIXED-WR``). After CHK-OR-MERGE of ``LOCKS`` word 0 and
 word 1, one write carries 0 at the set bit and 1 at one fresh clear bit of the
 word, drawn from a salted ``SepSeededRng`` stream of the seed. The readback is
 the OR of both (``sep_efuse_map.rdl`` ``LOCKS``, ``onwrite = woset``;
-``hw/ip/efuse/doc/architecture.adoc``: 1's may be added, never cleared). The
+``hw/sys/sep/doc/otp_fuse_controller.adoc:572-575``: set-only fields are
+write-1-to-set, with each row's mode in the field table at ``:261-498``). The
 LOCK walk is last, so the slot that the fresh bit locks takes no later access.
 
 Real fuse sense. ``SepEfuseSetOnlyCfg`` is the single source of truth
 for the image pins and the checker goldens.
 
 Write responses. No text states the bus response of a write to a set-only
-shadow row, so the set-only rows log it: ``OBS-SETONLY-CLEAR-RESP`` for each
-write-0 and ``OBS-SETONLY-SET-RESP`` for each set-1 write, and no check reads
-either record. A write that gets no B response fails the leaf at the bus
-timeout of the access. The ``LOCK`` cells and the writable rows keep the OKAY
-grade of the register driver.
+shadow row or a ``LOCK`` cell, so each write-0 to either logs
+``OBS-SETONLY-CLEAR-RESP`` with its response and the word before and after,
+and each set-1 write to a set-only row logs ``OBS-SETONLY-SET-RESP``. No check
+reads either record. A write that gets no B response fails the leaf at the bus
+timeout of the access. The set-1 writes to the ``LOCK`` cells and every write
+to a writable row keep the OKAY grade of the register driver.
 """
 
 from __future__ import annotations
@@ -58,18 +60,27 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
         await shadow.write_word(name, word, data)
         return 0
 
-    def _obs_clear(self, shadow: SepEfuseShadow, field, before: int, code: int, after: int) -> None:
+    async def _clear(self, shadow: SepEfuseShadow, field, before: int) -> int:
+        """Write 0 to a set-only row or a LOCK cell; log its response; return the readback.
+
+        No specification text states the bus response of this write, so
+        ``OBS-SETONLY-CLEAR-RESP`` logs it with the value before and after.
+        """
         name, word = field.name, field.word_idx
+        addr = shadow._addr(name, word)
+        code = await self.fd.wr_graded_by_readback(addr, field.drive_word(0))
+        after = await shadow.read_word(name, word)
         self.chk.obs(
             "SETONLY-CLEAR-RESP",
             field=name,
             word=word,
-            addr=f"0x{shadow._addr(name, word):08x}",
+            addr=f"0x{addr:08x}",
             before=f"0x{before:08x}",
             wdata=f"0x{field.drive_word(0):08x}",
             resp=code,
             after=f"0x{after:08x}",
         )
+        return after
 
     async def _check_field(self, shadow: SepEfuseShadow, field, *, set_only: bool) -> None:
         name, word = field.name, field.word_idx
@@ -80,11 +91,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
         self.logger.info("CHK-SENSE PASS: %s[%d] sensed 0x%08x", name, word, got)
 
         if field.sensed:
-            before = got
-            code = await self._write(shadow, field, field.drive_word(0), set_only=set_only)
-            got = await shadow.read_word(name, word)
-            if set_only:
-                self._obs_clear(shadow, field, before, code, got)
+            got = await self._clear(shadow, field, got)
             assert got == field.sensed, (
                 f"CHK-CLEAR-REJECT FAIL: {name}[{word}] write-0 cleared "
                 f"0x{field.sensed:08x} -> 0x{got:08x}"
@@ -117,11 +124,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
             got,
         )
 
-        before = got
-        code = await self._write(shadow, field, field.drive_word(0), set_only=set_only)
-        got = await shadow.read_word(name, word)
-        if set_only:
-            self._obs_clear(shadow, field, before, code, got)
+        got = await self._clear(shadow, field, got)
         assert got == field.after_set, (
             f"CHK-OR-MERGE FAIL: {name}[{word}] write-0 cleared "
             f"0x{field.after_set:08x} -> 0x{got:08x}"

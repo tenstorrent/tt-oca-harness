@@ -54,6 +54,7 @@ from env.sep_efuse_plan import (
     write_lock_bit,
     zero_bits,
 )
+from env.sep_fabric_common import RESP_DECERR, resp_name
 from env.sep_lcc_golden import LC_PROD, LC_RMA_CHIP_1, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -289,23 +290,45 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         assert seq.resp_ok, "TOKEN_MATCH_FAULT read not OKAY"
         return seq.rdata
 
-    async def _wr_fault(self, data: int) -> None:
+    async def _wr_fault(self, data: int) -> int:
+        """Write ``data`` to TOKEN_MATCH_FAULT; CHK-FAULT-WR-RESP grades that its owner answers.
+
+        The register is owned by the eFuse block (doc/trm/src/memory_map.adoc:124-125), so
+        DECERR, the no-owner response (:89-91), is wrong whichever response the owner
+        gives. Without this grade a write that never reached the block passes the
+        sticky check as a read-only field does. Every field is ``sw = r``
+        (hw/ip/efuse/regs/efuse_mmr.rdl:62-81), but no text states whether the owner
+        answers OKAY or SLVERR to that write, so OBS-FAULT-WR-RESP logs the code.
+        Returns the response code.
+        """
         seq = SepAxiAccessSeq(
             "token_fault_wr",
             op=SepAxiOp.WRITE,
             addr=TOKEN_MATCH_FAULT,
             wdata=data,
             size=2,
+            allow_unverified_write_resp=True,
         )
         await self.start_seq(seq)
-        # The point of the write is that a read-only field ignores it. A write
-        # the fabric DECERRed, or one an address decode dropped, leaves the
-        # register equally unchanged -- so without checking the response, a
-        # broken decode passes the same sticky check as a correct sw=r field.
-        assert seq.resp_ok, (
-            "TOKEN_MATCH_FAULT write did not complete on the bus, so the sticky "
-            "check below cannot tell a read-only field from a rejected write"
+        code = int(seq.resp_code)
+        self.logger.info(
+            "OBS-FAULT-WR-RESP: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s (OKAY or SLVERR not stated)",
+            data,
+            resp_name(code),
         )
+        if code == RESP_DECERR:
+            msg = (
+                f"TOKEN_MATCH_FAULT write 0x{data:08x} BRESP={resp_name(code)}: the owned "
+                "register answered as unowned, so the write never reached the eFuse block"
+            )
+            self.logger.error("CHK-FAULT-WR-RESP FAIL: %s", msg)
+            raise AssertionError(f"CHK-FAULT-WR-RESP FAIL: {msg}")
+        self.logger.info(
+            "CHK-FAULT-WR-RESP PASS: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s, not DECERR",
+            data,
+            resp_name(code),
+        )
+        return code
 
     async def _present_sip(self, token: int) -> int:
         return await self._present_kind(TOKEN_RMA_SIP, token)
@@ -405,17 +428,18 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         assert code == TOKEN_MATCH, f"valid retry after release must match, got 0x{code:02x}"
         assert fault & FAULT_RMA_SIP, f"sticky SIP fault cleared on retry: 0x{fault:x}"
         assert irq == 1, "irq39 dropped on a valid-token retry"
-        await self._wr_fault(0)
+        wr_code = await self._wr_fault(0)
         still = await self._rd_fault()
         assert still & FAULT_RMA_SIP, f"TOKEN_MATCH_FAULT is sw=r; write-0 left 0x{still:x}"
         irq_after = self._irq39()
         assert irq_after == 1, "irq39 dropped after the write-0 to TOKEN_MATCH_FAULT"
         self.logger.info(
             "CHK-STICKY PASS: valid retry code=0x%02x, FAULT=0x%08x irq39=%d after "
-            "the write-0, so the fault and the interrupt stayed set",
+            "the write-0 (BRESP=%s), so the fault and the interrupt stayed set",
             code,
             still,
             irq_after,
+            resp_name(wr_code),
         )
 
         await self._set_inject(TOKEN_CMP_INJECT_COLLAPSE, TOKEN_CMP_SEL_CHIPLET)

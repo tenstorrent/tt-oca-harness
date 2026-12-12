@@ -25,8 +25,8 @@ sections Token Matching Mechanism and Attack Countermeasures, Token Submission;
 ``hw/sys/sep/doc/security_disable.adoc``, sections Token Activation, Reset
 Persistence, Implementation Requirements; ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.adoc``).
 
-Every SEC_DIS go runs with ``secure_tm_req_i`` at 0. After CHK-TOKEN-CODES, with the
-FCOV window closed, each channel of a drawn pair is settled to Mismatch and takes its
+Every SEC_DIS go runs with ``secure_tm_req_i`` at 0. After the go-while-busy legs, with
+the FCOV window closed, each channel of a drawn pair is settled to Mismatch and takes its
 right token (CTRL-TOKEN-MULTI-GO), and one ``TOKEN_EOP`` write sets both go bits.
 CHK-TOKEN-MULTI-GO grades a fresh Match on the rails and at the frontdoor of each
 channel: each go bit starts its own lane (``hw/ip/efuse/regs/efuse_mmr.rdl``,
@@ -78,6 +78,9 @@ no specification states the layout of the digest in the shadow words) and is the
 control ``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, which
 need that held Match.
 
+CHK-TOKEN-CODES grades every match-register read of the leaf, the multi-go and
+refill cells included, once after the last read.
+
 Checkers: CHK-TOKEN, CHK-TOKEN-CODES, CHK-TOKEN-HOLD, CHK-TOKEN-INDEP,
 CHK-NORESET, CHK-TOKEN-RETAIN, CHK-TOKEN-PRESENSE, CHK-TOKEN-GWB, CHK-TOKEN-HMAC,
 CHK-TOKEN-MULTI-GO, CHK-SDIS-AFTER-FOREIGN. A failing hook control logs ``CHK-HOOK FAIL``
@@ -85,7 +88,7 @@ and ends the leaf. Control CTRL-BIND: the SHA-256 of 32 zero bytes equals the be
 SEC_DIS digest; a false control logs ``CTRL-MISSING BIND``.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open from the no-reset cell to
-CHK-TOKEN-CODES, closed by the first FAIL or missing control, and not reopened
+the end of the go-while-busy legs, closed by the first FAIL or missing control, and not reopened
 after it. The ``cp_go_while_busy`` and ``cp_token_hmac_overlap`` events sample only
 when the leaf writes the pass label (``set_tch_overlap_pass``) after CHK-TOKEN-GWB or
 CHK-TOKEN-HMAC of that leg passes. Every other sample of the leaf
@@ -1149,6 +1152,9 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             if ch != ch_g:
                 await self._gwb_leg(ch, f"gwb.{_CH_NAME[ch]}")
 
+        close_graded_window(self.logger)
+        await self._multi_go()
+        await self._refill_cell()
         seen = sorted(set(self.codes_seen))
         self._grade(
             "TOKEN-CODES",
@@ -1157,9 +1163,6 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             seen=",".join(f"{c:02x}" for c in seen),
             reads=len(self.codes_seen),
         )
-        close_graded_window(self.logger)
-        await self._multi_go()
-        await self._refill_cell()
         self.chk.finish()
 
     async def _refill_cell(self) -> None:

@@ -6,9 +6,10 @@ Every invocation walks unlocked-program then write-lock-reject on **each** of
 SPARE0..SPARE7, in order. Never LC_STATE. Lock slot n owns write-lock at bit 2n
 of the 96-bit LOCKS+LOCKS_SPARE vector (``hw/sys/sep/doc/otp_fuse_controller.adoc``:
 ``LOCKS`` slots 0–31, ``LOCKS_SPARE`` slots 32–42). Spare k is slot 33+k, so
-its write-lock is OTP bit (33+k)*2. The same slot map lives in
-``env/sep_locked_field_irq.py``, which takes the spare count from the generated
-eFuse map.
+its write-lock is vector bit (33+k)*2. ``LOCKS`` is OTP word 0 of the generated
+map, so a vector bit is also the OTP bit that the walk programs to set the lock.
+The same slot map lives in ``env/sep_locked_field_irq.py``, which takes the
+spare count from the generated eFuse map.
 
 Walking all eight spares in order makes the slot numbering falsifiable and the
 walk a containment proof: spare k+1 is programmed after spare k is locked, so a
@@ -67,7 +68,12 @@ class SepEfuseSpareCell:
         self.program_addr = spare_slot_bit_addr(spare_idx, program_bit)
         self.reject_addr = spare_slot_bit_addr(spare_idx, reject_bit)
         assert self.field != "LC_STATE"
-        assert self.lock_bit != self.program_addr
+        locks = SepEfuseImage.field("LOCKS")
+        if locks.word != 0:
+            raise ValueError(
+                f"LOCKS is OTP word {locks.word}, not 0: lock-vector bit {self.lock_bit} "
+                "is not the OTP bit that sets the write-lock"
+            )
 
     def summary(self) -> str:
         return (

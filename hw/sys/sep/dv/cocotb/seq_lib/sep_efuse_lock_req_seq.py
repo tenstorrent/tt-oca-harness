@@ -8,6 +8,15 @@ The sequence records what a lock check grades and leaves the verdict to the call
   request graded on a flag that was already set cannot pass, so the caller requires 0.
 * ``done``, ``status``: ``read_done`` / ``read_status`` or ``program_done`` /
   ``program_status`` when the bounded poll sees done.
+* ``pre_done``: the done bit read just before the go.
+* ``busy_seen``: a poll read after the go saw done 0 or the busy bit 1.
+* ``fresh``: done and status come from this go, not from the previous request.
+  The done bit clears only when a go is accepted and a refused request leaves it
+  set (``efuse_interface_ctrl.rdl``, ``read_done`` / ``program_done``), so a lost
+  go exits the poll on the previous done. ``fresh`` is 1 when ``pre_done`` is 0,
+  when ``busy_seen`` is 1, or when ``efuse_req_error`` went from cleared to set
+  (the refusal of this go). Otherwise it is 0, and a caller must not grade
+  ``done`` or ``status`` as the result of this request.
 * ``req_err``: ``efuse_req_error`` after done.
 * ``data``: ``EFUSE_READ_INTERFACE_READ_DATA`` read while the read is still enabled
   (read requests only).
@@ -34,7 +43,8 @@ _STATUS_ADDR = EFUSE_INTERFACE_CTRL.addr(_ST)
 _REQ_ERR = EFUSE_INTERFACE_CTRL.field_mask(_ST, "efuse_req_error")
 _REQ_ERR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(_ST, "efuse_req_error_clear")
 
-# kind -> (address register, control register, go | enable, done, status, data register)
+# kind -> (address register, control register, go | enable, done, status, busy,
+#          data register)
 _REGS = {
     "read": (
         "EFUSE_READ_ADDR",
@@ -42,6 +52,7 @@ _REGS = {
         ("efuse_read_go", "read_enable"),
         "read_done",
         "read_status",
+        "read_busy",
         "EFUSE_READ_INTERFACE_READ_DATA",
     ),
     "program": (
@@ -50,6 +61,7 @@ _REGS = {
         ("efuse_program_go", "program_enable", "efuse_data"),
         "program_done",
         "program_status",
+        "program_busy",
         None,
     ),
 }
@@ -72,6 +84,9 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.poll_bound = poll_bound
         self.pre_req_err: int | None = None
         self.done: int | None = None
+        self.pre_done: int | None = None
+        self.busy_seen: int | None = None
+        self.fresh: int | None = None
         self.status: int | None = None
         self.req_err: int | None = None
         self.data: int | None = None
@@ -93,7 +108,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         return int(bool(await self._access(SepAxiOp.READ, _STATUS_ADDR) & _REQ_ERR))
 
     async def body(self) -> None:
-        addr_reg, ctrl_reg, go_fields, done_f, status_f, data_reg = _REGS[self.kind]
+        addr_reg, ctrl_reg, go_fields, done_f, status_f, busy_f, data_reg = _REGS[self.kind]
         ifc = EFUSE_INTERFACE_CTRL
         addr_addr, ctrl_addr = ifc.addr(addr_reg), ifc.addr(ctrl_reg)
         placed = self.bit_addr << ifc.field_lsb(addr_reg, "efuse_addr")
@@ -107,10 +122,15 @@ class sep_efuse_lock_req_seq(uvm_sequence):
                 f"CHK-EFUSE-ADDR-RB FAIL: {addr_reg} read 0x{got:08x} after write 0x{placed:08x}"
             )
         go = sum(ifc.field_mask(ctrl_reg, f) for f in go_fields)
-        await self._access(SepAxiOp.WRITE, ctrl_addr, go)
         done_m, status_m = ifc.field_mask(ctrl_reg, done_f), ifc.field_mask(ctrl_reg, status_f)
+        busy_m = ifc.field_mask(ctrl_reg, busy_f)
+        self.pre_done = int(bool(await self._access(SepAxiOp.READ, ctrl_addr) & done_m))
+        self.busy_seen = 0
+        await self._access(SepAxiOp.WRITE, ctrl_addr, go)
         for _ in range(self.poll_bound):
             ctrl = await self._access(SepAxiOp.READ, ctrl_addr)
+            if ctrl & busy_m or not ctrl & done_m:
+                self.busy_seen = 1
             if ctrl & done_m:
                 break
         else:
@@ -127,3 +147,5 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.req_err = int(bool(await self._access(SepAxiOp.READ, _STATUS_ADDR) & _REQ_ERR))
         if self.req_err:
             self.clr_req_err = await self._clear_req_err()
+        refused_now = self.pre_req_err == 0 and self.req_err == 1
+        self.fresh = int(self.pre_done == 0 or self.busy_seen == 1 or refused_now)

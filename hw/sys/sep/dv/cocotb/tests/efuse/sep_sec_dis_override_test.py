@@ -27,8 +27,8 @@ block that reset holds, and a shift of the IC_RESET TDR, are
 Until sensing completes the SEP core is held in reset
 (hw/sys/sep/doc/reset_controller.adoc), so the core load path issues nothing
 then. The test uses the masters that exist in that state: the OTP JTAG port
-presents the stopped-sense tokens (the match and the CHK-DROP mismatch) and
-makes every eFuse access of the retained window, and each frontdoor read of
+presents the stopped-sense tokens (a marker mismatch, the match and the
+CHK-DROP mismatch) and makes every eFuse access of the retained window, and each frontdoor read of
 ``FEAT_CTRL`` or the shadow map while sense stays stopped runs inside a release
 by the IC_RESET override, which security_disable.adoc names as the release of
 a part whose sense does not complete. Each such release ends with both probes
@@ -108,6 +108,9 @@ and OBS-DTP-PORT-LEVEL are log lines):
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
+  CTRL-SECDIS-ZERO-LANDS a marker token with every word nonzero answers MISMATCH
+                         with sec_dis 0; the zero token after it answers MATCH, so
+                         its eight zero words replaced the marker words
   CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset
   CHK-FEAT-PRESENSE      at one clock after the match, with no override, sense not
                          done: lcc_feat_ctrl_probe_o all ones and
@@ -232,6 +235,9 @@ _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _MATCH_TOKEN = 0
 _MISMATCH_TOKEN = 1
+# Every 32-bit word nonzero: a zero-token presentation that drops any word
+# write leaves a marker word in place and cannot hash to SHA-256(0).
+_MARKER_TOKEN = (1 << 256) - 1
 # hw/sys/sep/doc/lifecycle_controller.adoc: the OTP controller initializes
 # the shadow output to the INVALID encoding (4'b1111), and the life-cycle
 # controller produces the INVALID feature-control profile before sensing
@@ -392,8 +398,9 @@ class sep_sec_dis_override_test(sep_base_test):
         reaches the token block in every lifecycle state, and the held INVALID
         state before sense is not one of the restricted states. No TT text states
         the response code of these accesses, so ``OBS-SECDIS-JTAG-TOKEN-RESP`` logs
-        every access that did not answer OKAY; the match code the caller grades
-        shows that the token reached the block.
+        every access that did not answer OKAY. The match code the caller grades
+        shows that the go reached the block; CTRL-SECDIS-ZERO-LANDS shows that the
+        token words reached it.
         """
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token, jtag=self.jtag_axil_op)
         await seq.body()
@@ -1091,7 +1098,7 @@ class sep_sec_dis_override_test(sep_base_test):
           lifecycle text leaves that word unchanged: "LC_STATE bits can only be set" and an
           INVALID encoding is "permanent" (lifecycle_controller.adoc:87, :90),
           and raw 4'b1111 has no bit left to set; "Invalid lifecycle encodings
-          are terminal" (otp_fuse_controller.adoc:229-230). CHK-SECDIS-LC-WR
+          are terminal" (otp_fuse_controller.adoc:291-292). CHK-SECDIS-LC-WR
           grades the JTAG readback after the write as the RDL reset word
           0x0000000f. No text states the JTAG write response, so
           OBS-SECDIS-LC-WR logs it without a verdict.
@@ -1304,11 +1311,28 @@ class sep_sec_dis_override_test(sep_base_test):
         # Until sense completes the core is held in reset, so the OTP JTAG port is
         # the master that presents the token, and every frontdoor access while
         # sense stays stopped runs inside an override release (_released).
+        # The token words have no reset, and simulation reads unwritten words as
+        # 0, so the zero token matches even if its word writes are dropped. A
+        # marker token first puts a nonzero value in every word.
+        marker = await self._present_jtag(_MARKER_TOKEN, "CTRL-SECDIS-ZERO-LANDS")
+        marker_sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
+        assert marker.match_code == TOKEN_MISMATCH and marker_sec_dis == 0, (
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: marker token code=0x{(marker.match_code or 0):02x} "
+            f"want MISMATCH 0x{TOKEN_MISMATCH:02x}, sec_dis={marker_sec_dis} want 0"
+        )
+        self._require_sense_open("CTRL-SECDIS-ZERO-LANDS", sec_dis=0)
         trace = _EdgeTrace(self._dbg_sample, cocotb.top.clk_i).start()
         pre = await self._present_jtag(_MATCH_TOKEN, "CHK-SENSE-GATED-RESET")
         assert pre.match_code == TOKEN_MATCH, (
             f"CHK-SENSE-GATED-RESET FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
+        )
+        self.logger.info(
+            "CTRL-SECDIS-ZERO-LANDS PASS: marker token (every word 0xffffffff) "
+            "code=0x%02x sec_dis=0, then zero token code=0x%02x: the zero words "
+            "replaced the marker words",
+            marker.match_code,
+            pre.match_code,
         )
         self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
         await trace.stop()

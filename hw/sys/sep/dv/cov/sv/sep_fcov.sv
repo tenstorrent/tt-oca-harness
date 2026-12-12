@@ -36544,7 +36544,7 @@ module sep_fcov (
       e.sw_v = 1'b0;
       e.sw = '0;
     end
-    if (e.lp_v && (e.lp inside {3'b0_0_0, 3'b0_1_1, 3'b1_0_0})) begin
+    if (e.lp_v && (e.lp inside {4'b0_0_0_0, 4'b0_1_0_1, 4'b1_0_0_0, 4'b1_0_1_1})) begin
       ill.lp = e.lp;
       ill.lp_v = 1'b1;
       e.lp_v = 1'b0;
