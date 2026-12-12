@@ -257,7 +257,14 @@ class smc_log_engine_region_size_test_seq(SmcCsrSeq):
         await self.csr_read("LE_ON_RB", engine_reg(WRAP, "CTRL"), expected=CTRL_EN)
 
     async def _set_size(self, size: int) -> None:
+        # LOG_REGION_SIZE[19:0] is sw=rw, hw=r (log_engine.rdl): the register
+        # returns the written value, aligned or not, and the capacity is derived
+        # from it. Two sizes with one capacity are told apart only by this read.
+        assert size < 1 << 20, f"size 0x{size:x} does not fit LOG_REGION_SIZE[19:0]"
         await self.csr_write(f"REGION_SIZE_{size}", engine_reg(WRAP, "LOG_REGION_SIZE"), size)
+        await self.csr_read(
+            f"REGION_SIZE_{size}_RB", engine_reg(WRAP, "LOG_REGION_SIZE"), expected=size
+        )
 
     async def _drain_until_idle(self, label: str, expected: int) -> list[int]:
         lsr = uart_reg(WRAP, "LSR")
