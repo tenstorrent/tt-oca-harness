@@ -144,8 +144,7 @@ module entropy_source_tb_top (
   // Zero-delay rings carry no defined noise in simulation: X under four-state simulators and
   // a constant under Verilator. With dut_rosc_noise_inject_enable high, the noise lanes take
   // the testbench-driven dut_rosc_noise_inject instead.
-  assign dut_rosc_noise_in = dut_rosc_noise_inject_enable ? dut_rosc_noise_inject
-                                                          : dut_rosc_noise;
+  assign dut_rosc_noise_in = dut_rosc_noise_inject_enable ? dut_rosc_noise_inject : dut_rosc_noise;
 
   entropy_source u_dut (
     .clk_i                 (clk),
