@@ -112,11 +112,11 @@ module smu_smc_mmio_reset_fcov (
     end
   end
 
-  covergroup smu_smc_mmio_reset_cg with function sample (
-      logic kind, logic op, logic outcome
-  );
+  covergroup smu_smc_mmio_reset_cg with function sample (logic kind, logic op, logic outcome);
     option.per_instance = 1;
-    cp_kind_op_outcome: coverpoint {kind, op, outcome} {
+    cp_kind_op_outcome: coverpoint {
+      kind, op, outcome
+    } {
       // {kind fuse, op rd, outcome no stale response}.
       bins fuse_rd_no_stale_response = {3'b101};
     }
@@ -142,8 +142,8 @@ module smu_smc_mmio_reset_fcov (
                  (rd_kind_q == KindFuse) ? "fuse" : "warm");
           $display(" outcome=no_stale_response by=%0s", mech_name(cleared_by_i));
         end else begin
-          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd outcome=answered",
-                   $time, (rd_kind_q == KindFuse) ? "fuse" : "warm");
+          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd outcome=answered", $time,
+                   (rd_kind_q == KindFuse) ? "fuse" : "warm");
         end
       end
       if (wr_out_e && (wr_rec_q === 1'b1)) begin
@@ -154,8 +154,8 @@ module smu_smc_mmio_reset_fcov (
                  (wr_kind_q == KindFuse) ? "fuse" : "warm");
           $display(" outcome=no_stale_response by=%0s", mech_name(cleared_by_i));
         end else begin
-          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr outcome=answered",
-                   $time, (wr_kind_q == KindFuse) ? "fuse" : "warm");
+          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr outcome=answered", $time,
+                   (wr_kind_q == KindFuse) ? "fuse" : "warm");
         end
       end
     end

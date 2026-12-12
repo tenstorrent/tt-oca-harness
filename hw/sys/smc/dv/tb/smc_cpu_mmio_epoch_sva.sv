@@ -293,13 +293,13 @@ module smc_cpu_mmio_epoch_sva #(
       // the final block's output.
       // A format string is one literal: $write the head, $display the rest.
       $write("%0t: [%m] INFO-SMC-MMIO-EPOCH: cluster-only reset,", $time);
-      $display(" in flight rd=%0b wr=%0b, already stale rd=%0b wr=%0b",
-               any_cur_rd, any_cur_wr, any_stale_rd, any_stale_wr);
+      $display(" in flight rd=%0b wr=%0b, already stale rd=%0b wr=%0b", any_cur_rd, any_cur_wr,
+               any_stale_rd, any_stale_wr);
     end
     if (stale_after_release && (rst_isolate_ni === 1'b1)) begin
       n_stale_beats_released <= n_stale_beats_released + 1;
-      $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale %0s beat after release, id=%0d",
-               $time, r_stale ? "R" : "B", r_stale ? r_id_i : b_id_i);
+      $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale %0s beat after release, id=%0d", $time,
+               r_stale ? "R" : "B", r_stale ? r_id_i : b_id_i);
     end
     if (rd_cleared_e_o || wr_cleared_e_o) n_cleared <= n_cleared + 1;
     if (rd_answered_e_o) begin
@@ -309,12 +309,10 @@ module smc_cpu_mmio_epoch_sva #(
       $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale B beat after release", $time);
     end
     if (rd_cleared_e_o || wr_cleared_e_o) begin
-      $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale records cleared by %0s, rd=%0b wr=%0b",
-               $time,
-               (cleared_by_o == ClearedByPrimary) ? "the primary reset"
-               : (cleared_by_o == ClearedByFlush) ? "the isolate flush"
-               : "responses before the release",
-               rd_cleared_e_o, wr_cleared_e_o);
+      $display(
+          "%0t: [%m] INFO-SMC-MMIO-EPOCH: stale records cleared by %0s, rd=%0b wr=%0b", $time,
+          (cleared_by_o == ClearedByPrimary) ? "the primary reset" : (cleared_by_o == ClearedByFlush) ? "the isolate flush" : "responses before the release",
+          rd_cleared_e_o, wr_cleared_e_o);
     end
   end
 
