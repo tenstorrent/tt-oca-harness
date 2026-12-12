@@ -23,8 +23,8 @@ forbid_status = ["ERROR 0x0069", "DEBUG 0x0056"]
 markers = [
   "Does not model a real watchdog warm reset or reset sequencing; cold scratch 7 is deposited before the first instruction.",
   "INFO 0x0068 is the ROM's own warm-dispatch announcement; WARM_JUMP_OK proves the handler in ICCM then ran.",
-  "DEBUG 0x0056 is written only by cold_boot, so forbidding it stands in for the DV check that the -1 poison never appears.",
-  "Not covered: the zero write to cold scratch 7 before the jump; the VP does not report scratch writes.",
+  "DEBUG 0x0056 is written only by cold_boot, so forbidding it shows the ROM took the warm path alone; the slot value cannot, since both paths leave -1.",
+  "Not covered: the -1 poison written to cold scratch 7 before the jump; the VP does not report scratch writes.",
   "The handler sits at 0xC0030000 and prints, where DV places a silent j . at 0xC0000100; both are inside the ICCM accept window.",
 ]
 
@@ -72,7 +72,7 @@ forbid_status = ["ERROR 0x0069", "DEBUG 0x0044", "DEBUG 0x0056"]
 markers = [
   "Control for sep_scratch_7_test with the same handler at 0xC0038000, which rules out a jump to a hardwired address.",
   "Both addresses are inside the ICCM accept window [0xC0000000, 0xC0040000), so this does not test the range boundary.",
-  "Not covered: the zero write to cold scratch 7 before the jump; the VP does not report scratch writes.",
+  "Not covered: the -1 poison written to cold scratch 7 before the jump; the VP does not report scratch writes.",
 ]
 
 [[testcase]]

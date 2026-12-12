@@ -277,3 +277,175 @@ markers = [
   "rom_manifest_boot sets num_retries = 0 off SPI, so MANIFEST_BACKUP is unreachable; it is forbidden so a second attempt would fail this entry.",
   "Not covered: how the manifest reached SMC SRAM; the platform stages it by backdoor and raises all four ready flags at once.",
 ]
+
+[[testcase]]
+name = "sep_rom_inbound_rule_open_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+# Inbound rule 1 enabled with read and write allowed, not locked.
+init_writes = [
+  { address = 0x10A21020, value = 0x00003013 },
+]
+expect = [
+  "SMC_MEM_CHK",
+  "COLD",
+  "MEM_INIT_OK",
+  "BOOT_SPI",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = ["MANIFEST_ERR=", "TRAP H0", "DMA_RANGE_LOCKED"]
+expect_status = ["DEBUG 0x0044", "DEBUG 0x0056"]
+forbid_status = ["ERROR 0xa006", "ERROR 0xa003", "ERROR 0xa004"]
+markers = [
+  "A CPU-only reset that keeps the filter is not modelled; the rule is deposited before the first instruction, so the ROM meets it on its cold path.",
+  "Not covered: the rule reading disabled before the first DCCM access; DV checks that on the rule storage.",
+]
+
+[[testcase]]
+name = "sep_rom_inbound_rule_last_open_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+# Inbound rule 15, the last one, enabled and not locked.
+init_writes = [
+  { address = 0x10A211E0, value = 0x00003013 },
+]
+expect = [
+  "SMC_MEM_CHK",
+  "COLD",
+  "MEM_INIT_OK",
+  "BOOT_SPI",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = ["MANIFEST_ERR=", "TRAP H0", "DMA_RANGE_LOCKED"]
+expect_status = ["DEBUG 0x0044", "DEBUG 0x0056"]
+forbid_status = ["ERROR 0xa006", "ERROR 0xa003", "ERROR 0xa004"]
+markers = [
+  "A CPU-only reset that keeps the filter is not modelled; the rule is deposited before the first instruction, so the ROM meets it on its cold path.",
+  "Not covered: the rule reading disabled before the first DCCM access; DV checks that on the rule storage.",
+  "Rule 15 covers the loop bound of both passes.",
+]
+
+[[testcase]]
+name = "sep_rom_inbound_rule_locked_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+# Inbound rule 5 enabled, then locked: the low word goes in before LOCKED, which refuses later writes.
+init_writes = [
+  { address = 0x10A210A0, value = 0x00003013 },
+  { address = 0x10A210A4, value = 0x80000000 },
+]
+expect = ["[VP] SIMULATION OF THE TEST FAILED"]
+forbid = ["COLD", "MEM_INIT_OK", "MANIFEST_PRIMARY", "GO!", "[VP] SIMULATION OF THE TEST PASSED"]
+expect_status = ["DEBUG 0x0056", "ERROR 0xa105"]
+forbid_status = ["DEBUG 0x0211"]
+markers = [
+  "The checks run in vector.S before the C runtime, so the console stays silent; the ERROR word and the FAILED verdict are the halt's whole record.",
+  "DEBUG 0x0056 shows the PMP fences went in before the checks; DEBUG 0x0211, RUNTIME_INIT_OK, follows them, so forbidding it shows the ROM stopped inside them.",
+  "The low byte of 0xa105 is the rule index.",
+]
+
+[[testcase]]
+name = "sep_rom_inbound_rule_locked_and_open_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+# Rule 3 open and unlocked, rule 9 enabled and locked; each low word before its LOCKED.
+init_writes = [
+  { address = 0x10A21060, value = 0x00003013 },
+  { address = 0x10A21120, value = 0x00003013 },
+  { address = 0x10A21124, value = 0x80000000 },
+]
+expect = ["[VP] SIMULATION OF THE TEST FAILED"]
+forbid = ["COLD", "MEM_INIT_OK", "MANIFEST_PRIMARY", "GO!", "[VP] SIMULATION OF THE TEST PASSED"]
+expect_status = ["DEBUG 0x0056", "ERROR 0xa109"]
+forbid_status = ["DEBUG 0x0211"]
+markers = [
+  "The checks run in vector.S before the C runtime, so the console stays silent; the ERROR word and the FAILED verdict are the halt's whole record.",
+  "DEBUG 0x0056 shows the PMP fences went in before the checks; DEBUG 0x0211, RUNTIME_INIT_OK, follows them, so forbidding it shows the ROM stopped inside them.",
+  "The halt names rule 9 after the close pass has handled rule 3; DV checks that rule 3 reads disabled.",
+]
+
+[[testcase]]
+name = "sep_rom_nmi_vector_locked_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+# SEP_NMI_VEC at its reset value, then SEP_NMI_VEC_LOCK set, as a previous stage would leave it.
+init_writes = [
+  { address = 0x10A30180, value = 0xC0000100 },
+  { address = 0x10A30188, value = 0x00000001 },
+]
+expect = ["[VP] SIMULATION OF THE TEST FAILED"]
+forbid = ["COLD", "MEM_INIT_OK", "MANIFEST_PRIMARY", "GO!", "[VP] SIMULATION OF THE TEST PASSED"]
+expect_status = ["DEBUG 0x0056", "ERROR 0xa006"]
+forbid_status = ["DEBUG 0x0211"]
+markers = [
+  "The checks run in vector.S before the C runtime, so the console stays silent; the ERROR word and the FAILED verdict are the halt's whole record.",
+  "DEBUG 0x0056 shows the PMP fences went in before the checks; DEBUG 0x0211, RUNTIME_INIT_OK, follows them, so forbidding it shows the ROM stopped inside them.",
+  "Not covered: the ROM writing nothing to the locked vector; DV checks that on the register.",
+]
+
+[[testcase]]
+name = "sep_rom_dma_range_locked_test"
+family = "platform_gating"
+classification = "partial"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+# A DMA range other than the whole address space, then RANGE_REGWEN cleared to lock it.
+init_writes = [
+  { address = 0x10800024, value = 0x10000000 },
+  { address = 0x10800028, value = 0x1003FFFF },
+  { address = 0x1080002C, value = 0x00000001 },
+  { address = 0x10800030, value = 0x00000000 },
+]
+expect = ["COLD", "DMA_RANGE_LOCKED", "DMA_RANGE_BASE=0x10000000", "[VP] SIMULATION OF THE TEST FAILED"]
+forbid = ["DMA_INIT_OK", "MANIFEST_PRIMARY", "GO!", "[VP] SIMULATION OF THE TEST PASSED"]
+expect_status = ["DEBUG 0x0044", "ERROR 0xa005"]
+markers = [
+  "The range check runs at [S20] in C, so the console reaches DMA_RANGE_LOCKED and the range values before the halt.",
+  "RANGE_REGWEN reads 0 after the write of 0, which the ROM treats as locked like any value other than MuBi4 True.",
+]
