@@ -76,13 +76,20 @@ class MaxiShape:
     ``w_out`` / ``r_out`` are the most writes (AW handshakes not yet answered
     by a B handshake) and reads (AR not yet answered by R) outstanding at
     once. ``b_held`` / ``r_held`` are the most consecutive samples with the
-    response valid at 1 and its ready at 0.
+    response valid at 1 and its ready at 0. ``w`` counts W handshakes,
+    ``w_valid`` the samples with WVALID at 1, and ``w_held`` the most
+    consecutive samples with WVALID at 1 and WREADY at 0: a write with an AW
+    handshake and no B response shows whether the master never offered W
+    (``w_valid`` 0) or the DUT never took it (``w_held`` up to the timeout).
     """
 
     aw: int = 0
     ar: int = 0
     b: int = 0
     r: int = 0
+    w: int = 0
+    w_valid: int = 0
+    w_held: int = 0
     w_out: int = 0
     r_out: int = 0
     b_held: int = 0
@@ -90,12 +97,13 @@ class MaxiShape:
     unknown: int = 0
     _b_run: int = field(default=0, repr=False)
     _r_run: int = field(default=0, repr=False)
+    _w_run: int = field(default=0, repr=False)
 
     def text(self) -> str:
         return (
             f"aw={self.aw} b={self.b} ar={self.ar} r={self.r} w_out={self.w_out} "
             f"r_out={self.r_out} b_held={self.b_held} r_held={self.r_held} "
-            f"unknown={self.unknown}"
+            f"unknown={self.unknown} w={self.w} w_valid={self.w_valid} w_held={self.w_held}"
         )
 
 
@@ -103,6 +111,8 @@ class _MaxiShapeMonitor:
     _PORTS = (
         "awvalid",
         "awready",
+        "wvalid",
+        "wready",
         "bvalid",
         "bready",
         "arvalid",
@@ -140,6 +150,10 @@ class _MaxiShapeMonitor:
             s.r_out = max(s.r_out, s.ar - s.r)
             s.b += v["bvalid"] & v["bready"]
             s.r += v["rvalid"] & v["rready"]
+            s.w += v["wvalid"] & v["wready"]
+            s.w_valid += v["wvalid"]
+            s._w_run = s._w_run + 1 if v["wvalid"] and not v["wready"] else 0
+            s.w_held = max(s.w_held, s._w_run)
             s._b_run = s._b_run + 1 if v["bvalid"] and not v["bready"] else 0
             s._r_run = s._r_run + 1 if v["rvalid"] and not v["rready"] else 0
             s.b_held = max(s.b_held, s._b_run)

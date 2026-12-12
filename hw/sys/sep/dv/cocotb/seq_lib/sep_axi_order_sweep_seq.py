@@ -1185,7 +1185,7 @@ class SepAxiOrderSweep:
         """CTRL-SI-BACKPRESSURE: requests in flight before the first response,
         and responses that waited on the master."""
         first = resps[0][0] if resps else None
-        depth = sum(1 for c, _i, _a in reqs if first is not None and c <= first)
+        depth = sum(1 for c, *_ in reqs if first is not None and c <= first)
         floor = min(BP_DEPTH_FLOOR, len(g.regs))
         line = (
             f"bus={self.bus} {g.window} {op} hold={g.hold} requests_before_first_resp="

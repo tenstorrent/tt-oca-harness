@@ -201,7 +201,13 @@ from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
 from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
-from seq_lib.sep_km_mailbox_bp_seq import ORDERS, MboxAccess, SepKmMailboxBp, profile_for
+from seq_lib.sep_km_mailbox_bp_seq import (
+    BP_TIMEOUT_CYCLES,
+    ORDERS,
+    MboxAccess,
+    SepKmMailboxBp,
+    profile_for,
+)
 from seq_lib.sep_km_mailbox_seq import (
     KM_CTRL_FLUSH,
     KM_CTRL_INBOUND_OVERFLOW_RESP,
@@ -961,19 +967,32 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self._expect_status("CHK-MBX-BP-RD FAIL", inbound_depth=0)
         await self._expect_irq("CHK-MBX-BP-RD FAIL", inbound_depth=0)
 
+    async def _bp_reg_write(
+        self, reg: str, offset: int, data: int, order: str, depth: int, hold: int
+    ) -> int:
+        """One ordered write of CHK-MBX-BP-REG; a write with no B response fails the check."""
+        (res,) = await self.bp.concurrent(
+            [MboxAccess(offset, data)], profile_for(order, depth, b_ready=hold)
+        )
+        assert not res.timed_out, (
+            f"CHK-MBX-BP-REG FAIL: the {reg} write ({order}, {depth} clocks between AW and W, "
+            f"BREADY held {hold}) got no B response in {BP_TIMEOUT_CYCLES} clocks; "
+            f"{self.bp.shape.text()}"
+        )
+        self._ctrl_shape(f"BP-REG {reg}", out=1, held="b", hold=hold)
+        return res.resp
+
     async def _chk_bp_reg(self, cfg: SepKmMboxProtoCfg) -> None:
         ctrl = [_spread(d, _CTRL_RESP_BITS) for d in cfg.bp_ctrl]
         en = [_spread(d, _EN_STICKY_BITS) for d in cfg.bp_en]
         other = "w_first" if cfg.bp_reg_order == "aw_first" else "aw_first"
         hold = cfg.bp_b_hold
-        r1 = await self.bp.write(
-            KM_MBOX_CTRL, ctrl[0], profile_for(cfg.bp_reg_order, cfg.bp_reg_depth, b_ready=hold)
+        r1 = await self._bp_reg_write(
+            "SEP_CTRL", KM_MBOX_CTRL, ctrl[0], cfg.bp_reg_order, cfg.bp_reg_depth, hold
         )
-        self._ctrl_shape("BP-REG SEP_CTRL", out=1, held="b", hold=hold)
-        r2 = await self.bp.write(
-            KM_MBOX_IRQ_ENABLE, en[0], profile_for(other, cfg.bp_reg_depth, b_ready=hold)
+        r2 = await self._bp_reg_write(
+            "SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, en[0], other, cfg.bp_reg_depth, hold
         )
-        self._ctrl_shape("BP-REG SEP_IRQ_ENABLE", out=1, held="b", hold=hold)
         first = (await self.mb.read_ctrl(), await self.mb.read_irq_enable())
         wr = await self.bp.concurrent(
             [MboxAccess(KM_MBOX_CTRL, ctrl[1]), MboxAccess(KM_MBOX_IRQ_ENABLE, en[1])],
