@@ -267,10 +267,13 @@ async def test_integrated_fifo_access_gate(dut):
     overflow bits. FIFOs that hold room grade the push gates through LEVEL and WPTR with
     capture enabled. An empty main FIFO grades its pop gate through FIFO_UNDERFLOW. The
     held head of each FIFO reads back after the gate opens; a head that is not 0/1 fails.
+    The generator stream is the DUT's own, from the seeded noise lanes; nothing is forced.
     """
     tb = EntropySourceTb(dut, "integrated_fifo_access_gate")
     await tb.start(disable_dut=False)
     await _configure_fast_integrated_path(tb)
+    dut.dut_entropy_inject_enable.value = 0
+    await _wait_boot(tb)
     fifos = {
         "main": (reg.FIFO_STATUS_REG_ADDR, reg.FIFO_RDATA_REG_ADDR, reg.FIFO_CTRL_REG_ADDR),
         "biw": (reg.BIW_OBS_STATUS_REG_ADDR, reg.BIW_OBS_RDATA_REG_ADDR, reg.BIW_OBS_CTRL_REG_ADDR),
@@ -307,6 +310,19 @@ async def test_integrated_fifo_access_gate(dut):
     async def statuses() -> dict[str, int]:
         return {name: await tb.seq.read(st) for name, (st, _, _) in fifos.items()}
 
+    async def closed_attempts(cycles: int) -> dict[str, int]:
+        # Passive monitor reads of the pre-gate push strobes; a closed gate hides their effect.
+        counts = dict.fromkeys(fifos, 0)
+        for _ in range(cycles):
+            await ClockCycles(dut.clk, 1)
+            counts["main"] += int(dut.entropy_stream_valid.value)
+            counts["biw"] += int(dut.u_dut.entropy_stream_valid.value) & int(
+                dut.dut_boot_phase_done.value
+            )
+            counts["noise"] += int(dut.u_dut.noise_obs_word_push.value)
+        assert all(counts.values()), f"a FIFO saw no push attempt while closed: {counts}"
+        return counts
+
     await set_capture(True)
     for status_addr, _, _ in fifos.values():
         await _wait_fifo_level(tb, depth, cycles=50000, address=status_addr)
@@ -326,17 +342,13 @@ async def test_integrated_fifo_access_gate(dut):
     refused = {
         name: [await tb.seq.read(rd) for _ in range(3)] for name, (_, rd, _) in fifos.items()
     }
-    stream_words = 0
-    for _ in range(2000):
-        await ClockCycles(dut.clk, 1)
-        stream_words += int(dut.entropy_stream_valid.value)
+    attempts = await closed_attempts(2000)
     after = await statuses()
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
 
     assert all(words == [0, 0, 0] for words in refused.values()), refused
     assert after == before, f"FIFO status moved while access was disabled: {before} -> {after}"
     assert status & (overflows | underflow) == 0, f"INTR_STATUS=0x{status:08x}"
-    assert stream_words > 0, "entropy_stream_data_o stopped while FIFO access was disabled"
 
     dut.dut_fifo_access_en.value = 1
     await ClockCycles(dut.clk, 2)
@@ -349,10 +361,10 @@ async def test_integrated_fifo_access_gate(dut):
         assert heads[name].value.is_resolvable, f"{name}: next head is not 0/1"
         assert int(heads[name].value) != held[name], f"{name}: next word equals held word"
     cocotb.log.info(
-        "CHK-FIFO-GATE-FULL PASS refused=%s held=%s stream_words=%d",
+        "CHK-FIFO-GATE-FULL PASS refused=%s held=%s closed_push_attempts=%s",
         {name: [hex(w) for w in words] for name, words in refused.items()},
         {name: hex(word) for name, word in held.items()},
-        stream_words,
+        attempts,
     )
 
     # FIFOs with room and capture enabled: a closed gate captures nothing.
@@ -365,7 +377,7 @@ async def test_integrated_fifo_access_gate(dut):
     before = await statuses()
     assert all(0 < _fifo_level(st) < depth for st in before.values()), before
     await set_capture(True)
-    await ClockCycles(dut.clk, 2000)
+    attempts = await closed_attempts(2000)
     after = await statuses()
     assert after == before, f"a closed FIFO captured: {before} -> {after}"
     # Control: the same FIFOs capture once access is enabled again.
@@ -373,8 +385,9 @@ async def test_integrated_fifo_access_gate(dut):
     for name, (status_addr, _, _) in fifos.items():
         await _wait_fifo_level(tb, _fifo_level(before[name]) + 1, cycles=50000, address=status_addr)
     cocotb.log.info(
-        "CHK-FIFO-GATE-NO-CAPTURE PASS levels=%s",
+        "CHK-FIFO-GATE-NO-CAPTURE PASS levels=%s closed_push_attempts=%s",
         {name: _fifo_level(st) for name, st in before.items()},
+        attempts,
     )
 
     # An empty main FIFO: a read pops (underflow) with access enabled, not with it disabled.
