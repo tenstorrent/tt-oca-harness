@@ -2,21 +2,28 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ESRC persistent-failure threshold: trip, no trip, gap, disable, halt and exit.
 
-Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
+Contract (``hw/ip/entropy_source/doc/architecture.adoc:145`` and ``:168``;
 ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:71``, ``:140``,
 ``:209``, ``:409``, ``:411``, ``:728``, ``:762``):
   * ``ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`` counts consecutive failing
-    health-test windows. When it reaches ``ALERT_THRESHOLD.THRESHOLD`` (reset
+    health-test windows. When it reaches ``ALERT_THRESHOLD.THRESHOLD`` (T, reset
     0x4) the main state machine enters AlertHang: ``MAIN_SM_STATUS.ALERT`` and
     ``INTR_STATUS.PERSISTENT_FAILURE`` set and the entropy output halts.
+  * The state machine sees the count first at the end of window T + 1, the
+    window after the one that makes it reach T (``architecture.adoc``,
+    "Persistent Failure and AlertHang", and the table "Persistent-failure trip
+    at the end of window T+1"). With the boot health-test phase done, the alert
+    trips there whether window T + 1 fails or passes. In the boot phase it trips
+    there if window T + 1 fails; if window T + 1 passes, the boot phase
+    completes, the counter clears and the alert does not trip.
   * A threshold of 0 disables the comparator; the counter keeps counting.
   * AlertHang lasts until a reset or until ``CTRL.MODULE_ENABLE`` is cleared.
     A write of one clears the sticky bits and does not resume the output.
-  * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
+  * The TRNG reset is a full-IP reset (``architecture.adoc:276``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
-    block (``architecture.adoc:136``).
+    block (``architecture.adoc:145``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
@@ -40,7 +47,10 @@ illegal main-state encoding of the illegal-state leg. A second stream
 (``SepSeededRng(seed ^ CC_TARGET_SALT)``, so the draws above keep their values)
 draws the order of the six target legs of CHK-SM-ERR, and for each target the
 lane (0 to 11, lane targets only), the counter within the target (``slot``)
-and the bit below that counter's width (CC_TARGETS).
+and the bit below that counter's width (CC_TARGETS). A third stream
+(``SepSeededRng(seed ^ PF_ROW_SALT)``) draws, per trip threshold, which of its
+two trips also fails window T + 1 (the other passes it), the threshold of the
+boot-phase leg, and the order of its two rows.
 
 Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
@@ -54,26 +64,54 @@ Checkers:
   CHK-PF-RESET    ALERT_THRESHOLD reads 0x4 after a TRNG reset that follows a
                   write of 7. Control: it read 7 before the reset.
   CHK-PF-TRIP-COUNT  every trip: exactly T failing windows (an exact burst,
-                  below), then clean noise. ALERT reads 1 within LAT_WINDOWS
+                  below), in one of the two trips of a threshold one more
+                  failing window (T + 1), then clean noise. ALERT reads 1 within LAT_WINDOWS
                   windows of words from the start of window T (a wait bound,
                   not a graded latency), PF reads 1, and the peak of
                   ANY_FAIL_COUNT is at least T, in every shard;
-                  CHK-PF-TRIP-HOLD grades it as exactly T. Control: ALERT = PF
-                  = 0 and ANY_FAIL_COUNT = 0 before the burst, and
-                  ALERT_THRESHOLD read back T after the start of the trip. Its FCOV cells are released only when the peak is
-                  exactly T, the value CHK-PF-TRIP-HOLD grades; otherwise the
-                  leaf logs INFO-PF-TRIP-COUNT-HOLD with the peak and releases
-                  none. This holds in shard 3 too, which does not grade the
-                  peak as exactly T: with a peak other than T it fills no trip
-                  cell.
+                  CHK-PF-TRIP-HOLD grades it as exactly the number of failing
+                  windows (T, or T + 1). Control: ALERT = PF = 0 and
+                  ANY_FAIL_COUNT = 0 before the burst, and ALERT_THRESHOLD read
+                  back T after the start of the trip. Its FCOV cells are
+                  released only when the peak is exactly the number of failing
+                  windows, the value CHK-PF-TRIP-HOLD grades; otherwise the leaf
+                  logs INFO-PF-TRIP-COUNT-HOLD with the peak and releases none.
+                  This holds in shard 3 too, which does not grade the exact
+                  peak: with another peak it fills no trip cell.
   CHK-PF-TRIP-HOLD   every trip: at a read after the clean window that follows
-                  window T has ended, ALERT = PF = 1, and ANY_FAIL_COUNT never
-                  read above T. Control: the clean noise ran for at least
-                  W + W/8 words after the break words.
-  OBS-PF-TRIP-LATENCY  every trip: T, ANY_FAIL_COUNT at the first poll with
-                  ALERT = 1, and the word and window of that poll relative to
-                  the end of window T. Logged, not graded: no text states the
-                  trip latency.
+                  the last failing window has ended, ALERT = PF = 1, and the
+                  peak of ANY_FAIL_COUNT is the number of failing windows.
+                  Control: the clean noise ran for at least W + W/8 words after
+                  the break words.
+  CHK-PF-TRIP-LATENCY  every trip, with BOOT_PHASE_DONE 1 (the BootPhaseDone
+                  row of the trip table): ALERT reads 0 at every poll whose
+                  MAIN_SM_STATUS read completes before window T + 1 can end,
+                  and 1 at every poll issued TRIP_SLACK_WORDS word after window
+                  T + 1 must have ended, whether window T + 1 fails or passes
+                  (``t1_fail``). The window ends are bounded from the reads of
+                  ANY_FAIL_COUNT around the wrap that ends window T - 1
+                  (``window_t1_split``). A DUT that trips at the end of window T
+                  fails the first part; one that trips at the end of window
+                  T + 2 or later fails the second. Control: BOOT_PHASE_DONE
+                  reads 1 before the end, at least one poll falls in window
+                  T + 1 after the end of window T, and at least one poll comes
+                  after the end of window T + 1.
+  CHK-PF-BOOT-TRIP  one leg per leaf, at the drawn boot threshold: the boot
+                  health-test phase starts with stuck noise (``_boot_leg``),
+                  windows 1 to T + 1 fail, and ALERT reads 0 before window
+                  T + 1 can end and 1 after it must have ended (the BootHTRunning
+                  row with a failing window T + 1). Control: BOOT_PHASE_DONE
+                  reads 0 at the enable and at every poll before the end of
+                  window T + 1, the peak of ANY_FAIL_COUNT is T + 1, and polls
+                  fall on both sides of that end. INFO-PF-BOOT-TRIP-STATE logs
+                  BOOT_PHASE_DONE and ANY_FAIL_COUNT after the trip.
+  CHK-PF-BOOT-NOTRIP  the same leg with only windows 1 to T failing: ALERT and
+                  PF read 0 at every poll up to LAT_WINDOWS windows of words
+                  from the start of window T, every ANY_FAIL_COUNT read issued
+                  after window T + 1 must have ended reads 0, and
+                  BOOT_PHASE_DONE reads 1 at the last poll (the BootHTRunning
+                  row with a passing window T + 1). Control: as CHK-PF-BOOT-TRIP,
+                  with the peak T.
   INFO-PF-BOOT-DONE-TRIP  every trip, after the burst: MAIN_SM_STATUS
                   BOOT_PHASE_DONE and ALERT. Logged, not graded: no text states
                   whether BOOT_PHASE_DONE drops at the trip.
@@ -138,7 +176,7 @@ Checkers:
                   PERSISTENT_FAILURE 0 before the inject, ERR 1 and
                   PERSISTENT_FAILURE 1 one read after SM_ERR_WAIT_CLKS + 1
                   clocks (``entropy_source.rdl`` ERR: "health-test counter
-                  integrity error"; ``architecture.adoc:125``: the window counter
+                  integrity error"; ``architecture.adoc:134``: the window counter
                   is a ``prim_count``). Every counter of the six targets runs on
                   ``clk_i``, so the legs need no compressor setting. A TRNG reset
                   after the last target leg clears ERR for the illegal-state leg.
@@ -188,7 +226,7 @@ Checkers:
   CHK-PIC16       every trip that ends by a MODULE_ENABLE cycle, once ALERT
                   reads 1: vector bit 15 of ``sep_internal_interrupts_probe_o``
                   (PIC source 16, the entropy-source interrupt;
-                  ``hw/sys/sep/doc/interrupts.adoc:23``, ``:109-111``) reads 1,
+                  ``hw/sys/sep/doc/interrupts.adoc:23``, ``:109-113``) reads 1,
                   with INTR_ENABLE.PERSISTENT_FAILURE set by the clean start
                   (``entropy_source.adoc:164``). Every other INTR_STATUS bit
                   is cleared (W1C) before the read. Control: INTR_STATUS then
@@ -212,7 +250,7 @@ count is taken at the issue of the read, so the read latency is not in the
 bound. A DUT that keeps the count one more clean window fails.
 Exact burst of n failing windows: ANY_FAIL_COUNT reads 0, then stuck0 from
 the next strobe and back-to-back reads of ANY_FAIL_COUNT. ANY_FAIL_COUNT counts
-one failing window at each window wrap (``architecture.adoc:136``), so the
+one failing window at each window wrap (``architecture.adoc:145``), so the
 first read of n - 1 comes just after the wrap that starts window n (word o).
 A window that holds no stuck word passes (the clean-window rule below), so the
 first failing window ends at word 1 or later and the wrap that ends failing
@@ -221,7 +259,7 @@ and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
 REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:124``). The window that holds
+the test fails above the limit; ``architecture.adoc:133``). The window that holds
 word 201 fails and ends at or before word 200 + W; each later stuck window fails
 too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
 limit W/4). So the wrap that ends failing window n - 1 comes at or before word
@@ -338,7 +376,7 @@ T_SHARD3 = (5, 7)
 WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
-STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:172)
 
 
 def _fm(reg: str, field: str) -> tuple[int, int]:
@@ -393,6 +431,7 @@ CNTR_BITS = ENTROPY_SOURCE.mask("REPCNT_TOTAL_FAILS").bit_length()
 LANE_SLOTS = 8
 CC_CODE_SHIFT = 5
 CC_TARGET_SALT = 0x5E9C_C7A6
+PF_ROW_SALT = 0x7A1E_B007
 CC_TARGETS: dict[str, tuple[int, bool, tuple[tuple[str, int], ...]]] = {
     "window": (1, False, (("u_window_cntr", 16),)),
     "lane_rep": (2, True, tuple((f"repcnt_cntr{s}", 16) for s in range(LANE_SLOTS))),
@@ -434,6 +473,10 @@ TAIL_DIV = 8
 # window T: window T, the window in which the design acts, and two windows of
 # slack. A wait bound only; the trip latency is logged, not graded.
 LAT_WINDOWS = 4
+# Words from the strobe that ends window T + 1 to a read that must see ALERT: the
+# main state machine sets ALERT a few clocks after that window end, inside one
+# strobe period.
+TRIP_SLACK_WORDS = 1
 # ANY_FAIL_COUNT clears at the latest at the wrap CLEAR_WINDOWS windows of words
 # after the last failing word: the rest of the window that holds it, then one
 # clean window (entropy_source.adoc:71: it clears after an accepted passing window).
@@ -453,6 +496,9 @@ SHARD_EVIDENCE = {
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-TRIP-LATENCY",
+        "CHK-PF-BOOT-TRIP",
+        "CHK-PF-BOOT-NOTRIP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -464,6 +510,9 @@ SHARD_EVIDENCE = {
     3: (
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
+        "CHK-PF-TRIP-LATENCY",
+        "CHK-PF-BOOT-TRIP",
+        "CHK-PF-BOOT-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
         "CHK-PF-HALT",
@@ -525,6 +574,9 @@ class Plan:
     inj_bits: tuple[int, int]
     illegal_state: int
     cc_legs: tuple[CcLeg, ...]
+    t1_fail: dict[int, tuple[bool, bool]]
+    boot_thr: int
+    boot_rows: tuple[str, str]
 
     def describe(self) -> str:
         blocks = " ".join(
@@ -537,6 +589,11 @@ class Plan:
             f"{describe(self.balanced)} inj_bits={self.inj_bits[0]},{self.inj_bits[1]} "
             f"illegal_state=0x{self.illegal_state:03x} cc_legs="
             + ",".join(f"{c.target}:{c.lane}:{c.counter}:{c.bit}" for c in self.cc_legs)
+            + " t1_fail="
+            + ",".join(
+                f"T{t}:{'+'.join(str(int(f)) for f in self.t1_fail[t])}" for t in sorted(self.t1_fail)
+            )
+            + f" boot_thr={self.boot_thr} boot_rows={'+'.join(self.boot_rows)}"
         )
 
 
@@ -581,7 +638,30 @@ def draw_plan(seed: int, shard: int | None = None) -> Plan:
         (bit_a, bit_b),
         illegal,
         draw_cc_legs(seed),
+        *draw_rows(seed, trip_thr),
     )
+
+
+def draw_rows(
+    seed: int, trip_thr: list[int]
+) -> tuple[dict[int, tuple[bool, bool]], int, tuple[str, str]]:
+    """The rows of the alert trip table, from a stream of their own.
+
+    Per trip threshold, the window after window T fails in one of its two trips
+    and passes in the other (drawn order), so every block runs both rows of the
+    boot-phase-done state. The threshold of the boot-phase leg and the order of
+    its two rows (``trip``: window T + 1 fails, ``notrip``: it passes) are drawn.
+    """
+    rng = SepSeededRng(seed ^ PF_ROW_SALT)
+    t1_fail: dict[int, tuple[bool, bool]] = {}
+    for t in sorted(trip_thr):
+        f = [False, True]
+        rng.shuffle(f)
+        t1_fail[t] = (f[0], f[1])
+    boot_thr = rng.choice(sorted(trip_thr))
+    rows = ["trip", "notrip"]
+    rng.shuffle(rows)
+    return t1_fail, boot_thr, (rows[0], rows[1])
 
 
 def draw_cc_legs(seed: int) -> tuple[CcLeg, ...]:
@@ -613,6 +693,32 @@ def _handle(path: str):
     return node
 
 
+def window_t1_split(recs: list, issue_prev: int, o: int, win: int) -> dict:
+    """Split the polls of an exact burst at the end of window T + 1.
+
+    The wrap that ends window T - 1 comes at or after the word at the issue of
+    the last read of ANY_FAIL_COUNT below T - 1 (``issue_prev``) and at or before
+    the word at the completion of the first read of T - 1 (``o``). Windows hold W words, so the wrap that ends
+    window T + 1 comes at word ``issue_prev`` + 2W or later and at word o + 2W or
+    earlier. ``before``: polls whose MAIN_SM_STATUS read completed before word
+    ``issue_prev`` + 2W, so before that wrap; ``in_t1``: those of them issued
+    after word o + W, after the wrap that ends window T; ``after``: polls whose
+    MAIN_SM_STATUS read was issued TRIP_SLACK_WORDS words after word o + 2W or
+    later; ``after_cnt``: polls whose ANY_FAIL_COUNT read was issued then.
+    """
+    pre = issue_prev + 2 * win - 1
+    post = o + 2 * win + TRIP_SLACK_WORDS
+    before = [r for r in recs if r[1] <= pre]
+    return {
+        "pre": pre,
+        "post": post,
+        "before": before,
+        "in_t1": [r for r in before if r[0] > o + win],
+        "after": [r for r in recs if r[0] >= post],
+        "after_cnt": [r for r in recs if r[4] >= post],
+    }
+
+
 class _Esrc(SepAxiRegDriver):
     _DRIVER_TAG = "ESRC"
 
@@ -640,6 +746,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-TRIP-LATENCY",
+        "CHK-PF-BOOT-TRIP",
+        "CHK-PF-BOOT-NOTRIP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -1018,6 +1127,23 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         cnt = await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)
         return (sm & M_ALERT) != 0, (st & M_PF) != 0, cnt & M_ANY
 
+    async def _poll_rec(self, recs: list, poll_word) -> tuple[bool, bool, int]:
+        """``_poll_triple`` that keeps one record per poll in ``recs``.
+
+        A record is (word at the issue of the MAIN_SM_STATUS read, word at its
+        completion, ALERT, BOOT_PHASE_DONE, word at the issue of the
+        ANY_FAIL_COUNT read, ANY_FAIL_COUNT).
+        """
+        i_sm = poll_word()
+        sm = await self._rd(ESRC_MAIN_SM_STATUS)
+        d_sm = poll_word()
+        st = await self._rd(ESRC_INTR_STATUS)
+        i_cnt = poll_word()
+        cnt = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        a = (sm & M_ALERT) != 0
+        recs.append((i_sm, d_sm, int(a), int((sm & M_BOOT) != 0), i_cnt, cnt))
+        return a, (st & M_PF) != 0, cnt
+
     async def _burst_and_settle(self, segs, win: int, split: int | None = None) -> dict:
         """Run ``segs`` while polling, then poll for LAT_WINDOWS windows of words.
 
@@ -1109,16 +1235,21 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             "timeout": timeout,
         }
 
-    async def _exact_burst(self, win: int, target: int, trip: bool) -> dict:
+    async def _exact_burst(
+        self, win: int, target: int, trip: bool, extra_fail: bool = False
+    ) -> dict:
         """Exactly ``target`` failing windows, then clean noise (module docstring).
 
-        Polls ALERT, PF and ANY_FAIL_COUNT at least until word o + 2W + W/8, the end
-        of the clean window after window ``target`` plus the margin. With ``trip``
-        the polls go on until ALERT reads 1, at most o + LAT_WINDOWS x W words.
-        Without ``trip`` the polls go on to word o + LAT_WINDOWS x W, the alert
-        bound of the trip legs, so a late alert inside that bound fails the leg.
+        With ``extra_fail`` the stuck noise also fills window ``target`` + 1 up to
+        W/8 words before its end, so that window fails too. Polls ALERT, PF and
+        ANY_FAIL_COUNT at least until word o + 2W + W/8, the end of window
+        ``target`` + 1 plus the margin. With ``trip`` the polls go on until ALERT
+        reads 1, at most o + LAT_WINDOWS x W words. Without ``trip`` the polls go
+        on to word o + LAT_WINDOWS x W, the alert bound of the trip legs, so a
+        late alert inside that bound fails the leg. Every poll from word o on is
+        kept in ``recs`` (``_poll_rec``) for the trip-table grades.
         """
-        res: dict = {"reason": None, "peak": 0, "alert_any": 0, "pf_any": 0}
+        res: dict = {"reason": None, "peak": 0, "alert_any": 0, "pf_any": 0, "recs": []}
         self.noise.byte_check(True)
         c0, mm0 = self.noise.byte_control()
         a0, f0, cnt0 = await self._poll_triple()
@@ -1174,11 +1305,12 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 res["reason"] = f"early:count_{target - 1}"
             elif issue_prev > late_max:
                 res["reason"] = f"late:count_{target - 1}"
-            stop = o + win - win // TAIL_DIV
-            bound = self._word_bound(win, win)
+            span = (2 if extra_fail else 1) * win
+            stop = o + span - win // TAIL_DIV
+            bound = self._word_bound(span, win)
             t0 = self._now()
             while poll_word() < stop and self._now() - t0 <= bound:
-                track(*(await self._poll_triple()))
+                track(*(await self._poll_rec(res["recs"], poll_word)))
             if poll_word() < stop and res["reason"] is None:
                 res["reason"] = f"timeout:strobes bound={bound}"
         await self._to_clean()
@@ -1190,7 +1322,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             bound = self._word_bound(LAT_WINDOWS * win, win)
             t0 = self._now()
             while self._now() - t0 <= bound:
-                a, f, cnt = await self._poll_triple()
+                a, f, cnt = await self._poll_rec(res["recs"], poll_word)
                 w = poll_word()
                 track(a, f, cnt)
                 if cnt >= target and "totals_at_n" not in res:
@@ -1227,10 +1359,14 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         self._ctrl("NOISE-BYTES", mm1 == mm0 and c1 > c0, compared=c1 - c0, mismatched=mm1 - mm0)
         return res
 
-    async def _trip(self, thr: int, win: int) -> dict:
-        """An exact burst of T failing windows; grades TRIP-COUNT and TRIP-HOLD."""
+    async def _trip(self, thr: int, win: int, t1_fail: bool) -> dict:
+        """An exact burst of T failing windows; grades TRIP-COUNT, TRIP-LATENCY and TRIP-HOLD.
+
+        With ``t1_fail`` window T + 1 fails too, so ANY_FAIL_COUNT peaks at T + 1.
+        """
         self.trip_graded = True
-        r = await self._exact_burst(win, thr, trip=True)
+        r = await self._exact_burst(win, thr, trip=True, extra_fail=t1_fail)
+        peak_exp = thr + int(t1_fail)
         reason = {"reason": r["reason"]} if r["reason"] else {}
         self._ctrl(
             "PF-TRIP-COUNT",
@@ -1244,12 +1380,18 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             pf_before=r["pf_before"],
             count_before=r["count_before"],
         )
-        # The cells of the trip are released only when the peak is exactly T, the
-        # count of the failing windows (architecture.adoc:136); the check itself
-        # grades the trip, and CHK-PF-TRIP-HOLD grades the peak.
-        exact = r["peak"] == thr
+        # The cells of the trip are released only when the peak is the count of the
+        # failing windows (architecture.adoc, "Persistent Failure and AlertHang");
+        # the check itself grades the trip, and CHK-PF-TRIP-HOLD grades the peak.
+        exact = r["peak"] == peak_exp
         if not exact:
-            self.chk.info("PF-TRIP-COUNT-HOLD", thr=thr, any_fail_peak=r["peak"], released=0)
+            self.chk.info(
+                "PF-TRIP-COUNT-HOLD",
+                thr=thr,
+                any_fail_peak=r["peak"],
+                expect_any_fail_peak=peak_exp,
+                released=0,
+            )
         await self._grade(
             "PF-TRIP-COUNT",
             r["reason"] is None and r["peak"] >= thr and r["alert_any"] and r["pf_final"],
@@ -1257,7 +1399,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             **reason,
             thr=thr,
             win=win,
-            failing_windows=thr,
+            failing_windows=peak_exp,
             any_fail_peak=r["peak"],
             expect_any_fail_peak_min=thr,
             alert=r["alert_any"],
@@ -1280,37 +1422,25 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 "clean_words": r["clean_words"],
                 "expect_clean_words_min": hold_min,
             },
-            "cond": r["reason"] is None and r["alert_final"] and r["pf_final"] and r["peak"] == thr,
+            "cond": r["reason"] is None
+            and r["alert_final"]
+            and r["pf_final"]
+            and r["peak"] == peak_exp,
             "fields": {
                 **reason,
                 "thr": thr,
                 "win": win,
+                "t1_fail": int(t1_fail),
                 "read_word_after_window_t": rel_final,
                 "alert_after_clean": r["alert_final"],
                 "pf_after_clean": r["pf_final"],
                 "any_fail_peak": r["peak"],
-                "expect_any_fail_peak": thr,
+                "expect_any_fail_peak": peak_exp,
                 "any_fail_final": r["count_final"],
                 "test_fails_after_window_t": r.get("test_fails_after_window_n"),
             },
         }
-        lat = {}
-        if o is not None and "alert_word" in r:
-            rel = r["alert_word"] - (o + win)
-            lat = {
-                "alert_word_after_window_t": rel,
-                "alert_window": thr + (r["alert_word"] - o) // win,
-                "any_fail_at_alert": r["alert_count"],
-            }
-        self.chk.obs(
-            "PF-TRIP-LATENCY",
-            thr=thr,
-            win=win,
-            wrap_obs=r.get("wrap_obs"),
-            pic16=self._pic16(),
-            **lat,
-            **reason,
-        )
+        await self._grade_trip_latency(r, thr, win, t1_fail)
         sm = await self._rd(ESRC_MAIN_SM_STATUS)
         self.chk.info(
             "PF-BOOT-DONE-TRIP",
@@ -1327,6 +1457,154 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             "bound": r.get("bound", r.get("bound_words")),
             **reason,
         }
+
+    @staticmethod
+    def _split_fields(r: dict, sp: dict) -> dict:
+        """The window T + 1 bounds and the polls on each side of its end."""
+        return {
+            "wrap_obs": r.get("wrap_obs"),
+            "last_below_issue": r.get("last_below_issue"),
+            "window_t1_end_min": sp["pre"] + 1,
+            "window_t1_end_max": sp["post"] - TRIP_SLACK_WORDS,
+            "polls_window_t1": len(sp["in_t1"]),
+            "polls_after": len(sp["after"]),
+            "alert_polls_before": [rec[1] for rec in sp["before"] if rec[2]],
+            "noalert_polls_after": [rec[0] for rec in sp["after"] if not rec[2]],
+        }
+
+    async def _grade_trip_latency(self, r: dict, thr: int, win: int, t1_fail: bool) -> None:
+        """CHK-PF-TRIP-LATENCY: with BOOT_PHASE_DONE 1, the trip comes at the end of window T + 1.
+
+        Golden: architecture.adoc, "Persistent Failure and AlertHang" and its
+        table (BootPhaseDone row): the state machine sees the count first at the
+        end of window T + 1, whether that window fails or passes, and output
+        continues during window T + 1. ALERT reads 0 at every poll that completes
+        before that window can end, and 1 at every poll issued after it must have
+        ended (``window_t1_split``). Control: BOOT_PHASE_DONE reads 1 at the polls
+        before the end, at least one poll falls in window T + 1 after the end of
+        window T, and at least one poll comes after the end of window T + 1.
+        """
+        o = r.get("o")
+        if r.get("reason") or o is None:
+            self._fail("PF-TRIP-LATENCY", thr=thr, reason=r.get("reason") or "no:window_t")
+            return
+        sp = window_t1_split(r["recs"], r["last_below_issue"], o, win)
+        f = self._split_fields(r, sp)
+        boot = all(rec[3] for rec in sp["before"])
+        self._ctrl(
+            "PF-TRIP-LATENCY",
+            boot and f["polls_window_t1"] > 0 and f["polls_after"] > 0,
+            thr=thr,
+            boot_done_before=int(boot),
+            polls_window_t1=f["polls_window_t1"],
+            polls_after=f["polls_after"],
+        )
+        await self._grade(
+            "PF-TRIP-LATENCY",
+            not f["alert_polls_before"] and not f["noalert_polls_after"],
+            0,
+            thr=thr,
+            win=win,
+            t1_fail=int(t1_fail),
+            pic16=self._pic16(),
+            **f,
+        )
+
+    async def _boot_leg(self, thr: int, win: int, row: str) -> None:
+        """One boot-phase row of the trip table: T failing boot windows, then window T + 1.
+
+        A start sequence, then MODULE_ENABLE 0 with stuck0 on every lane until
+        ANY_FAIL_COUNT rises (a failing window ends), then MODULE_ENABLE 1 at once:
+        the boot health-test phase starts with stuck noise, and the first window
+        after the enable holds stuck words only. Then the exact burst of T failing
+        windows (module docstring); with ``row`` = ``trip`` window T + 1 fails too.
+        Graded by CHK-PF-BOOT-TRIP or CHK-PF-BOOT-NOTRIP.
+        """
+        name = "PF-BOOT-TRIP" if row == "trip" else "PF-BOOT-NOTRIP"
+        close_graded_window(self.logger)
+        try:
+            await self._start_seq(thr, win)
+            await self._drain()
+        except TrialTimeout as exc:
+            self._fail(name, thr=thr, reason=f"timeout:{exc.what}", bound=exc.bound)
+            return
+        await self._wr(ESRC_CTRL, CTRL_OFF)
+        self.noise.set_lanes(STUCK0)
+        c0 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        bound = self._word_bound(3 * win, win)
+        t0 = self._now()
+        synced = False
+        while self._now() - t0 <= bound:
+            if (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY > c0:
+                synced = True
+                break
+        await self._wr(ESRC_CTRL, CTRL_ON)
+        sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
+        trip = row == "trip"
+        r = await self._exact_burst(win, thr, trip=trip, extra_fail=trip)
+        o = r.get("o")
+        if not synced or r.get("reason") or o is None:
+            reason = "timeout:sync" if not synced else (r.get("reason") or "no:window_t")
+            self._fail(name, thr=thr, row=row, reason=reason, bound=bound)
+            return
+        sp = window_t1_split(r["recs"], r["last_below_issue"], o, win)
+        f = self._split_fields(r, sp)
+        boot_before = [rec[1] for rec in sp["before"] if rec[3]]
+        peak_exp = thr + int(trip)
+        self._ctrl(
+            name,
+            not sm0 & M_BOOT
+            and not boot_before
+            and f["polls_window_t1"] > 0
+            and f["polls_after"] > 0
+            and r["peak"] == peak_exp,
+            thr=thr,
+            boot_done_at_enable=int(bool(sm0 & M_BOOT)),
+            boot_done_polls_before=boot_before,
+            polls_window_t1=f["polls_window_t1"],
+            polls_after=f["polls_after"],
+            any_fail_peak=r["peak"],
+            expect_any_fail_peak=peak_exp,
+        )
+        last = r["recs"][-1] if r["recs"] else None
+        if trip:
+            await self._grade(
+                name,
+                not f["alert_polls_before"] and not f["noalert_polls_after"],
+                0,
+                thr=thr,
+                win=win,
+                **f,
+            )
+            self.chk.info(
+                "PF-BOOT-TRIP-STATE",
+                thr=thr,
+                boot_done_last=None if last is None else last[3],
+                any_fail_final=r.get("count_final"),
+            )
+            return
+        alerts = [rec[1] for rec in r["recs"] if rec[2]]
+        count_after = [rec[5] for rec in sp["after_cnt"] if rec[5] != 0]
+        boot_last = None if last is None else last[3]
+        await self._grade(
+            name,
+            not alerts
+            and not r["pf_any"]
+            and not count_after
+            and bool(sp["after_cnt"])
+            and boot_last == 1,
+            0,
+            thr=thr,
+            win=win,
+            alert_polls=alerts,
+            pf=r["pf_any"],
+            nonzero_count_after=count_after,
+            count_polls_after=len(sp["after_cnt"]),
+            boot_done_last=boot_last,
+            expect_boot_done_last=1,
+            watch_words=r.get("watch_words"),
+            **f,
+        )
 
     def _not_graded(self, name: str) -> bool:
         """In shard 3, log an ungraded check as INFO-BLOCKED and return True."""
@@ -1401,7 +1679,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         alerts: list[int] = []
         first = True
-        for kind in plan.trips[thr]:
+        for kind, t1_fail in zip(plan.trips[thr], plan.t1_fail[thr]):
             try:
                 if first:
                     await self._ensure_clean(thr, win, "trip")
@@ -1419,9 +1697,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             self.trip_graded = False
             try:
                 if kind == "E":
-                    res = await self._trip_e(thr, win, hold)
+                    res = await self._trip_e(thr, win, hold, t1_fail)
                 else:
-                    res = await self._trip_r(thr, win)
+                    res = await self._trip_r(thr, win, t1_fail)
             except TrialTimeout as exc:
                 close_graded_window(self.logger)
                 res = self._trip_start_timeout(thr, kind, exc)
@@ -1430,6 +1708,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             first = False
         blk.trip_alert = alerts
         self.block_trips[thr] = alerts
+        if thr == plan.boot_thr:
+            for row in plan.boot_rows:
+                await self._boot_leg(thr, win, row)
 
         # The trips leave the module halted, or at the reset configuration after a
         # TRNG reset: the start sequence for T and W runs again before the legs
@@ -1487,10 +1768,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return {"alert": 0, "bound": exc.bound, "reason": reason}
 
-    async def _trip_e(self, thr: int, win: int, hold: int | None) -> dict:
+    async def _trip_e(self, thr: int, win: int, hold: int | None, t1_fail: bool) -> dict:
         """Trip ended by a MODULE_ENABLE cycle; grades HALT and RECOVER (enable_cycle)."""
         open_graded_window(TEST, self.logger)
-        res = await self._trip(thr, win)
+        res = await self._trip(thr, win, t1_fail)
         if res["alert"]:
             await self._grade_pic16(thr, res["pf"])
         if not res["alert"]:
@@ -1579,10 +1860,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return res
 
-    async def _trip_r(self, thr: int, win: int) -> dict:
+    async def _trip_r(self, thr: int, win: int, t1_fail: bool) -> dict:
         """Trip ended by a TRNG reset; grades RECOVER (trng_reset)."""
         open_graded_window(TEST, self.logger)
-        res = await self._trip(thr, win)
+        res = await self._trip(thr, win, t1_fail)
         if not res["alert"]:
             close_graded_window(self.logger)
             self.chk.ok(
@@ -1895,7 +2176,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
-        architecture.adoc:136 (the full entropy-source reset clears it). The main
+        architecture.adoc:145 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
         run last.
         """
@@ -2005,7 +2286,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """CHK-SM-ERR leg=set target=<t> and CTRL-SM-ERR-TARGET, one leg per target.
 
         Golden: entropy_source.rdl MAIN_SM_STATUS.ERR ("Latches an illegal state or
-        health-test counter integrity error"), architecture.adoc:125 (the window
+        health-test counter integrity error"), architecture.adoc:134 (the window
         counter is a prim_count) and :137 (the full entropy-source reset clears
         ERR). Each leg: a TRNG reset (the previous inject drops before the release,
         so the copies start equal), INTR_ENABLE all ones, then the ``leg=set``
