@@ -80,7 +80,7 @@ XBAR_OUTPUT_ID_WIDTH = 10
 # hw/sys/sep/doc/security_disable.adoc: the security-disable token is a
 # 256-bit value.
 SEP_SEC_DISABLE_TOKEN_WIDTH = 256
-# doc/integrator/src/smu.adoc "JTAG Configuration Parameters": one extra STAP,
+# doc/integrator/src/smu-composition.adoc "JTAG Configuration Parameters": one extra STAP,
 # and the extra-STAP port arrays are as wide as the parameter.
 JTAG_NUM_EXTRA_STAPS = 1
 

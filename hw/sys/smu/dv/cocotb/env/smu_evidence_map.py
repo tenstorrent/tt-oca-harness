@@ -150,11 +150,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "plus its low 12 bits with SUCCESS and the responder holds the data",
         ),
         (
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "the write whose offset sum passes bit 55 leaves with its low 12 bits 0x240 preserved "
-            "(alias_remap.rdl: the lower 12 bits of the address are preserved unchanged); the "
-            "leaving page and the initiator status are measured and logged only",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "the write whose offset sum passes bit 55 leaves at 0x0900_0000 plus its low 12 bits "
+            "0x240 (alias_remap.rdl: the addition is modulo 2^44, so a carry out of bit 55 is "
+            "discarded, and the lower 12 bits of the address are preserved unchanged); the "
+            "initiator status is measured and logged only",
         ),
         (
             "CHK-NONVAC",
@@ -2344,13 +2345,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-LSU-OUT",
             "CHK-SEP-LSU-OUT",
-            "the probe completes through a stalling responder, which holds every byte, and each load "
-            "returns the store word",
+            "the probe completes through a stalling responder, which holds every byte, each load "
+            "returns the store word, and every write and read address phase in the probe window "
+            "carries AxCACHE 0b1111 (hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
-            "with the side-effect bit the probe completes and each load returns the store word",
+            "with the side-effect bit the probe completes, each load returns the store word, and "
+            "every write and read address phase in the probe window carries AxCACHE 0b0000 "
+            "(hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-SMC",
@@ -4133,7 +4137,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-JTAG2AXI-SMOKE-SPM",
             "CHK-JTAG2AXI-SMOKE-SPM",
-            "64-bit write and readback of the SPM base word, data equal",
+            "64-bit write and readback of the SPM base word, data equal, with a decoy word written "
+            "to the second SPM doubleword before the read and read back after it",
         ),
     ],
     "smu_smc_mailbox_aperture_layout_test": [
@@ -5627,7 +5632,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CTP-CFG-STRETCH-RW",
             "CHK-CTP-CFG-STRETCH-RW",
             "the seed-drawn storage port reads back CONFIG 0x7, its drawn CONFIG value and then "
-            "0x0, and STRETCH_MULT 0, 0xFFFF and its drawn value as written",
+            "0x0, and STRETCH_MULT 0xFFFF, 0 and its drawn value as written",
         ),
         (
             "CHK-CTP-STATUS-WRITE-IGNORED",

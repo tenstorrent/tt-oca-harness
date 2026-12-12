@@ -223,6 +223,16 @@ class smu_composition_parameter_seq:
             JTAG_NUM_EXTRA_STAPS,
             evidence="CHK-SMU-NOSEP-S4",
         )
+        # The port is one bit wide for a parameter of 0 and of 1
+        # (doc/integrator/src/smu-composition.adoc, "JTAG Configuration Parameters",
+        # JTAG_NUM_EXTRA_STAPS row), so the width alone does not tell the two apart: read the
+        # parameter the DTP instance elaborated with.
+        sb.expect_eq(
+            "u_dtp.JTAG_NUM_EXTRA_STAPS is the default extra STAP count",
+            sample(hier(smu, "u_dtp.JTAG_NUM_EXTRA_STAPS"), "u_dtp.JTAG_NUM_EXTRA_STAPS"),
+            JTAG_NUM_EXTRA_STAPS,
+            evidence="CHK-SMU-NOSEP-S4",
+        )
 
         sec_dis = hier(smu, "sep_security_disable")
         smc_sec_dis = hier(smu, "u_smc.sep_security_disable_i")
