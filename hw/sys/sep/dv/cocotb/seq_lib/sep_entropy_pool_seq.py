@@ -67,17 +67,19 @@ def pool_flag(status: int, mask: int) -> int:
 IRQ_POOL_LOW = agg_from_pic("Entropy pool low")
 IRQ_FILL_STALL = agg_from_pic("Entropy pool fill stall")
 
-# Offsets that alias a live register if the decode drops high address bits
-# (the defect the 16-bit unique-case exists to catch). A seed that only
-# probes 0x18 never sees that class: 0x18 is the unused [4:3]=11 code.
-_ALIAS_UNMAPPED = (
-    0x20,  # -> status  0x00 if [4:0] only
-    0x28,  # -> irq     0x08 if [4:0] only
-    0x30,  # -> pop     0x10 if [4:0] only
-    0x100,  # -> status  0x00 if [7:0] only
-    0x400,  # -> status  0x00 if [9:0] only
-    0x800,  # -> status  0x00 if [10:0] only
+# Live register offsets from the RDL, and the address bits that the live
+# decode does not use: every bit above the highest live offset, up to the top
+# of the 4 KB EPOOL window. Each live offset with one such bit set is a
+# high-bit mirror; a decode that ignores that bit for that register aliases it
+# to the live register. hw/sys/sep/doc/entropy_pool.adoc:49-50 makes every
+# unmapped offset answer SLVERR with zero data, so every mirror is walked.
+LIVE_OFFS = (
+    POOL_STATUS - POOL_BASE,
+    POOL_IRQ_CAUSE - POOL_BASE,
+    POOL_POP - POOL_BASE,
 )
+MIRROR_BITS = tuple(range(max(LIVE_OFFS).bit_length(), (window("EPOOL").size - 1).bit_length()))
+_ALIAS_UNMAPPED = tuple(off | (1 << b) for off in LIVE_OFFS for b in MIRROR_BITS)
 # Upper 32-bit word of each live register.
 # hw/sys/sep/regs/blocks/sep_entropy_pool/sep_entropy_pool.rdl declares every register
 # `regwidth = 64; accesswidth = 64;`, so a 32-bit beat at +4 is not a legal
@@ -108,8 +110,8 @@ EDN_CTRL_DISABLE = (EDN_CTRL_AUTO & ~_EDN_ENABLE["bm"]) | (
 class SepEntropyPoolCfg:
     """RANDCFG: extra accepted pops.
 
-    Every seed walks ``alias_offs`` (high-bit mirrors of the live
-    registers) and all three unique-dead offsets (``unmapped_offs``). The
+    Every seed walks ``alias_offs`` (every high-bit mirror of each live
+    register) and all three unique-dead offsets (``unmapped_offs``). The
     seed only picks the extra pop count.
     """
 
@@ -196,6 +198,10 @@ def _selftest() -> None:
     assert POOL_BASE == 0x1095_0000
     assert FIFO_DEPTH == 32
     assert STALL_THRESH == 4096
+    assert LIVE_OFFS == (0x00, 0x08, 0x10)
+    assert MIRROR_BITS == tuple(range(5, 12))
+    assert len(_ALIAS_UNMAPPED) == len(LIVE_OFFS) * len(MIRROR_BITS) == 21
+    assert {0x20, 0x28, 0x30, 0x100, 0x400, 0x800, 0x200, 0x208, 0x810} <= set(_ALIAS_UNMAPPED)
     cfg = SepEntropyPoolCfg(1)
     assert cfg.alias_offs == _ALIAS_UNMAPPED
     assert cfg.unmapped_offs == (0x18, 0x40, 0x80)

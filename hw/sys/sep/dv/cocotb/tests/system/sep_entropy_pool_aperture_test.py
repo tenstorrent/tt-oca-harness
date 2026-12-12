@@ -103,9 +103,10 @@ The field before the first fill (INFO-RAS-ENTROPY_FILL_STALL-BRINGUP; no text st
 whether the detector counts before the first EDN acknowledge), the rise delay and the
 fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
 
-RANDCFG: extra accepted pops come from the run seed. Every seed walks the
-high-bit mirrors of the live registers (the offsets that catch a truncated
-decode) and all three unique-dead offsets. Run mode: no_cpu with
+RANDCFG: extra accepted pops come from the run seed. Every seed walks every
+high-bit mirror of each live register (the live offset with one address bit
+set, for each bit above the highest live offset inside the 4 KB window) and
+all three unique-dead offsets. Run mode: no_cpu with
 +skip_fuse_sense and +esrc_noise_force.
 """
 
@@ -129,6 +130,8 @@ from seq_lib.sep_entropy_pool_seq import (
     HALF_UPPER,
     IRQ_FILL_STALL,
     IRQ_POOL_LOW,
+    LIVE_OFFS,
+    MIRROR_BITS,
     POOL_IRQ_CAUSE,
     POOL_POP,
     POOL_STATUS,
@@ -1042,8 +1045,12 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         finally:
             mon.close_error_rdata_window()
         self.logger.info(
-            "CHK-UNMAPPED PASS: %d alias + %d unique-dead offsets -> SLVERR rdata=0",
+            "CHK-UNMAPPED PASS: %d alias (%d live registers x bits %d..%d) + %d "
+            "unique-dead offsets -> SLVERR rdata=0",
             len(cfg.alias_offs),
+            len(LIVE_OFFS),
+            MIRROR_BITS[0],
+            MIRROR_BITS[-1],
             len(cfg.unmapped_offs),
         )
 
