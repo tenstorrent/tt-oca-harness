@@ -27,7 +27,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 
 #define SPI_TARGET_SCLK_MHZ 25u

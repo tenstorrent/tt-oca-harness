@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 #include "sep.h"
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 
 /* OT KMAC STATE window: share0 then share1; size from sep_addr.h. */
 #define SEP_KMAC_STATE_SHARE1_OFFSET (SEP_TOP_KMAC_STATE_SIZE / 2u)

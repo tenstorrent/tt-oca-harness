@@ -19,7 +19,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 
 /* ------------------------------------------------------------------------- */
 /* Register map (offsets from abr_reg.rdl, MLDSA block)                      */

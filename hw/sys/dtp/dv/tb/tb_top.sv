@@ -1125,7 +1125,7 @@ module tb_top
     .JTAG_IDCODE_MFR_ID       (dtp_dv_cfg_pkg::IdcodeMfrId),
     .JTAG_IDCODE_PART_NUM     (dtp_dv_cfg_pkg::IdcodePartNum),
     .JTAG_IDCODE_SI_REV       (dtp_dv_cfg_pkg::IdcodeSiRev),
-    .JTAG_OCH_VER             (dtp_dv_cfg_pkg::OchVer),
+    .JTAG_OCH_VER             (dtp_dv_cfg_pkg::OcahVer),
     .XTRIG_NUM_CTP            (dtp_dv_cfg_pkg::NumCtp),
     .XTRIG_NUM_INT_CT         (dtp_dv_cfg_pkg::NumIntCt),
     .XTRIG_NUM_CLK_STOP_REQ   (dtp_dv_cfg_pkg::NumClkStopReq),

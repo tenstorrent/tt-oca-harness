@@ -61,7 +61,7 @@ default, and the runner sets the first three):
 | Variable | Effect |
 |---|---|
 | `RANDOM_SEED` | seeds every randomized scenario and the eFuse image regeneration; a run is reproducible from it |
-| `OCH_ROOT` | repo root override for asset and register-map lookup |
+| `OCAH_ROOT` | repo root override for asset and register-map lookup |
 | `OCAH_SIM_BUILD_DIR` | exported sim build directory, used to locate the elaborated model |
 | `SMC_DV_RUN_LOGDIR` | where a sequence writes its coverage artefact |
 | `COCOTB_RESULTS_FILE` | cocotb `results.xml` path; PASS/FAIL classification reads it |

@@ -260,7 +260,7 @@ module dtp
     .IDCODE_SI_REV       (JTAG_IDCODE_SI_REV),
     .NUM_XTRIG_CTP       (XTRIG_NUM_CTP),
     .NUM_XTRIG_INT_CT    (XTRIG_NUM_INT_CT),
-    .OCH_VER             (JTAG_OCH_VER),
+    .OCAH_VER            (JTAG_OCH_VER),
     .jtag_tap_ctrl_t     (jtag_tap_ctrl_t),
     .jtag_scan_ctrl_t    (jtag_scan_ctrl_t),
     .ic_reset_smc_t      (ic_reset_smc_t),

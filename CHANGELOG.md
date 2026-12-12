@@ -34,10 +34,22 @@ minor release it updates.
   of `dbg_disable_i` are synchronized to `clk_i`.
 - The JTAG2AXI bridges reset from `rst_n_i` only; TRST and Test-Logic-Reset
   reset their DTMCS and DMI registers.
-- The default of `JTAG_OCH_VER`, which the `och_ver` field of JTAG_CAPS
+- The default of `JTAG_OCH_VER`, which the `ocah_ver` field of JTAG_CAPS
   reports, is `8'h01`. This value identifies the PTAP instruction map with the
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00`.
+- The `OCH_VER` parameter of `jtag_ptap`, `jtag_intf_unit` and `jtag_caps_reg`
+  is `OCAH_VER`, and the JTAG_CAPS field `[7:0]` is `ocah_ver`. A design that
+  instantiates one of these modules directly and sets `OCH_VER` must set
+  `OCAH_VER`. The `dtp` and `smu` instances need no change.
+- `tools/dv/run_dv.py` exports the repository root as `OCAH_ROOT` instead of
+  `OCH_ROOT`, and the DV flows and the DTP filelist
+  `hw/sys/dtp/rtl/config/dtp.f` read `OCAH_ROOT`.
+- The SEP DV firmware header `och_sep_common.h` is `ocah_sep_common.h`, and the
+  `OCH_SEP_FIELD_RESET` macro of `hw/common/dv/fw/sep.h` is
+  `OCAH_SEP_FIELD_RESET`. The header switch `OCH_SEP_DEBUG_REG_ACCESS` is
+  `OCAH_SEP_DEBUG_REG_ACCESS`. In a build that defines only the old name,
+  `CHECK_REG_ADDR` does no address check, and no diagnostic reports this.
 
 ### Removed
 

@@ -4,7 +4,7 @@
 // Expose a read-only capabilities TDR built from elaboration-time feature parameters.
 //
 // Packs enable bits for BSR and optional instructions, IC_RESET port counts, STAP counts,
-// cross-trigger counts, and OCH_VER into the 60-bit shift register, OCH_VER nearest TDO.
+// cross-trigger counts, and OCAH_VER into the 60-bit shift register, OCAH_VER nearest TDO.
 // The parameters only set the reported bits; they enable nothing in this module.
 // Contents are fixed from parameters; scan_ctrl_i and scan_in_i/scan_out_o form the DR
 // scan path.
@@ -41,7 +41,7 @@ module jtag_caps_reg
     parameter int unsigned  NUM_XTRIG_INT_CT  = 1,  // Internal cross-trigger count (0..63); bits
                                                     // [59:54].
 
-    parameter logic [7:0]   OCH_VER = 8'h01  // DTP IP major version number; bits [7:0].
+    parameter logic [7:0]   OCAH_VER = 8'h01  // DTP IP major version number; bits [7:0].
 ) (
     /* verilator lint_off UNUSEDSIGNAL */
     input  jtag_scan_ctrl_t  scan_ctrl_i,  // JTAG DR/IR scan control.
@@ -95,7 +95,7 @@ module jtag_caps_reg
     // [10]    = extest_pulse_en (1 bit)
     // [9]     = extest_train_en (1 bit)
     // [8]     = bsr_inst_en (1 bit)
-    // [7:0]   = och_ver (8 bits)
+    // [7:0]   = ocah_ver (8 bits)
 
     localparam logic [RegWidth-1:0] CapsValue = {
         u6_t'(NUM_XTRIG_INT_CT),       // Bits [59:54] - num_xtrig_int_ct
@@ -116,7 +116,7 @@ module jtag_caps_reg
         EXTEST_PULSE_ENABLE,           // Bit  [10]    - extest_pulse_en
         EXTEST_TRAIN_ENABLE,           // Bit  [9]     - extest_train_en
         BSR_ENABLE,                    // Bit  [8]     - bsr_inst_en
-        OCH_VER                        // Bits [7:0]   - och_ver
+        OCAH_VER                       // Bits [7:0]   - ocah_ver
     };
 
     //--------------------------------------------------------------------------

@@ -252,7 +252,7 @@ def _fail(message: str) -> NoReturn:
 
 
 def _repo_root() -> Path:
-    root = os.environ.get("OCH_ROOT")
+    root = os.environ.get("OCAH_ROOT")
     if root:
         return Path(root).resolve()
     return Path(__file__).resolve().parents[6]

@@ -24,7 +24,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 
 /* KM ROM command IDs (rom_defs.h rom_km_cmd_id_t). */

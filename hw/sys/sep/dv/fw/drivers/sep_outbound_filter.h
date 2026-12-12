@@ -15,7 +15,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "smc_sep_xbar_protocol.h"
 #include "tb.h"

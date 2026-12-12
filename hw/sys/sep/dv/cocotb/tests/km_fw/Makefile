@@ -89,8 +89,8 @@ verify:
 # writes nothing in the ROM tree or in this directory. c_compile passes a fresh
 # per-run, per-test directory, so every run builds from source and no run writes
 # a path another run reads. The image is $(FW_BUILD_DIR)/rom_main.rom.parhex.
-OCH_ROOT ?= $(abspath $(CURDIR)/../../../../../../..)
-KM_APPROM_DIR := $(OCH_ROOT)/hw/ip/key_manager/approm/prod
+OCAH_ROOT ?= $(abspath $(CURDIR)/../../../../../../..)
+KM_APPROM_DIR := $(OCAH_ROOT)/hw/ip/key_manager/approm/prod
 
 # The handover tests boot rom_main and stream the committed IMG-H blob
 # (km_img_h.parhex) as the SRAM image, and declare rom_main as their firmware,
@@ -103,7 +103,7 @@ KM_VERIFY_PREFIX := $(if $(RISCV_TOOLCHAIN),$(RISCV_TOOLCHAIN)/$(patsubst %-,%,$
 rom_main:
 	@test -n "$(FW_BUILD_DIR)" || { echo "rom_main: set FW_BUILD_DIR to a private build directory" >&2; exit 1; }
 	$(MAKE) -C $(KM_APPROM_DIR) build BUILD_DIR=$(FW_BUILD_DIR) \
-	    OCAH_ROOT=$(OCH_ROOT) KM_BOOT_WIPE=0 KM_UNREC_WIPE=0
+	    OCAH_ROOT=$(OCAH_ROOT) KM_BOOT_WIPE=0 KM_UNREC_WIPE=0
 	@test -s $(FW_BUILD_DIR)/rom_main.rom.parhex
 	$(MAKE) --no-print-directory verify ROMS=km_img_h GCC_PREFIX=$(KM_VERIFY_PREFIX)
 	@echo "[km_fw] built rom_main.rom.parhex -> $(FW_BUILD_DIR)/rom_main.rom.parhex"
@@ -120,7 +120,7 @@ rom_main:
 rom_main_default rom_main_unrec rom_main_otp_change:
 	@test -n "$(FW_BUILD_DIR)" || { echo "$@: set FW_BUILD_DIR to a private build directory" >&2; exit 1; }
 	$(MAKE) -C $(KM_APPROM_DIR) build BUILD_DIR=$(FW_BUILD_DIR) \
-	    OCAH_ROOT=$(OCH_ROOT) $(KM_WIPE_KNOBS_$@) $(KM_OTP_KNOBS_$@)
+	    OCAH_ROOT=$(OCAH_ROOT) $(KM_WIPE_KNOBS_$@) $(KM_OTP_KNOBS_$@)
 	@test -s $(FW_BUILD_DIR)/rom_main.rom.parhex
 	$(MAKE) --no-print-directory verify ROMS=km_img_h GCC_PREFIX=$(KM_VERIFY_PREFIX)
 	cp $(FW_BUILD_DIR)/rom_main.rom.parhex $(FW_BUILD_DIR)/$@.rom.parhex
@@ -136,7 +136,7 @@ KM_OTP_KNOBS_rom_main_otp_change := KM_OTP_CHANGE_EN=1
 # than hand-typed literals: .S files run through the C preprocessor, so the
 # PeakRDL raw-header is includable directly and a moved register becomes a
 # build error instead of a silently stale constant.
-KM_REG_INC := $(OCH_ROOT)/hw/ip/key_manager/regs/gen/c
+KM_REG_INC := $(OCAH_ROOT)/hw/ip/key_manager/regs/gen/c
 
 # Field MASKS live in km_csr.h / km_kpv.h / km_mailbox_km.h / km_drbg_sampler.h /
 # kmac_wrapper_key.h, C headers of structs and

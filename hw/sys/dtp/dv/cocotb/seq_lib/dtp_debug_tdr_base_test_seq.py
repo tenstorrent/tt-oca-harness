@@ -368,7 +368,7 @@ class dtp_debug_tdr_base_test_seq(dtp_jtag_base_test_seq):
             "extest_pulse_en": self.bit(value, 10),
             "extest_train_en": self.bit(value, 9),
             "bsr_en": self.bit(value, 8),
-            "och_ver": self.field(value, 0, 8),
+            "ocah_ver": self.field(value, 0, 8),
         }
 
     def log_jtag_caps(self, value: int) -> dict[str, int]:

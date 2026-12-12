@@ -6,7 +6,7 @@
  *
  * Shared helpers for the SEP AES firmware tests.
  *
- * Include after och_sep_common.h and sep.h.
+ * Include after ocah_sep_common.h and sep.h.
  */
 
 #ifndef AES_TEST_UTIL_H
@@ -14,7 +14,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 
 #ifndef AES_WAIT_TIMEOUT

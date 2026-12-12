@@ -46,7 +46,7 @@ These upstream diagrams describe the algorithm datapaths. The OCAH wrapper
 provides the AXI and key interfaces and exposes the working SRAM ports to
 the integrator, as described below.
 
-[[och-modifications-5]]
+[[ocah-modifications-5]]
 == OCAH Modifications
 
 * AXI4-lite key bus slave interface replaces the Caliptra Key Vault

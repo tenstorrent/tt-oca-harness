@@ -96,7 +96,7 @@ module jtag_ptap
                                                     // JTAG_CAPS; at most 63.
     parameter int unsigned  NUM_XTRIG_INT_CT  = 1,  // Number of internal cross triggers reported in
                                                     // JTAG_CAPS; at most 63.
-    parameter logic [7:0]   OCH_VER           = 8'h01,  // DTP IP major version number reported in
+    parameter logic [7:0]   OCAH_VER          = 8'h01,  // DTP IP major version number reported in
                                                         // JTAG_CAPS.
 
     parameter type  ic_reset_smc_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // SMC IC_RESET slice packed struct type.
@@ -775,7 +775,7 @@ module jtag_ptap
         .NUM_EXTRA_STAPS     (NUM_EXTRA_STAPS),
         .NUM_XTRIG_CTP       (NUM_XTRIG_CTP),
         .NUM_XTRIG_INT_CT    (NUM_XTRIG_INT_CT),
-        .OCH_VER             (OCH_VER)
+        .OCAH_VER            (OCAH_VER)
     ) u_jtag_caps_reg (
         // JTAG DR scan control interface
         .scan_ctrl_i   (caps_reg_scan_ctrl),

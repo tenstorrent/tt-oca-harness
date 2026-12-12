@@ -43,7 +43,7 @@ image::opentitan_otbn.svg[alt="OpenTitan OTBN core reference architecture",width
 <<sep-otbn-reference-diagram>> shows the upstream core. The OCAH bus, key-delivery, and entropy
 connections are described in the integration details below.
 
-[[och-modifications-1]]
+[[ocah-modifications-1]]
 == OCAH Modifications
 
 * AXI4-lite key bus slave interface replaces side loading interface

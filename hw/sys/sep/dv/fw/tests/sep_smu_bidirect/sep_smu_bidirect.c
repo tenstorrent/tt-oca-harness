@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 
 #define XBAR_FILTER_START_ADDR 0x0000000040000000ULL

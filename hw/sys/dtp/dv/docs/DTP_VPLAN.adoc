@@ -1394,7 +1394,7 @@ a. Verify the programmed pattern is preserved on the slice outputs while the TAP
 *Test Coverage*:
 
 * JTAG_CAPS (IR=0x19) 60-bit read-only TDR (fields span `[59:0]`) reports compile-time parameter values
-* Full-layout per-field checks: NUM_XTRIG_INT_CT `[59:54]`, NUM_XTRIG_CTP `[53:48]`, NUM_XTRA_STAP `[47:44]`, STAP_IO_EN/SEP_DBG_EN/SMC_DBG_EN `[43:41]`, NUM_SMC_IC_RST `[40:33]`, NUM_SEP_IC_RST `[32:25]`, NUM_EXT_IC_RST `[24:17]`, IC_RST_INST_EN `[16]`, instruction-enable bits `[15:8]`, OCH_VER `[7:0]`
+* Full-layout per-field checks: NUM_XTRIG_INT_CT `[59:54]`, NUM_XTRIG_CTP `[53:48]`, NUM_XTRA_STAP `[47:44]`, STAP_IO_EN/SEP_DBG_EN/SMC_DBG_EN `[43:41]`, NUM_SMC_IC_RST `[40:33]`, NUM_SEP_IC_RST `[32:25]`, NUM_EXT_IC_RST `[24:17]`, IC_RST_INST_EN `[16]`, instruction-enable bits `[15:8]`, OCAH_VER `[7:0]`
 * Repeated reads return a stable value
 * Register is read-only across all-zeros, all-ones, alternating, and seeded-random write-attempt patterns
 * CAPS read remains stable after switching through IDCODE and BYPASS instructions
@@ -1408,7 +1408,7 @@ a. Verify the programmed pattern is preserved on the slice outputs while the TAP
 a. NUM_XTRIG_INT_CT == `XTRIG_NUM_INT_CT`; NUM_XTRIG_CTP == `XTRIG_NUM_CTP`.
 b. NUM_XTRA_STAP == `JTAG_NUM_EXTRA_STAPS`; STAP_IO_EN/SEP_DBG_EN/SMC_DBG_EN == their enable parameters.
 c. NUM_SMC_IC_RST / NUM_SEP_IC_RST / NUM_EXT_IC_RST == their per-slice IC_RESET width parameters.
-d. IC_RST_INST_EN and all instruction-enable bits `[15:8]` == their parameters; OCH_VER == `JTAG_OCH_VER`.
+d. IC_RST_INST_EN and all instruction-enable bits `[15:8]` == their parameters; OCAH_VER == `JTAG_OCH_VER`.
 . Read the register multiple times and verify all reads match.
 . Attempt multiple write patterns (Shift-DR new data {plus} Update-DR), then re-read after each attempt.
 a. Verify the CAPS value is unchanged (read-only).

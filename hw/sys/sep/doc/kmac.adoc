@@ -16,7 +16,7 @@ image::opentitan_kmac.svg[alt="OpenTitan KMAC core reference architecture",width
 <<sep-kmac-reference-diagram>> shows the upstream core. The OCAH bus, key-delivery, and entropy
 connections are described in the integration details below.
 
-[[och-modifications-3]]
+[[ocah-modifications-3]]
 == OCAH Modifications
 
 * AXI4-lite key bus slave interface replaces side loading interface

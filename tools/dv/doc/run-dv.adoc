@@ -180,7 +180,7 @@ Before parsing the command, the launcher:
 
 . Finds the repository root by walking upward from `run_dv.py` until it finds
   both `Bender.yml` and `pyproject.toml`.
-. Exports that path as `OCH_ROOT`.
+. Exports that path as `OCAH_ROOT`.
 . Re-executes the command through
   `uv run --project <repo-root> --locked --group dv`.
 . Synchronizes the generated `build/dv/python` namespace bridge and adds it to
@@ -196,7 +196,7 @@ file that pins it, and the check behind it.
 
 `OCAH_DV_SKIP_UV=1` skips only the `uv` re-execution. Use it for a
 pre-provisioned CI or developer environment that already supplies the required
-packages. Repository-root discovery, `OCH_ROOT`, and namespace synchronization
+packages. Repository-root discovery, `OCAH_ROOT`, and namespace synchronization
 still occur.
 
 `run_dv.py --worker-manifest <manifest>` is the farm worker a cluster

@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "sep_efuse.h"
 #include "sep_smu_otp_status_protocol.h"

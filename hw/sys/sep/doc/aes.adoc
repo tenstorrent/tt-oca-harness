@@ -19,7 +19,7 @@ image::opentitan_aes.svg[alt="OpenTitan AES core reference architecture",width=1
 <<sep-aes-reference-diagram>> shows the upstream core. The OCAH bus, key-delivery, and entropy
 connections are described in the integration details below.
 
-[[och-modifications-2]]
+[[ocah-modifications-2]]
 == OCAH Modifications
 
 * AXI4-lite key bus slave interface replaces side loading interface

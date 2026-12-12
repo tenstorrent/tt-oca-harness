@@ -106,7 +106,7 @@ package sep_crypto_pkg;
       sep_top_window_pkg::SEP_TOP_ENTROPY_SOURCE_WINDOW_SIZE
   };
 
-  // TRNG: OCH spec 0x1091_7000–0x1091_7FFF (4 kB) — passthrough to an external TRNG
+  // TRNG: OCAH spec 0x1091_7000–0x1091_7FFF (4 kB) — passthrough to an external TRNG
   localparam logic [31:0] TrngBaseAddr = 32'h1091_7000;
   localparam logic [31:0] TrngEndAddr = 32'h1091_8000;
 
