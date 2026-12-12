@@ -1910,6 +1910,14 @@ module sep_uvm_top
         `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.aw_ready;
     assign sys_csr_axil_awaddr_o =
         `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.aw.addr[31:0];
+    assign sys_csr_axil_rvalid_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.r_valid;
+    assign sys_csr_axil_rready_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.r_ready;
+    assign sys_csr_axil_bvalid_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.b_valid;
+    assign sys_csr_axil_bready_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.b_ready;
 
     // Warm scratch bank AXI-Lite port and reset. See port comment.
     assign scratch_warm_arst_n_o        = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.arst_n;

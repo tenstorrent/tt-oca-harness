@@ -102,6 +102,13 @@ class smc_reset_sync_edge_test_seq(SmcResetSeqBase):
     async def _fall_edges(self, dut, ref_log: _EdgeLog, smc_log: _EdgeLog) -> None:
         """Wait for the reference-domain output to assert, then inspect the same instant."""
         bound_ns = ASSERT_BOUND_REF_CYCLES * self.cfg.ref_clk_period_ns
+        smc_fall: list[int] = []
+
+        async def _stamp_smc_fall() -> None:
+            await FallingEdge(dut.rst_primary_smc_clk_no)
+            smc_fall.append(_now_ps())
+
+        stamp = cocotb.start_soon(_stamp_smc_fall())
         try:
             await with_timeout(FallingEdge(dut.rst_primary_ref_clk_no), bound_ns, "ns")
         except SimTimeoutError as exc:
@@ -116,7 +123,13 @@ class smc_reset_sync_edge_test_seq(SmcResetSeqBase):
             f"rst_primary_ref_clk_no asserted: the SMC-domain assertion waited for its own "
             f"clock instead of propagating asynchronously"
         )
-        self.t_fall_smc = self.t_fall_ref
+        assert smc_fall == [self.t_fall_ref], (
+            f"rst_primary_smc_clk_no fell at {smc_fall} ps and rst_primary_ref_clk_no at "
+            f"{self.t_fall_ref} ps: the two domain outputs did not assert at the same instant"
+        )
+        if not stamp.done():
+            stamp.kill()
+        self.t_fall_smc = smc_fall[0]
         assert ref_log.times and ref_log.times[-1] == self.t_fall_ref, (
             f"assertion instant {self.t_fall_ref} ps is not a clk_ref_i rising edge (last edge "
             f"{ref_log.times[-1] if ref_log.times else None} ps); the reset crossing is not "

@@ -41,12 +41,13 @@ import tests.system.sep_axi_order_sweep_test as _s_axi
 class sep_axi_order_sweep_m_axi_test(_s_axi.sep_axi_order_sweep_test):
     """The s_axi sweep contracts hold on the SMN inbound master.
 
-    The inbound filter blocks by default (BLOCK_BY_DEFAULT=1 on
-    u_inbound_filter, sep_system_peripherals.sv), so the CPU-LSU master
-    programs coarse read+write allow windows over the swept span before the
-    walk starts. The windows leave the filter rule bank itself outside every
-    window, and the rule-bank registers are excluded from this walk, so the
-    sweep cannot rewrite the gate it is driving through.
+    The SEP inbound filter blocks unmatched traffic, and a transaction that no
+    enabled entry matches takes that policy (hw/ip/axi_filter/doc/index.adoc,
+    Instances and Match, Then Permit), so the CPU-LSU master programs coarse
+    read+write allow windows over the swept span before the walk starts. The
+    windows leave the filter rule bank itself outside every window, and the
+    rule-bank registers are excluded from this walk, so the sweep cannot
+    rewrite the gate it is driving through.
     """
 
     SWEEP_BUS = "m_axi"

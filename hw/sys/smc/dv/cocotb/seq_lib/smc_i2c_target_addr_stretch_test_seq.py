@@ -180,6 +180,10 @@ class smc_i2c_target_addr_stretch_test_seq(SmcCsrSeq):
             f"I2C{idx}_TARGET_ID", r["target_id"], _pack_target_id(TARGET_ADDR[idx], 0x7F, 0, 0)
         )
         await self.csr_write(f"I2C{idx}_CTRL_{label}", r["ctrl"], ctrl)
+        ctrl_back = await self.csr_read(f"I2C{idx}_CTRL_{label}_RB", r["ctrl"])
+        assert ctrl_back == ctrl, (
+            f"I2C{idx} {label}: CTRL reads 0x{ctrl_back:08x} after 0x{ctrl:08x} was written"
+        )
         await ClockCycles(cocotb.top.clk_smc_i, 20)
         status = await self.csr_read(f"I2C{idx}_STATUS_{label}_ENTRY", r["status"])
         assert status & I2C_STATUS_ACQEMPTY, (

@@ -191,7 +191,11 @@ Observation probe groups:
 * KM SRAM read-count probes (`km_sram_rd_*`) and scrambled-write probes
   (`km_sram_scr_wr_*`).
 * Entropy CHK probes and the IRQ aggregate.
-* AXI-Lite split handshakes.
+* AXI-Lite split handshakes (`sys_csr_axil_*`): the AR and AW valids, readies
+  and addresses, and the R and B valids and readies, of the system-CSR
+  AXI-Lite port after the `axi_to_axi_lite` bridge. The R and B handshakes
+  bound the AXI-Lite count of CTRL-BRIDGE-ID-DEPTH in
+  `sep_axi_order_sweep_test` and `sep_axi_order_sweep_m_axi_test`.
 * Local-crossbar `ext`-initiator handshakes (`xbar_ext_in_*`). Owner:
   `sep_unmapped_access_policy_test`.
 * Warm scratch bank port (`scratch_warm_axil_*`): the valids and readies of the

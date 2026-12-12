@@ -1346,15 +1346,18 @@ class sep_base_test(uvm_test):
             )
         return n
 
-    def watch_sys_csr_lite(self, *, write: bool) -> tuple[object, list[int]]:
+    def watch_sys_csr_lite(
+        self, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         """Record system-CSR AXI-Lite handshakes until the caller kills the task.
 
         Returns ``(task, addrs)``. ``addrs`` is appended in place while the
         task runs, one entry per AW (``write``) or AR handshake at the
         ``sys_csr_axil_*`` observation ports. Lite has no AxLEN; each handshake
-        is one converted single.
+        is one converted single. With ``rsp``, each B (``write``) or R
+        handshake also appends ``None``, after the request of the same clock.
         """
-        return self._watch_handshakes("sys_csr_axil", write=write)
+        return self._watch_handshakes("sys_csr_axil", write=write, rsp=rsp)
 
     def watch_xbar_ext_in(self, *, write: bool) -> tuple[object, list[int]]:
         """Record AW (``write``) or AR handshakes at the local crossbar's ``ext``
@@ -1365,13 +1368,18 @@ class sep_base_test(uvm_test):
         """
         return self._watch_handshakes("xbar_ext_in", write=write)
 
-    def _watch_handshakes(self, port: str, *, write: bool) -> tuple[object, list[int]]:
+    def _watch_handshakes(
+        self, port: str, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         dut = cocotb.top
         ch = "aw" if write else "ar"
         valid = getattr(dut, f"{port}_{ch}valid_o")
         ready = getattr(dut, f"{port}_{ch}ready_o")
         addr = getattr(dut, f"{port}_{ch}addr_o")
-        addrs: list[int] = []
+        rch = "b" if write else "r"
+        rvalid = getattr(dut, f"{port}_{rch}valid_o") if rsp else None
+        rready = getattr(dut, f"{port}_{rch}ready_o") if rsp else None
+        addrs: list[int | None] = []
 
         async def _mon() -> None:
             while True:
@@ -1379,6 +1387,8 @@ class sep_base_test(uvm_test):
                 await ReadOnly()
                 if self.rd_known(valid) and self.rd_known(ready):
                     addrs.append(self.rd_known(addr) & 0xFFFF_FFFF)
+                if rsp and self.rd_known(rvalid) and self.rd_known(rready):
+                    addrs.append(None)
 
         return cocotb.start_soon(_mon()), addrs
 
