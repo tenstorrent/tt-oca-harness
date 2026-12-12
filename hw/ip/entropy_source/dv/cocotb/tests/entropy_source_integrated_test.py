@@ -251,7 +251,7 @@ async def test_integrated_fifo_access_gate(dut):
     Full FIFOs grade the read data mux, the pop gates and the push gates through the
     overflow bits. FIFOs that hold room grade the push gates through LEVEL and WPTR with
     capture enabled. An empty main FIFO grades its pop gate through FIFO_UNDERFLOW. The
-    noise observe word is not graded: the bench noise source does not set its value.
+    held head of each FIFO reads back after the gate opens; a head that is not 0/1 fails.
     """
     tb = EntropySourceTb(dut, "integrated_fifo_access_gate")
     await tb.start(disable_dut=False)
@@ -265,7 +265,11 @@ async def test_integrated_fifo_access_gate(dut):
             reg.NOISE_OBS_CTRL_REG_ADDR,
         ),
     }
-    heads = {"main": dut.u_dut.fifo_rdata, "biw": dut.u_dut.biw_obs_rdata}
+    heads = {
+        "main": dut.u_dut.fifo_rdata,
+        "biw": dut.u_dut.biw_obs_rdata,
+        "noise": dut.u_dut.noise_obs_rdata,
+    }
     capture = {
         "main": _intr_bit(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, "ENABLE"),
         "biw": _intr_bit(reg.ENTROPY_SOURCE_BIW_OBS_CTRL_REG_FIELDS, "RAW_ENABLE"),
@@ -323,8 +327,7 @@ async def test_integrated_fifo_access_gate(dut):
     await ClockCycles(dut.clk, 2)
     for name, (status_addr, rdata_addr, _) in fifos.items():
         word = await tb.seq.read(rdata_addr)
-        if name in held:
-            assert word == held[name], f"{name}: read 0x{word:08x}, held head 0x{held[name]:08x}"
+        assert word == held[name], f"{name}: read 0x{word:08x}, held head 0x{held[name]:08x}"
         st = await tb.seq.read(status_addr)
         assert _fifo_rptr(st) == (_fifo_rptr(after[name]) + 1) % depth, (name, hex(st))
     cocotb.log.info(
