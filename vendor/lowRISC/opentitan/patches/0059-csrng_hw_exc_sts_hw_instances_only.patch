@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# HW_EXC_STS and the cs_hw_inst_exc interrupt report the hardware instances only; a command error
+# on the software instance is reported in SW_CMD_STS. Backport of lowRISC/opentitan#32186.
+
+diff --git a/hw/ip/csrng/rtl/csrng_core.sv b/hw/ip/csrng/rtl/csrng_core.sv
+index 591b02b0b..1bc3ea6f8 100644
+--- a/hw/ip/csrng/rtl/csrng_core.sv
++++ b/hw/ip/csrng/rtl/csrng_core.sv
+@@ -173,7 +173,7 @@ module csrng_core import csrng_pkg::*; #(
+   logic                        genbits_stage_bus_rd_sw;
+   logic [31:0]                 genbits_stage_bus_sw;
+ 
+-  logic [15:0]                 hw_exception_sts;
++  logic [NumHwApps-1:0]        hw_exception_sts;
+   logic [LcHwDebugCopies-1:0]  lc_hw_debug_on_fo;
+   logic                        state_db_reg_read_en;
+ 
+@@ -670,17 +670,11 @@ module csrng_core import csrng_pkg::*; #(
+     assign csrng_cmd_o[hai].genbits_fips  = genbits_stage_fips[hai];
+     assign csrng_cmd_o[hai].genbits_bus   = genbits_stage_bus[hai];
+     assign genbits_stage_rdy[hai] = csrng_cmd_i[hai].genbits_ready;
++    // exception status
++    assign hw_exception_sts[hai] = cmd_stage_ack[hai] &&
++                                   (cmd_stage_ack_sts[hai] != CMD_STS_SUCCESS);
+   end : gen_app_if
+ 
+-  // Assign ack statuss
+-  for (genvar i = 0; i < 16; i = i+1) begin : gen_app_if_sts
+-    if (i < NumApps) begin : gen_assign
+-      assign hw_exception_sts[i] = cmd_stage_ack[i] && (cmd_stage_ack_sts[i] != CMD_STS_SUCCESS);
+-    end else begin : gen_dummy_assign
+-      assign hw_exception_sts[i] = 1'b0;
+-    end
+-  end : gen_app_if_sts
+-
+   // set fifo err status bits
+   for (genvar i = 0; i < NumApps; i = i+1) begin : gen_fifo_sts
+     assign cmd_stage_sfifo_cmd_err_sum[i] = (|cmd_stage_sfifo_cmd_err[i] ||
+@@ -1001,7 +995,7 @@ module csrng_core import csrng_pkg::*; #(
+ 
+   // An exception sets its bit, which holds until software writes 0.
+   assign hw2reg.hw_exc_sts.de = cs_enable_fo[50] && (|hw_exception_sts);
+-  assign hw2reg.hw_exc_sts.d  = reg2hw.hw_exc_sts.q | hw_exception_sts;
++  assign hw2reg.hw_exc_sts.d  = reg2hw.hw_exc_sts.q | MaxNumInstances'(hw_exception_sts);
+ 
+   // unused signals
+   logic               unused_err_code_test_bit;
+diff --git a/hw/ip/csrng/rtl/csrng_pkg.sv b/hw/ip/csrng/rtl/csrng_pkg.sv
+index 8c8797612..c8e1e84a7 100644
+--- a/hw/ip/csrng/rtl/csrng_pkg.sv
++++ b/hw/ip/csrng/rtl/csrng_pkg.sv
+@@ -28,6 +28,7 @@ package csrng_pkg;
+   // Commonly used internal signal widths
+   parameter int unsigned CmdWidth = 3;
+   parameter int unsigned InstIdWidth = 4;
++  parameter int unsigned MaxNumInstances = 2**InstIdWidth;
+ 
+   // Width of the application command bus (matches the 32b TLUL bus width)
+   parameter int unsigned CmdBusWidth = 32;
