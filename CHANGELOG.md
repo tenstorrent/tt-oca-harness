@@ -114,6 +114,10 @@ minor release it updates.
   three `clk_i` cycles after the reset asserts, or one in progress at that
   moment, can still get no response, and system CSR accesses then stall until
   the cold reset that must follow every watchdog reset (#4276).
+- A command error on the SEP CSRNG software instance no longer sets bit 2 of
+  `HW_EXC_STS` or raises `INTR_STATE.cs_hw_inst_exc`. Only bits 0 and 1, one
+  for each hardware instance, can set; `SW_CMD_STS` reports the software
+  instance (#4240).
 - `sep_ras_t` is three bits wider: `sram_ecc_ce`, `sram_ecc_ue` and
   `boot_rom_parity_err` follow `dccm_ecc_ue`, so logic that slices `sep_ras_o`
   by bit position instead of by field name must follow (#4101).
@@ -334,7 +338,13 @@ minor release it updates.
   host ports also stay in Test-Logic-Reset across the power-on release. The
   board pull-down of TRST_n must be stronger than the pull-up of the TRST pad,
   and a design can leave TRST_n unbonded only where a pull-down or a driver
-  holds TCK low (#4229).
+  holds TCK low (#4229). The SMC fabric, memory map and overview chapters give
+  the protocol and data width of each fabric target, one AXI4 manager port
+  (MMIO) for the CPU cluster, and 14 peripheral crossbar targets, of which
+  three leave the SMC. The Programmer's Guide adds the PWM `CTRL.PAD_EN` to the
+  controls that change the owner of a pad. The SMC scan protection chapter
+  gives the reset value and the set condition of the `state_change_completed`
+  scan flags, where it said that the SMC drives them to 1 (#4325).
 
 ### Removed
 
@@ -479,6 +489,13 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   them got no response. Every later system CSR response then stalled, and the
   next warm scratch response went to the manager of the lost access. The
   access completes with SLVERR and read data 0 from an error slave (#4276).
+- CSRNG decoded only bits [2:0] of the application command, so the reserved
+  `acmd` values 0x9 to 0xD ran as Instantiate, Reseed, Generate, Update and
+  Uninstantiate. Every `acmd` with bit 3 set acknowledges with `INVALID_ACMD`
+  and sets `RECOV_ALERT_STS.CMD_STAGE_INVALID_ACMD_ALERT` (#4240).
+- A command error on the CSRNG software instance set its bit in `HW_EXC_STS`
+  (bit 2 in SEP) and raised `INTR_STATE.cs_hw_inst_exc`. Both report the
+  hardware instances only; `SW_CMD_STS` reports the software instance (#4240).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 

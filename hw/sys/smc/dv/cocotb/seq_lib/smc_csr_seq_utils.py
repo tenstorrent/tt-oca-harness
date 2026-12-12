@@ -17,6 +17,12 @@ from .smc_addr_map import (
 )
 from .smc_base_test_seq import smc_base_test_seq
 from .smc_efuse_vip_utils import EFUSE_BLOCKED_READ_DATA
+from .smc_i2c_field_masks import (
+    I2C_OVRD_SCLVAL,
+    I2C_OVRD_SDAVAL,
+    I2C_OVRD_TXOVRDEN,
+    I2C_WRAP_CTRL_HOST,
+)
 from .smc_pad_table import pad_index
 
 #: A one on every bit of a 32-bit word.
@@ -324,11 +330,13 @@ class SmcCsrSeq(smc_base_test_seq):
     _I2C0_CG_EN = I2C_CG_EN
     _I2C0_CTRL = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_BASE_ADDR", 0)
     _I2C0_OVRD = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_OVRD_BASE_ADDR", 0)
-    _I2C0_CTRL_ENABLE = 0x11
-    _I2C0_OVRD_RELEASE = 0x7
-    _I2C0_OVRD_SCL_LOW = 0x5
-    _I2C0_OVRD_SDA_LOW = 0x3
-    _I2C0_OVRD_BOTH_LOW = 0x1
+    # Built from the generated field masks (i2c_ctrl.rdl I2C_CTRL, i2c.rdl OVRD), so
+    # a field that moves in the RDL moves here with it.
+    _I2C0_CTRL_ENABLE = I2C_WRAP_CTRL_HOST
+    _I2C0_OVRD_RELEASE = I2C_OVRD_TXOVRDEN | I2C_OVRD_SCLVAL | I2C_OVRD_SDAVAL
+    _I2C0_OVRD_SCL_LOW = I2C_OVRD_TXOVRDEN | I2C_OVRD_SDAVAL
+    _I2C0_OVRD_SDA_LOW = I2C_OVRD_TXOVRDEN | I2C_OVRD_SCLVAL
+    _I2C0_OVRD_BOTH_LOW = I2C_OVRD_TXOVRDEN
 
     # Bound for the OVRD-write -> open-drain pad settle. The path is
     # CSR write ack (clk_smc) -> i2c_wrap OVRD -> GPIO pad mux -> the tb_top
