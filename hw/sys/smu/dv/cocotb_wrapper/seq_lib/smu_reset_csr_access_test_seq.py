@@ -22,7 +22,7 @@ import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
-from seq_lib.smu_addr_map import reset_unit_u32, smc_addr
+from seq_lib.smu_addr_map import reset_unit_u32, smc_addr, smc_register_addrs
 from seq_lib.smu_boundary_regs import ndm_reset_u32
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
@@ -62,6 +62,7 @@ ISOLATE_REQ_SMCEN_REG = _ru("ISOLATE_REQ_SMCEN_REG")
 ISOLATE_REQ_VIS = _ru("ISOLATE_REQ_VIS")
 FLR_COUNTER = _ru("ISOLATE_REQ_FLR_COUNTER_VALUE")
 FLR_RESET_COUNTER = _ru("ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")
+ISOLATE_REQ_ACK_CAPTURE = _ru("ISOLATE_REQ_ACK_CAPTURE")
 NDMRESET_REQUEST = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_REQUEST_BASE_ADDR")
 NDMRESET_PROCESS = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_PROCESS_BASE_ADDR")
 NDMRESET_CLUSTER_COUNT = smc_addr(
@@ -108,6 +109,7 @@ RESET_UNIT_REGS = {
     "ISOLATE_REQ_VIS": ISOLATE_REQ_VIS,
     "ISOLATE_REQ_FLR_COUNTER_VALUE": FLR_COUNTER,
     "ISOLATE_REQ_FLR_RESET_COUNTER_VALUE": FLR_RESET_COUNTER,
+    "ISOLATE_REQ_ACK_CAPTURE": ISOLATE_REQ_ACK_CAPTURE,
 }
 
 ISOLATION_RESET_REGS = {
@@ -139,7 +141,10 @@ ISOLATION_RESET_REGS = {
 
 # doc/integrator/src/smu-smc.adoc, External CPU cluster NDM reset: "This harness sets it to 4".
 CLUSTER_COUNT = 4
-UNMAPPED_OFFSETS = (0x28, 0x2C, 0x3C, 0xCC)
+# Offsets inside the reset unit's extent at which reset_unit.rdl instantiates
+# no register: 0x28 and 0x2C after SS_CONFIG_LOCK, 0x3C before
+# SS_COLD_RESET_N, 0xAC after SYNC_REG.
+UNMAPPED_OFFSETS = (0x28, 0x2C, 0x3C, 0xAC)
 UNMAPPED_WRITE_DATA = 0xA5A5_A5A5
 ALL_ONES = 0xFFFF_FFFF
 
@@ -422,7 +427,18 @@ class smu_reset_csr_access_test_seq:
         self.steps.append("S6")
 
         # S7: offsets between defined registers; no register instance sits at them.
-        defined = {addr - RESET_UNIT_BASE for addr in RESET_UNIT_REGS.values()}
+        generated = {
+            name: addr
+            for name, addr in smc_register_addrs().items()
+            if name.startswith("SMC_TOP_SMC_RESET_UNIT_")
+        }
+        missing = set(generated.values()) - set(RESET_UNIT_REGS.values())
+        if missing:
+            raise AssertionError(
+                "reset-unit registers of the generated map this leaf does not read: "
+                f"{sorted(hex(addr) for addr in missing)}"
+            )
+        defined = {addr - RESET_UNIT_BASE for addr in generated.values()}
         overlap = defined & set(UNMAPPED_OFFSETS)
         if overlap:
             raise AssertionError(f"offsets {sorted(overlap)} hold a defined register")

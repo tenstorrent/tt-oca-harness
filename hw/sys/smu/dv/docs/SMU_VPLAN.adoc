@@ -2867,7 +2867,7 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 * `doc/integrator/src/smu-smc.adoc` ("External CPU cluster NDM reset") is the source of `NDMRESET_CLUSTER_COUNT` reading 4 for this harness; `hw/sys/smu/doc/port_table.adoc` describes `sync_irq_o` as the output of `SYNC_REG.sync`.
 * `SS_CONFIG`, `SS_WARM_RESET_N`, `NDMRESET_PROCESS` and `ISOLATE_REQ_FLR_COUNTER_VALUE` are written with random 32-bit data (and `SS_CONFIG` also with a single random field bit) and must read back the data masked to the register field; each is restored to its reset value afterwards.
 * `SS_RESET_COMPLETE`, `ISOLATE_REQ_VIS`, `NDMRESET_REQUEST` and `NDMRESET_CLUSTER_COUNT` are written with all ones (and `SS_RESET_COMPLETE` with the inverse of its value as well) and must read the value they held before the write.
-* Reads and writes at the offsets 0x28, 0x2C, 0x3C and 0xCC, where `reset_unit.rdl` places no register, must leave every defined reset-unit register at the value it held before.
+* Reads and writes at the offsets 0x28, 0x2C, 0x3C and 0xAC, where `reset_unit.rdl` places no register, must leave every defined reset-unit register at the value it held before.
 * The AXI response of each write to a read-only register and of each read and write at an unmapped offset is logged as measured; the specification does not state it, so the leaf does not compare it.
 * `SYNC_REG.sync` written 1 must raise `sync_irq_o` and written 0 must lower it; after a primary reset with the bit set, `SYNC_REG` must read 0 and `sync_irq_o` must read 0 (`hw/sys/smc/doc/clk_rst.adoc`, "Reset Architecture": the reset-unit registers are reset by the primary reset).
 * The value of `SS_RESET_COMPLETE` is read before the write and not compared against a reset value.
@@ -2882,7 +2882,7 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 . Read `SYNC_REG` and require 0, then read `ISOLATE_REQ_VIS` and require bit 0 to equal the pin level and `cool_reset_cause` (bits 5:4) to read 0, none.
 . Read `SS_CONFIG_LOCK` and require it unlocked; write random data to each writable register, read it back, require the masked data, and restore the reset value.
 . Error injection. Point: the read-only registers `SS_RESET_COMPLETE`, `ISOLATE_REQ_VIS`, `NDMRESET_REQUEST` and `NDMRESET_CLUSTER_COUNT`, written over the SMC JTAG2AXI frontdoor. Kind: a write of all ones to each read-only register (and of the inverse of its value to `SS_RESET_COMPLETE`). Expected response: each register reads the value it held before the write; the AXI response of each write is logged as measured, not compared.
-. Read every defined reset-unit register. Error injection. Point: the unmapped reset-unit offsets 0x28, 0x2C, 0x3C and 0xCC, where `reset_unit.rdl` places no register. Kind: a read and a write at each unmapped offset. Expected response: every defined reset-unit register, read again afterwards, holds the value it held before; the AXI response of each access is logged as measured, not compared.
+. Read every defined reset-unit register. Error injection. Point: the unmapped reset-unit offsets 0x28, 0x2C, 0x3C and 0xAC, where `reset_unit.rdl` places no register. Kind: a read and a write at each unmapped offset. Expected response: every defined reset-unit register, read again afterwards, holds the value it held before; the AXI response of each access is logged as measured, not compared.
 . Write `SYNC_REG` 1 and require `sync_irq_o` to read 1, write 0 and require it to read 0.
 . Write `SYNC_REG` 1 and require `sync_irq_o` to read 1, run a cool reset, then require `SYNC_REG` and `sync_irq_o` to read 0.
 
@@ -4225,6 +4225,7 @@ is in flight at a reset.
 * EXTEST BSR scan loopback.
 * Loads IR=EXTEST, shifts compact 8-bit patterns through the TB scan_in<-scan_out loopback, and checks TDO returns the pattern retimed by one TCK (`(pattern << 1) & mask`): the zero-length chain feeds TDI through the DUT's IEEE 1149.1 falling-edge TDO retimer, so observed bit i is pattern bit i-1 and observed bit 0 is the retimer's scan-entry content (0, TDI held low during TAP navigation).
 * Also checks one-hot EXTEST decode.
+* A DR scan under BYPASS returns the same TDO word, and a disabled boundary scan instruction has "the same behavior as the BYPASS instruction" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, Boundary Scan Support). "Any boundary scan instruction that selects the BSRs shifts their contents out on TDO", so on every TCK rising edge of each DR scan the leaf samples `tb_bsr_select`: the select must be high on at least as many TCKs as the scan shifts (`DTP_BSR_MODEL_LEN`). The levels of the looped scan net `bsr_scan_loop` are logged, not compared: the PTAP forwards the client TDI to that net under every instruction, so its levels show the stimulus and not the boundary scan path.
 * STUB:DECLARED `BSR_TB_SCAN_LOOPBACK`: tb_top ties `jtag_bsr_host_scan_in_i` <- `jtag_bsr_host_scan_out_o` over `DTP_BSR_MODEL_LEN` cells (compact 8-bit model); the stand-in proves the TB EXTEST DR path only, not a pad BSR or a SEP STAP (record: *Scan-chain loopbacks* in `SMU_DEFERRED_DISPOSITION.adoc`). Patterns whose retimed expectation is all-zero are forbidden: the JTAG driver maps an X/Z TDO to 0, which would make an all-zero expectation unable to fail.
 * Nonzero expectations remain sensitive to stuck-0 / unresolved TDO.
 * All TAP driving goes through the VIP sequence API (OcahJtagMasterSequence); the raw driver built by make_smu_jtag_tap is wrapped, never called directly here.
@@ -4242,6 +4243,7 @@ is in flight at a reset.
 |===
 |Checker |Description
 |`CHK-BSR-EXTEST` |Evidence token `BSR_EXTEST_TDO_MATCH`: TB BSR scan loopback TDO (declared stub; pad BSR out of scope)
+|`CHK-BSR-EXTEST-SCAN-NET` |Evidence token `BSR_EXTEST_SCAN_NET`: the BSR select is high on at least as many TCKs as each EXTEST DR scan shifts
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
@@ -7437,9 +7439,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* TEST_DEV's baseline `feat_ctrl` is already `~(sip_dis | sys_dis)`, so demote-open is *not* a delta here; the sequence says so explicitly and PROD / PROD_END are the discriminating cases.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* TEST_DEV: `feat_ctrl` is `~(sip_dis | sys_dis)` without demotes and has both debug groups forced open with them; for this blank image both words are all-ones.
 * This entry's contract: `+lcc_expect_lc_state=0xf0`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -7448,9 +7450,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0xf0`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0xf0`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -7458,7 +7460,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0xf0` as contracted
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -7487,9 +7489,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* PROD is one of the two discriminating cases: the baseline starts closed and the demote must open `feat_ctrl[15:0]`, so this is a real closed-to-open delta.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* PROD: both debug groups are closed without demotes (`0xFFFF_0000_0000_0000` for this blank image) and follow `~(sip_dis | sys_dis)` with them (all-ones), so the leaf requires the closed word first and the open word after.
 * This entry's contract: `+lcc_expect_lc_state=0xe1`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -7498,9 +7500,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0xe1`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0xe1`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -7508,7 +7510,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0xe1` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -7537,9 +7539,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* PROD_END is the other discriminating case: Table 50 has no demote entry, so the same firmware must leave `feat_ctrl` closed, and `dbg_disable` is expected to assert.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* PROD_END: the table gives the demotes no effect, so both samples must be the word with both debug groups closed (`0xFFFF_0000_0000_0000` for this blank image), and `dbg_disable` is expected to assert.
 * This entry's contract: `+lcc_expect_lc_state=0x78`, `+lcc_expect_demote_effective=0`, `+lcc_expect_dbg_disabled=1`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -7548,9 +7550,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0x78`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=0`, and `dbg_disable` against `+lcc_expect_dbg_disabled=1`.
+. Compare `lc_state` against `0x78`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=0` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=1`.
 
 *Checkers*:
 
@@ -7558,7 +7560,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0x78` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `1` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `1`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -7587,9 +7589,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* RMA_CHIPLET's `feat_ctrl` is all-ones by state, so like TEST_DEV it cannot show a closed-to-open demote; a post-run open low-32 does not prove the write did anything here. The `lc_state` decode is the load-bearing half.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* RMA_CHIPLET: `feat_ctrl` is all-ones by state and the demotes have no effect, so both samples must be all-ones.
 * This entry's contract: `+lcc_expect_lc_state=0x96`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -7598,9 +7600,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0x96`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0x96`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -7608,7 +7610,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0x96` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -8138,9 +8140,9 @@ sequence's own raise, outside the scoreboard
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* RMA_SiP's `feat_ctrl` is the complement of the image's `sip_dis`, all-ones with this image, so like TEST_DEV it cannot show a closed-to-open demote; a post-run open low-32 does not prove the write did anything here. The `lc_state` decode is the load-bearing half.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* RMA_SiP: `feat_ctrl` is the complement of the image's `sip_dis` and the demotes have no effect, so both samples must be all-ones with this image.
 * This entry's contract: `+lcc_expect_lc_state=0xD2`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -8149,9 +8151,9 @@ sequence's own raise, outside the scoreboard
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0xD2`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0xD2`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -8159,7 +8161,7 @@ sequence's own raise, outside the scoreboard
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0xD2` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -8188,9 +8190,9 @@ sequence's own raise, outside the scoreboard
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* RMA_SiP's `feat_ctrl` is the complement of the image's `sip_dis`, all-ones with this image, so like TEST_DEV it cannot show a closed-to-open demote; a post-run open low-32 does not prove the write did anything here. The `lc_state` decode is the load-bearing half.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* RMA_SiP: `feat_ctrl` is the complement of the image's `sip_dis` and the demotes have no effect, so both samples must be all-ones with this image.
 * This entry's contract: `+lcc_expect_lc_state=0xC3`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -8199,9 +8201,9 @@ sequence's own raise, outside the scoreboard
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0xC3`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0xC3`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -8209,7 +8211,7 @@ sequence's own raise, outside the scoreboard
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0xC3` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -8238,9 +8240,9 @@ sequence's own raise, outside the scoreboard
 
 * `smu_sep_lcc_flow_test` proves the firmware-driven demote reaches every consumer, but it runs in one lifecycle state, so it cannot tell a real decode from a wire. This family runs the same firmware against different eFuse images.
 * The eFuse image is the one LCC input firmware cannot drive -- it is sampled before the CPU runs -- so it comes from the testbench side; everything downstream of it is still driven by the firmware.
-* Expectations arrive as plusargs rather than being derived in the sequence, so each testlist entry states the contract for its own image: `+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`.
-* Per Table 50 the demotes gate `feat_ctrl[15:0]` and `feat_ctrl[31:16]` in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta against the reset baseline.
-* RMA_CHIP_1 is the second RMA_CHIPLET code (`4'b011x`) and its `feat_ctrl` is all-ones by state, so like TEST_DEV it cannot show a closed-to-open demote; a post-run open low-32 does not prove the write did anything here. The `lc_state` decode is the load-bearing half.
+* The sequence derives each expectation from the lifecycle table of the document and the preload image. The testlist entry still states its contract as plusargs (`+lcc_expect_lc_state`, `+lcc_expect_demote_effective`, `+lcc_expect_dbg_disabled`); each one is reconciled against the derivation, and an entry that contradicts it fails before the run starts.
+* The expected `feat_ctrl` comes from the "Per-LC-state feature control profile" table of `hw/sys/sep/doc/lifecycle_controller.adoc`, one row per state, evaluated for the SIP_DIS and SYS_DIS vectors of the preload image over the groups the document gives (DBG_1 `[23:0]`, DBG_2 `[47:24]`, function `[63:48]`). The full 64-bit word is compared twice: with the row without demotes, once the SMC sees the lifecycle word of the image and neither demote is set, and with the row with both demotes set after the firmware has parked.
+* RMA_CHIP_1 is the second RMA_CHIPLET code (`4'b011x`): `feat_ctrl` is all-ones by state and the demotes have no effect, so both samples must be all-ones.
 * This entry's contract: `+lcc_expect_lc_state=0x87`, `+lcc_expect_demote_effective=1`, `+lcc_expect_dbg_disabled=0`.
 * Runs in the `sep_rtl_no_shadow` mode so the entry's own preload -- not the default shadow image -- is the one sampled.
 * The boundary outputs the compares read -- `smc_lc_state_in_o`, `lcc_dbg_disable_o`, `lcc_feat_ctrl_o`, `lcc_demote_state_{1,2}_o` -- are sampled X-strict: an X or Z sample fails the leaf instead of reading as the passing value.
@@ -8249,9 +8251,9 @@ sequence's own raise, outside the scoreboard
 
 [arabic]
 . Preload the SEP eFuse shadow registers from this entry's image, before the CPU runs.
-. Sample the reset baseline of `feat_ctrl[31:0]`, `lc_state` and `dbg_disable`.
+. Wait for `lc_state` to show the word of the image, then sample `feat_ctrl` with neither demote set.
 . Run the same `sep_smu_lcc_flow` firmware and require it to reach its pass loop.
-. Compare `lc_state` against `0x87`, the post-run `feat_ctrl[31:0]` state against `+lcc_expect_demote_effective=1`, and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
+. Compare `lc_state` against `0x87`, both `feat_ctrl` samples against the table rows of the state (`+lcc_expect_demote_effective=1` is reconciled against the demoted row), and `dbg_disable` against `+lcc_expect_dbg_disabled=0`.
 
 *Checkers*:
 
@@ -8259,7 +8261,7 @@ sequence's own raise, outside the scoreboard
 |===
 |Checker |Description
 |`CHK-SEP-LCC-STATE-DECODE` |this eFuse image produced SMC `lc_state` `0x87` as contracted -- the LCC is decoding the image, not passing a fixed value
-|`CHK-SEP-LCC-STATE-PROFILE` |`feat_ctrl[31:0]` and `dbg_disable` `0` match Table 50 for this state, with the demote asserted at the boundary either way
+|`CHK-SEP-LCC-STATE-PROFILE` |the 64-bit `feat_ctrl` before any demote and with both demotes set equals the two rows of the feature control profile for this state and image, `dbg_disable` is `0`, and both demotes are asserted at the boundary
 |===
 
 *Pass Criteria*: every checker above holds and the run reports zero errors. Enrolled in: `all`, `sep_lifecycle`.
@@ -8950,18 +8952,18 @@ sequence's own raise, outside the scoreboard
 *Test Coverage*:
 
 * Register addresses and fields come from the generated `smc_cla.h`, `dfx_ctrl_status.h` and `smc_addr.h`. CDBGCLACTRLSTATUS enables the CLA and the event-action pairs, and node 0's pair evaluates LogicalOp NOR over the two "none" event types, as `smc_cla_boot.h` programs it, so its actions hold while the pair is programmed.
-* Sources of the programmed codes: the CLA register description (`dfd_cla.rdl`) gives LOGICALOP 3 as the NOR of events 0 and 1 and the EVENTTYPE codes 62 and 63 as events that never fire, so the pair's trigger condition holds while it is programmed. The action codes 1 (clock halt), 7 and 8 (cross-trigger outputs) are the codes of `hw/sys/smc/doc/dfd.adoc` (Action Codes), which also states that the clock-halt request is held until the SMC primary reset and that a cross-trigger stretch of 0 holds the output. No compare depends on what an action code means: the nets the codes drive are recorded as observations.
+* Sources of the programmed codes: the CLA register description (`dfd_cla.rdl`) gives LOGICALOP 3 as the NOR of events 0 and 1 and the EVENTTYPE codes 62 and 63 as events that never fire, so the pair's trigger condition holds while it is programmed. The action codes 1 (clock halt), 7 and 8 (cross-trigger outputs) are the codes of `hw/sys/smc/doc/dfd.adoc` (Action Codes), which also states that the clock-halt request is held until the SMC primary reset and that a cross-trigger stretch of 0 holds the output. The nets those codes reach in the SMU are the rows of its table "SMC CLA signals in the SMU".
 * S1: CUSTOMACTION0/1 "select the bit position of custom action bus to be set when EAP trigger is met" (`dfd_cla.rdl`), so each custom action k, programmed alone on both custom slots with both custom enables, drives exactly bit k of `cla_ext_action_custom`; a pair with neither custom enable clears the bus.
-* S2: DEBUG_CTRL.XTRIG_CLK_HALT_MASK is "Mask==0 (default) -> disabled" (`dfx_ctrl_status.rdl`): with every mask bit clear and a 64-cycle pulse width in CDBGCLAXTRIGGERTIMESTRETCH, the pair programmed with the two cross-trigger action codes leaves both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]` low throughout. With mask bit 0 set, the lanes the same pair raises, and their level once it is cleared, are recorded.
-* S3: DEBUG_CONTROL.cla_clock_stop_en gates the CLA clock stop: "the clocks will actually have been stopped only when cla_clock_stop_en is set" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP DEBUG_CONTROL fields). With local clock halt disabled and the enable set, a pair with no action leaves `tdr_dbg_ctrl_clocks_stopped_by_cla` and DTP clock-stop request lane 0 low. The clock-halt action code is then programmed and both are recorded; clearing the enable with the action still programmed drops the request lane, and the report after the enable and then the action are cleared is recorded.
+* S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive" (`dfx_ctrl_status.rdl`): with every mask bit clear and a 64-cycle pulse width in CDBGCLAXTRIGGERTIMESTRETCH, the pair programmed with the two cross-trigger action codes leaves both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]` low throughout. Bit 0 of the mask "enables every CLA cross-trigger output lane together with the CLA halt-clock request" (`dfx_ctrl_status.rdl`), and `dfd.adoc` connects cross-trigger outputs 0 and 1 to DTP internal lanes 0 and 1: with mask bit 0 set the same pair raises both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]`, action code 7 alone raises only lane 0 at both places, and action code 8 alone raises only lane 1 at both places. Their level once the pair is cleared is recorded.
+* S3: DEBUG_CONTROL.cla_clock_stop_en gates the CLA clock stop: "the clocks will actually have been stopped only when cla_clock_stop_en is set" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP DEBUG_CONTROL fields). With local clock halt disabled and the enable set, a pair with no action leaves `tdr_dbg_ctrl_clocks_stopped_by_cla` and DTP clock-stop request lane 0 low. The report is "the held clock-halt request ANDed with `xtrig_clk_halt_mask` bit 0 and with `tdr_dbg_ctrl_clock_stop_en_i`" and drives DTP clock-stop lane 0 (`dfd.adoc`), so with mask bit 0 still set the clock-halt action code raises both; clearing the enable with the action still programmed drops the request lane, and the report after the enable and then the action are cleared is recorded.
 
 *Test Procedure*:
 
 [arabic]
 . Bring up the primary TAP.
 . For each k, program CDBGCLACTRLSTATUS, node 0 EAP0 for custom action k and EAP1 0, and sample the custom action bus; program a pair with no custom enable and sample it again.
-. Program the pulse width, clear every halt mask bit, program the cross-trigger actions while recording both lane sets, and clear them; set mask bit 0 and repeat, recording the lanes and their level after the clear.
-. Set the CLA clock-stop enable, program a pair with no action with local halt disabled and sample the report and lane 0; program the clock-halt action and record both; clear the enable and sample; clear the action and record; restore DEBUG_CTRL.
+. Program the pulse width, clear every halt mask bit, program the cross-trigger actions while recording both lane sets, and clear them; set mask bit 0 and repeat; then program action code 7 alone and action code 8 alone, recording both lane sets for each; compare the lanes raised in every pass and record their level after the clear.
+. Set the CLA clock-stop enable, program a pair with no action with local halt disabled and sample the report and lane 0; program the clock-halt action and compare both; clear the enable and sample; clear the action and record; restore DEBUG_CTRL.
 
 *Checkers*:
 
@@ -8969,8 +8971,8 @@ sequence's own raise, outside the scoreboard
 |===
 |Checker |Description
 |`CHK-CLA-CUSTOM-ACTION` |each custom action drives exactly its own bit of the custom action bus, and the bus is 0 with no custom enable
-|`CHK-CLA-XTRIGGER` |with every halt mask bit clear, both cross-trigger lanes stay low at the SMC output and the DTP input while the cross-trigger pair is programmed
-|`CHK-CLA-CLOCK-HALT` |with the enable set and no action the clock-halt report and DTP clock-stop lane 0 are low, and with the enable cleared lane 0 is low while the clock-halt action is still programmed
+|`CHK-CLA-XTRIGGER` |with every halt mask bit clear, both cross-trigger lanes stay low at the SMC output and the DTP input while the cross-trigger pair is programmed, and with mask bit 0 set the pair raises both lanes at both places and each cross-trigger action code alone raises only its own lane at both places
+|`CHK-CLA-CLOCK-HALT` |with the enable set and no action the clock-halt report and DTP clock-stop lane 0 are low, the clock-halt action raises both, and with the enable cleared lane 0 is low while the clock-halt action is still programmed
 |assertion |CLA action sweep incomplete <steps>
 |===
 
