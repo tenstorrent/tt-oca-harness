@@ -61,11 +61,13 @@ SEP inbound and data accelerator AXI links without sitting in the data
 path; their combined interrupt reaches the PLIC through `smc_peripherals`.
 
 The peripheral crossbar, `smc_periph_axi_lite_xbar`, has fourteen targets.
-Twelve of them are inside `smc_peripherals`. The UART, I2C, I3C and AVSBus
+Eleven of them end inside `smc_peripherals`. The UART, I2C, I3C and AVSBus
 register paths, and the log-engine fetch path, cross between the SMC clock
-and the peripheral clock (CDC). The remaining two targets leave the SMC:
-the DTP control registers and the `smc_external` window. In the reference
-top `smc_wrapper`, `smc_ip_integration` supplies the grey blocks: the CPU
+and the peripheral clock (CDC). The remaining three targets leave the SMC:
+the DTP control registers, the `smc_external` window and the eFuse shim
+window, which the eFuse wrapper in `smc_peripherals` forwards to the eFuse
+shim outside the SMC. In the reference top `smc_wrapper`,
+`smc_ip_integration` supplies the grey blocks: the CPU
 memory macros, the trace RAMs, the eFuse shim and bank model, the GPIO pad
 shims, and the PLL, PVT and strap register models behind `smc_external`.
 

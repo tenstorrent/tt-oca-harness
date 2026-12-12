@@ -176,7 +176,7 @@ traffic types (<<smc-network-characteristics-table>>).
 [width="100%",cols="20%,30%,30%,20%",options="header",]
 |=======================================================================
 |Network |Connected Components |Protocol |Optimization Target
-|High-Performance |CPU cluster, SRAM, DMA, filtering, external AXI ports
+|High-Performance |CPU cluster, DMA, filtering, external AXI ports
 |AXI4 |Bandwidth, low latency
 
 |Low-Performance |Peripherals, sensors, configuration registers
@@ -315,11 +315,20 @@ network connections.
 |CPU cluster L2 frontend |1 |AXI4 (High-Performance) |CPU front port
 into the cluster's TileLink endpoints
 
+|Data accelerator control port |1 |AXI4 (High-Performance) |Control
+page of the data accelerator, which holds the DMA control window
+
 |Local Peripherals |Multiple |AXI4-Lite (Low-Performance) |SMC
 peripheral blocks (UART, I2C, GPIO, etc.)
 
 |Configuration Registers |Multiple |AXI4-Lite (Low-Performance) |Fabric
 control, filtering, remapping
+
+|CPU control registers |1 |AXI4-Lite, 64-bit (Low-Performance) |CPU
+control register window in `smc_cpu_wrapper`
+
+|DFD CLA window |1 |APB4, 32-bit (Low-Performance) |CLA register window
+of the DFD block
 
 |External AXI Input Ports |3 |AXI4 (High-Performance) |System NoC
 (sys_axi_in), JTAG debug (jtag_axi_in), SEP (sep_axi_in)
@@ -327,15 +336,18 @@ control, filtering, remapping
 |External AXI Output Port |1 |AXI4 (High-Performance) |System NoC
 interface (output_axi)
 
-|Error Slave |1 |Both networks |Invalid address response generation
+|Error Slave |Per crossbar |Both networks |DECERR response to unmapped
+addresses in the local, internal CSR and peripheral crossbars
 |=======================================================================
 
 The subordinates are distributed across both networks based on their
 performance requirements and access patterns. High-performance
-subordinates (the CPU cluster L2 frontend, external ports) connect to the
-AXI4 network for maximum bandwidth and minimal latency, while
-low-performance subordinates (peripherals, configuration registers) use
-the AXI4-Lite network for reliable, deterministic access.
+subordinates (the CPU cluster L2 frontend, the data accelerator control
+port, external ports) connect to the AXI4 network for maximum bandwidth
+and minimal latency, while low-performance subordinates (peripherals,
+configuration registers, the CPU control registers and the DFD CLA window)
+use the AXI4-Lite network, or APB4 for the DFD CLA window, for reliable,
+deterministic access.
 
 ifdef::backend-html5[]
 ++++
