@@ -15,7 +15,7 @@ S1: CUSTOMACTION0/1 "select the bit position of custom action bus to be set
     when EAP trigger is met" (``dfd_cla.rdl``), so each custom action k in
     0..15, programmed alone with both custom enables, drives exactly bit k of
     the custom action bus, and a pair with neither custom enable clears it.
-S2: DEBUG_CTRL.XTRIG_CLK_HALT_MASK is "Mask==0 (default) -> disabled"
+S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive"
     (``dfx_ctrl_status.rdl``): with every mask bit clear, the pair programmed
     with the two cross-trigger action codes leaves both SMC cross-trigger
     lanes into the DTP low. Bit 0 of that mask "enables every CLA

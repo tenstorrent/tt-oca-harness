@@ -311,6 +311,9 @@ _UNIT_PAGE = 0x1000
 def _smc_mapped_pages() -> set[int]:
     """Every 4 KiB page that a ``SMC_TOP_*`` address or aperture of smc_addr.h touches.
 
+    The pages of a unit run from its base address over its decoded extent (the
+    ``_SIZE`` of the same name); a base address with no extent is assumed to
+    occupy one page.
     ``SMC_TOP_BASE_ADDR`` and ``SMC_TOP_SIZE`` span the whole map, not a unit,
     and are left out.
     """
@@ -331,8 +334,9 @@ def smc_local_xbar_unmapped_gap() -> int:
 
     The SMC component address map gives each unit one 4 KiB page, and "An
     address between unit apertures reaches no unit" (``hw/sys/smc/doc/memmap.adoc``).
-    The page returned lies below the reset unit's neighbours in the same unit
-    row and is touched by no base address or aperture of the generated map.
+    The page returned (``0xC0008000``) sits between the eFuse page and the
+    telemetry page and is touched by no base address or aperture of the
+    generated map.
     """
     pages = _smc_mapped_pages()
     first = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_BASE_ADDR")
