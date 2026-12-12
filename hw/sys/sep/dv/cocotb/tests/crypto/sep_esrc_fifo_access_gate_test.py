@@ -27,13 +27,19 @@ Checkers:
   CHK-ESRC-GATE-CAPTURE  with access disabled and every capture enable read back 1,
                          the three FIFO_STATUS words read their reset value after
                          HOLD_CLKS clocks of running entropy, and INTR_STATUS holds no
-                         overflow bit.
+                         overflow bit. CHK-ESRC-GATE-OPEN shows that each FIFO captures
+                         within HOLD_CLKS clocks once access is enabled.
   CHK-ESRC-GATE-READ     with access disabled, every read of each RDATA register
                          returns 0, each FIFO_STATUS is unchanged, and
-                         INTR_STATUS.FIFO_UNDERFLOW stays 0.
-  CHK-ESRC-GATE-OPEN     after DEMOTE_1, each FIFO captures (LEVEL > 0) and a read of
-                         its RDATA register advances RPTR by one; the main and BIW
-                         words read are not 0.
+                         INTR_STATUS.FIFO_UNDERFLOW stays 0. The FIFOs are empty here,
+                         so no read can return a held word, and the observe FIFOs have no
+                         underflow status: this grades the main FIFO pop gate, because a
+                         read that pops the empty main FIFO sets FIFO_UNDERFLOW. Zero read data over a held word and the
+                         observe FIFO pop gates are graded by the entropy source bench
+                         (``entropy_source_integrated_test``).
+  CHK-ESRC-GATE-OPEN     after DEMOTE_1, each FIFO captures (LEVEL > 0) within HOLD_CLKS
+                         clocks of the DEMOTE_1 write, and a read of its RDATA register
+                         advances RPTR by one; the main and BIW words read are not 0.
   Control: SEC_DIS reads 0, so FEAT_CTRL is not forced open (CTRL-ESRC-GATE-SEC-DIS).
 """
 
@@ -42,6 +48,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
+from cocotb.utils import get_sim_time
 from env.sep_lcc_golden import LC_PROD, feat_ctrl_expected
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, RegBlock, sym
@@ -52,8 +59,9 @@ from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccDemoteSeq, SepLccFea
 PARK = ("otbn", "aes", "hmac", "kmac", "abr")
 # FEAT_CTRL has the SIP_DIS / SYS_DIS layout.
 ENTROPY_DBG = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP").field_mask("SIP_DIS", "entropy_dbg")
-# Clocks of running entropy over which a closed FIFO must not capture. The open leg
-# reaches a non-zero LEVEL on every FIFO well inside this bound.
+# Clocks of running entropy over which a closed FIFO must not capture. CHK-ESRC-GATE-OPEN
+# requires every FIFO to reach a non-zero LEVEL within the same bound once access is
+# enabled, so the closed window is long enough to show a capture.
 HOLD_CLKS = 4096
 READS = 2
 FIFOS = ("FIFO", "BIW_OBS", "NOISE_OBS")
@@ -175,28 +183,39 @@ class sep_esrc_fifo_access_gate_test(sep_base_test):
             + f" status_unchanged={after == held} INTR_STATUS=0x{intr:08x}",
         )
 
+        clk_ps = round(self.cfg.sys_clk_period_ns * 1000)
+        t_open = get_sim_time("ps")
         demote = SepLccDemoteSeq(group=1)
         await self.start_seq(demote)
         await self._check_feat(demote_1=1)
+        first: dict[str, tuple[int, int]] = {}
+        while len(first) < len(FIFOS) and (get_sim_time("ps") - t_open) // clk_ps <= HOLD_CLKS:
+            for name in FIFOS:
+                if name not in first:
+                    status = await esrc._rd(STATUS[name])
+                    if _get(status, f"{name}_STATUS", "LEVEL"):
+                        first[name] = (status, (get_sim_time("ps") - t_open) // clk_ps)
         opened = []
         for name in FIFOS:
-            status = 0
-            for _ in range(HOLD_CLKS):
-                status = await esrc._rd(STATUS[name])
-                if _get(status, f"{name}_STATUS", "LEVEL"):
-                    break
+            if name in first:
+                status, capture_clk = first[name]
+            else:
+                status, capture_clk = await esrc._rd(STATUS[name]), None
             word = await esrc._rd(RDATA[name])
             popped = await esrc._rd(STATUS[name])
             rptr = _get(status, f"{name}_STATUS", "RPTR")
             ok = (
-                _get(status, f"{name}_STATUS", "LEVEL") > 0
+                capture_clk is not None
+                and capture_clk <= HOLD_CLKS
+                and _get(status, f"{name}_STATUS", "LEVEL") > 0
                 and _get(popped, f"{name}_STATUS", "RPTR") == (rptr + 1) % 64
                 and (name == "NOISE_OBS" or word != 0)
             )
             opened.append(ok)
             self.logger.info(
-                "%s status=0x%08x word=0x%08x after_pop=0x%08x ok=%d",
+                "%s capture_clk=%s status=0x%08x word=0x%08x after_pop=0x%08x ok=%d",
                 name,
+                capture_clk,
                 status,
                 word,
                 popped,
@@ -205,5 +224,6 @@ class sep_esrc_fifo_access_gate_test(sep_base_test):
         self._grade(
             "CHK-ESRC-GATE-OPEN",
             all(opened),
-            "every FIFO captured and popped one word with ENTROPY_DBG enabled",
+            f"every FIFO captured within {HOLD_CLKS} clocks and popped one word with "
+            "ENTROPY_DBG enabled",
         )

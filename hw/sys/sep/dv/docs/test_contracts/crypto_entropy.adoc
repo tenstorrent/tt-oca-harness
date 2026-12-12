@@ -5773,7 +5773,7 @@ qualified as `{imem, idx, wdata}` fails.
 . Bring up the entropy chain with CHK2 on the stream tap. Before `FIPS_LOCK` locks them, its configuration writes `FIFO_CTRL.ENABLE`, `BIW_OBS_CTRL.RAW_ENABLE` and `NOISE_OBS_CTRL.RAW_ENABLE` to 1 and clears bit 0 of `RING_OSC_CTRL.SAMPLE_CLK_SELECT`, so noise lane 0, the reset `NOISE_OBS_CTRL.LANE_SEL`, takes the external sample clock. Wait for CSRNG genbits (CHK-ESRC-GATE-SEED).
 . Read the three capture enables back, clear the overflow and underflow bits of `INTR_STATUS`, wait `HOLD_CLKS` = 4096 clocks of running entropy, and read the three `FIFO_STATUS` registers and `INTR_STATUS` (CHK-ESRC-GATE-CAPTURE).
 . Read each RDATA register twice, then the three `FIFO_STATUS` registers and `INTR_STATUS` (CHK-ESRC-GATE-READ).
-. Set `DEMOTE_1` and read `FEAT_CTRL` (CHK-ESRC-GATE-FEAT, `demote_1=1`). For each FIFO, poll `FIFO_STATUS` until `LEVEL` is above 0, read its RDATA register once and read `FIFO_STATUS` again (CHK-ESRC-GATE-OPEN).
+. Set `DEMOTE_1` and read `FEAT_CTRL` (CHK-ESRC-GATE-FEAT, `demote_1=1`). Poll the three `FIFO_STATUS` registers in turn for at most `HOLD_CLKS` clocks from the `DEMOTE_1` write and record the clock at which each first shows `LEVEL` above 0. For each FIFO, read its RDATA register once and read `FIFO_STATUS` again (CHK-ESRC-GATE-OPEN).
 
 *Checkers*:
 
@@ -5787,9 +5787,9 @@ qualified as `{imem, idx, wdata}` fails.
 |CHK-ESRC-GATE-CAPTURE
 |With access disabled and every capture enable read back 1, the three `FIFO_STATUS` registers read their reset value after `HOLD_CLKS` clocks, and `INTR_STATUS` holds none of the three overflow bits.
 |CHK-ESRC-GATE-READ
-|With access disabled, every read of each RDATA register returns 0, each `FIFO_STATUS` reads the same value as before the reads, and `INTR_STATUS.FIFO_UNDERFLOW` reads 0.
+|With access disabled, every read of each RDATA register returns 0, each `FIFO_STATUS` reads the same value as before the reads, and `INTR_STATUS.FIFO_UNDERFLOW` reads 0. The FIFOs are empty here, so no read can return a held word, and the observe FIFOs have no underflow status: this grades the main FIFO pop gate, because a read that pops the empty main FIFO sets `FIFO_UNDERFLOW` (`entropy_source.rdl`, `FIFO_RDATA`). Zero read data over a held word and the observe FIFO pop gates are graded on the entropy source bench (Scope limit).
 |CHK-ESRC-GATE-OPEN
-|After `DEMOTE_1`, each FIFO reaches `LEVEL` above 0 within `HOLD_CLKS` polls, one read of its RDATA register advances `RPTR` by one (mod 64), and the main and BIW words read are not 0.
+|After `DEMOTE_1`, each FIFO reaches `LEVEL` above 0 within `HOLD_CLKS` clocks of the `DEMOTE_1` write, one read of its RDATA register advances `RPTR` by one (mod 64), and the main and BIW words read are not 0. The capture bound is the length of the CHK-ESRC-GATE-CAPTURE window, so that window is long enough for each FIFO to capture.
 |CTRL-ESRC-GATE-SEC-DIS
 |`SEC_DIS` reads 0, so `FEAT_CTRL` is not forced open (`hw/sys/sep/doc/lifecycle_controller.adoc:68`).
 |===
