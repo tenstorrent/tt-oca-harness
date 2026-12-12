@@ -1825,11 +1825,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         walks one measured acknowledge period. On the falling edge of the
         KMAC gated reset the KMAC endpoint gives no acknowledge, and URND may
         acknowledge its own word. The KMAC bus on the edge has no stated value
-        and is logged as ``INFO-EDN-CANCEL-BUS``. A URND word that reads 0 on
-        the edge with ``edn_ack`` low must be the last word acknowledged to
-        URND before the edge (the pop of a delivered word), and URND must be
-        acknowledged again within ``_EDN_KEEP_CYCLES`` while the KMAC reset is
-        still asserted. The software-reset write is an AXI transaction and
+        and is logged as ``INFO-EDN-CANCEL-BUS``. A URND word that changes on
+        the edge with ``edn_ack`` low must be the pop of the last word
+        acknowledged to URND before the edge, and URND must be acknowledged
+        again with its staged word within ``_EDN_KEEP_CYCLES`` while the KMAC
+        reset is still asserted. At least one edge must find a URND request
+        waiting with ``edn_ack`` low. The software-reset write is an AXI transaction and
         outlasts one KMAC seed, so a KMAC request outstanding on the edge is
         graded only when one occurs.
         """

@@ -16,8 +16,8 @@ Contract:
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a PROD image with
 ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. The entropy bring-up sets the three
 capture enables to 1 and puts noise lane 0 on the external sample clock before
-``FIPS_LOCK`` locks them, and scores CHK2 on the stream tap, since ``ENTROPY_DBG`` is 0 in
-undemoted PROD.
+``FIPS_LOCK`` locks them, and takes its CHK2 source from the stream tap, since
+``ENTROPY_DBG`` is 0 in undemoted PROD. This test grades no DRBG scoreboard check.
 
 Checkers:
   CHK-ESRC-GATE-FEAT     FEAT_CTRL equals the lifecycle golden in each leg, with

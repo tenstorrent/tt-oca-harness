@@ -5757,7 +5757,7 @@ qualified as `{imem, idx, wdata}` fails.
 
 *Source Module*: `sep_esrc_fifo_access_gate_test`
 
-*BFM / Model*: ocah_axi_vip with the CPU-LSU master readback and writes of the ESRC and lifecycle controller registers (32-bit accesses, approved); the noise inject `esrc_noise_ext_i` (approved); `lcc_security_disable_probe_o` (approved observation tap); the eFuse image plan and the lifecycle golden `feat_ctrl_expected` (`env/sep_lcc_golden.py`). The entropy bring-up scores CHK2 on the stream tap, since `ENTROPY_DBG` is 0 in undemoted PROD. No PROPOSED item. Expected values come from the specification only.
+*BFM / Model*: ocah_axi_vip with the CPU-LSU master readback and writes of the ESRC and lifecycle controller registers (32-bit accesses, approved); the noise inject `esrc_noise_ext_i` (approved); `lcc_security_disable_probe_o` (approved observation tap); the eFuse image plan and the lifecycle golden `feat_ctrl_expected` (`env/sep_lcc_golden.py`). The entropy bring-up takes its CHK2 source from the stream tap, since `ENTROPY_DBG` is 0 in undemoted PROD; this test grades no DRBG scoreboard check. No PROPOSED item. Expected values come from the specification only.
 
 *Randomization*: RAND-NONE. The lifecycle state, the DIS vectors and the demotion are the fixed cells of the contract: one state whose DBG_1 profile disables the bit and the demotion that enables it.
 
