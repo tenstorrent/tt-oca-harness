@@ -37,7 +37,7 @@ class SmuBootConfig:
 
     ``boot_image`` is staged in SMC SRAM at ``boot_image_offset``; ``manifest_offset`` is the
     manifest's offset in SMC SRAM, which ``dut.cluster.inject_manifest_offset`` publishes in
-    place of an OCCP host (None for a boot that does not come from SMC SRAM).
+    place of an OCCP host.
     """
 
     name: str
@@ -46,9 +46,7 @@ class SmuBootConfig:
     lifecycle: str = "prod"
     boot_image: Optional[Path] = None
     boot_image_offset: int = 0x10000
-    manifest_offset: Optional[int] = 0x11000
-    spi_preload: Optional[Path] = None
-    straps: Optional[int] = None
+    manifest_offset: int = 0x11000
     bl1_status_names: Optional[Path] = None
     smc_knobs: List[Override] = field(default_factory=list)
     sep_knobs: List[Override] = field(default_factory=list)
@@ -86,10 +84,6 @@ class SmuVpHarness(VpProcessHarness):
             ("string", "och_sep_ss1.otbn.algorithm_type", "rsa_3072"),
             ("string", "och_sep_ss1.traceFile", "/dev/null"),
         ]
-        if cfg.spi_preload:
-            overrides.append(
-                ("string", "och_sep_ss1.spiPreload", str(Path(cfg.spi_preload).resolve()))
-            )
         if cfg.bl1_status_names:
             overrides.append(
                 (
@@ -110,10 +104,7 @@ class SmuVpHarness(VpProcessHarness):
                 ("string", "dut.scratchpad_ram.init_file", str(Path(cfg.boot_image).resolve())),
                 ("uint", "dut.scratchpad_ram.init_offset", cfg.boot_image_offset),
             ]
-        if cfg.manifest_offset is not None:
-            overrides.append(("uint", "dut.cluster.inject_manifest_offset", cfg.manifest_offset))
-        if cfg.straps is not None:
-            overrides.append(("uint", "dut.captured_straps", cfg.straps))
+        overrides.append(("uint", "dut.cluster.inject_manifest_offset", cfg.manifest_offset))
         return [*overrides, *cfg.smc_knobs]
 
     def prepare_run_dir(self):

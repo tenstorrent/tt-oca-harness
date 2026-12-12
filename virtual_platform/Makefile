@@ -413,7 +413,7 @@ SMC_DEP_STAMP  := $(VP_DIR)/.vp-config-stamp-smc$(VP_TAG_SUFFIX)
 
 .PHONY: scratch-build scratch-build-smc download deps deps-info vp vp-clean clean env enable_vp \
         systemc boost openssl cci whisper submodule-init check-tt-oca-harness-model check-cxx smoke \
-        smc-vp smu-vp smc-test smu-test smu-test-boot smc-clean \
+        smc-vp smu-vp smc-test smu-test smu-test-boot smc-clean smu-bl1-build \
         boot-build smc-rom-build boot-run fw-run vp-test vp-test-host vp-py-deps FORCE
 
 # =============================================================================
@@ -1029,6 +1029,11 @@ smc-rom-build:
 	@echo "[VP] Building the debug SMC production Boot ROM..."
 	$(call rom_make,$(SMC_ROM_DIR),BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1)
 
+## Build SEP BL1, SMC BL1 and their test variants, which the SMU boot images carry.
+smu-bl1-build:
+	@echo "[VP] Building SEP BL1 and SMC BL1..."
+	$(call rom_make,$(OCAH_ROOT)/hw/sys/smu/bl1)
+
 # Build + run the boot ROM on sep-vp. Control via BOOT_ARGS, e.g.:
 #   make boot-run BOOT_ARGS="--boot primary --until SEP_MSG_PRIMARY_CHIPLET"
 #   make boot-run BOOT_ARGS="--boot secondary --timeout 30"
@@ -1117,13 +1122,14 @@ smu-test: $(SMU_VP_BIN)
 	cd $(SIM_DIR)/sw/smu-vp-tests && ./run_smu_vp_tests.sh $(SMU_ARGS)
 
 # The SMU boot scenarios (tests/smu_boot) run both production ROMs, then SEP BL1 and SMC BL1,
-# from the images hw/sys/smu/bl1 builds. The SMC ROM is the debug build, rebuilt first so it
-# matches the tree. They skip unless SEPVP_SMU_BOOT=1, so vp-test never runs them, and the
+# from the images hw/sys/smu/bl1 builds. Both ROMs and both BL1s are rebuilt first so they
+# match the tree; the SMC ROM is the debug build. They skip unless SEPVP_SMU_BOOT=1, so
+# vp-test never runs them, and the
 # fuse preloads the PROD and TEST_DEV configurations load are checked against the RTL TOMLs
 # first.
 ## Run the SMU boot scenarios on smu-vp.
 ## @param SMU_BOOT_ARGS=smc_sram_secure_boot Only the scenarios this pytest -k expression selects
-smu-test-boot: $(SMU_VP_BIN) smc-rom-build
+smu-test-boot: $(SMU_VP_BIN) boot-build smc-rom-build smu-bl1-build
 	@echo "[VP] Running the SMU boot scenarios ($(if $(SMU_BOOT_ARGS),$(SMU_BOOT_ARGS),all))..."
 	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 vp-preload-check VP_PYTHON='$(VP_PYTHON)'
 	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 images

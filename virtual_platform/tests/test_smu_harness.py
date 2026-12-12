@@ -70,17 +70,6 @@ def test_smc_overlay_stages_the_rom_image_and_manifest(tmp_path):
 
 
 @needs_model_configs
-def test_spi_boot_has_no_sram_image_or_manifest(tmp_path):
-    flash = tmp_path / "flash.hex"
-    flash.write_text("@0\n00\n")
-    h = _staged(tmp_path, boot_image=None, manifest_offset=None, spi_preload=flash, straps=1 << 25)
-    smc = h.smc_overlay_path.read_text()
-    assert "scratchpad_ram" not in smc and "inject_manifest_offset" not in smc
-    assert f"dut.captured_straps : {1 << 25}" in smc
-    assert f"och_sep_ss1.spiPreload : {flash.resolve()}" in h.sep_overlay_path.read_text()
-
-
-@needs_model_configs
 def test_knobs_and_status_names_reach_their_overlays(tmp_path):
     names = tmp_path / "sep_bl1_status.h"
     names.write_text("#define SEP_BL1_STARTED 0x0100\n")

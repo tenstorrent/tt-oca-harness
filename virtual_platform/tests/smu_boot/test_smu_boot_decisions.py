@@ -90,7 +90,7 @@ def test_park_forced(smu):
 def test_filter_entry_prelocked(smu):
     poke = smu.poke("STARTED", smu.addr["FILTER_ENTRY_CONFIG_HI"], FILTER_LOCKED_HI)
     result = smu.run("filter_entry_prelocked", sep_knobs=[poke])
-    smu.judge_failed(result, "ERR_FILTER")
+    smu.judge_failed(result, "ERR_FILTER", detail=smu.detail["FILTER_LOCKED"])
 
 
 @pytest.mark.parametrize(
@@ -144,7 +144,9 @@ def test_status_ring_oversized(smu):
     judge_ring_refused(smu, result)
 
 
-def test_status_ring_head_moved_while_suspended(smu):
+def test_boot_completes_with_ring_head_moved_while_suspended(smu):
+    """The boot completes. The VP cannot read SMC SRAM back, so that SEP BL1 keeps its own write
+    index is graded by the host test ``local_head`` in ``hw/sys/smu/bl1/test/test_ring.c``."""
     result = smu.run(
         "status_ring_head_moved",
         sep_knobs=[smu.poke("SMC_PARKED", smu.addr["SEP_RING"] + RING_HEAD, RING_HEAD_MOVED)],
