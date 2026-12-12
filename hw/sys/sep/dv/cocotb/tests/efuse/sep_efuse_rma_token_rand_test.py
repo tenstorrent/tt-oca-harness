@@ -5,10 +5,10 @@
 RANDCFG.
 
 A matching token authorizes the LC_STATE OTP bit and the resense shows the
-new lifecycle code plus the spec-derived FEAT_CTRL. Each program the test expects
-refused also requires ``efuse_req_error`` 1 in the status read at done
-(CTRL-PROG-REQ-ERR), so the refusal comes from that go and not from the done and
-status an earlier refusal left set. After the match, a hash of a
+new lifecycle code plus the spec-derived FEAT_CTRL. Before each program the test
+expects refused, ``EFUSE_PROGRAM_CTRL`` reads ``program_done`` 0 or
+``program_status`` 0 (CTRL-PROG-FRESH), so the refusal read at done comes from that
+go and not from the done and status an earlier refusal left set. After the match, a hash of a
 wrong token on the same channel gives Mismatch and the program of the LC_STATE bit
 returns PROGRAM_ERR (CHK-TOKEN-REHASH-REVOKE, ``token_processing.adoc``: a new start
 clears validity); the legal token is then presented again before the program that
@@ -39,7 +39,9 @@ a spare field with no write lock in the image is programmed through
 accepts that program, so it is logged, not graded (``OBS-PROG-RMA LOG``: the bit
 at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
-the later senses compare every other shadow word against the image.
+the later senses compare every other shadow word against the image. When that
+program is refused, a cold-reset resense follows, so ``program_done`` is 0 before
+the CHIPLET walk.
 
 The end-to-end LC stitch is graded by lcc/sep_efuse_lcc_lc_state_stitch_test.
 Real fuse sense. Starts in PROD so the SIP then CHIPLET walk is W1S-legal.
@@ -104,6 +106,9 @@ _MAX_SENSE_CYCLES = 20_000
 # their seed mapping.
 _SPARE_SALT = 0x524D_4153
 _IF_STATUS = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
+_PROGRAM_CTRL = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
+_PROGRAM_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
+_PROGRAM_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 _REQ_ERROR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error")
 _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
     "EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error_clear"
@@ -155,27 +160,28 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             seq.observed_feat,
         )
 
-    def _grade_req_err(self, prog: sep_efuse_otp_program_seq, name: str, site: str) -> None:
-        """CTRL-PROG-REQ-ERR: the refusal comes from this go.
+    async def _check_fresh(self, bit: int, name: str, site: str) -> None:
+        """CTRL-PROG-FRESH: the state before a program expected refused cannot pass it.
 
-        A refused program leaves ``program_done`` and ``program_status`` set
-        (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``), so a lost go can end its poll
-        on the done and status of an earlier refusal. Every earlier refusal is
-        followed by a write-one clear of ``efuse_req_error`` that reads back 0, so
-        ``efuse_req_error`` 1 at done is set by this go.
+        ``program_done`` resets to 0, is cleared when a go is accepted, and a refused
+        request leaves it set and sets ``program_status``
+        (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, ``EFUSE_PROGRAM_CTRL``). With
+        ``program_done`` 0 or ``program_status`` 0 before the go, a poll that ends on
+        done with status 1 reads the refusal of this go, not one left from before.
         """
-        st = prog.req_status_at_done
-        req_err = None if st is None else int(bool(st & _REQ_ERROR))
+        rd = SepAxiAccessSeq(f"pre_{site}_pctl", op=SepAxiOp.READ, addr=_PROGRAM_CTRL)
+        await self.start_seq(rd)
+        done = int(bool(rd.rdata & _PROGRAM_DONE))
+        status = int(bool(rd.rdata & _PROGRAM_STATUS))
         line = (
-            f"{name} site={site} LC_STATE bit {prog.bit_addr} saw_err={int(prog.saw_err)} "
-            f"efuse_req_error_at_done={req_err} status="
-            f"{'none' if st is None else f'0x{st:08x}'}"
+            f"{name} site={site} LC_STATE bit {bit} program_done={done} "
+            f"program_status={status} pctl=0x{rd.rdata:08x} resp_ok={int(rd.resp_ok)}"
         )
-        if req_err != 1:
-            msg = f"{line} (want efuse_req_error 1: the refusal is not from this go)"
-            self.logger.error("CTRL-PROG-REQ-ERR FAIL: %s", msg)
-            raise AssertionError(f"CTRL-PROG-REQ-ERR FAIL: {msg}")
-        self.logger.info("CTRL-PROG-REQ-ERR PASS: %s", line)
+        if not rd.resp_ok or (done and status):
+            msg = f"{line} (want program_done 0 or program_status 0 before the go)"
+            self.logger.error("CTRL-PROG-FRESH FAIL: %s", msg)
+            raise AssertionError(f"CTRL-PROG-FRESH FAIL: {msg}")
+        self.logger.info("CTRL-PROG-FRESH PASS: %s", line)
 
     async def _mismatch_then_match(
         self,
@@ -190,9 +196,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         bad = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(bad)
+        await self._check_fresh(bit, name, "mismatch")
         locked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(locked)
-        self._grade_req_err(locked, name, "mismatch")
         # The exact mismatch code, not "not a match": the redundancy-fault code
         # is a different contract.
         assert bad.match_code == TOKEN_MISMATCH and locked.saw_err, (
@@ -217,9 +223,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(rehash)
+        await self._check_fresh(bit, name, "rehash")
         revoked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(revoked)
-        self._grade_req_err(revoked, name, "rehash")
         assert rehash.match_code == TOKEN_MISMATCH and revoked.saw_err, (
             f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} match, then wrong-token hash code "
             f"0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
@@ -307,6 +313,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             image.words[addr >> 5] |= 1 << (addr & 31)
             self._spare_landed = (addr >> 5, 1 << (addr & 31))
             self.write_efuse_image(image)
+        if prog.program_err:
+            # A refused program leaves program_done and program_status set; a cold
+            # reset returns program_done to 0 before the CHIPLET walk.
+            await self.resense(max_cycles=_MAX_SENSE_CYCLES)
 
     def _irq39(self) -> int:
         mask = 1 << IRQ_TOKEN_MATCH_FAULT
