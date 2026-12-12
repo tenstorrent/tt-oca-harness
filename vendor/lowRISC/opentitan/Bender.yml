@@ -209,6 +209,7 @@ sources:
       - upstream/hw/ip/prim/rtl/prim_gf_mult.sv
       - upstream/hw/ip/prim/rtl/prim_intr_hw.sv
       - upstream/hw/ip/prim/rtl/prim_keccak.sv
+      - upstream/hw/ip/prim/rtl/prim_lc_sender.sv
       - upstream/hw/ip/prim/rtl/prim_lc_sync.sv
       - upstream/hw/ip/prim/rtl/prim_mubi4_sync.sv
       - upstream/hw/ip/prim/rtl/prim_mubi4_sender.sv
