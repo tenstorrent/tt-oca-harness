@@ -4225,7 +4225,7 @@ is in flight at a reset.
 * EXTEST BSR scan loopback.
 * Loads IR=EXTEST, shifts compact 8-bit patterns through the TB scan_in<-scan_out loopback, and checks TDO returns the pattern retimed by one TCK (`(pattern << 1) & mask`): the zero-length chain feeds TDI through the DUT's IEEE 1149.1 falling-edge TDO retimer, so observed bit i is pattern bit i-1 and observed bit 0 is the retimer's scan-entry content (0, TDI held low during TAP navigation).
 * Also checks one-hot EXTEST decode.
-* A DR scan under BYPASS returns the same TDO word, and a disabled boundary scan instruction has "the same behavior as the BYPASS instruction" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, Boundary Scan Support). "Any boundary scan instruction that selects the BSRs shifts their contents out on TDO", so on every TCK rising edge of each DR scan the leaf samples `tb_bsr_select` and the looped scan net `bsr_scan_loop`: the select must be high during the scan and, while it is high, the net must take every level the pattern holds. The number of selected TCK edges is logged, not compared.
+* A DR scan under BYPASS returns the same TDO word, and a disabled boundary scan instruction has "the same behavior as the BYPASS instruction" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, Boundary Scan Support). "Any boundary scan instruction that selects the BSRs shifts their contents out on TDO", so on every TCK rising edge of each DR scan the leaf samples `tb_bsr_select`: the select must be high on at least as many TCKs as the scan shifts (`DTP_BSR_MODEL_LEN`). The levels of the looped scan net `bsr_scan_loop` are logged, not compared: the PTAP forwards the client TDI to that net under every instruction, so its levels show the stimulus and not the boundary scan path.
 * STUB:DECLARED `BSR_TB_SCAN_LOOPBACK`: tb_top ties `jtag_bsr_host_scan_in_i` <- `jtag_bsr_host_scan_out_o` over `DTP_BSR_MODEL_LEN` cells (compact 8-bit model); the stand-in proves the TB EXTEST DR path only, not a pad BSR or a SEP STAP (record: *Scan-chain loopbacks* in `SMU_DEFERRED_DISPOSITION.adoc`). Patterns whose retimed expectation is all-zero are forbidden: the JTAG driver maps an X/Z TDO to 0, which would make an all-zero expectation unable to fail.
 * Nonzero expectations remain sensitive to stuck-0 / unresolved TDO.
 * All TAP driving goes through the VIP sequence API (OcahJtagMasterSequence); the raw driver built by make_smu_jtag_tap is wrapped, never called directly here.
@@ -4243,7 +4243,7 @@ is in flight at a reset.
 |===
 |Checker |Description
 |`CHK-BSR-EXTEST` |Evidence token `BSR_EXTEST_TDO_MATCH`: TB BSR scan loopback TDO (declared stub; pad BSR out of scope)
-|`CHK-BSR-EXTEST-SCAN-NET` |Evidence token `BSR_EXTEST_SCAN_NET`: the BSR select is high during each EXTEST DR scan and the looped scan net carries every level of the pattern while it is high
+|`CHK-BSR-EXTEST-SCAN-NET` |Evidence token `BSR_EXTEST_SCAN_NET`: the BSR select is high on at least as many TCKs as each EXTEST DR scan shifts
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
@@ -8954,7 +8954,7 @@ sequence's own raise, outside the scoreboard
 * Register addresses and fields come from the generated `smc_cla.h`, `dfx_ctrl_status.h` and `smc_addr.h`. CDBGCLACTRLSTATUS enables the CLA and the event-action pairs, and node 0's pair evaluates LogicalOp NOR over the two "none" event types, as `smc_cla_boot.h` programs it, so its actions hold while the pair is programmed.
 * Sources of the programmed codes: the CLA register description (`dfd_cla.rdl`) gives LOGICALOP 3 as the NOR of events 0 and 1 and the EVENTTYPE codes 62 and 63 as events that never fire, so the pair's trigger condition holds while it is programmed. The action codes 1 (clock halt), 7 and 8 (cross-trigger outputs) are the codes of `hw/sys/smc/doc/dfd.adoc` (Action Codes), which also states that the clock-halt request is held until the SMC primary reset and that a cross-trigger stretch of 0 holds the output. The nets those codes reach in the SMU are the rows of its table "SMC CLA signals in the SMU".
 * S1: CUSTOMACTION0/1 "select the bit position of custom action bus to be set when EAP trigger is met" (`dfd_cla.rdl`), so each custom action k, programmed alone on both custom slots with both custom enables, drives exactly bit k of `cla_ext_action_custom`; a pair with neither custom enable clears the bus.
-* S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive" (`dfx_ctrl_status.rdl`): with every mask bit clear and a 64-cycle pulse width in CDBGCLAXTRIGGERTIMESTRETCH, the pair programmed with the two cross-trigger action codes leaves both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]` low throughout. Bit 0 of the mask "enables every CLA cross-trigger output lane together with the CLA halt-clock request" (`dfx_ctrl_status.rdl`), and `dfd.adoc` connects cross-trigger outputs 0 and 1 to DTP internal lanes 0 and 1: with mask bit 0 set the same pair raises both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]`. Their level once the pair is cleared is recorded.
+* S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive" (`dfx_ctrl_status.rdl`): with every mask bit clear and a 64-cycle pulse width in CDBGCLAXTRIGGERTIMESTRETCH, the pair programmed with the two cross-trigger action codes leaves both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]` low throughout. Bit 0 of the mask "enables every CLA cross-trigger output lane together with the CLA halt-clock request" (`dfx_ctrl_status.rdl`), and `dfd.adoc` connects cross-trigger outputs 0 and 1 to DTP internal lanes 0 and 1: with mask bit 0 set the same pair raises both lanes of `smc_xtrigger_ss_o` and of DTP `xtrig_ctm_dst_req[1:0]`, action code 7 alone raises only lane 0 at both places, and action code 8 alone raises only lane 1 at both places. Their level once the pair is cleared is recorded.
 * S3: DEBUG_CONTROL.cla_clock_stop_en gates the CLA clock stop: "the clocks will actually have been stopped only when cla_clock_stop_en is set" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP DEBUG_CONTROL fields). With local clock halt disabled and the enable set, a pair with no action leaves `tdr_dbg_ctrl_clocks_stopped_by_cla` and DTP clock-stop request lane 0 low. The report is "the held clock-halt request ANDed with `xtrig_clk_halt_mask` bit 0 and with `tdr_dbg_ctrl_clock_stop_en_i`" and drives DTP clock-stop lane 0 (`dfd.adoc`), so with mask bit 0 still set the clock-halt action code raises both; clearing the enable with the action still programmed drops the request lane, and the report after the enable and then the action are cleared is recorded.
 
 *Test Procedure*:
@@ -8962,7 +8962,7 @@ sequence's own raise, outside the scoreboard
 [arabic]
 . Bring up the primary TAP.
 . For each k, program CDBGCLACTRLSTATUS, node 0 EAP0 for custom action k and EAP1 0, and sample the custom action bus; program a pair with no custom enable and sample it again.
-. Program the pulse width, clear every halt mask bit, program the cross-trigger actions while recording both lane sets, and clear them; set mask bit 0 and repeat, comparing the lanes raised and recording their level after the clear.
+. Program the pulse width, clear every halt mask bit, program the cross-trigger actions while recording both lane sets, and clear them; set mask bit 0 and repeat; then program action code 7 alone and action code 8 alone, recording both lane sets for each; compare the lanes raised in every pass and record their level after the clear.
 . Set the CLA clock-stop enable, program a pair with no action with local halt disabled and sample the report and lane 0; program the clock-halt action and compare both; clear the enable and sample; clear the action and record; restore DEBUG_CTRL.
 
 *Checkers*:
@@ -8971,7 +8971,7 @@ sequence's own raise, outside the scoreboard
 |===
 |Checker |Description
 |`CHK-CLA-CUSTOM-ACTION` |each custom action drives exactly its own bit of the custom action bus, and the bus is 0 with no custom enable
-|`CHK-CLA-XTRIGGER` |with every halt mask bit clear, both cross-trigger lanes stay low at the SMC output and the DTP input while the cross-trigger pair is programmed, and with mask bit 0 set the pair raises both lanes at both places
+|`CHK-CLA-XTRIGGER` |with every halt mask bit clear, both cross-trigger lanes stay low at the SMC output and the DTP input while the cross-trigger pair is programmed, and with mask bit 0 set the pair raises both lanes at both places and each cross-trigger action code alone raises only its own lane at both places
 |`CHK-CLA-CLOCK-HALT` |with the enable set and no action the clock-halt report and DTP clock-stop lane 0 are low, the clock-halt action raises both, and with the enable cleared lane 0 is low while the clock-halt action is still programmed
 |assertion |CLA action sweep incomplete <steps>
 |===

@@ -370,7 +370,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CLA-XTRIGGER",
             "CHK-CLA-XTRIGGER",
             "with every halt mask bit clear the cross-trigger pair leaves both SMC "
-            "cross-trigger lanes into the DTP low, and with mask bit 0 set it raises both",
+            "cross-trigger lanes into the DTP low, with mask bit 0 set it raises both, and "
+            "each cross-trigger action code alone raises only its own lane",
         ),
         (
             "CHK-CLA-CLOCK-HALT",
@@ -1901,7 +1902,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-BSR-EXTEST-SCAN-NET",
             "BSR_EXTEST_SCAN_NET",
-            "BSR selected during each EXTEST DR scan and the looped scan net carries the pattern",
+            "BSR select high on at least one TCK per shifted bit of each EXTEST DR scan",
         ),
     ],
     "smu_dtp_debug_control_fields_test": [

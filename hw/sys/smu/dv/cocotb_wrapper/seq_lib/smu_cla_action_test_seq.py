@@ -22,8 +22,9 @@ S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive"
     cross-trigger output lane together with the CLA halt-clock request", and
     ``dfd.adoc`` connects cross-trigger outputs 0 and 1 to DTP internal lanes
     0 and 1: with mask bit 0 set and a pulse width programmed, the same pair
-    raises both SMC outputs and both DTP lanes. Their level once the pair is
-    cleared is recorded.
+    raises both SMC outputs and both DTP lanes, action code 7 alone raises
+    only output 0 and DTP lane 0, and action code 8 alone raises only output
+    1 and DTP lane 1. Their level once the pair is cleared is recorded.
 S3: DEBUG_CONTROL.cla_clock_stop_en gates the CLA clock stop: "the clocks
     will actually have been stopped only when cla_clock_stop_en is set"
     (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``). With local clock halt
@@ -158,12 +159,12 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
             seen[0] |= self._smu("smc_xtrigger_ss_o")
             seen[1] |= self._smu("dtp_xtrig_ctm_dst_req") & 0x3
 
-    async def _xtrigger_pass(self) -> list[int]:
+    async def _xtrigger_pass(
+        self, action0: int = ACTION_XTRIGGER0_OUT, action1: int = ACTION_XTRIGGER1_OUT
+    ) -> list[int]:
         seen, stop = [0, 0], [False]
         watcher = cocotb.start_soon(self._watch_lanes(seen, stop))
-        await self._program(
-            self._jtag, CTRL_ENABLE, eap_actions(ACTION_XTRIGGER0_OUT, ACTION_XTRIGGER1_OUT)
-        )
+        await self._program(self._jtag, CTRL_ENABLE, eap_actions(action0, action1))
         stop[0] = True
         await watcher
         await self._program(self._jtag, CTRL_ENABLE, EAP_ALWAYS)
@@ -178,14 +179,20 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         masked = tuple(await self._xtrigger_pass())
         await self._wr(jtag, DEBUG_CTRL, (debug_ctrl & ~XTRIG_MASK_ALL) | XTRIG_MASK0, "DEBUG_CTRL")
         raised = tuple(await self._xtrigger_pass())
+        only0 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER0_OUT, 0))
+        only1 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER1_OUT, 0))
         dropped = (self._smu("smc_xtrigger_ss_o"), self._smu("dtp_xtrig_ctm_dst_req") & 0x3)
-        self._log(f"CHK-CLA-XTRIGGER masked={masked} mask0 raised={raised}")
+        self._log(
+            f"CHK-CLA-XTRIGGER masked={masked} mask0 raised={raised} "
+            f"output 0 action alone={only0} output 1 action alone={only1}"
+        )
         self._log(f"OBSERVATION CHK-CLA-XTRIGGER after clear={dropped}")
         sb.expect_eq(
             "CHK-CLA-XTRIGGER every mask bit clear holds both cross-trigger lanes low, "
-            "and mask bit 0 lets the pair raise both SMC outputs and DTP lanes 0 and 1",
-            (masked, raised),
-            ((0, 0), (0b11, 0b11)),
+            "mask bit 0 lets the pair raise both SMC outputs and DTP lanes 0 and 1, "
+            "and each cross-trigger action code alone raises only its own output and lane",
+            (masked, raised, only0, only1),
+            ((0, 0), (0b11, 0b11), (0b01, 0b01), (0b10, 0b10)),
             evidence="CHK-CLA-XTRIGGER",
         )
         self.steps["S2"] = True

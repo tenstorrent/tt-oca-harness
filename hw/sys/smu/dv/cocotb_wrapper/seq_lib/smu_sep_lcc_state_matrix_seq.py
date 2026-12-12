@@ -75,7 +75,15 @@ FAIL_SYMS = {
 }
 
 SETTLE_CYCLES = 2000
+# lcc_demote_state_N_o is the DEMOTE_N.demote register bit behind a differential
+# encoder (sep_lifecycle_ctrl port list; DEMOTE.demote is bit 0 in
+# sep_lifecycle_ctrl.rdl). No specification sentence gives the 2-bit code of the
+# pair (open question: #4348). The codes below are the implementation's
+# (prim_diff_encode_multi packs {diff_n, diff_p}): 0b01 set, 0b10 clear; the two
+# other codes are not a valid pair. The undemoted guard uses the clear code as a
+# precondition of the documented feat_ctrl compare, not as a cited check.
 DEMOTE_SET = 0b01
+DEMOTE_CLEAR = 0b10
 
 
 def _plusarg_int(name: str) -> int:
@@ -253,9 +261,9 @@ class SmuSepLccStateMatrixSeq:
                 f"{SETTLE_CYCLES} cycles into the run, so no undemoted sample was taken "
                 "in this state"
             )
-        if DEMOTE_SET in (demote1_before, demote2_before):
+        if (demote1_before, demote2_before) != (DEMOTE_CLEAR, DEMOTE_CLEAR):
             errors.append(
-                f"a demote was already set at the undemoted sample "
+                f"a demote did not read the clear code {DEMOTE_CLEAR:#04b} at the undemoted sample "
                 f"(demote1={demote1_before:#04b} demote2={demote2_before:#04b})"
             )
         if feat_ctrl_before != want_before:

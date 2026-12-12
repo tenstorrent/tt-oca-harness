@@ -15,8 +15,10 @@ gives a disabled boundary scan instruction "the same behavior as the BYPASS
 instruction". The scan is therefore also watched on the boundary scan nets
 themselves, on every TCK rising edge of each DR scan: "Any boundary scan
 instruction that selects the BSRs shifts their contents out on TDO", so the
-BSR select must be high during the scan and, while it is high, the looped
-scan net must take every level the pattern holds.
+BSR select must be high on at least one TCK per shifted bit
+(DTP_BSR_MODEL_LEN) of the scan. The levels of the looped scan net
+are logged only: the PTAP forwards the client TDI to that net whatever the
+instruction, so they show the stimulus, not the DUT.
 
 STUB:DECLARED
   name: BSR_TB_SCAN_LOOPBACK
@@ -60,7 +62,7 @@ def _sample(signal, name: str) -> int:
 
 
 async def _watch_bsr(dut, acc: dict) -> None:
-    """Per TCK rising edge: count BSR-selected edges and the scan-net levels seen on them."""
+    """Per TCK rising edge: count BSR-selected edges; note the scan-net levels for the log."""
     while True:
         await RisingEdge(dut.jtag_tck)
         await ReadOnly()
@@ -131,16 +133,17 @@ class smu_dtp_bsr_extest_loopback_test(smu_base_test):
                 back_to_rti=True,
             )
             watcher.cancel()
-            pattern_levels = {(pattern >> bit) & 1 for bit in range(DTP_BSR_MODEL_LEN)}
             sb.expect_eq(
-                f"BSR_EXTEST_SCAN_NET pat=0x{pattern:02x}: BSR selected during the DR scan "
-                "and the looped scan net carried every level of the pattern",
-                (acc["selected_tcks"] > 0, sorted(acc["levels"] & pattern_levels)),
-                (True, sorted(pattern_levels)),
+                f"BSR_EXTEST_SCAN_NET pat=0x{pattern:02x}: BSR selected on at least "
+                f"{DTP_BSR_MODEL_LEN} TCKs of the DR scan (one per shifted bit), "
+                f"seen {acc['selected_tcks']}",
+                acc["selected_tcks"] >= DTP_BSR_MODEL_LEN,
+                True,
                 evidence="BSR_EXTEST_SCAN_NET",
             )
             self.logger.info(
-                "BSR_EXTEST_SCAN_NET pat=0x%02x selected_tcks=%d scan-net levels=%s",
+                "BSR_EXTEST_SCAN_NET pat=0x%02x selected_tcks=%d; INFO, not compared: "
+                "scan-net levels=%s (the net echoes the driven TDI)",
                 pattern,
                 acc["selected_tcks"],
                 sorted(acc["levels"]),
@@ -156,5 +159,5 @@ class smu_dtp_bsr_extest_loopback_test(smu_base_test):
 
         self.logger.info(
             "smu_dtp_bsr_extest_loopback_test: BSR_EXTEST_TDO_MATCH %d patterns",
-            len(_PATTERNS),
+            len(_PATTERNS) + len(randoms),
         )
