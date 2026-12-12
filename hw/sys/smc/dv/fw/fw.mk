@@ -112,6 +112,7 @@ FW_TEST_MODE_occp_ring_buffer_advanced_test := rom
 FW_TEST_MODE_occp_ring_buffer_overflow_test := rom
 FW_TEST_MODE_occp_ring_buffer_stress_test := rom
 FW_TEST_MODE_occp_ring_buffer_test := rom
+FW_TEST_MODE_occp_ring_index_bound_test := rom
 FW_TEST_MODE_occp_ring_reserve_test := rom
 FW_TEST_MODE_occp_secure_access_test := rom
 FW_TEST_MODE_occp_secure_boot_test := rom

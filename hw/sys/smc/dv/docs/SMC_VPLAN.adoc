@@ -401,7 +401,7 @@ Executable membership is resolved from the testlists; the groups and their
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
 |`hosted` |Nightly and weekly (`regress.yml`): `all` minus 24 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`sanity` |The three dual-target leaves, held out of `all`
-|`occp_rom` |58 of the 59 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
+|`occp_rom` |59 of the 60 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -57686,7 +57686,7 @@ counts as evidence.
 |`fw` |Firmware class of `all`: the seventeen CPU-boot leaves whose image the `c_compile` stage builds with a picolibc-enabled RISC-V GCC or the toolchain container
 |`sanity` |SMC_DUAL class, outside `all`: the three `target = "dual"` leaves, each loading a ROM or firmware image
 |`axil`, `clock`, `combined`, `cpu`, `gpio`, `i2c`, `irq`, `reset`, `uart` |Feature subsets of `all` for a local run of one area; each lives in its feature testlist
-|`occp_rom` |58 of the 59 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
+|`occp_rom` |59 of the 60 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
 |`occp_boot` |Runtime hold-out run on demand: the production ROM to its OCCP loop. Not in `all`
 |`held_out` |Leaves waiting on an RTL fix or ruling, run on demand to re-measure. Not in `all`
 |===
@@ -61201,7 +61201,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_dual_elaboration_test` |`sanity` |`target = "dual"` and `firmware = prod_rom`: the leaf selects the production ROM with `+smc_rom_image=prod_rom.bin64`, so it is not toolchain-free. |Toolchain as above, and a scheduled row that selects `sanity`: the group is outside `all`, so a weekly `all` row does not run it.
 |`smc_dual_axi_sram_probe_test` |`sanity` |`target = "dual"` and `firmware = prod_rom` |Toolchain as above; the same zero-ROM re-pointing applies
 |`smc_occp_sanity_test` |`sanity`, `occp_rom` |`target = "dual"` and `firmware = occp_sanity` (the production ROM plus one DV controller image); genuinely needs the built images |Toolchain as above
-|`smc_occp_dual_unsecure_boot_test` |`occp_rom` |`target = "dual"`, `firmware = dual_occp` (three images), `timeout_sec = 21600`: hours of wall clock while a full sram image crosses a ~2.6 MHz serial bus |Toolchain as above and a runner budget that fits the complete 58-case `items: occp_rom` group, including this hours-long member
+|`smc_occp_dual_unsecure_boot_test` |`occp_rom` |`target = "dual"`, `firmware = dual_occp` (three images), `timeout_sec = 21600`: hours of wall clock while a full sram image crosses a ~2.6 MHz serial bus |Toolchain as above and a runner budget that fits the complete 59-case `items: occp_rom` group, including this hours-long member
 |`smc_cpu_mmio_read_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`: the wedge image is built with RISC-V GCC and picolibc, so no hosted-runner tier can run it. The two `smc_cpu_l2_*_wedge_test` leaves beside it in `cpu.toml` need no image and are enrolled in `hosted`; these two are not |Toolchain as above; the leaf then joins `hosted` alongside the L2 pair and this row closes
 |`smc_cpu_mmio_write_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`, the same image and the same build path |As above
 |`smc_ecc_scratch_bank_ded_test` |`all` |`tools = ["vcs"]` (`testlists/cpu.toml`): the per-bank stored-word poke is not compiled under Verilator, and no scheduled tier has VCS |A scheduled licensed tier selects this leaf, or the poke compiles under Verilator, the `tools` key is dropped and the leaf joins `hosted`
@@ -61214,7 +61214,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 
 `smc_rom.toml` is in the toolchain bucket: every leaf in it declares
 `firmware`. `sanity` holds the three dual-target
-leaves and is outside `all`; `--items occp_rom` selects 58 of the 59 ROM cases,
+leaves and is outside `all`; `--items occp_rom` selects 59 of the 60 ROM cases,
 including the hours-long unsecure-boot leaf.
 
 `rtl_issue` reproducers are not hold-outs. Such an entry carries
@@ -61287,6 +61287,9 @@ point at it. SMU's record of the tests that stage SMC images is
 |occp_ring_reserve_test
 |enrolled
 |`smc_occp_ring_reserve_secure_test` and `smc_occp_ring_reserve_nonsecure_test` (`testlists/smc_rom.toml`, `[c_build.occp_rom_only]`; outside `all`, run as `occp_rom`).
+|occp_ring_index_bound_test
+|enrolled
+|`smc_occp_ring_index_bound_test` (`testlists/smc_rom.toml`, `[c_build.occp_rom_only]`; outside `all`, run as `occp_rom`).
 |hello_world_multicore
 |enrolled
 |`smc_fw_hello_world_multicore_test` (`testlists/fw.toml`, `[c_build.default]`); the bench reads harts 2 and 3's markers back from `CPU_CTRL SCRATCH_2/3`.
