@@ -575,6 +575,7 @@ module sep #(
     .jtag_trst_ni                   (jtag_trst_ni), // JTAG Reset
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
+    .dbg_disable_i                  (dbg_disable_o.stap_sep),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req_i           (mpc_debug_halt_req_i), // Async halt request

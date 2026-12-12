@@ -287,26 +287,44 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The first fetch after cold reset is at the boot ROM base unless the reset-vector TDR
-# redirects it. The TDR value persists through CPU resets until a TAP reset.
+# redirects it. The TDR value persists through CPU resets until a TAP reset. The CPU uses
+# the TDR only while SEP core debug is permitted, so the leaf runs real fuse sense of a
+# life-cycle state that permits it: TEST_DEV here. The TAP resets of the scope leg also
+# grade sep_fuse_sense_done_o, which the second cold reset drops as the control.
 name = "sep_cpu_reset_entry_test"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
 reseed = 1
 timeout_sec = 4200
-tags = ["boot", "reset", "cpu", "jtag", "subsystem", "sep_spec_log"]
+tags = ["boot", "reset", "cpu", "jtag", "efuse", "subsystem", "sep_spec_log"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+axi_sva_need_sb"]
+args = [
+  "+axi_sva_need_sb",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+]
 
 [[tests]]
-# Same module with real fuse sense of a PROD image (the skip plusarg is set at time 0, so
-# one entry cannot carry both). The TAP resets of the scope leg also grade
-# sep_fuse_sense_done_o, which the second cold reset drops as the control.
-name = "sep_cpu_reset_entry_test_real_sense"
+# Same module with real fuse sense of an RMA_SiP image, which also permits SEP core debug
+# with no demotion write: the image sets no debug disable fuse.
+name = "sep_cpu_reset_entry_test_rma_sip"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
 reseed = 1
-timeout_sec = 3900
+timeout_sec = 4200
 tags = ["boot", "reset", "cpu", "jtag", "efuse", "subsystem", "sep_spec_log"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_rma_sip.toml",
+]
+
+[[tests]]
+# A reset vector written to the TDR in an open debug session (PROD, both demotions) must not
+# redirect the CPU after a cold reset has closed SEP debug again.
+name = "sep_cpu_rstvec_dbg_closed_test"
+module = "cpu.sep_cpu_rstvec_dbg_closed_test"
+seed = 1
+timeout_sec = 3900
+tags = ["boot", "reset", "cpu", "jtag", "efuse", "lifecycle", "subsystem"]
 run_modes = ["cpu"]
 args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",

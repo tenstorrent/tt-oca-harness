@@ -797,6 +797,9 @@ gated by `secure_tm` -- see <<secure-tm-vs-scandump>>.
 |SEP debug S-TAP host path |Case 3 |Requires the full Case 3 conjunction;
 `SEP_DBG` alone is not sufficient.
 
+|SEP CPU reset-vector TDR |Case 3 |While Case 3 is closed, the SEP CPU starts at
+the Boot ROM base whatever the TDR holds.
+
 |Secure external DFT iJTAG path |Case 3 |The DFT secure chain SIB. Reaching it
 grants test access only, under the `secure_tm` rule of
 <<secure-tm-vs-scandump>>.
@@ -835,7 +838,8 @@ disabled and excluded from scan. The DTP synchronizes each bit into TCK on its
 own. Without the flop, an edge that changes several decode inputs at once, such
 as the release of the shadow map when fuse sensing completes, could glitch a bit
 to enabled long enough for TCK to capture it. The two OTP JTAG2AXIL disables are
-constant 0 and do not pass through the flop.
+constant 0 and do not pass through the flop. The SEP CPU takes `stap_sep` on
+`clk_i` directly, with no synchronizer, to select its reset vector.
 
 [[non-primary-chiplets]]
 == Non-Primary Chiplets
