@@ -354,6 +354,11 @@ class smc_dfx_debug_ctrl_noeffect_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
 
         # S7
         await self.csr_write("S7_CG_EN_ON", DEBUG_CTRL, CG_EN_MASK, length=4)
+        cg_set = await self._read("S7_CG_EN_ON_RB")
+        assert cg_set == CG_EN_MASK, (
+            f"DEBUG_CTRL reads 0x{cg_set:08x} after 0x{CG_EN_MASK:08x} was written, so the "
+            "status read below would not be taken with only the gate enabled"
+        )
         idle = observed_idle_word(cocotb.top)
         status = await self.csr_read("STATUS_SMU", STATUS_SMU, expected=idle, length=8)
         assert status == idle, f"STATUS_SMU=0x{status:x} want 0x{idle:x}"

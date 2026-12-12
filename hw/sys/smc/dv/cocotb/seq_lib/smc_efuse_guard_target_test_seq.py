@@ -153,6 +153,14 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         got = await self.csr_read(f"{label}_RB", LOCKS)
         assert got & bit, f"{label}: LOCKS reads 0x{got:08x} without bit 0x{bit:x}"
 
+    async def _tmo(self, label: str, addr: int, value: int) -> None:
+        """Write a timeout register and require the written word in the read-back."""
+        await self.csr_write(label, addr, value)
+        got = await self.csr_read(f"{label}_RB", addr)
+        assert got == value, (
+            f"{label}: the timeout register reads 0x{got:08x} after 0x{value:08x} was written"
+        )
+
     async def _program(self, label: str, bit_addr: int, data: int) -> int:
         await self.csr_write(f"{label}_ADDR", PROGRAM_ADDR, bit_addr)
         cmd = PROG_GO | PROG_EN | (PROG_DATA if data else 0)
@@ -181,14 +189,14 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         word = efuse_preload_word_at(QUIET_WORD_ADDR)
         free = [b for b in range(32) if not (word >> b) & 1]
         assert len(free) >= 3, f"SPARE{QUIET_FIELD} word 0 has fewer than three clear bits"
-        await self.csr_write("TMO_P_ON", PROG_TMO, TMO_EN_P | TMO_CYC_RST_P)
+        await self._tmo("TMO_P_ON", PROG_TMO, TMO_EN_P | TMO_CYC_RST_P)
         ctrl = await self._program("TMO_ON", _bit_addr(QUIET_WORD_ADDR, free[0]), 1)
         assert not ctrl & PROG_ERR, (
             f"a program with the program timeout enabled at its reset length failed "
             f"(PROGRAM_CTRL=0x{ctrl:08x}); the bank answers long before it"
         )
-        await self.csr_write("TMO_P_OFF_ZERO", PROG_TMO, 0)
-        await self.csr_write("TMO_R_OFF_ZERO", READ_TMO, 0)
+        await self._tmo("TMO_P_OFF_ZERO", PROG_TMO, 0)
+        await self._tmo("TMO_R_OFF_ZERO", READ_TMO, 0)
         ctrl = await self._program("TMO_OFF", _bit_addr(QUIET_WORD_ADDR, free[1]), 1)
         assert not ctrl & PROG_ERR, (
             f"a program with the program timeout disabled and its length 0 failed "
