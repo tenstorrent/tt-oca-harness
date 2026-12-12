@@ -54,7 +54,7 @@ class dtp_dbg_jtag_caps_test_seq extends dtp_debug_tdr_base_test_seq;
     check_caps_field(value, expected, "extest_pulse_en", 10, 1);
     check_caps_field(value, expected, "extest_train_en", 9, 1);
     check_caps_field(value, expected, "bsr_en", 8, 1);
-    check_caps_field(value, expected, "och_ver", 0, 8);
+    check_caps_field(value, expected, "ocah_ver", 0, 8);
 
     log_step("3", "Check multiple reads are stable");
     check_caps_multi_read(6'(JTAG_CAPS_INSTR), JtagCapsLen, value, "JTAG_CAPS");

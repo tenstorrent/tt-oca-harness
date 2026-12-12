@@ -8,7 +8,7 @@
 // - Enables select BSR instructions, optional EXTEST/INTEST/CLAMP/HIGHZ/RUNBIST, TMP,
 //   IC_RESET slices, SMC/SEP debug, and STAP I/O.
 // - NUM_EXTRA_STAPS sizes additional DTP STAPs.
-// - IDCODE_* and OCH_VER program identification fields.
+// - IDCODE_* and OCAH_VER program identification fields.
 // - NUM_XTRIG_CTP and NUM_XTRIG_INT_CT report cross-trigger geometry in capabilities.
 // - IC_RESET slice types carry .ovrd and .val members; stub defaults exist only for
 //   standalone elaboration.
@@ -79,7 +79,7 @@ module jtag_intf_unit
                                                   // JTAG_CAPS; at most 63.
   parameter int unsigned  NUM_XTRIG_INT_CT  = 1,  // Number of internal cross triggers reported in
                                                   // JTAG_CAPS; at most 63.
-  parameter logic [7:0]   OCH_VER           = 8'h01,  // DTP IP major version number reported in
+  parameter logic [7:0]   OCAH_VER          = 8'h01,  // DTP IP major version number reported in
                                                       // JTAG_CAPS.
 
   localparam int unsigned  NumExtraStapPorts = (NUM_EXTRA_STAPS > 0) ? NUM_EXTRA_STAPS : 1,     // Width of the additional-STAP port arrays.
@@ -343,7 +343,7 @@ module jtag_intf_unit
     .IDCODE_SI_REV       (IDCODE_SI_REV),
     .NUM_XTRIG_CTP       (NUM_XTRIG_CTP),
     .NUM_XTRIG_INT_CT    (NUM_XTRIG_INT_CT),
-    .OCH_VER             (OCH_VER),
+    .OCAH_VER            (OCAH_VER),
     .ic_reset_smc_t      (ic_reset_smc_t),
     .ic_reset_sep_t      (ic_reset_sep_t),
     .ic_reset_ext_t      (ic_reset_ext_t),

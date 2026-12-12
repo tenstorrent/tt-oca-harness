@@ -54,7 +54,7 @@
 // The AES runs are controls; their waits stay short.
 #define AES_WAIT_TIMEOUT 4000
 #include "aes_test_util.h"
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "sep_axil_mailbox.h"
 #include "sep_console_rec.h"

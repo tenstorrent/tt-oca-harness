@@ -13,7 +13,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 
 #define BH_COLD_SCRATCH7 SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(7)

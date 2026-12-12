@@ -54,7 +54,7 @@ __all__ = [
     "DTP_NUM_SMC_IC_RESET",
     "DTP_NUM_XTRIG_CTP",
     "DTP_NUM_XTRIG_INT_CT",
-    "DTP_OCH_VER",
+    "DTP_OCAH_VER",
     "DTP_OTP_AXIL_ADDR_WIDTH",
     "DTP_OTP_AXIL_DATA_WIDTH",
     "DTP_RUNBIST_ENABLE",
@@ -126,7 +126,7 @@ DTP_IC_RESET_INSTR_ENABLE = int(
 DTP_IDCODE_MFR_ID = 0x2A5
 DTP_IDCODE_PART_NUM = 0xD7B1
 DTP_IDCODE_SI_REV = 0x9
-DTP_OCH_VER = 0x5C
+DTP_OCAH_VER = 0x5C
 # IEEE 1149.1 device identification: version, part number, manufacturer, and
 # the fixed marker bit.
 DTP_DEFAULT_IDCODE = (
@@ -142,7 +142,7 @@ DV_CFG_PARITY: dict[str, int] = {
     "cfg_num_smc_ic_reset": DTP_NUM_SMC_IC_RESET,
     "cfg_num_sep_ic_reset": DTP_NUM_SEP_IC_RESET,
     "cfg_num_ext_ic_reset": DTP_NUM_EXT_IC_RESET,
-    "cfg_och_ver": DTP_OCH_VER,
+    "cfg_ocah_ver": DTP_OCAH_VER,
     "cfg_idcode": DTP_DEFAULT_IDCODE,
     "cfg_wire_or_pull": (DTP_WIRE_OR_PULL[1] << 1) | DTP_WIRE_OR_PULL[0],
     "cfg_wire_or_assert": (DTP_WIRE_OR_ASSERT[1] << 1) | DTP_WIRE_OR_ASSERT[0],

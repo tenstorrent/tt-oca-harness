@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "sep.h"
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "test_completion.h"
 #include "sep_outbound_filter.h"
 

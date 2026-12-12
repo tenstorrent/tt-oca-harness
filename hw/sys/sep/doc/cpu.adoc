@@ -275,8 +275,8 @@ ifdef::backend-html5[]
 [[direct-memory-access-controller-dma-direct-memory-access-controller-dma]]
 See xref:dma.adoc[DMA].
 
-[[och-modifications]]
-See xref:dma.adoc#och-modifications[DMA integration].
+[[ocah-modifications]]
+See xref:dma.adoc#ocah-modifications[DMA integration].
 
 [[future-enhancements]]
 See xref:dma.adoc#future-enhancements[DMA future enhancements].

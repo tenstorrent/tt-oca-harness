@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "test_completion.h"
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "sep_outbound_filter.h"
 

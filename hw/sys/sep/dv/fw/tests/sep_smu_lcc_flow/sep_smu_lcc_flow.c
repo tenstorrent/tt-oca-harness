@@ -33,7 +33,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "sep_outbound_filter.h"
 

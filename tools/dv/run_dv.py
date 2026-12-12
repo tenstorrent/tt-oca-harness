@@ -5,7 +5,7 @@
 """Thin entry point for the native OSS DV launcher.
 
 Before handing off to :mod:`runlib.cli`, the bootstrap resolves the repository
-root from this script's location, exports ``OCH_ROOT``, re-executes once inside
+root from this script's location, exports ``OCAH_ROOT``, re-executes once inside
 the locked uv-managed DV environment (root ``uv.lock``, dependency group
 ``dv``), synchronizes the generated Python namespace bridge, and prepends the
 bridge to ``sys.path``/``PYTHONPATH``.
@@ -118,7 +118,7 @@ def _attach_python_paths(root: Path) -> None:
 def bootstrap() -> None:
     script = Path(__file__).resolve()
     root = _find_repo_root(script)
-    os.environ["OCH_ROOT"] = str(root)
+    os.environ["OCAH_ROOT"] = str(root)
     if _WORKER_MODE:
         _attach_python_paths(root)
         return

@@ -168,7 +168,7 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
     | (64'(dtp_dv_cfg_pkg::ExtestPulseEnable) << 10)  // EXTEST_PULSE_EN
     | (64'(dtp_dv_cfg_pkg::ExtestTrainEnable) << 9)  // EXTEST_TRAIN_EN
     | (64'(dtp_dv_cfg_pkg::BsrEnable) << 8)  // BSR_INST_EN
-    | 64'(DtpOchVer);  // och_ver
+    | 64'(DtpOcahVer);  // ocah_ver
   endfunction
 
   task read_caps_tdr(input bit [IrWidth-1:0] instr, input int unsigned width,

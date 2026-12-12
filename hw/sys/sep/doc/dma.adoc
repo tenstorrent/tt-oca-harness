@@ -42,7 +42,7 @@ image::opentitan_dma.svg[alt="OpenTitan DMA core and inline hashing reference ar
 <<sep-dma-reference-diagram>> shows the upstream DMA core. SEP adapts the host register interface
 to its AXI fabric as described below.
 
-[[och-modifications]]
+[[ocah-modifications]]
 == OCAH Modifications
 
 <<sep-dma-integration-figure>> shows how `sep_dma_wrap` connects the DMA core

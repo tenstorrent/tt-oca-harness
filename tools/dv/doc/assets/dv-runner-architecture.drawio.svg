@@ -25,7 +25,7 @@
 
   <rect x="280" y="110" width="190" height="88" rx="12" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
   <text class="box-title" x="375" y="140">Bootstrap</text>
-  <text class="box-detail" x="375" y="164">root | uv | OCH_ROOT</text>
+  <text class="box-detail" x="375" y="164">root | uv | OCAH_ROOT</text>
   <text class="box-detail" x="375" y="183">namespace bridge</text>
 
   <rect x="520" y="110" width="190" height="88" rx="12" fill="#e0f2f1" stroke="#00796b" stroke-width="2"/>

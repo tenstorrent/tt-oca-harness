@@ -116,7 +116,7 @@ package dtp_dv_cfg_pkg;
   localparam logic [10:0] IdcodeMfrId = 11'h2A5;
   localparam logic [15:0] IdcodePartNum = 16'hD7B1;
   localparam logic [3:0] IdcodeSiRev = 4'h9;
-  localparam logic [7:0] OchVer = 8'h5C;
+  localparam logic [7:0] OcahVer = 8'h5C;
   // IEEE 1149.1 device identification: version, part number, manufacturer,
   // and the fixed marker bit.
   localparam logic [31:0] Idcode = {IdcodeSiRev, IdcodePartNum, IdcodeMfrId, 1'b1};

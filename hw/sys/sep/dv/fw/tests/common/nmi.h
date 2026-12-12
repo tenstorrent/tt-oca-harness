@@ -36,7 +36,7 @@
 
 #include <stdint.h>
 #include "tb.h"
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 
 /* NMI handler function type - takes no args, returns nothing */
 typedef void (*nmi_handler_t)(void);

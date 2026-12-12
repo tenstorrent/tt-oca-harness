@@ -232,21 +232,21 @@ Cryptographic subsystem reference pages:
 
 ++++
 <span id="aes-cipher"></span>
-<span id="och-modifications-2"></span>
+<span id="ocah-modifications-2"></span>
 ++++
 
 * xref:sep:aes.adoc[AES Cipher]
 
 ++++
 <span id="hmac-sha2"></span>
-<span id="och-modifications-4"></span>
+<span id="ocah-modifications-4"></span>
 ++++
 
 * xref:sep:hmac.adoc[HMAC-SHA2]
 
 ++++
 <span id="kmac-sha3"></span>
-<span id="och-modifications-3"></span>
+<span id="ocah-modifications-3"></span>
 ++++
 
 * xref:sep:kmac.adoc[KMAC-SHA3]
@@ -254,14 +254,14 @@ Cryptographic subsystem reference pages:
 ++++
 <span id="adams-bridge-abr"></span>
 <span id="abr-aperture-decode"></span>
-<span id="och-modifications-5"></span>
+<span id="ocah-modifications-5"></span>
 ++++
 
 * xref:sep:adams_bridge.adoc[Adams Bridge (ABR)]
 
 ++++
 <span id="otbn-pka-public-key-accelerator"></span>
-<span id="och-modifications-1"></span>
+<span id="ocah-modifications-1"></span>
 ++++
 
 * xref:sep:otbn.adoc[OTBN PKA Public Key Accelerator]

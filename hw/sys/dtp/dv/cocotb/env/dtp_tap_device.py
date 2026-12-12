@@ -31,7 +31,7 @@ from .dtp_dv_cfg import (
     DTP_NUM_SMC_IC_RESET,
     DTP_NUM_XTRIG_CTP,
     DTP_NUM_XTRIG_INT_CT,
-    DTP_OCH_VER,
+    DTP_OCAH_VER,
     DTP_RUNBIST_ENABLE,
     DTP_SEP_DBG_ENABLE,
     DTP_SMC_DBG_ENABLE,
@@ -92,7 +92,7 @@ def pack_jtag_caps() -> int:
         | (DTP_EXTEST_PULSE_ENABLE << 10)
         | (DTP_EXTEST_TRAIN_ENABLE << 9)
         | (DTP_BSR_ENABLE << 8)
-        | DTP_OCH_VER
+        | DTP_OCAH_VER
     )
 
 

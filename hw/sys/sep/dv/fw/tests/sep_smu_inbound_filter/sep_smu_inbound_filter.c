@@ -12,7 +12,7 @@
 
 #include <stdint.h>
 
-#include "och_sep_common.h"
+#include "ocah_sep_common.h"
 #include "sep.h"
 #include "sep_efuse.h"
 #include "sep_smu_inbound_filter_protocol.h"

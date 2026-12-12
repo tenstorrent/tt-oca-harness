@@ -4,7 +4,7 @@
 #
 # Paths are relative to hw/sys/sep/bootrom/prod (the packer's cwd -- the Makefile
 # recipe runs under `make -C`) and are used verbatim: src/oca/payload.py opens
-# `path` as given, with no $OCH_ROOT/$ROOT expansion.
+# `path` as given, with no $OCAH_ROOT/$ROOT expansion.
 #
 # timestamp is pinned so repeated packs are byte-identical; an absent timestamp
 # defaults to "now", which would make every build produce a different image and

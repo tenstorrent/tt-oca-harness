@@ -139,7 +139,7 @@ localparam int unsigned DtpNumExtraStaps = dtp_dv_cfg_pkg::NumExtraStaps;
 localparam int unsigned DtpNumSmcIcReset = dtp_dv_cfg_pkg::NumSmcIcReset;
 localparam int unsigned DtpNumSepIcReset = dtp_dv_cfg_pkg::NumSepIcReset;
 localparam int unsigned DtpNumExtIcReset = dtp_dv_cfg_pkg::NumExtIcReset;
-localparam int unsigned DtpOchVer = int'(dtp_dv_cfg_pkg::OchVer);
+localparam int unsigned DtpOcahVer = int'(dtp_dv_cfg_pkg::OcahVer);
 
 // IC_RESET across Test-Logic-Reset ("PTAP IC_RESET fields" table, PTAP
 // document): with reset_hold 0 a TLR keeps every reset_enable and

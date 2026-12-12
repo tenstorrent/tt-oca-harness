@@ -9,8 +9,8 @@
  * is added.
  */
 
-#ifndef OCH_SEP_COMMON_H
-#define OCH_SEP_COMMON_H
+#ifndef OCAH_SEP_COMMON_H
+#define OCAH_SEP_COMMON_H
 
 #include <stdint.h>
 
@@ -175,7 +175,7 @@ static inline int poll_reg_timeout(uintptr_t addr, uint32_t mask, uint32_t expec
 // outside that window, so the guard traps on them.
 //==============================================================================
 
-#ifdef OCH_SEP_DEBUG_REG_ACCESS
+#ifdef OCAH_SEP_DEBUG_REG_ACCESS
 #define CHECK_REG_ADDR(addr) \
     do { \
         if ((addr) < 0x40000000 || (addr) >= 0x50000000) { \
@@ -191,10 +191,10 @@ static inline int poll_reg_timeout(uintptr_t addr, uint32_t mask, uint32_t expec
 /*
  * Usage in firmware/tests:
  *   #include "sep.h"            // absolute register addresses
- *   #include "och_sep_common.h" // register access macros
+ *   #include "ocah_sep_common.h" // register access macros
  *
  *   WRITE_REG(SEP_TOP_OTBN_CMD_BASE_ADDR, OTBN_CMD_EXECUTE);
  *   uint32_t status = READ_REG(SEP_TOP_OTBN_STATUS_BASE_ADDR);
  */
 
-#endif // OCH_SEP_COMMON_H
+#endif // OCAH_SEP_COMMON_H

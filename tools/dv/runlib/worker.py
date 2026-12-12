@@ -124,7 +124,7 @@ def run_manifest(path: Path) -> int:
     root = verify_checkout(data)
     verify_run_tree(data)
 
-    os.environ["OCH_ROOT"] = str(root)
+    os.environ["OCAH_ROOT"] = str(root)
     site = data.get("site")
     if site:
         os.environ["OCAH_DV_SITE"] = str(site)
