@@ -300,6 +300,12 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
 
         await self._quiet(0, quiet, "lock_quiet")
         await self._w2c("lock")
+        held = await self._status_holds(0, "lock_quiet")
+        assert held == 0, (
+            f"{CHK_ENABLE} FAIL: CDbgEapStatus.Node0Eap0 reads 1 on quiet LogicalOp {quiet} "
+            f"after the W2C that precedes the lock, so a later 1 would not show a new event"
+        )
+        self.value_checks += 1
         await self._write_ctrl_lock("lock")
         ctrl = self._ctrl()
         chain = cla_field(ctrl, "ClaChainLoopDelay")
