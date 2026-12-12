@@ -1424,7 +1424,7 @@ class sep_abr_access_size_test(sep_base_test):
         )
 
         # --- CHK-ABR-ERRSLV-PIPE-WR -------------------------------------------
-        moved = await self._live_image(primes)
+        moved = await self._live_image(primes, chk="CHK-ABR-ERRSLV-PIPE-WR")
         fails = []
         for (addr, aid, _data), ev in zip(cfg.pipe_wr, wr_evs, strict=True):
             exp = _unbacked(addr, "w")
@@ -1483,7 +1483,7 @@ class sep_abr_access_size_test(sep_base_test):
                     f"CTRL-MISSING ABR-SIDEBAND-AW: aw={seen} wuser={wuser}, drawn {want} "
                     f"wuser=0x{sb['wuser']:x}"
                 )
-            got = await self._word(reg)
+            got = await self._word(reg, chk="CHK-ABR-SIDEBAND-WR")
             line = (
                 f"{' '.join(f'{k}=0x{v:x}' for k, v in sb.items())} wdata=0x{data:08x} "
                 f"resp={acc.resp_name} readback=0x{got:08x}"
@@ -1521,7 +1521,7 @@ class sep_abr_access_size_test(sep_base_test):
         acc = await self._access(
             AbrAccess(EXT, "wr", reg.addr, wdata=data), sb={"lock": 1}, tap=False
         )
-        got = await self._word(reg)
+        got = await self._word(reg, chk="CHK-ABR-SIDEBAND-LOCK")
         if acc.resp != RESP_OKAY:
             raise AssertionError(
                 f"CHK-ABR-SIDEBAND-LOCK FAIL: AWLOCK=1 32-bit write of 0x{data:08x} to "

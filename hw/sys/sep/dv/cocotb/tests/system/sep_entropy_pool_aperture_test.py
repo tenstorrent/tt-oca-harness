@@ -1631,7 +1631,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             )
         await pool.disable_edn()
         await pool.disable_esrc()
-        level = await self._arm_not_full_no_ack(pool)
+        level = await self._arm_not_full_no_ack(pool, "CTRL-POOL-WR-RESET")
         watch = _PoolHsWatch().start()
         try:
             wr = await pool.access(POOL_STATUS, write=True, wdata=WORD_ONES, expect_error=True)
