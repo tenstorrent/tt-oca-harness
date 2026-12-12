@@ -204,11 +204,11 @@ class smu_smc_mailbox_aperture_layout_test_seq:
         port = sample_smc_dbg_responses(dut)
         rd = await self._rd("ten_offsets_distinct.READ_DATA", _out(0, "READ_DATA"))
         rd_resp = smc_dbg_response(port, sample_smc_dbg_responses(dut), read=True)
-        _, status = await self._rd("ten_offsets_distinct.STATUS", _out(0, "STATUS"))
-        _, err = await self._rd("ten_offsets_distinct.ERROR_FLAGS", _out(0, "ERROR_FLAGS"))
-        _, rirqt = await self._rd("ten_offsets_distinct.RIRQT", _out(0, "RIRQT"))
-        _, irqs = await self._rd("ten_offsets_distinct.IRQS", _out(0, "IRQS"))
-        _, irqp = await self._rd("ten_offsets_distinct.IRQP", _out(0, "IRQP"))
+        status = await self._rd("ten_offsets_distinct.STATUS", _out(0, "STATUS"))
+        err = await self._rd("ten_offsets_distinct.ERROR_FLAGS", _out(0, "ERROR_FLAGS"))
+        rirqt = await self._rd("ten_offsets_distinct.RIRQT", _out(0, "RIRQT"))
+        irqs = await self._rd("ten_offsets_distinct.IRQS", _out(0, "IRQS"))
+        irqp = await self._rd("ten_offsets_distinct.IRQP", _out(0, "IRQP"))
         ctrl = await self._rd("ten_offsets_distinct.CTRL", _out(0, "CTRL"))
         await self._wr("wirqt_roundtrip.write", _out(0, "WIRQT"), 0x1)
         _, wirqt_rb = await self._rd("wirqt_roundtrip.read", _out(0, "WIRQT"))
@@ -221,11 +221,14 @@ class smu_smc_mailbox_aperture_layout_test_seq:
             (
                 (J2A_STATUS_SUCCESS, FEED_C0DE),
                 (J2A_STATUS_DECERR, FEED_DEAD, RESP_SLVERR),
-                0x1,
-                0x1,
-                0,
-                0x4,
-                0,
+                # Each register read completes with SUCCESS: a hole answers SLVERR with data 0
+                # (axil_mailbox.rdl ocah_hole_resp), which a value-only compare of the
+                # registers that read 0 would not tell from the register.
+                (J2A_STATUS_SUCCESS, 0x1),
+                (J2A_STATUS_SUCCESS, 0x1),
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0x4),
+                (J2A_STATUS_SUCCESS, 0),
                 (J2A_STATUS_SUCCESS, 0),
                 0x1,
                 0x5,
@@ -233,48 +236,68 @@ class smu_smc_mailbox_aperture_layout_test_seq:
             evidence="MBX_OFFSET_MAP",
         )
 
-        # S3 WIRQT stride
+        # S3 WIRQT stride. S3 to S5 compare each read with its access status: a register that
+        # reads 0 and a hole, which answers SLVERR with data 0 (axil_mailbox.rdl ocah_hole_resp),
+        # differ only in the status.
         self._mark("S3", "WIRQT of mailbox 1 and 31 against mailbox 0")
-        _, w1 = await self._rd("mbx1.WIRQT", _out(1, "WIRQT"))
-        _, w31 = await self._rd("mbx31.WIRQT", _out(31, "WIRQT"))
+        w1 = await self._rd("mbx1.WIRQT", _out(1, "WIRQT"))
+        w31 = await self._rd("mbx31.WIRQT", _out(31, "WIRQT"))
         await self._wr("mbx31.WIRQT_write", _out(31, "WIRQT"), 0x1)
-        _, w31_rb = await self._rd("mbx31.WIRQT_readback", _out(31, "WIRQT"))
-        _, w1_after = await self._rd("independent_wirqt.mbx1", _out(1, "WIRQT"))
-        _, w0_after = await self._rd("independent_wirqt.mbx0", _out(0, "WIRQT"))
+        w31_rb = await self._rd("mbx31.WIRQT_readback", _out(31, "WIRQT"))
+        w1_after = await self._rd("independent_wirqt.mbx1", _out(1, "WIRQT"))
+        w0_after = await self._rd("independent_wirqt.mbx0", _out(0, "WIRQT"))
         sb.expect_eq(
             "CHK-MBX-STRIDE-WIRQT (mbx1, mbx31, mbx31 rb, mbx1 after, mbx0 after)",
             (w1, w31, w31_rb, w1_after, w0_after),
-            (0, 0, 0x1, 0, 0x1),
+            (
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0x1),
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0x1),
+            ),
             evidence="MBX_STRIDE_WIRQT",
         )
 
         # S4 IRQEN independence
         self._mark("S4", "IRQEN of mailbox 1 and 31 against mailbox 0")
-        _, e1 = await self._rd("mbx0_vs_mbx1.mbx1_IRQEN", _out(1, "IRQEN"))
-        _, e31 = await self._rd("mbx0_vs_mbx31.mbx31_IRQEN", _out(31, "IRQEN"))
+        e1 = await self._rd("mbx0_vs_mbx1.mbx1_IRQEN", _out(1, "IRQEN"))
+        e31 = await self._rd("mbx0_vs_mbx31.mbx31_IRQEN", _out(31, "IRQEN"))
         await self._wr("mbx0_vs_mbx1.mbx1_IRQEN_write", _out(1, "IRQEN"), 0x2)
-        _, e1_rb = await self._rd("mbx0_vs_mbx1.mbx1_IRQEN_readback", _out(1, "IRQEN"))
-        _, e0_after = await self._rd("mbx0_vs_mbx1.mbx0_IRQEN", _out(0, "IRQEN"))
-        _, e31_after = await self._rd("mbx0_vs_mbx31.mbx31_IRQEN_after", _out(31, "IRQEN"))
+        e1_rb = await self._rd("mbx0_vs_mbx1.mbx1_IRQEN_readback", _out(1, "IRQEN"))
+        e0_after = await self._rd("mbx0_vs_mbx1.mbx0_IRQEN", _out(0, "IRQEN"))
+        e31_after = await self._rd("mbx0_vs_mbx31.mbx31_IRQEN_after", _out(31, "IRQEN"))
         sb.expect_eq(
             "CHK-MBX-IRQEN-INDEP (mbx1, mbx31, mbx1 rb, mbx0 after, mbx31 after)",
             (e1, e31, e1_rb, e0_after, e31_after),
-            (0, 0, 0x2, 0x5, 0),
+            (
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0x2),
+                (J2A_STATUS_SUCCESS, 0x5),
+                (J2A_STATUS_SUCCESS, 0),
+            ),
             evidence="MBX_IRQEN_INDEP",
         )
 
         # S5 inbound aperture
         self._mark("S5", "inbound aperture of pair 0 against outbound mailbox 0")
-        _, i_irqen = await self._rd("inbound_independent_of_outbound.IRQEN", INB0_IRQEN)
-        _, i_wirqt = await self._rd("inbound_independent_of_outbound.WIRQT", INB0_WIRQT)
+        i_irqen = await self._rd("inbound_independent_of_outbound.IRQEN", INB0_IRQEN)
+        i_wirqt = await self._rd("inbound_independent_of_outbound.WIRQT", INB0_WIRQT)
         await self._wr("inbound_independent_of_outbound.IRQEN_write", INB0_IRQEN, 0x1)
-        _, i_rb = await self._rd("inbound_independent_of_outbound.IRQEN_readback", INB0_IRQEN)
-        _, o_irqen = await self._rd("inbound_independent_of_outbound.out_IRQEN", _out(0, "IRQEN"))
-        _, o_wirqt = await self._rd("inbound_independent_of_outbound.out_WIRQT", _out(0, "WIRQT"))
+        i_rb = await self._rd("inbound_independent_of_outbound.IRQEN_readback", INB0_IRQEN)
+        o_irqen = await self._rd("inbound_independent_of_outbound.out_IRQEN", _out(0, "IRQEN"))
+        o_wirqt = await self._rd("inbound_independent_of_outbound.out_WIRQT", _out(0, "WIRQT"))
         sb.expect_eq(
             "CHK-MBX-INBOUND-INDEP (in IRQEN, in WIRQT, in IRQEN rb, out IRQEN, out WIRQT)",
             (i_irqen, i_wirqt, i_rb, o_irqen, o_wirqt),
-            (0, 0, 0x1, 0x5, 0x1),
+            (
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0),
+                (J2A_STATUS_SUCCESS, 0x1),
+                (J2A_STATUS_SUCCESS, 0x5),
+                (J2A_STATUS_SUCCESS, 0x1),
+            ),
             evidence="MBX_INBOUND_INDEP",
         )
 
@@ -333,6 +356,6 @@ class smu_smc_mailbox_aperture_layout_test_seq:
 
         lane_vector = self._sample(dut.ext_mailbox_interrupts_o, "ext_mailbox_interrupts_o")
         self._log(
-            f"CELL final lane_vector=0x{lane_vector:08x} mbx0_irqen=0x{e0_after:x} "
-            f"mbx1_irqen=0x{e1_rb:x} inbound0_irqen=0x{i_rb:x}"
+            f"CELL final lane_vector=0x{lane_vector:08x} mbx0_irqen=0x{e0_after[1]:x} "
+            f"mbx1_irqen=0x{e1_rb[1]:x} inbound0_irqen=0x{i_rb[1]:x}"
         )
