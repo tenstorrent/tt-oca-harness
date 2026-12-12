@@ -8744,7 +8744,10 @@ every time it is incremented (or decremented).</ipxact:description>
       <ipxact:addressBlock>
         <ipxact:name>smc_misc_wrap</ipxact:name>
         <ipxact:displayName>SMC Miscellaneous Wrapper Address Map</ipxact:displayName>
-        <ipxact:description>Aggregates the SMC scratch, chip-configuration, and NDM-reset register blocks.</ipxact:description>
+        <ipxact:description>Aggregates the SMC scratch, chip-configuration, and NDM-reset register blocks.
+The primary reset clears the scratch_cold registers, which keep their values across
+a warm reset. The warm reset, which the primary, watchdog and fuse resets each
+assert, clears the scratch_cold_warm registers.</ipxact:description>
         <ipxact:baseAddress>'hc000d000</ipxact:baseAddress>
         <ipxact:range>'h20c</ipxact:range>
         <ipxact:width>32</ipxact:width>

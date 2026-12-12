@@ -352,6 +352,14 @@ and its initiator waits on it indefinitely. After `sep_reset_n` releases, the
 inbound filter blocks every request and answers it with DECERR until firmware
 enables a matching entry, unless SEP-scope debug bypasses the filter.
 
+For 32768 clocks after `sep_reset_n` releases, the SRAM interface zeroes the
+scratch SRAM, and an SRAM access waits until the zeroing is done. All inbound
+requests share one path from `smn_inbound` into the local crossbar, so while an
+SRAM-bound inbound request waits, the inbound requests behind it on the same
+AXI channel can also wait, whatever their target. Send no SRAM-bound request on
+`smn_inbound` for 32768 clocks after `sep_reset_n` releases, or expect every
+inbound request to complete only after that time.
+
 ifdef::backend-html5[]
 [[mailboxes]]
 See xref:mailbox.adoc[Mailboxes] under Peripherals for host mailbox operation.

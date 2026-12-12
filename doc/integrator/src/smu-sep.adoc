@@ -42,8 +42,41 @@ controller. These are not technology-specific -- SEP contains its own entropy
 source and SPI host -- so the interfaces exist to supplement what SEP already
 provides, and may be left unused.
 
-When integrated inside the SMU, the SEP's external interfaces are passed through
-the SMU boundary with a `sep_` prefix.
+When integrated inside the SMU, some SEP ports reach the SMU boundary with the
+same name, and others with a `sep_` prefix or a new name.
+<<smu-sep-port-names>> gives the SMU port of each SEP port that reaches the
+SMU boundary. The SMU connects the other SEP ports internally; see
+xref:smu-composition.adoc#sep-conditional-wiring[SEP-Conditional Wiring].
+
+[[smu-sep-port-names]]
+.SEP ports on the SMU boundary
+[cols="<55%,<45%",options="header"]
+|===
+|SEP port |SMU port
+
+|`clk_ref_i`, `test_en_i`, `scan_rst_ni` |Same name, shared with the SMC
+|`clk_i` |`clk_smu_i`, shared with the SMC and the DTP
+|`sep_cpu_tcm_req_o`, `sep_cpu_tcm_rsp_i`, `sep_sram_req_o`, `sep_sram_rsp_i`,
+`sep_boot_rom_req_o`, `sep_boot_rom_rsp_i`, `sep_crypto_pka_imem_sram_req_o`,
+`sep_crypto_pka_imem_sram_rsp_i`, `sep_crypto_pka_dmem_sram_req_o`,
+`sep_crypto_pka_dmem_sram_rsp_i`, `sep_cpu_trace_o`, `sep_fuse_sense_done_o`,
+`sep_fuse_dft_disable_o`, `sep_region_size_o`, `sep_ras_o` |Same name
+|`abr_mem_req_o`, `abr_mem_rsp_i`, `ext_trng_axil_req_o`, `ext_trng_axil_resp_i`,
+`ext_trng_axis_req_i`, `ext_trng_axis_rsp_o`, `ext_trng_irq_i`,
+`entropy_rosc_sample_clk_i`, `lcc_demote_state_1_o`, `lcc_demote_state_2_o`,
+`feat_ctrl_o`, `smc_fuse_dft_disable_o`, `secure_tm_o`, `secure_tm_req_i` |Same
+name, without a `sep_` prefix
+|`lc_state_o` |`lc_state_o`; the SEP output also drives SMC `lc_state_i`
+|`km_rom_mem_req_o`, `km_rom_mem_rsp_i`, `km_sram_mem_req_o`, `km_sram_mem_rsp_i`,
+`efuse_bank_ctrl_req_o`, `efuse_bank_ctrl_resp_i`, `efuse_shim_command_req_o`,
+`efuse_shim_command_resp_i`, `lockstep_ctrl_i`, `lockstep_status_o` |The same name
+with a `sep_` prefix
+|`clk_wdt_i` |`clk_sep_wdt_i`
+|`extintsrc_req_i` |`sep_ext_interrupts_i`
+|`sep_external_axi_req_o`, `sep_external_axi_resp_i` |`sep_external_req_o`,
+`sep_external_resp_i`
+|`sep_global_base_addr_o` |`sep_global_base_o`
+|===
 
 == Clock and Reset Requirements
 
@@ -79,9 +112,11 @@ entry or SEP-scope debug bypasses the filter. The `sep_ext_to_smc_axi` output
 provides a dedicated AXI path for SEP-to-SMC transactions, connecting to the
 SMC's `sep_axi_in` port.
 
-An additional AXI extension port (`axi_extension_axi`) enables adopters to
-attach custom peripherals to the SEP interconnect fabric without modifying the
-SEP core. When unused, tie the response input to return DECERR.
+The AXI extension port (`sep_external_axi`, SMU `sep_external_req_o` /
+`sep_external_resp_i`) enables adopters to attach custom peripherals to the SEP
+interconnect fabric without modifying the SEP core. It carries every request to
+the `sep_external` window, `0x2000_0000` to `0x3FFF_FFFF`, outside the eFuse
+shim window at its base. When unused, tie the response input to return DECERR.
 
 [[sep-memory-interfaces]]
 == Memory Interfaces
@@ -108,6 +143,13 @@ scratch SRAM is not scrambled.
 Every SEP reset zeroes the whole SRAM with valid check bits, one word per clock,
 for 32768 clocks after the SEP reset deasserts. An SRAM access in that time
 waits until the zeroing is done. A CPU reset alone, such as a watchdog reset, keeps the SRAM.
+
+All inbound requests share one path from `smn_inbound` into the SEP local
+fabric. While an SRAM-bound inbound request waits for the zeroing, the inbound
+requests behind it on the same AXI channel can also wait, whatever their
+target. Send no SRAM-bound request on `smn_inbound` for 32768 clocks after the
+SEP reset releases, or expect every inbound request to complete only after
+that time.
 
 Each boot ROM word holds 64 data bits in bits 63:0 and one odd parity bit per
 data byte in bits 71:64: bit 64+i is the inverted XOR of byte i. The SEP checks

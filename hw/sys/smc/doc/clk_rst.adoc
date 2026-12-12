@@ -159,9 +159,11 @@ in a second channel on the left of `u_smc_cpu`.
   logic and the peripheral-clock side of `u_smc_peripherals_cdc`. The AVSBus
   reference-clock logic takes `rst_primary_ref_clk_no` and its clock divider
   takes `powergood_stable`.
-* `rst_warm_smc_clk_no` resets the warm scratch register and, inside
+* `rst_warm_smc_clk_no` resets the `scratch_cold_warm` scratch registers of
+  `smc_misc_wrap` (`0xC000_D080`) and, inside
   `u_smc_cpu_ctrl_wrap`, the core reset flops that drive `core_reset_n` and the
-  uncore reset flop that drives `cluster_uncore_reset_n`. The CPU control
+  uncore reset flop that drives `cluster_uncore_reset_n`. The `scratch_cold`
+  registers of `smc_misc_wrap` (`0xC000_D000`) and the CPU control
   registers, including `RESET_CTRL`, `RESET_VECTOR` and `WDT_TIMEOUT`, are on
   the primary reset and keep their values across a warm reset. These flops
   register the core and uncore reset requests from `RESET_CTRL`, so a warm reset

@@ -18,14 +18,18 @@ endif::backend-html5[]
 |===
 |Interface Name |Type |Direction |Width |Description |Connection |Default value (if applicable)
 
-|`clk_smc_i` |`logic` |Input |1 |Primary SMC clock domain. All SMC internal logic operates synchronously to this clock. |PLL output |N/A
-|`clk_ref_i` |`logic` |Input |1 |Reference clock domain. Used for timing-sensitive operations and peripheral interfaces. |PLL reference clock |N/A
-|`clk_periph_i` |`logic` |Input |1 |Peripheral clock domain. |PLL peripheral clock |N/A
+|`clk_smc_i` |`logic` |Input |1 |Primary SMC clock domain. Clocks `smc_base` (fabrics, internal registers, DFD and data accelerators), the CPU wrapper and the SMC-clock peripherals. The clock-domain table in `clk_rst.adoc` lists the logic on `clk_ref_i`, `clk_periph_i` and `clk_telemetry_i`. |PLL output |N/A
+|`clk_ref_i` |`logic` |Input |1 |Reference clock domain. Clocks the reset unit, the CLA time tick, the CPU wrapper and the AVSBus controller. |PLL reference clock |N/A
+|`clk_periph_i` |`logic` |Input |1 |Peripheral clock domain. Clocks the UART, I2C, I3C and AVSBus register interfaces. |PLL peripheral clock |N/A
 |`powergood_i` |`logic` |Input |1 |Power-good indication. Assert after supply voltages stabilize. |Power management controller |N/A
 |`powergood_stable_o` |`logic` |Output |1 |Stabilized power-good output. Debounced version of `powergood_i`. |Reset unit → External systems |N/A
 |`rst_cold_ni` |`logic` |Input |1 |Cold reset input (active low). Assertion and deassertion are synchronous to `clk_ref_i` and do not propagate while that clock is stopped. Assertion is de-glitched for 32 cycles. A falling `powergood_i` asserts the downstream cold reset without that wait. Deassertion is held for 255 cycles. |System cold reset |N/A
+|`rst_cold_stable_ref_clk_no` |`logic` |Output |1 |De-glitched and extended cold reset synchronized to reference clock domain (active low). |Reset unit → External systems |N/A
 |`rst_primary_ref_clk_no` |`logic` |Output |1 |Primary reset synchronized to reference clock domain (active low). |To subsystems using ref clock |N/A
 |`rst_primary_smc_clk_no` |`logic` |Output |1 |Primary reset synchronized to SMC clock domain (active low). |To subsystems using SMC clock |N/A
+|`rst_primary_periph_clk_no` |`logic` |Output |1 |Primary reset synchronized to peripheral clock domain (active low). |To subsystems using peripheral clock |N/A
+|`rst_wdt_smc_clk_no` |`logic` |Output |1 |Watchdog reset synchronized to SMC clock domain (active low). A low `sep_wdt_reset_n_i` or the second SMC watchdog timeout asserts it. |Reset unit → SEP `wdt_rst_ni` |N/A
+|`gated_clk_periph_i3c_o` |`logic` |Output |1 |Peripheral clock after the I3C clock gate. It is the clock of the I3C controllers. |SMC → External systems |N/A
 |`sys_axi_in_req_i` |`smc_sys_in_56_64_6_12_axi_req_t` |Input |- |System AXI input request (56-bit addr, 64-bit data, 6-bit ID, 12-bit user). |External system masters → Input Fabric |N/A, tie to '0 if unused
 |`sys_axi_in_resp_o` |`smc_sys_in_56_64_6_12_axi_resp_t` |Output |- |System AXI input response. |Input Fabric → External system masters |N/A, leave floating if unused
 |`jtag_axi_in_req_i` |`smc_jtag_56_64_2_12_axi_req_t` |Input |- |JTAG debug AXI request (56-bit addr, 64-bit data, 2-bit ID, 12-bit user). |JTAG debug port → Input Fabric |N/A, tie to '0 if unused
@@ -36,23 +40,40 @@ endif::backend-html5[]
 |`sep_axi_in_resp_o` |`smc_sep_in_56_64_6_12_axi_resp_t` |Output |- |SEP AXI response. |Input Fabric → SEP |N/A, leave floating if unused
 |`output_axi_req_o` |`smc_sys_out_56_64_8_12_axi_req_t` |Output |- |Filtered and remapped AXI output request (56-bit addr, 64-bit data, 8-bit ID, 12-bit user). |Output Fabric → External system resources |N/A, leave floating if unused
 |`output_axi_resp_i` |`smc_sys_out_56_64_8_12_axi_resp_t` |Input |- |Filtered and remapped AXI output response. |External system resources → Output Fabric |N/A, tie to '0 if unused
+|`axil_dtp_csr_req_o` |`smc_pkg::smc_axil_32_32_req_t` |Output |- |DTP CSR AXI-Lite request, with its address rebased to zero at the DTP control window. |SMC → DTP `axil_xtrig_req_i` |N/A
+|`axil_dtp_csr_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |DTP CSR AXI-Lite response. |DTP `axil_xtrig_resp_o` → SMC |Tie to DECERR if unused
+|`smc_external_req_o` |`smc_pkg::smc_axil_32_32_req_t` |Output |- |AXI-Lite request for adopter peripherals in the `smc_external` window above the eFuse shim window. |SMC → Adopter peripherals |N/A
+|`smc_external_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |AXI-Lite response from adopter peripherals in the `smc_external` window. |Adopter peripherals → SMC |Tie to DECERR if unused
 |`efuse_bank_ctrl_req_o` |`smc_pkg::smc_axil_32_32_req_t` |Output |- |eFuse bank control AXI-Lite request. |eFuse wrapper → eFuse Shim |N/A
 |`efuse_bank_ctrl_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |eFuse bank control AXI-Lite response. |eFuse Shim → eFuse wrapper |N/A
 |`efuse_shim_command_req_o` |`smc_efuse_pkg::fuse_command_req_t` |Output |- |eFuse command interface request. |eFuse controller → eFuse Shim |N/A
 |`efuse_shim_command_resp_i` |`smc_efuse_pkg::fuse_command_resp_t` |Input |- |eFuse command interface response. |eFuse Shim → eFuse controller |N/A
 |`shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |eFuse shadow register output. |eFuse controller → External systems |N/A
 |`supplementary_shadow_regs_o` |`logic [N-1:0][31:0]` |Output |32 × max(1, `SUPPLEMENTARY_FUSE.WORDS`) |Supplementary fuse shadow register output; one word tied to zero with no supplementary region. |eFuse controller → External systems |N/A
-|`pll_clk_obs_i` |`logic` |Input |1 |PLL clock observation input. |PLL → GPIO padring (muxed) |N/A
-|`pll_clk_obs_en_i` |`logic` |Input |1 |PLL clock observation enable. |Control logic → GPIO padring |N/A
-|`pvt_process_clk_obs_i` |`logic` |Input |1 |PVT process monitor clock observation input. |PVT → GPIO padring (muxed) |N/A
-|`pvt_process_clk_obs_en_i` |`logic` |Input |1 |PVT process monitor clock observation enable. |Control logic → GPIO padring |N/A
-|`cat_therm_i` |`logic` |Input |1 |CAT thermal sensor input. |CAT thermal sensor → PVT wrap |N/A, tie to '0 if unused
 |`lsio_interface_select_o` |`logic` |Output |`[NumGpioWraps-1:0]` |LSIO interface selection for each GPIO wrap. |GPIO padring → GPIO wraps |N/A
 |`pad2core_i` |`logic` |Input |`[NumGpioWraps-1:0]` |GPIO input data from pad ring to core. |GPIO padring → SMC |N/A
 |`core2pad_o` |`logic` |Output |`[NumGpioWraps-1:0]` |GPIO output data from core to pad ring. |SMC → GPIO padring |N/A
 |`pad2core_en_o` |`logic` |Output |`[NumGpioWraps-1:0]` |GPIO pad-to-core path enable. |SMC → GPIO padring |N/A
 |`core2pad_en_o` |`logic` |Output |`[NumGpioWraps-1:0]` |GPIO core-to-pad path enable. |SMC → GPIO padring |N/A
 |`rst_cool_n_from_pin_i` |`logic` |Input |1 |Cool reset input from GPIO pin 63. |GPIO pin 63 → Reset Unit |N/A
+|`spi_enable_i` |`logic` |Input |1 |Gives the SPI pads to the external SPI host (active high). |External SPI host → SPI pads |1'b0
+|`spi_clk_i` |`logic` |Input |1 |Serial clock from the external SPI host to the SPI clock pad. |External SPI host → SPI pads |1'b0
+|`spi_txd_i` |`logic` |Input |`[7:0]` |Transmit data from the external SPI host, one bit for each data pad. |External SPI host → SPI pads |8'h00
+|`spi_cs_n_i` |`logic` |Input |1 |Chip select from the external SPI host (active low). |External SPI host → SPI pads |1'b1
+|`spi_cs_oe_n_i` |`logic` |Input |1 |Output enable of the chip-select pad (active low). |External SPI host → SPI pads |1'b1
+|`spi_cs_ie_n_i` |`logic` |Input |1 |Input enable of the chip-select pad (active low). |External SPI host → SPI pads |1'b1
+|`spi_clk_ie_n_i` |`logic` |Input |1 |Input enable of the SPI clock pad (active low). |External SPI host → SPI pads |1'b1
+|`spi_clk_oe_n_i` |`logic` |Input |1 |Output enable of the SPI clock pad (active low). |External SPI host → SPI pads |1'b1
+|`spi_dqs_ie_n_i` |`logic` |Input |1 |Input enable of the data-strobe pad (active low). |External SPI host → SPI pads |1'b1
+|`spi_dqs_oe_n_i` |`logic` |Input |1 |Output enable of the data-strobe pad (active low). When enabled, the pad drives zero. |External SPI host → SPI pads |1'b1
+|`spi_dq_ie_n_i` |`logic` |Input |`[7:0]` |Input enables of the data pads (active low), one bit for each data pad. |External SPI host → SPI pads |8'hFF
+|`spi_dq_oe_n_i` |`logic` |Input |`[7:0]` |Output enables of the data pads (active low), one bit for each data pad. |External SPI host → SPI pads |8'hFF
+|`spi_rxd_o` |`logic` |Output |`[7:0]` |Receive data sampled from the data pads. |SPI pads → External SPI host |N/A
+|`spi_rxds_o` |`logic` |Output |1 |Read data strobe sampled from the data-strobe pad, for DDR mode. |SPI pads → External SPI host |N/A
+|`spi_mem_rebar_oepad_i` |`logic` |Input |1 |Output enable of the SPI DQS loopback pad (active high). |External SPI host → SPI pads |1'b0
+|`spi_mem_rebar_opad_i` |`logic` |Input |1 |Data to the SPI DQS loopback pad. |External SPI host → SPI pads |1'b0
+|`spi_mem_rebar_iepad_i` |`logic` |Input |1 |Input enable of the SPI DQS loopback pad (active high). |External SPI host → SPI pads |1'b0
+|`spi_mem_rebar_ipad_o` |`logic` |Output |1 |Value sampled from the SPI DQS loopback pad. |SPI pads → External SPI host |N/A
 |`clk_telemetry_i` |`logic` |Input |1 |Telemetry clock domain. Separate clock for ATB telemetry data collection. |Telemetry clock source |N/A
 |`rst_telemetry_ni` |`logic` |Input |1 |Telemetry reset (active low). Resets telemetry receiver logic. |Telemetry reset source |N/A
 |`telemetry_atdata_i` |`telemetry_receiver_pkg::telemetry_data_t` |Input |`[NumTelemetryReceivers-1:0]` |ATB telemetry data input array. |ATB sources → Telemetry receivers |N/A
@@ -62,7 +83,8 @@ endif::backend-html5[]
 |`telemetry_afvalid_o` |`logic` |Output |`[NumTelemetryReceivers-1:0]` |ATB flush valid output. |Telemetry receivers → ATB sources |N/A
 |`telemetry_afready_i` |`logic` |Input |`[NumTelemetryReceivers-1:0]` |ATB flush ready input. |ATB sources → Telemetry receivers |N/A
 |`smc_ras_o` |`smc_pkg::smc_ras_t` |Output |- |SMC RAS indications on the SMC clock: cluster uncorrectable ECC, watchdog first and second timeouts, system, SEP and data-accelerator AXI hang timeouts, the eFuse lifecycle differential-encoding error, and the UART and I2C FIFO integrity errors. The hang and integrity bits ignore the interrupt enables. `cluster_ded` is not held: an uncorrectable data-cache tag access or writeback beat asserts it for one cycle, and an uncorrectable scratchpad read asserts it until a later read of the same scratchpad bank returns a word without an uncorrectable error; a consumer that must not miss an event latches it, and cannot count events from it. The hang, lifecycle and integrity fields are levels. |Chip-level RAS aggregation |N/A
-|`smc_region_size_o` |`logic` |Output |`[31:0]` |SMC address region size output. |SMC Internal Registers → External systems |N/A
+|`smc_global_base_o` |`smc_pkg::smc_axi_addr_t` |Output |`[55:0]` |SMC global base address, from the `GLOBAL_BASE` register. |SMC Internal Registers → External systems |N/A
+|`smc_region_size_o` |`logic` |Output |`[31:0]` |SMC address region size output, from the `REGION_SIZE` register. |SMC Internal Registers → External systems |N/A
 |`smc_ext_interrupts_i` |`logic` |Input |`[NumExtInterrupts-1:0]` |External interrupt inputs. Width is 256. Active-high level or a pulse long enough to be sampled on `clk_smc`. Synchronized to `clk_smc` (3-stage) in `smc_base`; a short asynchronous pulse can be lost. |External sources → Interrupt aggregator |N/A, tie to '0 if unused
 |`sep_mailbox_interrupts_i` |`logic` |Input |`[7:0]` |SEP → SMC mailbox interrupt inputs (8 channels). Routed to internal interrupts to the SMC CPU. |SEP → Interrupt aggregator |N/A, tie to '0 if unused
 |`sep_wdt_reset_n_i` |`logic` |Input |1 |SEP watchdog reset, active low. A low asserts the SMC watchdog reset, and so the warm reset, which is held for 32 reference clock cycles after the pin and the SMC second watchdog timeout both release. The inverted pin is also synchronized to `clk_smc` and raises SMC CPU interrupt 282. |SEP → Reset unit and interrupt aggregator |N/A, tie to 1'b1 if unused; a low holds the SMC warm reset asserted
@@ -70,6 +92,8 @@ endif::backend-html5[]
 |`smc_fuse_reset_n_delayed_o` |`logic` |Output |1 |Delayed fuse reset output (after 16 pipeline stages). |eFuse controller → External systems |N/A
 |`skip_mem_repair_o` |`logic` |Output |1 |Skip memory repair output. |Reset Unit → Memory repair logic |N/A
 |`ext_boot_seq_done_i` |`logic` |Input |1 |Asynchronous external boot sequence completion (memory repair and shadow register override done). Qualified in `smc_peripherals` and routed to the SMC and SEP eFuse controllers. |External boot/repair controller → SMC peripherals |N/A
+|`ext_boot_seq_done_qual_o` |`logic` |Output |1 |`ext_boot_seq_done_i` synchronized to `clk_smc_i` and held set until the next cold reset. |SMC → SEP `ext_boot_seq_done_i` |N/A
+|`sep_security_disable_i` |`logic` |Input |1 |Security disable from the SEP eFuse controller (active high). When high, the SMC eFuse controller skips automatic fuse sensing and releases the shadow registers without it. |SEP `security_disable_o` → eFuse controller |1'b0
 |`lc_state_i` |`logic` |Input |`[2*LcStateWidth-1:0]` (8 bits) |Lifecycle state input, differentially encoded. Not registered in SMC: the chip_config LC_STATE register and the eFuse JTAG filter read it live. |Lifecycle controller → SMC Internal Registers |From SEP; tie to 8'hf0 if unused (encoded TEST_DEV)
 |`smc_ext_mailbox_interrupts_o` |`logic` |Output |`[NumMailboxes-1:0]` |External mailbox interrupt outputs (32 interrupts, mapped to IDs 156-187). |Mailbox controller → External targets |N/A
 |`isolate_sequence_trigger_i` |`logic` |Input |1 |Rising edge raises the isolate flag to the subsystems enabled in `ISOLATE_REQ_SMCEN_REG` and starts the isolation sequence. |System → Reset Unit |N/A, tie to '0 if unused
@@ -99,17 +123,40 @@ endif::backend-html5[]
 |`smc_init_mem_done_o` |`logic` |Output |1 |Memory initialization completion signal. |CPU cluster → Control logic |N/A
 |`chiplet_is_primary_i` |`logic` |Input |1 |Chiplet is primary signal. Used for System Timer OCTS |`PRIMARY_CHIPLET` configuration strap (`STRAPS_LO[25]`) |N/A
 |`timer_count_o` |`logic` |Output |`[63:0]` |64-bit system timer count output for Open Chiplet Time Synchronization (OCTS). |System Timer OCTS → External systems |N/A
+|`boot_stall_jtag_ovrd_i` |`logic` |Input |1 |When high, `boot_stall_jtag_val_i` replaces the boot-stall pad value. |DTP `jtag_boot_stall_ovrd_o` → Reset unit |1'b0
+|`boot_stall_jtag_val_i` |`logic` |Input |1 |Boot-stall value while `boot_stall_jtag_ovrd_i` is high. |DTP `jtag_boot_stall_o` → Reset unit |1'b0
+|`boot_stall_combined_o` |`logic` |Output |1 |Boot stall synchronized to `clk_smc_i`. Once low, it stays low until the next primary reset. Unconnected in the SMU. |SMC → External systems |N/A
 |`jtag_reset_ctrl_i` |`smc_pkg::jtag_smc_reset_ctrl_t` |Input |- |Typed reset-override control struct carrying all SMC reset override enables and active-low values. Driven by DTP via JTAG IC_RESET. Tie all enables to 0 when not used. |DTP → SMC reset unit |All enables 0
-|`cla_gpio_enable_o` |`logic` |Output |1 |CLA GPIO enable output. |DFD controller → CLA |N/A
+|`cla_ext_action_custom_o` |`logic` |Output |`[cla_pkg::CLA_NUMBER_OF_CUSTOM_ACTIONS-1:0]` (16 bits) |Custom CLA external-action outputs, one bit for each action. |DFD controller → SEP debug controls |N/A
 |`tdr_dbg_ctrl_clock_stop_en_i` |`logic` |Input |1 |DEBUG_CONTROL CLA clock-stop enable. |DTP → DFD |1'b0
 |`tdr_dbg_ctrl_clocks_stopped_by_cla_o` |`logic` |Output |1 |CLA clock-halt request, set by a halt-clock action and held until primary reset, under enable; its rising edge pulses `cpu_interrupts_o[NumExtInterrupts+64]` (internal interrupt 0), bit 320. |DFD → DTP / interrupt |N/A
 |`xtrigger_ss_i` |`smc_pkg::xtrigger_t` |Input |- |Cross-trigger subsystem input. SMU drives from `dtp_xtrig_ctm_src_req[1:0]`. Internal SMU connection; not an SMU external port. |SMU internal: DTP `xtrig_ctm_src_req_o[1:0]` → SMC |N/A
 |`xtrigger_ss_o` |`smc_pkg::xtrigger_t` |Output |- |Cross-trigger subsystem output. SMU routes to `dtp_xtrig_ctm_dst_req[1:0]`. Internal SMU connection; not an SMU external port. |SMU internal: SMC → DTP `xtrig_ctm_dst_req_i[1:0]` |N/A
-|`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |DFD controller → Trace memory |N/A, leave floating if unused
-|`trace_mem_resp_i` |`dfd_trace_mem_pkg::SinkMemPktOut_s` |Input |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface responses. |Trace memory → DFD controller |N/A, tie to '0 if unused
+|`trace_mem_req_o` |`trace_mem_pkg::SinkMemPktIn_s` |Output |`[tn_pkg::TRC_RAM_INSTANCES-1:0]` (8) |Trace memory interface requests. |DFD controller → Trace memory |N/A, leave floating if unused
+|`trace_mem_resp_i` |`trace_mem_pkg::SinkMemPktOut_s` |Input |`[tn_pkg::TRC_RAM_INSTANCES-1:0]` (8) |Trace memory interface responses. |Trace memory → DFD controller |N/A, tie to '0 if unused
 |`ext_debug_bus_i` |`logic` |Input |`[511:0]` |External debug bus input (512 bits, 16-bit aligned). |External debug sources → Debug bus aggregator |N/A, tie to '0 if unused
 |`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives the clock-gater test enables, selects `scan_rst_ni` in the reset synchronizers and reset bypass muxes, selects `clk_test_i` in the AVS bus clock path and routes DFD register accesses to the DFD IP. |Test controller → All modules |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller → All modules |1'b1
+|`mem_repair_done_i` |`logic` |Input |1 |Memory repair done. Sets the sticky `mem_repair_done` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External repair controller → DFX registers |1'b0
+|`mem_repair_success_i` |`logic` |Input |1 |Memory repair succeeded. Sets the sticky `mem_repair_success` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External repair controller → DFX registers |1'b0
+|`mem_repair_abort_i` |`logic` |Input |1 |Memory repair aborted. Sets the sticky `mem_repair_abort` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External repair controller → DFX registers |1'b0
+|`mbist_done_i` |`logic` |Input |1 |MBIST done. Sets the sticky `mbist_done` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External MBIST controller → DFX registers |1'b0
+|`mbist_pass_i` |`logic` |Input |1 |MBIST passed. Sets the sticky `mbist_pass` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External MBIST controller → DFX registers |1'b0
+|`mbist_abort_i` |`logic` |Input |1 |MBIST aborted. Sets the sticky `mbist_abort` bit of `DFX_CTRL_STATUS.STATUS_SMU`. |External MBIST controller → DFX registers |1'b0
+|`smc_cpu_jtag_TCK_i` |`logic` |Input |1 |JTAG test clock of the CPU cluster debug transport module. |DTP `jtag_stap_smc_host_tap_ctrl_o.tck` → CPU cluster |N/A
+|`smc_cpu_jtag_TMS_i` |`logic` |Input |1 |JTAG test mode select of the CPU cluster debug transport module. |DTP `jtag_stap_smc_host_tap_ctrl_o.tms` → CPU cluster |N/A
+|`smc_cpu_jtag_TDI_i` |`logic` |Input |1 |JTAG test data into the CPU cluster debug transport module. |DTP `jtag_stap_smc_host_tdo_o` → CPU cluster |N/A
+|`smc_cpu_jtag_TDO_data_o` |`logic` |Output |1 |JTAG test data out of the CPU cluster debug transport module. |CPU cluster → DTP `jtag_stap_smc_host_tdi_i` |N/A
+|`smc_cpu_jtag_reset_i` |`logic` |Input |1 |Asynchronous reset of the CPU cluster JTAG TAP and debug module interface (active high). |Inverted DTP `jtag_stap_smc_host_tap_ctrl_o.trst_n` → CPU cluster |N/A
+|`smc_cpu_jtag_mfr_id_i` |`logic` |Input |`[10:0]` |Manufacturer ID in the CPU cluster JTAG IDCODE. |SMU `CFG.JTAG_IDCODE_MFR_ID` |N/A
+|`smc_cpu_jtag_part_number_i` |`logic` |Input |`[15:0]` |Part number in the CPU cluster JTAG IDCODE. |SMU `CFG.JTAG_IDCODE_PART_NUM` |N/A
+|`smc_cpu_jtag_version_i` |`logic` |Input |`[3:0]` |Version in the CPU cluster JTAG IDCODE. |SMU `CFG.JTAG_IDCODE_SI_REV` |N/A
+|`i3c_dat_mem_src_i` |`i3c_pkg::dat_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each I3C device address table (DAT) memory. |DAT memories → I3C controllers |N/A
+|`i3c_dat_mem_sink_o` |`i3c_pkg::dat_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each I3C DAT memory. |I3C controllers → DAT memories |N/A
+|`i3c_dct_mem_src_i` |`i3c_pkg::dct_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each I3C device characteristics table (DCT) memory. |DCT memories → I3C controllers |N/A
+|`i3c_dct_mem_sink_o` |`i3c_pkg::dct_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each I3C DCT memory. |I3C controllers → DCT memories |N/A
+|`i3c_rlt_mem_src_i` |`i3c_pkg::rlt_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each I3C reverse-lookup table (RLT) memory. |RLT memories → I3C controllers |N/A
+|`i3c_rlt_mem_sink_o` |`i3c_pkg::rlt_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each I3C RLT memory. |I3C controllers → RLT memories |N/A
 |===
 
 ifdef::backend-html5[]

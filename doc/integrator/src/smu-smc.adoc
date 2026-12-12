@@ -643,9 +643,11 @@ and apply it to SRAM arrays according to your memory architecture.
 Repair completion and success are reported through
 `DFX_CTRL_STATUS.STATUS_SMU` at `0xC001_7000`. The `mem_repair_done` bit
 indicates completion regardless of success, while `mem_repair_success` indicates
-successful repair. Both bits are set by the external repair controller. The SMC
-ROM FW monitors these bits during initialization to verify repair
-completion.
+successful repair. The external repair controller drives the
+`mem_repair_done_i` and `mem_repair_success_i` inputs, and `STATUS_SMU` holds
+each bit at 1 from the first clock the input is high until the next primary
+reset. Software cannot write these bits. The SMC ROM FW monitors these bits
+during initialization to verify repair completion.
 
 === Bypass Configuration
 
@@ -670,8 +672,8 @@ components.
 Provide an external memory repair controller that monitors
 `smc_fuse_sense_done_o` to initiate repair, respects `skip_mem_repair_o` for
 bypass control, reads repair data from eFuse shadow registers, applies repair
-configuration to SRAM arrays, asserts `ext_boot_seq_done_i` and updates
-`DFX_CTRL_STATUS` with completion status. The controller operates independently
+configuration to SRAM arrays, drives the `mem_repair_*_i` and `mbist_*_i`
+status inputs and asserts `ext_boot_seq_done_i`. The controller operates independently
 of the SMC core and must complete before the CPU cluster accesses SRAM: the
 scratchpad banks and the L1 instruction- and data-cache tag and data macros on
 `smc_l1_icache_*` and `smc_l1_dcache_*`. Assert `ext_boot_seq_done_i` only
@@ -732,9 +734,16 @@ Reference Manual.
 
 For system-level debug and telemetry, the SMC implements ATB (Advanced Trace Bus) receiver
 interfaces. The telemetry interface group (`telemetry_atdata_i`, `telemetry_atid_i`,
-`telemetry_atvalid_i`, `telemetry_atready_o`) operates in a dedicated `clk_telemetry_i`
+`telemetry_atvalid_i`, `telemetry_atready_o` and the flush pair `telemetry_afvalid_o`,
+`telemetry_afready_i`) operates in a dedicated `clk_telemetry_i`
 clock domain with separate `rst_telemetry_ni` reset. Connect these signals to ATB trace
 sources for debug data collection.
+
+Software sets `CTRL.TELEMETRY_TX_FLUSH` of a receiver to request a flush;
+`telemetry_afvalid_o` is that bit, and a high `telemetry_afready_i` completes the
+handshake and clears it. For a source without flush support, tie
+`telemetry_afready_i` to 1: each flush request then completes at once. If it is
+tied to 0, `CTRL.TELEMETRY_TX_FLUSH` stays set after software sets it.
 
 At the SMC boundary, `ext_debug_bus_i` is 512 bits wide; the SMU concatenates
 the adopter-visible 128-bit input with the SEP's internal 384-bit bus before

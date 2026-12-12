@@ -19283,6 +19283,11 @@ a single PMP NAPOT entry.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>addr</ipxact:name>
+            <ipxact:description>Base of the SMU aperture. A local-master request outside the SMC aperture
+whose address, after the alias remap, is at or above this base and below
+this base + SMU_REGION_SIZE goes to the outbound mux and, if the outbound filter
+admits it, leaves on the SMN outbound port. Addresses at or above
+0x1_0000_0000 take the same path.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -19299,6 +19304,7 @@ a single PMP NAPOT entry.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>size</ipxact:name>
+            <ipxact:description>Size in bytes of the SMU aperture at SMU_GLOBAL_BASE_ADDR.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

@@ -134,8 +134,11 @@ CAPABILITIES
 * AXI ID-width conversion at SMC/SEP targets
 * No AXI atomic transactions: the external input must hold `AWATOP` at 0, and
   the SMU neither refuses nor answers an atomic request
-* The checked-in RTL fixes a 1 GiB window that aliases SEP accesses to the SMC
-  local address region
+* SEP accesses to the SMC aperture (`GLOBAL_BASE`, fixed 16 MiB `REGION_SIZE`)
+  take a dedicated SEP-to-SMC path. SEP accesses to the SEP's SMU aperture
+  (`SMU_GLOBAL_BASE_ADDR`, `SMU_REGION_SIZE`; reset base 0x8000_0000, size
+  1 GiB) or at or above 0x1_0000_0000 take the SEP outbound path to the
+  crossbar
 
 *No-SEP behavior*
 
@@ -209,8 +212,11 @@ clock-stop scenarios. The SEP-present configuration is also verified, spanning
 no-SEP and real-SEP profiles including firmware and SEP boot-readiness
 observations.
 
-There is no agreed functional-coverage closure target or SMU RTL code-coverage
-configuration. No standards certification, silicon characterization, product
+The SMU coverage policy sets the functional-coverage closure target: 100
+percent effective VCS `user` coverage of the SMU cover properties. VCS also
+measures line, condition, branch, toggle and assertion coverage, with toggle
+scoped to the SMU's own logic; no code-coverage metric has a target. No
+standards certification, silicon characterization, product
 security assessment, or portable frequency, area, power, latency, or throughput
 result is claimed.
 --

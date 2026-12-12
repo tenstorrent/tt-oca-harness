@@ -8,7 +8,8 @@
 |Interface Name |Type |Direction |Width |Description |Connection |Default value (if applicable)
 
 |`clk_smu_i` |`logic` |Input |1 |Primary SMU clock domain. Shared by SMC and DTP system logic. |PLL output |N/A
-|`clk_ref_i` |`logic` |Input |1 |Reference clock domain for timing-sensitive operations. |PLL reference clock |N/A
+|`clk_ref_i` |`logic` |Input |1 |Reference clock for cold-reset and always-on logic. Drives `clk_ref_i` of SMC and, when `CFG.SEP=1`, of SEP. |PLL reference clock |N/A
+|`clk_periph_i` |`logic` |Input |1 |Peripheral clock. Drives SMC `clk_periph_i`. |PLL peripheral clock |N/A
 |`rst_cold_ni` |`logic` |Input |1 |Cold reset (active low). Assertion and deassertion are synchronous to `clk_ref_i` and do not propagate while that clock is stopped. Assertion is de-glitched for 32 cycles. A falling `powergood_i` asserts the downstream cold reset without that wait. Deassertion is held for 255 cycles. |System cold reset |N/A
 |`rst_cold_stable_ref_clk_no` |`logic` |Output |1 |Stable cold reset synchronized to reference clock domain (active low). |Downstream subsystems |N/A
 |`powergood_i` |`logic` |Input |1 |Power-good indication from supply supervisor. |Power supply supervisor |N/A
@@ -80,6 +81,7 @@
 
 |`rst_primary_ref_clk_no` |`logic` |Output |1 |Primary reset synchronized to reference clock domain (active low). |Downstream subsystems |N/A
 |`rst_primary_smc_clk_no` |`logic` |Output |1 |Primary reset synchronized to SMC clock domain (active low). |Downstream subsystems |N/A
+|`rst_primary_periph_clk_no` |`logic` |Output |1 |Primary reset synchronized to `clk_periph_i` (active low). |Downstream subsystems |N/A
 
 |`smu_axi_in_req_i` |`smu_axi_xbar_pkg::axi_56_64_req_t` |Input |- |SMU AXI crossbar inbound request (from SMN): AXI4, 56-bit address, 64-bit data, 8-bit ID, 12-bit user. No atomic transactions: `aw.atop` must be 0. Bursts must be legal AXI4 bursts; the SMU does not check them. |SMN fabric |Tie to '0 if unused
 |`smu_axi_in_resp_o` |`smu_axi_xbar_pkg::axi_56_64_resp_t` |Output |- |SMU AXI crossbar inbound response. |SMN fabric |N/A
@@ -95,12 +97,6 @@
 |`smc_efuse_shim_command_resp_i` |`smc_efuse_pkg::fuse_command_resp_t` |Input |- |SMC eFuse command interface response. |eFuse shim |N/A
 |`smc_shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |SMC eFuse shadow register output. |External systems |N/A
 |`smc_supplementary_shadow_regs_o` |`logic [N-1:0][31:0]` |Output |32 × max(1, `CFG.SMC_SUPPLEMENTARY_FUSE.WORDS`) |SMC supplementary fuse shadow registers; one word tied to zero with no supplementary region. |Adopter logic |Leave open if unused
-
-|`pll_clk_obs_i` |`logic` |Input |1 |PLL clock observation input. |PLL shim |N/A
-|`pll_clk_obs_en_i` |`logic` |Input |1 |PLL clock observation enable. |Control logic |N/A
-|`pvt_process_clk_obs_i` |`logic` |Input |1 |PVT process monitor clock observation input. |PVT shim |N/A
-|`pvt_process_clk_obs_en_i` |`logic` |Input |1 |PVT process monitor clock observation enable. |Control logic |N/A
-|`cat_therm_i` |`logic` |Input |1 |CAT thermal sensor input. |CAT thermal sensor |Tie to '0 if unused
 
 |`lsio_interface_select_o` |`logic` |Output |`[NumGpioWraps-1:0]` |LSIO interface selection. |GPIO padring |N/A
 |`pad2core_i` |`logic` |Input |`[NumGpioWraps-1:0]` |GPIO input data from pad ring to core. |GPIO padring → SMU |N/A
@@ -120,7 +116,10 @@
 
 |`smc_ras_o` |`smc_pkg::smc_ras_t` |Output |- |SMC RAS indications on the SMC clock: cluster uncorrectable ECC, watchdog first and second timeouts, system, SEP and data-accelerator AXI hang timeouts, the eFuse lifecycle differential-encoding error, and the UART and I2C FIFO integrity errors. The hang and integrity bits ignore the interrupt enables. `cluster_ded` is not held: an uncorrectable data-cache tag access or writeback beat asserts it for one cycle, and an uncorrectable scratchpad read asserts it until a later read of the same scratchpad bank returns a word without an uncorrectable error; a consumer that must not miss an event latches it, and cannot count events from it. The hang, lifecycle and integrity fields are levels. |Chip-level RAS aggregation |N/A
 |`sep_ras_o` |`sep_pkg::sep_ras_t` |Output |- |SEP RAS indications on the SEP clock: eFuse lifecycle differential-encoding error, CPU lockstep corruption, watchdog bark and bite (the bite synchronized from `clk_wdt_i`), ICCM, DCCM and scratch SRAM single- and double-bit ECC, boot ROM parity, Key Manager trap and recoverable faults, DMA alert and sticky register-bridge and host-integrity faults, the per-block sticky register-bridge faults, whose SPI bit also latches the SPI host fatal alert (`periph_bus_err`, indexed by `periph_bus_err_e`), CSRNG and EDN fatal alerts, the aggregated crypto alert, entropy-pool fill stall and integrity error, and the token comparator redundancy fault. `iccm_ecc_ce`, `iccm_ecc_ue`, `dccm_ecc_ce`, `dccm_ecc_ue`, `sram_ecc_ce`, `sram_ecc_ue`, `boot_rom_parity_err`, `csrng_fatal` and `edn_fatal` are one-cycle pulses, one per event; after a fatal CSRNG or EDN error the pulse repeats every few cycles until reset. `dma_alert` and `crypto_alert` combine pulses and levels: each alert handshake gives a one-cycle pulse, repeating until reset after a fatal alert, and the field is a level for as long as an alert pair fails its integrity check. `crypto_alert` is also held high from a crypto or pool EDN adapter fault until reset. A consumer on another clock must stretch or pulse-synchronize the pulse fields. The other fields are levels. The `sep_pkg::sep_ras_t` field comments state how each one is held and cleared. Reads 0 when the SEP is absent (`CFG.SEP=0`). |Chip-level RAS aggregation |N/A
-|`smc_region_size_o` |`logic` |Output |`[31:0]` |SMC address region size output. |External systems |N/A
+|`smc_global_base_o` |`smc_pkg::smc_axi_addr_t` |Output |`[55:0]` |SMC aperture base from the SMC `GLOBAL_BASE` register. It also sets the SMC aperture of the SMU crossbar. |External decoders and NoC routing |N/A
+|`smc_region_size_o` |`logic` |Output |`[31:0]` |SMC aperture size in bytes from the SMC `REGION_SIZE` register. It also sets the SMC aperture of the SMU crossbar. |External systems |N/A
+|`sep_global_base_o` |`logic` |Output |`[55:0]` |SEP aperture base from the SEP `SEP_GLOBAL_BASE_ADDR` register. It also sets the SEP aperture of the SMU crossbar. 0 when `CFG.SEP=0`. |External decoders |N/A
+|`sep_region_size_o` |`logic` |Output |`[55:0]` |SEP aperture size in bytes from the zero-extended SEP `SEP_REGION_SIZE` register. The SMU crossbar uses its low 32 bits. 0 when `CFG.SEP=0`. |External decoders |N/A
 
 |`smc_ext_interrupts_i` |`logic` |Input |`[CFG.NUM_INT_TO_SMC-1:0]` |External interrupt inputs to SMC. Active-high level or a pulse long enough to be sampled on `clk_smc`. |External interrupt sources |Tie to '0 if unused
 |`smc_fuse_sense_done_o` |`logic` |Output |1 |SMC fuse sense completion output. |Memory repair logic |N/A
@@ -146,26 +145,27 @@
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Passed through from SMC. Software reads GPIO status registers to identify the interrupt source. |SMC → external consumers |N/A, leave floating if unused
 |`uart_interrupt_o` |`logic` |Output |`[NumUart-1:0]` |Raw UART interrupt outputs, one bit per UART instance, in the peripheral clock domain. Passed through from SMC. |SMC → external consumers |N/A, leave floating if unused
 
-|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |SMC ROM memory interface request. |Boot ROM |N/A
-|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |SMC ROM memory interface response. |Boot ROM |N/A
-|`smc_scratch_ram_intf_req_o` |`scratch_ram_req_t` |Output |`[31:0]` |SMC scratch RAM interface requests. |Scratch RAM banks |N/A
-|`smc_scratch_ram_intf_rsp_i` |`scratch_ram_rsp_t` |Input |`[31:0]` |SMC scratch RAM interface responses. |Scratch RAM banks |N/A
-|`smc_l1_icache_tag_intf_req_o` |`l1_icache_tag_req_t` |Output |`[3:0]` |SMC L1 I-cache tag interface requests. |I-cache tag banks |N/A
-|`smc_l1_icache_tag_intf_rsp_i` |`l1_icache_tag_rsp_t` |Input |`[3:0]` |SMC L1 I-cache tag interface responses. |I-cache tag banks |N/A
-|`smc_l1_icache_data_intf_req_o` |`l1_icache_data_req_t` |Output |`[7:0]` |SMC L1 I-cache data interface requests. |I-cache data banks |N/A
-|`smc_l1_icache_data_intf_rsp_i` |`l1_icache_data_rsp_t` |Input |`[7:0]` |SMC L1 I-cache data interface responses. |I-cache data banks |N/A
-|`smc_l1_dcache_tag_intf_req_o` |`l1_dcache_tag_req_t` |Output |`[3:0]` |SMC L1 D-cache tag interface requests. |D-cache tag banks |N/A
-|`smc_l1_dcache_tag_intf_rsp_i` |`l1_dcache_tag_rsp_t` |Input |`[3:0]` |SMC L1 D-cache tag interface responses. |D-cache tag banks |N/A
-|`smc_l1_dcache_data_intf_req_o` |`l1_dcache_data_req_t` |Output |`[3:0]` |SMC L1 D-cache data interface requests. |D-cache data banks |N/A
-|`smc_l1_dcache_data_intf_rsp_i` |`l1_dcache_data_rsp_t` |Input |`[3:0]` |SMC L1 D-cache data interface responses. |D-cache data banks |N/A
+|`smc_rom_intf_req_o` |`smc_rom_req_t` |Output |- |SMC ROM memory interface request. |Boot ROM |N/A
+|`smc_rom_intf_rsp_i` |`smc_rom_rsp_t` |Input |- |SMC ROM memory interface response. |Boot ROM |N/A
+|`smc_scratch_ram_intf_req_o` |`smc_scratch_ram_req_t` |Output |`[31:0]` |SMC scratch RAM interface requests. |Scratch RAM banks |N/A
+|`smc_scratch_ram_intf_rsp_i` |`smc_scratch_ram_rsp_t` |Input |`[31:0]` |SMC scratch RAM interface responses. |Scratch RAM banks |N/A
+|`smc_l1_icache_tag_intf_req_o` |`smc_l1_icache_tag_req_t` |Output |`[3:0]` |SMC L1 I-cache tag interface requests. |I-cache tag banks |N/A
+|`smc_l1_icache_tag_intf_rsp_i` |`smc_l1_icache_tag_rsp_t` |Input |`[3:0]` |SMC L1 I-cache tag interface responses. |I-cache tag banks |N/A
+|`smc_l1_icache_data_intf_req_o` |`smc_l1_icache_data_req_t` |Output |`[7:0]` |SMC L1 I-cache data interface requests. |I-cache data banks |N/A
+|`smc_l1_icache_data_intf_rsp_i` |`smc_l1_icache_data_rsp_t` |Input |`[7:0]` |SMC L1 I-cache data interface responses. |I-cache data banks |N/A
+|`smc_l1_dcache_tag_intf_req_o` |`smc_l1_dcache_tag_req_t` |Output |`[3:0]` |SMC L1 D-cache tag interface requests. |D-cache tag banks |N/A
+|`smc_l1_dcache_tag_intf_rsp_i` |`smc_l1_dcache_tag_rsp_t` |Input |`[3:0]` |SMC L1 D-cache tag interface responses. |D-cache tag banks |N/A
+|`smc_l1_dcache_data_intf_req_o` |`smc_l1_dcache_data_req_t` |Output |`[3:0]` |SMC L1 D-cache data interface requests. |D-cache data banks |N/A
+|`smc_l1_dcache_data_intf_rsp_i` |`smc_l1_dcache_data_rsp_t` |Input |`[3:0]` |SMC L1 D-cache data interface responses. |D-cache data banks |N/A
 
 |`smc_disable_sram_auto_init_i` |`logic` |Input |1 |Disable SRAM automatic initialization. |Control logic |1'b0
 |`smc_init_mem_done_o` |`logic` |Output |1 |Memory initialization completion signal. |Control logic |N/A
 |`chiplet_is_primary_i` |`logic` |Input |1 |Chiplet is primary (for System Timer OCTS). |`PRIMARY_CHIPLET` configuration strap |N/A
 |`timer_count_o` |`logic` |Output |`[63:0]` |64-bit system timer count output (OCTS). |External systems |N/A
 
-|`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |Trace memory |N/A
-|`trace_mem_resp_i` |`dfd_trace_mem_pkg::SinkMemPktOut_s` |Input |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface responses. |Trace memory |N/A
+|`trace_mem_req_o` |`trace_mem_pkg::SinkMemPktIn_s` |Output |`[tn_pkg::TRC_RAM_INSTANCES-1:0]` (8) |Trace memory interface requests. |Trace memory |N/A
+|`trace_mem_resp_i` |`trace_mem_pkg::SinkMemPktOut_s` |Input |`[tn_pkg::TRC_RAM_INSTANCES-1:0]` (8) |Trace memory interface responses. |Trace memory |N/A
+|`ext_debug_bus_i` |`logic` |Input |`[127:0]` |Adopter debug bus. The SMC receives it above the 384-bit SEP debug bus, which is 0 when `CFG.SEP=0`. Align signals to 16 bits. |External debug sources |Tie to '0 if unused
 
 |`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives `test_en_i` of SMC and, when `CFG.SEP=1`, of SEP; their port tables state what it drives inside each. |Test controller |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller |1'b1
@@ -195,6 +195,12 @@
 |`sep_crypto_pka_dmem_sram_rsp_i` |`sep_crypto_pkg::sep_crypto_pka_dmem_sram_rsp_t` |Input |- |SEP OTBN PKA data memory SRAM response passthrough. |SRAM macro |N/A
 |`abr_mem_req_o` |`sep_crypto_pkg::abr_mem_req_t` |Output |- |SEP Adams Bridge working SRAM requests for every channel, with the macro clock, passthrough. |SRAM macros |N/A
 |`abr_mem_rsp_i` |`sep_crypto_pkg::abr_mem_rsp_t` |Input |- |SEP Adams Bridge working SRAM read data, passthrough. Each channel's data must arrive exactly `CFG.SEP_ABR_SRAM_LATENCY` clocks after its `re`. |SRAM macros |N/A
+|`ext_trng_axil_req_o` |`sep_pkg::sep_32_32_axil_req_t` |Output |- |SEP external TRNG AXI-Lite request, passthrough. |External TRNG |N/A
+|`ext_trng_axil_resp_i` |`sep_pkg::sep_32_32_axil_resp_t` |Input |- |SEP external TRNG AXI-Lite response, passthrough. |External TRNG |Tie to DECERR if unused
+|`ext_trng_axis_req_i` |`sep_crypto_pkg::ext_trng_axis_req_t` |Input |`[CFG.EXT_TRNG_NUM_AXIS-1:0]` |SEP external TRNG AXI-Stream requests, passthrough. |External TRNG |N/A
+|`ext_trng_axis_rsp_o` |`sep_crypto_pkg::ext_trng_axis_rsp_t` |Output |`[CFG.EXT_TRNG_NUM_AXIS-1:0]` |SEP external TRNG AXI-Stream responses, passthrough. |External TRNG |N/A
+|`ext_trng_irq_i` |`logic` |Input |1 |SEP external TRNG interrupt, passthrough. |External TRNG |Tie to '0 if unused
+|`entropy_rosc_sample_clk_i` |`logic` |Input |1 |Ring-oscillator sample clock for the SEP entropy source, asynchronous to `clk_smu_i`, passthrough. |Ring oscillator |N/A
 
 |`sep_km_rom_mem_req_o` |`km_intf_pkg::km_rom_mem_req_t` |Output |- |SEP Key Manager ROM memory request passthrough. |ROM macro |N/A
 |`sep_km_rom_mem_rsp_i` |`km_intf_pkg::km_rom_mem_rsp_t` |Input |- |SEP Key Manager ROM memory response passthrough. |ROM macro |N/A
@@ -207,10 +213,22 @@
 |`sep_cpu_trace_o` |`sep_pkg::sep_cpu_trace_t` |Output |- |SEP CPU trace output. |Trace infrastructure |N/A
 |`sep_lockstep_ctrl_i` |`sep_pkg::sep_lockstep_ctrl_t` |Input |- |SEP CPU lockstep controls, passed through to the SEP. Inert unless the SEP core is built with `RV_LOCKSTEP_ENABLE`. |Chip-level RAS control |Tie to '0 if unused
 |`sep_lockstep_status_o` |`sep_pkg::sep_lockstep_status_t` |Output |- |SEP CPU lockstep status. Reads 0 when the SEP is absent (`CFG.SEP=0`) or the core is built without `RV_LOCKSTEP_ENABLE`. |Chip-level RAS aggregation |N/A
+|`sep_ext_interrupts_i` |`logic` |Input |`[sep_pkg::NUM_EXTERNAL_IRQS-1:0]` |External interrupts into the SEP; drives SEP `extintsrc_req_i`. |External interrupt sources |Tie to '0 if unused
 |`feat_ctrl_o` |`sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t` |Output |- |SEP lifecycle feature-control vector (1 = enabled); its reserved bits gate adopter features. All ones when `CFG.SEP=0`. |External lifecycle logic |N/A
 |`lcc_demote_state_1_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 1. |External lifecycle logic |N/A
 |`lcc_demote_state_2_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 2. |External lifecycle logic |N/A
+|`secure_tm_o` |`logic` |Output |1 |Secure test-mode indication from the SEP. 0 when `CFG.SEP=0`. |External test logic |N/A
+|`sep_fuse_dft_disable_o` |`logic` |Output |1 |Gate for DFT-inserted SEP OTP access paths (active high). Unconnected in the functional design; DFT insertion connects it. 1 when `CFG.SEP=0`. |Adopter DFT insertion |Leave open if no path is inserted
+|`smc_fuse_dft_disable_o` |`logic` |Output |1 |Gate for DFT-inserted SMC OTP access paths (active high). Unconnected in the functional design; DFT insertion connects it. 1 when `CFG.SEP=0`. |Adopter DFT insertion |Leave open if no path is inserted
 |`sep_fuse_sense_done_o` |`logic` |Output |1 |SEP fuse sense done output. |System integration |N/A
 |`clk_sep_wdt_i` |`logic` |Input |1 |SEP watchdog timer clock passthrough. |Low-frequency clock source |N/A
 |`secure_tm_req_i` |`logic` |Input |- |Secure test mode request, passthrough to SEP. |GPIO padring / tie-off |N/A
+
+|`i3c_dat_mem_src_i` |`i3c_pkg::dat_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each SMC I3C device address table (DAT) memory. |DAT memories |N/A
+|`i3c_dat_mem_sink_o` |`i3c_pkg::dat_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each SMC I3C DAT memory. |DAT memories |N/A
+|`i3c_dct_mem_src_i` |`i3c_pkg::dct_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each SMC I3C device characteristics table (DCT) memory. |DCT memories |N/A
+|`i3c_dct_mem_sink_o` |`i3c_pkg::dct_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each SMC I3C DCT memory. |DCT memories |N/A
+|`i3c_rlt_mem_src_i` |`i3c_pkg::rlt_mem_src_t` |Input |`[NumI3c-1:0]` (6) |Read data from each SMC I3C reverse-lookup table (RLT) memory. |RLT memories |N/A
+|`i3c_rlt_mem_sink_o` |`i3c_pkg::rlt_mem_sink_t` |Output |`[NumI3c-1:0]` (6) |Request to each SMC I3C RLT memory. |RLT memories |N/A
+|`gated_clk_periph_i3c_o` |`logic` |Output |1 |SMC peripheral clock after the I3C clock gate. It is the clock of the SMC I3C controllers. |External systems |N/A
 |===

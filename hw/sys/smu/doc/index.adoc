@@ -7,8 +7,18 @@
 [[system-management-unit]]
 
 The System Management Unit (SMU) is the chiplet's system-management subsystem.
-It integrates three functional blocks around a runtime-programmable AXI crossbar
-and presents a single boundary to the System Management Network (SMN).
+It presents a single boundary to the System Management Network (SMN). The
+`CFG.SEP` parameter field selects one of two topologies:
+
+* `CFG.SEP` is 1: three functional blocks, the SEP, the SMC and the DTP, around
+  a runtime-programmable AXI crossbar.
+* `CFG.SEP` is 0: the SMC and the DTP only. AXI ID-width converters connect
+  the SMC directly to the SMN boundary. The SMU drives the SEP outputs to
+  fixed values and does not read the SEP inputs.
+
+This chapter describes the `CFG.SEP` = 1 topology and states where `CFG.SEP` = 0
+differs. The SMU Boundary with `CFG.SEP=0` section of the Integrator Guide
+lists the SMU ports that `CFG.SEP` = 0 fixes or leaves unread.
 
 [[smu-composition]]
 == Composition
@@ -39,7 +49,7 @@ ifdef::backend-pdf[]
 * *Debug and Test Ports (DTP)* — {smu-dtp-desc} See <<debug-test-ports>>.
 endif::backend-pdf[]
 
-These three subsystems share a single primary clock domain (`clk_smu_i`) and
+These subsystems share a single primary clock domain (`clk_smu_i`) and
 are released from reset by the SMC's reset unit in a controlled sequence.
 Platform-wide clock, power and reset behaviour is described in the
 ifdef::backend-html5[]

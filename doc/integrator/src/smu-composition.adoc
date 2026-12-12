@@ -731,6 +731,7 @@ present in the wrapper itself. Widths follow `CFG.XTRIG_NUM_CTP` (default 16).
 |`xtrig_ctp_ack_out_din_en_o` |output |[XtrigNumCtp-1:0] |SMU external port; connect to GPIO pad logic
 |===
 
+[[smc-port-mapping]]
 == SMC Port Mapping
 
 The following tables define the complete SMC port list as connected within the
@@ -746,6 +747,7 @@ marked with "DTP" or "SEP" are wired internally.
 |`clk_smc_i`    |input |1 |SMU `clk_smu_i` (shared with DTP `clk_i`)
 |`clk_periph_i` |input |1 |SMU external port
 |`clk_ref_i`    |input |1 |SMU external port
+|`gated_clk_periph_i3c_o` |output |1 |SMU external port
 |===
 
 === Resets
@@ -754,9 +756,14 @@ marked with "DTP" or "SEP" are wired internally.
 |===
 |Port |Direction |Width |SMU Connection
 
+|`powergood_i` |input |1 |SMU external port
+|`powergood_stable_o` |output |1 |DTP `pwr_on_rst_ni`; SEP `dbg_rstb_i` when `CFG.SEP=1`
 |`rst_cold_ni` |input |1 |SMU external port
+|`rst_cold_stable_ref_clk_no` |output |1 |SMU external port
 |`rst_primary_ref_clk_no` |output |1 |SMU external port
 |`rst_primary_smc_clk_no` |output |1 |SMU external port + DTP `rst_n_i`
+|`rst_primary_periph_clk_no` |output |1 |SMU external port
+|`rst_wdt_smc_clk_no` |output |1 |SEP `wdt_rst_ni` when `CFG.SEP=1`, else unused
 |===
 
 === System AXI Input
@@ -869,6 +876,38 @@ the SEP-to-SMC dedicated AXI connection.
 |`rst_cool_n_from_pin_i` |input |1 |SMU external port
 |===
 
+=== SPI Pads
+
+The SEP SPI host drives the SPI pads through the SMC. When `CFG.SEP=1`, the SMU
+maps SEP `sep_io_spi_req_o` onto the SMC `spi_*` inputs with
+`sep_io_pkg::ot_spi_pad_map`, and returns `spi_rxd_o[3:0]` to SEP
+`sep_io_spi_rsp_i`. When `CFG.SEP=0`, the SMU ties the inputs to the values in
+the last column, and the outputs are unused.
+
+[cols="<30%,<10%,<15%,<45%",options="header"]
+|===
+|Port |Direction |Width |`CFG.SEP=0` tie-off
+
+|`spi_enable_i` |input |1 |`1'b0`
+|`spi_clk_i` |input |1 |`1'b0`
+|`spi_txd_i` |input |[7:0] |`8'h00`
+|`spi_cs_n_i` |input |1 |`1'b1`
+|`spi_cs_oe_n_i` |input |1 |`1'b1`
+|`spi_cs_ie_n_i` |input |1 |`1'b1`
+|`spi_clk_ie_n_i` |input |1 |`1'b1`
+|`spi_clk_oe_n_i` |input |1 |`1'b1`
+|`spi_dqs_ie_n_i` |input |1 |`1'b1`
+|`spi_dqs_oe_n_i` |input |1 |`1'b1`
+|`spi_dq_ie_n_i` |input |[7:0] |`8'hFF`
+|`spi_dq_oe_n_i` |input |[7:0] |`8'hFF`
+|`spi_mem_rebar_oepad_i` |input |1 |`1'b0`
+|`spi_mem_rebar_opad_i` |input |1 |`1'b0`
+|`spi_mem_rebar_iepad_i` |input |1 |`1'b0`
+|`spi_rxd_o` |output |[7:0] |Unused
+|`spi_rxds_o` |output |1 |Unused
+|`spi_mem_rebar_ipad_o` |output |1 |Unused
+|===
+
 === ATB Telemetry
 
 [cols="<30%,<10%,<25%,<35%",options="header"]
@@ -894,13 +933,14 @@ the SEP-to-SMC dedicated AXI connection.
 |`smc_ras_o` |output |`smc_pkg::smc_ras_t` |SMU external port
 |===
 
-=== Region Size
+=== Aperture Base and Region Size
 
 [cols="<30%,<10%,<15%,<45%",options="header"]
 |===
 |Port |Direction |Width |SMU Connection
 
-|`smc_region_size_o` |output |[31:0] |SMU external port
+|`smc_global_base_o` |output |[55:0] |SMU external port; SMU crossbar SMC aperture and SEP `smc_global_base_addr_i` when `CFG.SEP=1`
+|`smc_region_size_o` |output |[31:0] |SMU external port; SMU crossbar SMC aperture and SEP `smc_region_size_i` when `CFG.SEP=1`
 |===
 
 === External Interrupts
@@ -933,6 +973,12 @@ the SEP-to-SMC dedicated AXI connection.
 |`skip_mem_repair_o` |output |1 |SMU external port
 |`ext_boot_seq_done_i` |input |1 |SMU external port
 |`ext_boot_seq_done_qual_o` |output |1 |Internal: drives SEP `ext_boot_seq_done_i` when `CFG.SEP=1`
+|`mem_repair_done_i` |input |1 |SMU external port
+|`mem_repair_success_i` |input |1 |SMU external port
+|`mem_repair_abort_i` |input |1 |SMU external port
+|`mbist_done_i` |input |1 |SMU external port
+|`mbist_pass_i` |input |1 |SMU external port
+|`mbist_abort_i` |input |1 |SMU external port
 |===
 
 [[smu-lc-state]]
@@ -942,9 +988,13 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`lc_state_o` |output |[2*LcStateWidth-1:0] |SEP lifecycle state when `CFG.SEP=1`, else `8'hf0`; ported through SMU
-|`lc_sigint_err_o` |output |1 |Differential encoding error reported by the SEP (when `CFG.SEP=1`) or the SMC efuse interface: the OR of `sep_ras_o.lc_sigint_err` and `smc_ras_o.lc_sigint_err`.
+|`lc_state_i` |input |[2*LcStateWidth-1:0] |SEP `lc_state_o` when `CFG.SEP=1`, else `8'hf0`
+|`sep_security_disable_i` |input |1 |SEP `security_disable_o` when `CFG.SEP=1`, else `1'b0`
 |===
+
+The SMU drives its `lc_state_o` port from the same value as `lc_state_i`, and
+its `lc_sigint_err_o` port from the OR of `sep_ras_o.lc_sigint_err` and
+`smc_ras_o.lc_sigint_err`.
 
 === Mailbox Interrupts
 
@@ -953,6 +1003,16 @@ the SEP-to-SMC dedicated AXI connection.
 |Port |Direction |Width |SMU Connection
 
 |`smc_ext_mailbox_interrupts_o` |output |[NumMailboxes-1:0] |SMU external port
+|===
+
+=== NDM Reset
+
+[cols="<30%,<10%,<20%,<40%",options="header"]
+|===
+|Port |Direction |Width |SMU Connection
+
+|`smc_ndmreset_request_i` |input |[CpuClusterCount-1:0] |SMU external port
+|`smc_ndmreset_process_o` |output |[CpuClusterCount-1:0] |SMU external port
 |===
 
 === Reset Unit Signals
@@ -968,6 +1028,8 @@ the SEP-to-SMC dedicated AXI connection.
 |`ss_config_o` |output |[31:0] |SMU external port
 |`ss_reset_ctrl_o` |output |`reset_ctrl_t[31:0]` |SMU external port
 |`sync_irq_o` |output |1 |SMU external port
+|`gpio_interrupt_o` |output |[NumGpioWraps-1:0] |SMU external port
+|`uart_interrupt_o` |output |[NumUart-1:0] |SMU external port
 |===
 
 === CPU Memory Signals
@@ -1006,7 +1068,19 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
+|`chiplet_is_primary_i` |input |1 |SMU external port
 |`timer_count_o` |output |[63:0] |SMU external port
+|===
+
+=== Boot Stall
+
+[cols="<30%,<10%,<15%,<45%",options="header"]
+|===
+|Port |Direction |Width |SMU Connection
+
+|`boot_stall_jtag_ovrd_i` |input |1 |DTP `jtag_boot_stall_ovrd_o`
+|`boot_stall_jtag_val_i` |input |1 |DTP `jtag_boot_stall_o`
+|`boot_stall_combined_o` |output |1 |Unused
 |===
 
 === Reset Overrides (from DTP)
@@ -1024,7 +1098,7 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`cla_gpio_enable_o` |output |1 |SMU external port
+|`cla_ext_action_custom_o` |output |[CLA_NUMBER_OF_CUSTOM_ACTIONS-1:0] |Bits 0 to 4: SEP `mpc_debug_halt_req_i`, `mpc_debug_run_req_i`, `mpc_reset_run_req_i` (inverted), `cpu_halt_req_i` and `cpu_run_req_i` when `CFG.SEP=1`; other bits unused
 |`tdr_dbg_ctrl_clock_stop_en_i` |input |1 |DTP `cla_clock_stop_en_o`
 |`tdr_dbg_ctrl_clocks_stopped_by_cla_o` |output |1 |DTP `xtrig_clk_stop_req_i[0]` (SMU connects SMC output to DTP input)
 |===
@@ -1037,6 +1111,36 @@ the SEP-to-SMC dedicated AXI connection.
 
 |`xtrigger_ss_i` |input |`smc_pkg::xtrigger_t` |SMU internal: DTP `xtrig_ctm_src_req_o[1:0]` → SMC. Not an SMU external port.
 |`xtrigger_ss_o` |output |`smc_pkg::xtrigger_t` |SMU internal: SMC → DTP `xtrig_ctm_dst_req_i[1:0]`. Not an SMU external port.
+|===
+
+=== SMC CPU JTAG
+
+[cols="<30%,<10%,<15%,<45%",options="header"]
+|===
+|Port |Direction |Width |SMU Connection
+
+|`smc_cpu_jtag_TCK_i` |input |1 |DTP `jtag_stap_smc_host_tap_ctrl_o.tck`
+|`smc_cpu_jtag_TMS_i` |input |1 |DTP `jtag_stap_smc_host_tap_ctrl_o.tms`
+|`smc_cpu_jtag_TDI_i` |input |1 |DTP `jtag_stap_smc_host_tdo_o`
+|`smc_cpu_jtag_TDO_data_o` |output |1 |DTP `jtag_stap_smc_host_tdi_i`
+|`smc_cpu_jtag_reset_i` |input |1 |Inverted DTP `jtag_stap_smc_host_tap_ctrl_o.trst_n`
+|`smc_cpu_jtag_mfr_id_i` |input |[10:0] |`CFG.JTAG_IDCODE_MFR_ID`
+|`smc_cpu_jtag_part_number_i` |input |[15:0] |`CFG.JTAG_IDCODE_PART_NUM`
+|`smc_cpu_jtag_version_i` |input |[3:0] |`CFG.JTAG_IDCODE_SI_REV`
+|===
+
+=== I3C Table Memories
+
+[cols="<30%,<10%,<20%,<40%",options="header"]
+|===
+|Port |Direction |Width |SMU Connection
+
+|`i3c_dat_mem_src_i` |input |`dat_mem_src_t[NumI3c-1:0]` |SMU external port
+|`i3c_dat_mem_sink_o` |output |`dat_mem_sink_t[NumI3c-1:0]` |SMU external port
+|`i3c_dct_mem_src_i` |input |`dct_mem_src_t[NumI3c-1:0]` |SMU external port
+|`i3c_dct_mem_sink_o` |output |`dct_mem_sink_t[NumI3c-1:0]` |SMU external port
+|`i3c_rlt_mem_src_i` |input |`rlt_mem_src_t[NumI3c-1:0]` |SMU external port
+|`i3c_rlt_mem_sink_o` |output |`rlt_mem_sink_t[NumI3c-1:0]` |SMU external port
 |===
 
 === Trace Memory
@@ -1055,7 +1159,7 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`ext_debug_bus_i` |input |[127:0] |SMU external port
+|`ext_debug_bus_i` |input |[511:0] |Bits 511:384 from SMU external port `ext_debug_bus_i[127:0]`; bits 383:0 from SEP `ext_debug_bus_o` when `CFG.SEP=1`, else `'0`
 |===
 
 === Test Mode
@@ -1108,6 +1212,56 @@ depends on `CFG.SEP`.
 |DTP SEP STAP return |SEP `jtag_tdo_o` when `CFG.SEP=1`, else `sep_stap_tdo_to_dtp = 1'b0` |SEP JTAG STAP return path
 |SMU |`sep_mailbox_interrupts` |Internal SEP-to-SMC mailbox interrupts when `CFG.SEP=1`, else `'0`
 |SMC |`sep_wdt_reset_n_i = ~sep_wdt_timer_rst_req` when `CFG.SEP=1`, else `1'b1` |SEP watchdog reset input to SMC
+|DTP |`dbg_disable_i` = SEP `dbg_disable_o` when `CFG.SEP=1`, else `'0` |Debug-disable vector; `'0` leaves every DTP debug path enabled
+|===
+
+The <<smc-port-mapping>> tables give the `CFG.SEP=0` value of the other SMC
+inputs that the SEP drives: `lc_state_i`, `sep_security_disable_i`, the
+`spi_*` inputs and the low 384 bits of `ext_debug_bus_i`.
+
+[[smu-sep-disabled-boundary]]
+=== SMU Boundary with `CFG.SEP=0`
+
+With `CFG.SEP=0`, the SMU contains no SEP and no crossbar.
+<<smu-sep-disabled-outputs>> gives the fixed value of each SMU output that the
+SEP drives when `CFG.SEP=1`. The SMU does not read the inputs in
+<<smu-sep-disabled-inputs>>. All other SMU ports operate as with `CFG.SEP=1`;
+`smu_axi_in` and `smu_axi_out` connect to the SMC through ID-width converters,
+as <<smu-axi-xbar-address-map>> describes.
+
+[[smu-sep-disabled-outputs]]
+.SMU outputs with fixed values when `CFG.SEP=0`
+[cols="<70%,<30%",options="header"]
+|===
+|Output |Value
+
+|`sep_sram_req_o`, `sep_boot_rom_req_o`, `sep_cpu_tcm_req_o`,
+`sep_efuse_bank_ctrl_req_o`, `sep_efuse_shim_command_req_o`,
+`sep_crypto_pka_imem_sram_req_o`, `sep_crypto_pka_dmem_sram_req_o`,
+`abr_mem_req_o`, `ext_trng_axil_req_o`, `ext_trng_axis_rsp_o`,
+`sep_km_rom_mem_req_o`, `sep_km_sram_mem_req_o`, `sep_external_req_o`,
+`sep_cpu_trace_o`, `sep_lockstep_status_o`, `sep_ras_o`,
+`lcc_demote_state_1_o`, `lcc_demote_state_2_o`, `sep_fuse_sense_done_o`,
+`sep_global_base_o`, `sep_region_size_o`, `secure_tm_o` |`'0`
+|`sep_fuse_dft_disable_o`, `smc_fuse_dft_disable_o` |`1'b1`
+|`feat_ctrl_o` |`'1`
+|`lc_state_o` |`8'hf0`
+|`lc_sigint_err_o` |`smc_ras_o.lc_sigint_err`
+|===
+
+[[smu-sep-disabled-inputs]]
+.SMU inputs not read when `CFG.SEP=0`
+[cols="<100%",options="header"]
+|===
+|Input
+
+|`clk_sep_wdt_i`, `entropy_rosc_sample_clk_i`, `secure_tm_req_i`,
+`sep_ext_interrupts_i`, `sep_lockstep_ctrl_i`, `sep_sram_rsp_i`,
+`sep_boot_rom_rsp_i`, `sep_cpu_tcm_rsp_i`, `sep_efuse_bank_ctrl_resp_i`,
+`sep_efuse_shim_command_resp_i`, `sep_crypto_pka_imem_sram_rsp_i`,
+`sep_crypto_pka_dmem_sram_rsp_i`, `abr_mem_rsp_i`, `ext_trng_axil_resp_i`,
+`ext_trng_axis_req_i`, `ext_trng_irq_i`, `sep_km_rom_mem_rsp_i`,
+`sep_km_sram_mem_rsp_i`, `sep_external_resp_i`
 |===
 
 === Other Internal Tie-offs
@@ -1129,9 +1283,11 @@ to actual ack signals on a point-to-point lane.
 The SMU exposes a single consolidated boundary that an adopter connects to
 at the chip or chiplet level. The following table defines all SMU top-level
 ports including clock, reset, JTAG, cross trigger, SMC-originated interfaces
-(AXI, GPIO, eFuse, PLL, PVT, memory), and SEP passthrough interfaces
-(memory macros, eFuse, crypto SRAM, SPI, AXI extension). Ports prefixed
-with `sep_` are only active when `CFG.SEP=1`.
+(AXI, GPIO, eFuse, telemetry, reset unit, memory macros, I3C table memories,
+DFT status), and SEP passthrough interfaces (memory macros, eFuse, crypto
+SRAM, external TRNG, AXI extension).
+<<smu-sep-disabled-boundary>> lists the ports that `CFG.SEP=0` fixes or leaves
+unread.
 
 ifdef::backend-html5[]
 The generated module and port pages are in the TRM under RTL Modules Reference.
