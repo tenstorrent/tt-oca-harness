@@ -22,8 +22,8 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:146``, ``:167`` and ``:16
   * The TRNG reset is a full-IP reset (``architecture.adoc:276``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
-    latches a health-test counter integrity error and clears on a reset of the
-    block (``architecture.adoc:146``).
+    latches a health-test counter integrity error and clears on a write of 1
+    (W1C) or on the full entropy-source reset (``architecture.adoc:167``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
