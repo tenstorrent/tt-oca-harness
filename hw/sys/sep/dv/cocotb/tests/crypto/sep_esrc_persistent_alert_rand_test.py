@@ -107,8 +107,9 @@ Checkers:
                   T + 1 can end and 1 after it must have ended (the BootHTRunning
                   row with a failing window T + 1). Control: BOOT_PHASE_DONE
                   reads 0 at the enable and at every poll before the end of
-                  window T + 1, the peak of ANY_FAIL_COUNT is T + 1, and polls
-                  fall on both sides of that end. INFO-PF-BOOT-TRIP-STATE logs
+                  window T + 1, the peak of ANY_FAIL_COUNT is T + 1, polls
+                  fall on both sides of that end, and ALERT_THRESHOLD read
+                  back T after the start of the leg. INFO-PF-BOOT-TRIP-STATE logs
                   BOOT_PHASE_DONE and ANY_FAIL_COUNT after the trip.
   CHK-PF-BOOT-NOTRIP  the same leg with only windows 1 to T failing: ALERT and
                   PF read 0 at every poll up to LAT_WINDOWS windows of words
@@ -1571,8 +1572,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             and not boot_before
             and f["polls_window_t1"] > 0
             and f["polls_after"] > 0
-            and r["peak"] == peak_exp,
+            and r["peak"] == peak_exp
+            and self.thr_rb == thr,
             thr=thr,
+            thr_readback=self.thr_rb,
             boot_done_at_enable=int(bool(sm0 & M_BOOT)),
             boot_done_polls_before=boot_before,
             polls_window_t1=f["polls_window_t1"],
