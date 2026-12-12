@@ -471,6 +471,7 @@ hw/ip/uart/uart_wrap/regs/gen/sv/uart_wrap_addrmap_pkg.sv
 // Package(tt-oca-harness) Target(smc)
 hw/ip/zeroer/regs/gen/sv/zeroer_ctrl_addrmap_pkg.sv
 hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv
+hw/sys/smc/regs/gen/sv/smc_window_pkg.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg_pkg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller_pkg.sv
