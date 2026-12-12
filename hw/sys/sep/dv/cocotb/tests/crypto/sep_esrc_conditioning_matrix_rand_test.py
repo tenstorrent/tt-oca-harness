@@ -18,10 +18,12 @@ BIW Mixing, SHA-256 Whitening):
     ``clk_i`` cycles, not sample-clock cycles (entropy_source.adoc:387;
     architecture.adoc:108, :122). While a lane is disabled
     its divider holds at zero, so a D written before the enable sets the distance
-    to the first sample (architecture.adoc:114). The lanes are enabled through
-    ``RING_OSC_ENABLE.ENABLE``, "the approved ring oscillators and sample clocks"
-    (sep-programming.adoc:434-436; entropy_source.rdl:563). No text states which
-    bit enables which lane, so the divider legs switch all twelve lanes together.
+    to the first sample (architecture.adoc:114). ``RING_OSC_ENABLE.ENABLE`` bit i
+    enables noise ring i and the decorrelator of lane i (entropy_source.rdl:563;
+    architecture.adoc:119). The divider legs switch all twelve lanes together.
+  * With some lanes enabled, a disabled lane holds its byte, lanes enabled in the
+    same cycle strobe together and the BIW stage offers one word every
+    SAMPLE_CLK_DIV + 1 ``clk_i`` cycles (architecture.adoc:119-123).
   * With ``SHA256_WHITENING_ENABLE`` = 1, 16 input words give 8 digest words
     (architecture.adoc:173) and ``SHA256_STATUS.OUTPUT_COUNT`` reports 8 and
     counts down to 0; it stays 0 while bypassed (entropy_source.adoc:206). With
@@ -41,8 +43,8 @@ divider value D_r (above the reset value, at most 1023), the order of 0 and
 D_r in the period walk and the strobe (1 or 2 after a FIFO word) at which the
 compressor bypass is set and cleared in ``INFO-COND-BYPASS-MIDGROUP``; after
 those, the feedback-on mask class (few = 1 to 3 bits, half = 4, all = 0xFF) and
-its mask, the lane L of ``OBS-COND-ONE-LANE``, the few (2 or 3) or half lane
-set of ``OBS-COND-LANE-POP-FIFO`` and the start bit of each lane's alternating
+its mask, the lane L of ``CHK-COND-ONE-LANE``, the few (2 or 3) or half lane
+set of ``CHK-COND-LANE-POP-FIFO`` and the start bit of each lane's alternating
 fill before ``CHK-COND-LANES-OFF``. The per-lane bit tables of
 ``CHK-COND-BYPASS-ORDER`` come from their own stream (``SepSeededRng`` of the
 seed XOR ``ORDER_SALT``), so they move no draw above.
@@ -238,6 +240,29 @@ Checkers:
                        in the wait, and the lane-byte control compares more than 0
                        bytes of ``esrc_decor_bytes_o`` across the wait with 0
                        mismatches, so the constant zero reached every lane byte.
+  CHK-COND-ONE-LANE    after CHK-COND-LANES-OFF, a write of RING_OSC_ENABLE.ENABLE with
+                       only bit L set (feedback bypassed, lane L's noise bit the
+                       complement of its held stage 28): within RO_OFF_CLKS + 29 clocks
+                       of the write response lane L's ``esrc_decor_sr_o`` slice changes,
+                       and no other slice of ``esrc_decor_sr_o`` or
+                       ``esrc_decor_bytes_o`` changes (entropy_source.rdl:563,
+                       architecture.adoc:119: bit i enables the decorrelator of lane i;
+                       :114, :121: a disabled lane holds). Control
+                       ``CTRL-COND-ONE-LANE``: RING_OSC_ENABLE reads back the write and
+                       every held chain holds both bit values, so a shift changes it.
+  CHK-COND-LANE-POP-FIFO  every lane off, then the drawn few (2 or 3) or half (6) lane
+                       set enabled by one write, compressor in use, whitening off,
+                       SAMPLE_CLK_DIV at its reset value: from the clock after a strobe
+                       of ``esrc_decor_valid_o``, LANE_POP_PERIODS strobes come at gaps
+                       of exactly SAMPLE_CLK_DIV + 1 clocks, ``esrc_compress_vld_o``
+                       offers that many words over the same clocks, and LEVEL rises by
+                       at least that count with FIFO_CTRL.ENABLE = 1
+                       (architecture.adoc:122: lanes enabled in the same cycle give one
+                       word every SAMPLE_CLK_DIV + 1 cycles; :173, whitening off passes
+                       each word; :198, the stream port carries each word written into
+                       the FIFO). Control ``CTRL-COND-LANE-POP-FIFO``: the lanes reach
+                       off, RING_OSC_ENABLE.ENABLE reads back the set, SAMPLE_CLK_DIV
+                       reads back its reset value and FIFO_CTRL.ENABLE reads back 1.
 Logged only: ``INFO-COND-PASSTHRU-OUTCOUNT`` logs every
 ``SHA256_STATUS.OUTPUT_COUNT`` read polled in the pass-through window
 (entropy_source.adoc:206 "remains 0 while idle or bypassed"). No bus read in the
@@ -259,20 +284,6 @@ compressor: not graded; no open specification question.
 ``esrc_compress_data_o`` with the 12 lane bytes of the last two strobes before
 each word, the clocks from the last strobe, and whether the word is in the BIW
 observe words read after the window: not graded; no open specification question.
-``OBS-COND-ONE-LANE`` logs, after ``CHK-COND-LANES-OFF``, with only lane L
-enabled, its noise bit the complement of its held stage 28 and feedback
-bypassed, the first clock that lane L's ``esrc_decor_sr_o`` slice changes within
-RO_OFF_CLKS + 29 clocks and the other slices of both taps that change. Not
-graded: RING_OSC_ENABLE.ENABLE "Enables each generator noise ring oscillator"
-(entropy_source.rdl:563), but no text states which bit drives the ``enable_i``
-of which decorrelator. The per-lane mapping is an open specification question.
-``OBS-COND-LANE-POP-FIFO`` logs, with a drawn few (2 or 3) or half (6) set of
-lanes enabled, the strobes, the words offered on ``esrc_compress_vld_o`` and
-``FIFO_STATUS.LEVEL`` over 16 sample periods: not graded. No text states the
-entropy stream or the FIFO fill rate with only some generators enabled:
-architecture.adoc:114 states that a disabled lane holds and
-architecture.adoc:116 that the BIW stage reduces twelve bytes to one word. The
-value is an open specification question.
 """
 
 from __future__ import annotations
@@ -411,7 +422,7 @@ CTRL_CELLS = ((1, 1), (1, 0), (0, 1), (0, 0))
 CELL_BOUND_FACTOR = 4
 # SAMPLE_CLK_DIV of the chain fill before CHK-COND-LANES-OFF: a strobe on every clk_i.
 FILL_DIV = 0
-# Lane-population window of OBS-COND-LANE-POP-FIFO, in reset sample periods.
+# Strobes graded by CHK-COND-LANE-POP-FIFO, each one reset byte period after the last.
 LANE_POP_PERIODS = 16
 LANE_POP_CLASSES = ("few", "half")
 FEW_LANES = (2, 3)
@@ -689,6 +700,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         "CHK-COND-BYPASS-ORDER",
         "CHK-COND-BYPASS-STREAM",
         "CHK-COND-HT-OFF",
+        "CHK-COND-ONE-LANE",
+        "CHK-COND-LANE-POP-FIFO",
     )
 
     async def run_scenario(self) -> None:
@@ -1033,7 +1046,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             await self._cnt_pass(ESRC_CNT_PASS_DECOR_MASK)
 
     async def _lane_population(self, bits: list[int]) -> None:
-        """CHK-COND-LANES-OFF, OBS-COND-ONE-LANE and OBS-COND-LANE-POP-FIFO.
+        """CHK-COND-LANES-OFF, CHK-COND-ONE-LANE and CHK-COND-LANE-POP-FIFO.
 
         CHK-COND-LANES-OFF grades on the all-lanes basis of CHK-COND-FIRST-STROBE:
         the lanes are enabled together through RING_OSC_ENABLE.ENABLE, "the approved
@@ -1048,11 +1061,11 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         state at disable, and on every later clock up to four reset byte periods
         after the SAMPLE_CLK_DIV write both taps equal that state and no strobe
         comes. Then only lane L is enabled, feedback bypassed, with its noise bit
-        the complement of its held stage 28: the first clock its slice changes and
-        the other slices that change are logged, not graded (OBS-COND-ONE-LANE): no
-        text states which bit of RING_OSC_ENABLE.ENABLE drives the ``enable_i`` of
-        which decorrelator. That window starts at the RING_OSC_ENABLE write
-        response and lasts RO_OFF_CLKS (the enable path) + 29 clocks.
+        the complement of its held stage 28: bit i of RING_OSC_ENABLE.ENABLE enables
+        the decorrelator of lane i (entropy_source.rdl:563), so lane L's slice changes
+        and every other slice holds (CHK-COND-ONE-LANE). That window starts at the
+        RING_OSC_ENABLE write response and lasts RO_OFF_CLKS (the enable path) + 29
+        clocks.
         """
         plan = self.plan
         dut = cocotb.top
@@ -1152,18 +1165,23 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             others_bytes |= {j for j in range(NUM_LANES) if j != lane and by[j] != held_by[j]}
         await NextTimeStep()
         ro_one_rb = await self._rd(ESRC_RING_OSC_ENABLE)
-        self.chk.obs(
+        self.chk.ctrl(
             "COND-ONE-LANE",
+            ro_one_rb == ro_one and d is not None and not constant,
+            ro_enable_wr=f"0x{ro_one:08x}",
+            ro_enable_rb=f"0x{ro_one_rb:08x}",
+            constant_lanes=constant,
+        )
+        self.chk.ok(
+            "COND-ONE-LANE",
+            first is not None and not others_sr and not others_bytes,
             lane=lane,
             noise_bit=b,
             held_sr=f"0x{held_lanes[lane]:08x}",
-            ro_enable_wr=f"0x{ro_one:08x}",
-            ro_enable_rb=f"0x{ro_one_rb:08x}",
             first_change_clk="none" if first is None else first,
             bound_clk=bound,
             other_sr_changed=sorted(others_sr),
             other_byte_changed=sorted(others_bytes),
-            golden="none_decorrelator_enable_unstated",
         )
         await self._lane_pop_fifo()
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
@@ -1195,41 +1213,75 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         return self.noise.words_since(mark)
 
     async def _lane_pop_fifo(self) -> None:
-        """OBS-COND-LANE-POP-FIFO: strobes, offered words and LEVEL with a part of the lanes.
+        """CHK-COND-LANE-POP-FIFO: one word per byte period with a part of the lanes.
 
-        Compressor in use, whitening off, FIFO drained and then enabled for
-        LANE_POP_PERIODS reset byte periods. Logged only, no pass or fail: no
-        text states the entropy stream or the FIFO fill rate with only some
-        generators enabled, so the value has no golden.
+        Lanes that become enabled in the same cycle strobe together, so the BIW stage
+        offers one word every SAMPLE_CLK_DIV + 1 clk_i cycles; a disabled lane holds
+        its byte (architecture.adoc:119-123). With whitening off each BIW word reaches
+        the FIFO unchanged (architecture.adoc:173). Every lane is turned off first and
+        the drawn set is enabled by one write, so the set becomes enabled in one cycle.
+        From the clock after a strobe of ``esrc_decor_valid_o`` (one BIW word), the next
+        LANE_POP_PERIODS strobes come at gaps of exactly RESET_DIV + 1 clocks, ``esrc_compress_vld_o`` offers one word for each of them,
+        and LEVEL rises by at least that count with FIFO_CTRL.ENABLE = 1.
         """
         plan = self.plan
         dut = cocotb.top
+        period = RESET_DIV + 1
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         await self._wr(ESRC_CTRL, _val("CTRL", SHA256_WHITENING_ENABLE=0))
+        off = await self._lanes_off()
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=plan.pop_lanes))
+        ro_rb = _get(await self._rd(ESRC_RING_OSC_ENABLE), "RING_OSC_ENABLE", "ENABLE")
+        div_rb = _get(await self._rd(ESRC_DECORRELATOR_CTRL), "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV")
         await self._drain_fifo("FIFO_STATUS", ESRC_FIFO_RDATA, ESRC_FIFO_STATUS)
         before = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
-        window = LANE_POP_PERIODS * (RESET_DIV + 1)
-        strobes = words = 0
-        for _ in range(window):
+        enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+        bound = (LANE_POP_PERIODS + 2) * period
+        gaps: list[int] = []
+        last = None
+        words = clk = 0
+        while clk < bound and len(gaps) < LANE_POP_PERIODS:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            strobes += self.rd(dut.esrc_decor_valid_o)
-            words += self.rd(dut.esrc_compress_vld_o)
+            clk += 1
+            if last is not None:
+                words += self.rd(dut.esrc_compress_vld_o)
+            if self.rd(dut.esrc_decor_valid_o):
+                if last is not None:
+                    gaps.append(clk - last)
+                last = clk
         await NextTimeStep()
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         after = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
-        self.chk.obs(
+        self.chk.ctrl(
             "COND-LANE-POP-FIFO",
-            lane_class=plan.pop_class,
-            lanes=f"0x{plan.pop_lanes:03x}",
-            window_clk=window,
-            strobes=strobes,
-            offered_words=words,
-            level_before=before,
-            level_after=after,
-            golden="none_partial_lane_rate_unstated",
+            off is not None and ro_rb == plan.pop_lanes and div_rb == RESET_DIV and enable_rb == 1,
+            lanes_off_clk="none" if off is None else off,
+            ro_enable_rb=f"0x{ro_rb:03x}",
+            sample_clk_div_rb=div_rb,
+            fifo_enable_rb=enable_rb,
+        )
+        fields = {
+            "lane_class": plan.pop_class,
+            "lanes": f"0x{plan.pop_lanes:03x}",
+            "strobes": len(gaps),
+            "expect_strobes": LANE_POP_PERIODS,
+            "gaps_clk": sorted(set(gaps)),
+            "expect_gap_clk": period,
+            "offered_words": words,
+            "level_before": before,
+            "level_after": after,
+        }
+        if len(gaps) < LANE_POP_PERIODS:
+            fields["reason"] = f"timeout:strobes bound={bound}"
+        self.chk.ok(
+            "COND-LANE-POP-FIFO",
+            len(gaps) == LANE_POP_PERIODS
+            and all(g == period for g in gaps)
+            and words == LANE_POP_PERIODS
+            and after - before >= words,
+            **fields,
         )
 
     # --- bypass-words leg -----------------------------------------------------------

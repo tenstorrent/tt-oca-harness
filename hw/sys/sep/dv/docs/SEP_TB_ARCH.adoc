@@ -789,8 +789,8 @@ Observation probe groups:
   seeds its decorrelator golden from this state once shifting is live, and the
   ESRC conditioning entry of the crypto and entropy area (CHK-COND-DECOR-MASK
   takes the state before one start strobe; CHK-COND-LANES-OFF grades the hold
-  of each slice with every lane disabled, and OBS-COND-ONE-LANE logs the change
-  of each slice with one lane enabled).
+  of each slice with every lane disabled, and CHK-COND-ONE-LANE grades that
+  only the slice of the enabled lane changes with one lane enabled).
 * ESRC generator enable probe (`esrc_ro_enable_o`): bit i is the enable of
   generator lane i at the generator complex
   (`u_generator_complex.jitter_ro_enable_i`, the stored
