@@ -65,7 +65,7 @@
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`target = "lsu_stub_all_live"`, `+skip_fuse_sense`, `+esrc_noise_force`)
+*Run mode*: `no_cpu` (`target = "lsu_stub_all_live"`, real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`)
 
 *Source Module*: `sep_esrc_e2e_smoke_test`
 
@@ -80,7 +80,7 @@
 *Test Procedure*:
 
 [arabic]
-. Bring up in `no_cpu` mode with fuse sense skipped.
+. Bring up in `no_cpu` mode with real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, which enables `ENTROPY_DBG`.
 . Release the Key Manager with a small entropy-consuming ROM image.
 . Configure the source, generator and distribution blocks in order and enable them.
 . Start the golden scoreboard; drain the source queue through the front door.
@@ -541,7 +541,7 @@ one word and parks, which is enough for the legality check to execute.
 . Hold the KMAC reset and prove the gated reset waits for both its host and Key Manager paths to isolate, and that a read arriving inside the host-path drain window completes SLVERR with read data `0x1501A7ED`. Accepted-traffic drain is not claimed for KMAC; see *Drain-before-reset* below.
 . Hold the Adams Bridge reset and prove the gated reset waits for both the full-AXI host path and the shared Key Manager path to isolate, that in-flight host reads resolve, that a read arriving inside the drain window completes SLVERR with read data `0x1501A7ED`, and that the JTAG override holds the domain while `SW_RESET_N` still shows it released.
 . Before EDN is enabled, hold an OTBN URND request and an AES request. Resetting the requester drops that request with `edn_ack` low. A KMAC reset in the same window leaves the AES request high. With OTBN then held in reset, enabling EDN still grants AES, and releasing OTBN lets URND be granted.
-. Once URND is being granted, re-arm that stream and step a KMAC software reset across one measured acknowledge period. On each gated-reset edge the KMAC endpoint's `edn_ack` is 0; its `edn_bus` is logged. URND may acknowledge on an edge; the word it presents is the word it had staged. A quiet edge does not drop URND `edn_req` unless the previous cycle already acknowledged, and does not replace a requested word with a different word. A URND word that reads 0 on an edge with `edn_ack` low is the last word acknowledged to URND before the edge, and URND is acknowledged again after it.
+. Once URND is being granted, re-arm that stream and step a KMAC software reset across one measured acknowledge period. On each gated-reset edge the KMAC endpoint's `edn_ack` is 0; its `edn_bus` is logged. URND may acknowledge on an edge; the word it presents is the word it had staged. A quiet edge does not drop URND `edn_req` unless the previous cycle already acknowledged. A URND word that changes on an edge with `edn_ack` low is the last word acknowledged to URND before the edge, and the next URND acknowledge carries the word on the edge, or a non-zero word when that word is 0.
 . Software-reset KMAC, AES and OTBN (after starting the RND program) while that engine's EDN request is live, until two resets of each find it live at the cancel; reset OTBN six times at a different offset from a URND acknowledge each time. From the first cycle all of the engine's paths report isolated until its gated reset releases, count the acknowledges of the engine's endpoints and log them (`INFO-EDN-NOACK-WINDOW`); the endpoint's `edn_bus` is logged. After the six URND trials, walk OTBN resets from a fresh URND burst over every phase of one URND acknowledge period until a cancel start finds a URND word committed and not yet acknowledged. Then pulse OTBN so URND requests, and reset OTBN while the URND request is live, until two resets find it live at the cancel.
 . KMAC register-lock and alert leg, with KMAC's own pulse of step 2. Before the pulse, with the held SHA3-256 result in squeeze, read `CFG_REGWEN` and require `en` = 0 (CTRL-KMAC-REGWEN-RST-PRE). Start a watch on bits 5 and 6 of `crypto_alert_pulse_probe_o`. After the pulse read `CFG_REGWEN` first and require `en` = 1 (CHK-KMAC-REGWEN-RST). Wait for the gated reset to release, count 64 more clocks and log the rises (INFO-KMAC-ALERT-RST). The SHA3-256 hash run after the pulse must equal the FIPS 202 golden (CHK-KMAC-POSTRST-DIGEST).
 . OTBN recovery leg. Each OTBN reset of the EDN-cancel leg samples `otbn_status_probe_o` on the last clock the gated reset is released, and recovery is graded after its release (CHK-OTBN-RST-RECOVER at BUSY_SEC_WIPE_INT, 0x04). At the end of the walk load the RND program and write `CMD` = EXECUTE. Request the OTBN reset 0 to 3 clocks after the probe first reads BUSY_EXECUTE (0x01), in up to four attempts with a walking delay, and require the state at the reset fall to be 0x01. Then, as a reach attempt only, for BUSY_SEC_WIPE_DMEM (0x02) and BUSY_SEC_WIPE_IMEM (0x03), write the wipe command at IDLE and request the reset on the first clock the state shows, one attempt each. After a release, poll `STATUS` until IDLE with no LOCKED reading, then load the `add` compute program, write the operands a = 0x89ABCDEF and b = 0x98765432 and the complement of the golden to the result word, read all three back, run it, and require `ERR_BITS` 0, `INSN_CNT` equal to the program length and the DMEM result equal to the golden. A state not seen at the fall in the 0x02 or 0x03 attempt logs `INFO-BLOCKED` and grades nothing: the reset request is an AXI write, and the wipe can end before it lands.
@@ -648,7 +648,7 @@ releases. Both mux directions are graded.
 |CHK-EDN-REARM
 |Releasing OTBN lets URND assert `edn_req` again and receive `edn_ack`.
 |CHK-EDN-EDGE
-|After that grant stream is up, OTBN is re-armed and a KMAC software reset is stepped one cycle at a time across one measured URND acknowledge period. On each falling edge of the KMAC gated reset, KMAC `edn_ack` is 0. The KMAC `edn_bus` and `edn_fips` on the edge have no stated value and are logged (`INFO-EDN-CANCEL-BUS`). The walk includes at least one edge where URND `edn_ack` is high, and the bus on that edge is URND's own staged word. An edge with URND `edn_ack` low does not drop URND `edn_req` unless the previous cycle already acknowledged, and does not replace a requested word with a different non-zero word. A URND word (`edn_req` high, `edn_ack` low, non-zero bus on the cycle before the edge) that reads 0 on the edge with `edn_ack` low is graded by the acknowledge record. EDN acknowledges the word at the head of the endpoint FIFO and leaves it on `edn_bus`, and the next `edn_req` pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`: "the next request will change the prior data by popping the data FIFO"), so a 0 on the edge is the pop of a delivered word only when the last URND acknowledge before the edge carried that word. A different word there, or no URND acknowledge before the edge, means the KMAC reset cleared a word that URND never received, and the check fails (`hw/sys/sep/doc/reset_controller.adoc:162-166`: other clients are unaffected). With the KMAC reset still asserted, the next URND acknowledge must then come within 20000 cycles with a non-zero bus, or the check fails. Each such edge logs the cycles from that last acknowledge to the edge, and from the edge to the next acknowledge. The PASS line counts these words. The software-reset write is an AXI transaction and outlasts one KMAC seed, so an outstanding KMAC request on the edge is graded only when one occurs. An edge with no KMAC `edn_req` outstanding on the cycle before it is logged as `INFO-EDN-EDGE-KMAC-IDLE` and does not grade the KMAC cancel; the PASS line counts the edges with a live and an idle KMAC request. The armed staged-word hold is `CHK-EDN-HOLD`.
+|After that grant stream is up, OTBN is re-armed and a KMAC software reset is stepped one cycle at a time across one measured URND acknowledge period. On each falling edge of the KMAC gated reset, KMAC `edn_ack` is 0. The KMAC `edn_bus` and `edn_fips` on the edge have no stated value and are logged (`INFO-EDN-CANCEL-BUS`). The walk includes at least one edge where URND `edn_ack` is high, and the bus on that edge is URND's own staged word. An edge with URND `edn_ack` low does not drop URND `edn_req` unless the previous cycle already acknowledged. A URND word (`edn_req` high, `edn_ack` low, non-zero bus on the cycle before the edge) that changes on the edge with `edn_ack` low is graded by the acknowledge record. EDN acknowledges the word at the head of the endpoint FIFO and leaves it on `edn_bus`, and the next `edn_req` pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`: "the next request will change the prior data by popping the data FIFO"). The pop puts the next FIFO word on `edn_bus`, or 0 when it empties the FIFO, before `edn_ack` rises (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_ack_sm.sv:73-88`, `edn_core.sv:976`). So a change on the edge is the pop of a delivered word only when the last URND acknowledge before the edge carried the word before the edge. A different word there, or no URND acknowledge before the edge, means the KMAC reset cleared a word that URND never received, and the check fails (`hw/sys/sep/doc/reset_controller.adoc:162-166`: other clients are unaffected). With the KMAC reset still asserted, the next URND acknowledge must then come within 20000 cycles and carry the word on the edge, or a non-zero word when that word is 0, or the check fails. Each such edge logs the cycles from that last acknowledge to the edge, and from the edge to the next acknowledge. The PASS line counts these words. The software-reset write is an AXI transaction and outlasts one KMAC seed, so an outstanding KMAC request on the edge is graded only when one occurs. An edge with no KMAC `edn_req` outstanding on the cycle before it is logged as `INFO-EDN-EDGE-KMAC-IDLE` and does not grade the KMAC cancel; the PASS line counts the edges with a live and an idle KMAC request. The armed staged-word hold is `CHK-EDN-HOLD`.
 |CHK-EDN-DISCARD
 |Every crypto EDN acknowledge through the EDN steps is recorded as client and word. No word an endpoint held committed and not yet acknowledged on the cycle before its cancel started is acknowledged to any client afterwards. A committed word is one on the endpoint's `edn_bus` with `edn_ack` low that no client was acknowledged with before. URND shows such a word on one cycle of each acknowledge period. After the six OTBN URND trials, a walk of OTBN trials starts a fresh URND burst each time, waits for its first acknowledge, waits 0 to 12 cycles (one step per trial, above the measured acknowledge period) and writes the OTBN reset on the AXI master itself, so one pass puts a cancel start on every phase of the period. It stops at the first trial that finds a committed word. Fails if no cancel start found one, so the discard is graded on a word the endpoint would otherwise deliver. A word an endpoint held at the reset request is logged only (`INFO-EDN-HELD-AT-REQUEST`): EDN keeps serving the engine while it drains, and no text states whether such a word is committed. Golden: `hw/sys/sep/doc/reset_controller.adoc:165-166`.
 |CHK-EDN-HOLD
@@ -1855,7 +1855,7 @@ tap is graded at the control bit only. The main-FIFO data path with
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense +esrc_noise_force +km_rom_hex=km_rom_entropy.parhex +esrc_fifo_closed`
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force +km_rom_hex=km_rom_entropy.parhex +esrc_fifo_closed`
 
 *Source Module*: `sep_esrc_e2e_smoke_test`, selected by `+esrc_fifo_closed`
 
@@ -3237,7 +3237,7 @@ The ABR entry takes its register map from `integration/rdl/sep/abr_reg.rdl`. The
 [arabic]
 . Select the internal source in `SEP_CPU_CTRL.EXT_TRNG_SRC_SEL`. Bring up ESRC, CSRNG and EDN. Set `SW_RESET_N` to the baseline of the common rules with the bits of OTBN, AES, HMAC and ABR clear. Log the baseline.
 . Draw the plan with `SepSeededRng`: the cell order, the endianness cell of each cell, the messages and the write widths. Log `INFO-PLAN seed=<n>`.
-. Reset KMAC (bit 4 of `SW_RESET_N` low, then high). Run one warm-up hash that no check grades. Write `CFG_SHADOWED` twice with SHA3, strength 256, `kmac_en` = 0, both endianness bits 0, `sideload` = 0, `entropy_mode` = EDN and `entropy_ready` = 1. Write `CMD.start` and log the clock count to `sha3_absorb` as t_start (`INFO-T-START seed=<n> t_start=<c> window_clk=<w>`). Write one message byte, write `CMD.process`, wait for `sha3_squeeze` = 1, write `CMD.done`, wait for `sha3_idle` = 1 (each a bounded wait of 20000 `clk_i` cycles, the outer limit of the leaf; a timeout fails the leaf), write 1 to `INTR_STATE.kmac_done` and read it as 0 (`CTRL-KMAC-SEQ phase=warm_up`; a 1 logs `CTRL-MISSING KMAC-SEQ` and fails the leaf). The idle window and the start wait of the cells are 4 x t_start. The cells run with the graded window open. Before the drawn cell of CHK-KMAC-REGWEN-GATED, with the graded window closed, run the control `CTRL-KMAC-REGWEN-GATED`: at idle with `CFG_REGWEN` = 1 write `PREFIX_n` and `ENTROPY_PERIOD` with pre XOR mask, require both to read back the written value, restore pre and require the restore to read back.
+. Reset KMAC (bit 4 of `SW_RESET_N` low, then high). Run one warm-up hash that no check grades. Write `CFG_SHADOWED` twice with SHA3, strength 256, `kmac_en` = 0, both endianness bits 0, `sideload` = 0, `entropy_mode` = EDN and `entropy_ready` = 1. Write `CMD.start` and log the clock count to `sha3_absorb` as t_start (`INFO-T-START seed=<n> t_start=<c> window_clk=<w>`). Write one message byte and write 1 to `INTR_ENABLE.kmac_done`. Write `CMD.process` and log the clock count from its mark to the rise of vector bit 20 as t_process (`INFO-T-PROCESS seed=<n> t_process=<c> rise_bound=<b>`). Wait for `sha3_squeeze` = 1, write `CMD.done`, wait for `sha3_idle` = 1 (each a bounded wait of 20000 `clk_i` cycles, the outer limit of the leaf; a timeout fails the leaf), write 1 to `INTR_STATE.kmac_done` and read it as 0 (`CTRL-KMAC-SEQ phase=warm_up`; a 1 logs `CTRL-MISSING KMAC-SEQ` and fails the leaf). The idle window and the start wait of the cells are 4 x t_start, and the rise bound of CHK-KMAC-DONE-LINE is 4 x t_process. The cells run with the graded window open. Before the drawn cell of CHK-KMAC-REGWEN-GATED, with the graded window closed, run the control `CTRL-KMAC-REGWEN-GATED`: at idle with `CFG_REGWEN` = 1 write `PREFIX_n` and `ENTROPY_PERIOD` with pre XOR mask, require both to read back the written value, restore pre and require the restore to read back.
 . For each cell in drawn order, write `CFG_SHADOWED` twice with its mode and strength, `kmac_en` = 0, its `msg_endianness` and `state_endianness`, `sideload` = 0, EDN mode and `entropy_ready` = 1. Read `CFG_SHADOWED` back as the cell value C (control of CHK-KMAC-REGWEN). On the drawn cell, read `PREFIX_n` and `ENTROPY_PERIOD` first as pre, at idle inside the graded window. Steps 5 to 15 run once per cell.
 . Idle window. Write no command. For a window of 4 x t_start (logged) read `STATUS` and `INTR_STATE` repeatedly. Read `CFG_REGWEN` once in the window (CHK-KMAC-REGWEN).
 . Write 1 to `INTR_ENABLE.kmac_done`.
@@ -3245,7 +3245,7 @@ The ABR entry takes its register map from `integration/rdl/sep/abr_reg.rdl`. The
 . Read `CFG_REGWEN`. Write `CFG_SHADOWED` twice with C and its `state_endianness` bit inverted, then read `CFG_SHADOWED` (CHK-KMAC-REGWEN; `CFG_REGWEN`, the AXI response of each of the two writes and the read are logged as `INFO-KMAC-CFG-LOCKED-RESP`). On the drawn cell, write `PREFIX_n` with pre XOR mask (pre is the value read before step 4, mask is drawn and non-zero), read `PREFIX_n` (CHK-KMAC-REGWEN-GATED, role=prefix) and write `ENTROPY_PERIOD` with pre XOR mask in the prescaler field.
 . Write the message of the cell (length rate minus 1, rate or rate plus 1 bytes) to byte lane 0 of the `MSG_FIFO` window in the drawn widths (the window ignores the low 12 address bits, `kmac.hjson` `MSG_FIFO`). A write that does not complete OKAY fails CHK-KMAC-DIGEST of the cell (`reason=msg_write_resp`). On a rate + 1 cell, drive `kmac_fifo_drain_stall_i` to 1 for the first writes that carry 16 or more message bytes, read `STATUS` once with the inject still at 1 (control of CHK-KMAC-FIFO-DONE), then drive the inject to 0 and write the rest of the message.
 . Write `CMD.process`. Read no `STATUS` before the done event of step 11.
-. Sample vector bit 20 of `sep_internal_interrupts_probe_o` at every clock from the `CMD.process` write of step 10 and require it to read 0 there. Poll `INTR_STATE` from the `CMD.process` write and take a clock mark before each read; the lower bound of the rise is the mark of the last `INTR_STATE` read that shows `kmac_done` = 0, or the `CMD.process` mark if the first read already shows 1. Wait for `INTR_STATE.kmac_done` = 1 (a bounded wait). Wait for bit 20 = 1 within 4 x t_start (a bounded wait; a timeout fails CHK-KMAC-DONE-LINE). Then read `STATUS` once, which is the first `STATUS` read after the done event: `sha3_squeeze` = 1 is the control of CHK-KMAC-SEQ, and the read is graded by CHK-KMAC-FIFO-DONE. The read comes after CHK-KMAC-DONE-LINE is graded. Then read `CFG_REGWEN` (CHK-KMAC-REGWEN, `part=squeeze`).
+. Sample vector bit 20 of `sep_internal_interrupts_probe_o` at every clock from the `CMD.process` write of step 10 and require it to read 0 there. Poll `INTR_STATE` from the `CMD.process` write and take a clock mark before each read; the lower bound of the rise is the mark of the last `INTR_STATE` read that shows `kmac_done` = 0, or the `CMD.process` mark if the first read already shows 1. Wait for `INTR_STATE.kmac_done` = 1 (a bounded wait). Wait for bit 20 = 1 within 4 x t_process (a bounded wait; a timeout fails CHK-KMAC-DONE-LINE). Then read `STATUS` once, which is the first `STATUS` read after the done event: `sha3_squeeze` = 1 is the control of CHK-KMAC-SEQ, and the read is graded by CHK-KMAC-FIFO-DONE. The read comes after CHK-KMAC-DONE-LINE is graded. Then read `CFG_REGWEN` (CHK-KMAC-REGWEN, `part=squeeze`).
 . Write 1 to `INTR_STATE.kmac_done`. Read `INTR_STATE.kmac_done` as 0 (CHK-KMAC-DONE-W1C; also the `CTRL-KMAC-SEQ` field `done_after_w1c`) and log vector bit 20 as `INFO-KMAC-DONE-FALL`.
 . Read the two `STATE` shares at offsets 0x400 and 0x500 and XOR them word by word. The compared length is the digest size of a SHA3 cell, or the Keccak rate in bytes of a SHAKE cell.
 . For a SHAKE cell, write `CMD.run`. Poll `STATUS` and `STATE` until `sha3_squeeze` = 1 and the rate block equals the second block of the golden output (a bounded wait; a timeout fails the check).
@@ -3269,7 +3269,7 @@ The ABR entry takes its register map from `integration/rdl/sep/abr_reg.rdl`. The
 |CHK-KMAC-IDLE
 |With no command written, `STATUS` shows `sha3_idle` = 1, `sha3_absorb` = 0 and `sha3_squeeze` = 0, and `INTR_STATE.kmac_done` reads 0, at every read of the window before each start (`kmac.adoc`, `STATUS`: `sha3_idle` resets to 1). A wrong DUT that leaves idle or raises `kmac_done` without a command shows it in the window. The window is 4 x t_start, logged. Anchor: `STATUS` and `INTR_STATE` readback. Control (`CTRL-KMAC-IDLE`): the `CMD.start` that follows changes `STATUS` to absorb within a wait of the same length, so the window is long enough for a healthy KMAC to react. Evidence: `CHK-KMAC-IDLE PASS seed=<n> window_clk=<w> reads=<r> idle=1 absorb=0 squeeze=0 done=0 ctrl_absorb_clk=<c>`.
 |CHK-KMAC-DONE-LINE
-|At the completion event with `INTR_ENABLE.kmac_done` set, `INTR_STATE.kmac_done` reads 1 and vector bit 20 (source 21) rises. The first rise is at or after the mark of the last `INTR_STATE` read that showed `kmac_done` = 0 (the `CMD.process` write when the first read already shows 1; the state bit is the source that drives the line, `kmac.adoc:57`, `:69`), and within 4 x t_start of the mark of the `CMD.process` write (`interrupts.adoc`, `kmac.adoc`, `INTR_STATE`, `INTR_ENABLE`). A wrong DUT that sets the state bit and never raises the line, or that raises it before the hash ends, fails one of these bounds. Anchor: `INTR_STATE` and `STATUS` readback and the vector probe. Control: vector bit 20 reads 0 at the `CMD.process` write, so the rise comes from the event. Evidence: `CHK-KMAC-DONE-LINE PASS seed=<n> enable=1 state=1 vec20_before=0 vec20=1 rise_clk=<r> lower_clk=<l> lower_src=<process or done0> process_clk=<p> rise_bound=<b>`; `INFO-KMAC-DONE-FALL seed=<n> cell=<i> vec20_after_w1c=<v>` is logged and not graded: no text states the clock at which the line falls.
+|At the completion event with `INTR_ENABLE.kmac_done` set, `INTR_STATE.kmac_done` reads 1 and vector bit 20 (source 21) rises. The first rise is at or after the mark of the last `INTR_STATE` read that showed `kmac_done` = 0 (the `CMD.process` write when the first read already shows 1; the state bit is the source that drives the line, `kmac.adoc:57`, `:69`), and within 4 x t_process of the mark of the `CMD.process` write (`interrupts.adoc`, `kmac.adoc`, `INTR_STATE`, `INTR_ENABLE`). A wrong DUT that sets the state bit and never raises the line, or that raises it before the hash ends, fails one of these bounds. Anchor: `INTR_STATE` and `STATUS` readback and the vector probe. Control: vector bit 20 reads 0 at the `CMD.process` write, so the rise comes from the event. Evidence: `CHK-KMAC-DONE-LINE PASS seed=<n> enable=1 state=1 vec20_before=0 vec20=1 rise_clk=<r> lower_clk=<l> lower_src=<process or done0> process_clk=<p> rise_bound=<b>`; `INFO-KMAC-DONE-FALL seed=<n> cell=<i> vec20_after_w1c=<v>` is logged and not graded: no text states the clock at which the line falls.
 |CHK-KMAC-DONE-W1C
 |After `INTR_STATE.kmac_done` read 1 at the completion event, a write of 1 to `INTR_STATE.kmac_done` makes the next read show 0 (`vendor/lowRISC/opentitan/overlay/regs/kmac/regs/gen/adoc/kmac.adoc:57`: `kmac_done` is RW1C, reset 0x0). Graded on every cell. A DUT that ignores the write-one clear, or re-sets the bit with no new completion, fails. Anchor: the `INTR_STATE` readback. Control: CHK-KMAC-DONE-LINE read the bit as 1 in the same cell (`state_before=1`). Evidence: `CHK-KMAC-DONE-W1C PASS seed=<n> cell=<i> ... state_before=1 state_after_w1c=0`.
 |CHK-KMAC-REGWEN
@@ -3598,7 +3598,7 @@ issues both SEC_WIPE commands at IDLE and enters LOCKED on every seed;
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS (the X check of the reset readback runs on VCS only)
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS (the X check of the reset readback runs on VCS only)
 
 *Source Module*: `sep_esrc_csr_rw_walk_rand_test`
 
@@ -3685,7 +3685,7 @@ issues both SEC_WIPE commands at IDLE and enters LOCKED on every seed;
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`, 4 seeds, except the third shard, which runs 1 seed per regression because it drives fixed stuck patterns and the seed selects only the clean noise before the window; testlist `crypto.toml`; groups `cpu_stub` and `all` run it as three shards (`+sep_shard`, `env/sep_shard.py`): both pattern trials, the APT enable leg, the window-length leg and the reset-window leg; the repetition enable leg, the limit trials (the Markov high trial also grades the Markov high failure counters), the all-off leg and the threshold copy leg; the constant-zero, constant-ones and bypass-zero legs. Verilator and VCS. The pattern leg runs two trials of three windows each.
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 4 seeds, except the third shard, which runs 1 seed per regression because it drives fixed stuck patterns and the seed selects only the clean noise before the window; testlist `crypto.toml`; groups `cpu_stub` and `all` run it as three shards (`+sep_shard`, `env/sep_shard.py`): both pattern trials, the APT enable leg, the window-length leg and the reset-window leg; the repetition enable leg, the limit trials (the Markov high trial also grades the Markov high failure counters), the all-off leg and the threshold copy leg; the constant-zero, constant-ones and bypass-zero legs. Verilator and VCS. The pattern leg runs two trials of three windows each.
 
 *Source Module*: `sep_esrc_health_pattern_rand_test`
 
@@ -3819,7 +3819,7 @@ issues both SEC_WIPE commands at IDLE and enters LOCKED on every seed;
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`, 4 seeds; `+sep_esrc_cc_assert_waive` on the two entries that run the counter-copy inject (`SEP_TB_ARCH.adoc`, bench plusargs row); testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS. Three entries (`+sep_shard`, `env/sep_shard.py`): `sep_esrc_persistent_alert_rand_test` runs every leg; `sep_esrc_persistent_alert_rand_test_shard2` (`+sep_shard=2`) runs the reset leg and the `MAIN_SM_STATUS.ERR` leg and runs no threshold block; `sep_esrc_persistent_alert_rand_test_shard3` (`+sep_shard=3`) runs the reset leg and the threshold blocks 0, 5 and 7 with no no-trip leg, and grades every check of those legs except CHK-PF-TRIP-HOLD, which logs `INFO-BLOCKED CHK-PF-TRIP-HOLD` with the reason at each trip and releases no cell. Shard 1 (`+sep_shard=1`) is the reset leg and the threshold blocks with every check graded. `INFO-SM-ILLEGAL` runs on VCS only; under Verilator the leg logs `INFO-SM-ILLEGAL-SKIP`.
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 4 seeds; `+sep_esrc_cc_assert_waive` on the two entries that run the counter-copy inject (`SEP_TB_ARCH.adoc`, bench plusargs row); testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS. Three entries (`+sep_shard`, `env/sep_shard.py`): `sep_esrc_persistent_alert_rand_test` runs every leg; `sep_esrc_persistent_alert_rand_test_shard2` (`+sep_shard=2`) runs the reset leg and the `MAIN_SM_STATUS.ERR` leg and runs no threshold block; `sep_esrc_persistent_alert_rand_test_shard3` (`+sep_shard=3`) runs the reset leg and the threshold blocks 0, 5 and 7 with no no-trip leg, and grades every check of those legs except CHK-PF-TRIP-HOLD, which logs `INFO-BLOCKED CHK-PF-TRIP-HOLD` with the reason at each trip and releases no cell. Shard 1 (`+sep_shard=1`) is the reset leg and the threshold blocks with every check graded. `INFO-SM-ILLEGAL` runs on VCS only; under Verilator the leg logs `INFO-SM-ILLEGAL-SKIP`.
 
 *Source Module*: `sep_esrc_persistent_alert_rand_test`
 
@@ -4062,7 +4062,7 @@ windows trip the alert but gives no latency.
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`, 1 seed per regression; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 1 seed per regression; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
 
 *Source Module*: `sep_esrc_startup_gate_rand_test`
 
@@ -4147,7 +4147,7 @@ windows trip the alert but gives no latency.
 
 *Area*: Crypto and entropy (ESRC)
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense +esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
 
 *Source Module*: `sep_esrc_conditioning_matrix_rand_test`
 
@@ -4277,7 +4277,7 @@ windows trip the alert but gives no latency.
 
 *Area*: Crypto and entropy (ESRC)
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense +esrc_noise_force`, 1 seed per regression; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 1 seed per regression; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
 
 *Source Module*: `sep_esrc_fifo_flow_rand_test`
 
@@ -4390,7 +4390,7 @@ windows trip the alert but gives no latency.
 
 *Area*: Crypto and entropy (ESRC)
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense +esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 4 seeds; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
 
 *Source Module*: `sep_esrc_observe_fifo_rand_test`
 
@@ -5743,5 +5743,59 @@ qualified as `{imem, idx, wdata}` fails.
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
 *Scope limit*: This test grades one program of base instructions on the two completion paths. Big-number instructions, the RND source and error paths are on the no_cpu OTBN tests. The `INSN_CNT` is logged only.
+
+'''''
+
+[[sep_esrc_fifo_access_gate_test]]
+===== 1.62 `sep_esrc_fifo_access_gate_test`
+
+*Phase*: 3
+
+*Area*: Crypto and entropy (ESRC)
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense of a PROD image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force`, 1 seed; testlist `crypto.toml`, groups `cpu_stub` and `all`; Verilator and VCS
+
+*Source Module*: `sep_esrc_fifo_access_gate_test`
+
+*BFM / Model*: ocah_axi_vip with the CPU-LSU master readback and writes of the ESRC and lifecycle controller registers (32-bit accesses, approved); the noise inject `esrc_noise_ext_i` (approved); `lcc_security_disable_probe_o` (approved observation tap); the eFuse image plan and the lifecycle golden `feat_ctrl_expected` (`env/sep_lcc_golden.py`). The entropy bring-up scores CHK2 on the stream tap, since `ENTROPY_DBG` is 0 in undemoted PROD. No PROPOSED item. Expected values come from the specification only.
+
+*Randomization*: RAND-NONE. The lifecycle state, the DIS vectors and the demotion are the fixed cells of the contract: one state whose DBG_1 profile disables the bit and the demotion that enables it.
+
+*Objective*: SEP drives the entropy source FIFO access enable from `ENTROPY_DBG`, bit 4 of the DBG_1 group (`hw/sys/sep/doc/lifecycle_controller.adoc:241`; `hw/sys/sep/doc/trng.adoc`, sep-entropy-fifo-access). Undemoted PROD disables DBG_1, and `DEMOTE_1` relaxes it to ~(`SIP_DIS` | `SYS_DIS`) (`hw/sys/sep/doc/lifecycle_controller.adoc:375`, `:377`). While access is disabled, a read of `FIFO_RDATA`, `BIW_OBS_RDATA` or `NOISE_OBS_RDATA` returns zero and does not pop, none of the three FIFOs captures and no overflow is reported, and the seed stream towards the DRBG is not gated (`hw/ip/entropy_source/doc/architecture.adoc:197-202`).
+
+*Test Coverage*: The three readable FIFOs with access disabled (capture and read) and enabled (capture and pop), in one PROD image before and after `DEMOTE_1`.
+
+*Test Procedure*:
+
+[arabic]
+. Write a PROD image with `SIP_DIS` = `SYS_DIS` = 0, sense it and bring the SEP up with the CPU stubbed. Read `lcc_security_disable_probe_o`.
+. Read `FEAT_CTRL` (CHK-ESRC-GATE-FEAT, `demote_1=0`).
+. Bring up the entropy chain with CHK2 on the stream tap. Before `FIPS_LOCK` locks them, its configuration writes `FIFO_CTRL.ENABLE`, `BIW_OBS_CTRL.RAW_ENABLE` and `NOISE_OBS_CTRL.RAW_ENABLE` to 1 and clears bit 0 of `RING_OSC_CTRL.SAMPLE_CLK_SELECT`, so noise lane 0, the reset `NOISE_OBS_CTRL.LANE_SEL`, takes the external sample clock. Wait for CSRNG genbits (CHK-ESRC-GATE-SEED).
+. Read the three capture enables back, clear the overflow and underflow bits of `INTR_STATUS`, wait `HOLD_CLKS` = 4096 clocks of running entropy, and read the three `FIFO_STATUS` registers and `INTR_STATUS` (CHK-ESRC-GATE-CAPTURE).
+. Read each RDATA register twice, then the three `FIFO_STATUS` registers and `INTR_STATUS` (CHK-ESRC-GATE-READ).
+. Set `DEMOTE_1` and read `FEAT_CTRL` (CHK-ESRC-GATE-FEAT, `demote_1=1`). For each FIFO, poll `FIFO_STATUS` until `LEVEL` is above 0, read its RDATA register once and read `FIFO_STATUS` again (CHK-ESRC-GATE-OPEN).
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CHK-ESRC-GATE-FEAT
+|`FEAT_CTRL` equals `feat_ctrl_expected` of the image, and its `ENTROPY_DBG` bit reads 0 before `DEMOTE_1` and 1 after it.
+|CHK-ESRC-GATE-SEED
+|With access disabled, CSRNG produces genbits from the entropy source: the gate does not block the seed stream.
+|CHK-ESRC-GATE-CAPTURE
+|With access disabled and every capture enable read back 1, the three `FIFO_STATUS` registers read their reset value after `HOLD_CLKS` clocks, and `INTR_STATUS` holds none of the three overflow bits.
+|CHK-ESRC-GATE-READ
+|With access disabled, every read of each RDATA register returns 0, each `FIFO_STATUS` reads the same value as before the reads, and `INTR_STATUS.FIFO_UNDERFLOW` reads 0.
+|CHK-ESRC-GATE-OPEN
+|After `DEMOTE_1`, each FIFO reaches `LEVEL` above 0 within `HOLD_CLKS` polls, one read of its RDATA register advances `RPTR` by one (mod 64), and the main and BIW words read are not 0.
+|CTRL-ESRC-GATE-SEC-DIS
+|`SEC_DIS` reads 0, so `FEAT_CTRL` is not forced open (`hw/sys/sep/doc/lifecycle_controller.adoc:68`).
+|===
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Scope limit*: One PROD cell and its `DEMOTE_1` cell. The other lifecycle states follow from `FEAT_CTRL`, which the lifecycle feature-control tests grade. That held words survive a close and an open, and that an empty main FIFO read with access disabled sets no underflow, are graded on the entropy source bench (`entropy_source_integrated_test`). The noise observe word value is not graded, because the bench noise force does not reach the pre-decorrelator samples.
 
 '''''

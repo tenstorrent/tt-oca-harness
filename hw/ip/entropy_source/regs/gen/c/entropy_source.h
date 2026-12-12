@@ -370,7 +370,7 @@ typedef union {
 
 // reg - entropy_source::FIFO_CTRL
 // Controls the 64-entry main entropy FIFO.
-// Enables FIFO writes. Reads remain available while writes are disabled. Words offered to the FIFO are also the DRBG seed stream, which this field does not gate. FIPS_LOCK.LOCK prevents software changes.
+// Enables FIFO writes. Reads remain available while writes are disabled. Words offered to the FIFO are also the DRBG seed stream, which this field does not gate. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__FIFO_CTRL__ENABLE_bm 0x1
 #define ENTROPY_SOURCE__FIFO_CTRL__ENABLE_bp 0
 #define ENTROPY_SOURCE__FIFO_CTRL__ENABLE_bw 1
@@ -382,7 +382,7 @@ typedef union {
 #define ENTROPY_SOURCE__FIFO_CTRL__ENTROPY_CHURN_ENABLE_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Enables FIFO writes. Reads remain available while writes are disabled. Words offered to the FIFO are also the DRBG seed stream, which this field does not gate. FIPS_LOCK.LOCK prevents software changes.
+        // Enables FIFO writes. Reads remain available while writes are disabled. Words offered to the FIFO are also the DRBG seed stream, which this field does not gate. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
         uint32_t ENABLE :1;
         uint32_t :3;
         // XORs each incoming word with the FIFO entry 32 positions ahead of the write pointer. FIPS_LOCK.LOCK prevents software changes.
@@ -426,14 +426,14 @@ typedef union {
 
 // reg - entropy_source::FIFO_RDATA
 // Provides the next main FIFO word.
-// Returns and removes the next FIFO word. Reading an empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and returns undefined data.
+// Returns and removes the next FIFO word. Reading an empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and returns undefined data. While the FIFO access gate is closed, reads return zero without removing a word.
 #define ENTROPY_SOURCE__FIFO_RDATA__RDATA_bm 0xffffffff
 #define ENTROPY_SOURCE__FIFO_RDATA__RDATA_bp 0
 #define ENTROPY_SOURCE__FIFO_RDATA__RDATA_bw 32
 #define ENTROPY_SOURCE__FIFO_RDATA__RDATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Returns and removes the next FIFO word. Reading an empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and returns undefined data.
+        // Returns and removes the next FIFO word. Reading an empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and returns undefined data. While the FIFO access gate is closed, reads return zero without removing a word.
         uint32_t RDATA :32;
     } f;
     uint32_t w;
@@ -1393,14 +1393,14 @@ typedef union {
 
 // reg - entropy_source::BIW_OBS_CTRL
 // Controls copy-only capture of the post-BIW, pre-SHA stream.
-// Enables capture after startup health testing completes. FIPS_LOCK.LOCK prevents software changes.
+// Enables capture after startup health testing completes. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__BIW_OBS_CTRL__RAW_ENABLE_bm 0x1
 #define ENTROPY_SOURCE__BIW_OBS_CTRL__RAW_ENABLE_bp 0
 #define ENTROPY_SOURCE__BIW_OBS_CTRL__RAW_ENABLE_bw 1
 #define ENTROPY_SOURCE__BIW_OBS_CTRL__RAW_ENABLE_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Enables capture after startup health testing completes. FIPS_LOCK.LOCK prevents software changes.
+        // Enables capture after startup health testing completes. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
         uint32_t RAW_ENABLE :1;
         uint32_t :31;
     } f;
@@ -1441,14 +1441,14 @@ typedef union {
 
 // reg - entropy_source::BIW_OBS_RDATA
 // Provides the next post-BIW, pre-SHA observe word.
-// Returns and removes the next BIW observe FIFO word.
+// Returns and removes the next BIW observe FIFO word. While the FIFO access gate is closed, reads return zero without removing a word.
 #define ENTROPY_SOURCE__BIW_OBS_RDATA__RDATA_bm 0xffffffff
 #define ENTROPY_SOURCE__BIW_OBS_RDATA__RDATA_bp 0
 #define ENTROPY_SOURCE__BIW_OBS_RDATA__RDATA_bw 32
 #define ENTROPY_SOURCE__BIW_OBS_RDATA__RDATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Returns and removes the next BIW observe FIFO word.
+        // Returns and removes the next BIW observe FIFO word. While the FIFO access gate is closed, reads return zero without removing a word.
         uint32_t RDATA :32;
     } f;
     uint32_t w;
@@ -1456,7 +1456,7 @@ typedef union {
 
 // reg - entropy_source::NOISE_OBS_CTRL
 // Controls copy-only capture of one pre-decorrelator generator lane.
-// Enables LSB-first packing of selected-lane samples into 32-bit observe words. FIPS_LOCK.LOCK prevents software changes.
+// Enables LSB-first packing of selected-lane samples into 32-bit observe words. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_bm 0x1
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_bp 0
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__RAW_ENABLE_bw 1
@@ -1473,7 +1473,7 @@ typedef union {
 #define ENTROPY_SOURCE__NOISE_OBS_CTRL__LANE_SEL_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Enables LSB-first packing of selected-lane samples into 32-bit observe words. FIPS_LOCK.LOCK prevents software changes.
+        // Enables LSB-first packing of selected-lane samples into 32-bit observe words. The FIFO captures only while the FIFO access gate is open. FIPS_LOCK.LOCK prevents software changes.
         uint32_t RAW_ENABLE :1;
         // Write one to discard buffered raw-noise words. Changing LANE_SEL also flushes the FIFO.
         uint32_t FLUSH :1;
@@ -1519,14 +1519,14 @@ typedef union {
 
 // reg - entropy_source::NOISE_OBS_RDATA
 // Provides the next packed raw-noise observe word.
-// Returns and removes 32 LSB-first pre-decorrelator samples from the selected lane.
+// Returns and removes 32 LSB-first pre-decorrelator samples from the selected lane. While the FIFO access gate is closed, reads return zero without removing a word.
 #define ENTROPY_SOURCE__NOISE_OBS_RDATA__RDATA_bm 0xffffffff
 #define ENTROPY_SOURCE__NOISE_OBS_RDATA__RDATA_bp 0
 #define ENTROPY_SOURCE__NOISE_OBS_RDATA__RDATA_bw 32
 #define ENTROPY_SOURCE__NOISE_OBS_RDATA__RDATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Returns and removes 32 LSB-first pre-decorrelator samples from the selected lane.
+        // Returns and removes 32 LSB-first pre-decorrelator samples from the selected lane. While the FIFO access gate is closed, reads return zero without removing a word.
         uint32_t RDATA :32;
     } f;
     uint32_t w;

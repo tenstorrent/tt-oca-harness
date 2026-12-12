@@ -20,8 +20,8 @@ Entropy Source):
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
     (entropy_source.rdl:926, :987, :1034; architecture.adoc:243-245).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the
 external sample clock on every lane, so the stuck-at values reach the noise
 observe samples on both simulators. A lane value z is applied through the ESRC
 noise-source stuck-at inject (``esrc_noise_stuck_en_i``/``esrc_noise_stuck_val_i``,
@@ -505,6 +505,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
     )
 
     async def run_scenario(self) -> None:
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=PARK)
         seed = self.random_seed()
         plan = draw_plan(seed, self._clk_ps())

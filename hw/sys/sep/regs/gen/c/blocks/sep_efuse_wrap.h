@@ -731,10 +731,15 @@ typedef struct __attribute__ ((__packed__)) {
 #define SEP_EFUSE_MAP__LC_DISABLE__SMC_FUSE_DBG_bp 3
 #define SEP_EFUSE_MAP__LC_DISABLE__SMC_FUSE_DBG_bw 1
 #define SEP_EFUSE_MAP__LC_DISABLE__SMC_FUSE_DBG_reset 0x0
-// Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:4).
-#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bm 0xfffff0
-#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bp 4
-#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bw 20
+// ENTROPY_DBG (bit 4): access to the entropy source's readable FIFOs (FIFO_RDATA, BIW_OBS_RDATA, NOISE_OBS_RDATA). 1'b1: disabled for every initiator, the SEP CPU included; the FIFOs read as zero without popping and capture nothing. 1'b0: enabled. Does not gate the entropy pool.
+#define SEP_EFUSE_MAP__LC_DISABLE__ENTROPY_DBG_bm 0x10
+#define SEP_EFUSE_MAP__LC_DISABLE__ENTROPY_DBG_bp 4
+#define SEP_EFUSE_MAP__LC_DISABLE__ENTROPY_DBG_bw 1
+#define SEP_EFUSE_MAP__LC_DISABLE__ENTROPY_DBG_reset 0x0
+// Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:5).
+#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bm 0xffffe0
+#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bp 5
+#define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_bw 19
 #define SEP_EFUSE_MAP__LC_DISABLE__DEBUG_RESERVED_DBG1_reset 0x0
 // SIP_DBG (bit 24): Coarse-grained debug enable for the SiP scope: the inter-chiplet debug-bypass gate that admits external (PTAP) debug traffic into this chiplet and forwards it onward to the next chiplet via the outbound JTAG PTAP. 1'b1: disabled. 1'b0: enabled.
 #define SEP_EFUSE_MAP__LC_DISABLE__SIP_DEBUG_bm 0x1000000

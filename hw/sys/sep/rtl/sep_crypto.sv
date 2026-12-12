@@ -454,6 +454,7 @@ module sep_crypto #(
     .por_rst_ni                (rst_ni),
     .rst_ni                    (gated_rst_ni.trng),
     .test_en_i                 (test_en_i),
+    .esrc_fifo_access_en_i     (feat_ctrl_o.entropy_dbg),
     .entropy_rosc_sample_clk_i (entropy_rosc_sample_clk_i),
     .esrc_axil_req_i           (esrc_axil_isolated_req),
     .esrc_axil_resp_o          (esrc_axil_isolated_resp),

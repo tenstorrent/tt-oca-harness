@@ -45,6 +45,7 @@ module entropy_source_tb_top (
   input  wire [31:0]  dut_entropy_inject_data,
   input  wire [95:0]  dut_entropy_inject_uncompressed,
   input  wire         dut_generator_fault_inject,
+  input  wire         dut_fifo_access_en,
 
   input  wire         fifo_push,
   input  wire         fifo_pop,
@@ -141,6 +142,7 @@ module entropy_source_tb_top (
     .clk_i                 (clk),
     .rst_ni                (rst_n),
     .test_en_i             (1'b0),
+    .fifo_access_en_i      (dut_fifo_access_en),
     .s_axil_awvalid_i      (axil_awvalid),
     .s_axil_awready_o      (axil_awready),
     .s_axil_awaddr_i       (axil_awaddr[entropy_source_pkg::RegAddrWidth-1:0]),

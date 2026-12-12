@@ -60,7 +60,7 @@ LCC_DEMOTE_2 = SEP_LIFECYCLE_CTRL.addr("DEMOTE_2")
 # Feature control is per GROUP, and demotion acts on one debug group at a time --
 # which is why DBG_1 and DBG_2 need separate masks rather than one Debug mask.
 #   [23:0]  DBG_1    bit 0 sep_debug, bit 1 chiplet_dbg, bit 2 sep_fuse_dbg,
-#                    bit 3 smc_fuse_dbg, [23:4] reserved
+#                    bit 3 smc_fuse_dbg, bit 4 entropy_dbg, [23:5] reserved
 #   [47:24] DBG_2    bit 24 sip_debug, [47:25] reserved
 #   [63:48] Function func_reserved[15:0]
 # There is no DFT / test group. SECURE_TM does not qualify feature control.
@@ -72,6 +72,7 @@ FUNC_MASK = ((1 << 16) - 1) << 48  # bits [63:48]
 SIP_DBG_BIT = 24
 SEP_FUSE_DBG_BIT = 2
 SMC_FUSE_DBG_BIT = 3
+ENTROPY_DBG_BIT = 4
 
 
 def lc_state_name(raw: int) -> str:

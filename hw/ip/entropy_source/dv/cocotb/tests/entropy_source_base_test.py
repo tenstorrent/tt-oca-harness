@@ -38,6 +38,7 @@ class EntropySourceTb:
         dut.dut_entropy_inject_data.value = 0
         dut.dut_entropy_inject_uncompressed.value = 0
         dut.dut_generator_fault_inject.value = 0
+        dut.dut_fifo_access_en.value = 1
 
         dut.fifo_push.value = 0
         dut.fifo_pop.value = 0
