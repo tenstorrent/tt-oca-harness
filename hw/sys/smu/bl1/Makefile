@@ -96,6 +96,10 @@ images: ensure-pack-deps
 	      configs/smu_bl1_$$cfg.yaml > $(IMAGE_DIR)/$$name.payload.yaml || exit 1; \
 	  sed -e "s|config: configs/smu_bl1_secure.yaml|config: $(IMAGE_DIR)/$$name.payload.yaml|" \
 	      configs/smu_bl1_image.yaml > $(IMAGE_DIR)/$$name.yaml || exit 1; \
+	  for want in "\"$$sep\"" "\"$$smc\"" "config: $(IMAGE_DIR)/$$name.payload.yaml"; do \
+	    cat $(IMAGE_DIR)/$$name.payload.yaml $(IMAGE_DIR)/$$name.yaml | grep -qF "$$want" || { \
+	      echo "error: $$name: the packed configuration does not name $$want" >&2; exit 1; }; \
+	  done; \
 	  (cd $(BL1_SMU_DIR) && $(PACK_RUN) --config $(IMAGE_DIR)/$$name.yaml \
 	      --out $(IMAGE_DIR)/$$name.bin) > $(IMAGE_DIR)/$$name.pack.log 2>&1 || { \
 	    cat $(IMAGE_DIR)/$$name.pack.log >&2; exit 1; }; \

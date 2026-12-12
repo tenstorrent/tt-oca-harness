@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../../../.."
 
 if [ -n "${RISCV_TOOLCHAIN:-}" ] &&
-  ! "$RISCV_TOOLCHAIN/${RISCV_PREFIX:-riscv64-unknown-elf-}gcc" -specs=picolibc.specs \
+  ! "$RISCV_TOOLCHAIN/riscv64-unknown-elf-gcc" -specs=picolibc.specs \
     -E - </dev/null >/dev/null 2>&1; then
   echo "[bl1_boot] $RISCV_TOOLCHAIN has no picolibc; building in the toolchain container"
   unset RISCV_TOOLCHAIN RISCV_PREFIX
