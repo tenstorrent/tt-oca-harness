@@ -2690,8 +2690,8 @@ the test does.
 |DRBG: result of an entropy word that arrives faster than the packer takes it. Source: `hw/ip/drbg/doc/architecture.adoc` (External Interfaces, Seed Assembly).
 |`sep_drbg_cmd_sequence_rand_test` logs `INFO-DRBG-SEED-INGRESS` (`graded=none`). `sep_esrc_e2e_fifo_closed_test` logs the accepted and dropped word counts of each seed-push window as `INFO-SEED-PACK-DROP`, and grades every window after the first push on accepted words only. `INFO-SEED-PACK-DROP`: graded by `CHK-SEED-PACK-COUNT`.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>; <<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
-|otp_en_csrng_sw_app_read_i and lc_hw_debug_en_i gate CSRNG software reads. What drives them in SEP is not stated.
-|DRBG: the drivers of otp_en_csrng_sw_app_read_i and lc_hw_debug_en_i in SEP. What drives `otp_en_csrng_sw_app_read_i` in OCAH? Source: `hw/ip/drbg/doc/architecture.adoc` (External Interfaces).
+|otp_en_csrng_sw_app_read_i gates CSRNG software reads. What drives it in SEP is not stated. lc_hw_debug_en_i follows the Case 3 debug condition (`hw/sys/sep/doc/lifecycle_controller.adoc`, Debug and Test Port Path Gating).
+|DRBG: the driver of otp_en_csrng_sw_app_read_i in SEP. What drives `otp_en_csrng_sw_app_read_i` in OCAH? Source: `hw/ip/drbg/doc/architecture.adoc` (External Interfaces).
 |`sep_drbg_cmd_sequence_rand_test` logs the values of both inputs at the DRBG instance, with the run's life-cycle source, as `INFO-CSRNG-GENBITS-GATE` (`graded=none`); CHK-CSRNG-GENBITS-GATE grades four `GENBITS` reads of 0 with `SW_APP_ENABLE` not True. The driver is not stated.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |The ESRC CSR bus is AXI4-Lite from the crypto interconnect. An access past its extent answers SLVERR with read data 0x0 (`hw/sys/sep/regs/include/sep_memory_map.rdl:43-44`), and its generated register block answers SLVERR to an access past its last register, a 64-bit access to that register included (`hw/sys/sep/doc/memory_map.adoc:81-83`). The other access-size and alignment rules are not stated (the lane-adapter rules cover CSRNG and EDN).

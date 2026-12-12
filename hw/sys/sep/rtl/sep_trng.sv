@@ -47,6 +47,10 @@ module sep_trng #(
                                                          // inside the DRBG.
   output drbg_pkg::drbg_axil64_resp_t   edn_axil_resp_o,  // EDN register response.
 
+  input  lc_ctrl_pkg::lc_tx_t           lc_hw_debug_en_i,  // CSRNG hardware-debug enable; On
+                                                           // selects the non-production seed
+                                                           // diversification.
+
   output drbg_pkg::drbg_axis_req_t [NUM_AXIS-1:0] drbg_axis_req_o,  // DRBG random-data streams, one independent stream per EDN endpoint.
   input  drbg_pkg::drbg_axis_rsp_t [NUM_AXIS-1:0] drbg_axis_rsp_i,  // Consumer tready for each DRBG random-data stream.
 
@@ -162,7 +166,7 @@ module sep_trng #(
     .edn_axil_req_i            (edn_axil_req_i),
     .edn_axil_rsp_o            (edn_axil_resp_o),
     .otp_en_csrng_sw_app_read_i(prim_mubi_pkg::MuBi8True),
-    .lc_hw_debug_en_i          (lc_ctrl_pkg::Off),
+    .lc_hw_debug_en_i          (lc_hw_debug_en_i),
     .csrng_alert_rx_i          (csrng_alert_rx_i),
     .csrng_alert_tx_o          (csrng_alert_tx_o),
     .edn_alert_rx_i            (edn_alert_rx_i),
