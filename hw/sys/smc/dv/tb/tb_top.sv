@@ -1922,6 +1922,8 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o;
     assign tb_cla_halt_clock_global =
         u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.halt_clock_global_or_o;
+    assign tb_cla_xtrigger_ss =
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.xtrigger_ss_o;
     assign tb_dma_intp = u_dut.u_smc.u_smc_base.dma_intp;
 
     // PLIC and CLINT live inside the generated cluster; the names below are
