@@ -55,9 +55,13 @@ SMC-SRAM path.
 === Early CPU and fabric setup
 
 The reset path programs the VeeR EL2 memory-region attributes before its first
-scratch-register access. It then configures the outbound filter window used by
-later firmware status traffic and programs PMP regions for the Boot ROM, DCCM,
-status mailbox, SEP SRAM, SEP peripherals, and ICCM.
+scratch-register access. On the cold path it then programs PMP regions for the
+Boot ROM, DCCM, SEP SRAM, SEP peripherals, ICCM and the SMC boot aperture,
+which leave only the Boot ROM executable. Next, before it sets a stack, it takes over
+the state a reset of the SEP CPU alone can leave behind: it points
+`SEP_NMI_VEC` at the ROM's own NMI halt, aborts the secure DMA and waits until
+it is drained, disables the open inbound filter rules, drains the DMA again,
+and verifies the rules and the vector. It opens no outbound filter window.
 
 The cold policy grants the SEP-visible SMC boot aperture at `0x4000_0000`
 through `0x407F_FFFF`. This covers every SMC register and SRAM location the ROM
@@ -120,4 +124,6 @@ crypto-engine self-test.
 
 The peripheral/bus reset function currently reports that the sequence is not
 implemented. DMA setup and the selected SPI-controller initialization occur
-later, immediately before boot-source processing.
+later, immediately before boot-source processing. DMA setup leaves the enabled
+range at the whole address space and reads it back; a range a previous stage
+locked to anything else stops the boot.

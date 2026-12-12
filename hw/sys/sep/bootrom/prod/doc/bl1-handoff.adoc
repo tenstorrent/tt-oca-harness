@@ -82,14 +82,31 @@ is non-zero.
 
 === Warm-reset return
 
-BL1 may place an ICCM handler address in SEP `cold_scratch[7]` before enabling
-the watchdog. This register bank survives the warm watchdog reset. On reset,
-BL0 reads the slot before setting a stack or touching DCCM:
+BL1 may place a handler address in SEP `cold_scratch[7]` before enabling the
+watchdog. This register bank survives the warm watchdog reset. On reset, BL0
+reads the slot before setting a stack or touching DCCM:
 
 * zero selects a cold boot, after which BL0 poisons the slot with `-1`;
-* an address inside ICCM makes BL0 clear the slot to 0 and transfer control to
-  the handler, so BL1 must re-arm the slot on every handler entry; and
-* any other nonzero value reports an invalid target and stops.
+* an address inside ICCM, or inside SEP SRAM when the build allows BL1 to run
+  there, makes BL0 poison the slot with `-1` and transfer control to the
+  handler. The slot reads `0xFFFFFFFF` on handler entry, so BL1 must re-arm it
+  on every handler entry, before it re-enables the watchdog; until it does, a
+  further watchdog reset hangs with `WARM_RESET_HANG`; and
+* any other nonzero value, `-1` included, reports an invalid target and stops.
+
+Writing 0 to the slot to make the next watchdog reset cold boot is not a
+supported reboot path; only a full SEP reset is.
+
+=== NMI vector on a cold boot
+
+On a cold boot BL1 receives `SEP_NMI_VEC` pointing at the ROM's NMI halt, and
+unlocked. BL1 must program its own handler and lock the vector before it
+enables the watchdog bark or any other NMI source. Until then, an NMI halts
+the SEP with status `0x0F01A007`.
+
+The ROM halts its cold path with `0x0F01A006` if it finds the vector locked.
+After any reset that leaves the vector locked but does not reach BL1's warm
+handler, the SEP therefore stays halted until a full SEP reset.
 
 The direct warm path preserves BL1 DCCM and ICCM state. The handler must
 restore any CPU state reset by the watchdog before resuming normal execution.

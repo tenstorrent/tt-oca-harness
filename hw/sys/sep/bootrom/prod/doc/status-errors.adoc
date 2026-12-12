@@ -26,7 +26,8 @@ owns the pass verdict.
 
 |`cold_scratch[7]`
 |Warm-reset handler
-|Carries the BL1 ICCM re-entry address across a watchdog reset.
+|Carries the BL1 re-entry address across a watchdog reset. BL0 leaves
+`0xFFFFFFFF` in it after every jump to the handler and after every cold boot.
 |===
 
 === Status encoding

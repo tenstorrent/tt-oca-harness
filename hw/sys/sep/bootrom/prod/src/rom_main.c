@@ -81,13 +81,11 @@ __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, ui
     simputshex32("MV=", mtval);
     simputshex32("MS=", mstatus);
 
-    // On the store / non-blocking-load error NMI, mcause and mtval say almost
-    // nothing: the NMI vectors to SEP_NMI_VEC (0xC0000100) and mtval reads back
-    // zero, so a bad store is indistinguishable from any other fault. VeeR latches
-    // the offending D-bus address in mdseac (0xFC0) and refines the cause in
-    // mscause (0x7FF); printing both turns "the ROM died somewhere" into an
-    // address. MADDR= is the staged manifest pointer, the field most likely to be
-    // the bad address.
+    // A store or non-blocking-load bus error is not a trap but an NMI, which goes to
+    // rom_nmi_halt in vector.S, not here. VeeR latches the D-bus address of such an
+    // error in mdseac (0xFC0) and its cause in mscause (0x7FF) until software clears
+    // them, so printing both shows one that preceded this trap. MADDR= is the staged
+    // manifest pointer, the field most likely to be a bad address.
     {
         uint32_t mdseac, mscause;
         __asm__ volatile("csrr %0, 0xFC0" : "=r"(mdseac));
@@ -105,6 +103,15 @@ __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, ui
         __asm__ volatile("wfi");
     }
 }
+
+// vector.S tests these bits by position; rom_reset_checks.h carries them for it.
+_Static_assert(FILTER_CTRL__FILTER_CONFIG__ENTRY_ENABLED_bm ==
+                   (1u << FILTER_CONFIG_ENTRY_ENABLED_BIT),
+               "FILTER_CONFIG.ENTRY_ENABLED bit");
+_Static_assert(FILTER_CTRL__FILTER_CONFIG__LOCKED_bp == 32 + FILTER_CONFIG_LOCKED_HI_BIT,
+               "FILTER_CONFIG.LOCKED bit");
+_Static_assert(SEP_CPU_CTRL__SEP_NMI_VEC_LOCK__LOCK_bm == (1u << SEP_NMI_VEC_LOCK_BIT),
+               "SEP_NMI_VEC_LOCK.LOCK bit");
 
 // C runtime validation:
 // - `g_data_init` lives in .data and must be initialized by vector.S copy loop.
@@ -379,7 +386,10 @@ static void rom_mem_clear(void) {
 
 static void rom_dma_init(void) {
     report_status(STATUS_TYPE_DEBUG, SEP_MSG_DMA_INIT_CHECK);
-    sep_dma_init();
+    const uint32_t err = sep_dma_init();
+    if (err != 0u || harden_u32(err) != 0u) {
+        rom_err_fail(ROM_ERR_DMA_RANGE_UNVERIFIED);
+    }
     simputs("DMA_INIT_OK\n");
 }
 

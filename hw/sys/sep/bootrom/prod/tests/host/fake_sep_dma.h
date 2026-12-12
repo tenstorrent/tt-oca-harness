@@ -5,7 +5,8 @@
 // tests of the ROM's DMA users.
 //
 // Every MMIO write is logged. Registers and memory words read back what was last
-// written (0 if never written), except STATUS, which the script drives: a write
+// written (0 if never written; RANGE_REGWEN starts at MuBi4 True, 0x6), except
+// STATUS, which the script drives: a write
 // to CONTROL with GO set starts a run that stays BUSY for `busy_polls` STATUS
 // reads and then ends as the script says. STATUS clears DONE, ABORTED, ERROR and
 // CHUNK_DONE on write-1-to-clear; CONTROL with ABORT ends a run. Console text
@@ -52,6 +53,20 @@ void fake_dma_ignore_w1c(int on);
 
 // CONTROL with ABORT leaves the engine BUSY, as an abort that does not drain.
 void fake_dma_ignore_abort(int on);
+
+// CONTROL with ABORT clears BUSY at once but sets ABORTED only after `reads` more
+// STATUS reads, as an engine still waiting for responses to granted requests.
+void fake_dma_aborted_after_reads(unsigned reads);
+
+// STATUS reads since the last CONTROL write with ABORT.
+unsigned fake_dma_status_reads_since_abort(void);
+
+// RANGE_REGWEN reads MuBi4 False (0x9), and writes to the enabled range base,
+// limit and RANGE_VALID are dropped, as after a previous stage locked them.
+void fake_dma_lock_range(int on);
+
+// The first RANGE_REGWEN read returns `first`, every later one `second`.
+void fake_dma_regwen_sequence(uint32_t first, uint32_t second);
 
 // After `reads` reads of ERROR_CODE that return its stored value, later reads
 // return `value`.
