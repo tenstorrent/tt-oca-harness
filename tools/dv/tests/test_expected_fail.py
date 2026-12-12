@@ -298,6 +298,7 @@ UVM_POLICY = {
         r"^\s*Error:.*",
     ],
     "ignore_patterns": [r"known_x\.sv"],
+    "hard_fail_patterns": [r"Error-\[", r"%Error[:\-]"],
 }
 
 
@@ -351,6 +352,21 @@ class LogFailureMessages(unittest.TestCase):
             ],
         )
 
+    def test_hard_fail_lines_are_messages_that_no_ignore_pattern_covers(self):
+        log = (
+            "[12000] %Error: sva.sv:383: Assertion failed in tb.u_sva.A: [ASSERT FAILED] A\n"
+            "Error: waived.sv(4): waived\n"
+            "%Error: sva.sv:383: Verilog $stop\n"
+        )
+        policy = {**UVM_POLICY, "ignore_patterns": [r"Error"]}
+        self.assertEqual(
+            self.messages(log, policy),
+            [
+                "[12000] %Error: sva.sv:383: Assertion failed in tb.u_sva.A: [ASSERT FAILED] A",
+                "%Error: sva.sv:383: Verilog $stop",
+            ],
+        )
+
     def test_a_match_that_opens_on_a_blank_line_reports_its_own_line(self):
         self.assertEqual(self.messages("ok\n\nError: late\n"), ["Error: late"])
 
@@ -379,6 +395,42 @@ SB_OTHER = "UVM_ERROR /w/tb/sb.sv(121) @ 1600: uvm_test_top.env.sb [SB_OTHER] se
 UVM_SUMMARY = ["--- UVM Report Summary ---", "UVM_ERROR :    2", "UVM_FATAL :    0"]
 UVM_LOG = "\n".join(
     ["UVM_INFO @ 0: reporter [RNTST] Running test t_x...", SB_MISMATCH, SB_OTHER, *UVM_SUMMARY]
+)
+VERILATOR_ASSERT_LINE = (
+    "[12000] %Error: ocah_axi_sva.sv:383: Assertion failed in "
+    "tb.u_s_axi_sva.gen_axi4_rules.OCAH_AXI_B_NOT_BEFORE_AW: 12000: (/w/ocah_axi_sva.sv:383) "
+    "[tb.u_s_axi_sva.gen_axi4_rules.OCAH_AXI_B_NOT_BEFORE_AW] [ASSERT FAILED] "
+    "OCAH_AXI_B_NOT_BEFORE_AW"
+)
+VERILATOR_STOP_LINE = "%Error: /w/ocah_axi_sva.sv:383: Verilog $stop"
+VERILATOR_SIM_FAILURE = (
+    "<failure error_type='SimFailure' error_msg='Simulator shut down prematurely'/>"
+)
+# VCS prints the `$error` message on the line after its `Error:` line, which names the
+# assertion at the end of its hierarchical path.
+VCS_ASSERT_LINE = (
+    'Error: "/w/ocah_axi_sva.sv", 383: '
+    "tb.u_s_axi_sva.gen_axi4_rules.OCAH_AXI_B_NOT_BEFORE_AW: at time 12000 ps"
+)
+VCS_ASSERT_LOG = "\n".join(
+    [
+        '"/w/ocah_axi_sva.sv", 383: tb.u_s_axi_sva.gen_axi4_rules.OCAH_AXI_B_NOT_BEFORE_AW: '
+        "started at 12000ps failed at 12000ps",
+        "\tOffending '(gen_axi4_rules.wr_done_q.size > 0)'",
+        VCS_ASSERT_LINE,
+        "12000: (/w/ocah_axi_sva.sv:383) [tb.u_s_axi_sva.gen_axi4_rules.OCAH_AXI_B_NOT_BEFORE_AW] "
+        "[ASSERT FAILED] OCAH_AXI_B_NOT_BEFORE_AW",
+        "** TESTS=1 PASS=1 FAIL=0 SKIP=0 **",
+    ]
+)
+VERILATOR_ASSERT_LOG = "\n".join(
+    [
+        "     0.00ns INFO     cocotb   Running on Verilator version 5.054",
+        VERILATOR_ASSERT_LINE,
+        VERILATOR_STOP_LINE,
+        "Aborting...",
+        "** TESTS=1 PASS=0 FAIL=1 SKIP=0 **",
+    ]
 )
 
 
@@ -527,7 +579,7 @@ class ExpectFailRunStage(unittest.TestCase):
         self.run_leaf(r"never_seen", dry_run=True)
         self.assertEqual(self.leaf_xml().read_text(), body)
 
-    def test_a_cocotb_leaf_reads_its_own_xml_and_not_its_log(self):
+    def test_a_cocotb_leaf_reads_its_own_xml_then_its_log(self):
         xml = self.leaf_xml()
         xml.parent.mkdir(parents=True)
         body = (
@@ -541,8 +593,58 @@ class ExpectFailRunStage(unittest.TestCase):
         )
         self.assertEqual(result.status, "PASS", result.reason)
         record = result.metadata["expected_fail"]
-        self.assertEqual(record["observed_failures"], ["wrap_to_live=7 read_alias=6"])
+        self.assertEqual(
+            record["observed_failures"], ["wrap_to_live=7 read_alias=6", "TEST FAILED"]
+        )
         self.assertEqual(xml.read_text(), body)
+
+    def write_cocotb_xml(self, failure: str) -> None:
+        """Write the leaf's framework XML: one testcase, with `failure` as its node if given."""
+        xml = self.leaf_xml()
+        xml.parent.mkdir(parents=True)
+        xml.write_text(
+            "<testsuites><testsuite><testcase name='t_x'>"
+            f"{failure}</testcase></testsuite></testsuites>"
+        )
+
+    def test_a_cocotb_leaf_matches_the_assertion_verilator_stops_on(self):
+        self.write_cocotb_xml(VERILATOR_SIM_FAILURE)
+        result = self.run_leaf(
+            "OCAH_AXI_B_NOT_BEFORE_AW",
+            log=VERILATOR_ASSERT_LOG,
+            framework="cocotb",
+            tool="verilator",
+        )
+        self.assertEqual(result.status, "PASS", result.reason)
+        record = result.metadata["expected_fail"]
+        self.assertEqual(
+            record["observed_failures"],
+            ["Simulator shut down prematurely", VERILATOR_ASSERT_LINE, VERILATOR_STOP_LINE],
+        )
+        self.assertEqual(record["matched_failure"], VERILATOR_ASSERT_LINE)
+
+    def test_a_cocotb_leaf_matches_an_assertion_vcs_reports_after_the_test_passed(self):
+        self.write_cocotb_xml("")
+        result = self.run_leaf(
+            "OCAH_AXI_B_NOT_BEFORE_AW", log=VCS_ASSERT_LOG, framework="cocotb", tool="vcs"
+        )
+        self.assertEqual(result.status, "PASS", result.reason)
+        record = result.metadata["expected_fail"]
+        self.assertEqual(record["observed_reason"], f"fail pattern matched: {VCS_ASSERT_LINE}")
+        self.assertEqual(record["observed_failures"], [VCS_ASSERT_LINE])
+        self.assertEqual(record["matched_failure"], VCS_ASSERT_LINE)
+
+    def test_a_cocotb_mismatch_names_the_framework_failure_first(self):
+        self.write_cocotb_xml(VERILATOR_SIM_FAILURE)
+        result = self.run_leaf(
+            "OCAH_AXI_B_ID_OUTSTANDING",
+            log=VERILATOR_ASSERT_LOG,
+            framework="cocotb",
+            tool="verilator",
+        )
+        self.assertEqual(result.status, "FAIL")
+        self.assertEqual([b["kind"] for b in result.failure_buckets], ["expected_fail_mismatch"])
+        self.assertIn("failed for another reason: Simulator shut down prematurely", result.reason)
 
     def test_a_cocotb_match_past_the_recorded_width_or_count_grades_pass(self):
         xml = self.leaf_xml()
@@ -567,7 +669,8 @@ class ExpectFailRunStage(unittest.TestCase):
                 self.assertEqual(result.status, "PASS", result.reason)
                 record = result.metadata["expected_fail"]
                 self.assertEqual(record["matched_failure"], nodes[-1][:400])
-                self.assertEqual(len(record["observed_failures"]), min(len(nodes), 8))
+                observed = [*nodes, "TEST FAILED"]
+                self.assertEqual(len(record["observed_failures"]), min(len(observed), 8))
 
     def test_a_cocotb_file_that_reads_as_a_pass_gets_graded_xml_only_when_the_leaf_fails(self):
         xml = self.leaf_xml()
