@@ -14,6 +14,17 @@ import cocotb
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 
+from seq_lib.smu_lifecycle_table import LC_RAW, LC_STATE_NO_LCC, lc_state_word
+
+# The testlist entry preloads the PROD lifecycle image
+# (assets/sep_efuse_shadow_lc_prod.preload), so the SEP exports {~raw[3:0], raw[3:0]} of the PROD
+# encoding (sep_efuse_map.rdl, LC_STATE; lifecycle_controller.adoc, "Lifecycle States", table
+# "SEP lifecycle state encodings"). That word differs from the 8'hf0 a wrapper without a SEP
+# ties lc_state_o to (doc/integrator/src/smu-composition.adoc, lc_state_o), so a tie-off cannot
+# satisfy the compare.
+EXPECTED_LC_STATE = lc_state_word(LC_RAW["PROD"])
+assert EXPECTED_LC_STATE != LC_STATE_NO_LCC
+
 
 class SmuWrapperElaborationSeq:
     """Check profile selection and reset propagation over repeated reset pulses.
@@ -33,10 +44,11 @@ class SmuWrapperElaborationSeq:
     # comparisons against DUT-sourced samples the leg's own stimulus issues:
     # 8 bounded waits, 12 hierarchical clk-identity comparisons in the two
     # compose loops, 8 in the shared-domain loop, and the discrete
-    # reset/domain/lifecycle compares.
+    # reset/domain/lifecycle compares, one of them the four block resets
+    # sampled low during the S5 cold assert.
     # MIN_ADVANCING_STEPS and MIN_SPAN_NS are the simulation time that stimulus
     # cannot complete in less than.
-    MIN_DUT_CHECKS_SEP1 = 31
+    MIN_DUT_CHECKS_SEP1 = 32
     MIN_ADVANCING_STEPS_SEP1 = 5
     MIN_SPAN_NS_SEP1 = 500
     # Domain-separation observation window. 240 ns is a whole multiple of every
@@ -355,9 +367,10 @@ class SmuWrapperElaborationSeq:
         sep_lc = self._sample(dut.obs_sep_lc_state_o, "obs_sep_lc_state_o")
         lc = self._sample(dut.lc_state_o, "lc_state_o")
         self._check(
-            sep_lc == lc,
-            "lifecycle port group: lc_state_o does not carry the SEP LCC export: "
-            f"obs_sep_lc_state_o=0x{sep_lc:02x} lc_state_o=0x{lc:02x}",
+            sep_lc == lc == EXPECTED_LC_STATE,
+            "lifecycle port group: lc_state_o does not carry the SEP LCC export of the PROD "
+            f"image: obs_sep_lc_state_o=0x{sep_lc:02x} lc_state_o=0x{lc:02x} "
+            f"expected=0x{EXPECTED_LC_STATE:02x} (tie-off without a SEP 0x{LC_STATE_NO_LCC:02x})",
         )
         self.log.info(
             "port_group sample jtag_tdo=%d axi_awready=%d xtrig0=%d lc_state=0x%02x",
@@ -369,7 +382,8 @@ class SmuWrapperElaborationSeq:
         self.log.info(
             "CHK-SMU-COMPOSE-BLOCKS-S3: PASS "
             "(port_group=smu_axi,lifecycle "
-            f"axi_awready={axi} sep_lc=0x{sep_lc:02x} lc=0x{lc:02x})"
+            f"axi_awready={axi} sep_lc=0x{sep_lc:02x} lc=0x{lc:02x} "
+            f"expected=0x{EXPECTED_LC_STATE:02x} tie_off=0x{LC_STATE_NO_LCC:02x})"
         )
         self.log.info(
             "CHK-SMU-COMPOSE-BLOCKS-S3: NOT-PROVEN "
@@ -399,9 +413,23 @@ class SmuWrapperElaborationSeq:
             cold_obs == 0 and prim_obs == 0,
             f"cold assert observe fail: cold={cold_obs} prim={prim_obs}",
         )
+        # The four blocks share the primary reset (S3 compared them released); here each is
+        # sampled while that reset is asserted, so a block left on a released or tied-high reset
+        # fails.
+        await Timer(1, unit="ns")
+        held = {
+            name: self._sample(getattr(dut, f"obs_{name}_rst_n_o"), f"obs_{name}_rst_n_o")
+            for name in ("smc", "sep", "dtp", "xbar")
+        }
+        prim_held = self._sample(dut.rst_primary_smc_clk_n_o, "rst_primary_smc_clk_n_o")
+        self._check(
+            prim_held == 0 and all(level == 0 for level in held.values()),
+            f"block resets during the cold assert: prim={prim_held} blocks={held}, want all 0",
+        )
         self.log.info(
             "LIFECYCLE SMU-PORT-CLK-RST.S1 observed: "
-            f"rst_cold_n_o={cold_obs} rst_primary_smc_clk_n_o={prim_obs}"
+            f"rst_cold_n_o={cold_obs} rst_primary_smc_clk_n_o={prim_obs} "
+            f"block_resets_asserted={held}"
         )
 
         self.log.info("LIFECYCLE SMU-PORT-CLK-RST.S1 cleared: release rst_cold_ni=1")
@@ -568,19 +596,21 @@ class SmuWrapperElaborationSeq:
             f"xbar clock does not track clk_smu_i: {xbar_levels}",
         )
         # lc_state=from_sep only after the live SEP source equals boundary
-        # lc_state_o. SEP eFuse LC_STATE default is 0xF0, so a boundary value of
-        # 0xf0 under SEP=1 is expected when the hierarchical SEP export matches.
+        # lc_state_o and both carry the word of the preloaded PROD image, which
+        # the SEP=0 tie-off 8'hf0 does not equal.
         sep_lc = self._sample(dut.obs_sep_lc_state_o, "obs_sep_lc_state_o")
         lc_now = self._sample(dut.lc_state_o, "lc_state_o")
         self._check(
-            sep_lc == lc_now,
+            sep_lc == lc_now == EXPECTED_LC_STATE,
             "lc_state_o not driven by SEP hierarchical source: "
-            f"obs_sep_lc_state_o=0x{sep_lc:02x} lc_state_o=0x{lc_now:02x}",
+            f"obs_sep_lc_state_o=0x{sep_lc:02x} lc_state_o=0x{lc_now:02x} "
+            f"expected=0x{EXPECTED_LC_STATE:02x} (tie-off without a SEP 0x{LC_STATE_NO_LCC:02x})",
         )
         self.log.info(
             "CHK-SMU-SEP-PARAM-S1: PASS "
             f"(sep=1 xbar=present lc_state=from_sep "
             f"sep_lc=0x{sep_lc:02x} lc_state_o=0x{lc_now:02x} match=1 "
+            f"expected=0x{EXPECTED_LC_STATE:02x} "
             f"hier_clk={xbar_levels})"
         )
 

@@ -42,9 +42,13 @@ S2  DRAIN: entered 32768 ``clk_smu_i`` plus a margin after S1 with ``sep_reset_n
     whose offset 0 is the SRAM, and inbound reads issued while those fetches wait for the
     zeroing were seen to return only after it ended;
     five domains x two cells: four held reads, the system-bus 0 write, RREADY released
-    before (cell a) or after (cell b) the write reports complete; SW_RESET_N is read back after
-    the 0 write and after the 1 write.
-S3  ISOLATED: new 64/32-bit reads and a write during the drain and with the reset held.
+    before (cell a) or after (cell b) the write reports complete; in cell b a new write and a
+    new 64-bit read are issued after the write reports complete and before RREADY is released,
+    so they are accepted while the four held reads are still to drain (``reset_controller.adoc``:
+    new transactions complete with SLVERR while each isolate unit drains its accepted ones);
+    SW_RESET_N is read back after the 0 write and after the 1 write.
+S3  ISOLATED: new 64/32-bit reads and a write right after the 0 write reports complete, with
+    nothing accepted left to drain, and again with the reset held.
 S4  RELEASE: the 1 write, a fresh read and write.
 S5  TRNG: the S2 cells on ESRC with bit 5, then ESRC/CSRNG/EDN, the pool, release.
 S6  KM: the mailbox status word (offset 0xC) with bit 0 held from power-up, released and
@@ -207,11 +211,10 @@ TRNG_PATHS = (
     ("edn", _a("SEP_TOP_EDN_BASE_ADDR")),
 )
 POOL_LOCAL = _a("SEP_TOP_ENTROPY_POOL_BASE_ADDR")
-KM_MAILBOX_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_BASE_ADDR")
-# Stimulus offsets, not expected values: S6 / S7 read the readable status word at 0xC and
-# write the inbound data register at 0x0.
-KM_STATUS_LOCAL = KM_MAILBOX_LOCAL + 0x00C
-KM_WRITE_LOCAL = KM_MAILBOX_LOCAL
+# Stimulus addresses, not expected values: S6 / S7 read the readable status word (offset 0xC)
+# and write the inbound data register (offset 0x0), both by their generated symbols.
+KM_STATUS_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_STATUS_BASE_ADDR")
+KM_WRITE_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_WRITE_DATA_BASE_ADDR")
 # The eFuse MMR token-input words at the window base have no reset value (efuse_mmr.adoc), so
 # the MMR read targets RMA_SIP_TOKEN_MATCH, which has one.
 EFUSE_LOCALS = (
@@ -416,15 +419,20 @@ def _site_plan() -> dict[str, Counter]:
     n_dom = len(DOMAINS)
     n_cells = len(CELLS)
     cell = Counter(handshake=1, sba_busy=4, ext_in=len(DRAIN_IDS))
+    # The write and the read issued during the drain of the rready_after cell: the write's
+    # completion, the read's AR handshake and the read's completion.
+    during = Counter(handshake=1, ext_in=2)
     plan = {
         # The window helper writes only the base: WIN_SIZE is the fixed SEP_REGION_SIZE, which
         # the helper does not write. One base write, three filter writes, one more.
         "S1": Counter(sba_busy=1 + 3 + 1, port_settle=2),
-        "S2": Counter({k: v * n_dom * n_cells for k, v in cell.items()}),
+        "S2": Counter({k: v * n_dom * n_cells for k, v in cell.items()})
+        + Counter({k: v * n_dom for k, v in during.items()}),
         # Per domain: the 0 write, two cells of three, SRAM write and read; two cross reads.
         "S3": Counter(sba_busy=n_dom, ext_in=n_dom * (3 + 3 + 2) + 2),
         "S4": Counter(sba_busy=n_dom, ext_in=n_dom * 2),
         "S5": Counter({k: v * n_cells for k, v in cell.items()})
+        + during
         + Counter(sba_busy=2, ext_in=2 * len(TRNG_PATHS) + 1 + 2 + len(TRNG_PATHS)),
         "S6": Counter(sba_busy=6, ext_in=3),
         # Halt, two ebreak waits; stub 4 + dcsr, a0/dpc twice, t0 once; never-isolated 8.
@@ -1135,7 +1143,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
 
     async def _drain_cell(self, jtag, dom: str, bit: int, local: int, cell: str) -> dict:
         """Four reads held by RREADY, the system-bus 0 write, RREADY released before / after;
-        SW_RESET_N is read back after the 0 write and after the 1 write."""
+        SW_RESET_N is read back after the 0 write and after the 1 write. In the rready_after
+        cell a write and a 64-bit read are issued while the held reads are still to drain."""
         zero = SWRST_POR & ~(1 << bit)
         await self._sb_target(jtag, "w", SWRST_LOCAL)
         mark = self.cyc
@@ -1152,17 +1161,33 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             )
             err = await self._sb_status(jtag, await self._sb_poll(jtag, f"drain_{dom}_{cell}_wr0"))
             reported = self.cyc
+            pending = None
+            if not before and not err:
+                # RREADY is still low: the four reads are accepted and not drained. The B
+                # channel is free, so the new write completes here; the new read can only be
+                # accepted, its R waits for RREADY with the held ones.
+                new_wr = self._start(
+                    write=True, local=local, data=bytes(4), size=2, ident=CELL_IDS["wr"]
+                )
+                wr_resp, _ = await self._done(new_wr, f"drain_{dom}_{cell}_during_wr")
+                new_rd = self._start(
+                    write=False, local=local, nbytes=8, size=3, ident=CELL_IDS["rd64"]
+                )
+                await self._wait_ar((CELL_IDS["rd64"],), write_cyc, f"drain_{dom}_{cell}_during_ar")
+                pending = (wr_resp, new_rd)
         finally:
             self._r_pause(False)
         if err:
             raise AssertionError(f"system-bus SW_RESET_N 0x{zero:02x} sberror={err}")
         accepted = done = 0
+        held_r = []
         for rec in reads:
             ar = self._hs_cycle(self.ar_hs, rec["id"], mark)
             resp, lanes = await self._done(rec, f"drain_{dom}_{cell}_id{rec['id']:x}")
             used = self.sites[-1]["used"]
             r_cyc = self._hs_cycle(self.r_hs, rec["id"], ar)
             r_seen = int(r_cyc > 0)
+            held_r.append(r_cyc)
             if 0 < ar < write_cyc:
                 accepted += 1
                 done += r_seen
@@ -1187,7 +1212,28 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"OBSERVATION S2 {dom} {cell} SW_RESET_N after the 0 write=0x{held[1]:02x} "
             f"sberror={held[0]}, after the 1 write=0x{released[1]:02x} sberror={released[0]}"
         )
-        return {"accepted": accepted, "done": done, "swrst": [held, released]}
+        during = None
+        if pending is not None:
+            wr_resp, new_rd = pending
+            rd_resp, rd_lanes = await self._done(new_rd, f"drain_{dom}_{cell}_during_rd64")
+            aw = self._hs_cycle(self.aw_hs, CELL_IDS["wr"], write_cyc)
+            b = self._hs_cycle(self.b_hs, CELL_IDS["wr"], aw)
+            ar = self._hs_cycle(self.ar_hs, CELL_IDS["rd64"], write_cyc)
+            first_held_r = min(held_r)
+            # Order that makes this the drain: the new AW, its B and the new AR all fall after
+            # the 0 write's Update-DR and before the first held read hands over its R.
+            in_drain = write_cyc < aw < b < first_held_r and write_cyc < ar < first_held_r
+            during = {"wr": wr_resp, "rd64": (rd_resp, rd_lanes), "in_drain": in_drain}
+            self._log(
+                f"OBS-SEPRST-ISO-LANE: dom={dom} size=64 resp={resp_name(rd_resp)} "
+                f"rdata={_hex_lanes(rd_lanes)}"
+            )
+            self._log(
+                f"OBSERVATION S2 {dom} {cell} during-drain accesses: wr={resp_name(wr_resp)} "
+                f"rd64={resp_name(rd_resp)} cycles from the 0 write's Update-DR: aw={aw - write_cyc} "
+                f"b={b - write_cyc} ar={ar - write_cyc} first_held_r={first_held_r - write_cyc}"
+            )
+        return {"accepted": accepted, "done": done, "swrst": [held, released], "during": during}
 
     async def _cells(self, jtag, dom: str, bit: int, local: int) -> dict:
         totals = {"accepted": 0, "done": 0, "cells": 0, "swrst": []}
@@ -1197,7 +1243,15 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             totals["done"] += got["done"]
             totals["cells"] += 1
             totals["swrst"] += got["swrst"]
+            if got["during"] is not None:
+                totals["during"] = got["during"]
         return totals
+
+    @staticmethod
+    def _during_want() -> dict:
+        """reset_controller.adoc, "Isolation and Reset Sequencing": a new transaction on an
+        isolated path completes with SLVERR and read data 0x1501A7ED in each 32-bit word."""
+        return {"wr": RESP_SLVERR, "rd64": (RESP_SLVERR, (ISO_WORD, ISO_WORD)), "in_drain": True}
 
     @staticmethod
     def _cells_swrst_want(bit: int) -> list[tuple[int, int]]:
@@ -1222,14 +1276,15 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         return out
 
     async def _isolated(self, jtag, dom: str, bit: int, local: int) -> dict:
-        self._enter("ISOLATED", "S3", f"{dom}: new accesses during the drain and held")
+        self._enter("ISOLATED", "S3", f"{dom}: new accesses after the 0 write and held")
         zero = SWRST_POR & ~(1 << bit)
         write_cyc = await self._sb_launch_full(jtag, SWRST_LOCAL, zero, f"iso_{dom}_wr0")
         self._log(
-            f"OBSERVATION S3 {dom} during-drain cell issued {self.cyc - write_cyc} cycles after "
-            "the system-bus 0 write's Update-DR, right after it reported complete"
+            f"OBSERVATION S3 {dom} after-write cell issued {self.cyc - write_cyc} cycles after "
+            "the system-bus 0 write's Update-DR, right after it reported complete with no "
+            "ext_in access outstanding"
         )
-        cells = {"drain": await self._new_cell(dom, local, "drain")}
+        cells = {"after_write": await self._new_cell(dom, local, "after_write")}
         await ClockCycles(self.dut.clk_smu_i, HELD_CELL_GAP)
         cells["held"] = await self._new_cell(dom, local, "held")
         if dom == "otbn":
@@ -1282,7 +1337,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     @staticmethod
     def _cell_want() -> dict:
         want = {}
-        for cell in ("drain", "held"):
+        for cell in ("after_write", "held"):
             want[(cell, "rd64")] = (RESP_SLVERR, (ISO_WORD, ISO_WORD))
             want[(cell, "rd32")] = (RESP_SLVERR, (ISO_WORD,))
             want[(cell, "wr")] = RESP_SLVERR
@@ -1312,8 +1367,9 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             line = (
                 f"{chk}: drained={c['done']}/{c['accepted']} across the write; SW_RESET_N read "
                 f"back 0x{SWRST_POR & ~(1 << bit):02X}/0x{SWRST_POR:02X} after each drain 0/1 "
-                "write; new rd SLVERR 0x1501A7ED1501A7ED (drain, held); new wr SLVERR (drain, "
-                "held); released rd OKAY wr OKAY"
+                "write; wr and rd64 accepted while the held reads were still to drain SLVERR, "
+                "rd 0x1501A7ED1501A7ED; new rd SLVERR 0x1501A7ED1501A7ED (after_write, held); "
+                "new wr SLVERR (after_write, held); released rd OKAY wr OKAY"
             )
             self._verdict(
                 chk,
@@ -1322,6 +1378,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                     c["accepted"] == len(CELLS) * len(DRAIN_IDS),
                     c["done"] == c["accepted"],
                     c["swrst"],
+                    c.get("during"),
                     self._cell_view(new),
                     rel,
                 ),
@@ -1329,6 +1386,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                     True,
                     True,
                     self._cells_swrst_want(bit),
+                    self._during_want(),
                     self._cell_want(),
                     (RESP_OKAY, RESP_OKAY),
                 ),
@@ -1363,7 +1421,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         line = (
             "CHK-SEPRST-TRNG-ISOLATE: SW_RESET_N read back "
             f"0x{SWRST_POR & ~(1 << bit):02X}/0x{SWRST_POR:02X} after each drain 0/1 write; "
-            "esrc/csrng/edn rd SLVERR 0x1501A7ED x2, wr SLVERR; "
+            "esrc wr and rd64 accepted while the held reads were still to drain SLVERR, "
+            "rd 0x1501A7ED1501A7ED; esrc/csrng/edn rd SLVERR 0x1501A7ED x2, wr SLVERR; "
             f"pool answers (not iso); released {fresh.count(RESP_OKAY)}/3 OKAY"
         )
         self._verdict(
@@ -1373,6 +1432,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 cells["accepted"] == len(CELLS) * len(DRAIN_IDS),
                 cells["done"] == cells["accepted"],
                 cells["swrst"],
+                cells.get("during"),
                 paths,
                 _iso_seen(pool_resp, pool_lanes),
                 fresh,
@@ -1381,6 +1441,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 True,
                 True,
                 self._cells_swrst_want(bit),
+                self._during_want(),
                 {
                     name: ((RESP_SLVERR, (ISO_WORD, ISO_WORD)), RESP_SLVERR)
                     for name, _ in TRNG_PATHS
