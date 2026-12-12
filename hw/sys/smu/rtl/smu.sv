@@ -586,7 +586,7 @@ module smu #(
     .JTAG_IDCODE_MFR_ID        (CFG.JTAG_IDCODE_MFR_ID),
     .JTAG_IDCODE_PART_NUM      (CFG.JTAG_IDCODE_PART_NUM),
     .JTAG_IDCODE_SI_REV        (CFG.JTAG_IDCODE_SI_REV),
-    .JTAG_OCH_VER              (CFG.JTAG_OCH_VER),
+    .JTAG_OCAH_VER             (CFG.JTAG_OCAH_VER),
     .XTRIG_NUM_CTP             (CFG.XTRIG_NUM_CTP),
     .XTRIG_NUM_INT_CT          (DtpXtrigNumIntCt),
     .XTRIG_NUM_CLK_STOP_REQ    (DtpXtrigNumClkStopReq),

@@ -1408,7 +1408,7 @@ a. Verify the programmed pattern is preserved on the slice outputs while the TAP
 a. NUM_XTRIG_INT_CT == `XTRIG_NUM_INT_CT`; NUM_XTRIG_CTP == `XTRIG_NUM_CTP`.
 b. NUM_XTRA_STAP == `JTAG_NUM_EXTRA_STAPS`; STAP_IO_EN/SEP_DBG_EN/SMC_DBG_EN == their enable parameters.
 c. NUM_SMC_IC_RST / NUM_SEP_IC_RST / NUM_EXT_IC_RST == their per-slice IC_RESET width parameters.
-d. IC_RST_INST_EN and all instruction-enable bits `[15:8]` == their parameters; OCAH_VER == `JTAG_OCH_VER`.
+d. IC_RST_INST_EN and all instruction-enable bits `[15:8]` == their parameters; OCAH_VER == `JTAG_OCAH_VER`.
 . Read the register multiple times and verify all reads match.
 . Attempt multiple write patterns (Shift-DR new data {plus} Update-DR), then re-read after each attempt.
 a. Verify the CAPS value is unchanged (read-only).
