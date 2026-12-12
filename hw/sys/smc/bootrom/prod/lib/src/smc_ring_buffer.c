@@ -17,31 +17,42 @@ void smc_ring_buffer_init(smc_ring_buffer_t *buffer) {
     memset(buffer->entries, 0, sizeof(buffer->entries));
 }
 
+/* Other bus masters can rewrite the header in SRAM, so each index is loaded once and checked. */
+static bool smc_ring_buffer_load_indexes(const smc_ring_buffer_t *buffer, uint32_t *head,
+                                         uint32_t *tail) {
+    const volatile smc_ring_buffer_t *header = buffer;
+    *head = header->head;
+    *tail = header->tail;
+    return *head < SMC_RING_BUFFER_SIZE && *tail < SMC_RING_BUFFER_SIZE;
+}
+
 smc_ring_buffer_result_t smc_ring_buffer_write(smc_ring_buffer_t *buffer, uint32_t entry) {
-    if (!buffer) return SMC_RING_BUFFER_EMPTY;
-
-    uint32_t next_head = (buffer->head + 1) % SMC_RING_BUFFER_SIZE;
-
-    /* If buffer is full, overwrite oldest entry */
-    if (next_head == buffer->tail) {
-        buffer->tail = (buffer->tail + 1) % SMC_RING_BUFFER_SIZE;
+    uint32_t head, tail;
+    if (!buffer || !smc_ring_buffer_load_indexes(buffer, &head, &tail)) {
+        return SMC_RING_BUFFER_EMPTY;
     }
 
-    buffer->entries[buffer->head] = entry;
+    uint32_t next_head = (head + 1) % SMC_RING_BUFFER_SIZE;
+
+    /* If buffer is full, overwrite oldest entry */
+    if (next_head == tail) {
+        buffer->tail = (tail + 1) % SMC_RING_BUFFER_SIZE;
+    }
+
+    buffer->entries[head] = entry;
     buffer->head = next_head;
 
     return SMC_RING_BUFFER_OK;
 }
 
 smc_ring_buffer_result_t smc_ring_buffer_read(smc_ring_buffer_t *buffer, uint32_t *entry) {
-    if (!buffer || !entry) return SMC_RING_BUFFER_EMPTY;
-
-    if (buffer->head == buffer->tail) {
+    uint32_t head, tail;
+    if (!buffer || !entry || !smc_ring_buffer_load_indexes(buffer, &head, &tail) || head == tail) {
         return SMC_RING_BUFFER_EMPTY;
     }
 
-    *entry = buffer->entries[buffer->tail];
-    buffer->tail = (buffer->tail + 1) % SMC_RING_BUFFER_SIZE;
+    *entry = buffer->entries[tail];
+    buffer->tail = (tail + 1) % SMC_RING_BUFFER_SIZE;
 
     return SMC_RING_BUFFER_OK;
 }
