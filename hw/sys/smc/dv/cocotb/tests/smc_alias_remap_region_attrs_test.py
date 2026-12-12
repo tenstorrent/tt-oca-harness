@@ -4,8 +4,9 @@
 
 Checks all eight regions read with valid clear, marks the last one cacheable
 and valid over a window its own reset leaves empty with the remap offset at
-zero, writes the half of REGION_ATTRS the attribute bits do not occupy, and
-requires both to survive it before restoring the register to its reset.
+zero, writes a non-zero word to the half of REGION_ATTRS the attribute bits do
+not occupy, and requires that word in the offset field with both bits still
+set before restoring the register to its reset.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from smc_base_test import smc_base_test
 #   the window start and end reads                                            2
 #   the two four-byte writes with both bits at reset, each with its read      4
 #   the attribute write and its guard read                                    2
-#   the low-half write and the read that shows both bits held                 2
+#   the low-half write and the read that shows it landed with both bits held  2
 #   the restore write and its read back                                       2
 ALIAS_REMAP_REGION_ATTRS_MIN_CSR_ACCESSES = 20
 

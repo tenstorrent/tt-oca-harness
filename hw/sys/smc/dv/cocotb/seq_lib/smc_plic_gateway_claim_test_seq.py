@@ -314,7 +314,13 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"CHK-PLIC-GATEWAY-ONE-IN-FLIGHT: raw bit 0 rose {edges_b} times during the second "
             f"{PULSES} pulses"
         )
+        # A dropped completion leaves the gateway closed, which also gives pending 0
+        # and claim 0, so the completion is required at the PLIC's completion strobe.
+        second_done = cocotb.start_soon(
+            self._await_strobe("tb_plic_complete0", "second_complete_strobe")
+        )
         await self._complete("SECOND", EXT_SOURCE)
+        await second_done
         quiet = await self._hold_pending1_zero("after completion with input 0 low", QUIET_RISES)
         assert quiet == 0, f"raw bit 0 rose {quiet} times with input 0 held low"
         await self._claim("AFTER_PULSES", 0)
@@ -323,7 +329,7 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             "CHK-PLIC-GATEWAY-ONE-IN-FLIGHT",
             f"with a claim of source {EXT_SOURCE} open, {edges_a} then {edges_b} rising edges of "
             f"raw bit 0 left tb_plic_pending_low bit 0 at 0 at every rise; after the second "
-            f"completion with input 0 low the pending bit stayed 0 for {QUIET_RISES} rises and "
+            f"completion, seen at the PLIC's completion strobe, with input 0 low the pending bit stayed 0 for {QUIET_RISES} rises and "
             "the claim read 0: the pulses were not counted",
         )
 
@@ -356,7 +362,11 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         await self._mbx("FLUSH", "CTRL", WFLUSH | RFLUSH)
         await self._mbx("ACK", "IRQS", IRQ_ALL)
         await self._wait_raw("mbx0_raw288_clear", MBX_RAW_BIT, 0)
+        mbx_done = cocotb.start_soon(
+            self._await_strobe("tb_plic_complete0", "mbx_again_complete_strobe")
+        )
         await self._complete("MBX_AGAIN", MBX_SOURCE)
+        await mbx_done
         irqs_cleared = await self._mbx("IRQS_CLEARED", "IRQS")
         pend_clear = await self._plic_read("PENDING_MBX_CLEAR", _pending_addr(mbx_word))
         assert (pend_clear >> mbx_bit) & 1 == 0 and irqs_cleared & WTIRQ == 0, (
@@ -371,8 +381,9 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"mailbox 0 push: IRQS 0x{irqs_before:x}, PENDING[{mbx_word}] bit {mbx_bit} set, claim "
             f"read {MBX_SOURCE}; after the completion IRQS read 0x{irqs_after:x} (wtirq still set), "
             f"raw bit {MBX_RAW_BIT} = {raw288}, PENDING[{mbx_word}] 0x{pend_again:x} pending again "
-            f"and the claim read {MBX_SOURCE} again; after the write-one-to-clear IRQS "
-            f"0x{irqs_cleared:x}, PENDING 0x{pend_clear:x}, claim 0",
+            f"and the claim read {MBX_SOURCE} again; after the write-one-to-clear and the "
+            f"completion seen at the PLIC's completion strobe IRQS 0x{irqs_cleared:x}, PENDING "
+            f"0x{pend_clear:x}, claim 0",
         )
 
         # S6
