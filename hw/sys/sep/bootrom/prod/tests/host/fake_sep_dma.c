@@ -20,6 +20,9 @@
 #define CONTROL_ADDR SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR
 #define ERROR_CODE_ADDR SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR
 #define CONSOLE_ADDR SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(2)
+#define REGWEN_ADDR SEP_TOP_SECURE_DMA_RANGE_REGWEN_BASE_ADDR
+#define MUBI4_TRUE 0x6u
+#define MUBI4_FALSE 0x9u
 
 #define W1C_BITS \
     (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ABORTED_bm | SECURE_DMA__STATUS__ERROR_bm | \
@@ -44,6 +47,14 @@ static struct {
     int drop_go;
     int ignore_w1c;
     int ignore_abort;
+    unsigned aborted_delay;
+    unsigned aborted_pending;
+    unsigned reads_since_abort;
+    int range_locked;
+    int regwen_seq;
+    unsigned regwen_reads;
+    uint32_t regwen_first;
+    uint32_t regwen_second;
     unsigned ec_reads_left;
     uint32_t ec_late_value;
     int ec_late;
@@ -101,6 +112,7 @@ void fake_dma_reset(void) {
     memset(&s, 0, sizeof(s));
     s.outcome = FAKE_DMA_DONE;
     s.busy_polls = 2u;
+    store(REGWEN_ADDR, MUBI4_TRUE);
 }
 
 void fake_dma_script(fake_dma_outcome_e outcome, uint32_t busy_polls, uint32_t error_code) {
@@ -123,6 +135,30 @@ void fake_dma_ignore_w1c(int on) {
 
 void fake_dma_ignore_abort(int on) {
     s.ignore_abort = on;
+}
+
+void fake_dma_aborted_after_reads(unsigned reads) {
+    s.aborted_delay = reads;
+}
+
+unsigned fake_dma_status_reads_since_abort(void) {
+    return s.reads_since_abort;
+}
+
+void fake_dma_lock_range(int on) {
+    s.range_locked = on;
+}
+
+void fake_dma_regwen_sequence(uint32_t first, uint32_t second) {
+    s.regwen_seq = 1;
+    s.regwen_first = first;
+    s.regwen_second = second;
+}
+
+static int is_range_reg(uint32_t addr) {
+    return addr == SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR ||
+           addr == SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR ||
+           addr == SEP_TOP_SECURE_DMA_RANGE_VALID_BASE_ADDR;
 }
 
 void fake_dma_error_code_after_reads(unsigned reads, uint32_t value) {
@@ -208,6 +244,10 @@ static void finish_run(void) {
 
 uint32_t fake_mmio_read32(uint32_t addr) {
     if (addr == STATUS_ADDR) {
+        ++s.reads_since_abort;
+        if (s.aborted_pending != 0u && --s.aborted_pending == 0u) {
+            s.status |= SECURE_DMA__STATUS__ABORTED_bm;
+        }
         if (s.running && s.outcome != FAKE_DMA_NEVER) {
             if (s.polls_left == 0u) {
                 finish_run();
@@ -216,6 +256,10 @@ uint32_t fake_mmio_read32(uint32_t addr) {
             }
         }
         return s.status;
+    }
+    if (addr == REGWEN_ADDR) {
+        if (s.range_locked) return MUBI4_FALSE;
+        if (s.regwen_seq) return s.regwen_reads++ == 0u ? s.regwen_first : s.regwen_second;
     }
     if (addr == ERROR_CODE_ADDR && s.ec_late) {
         if (s.ec_reads_left == 0u) return s.ec_late_value;
@@ -241,9 +285,15 @@ void fake_mmio_write32(uint32_t addr, uint32_t value) {
     if (addr == CONTROL_ADDR) {
         store(addr, value);
         if (value & SECURE_DMA__CONTROL__ABORT_bm) {
+            s.reads_since_abort = 0u;
             if (s.ignore_abort) return;
             s.running = 0;
-            s.status = (s.status & ~SECURE_DMA__STATUS__BUSY_bm) | SECURE_DMA__STATUS__ABORTED_bm;
+            s.status &= ~SECURE_DMA__STATUS__BUSY_bm;
+            if (s.aborted_delay != 0u) {
+                s.aborted_pending = s.aborted_delay;
+            } else {
+                s.status |= SECURE_DMA__STATUS__ABORTED_bm;
+            }
             return;
         }
         if ((value & SECURE_DMA__CONTROL__GO_bm) && !s.drop_go &&
@@ -255,6 +305,7 @@ void fake_mmio_write32(uint32_t addr, uint32_t value) {
         }
         return;
     }
+    if (s.range_locked && is_range_reg(addr)) return;
     store(addr, addr == s.corrupt_addr ? value ^ s.corrupt_mask : value);
 }
 

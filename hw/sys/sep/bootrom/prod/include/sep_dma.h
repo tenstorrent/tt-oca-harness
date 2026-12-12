@@ -16,9 +16,14 @@
 enum {
     SEP_DMA_ERR_OUT_OF_RANGE = 0x00020001u,
     SEP_DMA_ERR_TRANSFER = 0x00020002u,
+    SEP_DMA_ERR_RANGE = 0x00020003u,
 };
 
-void sep_dma_init(void);
+// Sets the engine's enabled range to the whole address space, unless RANGE_REGWEN
+// has locked it, and reads the range back. A range a previous stage locked is left
+// as it is. Returns 0 when the range is 0..0xFFFFFFFF with RANGE_VALID set, and
+// SEP_DMA_ERR_RANGE otherwise.
+uint32_t sep_dma_init(void);
 uint32_t sep_dma_copy(uint32_t dest, uint32_t src, size_t len);
 
 // Fills `len` bytes at `dest` with zero using the secure DMA's zero fill, which

@@ -51,6 +51,7 @@ void test_fixture_reset(void) {
 #define R_SRC_CFG SEP_TOP_SECURE_DMA_SRC_CONFIG_BASE_ADDR
 #define R_DST_CFG SEP_TOP_SECURE_DMA_DST_CONFIG_BASE_ADDR
 #define R_ERROR_CODE SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR
+#define R_STATUS SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR
 #define R_REGION_SIZE SEP_TOP_SEP_CPU_CTRL_SEP_REGION_SIZE_BASE_ADDR
 
 #define GO SECURE_DMA__CONTROL__GO_bm
@@ -136,6 +137,23 @@ TEST(copy_timeout_aborts_and_fails) {
     ASSERT_EQ_INT(sep_dma_copy(SRAM_BASE + 0x100u, SRAM_BASE, 64u), SEP_DMA_ERR_TRANSFER);
     ASSERT_TRUE(fake_writes_to(R_CONTROL) >= 2);
     ASSERT_EQ_INT(fake_reg(R_CONTROL), SECURE_DMA__CONTROL__ABORT_bm);
+}
+
+TEST(copy_timeout_waits_for_aborted_not_busy) {
+    fake_dma_script(FAKE_DMA_NEVER, 0u, 0u);
+    fake_dma_aborted_after_reads(5u);
+    ASSERT_EQ_INT(sep_dma_copy(SRAM_BASE + 0x100u, SRAM_BASE, 64u), SEP_DMA_ERR_TRANSFER);
+    // BUSY is clear from the first read after the abort; ABORTED sets on the fifth.
+    ASSERT_TRUE(fake_dma_status_reads_since_abort() >= 5u);
+    // A stale ABORTED is cleared just before the abort, so it cannot pass for it.
+    size_t count = 0;
+    const fake_write_t *w = fake_writes(&count);
+    size_t abort_at = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (w[i].addr == R_CONTROL && (w[i].value & SECURE_DMA__CONTROL__ABORT_bm)) abort_at = i;
+    }
+    ASSERT_TRUE(abort_at > 0 && w[abort_at - 1].addr == R_STATUS &&
+                (w[abort_at - 1].value & SECURE_DMA__STATUS__ABORTED_bm));
 }
 
 TEST(copy_to_iccm_leaves_region_size_alone) {
@@ -288,6 +306,62 @@ TEST(fill_timeout_aborts_and_fails) {
     ASSERT_EQ_INT(fake_reg(R_CONTROL), SECURE_DMA__CONTROL__ABORT_bm);
 }
 
+// ---------------------------------------------------------------------------
+// The enabled range set at [S20]
+// ---------------------------------------------------------------------------
+
+static void preset_whole_range(void) {
+    fake_mem_set(R_BASE, 0u);
+    fake_mem_set(R_LIMIT, 0xFFFFFFFFu);
+    fake_mem_set(R_VALID, SECURE_DMA__RANGE_VALID__RANGE_VALID_bm);
+}
+
+static size_t range_writes(void) {
+    return fake_writes_to(R_BASE) + fake_writes_to(R_LIMIT) + fake_writes_to(R_VALID);
+}
+
+TEST(init_unlocked_sets_whole_range) {
+    ASSERT_EQ_INT(sep_dma_init(), 0);
+    ASSERT_EQ_INT(fake_reg(R_BASE), 0);
+    ASSERT_EQ_INT(fake_reg(R_LIMIT), 0xFFFFFFFFu);
+    ASSERT_EQ_INT(fake_reg(R_VALID), SECURE_DMA__RANGE_VALID__RANGE_VALID_bm);
+    ASSERT_EQ_INT(fake_writes_to(R_REGWEN), 0);
+}
+
+TEST(init_locked_matching_range_is_accepted_without_writes) {
+    preset_whole_range();
+    fake_dma_lock_range(1);
+    ASSERT_EQ_INT(sep_dma_init(), 0);
+    ASSERT_EQ_INT(range_writes(), 0);
+    ASSERT_TRUE(fake_console_has("DMA_RANGE_LOCKED"));
+}
+
+TEST(init_locked_other_range_fails) {
+    preset_whole_range();
+    fake_mem_set(R_BASE, SRAM_BASE);
+    fake_dma_lock_range(1);
+    ASSERT_EQ_INT(sep_dma_init(), SEP_DMA_ERR_RANGE);
+    ASSERT_EQ_INT(range_writes(), 0);
+}
+
+TEST(init_write_that_does_not_take_fails) {
+    fake_dma_corrupt_on_write(R_LIMIT, 0x40u);
+    ASSERT_EQ_INT(sep_dma_init(), SEP_DMA_ERR_RANGE);
+}
+
+TEST(init_regwen_true_then_false_counts_as_locked) {
+    preset_whole_range();
+    fake_dma_regwen_sequence(0x6u, 0x9u);
+    ASSERT_EQ_INT(sep_dma_init(), 0);
+    ASSERT_EQ_INT(range_writes(), 0);
+}
+
+TEST(init_regwen_zero_counts_as_locked) {
+    fake_mem_set(R_REGWEN, 0u);
+    ASSERT_EQ_INT(sep_dma_init(), SEP_DMA_ERR_RANGE);
+    ASSERT_EQ_INT(range_writes(), 0);
+}
+
 typedef void (*test_fn)(void);
 
 static void run_forked(const char *name, test_fn fn) {
@@ -323,6 +397,7 @@ int main(void) {
     RUN_TEST(copy_error_status_without_code_fails);
     RUN_TEST(copy_done_with_error_code_fails);
     RUN_TEST(copy_timeout_aborts_and_fails);
+    RUN_TEST(copy_timeout_waits_for_aborted_not_busy);
     RUN_TEST(copy_to_iccm_leaves_region_size_alone);
 
     RUN_FORKED(fill_sram_sequence);
@@ -338,5 +413,12 @@ int main(void) {
     RUN_FORKED(fill_refused_while_engine_busy);
     RUN_FORKED(fill_each_error_code_bit_fails);
     RUN_FORKED(fill_timeout_aborts_and_fails);
+
+    RUN_TEST(init_unlocked_sets_whole_range);
+    RUN_TEST(init_locked_matching_range_is_accepted_without_writes);
+    RUN_TEST(init_locked_other_range_fails);
+    RUN_TEST(init_write_that_does_not_take_fails);
+    RUN_TEST(init_regwen_true_then_false_counts_as_locked);
+    RUN_TEST(init_regwen_zero_counts_as_locked);
     return unit_report();
 }

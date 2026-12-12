@@ -39,6 +39,12 @@
 #define SEP_EXT_SRAM_BASE ((uint32_t)SEP_TOP_SEP_SRAM_BASE_ADDR)
 #define SEP_SRAM_SIZE ((uint32_t)SEP_TOP_SEP_SRAM_SIZE)
 
+// vector.S tests these bits by position; rom_reset_checks.h carries them for it.
+_Static_assert(SECURE_DMA__CONTROL__ABORT_bm == (1u << DMA_CONTROL_ABORT_BIT), "ABORT bit");
+_Static_assert(SECURE_DMA__CONTROL__GO_bm == (1u << DMA_CONTROL_GO_BIT), "GO bit");
+_Static_assert(SECURE_DMA__STATUS__BUSY_bm == (1u << DMA_STATUS_BUSY_BIT), "BUSY bit");
+_Static_assert(SECURE_DMA__STATUS__ABORTED_bm == (1u << DMA_STATUS_ABORTED_BIT), "ABORTED bit");
+
 // ABORT forces the engine idle and is not gated by cfg_regwen.
 #define DMA_CTRL_ABORT SECURE_DMA__CONTROL__ABORT_bm
 #define DMA_STATUS_BUSY SECURE_DMA__STATUS__BUSY_bm
@@ -65,9 +71,6 @@
 // core cycles. The largest budget, ~67 M reads, fits uint32_t.
 #define DMA_POLLS_SETUP 10000u
 #define DMA_POLLS_PER_BEAT 256u
-// STATUS reads allowed for an abort to drain: each granted host request only has
-// to receive its response.
-#define DMA_ABORT_POLLS DMA_POLLS_SETUP
 
 static inline uint32_t dma_read(uint32_t addr) {
     return mmio_read32(addr);
@@ -92,11 +95,39 @@ static inline int contains_range_u32(uint32_t base, uint32_t size, uint32_t addr
     return (addr >= base) && (end <= limit);
 }
 
-void sep_dma_init(void) {
-    // Secure DMA requires an enabled memory range before operation.
-    dma_write(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR, 0x00000000u);
-    dma_write(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR, 0xFFFFFFFFu);
-    dma_write(SEP_TOP_SECURE_DMA_RANGE_VALID_BASE_ADDR, SECURE_DMA__RANGE_VALID__RANGE_VALID_bm);
+// RANGE_REGWEN is MuBi4: only True leaves the range writable. A reset that kept
+// the engine can leave it False; any other value is treated as locked too.
+#define DMA_RANGE_REGWEN_TRUE 0x6u
+#define DMA_RANGE_LIMIT_ALL 0xFFFFFFFFu
+
+static int dma_range_is_all(uint32_t base, uint32_t limit, uint32_t valid) {
+    return (base == 0u) && (limit == DMA_RANGE_LIMIT_ALL) &&
+           ((valid & SECURE_DMA__RANGE_VALID__RANGE_VALID_bm) != 0u);
+}
+
+uint32_t sep_dma_init(void) {
+    const uint32_t regwen = dma_read(SEP_TOP_SECURE_DMA_RANGE_REGWEN_BASE_ADDR);
+    const uint32_t regwen2 = dma_read(SEP_TOP_SECURE_DMA_RANGE_REGWEN_BASE_ADDR);
+    if (regwen == DMA_RANGE_REGWEN_TRUE && regwen2 == DMA_RANGE_REGWEN_TRUE) {
+        dma_write(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR, 0x00000000u);
+        dma_write(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR, DMA_RANGE_LIMIT_ALL);
+        dma_write(SEP_TOP_SECURE_DMA_RANGE_VALID_BASE_ADDR,
+                  SECURE_DMA__RANGE_VALID__RANGE_VALID_bm);
+    } else {
+        simputs("DMA_RANGE_LOCKED\n");
+    }
+
+    const uint32_t base = dma_read(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR);
+    const uint32_t limit = dma_read(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR);
+    const uint32_t valid = dma_read(SEP_TOP_SECURE_DMA_RANGE_VALID_BASE_ADDR);
+    const int match = dma_range_is_all(base, limit, valid);
+    const int match2 = dma_range_is_all(harden_u32(base), harden_u32(limit), harden_u32(valid));
+    if (!match || !match2) {
+        simputshex32("DMA_RANGE_BASE=", base);
+        simputshex32("DMA_RANGE_LIMIT=", limit);
+        return SEP_DMA_ERR_RANGE;
+    }
+    return 0u;
 }
 
 // Check if destination is in the ICCM region.

@@ -22,11 +22,13 @@ else (no)
 endif
 :Install stack-free trap vector and configure MRAC;
 if (cold_scratch[7] is zero?) then (yes)
+  :Configure PMP: only the Boot ROM\nis executable;
+  :Take over SEP_NMI_VEC, drain the DMA,\nclose the inbound filter, drain again,\nand verify; halt on failure;
   :Poison cold_scratch[7] with -1;
 else (no)
-  if (Value is in ICCM?) then (yes)
+  if (Value is in ICCM or SEP SRAM?) then (yes)
     :Report warm dispatch;
-    :Poison cold_scratch[7] with 0;
+    :Poison cold_scratch[7] with -1;
     :Jump to BL1 warm handler;
     stop
   else (no)
@@ -36,7 +38,6 @@ else (no)
   endif
 endif
 :Set stack, gp, and C trap vector;
-:Open the outbound status window and configure PMP;
 :Check memory repair and MBIST;
 if (Checks permit boot?) then (yes)
 else (no)
@@ -82,11 +83,20 @@ stop
 `_start` parks every hart except hart 0. Hart 0 installs a trap vector that
 does not use the stack, configures the CPU memory attributes, and examines
 `cold_scratch[7]` before touching DCCM. This ordering preserves the BL1 runtime
-state on a watchdog reset.
+state on a watchdog reset. On the warm path the slot is poisoned with `-1`
+before the jump, so a further reset before BL1 re-arms it hangs.
 
-The cold path establishes the stack and global pointer, installs the C-capable
-trap vector, opens the outbound filter window used by later firmware, and
-programs PMP. It then evaluates the SMC memory-repair and MBIST status. A
+A reset of the SEP CPU alone leaves the inbound filter, the secure DMA and
+`SEP_NMI_VEC` as the previous stage left them. So the cold path first programs
+PMP, which leaves only the Boot ROM executable. Then, before it sets a stack, it
+points `SEP_NMI_VEC` at the ROM's own NMI halt, or stops if the vector
+is locked; aborts the secure DMA and waits until it is drained; disables every
+enabled, unlocked inbound filter rule; drains the DMA again; and checks that
+every rule is disabled and the vector unchanged. A failure stops the boot with
+a `0x0F01Axxx` status. Only then does it poison `cold_scratch[7]` with `-1`.
+
+The cold path establishes the stack and global pointer and installs the
+C-capable trap vector; it opens no outbound filter window. It then evaluates the SMC memory-repair and MBIST status. A
 failed check stops the boot; only the corresponding bypass strap skips a
 check. Only after this gate passes does the
 ROM scrub DCCM, copy initialized data from ROM, clear BSS, and call

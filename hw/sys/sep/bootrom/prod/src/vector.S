@@ -13,6 +13,12 @@
 
 #include "sep_addr.h"
 #include "sep_smc_map.h"
+#include "filter_ctrl_addr.h"
+#include "errors.h"
+
+#ifndef SEP_BL0
+#error "vector.S encodes BL0 status words; build it with -DSEP_BL0"
+#endif
 
 /* No mailbox stores: a bus error on a reset or halt path raises NMI and loops. */
 .equ SEP_COLD_SCRATCH_1, SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(1)
@@ -40,6 +46,24 @@
  */
 .equ SEP_COLD_SCRATCH_7, SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(7)
 .equ SEP_COLD_SCRATCH_0, SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0)
+
+/* Reset-entry checks on the cold path. A CPU-only reset leaves the inbound
+ * filter, the secure DMA and SEP_NMI_VEC as the previous stage left them, so
+ * cold_boot takes them over before it uses the stack. */
+.equ DMA_STATUS_ADDR,      SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR
+.equ DMA_CONTROL_ADDR,     SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR
+.equ INBOUND_RULE_BASE,    SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(0) + FILTER_CTRL_FILTER_CONFIG_BASE_ADDR
+.equ INBOUND_RULE_STRIDE,  SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE
+.equ NMI_VEC_ADDR,         SEP_TOP_SEP_CPU_CTRL_SEP_NMI_VEC_BASE_ADDR
+.equ NMI_VEC_LOCK_ADDR,    SEP_TOP_SEP_CPU_CTRL_SEP_NMI_VEC_LOCK_BASE_ADDR
+.equ RESET_CHECK_ERROR,    STATUS_ENCODE(STATUS_TYPE_ERROR, 0)
+/* dma_quiesce's only success value: a skipped instruction cannot produce it. */
+.equ DMA_QUIESCED,         0x5AA5A55A
+.equ INBOUND_RULE_END,     INBOUND_RULE_BASE + INBOUND_RULE_COUNT * INBOUND_RULE_STRIDE
+
+.if INBOUND_RULE_COUNT != SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM
+.error "INBOUND_RULE_COUNT does not match the inbound filter's rule count"
+.endif
 
 /* ICCM address range for warm handler jump validation.
  *
@@ -131,7 +155,7 @@ _start:
 
     /* ── [S01]: Warm reset detection ──────────────────────────────────
      * BL1 parks its re-entry address in cold_scratch[7] before arming the WDT. 0 -> cold boot;
-     * in ICCM or (if allowed) SRAM -> clear the slot and jump; else hang. Runs before any DCCM
+     * in ICCM or (if allowed) SRAM -> poison the slot with -1 and jump; else hang. Runs before any DCCM
      * access so BL1 state survives.
      */
     li      t0, SEP_COLD_SCRATCH_7
@@ -174,9 +198,12 @@ _start:
     li      t4, 0x01010068
     sw      t4, 0(t3)
 
-    /* Poison the slot so a later reset cannot re-enter a stale handler. */
+    /* Poison the slot with -1, which the range check rejects: a reset before
+     * BL1 re-arms it hangs in warm_reset_hang rather than re-entering a stale
+     * handler or cold booting over the state BL1 left. */
     li      t3, SEP_COLD_SCRATCH_7
-    sw      zero, 0(t3)
+    li      t4, -1
+    sw      t4, 0(t3)
 
     /* Jump to warm reset handler. BL1 sets up its own sp/mtvec/PMP as needed. */
     jr      t1
@@ -188,8 +215,14 @@ _start:
      * = (0x0f << 24) | (0x01 << 16) | 0x69 = 0x0f010069
      * Stored once, outside the spin loop: a hang with no status left the
      * two arms indistinguishable from the outside (both are just a stopped
-     * core), so this is what makes the reject observable. */
+     * core), so this is what makes the reject observable.
+     * A FAIL verdict on cold_scratch[0] means an earlier run halted with its
+     * own code on cold_scratch[1]; that code is kept. */
 warm_reset_hang:
+    li      t0, SEP_COLD_SCRATCH_0
+    lw      t1, 0(t0)
+    li      t2, 0xDEADBEEF
+    beq     t1, t2, 3f
     li      t0, SEP_COLD_SCRATCH_1
     li      t1, 0x0f010069
     sw      t1, 0(t0)
@@ -198,31 +231,6 @@ warm_reset_hang:
     /* ── end warm reset ─────────────────────────────────────────── */
 
 cold_boot:
-    /* Poison cold_scratch[7] with an out-of-range value rather than 0.
-     * A later warm reset arriving with no handler armed then fails the range
-     * check and hangs with SEP_MSG_WARM_RESET_HANG, instead of taking the
-     * beqz early-out and silently cold booting -- for a repeating watchdog
-     * that would be a boot loop with no diagnosable stop. This matches the
-     * philosophy already stated on the invalid-handler path below: an
-     * unexpected handler value may indicate corruption or attack.
-     *
-     * -1 is what the specification asks for on the cold path. Writing 0 instead
-     * would take the beqz early-out and cold boot silently. */
-    li      t0, SEP_COLD_SCRATCH_7
-    li      t1, -1
-    sw      t1, 0(t0)
-
-    /* Set stack near top of DCCM (from linker script). */
-    la      sp, __stack_top
-
-    /* Set global pointer for small-data accesses (gp-relative). */
-    la      gp, __global_pointer$
-
-    /* sp exists now, so upgrade from the stack-free early vector to the one
-     * that can call into C and print a decoded trap. */
-    la      t0, trap_vector
-    csrw    mtvec, t0
-
     /* Status: entered _start (hart0) → scratch[1]
      * STATUS_ENCODE(STATUS_TYPE_DEBUG, SEP_MSG_BOOTROM_START)
      * = (0x80 << 24) | (0x01 << 16) | 0x44 = 0x80010044 */
@@ -305,6 +313,225 @@ cold_boot:
     li      t1, 0x80010056
     sw      t1, 0(t0)
 #endif /* PMP_ENABLE */
+
+    /* The PMP fences come before the reset-entry checks: from here on only the
+     * Boot ROM is executable, so an NMI or trap that the state a previous stage
+     * left could redirect lands in an instruction access fault, not in code
+     * outside the ROM. */
+
+    /* ── Reset-entry checks ─────────────────────────────────────────────
+     * Nothing before `la sp` below reads or writes DCCM, and every failure
+     * halts through reset_check_halt with the code in a0. In order:
+     *   0. own SEP_NMI_VEC: halt if it is locked, else point it at
+     *      rom_nmi_halt and read it back;
+     *   1. quiesce the DMA;
+     *   2. close every enabled, unlocked inbound rule; note the first
+     *      enabled, locked one;
+     *   3. quiesce the DMA again: nothing outside the CPU can start a write
+     *      to a rule or the vector after this;
+     *   4. verify every rule closed and the vector still the ROM's;
+     *   5. poison cold_scratch[7].
+     * A watchdog reset during steps 0-4 finds the slot still 0 and repeats
+     * them. Each check makes success the taken branch, so a skipped branch
+     * falls into the halt. */
+
+    /* Step 0. A write to a locked vector has no documented bus response, and
+     * an error response would raise an NMI through the inherited vector, so a
+     * locked vector halts without a write. From the store below on, an NMI
+     * halts in rom_nmi_halt. */
+nmi_vec_take:
+    li      t0, NMI_VEC_LOCK_ADDR
+    lw      t1, 0(t0)
+    lw      t2, 0(t0)
+    or      t1, t1, t2
+    andi    t1, t1, (1 << SEP_NMI_VEC_LOCK_BIT)
+    beqz    t1, .Lnmi_vec_unlocked
+    j       .Lnmi_vec_fail
+.Lnmi_vec_unlocked:
+    li      t0, NMI_VEC_ADDR
+    la      t1, rom_nmi_halt
+    sw      t1, 0(t0)
+    lw      t2, 0(t0)
+    lw      t3, 0(t0)
+    beq     t2, t1, .Lnmi_vec_read1_ok
+    j       .Lnmi_vec_fail
+.Lnmi_vec_read1_ok:
+    beq     t3, t1, .Lnmi_vec_owned
+.Lnmi_vec_fail:
+    li      a0, ROM_ERR_NMI_VECTOR_UNVERIFIED_CODE
+    j       reset_check_halt
+.Lnmi_vec_owned:
+
+    /* Step 1. */
+    li      a0, 0
+    jal     dma_quiesce
+    li      t0, DMA_QUIESCED
+    beq     a0, t0, .Ldma_quiesced
+    li      a0, ROM_ERR_DMA_ABORT_TIMEOUT_CODE
+    j       reset_check_halt
+.Ldma_quiesced:
+
+    /* Step 2. Reads run twice and are OR'ed, so one read that misses an
+     * enable or a lock cannot skip a rule or cause a write that DECERRs.
+     * s0 = rule address, s1 = rules left, s2 = first locked index, s3 = index. */
+inbound_rules_close:
+    li      s0, INBOUND_RULE_BASE
+    li      s1, INBOUND_RULE_COUNT
+    li      s2, ROM_ERR_INBOUND_RULE_INDEX_NONE
+    li      s3, 0
+.Lclose_rule:
+    lw      t0, 0(s0)
+    lw      t1, 0(s0)
+    or      t0, t0, t1
+    andi    t0, t0, (1 << FILTER_CONFIG_ENTRY_ENABLED_BIT)
+    beqz    t0, .Lclose_next
+    lw      t0, 4(s0)
+    lw      t1, 4(s0)
+    or      t0, t0, t1
+    srli    t0, t0, FILTER_CONFIG_LOCKED_HI_BIT
+    beqz    t0, .Lclose_write
+    li      t1, ROM_ERR_INBOUND_RULE_INDEX_NONE
+    bne     s2, t1, .Lclose_next
+    mv      s2, s3
+    j       .Lclose_next
+.Lclose_write:
+    /* Clears the enable and both permissions. */
+    sw      zero, 0(s0)
+.Lclose_next:
+    addi    s0, s0, INBOUND_RULE_STRIDE
+    addi    s3, s3, 1
+    addi    s1, s1, -1
+    bnez    s1, .Lclose_rule
+
+    /* Step 3. */
+dma_requiesce:
+    li      a0, 0
+    jal     dma_quiesce
+    li      t0, DMA_QUIESCED
+    beq     a0, t0, .Ldma_requiesced
+    li      a0, ROM_ERR_DMA_REABORT_TIMEOUT_CODE
+    j       reset_check_halt
+.Ldma_requiesced:
+
+    /* Step 4. A rule counts as closed only when both reads show it disabled.
+     * s4 = closed rules, s5 = iterations, s6 = first rule not closed. The
+     * two counts are compared against separately loaded constants. */
+inbound_rules_verify:
+    li      s0, INBOUND_RULE_BASE
+    li      s1, INBOUND_RULE_COUNT
+    li      s3, 0
+    li      s4, 0
+    li      s5, 0
+    li      s6, ROM_ERR_INBOUND_RULE_INDEX_NONE
+.Lverify_rule:
+    lw      t0, 0(s0)
+    lw      t1, 0(s0)
+    or      t0, t0, t1
+    andi    t0, t0, (1 << FILTER_CONFIG_ENTRY_ENABLED_BIT)
+    beqz    t0, .Lverify_closed
+    li      t1, ROM_ERR_INBOUND_RULE_INDEX_NONE
+    bne     s6, t1, .Lverify_next
+    mv      s6, s3
+    j       .Lverify_next
+.Lverify_closed:
+    addi    s4, s4, 1
+.Lverify_next:
+    addi    s5, s5, 1
+    addi    s0, s0, INBOUND_RULE_STRIDE
+    addi    s3, s3, 1
+    addi    s1, s1, -1
+    bnez    s1, .Lverify_rule
+
+    li      t0, ROM_ERR_INBOUND_RULE_INDEX_NONE
+    beq     s2, t0, .Lverify_none_locked
+    li      a0, ROM_ERR_INBOUND_RULE_LOCKED_BASE
+    or      a0, a0, s2
+    j       reset_check_halt
+.Lverify_none_locked:
+    beq     s6, t0, .Lverify_none_open
+    li      a0, ROM_ERR_INBOUND_RULE_STUCK_BASE
+    or      a0, a0, s6
+    j       reset_check_halt
+.Lverify_none_open:
+    li      t0, INBOUND_RULE_COUNT
+    beq     s4, t0, .Lverify_closed_count_ok
+    j       .Lverify_count_fail
+.Lverify_closed_count_ok:
+    li      t1, INBOUND_RULE_COUNT
+    beq     s5, t1, .Lverify_iters_ok
+    j       .Lverify_count_fail
+.Lverify_iters_ok:
+    /* The pointer, not only the counts, must have walked all 16 rules. */
+    li      t1, INBOUND_RULE_END
+    beq     s0, t1, .Lverify_rules_ok
+.Lverify_count_fail:
+    li      a0, ROM_ERR_INBOUND_RULE_STUCK_BASE | ROM_ERR_INBOUND_RULE_INDEX_NONE
+    j       reset_check_halt
+.Lverify_rules_ok:
+    /* A DMA still running at step 0 could have rewritten the vector before
+     * step 1 drained it. */
+    li      t0, NMI_VEC_ADDR
+    la      t3, rom_nmi_halt
+    lw      t1, 0(t0)
+    lw      t2, 0(t0)
+    beq     t1, t3, .Lverify_vec_read1_ok
+    j       .Lverify_vec_fail
+.Lverify_vec_read1_ok:
+    beq     t2, t3, .Lverify_vec_ok
+    j       .Lverify_vec_fail
+.Lverify_vec_ok:
+    li      t0, NMI_VEC_LOCK_ADDR
+    lw      t1, 0(t0)
+    lw      t2, 0(t0)
+    or      t1, t1, t2
+    andi    t1, t1, (1 << SEP_NMI_VEC_LOCK_BIT)
+    beqz    t1, .Lverify_dma_idle
+.Lverify_vec_fail:
+    li      a0, ROM_ERR_NMI_VECTOR_UNVERIFIED_CODE
+    j       reset_check_halt
+.Lverify_dma_idle:
+    /* An inbound write accepted before step 2 closed its rule can still reach
+     * CONTROL.GO after step 3 drained the engine. */
+    li      t0, DMA_STATUS_ADDR
+    li      t2, DMA_CONTROL_ADDR
+    lw      t1, 0(t0)
+    lw      t3, 0(t0)
+    or      t1, t1, t3
+    andi    t1, t1, (1 << DMA_STATUS_BUSY_BIT)
+    lw      t3, 0(t2)
+    lw      t4, 0(t2)
+    or      t3, t3, t4
+    srli    t3, t3, DMA_CONTROL_GO_BIT
+    or      t1, t1, t3
+    beqz    t1, .Lreset_checks_done
+    li      a0, ROM_ERR_DMA_REABORT_TIMEOUT_CODE
+    j       reset_check_halt
+.Lreset_checks_done:
+    /* ABORTED is sticky: clear the one the drains left, so a later abort is
+     * judged by its own flag. */
+    li      t0, DMA_STATUS_ADDR
+    li      t1, (1 << DMA_STATUS_ABORTED_BIT)
+    sw      t1, 0(t0)
+
+    /* Step 5. -1 fails the range check, so a later warm reset with no handler
+     * armed hangs with SEP_MSG_WARM_RESET_HANG instead of taking the beqz
+     * early-out and cold booting; for a repeating watchdog that would be a
+     * boot loop with no diagnosable stop. It follows step 3 because the DMA
+     * can write cold_scratch[7] until that step has drained it. */
+    li      t0, SEP_COLD_SCRATCH_7
+    li      t1, -1
+    sw      t1, 0(t0)
+
+    /* Set stack near top of DCCM (from linker script). */
+    la      sp, __stack_top
+
+    /* Set global pointer for small-data accesses (gp-relative). */
+    la      gp, __global_pointer$
+
+    /* sp exists now, so upgrade from the stack-free early vector to the one
+     * that can call into C and print a decoded trap. */
+    la      t0, trap_vector
+    csrw    mtvec, t0
 
     /* ── MEM_REPAIR boot gate ─────────────────────────────────────────────
      *
@@ -427,11 +654,8 @@ mem_repair_fail_hang:
 #if PMP_ENABLE
 pmp_fail_hang:
     /* The PMP policy did not become active exactly as programmed. */
-    li      t0, SEP_COLD_SCRATCH_1
-    li      t1, 0x0f01f004
-    sw      t1, 0(t0)
-6:  wfi
-    j       6b
+    li      a0, 0xF004
+    j       reset_check_halt
 #endif
 4:
     /* Memory scrub (DCCM):
@@ -505,10 +729,99 @@ pmp_fail_hang:
 1:  wfi
     j       1b
 
+    /* dma_quiesce: abort the secure DMA and wait until it is drained.
+     * Leaf, called with jal before the stack exists; uses t0-t3 and a0-a2.
+     * Returns a0 = DMA_QUIESCED when drained, anything else when
+     * DMA_ABORT_POLLS ran out or GO stayed set.
+     *
+     * BUSY clears in the cycle the abort lands, while granted requests may
+     * still have responses to come; ABORTED sets only once nothing is
+     * outstanding. So drained means two consecutive STATUS reads with
+     * ABORTED set and BUSY clear, then CONTROL.GO clear. A stale ABORTED is
+     * cleared first so it cannot pass for this abort. */
+dma_quiesce:
+    li      a0, 0
+    li      t0, DMA_STATUS_ADDR
+    li      t2, DMA_CONTROL_ADDR
+    li      t1, (1 << DMA_STATUS_ABORTED_BIT)
+    sw      t1, 0(t0)                       /* W1C */
+    li      t1, (1 << DMA_CONTROL_ABORT_BIT)
+    sw      t1, 0(t2)
+    li      t3, DMA_ABORT_POLLS
+    li      a1, 0                           /* consecutive drained reads */
+    li      a2, 2
+.Lquiesce_poll:
+    lw      t1, 0(t0)
+    andi    t1, t1, (1 << DMA_STATUS_ABORTED_BIT) | (1 << DMA_STATUS_BUSY_BIT)
+    xori    t1, t1, (1 << DMA_STATUS_ABORTED_BIT)
+    beqz    t1, .Lquiesce_drained_read
+    li      a1, 0
+    j       .Lquiesce_next
+.Lquiesce_drained_read:
+    addi    a1, a1, 1
+    bgeu    a1, a2, .Lquiesce_drained
+.Lquiesce_next:
+    addi    t3, t3, -1
+    bnez    t3, .Lquiesce_poll
+    ret
+.Lquiesce_drained:
+    lw      t1, 0(t2)
+    srli    t1, t1, DMA_CONTROL_GO_BIT
+    beqz    t1, .Lquiesce_ok
+    ret
+.Lquiesce_ok:
+    li      a0, DMA_QUIESCED
+    ret
+
+    /* reset_check_halt: the halt of the PMP readback and of every reset-entry
+     * check, with the ROM_ERR_* code in a0. Leaves the record rom_err_fail() leaves --
+     * STATUS_ENCODE(ERROR, code) on cold_scratch[1], the FAIL verdict on
+     * cold_scratch[0] -- with no stack, console or mailbox.
+     * The halt is terminal: the slot is poisoned first, so any later CPU-only
+     * reset, one during these stores included, ends in warm_reset_hang, which
+     * keeps this record. Only a reset that clears cold scratch runs the checks
+     * again. */
+reset_check_halt:
+    li      t0, SEP_COLD_SCRATCH_7
+    li      t1, -1
+    sw      t1, 0(t0)
+    li      t0, SEP_COLD_SCRATCH_1
+    li      t1, RESET_CHECK_ERROR
+    or      t1, t1, a0
+    sw      t1, 0(t0)
+    li      t0, SEP_COLD_SCRATCH_0
+    li      t1, 0xDEADBEEF
+    sw      t1, 0(t0)
+.Lreset_check_spin:
+    wfi
+    j       .Lreset_check_spin
+
+    /* rom_nmi_halt: the NMI target from step 0 of cold_boot until BL1
+     * installs its own. A store or non-blocking load bus error is an NMI on
+     * VeeR EL2, so any such error in the ROM ends here. */
+    .globl  rom_nmi_halt
+    .balign 4
+rom_nmi_halt:
+    /* mcause tells a watchdog bark from a bus error; mdseac (0xFC0) holds the
+     * bus error's address. Each store is overwritten by the next, ending with
+     * the halt word, so an observer of cold_scratch[1] sees all three. */
+    li      t0, SEP_COLD_SCRATCH_1
+    csrr    t1, mcause
+    sw      t1, 0(t0)
+    csrr    t1, 0xFC0
+    sw      t1, 0(t0)
+    li      a0, ROM_ERR_UNEXPECTED_NMI_CODE
+    j       reset_check_halt
+
     .align  4
 trap_vector_early:
     /* Trap handler for the window before cold_boot establishes sp: touches no
-     * memory except cold_scratch[1], and calls nothing.
+     * memory except cold scratch, and calls nothing.
+     *
+     * The halt is terminal, as reset_check_halt's is: the slot is poisoned
+     * first, so a later CPU-only reset ends in warm_reset_hang and keeps the
+     * record below. Before step 5 the slot is still 0, and the PMP fences make
+     * this handler the end of an NMI through a vector the ROM does not own.
      *
      * Diagnostics go to cold_scratch[1] in sequence -- status, mcause, mtval,
      * mepc, then the status again -- each store overwriting the last. That last
@@ -520,6 +833,9 @@ trap_vector_early:
      * cold_scratch is a SEP register, so these stores cannot leave the
      * subsystem and cannot themselves fault. Nothing here may reach the mailbox
      * at 0x80000000 -- see the note by the constants at the top of this file. */
+    li      t0, SEP_COLD_SCRATCH_7
+    li      t1, -1
+    sw      t1, 0(t0)
     li      t0, SEP_COLD_SCRATCH_1
     li      t1, 0x0f010028              /* STATUS_ENCODE(ERROR, SEP_MSG_GENERAL_EXCEPTION) */
     sw      t1, 0(t0)

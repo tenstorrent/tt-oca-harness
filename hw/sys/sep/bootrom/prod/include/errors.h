@@ -39,6 +39,9 @@
 
 #include "status_values.h"
 
+// Reset-entry halt codes, shared with vector.S.
+#include "rom_reset_checks.h"
+
 #ifdef __ASSEMBLER__
 // Assembly cannot use inline functions — status writes are done with
 // literal STATUS_ENCODE values in vector.S.
@@ -66,6 +69,16 @@
 enum {
     ROM_ERR_SMC_SANITY_FAILED = 0x0000A001u,
     ROM_ERR_LIFECYCLE_INVALID = 0x0000A002u,
+    // Raised by vector.S: A003, A004, A006, A1ii and A2ii before the C runtime exists, A007
+    // whenever an NMI arrives while SEP_NMI_VEC points at rom_nmi_halt. rom_dma_init()
+    // raises A005. The two *_BASE codes carry an inbound rule index in their low byte.
+    ROM_ERR_DMA_ABORT_TIMEOUT = ROM_ERR_DMA_ABORT_TIMEOUT_CODE,
+    ROM_ERR_DMA_REABORT_TIMEOUT = ROM_ERR_DMA_REABORT_TIMEOUT_CODE,
+    ROM_ERR_DMA_RANGE_UNVERIFIED = ROM_ERR_DMA_RANGE_UNVERIFIED_CODE,
+    ROM_ERR_NMI_VECTOR_UNVERIFIED = ROM_ERR_NMI_VECTOR_UNVERIFIED_CODE,
+    ROM_ERR_UNEXPECTED_NMI = ROM_ERR_UNEXPECTED_NMI_CODE,
+    ROM_ERR_INBOUND_RULE_LOCKED = ROM_ERR_INBOUND_RULE_LOCKED_BASE,
+    ROM_ERR_INBOUND_RULE_STUCK = ROM_ERR_INBOUND_RULE_STUCK_BASE,
     ROM_ERR_RUNTIME_INIT_FAILED = 0x0000B001u,
     ROM_ERR_SMC_COORD_NOT_READY = 0x0000C001u,
     // Reserved in the error-code space only; the MEM_REPAIR gate is in

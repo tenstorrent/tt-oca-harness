@@ -384,7 +384,11 @@ partition "Reset stub, vector.S ([S01]-[S03])" {
     detach
   else (no — cold boot)
   endif
-  :[S02] Smepmp fences, then [S03] the
+  :[S02] Smepmp fences;
+  :reset-entry checks: own SEP_NMI_VEC,
+  quiesce the DMA, close the inbound rules,
+  quiesce again, verify; a failure halts;
+  :[S03] the
   MEM_REPAIR gate, then the DCCM scrub
   and C runtime init;
   note right
@@ -526,8 +530,10 @@ partition "Hand-off ([S28]-[S29])" {
 |===
 |*Stage* |*Name* |*Summary* |*Chapter*
 |[S01] |Reset entry, warm-reset detection |Hart gate, trap vector, MRAC, warm-reset
-detection *before any DCCM access* |<<sec:cpu_init>>, <<sec:warm_reset>>
-|[S02] |PMP programming |Execution fences installed before any C code runs |<<sec:pmp>>
+detection *before any DCCM access*; on the cold path, the reset-entry checks of the NMI
+vector, the secure DMA and the inbound filter |<<sec:cpu_init>>, <<sec:warm_reset>>
+|[S02] |PMP programming |Execution fences installed before the reset-entry checks and any C
+code |<<sec:pmp>>
 |[S03] |DFT / MEM_REPAIR gate |Memory-repair and MBIST results checked in `vector.S`, before
 the DCCM scrub; a strap skips a check, a failed check halts |<<sec:smc_sync>>
 |[S04] |Runtime init + entry checks |DCCM scrub, `.data`/`.bss` init, runtime self-check, SMC
@@ -555,7 +561,7 @@ default, or the whole region zeroed here |<<sec:cpu_init>>
 |[S18] |Secure-boot posture fuses |`SBOOT_DIS` chicken bit read into `bl0_state`; chiplet
 debug lock latched |<<sec:fuses>>
 |[S19] |Stack canary write |Canary placed at `__stack_bottom` |<<sec:handoff>>
-|[S20] |DMA init |Secure DMA engine enabled |<<sec:cpu_init>>
+|[S20] |DMA init |Secure DMA enabled range set and verified by read-back |<<sec:cpu_init>>
 |[S21] |Boot mode branch |SPI (primary) vs recovery vs secondary; SPI init when applicable
 |<<sec:straps>>, <<sec:spi>>
 |[S22] |SMC scratch coordination |Manifest-ready hand-shake for recovery and secondary modes
@@ -620,36 +626,135 @@ The following actions occur strictly in order, before any other memory or MMIO a
    established and before any DCCM write, because on a warm reset DCCM still holds live BL1
    state that must not be disturbed.
 
+[[sec:reset_entry_checks]]
+=== Reset-Entry Checks
+
+The SEP CPU can be reset without the rest of the SEP: by a watchdog bite, by the SMC watchdog's
+second timeout, or by a debugger write of `dmcontrol.ndmreset`. Each leaves the inbound filter
+rules, the secure DMA, `SEP_NMI_VEC` with its lock, and `cold_scratch` as the previous stage
+left them. On the cold path (`cold_scratch[7]` = 0) the ROM therefore assumes no reset state
+for them: after the PMP execution fences are in place (<<sec:pmp>>), and before it sets the
+stack or reads or writes DCCM, `vector.S` runs the steps below in order. The fences come first
+so that only the Boot ROM is executable while the checks run: an NMI or trap that the state
+left behind could redirect ends in an instruction access fault in `trap_vector_early`.
+
+Every failure poisons `cold_scratch[7]` with `0xFFFFFFFF`, writes `STATUS_ENCODE(ERROR, code)`
+to `cold_scratch[1]` and the FAIL verdict `0xDEADBEEF` to `cold_scratch[0]`, then stops in
+`wfi`. A halt writes nothing to the console and depends on nothing outside the SEP.
+
+[[req-SEP-ROM-CPU-210]]*[SEP-ROM-CPU-210]* A reset-entry halt shall be terminal until a reset
+that clears cold scratch. The ROM poisons the slot before its other stores, so a CPU-only reset
+at any point of the halt hangs in `warm_reset_hang` (<<req-SEP-ROM-CPU-140,SEP-ROM-CPU-140>>)
+with the halt code and verdict intact, and a source of repeated CPU-only resets gets no second
+pass through the checks. The same holds for the other halts before the stack is set: a PMP
+fence that does not read back (`0xF004`), and any trap in `trap_vector_early`, which is where
+the PMP fences end an NMI through a vector the ROM does not own.
+
+1. [[req-SEP-ROM-CPU-200]]*[SEP-ROM-CPU-200]* The ROM shall take ownership of `SEP_NMI_VEC`
+   before its first other store on the cold path. If `SEP_NMI_VEC_LOCK` reads set on either of
+   two reads, the ROM shall halt with `ROM_ERR_NMI_VECTOR_UNVERIFIED` (`0xA006`) without
+   writing the vector. Otherwise it shall point the vector at its own NMI halt,
+   `rom_nmi_halt`, confirm it by two reads, and check it again in step 6. It shall not lock
+   the vector, so BL1 can install its own handler. From this step until BL1 does, any NMI,
+   including the store and non-blocking-load bus-error NMI of VeeR EL2, halts the ROM with
+   `ROM_ERR_UNEXPECTED_NMI` (`0xA007`).
+2. [[req-SEP-ROM-CPU-170]]*[SEP-ROM-CPU-170]* The ROM shall abort the secure DMA and see it
+   drained before any DCCM use. Drained means two consecutive STATUS reads with `aborted` set
+   and `busy` clear, then `CONTROL.go` clear. `busy` alone is not enough: it clears as soon as
+   the abort lands, while responses to requests the engine has already issued may still be
+   due; `aborted` sets only once none are. A stale `aborted` is cleared before the abort. A
+   drain that does not complete within `DMA_ABORT_POLLS` STATUS reads halts with
+   `ROM_ERR_DMA_ABORT_TIMEOUT` (`0xA003`).
+3. Every enabled inbound filter rule that is not locked is disabled. The enable and the lock
+   are each decided from two reads OR'ed, so one misread cannot skip an open rule or cause a
+   write to a locked one. An enabled, locked rule is not written; the first such index is
+   noted.
+4. The DMA is aborted and seen drained again; a timeout halts with
+   `ROM_ERR_DMA_REABORT_TIMEOUT` (`0xA004`). From here on, nothing outside the CPU can start a
+   write to a rule or the vector; a write whose address was accepted earlier can still land
+   (<<sec:reset_entry_residuals>>).
+5. [[req-SEP-ROM-CPU-180]]*[SEP-ROM-CPU-180]* The ROM shall not use DCCM while an inbound
+   filter rule is enabled. Every rule is read twice and counts as closed only when both reads
+   show it disabled. The ROM halts with:
+   * `ROM_ERR_INBOUND_RULE_LOCKED | i` (`0xA1ii`) for the first enabled, locked rule `i`;
+   * otherwise `ROM_ERR_INBOUND_RULE_STUCK | i` (`0xA2ii`) for the first rule still enabled;
+   * otherwise `0xA2FF`, unless the count of closed rules and the count of iterations both
+     equal 16.
+6. `SEP_NMI_VEC` and its lock are read twice again. Unless the vector still holds
+   `rom_nmi_halt` and is unlocked, the ROM halts with `0xA006`. Then DMA `STATUS` and `CONTROL`
+   are read twice each; unless `busy` and `go` are clear, the ROM halts with `0xA004`, because
+   an inbound write accepted before step 3 closed its rule can still start the engine.
+   The ROM then clears the sticky `aborted` flag the drains left, so a later abort, such as
+   `sep_dma_abort()` on a transfer timeout, is judged by its own flag.
+
+Every comparison makes success the taken branch, so a skipped branch reaches a halt. A reset
+during these steps, before any of them fails, finds `cold_scratch[7]` still 0 and repeats them;
+they change nothing a second run depends on.
+
+In the debug lifecycle (`feat_ctrl.sep_debug` set) the inbound filter is bypassed, so closing
+its rules does not stop inbound traffic there.
+
+[[sec:reset_entry_residuals]]
+[NOTE]
+.What the reset-entry checks do not cover
+====
+The following survive a CPU-only reset and are beyond the ROM's reach. The hardware change
+that resets them is tracked in GitHub issue #4148.
+
+* Traffic already accepted, and DMA beats already issued, before step 2: a CPU-only reset does
+  not drain the interconnect. The inbound filter decides a write on its address alone, so the
+  data of a write accepted before step 2 closed its rule can arrive after the checks, the DCCM
+  scrub included, and nothing reports how many such writes are outstanding.
+* The local-master alias remap. Its regions have no lock and apply to the ROM's own accesses to
+  `cold_scratch` and the system registers, including those in the steps above.
+* `SEP_NMI_VEC` before step 1: a bus error on the ROM's first accesses still vectors to the
+  previous stage's choice. The PMP fences confine that to Boot ROM code: any other target
+  ends in an instruction access fault.
+* Inbound traffic through a rule still open over the system-register window, which can rewrite
+  the unlocked vector after step 1 and lock a rule while the ROM writes it. The same
+  confinement applies; the ROM halts rather than running code outside it.
+* The outbound filter rules and their locks, and the AP and STEE output remaps. The ROM's own
+  stores are confined by the PMP fences, but the outbound filter does not block all egress
+  (<<req-SEP-ROM-CPU-040,SEP-ROM-CPU-040>>) if a previous stage opened a rule.
+* `SEP_GLOBAL_BASE_ADDR`, `SEP_LOCAL_BASE_ADDR`, `SMU_GLOBAL_BASE_ADDR` and `SMU_REGION_SIZE`.
+* `EXT_TRNG_SRC_SEL` and its lock.
+* The inbound filter bypass in the debug lifecycle.
+====
+
 === Cold Boot Environment Setup
 
 On the cold-boot path (`cold_scratch[7]` = 0), the stub then establishes the C execution
 environment:
 
-1. `cold_scratch[7]` is poisoned with `0xFFFFFFFF`, so a later warm reset with no handler
-   armed fails the range check and hangs instead of cold booting.
-2. [[req-SEP-ROM-CPU-150]]*[SEP-ROM-CPU-150]* The stack and the C globals shall live in DCCM.
+1. The debug status word for "entered `_start`" is written to `cold_scratch[1]`.
+2. [[req-SEP-ROM-CPU-050]]*[SEP-ROM-CPU-050]* Interrupts shall remain disabled for the entire
+   ROM execution: `mie` is cleared and `mstatus.MIE` is cleared at entry, and no ROM stage
+   re-enables them.
+3. The PMP execution fences are programmed — see <<sec:pmp>>. They go in before the
+   reset-entry checks, so from here on only the Boot ROM is executable.
+4. The reset-entry checks run (<<sec:reset_entry_checks>>).
+5. `cold_scratch[7]` is poisoned with `0xFFFFFFFF`, so a later warm reset with no handler
+   armed fails the range check and hangs instead of cold booting. It is written only after
+   the checks, because the DMA can write the slot until it is drained.
+6. [[req-SEP-ROM-CPU-150]]*[SEP-ROM-CPU-150]* The stack and the C globals shall live in DCCM.
    The stub sets the stack pointer to `__stack_top` and the global pointer to
    `__global_pointer$`, both placed in DCCM by the linker script `link/rom.ld`. SEP SRAM is
    where manifest and payload bytes are staged, so a stack or global placed there would be
    writable by the content the ROM is still deciding whether to trust.
-3. *Outbound AXI filter.* [[req-SEP-ROM-CPU-040]]*[SEP-ROM-CPU-040]* The SEP outbound AXI
+7. *Outbound AXI filter.* [[req-SEP-ROM-CPU-040]]*[SEP-ROM-CPU-040]* The SEP outbound AXI
    filter shall block all egress by default; the ROM shall open no outbound window at all. All
-   ROM status and verdict reporting stays on `cold_scratch`.
-4. The debug status word for "entered `_start`" is written to `cold_scratch[1]`.
-5. [[req-SEP-ROM-CPU-050]]*[SEP-ROM-CPU-050]* Interrupts shall remain disabled for the entire
-   ROM execution: `mie` is cleared and `mstatus.MIE` is cleared at entry, and no ROM stage
-   re-enables them.
-6. The PMP execution fences are programmed — see <<sec:pmp>>.
-7. *MEM_REPAIR / MBIST gate.* The memory-repair and MBIST results are checked here, in
+   ROM status and verdict reporting stays on `cold_scratch`. After a CPU-only reset the filter
+   holds the rules a previous stage left (<<sec:reset_entry_residuals>>).
+8. *MEM_REPAIR / MBIST gate.* The memory-repair and MBIST results are checked here, in
    assembly, before the DCCM scrub below writes 128 KiB into memories whose repair state is
    still unknown ([S03], <<sec:smc_sync>>).
-8. *DCCM scrub.* [[req-SEP-ROM-CPU-160]]*[SEP-ROM-CPU-160]* The ROM shall leave DCCM in a
+9. *DCCM scrub.* [[req-SEP-ROM-CPU-160]]*[SEP-ROM-CPU-160]* The ROM shall leave DCCM in a
    deterministic state before the C runtime reads it, so that no uninitialized-ECC read and no
    stale value from a previous boot reaches the boot flow. The stub zero-fills DCCM from its
    base up to at most `__stack_top`. The scrub length is a build-time knob
    (`DCCM_SCRUB_BYTES`, default 128 KiB = full DCCM); `0` disables the scrub and is a
    simulation-preload configuration only, not a product one.
-9. *C runtime init.* `.data` is copied from its load image in ROM (`__data_load_start`, LMA
+10. *C runtime init.* `.data` is copied from its load image in ROM (`__data_load_start`, LMA
    assigned by `AT> rom`) to its DCCM run address, and `.bss` is zeroed.
 
 The stub then calls `rom_main()`. If `rom_main()` ever returns, the stub parks in `wfi`.
@@ -662,14 +767,20 @@ The stub then calls `rom_main()`. If `rom_main()` ever returns, the stub parks i
 skinparam ActivityBackgroundColor #f0f8e6
 start
 :hart 0 gate;
-:mtvec -> trap_vector;
+:mtvec -> trap_vector_early;
 :MRAC CSR 0x7C0 = 0xAAAAAAA8;
 :warm-reset check (see Warm-Reset chapter);
-:poison cold_scratch[7] (write 0xFFFFFFFF);
-:sp = __stack_top, gp;
 :status 'entered _start' -> cold_scratch[1];
 :disable interrupts (mie, mstatus.MIE);
 :program PMP fences;
+:own SEP_NMI_VEC (locked: halt 0xA006);
+:abort the DMA, wait until drained (0xA003);
+:disable enabled, unlocked inbound rules;
+:abort the DMA, wait until drained (0xA004);
+:verify every rule disabled (0xA1ii, 0xA2ii)
+and SEP_NMI_VEC unchanged (0xA006);
+:poison cold_scratch[7] (write 0xFFFFFFFF);
+:sp = __stack_top, gp;
 :MEM_REPAIR / MBIST gate [S03]
 (strap skips a check; failure halts);
 :DCCM scrub (DCCM_SCRUB_BYTES);
@@ -712,9 +823,10 @@ is left showing which wait it is in (<<sec:status>>).
 |SMC manifest ready (recovery and secondary boot) |[S23] |`WAIT_FOR_SMC_MANIFEST_READY`
 |===
 
-Every other wait on hardware is bounded. The two below report a status only when their bound
-expires, so a boot that completes writes no status near a cryptographic operation;
-the status is a WARN because the caller decides whether the failure is terminal.
+Every other wait on hardware is bounded. The waits below report a status only when their bound
+expires, so a boot that completes writes no status near a cryptographic operation. The first
+two report a WARN, because the caller decides whether the failure is terminal; the DMA drain on
+the cold path halts.
 
 [cols="26%,30%,20%,24%",options="header",grid=rows,frame=ends]
 |===
@@ -723,6 +835,11 @@ the status is a WARN because the caller decides whether the failure is terminal.
 length |`DMA_TIMEOUT` (WARN) |the transfer is aborted and returns the DMA error
 |HMAC message-FIFO room |`HMAC_FIFO_POLL_MAX` STATUS reads |`HMAC_FIFO_TIMEOUT` (WARN) |the
 hash fails
+|Secure-DMA drain after an abort, in `vector.S` (twice) and in `sep_dma_abort()`, on a
+`sep_dma_copy()` / `sep_dma_zero()` timeout or an SPI teardown |`DMA_ABORT_POLLS` (10000)
+STATUS reads. The drain needs only the responses to requests already issued, a few bus round
+trips each. |`vector.S`: `0xA003`, `0xA004`; C: `ROM_ERR_DMA_ABORT_STUCK` (`0xF011`) |both
+halt
 |===
 
 A secure-DMA transfer starts only from an idle engine whose DONE and ERROR flags have been
@@ -790,12 +907,22 @@ passed its known-answer self-test ([S14]) and `bl0_state` exists to receive the 
 |[S18] SBOOT_DIS, CHIPLET_DBG |Secure-boot chicken bit and chiplet debug lock read
 (<<sec:fuses>>).
 |[S19] canary |Stack canary written (<<sec:handoff>>).
-|[S20] DMA |Secure DMA engine initialized.
+|[S20] DMA |Secure DMA enabled range set to the whole address space, unless a previous stage
+locked it, and read back; see the requirement below.
 |===
 
 [[req-SEP-ROM-CPU-090]]*[SEP-ROM-CPU-090]* The ROM shall self-test the SHA-256 engine against
 a known-answer vector (FIPS 180-4 `"abc"` digest) before any security decision consumes a hash
 result. A mismatch or engine timeout is fatal (`ROM_ERR_CRYPTO_SELFTEST_FAILED`, `0xF002`).
+
+[[req-SEP-ROM-CPU-190]]*[SEP-ROM-CPU-190]* At [S20] the ROM shall leave the secure DMA's enabled
+range at `0`..`0xFFFFFFFF` with `RANGE_VALID` set, and shall confirm it by read-back whether or
+not `RANGE_REGWEN` has locked it. It writes the range only when both of two reads of
+`RANGE_REGWEN` show MuBi4 True; otherwise it reports `DMA_RANGE_LOCKED` on the console and
+writes nothing. A read-back that does not match halts with `ROM_ERR_DMA_RANGE_UNVERIFIED`
+(`0xA005`). The ROM does not lock `RANGE_REGWEN`. The range applies only to transfers between
+the SoC and the SEP's internal address space; the ROM's own transfers are internal at both
+ends, so the check is not for them. It gives BL1 a known range to narrow.
 
 [[req-SEP-ROM-CPU-100]]*[SEP-ROM-CPU-100]* The ROM shall clear SEP SRAM and ICCM before
 loading any external content, so that no stale or attacker-resident data can survive into the
@@ -834,17 +961,21 @@ still resident. The warm-reset path returns control to BL1 with minimal disturba
 handler to `cold_scratch[7]`. The handler must lie in a permitted BL1 execution region --
 the same set `BL1_SRAM_EXEC_ENABLE` governs, because accepting a warm handler where the
 cold path would refuse to boot would let a warm reset re-enter code the ROM would never
-have launched. The ROM writes 0 to the slot before every jump
+have launched. The ROM writes `0xFFFFFFFF` to the slot before every jump
 (<<req-SEP-ROM-CPU-130,SEP-ROM-CPU-130>>), so BL1 must re-arm `cold_scratch[7]` every time
-it enters the handler; a value of zero means "no warm handler — treat any reset as cold".
+it enters the handler, before it re-enables the watchdog; until it does, a further reset hangs
+in `warm_reset_hang`. Zero selects the cold path, which a full reset leaves in the slot.
+Writing 0 to the slot to make the next watchdog reset cold boot is not a supported reboot path:
+only a full reset is.
 
 *ROM side:*
 
 1. [[req-SEP-ROM-CPU-110]]*[SEP-ROM-CPU-110]* The ROM shall read `cold_scratch[7]` before any
    DCCM access (no stack, no scrub, no `.data`/`.bss` writes), so that a warm reset preserves
    BL1's runtime state in DCCM intact.
-2. If the value is zero, the boot is a cold boot; the ROM poisons `cold_scratch[7]` with
-   `0xFFFFFFFF` and proceeds (<<sec:cpu_init>>).
+2. If the value is zero, the boot is a cold boot; the ROM runs the reset-entry checks
+   (<<sec:reset_entry_checks>>), poisons `cold_scratch[7]` with `0xFFFFFFFF` and proceeds
+   (<<sec:cpu_init>>).
 3. [[req-SEP-ROM-CPU-120]]*[SEP-ROM-CPU-120]* A non-zero value shall be accepted only if it
    lies within a permitted BL1 execution region — ICCM
    (`[SEP_ICCM_MEM_BASE, SEP_ICCM_MEM_BASE + SEP_ICCM_SIZE)`) or SEP SRAM
@@ -852,13 +983,18 @@ it enters the handler; a value of zero means "no warm handler — treat any rese
    the ROM itself and of every other region. The two are tested separately: accepting only
    one would reject a legitimate handler running from the other.
 4. [[req-SEP-ROM-CPU-130]]*[SEP-ROM-CPU-130]* Before jumping to a valid handler, the ROM
-   shall poison `cold_scratch[7]` (write 0) so a subsequent reset cannot re-enter a stale
-   handler. The jump is taken with CSRs at reset values; the warm handler owns all further
-   setup (sp, `mtvec`, PMP).
+   shall poison `cold_scratch[7]` with `0xFFFFFFFF`, a value that is neither the cold-boot
+   selector nor a valid handler, so that a reset before the handler re-arms the slot hangs
+   rather than re-entering a stale handler or cold booting. The jump is taken with CSRs at
+   reset values; the warm handler owns all further setup (sp, `mtvec`, PMP).
 5. [[req-SEP-ROM-CPU-140]]*[SEP-ROM-CPU-140]* An out-of-range non-zero value shall cause the
    ROM to hang (`wfi` loop), *not* fall through to cold boot: an invalid handler pointer
    indicates corruption or an attack, and silently cold-booting would hand an attacker a
-   reset-to-retry primitive against BL1's live state.
+   reset-to-retry primitive against BL1's live state. `0xFFFFFFFF`, the value the ROM itself
+   leaves after every jump, every cold boot and every reset-entry halt, is one such value.
+   The hang reports `SEP_MSG_WARM_RESET_HANG` on `cold_scratch[1]` unless `cold_scratch[0]`
+   already holds the FAIL verdict `0xDEADBEEF`; then an earlier run halted with its own code,
+   and the hang leaves that code in place.
 
 [[fig:warm_cold_decision]]
 .Warm/cold reset decision
@@ -872,14 +1008,17 @@ start
 :set mtvec, configure MRAC;
 :read cold_scratch[7];
 if (value == 0 ?) then (yes — cold boot)
+  :reset-entry checks
+  (NMI vector, DMA, inbound filter;
+  a failure halts);
   :poison cold_scratch[7] (write 0xFFFFFFFF);
   :cold boot init
-  (stack, filter, PMP, scrub,
+  (stack, PMP, scrub,
   .data/.bss, rom_main);
   detach
 else (no)
   if (in ICCM or SEP SRAM ?) then (yes — valid)
-    :poison cold_scratch[7] (write 0);
+    :poison cold_scratch[7] (write 0xFFFFFFFF);
     :jr to BL1 warm handler;
     detach
   else (no — invalid)
@@ -895,7 +1034,9 @@ endif
 The warm path intentionally performs *no* security re-validation: it never touches the
 manifest, fuses, or crypto. Its security rests on (a) the range check above, (b) the fact
 that only software that has already passed secure boot (BL1) can write `cold_scratch[7]`,
-and (c) `warm_scratch[]` being reset on any cold (full) reset.
+(c) `warm_scratch[]` being reset on any cold (full) reset, and (d) the slot reading
+`0xFFFFFFFF` after every jump, so a reset before BL1 re-arms it hangs instead of re-entering
+BL1 or cold booting over its state.
 ====
 
 [[sec:pmp]]
@@ -3208,6 +3349,11 @@ ROM core's own codes, listed in `include/errors.h`, keep the upper half zero, so
 (<<tbl:oca_boot_err>>) -- and reach only `bl0_state.error_code`, since every such path has
 already reported its own status.
 
+`vector.S` raises the `0xA003`, `0xA004`, `0xA006`, `0xA1ii` and `0xA2ii` halts before the C
+runtime exists, and `0xA007` whenever an NMI arrives while `SEP_NMI_VEC` points at
+`rom_nmi_halt`, in the ROM's C code too. They leave the same `cold_scratch` record as
+`rom_err_fail()`, but no `bl0_state.error_code`.
+
 [[tbl:rom_err]]
 .`ROM_ERR_*` fatal codes
 [width="90%",cols="40%,20%,40%",options="header"]
@@ -3217,6 +3363,25 @@ already reported its own status.
 |*Code* |*Value* |*Cause*
 |`ROM_ERR_SMC_SANITY_FAILED` |`0xA001` |SMC scratch round-trip mismatch (<<sec:smc_sync>>).
 |`ROM_ERR_LIFECYCLE_INVALID` |`0xA002` |Invalid LC state (<<sec:fuses>>).
+|`ROM_ERR_DMA_ABORT_TIMEOUT` |`0xA003` |The secure DMA did not drain after the cold path's
+first abort (<<sec:reset_entry_checks>>).
+|`ROM_ERR_DMA_REABORT_TIMEOUT` |`0xA004` |The secure DMA did not drain after the abort that
+follows the inbound close pass, or was busy or started again by the end of the verify step
+(<<sec:reset_entry_checks>>).
+|`ROM_ERR_DMA_RANGE_UNVERIFIED` |`0xA005` |The DMA enabled range did not read back as
+`0`..`0xFFFFFFFF` with `RANGE_VALID` set at [S20] (<<req-SEP-ROM-CPU-190,SEP-ROM-CPU-190>>).
+|`ROM_ERR_NMI_VECTOR_UNVERIFIED` |`0xA006` |`SEP_NMI_VEC` was locked, did not read back as
+`rom_nmi_halt`, or had changed or been locked by the verify step
+(<<req-SEP-ROM-CPU-200,SEP-ROM-CPU-200>>).
+|`ROM_ERR_UNEXPECTED_NMI` |`0xA007` |An NMI was taken while `SEP_NMI_VEC` pointed at
+`rom_nmi_halt`: from the first reset-entry step until BL1 installs its own handler. Before the
+halt word, `cold_scratch[1]` briefly holds `mcause` and then `mdseac`, the address of a bus
+error.
+|`ROM_ERR_INBOUND_RULE_LOCKED` |`0xA1ii` |Inbound filter rule `ii`, the low byte, was enabled
+and locked (<<req-SEP-ROM-CPU-180,SEP-ROM-CPU-180>>).
+|`ROM_ERR_INBOUND_RULE_STUCK` |`0xA2ii` |Inbound filter rule `ii`, the low byte, was still
+enabled after the close pass; `0xA2FF` when the count of closed rules or of iterations was not
+16 (<<req-SEP-ROM-CPU-180,SEP-ROM-CPU-180>>).
 |`ROM_ERR_RUNTIME_INIT_FAILED` |`0xB001` |`.data`/`.bss` init self-check failed
 (<<sec:cpu_init>>).
 |`ROM_ERR_SMC_COORD_NOT_READY` |`0xC001` |SMC coordination unavailable.
@@ -3298,6 +3463,8 @@ denotes a following 16-bit payload word.
 |*Stage* |*Progress codes (scratch and/or ring)* |*Failure codes*
 |vector.S entry |`BOOTROM_START` (DEBUG, scratch-only) |trap → `cold_scratch[0]` FAIL
 |PMP programmed |`BOOTROM_PRESTART_DONE` (DEBUG) |—
+|reset-entry checks (cold path) |— |`0xA006`, `0xA003`, `0xA004`, `0xA1ii` / `0xA2ii` /
+`0xA2FF`, `0xA006` again, then `0xA004` again; an NMI from the first check on: `0xA007`
 |runtime init |`RUNTIME_INIT_OK` (DEBUG, from stub; re-reported in [S04]) |`ROM_ERR_RUNTIME_INIT_FAILED`
 |[S04] main entry |`BOOTROM_START_MAIN` (DEBUG) |—
 |[S04] SMC sanity |— |`ROM_ERR_SMC_SANITY_FAILED` (`0xA001`)
@@ -3323,7 +3490,10 @@ terminal
 `ROM_ERR_SBOOT_DIS_RSVD_SET`
 |[S18] CHIPLET_DBG |`SBOOT_DBG_LOCK` when the debug lock is what makes a `TEST_DEV` or
 `RMA_SiP` part enforce secure boot |—
-|[S20] DMA |`DMA_INIT_CHECK` (DEBUG) |—
+|[S20] DMA |`DMA_INIT_CHECK` (DEBUG); `DMA_RANGE_LOCKED` on the console for a locked range
+|`ROM_ERR_DMA_RANGE_UNVERIFIED` (`0xA005`) for a locked range other than the whole address
+space. A `build_clear` build halts on such a range earlier, at the [S15] or [S16] zero fill,
+with `SRAM_CLR_FAIL` or `ICCM_CLR_FAIL`.
 |[S21] boot mode |`BOOT_MODE` (DEBUG); `PRIMARY_CHIPLET` / `SECONDARY_CHIPLET` /
 `BOOT_RECOVERY`; `ROTATE_UPDATE` → `INFO_EXT`; `SPI_INIT_CHECK` (DEBUG)
 |SPI bring-up failure recorded (`ROM_ERR_SPI_INIT_FAILED` class), slot skipped
@@ -3375,8 +3545,19 @@ the governing "shall".
 [frame=ends]
 |===
 |*Check* |*Inputs* |*Pass condition* |*Failure code* |*Ordering / requirement*
-|Warm-handler range |`cold_scratch[7]` |`0` (cold) or within ICCM or SEP SRAM |hang (no code)
-|Before any DCCM access. CPU-110..140
+|Warm-handler range |`cold_scratch[7]` |`0` (cold) or within ICCM or SEP SRAM |hang:
+`0x0F010069`, or an earlier halt's code kept |Before any DCCM access. CPU-110..140; after a
+reset-entry halt the slot is poisoned, CPU-210
+|NMI vector ownership |`SEP_NMI_VEC`, `SEP_NMI_VEC_LOCK` |unlocked, then reads back
+`rom_nmi_halt` twice, and again after the second DMA drain |`0xA006`; an NMI: `0xA007` |First
+cold-path step. CPU-200
+|DMA drained |DMA `STATUS`, `CONTROL` |`aborted` set and `busy` clear on two reads, `go` clear
+|`0xA003`, `0xA004` |Before DCCM use, twice. CPU-170
+|Inbound rules closed |`FILTER_CONFIG` of each of the 16 rules |every rule disabled on two
+reads; both counts 16 |`0xA1ii`, `0xA2ii`, `0xA2FF` |After the second drain, before DCCM use.
+CPU-180
+|DMA range |enabled range base, limit, `RANGE_VALID` |`0`..`0xFFFFFFFF`, valid, on two
+evaluations |`0xA005` |[S20]. CPU-190
 |Runtime init |`.data`/`.bss` sentinels |pattern intact, bss zero |`0xB001` |First check in
 `rom_main`. CPU-060
 |SMC path sanity |scratch[7] round-trip |4/4 patterns match |`0xA001` |Before protocol use.
