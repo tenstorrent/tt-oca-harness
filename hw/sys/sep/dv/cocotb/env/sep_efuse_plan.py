@@ -2669,6 +2669,11 @@ def _cell_mask(name: str) -> list[int]:
     ]
 
 
+def policy_cell_mask(name: str, word: int) -> int:
+    """Word ``word`` of the cell mask of policy field ``name``."""
+    return _cell_mask(name)[word]
+
+
 def _draw_policy_value(d: SepEfuseDraws, name: str) -> int:
     """A staged value inside the cell mask: every word non-zero, enough zero bits."""
     masks = _cell_mask(name)

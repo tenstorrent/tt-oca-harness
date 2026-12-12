@@ -17,7 +17,11 @@ slot keeps its sensed locks.
 no_cpu, real fuse sense. The t=0 image and every drawn cell come from
 ``plan_policy_lock`` (``env/sep_efuse_plan.py``): eleven of the twelve policy lock fuses
 burned, the fuse write lock of one control slot and the fuse read lock of another, both
-neighbours of a policy slot, and a drawn value in each policy field.
+neighbours of a policy slot, and a drawn value in each policy field. Each shadow write of
+``REQUIRED_SIGNERS`` or ``REQUIRED_ALGS`` sets a zero bit and clears a bit that is 1, so
+the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
+``REQUIRED_SIGNERS`` (the cleared bit reads 0) apart from the write-one-to-set of
+``REQUIRED_ALGS`` (it reads 1).
 
   CTRL-POLICY-FUSE-BURNED   direct reads of the three OTP lock words return the staged
                             words, so the burned policy lock fuses are in the array.
@@ -37,7 +41,7 @@ neighbours of a policy slot, and a drawn value in each policy field.
   CHK-POLICY-OPEN-PROG      with no write lock set, a program of each policy field is
                             accepted and lands exactly its bit.
   CHK-POLICY-OPEN-SHADOW    with no write lock set, a shadow write of each policy field
-                            lands.
+                            lands with its RDL write rule.
   CTRL-POLICY-JTAG-OPEN     with no write lock set, a JTAG shadow write of the drawn
                             non-exempt policy field lands.
   CTRL-POLICY-RT-OPEN       each reach-slot field reads OKAY before its runtime read lock.
@@ -51,12 +55,12 @@ neighbours of a policy slot, and a drawn value in each policy field.
   CTRL-POLICY-CLEAR-REACH   the reach-slot write-lock bit in that write reads 1.
   CHK-POLICY-WLOCK-PROG     each policy field refuses a program and its OTP word stays.
   CHK-POLICY-WLOCK-SHADOW   the four non-exempt fields refuse a shadow write (SLVERR,
-                            shadow unchanged); ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS``
-                            take it.
+                            shadow unchanged); ``REQUIRED_SIGNERS`` takes the written
+                            word and ``REQUIRED_ALGS`` the OR.
   CHK-POLICY-JTAG-WLOCK-SHADOW the same rule for JTAG shadow writes in TEST_DEV, where
                             JTAG reaches the shadows: the drawn non-exempt field refuses
-                            (SLVERR, shadow unchanged); ``REQUIRED_SIGNERS`` and
-                            ``REQUIRED_ALGS`` take the write.
+                            (SLVERR, shadow unchanged); ``REQUIRED_SIGNERS`` takes the
+                            written word and ``REQUIRED_ALGS`` the OR.
   CHK-POLICY-RESENSE-LOCKS  after a cold reset the lock words read the OTP words with
                             the policy lock bits at 0, so the runtime locks are gone.
   CHK-POLICY-RESENSE-FIELDS each policy field reads its OTP value.
@@ -86,6 +90,7 @@ from env.sep_efuse_plan import (
     field_offset,
     field_word,
     plan,
+    policy_cell_mask,
     read_lock_bit,
     shadow_addr,
     shadow_sw_written,
@@ -376,31 +381,46 @@ class sep_efuse_policy_lock_test(sep_base_test):
         )
         self.otp[i] = want
 
+    def _wdata(self, field: str, rec: dict, old: int) -> tuple[int, int | None]:
+        """Write data of a shadow write: ``old`` with ``rec``'s bit added. For
+        ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` the data also clears the lowest cell bit
+        that is 1 in ``old``, so a plain write (bit reads 0) and a write-one-to-set (bit
+        reads 1) give different words. Returns (data, cleared bit or None)."""
+        data = old | 1 << rec["bit"]
+        if field not in POLICY_SHADOW_WRITABLE:
+            return data, None
+        ones = old & policy_cell_mask(field, rec["word"]) & ~(1 << rec["bit"])
+        if not ones:
+            raise RuntimeError(f"{field} word {rec['word']}: no 1 cell bit to clear")
+        clr = (ones & -ones).bit_length() - 1
+        return data & ~(1 << clr), clr
+
     async def _shadow_write(
         self, field: str, rec: dict, jtag: bool = False
-    ) -> tuple[int, int, int, int]:
-        """Shadow write, through the frontdoor or JTAG, of the word with ``rec``'s bit
-        added, then a frontdoor read: (resp, readback resp, got, old)."""
+    ) -> tuple[int, int, int, int, int, int | None]:
+        """Shadow write, through the frontdoor or JTAG, of ``_wdata``, then a frontdoor
+        read: (resp, readback resp, got, old, data, cleared bit)."""
         i = self._otp_idx(field, rec["word"])
         old = self.shadow[i]
-        data = old | 1 << rec["bit"]
+        data, clr = self._wdata(field, rec, old)
         if jtag:
             addr = shadow_addr(field, rec["word"])
             resp, _ = await self.jtag_axil_op(write=True, addr=addr, wdata=data)
         else:
             resp = await self._swr(field, data, rec["word"])
         sresp, got = await self._srd(field, rec["word"])
-        return resp, sresp, got, old
+        return resp, sresp, got, old, data, clr
 
-    def _written(self, field: str, rec: dict, old: int) -> int:
+    @staticmethod
+    def _written(field: str, rec: dict, old: int, data: int) -> int:
         off = field_offset(field) + 4 * rec["word"]
-        return shadow_sw_written(off, old, old | 1 << rec["bit"])
+        return shadow_sw_written(off, old, data)
 
     async def _shadow_lands(
         self, name: str, field: str, rec: dict, where: str, jtag: bool = False
     ) -> None:
-        resp, sresp, got, old = await self._shadow_write(field, rec, jtag)
-        want = self._written(field, rec, old)
+        resp, sresp, got, old, data, clr = await self._shadow_write(field, rec, jtag)
+        want = self._written(field, rec, old, data)
         (self.chk.ctrl if jtag else self.chk.ok)(
             name,
             sresp == RESP_OKAY and got == want and want != old,
@@ -408,6 +428,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
             field=field,
             word=rec["word"],
             bit=rec["bit"],
+            clr_bit="none" if clr is None else clr,
+            data=_h(data),
+            old=_h(old),
             got=_h(got),
             want=_h(want),
         )
@@ -609,9 +632,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
     async def _locked_shadow(self, f: str, rec: dict, jtag: bool = False) -> bool:
         """Under the write lock an exempt field takes the shadow write, any other policy
         field refuses it with SLVERR and keeps its shadow."""
-        resp, sresp, got, old = await self._shadow_write(f, rec, jtag)
+        resp, sresp, got, old, data, clr = await self._shadow_write(f, rec, jtag)
         exempt = f in POLICY_SHADOW_WRITABLE
-        want = self._written(f, rec, old) if exempt else old
+        want = self._written(f, rec, old, data) if exempt else old
         ok = sresp == RESP_OKAY and got == want and (want != old if exempt else resp == RESP_SLVERR)
         self.chk.ok(
             "POLICY-JTAG-WLOCK-SHADOW" if jtag else "POLICY-WLOCK-SHADOW",
@@ -620,6 +643,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
             exempt=exempt,
             word=rec["word"],
             bit=rec["bit"],
+            clr_bit="none" if clr is None else clr,
+            data=_h(data),
+            old=_h(old),
             wr_resp=resp,
             got=_h(got),
             want=_h(want),

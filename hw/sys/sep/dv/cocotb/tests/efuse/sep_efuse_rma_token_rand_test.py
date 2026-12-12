@@ -5,7 +5,10 @@
 RANDCFG.
 
 A matching token authorizes the LC_STATE OTP bit and the resense shows the
-new lifecycle code plus the spec-derived FEAT_CTRL. After the match, a hash of a
+new lifecycle code plus the spec-derived FEAT_CTRL. Each program the test expects
+refused also requires ``efuse_req_error`` 1 in the status read at done
+(CTRL-PROG-REQ-ERR), so the refusal comes from that go and not from the done and
+status an earlier refusal left set. After the match, a hash of a
 wrong token on the same channel gives Mismatch and the program of the LC_STATE bit
 returns PROGRAM_ERR (CHK-TOKEN-REHASH-REVOKE, ``token_processing.adoc``: a new start
 clears validity); the legal token is then presented again before the program that
@@ -152,6 +155,28 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             seq.observed_feat,
         )
 
+    def _grade_req_err(self, prog: sep_efuse_otp_program_seq, name: str, site: str) -> None:
+        """CTRL-PROG-REQ-ERR: the refusal comes from this go.
+
+        A refused program leaves ``program_done`` and ``program_status`` set
+        (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``), so a lost go can end its poll
+        on the done and status of an earlier refusal. Every earlier refusal is
+        followed by a write-one clear of ``efuse_req_error`` that reads back 0, so
+        ``efuse_req_error`` 1 at done is set by this go.
+        """
+        st = prog.req_status_at_done
+        req_err = None if st is None else int(bool(st & _REQ_ERROR))
+        line = (
+            f"{name} site={site} LC_STATE bit {prog.bit_addr} saw_err={int(prog.saw_err)} "
+            f"efuse_req_error_at_done={req_err} status="
+            f"{'none' if st is None else f'0x{st:08x}'}"
+        )
+        if req_err != 1:
+            msg = f"{line} (want efuse_req_error 1: the refusal is not from this go)"
+            self.logger.error("CTRL-PROG-REQ-ERR FAIL: %s", msg)
+            raise AssertionError(f"CTRL-PROG-REQ-ERR FAIL: {msg}")
+        self.logger.info("CTRL-PROG-REQ-ERR PASS: %s", line)
+
     async def _mismatch_then_match(
         self,
         image: SepEfuseImage,
@@ -167,6 +192,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self.start_seq(bad)
         locked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(locked)
+        self._grade_req_err(locked, name, "mismatch")
         # The exact mismatch code, not "not a match": the redundancy-fault code
         # is a different contract.
         assert bad.match_code == TOKEN_MISMATCH and locked.saw_err, (
@@ -193,6 +219,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self.start_seq(rehash)
         revoked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(revoked)
+        self._grade_req_err(revoked, name, "rehash")
         assert rehash.match_code == TOKEN_MISMATCH and revoked.saw_err, (
             f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} match, then wrong-token hash code "
             f"0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
