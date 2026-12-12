@@ -144,8 +144,11 @@ module smc_4core_cpu (
                                                                                    // 100 done.
 
   input  logic                                            test_en_i,  // Scan test mode enable for the
-                                                                      // debug clock gate and the cluster
-                                                                      // reset synchronizer bypass.
+                                                                      // cluster reset synchronizer
+                                                                      // bypass.
+  input  logic                                            test_cg_en_i,  // Clock-gate test enable for the
+                                                                         // debug clock gate and the tile
+                                                                         // clock gates.
   input  logic                                            scan_rst_ni  // Scan reset, active-low, driven
                                                                        // out of the cluster reset
                                                                        // synchronizers while test_en_i
@@ -184,7 +187,7 @@ module smc_4core_cpu (
   prim_clock_gating u_debug_clock_gate (
     .clk_i    (clk_i),
     .en_i     (clock_en),
-    .test_en_i (test_en_i),
+    .test_en_i (test_cg_en_i),
     .clk_o    (gated_debug_clock)
   );
 
@@ -344,8 +347,9 @@ module smc_4core_cpu (
   // ----------
   // Instantiate DigitalTop
   OCAH4CORECluster_DigitalTop u_digital_top (
-    .test_en_i   (test_en_i),
-    .scan_rst_ni (scan_rst_ni),
+    .test_en_i    (test_en_i),
+    .test_cg_en_i (test_cg_en_i),
+    .scan_rst_ni  (scan_rst_ni),
 
     // Memory interfaces (outputs from DigitalTop)
     .rom_intf_req(rom_intf_req_o),

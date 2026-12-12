@@ -80,10 +80,13 @@ module avsbus_controller #(
   input logic test_en_i,                                    // DFT test enable.
                                                             // Active high. Selects clk_test_i,
                                                             // forces the clock source muxes to
-                                                            // their test setting and enables the
-                                                            // clock-gate test inputs, and selects
-                                                            // scan_rst_ni in place of the
+                                                            // their test setting, opens both
+                                                            // gates of the anti-glitch mux, and
+                                                            // selects scan_rst_ni in place of the
                                                             // synchronized resets.
+  input logic test_cg_en_i,                                 // Clock-gate test enable, active
+                                                            // high. Forces the AVS bus, APB clock
+                                                            // and reference clock gates open.
   input logic clk_test_i,                                   // DFT test clock.
                                                             // Replaces the pre-divider clock while
                                                             // test_en_i is high.
@@ -478,7 +481,7 @@ module avsbus_controller #(
   prim_clock_gating u_avs_bus_clkgate (
     .clk_i (avs_clk),
     .en_i  (avs_clk_enable),
-    .test_en_i (test_en_i),
+    .test_en_i (test_cg_en_i),
     .clk_o(avs_clock_o)
   );
 
@@ -509,7 +512,7 @@ module avsbus_controller #(
   prim_clock_gating u_apbclk_clkgate (
     .clk_i (clk_reg_i),
     .en_i  (~R_avs_cfg_1_F_turn_off_all_premux_clocks),
-    .test_en_i (test_en_i),
+    .test_en_i (test_cg_en_i),
     .clk_o(apb_clk_gated)
   );
 
@@ -517,7 +520,7 @@ module avsbus_controller #(
   prim_clock_gating u_refclk_clkgate (
     .clk_i (clk_ref_i),
     .en_i  (~R_avs_cfg_1_F_turn_off_all_premux_clocks_RS_refclk),
-    .test_en_i (test_en_i),
+    .test_en_i (test_cg_en_i),
     .clk_o(refclk_gated)
   );
 

@@ -1065,6 +1065,7 @@ the SEP-to-SMC dedicated AXI connection.
 |Port |Direction |Width |SMU Connection
 
 |`test_en_i` |input |1 |SMU external port
+|`test_cg_en_i` |input |1 |SMU external port; tie to `test_en_i` when the DFX IP has no separate clock-gate enable
 |`scan_rst_ni` |input |1 |SMU external port
 |===
 

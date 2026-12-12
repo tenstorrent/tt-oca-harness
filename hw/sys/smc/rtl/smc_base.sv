@@ -220,7 +220,9 @@ module smc_base #(
                                                                                            // to the DFD trace
                                                                                            // sink.
 
-  input  logic test_en_i,               // DFT test-mode enable, active-high, for the fabric,
+  input  logic test_en_i,               // DFT test-mode enable, active-high, for the fabric and
+                                        // internal registers.
+  input  logic test_cg_en_i,            // Clock-gate test enable, active-high, for the fabric,
                                         // internal registers and data accelerators.
   input  logic scan_rst_ni,             // DFT scan reset, active-low; used only by the DFD block in
                                         // the internal register block while test_en_i is high.
@@ -525,6 +527,7 @@ module smc_base #(
     .clk_i                                  (clk_smc_i),
     .rst_ni                                 (rst_primary_smc_clk_ni),
     .test_en_i                              (test_en_i),
+    .test_cg_en_i                           (test_cg_en_i),
     .scan_rst_ni                            (scan_rst_ni),
 
     .ob_filter_axi_cg_en_i                  (cg_ctrl_ob_filter_axi_cg_en),
@@ -731,6 +734,7 @@ module smc_base #(
     .trace_mem_resp_i                 (trace_mem_resp_i),
 
     .test_en_i                        (test_en_i),
+    .test_cg_en_i                     (test_cg_en_i),
     .scan_rst_ni                      (scan_rst_ni),
 
     .mem_repair_done_i                (mem_repair_done_i),
@@ -763,7 +767,7 @@ module smc_base #(
   smc_data_accelerator_wrap u_smc_data_accelerator_wrap (
     .clk_i                              (clk_smc_i),
     .rst_ni                             (rst_primary_smc_clk_ni),
-    .test_en_i                          (test_en_i),
+    .test_cg_en_i                       (test_cg_en_i),
 
     .dma_cg_en_i                        (cg_ctrl_dma_cg_en),
     .zeroer_cg_en_i                     (cg_ctrl_zeroer_cg_en),

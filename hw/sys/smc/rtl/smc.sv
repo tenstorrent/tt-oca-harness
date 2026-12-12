@@ -457,8 +457,11 @@ module smc #(
                                         // SMC debug bus. Note: Ensure signals are 16-bit
                                         // aligned within this bus.
 
-  input logic test_en_i,                // DFT test-mode enable, active-high; bypasses
-                                        // the clock gates and selects the scan reset.
+  input logic test_en_i,                // DFT test-mode enable, active-high; selects the
+                                        // scan reset and the AVSBus test clock.
+  input logic test_cg_en_i,             // Clock-gate test enable, active-high; forces every
+                                        // clock gate open. Tie to test_en_i when the DFX IP
+                                        // has no separate clock-gate enable.
   input logic scan_rst_ni,              // DFT scan reset, active-low, used in place of
                                         // functional resets while test_en_i is high.
 
@@ -610,6 +613,7 @@ module smc #(
 
     // Test mode
     .test_en_i                              (test_en_i),
+    .test_cg_en_i                           (test_cg_en_i),
     .scan_rst_ni                            (scan_rst_ni),
 
     // AXI Input
@@ -778,6 +782,7 @@ module smc #(
 
     // Test mode
     .test_en_i                          (test_en_i),
+    .test_cg_en_i                       (test_cg_en_i),
 
     // CPU Debug interfaces (JTAG)
     .smc_cpu_jtag_TCK_i                 (smc_cpu_jtag_TCK_i),
@@ -805,6 +810,7 @@ module smc #(
     .clk_smc_i                             (clk_smc_i),
     .clk_periph_i                          (clk_periph_i),
     .test_en_i                             (test_en_i),
+    .test_cg_en_i                          (test_cg_en_i),
     .scan_rst_ni                           (scan_rst_ni),
 
     // Telemetry Unit clock and reset

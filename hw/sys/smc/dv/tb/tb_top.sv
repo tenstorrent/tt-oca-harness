@@ -1532,6 +1532,7 @@ module smc_uvm_top
         // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
         // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
+        .test_cg_en_i               (tb_test_en_i),
         .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
@@ -6599,6 +6600,7 @@ module smc_dual_inst
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o  (),
         .ext_debug_bus_i            ('0),
         .test_en_i                  (1'b0),
+        .test_cg_en_i               (1'b0),
         .scan_rst_ni                (1'b1),
         // Driven per instance from the top. Idle is done/success/pass high and
         // abort low, because without an external BISR/MBIST agent the boot

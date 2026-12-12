@@ -43,7 +43,8 @@ module smc_output_fabric #(
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
   input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the ID
-                                        // converter and address remappers and forces the fabric
+                                        // converter and address remappers.
+  input  logic test_cg_en_i,            // Clock-gate test enable, active-high; forces the fabric
                                         // and filter clock gates on.
 
   input  smc_pkg::smc_axi_addr_t global_base_addr_i,  // Global base address of the SMC address
@@ -191,7 +192,7 @@ module smc_output_fabric #(
 
       .kick_i          (~fabric_cg_en_i), // continuously kick to keep clock awake when not gating
 
-      .test_clk_en_i   (test_en_i),
+      .test_clk_en_i   (test_cg_en_i),
       .hysteresis_i    (cg_hysteresis_i),
       .clk_active_o    (fabric_clk_active_o),
       .gated_clk_o     (fabric_clk),
@@ -415,7 +416,7 @@ module smc_output_fabric #(
 
     .kick_i          (~filter_axi_cg_en_i), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_hysteresis_i),
     .clk_active_o    (sys_out_filter_clk_active_o),
     .gated_clk_o     (filter_clk),

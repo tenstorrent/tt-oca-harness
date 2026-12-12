@@ -46,7 +46,9 @@ module smc_fabric #(
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
   input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the
-                                        // fabric stages and forces their clock gates on.
+                                        // fabric stages.
+  input  logic test_cg_en_i,            // Clock-gate test enable, active-high; forces the
+                                        // fabric stage clock gates on.
   input  logic scan_rst_ni,             // Scan reset, active-low; forwarded to the input fabric,
                                         // which does not use it.
 
@@ -264,6 +266,7 @@ module smc_fabric #(
     .clk_i                      (clk_i),
     .rst_ni                     (rst_ni),
     .test_en_i                  (test_en_i),
+    .test_cg_en_i               (test_cg_en_i),
     .scan_rst_ni                (scan_rst_ni),
 
     .filter_axi_cg_en_i         (ib_filter_axi_cg_en_i),
@@ -376,6 +379,7 @@ module smc_fabric #(
     .clk_i                        (clk_i),
     .rst_ni                       (rst_ni),
     .test_en_i                    (test_en_i),
+    .test_cg_en_i                 (test_cg_en_i),
     .global_base_addr_i           (global_base_addr_i),
     .local_base_addr_i            (local_base_addr_i),
 

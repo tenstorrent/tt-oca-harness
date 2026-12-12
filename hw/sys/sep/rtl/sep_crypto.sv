@@ -79,6 +79,7 @@ module sep_crypto #(
   input  sep_efuse_pkg::fuse_command_resp_t  efuse_shim_command_resp_i,  // Shim response to the eFuse commands.
 
   input logic                                test_en_i,  // DFT test-enable (scan-enable).
+  input logic                                test_cg_en_i,  // Clock-gate test enable to the TRNG.
   input logic                                scan_rst_ni,  // DFT scan reset, active-low; bypasses
                                                            // the reset synchronizer.
 
@@ -454,6 +455,7 @@ module sep_crypto #(
     .por_rst_ni                (rst_ni),
     .rst_ni                    (gated_rst_ni.trng),
     .test_en_i                 (test_en_i),
+    .test_cg_en_i              (test_cg_en_i),
     .entropy_rosc_sample_clk_i (entropy_rosc_sample_clk_i),
     .esrc_axil_req_i           (esrc_axil_isolated_req),
     .esrc_axil_resp_o          (esrc_axil_isolated_resp),

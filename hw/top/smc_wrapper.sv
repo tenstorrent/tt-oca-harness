@@ -162,6 +162,7 @@ module smc_wrapper #(
   input  logic [511:0] ext_debug_bus_i,
 
   input  logic test_en_i,
+  input  logic test_cg_en_i,
   input  logic scan_rst_ni,
 
 
@@ -347,6 +348,7 @@ module smc_wrapper #(
     .tdr_dbg_ctrl_clocks_stopped_by_cla_o,
     .ext_debug_bus_i,
     .test_en_i,
+    .test_cg_en_i,
     .scan_rst_ni,
     .mem_repair_done_i,
     .mem_repair_success_i,

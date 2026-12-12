@@ -11,10 +11,11 @@
 // initial block and was simulation-only.
 //
 // Port set must match what rvclkhdr/rvoclkhdr expect: they bind EN/CK/Q by name
-// and pick up SE through `.*`. rvclkhdr/rvoclkhdr tie SE to 0, so the ICG
-// test-enable pin is constant low and core scan_mode never reaches these gates.
+// and pick up SE and scan_mode through `.*`. rvclkhdr/rvoclkhdr tie SE to 0, so
+// the core's scan_mode is what opens the ICG in test mode.
 module user_clock_gate (
-  input  logic SE,
+  input  logic SE,         // ICG test enable from rvclkhdr/rvoclkhdr; tied 0 upstream.
+  input  logic scan_mode,  // Core DFT test mode; forces the clock through.
   input  logic EN,
   input  logic CK,
   output logic Q
@@ -23,7 +24,7 @@ module user_clock_gate (
   prim_clock_gating u_clkgater (
     .clk_i(CK),
     .en_i (EN),
-    .test_en_i (SE),
+    .test_en_i (SE | scan_mode),
     .clk_o(Q)
   );
 

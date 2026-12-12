@@ -36,8 +36,8 @@ module zeroer #(
   input logic clk_i,                                        // System clock; source of both gated
                                                             // clocks.
   input logic rst_ni,                                       // Async reset, active-low.
-  input logic test_en_i,                                    // DFT test enable; forces both clock
-                                                            // gates open.
+  input logic test_cg_en_i,                                 // Clock-gate test enable; forces both
+                                                            // clock gates open.
 
   input logic                       cg_enable_i,            // Enable gating of the clear FSM and
                                                             // register clocks.
@@ -124,7 +124,7 @@ module zeroer #(
   prim_clock_gating u_axi_clk_gater (
     .clk_i(clk_i),
     .en_i (axi_clk_enable),
-    .test_en_i (test_en_i),
+    .test_en_i (test_cg_en_i),
     .clk_o(axi_clk)
   );
 
@@ -149,7 +149,7 @@ module zeroer #(
 
     .kick_i(disable_cg),  // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i(test_en_i),
+    .test_clk_en_i(test_cg_en_i),
     .hysteresis_i (cg_hysteresis_i),
     .clk_active_o (zeroer_clk_active_o),
     .gated_clk_o  (reg_clk),
