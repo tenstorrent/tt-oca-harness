@@ -163,7 +163,7 @@ Checkers:
                     ``otp_fuse_controller.adoc:126-127``; bits 0 and 3 are
                     set-only with no token, ``:285-286``,
                     ``lifecycle_controller.adoc:86-92, 119, 127``;
-                    ``sep_efuse_map.rdl:584-595``, ``sw = rw; onwrite = woset``).
+                    ``sep_efuse_map.rdl:603-614``, ``sw = rw; onwrite = woset``).
                     The staged word reads TEST_DEV (CHK-LOCK-EXEMPT), so a refused
                     write fails. ``INFO-LOCK-EXEMPT-WR-RESP`` logs the write
                     response: no text states it. A resense then restores the
