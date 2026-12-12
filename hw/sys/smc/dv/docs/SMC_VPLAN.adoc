@@ -860,8 +860,7 @@ has no canonical scenario
 |`scan_protection.adoc` Implementation, Downstream Lock Path, Verification
 |`smc_efuse_lock_guard_test`, `smc_efuse_map_locks_register_test`,
 `smc_efuse_map_lock_field_enforce_test`, `smc_efuse_locked_access_interrupt_test`,
-`smc_efuse_supplementary_region_test` (the `SUPPLEMENTARY_LOCKS` pairs); the chapter names
-`smc_efuse_shadow_lock_matrix_test`, a catalog-only name in <<smc-deferred-disposition>>
+`smc_efuse_supplementary_region_test` (the `SUPPLEMENTARY_LOCKS` pairs)
 |`smc_efuse_fcov` (`c_locks_set_access_refused`, `c_locks_cleared_access_permitted`,
 `c_write_locked_field_unchanged`, `c_read_locked_field_masked`); `smc_periph_fcov`
 (`c_irq_efuse_locked_access`)
@@ -1981,7 +1980,7 @@ enrolled through `dual_*` and `occp_*` rather than `all`.
 |`smc_fw_uart_log_engine_single_entry_test` |2 |Log-engine golden path: one 16-byte SRAM entry fetched and written to UART0, returned through MCR.LOOP and read back from RBR in order; LOG_CTRL[0] hwclr; INTR_STATUS 0.
 |`smc_fw_uart_log_engine_boundary_backpressure_test` |3 |Log-engine effective-length boundaries -- request shorter than the slot, request clamped to the slot, non-word-aligned slot rounded to one beat -- and a log write under UART TX backpressure.
 |`smc_fw_uart_log_engine_disable_during_xfer_test` |3 |CTRL.EN cleared mid-transfer halts the engine, measured as at least one but fewer bytes than the entry reaching the UART and none after it goes idle; a re-trigger delivers exactly its bytes; four entries triggered together all hwclr; the same halt measurement on a second abort landed a short spin after the trigger; replica 1 runs an entry.
-|`smc_fw_uart_log_engine_fetch_err_test` |3 |A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR with LOG_CTRL not hwclr, WRITE_ERR staying clear, and the fault on replica 1.
+|`smc_fw_uart_log_engine_fetch_err_test` |3 |A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR whose entry is still pending with its whole length at the first error and then runs to its end (LOG_CTRL hwclr) with LOG_FETCH_ERR latched, WRITE_ERR staying clear, and the fault on replica 1.
 |`smc_fw_narrow_store_lane_test` |3 |CPU word stores into one half of a 64-bit register word, which put the word on the other half's byte lanes with their strobes clear, leave the other half's fields unchanged.
 |`smc_avsbus_clock_divider_test` |2 |A written AVSBus clock divider setting must reach the clock the block drives.
 |`smc_i2c0_target_addr_stretch_test` |3 |A repeated START issued while the target's acquisition FIFO is full must hold the bus through the
@@ -15933,8 +15932,9 @@ bases, and the last register of five units answers over SEP_IN at `LOCAL_BASE`.
   hardware-driven eFuse interface control `STATUS`. The eFuse map word 0 is compared with the word
   the eFuse bank model was preloaded with, since no document gives its value.
 * The first and last 64-bit words of the 128 KiB ROM aperture (`rom.adoc`: 0xC004_0000 to
-  0xC005_FFFF) answer OKAY with identical data from all ports and both bases; the data is printed
-  and is required to differ from the SPM patterns.
+  0xC005_FFFF) answer OKAY with identical data from all ports and both bases; the data is printed.
+  Read again while the SPM holds each pattern pair, both words differ from the pair and equal
+  their first reading.
 * The first and last 64-bit words of the SPM aperture take a pattern written through `LOCAL_BASE`
   on SEP_IN and return it through `GLOBAL_BASE` on SYS_IN, and take a second pattern written
   through `GLOBAL_BASE` on JTAG and return it through `GLOBAL_BASE` on JTAG and through
@@ -15963,12 +15963,13 @@ ports at both bases (42 reads), each with its expected value where one exists an
 six reads of a register to be equal; print `CHK-MAILBOX-BASE-PORTS`, `CHK-EFUSE-BASE-PORTS`,
 `CHK-TIMER-BASE-PORTS` and `CHK-CLA-BASE-PORTS`.
 . Read the first and last 64-bit ROM words from the three ports at both bases (12 reads), require
-the six reads of each to be equal and different from the SPM patterns; print
-`CHK-ROM-WORDS-PORTS`.
+the six reads of each to be equal; print `CHK-ROM-WORDS-PORTS`.
 . Write distinct 64-bit patterns to the first and last SPM words through `LOCAL_BASE` on SEP_IN;
 read them back through `LOCAL_BASE` on SEP_IN and through `GLOBAL_BASE` on SYS_IN; write a second
 pair through `GLOBAL_BASE` on JTAG; read it back on JTAG at `GLOBAL_BASE` and on SEP_IN at
-`LOCAL_BASE`; write both words to 0 and read 0 back; print `CHK-SPM-WORDS-BASES`.
+`LOCAL_BASE`; after each pair read both ROM words on SEP_IN and require each to differ from the
+pair and to equal its first reading; write both words to 0 and read 0 back; print
+`CHK-SPM-WORDS-BASES`.
 . Over SEP_IN, for `SCRATCH_COLD(7)` and `SCRATCH_COLD_WARM(7)` read the reset 0, write and read
 back 0x5AC3_A53C and restore 0; read `LC_STATE` and `NDMRESET_CLUSTER_COUNT`; print
 `CHK-SPARE-LAST-REGS`.
@@ -15979,7 +15980,7 @@ back 0x5AC3_A53C and restore 0; read `LC_STATE` and `NDMRESET_CLUSTER_COUNT`; pr
 pattern), zeroer `CTRL_STATUS` (expecting 0) and `DEST_ADDR` (expecting its pattern); restore both
 patterns to 0 with readback; print `CHK-LAST-REG-DMA-ZEROER`.
 . Restore inbound filter entry 0 to its reset values and read `FILTER_CONFIG` back expecting
-0x3000; require 105 accesses, print `CHK-TIMEOUT-PATHS` and run the fence that prints
+0x3000; require 109 accesses, print `CHK-TIMEOUT-PATHS` and run the fence that prints
 `CHK-NONVAC`.
 
 *Checkers*:
@@ -15998,11 +15999,12 @@ from the three ports at both bases, all six reads of each equal.
 |`CHK-CLA-BASE-PORTS` |`TRDSTRAMIMPL` reads its CLA-map reset with OKAY from the three ports at
 both bases through the 32-bit APB path, all six reads equal.
 |`CHK-ROM-WORDS-PORTS` |The first and last ROM words answer OKAY with the same 64-bit data on
-every port and base and differ from the SPM patterns; the data is printed, since no document gives
-its value.
+every port and base; the data is printed, since no document gives its value. The compare with the
+SPM patterns is made under `CHK-SPM-WORDS-BASES`, while the SPM holds them.
 |`CHK-SPM-WORDS-BASES` |The first and last SPM words read back exactly the written pattern through
 the base used for the write, through the other base and from another port, and read 0 after the
-restore.
+restore. While the SPM holds each pattern pair, the first and last ROM words read on SEP_IN differ
+from the pair and equal their first reading.
 |`CHK-SPARE-LAST-REGS` |`SCRATCH_COLD(7)` and `SCRATCH_COLD_WARM(7)` read 0 and round-trip
 0x5AC3_A53C; `LC_STATE` and `NDMRESET_CLUSTER_COUNT` answer OKAY and the leaf records their values
 without comparing them.
@@ -16012,7 +16014,7 @@ its word without comparing it.
 |`CHK-LAST-REG-DMA-ZEROER` |DMA `SCALE_STRIDE_HI` and zeroer `CTRL_STATUS` read 0 with OKAY
 while `DST_ADDRESS_LO` still reads 0xDA7A_0001 and `DEST_ADDR` still reads 0x2E20_0002.
 |`CHK-NONVAC` |The step stamps S1 to S7 are in increasing time order, the nine checker lines above
-were printed in step order each after its own step, and at least 105 accesses were issued.
+were printed in step order each after its own step, and at least 109 accesses were issued.
 |`CHK-TIMEOUT-PATHS` |Reports each bounded wait with its bound and last observed value (the three
 fuse-sense waits of 200000 `clk_smc_i` rises and the 50 us guard of every SEP_IN, SYS_IN and JTAG
 access); it is a printed report with no compare, each wait raising its own failure when its bound
@@ -16025,7 +16027,7 @@ expires.
 `CHK-TIMEOUT-PATHS` are all printed; every base-register read answers OKAY with one value across
 the three ports and two bases (the declared reset where there is one), the ROM words match across
 ports, the SPM patterns round-trip across bases and ports, the DMA and zeroer patterns survive the
-last-register reads, and at least 105 accesses are issued. Enrolled in: `all`, `hosted`.
+last-register reads, and at least 109 accesses are issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The outbound mailbox 0 `WRITE_DATA` readback, the eFuse interface control `STATUS`,
 inbound mailbox 31 `CTRL`, `LC_STATE` and `NDMRESET_CLUSTER_COUNT` are required only to answer
@@ -19112,7 +19114,7 @@ reported as the precondition.
 |`CHK-OBS-ISOLATION-DELAY` |One `OBS-ISOLATION-DELAY` line per source (software, cold bypass); observation only; open: how long isolation stays asserted after an uncore reset releases
 |`CHK-OBS-DRAIN-FLUSH-RESPONSES` |The line `OBS-DRAIN-FLUSH-RESPONSES: episode=not-driven ruling=#2449` for the force episode and one `OBS-DRAIN-FLUSH-RESPONSES: episode=give_up` line with the responses of the drained give-up reads; observation only; open: whether outstanding transactions drain or fail when the uncore bit clears; ruling #2449
 |`CHK-OBS-CORE-RESET-ACCESS` |One `OBS-CORE-RESET-ACCESS` line; observation only; open: the response of an access to a held core's tile, and whether an inbound read reaches past the reset REGION_SIZE
-|`CHK-OBS-MMIO-RESET` |One `OBS-MMIO-RESET: episode=none items=0 not-driven` line; observation only; open: the response of a transaction ended by the MMIO isolate or sent to a held core, and whether the MMIO port is AXI4 or AXI4-Lite
+|`CHK-OBS-MMIO-RESET` |One `OBS-MMIO-RESET: episode=none items=0 not-driven` line; observation only; open: the response of a transaction ended by the MMIO isolate or sent to a held core
 |`CHK-OBS-PULSE-AND-STATUS` |One `OBS-PULSE-AND-STATUS` line; observation only; open: the values the core status outputs hold while isolated
 |`CHK-NONVAC` |Ordered fence SETUP < CORE_HOLD < PULSE < TIMER_OFF < GIVE_UP < BLOCKED < FORCE < MMIO < COLD_ENTRY, each term with a non-zero count (FORCE and MMIO count 1 for their not-driven lines) and a later sim time than the one before
 |`CHK-TIMEOUT-PATHS` |Every fail-on-expiry wait logs its bound and last observed state and none expires; the observation waits (a status read of a manager with its own request stalled or its port held) are counted apart and their expiry is recorded, not graded
@@ -38182,18 +38184,18 @@ phase.
   read 0.
 . Error injection. Point: the SEP_IN read response hold `tb_sep_axi_r_hold`. Kind: a SEP_IN read of
   `SCRATCH_COLD_WARM_0` held past the 0x40 threshold, then `enable` written over JTAG with `irq_en`
-  cleared while the read stays held. Expected response: `tb_axi_hang_irq_sep` rises within 128 rises
-  of the AR handshake; after the write, whose readback must equal it, both probes read 0 at each of
+  cleared while the read stays held. Expected response: `tb_axi_hang_irq_sep` and raw bit 286 both
+  read 1 at one rise within 128 rises of the AR handshake; after the write, whose readback must equal it, both probes read 0 at each of
   the next 65 rises with the read still held and `HANG_DET_SEP_AXI_CTRL.irq` reads 0. Drive the
   hold to 1 before the read and wait up to 256 rises for the AR handshake.
 . Require both probes 0 at each of 128 more rises with no write, then read `HANG_DET_SEP_AXI_CTRL`
   three times over JTAG and require `irq` 0 and both probes 0 each time with the read still held.
-. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep`, write `irq_en` alone
-  (`enable` cleared) and read it back, require both probes 0 one rise later and
+. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep` and raw bit 286 both
+  1, write `irq_en` alone (`enable` cleared) and read it back, require both probes 0 one rise later and
   `HANG_DET_SEP_AXI_CTRL.irq` 0 with the read still held, then write `enable` and require both
   probes 0 at each of the next 65 rises.
-. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep`, write `irq_en` alone,
-  write `enable | irq_en` again and wait up to 128 rises for the interrupt, release the hold and
+. Write `enable | irq_en` and wait up to 128 rises for `tb_axi_hang_irq_sep` and raw bit 286 both
+  1, write `irq_en` alone, write `enable | irq_en` again and wait up to 128 rises for both again, release the hold and
   wait up to 256 rises for the read to complete, write 0 to `HANG_DET_SEP_AXI_CTRL`, and log the
   rises counted.
 . Error injection. Point: the SEP_IN read response hold and `HANG_DET_SEP_AXI_CTRL` over JTAG. Kind:
@@ -40480,7 +40482,7 @@ Drive `smc_smbus_pmbus_test_seq`. Each checker below is a named compare the DUT 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMBUS-ARA` |The ARA read to 0x0C puts at least one START on the wire that the slave monitor sees, collects no ACK, and returns the unclaimed-address default 0xFF, on a bus the PEC write in the same run proved alive (slave ACKs > 0) (`smc_smbus_pmbus_test_seq.py`)
+|`CHK-SMBUS-ARA` |The ARA read to 0x0C puts at least one START on the wire that the slave monitor sees, collects no ACK (the acknowledge bit the master samples in the address phase is 1), and returns the unclaimed-address default 0xFF, on a bus the PEC write in the same run proved alive (slave ACKs > 0) (`smc_smbus_pmbus_test_seq.py`)
 |`CHK-SMBUS-PEC-REF` |The VIP's SMBus PEC for the frame `[0xA0, 0x10, 0xA5]` equals the CRC-8/0x07 reference 0x6D computed independently, so the bus compare that follows does not grade its own arithmetic (`smc_smbus_pmbus_test_seq.py`). A bench self-check: both operands come from the bench and no DUT signal is read
 |===
 
@@ -49025,11 +49027,11 @@ the RISC-V toolchain of the `c_compile` stage); `run_modes` `smoke`; `timeout_se
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR with LOG_CTRL not hwclr, WRITE_ERR staying clear, and the fault on replica 1.
+*Objective*: A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR whose entry is still pending with its whole length at the first error and then runs to its end (LOG_CTRL hwclr) with LOG_FETCH_ERR latched, WRITE_ERR staying clear, and the fault on replica 1.
 
 *Test Coverage*:
 
-* The unmapped SMC-local address is derived from the generated map -- the first 4 KB boundary past the WDT cluster, checked at compile time to lie before the reset unit. On wrap 0 the image runs the INTR_TEST self-test for both bits, INTR_ENABLE gating of status capture, a fetch from the unmapped region that must latch LOG_FETCH_ERR, proof that LOG_FETCH_ERR is an event rather than a level (with the engine stopped a W1C holds over a settle window) and that a good fetch then completes from a cleared status which stays clear, a sustained DECERR over a 4 KB region whose LOG_CTRL must not hwclr, the same fault with WRITE_ERR unmasked, and the fault on replica 1. Sixteen CHK tokens are counted inside the image and PASS is refused if any is missing.
+* The unmapped SMC-local address is derived from the generated map -- the first 4 KB boundary past the WDT cluster, checked at compile time to lie before the reset unit. On wrap 0 the image runs the INTR_TEST self-test for both bits, INTR_ENABLE gating of status capture, a fetch from the unmapped region that must latch LOG_FETCH_ERR, proof that LOG_FETCH_ERR is an event rather than a level (with the engine stopped a W1C holds over a settle window) and that a good fetch then completes from a cleared status which stays clear, a DECERR on every fetch of a 256-byte entry in a 4 KB unmapped region, where LOG_LEN must still read 0x100 at the first error (an engine that drops the entry there has cleared it) and must then reach 0 with LOG_FETCH_ERR still latched (the engine advances on error responses), the same fault with WRITE_ERR unmasked, and the fault on replica 1. Sixteen CHK tokens are counted inside the image and PASS is refused if any is missing.
 * What the bench observes on its own: a SEP_IN AXI read of the unmapped address returns an error response, so the fabric really answers the image's fetch region with DECERR -- the cause the firmware's LOG_FETCH_ERR check rests on; after PASS the SPM region used for the retiring good fetches still holds 0xD0..0xDF, and both engines read back pointed at the unmapped region with CTRL.EN cleared.
 
 *Test Procedure*:
@@ -50472,8 +50474,8 @@ draws nothing from the seed.
 * The block is idle throughout -- `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` stay at their reset -- so no engine drains what the sequence puts in and every level read is one the sequence caused.
 * **`FMTRST` and `TXRST` carry the strong claim.** `i2c.rdl` maps them to the Controller TX and Target TX FIFOs, and both of those have a software write port, `FDATA` and `TXDATA`, whose push is not gated on either engine enable. The sequence fills each, reads the level out of `HOST_FIFO_STATUS.FMTLVL` and `TARGET_FIFO_STATUS.TXLVL`, pulses the reset and requires that level to have gone to empty. The two fills are different depths -- three bytes and five -- so a status register reporting the other FIFO's level fails the compare before any reset is pulsed.
 * **`RXRST` and `ACQRST` carry a weaker claim, stated here rather than implied.** They reset the Controller RX and Target RX FIFOs, and both of those are filled only by traffic on the wire: the controller receiving from a remote target, or a remote controller writing to this block as a target. Neither is reachable from the CSR port alone, and the leaves that drive the bus own the protocol agent and are a different shape. So what this leaf shows for these two is that each is pulsed while the two software-fillable FIFOs hold known, different levels and **neither level moves**. That fails if the reset decode is not one-hot, but it does **not** show that either reset empties the FIFO it names. Closing that needs a directed leaf on the protocol branch that first acquires a byte.
-* The same one-hot check covers the other two: `FMTRST` must leave the target transmit level untouched while clearing the controller one, and `TXRST` is pulsed last with the controller FIFO already empty, so each of the four resets is shown to reach its own FIFO and no other.
-* `FIFO_CTRL` is read after the four pulses and must read 0, which is the `singlepulse` contract the RDL gives all four fields.
+* The same one-hot check covers the other two: `FMTRST` must leave the target transmit level untouched while clearing the controller one, and `TXRST` must leave the one byte the controller FIFO holds by then, so each of the four resets is shown to reach its own FIFO and no other.
+* `FIFO_CTRL` is write-only (`sw = w`), so a read of it returns 0 whether or not a field self-clears. The release of `FMTRST` and `TXRST` is shown by effect: right after the `FMTRST` pulse one byte is pushed through `FDATA` and `FMTLVL` must read 1, and right after the `TXRST` pulse one byte is pushed through `TXDATA` and `TXLVL` must read 1, which a reset that stayed asserted does not allow. Each push comes before any other write to `FIFO_CTRL`, because such a write carries 0 in the field and would clear a reset that had stayed asserted. The two FIFOs are then emptied again. The release of `RXRST` and `ACQRST` is not observable from the CSR port.
 
 *Test Procedure*:
 
@@ -50485,7 +50487,7 @@ Drive `smc_i2c_fifo_reset_pulse_test_seq`. Each checker below is a named compare
 |===
 |Checker |Description
 |`CHK-I2C-FIFO-RST-EMPTIES` |On every instance FMTRST and TXRST each emptied the FIFO the RDL names for it, from a level the sequence had put there through FDATA and TXDATA and measured in the status registers first
-|`CHK-I2C-FIFO-RST-ONE-HOT` |On every instance each of the four resets reached its own FIFO and no other -- RXRST and ACQRST left both measured levels where they were, FMTRST left the target transmit level untouched, TXRST cleared the target level with the controller FIFO already empty -- and FIFO_CTRL read 0 afterwards, which is the singlepulse contract for all four
+|`CHK-I2C-FIFO-RST-ONE-HOT` |On every instance each of the four resets reached its own FIFO and no other -- RXRST and ACQRST left both measured levels where they were, FMTRST left the target transmit level untouched, TXRST cleared the target level and left the one byte the controller FIFO held -- and one byte pushed into each software-fillable FIFO right after its own reset pulse, before any other FIFO_CTRL write, raised its level to 1, so neither reset stayed asserted
 |===
 
 *Pass Criteria*: `CHK-I2C-FIFO-RST-EMPTIES`, `CHK-I2C-FIFO-RST-ONE-HOT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -51586,7 +51588,7 @@ draws nothing from the seed.
 
 * Both answers the register documentation gives software when `CTRL.ACK_CTRL_EN = 1` and the target stretches: reload `TARGET_ACK_CTRL.NBYTES` to accept, or write `TARGET_ACK_CTRL.NACK` to reject. No other leaf gives either answer to the block.
 * The hold is the ACK counter's, not the acquisition FIFO's: `STATUS.ACQFULL` is required to be clear while `STATUS.ACK_CTRL_STRETCH` is set, so this cannot be read as the FIFO-full stretch that `smc_i2c_target_acq_stretch_test` covers.
-* The count decrements per byte. `NBYTES` is reloaded with fewer bytes than remain, so the target has to stop again after exactly that many, and the leg requires exactly that number of holds -- no more, and none after the payload is covered.
+* The count decrements per byte. `NBYTES` is reloaded with fewer bytes than remain, so the target has to stop again after exactly that many, and the leg requires exactly that number of holds -- no more, and none after the payload is covered. The payload is one byte longer than the full reloads cover, so the target holds after every full reload and the ACK bits the bench holds at that hold measure it; the last reload covers the one byte left.
 * The write enable. `i2c_core.sv` gates `TARGET_ACK_CTRL.NBYTES` writes on the same stretch condition, so a reload that reads back as 0 means the gate was shut when the documentation says it is open.
 * The rejected byte is identifiable: the acquisition FIFO must carry a NACKed-data entry, not just a NACK on the wire.
 
@@ -51595,7 +51597,7 @@ draws nothing from the seed.
 [arabic]
 . Bring up I2C0 as a target with `CTRL.ACK_CTRL_EN` and `CTRL.ACQ_START_STOP_EN`, and require `ACK_CTRL_STRETCH` clear before any transfer.
 . Drive a multi-byte write from the bench in the background. `NBYTES` resets to 0, so the target holds at the first data byte.
-. For each chunk: wait for `ACK_CTRL_STRETCH`, require `ACQFULL` clear, reload `NBYTES`, read it back, and wait for the hold to clear.
+. For each hold: wait for `ACK_CTRL_STRETCH`, require `ACQFULL` clear, require the ACK bits held so far to equal the address and the bytes the earlier reloads released, reload `NBYTES` (2, 2, then 1 for the last byte), read it back, and wait for the hold to clear.
 . Require the rest of the transfer to run out with no further hold, then compare the acquired stream and every ACK bit.
 . Repeat with a second transfer, writing `TARGET_ACK_CTRL.NACK` at the hold instead, and require the bench to see NACKs from that byte on.
 
@@ -51604,7 +51606,7 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-TGT-ACK-CTRL-ACCEPT` |The target held once per reload of `NBYTES`, each reload released it for exactly that many bytes, and every byte was acknowledged and acquired in order
+|`CHK-I2C-TGT-ACK-CTRL-ACCEPT` |The target held once per reload of `NBYTES`, each reload of 2 released it for exactly that many bytes (counted in the ACK bits at the next hold), and every byte was acknowledged and acquired in order
 |`CHK-I2C-TGT-ACK-CTRL-NACK` |Writing `TARGET_ACK_CTRL.NACK` at the hold made the target refuse the transfer, which the bench saw as NACKs and software can attribute from the NACKed-data entry
 |===
 
@@ -59795,6 +59797,150 @@ runs on Verilator or VCS.
 
 '''''
 
+[[sec-smc_zeroer_reset_during_operation_test]]
+====== `smc_zeroer_reset_during_operation_test`
+
+*Source Module*: `smc_zeroer_reset_during_operation_test` (SV-UVM)
+
+*BFM / Model*: SEP_IN shared AXI initiator, SYS_OUT shared responder and
+required-only passive `zeroer_range` prediction and byte comparison.
+
+*Objective*: Check cool-reset interruption in both the write-data and
+response-drain phases, register defaults after reset and fresh recovery.
+
+*Expectation Sources*: `hw/ip/zeroer/regs/zeroer_ctrl.rdl` defines DEST,
+SIZE, start, STATUS, completion interrupt and register defaults. STATUS
+reads idle only with no pending or outstanding work.
+`hw/sys/smc/doc/zeroer.adoc`, AXI4 Master Characteristics, defines a maximum
+of 256 beats and optimal burst sizing, which bound phase B and recovery to
+one burst. Its Completion Status updates after all write responses return.
+It also describes byte strobes and zero generation and gives no safe-drain
+guarantee for a reset during outstanding writes.
+`hw/sys/smc/doc/clk_rst.adoc` defines cool reset as a primary-reset source
+and places `u_smc_base` on primary SMC reset. Command bookkeeping and
+responder accounting are testbench checks.
+
+*Test Coverage*: Each pass runs both held phases in seeded order. A holds
+write data in flight; B holds one response after the last burst. Interrupted
+sizes are 2056..3584 bytes for A and 8..2048 bytes for B, in eight-byte steps.
+Each destination has a 0..512-byte aligned offset within its slot.
+Recovery sizes are 8..1024 bytes in eight-byte steps, with 64-byte guards.
+Every window fits one page and is disjoint from the other command windows.
+Pass zero fixes sizes, offsets, the W threshold and stall at their minima;
+pass one fixes them at their maxima. Later passes use the RNG draws. All
+passes consume the same parameter draws before applying boundary values and
+then the stall override. The phase order is always seeded. A one-pass run
+covers only the minima, and a stall override replaces the fixed stall corners.
+The dedicated filter window supports at most 32 passes.
+The parameter draws include an 8..32 engine-W-beat threshold and a W stall of
+2048..6144 cycles. `+SMC_ZEROER_RESET_W_STALL=N` overrides the stall within
+that range; zero selects the seeded draw. Draws and effective-reset samples
+are logged separately. Pipeline buffering can admit further engine beats
+after the threshold; it is not an exact SYS_OUT handshake count.
+
+*Test Procedure*: Save the outbound-filter entry and choose the phase order.
+Draw the interrupted and recovery windows and stall controls. Program and
+read back an allowed filter window, declare and start the interrupted job.
+For A, enable W backpressure after the sampled engine-W threshold; for B,
+hold B responses before START. Require the selected engine phase for sixteen
+consecutive samples within a bounded wait. Read DEST, SIZE and INT_EN again
+and require STATUS to be one while the selected phase is held. Require
+enough remaining W stall budget for A and request cool reset. Check the last
+pre-reset sample. Release stall/hold while reset is asserted, release cool
+reset and wait for fuse sensing. Compare reset CSR values and responder
+count snapshots. Poison and read back the recovery region and guards,
+declare and start recovery, and poll completion with a bound. Synchronize
+through the NBA region, require observed bytes and close the sample for
+comparison. Immediately require exactly one completed recovery burst from
+the passive SYS_OUT item stream and check prediction presence once. Read
+back zeros/guards, report the first bad address/value and byte count on a
+mismatch, and require one recovery IRQ pulse. Record old-window observations,
+then run the other phase. Restore and read back the filter. Check command
+and interruption accounting and no pending declarations at the end of the
+pass. The scoreboard also checks pending declarations and shared unpaired
+streams at end of test.
+
+*Checkers*:
+
+[cols="1,2",options="header"]
+|===
+|Checker |Claim
+|`CHK-ZEROER-RESET-PHASE-A`, `CHK-ZEROER-RESET-PHASE-B` |The selected phase holds for sixteen consecutive samples within a bound and remains present at effective reset; A fits its reserved stall budget
+|`CHK-ZEROER-RESET-PRE-CSR`, `CHK-ZEROER-RESET-CSR` |Programmed non-reset DEST/SIZE/INT_EN values and STATUS = 1 are checked before reset; reset readbacks match RDL defaults
+|`CHK-ZEROER-RESET-EPOCH` |TB guard: components derive the same 64-bit cold/cool counter epoch; exactly two cool resets and no cold reset occur per pass
+|`CHK-ZEROER-RESET-FILTER` |Filter address and all defined software-writable configuration fields have programming and restore readback evidence
+|`CHK-ZEROER-RESET-DONE` |Recovery reaches idle within a bench polling bound
+|`CHK-ZEROER-RESET-ASSERTED`, `CHK-ZEROER-RESET-RELEASED` |Primary and warm reset reach the requested level within a bound; timeout records include the final levels before termination
+|`CHK-ZEROER-RECOVERY-BURST` |The passive SYS_OUT item stream carries exactly one completed recovery burst once STATUS reads idle
+|`CHK-ZEROER-RESET-RESPONDER` |TB guard: the responder completes no burst before the reset request or across reset
+|`CHK-ZEROER-RECOVERY-POISON` |TB guard: responder poison and guards are initialized before START
+|`CHK-ZEROER-RECOVERY-DATA` |Recovered bytes are zero and guards remain intact
+|`CHK-ZEROER-RECOVERY-IRQ` |Exactly one interrupt pulse is sampled during recovery
+|`CHK-ZEROER-DECLARED-VS-PREDICTED` |TB guard: independently derived START keys and predicted windows match declarations
+|`CHK-ZEROER-OBSERVED-OUT-OF-SCOPE` |No enabled byte falls outside declared or observed old windows
+|`CHK-ZEROER-BURST-SHAPE` |Completed DUT bursts are aligned full-beat INCR writes with complete data/strobe arrays
+|`CHK-ZEROER-SAMPLE-CLOSE`, `CHK-ZEROER-PENDING` |TB guards: samples close once with declared current keys; no command bookkeeping is pending at end of test
+|`CHK-ZEROER-ACCOUNTING` |TB guard: exact comparison/mismatch/out-of-scope deltas and interrupted-command counts; no pending command at pass end
+|`CHK-NONVAC` |The passive SYS_OUT item stream supplies enabled recovery bytes
+|`CHK-ZEROER-EXPECTED-PRESENT` |TB guard: the completed recovery START has published its prediction when the sample closes
+|`CHK-ZEROER-PREREQ` |TB guard: handles are plumbed, negative controls are separate, and pass windows and W-stall settings fit the measurement bounds
+|`CHK-SB-ZEROER-RANGE` |Required Zeroer feature has byte comparisons and no mismatch
+|`CHK-MEM-RESP`, `CHK-FUSE-SENSE-DONE` |CSR accesses return OKAY and fuse sensing releases
+|===
+
+*Known Limitations*: The leaf is enrolled for VCS only. No DMA or CPU traffic
+shares the command windows. Programming is sequential and full-width; the
+predictor supports up to 64 KiB per command and rejects DEST bits 63:56;
+the specified truncation of those bits is not exercised. The scenario does
+not exercise partial or zero-strobe START writes, START with SIZE = 0,
+DEST/SIZE capture against changes after START, or START while issuing bursts.
+It also does not exercise START after the last burst is issued while B
+responses remain outstanding, or grade the always-ready B-channel contract.
+Unaligned destinations and page-crossing regions are not exercised.
+Cool reset is driven through the reset pin in two held phases; FLR-triggered
+cool reset is not exercised. The native SYS_OUT monitor publishes a completed
+write item at its B handshake. The single completion-count check after the
+STATUS read and NBA synchronization relies on that publication timing. A
+replacement monitor with delayed publication needs an adapter before this
+scenario can be used; such a failure is a TB compatibility issue. This check
+does not measure the exact STATUS deassertion edge. Model declarations and
+passive samples are two-state; wire SVA checks data knownness on VCS. The
+scenario does not require a byte to be written exactly once. Bounds are
+bench limits, not specified latency.
+`CHK-ZEROER-RESET-STALE-REQ`, `CHK-ZEROER-RESET-UNEXPLAINED-B`,
+`CHK-ZEROER-RESET-OLD-DATA`, `CHK-ZEROER-RESET-OLD-GUARD` and
+`CHK-ZEROER-RESET-OLD-IRQ` remain OBS-BLOCKED: the documents do not define
+safe interruption, residual traffic, guard preservation or completion
+interrupt behavior for the old job. Old-region burst and byte observations
+come only from completed SYS_OUT monitor items; AW/W without a completed B
+are not represented. The engine-port excess-B observation is aggregate and
+cannot identify a stale response replacing a valid one. No observation
+window extends past the idle-status read, NBA synchronization and sample
+closure. These observations do not grade old memory contents or forbid
+old-region traffic.
+
+*Pass Criteria*: Two command comparisons, two cool resets, one interrupted
+command per phase and two recovery IRQ pulses per pass, with no mismatches,
+unpaired streams or pending commands. The default sixteen passes give
+32 comparisons and 32 cool resets.
+`+SMC_ZEROER_RANGE_SCOREBOARD_NEGATIVE` changes one byte prediction of the
+first recovery: one byte mismatch, its sequence accounting failure and the
+feature summary give three errors. `+SMC_ZEROER_RESET_SEQUENCE_NEGATIVE`
+inverts all 58 sequence DUT-verdict records per pass and the scoreboard's
+burst-shape and out-of-scope summaries once per test: 930 failures for the
+default sixteen passes, with no byte mismatch. The sequence targets are
+FILTER, PRE-CSR, CSR, PHASE-A/B, ASSERTED/RELEASED, RECOVERY-BURST, DONE,
+NONVAC, RECOVERY-DATA and RECOVERY-IRQ.
+Neither knob changes the expectations of TB guards EPOCH, RECOVERY-POISON,
+ACCOUNTING, DECLARED-VS-PREDICTED, SAMPLE-CLOSE, PENDING, EXPECTED-PRESENT,
+PREREQ or RESPONDER. The scoreboard negative
+nevertheless trips ACCOUNTING through its recovery mismatch delta. Shared
+CSR-response/fuse checks and measurement-window prerequisites are also
+outside the negative targets. Enrolled only in `zeroer_uvm_extended`, on
+demand.
+
+'''''
+
 [[smc-deferred-disposition]]
 ==== SMC deferred and OUT disposition
 
@@ -60744,6 +60890,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 [cols="2,1,3,3",options="header"]
 |===
 |Leaf |Groups |Why CI cannot run it |Closes when
+|`smc_zeroer_reset_during_operation_test` |`zeroer_uvm_extended` |SV-UVM only, VCS, on demand; scheduled SMC tiers select the cocotb view |A scheduled licensed SV-UVM tier selects this leaf
 |`smc_mailbox_cool_reset_recovery_test` |`mailbox_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
 |`smc_external_reg_lane_test` |`csr_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
 |`smc_narrow_access_side_effect_test` |`csr_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf

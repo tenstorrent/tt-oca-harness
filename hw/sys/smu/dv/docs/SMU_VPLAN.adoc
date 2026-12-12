@@ -357,7 +357,11 @@ runs its `hosted`. PASSes carry `DUT_TAG=WRAPPER`.
   graded, <<smu-vplan-phase3-lists>>) only when its test is in `all`, the
   named evidence that its entry declares (the `CHK-<ID>` rows of its
   Checkers table, <<smu-vplan-evidence-gate>>) is in the leaf log, and
-  `results.xml` is positive. Contract credit is not feature credit: feature
+  `results.xml` is positive. No workflow schedules `all` for `--dut smu`, so
+  that log and that `results.xml` exist only for a candidate on which `all`
+  (or the leaf) was run by hand; membership in `all` is no credit, and the
+  credit holds for the candidate that carries the result of such a run.
+  Contract credit is not feature credit: feature
   credit (F1-F7 of the Signoff Package) stays with the enrolled `hosted`
   set above, and a Phase 3 test in `all` but not in `hosted` (every Phase 3
   test at this revision, `smu_xbar_connectivity_matrix_test` among them)
@@ -439,7 +443,7 @@ Signoff Package; this table is the credit decision.
 |F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `J2A_*` |YES
 |F4 AXI fabric |ID convert, filters, alias remap, fabric BAR |`hosted` |`smu_xbar_fcov` (`c_map_smc_base_programmed`, `c_axi_in_aw_accept`, `c_axi_in_rresp_okay`, `c_axi_in_bresp_decerr`, `c_no_route_ext_in_to_ext_out`), `smu_alias_fcov` (`g_sep.c_alias_path_bypasses_xbar`, `g_sep.c_sep_access_outside_window_observed_at_xbar`), `smu_ext_fcov` `c_inbound_id_width_8` |`AXI_ID_WIDTH_OK`, `AXI_NON_ATOP_OK` (non-ATOP path completes), `AXI_FILTER_OKAY` |YES for the SEP=1 fabric. The SEP=0 shape (`smu_axi_xbar` absent, direct ID converters) is OUT: no target elaborates it
 |F4 ATOP — OUT by contract |`smu_axi_atomic_operation_test` covers the non-ATOP path only |`hosted` |none |none — the `smu_axi_in` boundary contract (`doc/integrator/src/smu-composition.adoc`, AXI boundary contract) requires `AWATOP` = 0, and the SMU neither refuses nor answers an atomic (`hw/sys/smu/rtl/smu_axi_xbar.sv` builds the crossbar with `ATOPs(1'b0)`: an atomic is forwarded as an ordinary write and its read data never returns); `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` as the contract requires |OUT by contract: the SMU has no rejection to grade
-|AXI4 protocol on the SMU crossbar and boundary links |<<sec-113-smu_axi_out_addr_len_size_test,`smu_axi_out_addr_len_size_test`>>, <<sec-122-smu_smc_inbound_window_sweep_test,`smu_smc_inbound_window_sweep_test`>>, <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test,`smu_dtp_jtag2axi_smc_rw_matrix_test`>>, <<sec-079-smu_wrapper_jtag_ptap_test,`smu_wrapper_jtag_ptap_test`>>, <<sec-093-smu_sep_bidirect_test,`smu_sep_bidirect_test`>> |`axi_sva`, `fabric`, `dtp_under_smu`, `sep_probe`, `sep_real_fw`, `hosted`, `all` |none (protocol checker, no coverage point) |`CHK-AXI-SVA-SMU-IN`, `CHK-AXI-SVA-SMU-OUT`, `CHK-AXI-SVA-XBAR-SEP-OUT`, `CHK-AXI-SVA-XBAR-SMC-OUT`, `CHK-AXI-SVA-XBAR-EXT-IN`, `CHK-AXI-SVA-XBAR-SEP-IN`, `CHK-AXI-SVA-XBAR-SMC-IN`, `CHK-AXI-SVA-XBAR-EXT-OUT`, `CHK-AXI-SVA-SEP-TO-SMC`, `CHK-AXI-SVA-DTP-DBG` |YES on VCS only, for all ten ports, from the VCS run of record of the `axi_sva` group (`--dut smu --tool vcs --items axi_sva`; the VCS `all` run includes it, <<smu-dv-functional-coverage-plan>>): the X rules and the `+axi_sva_need_*` gates exist only on VCS, the `hosted` workflow runs on Verilator and grades the two-state rules only, and the `smu_wrapper_jtag_ptap_test` and `smu_sep_bidirect_test` drivers sit in `sep_probe` / `sep_real_fw`, OUT of `hosted` credit
+|AXI4 protocol on the SMU crossbar and boundary links |<<sec-113-smu_axi_out_addr_len_size_test,`smu_axi_out_addr_len_size_test`>>, <<sec-122-smu_smc_inbound_window_sweep_test,`smu_smc_inbound_window_sweep_test`>>, <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test,`smu_dtp_jtag2axi_smc_rw_matrix_test`>>, <<sec-079-smu_wrapper_jtag_ptap_test,`smu_wrapper_jtag_ptap_test`>>, <<sec-093-smu_sep_bidirect_test,`smu_sep_bidirect_test`>> |`axi_sva`, `fabric`, `dtp_under_smu`, `sep_probe`, `sep_real_fw`, `hosted`, `all` |none (protocol checker, no coverage point) |`CHK-AXI-SVA-SMU-IN`, `CHK-AXI-SVA-SMU-OUT`, `CHK-AXI-SVA-XBAR-SEP-OUT`, `CHK-AXI-SVA-XBAR-SMC-OUT`, `CHK-AXI-SVA-XBAR-EXT-IN`, `CHK-AXI-SVA-XBAR-SEP-IN`, `CHK-AXI-SVA-XBAR-SMC-IN`, `CHK-AXI-SVA-XBAR-EXT-OUT`, `CHK-AXI-SVA-SEP-TO-SMC`, `CHK-AXI-SVA-DTP-DBG` |CONDITIONAL, on VCS only: YES for all ten ports for a candidate that carries the result of a VCS run of the `axi_sva` group (`--dut smu --tool vcs --items axi_sva`; the VCS `all` run includes it, <<smu-dv-functional-coverage-plan>>) made on that candidate, and NO otherwise. No workflow schedules `axi_sva` or `all` for `--dut smu`, and this tree records no such run: the X rules and the `+axi_sva_need_*` gates exist only on VCS, the `hosted` workflow runs on Verilator and grades the two-state rules only, and the `smu_wrapper_jtag_ptap_test` and `smu_sep_bidirect_test` drivers sit in `sep_probe` / `sep_real_fw`, OUT of `hosted` credit
 |F5 SMC↔SEP interop |`smu_sep_bidirect_test`, `smu_sep_smc_notify_test` |`sep_real_fw`, `all` |none |none in `TEST_EVIDENCE`; the verdict is the firmware's terminal loop |NO. OUT of `hosted` credit: both leaves run SEP DV firmware, so they need the RISC-V toolchain and sit in `sep_real_fw` / `all`, which no workflow schedules
 |F6 Cross-trigger and clock-stop |`smu_clock_stop_coordination_test`, `smu_xtrig_ctm_illegal_phase_test`, `smu_xtrig_ctm_remap_test` |`hosted` |`smu_clkstop_fcov` (`c_clk_stop_req_delivered`, `c_stop_clks_from_debug_control`, `c_stop_clks_released`), `smu_dtp_fcov` CTP points (`c_ctp_req_out_width_16`, `c_ctp_ack_in_width_16`, `c_ctp_unused_input_tied_zero_inert`) |`CHK-DTP-BOOT-STALL-S1`, `XT_ILLEGAL_PHASE`, `XT_CTM_REMAP` |YES
 |F7 Lifecycle and security |twelve eFuse-image lifecycle leaves, cards 171-182 (`smu_lc_export_test_dev_test`, `smu_lc_export_prod_test`, `smu_lc_export_prod_end_test`, `smu_lc_export_rma_sip_0_test`, `smu_lc_export_rma_chiplet_0_test`, `smu_lc_sec_dis_over_sigint_prod_test`, `smu_lc_demote_test_dev_test`, `smu_lc_dis_sys_chiplet_dbg_test_dev_test`, `smu_lc_dis_sip_sep_dbg_test_dev_test`, `smu_lc_dis_sys_not_binding_rma_sip_test`, `smu_lc_dis_sip_sep_dbg_rma_sip_test`, `smu_lc_secure_tm_scope_prod_test`) |`hosted` |`smu_lc_fcov` (`c_lc_state_width_8`, `c_demote_1_width_2`, `c_demote_2_width_2`), `smu_boot_fcov` (`c_lc_state_changed`, `g_sep.c_lcc_demote_state_1`, `g_sep.c_lcc_demote_state_2`, `g_sep.c_lcc_demote_both`), `smu_dbg_fcov` (`g_sep.c_dbg_disable_blocks_smc_fabric_bridge`) |the `CHK-LC-*` tokens of cards 171-182 (LC_STATE export per state, feature-control word, SMC fabric launch or refusal, STAP and SIB posture, DEMOTE_1 / DEMOTE_2, SEC_DIS token match, SECURE_TM strap) |YES for the eFuse-image stimulus of cards 171-182. Still OUT: the SEP-firmware lifecycle flow (`smu_sep_lcc_flow_test` in `sep_real_fw`, the `sep_lifecycle` and `sep_chain` groups), which needs the RISC-V toolchain and sits outside `hosted`, the one group `regress.yml` schedules; the SEP=0 demote / `lc_state` observe (`smu_smc_security_demote_pm_test`) needs `smu #(.CFG(smu_pkg::NoSepCfg))`, which this package does not build, and is `not-runnable` in the disposition record
@@ -853,6 +857,7 @@ row's EXPECT sentence is worth, read the check.
 
 * SMU_ALL_008 owns only SMC-PWRGOOD-DTP-POR.S2 (Option B).
 * FAB-IN / DECODE are not claimed here: the DECERR poison path cannot be driven honestly on this bench.
+* The leaf issues no AXI access. Its one graded contract is the primary TAP leaving Test-Logic-Reset on PWRGOOD, so its feature credit is F3 (DTP debug and test access, <<smu-enrolled-mapping>>), not the F4 fabric; the test name and its `fabric` group are names only.
 
 *Test Procedure*:
 
@@ -1479,7 +1484,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 
 * The rule is the integrator guide's (`doc/integrator/src/smu.adoc`, "SMU AXI Crossbar Address Map": unmatched inbound requests return a decode error and do not reach `ext_out`); the SEP and SMC apertures are read live from the DUT to pick an address outside both.
 * A read and two writes are issued, the second write with every AWID bit set; the crossbar itself must answer DECERR with the issued IDs, and the SMN egress boundary counters must not move.
-* SMU-XBAR-CONN.S5 (the SEP self-route) is graded by `smu_xbar_self_route_sep_test` (<<sec-218-smu_xbar_self_route_sep_test>>); S6 (the SMC self-route) is unreachable from the built SMC, which serves its global window locally (<<sec-217-smu_xbar_self_route_smc_test>>), and stays proved by `smu_axi_xbar_fpv`.
+* SMU-XBAR-CONN.S5 (the SEP self-route) is graded by `smu_xbar_self_route_sep_test` (<<sec-218-smu_xbar_self_route_sep_test>>); S6 (the SMC self-route) is unreachable from the built SMC, which serves its global window locally (<<sec-217-smu_xbar_self_route_smc_test>>), and no simulation grades it; it is left to `smu_axi_xbar_fpv`, of which this tree records no result, so the cell is unverified.
 
 *Test Procedure*:
 
@@ -1498,7 +1503,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: SMU-XBAR-CONN.S5 (the SEP self-route) is graded by `smu_xbar_self_route_sep_test`; S6 (the SMC self-route) is unreachable from the built SMC (`smu_xbar_self_route_smc_test`) and stays formal-only.
+*Scope limit*: SMU-XBAR-CONN.S5 (the SEP self-route) is graded by `smu_xbar_self_route_sep_test`; S6 (the SMC self-route) is unreachable from the built SMC (`smu_xbar_self_route_smc_test`) and no simulation grades it; it is left to `smu_axi_xbar_fpv`, whose `fpv` group of `testlists/formal.toml` is in no workflow and of which this tree records no result, so the cell is unverified.
 
 '''''
 [[sec-019-smu_periph_ext_window_test]]
@@ -3012,7 +3017,7 @@ is in flight at a reset.
 *Test Coverage*:
 
 * Scenarios: DTP-BOOT-STALL.S1/S2, DTP-IC-RESET.S1/S3, DTP-CLKSTOP-AGG.S1/S2/S3; no Force or deposit.
-* DTP-FEAT-GATE.* and INT-FEAT-CTRL-DTP-GATE are owned by SMU_ALL_008 — out of scope.
+* DTP-FEAT-GATE.* and INT-FEAT-CTRL-DTP-GATE are out of scope here. SMU_ALL_008 (`smu_axi_crossbar_error_handling_test`) grades SMC-PWRGOOD-DTP-POR.S2 only, and this plan assigns these identifiers to no entry; the feature-control gating of the DTP paths itself is graded by the lifecycle entries (cards 171-182 and 208).
 * DTP-CLKSTOP-AGG.S3 attests only the reserved-port property: with `cla_clock_stop_en` set, the TB clock-stop request pins land on DTP[8:1] and leave DTP[0] unchanged. DTP[0] is the SMC's `clocks_stopped_by_cla`, which this bench cannot provoke (default SMC ROM, no CSR path to the CLA event), so its level is logged and no SMC-to-DTP connectivity is claimed for it.
 
 *Test Procedure*:
@@ -3050,7 +3055,7 @@ is in flight at a reset.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: DTP-FEAT-GATE.* and INT-FEAT-CTRL-DTP-GATE are owned by `smu_axi_crossbar_error_handling_test` — out of scope.
+*Scope limit*: DTP-FEAT-GATE.* and INT-FEAT-CTRL-DTP-GATE are out of scope. SMU_ALL_008 (`smu_axi_crossbar_error_handling_test`) grades SMC-PWRGOOD-DTP-POR.S2 only, and this plan assigns these identifiers to no entry; the feature-control gating of the DTP paths itself is graded by the lifecycle entries (cards 171-182 and 208).
 
 '''''
 
@@ -5554,7 +5559,7 @@ sticky DMI status the bridge presents.
 
 * SMU_ALL_004 owns SMC-MBX-IRQ-EXT.S2 — Width equals NumMailboxes (32) at the SMU boundary, measured on the DUT's own `smc_ext_mailbox_interrupts_o` output port rather than on the testbench net it drives.
 * Mailbox 0 and mailbox 31 raise their outbound write-threshold IRQ over the JTAG2AXI frontdoor, and the boundary vector must equal `baseline | 1<<idx` and return to baseline when the enable is cleared.
-* CHANNELS.S2/S3 and EXT.S1 are owned by SMU_ALL_008 — out of scope.
+* CHANNELS.S2/S3 and EXT.S1 are out of scope here. SMU_ALL_008 (`smu_axi_crossbar_error_handling_test`) grades SMC-PWRGOOD-DTP-POR.S2 only, and this plan assigns these identifiers to no entry.
 * No mailbox MMIO; no Force/deposit on smc_ext_mailbox_interrupts_o.
 
 *Test Procedure*:
@@ -5576,7 +5581,7 @@ sticky DMI status the bridge presents.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
 
-*Scope limit*: CHANNELS.S2/S3 and EXT.S1 are owned by `smu_axi_crossbar_error_handling_test` — out of scope.
+*Scope limit*: CHANNELS.S2/S3 and EXT.S1 are out of scope. SMU_ALL_008 (`smu_axi_crossbar_error_handling_test`) grades SMC-PWRGOOD-DTP-POR.S2 only, and this plan assigns these identifiers to no entry.
 
 '''''
 
@@ -8028,8 +8033,8 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 * `allow_burst = 0` narrows the granule to the 8-byte data bus and drops every `AxLEN != 0` out of the match, so the same entries that admit AxLEN 0 deny AxLEN `0xFF`, `0xAA` and `0x55` -- whose union walks `AxLEN[7:0]` both ways -- and deny a four-beat FIXED, INCR and WRAP transfer alike. The denial is DECERR because the chapter steers a blocked transaction to an AXI error subordinate and `hw/sys/smc/doc/fabric.adoc` makes unmatched inbound traffic blocked; the admitted single beat at the same address in the same configuration is the live control.
 * Every step reconciles its cell count against the AR and AW handshakes the port accepted, counted on the `ext_in_*` pins rather than in the master.
 * AxATOP is not driven. `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` and the package carries no ATOP driver, so this leaf makes no ATOP claim, as `smu_axi_atomic_operation_test` records for the same reason.
-* Shrinking BASE_CONFIG.REGION_SIZE so the local aperture ends at the adopter external window puts that window outside the chiplet, and a JTAG2AXI write to it crosses `smu_axi_out`. The outbound write count moves by exactly one, the boundary carries the address the SMC was given with `w.last` and an OKAY `b.resp`, and the bench responder's memory holds the word.
-* Regrowing REGION_SIZE to its reset value restores the SMC aperture map. A zero REGION_SIZE is not driven: `smc_base_config` requires a non-zero power of two, and zero leaves no reachable local aperture, so the closed aperture would route even BASE_CONFIG writes out on `smu_axi_out` and reopen only by reset.
+* BASE_CONFIG.REGION_SIZE is read-only (`hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl`, `REGION_SIZE.size`, `sw = r`, 16 MiB): a JTAG2AXI write that offers a smaller size is answered OKAY and changes nothing, and `smc_region_size_o` and the readback stay at the RDL reset value.
+* `hw/sys/smc/doc/fabric.adoc`, "Fabric Topology": above the base, the 8 MiB M-mode window at `0x0100_0000` and the 8 MiB Xvisor window at `0x0180_0000` go through their output remaps and every other address goes straight through. A JTAG2AXI write to the first address above the local aperture and those two windows (`LOCAL_BASE` + `0x0200_0000`) therefore crosses `smu_axi_out`. The outbound write count moves by exactly one, the boundary carries the address the SMC was given with `w.last` and an OKAY `b.resp`, and the bench responder's memory holds the word. The adopter external window is not the target of this write.
 
 *Test Procedure*:
 
@@ -8037,9 +8042,9 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 . Bring up the primary TAP, route the SMC local aperture, and program inbound entries 0 and 1 over the probe page with `allow_burst = 1`, one matching secure and one matching non-secure traffic.
 . Read VERSION_LO and write and read back SCRATCH_COLD under all eight AxPROT encodings, then under AxREGION, AxQOS and AxCACHE at `0x0` and `0xF` and AxLOCK at `0` and `1`, then read VERSION_LO at AxSIZE `0`..`3`.
 . Reprogram entries 0 and 1 as single-beat granules at VERSION_LO and SCRATCH_COLD with `allow_burst = 0`. Error injection. Point: the inbound SMN port (`ext_in_*`), AR and AW channels, at the VERSION_LO and SCRATCH_COLD addresses the entries admit. Kind: transfers with AxLEN `0xFF`, `0xAA` and `0x55` and four-beat FIXED, INCR and WRAP bursts, which `allow_burst = 0` drops out of the match. Expected response: DECERR on both channels, while the AxLEN 0 transfer at the same address is still admitted.
-. Disable both entries, shrink BASE_CONFIG.REGION_SIZE to end the local aperture at the external window, and check the shrunk value reaches `smc_region_size_o`.
-. Write one word over JTAG2AXI to the external window base, wait for the outbound write count to move, and compare the boundary address, `w.last`, `b.resp` and the responder's memory against the contract.
-. Write REGION_SIZE back to its reset value and check `smc_region_size_o` and the JTAG2AXI readback carry it.
+. Disable both entries, read BASE_CONFIG.REGION_SIZE, offer a smaller size over JTAG2AXI, and check that `smc_region_size_o` and the readback still carry the RDL reset value.
+. Write one word over JTAG2AXI to the first address above the local aperture and its two remap windows, wait for the outbound write count to move, and compare the boundary address, `w.last`, `b.resp` and the responder's memory against the contract.
+. Check that `smc_region_size_o` and the JTAG2AXI readback of REGION_SIZE carry the RDL reset value after the outbound write, and again after a write of that value.
 
 *Checkers*:
 
@@ -8051,8 +8056,8 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |`CHK-AXIIN-ATTR-SIZE` |AxSIZE `0`..`3` each return the byte slice of the VERSION_LO RDL reset value the size selects
 |`CHK-AXIIN-ATTR-LEN` |with `allow_burst = 0` the AxLEN `0xFF`, `0xAA` and `0x55` transfers are refused with DECERR on both channels while AxLEN 0 at the same address is admitted and carries the VERSION_LO reset value
 |`CHK-AXIIN-ATTR-BURST` |the same entries refuse a four-beat FIXED, INCR and WRAP transfer with DECERR on both channels
-|`CHK-AXIOUT-WRITE` |one SMC write above the shrunk local aperture moves the outbound write count by exactly one, raises `aw_valid`, `w_valid`, `w.last` and `b_valid` on `smu_axi_out`, returns OKAY on `b.resp` at the address the SMC was given, and leaves the written word in the bench responder
-|`CHK-SMCMAP-SIZE` |REGION_SIZE regrown to its reset value reaches `smc_region_size_o` within 64 `clk_smu` cycles and reads back over JTAG2AXI
+|`CHK-AXIOUT-WRITE` |REGION_SIZE reads its RDL reset value before and after a refused write of a smaller size, and one SMC write above the local aperture and its two remap windows moves the outbound write count by exactly one, raises `aw_valid`, `w_valid`, `w.last` and `b_valid` on `smu_axi_out`, returns OKAY on `b.resp` at the address the SMC was given, and leaves the written word in the bench responder
+|`CHK-SMCMAP-SIZE` |REGION_SIZE holds its RDL reset value on `smc_region_size_o` and over JTAG2AXI after the outbound write, and again 64 `clk_smu` cycles after a write of that value
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
@@ -11386,9 +11391,16 @@ file are 0; under the three TEST_DEV files that set `SEP_DBG`
 `sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`, which sets `CHIPLET_DBG`, the SEP debug
 STAP is shut, as `smu_lc_dis_sip_sep_dbg_test_dev_test` and
 `smu_lc_dis_sys_chiplet_dbg_test_dev_test` grade it for the first file of each, and under PROD every
-debug path is shut (profile table, DTP path feature gates), so under those files the pair is proved
-through `lcc_feat_ctrl_o` and the shut paths, and `CHK-LCVEC-READBACK` runs the read-back's request
-scans over that shut path and grades that they reach no SEP TAP: the SEP STAP host TMS has no edge
+debug path is shut (profile table, DTP path feature gates). Under the TEST_DEV files the pair is proved
+through `lcc_feat_ctrl_o` and the shut paths, and under `sep_efuse_shadow_lc_prod_dis_all.preload`
+through the Function group of `lcc_feat_ctrl_o`. Under the three PROD files whose vectors set only
+`SEP_DBG` or `CHIPLET_DBG` (`sep_efuse_shadow_lc_prod_sip_dis_sep_dbg.preload`,
+`sep_efuse_shadow_lc_prod_sys_dis_chiplet_dbg.preload` and
+`sep_efuse_shadow_lc_prod_sip_dis_sep_dbg_sys_dis_chiplet_dbg.preload`) the PROD row holds both debug
+groups shut whatever the vectors carry, so every graded value equals that of
+`sep_efuse_shadow_lc_prod.preload`: those three runs grade the PROD posture, and that their vector
+words reach the DUT is not observed. `CHK-LCVEC-READBACK` runs the read-back's request
+scans over the shut SEP debug STAP host path and grades that they reach no SEP TAP: the SEP STAP host TMS has no edge
 and stays at its parked 0 and its TDO enable never rises
 (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, "Debug Disable"), while the PTAP TMS moves; the dmi
 words captured are logged. `lc_state_o` carries the image as `{~raw[3:0], raw[3:0]}`
@@ -11619,7 +11631,7 @@ grade.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 1800; tags `fabric`, `sep`, `axi`, `decerr`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`, and VCS for the AXI protocol checkers; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload`, `+axi_sva_need_smu_in`, `+axi_sva_need_xbar_ext_in`, `+axi_sva_need_xbar_smc_in`, `+axi_sva_need_dtp_dbg`.
 
-*Known limitation*: the four-state X rules of the `ocah_axi_sva` instances, the `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates grade on VCS only; on Verilator the two-state `ocah_axi_sva` rules grade beside the leaf's own checkers (<<smu-known-limitations>>). The leaf is GREEN on VCS and on Verilator. The read data word of a DECERR beat, the code of each later beat of a multi-beat DECERR read and the number of reads the DECERR responder accepts while RREADY is held are measured and logged only, because the specification leaves them open.
+*Known limitation*: the four-state X rules of the `ocah_axi_sva` instances, the `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates grade on VCS only; on Verilator the two-state `ocah_axi_sva` rules grade beside the leaf's own checkers (<<smu-known-limitations>>). The leaf is in `all` only, so no workflow runs it on Verilator or on VCS, and a verdict on either holds only for a candidate that carries the result of such a run. The read data word of a DECERR beat, the code of each later beat of a multi-beat DECERR read and the number of reads the DECERR responder accepts while RREADY is held are measured and logged only, because the specification leaves them open.
 
 *Randomization*: RAND-REP: the seed draws the WVALID gap of 0 to 8 cycles before each of the sixteen beats of the S7 AWLEN 15 write, logged with the seed; every drawn gap has the same stated outcome, sixteen W handshakes each after its gap and then one DECERR B. The addresses, IDs, burst types and lengths of S2 to S9 are a fixed list walked whole in every run; one seed per regression (`reseed` 1).
 
@@ -11635,7 +11647,7 @@ grade.
 * S8: SCRATCH_COLD written with Q through the SMC window, P written to its bit-55 alias, SCRATCH_COLD read back.
 * S9: thirty-two single-beat reads at M under ARIDs 0x00 to 0x1F with RREADY held low for 2000 `clk_smu_i` cycles, then released; the RREADY and RVALID levels are sampled on the pins every cycle of the hold.
 * Measured and logged only: the RDATA of every DECERR beat, the code of each later beat of a multi-beat DECERR read and the AR handshakes accepted before ARREADY stays low in S9.
-* Out of scope: the `sep_out` self-route cell, graded by `smu_xbar_self_route_sep_test`, and the `smc_out` self-route cell, unreachable from the built SMC (`smu_xbar_self_route_smc_test`) and formal-only.
+* Out of scope: the `sep_out` self-route cell, graded by `smu_xbar_self_route_sep_test`, and the `smc_out` self-route cell, unreachable from the built SMC (`smu_xbar_self_route_smc_test`) and unverified: no simulation grades it and this tree records no result of `smu_axi_xbar_fpv`.
 
 *Test Procedure*:
 
@@ -11774,7 +11786,7 @@ grade.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 5400, raised from 3600 because a run takes up to about 3000 s of wall clock; tags `fabric`, `sep`, `axi`, `burst`, `aperture`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool VCS (`tools = ["vcs"]`) on `target = "compile_smu_chiplet"`, because the leaf reads the `u_xbar_sep_in_axi_sva` and `u_xbar_smc_in_axi_sva` inputs by hierarchy and the Verilator build does not expose them; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`, `+axi_sva_need_smu_in`, `+axi_sva_need_xbar_ext_in`, `+axi_sva_need_xbar_sep_in`, `+axi_sva_need_xbar_smc_in`, `+axi_sva_need_dtp_dbg`.
 
-*Known limitation*: the leaf runs on VCS only (`tools = ["vcs"]`), where the `ocah_axi_sva` and `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates all grade beside the leaf's own checkers. The leaf is GREEN on VCS. The response code of each beat that leaves the window, the response of the SEP at the last word of its window, the DECERR data words and the alignment of the SEP base are measured and logged only, because the specification does not state the response of each beat of a burst that leaves its window, the legal stimulus for a burst at the 57-bit carry edge, the response of the SEP at a SEP-local address past its SRAM, or the read data word of a DECERR, and a SEP base aligned to 16 MiB is recommended, not required (`sep_cpu_ctrl.rdl`, `SEP_REGION_SIZE`).
+*Known limitation*: the leaf runs on VCS only (`tools = ["vcs"]`), where the `ocah_axi_sva` and `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates all grade beside the leaf's own checkers. No workflow runs this leaf on VCS, so a VCS verdict holds only for a candidate that carries the result of such a run. The response code of each beat that leaves the window, the response of the SEP at the last word of its window, the DECERR data words and the alignment of the SEP base are measured and logged only, because the specification does not state the response of each beat of a burst that leaves its window, the legal stimulus for a burst at the 57-bit carry edge, the response of the SEP at a SEP-local address past its SRAM, or the read data word of a DECERR, and a SEP base aligned to 16 MiB is recommended, not required (`sep_cpu_ctrl.rdl`, `SEP_REGION_SIZE`).
 
 *Randomization*: RAND-NONE: directed, the aperture placements, the edge addresses and the burst shapes are the cells the testcase contract states and are walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
 
@@ -11950,7 +11962,7 @@ grade.
 *Test Coverage*:
 
 * S1: SEP STAP under the TEST_DEV preload; SEP aperture 0x1100_0000 at 0x0400_0000; SMC inbound filter entry 0 opened over the whole space and outbound filter entry 0 pass-all over JTAG2AXI; the `smu_axi_out` responder with a bounded hold.
-* S2: over `ext_in` SS_CONFIG, SS_COLD_RESET_N, RESET_VECTOR[0..3], WDT_TIMEOUT 0x2000, RESET_TIMEOUT 0x0001_0100, RESET_CTRL 0x0100_010D, ISOLATE_REQ_REG and REGION_SIZE 0x0200_0000 written and read back, then GLOBAL_BASE 0x6000_0000 and the rest at the new base.
+* S2: over `ext_in` SS_CONFIG, SS_COLD_RESET_N, RESET_VECTOR[0..3], WDT_TIMEOUT 0x2000, RESET_TIMEOUT 0x0001_0100, RESET_CTRL 0x0100_010D, and ISOLATE_REQ_REG written and read back, REGION_SIZE (read-only, `smc_base_config.rdl` `sw = r`) written with its reset value 0x100_0000 and read back as that value, then GLOBAL_BASE 0x6000_0000 and the rest at the new base.
 * S3 and S4: the CORE0 watchdog with `wdogrsten` (second timeout) and a SEP bite in turn, each with `ext_in` SS_CONFIG reads held across the warm-net fall and a system-bus SS_CONFIG read completed as close before the fall as the debug bus allows; an `ext_in` RESET_CTRL read in warm; after the release the retained registers, and the CORE0 and CORE1 watchdog COUNT read twice 512 `clk_smc` apart with `wdogcoreawake`; then a fresh SCRATCH[0] write and read and JTAG2AXI reads of the egress page and of SEP SRAM at global 0x1400_0000.
 * S5 and S6: two pin trials, each with a JTAG2AXI read completed before the pin is driven, an `ext_in` read and a system-bus read outstanding across the primary-reset fall, only system-bus accesses during the hold (none, and the trial's during-hold term reads `not run`, when the SEP debug path did not survive the previous reset), before trial 2 SS_CONFIG and RESET_VECTOR[0] written to their patterns and read back (`CTRL-SMCRST-REWRITE`), the inbound link's AWVALID and ARVALID counted while the primary reset reads 0 and the primary and warm probes sampled every `clk_smu_i`; after the release SMC inbound filter entry 0 reopened over JTAG2AXI and the reset-value reads at 0x4000_0000.
 * S7: SS_CONFIG and RESET_VECTOR[0] written to their patterns and read back (`CTRL-SMCRST-REWRITE`), then an FLR-timed cool reset (counters 16 and 512) with the same outstanding reads, the filter reopened and the S6 reads repeated; with ISOLATE_REQ_SMC_REG latched a new `ext_in` read and a JTAG2AXI egress read, then the latch cleared with a 1-byte write of 1 to byte 0; ISOLATE_REQ_SMC_REG is read at the issue and after the clear with 8-byte JTAG2AXI accesses, framed by the `CTRL-SMCRST-CHAIN` probe when the SEP re-attach failed, and the preconditions are logged in `CTRL-SMCRST-ISO-PRE`.
@@ -11976,8 +11988,8 @@ grade.
 |Checker |Description
 |`CHK-SMC-WARM-TRAFFIC` |for both warm sources the `ext_in` SS_CONFIG reads outstanding at the warm fall return OKAY with the written pattern and the `ext_in` RESET_CTRL read during warm returns OKAY with 0x0100_010D; after the release the fresh SCRATCH[0] write and read return OKAY with the word and the JTAG2AXI reads of the egress page and of SEP SRAM complete OKAY with the responder and SRAM words; when `OBS-SMCRST-BITE-NO-WARM` is logged the bite-source cells are recorded and the watchdog-source cells carry the verdict
 |`CHK-SMC-COOL-TRAFFIC` |pin trial 1 issues at least one during-hold system-bus access, and so does trial 2 unless the SEP debug path was lost at the previous reset, when its term reads `not run` (whether an SMC reset resets the SEP is not stated); the primary-reset probe reads 0 at the issue of every during-hold system-bus access; the SS_CONFIG and RESET_VECTOR[0] rewrites before trial 2 and before the FLR read back 0x5A5A_5A5A and 0x0000_3000 with OKAY; the held `ext_in` read's AR is accepted before each pin and FLR primary-reset fall (its outcome `OBS-SMCRST-COOL-INFLIGHT`); after each release the `ext_in` reads at 0x4000_0000 return OKAY with RESET_VECTOR[0] 0xC0040000, SS_CONFIG 0x0 and ISOLATE_REQ_REG at its written pattern
-|`CHK-SMC-PRIMARY-RETAIN` |the S2 images read back as written and read the same again after both warm resets, just before the pin reset (`CTRL-SMCRST-PRE-COOL`); after the pin cool reset SS_CONFIG and SS_COLD_RESET_N read 0x0, RESET_VECTOR[0..3] 0xC0040000, RESET_CTRL 0x10F, WDT_TIMEOUT 0x4000, RESET_TIMEOUT 0x0, GLOBAL_BASE 0x4000_0000 and REGION_SIZE 0x100_0000, each written to another value before
-|`CHK-SMC-WARM-RETAIN` |after each warm reset RESET_CTRL reads 0x0100_010D, RESET_VECTOR[0] and WDT_TIMEOUT their written values and GLOBAL_BASE / REGION_SIZE 0x6000_0000 / 0x0200_0000; the CORE0 watchdog COUNT advances between its two reads and the CORE1 COUNT does not; with `OBS-SMCRST-BITE-NO-WARM` logged the watchdog-source cells alone carry the verdict
+|`CHK-SMC-PRIMARY-RETAIN` |the S2 images read back as written and read the same again after both warm resets, just before the pin reset (`CTRL-SMCRST-PRE-COOL`); after the pin cool reset SS_CONFIG and SS_COLD_RESET_N read 0x0, RESET_VECTOR[0..3] 0xC0040000, RESET_CTRL 0x10F, WDT_TIMEOUT 0x4000, RESET_TIMEOUT 0x0 and GLOBAL_BASE 0x4000_0000, each written to another value before, and REGION_SIZE its read-only 0x100_0000, which no reset can change and which is no evidence of the reset
+|`CHK-SMC-WARM-RETAIN` |after each warm reset RESET_CTRL reads 0x0100_010D, RESET_VECTOR[0] and WDT_TIMEOUT their written values, GLOBAL_BASE 0x6000_0000 and REGION_SIZE its read-only 0x100_0000 (a constant, no evidence of retention); the CORE0 watchdog COUNT advances between its two reads and the CORE1 COUNT does not; with `OBS-SMCRST-BITE-NO-WARM` logged the watchdog-source cells alone carry the verdict
 |`CHK-SMC-PRIMARY-WARM-EQ` |at every `clk_smu_i` sample where `rst_primary_smc_clk_n_o` reads 0 the warm probe also reads 0, and the primary and warm probes each read 0 at least once, in each of the two pin trials and the FLR trial
 |`CHK-SMC-ISO-LATCH-ACCESS` |the FLR edge was applied and, where the SEP re-attach failed, the `CTRL-SMCRST-CHAIN` framing probe ran before the reads; ISOLATE_REQ_SMC_REG, read with 8-byte (AXSIZE 8) correctly framed JTAG2AXI accesses, reads 1 when the latched `ext_in` and `smc_out` accesses are issued and 0 after the clearing write, a 1-byte access to byte 0, which completes with SUCCESS (`hw/sys/smc/doc/clk_rst.adoc`, `hw/sys/smc/regs/gen/adoc/blocks/reset_unit.adoc`); both values are `OBS-SMCRST-ISO-LATCH` lines and the preconditions the `CTRL-SMCRST-ISO-PRE` line; the accesses' outcomes are `OBS-SMCRST-ISO-ACCESS`
 |`CHK-SMC-SW-CORE` |for each core N the CORE N watchdog COUNT does not advance while core N reset_n is 0 and advances after it is written 1; `core_resets_done` reads 0xF at reset and after each pulse, bit 0 reads 0 on a poll inside the programmed pulse, and the bench tap sees bit 0 low for exactly (pre_reset_count + 1) + (post_reset_count + 1) `clk_smc` in each pulse, 26 at the RDL reset counts and 1282 at the programmed 0x0100 / 0x0400 (`CTRL-SMCRST-PULSE-LOW` prints both counts); the tap samples every `clk_smc`, the clock of the pulse counter, so no clock-ratio tolerance applies; CORE0 CTRL and CMP read the same values after its core reset and COUNT is not reset to 0
@@ -12103,7 +12115,7 @@ grade.
 *Test Coverage*:
 
 * The SMC master the bench drives without firmware is the JTAG2AXI bridge. The SMC input fabric's demux sends an internal initiator's address inside the SMC window, at either the local or the global base and REGION_SIZE long, to the local fabric rebased onto LOCAL_BASE, so a request for the global window reaches the same register as one for the local window (`fabric.adoc`, "SMC input fabric" and "SMC local fabric"): with GLOBAL_BASE and REGION_SIZE at their reset values, a JTAG2AXI write and read at GLOBAL_BASE plus the VERSION_LO offset answer SUCCESS and the read returns the VERSION_LO reset value.
-* Neither access reaches the crossbar: the AW and AR taps at its `smc_out` port and the `smc_in`, `sep_in` and `ext_out` taps do not move, so the `smc_out`-in-SMC-aperture cell of the routing table cannot be driven by the SMC and stays proved by `smu_axi_xbar_fpv` alone.
+* Neither access reaches the crossbar: the AW and AR taps at its `smc_out` port and the `smc_in`, `sep_in` and `ext_out` taps do not move, so the `smc_out`-in-SMC-aperture cell of the routing table cannot be driven by the SMC and is left to `smu_axi_xbar_fpv`, of which this tree records no result: the cell is unverified.
 * Controls in the same run: the VERSION_LO read at the local alias answers SUCCESS with its reset value before and after the global-window accesses, and a write and read at a word outside both apertures answer SUCCESS, return the written word and each cross the crossbar's `smc_out` port and `smu_axi_out` once, so the outbound filter is open, the `smc_out` taps count what passes them, and the global-window access stayed local by decode, not by a closed path.
 
 *Test Procedure*:
@@ -12125,7 +12137,7 @@ grade.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
 
-*Scope limit*: the crossbar's `smc_out` DECERR cell is not driven by this leaf or any SMC initiator of the built composition (the SMC serves its global window locally); it is proved by `smu_axi_xbar_fpv` alone. The `sep_out` self-route cell is <<sec-218-smu_xbar_self_route_sep_test>>.
+*Scope limit*: the crossbar's `smc_out` DECERR cell is not driven by this leaf or any SMC initiator of the built composition (the SMC serves its global window locally); it is left to `smu_axi_xbar_fpv`, of which this tree records no result, so it is unverified. The `sep_out` self-route cell is <<sec-218-smu_xbar_self_route_sep_test>>.
 
 '''''
 
@@ -12297,7 +12309,7 @@ grade.
 
 *BFM / Model*: the SEP hart running the ICCM probe `assets/sep_lsu_probe.itcm.hex` (`assets/gen_sep_lsu_probe_itcm.py`: ten stores of every width into a 64-byte window, six word loads back) under the SEP debug module, and the debug module's system bus (RISC-V Debug Specification 0.13), both reached through `ocah_jtag_vip` on the primary TAP with TAP_3DCR selecting the SEP STAP; `ocah_jtag_vip` also drives JTAG2AXI, which programs the SMC iDMA, and in S2 one scan carries a JTAG2AXI operation and the debug module's resume request together; `ocah_axi_vip` master on the flat `ext_in_*` pins with seeded AR, W, BREADY and RREADY delays; the `ocah_axi_vip` responder on `u_axi_out_if` with `axi_out_max_outstanding` 4, seeded B and R delays, READY withheld on AW, W and AR in S2 and S3, one read held in S3 and one-shot SLVERR responses; passive taps on the `ext_in_*` pins and on `u_axi_out_if`, the request and response structs of the 13 checked links read by hierarchy (sampled on every `clk_smu_i` edge on which an initiator or target port VALID is high, while a request is unanswered and for a short tail), the bench counters `sep_xbar_in_*`, `smc_xbar_in_*`, `sep_smn_out_*` and `dtp_smc_dbg_*`, and the four aperture ports; `elaboration` firmware mode
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `axi_sva`, `all`; `timeout_sec` 14400, which holds the measured runs of record with margin; tags `fabric`, `axi`, `axi_sva`, `lsu`; run mode `sep_rtl` (`+skip_fuse_sense`, the default SMC shadow preload and the TEST_DEV SEP shadow preload, so the debug module can halt and resume the hart; `+sep_itcm_hex` loads the probe); firmware `elaboration` (mode `elaboration`); tool VCS on `target = "compile_smu_chiplet"` as the run of record, with the `+axi_sva_need_*` plusargs of all 13 checked links. The entry carries `tools = ["vcs"]`: the leaf reads the crossbar port structs by hierarchy, which the Verilator build does not expose, and the need gates, the X rules and the `CHK-AXI-SVA` lines grade under VCS alone; on any simulator other than VCS the leaf prints `INFO-RUN-MODE: <simulator>, protocol gates not graded`. The SEP debug-module stimulus is bounded per step: three probe runs (S2 one, S3 two) and 42 system-bus accesses on `sep_out` (S1 2, S2 4, S3 4, S4 2, S5 2, S6 16, S7 12); the aperture and filter registers the system bus writes are SEP-local and are counted apart. Steps run in the order S1 to S8.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `axi_sva`, `all`; `timeout_sec` 14400, sized above the run times measured for the leaf; tags `fabric`, `axi`, `axi_sva`, `lsu`; run mode `sep_rtl` (`+skip_fuse_sense`, the default SMC shadow preload and the TEST_DEV SEP shadow preload, so the debug module can halt and resume the hart; `+sep_itcm_hex` loads the probe); firmware `elaboration` (mode `elaboration`); tool VCS on `target = "compile_smu_chiplet"` as the run of record, with the `+axi_sva_need_*` plusargs of all 13 checked links. The entry carries `tools = ["vcs"]`: the leaf reads the crossbar port structs by hierarchy, which the Verilator build does not expose, and the need gates, the X rules and the `CHK-AXI-SVA` lines grade under VCS alone; on any simulator other than VCS the leaf prints `INFO-RUN-MODE: <simulator>, protocol gates not graded`. The SEP debug-module stimulus is bounded per step: three probe runs (S2 one, S3 two) and 42 system-bus accesses on `sep_out` (S1 2, S2 4, S3 4, S4 2, S5 2, S6 16, S7 12); the aperture and filter registers the system bus writes are SEP-local and are counted apart. Steps run in the order S1 to S8.
 
 *Randomization*: RAND-REP: the seed draws the responder READY stall, the responder B and R delays and the master's AR, W, BREADY and RREADY delays, logged on the `INFO-SEED` line; the request set, IDs, addresses, probe windows and aperture placements are fixed.
 
@@ -13353,10 +13365,10 @@ block-level evidence, not SMU integration evidence.
 |`elaboration` |1 |The elaboration leaf alone
 |`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
 |`smc_under_smu` |24 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
-|`dtp_under_smu` |36 |The DTP-facing leaves reached through the SMU; every member is in `hosted`
+|`dtp_under_smu` |37 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
 |`hosted` |170 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
-|`axi_sva` |13 |The VCS run of record of the AXI protocol checkers: the leaves that drive the checked links, run with `--tool vcs`
+|`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
 |`all` |218 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
@@ -13463,7 +13475,7 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_xtrig_ctm_remap_test` |F6 |dtp_under_smu, hosted |`XT_CTM_REMAP`
 |`smu_sep_smoke_test` |F1 observe / F6 |fw_boot, all |`SEP_BOOT_ROM_OK` (SEP=1 wrapper; not F2 credit)
 |`smu_axi_id_width_conversion_test` |F4 |fabric, hosted |`AXI_ID_WIDTH_OK`
-|`smu_axi_crossbar_error_handling_test` |F4 |fabric, hosted |`CHK-SMC-PWRGOOD-DTP-POR-S2`
+|`smu_axi_crossbar_error_handling_test` |F3 |fabric, hosted |`CHK-SMC-PWRGOOD-DTP-POR-S2`
 |`smu_axi_external_port_connectivity_test` |F4 |none: OUT, needs `smu #(.CFG(smu_pkg::NoSepCfg))`, which this package does not build (disposition record) |no credit
 |`smu_axi_xbar_structure_test` |F4 |none: OUT, needs `smu #(.CFG(smu_pkg::NoSepCfg))`, which this package does not build (disposition record) |no credit
 |`smu_axi_atomic_operation_test` |F4 |fabric, hosted |`AXI_NON_ATOP_OK`
@@ -13717,17 +13729,9 @@ covered above. SEP=1 3×3 xbar receives no release credit.
   rules (the Verilator assertion switch is on), but their four-state X rules,
   the data-known rules and the `+axi_sva_need_*` checks are off, and the
   handshake and stall count lines are not printed. The credit the
-  traceability matrix takes for them comes from the `axi_sva` group run on
-  VCS (`--dut smu --items axi_sva --tool vcs`), the run of record of the
-  checkers, not from a workflow run.
-* *Two leaves are RED on VCS until the cocotb AXI master keeps FIXED-burst
-  byte lanes fixed.* `smu_axi_in_attribute_sweep_test` and
-  `smu_axi_in_burst_outstanding_test` drive narrow FIXED bursts; the
-  cocotbext-axi master rotates their write strobes across the lanes, so
-  `u_smu_in_axi_sva`, `u_xbar_ext_in_axi_sva` and `u_xbar_smc_in_axi_sva`
-  fire `OCAH_AXI_W_STRB_IN_LANES` on every such beat. The defect is in the
-  bench master, not in the SMU; pull request #3448 fixes the master, and
-  both leaves are GREEN with it. Neither leaf is masked.
+  traceability matrix takes for them is conditional on a run of the `axi_sva`
+  group on VCS (`--dut smu --items axi_sva --tool vcs`) made on the candidate
+  and recorded with it: no workflow schedules that run.
 * *The SEP watchdog bite hangs the SEP system-CSR leg when an inbound
   warm-scratch read is outstanding.* The watchdog reset drains no
   transaction, so with the warm-scratch read orphaned at the bite every later

@@ -1284,7 +1284,7 @@
 // The production SEP debug-bus output, exposed read-only for lane-packing checks.
 `SEP_TB_OUT(logic [383:0], ext_debug_bus_o)
 `SEP_TB_OUT(logic [15:0], efuse_debug_bus_o)
-// System-CSR AXI4-Lite AR/AW handshakes after axi_to_axi_lite
+// System-CSR AXI4-Lite AR/AW, R and B handshakes after axi_to_axi_lite
 // (sep_system_peripherals_xbar u_system_csr_a2l_1). Observation-only.
 // fabric.adoc "convert burst to single" is this bridge. The external master
 // sees AxLEN=1; Lite has no AxLEN, so the split is not a frontdoor CSR. Addr
@@ -1296,6 +1296,10 @@
 `SEP_TB_OUT(logic, sys_csr_axil_awvalid_o)
 `SEP_TB_OUT(logic, sys_csr_axil_awready_o)
 `SEP_TB_OUT(logic [31:0], sys_csr_axil_awaddr_o)
+`SEP_TB_OUT(logic, sys_csr_axil_rvalid_o)
+`SEP_TB_OUT(logic, sys_csr_axil_rready_o)
+`SEP_TB_OUT(logic, sys_csr_axil_bvalid_o)
+`SEP_TB_OUT(logic, sys_csr_axil_bready_o)
 // Warm scratch bank AXI4-Lite port valids and readies, and the bank's
 // reset (arst_n of u_sep_scratch_reg_warm). Observation-only, outside the tb
 // s_axi / m_axi ready/valid cones.

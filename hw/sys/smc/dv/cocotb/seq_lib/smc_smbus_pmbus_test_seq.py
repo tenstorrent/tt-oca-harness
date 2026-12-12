@@ -167,10 +167,18 @@ class smc_smbus_pmbus_test_seq(SmcCsrSeq):
             f"{starts_seen} new STARTs, so nothing was driven to 0x0C and the "
             f"0x{ara:02X} reply is the VIP's NACK default, not an observation"
         )
+        # The slave monitor counts only ACKs of its own address, so it cannot see
+        # another target claim 0x0C. The acknowledge bit the master sampled on SDA
+        # in the address phase can.
+        addr_ack = master.last_read_addr_ack
+        assert addr_ack == 1, (
+            f"SMBus ARA query: the master sampled acknowledge bit {addr_ack} in the "
+            "address phase of the read to 0x0C, so a target claimed the Alert "
+            "Response Address when none should be alerting"
+        )
         assert acks_seen == 0, (
-            f"SMBus ARA query was ACKed {acks_seen} time(s) at address 0x0C: a "
-            "target claimed the Alert Response Address when none should be "
-            "alerting"
+            f"SMBus ARA query was ACKed {acks_seen} time(s) by the slave at "
+            f"0x{_EEPROM_ADDR:02X}, which does not own address 0x0C"
         )
         assert ara == 0xFF, (
             f"SMBus ARA reply 0x{ara:02X} is not the unclaimed-address default "
@@ -178,9 +186,11 @@ class smc_smbus_pmbus_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-SMBUS-ARA: ARA read to 0x0C drove %d START(s) the slave "
-            "observed and went unACKed (%d ACKs), reply 0x%02X — no target "
-            "alerting, on a bus the PEC write above proved alive",
+            "observed and the master sampled NACK (acknowledge bit %d) in the address "
+            "phase (%d slave ACKs), reply 0x%02X — no target alerting, on a bus the "
+            "PEC write above proved alive",
             starts_seen,
+            addr_ack,
             acks_seen,
             ara,
         )

@@ -209,19 +209,24 @@ class smc_jtag_dm_haltgroup_test_seq(SmcCsrSeq):
         await self._dmi_write(DMI_DMCONTROL, _dmcontrol(TRIGGER_HART))
         dmcs2_reset = await self._dmi_read(DMI_DMCS2)
         join = DMCS2_HGWRITE | (HALT_GROUP_1 << DMCS2_GROUP_SHIFT)
+        # cpu.adoc states what an hgwrite does and what a read returns, not the group a
+        # hart is in out of reset, so the outside hart is written out of group 1 first.
+        removed = await self._dmcs2_write(OUTSIDE_HART, DMCS2_HGWRITE)
         joined = {h: await self._dmcs2_write(h, join) for h in GROUP_HARTS}
         await self._dmi_write(DMI_DMCONTROL, _dmcontrol(OUTSIDE_HART))
         outside = await self._dmi_read(DMI_DMCS2)
         self._step_done("S2")
         groups = {h: _group(v) for h, v in joined.items()}
         text = (
-            f"dmcs2 reset 0x{dmcs2_reset:08X}; after hgwrite haltgroup 1 for harts "
-            f"{GROUP_HARTS}: "
+            f"dmcs2 reset 0x{dmcs2_reset:08X}; hart {OUTSIDE_HART} after hgwrite haltgroup 0 "
+            f"dmcs2=0x{removed:08X} haltgroup={_group(removed)}; after hgwrite haltgroup 1 "
+            f"for harts {GROUP_HARTS}: "
             + ", ".join(
                 f"hart {h} dmcs2=0x{v:08X} haltgroup={groups[h]}" for h, v in joined.items()
             )
             + f"; hart {OUTSIDE_HART} dmcs2=0x{outside:08X} haltgroup={_group(outside)}"
         )
+        assert _group(removed) == 0, f"CHK-DM-HALTGROUP1-MEMBERSHIP FAIL: {text}"
         assert all(g == HALT_GROUP_1 for g in groups.values()) and _group(outside) == 0, (
             f"CHK-DM-HALTGROUP1-MEMBERSHIP FAIL: {text}"
         )
