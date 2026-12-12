@@ -71,6 +71,14 @@ endif
 :Decide demotion and record\nthe boot measurement;
 :Lock fuse secrets, confirm the lock,\nand write the demotion register;
 :Check the stack canary;
+:Return from rom_main;
+if (sp equals __stack_top?) then (yes)
+else (no)
+  :Record terminal failure;
+  :WFI forever;
+  stop
+endif
+:Report HANDOFF_CHECK;
 :Copy SEP BL1 from SRAM to ICCM;
 :fence.i, fence, and mret to BL1;
 stop
@@ -112,9 +120,15 @@ ROM scrub DCCM, copy initialized data from ROM, clear BSS, and call
 . Decide demotion and record the boot measurement.
 . Lock sensitive fuse reads, verify the lock, and write the demotion register.
 . Check the stack canary.
-. Copy BL1 to ICCM and transfer control.
 
-Errors detected by C code converge on `rom_err_fail()`. The function records the
+`rom_main()` then returns to the reset stub, which compares `sp` with
+`__stack_top`. A mismatch is a terminal failure
+(`ROM_ERR_STACK_TOP_MISMATCH`). A match starts the hand-off: the stub reports
+`HANDOFF_CHECK` and calls `rom_handoff_bl1()`, which copies BL1 to ICCM and
+transfers control.
+
+Errors detected by C code and the stub's stack-top check converge on
+`rom_err_fail()`. The function records the
 error in `bl0_state` when available, publishes machine-readable status, writes
 the failure verdict, and enters a non-returning `wfi` loop.
 
