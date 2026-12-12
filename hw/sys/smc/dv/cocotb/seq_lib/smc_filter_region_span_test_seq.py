@@ -132,9 +132,12 @@ _REGION_BASE = 0x0200_1000
 _REGION_START = _REGION_BASE
 _REGION_END = _REGION_BASE + _GRANULE + 0xFF
 # A start and an end inside one granule, for the rounding case. Neither is
-# granule-aligned, so the rounding is visible in both registers.
-_SINGLE_START = _REGION_BASE + 0x40
-_SINGLE_END = _REGION_BASE + 0x80
+# granule-aligned, so the rounding is visible in both registers. The granule is
+# the one after the spanning region's first, so the rounded start differs from
+# the start the spanning case leaves in the register.
+_SINGLE_START = _REGION_BASE + _GRANULE + 0x40
+_SINGLE_END = _REGION_BASE + _GRANULE + 0x80
+assert _SINGLE_START & ~(_GRANULE - 1) != _REGION_START
 
 # Traffic addresses: one inside the region and one a granule above its end, so
 # the second matches no entry and the outbound filter's permit-by-default
