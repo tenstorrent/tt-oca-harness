@@ -234,8 +234,10 @@ Checkers:
                        Controls: ``CTRL-COND-HT-CTRL``, the same constant zero with
                        the compressor in use sets HEALTH_TEST_STATUS bit 0 within
                        WINDOW + 256 strobes; ``CTRL-COND-HT-OFF``, CTRL reads back the
-                       bypass 1 and at least max(WINDOW, t_ctrl) strobes are counted
-                       in the wait.
+                       bypass 1, at least max(WINDOW, t_ctrl) strobes are counted
+                       in the wait, and the lane-byte control compares more than 0
+                       bytes of ``esrc_decor_bytes_o`` across the wait with 0
+                       mismatches, so the constant zero reached every lane byte.
 Logged only: ``INFO-COND-PASSTHRU-OUTCOUNT`` logs every
 ``SHA256_STATUS.OUTPUT_COUNT`` read polled in the pass-through window
 (entropy_source.adoc:206 "remains 0 while idle or bypassed"). No bus read in the
@@ -2402,6 +2404,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         t_ctrl_strobes = -(-t_ctrl // self._period())
         strobes = max(WINDOW, t_ctrl_strobes) + HT_OFF_EXTRA_STROBES
         mark = self.noise.mark()
+        c0, m0 = self.noise.byte_control()
+        self.noise.byte_check(True)
         try:
             await self.noise.wait_words(strobes, (strobes + WINDOW) * self._period())
         except EsrcStrobeTimeout as exc:
@@ -2415,14 +2419,19 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 bound=exc.bound,
             )
             return
+        finally:
+            self.noise.byte_check(False)
+        c1, m1 = self.noise.byte_control()
         words = self.noise.words_since(mark)
         s_after = _get(
             await self._rd(ESRC_HEALTH_TEST_STATUS), "HEALTH_TEST_STATUS", "HEALTH_STATUS"
         )
         self.chk.ctrl(
             "COND-HT-OFF",
-            bypass == 1 and words >= max(WINDOW, t_ctrl_strobes),
+            bypass == 1 and words >= max(WINDOW, t_ctrl_strobes) and c1 - c0 > 0 and m1 - m0 == 0,
             bypass=bypass,
+            bytes_compared=c1 - c0,
+            bytes_mismatched=m1 - m0,
             words=words,
             wait_strobes=strobes,
             t_ctrl_strobes=t_ctrl_strobes,
