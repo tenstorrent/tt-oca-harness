@@ -166,6 +166,7 @@ tags = ["sva_negative", "ci"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_no_request"]
 expect_fail = "negative control: axi b_no_request must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_b_aw_only_test"
@@ -176,6 +177,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_aw_only"]
 expect_fail = "negative control: axi b_aw_only must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_b_w_only_test"
@@ -186,6 +188,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_w_only"]
 expect_fail = "negative control: axi b_w_only must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_b_same_w_test"
@@ -196,6 +199,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_same_w"]
 expect_fail = "negative control: axi b_same_w must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_b_same_aw_test"
@@ -206,6 +210,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_same_aw"]
 expect_fail = "negative control: axi b_same_aw must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_r_no_request_test"
@@ -216,6 +221,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=r_no_request"]
 expect_fail = "negative control: axi r_no_request must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[tests]]
 name = "ocah_axi_sva_r_same_ar_test"
@@ -226,6 +232,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=r_same_ar"]
 expect_fail = "negative control: axi r_same_ar must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[tests]]
 name = "ocah_axi_sva_b_after_reset_test"
@@ -236,6 +243,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_after_reset"]
 expect_fail = "negative control: axi b_after_reset must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axi_sva_r_after_reset_test"
@@ -246,6 +254,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=r_after_reset"]
 expect_fail = "negative control: axi r_after_reset must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[tests]]
 name = "ocah_axi_sva_b_wrong_id_test"
@@ -256,6 +265,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=b_wrong_id"]
 expect_fail = "negative control: axi b_wrong_id must fire OCAH_AXI_B_ID_OUTSTANDING"
+expect_fail_match = "OCAH_AXI_B_ID_OUTSTANDING"
 
 [[tests]]
 name = "ocah_axi_sva_r_wrong_id_test"
@@ -266,6 +276,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=0", "+OCAH_AXI_SVA_CASE=r_wrong_id"]
 expect_fail = "negative control: axi r_wrong_id must fire OCAH_AXI_R_ID_OUTSTANDING"
+expect_fail_match = "OCAH_AXI_R_ID_OUTSTANDING"
 
 [[tests]]
 name = "ocah_axil_sva_b_no_request_test"
@@ -276,6 +287,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_no_request"]
 expect_fail = "negative control: axil b_no_request must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_b_aw_only_test"
@@ -286,6 +298,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_aw_only"]
 expect_fail = "negative control: axil b_aw_only must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_b_w_only_test"
@@ -296,6 +309,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_w_only"]
 expect_fail = "negative control: axil b_w_only must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_b_same_w_test"
@@ -306,6 +320,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_same_w"]
 expect_fail = "negative control: axil b_same_w must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_b_same_aw_test"
@@ -316,6 +331,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_same_aw"]
 expect_fail = "negative control: axil b_same_aw must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_r_no_request_test"
@@ -326,6 +342,7 @@ tags = ["sva_negative", "ci"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=r_no_request"]
 expect_fail = "negative control: axil r_no_request must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[tests]]
 name = "ocah_axil_sva_r_same_ar_test"
@@ -336,6 +353,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=r_same_ar"]
 expect_fail = "negative control: axil r_same_ar must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[tests]]
 name = "ocah_axil_sva_b_after_reset_test"
@@ -346,6 +364,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=b_after_reset"]
 expect_fail = "negative control: axil b_after_reset must fire OCAH_AXI_B_NOT_BEFORE_AW"
+expect_fail_match = "OCAH_AXI_B_NOT_BEFORE_AW"
 
 [[tests]]
 name = "ocah_axil_sva_r_after_reset_test"
@@ -356,6 +375,7 @@ tags = ["sva_negative"]
 run_modes = ["smoke"]
 args = ["+OCAH_AXI_SVA_LITE=1", "+OCAH_AXI_SVA_CASE=r_after_reset"]
 expect_fail = "negative control: axil r_after_reset must fire OCAH_AXI_R_NOT_BEFORE_AR"
+expect_fail_match = "OCAH_AXI_R_NOT_BEFORE_AR"
 
 [[groups]]
 name = "smoke"
