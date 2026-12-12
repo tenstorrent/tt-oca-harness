@@ -155,7 +155,8 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             )
         self.logger.info(
             "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset; %d AES IV/DATA_OUT "
+            "under a mask that drops fields with no RDL reset or upper-word bits no "
+            "field holds; %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,
