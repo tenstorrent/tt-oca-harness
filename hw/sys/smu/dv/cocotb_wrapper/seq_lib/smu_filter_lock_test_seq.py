@@ -5,6 +5,8 @@
 Spec: hw/ip/axi_filter/doc/index.adoc (Locking a Filter Entry, Match Then Permit, Blocked
 Transactions), hw/ip/axi_filter/regs/filter_ctrl.rdl, hw/sys/smc/doc/fabric.adoc (filtering).
 The BRESP of the write that sets locked is logged as CHK-LOCK-SET and never compared.
+The outbound probe of the locked page is graded on the bridge status and on the RRESP the bridge's
+port into the SMC receives, DECERR ("Blocked Transactions").
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    smc_dbg_probe,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset
 
@@ -446,15 +449,22 @@ class smu_filter_lock_test_seq:
             f"CELL inbound.locked-entry-still-filters addr=0x{SMC_CHIP_CONFIG_VERSION_LO:08x} "
             f"resp={resp_name(resp)} data=0x{int(data) & 0xFFFF_FFFF:08x}"
         )
-        status, _ = await self._j2a(False, EXT_FABRIC_PROBE_ADDR, size=SMC_DBG_AXSIZE_4B)
+        # hw/ip/axi_filter/doc/index.adoc "Blocked Transactions": a blocked transaction is
+        # terminated with DECERR on RRESP. The bridge status reduces SLVERR and DECERR to one
+        # value, so the RRESP the bridge's SMC port received is compared as well.
+        (status, _), port_rresp = await smc_dbg_probe(
+            dut, self._j2a(False, EXT_FABRIC_PROBE_ADDR, size=SMC_DBG_AXSIZE_4B), read=True
+        )
+        port_text = "none" if port_rresp is None else resp_name(port_rresp)
         self._log(
             f"CELL outbound.locked-entry-still-filters addr=0x{EXT_FABRIC_PROBE_ADDR:08x} "
-            f"status={status}"
+            f"status={status} port_rresp={port_text}"
         )
         sb.expect_eq(
-            "CHK-LOCK-STILL-FILTERS locked entry admits inbound and blocks outbound",
-            (resp, int(data) & 0xFFFF_FFFF, status),
-            (RESP_OKAY, SMC_CHIP_CONFIG_VERSION_LO_RESET, J2A_STATUS_DECERR),
+            "CHK-LOCK-STILL-FILTERS locked entry admits inbound and blocks outbound with DECERR "
+            "on the bridge port RRESP",
+            (resp, int(data) & 0xFFFF_FFFF, status, port_rresp),
+            (RESP_OKAY, SMC_CHIP_CONFIG_VERSION_LO_RESET, J2A_STATUS_DECERR, RESP_DECERR),
             evidence="LOCK_STILL_FILTERS",
         )
 
