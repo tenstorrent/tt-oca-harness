@@ -10,8 +10,8 @@ hook stages the same image). The seed draws one fault cell per channel (kind,
 comparator copy and, on an RMA channel, the held phase), the order of the eight
 cells and every token word-write order.
 
-Fault cell (one per channel): a collapsed pair or a disagreeing copy, injected
-while the held result is non-Idle, forces ``0x3f``, sets the channel flag of
+Fault cell (one per channel): a collapsed pair in one copy or a disagreeing copy,
+injected while the held result is non-Idle, forces ``0x3f``, sets the channel flag of
 ``TOKEN_MATCH_FAULT`` and the PIC source 40 request, and never raises
 ``security_disable_o``. A retry with the token of the opposite verdict returns
 that verdict while the flag and the request stay set; a write of 1 to each flag

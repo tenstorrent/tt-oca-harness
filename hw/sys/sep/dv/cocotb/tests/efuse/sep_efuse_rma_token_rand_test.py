@@ -18,8 +18,10 @@ After that walk, the same test covers the token-comparator redundancy fault
 path: common-mode invert of a finished match (legal mismatch, no sticky),
 common-mode invert of a finished mismatch (legal match, no sticky -- the
 fail-open hole), each forced after the status reached its terminal code with no
-new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), collapsed pair,
-6'b111111 on the match status, sticky bit / IRQ survive a valid-token retry, and
+new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), a collapsed pair in
+one comparator copy (that copy then also disagrees with the other two, and both
+faults give the same code and bit) raising 6'b111111 on the match status and the
+SIP fault bit, sticky bit / IRQ survive a valid-token retry, and
 ``sep_internal_interrupts[39]`` (PIC source 40). Collapse and disagreement have
 no frontdoor; the tb injects them on the RMA_SIP comparator rails. A cold reset
 clears the sticky fault bits and the interrupt, and the detector re-arms after
@@ -434,8 +436,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         code = await self._present_sip(sip_token)
         fault = await self._rd_fault()
         irq = self._irq39()
-        assert code == TOKEN_ERROR, f"collapsed pair must force 6'b111111, got 0x{code:02x}"
-        assert fault & FAULT_RMA_SIP, f"collapse did not set SIP fault: 0x{fault:x}"
+        assert code == TOKEN_ERROR, (
+            f"one-copy collapsed pair must force 6'b111111, got 0x{code:02x}"
+        )
+        assert fault & FAULT_RMA_SIP, f"one-copy collapse did not set SIP fault: 0x{fault:x}"
         all_three = FAULT_RMA_SIP | FAULT_RMA_CHIPLET | FAULT_SEC_DISABLE
         fault_after_sip = fault & all_three
         assert fault_after_sip == FAULT_RMA_SIP, (
@@ -444,7 +448,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         assert irq == 1, "collapse did not raise sep_internal_interrupts[39]"
         self.logger.info(
-            "CHK-COLLAPSE PASS: pair collapse -> code=0x%02x FAULT=0x%08x irq39=1", code, fault
+            "CHK-COLLAPSE PASS: collapsed pair in one copy -> code=0x%02x FAULT=0x%08x irq39=1",
+            code,
+            fault,
         )
         self.logger.info("CHK-ERROR-CODE PASS: every match-status bit is 1 (0x%02x)", code)
         self.logger.info("CHK-IRQ-39 PASS: sep_internal_interrupts[39] (PIC source 40) asserted")
