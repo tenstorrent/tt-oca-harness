@@ -502,22 +502,31 @@ gives the TDR slice order.
 ==== SEP Reset Vector Redirect
 
 The SEP CPU reset vector is held in a TDR of the EL2 debug TAP, reached through
-the SEP Core Debug STAP. To start the SEP CPU from a memory other than the Boot
-ROM for bring-up or failure analysis:
+the SEP Core Debug STAP. The EL2 debug TAP, with the TDR and the DMI transport,
+is in reset while SEP core debug is disabled: during a SEP cold reset, until
+fuse sensing completes, and in a lifecycle state that disables SEP core debug.
+To start the SEP CPU from a memory other than the Boot ROM for bring-up or
+failure analysis, in a lifecycle state that permits SEP core debug:
 
-. Hold the SEP CPU in reset, for example with the SEP main-reset IC_RESET
-  override (<<dtp-ic-reset-overrides>>).
+. Hold the SEP CPU in reset with the SEP main-reset IC_RESET override
+  (<<dtp-ic-reset-overrides>>). The override does not reset the TAP. To
+  redirect the first start after a SEP cold reset, set the override before the
+  cold reset.
+. Wait until fuse sensing completes.
 . Select the reset-vector TDR with JTAG instruction opcode `0x18` and shift in
   the alternate address. The TDR stores address bits [31:1]; bit 0 is zero.
-. Release the reset.
+. Release the override.
 
 The SEP CPU uses the TDR value only while SEP core debug is permitted (the
 lifecycle Case 3 that also enables the SEP Core Debug STAP). While SEP core
-debug is disabled, and until fuse sensing completes, the SEP CPU starts at the
-Boot ROM base whatever the TDR holds.
+debug is disabled, the SEP CPU starts at the Boot ROM base whatever the TDR
+holds.
 
-The value persists until it is rewritten or the TAP is reset (TRST or
-Test-Logic-Reset); CPU reset alone does not restore the Boot ROM default.
+A CPU reset or a SEP reset does not change the TDR. TRST, Test-Logic-Reset, a
+SEP cold reset and a disabled SEP core debug level reset the TAP and the TDR.
+A SEP cold reset also resets the TAP state, the instruction register and the
+DMI transport, so a debugger initializes the TAP again after it and writes the
+TDR again.
 
 [[dtp-smc-cmderr]]
 ==== SMC Debug Module Abstract Command Errors
