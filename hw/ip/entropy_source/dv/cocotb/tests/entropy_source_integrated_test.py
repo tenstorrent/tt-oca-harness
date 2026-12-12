@@ -15,6 +15,15 @@ def _field(fields: tuple, name: str, value: int) -> int:
     return (value >> lsb) & ((1 << (msb - lsb + 1)) - 1)
 
 
+def _pack(fields: tuple, **values: int) -> int:
+    word = 0
+    for name, value in values.items():
+        lsb, msb = next((f[1], f[2]) for f in fields if f[0] == name)
+        assert 0 <= value < 1 << (msb - lsb + 1), (name, value)
+        word |= value << lsb
+    return word
+
+
 def _intr_bit(fields: tuple, name: str) -> int:
     return _field(fields, name, -1) << next(f[1] for f in fields if f[0] == name)
 
@@ -77,11 +86,16 @@ async def _configure_fast_integrated_path(
     tb.dut.dut_entropy_inject_enable.value = 0
     tb.dut.dut_generator_fault_inject.value = 0
     seq = tb.seq
-    await seq.write(reg.CTRL_REG_ADDR, 1 << 8)
+    ctrl_fields = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
+    await seq.write(reg.CTRL_REG_ADDR, _pack(ctrl_fields, BYPASS_ENTROPY_COMPRESSOR=1))
     await seq.write(reg.HEALTH_TEST_WINDOW_SIZE_REG_ADDR, 4)
     await seq.write(
         reg.HEALTH_TEST_CTRL_REG_ADDR,
-        (repetition_limit << 8) | health_enable,
+        _pack(
+            reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_FIELDS,
+            ENABLE=health_enable,
+            REPETITION_LIMIT=repetition_limit,
+        ),
     )
     await seq.write(reg.RING_OSC_CTRL_REG_ADDR, 0)
     await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, 0xFFF)
@@ -94,12 +108,13 @@ async def _configure_fast_integrated_path(
     await seq.write(reg.DECORRELATOR_CTRL_REG_ADDR, 0xFFF)
     await seq.write(reg.DECORRELATOR_MASK_REG_ADDR, 0xFF)
     await seq.write(reg.FIFO_CTRL_REG_ADDR, int(fifo_enable))
-    ctrl = (
-        (1 << 1)
-        | (int(autotune) << 4)
-        | (int(bypass_compressor) << 8)
-        | ((downsample & 0x3FF) << 16)
-        | (1 << 28)
+    ctrl = _pack(
+        ctrl_fields,
+        MODULE_ENABLE=1,
+        AUTOTUNE_ENABLE=int(autotune),
+        BYPASS_ENTROPY_COMPRESSOR=int(bypass_compressor),
+        DOWNSAMPLE_RATE=downsample,
+        SHA256_WHITENING_ENABLE=1,
     )
     await seq.write(reg.CTRL_REG_ADDR, ctrl)
     tb.dut.dut_entropy_inject_enable.value = 1
@@ -330,6 +345,9 @@ async def test_integrated_fifo_access_gate(dut):
         assert word == held[name], f"{name}: read 0x{word:08x}, held head 0x{held[name]:08x}"
         st = await tb.seq.read(status_addr)
         assert _fifo_rptr(st) == (_fifo_rptr(after[name]) + 1) % depth, (name, hex(st))
+        # Guard: the next word differs from the held word, so a read of the wrong entry fails.
+        assert heads[name].value.is_resolvable, f"{name}: next head is not 0/1"
+        assert int(heads[name].value) != held[name], f"{name}: next word equals held word"
     cocotb.log.info(
         "CHK-FIFO-GATE-FULL PASS refused=%s held=%s stream_words=%d",
         {name: [hex(w) for w in words] for name, words in refused.items()},
@@ -471,7 +489,8 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     await _wait_status_bit(tb, health_irq)
 
     ctrl = await tb.seq.read(reg.CTRL_REG_ADDR)
-    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | (1 << 8))
+    bypass = _pack(reg.ENTROPY_SOURCE_CTRL_REG_FIELDS, BYPASS_ENTROPY_COMPRESSOR=1)
+    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | bypass)
     await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, 0xFF)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     before = [await tb.seq.read(address) for address in total_fails]

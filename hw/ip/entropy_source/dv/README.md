@@ -23,6 +23,15 @@ Layout
   `entropy_source_register_scenarios.py` carry reusable scenario helpers.
 * `testlists/all.toml` — testlist and groups (`smoke`, `all`).
 
+Zero-delay ring oscillators carry no defined noise in simulation, so the bench
+drives the production DUT's noise lanes from a model seeded with the test seed
+(`dut_rosc_noise_inject`, selected while `dut_rosc_noise_inject_enable` is
+high, which `EntropySourceTb` sets from reset). `dut_entropy_inject_enable` forces the
+generator-complex stream outputs and `boot_phase_done` (a declared backdoor in
+`tb/tb_top.sv`), so the conditioning, FIFO and health stages see a known
+stream; the per-lane samplers, the noise observe path and the FIFO access gate
+stay unforced.
+
 The RTL closure comes from the `entropy_source` Bender target plus the
 `axi_rtl` and `common_cells_rtl` dependency targets. Register transactions use
 the AXI4-Lite VIP, and register expectations come from the generated Python

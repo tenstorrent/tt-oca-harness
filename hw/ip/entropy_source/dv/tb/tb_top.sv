@@ -46,6 +46,8 @@ module entropy_source_tb_top (
   input  wire [95:0]  dut_entropy_inject_uncompressed,
   input  wire         dut_generator_fault_inject,
   input  wire         dut_fifo_access_en,
+  input  wire         dut_rosc_noise_inject_enable,
+  input  wire [entropy_source_pkg::NRings-1:0] dut_rosc_noise_inject,
 
   input  wire         fifo_push,
   input  wire         fifo_pop,
@@ -125,6 +127,7 @@ module entropy_source_tb_top (
 
   entropy_source_pkg::rosc_ctrl_t              dut_rosc_ctrl;
   logic [entropy_source_pkg::NRings-1:0]       dut_rosc_noise;
+  logic [entropy_source_pkg::NRings-1:0]       dut_rosc_noise_in;
   logic                                        dut_rosc_shared_clk;
   logic                                        sampler_shared_clk;
   logic                                        noise_source_async;
@@ -137,6 +140,12 @@ module entropy_source_tb_top (
     .noise_o         (dut_rosc_noise),
     .shared_clk_o    (dut_rosc_shared_clk)
   );
+
+  // Zero-delay rings carry no defined noise in simulation: X under four-state simulators and
+  // a constant under Verilator. With dut_rosc_noise_inject_enable high, the noise lanes take
+  // the testbench-driven dut_rosc_noise_inject instead.
+  assign dut_rosc_noise_in = dut_rosc_noise_inject_enable ? dut_rosc_noise_inject
+                                                          : dut_rosc_noise;
 
   entropy_source u_dut (
     .clk_i                 (clk),
@@ -165,7 +174,7 @@ module entropy_source_tb_top (
     .signal_monitor_o      (signal_monitor),
     .rosc_sample_clk_i     (rosc_sample_clk),
     .rosc_ctrl_o           (dut_rosc_ctrl),
-    .rosc_noise_i          (dut_rosc_noise),
+    .rosc_noise_i          (dut_rosc_noise_in),
     .rosc_shared_clk_i     (dut_rosc_shared_clk),
     .entropy_stream_data_o (entropy_stream_data),
     .entropy_stream_vld_o  (entropy_stream_valid),
@@ -177,6 +186,10 @@ module entropy_source_tb_top (
   assign dut_sha_input_count = u_dut.u_sha256_whitener.input_count_o;
   assign dut_sha_output_count = u_dut.u_sha256_whitener.output_count_o;
 
+  // Declared backdoor: with dut_entropy_inject_enable high, the generator-complex stream
+  // outputs and boot_phase_done take testbench values, so the conditioning, FIFO and health
+  // stages see a known stream. The per-lane samplers, the noise observe path and the FIFO
+  // access gate are not forced.
   always @(dut_entropy_inject_enable or dut_entropy_inject_valid or dut_entropy_inject_data or
            dut_entropy_inject_uncompressed) begin
     if (dut_entropy_inject_enable) begin
