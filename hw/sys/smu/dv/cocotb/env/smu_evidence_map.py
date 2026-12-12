@@ -2628,9 +2628,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-OTBN-ISOLATE",
             "SW_RESET_N bit 1 (SEP-local 0x10900000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; a write and a 64-bit read accepted while the held reads are "
-            "still to drain, and new 64- and 32-bit reads right after the 0 write and with the "
-            "reset held, are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
             "after the 1 write a fresh read and write are OKAY",
         ),
         (
@@ -2638,9 +2639,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-AES-ISOLATE",
             "SW_RESET_N bit 2 (SEP-local 0x10910000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; a write and a 64-bit read accepted while the held reads are "
-            "still to drain, and new 64- and 32-bit reads right after the 0 write and with the "
-            "reset held, are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
             "after the 1 write a fresh read and write are OKAY",
         ),
         (
@@ -2648,9 +2650,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-HMAC-ISOLATE",
             "SW_RESET_N bit 3 (SEP-local 0x10911000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; a write and a 64-bit read accepted while the held reads are "
-            "still to drain, and new 64- and 32-bit reads right after the 0 write and with the "
-            "reset held, are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
             "after the 1 write a fresh read and write are OKAY",
         ),
         (
@@ -2658,9 +2661,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-KMAC-ISOLATE",
             "SW_RESET_N bit 4 (SEP-local 0x10913000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; a write and a 64-bit read accepted while the held reads are "
-            "still to drain, and new 64- and 32-bit reads right after the 0 write and with the "
-            "reset held, are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
             "after the 1 write a fresh read and write are OKAY",
         ),
         (
@@ -2668,9 +2672,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-ABR-ISOLATE",
             "SW_RESET_N bit 6 (SEP-local 0x10940000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; a write and a 64-bit read accepted while the held reads are "
-            "still to drain, and new 64- and 32-bit reads right after the 0 write and with the "
-            "reset held, are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
             "after the 1 write a fresh read and write are OKAY",
         ),
         (
@@ -2678,7 +2683,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-TRNG-ISOLATE",
             "ESRC reads accepted before the bit 5 = 0 write complete; SW_RESET_N reads back 0x5E "
             "after the 0 write and 0x7E after the 1 write in each drain cell; an ESRC write and "
-            "64-bit read accepted while the held reads are still to drain are SLVERR; ESRC, CSRNG "
+            "64-bit read accepted before the first held read's R handshake at ext_in are "
+            "SLVERR; ESRC, CSRNG "
             "and EDN reads are SLVERR with 0x1501A7ED in each 32-bit word and writes SLVERR; the "
             "entropy "
             "pool answers without the isolation response; after bit 5 = 1 each path reads OKAY",

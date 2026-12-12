@@ -44,8 +44,8 @@ class SmuWrapperElaborationSeq:
     # comparisons against DUT-sourced samples the leg's own stimulus issues:
     # 8 bounded waits, 12 hierarchical clk-identity comparisons in the two
     # compose loops, 8 in the shared-domain loop, and the discrete
-    # reset/domain/lifecycle compares, one of them the four block resets
-    # sampled low during the S5 cold assert.
+    # reset/domain/lifecycle compares, one of them the SEP, DTP and xbar
+    # block resets sampled low during the S5 cold assert.
     # MIN_ADVANCING_STEPS and MIN_SPAN_NS are the simulation time that stimulus
     # cannot complete in less than.
     MIN_DUT_CHECKS_SEP1 = 32
@@ -413,13 +413,13 @@ class SmuWrapperElaborationSeq:
             cold_obs == 0 and prim_obs == 0,
             f"cold assert observe fail: cold={cold_obs} prim={prim_obs}",
         )
-        # The four blocks share the primary reset (S3 compared them released); here each is
-        # sampled while that reset is asserted, so a block left on a released or tied-high reset
-        # fails.
-        await Timer(1, unit="ns")
+        # The SEP, the DTP and the crossbar take the primary reset on their own reset inputs
+        # (S3 compared them released); here each is sampled while that reset is asserted, so a
+        # block left on a released or tied-high reset fails. The SMC observation point is the net
+        # the step has just waited on, so it is not part of this compare.
         held = {
             name: self._sample(getattr(dut, f"obs_{name}_rst_n_o"), f"obs_{name}_rst_n_o")
-            for name in ("smc", "sep", "dtp", "xbar")
+            for name in ("sep", "dtp", "xbar")
         }
         prim_held = self._sample(dut.rst_primary_smc_clk_n_o, "rst_primary_smc_clk_n_o")
         self._check(
