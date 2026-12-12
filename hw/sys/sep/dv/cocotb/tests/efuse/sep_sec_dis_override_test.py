@@ -1080,8 +1080,8 @@ class sep_sec_dis_override_test(sep_base_test):
         * otp_fuse_controller.adoc, controller overview: the
           ``security_disable_i`` input "skips fuse sensing and opens the shadow
           registers to software". Fuse field table: REQUIRED_SIGNERS is "SW
-          writable true"; sep_efuse_map.rdl: ``required_signers`` is
-          ``sw = rw`` with reset 0, and the LOCKS bits reset to
+          writable true"; sep_efuse_map.rdl: its ``required_co_signers`` field
+          is ``sw = rw`` with reset 0, and the LOCKS bits reset to
           0. These lines state the shadow write after sense; no SEP line states
           it before sense under SEC_DIS.
         * LC_STATE: lifecycle_controller.adoc says the shadow output holds the
@@ -1110,7 +1110,7 @@ class sep_sec_dis_override_test(sep_base_test):
 
         CTRL-SECDIS-JTAG-WR-REACH: the REQUIRED_SIGNERS write, sent on the same
         JTAG port in the same window just before the LC_STATE write, writes the
-        word read before it with one more ``required_signers`` bit set; the
+        word read before it with one more ``required_co_signers`` bit set; the
         readback after it equals that written word, and the LC_STATE write
         completes. So a JTAG shadow write reaches the
         shadow map in this state, and the unchanged LC_STATE word of
@@ -1129,7 +1129,7 @@ class sep_sec_dis_override_test(sep_base_test):
         rs_addr = SepEfuseImage.field("REQUIRED_SIGNERS").shadow_addr
         lc_addr = SepEfuseImage.field("LC_STATE").shadow_addr
         _width, rs_fields = register_fields(rs_addr)
-        rs_field = next(f for f in rs_fields if f.name == "required_signers")
+        rs_field = next(f for f in rs_fields if f.name == "required_co_signers")
         # rs_pre | (1 << rs_bit) sets the bit under plain read-write and under
         # write-1-to-set; any other write modifier makes the control meaningless.
         assert (
@@ -1137,18 +1137,18 @@ class sep_sec_dis_override_test(sep_base_test):
             and rs_field.write_modifier in (None, "oneToSet")
             and rs_field.reset is not None
         ), (
-            "test bug: REQUIRED_SIGNERS.required_signers is not plain read-write or "
+            "test bug: REQUIRED_SIGNERS.required_co_signers is not plain read-write or "
             "write-1-to-set with a reset in the RDL"
         )
-        rs_reset = sum((f.reset or 0) << f.lsb for f in rs_fields)
-        free = rs_field.mask & ~rs_reset
-        assert free, "test bug: REQUIRED_SIGNERS has no 0 bit at its RDL reset"
+        rs_reset = word_reset(rs_addr)
+        free = rs_field.mask & ~rs_reset & _M32
+        assert free, "test bug: REQUIRED_SIGNERS word 0 has no 0 bit at its RDL reset"
         rs_bit = (free & -free).bit_length() - 1
         lc_invalid = lc_encode(_WITHHELD_LC)
         lc_new = lc_encode(LC_PROD)
         assert is_invalid_lc(_WITHHELD_LC) and lc_new != lc_invalid
 
-        rs_pre = await self._jtag_read_word(rs_addr, "required_signers")
+        rs_pre = await self._jtag_read_word(rs_addr, "REQUIRED_SIGNERS")
         assert rs_pre == rs_reset, (
             f"CTRL-SECDIS-SHADOW-WR FAIL: REQUIRED_SIGNERS @0x{rs_addr:08x} "
             f"pre=0x{rs_pre:08x} want RDL reset 0x{rs_reset:08x} -- the shadow did "
@@ -1180,7 +1180,7 @@ class sep_sec_dis_override_test(sep_base_test):
 
         post_quiet = await self._watch_quiet(max(_DBG_QUIET_CYCLES, 2 * event.edges))
 
-        rs_post = await self._jtag_read_word(rs_addr, "required_signers")
+        rs_post = await self._jtag_read_word(rs_addr, "REQUIRED_SIGNERS")
         # No SEP specification line states whether a JTAG shadow write lands before
         # sense under SEC_DIS, so the readback is logged without a verdict.
         self.logger.info(
