@@ -165,6 +165,7 @@ from dataclasses import dataclass
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -178,6 +179,7 @@ from env.sep_fcov_gate import close_graded_window, open_graded_window, set_esrc_
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_alert_seq import IRQ_AGG_IDX
 from seq_lib.sep_esrc_bringup_seq import (
@@ -1293,7 +1295,27 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             await RisingEdge(dut.clk_i)
         word_passed = self.tap.words > w0
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
-        await self._rd(ESRC_FIFO_RDATA)
+        # The pop is a FIFO_RDATA read that the DUT answers. Under a pointer error
+        # it returns the head word and does not pop (architecture.adoc:193), so the
+        # FIFO_STATUS reads around it are logged, not graded.
+        st_pre_pop = _status(await self._rd(ESRC_FIFO_STATUS))
+        pop = SepAxiAccessSeq(
+            "esrc_ptr_pop", op=SepAxiOp.READ, addr=ESRC_FIFO_RDATA, length=4, size=2
+        )
+        pops = 0
+        await self.start_seq(pop)
+        pops += 1
+        st_post_pop = _status(await self._rd(ESRC_FIFO_STATUS))
+        self.chk.ctrl(
+            "FIFO-INTEG-PTR-POP",
+            pops == 1 and pop.resp_ok and not pop.timed_out,
+            pops=pops,
+            pop_resp=pop.resp_code,
+            pop_timed_out=int(pop.timed_out),
+            pop_rdata=f"0x{pop.rdata:08x}",
+            status_before_pop=list(st_pre_pop),
+            status_after_pop=list(st_post_pop),
+        )
         detect, _, clocks = await self._poll(
             ESRC_INTR_STATUS, lambda v: _get(v, "INTR_STATUS", "FIFO_ERROR"), bool, bound
         )
