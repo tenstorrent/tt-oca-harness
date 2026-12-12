@@ -9,7 +9,7 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:274-277``, Reset):
     OKAY or SLVERR; a DECERR means the write reached no block
     (``hw/sys/sep/doc/crypto.adoc:177-179``).
   * A TRNG reset is a full-IP reset: every unlocked read-write field outside ``CTRL``
-    reads its RDL reset value after it (architecture.adoc:269-272).
+    reads its RDL reset value after it (architecture.adoc:270-273).
   * The same reset returns the read-write status and alert latches to their RDL reset
     values: "all entropy-source CSRs and ``FIPS_LOCK`` return to reset values"
     (architecture.adoc:276).
@@ -30,7 +30,7 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:274-277``, Reset):
   * An ``INTR_STATUS`` bit set by ``INTR_TEST`` latches whatever its ``INTR_ENABLE`` bit:
     the status fields are ``level intr; woclr`` with no enable or mask property
     (entropy_source.rdl:110-165).
-  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:269-271):
+  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:270-272):
     the first reads after it give the RDL reset values of ``FIFO_STATUS.LEVEL`` (:286),
     ``INTR_STATUS`` (:108-166), every ``GENERATOR_k_HEALTH_STATUS`` (:426-556) and ``CTRL``
     (:34-76).
@@ -111,7 +111,7 @@ Checkers:
                     pattern driver keeps the ``balanced`` lanes through the pulse.
 t_ref is the clocks from the end of a drain to the 24th word of the entropy stream
 (``esrc_compress_vld_o``); with whitening on a digest gives 8 stream words
-(architecture.adoc:172), so 24 words span two whole digest periods.
+(architecture.adoc:173), so 24 words span two whole digest periods.
 """
 
 from __future__ import annotations

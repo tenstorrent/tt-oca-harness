@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ESRC persistent-failure threshold: trip, no trip, gap, disable, halt and exit.
 
-Contract (``hw/ip/entropy_source/doc/architecture.adoc:145`` and ``:168``;
+Contract (``hw/ip/entropy_source/doc/architecture.adoc:146`` and ``:168``;
 ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:71``, ``:140``,
 ``:209``, ``:409``, ``:411``, ``:728``, ``:762``):
   * ``ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`` counts consecutive failing
@@ -23,7 +23,7 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:145`` and ``:168``;
     ``ALERT_THRESHOLD`` reads its reset value after it.
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
-    block (``architecture.adoc:145``).
+    block (``architecture.adoc:146``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
@@ -250,7 +250,7 @@ count is taken at the issue of the read, so the read latency is not in the
 bound. A DUT that keeps the count one more clean window fails.
 Exact burst of n failing windows: ANY_FAIL_COUNT reads 0, then stuck0 from
 the next strobe and back-to-back reads of ANY_FAIL_COUNT. ANY_FAIL_COUNT counts
-one failing window at each window wrap (``architecture.adoc:145``), so the
+one failing window at each window wrap (``architecture.adoc:146``), so the
 first read of n - 1 comes just after the wrap that starts window n (word o).
 A window that holds no stuck word passes (the clean-window rule below), so the
 first failing window ends at word 1 or later and the wrap that ends failing
@@ -259,7 +259,7 @@ and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
 REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:133``). The window that holds
+the test fails above the limit; ``architecture.adoc:134``). The window that holds
 word 201 fails and ends at or before word 200 + W; each later stuck window fails
 too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
 limit W/4). So the wrap that ends failing window n - 1 comes at or before word
@@ -376,7 +376,7 @@ T_SHARD3 = (5, 7)
 WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
-STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:172)
+STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:173)
 
 
 def _fm(reg: str, field: str) -> tuple[int, int]:
@@ -530,7 +530,7 @@ CTRL_GATED = ("PF-RESET", "PF-TRIP-COUNT", "PF-NOTRIP", "PF-CONSEC", "PF-DISABLE
 STUCK0 = [Stuck(0)] * NUM_LANES
 STUCK1 = [Stuck(1)] * NUM_LANES
 # The break words that end a stuck0 burst. The BIW stage computes y = a*b + c in
-# GF(2^8) over three sets of four lanes (architecture.adoc:115). All lanes at 1
+# GF(2^8) over three sets of four lanes (architecture.adoc:116). All lanes at 1
 # give 0xFF*0xFF + 0xFF, which leaves some stream bits at 0, so one break word
 # does not end every stream-bit run. Then one word per set with that set at 1
 # and the other two at 0: in the word of the addend set every stream byte reads
@@ -591,7 +591,8 @@ class Plan:
             + ",".join(f"{c.target}:{c.lane}:{c.counter}:{c.bit}" for c in self.cc_legs)
             + " t1_fail="
             + ",".join(
-                f"T{t}:{'+'.join(str(int(f)) for f in self.t1_fail[t])}" for t in sorted(self.t1_fail)
+                f"T{t}:{'+'.join(str(int(f)) for f in self.t1_fail[t])}"
+                for t in sorted(self.t1_fail)
             )
             + f" boot_thr={self.boot_thr} boot_rows={'+'.join(self.boot_rows)}"
         )
@@ -2176,7 +2177,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
-        architecture.adoc:145 (the full entropy-source reset clears it). The main
+        architecture.adoc:146 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
         run last.
         """

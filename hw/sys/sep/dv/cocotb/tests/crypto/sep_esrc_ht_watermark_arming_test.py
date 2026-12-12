@@ -9,7 +9,7 @@ last fall, with the graded window closed, one source leg per selector drives a
 fixed noise pattern.
 
 Contract (hw/ip/entropy_source/regs/entropy_source.rdl HT_WATERMARK_NUM :799-807,
-HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:139-141):
+HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:140-142):
   CHK-NO-REARM     a selector write alone does not move the watermark (rdl:800); the
                    selector reads back as written (rdl:802, sw = rw), which proves the
                    write reached the DUT.
@@ -44,10 +44,10 @@ statistic of the selected test moves away from the arm value:
   MARKOV_LO  square32: one transition per 32 words (lowest alternation count).
   unsupported: the REPCNT_HI pattern and word count, so its line compares with
   the REPCNT_HI line (rdl:805).
-The decorrelator (architecture.adoc:107) and the BIW mix (:115) sit between the
+The decorrelator (architecture.adoc:108) and the BIW mix (:115) sit between the
 forced bit and the 32-bit health test, so the pattern sets the input statistic,
 not the counted value. The APT and Markov tests compare at window boundaries
-(architecture.adoc:133; rdl:330, HEALTH_TEST_WINDOW_SIZE counts valid entropy
+(architecture.adoc:134; rdl:330, HEALTH_TEST_WINDOW_SIZE counts valid entropy
 words per APT and Markov window), so their legs run the reset window (the leaf
 never writes HEALTH_TEST_WINDOW_SIZE) plus one eighth, which holds at least one
 window boundary with the tests on. The repetition count is continuous, so its
