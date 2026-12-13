@@ -329,6 +329,7 @@ KM_IN_DEPTH = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_depth")
 KM_IN_DEPTH_LSB = KM_MAILBOX_SEP.field_lsb("SEP_STATUS", "inbound_depth")
 KM_FLUSH = KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
 KM_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "km_sw_rst_n")
+HMAC_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
 KM_FLUSH_POLLS = 32
 AXI_INCR = 1
@@ -823,7 +824,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         # Step 5: the reset-control control, before the no-alias draws, so a
         # reference that cannot change fails before any no-alias sample is held.
         # In-extent writes change the read.
-        for value in (0x76, rr.SW_RESET_N_REF):
+        for value in (rr.SW_RESET_N_REF & ~HMAC_SW_RST_N, rr.SW_RESET_N_REF):
             await self._begin()
             await self._lsu(SepAxiOp.WRITE, rr.SW_RESET_N, wdata=value)
             _r, back = await self._lsu(SepAxiOp.READ, rr.SW_RESET_N)

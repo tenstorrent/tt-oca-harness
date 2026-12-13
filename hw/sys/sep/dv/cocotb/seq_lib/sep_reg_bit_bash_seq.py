@@ -573,19 +573,38 @@ def graded_bits(info: RegInfo) -> int:
         return 0xFFFF_FFFF
     if info.inst is None:
         return info.mask_all
+    return _field_bits(info)
+
+
+def _field_bits(info: RegInfo) -> int:
+    """Bits of the row's word that a field of the model instance holds."""
     bits = 0
     for field in info.inst.fields:
         bits |= field.mask
     return (bits >> (32 * info.word)) & 0xFFFF_FFFF
 
 
-def reset_compare_mask(info: RegInfo) -> int:
-    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits.
+def nofield_bits(info: RegInfo) -> int:
+    """Word-0 bits of a model row that no field holds.
 
-    Reserved bits stay in the compare (they read 0). Fields with no RDL reset
+    No source states their reset value, so ``reset_compare_mask`` leaves them
+    out and ``check_reset`` logs their value as ``INFO-RESET-NOFIELD``. They
+    stay in ``graded_bits``: CHK-RO and CHK-BLOCK-TOUCH grade them as unchanged
+    by a write. A hand-built row carries no instance and has none.
+    """
+    if info.word != 0 or info.inst is None:
+        return 0
+    return ~_field_bits(info) & 0xFFFF_FFFF
+
+
+def reset_compare_mask(info: RegInfo) -> int:
+    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits
+    and word-0 bits no field holds.
+
+    Reserved fields stay in the compare (they read 0). Fields with no RDL reset
     leave it, because ``info.reset`` holds a generator placeholder for them.
     """
-    return graded_bits(info) & ~info.unreset & 0xFFFF_FFFF
+    return graded_bits(info) & ~info.unreset & ~nofield_bits(info) & 0xFFFF_FFFF
 
 
 # Entropy-source sample-clock registers. Software changes a lane's clock source
@@ -910,11 +929,12 @@ class SepRegBitBash:
                 f"read 0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{keep:08x}"
             )
         self.reset_ok += 1
+        nofield = nofield_bits(info)
         if keep != 0xFFFF_FFFF:
             self.reset_masked += 1
             self.log.info(
                 "CHK-RESET masked: %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
-                "mask 0x%08x (unreset-field bits 0x%08x and upper-word bits with no "
+                "mask 0x%08x (unreset-field bits 0x%08x and bits with no "
                 "field 0x%08x not graded)",
                 info.block,
                 info.label,
@@ -923,7 +943,15 @@ class SepRegBitBash:
                 info.reset,
                 keep,
                 info.unreset,
-                ~graded_bits(info) & 0xFFFF_FFFF,
+                (~graded_bits(info) | nofield) & 0xFFFF_FFFF,
+            )
+        if nofield:
+            self.log.info(
+                "INFO-RESET-NOFIELD %s.%s bits=0x%08x value=0x%08x",
+                info.block,
+                info.label,
+                nofield,
+                got & nofield,
             )
         return None
 
@@ -1212,7 +1240,7 @@ def _selftest() -> None:
 
     # Unreset fields. A word made only of fields with no RDL reset is skipped;
     # a word with some is a reset row compared under a mask that drops those
-    # bits and keeps reserved bits.
+    # bits and the bits no field holds.
     def unreset_probe(unreset: int, mask_all: int) -> RegInfo:
         row = {"reset": 0x4100, "mask": mask_all, "mask_all": mask_all, "unreset": unreset}
         if unreset == mask_all:
@@ -1375,7 +1403,7 @@ def _selftest() -> None:
     assert must_refuse_violations((lock,)) == [
         row for row in must_refuse_violations(()) if not row.startswith("FIPS_LOCK ")
     ]
-    assert reset_compare_mask(part_unreset) == 0xFFFF_FFFC
+    assert reset_compare_mask(part_unreset) == 0x00FF_FF00
     assert reset_compare_mask(scratch) == 0xFFFF_FFFF
     # An upper word grades only the bits a field holds: alias-remap
     # REGION_ATTRS word 1 has cacheable [59:56] and valid [63], so bits 28-30
@@ -1396,7 +1424,12 @@ def _selftest() -> None:
         ),
     )
     assert reset_compare_mask(word_row(attrs, 1, 0x8FFF_FFFF)) == 0x8FFF_FFFF
-    assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    # Word 0 bits 0-11 hold no field: out of the reset compare, still graded
+    # for a write.
+    assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_F000
+    assert nofield_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0x0000_0FFF
+    assert graded_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    assert nofield_bits(word_row(attrs, 1, 0x8FFF_FFFF)) == 0
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
     assert touch_reason(scratch) is None
 

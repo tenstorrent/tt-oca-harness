@@ -130,7 +130,8 @@ In AES and entropy_src each covered register is also written with the
 complement of the burst word on its read-write bits and read back before each
 issue (the read-write bits must hold the written value), and the snapshot
 value is written back after the change compare; a read-back that differs fails
-the leaf.
+the leaf. Each such write burst then logs a PASS line with the register count
+and the burst word.
 
 CHK-DEADSPACE-BEAT: the bus monitor's per-beat RRESP vector of every read
 burst is DECERR on every beat, inside the extent as well as past it.
@@ -138,7 +139,9 @@ burst is DECERR on every beat, inside the extent as well as past it.
 CHK-DEADSPACE-BURST: no read-burst beat returns the value of a live register
 in the window snapshot, the write burst, issued with all ones and then all
 zeros, answers DECERR each time, and no armed register moves. A burst that
-times out fails. At least one window must answer a single beat at a burst
+times out fails. Each write burst logs its own PASS or FAIL line, and the
+count of write bursts graded PASS must equal the count issued, two per
+crypto-region window. At least one window must answer a single beat at a burst
 address OKAY, which shows the refusal is the burst rule and not a dead address.
 
 TRNG window passthrough. Every check above runs with the reference DECERR slave
@@ -183,11 +186,12 @@ write whose last fragment errs and for a 64-bit read whose two halves answer
 different codes. The specification does not state that code.
 
 FCOV window. The passthrough checks above run with the window closed. After
-they pass, the leaf issues the two bursts, the first-word, last-word and
-interior singles and the split write once more inside the graded window of this
-test, grades each single as it completes and each burst together with the
-single that follows it (whose issue closes the burst port record), and closes
-the window on the first FAIL.
+they pass, the leaf issues the read burst, the write burst, the split write and
+the first-word, last-word and interior singles once more inside the graded
+window of this test, in that order. It grades each single access (the split
+write included) as it completes and each burst together with the access that
+follows it (whose issue closes the burst port record), and closes the window on
+the first FAIL.
 The sampler holds the legal ``cp_trng_port_reply`` and ``cp_trng_forward``
 sample of each repeated access and samples it only on the pass label
 ``row_pass`` (4), which the leaf writes after CTRL-TRNG-RSP-DRIVE and the
@@ -316,8 +320,10 @@ _SPLIT_PREC_RD = tuple((a, b) for a in _TRNG_CODES for b in _TRNG_CODES if a != 
 # Handshake k of a channel answers entry k modulo 8 of the responder vectors.
 _TRNG_SLOTS = 8
 # Clocks after a single access completes before its port record is read. A beat
-# that leaks later falls in the record of the next access, whose check counts
-# its port beats exactly.
+# that leaks later falls in the record of the next access. With the coverage
+# window closed every access is followed by one whose check counts its port
+# beats exactly; in the graded window every access but the last is, and the
+# INFO-TRNG-SPLIT-PREC pair follows the last.
 _TRNG_SETTLE_CYCLES = 32
 # Clocks after the enable rises before the responder state is read.
 _TRNG_EN_CYCLES = 4
@@ -449,12 +455,19 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     self.logger.error("CHK-DEADSPACE-REFUSE FAIL [%s]: %s", tag, line)
             else:
                 refused += 1
+                if item.op == "w":
+                    resp_txt = " ".join(
+                        f"resp={_RESP_NAME.get(r, str(r))}@wdata=0x{w:08x}"
+                        for r, w in zip(dead.last_write_resps, WRITE_PATTERNS, strict=True)
+                    )
+                else:
+                    resp_txt = f"resp={_RESP_NAME.get(dead.last_resp, str(dead.last_resp))}"
                 self.logger.info(
-                    "CHK-DEADSPACE-REFUSE PASS: %s %s 0x%08x resp=%s rdata=%s expected=%s (%s)",
+                    "CHK-DEADSPACE-REFUSE PASS: %s %s 0x%08x %s rdata=%s expected=%s (%s)",
                     item.window,
                     item.op,
                     item.addr,
-                    _RESP_NAME.get(dead.last_resp, str(dead.last_resp)),
+                    resp_txt,
                     "n/a" if dead.last_rdata is None else f"0x{dead.last_rdata:08x}",
                     dead.last_expected,
                     tag,
@@ -467,6 +480,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         controlled: list[str] = []
         unarmed: list[str] = []
         not_graded: list[str] = []
+        # Write bursts that reached the bus, and those of them that the
+        # per-burst CHK-DEADSPACE-BURST line graded PASS.
+        wr_issued = 0
+        wr_passed = 0
         for win in cfg.windows.values():
             if not in_crypto_region(win.base):
                 not_graded.append(win.name)
@@ -538,13 +555,25 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     )
                     self.logger.error(msg)
                     raise AssertionError(msg)
-                self.logger.info(
-                    "deadspace burst-audit: %s write burst 0x%08x wdata=0x%08x BRESP=%s",
-                    win.name,
-                    wr_start,
-                    word,
-                    _RESP_NAME.get(bresp, str(bresp)),
+                wr_issued += 1
+                if arm:
+                    self.logger.info(
+                        "CTRL-DEADSPACE-BURST-ARMED PASS: %s arm read-back held on %d "
+                        "register(s) wdata=0x%08x",
+                        win.name,
+                        len(arm),
+                        word,
+                    )
+                line = (
+                    f"{win.name} write burst 0x{wr_start:08x} wdata=0x{word:08x} "
+                    f"BRESP={_RESP_NAME.get(bresp, str(bresp))} "
+                    f"expected={_RESP_NAME[RESP_DECERR]} moved={len(moved)}"
                 )
+                if wr_timed_out or bresp != RESP_DECERR or moved:
+                    self.logger.error("CHK-DEADSPACE-BURST FAIL: %s", line)
+                else:
+                    wr_passed += 1
+                    self.logger.info("CHK-DEADSPACE-BURST PASS: %s", line)
                 if wr_timed_out:
                     burst_fails.append(
                         f"{win.name} write burst at 0x{wr_start:08x} wdata=0x{word:08x} timed out"
@@ -666,14 +695,25 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "CHK-DEADSPACE-BURST FAIL: no crypto-region window answered a single beat "
             "at a burst address OKAY, so a dead address would pass the burst checks"
         )
+        wr_expected = len(WRITE_PATTERNS) * len(burst_graded)
+        if not (wr_passed == wr_issued == wr_expected):
+            msg = (
+                f"CHK-DEADSPACE-BURST FAIL: {wr_passed} write burst(s) graded PASS, "
+                f"{wr_issued} issued, {wr_expected} expected ({len(WRITE_PATTERNS)} per "
+                f"crypto-region window)"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
         self.logger.info(
             "CHK-DEADSPACE-BURST PASS: in %d crypto-region window(s) no read-burst beat "
-            "returned a live value, every write burst answered DECERR and moved no armed "
-            "register; a single beat at a burst address answered OKAY in %s. Write burst "
+            "returned a live value, %d of %d write bursts issued answered DECERR and moved "
+            "no armed register; a single beat at a burst address answered OKAY in %s. Write burst "
             "with no armed register, BRESP graded only (OBS-DEADSPACE-BURST-UNARMED): %s. "
             "Not graded, outside the crypto region (memory_map.adoc, Single-Beat Register "
             "Access): %s",
             len(burst_graded),
+            wr_passed,
+            wr_issued,
             ", ".join(controlled),
             ", ".join(unarmed) or "none",
             ", ".join(not_graded) or "none",
@@ -1375,7 +1415,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._trng_raise("CHK-TRNG-BURST", burst_fails, "TRNG burst finding(s)")
 
         # One more graded instance of each sampled shape inside the FCOV window.
-        await self._trng_window_pass([burst_rd_spec, burst_wr_spec, *edge_plan, split_spec])
+        await self._trng_window_pass([burst_rd_spec, burst_wr_spec, split_spec, *edge_plan])
 
         # INFO-TRNG-SPLIT-PREC: halves that differ in a way the spec does not resolve.
         wr_pair = rng.choice(_SPLIT_PREC_WR)

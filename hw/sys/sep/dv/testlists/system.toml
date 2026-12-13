@@ -334,8 +334,9 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# Intra-block dead-space decode past REG_MAP_SIZE, and the adopter TRNG window: every
-# access is refused DECERR and changes no live register. Do not XFAIL.
+# Intra-block dead-space decode past REG_MAP_SIZE, and the adopter TRNG window: each access
+# answers the code the memory map, the crypto burst rule or the TRNG endpoint states, and no
+# live register changes. Do not XFAIL.
 name = "sep_fabric_deadspace_decode_test"
 module = "system.sep_fabric_deadspace_decode_test"
 seed = 1

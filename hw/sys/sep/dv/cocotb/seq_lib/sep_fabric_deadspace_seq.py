@@ -714,6 +714,9 @@ class SepDeadspace:
         self.log = test.logger
         # Response of the last probe(); -1 when it timed out.
         self.last_resp: int = -1
+        # Codes of the last write probe(), one per WRITE_PATTERNS word in issue
+        # order (-1 for a timed-out issue); empty after a read probe().
+        self.last_write_resps: list[int] = []
         # Read word of the last probe(), or None for a write or a timeout.
         self.last_rdata: int | None = None
         # sep.rdl response the last probe() was graded against, as
@@ -1069,12 +1072,14 @@ class SepDeadspace:
         A write is issued once with each ``WRITE_PATTERNS`` word, all ones then
         all zeros. Each issue gets its own response grade and its own change
         compare, and the two issues must answer the same code. ``last_resp``
-        holds the code of the second issue.
+        holds the code of the second issue and ``last_write_resps`` the code
+        of each issue.
         """
+        self.last_write_resps = []
         if item.op != "w":
             return await self._probe_once(win, item, snap, None)
         fails: list[str] = []
-        codes = []
+        codes = self.last_write_resps
         for word in WRITE_PATTERNS:
             fails.extend(await self._probe_once(win, item, snap, word))
             codes.append(self.last_resp)
