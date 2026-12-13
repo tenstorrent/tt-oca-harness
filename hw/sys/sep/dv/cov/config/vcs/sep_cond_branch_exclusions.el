@@ -431,7 +431,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_inter
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arm of the token-lock branch at hw/ip/efuse/rtl/efuse_guard.sv:150 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms, and both arms of the index-0 exemptions at :165 and :168."
 Branch 2 "2899559061" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,-"
 
-CHECKSUM: "3096089819 811069603"
+CHECKSUM: "1312311533 811069603"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arms of the APB decode branch at hw/ip/efuse/rtl/efuse_interface_controller.sv:357 (the HasSupplementaryFuses arm at :370-379 and the plain arm at :380-389) belong to the SMC elaboration and are dead here. NOT waived: the four HAS_LC_STATE=1 arms at :358-369."
 Branch 0 "3780862264" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-,-,1,1,-,-,-,-"
@@ -442,12 +442,12 @@ Branch 0 "3780862264" "HAS_LC_STATE" (8) "HAS_LC_STATE 0,-,-,-,0,-,-,-,1,-"
 Branch 0 "3780862264" "HAS_LC_STATE" (9) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,1"
 Branch 0 "3780862264" "HAS_LC_STATE" (10) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,0"
 
-CHECKSUM: "695878522 1347323259"
+CHECKSUM: "1109162103 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arm of the lifecycle-state branch at hw/ip/efuse/rtl/efuse_shadow_regs.sv:445 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms."
 Branch 6 "4218812127" "HAS_LC_STATE" (13) "HAS_LC_STATE 0,-,-,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "3096089819 3053611169"
+CHECKSUM: "1312311533 3053611169"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The address-range conditions at hw/ip/efuse/rtl/efuse_interface_controller.sv:381 and :384 belong to the HAS_LC_STATE=0 plain arm of the APB decode (:380-389), which is the SMC elaboration and is not evaluated here. NOT waived: the conditions of the HAS_LC_STATE=1 address decode at :358, :361 and :364."
 Condition 4 "849366760" "((apb_mux_req.paddr >= EFUSE_MAP_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseMapRegMapEndAddr)) 1 -1" (1 "01")
@@ -457,7 +457,7 @@ Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) &
 Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseCtrlRegMapEndAddr)) 1 -1" (2 "10")
 Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseCtrlRegMapEndAddr)) 1 -1" (3 "11")
 
-CHECKSUM: "695878522 6579802"
+CHECKSUM: "1109162103 6579802"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The statements at hw/ip/efuse/rtl/efuse_shadow_regs.sv:684-685 are in the HAS_LC_STATE=0 arm (:682) of the if at :668, which belongs to the SMC elaboration and does not execute here. NOT waived: the HAS_LC_STATE=1 RMA state-change statements at :669-679."
 Block 137 "2746234658" "chiplet_state_change_completed_n0_scan <= 1'b1;"
@@ -493,71 +493,71 @@ Branch 7 "1114098922" "supplementary" (1) "supplementary 1,0"
 
 CHECKSUM: "4294689130 663507285"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-LOCK-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525-1124), which reaches this instance through hw/ip/efuse/rtl/efuse_interface_controller.sv:719 and hw/ip/efuse/rtl/efuse_shadow_regs.sv:308. find_efuse_sw_lock returns the lock field of the first matching entry, or '0 (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:124-132; sw_lock_bits at :92). Each of the 42 entries has lock {SecureTmUnlock, WriteUnlock, ReadUnlock}, {SecureTmUnlock, WriteSetOnly, ReadUnlock} or {SecureTmLock, WriteSetOnly, ReadUnlock}; no entry uses WriteLock = 2'b11 or ReadLock = 1 (localparams at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:323-328). So sw_lock_bits[2:1] == 2'b11 and sw_lock_bits[0] are always 0 at :100 and :102. Waived: the vectors that need sw_lock_bits[2:1] == 2'b11 or sw_lock_bits[0] = 1. NOT waived: the hw_write_locked, hw_read_locked and secure-test-lock vectors, and the set-only term at :103."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-LOCK-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125), which reaches this instance through hw/ip/efuse/rtl/efuse_interface_controller.sv:719 and hw/ip/efuse/rtl/efuse_shadow_regs.sv:308. find_efuse_sw_lock returns the lock field of the first matching entry, or '0 (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:124-132; sw_lock_bits at :92). Each of the 42 entries has lock {SecureTmUnlock, WriteUnlock, ReadUnlock}, {SecureTmUnlock, WriteSetOnly, ReadUnlock} or {SecureTmLock, WriteSetOnly, ReadUnlock}; no entry uses WriteLock = 2'b11 or ReadLock = 1 (localparams at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:324-329). So sw_lock_bits[2:1] == 2'b11 and sw_lock_bits[0] are always 0 at :100 and :102. Waived: the vectors that need sw_lock_bits[2:1] == 2'b11 or sw_lock_bits[0] = 1. NOT waived: the hw_write_locked, hw_read_locked and secure-test-lock vectors, and the set-only term at :103."
 Condition 4 "2677434243" "(hw_write_locked || (sw_lock_bits[2:1] == 2'b11) || (secure_tm_i && sw_lock_bits[3])) 1 -1" (3 "010")
 Condition 5 "2559691269" "(sw_lock_bits[2:1] == 2'b11) 1 -1" (2 "1")
 Condition 7 "2536010137" "(hw_read_locked || sw_lock_bits[0]) 1 -1" (2 "01")
 
 CHECKSUM: "4294689130 539202550"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525-1124) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:322). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:321). Index '1 returns at :139, and every other index is at most 40 < 41, so the statement at :140 never executes. NOT waived: the '1 return at :139 and the locks_i return at :141."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:323). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:322). Index '1 returns at :139, and every other index is at most 40 < 41, so the statement at :140 never executes. NOT waived: the '1 return at :139 and the locks_i return at :141."
 Block 22 "348188044" "return 1'b1;"
 
 CHECKSUM: "4294689130 2086034561"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525-1124) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:322). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:321). Index '1 returns at :139, and every other index is at most 40 < 41, so the true arm of the if at :140 is unreachable. NOT waived: the false arm at :140 and the index '1 branch at :139."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:323). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:322). Index '1 returns at :139, and every other index is at most 40 < 41, so the true arm of the if at :140 is unreachable. NOT waived: the false arm at :140 and the index '1 branch at :139."
 Branch 1 "1252466263" "(int'(index) >= int'((LOCK_VECTOR_BITS / 2)))" (0) "(int'(index) >= int'((LOCK_VECTOR_BITS / 2))) 1"
 
 CHECKSUM: "2520655961 4129655185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525-1124, :322), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:321). Index '1 returns at :236, the supplementary arm (:237-239) never runs (SEP-NO-SUPPLEMENTARY-FUSES), and every other index is at most 40 < 41, so the statement at :241 never executes. NOT waived: the '1 return at :236 and the locks_i return at :242."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125, :323), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:322). Index '1 returns at :236, the supplementary arm (:237-239) never runs (SEP-NO-SUPPLEMENTARY-FUSES), and every other index is at most 40 < 41, so the statement at :241 never executes. NOT waived: the '1 return at :236 and the locks_i return at :242."
 Block 47 "348188044" "return 1'b1;"
 
 CHECKSUM: "2520655961 4088580422"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525-1124, :322), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:321). Index '1 returns at :236 and every other index is at most 40 < 41, so the true arm of the if at :241 is unreachable. NOT waived: the false arm at :241."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125, :323), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:322). Index '1 returns at :236 and every other index is at most 40 < 41, so the true arm of the if at :241 is unreachable. NOT waived: the false arm at :241."
 Branch 8 "1252466263" "(int'(index) >= int'((LOCK_VECTOR_BITS / 2)))" (0) "(int'(index) >= int'((LOCK_VECTOR_BITS / 2))) 1"
 
-CHECKSUM: "695878522 1254827862"
+CHECKSUM: "1109162103 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-LC-STATE-SET-ONLY: is_lc_state_access is lc_state_access_o of the access control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:314; hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:95), 1 only when find_efuse_field_index returns idx 0. find_efuse_field_index (:112-121) and find_efuse_sw_lock (:124-132) scan the same constant map in the same order with the same range test, so both return the same entry. The only entry with idx 6'd00 is LC_STATE (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:1094-1107), with lock {SecureTmLock, WriteSetOnly, ReadUnlock} (:1096; WriteSetOnly = 2'b10 at :325). With lc_state_access_o = 1, hw_write_locked is 0 (access_control :96) and sw_lock_bits[2:1] = 2'b10, so write_setup_only (access_control :103; efuse_shadow_regs.sv:313) is 1 whenever is_lc_state_access is 1. Waived: the vector write_setup_only=0, is_lc_state_access=1 at efuse_shadow_regs.sv:384. NOT waived: the other vectors at :384."
+ANNOTATION: "SEP-EFUSE-LC-STATE-SET-ONLY: is_lc_state_access is lc_state_access_o of the access control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:314; hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:95), 1 only when find_efuse_field_index returns idx 0. find_efuse_field_index (:112-121) and find_efuse_sw_lock (:124-132) scan the same constant map in the same order with the same range test, so both return the same entry. The only entry with idx 6'd00 is LC_STATE (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:1095-1108), with lock {SecureTmLock, WriteSetOnly, ReadUnlock} (:1097; WriteSetOnly = 2'b10 at :326). With lc_state_access_o = 1, hw_write_locked is 0 (access_control :96) and sw_lock_bits[2:1] = 2'b10, so write_setup_only (access_control :103; efuse_shadow_regs.sv:313) is 1 whenever is_lc_state_access is 1. Waived: the vector write_setup_only=0, is_lc_state_access=1 at efuse_shadow_regs.sv:384. NOT waived: the other vectors at :384."
 Condition 42 "2459622571" "(write_setup_only && is_lc_state_access) 1 -1" (1 "01")
 
-CHECKSUM: "695878522 1254827862"
+CHECKSUM: "1109162103 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-APB-BRIDGE-STRB-PENABLE: the APB request reaches this endpoint from vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv through hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv:124-130 and vendor/pulp-platform/apb/upstream/apb_demux.sv:36-43 (hw/ip/efuse/rtl/efuse_interface_controller.sv:327-345, :398-408, :723-727). The bridge builds a read request with strb '0 (axi_lite_to_apb.sv:112-118) and drives pstrb from that request (:302-311), so apb_req_pstrb_i[0] is 0 whenever apb_req_pwrite_i is 0. The bridge drives penable = 1 only in the access phase, where psel is also 1 (:330-339; '0 default at :286), and apb_demux gates psel and penable of an endpoint by the same select (apb_demux.sv:39-40). So penable=1 with psel=0 never reaches this endpoint. Waived: the vector pwrite=0, lc_state_write=1, pstrb[0]=1 at hw/ip/efuse/rtl/efuse_shadow_regs.sv:469 and the vector psel=0, penable=1 at :329. NOT waived: the other vectors at :329 and :469."
 Condition 6 "2450010757" "(apb_req_pwrite_i && lc_state_write && apb_req_pstrb_i[0]) 1 -1" (1 "011")
 Condition 32 "2369594287" "(apb_req_psel_i && apb_req_penable_i) 1 -1" (1 "01")
 
-CHECKSUM: "695878522 1254827862"
+CHECKSUM: "1109162103 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-APB-PADDR-ALIGNED: hw/ip/efuse/rtl/efuse_interface_controller.sv:722 passes paddr[EfuseMapRegMapWidth-1:0] to efuse_shadow_regs, with EfuseMapRegMapWidth = $clog2 of the 0x400 map window = 10 (:62-64; hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:93). The bridge drives paddr as axi_pkg::aligned_addr for the 32-bit data width (vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv:305, :333; vendor/pulp-platform/axi/upstream/src/axi_pkg.sv:126-127; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:312) and '0 when idle (axi_lite_to_apb.sv:286). The largest such address is 0x3FC, and SHADOW_REG_BYTES = ShadowRegBytes = SHADOW_REG_BITS/8 = 8192/8 = 1024 (hw/ip/efuse/rtl/efuse_interface_controller.sv:82, :687; sep_efuse_pkg.sv:286, :298), so addr_out_of_range (efuse_shadow_regs.sv:365, paddr > 0x3FC) is always 0. Waived: the vectors with addr_out_of_range = 1 at :408 and :373. NOT waived: the shadow_ready vectors at :408, and the other vectors at :373."
+ANNOTATION: "SEP-EFUSE-APB-PADDR-ALIGNED: hw/ip/efuse/rtl/efuse_interface_controller.sv:722 passes paddr[EfuseMapRegMapWidth-1:0] to efuse_shadow_regs, with EfuseMapRegMapWidth = $clog2 of the 0x400 map window = 10 (:62-64; hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:93). The bridge drives paddr as axi_pkg::aligned_addr for the 32-bit data width (vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv:305, :333; vendor/pulp-platform/axi/upstream/src/axi_pkg.sv:126-127; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:313) and '0 when idle (axi_lite_to_apb.sv:286). The largest such address is 0x3FC, and SHADOW_REG_BYTES = ShadowRegBytes = SHADOW_REG_BITS/8 = 8192/8 = 1024 (hw/ip/efuse/rtl/efuse_interface_controller.sv:82, :687; sep_efuse_pkg.sv:287, :299), so addr_out_of_range (efuse_shadow_regs.sv:365, paddr > 0x3FC) is always 0. Waived: the vectors with addr_out_of_range = 1 at :408 and :373. NOT waived: the shadow_ready vectors at :408, and the other vectors at :373."
 Condition 2 "2967620591" "(((!shadow_ready)) || addr_out_of_range) 1 -1" (2 "01")
 Condition 40 "4061622140" "(shadow_ready && shadow_reg_access && apb_req_pwrite_i && ((!addr_out_of_range)) && ((!apb_resp_q.pready))) 1 -1" (4 "11101")
 
-CHECKSUM: "695878522 6579802"
+CHECKSUM: "1109162103 6579802"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the state register always holds one of the four named values, and the default arm of the case at :519 never runs. NOT waived: the four named arms at :520-555."
 Block 82 "3511546701" "efuse_sense_state_d = (fuse_sense_done ? ST_FINISHED : ST_IDLE);"
 
-CHECKSUM: "695878522 1254827862"
+CHECKSUM: "1109162103 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the default arm of the case at :519 never runs, and the expression at :559 is never evaluated. NOT waived: every other condition of this instance."
 Condition 22 "2300353501" "(fuse_sense_done ? ST_FINISHED : ST_IDLE) 1 -1" (1 "0")
 Condition 22 "2300353501" "(fuse_sense_done ? ST_FINISHED : ST_IDLE) 1 -1" (2 "1")
 
-CHECKSUM: "695878522 1347323259"
+CHECKSUM: "1109162103 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the default arm of the case at :519 never runs. NOT waived: the ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED arms at :519."
 Branch 7 "2766790990" "efuse_sense_state_q" (8) "efuse_sense_state_q default,-,-,-,-,1"
 Branch 7 "2766790990" "efuse_sense_state_q" (9) "efuse_sense_state_q default,-,-,-,-,0"
 
-CHECKSUM: "695878522 1347323259"
+CHECKSUM: "1109162103 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-ISSUE-SENSE: ISSUE_SENSE defaults to 1'b1 (hw/ip/efuse/rtl/efuse_shadow_regs.sv:48). The SEP shadow register file u_efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:683-711) does not override it. Only the supplementary file sets 1'b0 (:789), and that file is generated only when HasSupplementaryFuses is set (:766), which SEP does not set (SEP-NO-SUPPLEMENTARY-FUSES). So the ISSUE_SENSE=0 arm of the ST_READ branch at efuse_shadow_regs.sv:528 is dead by parameter. NOT waived: the ISSUE_SENSE=1 arm at :528."
 Branch 7 "2766790990" "efuse_sense_state_q" (3) "efuse_sense_state_q ST_READ ,-,0,-,-,-"
 
-CHECKSUM: "695878522 1347323259"
+CHECKSUM: "1109162103 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692). The HAS_LC_STATE=0 arm of the transient RMA branch (hw/ip/efuse/rtl/efuse_shadow_regs.sv:668, else at :682-686) is dead by parameter. NOT waived: every other arm of the branch at :582."
 Branch 12 "3496769065" "(!rst_ni)" (13) "(!rst_ni) 0,0,0,-,-,-,-,0,-,1,0,-,-,-"
@@ -660,7 +660,7 @@ Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:489) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:491) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:497) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 1 "3834167469" "(push_i & ((~full_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 2 "750180934" "(pop_i & ((~empty_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 3 "3059300984" "(push_i & full_prim & ((~clr_i))) 1 -1" (3 "110")
@@ -669,22 +669,22 @@ Condition 5 "3888848529" "(entropy_churn_enable_i ? ((wdata_i ^ churn_data)) : w
 
 CHECKSUM: "3661006289 3240782908"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:489) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:491) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:497) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Branch 0 "651385209" "entropy_churn_enable_i" (0) "entropy_churn_enable_i 1"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:620) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:629) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 5 "3888848529" "(entropy_churn_enable_i ? ((wdata_i ^ churn_data)) : wdata_i) 1 -1" (2 "1")
 
 CHECKSUM: "3661006289 3240782908"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:620) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:629) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Branch 0 "651385209" "entropy_churn_enable_i" (0) "entropy_churn_enable_i 1"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:443) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: entropy_churn_enable_i and the churn arm, which follow the FIFO_CTRL CSR; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:449) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: entropy_churn_enable_i and the churn arm, which follow the FIFO_CTRL CSR; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 1 "3834167469" "(push_i & ((~full_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 2 "750180934" "(pop_i & ((~empty_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 3 "3059300984" "(push_i & full_prim & ((~clr_i))) 1 -1" (3 "110")
@@ -692,12 +692,12 @@ Condition 4 "1666963403" "(pop_i & empty_prim & ((~clr_i))) 1 -1" (3 "110")
 
 CHECKSUM: "502612092 1061221744"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_sha256_whitener
-ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1 (hw/ip/entropy_source/rtl/entropy_source.sv:429), so in the output phase the implicit else of if (whitened_ready_i) (hw/ip/entropy_source/rtl/entropy_sha256_whitener.sv:138) cannot run: arm 0,1,0 of the branch at :121. NOT waived: the other nine arms, which the bypass, output-ready, input and hashing phases reach."
+ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1 (hw/ip/entropy_source/rtl/entropy_source.sv:434), so in the output phase the implicit else of if (whitened_ready_i) (hw/ip/entropy_source/rtl/entropy_sha256_whitener.sv:138) cannot run: arm 0,1,0 of the branch at :121. NOT waived: the other nine arms, which the bypass, output-ready, input and hashing phases reach."
 Branch 1 "3906817518" "bypass_mode" (2) "bypass_mode 0,1,0,-,-,-,-,-"
 
 CHECKSUM: "2492943877 1464796812"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
-ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so the cancel input and the flush row with clear_i=0, endpoint_cancel_i=1 cannot occur. hw/sys/sep/rtl/sep_crypto.sv:953; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i and its flush row, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:928)."
+ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so the cancel input and the flush row with clear_i=0, endpoint_cancel_i=1 cannot occur. hw/sys/sep/rtl/sep_crypto.sv:954; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i and its flush row, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:929)."
 Condition 6 "4163802455" "(clear_i || endpoint_cancel_i[0]) 1 -1" (2 "01")
 
 CHECKSUM: "1617802381 1319700504"
@@ -776,7 +776,7 @@ Branch 70 "553878654" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 72 "2747625622" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 74 "430094635" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "3096089819 1438720203"
+CHECKSUM: "1312311533 1438720203"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The statements in the HAS_LC_STATE=0 arms of the APB decode at hw/ip/efuse/rtl/efuse_interface_controller.sv:370-389 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :358-369."
 Block 9 "784689045" "if (HasSupplementaryFuses)"

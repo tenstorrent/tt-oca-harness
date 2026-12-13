@@ -15,55 +15,55 @@
 // Entries are copied from `urg -dump full_exclusions fsm` on the merged VDB.
 //==================================================
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/ip/drbg/rtl/drbg.sv:251) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/ip/drbg/rtl/drbg.sv:284) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/hmac_wrapper.sv:93) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:84) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/aes_wrapper.sv:102) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/kmac_wrapper.sv:103) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/sep_wdt_wrap.sv:184) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
 ANNOTATION: "FSM-PARAM-DEAD: IDLE->AXI_B_RESP is the zero-strobe write shortcut at hw/common/axi/axi_lite_to_tlul.sv:152-155, gated by parameter ACK_ZERO_STROBE_WRITE, default 1'b0 at :31. This instance (hw/sys/sep/rtl/sep_dma_wrap.sv:275) does not override it, so the branch elaborates to constant false and no next-state assignment reaches AXI_B_RESP from IDLE. AXI_B_RESP stays graded through TL_PUT_ACK->AXI_B_RESP. NOT waived: TL_PUT_ACK->AXI_B_RESP and u_spi_axi_lite_to_tlul, the only SEP instance that sets the parameter (hw/sys/sep/rtl/sep_ot_spi_wrap.sv:125)."
 Fsm state_q "3453034612"
 Transition IDLE->AXI_B_RESP "0->6"
 
-CHECKSUM: "2481795133 1465707996"
+CHECKSUM: "1312311533 1465707996"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "FSM-PARAM-DEAD: efuse_reg_select takes SUPPLEMENTARY_SHADOW_REG_MAP (3'd4, hw/ip/efuse/rtl/efuse_pkg.sv:43) only at hw/ip/efuse/rtl/efuse_interface_controller.sv:376, in the HasSupplementaryFuses arm at :370. hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1, which selects the arm at :357-369 that never assigns value 4, and SUPPLEMENTARY_FUSE_WORDS keeps its default 0 (:98; not set at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:465-505), so HasSupplementaryFuses (:106) is 0 as well. No next-state assignment enters or leaves SUPPLEMENTARY_SHADOW_REG_MAP. NOT waived: the transitions among SHADOW_REG_MAP, EFUSE_CSR_REG_MAP, EFUSE_MMR_REG_MAP and ERR_DECODE."
 Fsm efuse_reg_select "1465707996"

@@ -599,7 +599,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:177-184), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:177-184), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
 Fsm state_q "3453034612"
@@ -615,7 +615,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:266-275), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2097437693 3453034612"
+CHECKSUM: "2565666193 3453034612"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:266-275), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
 Fsm state_q "3453034612"
@@ -712,7 +712,7 @@ MODULE: traffic_filter
 ANNOTATION: "SEP-FILTER-GROUPID-OFF: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:431 and :512 set EN_GROUP_ID_FILTER to 1'b0 for both filter wraps, which own every traffic_filter instance, so hw/ip/axi_filter/rtl/traffic_filter.sv:89 assigns pass_group_id the literal 1'b1. NOT waived: pass_src_id, pass_ns, pass_burst and the tx_group_id_i input, which traffic moves."
 Toggle pass_group_id "logic pass_group_id"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-BANK-RESP-OKAY: the alias-remap and output-remap banks answer from a response buffer whose error bit resets to 0 and loads only cpuif_rd_err or cpuif_wr_err, and they drive SLVERR only when that bit is 1 (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:166,176,181,208-213; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:166,176,181,208-213). The alias-remap bank assigns cpuif_wr_err and readback_err the literal '0 (alias_remap_reg.sv:445,473,478). The output-remap banks set them from decoded_err (output_remap_reg.sv:345,366,371), and decoded_err = ~is_valid_addr & decoded_req with is_valid_addr = (cpuif_addr < 8) (:249-250). cpuif_addr is {addr[3], 3'b0} (:137,142,147), and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336,347,404,415 tie address bit 3 of every output-remap bank to 1'b0, so decoded_err is 0. sep_system_csr.sv:278,286 (alias remap), :344,352 (AP output remap) and :412,420 (STEE output remap) connect s_axil_bresp and s_axil_rresp straight to these response copies, so the response code is always OKAY. NOT waived: the response valid/ready and read data, which bank accesses move, and the filter-bank response copies, which pass through the per-entry lock demux."
 Toggle local_master_aR_resps[0].r.resp "logic local_master_aR_resps[0].r.resp[1:0]"
@@ -975,7 +975,7 @@ Toggle inbound_filter_status[13].FILTER_CONFIG.data_bus_width.next "logic inboun
 Toggle inbound_filter_status[14].FILTER_CONFIG.data_bus_width.next "logic inbound_filter_status[14].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle inbound_filter_status[15].FILTER_CONFIG.data_bus_width.next "logic inbound_filter_status[15].FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-FILTER-DBUSWIDTH-CONST: hw/ip/axi_filter/rtl/axi_filter_wrap.sv:133 assigns FILTER_CONFIG.data_bus_width.next the localparam DbusWidthLog2 (hw/ip/axi_filter/rtl/axi_filter_wrap.sv:58, 3 for the 64-bit data bus of both filter wraps); the value reaches the banks only through wires (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:455,536,630,632 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520,636). NOT waived: the START_ADDR/END_ADDR status fields."
 Toggle outbound_filter_status_i[0].FILTER_CONFIG.data_bus_width.next "logic outbound_filter_status_i[0].FILTER_CONFIG.data_bus_width.next[2:0]"
@@ -3021,7 +3021,7 @@ Toggle err_slv_resp.r.data "logic err_slv_resp.r.data[63:0]"
 Toggle err_slv_resp.r.user "logic err_slv_resp.r.user[11:0]"
 Toggle err_slv_resp.b.user "logic err_slv_resp.b.user[11:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-BANK-RESP-OKAY: the filter banks drive s_axil_rresp from a no-error response buffer (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:630 assigns readback_err '0), and sep_system_csr.sv:518 and :634 connect it to filter_reg_resp.r.resp. hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:492 and :608 tie slv_ar_select_i to 1'b0, so the per-entry demux R mux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:438-443) selects the bank port only and the read response is always OKAY. NOT waived: the filter b.resp copies, which the locked-entry error slave answers, and the system-CSR r.resp, which an out-of-window access can move."
 Toggle gen_outbound_filter_reg[0].filter_reg_resp.r.resp "logic gen_outbound_filter_reg[0].filter_reg_resp.r.resp[1:0]"
@@ -3121,7 +3121,7 @@ Toggle inbound_filter_axil_resps[13].r.resp "logic inbound_filter_axil_resps[13]
 Toggle inbound_filter_axil_resps[14].r.resp "logic inbound_filter_axil_resps[14].r.resp[1:0]"
 Toggle inbound_filter_axil_resps[15].r.resp "logic inbound_filter_axil_resps[15].r.resp[1:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CPUCTRL-HWIN-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:725 and :727-731 assign timeout_interrupt_rsvd, sep_standalone, fast_pka_en, fast_sram_en, fast_dccm_en and fast_iccm_en the literal 0, and :759 and :762-766 copy them into sep_cpu_ctrl_hwif_in. hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1209 assigns SEP_NMI_VEC.rsvd.value = 1'h0. NOT waived: the other hwif_in fields, such as REFERENCE_COUNTER, which hardware moves, and the SW-writable hwif_out fields."
 Toggle timeout_interrupt_rsvd "logic timeout_interrupt_rsvd"
@@ -3365,14 +3365,14 @@ ANNOTATION: "SEP-INBOUND-ID-PAD: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_s
 Toggle smn_inbound_to_sep_axi_req_o.ar.id [2] "logic smn_inbound_to_sep_axi_req_o.ar.id[2:0]"
 Toggle smn_inbound_to_sep_axi_req_o.aw.id [2] "logic smn_inbound_to_sep_axi_req_o.aw.id[2:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-ENTROPY-POOL-ERR-TIED: hw/sys/sep/rtl/sep_entropy_fifo.sv:187-193 builds the pool FIFO with Secure=0, and each non-secure arm of the vendored prim_fifo_sync ties err_o to 0. hw/sys/sep/rtl/sep_entropy_fifo.sv:206 and hw/sys/sep/rtl/sep.sv:1024,548,561 carry it to PIC source 39 (bit 38). NOT waived: entropy_pool_low, entropy_pool_fill_stall and every other interrupt bit."
 Toggle entropy_pool_err "logic entropy_pool_err"
 Toggle sep_internal_interrupts [38] "logic sep_internal_interrupts[42:0]"
 Toggle sep_interrupts [38] "logic sep_interrupts[254:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CPUCTRL-HWIN-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:725 and :727-732 tie timeout_interrupt_rsvd, sep_standalone and fast_{pka,sram,dccm,iccm,spi}_en to 0, and :759 and :762-767 drive the sep_cpu_ctrl hwif inputs from them. NOT waived: all other sep_cpu_ctrl_hwif_in fields."
 Toggle sep_cpu_ctrl_hwif_in.SEP_TEST_CTRL.fast_spi_en.next "logic sep_cpu_ctrl_hwif_in.SEP_TEST_CTRL.fast_spi_en.next"
@@ -3587,7 +3587,7 @@ Toggle ref_cnt_en "logic ref_cnt_en"
 
 CHECKSUM: "3716421305 1669649961"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-APB-LITERALS: hw/ip/efuse/rtl/efuse_interface_shim.sv drives its fuse-bank APB requests only from literals and from the 10-bit byte address. Every request starts from EfuseApbReqDefault='0 (:60; :176, :347-348). The read request sets pwrite 1'b0, pwdata '0 and pstrb '0 (:204-209, :214-219, :244-249) and its flop copies them (:263-264). The write-readback request sets pwrite 1'b0, pwdata '0 and pstrb '0 and paddr from efuse_addr_byte_address (:422-427, :432-437, :465-470), and its flops copy them (:486-489). The write request sets paddr from efuse_addr_byte_address (:380, :390, :414). efuse_addr_byte_address is the 10-bit type efuse_addr_byte_t (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:301; assigned at hw/ip/efuse/rtl/efuse_interface_shim.sv:533), so paddr[31:10] holds 0, and no statement assigns pprot. The shim is instantiated with the sep_efuse_pkg types at hw/top/sep_ip_integration.sv:106-119. NOT waived: psel, penable, paddr[9:0] of every request, pwrite, pwdata and pstrb of the write request, and the read paddr."
+ANNOTATION: "SEP-EFUSE-SHIM-APB-LITERALS: hw/ip/efuse/rtl/efuse_interface_shim.sv drives its fuse-bank APB requests only from literals and from the 10-bit byte address. Every request starts from EfuseApbReqDefault='0 (:60; :176, :347-348). The read request sets pwrite 1'b0, pwdata '0 and pstrb '0 (:204-209, :214-219, :244-249) and its flop copies them (:263-264). The write-readback request sets pwrite 1'b0, pwdata '0 and pstrb '0 and paddr from efuse_addr_byte_address (:422-427, :432-437, :465-470), and its flops copy them (:486-489). The write request sets paddr from efuse_addr_byte_address (:380, :390, :414). efuse_addr_byte_address is the 10-bit type efuse_addr_byte_t (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:302; assigned at hw/ip/efuse/rtl/efuse_interface_shim.sv:533), so paddr[31:10] holds 0, and no statement assigns pprot. The shim is instantiated with the sep_efuse_pkg types at hw/top/sep_ip_integration.sv:106-119. NOT waived: psel, penable, paddr[9:0] of every request, pwrite, pwdata and pstrb of the write request, and the read paddr."
 Toggle apb_fuse_bank_req_read.pstrb "logic apb_fuse_bank_req_read.pstrb[3:0]"
 Toggle apb_fuse_bank_req_read.pwdata "logic apb_fuse_bank_req_read.pwdata[31:0]"
 Toggle apb_fuse_bank_req_read.pwrite "logic apb_fuse_bank_req_read.pwrite"
@@ -4600,7 +4600,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_sep_ot_spi_wrap.u_spi_axi_lite_to_t
 ANNOTATION: "SEP-TL-RSPINTG-CONST: rsp_intg is prim_secded_inv_64_57_enc over {d_opcode, d_size, d_error} (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:14-21; hw/common/tlul/rtl/tlul_pkg.sv:122-132). rsp_intg[6] depends only on d_opcode[1], so it is 0. d_opcode is only AccessAck or AccessAckData (tlul_pkg.sv:24-25), so d_opcode[1] = 0. Generators: hw/common/axi/tlul_to_axi_lite.sv:263-274 (DMA host port), vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:92-98 (DMA register port), vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/rtl/spi_host_reg_top.sv:96-102 (SPI). NOT waived: rsp_intg bits 0-5; bit 3 depends on d_size[0], which echoes the request a_size."
 Toggle tl_i.d_user.rsp_intg [6] "logic tl_i.d_user.rsp_intg[6:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-XBAR-REGPAGE-ATOP-ZERO: sep_reset_ctrl_axi_req and sep_system_peripherals_axi_req are driven only by the local crossbar wrapper ports (hw/sys/sep/rtl/sep.sv:476,470; hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_wrapper.sv:187,195). Their aw.atop is 0 by the chain in sep_xbar_tie_exclusions.el under this annotation name: only the LSU, debug and DMA inputs reach these outputs (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:139-144), and each drives atop '0 (hw/sys/sep/rtl/sep_cpu.sv:529,530; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47 through axi_dw_upsizer.sv:587,683,702 and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:66), passed unchanged by the crossbar, whose spill registers reset to 0 (vendor/pulp-platform/common_cells/upstream/src/cc_spill_register_flushable.sv:47,55). In no_cpu leaves the force at hw/sys/sep/dv/tb/tb_top.sv:1218 replaces the post-remap lsu_axi_req with lsu_req_drive, which :1165 sets to '{default: '0} and :1166-1199 never give an atop, so atop stays 0 there as well; the reason for the exclusion is the RTL literal at hw/sys/sep/rtl/sep_cpu.sv:529. NOT waived: every other request field."
 Toggle sep_reset_ctrl_axi_req.aw.atop "logic sep_reset_ctrl_axi_req.aw.atop[5:0]"
@@ -4611,7 +4611,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_reset_ctrl
 ANNOTATION: "SEP-XBAR-REGPAGE-ATOP-ZERO: sep_reset_ctrl_axi_req_i is connected only to the u_sep net sep_reset_ctrl_axi_req (hw/sys/sep/rtl/sep.sv:1130), driven by the local crossbar wrapper (sep.sv:476; hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_wrapper.sv:187). Its aw.atop is 0 by the chain in sep_xbar_tie_exclusions.el under this annotation name (LSU and debug '0 at hw/sys/sep/rtl/sep_cpu.sv:529,530; DMA '0 at vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47; only those inputs reach the output, hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:139-144). In no_cpu leaves the force at hw/sys/sep/dv/tb/tb_top.sv:1218 replaces the post-remap lsu_axi_req with lsu_req_drive, which :1165 sets to '{default: '0} and :1166-1199 never give an atop, so atop stays 0 there as well; the reason for the exclusion is the RTL literal at hw/sys/sep/rtl/sep_cpu.sv:529. NOT waived: every other request field."
 Toggle sep_reset_ctrl_axi_req_i.aw.atop "logic sep_reset_ctrl_axi_req_i.aw.atop[5:0]"
 // ---- F4 u_sep TIE copies ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-EXT-DEBUG-BUS-LITERAL: hw/sys/sep/rtl/sep.sv:1255-1349 builds ext_debug_bus_o from literals in these bits: [15:0] 16'b0 (:1348); axi_debug[1] = 16'b0 at [47:32] (:1264); the 2'h0 pad of every axi_debug lane, bits [16*i+31:16*i+30] (hw/common/defs/ocah_debug_axi.svh:13, axi_debug[i] at ext_debug_bus_o[16*i+31:16*i+16] per sep.sv:1255); the inbound filter pad [175:168], 16-2*clog2(16) zeros, and the outbound filter pad [191:186], 16-2*clog2(32) zeros (sep.sv:1331-1340, sep_pkg.sv:257,262); [207:202] 6'b0 and [223:208] 16'b0 (:1327,1324); [239:238], the 16-bit cast of the 14-bit sep_isolate_state_debug (:273,1321); [259] 1'b0 and [271:264] 8'b0 (:1312,1307); [332:320] 13'b0 (:1293); [351:336] 16'b0 and [359:352] 8'b0 (:1287,1284); [380:368] 13'b0 (:1273). Lanes 4 and 5 copy ifu_rom_axi_req and ifu_sram_axi_req aw_valid, w_valid, b_ready and w.last (bits 80,82,85,90 and 96,98,101,106), which SEP-CPU-IFU-TIED waives at their source (VeeR literals at vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1215-1231; the stub build ties both IFU requests to '0 at hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:255-256). Bit [304] is trace_rv_i_address_ip[0], which SEP-CPU-TRACE-PC-ALIGNED waives (el2_dec.sv:601 {dec_i0_pc_wb[31:1],1'b0}; stub sep_cpu_stub.sv:232 '0). NOT waived: every AXI handshake, response and last bit that a run moves, the trace, ECC, perf, reset, eFuse, isolation, remap and filter hit fields."
 Toggle ext_debug_bus_o [15:0] "logic ext_debug_bus_o[383:0]"
@@ -4640,7 +4640,7 @@ Toggle ext_debug_bus_o [332:320] "logic ext_debug_bus_o[383:0]"
 Toggle ext_debug_bus_o [359:336] "logic ext_debug_bus_o[383:0]"
 Toggle ext_debug_bus_o [380:368] "logic ext_debug_bus_o[383:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-LSU-ATOP-LITERAL-UCOPY: aw.atop on nets in module sep that only the VeeR LSU, IFU or debug master, or the secure DMA, can drive. hw/sys/sep/rtl/sep_cpu.sv:528-530 tie IFU, LSU and debug AWATOP to '0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-48 build the DMA AW with default '0. In a no_cpu run on the full-CPU build the force on lsu_axi_req (hw/sys/sep/dv/tb/tb_top.sv:1218) drives lsu_req_drive = '{default: '0} with no assignment to aw.atop (tb_top.sv:1165); the stub build drives the same struct. The SMN inbound initiator has no connection to the targets behind these nets: the ext row of the crossbar Connectivity has bits 4 and 6 clear (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:144), and rom_axi_req, smn_outbound_axi_req_o and sep_ext_to_smc_axi_req_o come only from the ROM mux and the system-peripherals local path (hw/sys/sep/rtl/sep.sv:773; hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:310,480). NOT waived: every other field on these nets; aw.atop on nets the SMN inbound master reaches."
 Toggle lsu_rom_axi_req.aw.atop "logic lsu_rom_axi_req.aw.atop[5:0]"
@@ -4650,13 +4650,13 @@ Toggle rom_mux_req[1].aw.atop "logic rom_mux_req[1].aw.atop[5:0]"
 Toggle sep_ext_to_smc_axi_req_o.aw.atop "logic sep_ext_to_smc_axi_req_o.aw.atop[5:0]"
 Toggle smn_outbound_axi_req_o.aw.atop "logic smn_outbound_axi_req_o.aw.atop[5:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-LCC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:289-290 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi the literal 1'b0. NOT waived: every other dbg_disable_o field, which the lifecycle state drives."
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
 Toggle dma_axi_req.ar.prot [2:1] "logic dma_axi_req.ar.prot[2:0]"
@@ -4666,7 +4666,7 @@ Toggle dma_axi_req.aw.prot [2:1] "logic dma_axi_req.aw.prot[2:0]"
 Toggle dma_axi_req.aw.size [0] "logic dma_axi_req.aw.size[2:0]"
 Toggle dma_axi_req.aw.size [2] "logic dma_axi_req.aw.size[2:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-SRAM-BURST-ERRSLV-LITERAL: sram_demux_resp[1] is the response of u_sram_burst_err_slv, an axi_err_slv with Resp = RESP_SLVERR (hw/sys/sep/rtl/sep.sv:721-731). vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:140-142 set err_resp.b = '0 and :193-196 set err_resp.r = '0 with r.data = RespData and r.resp = Resp, both parameters; only the id fields echo the request. NOT waived: b.id, r.id, r.last and the handshakes."
 Toggle sram_demux_resp[1].b.resp "logic sram_demux_resp[1].b.resp[1:0]"
@@ -4674,14 +4674,14 @@ Toggle sram_demux_resp[1].b.user "logic sram_demux_resp[1].b.user[11:0]"
 Toggle sram_demux_resp[1].r.data "logic sram_demux_resp[1].r.data[63:0]"
 Toggle sram_demux_resp[1].r.user "logic sram_demux_resp[1].r.user[11:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-XBAR-ID5-NO-EXT: AxID[5] at these targets is the crossbar's initiator-index MSB, which only the ext (SMN inbound) initiator sets. The ext row of the Connectivity matrix has bits 4 (reset ctrl) and 6 (system peripherals) clear (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:144), and the unconnected mux input is tied '0 (vendor/pulp-platform/axi/upstream/src/axi_xbar_unmuxed.sv:237). smn_outbound_axi_req_o and sep_ext_to_smc_axi_req_o carry the system-peripherals target id. NOT waived: id[4:0]."
 Toggle sep_ext_to_smc_axi_req_o.ar.id [5] "logic sep_ext_to_smc_axi_req_o.ar.id[5:0]"
 Toggle sep_ext_to_smc_axi_req_o.aw.id [5] "logic sep_ext_to_smc_axi_req_o.aw.id[5:0]"
 Toggle sep_reset_ctrl_axi_req.ar.id [5] "logic sep_reset_ctrl_axi_req.ar.id[5:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-ROM-MUX-IFU-TIED: rom_mux_req[SEP_ROM_MUX_PORT_IFU] is ifu_rom_axi_req (hw/sys/sep/rtl/sep.sv:773). VeeR's IFU holds AR size, prot, cache, len, burst, qos and lock and the whole AW and W channels at literals (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203-1231); hw/sys/sep/rtl/sep_cpu.sv:515-517 set the user fields to SepSourceId and :528 sets aw.atop to '0. The stub build ties ifu_rom_axi_req_o to '0 (hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:255). Same chain as SEP-CPU-IFU-TIED. NOT waived: ar.addr, ar.id, ar.region, ar_valid and r_ready, which follow fetches."
 Toggle rom_mux_req[0].ar.burst "logic rom_mux_req[0].ar.burst[1:0]"
@@ -4711,42 +4711,42 @@ Toggle rom_mux_req[0].w.strb "logic rom_mux_req[0].w.strb[7:0]"
 Toggle rom_mux_req[0].w.user "logic rom_mux_req[0].w.user[11:0]"
 Toggle rom_mux_req[0].w_valid "logic rom_mux_req[0].w_valid"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-INBOUND-ID2-ZERO: the inbound id remap has MAX_INFLIGHT_IDS = 4 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:710), so its index is 2 bits; vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:198-200 zero-extend it into the 3-bit output id (hw/sys/sep/rtl/sep_pkg.sv:701). NOT waived: id[1:0]."
 Toggle smn_inbound_to_sep_axi_req.ar.id [2] "logic smn_inbound_to_sep_axi_req.ar.id[2:0]"
 Toggle smn_inbound_to_sep_axi_req.aw.id [2] "logic smn_inbound_to_sep_axi_req.aw.id[2:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-LOCKSTEP-STATUS-TIED: RV_LOCKSTEP_ENABLE is not defined in any SEP build target, so hw/sys/sep/rtl/sep_cpu.sv:452,462 take the else arm and assign lockstep_status_o = '0; the stub build assigns '0 too (hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:246). sep_ras_o.lockstep_err copies corruption_detected. NOT waived: every other sep_ras_o field."
 Toggle lockstep_status_o.corruption_detected "logic lockstep_status_o.corruption_detected"
 Toggle sep_ras_o.lockstep_err "logic sep_ras_o.lockstep_err"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-ENTROPY-POOL-ERR-UCOPY: sep_ras_o.entropy_pool_err carries entropy_pool_err, which SEP-ENTROPY-POOL-ERR-TIED waives: hw/sys/sep/rtl/sep_entropy_fifo.sv:187-206 build the pool FIFO with Secure=0, whose err_o is a literal 0. NOT waived: every other sep_ras_o field."
 Toggle sep_ras_o.entropy_pool_err "logic sep_ras_o.entropy_pool_err"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-DMA-LSIO-TIED-UCOPY: hw/sys/sep/rtl/sep.sv:1149 ties lsio_trigger[10:1] to zero; only bit 0 carries the SPI trigger (:1147). NOT waived: bit 0."
 Toggle lsio_trigger [10:1] "logic lsio_trigger[10:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-OUTBOUND-USER-HIGH-ZERO: smn_outbound_axi_req_o user[11:4] is zero on every path. The SMU path casts the 4-bit SepSourceId into the 12-bit user (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:377-379); the AP and STEE output_remap instances override user with the 4-bit OthersSourceId (USER_OVERRIDE_EN = 1 at :326-327 and :355-356; hw/sys/sep/rtl/sep_pkg.sv:536-539). NOT waived: user[3:0]."
 Toggle smn_outbound_axi_req_o.ar.user [11:4] "logic smn_outbound_axi_req_o.ar.user[11:0]"
 Toggle smn_outbound_axi_req_o.aw.user [11:4] "logic smn_outbound_axi_req_o.aw.user[11:0]"
 Toggle smn_outbound_axi_req_o.w.user [11:4] "logic smn_outbound_axi_req_o.w.user[11:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-REGION-SIZE-CONST-UCOPY: SEP_REGION_SIZE.size is sw = r, hw = r with a constant reset (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:199-204), assigned a literal in the generated regblock (hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139) and zero-extended to 56 bits (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:713); sep_region_size in module sep is the system-peripherals output, and hw/sys/sep/rtl/sep.sv:398 assigns it to sep_region_size_o. NOT waived: the software-written base and SMU registers."
 Toggle sep_region_size "logic sep_region_size[55:0]"
 Toggle sep_region_size_o "logic sep_region_size_o[55:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-SRAM-RESP-USER-EXOKAY: the SEP SRAM responses come from axi_to_detailed_mem inside memory_interface, which sets b.user and r.user to '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:544-556) and receives mem_exokay_i = 1'b0 (hw/ip/memory_interface/rtl/memory_interface.sv:258), so resp is OKAY or SLVERR and resp[0] is 0. sram_rsp, sram_demux_resp[0] and ifu_sram_axi_resp carry that response unchanged. NOT waived: resp[1], ids, data and handshakes."
 Toggle sram_demux_resp[0].b.user "logic sram_demux_resp[0].b.user[11:0]"
@@ -4755,30 +4755,30 @@ Toggle sram_rsp.b.user "logic sram_rsp.b.user[11:0]"
 Toggle sram_rsp.r.user "logic sram_rsp.r.user[11:0]"
 Toggle sram_rsp.b.resp [0] "logic sram_rsp.b.resp[1:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315,328-329 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
 Toggle cpu_tcm_axi_req.aw.atop "logic cpu_tcm_axi_req.aw.atop[5:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-TCM-RESP-USER-RLAST-UCOPY: on the full-CPU build hw/sys/sep/rtl/sep_cpu.sv:533-534 drive cpu_tcm_axi_resp_o b.user and r.user to the constant sep_pkg::SepSourceId, and VeeR's DMA slave drives rlast = 1'b1 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_dma_ctrl.sv:492); on the stub build hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:262 ties cpu_tcm_axi_resp_o to '0. Either way each bit holds one literal value. Same source as SEP-CPU-TCM-RESP-USER-TIED. NOT waived: resp, id, data and handshakes."
 Toggle cpu_tcm_axi_resp.b.user "logic cpu_tcm_axi_resp.b.user[11:0]"
 Toggle cpu_tcm_axi_resp.r.user "logic cpu_tcm_axi_resp.r.user[11:0]"
 Toggle cpu_tcm_axi_resp.r.last "logic cpu_tcm_axi_resp.r.last"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-WDT-DEBUG-SLEEP-TIED: hw/sys/sep/rtl/sep.sv:335 assigns wdt_debug_sleep_mode = 1'b0."
 Toggle wdt_debug_sleep_mode "logic wdt_debug_sleep_mode"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-INTERNAL-SLAVE-RESP-USER-ZERO: every slave behind these target-side nets builds b.user and r.user as '0, and every hop forwards it. axi_to_axi_lite builds the response with default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175; the AXI-Lite side has no user field), its burst splitter and atop filter forward it or answer from axi_err_slv with b/r = '0 (axi_burst_splitter_gran.sv:146-157; axi_err_slv.sv:142-144,193-196; axi_atop_filter.sv:220-222,287-289); axi_dw_downsizer forwards the slave user or '0 (axi_dw_downsizer.sv:113,361,384,559,592,735); axi_to_detailed_mem sets user '0 (axi_to_detailed_mem.sv:544-556). Instances: dma_csr_rsp hw/sys/sep/rtl/sep_dma_wrap.sv:184-235 to sep.sv:1176; efuse_shim_axi_resp hw/sys/sep/rtl/sep_efuse_wrapper.sv:232-280 to sep.sv:873; entropy_fifo_axi_resp hw/sys/sep/rtl/sep_entropy_fifo.sv:90-105 to sep.sv:1019; sep_io_axi_resp hw/sys/sep/rtl/sep_io.sv:55-105 to sep.sv:992; sep_wdt_axi_resp hw/sys/sep/rtl/sep_wdt_wrap.sv:85-145 to sep.sv:1110; sep_reset_ctrl_axi_resp hw/sys/sep/rtl/sep_reset_ctrl.sv:129-147 to sep.sv:1131; rom_axi_resp memory_interface to sep.sv:831, through the ROM axi_mux spill and id-prepend stages (axi_mux.sv:238,244,393,399-411,457,461-473) to rom_mux_resp[0/1] (sep.sv:805), ifu_rom_axi_resp and lsu_rom_axi_resp (sep.sv:774,776); sep_crypto_axi_resp is the demux of 13 ports, each an axi_err_slv, an axi_to_axi_lite (with downsizer) or an axi_isolate over the ABR wrapper (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:296-341). The integrator inputs on these paths (efuse_bank_ctrl_resp_i, ext_trng_axil_resp_i) are AXI-Lite with no user field. The cpu stub replaces only sep_cpu, which drives none of these nets. NOT waived: initiator-side response user (dbg, dma, lsu_xbar, system peripherals, SMN inbound), which TB-driven responders can move."
 Toggle rom_axi_resp.b.user "logic rom_axi_resp.b.user[11:0]"
 Toggle rom_axi_resp.r.user "logic rom_axi_resp.r.user[11:0]"
 
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-RSTCTL-RESP-NO-DECERR: sep_reset_ctrl_axi_resp b.resp[0] and r.resp[0] stay 0. The reset-control register block answers only 2'b00 or 2'b10 (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:208-214, via sep_reset_ctrl.sv:168,176), axi_to_axi_lite copies it (axi_to_axi_lite.sv:162,170), and the burst splitter and atop filter add only SLVERR (axi_burst_splitter_gran.sv:150,256-260,278-282; axi_atop_filter.sv:222,289). NOT waived: resp[1], r.data (the burst splitter's axi_err_slv returns RespData on a split-rejected read), ids and handshakes."
 Toggle sep_reset_ctrl_axi_resp.b.resp [0] "logic sep_reset_ctrl_axi_resp.b.resp[1:0]"

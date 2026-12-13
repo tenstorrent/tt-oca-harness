@@ -480,7 +480,7 @@ Toggle axi_resp.r.last "logic axi_resp.r.last"
 Toggle axi_resp.r_valid "logic axi_resp.r_valid"
 Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle gen_outbound_filter_reg[0].locked_reg_req.r_ready "logic gen_outbound_filter_reg[0].locked_reg_req.r_ready"
@@ -698,7 +698,7 @@ Toggle demux_resps[0].b.resp [1:0] "logic demux_resps[0].b.resp[1:0]"
 Toggle demux_resps[1].b.resp [1:0] "logic demux_resps[1].b.resp[1:0]"
 Toggle demux_resps[2].b.resp [1:0] "logic demux_resps[2].b.resp[1:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-RESP-ERR0: the PeakRDL response buffer error flag resets to 0 and loads only cpuif_rd_err/cpuif_wr_err, and rresp/bresp = err ? 2'b10 : 2'b00: alias_remap_reg.sv:445,473,478 (errors literal '0), :166,176,181,208-213; filter_ctrl_reg.sv:596,630,635, :167,177,182,209-214; output_remap_reg.sv:345,366 err = decoded_err, :249-250 with cpuif_addr bit 3 from axil addr bit 3, which sep_system_csr.sv:336,347,404,415 tie to 1'b0, so decoded_err is 0; the lock error slave never returns a read beat (SEP-FILTER-LOCK-RD) and its write SLVERR has bit 0 = 0; axi_lite_demux.sv:357,438-446 forward these or '0 (SpillB/SpillR bypass). Stays graded: resp bit 1 of the CPU-control and scratch blocks and the lock write SLVERR. The address-decode miss port [8] response is a different source and is in SEP-CSR-MISS-ERRSLV."
 Toggle sep_system_csr_axil_resps[0].r.resp [1:0] "logic sep_system_csr_axil_resps[0].r.resp[1:0]"
@@ -780,7 +780,7 @@ Toggle demux_resps[4].r.data [62:56] "logic demux_resps[4].r.data[63:0]"
 Toggle demux_resps[6].r.data [63:32] "logic demux_resps[6].r.data[63:0]"
 Toggle demux_resps[7].r.data [63:32] "logic demux_resps[7].r.data[63:0]"
 
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-READBACK-ZERO: these data bits are literal 0 in every readback arm of every register of the block, so the address does not matter; the rdata buffer resets to '0 and loads only readback_data: alias_remap_reg.sv:459-469 ([11:0], [62:60]), output_remap_reg.sv:359-364 ([62:56]), filter_ctrl_reg.sv:610-627 ([62:56]), hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:327-333 ([63:32]); the lock error slave read data is '0 (sep_system_csr.sv:532,648) and never returns a beat (SEP-FILTER-LOCK-RD); axi_lite_demux.sv:438-446 forward the selected port or '0. Stays graded: every field bit and the alias REGION_ATTRS cacheable bits [59:56] and bit 63. The miss port [8] read data is a different source and is in SEP-CSR-MISS-ERRSLV. NOT waived: any bit a register field drives.; the warm-reset SLVERR slave read data is '0 (sep_system_csr.sv:896) and u_scratch_warm_axil_demux forwards the selected port (sep_system_csr.sv:883-886)"
 Toggle sep_system_csr_axil_resps[0].r.data [11:0] "logic sep_system_csr_axil_resps[0].r.data[63:0]"
@@ -950,7 +950,7 @@ Toggle gen_inbound_filter_reg[15].filter_reg_resp.r.data [62:56] "logic gen_inbo
 
 
 // ---- SEP-RSP-USER0: Slave response USER literal 0 ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-RSP-USER0: every response source on these nets drives B and R user from a literal '0: axi_to_detailed_mem.sv:544-547,551-556 (ROM and SRAM memory interfaces), axi_to_axi_lite.sv:157-174 (id_reflect default '0; burst splitter axi_burst_splitter_gran.sv:150-157,243,256,278,337 and atop filter axi_atop_filter.sv:110,220-222,260,287-289 forward or zero), axi_err_slv.sv:142-144,193-196 (xbar decode and no-connection error slaves axi_xbar_unmuxed.sv:196-206,236-251, SRAM burst error slave sep.sv:721-733); every stage between forwards user (axi_demux_simple.sv:349-351,472-474; axi_mux.sv:393-410,455-470; axi_id_prepend.sv:99-100; axi_cut; axi_dw_downsizer.sv:592,735; axi_dw_upsizer.sv:351-354,603; axi_isolate.sv:125-132,359,413). ifu_sram reaches only the SRAM (sep_local_axi_xbar_pkg.sv:140), not the cpu_tcm slave user 4'b1111 (sep_cpu.sv:533-534). Stays graded: r.data, r.id, r.resp, r.last, b.id, b.resp. NOT waived: any request user field."
 Toggle ifu_sram_axi_resp.r.user [11:0] "logic ifu_sram_axi_resp.r.user[11:0]"
@@ -980,7 +980,7 @@ Toggle sep_reset_ctrl_axi_resp.b.user [11:0] "logic sep_reset_ctrl_axi_resp.b.us
 
 
 // ---- SEP-MEMIF-R-EXOKAY0: Memory interface R EXOKAY impossible ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-MEMIF-R-EXOKAY0: hw/ip/memory_interface/rtl/memory_interface.sv:258 ties mem_exokay_i to 1'b0, which enters the response FIFO (axi_to_detailed_mem.sv:433,956-970; cc_fifo.sv:72,76-78,108-110,126 reset '0) so exokay[0] is 0; with one bank (memory_interface.sv:230) meta_buf_size_enable[0] is 1 (axi_to_detailed_mem.sv:510-511), so resp_r_exokay = 0 (:516) and r.resp is 2'b10 or 2'b00 (:555); the SRAM burst error slave answers RESP_SLVERR 2'b10 (sep.sv:725; axi_err_slv.sv:193,196); u_sram_burst_demux forwards these or '0 (axi_demux_simple.sv:472-474). Stays graded: r.resp[1] (ECC uncorrectable, parity error, burst error). NOT waived: b.resp[0], which follows the initiator AxLOCK (axi_to_detailed_mem.sv:514,525,546)."
 Toggle sram_rsp.r.resp [0] "logic sram_rsp.r.resp[1:0]"
@@ -1015,21 +1015,21 @@ Toggle later_write_to_returned_word "logic later_write_to_returned_word"
 
 
 // ---- SEP-SRAM-WMASK-ECC: SRAM macro wmask with ECC ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-SRAM-WMASK-ECC: u_sram_memory_interface has ENABLE_ECC=1 (hw/sys/sep/rtl/sep.sv:742), so memory_interface.sv:495-496 sets macro_wmask = '1 and :516 wmask = internal_write ? '1 : macro_wmask has the same literal on both inputs; sep.sv:761 drives the port. Stays graded: wdata, addr, we, req. NOT waived: any ROM interface field."
 Toggle sep_sram_req_o.wmask [71:0] "logic sep_sram_req_o.wmask[71:0]"
 
 
 // ---- SEP-EFUSE-CMD-LITERALS: eFuse shim command read_word_count literals ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of read_word_count are literals: 0 defaults (hw/ip/efuse/rtl/efuse_read_interface.sv:67, efuse_program_interface.sv:73, efuse_shadow_regs.sv:155, efuse_interface_controller.sv:204), efuse_word_counter_t'(1) (efuse_read_interface.sv:143) and efuse_word_counter_t'(SENSE_WORDS) = 256 (efuse_shadow_regs.sv:531-532; efuse_interface_controller.sv:216-217,695,787; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:286-287,298); the program interface never assigns it (:146-148); the controller mux (:878-890) selects one of them; sep_efuse_wrapper.sv:526 -> sep_crypto.sv:739 -> sep.sv:894 connect it. Bits [7:1] are 0 in every value. Stays graded: read_word_count[0] and [8], the address, the command bit and the valid strobe."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of read_word_count are literals: 0 defaults (hw/ip/efuse/rtl/efuse_read_interface.sv:67, efuse_program_interface.sv:73, efuse_shadow_regs.sv:155, efuse_interface_controller.sv:204), efuse_word_counter_t'(1) (efuse_read_interface.sv:143) and efuse_word_counter_t'(SENSE_WORDS) = 256 (efuse_shadow_regs.sv:531-532; efuse_interface_controller.sv:216-217,695,787; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:287-288,299); the program interface never assigns it (:147-149); the controller mux (:879-891) selects one of them; sep_efuse_wrapper.sv:526 -> sep_crypto.sv:740 -> sep.sv:894 connect it. Bits [7:1] are 0 in every value. Stays graded: read_word_count[0] and [8], the address, the command bit and the valid strobe."
 Toggle efuse_shim_command_req_o.read_word_count [7:1] "logic efuse_shim_command_req_o.read_word_count[8:0]"
 
 
 // ---- SEP-ROM-MUX-AWID: Boot ROM mux AW id[3] ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-ROM-MUX-AWID: the IFU never writes: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1215 ties ifu_axi_awvalid to '0 (CPU-stub build: hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:255 ties ifu_rom_axi_req_o to '0); sep.sv:773,775 put IFU on ROM mux port 0 and LSU on port 1 (sep_pkg.sv:431-436); with SpillAw=0 (sep.sv:778-808) cc_rr_arb_tree.sv:235-238 sel = ~req_d[0] | ... is 1, so the AW data is always port 1, and axi_id_prepend.sv:93 (axi_mux.sv:215-232) sets id[3] = 1 from time 0; memory_interface.sv:207 copies it to mem_axi_req_mem. Stays graded: aw.id[2:0], aw.addr and every other AW field. NOT waived: ar.id[3]."
 Toggle rom_axi_req.aw.id [3] "logic rom_axi_req.aw.id[3:0]"
@@ -1042,7 +1042,7 @@ Toggle mem_axi_req_mem.aw.id [3] "logic mem_axi_req_mem.aw.id[3:0]"
 
 
 // ---- SEP-XBAR-EXT-IDX: Local xbar ID bit 5 (ext index never forwarded) ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-XBAR-EXT-IDX: the local xbar prepends the initiator index above the 3-bit id (axi_mux.sv:215-232, axi_id_prepend.sv:93-94), so id[5]=1 only for input 4 (ext); Connectivity (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:139-145) leaves input 4 unconnected to outputs 4 (sep_reset_ctrl) and 6 (sep_system_peripherals) (sep_local_axi_xbar.sv:319,333), where axi_xbar_unmuxed.sv:217,237 tie the request '0; cc_rr_arb_tree.sv:235-238,261-269 forwards only requesting inputs and the mux AW/AR spill registers (axi_mux.sv:339-351,439; SpillAw/SpillAr = 1 for CUT_ALL_PORTS, axi_pkg.sv:466,472,483; sep_local_axi_xbar_pkg.sv:125) reset to '0 and load only on valid&&ready (cc_spill_register_flushable.sv:47,55,60). smn_outbound copies id from output 6: sep.sv:1044; sep_system_peripherals.sv:176 (prim_axi_addr_fixer.sv:32), :197 (axi_alias_remap.sv:135), :215 axi_cut, :285 axi_demux, :330/:358 output_remap (output_remap.sv:118), :376, :411 axi_mux (index above bit 5), :449 (axi_filter_wrap.sv:273,277), :475-480. reset_ctrl echoes the request id: axi_to_axi_lite.sv:161,168,193,214; axi_err_slv.sv:101,134,143,161,194; axi_atop_filter.sv:141,221,288,334. Stays graded: id[4:0] (initiator index bits 4:3 and the initiator tag bits). NOT waived: id[5] on any output ext reaches (SRAM, crypto, IO, external, efuse shim)."
 Toggle sep_system_peripherals_axi_req.ar.id [5] "logic sep_system_peripherals_axi_req.ar.id[5:0]"
@@ -1061,7 +1061,7 @@ Toggle sep_reset_ctrl_axi_resp_o.b.id [5] "logic sep_reset_ctrl_axi_resp_o.b.id[
 
 
 // ---- SEP-CPUTCM-DMA-LIT: cpu_tcm request fields (DMA is the only initiator) ----
-CHECKSUM: "2065038596 1135262068"
+CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-CPUTCM-DMA-LIT: only input 3 (DMA) connects to output 0 (cpu_tcm) (sep_local_axi_xbar_pkg.sv:139-145; axi_xbar_unmuxed.sv:217,237), and the mux spill registers reset to '0 and load only DMA beats (axi_mux.sv:339-351,439; cc_spill_register_flushable.sv:47,55,60). The DMA fields are literals: axi_lite_to_axi.sv:39-67 (size 2, burst FIXED, id/len/lock/qos/region/atop/user '0, w.user '0), hw/sys/sep/rtl/sep_dma_wrap.sv:85,312-316 (prot 3'b001), :328-329 (cache 4'b0000); axi_dw_upsizer.sv:373,390,683,702 copy them and change len/size only when modifiable(cache) (:399,714) or atop != 0 (:442-444,734); axi_window_remap.sv:52-65 changes addr only; the xbar prepends index 3 (id[5:3] = 3'b011). Only bits whose literal equals the reset value 0 are listed. Stays graded: prot[0], size[1], id[4:3] and w.last (reset 0, then 1 after the first DMA beat), addr, data, strb. NOT waived: any field of another target."
 Toggle cpu_tcm_axi_req.ar.user [11:0] "logic cpu_tcm_axi_req.ar.user[11:0]"
@@ -1302,7 +1302,7 @@ Toggle range_addr_map[7].idx "logic range_addr_map[7].idx[3:0]"
 Toggle range_addr_map[7].start_addr "logic range_addr_map[7].start_addr[55:0]"
 
 // ---- SEP-CSR-LOCK-ERRSLV-RESP: Filter lock error slave response at the CSR scope ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-LOCK-ERRSLV-RESP: sep_system_csr.sv:530-532 (outbound) and :646-648 (inbound) set the lock error slave to RESP = RESP_SLVERR and RESP_DATA = '0; prim_axi_lite_err_slv.sv passes them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:144) and r.data = RespData, r.resp = Resp (:195-196) with no valid or address condition; axi_lite_to_axi.sv:73-83 carry b.resp, r.resp and r.data through unchanged to locked_reg_resp. NOT waived: the lock error slave ready and valid bits."
 Toggle gen_inbound_filter_reg[0].locked_reg_resp.b.resp "logic gen_inbound_filter_reg[0].locked_reg_resp.b.resp[1:0]"
@@ -1489,7 +1489,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 
 // ---- SEP-CSR-PORT-RESP0: System CSR demux ports 3-7 response bit 0 ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-PORT-RESP0: every source behind address-demux ports 3-7 answers only 2'b00 or 2'b10: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:209-214 (ports 3, 4), hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:209-215 and sep_scratch_reg.sv:208-214 (ports 5-7), and the lock error slave SLVERR (SEP-CSR-LOCK-ERRSLV-RESP); vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,438-446 forward the selected answer or '0. Bit 0 is therefore 0 on mst_resps_i, demux_resps and sep_system_csr_axil_resps for these ports. NOT waived: bit 1, and the CSR output port sep_system_csr_axil_resp_o, where the miss port answers DECERR (2'b11).; port 7 reaches the warm scratch bank through u_scratch_warm_axil_demux, whose other port is the warm-reset SLVERR slave u_scratch_warm_err_slv (sep_system_csr.sv:883-886,894-897)"
 Toggle sep_system_csr_axil_resps[3].b.resp [0] "logic sep_system_csr_axil_resps[3].b.resp[1:0]"
@@ -1521,7 +1521,7 @@ Toggle mst_resps_i[7].b.resp [0] "logic mst_resps_i[7].b.resp[1:0]"
 Toggle mst_resps_i[7].r.resp [0] "logic mst_resps_i[7].r.resp[1:0]"
 
 // ---- SEP-CSR-FILTER-BRESP0: Filter CSR bank write response bit 0 ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-FILTER-BRESP0: only the filter register block and the SLVERR lock error slave answer writes on each filter CSR bank port: sep_system_csr.sv:490-494 (demux masters {locked_reg, filter_reg}); filter_ctrl_reg.sv:209-214 bresp = err ? 2'b10 : 2'b00; axi_err_slv.sv:144 b.resp = SLVERR; axi_lite_demux.sv:357 forwards the selected answer or '0. Bit 0 is 0. NOT waived: bit 1."
 Toggle inbound_filter_axil_resps[0].b.resp [0] "logic inbound_filter_axil_resps[0].b.resp[1:0]"
@@ -1591,7 +1591,7 @@ Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 // ---- SEP-CSR-REGION-SIZE: SEP_REGION_SIZE read-only literal ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139 assigns hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000 (field sw=r, hw=r); sep_system_csr.sv:713 zero-extends it to sep_region_size_o. Every bit holds its value from time 0."
 Toggle sep_cpu_ctrl_hwif_out.SEP_REGION_SIZE.size.value "logic sep_cpu_ctrl_hwif_out.SEP_REGION_SIZE.size.value[31:0]"
@@ -1602,13 +1602,13 @@ ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg
 Toggle hwif_out.SEP_REGION_SIZE.size.value "logic hwif_out.SEP_REGION_SIZE.size.value[31:0]"
 
 // ---- SEP-CSR-SMU-SIZE-ZEXT: SMU_REGION_SIZE zero-extension bits ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: sep_system_csr.sv:715 assigns smu_region_size_o = 56'(SMU_REGION_SIZE.size.value), a 32-bit field, so bits [55:32] are literal 0. NOT waived: bits [31:0], which software writes."
 Toggle smu_region_size_o [55:32] "logic smu_region_size_o[55:0]"
 
 // ---- SEP-CSR-ALIAS-RDATA-ZERO: Alias remap readback bits [62:60] on elements 5, 9, 11, 12 ----
-CHECKSUM: "2908323903 3685405778"
+CHECKSUM: "2559872722 3060625185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-ALIAS-RDATA-ZERO: hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:458-471 drive readback bits [62:60] with literal 0 in every register arm, and the rdata buffer resets to 0 and loads only readback_data, so local_master_aR_resps[e].r.data[62:60] is 0 for every element; the same bits of the other 12 elements are in SEP-CSR-READBACK-ZERO. NOT waived: any bit a register field drives."
 Toggle local_master_aR_resps[11].r.data [62:60] "logic local_master_aR_resps[11].r.data[63:0]"
@@ -1769,7 +1769,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_rst_wdt_sync.gen_sync.u_sync
 ANNOTATION: "SEP-WDT-RST-SYNC: hw/sys/sep/rtl/sep_wdt_wrap.sv:71-77 instantiate prim_sync_reset with the default WIDTH 16 (hw/common/ocah_prim/rtl/prim_sync_reset.sv:13), so SyncStages = 4 (:27) selects the last gen_sync branch, whose synchronizer d_i is the literal 1'b1 (:50-53). NOT waived: the synchronizer output, which follows reset."
 Toggle d_i "net d_i"
 
-// ---- CONST R6 SEP-MBX-RESP-NO-EXOKAY: mailbox response bit 0 ----
+// ---- CONST SEP-MBX-RESP-NO-EXOKAY: mailbox response bit 0 ----
 CHECKSUM: "3670249104 2795933643"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox
 ANNOTATION: "SEP-MBX-RESP-NO-EXOKAY: every response source in the AXI-Lite mailbox unit is OKAY (2'b00) or SLVERR (2'b10), so resp bit 0 is constant 0. vendor/pulp-platform/axi/upstream/src/axi_lite_mailbox.sv:315,318 default b_chan/r_chan to RESP_SLVERR; :366,369,373,379,381,385-390 set r_chan to RESP_OKAY or RESP_SLVERR; :415,435,446,459,466,474 set b_chan to RESP_OKAY; no other assignment exists. :502-513 and :529-540 carry b_chan and r_chan to slv_resp_o.b/.r through cc_spill_register, whose first flop loads data_i and second flop loads the first, each resetting or clearing to '0 (cc_spill_register_flushable.sv:47,55,78; Bypass gives data_o = data_i, :40). hw/ip/axi_lite_mailbox_unit/rtl/axi_lite_mailbox_unit.sv:122-142 connect each mailbox's slv_resps_o to inbound_rsp/outbound_rsp and mst_resps[2m], [2m+1]. The 16-port axi_lite_demux (:86-112, NoMstPorts = 2*NUM_MAILBOXES, so gen_demux) forwards mst_resps_i[b_select].b or '0 (axi_lite_demux.sv:357) and mst_resps_i[r_select].r or '0 (:439-442) through cc_spill_register to slv_resp_o (:341-353, :422-434) = mailbox_axi_resp_internal, and :70 assigns mailbox_axi_resp_o from it. The demux has no error port. This waives resp bit 0 only. NOT waived: resp bit 1 (SLVERR vs OKAY), which moves with traffic."
@@ -2027,7 +2027,7 @@ ANNOTATION: "SEP-DMA-SHA-LEN-SHIFT: vendor/lowRISC/opentitan/upstream/hw/ip/dma/
 Toggle sha2_message_len_bits [2:0] "logic sha2_message_len_bits[63:0]"
 Toggle sha2_message_len_bits [63:35] "logic sha2_message_len_bits[63:0]"
 
-// ---- CONST R6 SEP-SRAM-ECC-WMASK: SRAM write mask and zero word ----
+// ---- CONST SEP-SRAM-ECC-WMASK: SRAM write mask and zero word ----
 CHECKSUM: "380814764 3826865726"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
 ANNOTATION: "SEP-SRAM-ECC-WMASK: hw/sys/sep/rtl/sep.sv:735-751 instantiates memory_interface for the SEP SRAM with ENABLE_ECC 1'b1, MEM_DATA_WIDTH = sep_pkg::SEP_MEM_DATA_WIDTH = 64 (sep_pkg.sv:320), and READ_ONLY and ENABLE_PARITY at their defaults 1'b0 (memory_interface.sv:49,54). So gen_read_write and gen_word_wmask elaborate: memory_interface.sv:495-496 assign macro_wmask = '1, and :516 assigns mem_req_o.wmask = internal_write ? '1 : macro_wmask, which is '1 in both arms. gen_ecc and gen_secded_72_64 elaborate (:377,386,393): macro_zero_word = prim_secded_72_64_enc('0), which is 72'h0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_pkg.sv:636, check bits are XOR reductions of the data). This waives gen_read_write.macro_wmask, mem_req_o.wmask and macro_zero_word only. NOT waived: mem_req_o.wdata, which carries the constant only while init_active_q and moves with traffic."
@@ -2202,9 +2202,9 @@ Toggle sep_reset_ctrl_resp.r.id [5] "logic sep_reset_ctrl_resp.r.id[5:0]"
 Toggle sep_reset_ctrl_resp.b.id [5] "logic sep_reset_ctrl_resp.b.id[5:0]"
 
 // ---- SEP-ESRC-HEALTH-STATUS-RSVD (toggle) ----
-CHECKSUM: "1546674599 2746674931"
+CHECKSUM: "5682980 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: bits [2:1] and [7:6] of HEALTH_TEST_STATUS.HEALTH_STATUS and GENERATOR_0..11_HEALTH_STATUS.STATUS hold 0. Source: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-127 assigns status_o = {1'b0,1'b0,markov_lo,markov_hi,apt,1'b0,1'b0,repcnt}. The aggregate instance u_health_test (entropy_source.sv:391-417) drives health_status, wired to hwif_in HEALTH_TEST_STATUS.HEALTH_STATUS.next at entropy_source.sv:956; each generator lane's entropy_generator u_health_test (entropy_generator.sv:121-142) drives test_status_o, passed by entropy_generator_complex.sv:162-173,247 and entropy_source.sv:339 to GENERATOR_k_HEALTH_STATUS.STATUS.next at entropy_source.sv:966-977. In the generated field logic (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:2200-2220 and :2504-2525 for lane 0, same form per lane) storage resets to 8'h0, a software write only clears (storage & ~(wr_data & biten)), and the hw path ORs hwif_in.next, so field_combo.next and field_storage.value of those bits stay 0. RDL hw/ip/entropy_source/regs/entropy_source.rdl:423-436 reserves bits 1-2 and 6-7. NOT waived: bits 0 and [5:3] of every field (repcnt, APT, Markov hi and lo), which tests raise and clear, and the load_next nets."
+ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: bits [2:1] and [7:6] of HEALTH_TEST_STATUS.HEALTH_STATUS and GENERATOR_0..11_HEALTH_STATUS.STATUS hold 0. Source: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-127 assigns status_o = {1'b0,1'b0,markov_lo,markov_hi,apt,1'b0,1'b0,repcnt}. The aggregate instance u_health_test (entropy_source.sv:396-422) drives health_status, wired to hwif_in HEALTH_TEST_STATUS.HEALTH_STATUS.next at entropy_source.sv:955; each generator lane's entropy_generator u_health_test (entropy_generator.sv:121-142) drives test_status_o, passed by entropy_generator_complex.sv:162-173,247 and entropy_source.sv:344 to GENERATOR_k_HEALTH_STATUS.STATUS.next at entropy_source.sv:965-976. In the generated field logic (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:2209-2229 and :2513-2534 for lane 0, same form per lane) storage resets to 8'h0, a software write only clears (storage & ~(wr_data & biten)), and the hw path ORs hwif_in.next, so field_combo.next and field_storage.value of those bits stay 0. RDL hw/ip/entropy_source/regs/entropy_source.rdl:423-436 reserves bits 1-2 and 6-7. NOT waived: bits 0 and [5:3] of every field (repcnt, APT, Markov hi and lo), which tests raise and clear, and the load_next nets."
 Toggle hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [7:6] "logic hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle field_combo.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic field_combo.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
@@ -2285,31 +2285,31 @@ Toggle field_storage.GENERATOR_11_HEALTH_STATUS.STATUS.value [2:1] "logic field_
 Toggle field_storage.GENERATOR_11_HEALTH_STATUS.STATUS.value [7:6] "logic field_storage.GENERATOR_11_HEALTH_STATUS.STATUS.value[7:0]"
 
 // ---- SEP-ESRC-REG-ADDR-LSB (toggle) ----
-CHECKSUM: "1546674599 2746674931"
+CHECKSUM: "5682980 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-ADDR-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:120 defaults cpuif_addr to '0 and :129, :134, :139 assign it {axil_araddr[11:2], 2'b0} / {axil_awaddr[11:2], 2'b0}, so cpuif_addr[1:0] is a literal 0. decoded_addr is a direct copy (:474); pending_rd_addr resets to '0 and loads only decoded_addr (:3312-3317); rd_mux_addr selects decoded_addr or pending_rd_addr (:3319). NOT waived: bits [11:2] of all four nets, which carry the register offset."
+ANNOTATION: "SEP-ESRC-REG-ADDR-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:129 defaults cpuif_addr to '0 and :138, :143, :148 assign it {axil_araddr[11:2], 2'b0} / {axil_awaddr[11:2], 2'b0}, so cpuif_addr[1:0] is a literal 0. decoded_addr is a direct copy (:483); pending_rd_addr resets to '0 and loads only decoded_addr (:3321-3326); rd_mux_addr selects decoded_addr or pending_rd_addr (:3328). NOT waived: bits [11:2] of all four nets, which carry the register offset."
 Toggle cpuif_addr [1:0] "logic cpuif_addr[11:0]"
 Toggle decoded_addr [1:0] "logic decoded_addr[11:0]"
 Toggle rd_mux_addr [1:0] "logic rd_mux_addr[11:0]"
 Toggle pending_rd_addr [1:0] "logic pending_rd_addr[11:0]"
 
 // ---- SEP-ESRC-REG-EXT-WR-ACK (toggle) ----
-CHECKSUM: "1546674599 2746674931"
+CHECKSUM: "5682980 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3282-3286 sets wr_ack = '0 and external_wr_ack = wr_ack with no other term (the block has no writable external register), so external_wr_ack is a literal 0. NOT waived: external_rd_ack and cpuif_wr_ack, which move with traffic."
+ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3291-3295 sets wr_ack = '0 and external_wr_ack = wr_ack with no other term (the block has no writable external register), so external_wr_ack is a literal 0. NOT waived: external_rd_ack and cpuif_wr_ack, which move with traffic."
 Toggle external_wr_ack "logic external_wr_ack"
 
 // ---- SEP-ESRC-REG-EXT-WR-ACK (condition) ----
-CHECKSUM: "1546674599 3156115487"
+CHECKSUM: "5682980 2119978618"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: external_wr_ack is a literal 0 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3282-3286), so the vector with it at 1 cannot occur in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:463 and :3288. NOT waived: the other vectors, and the decoded_req sub-expression of :3288."
+ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: external_wr_ack is a literal 0 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3291-3295), so the vector with it at 1 cannot occur in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:472 and :3297. NOT waived: the other vectors, and the decoded_req sub-expression of :3297."
 Condition 300 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
 Condition 582 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
 
 // ---- SEP-ESRC-REG-LOAD-NEXT-LITERAL (toggle) ----
-CHECKSUM: "1546674599 2746674931"
+CHECKSUM: "5682980 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-LOAD-NEXT-LITERAL: in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv the field blocks of the eight INTR_TEST fields (singlepulse, :1826-2041), HT_WATERMARK_NUM.WATERMARK_NUM (hw write, :3080-3103) and NOISE_OBS_CTRL.FLUSH (singlepulse, :3225-3248) assign load_next_c = '1 in both arms of their if/else (:1834/:1837, :1860/:1863, :1886/:1889, :1912/:1915, :1938/:1941, :1964/:1967, :1990/:1993, :2016/:2019, :3088/:3091, :3233/:3236), so field_combo.<field>.load_next is a literal 1. NOT waived: next and value of the same fields."
+ANNOTATION: "SEP-ESRC-REG-LOAD-NEXT-LITERAL: in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv the field blocks of the eight INTR_TEST fields (singlepulse, :1835-2050), HT_WATERMARK_NUM.WATERMARK_NUM (hw write, :3089-3112) and NOISE_OBS_CTRL.FLUSH (singlepulse, :3234-3257) assign load_next_c = '1 in both arms of their if/else (:1843/:1846, :1869/:1872, :1895/:1898, :1921/:1924, :1947/:1950, :1973/:1976, :1999/:2002, :2025/:2028, :3097/:3100, :3242/:3245), so field_combo.<field>.load_next is a literal 1. NOT waived: next and value of the same fields."
 Toggle field_combo.NOISE_OBS_CTRL.FLUSH.load_next "logic field_combo.NOISE_OBS_CTRL.FLUSH.load_next"
 Toggle field_combo.HT_WATERMARK_NUM.WATERMARK_NUM.load_next "logic field_combo.HT_WATERMARK_NUM.WATERMARK_NUM.load_next"
 Toggle field_combo.INTR_TEST.NOISE_OBS_OVERFLOW.load_next "logic field_combo.INTR_TEST.NOISE_OBS_OVERFLOW.load_next"
@@ -2322,9 +2322,9 @@ Toggle field_combo.INTR_TEST.FIFO_ERROR.load_next "logic field_combo.INTR_TEST.F
 Toggle field_combo.INTR_TEST.HEALTH_TEST_FAILED.load_next "logic field_combo.INTR_TEST.HEALTH_TEST_FAILED.load_next"
 
 // ---- SEP-ESRC-REG-LOAD-NEXT-LITERAL (branch) ----
-CHECKSUM: "1546674599 3693453491"
+CHECKSUM: "5682980 1592845875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-LOAD-NEXT-LITERAL: the storage flops of the same ten fields take if(~arst_n) ... else if(field_combo.<field>.load_next) (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:1843, :1869, :1895, :1921, :1947, :1973, :1999, :2025, :3097, :3242); load_next is a literal 1, so the arm with ~arst_n 0 and load_next 0 cannot occur. NOT waived: the reset arm and the load arm."
+ANNOTATION: "SEP-ESRC-REG-LOAD-NEXT-LITERAL: the storage flops of the same ten fields take if(~arst_n) ... else if(field_combo.<field>.load_next) (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:1852, :1878, :1904, :1930, :1956, :1982, :2008, :2034, :3106, :3251); load_next is a literal 1, so the arm with ~arst_n 0 and load_next 0 cannot occur. NOT waived: the reset arm and the load arm."
 Branch 57 "2307916985" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 59 "3267433535" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 61 "3122822310" "(~arst_n)" (2) "(~arst_n) 0,0"
@@ -2339,7 +2339,7 @@ Branch 173 "3703417618" "(~arst_n)" (2) "(~arst_n) 0,0"
 // ---- SEP-ESRC-DBGMON-PAD-ZERO (toggle) ----
 CHECKSUM: "2772326459 59897119"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_debug_monitor
-ANNOTATION: "SEP-ESRC-DBGMON-PAD-ZERO: hw/ip/entropy_source/rtl/entropy_source.sv:364-365 connects signal_i as {32'h0, entropy_stream_uncompressed (NRings x 8 = 96 bits, :92), 32'h0, whitened_data (32, :124), entropy_stream (32, :91), 4'h0, sample_clk_monitor (NRings = 12, :96), 4'h0, noise_bit_monitor (12, :95)}, so signal_i[15:12], [31:28], [127:96] and [255:224] are literal 0. hw/ip/entropy_source/rtl/entropy_debug_monitor.sv:48 assigns select_signal = select_signal_binary_decode & signal_i, so the same bits of select_signal are 0. NOT waived: the other signal_i and select_signal bits, the decode, and select_signal_i, which a SELECT_SIGNAL write moves."
+ANNOTATION: "SEP-ESRC-DBGMON-PAD-ZERO: hw/ip/entropy_source/rtl/entropy_source.sv:369-370 connects signal_i as {32'h0, entropy_stream_uncompressed (NRings x 8 = 96 bits, :97), 32'h0, whitened_data (32, :129), entropy_stream (32, :96), 4'h0, sample_clk_monitor (NRings = 12, :101), 4'h0, noise_bit_monitor (12, :100)}, so signal_i[15:12], [31:28], [127:96] and [255:224] are literal 0. hw/ip/entropy_source/rtl/entropy_debug_monitor.sv:48 assigns select_signal = select_signal_binary_decode & signal_i, so the same bits of select_signal are 0. NOT waived: the other signal_i and select_signal bits, the decode, and select_signal_i, which a SELECT_SIGNAL write moves."
 Toggle signal_i [15:12] "logic signal_i[255:0]"
 Toggle signal_i [31:28] "logic signal_i[255:0]"
 Toggle signal_i [127:96] "logic signal_i[255:0]"
@@ -2352,9 +2352,9 @@ Toggle select_signal [255:224] "logic select_signal[255:0]"
 // SEP ESRC top (entropy_source): input-independent constants.
 
 // ---- SEP-ESRC-HEALTH-STATUS-RSVD (toggle, entropy_source) ----
-CHECKSUM: "4053273664 2956897814"
+CHECKSUM: "3238778741 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-128 drives status_o[7:6] and [2:1] with 1'b0. health_status is the status_o of the 32-bit health test (entropy_source.sv:417), and generator_N_test_status is the status_o of lane N's health test (entropy_generator.sv:142, entropy_generator_complex.sv:247,162-173, entropy_source.sv:339-350); entropy_source.sv:956,966-977 copy them to the HEALTH_STATUS next nets. NOT waived: bits 0 and [5:3] of every net."
+ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-128 drives status_o[7:6] and [2:1] with 1'b0. health_status is the status_o of the 32-bit health test (entropy_source.sv:422), and generator_N_test_status is the status_o of lane N's health test (entropy_generator.sv:142, entropy_generator_complex.sv:247,162-173, entropy_source.sv:344-355); entropy_source.sv:955,965-976 copy them to the HEALTH_STATUS next nets. NOT waived: bits 0 and [5:3] of every net."
 Toggle reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [7:6] "logic reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle health_status [7:6] "logic health_status[7:0]"
@@ -2409,36 +2409,36 @@ Toggle generator_11_test_status [7:6] "logic generator_11_test_status[7:0]"
 Toggle generator_11_test_status [2:1] "logic generator_11_test_status[7:0]"
 
 // ---- SEP-ESRC-AXIL-RESP-LSB (toggle) ----
-CHECKSUM: "4053273664 2956897814"
+CHECKSUM: "3238778741 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:200-206 sets BRESP and RRESP to the literal 2'b10 or 2'b00, so bit 0 is 0. entropy_source.sv:759,769 connect them to s_axil_bresp_o and s_axil_rresp_o. NOT waived: bit 1 of both ports."
+ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-215 sets s_axil_bresp and s_axil_rresp to the literal 2'b10 or 2'b00, so bit 0 is 0. entropy_source.sv:764,772 connect them to s_axil_bresp_o and s_axil_rresp_o. NOT waived: bit 1 of both ports."
 Toggle s_axil_bresp_o [0] "logic s_axil_bresp_o[1:0]"
 Toggle s_axil_rresp_o [0] "logic s_axil_rresp_o[1:0]"
 
 // ---- SEP-ESRC-WATERMARK-NUM-ENC (toggle) ----
-CHECKSUM: "4053273664 2956897814"
+CHECKSUM: "3238778741 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: entropy_source.sv:1098-1104 forwards the register value to ht_watermark_num_d only when it matches one of the watermark_test_e values 4'h0 to 4'h4 (:151-157), and the default arm gives REPCNT_HI (4'h0); :1109 registers it with reset REPCNT_HI (4'h0), and :1112 copies ht_watermark_num_d to HT_WATERMARK_NUM.WATERMARK_NUM.next. Bit 3 is 0 on all three nets. NOT waived: bits [2:0], ht_watermark_num_reg_if and the register value."
+ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: entropy_source.sv:1097-1103 forwards the register value to ht_watermark_num_d only when it matches one of the watermark_test_e values 4'h0 to 4'h4 (:156-162), and the default arm gives REPCNT_HI (4'h0); :1108 registers it with reset REPCNT_HI (4'h0), and :1111 copies ht_watermark_num_d to HT_WATERMARK_NUM.WATERMARK_NUM.next. Bit 3 is 0 on all three nets. NOT waived: bits [2:0], ht_watermark_num_reg_if and the register value."
 Toggle ht_watermark_num_d [3] "logic ht_watermark_num_d[3:0]"
 Toggle ht_watermark_num_q [3] "logic ht_watermark_num_q[3:0]"
 Toggle reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next [3] "logic reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next[3:0]"
 
 // ---- SEP-ESRC-MONITOR-EXT-PAD (toggle) ----
-CHECKSUM: "4053273664 2956897814"
+CHECKSUM: "3238778741 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-MONITOR-EXT-PAD: entropy_source.sv:538-539 extend the NRings-bit noise_bit_monitor and sample_clk_monitor (NRings = 12, entropy_source_pkg.sv:22) to 16 bits with literal zeros, so bits [15:12] are 0. NOT waived: bits [11:0]."
+ANNOTATION: "SEP-ESRC-MONITOR-EXT-PAD: entropy_source.sv:546-547 extend the NRings-bit noise_bit_monitor and sample_clk_monitor (NRings = 12, entropy_source_pkg.sv:22) to 16 bits with literal zeros, so bits [15:12] are 0. NOT waived: bits [11:0]."
 Toggle noise_bit_monitor_ext [15:12] "logic noise_bit_monitor_ext[15:0]"
 Toggle sample_clk_monitor_ext [15:12] "logic sample_clk_monitor_ext[15:0]"
 
 // ---- SEP-ESRC-REC-APT-LUT (toggle) ----
-CHECKSUM: "4053273664 2956897814"
+CHECKSUM: "3238778741 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-REC-APT-LUT: hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050 sets apt_limit from literals whose largest value is 16'd1024 (entry 8'h00) and default 16'd0, so bits [15:11] are 0. entropy_source.sv:870-877 connect it to rec_apt_limit and RECOMMENDED_THRESHOLDS.APT_LIMIT.next. NOT waived: bits [10:0] and the RCT limit."
+ANNOTATION: "SEP-ESRC-REC-APT-LUT: hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050 sets apt_limit from literals whose largest value is 16'd1024 (entry 8'h00) and default 16'd0, so bits [15:11] are 0. entropy_source.sv:869-876 connect it to rec_apt_limit and RECOMMENDED_THRESHOLDS.APT_LIMIT.next. NOT waived: bits [10:0] and the RCT limit."
 Toggle rec_apt_limit [15:11] "logic rec_apt_limit[15:0]"
 Toggle reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next [15:11] "logic reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next[15:0]"
 
 // ---- SEP-ESRC-REG-EXT-WR-ACK (condition 462) ----
-CHECKSUM: "1546674599 3156115487"
+CHECKSUM: "5682980 2119978618"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: external_wr_ack is a literal 0 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3282-3286), so the vector with ~external_wr_ack at 0 cannot occur in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:462. NOT waived: the other vectors of :462."
+ANNOTATION: "SEP-ESRC-REG-EXT-WR-ACK: external_wr_ack is a literal 0 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3291-3295), so the vector with ~external_wr_ack at 0 cannot occur in hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:471. NOT waived: the other vectors of :471."
 Condition 299 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
