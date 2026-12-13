@@ -17528,10 +17528,11 @@ pattern is pinned.
   reads OKAY with 0 before and after a write of ones that answers OKAY; every other register of
   the block reads the same word before and after (cpu_ctrl's `MUTEX`, `REFERENCE_COUNTER` and
   `WB_PC_CORE<n>` excepted); at least ten holes are probed.
-|`CHK-REGBLOCK-PAST-END-SLVERR` |The 64-bit read at the last 32-bit register answers SLVERR
-  on the low-half unit chosen from the generated map, whose decoded extent ends with that
-  register, and OKAY with the low word on `smc_base_config`, whose upper word reads OKAY with 0
-  at 32 bits.
+|`CHK-REGBLOCK-PAST-END-SLVERR` |The beat past `DUMMY_ROM_NULL[3]` in a two-beat INCR read
+  answers SLVERR with 0 after an OKAY first beat that returns the seeded pattern, the two-beat
+  write answers SLVERR and the register keeps the pattern; the 64-bit read at the last 32-bit
+  register answers SLVERR on `smc_reset_unit` and OKAY with the low word on `smc_base_config`,
+  whose upper word reads OKAY with 0 at 32 bits.
 |`CHK-ARRAY-PADDING-OKAY` |The padding slots of alias remap `REGION[0]` and inbound
   `FILTER_CTRL[0]` read OKAY with 0 before and after a write of ones that answers OKAY; the
   entry registers and the next entry's first register are unchanged.
@@ -17544,10 +17545,10 @@ exclusive accesses OKAY with the write landed, holes and padding OKAY with 0 and
 64-bit read past a block's last register SLVERR, and every other register of the hole blocks
 unchanged.
 
-*Scope limit*: No burst is sent to a register region, which supports single-beat transactions
-only; the bursts of this test start in a gap. The 64-bit read at the last 32-bit register of
-the low-half unit is graded on its response code; its read data is recorded, not compared. The
-64-bit write at the last register of the low-half unit and `smc_base_config` is not driven.
+*Scope limit*: The past-end beat of a burst is graded only through `smc_cpu_ctrl`, whose window
+is selected by the burst's start address. The 64-bit read at the last 32-bit register of
+`smc_reset_unit` is graded on its response code; its read data is recorded, not compared. The
+64-bit write at the last register of `smc_reset_unit` and `smc_base_config` is not driven.
 `smc_base_config` and `dfx_ctrl` have no unoccupied slot. One gap, one exclusive target per
 crossbar path and the first entry of each array are driven. The before-and-after compare of the hole blocks' registers shows an aliased hole write only on a register whose word a write of ones can change; a read-only register, one that resets to all ones, a write-one-to-clear register holding 0 and a single-pulse field read the same word either way, and a side effect of such an alias (a `RESET_CTRL` pulse) would go unseen. The check that a hole takes no write is the OKAY/0 readback of the hole itself.
 
