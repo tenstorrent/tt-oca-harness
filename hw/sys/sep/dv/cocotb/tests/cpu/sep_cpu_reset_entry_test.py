@@ -66,7 +66,8 @@ Checks:
                        the marker is ``M_ROM``, with the TDR at its default or
                        holding ``A2`` before the TAP reset. Positive probe in
                        the same line: the pins show the TAP reset (TRST: the
-                       ``jtag_trst_n_i`` pin reads 0 on a sample; TLR: five or
+                       ``jtag_trst_n_i`` pin reads 0 on a sample and no
+                       ``jtag_tck_i`` rise has ``jtag_tms_i`` 1; TLR: five or
                        more ``jtag_tck_i`` rises with ``jtag_tms_i`` 1 and
                        ``jtag_trst_n_i`` never 0).
   CHK-TRST-SCOPE     : during each TAP reset the ``sep_reset_n`` and
@@ -135,6 +136,10 @@ Checks:
                        0x18 before the Test-Logic-Reset captures the TDR
                        content 0x1004_0000, so 0x18 is selected as the reset
                        starts.
+  CTRL-TAPRST-SCAN    : (control) the ``A1`` shift after the Test-Logic-Reset
+                       shows at least 32 ``jtag_tck_i`` rises while
+                       ``wdt_rst_ni`` is low, and its capture is not the ROM
+                       base that a scan of the TDR returns.
   CHK-WDT-STORE-RESP : every write to a WDT register pair (``WKUP_THOLD_HI/LO``,
                        ``WKUP_COUNT_HI/LO``, ``WDOG_BARK/BITE_THOLD``) reaches the
                        port and the written value reads back: (a) one
