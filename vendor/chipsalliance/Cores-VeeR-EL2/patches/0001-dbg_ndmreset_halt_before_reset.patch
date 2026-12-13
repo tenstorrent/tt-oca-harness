@@ -17,7 +17,10 @@ starts with the core out of reset, and again each time the core leaves reset
 while the request is pending. The pulse comes from a flop, so the ndmreset core
 reset reaches the core only as its reset. It is not sent on the clock after the
 haltreq pulse of a dmcontrol write, which the core already holds, so a write of
-haltreq and ndmreset together gives one pulse.
+haltreq and ndmreset together gives one pulse. The wait counter holds at zero
+while the core is in reset, so the NDMRESET_HALT_CYCLES wait counts from the
+last halt pulse, and a CPU reset in the wait does not shorten the time the core
+has to halt.
 
 --- a/design/dbg/el2_dbg.sv
 +++ b/design/dbg/el2_dbg.sv
@@ -54,7 +57,7 @@ haltreq and ndmreset together gives one pulse.
  
     // used for the system bus
     assign sb_free_clken = dmi_reg_en | execute_command | sb_state_en | (sb_state != SBIDLE) | clk_override;
-@@ -303,10 +311,35 @@ import el2_pkg::*;
+@@ -303,10 +311,37 @@ import el2_pkg::*;
  
     // Reset logic
     assign dbg_dm_rst_l = dbg_rst_l & (dmcontrol_reg[0] | scan_mode);
@@ -63,14 +66,16 @@ haltreq and ndmreset together gives one pulse.
 +
 +   // ndmreset first halts the core. A halted core has no bus access in flight (the halt waits for
 +   // lsu_idle_any and ifu_miss_state_idle), so the core reset cannot cut an AXI transaction. A core
-+   // that does not halt within NDMRESET_HALT_CYCLES is reset anyway. The pending request survives a
-+   // write of ndmreset = 0, so each write of 1 resets the core once. The halt request to the core is
-+   // one clock wide, as dbg_halt_req must be, and the core holds it until it halts. A core reset
-+   // drops it, so it is sent when the request starts with the core out of reset, and again each time
-+   // the core leaves reset while the request is pending. It comes from a flop, so the ndmreset core
-+   // reset reaches the core only as its reset. It is not sent on the clock after the haltreq pulse of
-+   // a dmcontrol write, which the core already holds. The haltreq pulse that IDLE sends when the core
-+   // leaves reset comes at least two clocks before rst_l_sync rises.
++   // that does not halt within NDMRESET_HALT_CYCLES of the last halt request is reset anyway. The
++   // pending request survives a write of ndmreset = 0, so each write of 1 resets the core once. The
++   // halt request to the core is one clock wide, as dbg_halt_req must be, and the core holds it until
++   // it halts. A core reset drops it, so it is sent when the request starts with the core out of
++   // reset, and again each time the core leaves reset while the request is pending. It comes from a
++   // flop, so the ndmreset core reset reaches the core only as its reset. It is not sent on the clock
++   // after the haltreq pulse of a dmcontrol write, which the core already holds. The haltreq pulse
++   // that IDLE sends when the core leaves reset comes at least two clocks before rst_l_sync rises.
++   // The wait counter holds at zero while rst_l_sync_q is 0, so the wait restarts with the request
++   // sent when the core leaves reset.
 +   assign ndmreset_halt_start   = dmcontrol_reg[1] & ~ndmreset_core_rst & ~ndmreset_halt_pend & rst_l_sync;
 +   assign ndmreset_halt_req_ns  = (ndmreset_halt_start | (ndmreset_halt_pend & rst_l_sync & ~rst_l_sync_q)) &
 +                                  ~(dmcontrol_wren_Q & dmcontrol_reg[31]);
@@ -79,7 +84,7 @@ haltreq and ndmreset together gives one pulse.
 +
 +   rvdff  #(1)              ndmreset_halt_pend_ff (.din((ndmreset_halt_pend | ndmreset_halt_start) & ~ndmreset_core_rst_set),
 +                                                   .dout(ndmreset_halt_pend), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
-+   rvdff  #(NDMRESET_CNT_W) ndmreset_halt_cnt_ff  (.din({NDMRESET_CNT_W{ndmreset_halt_pend}} & NDMRESET_CNT_W'(ndmreset_halt_cnt + 1'b1)),
++   rvdff  #(NDMRESET_CNT_W) ndmreset_halt_cnt_ff  (.din({NDMRESET_CNT_W{ndmreset_halt_pend & rst_l_sync_q}} & NDMRESET_CNT_W'(ndmreset_halt_cnt + 1'b1)),
 +                                                   .dout(ndmreset_halt_cnt), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
 +   rvdff  #(1)              ndmreset_halt_req_ff  (.din(ndmreset_halt_req_ns), .dout(ndmreset_halt_req), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
 +   rvdffs #(1)              ndmreset_core_rst_ff  (.din(ndmreset_core_rst_set), .en(ndmreset_core_rst_set | ~dmcontrol_reg[1]),
@@ -91,7 +96,7 @@ haltreq and ndmreset together gives one pulse.
  
     // system bus register
     // sbcs[31:29], sbcs - [22]:sbbusyerror, [21]: sbbusy, [20]:sbreadonaddr, [19:17]:sbaccess, [16]:sbautoincrement, [15]:sbreadondata, [14:12]:sberror, sbsize=32, 128=0, 64/32/16/8 are legal
-@@ -399,7 +432,7 @@ import el2_pkg::*;
+@@ -399,7 +434,7 @@ import el2_pkg::*;
     assign dmstatus_haveresetn_wren  = (dmi_reg_addr == 7'h10) & dmi_reg_wdata[28] & dmi_reg_en & dmi_reg_wr_en & dmcontrol_reg[0];   // clear the havereset
     assign dmstatus_havereset        = ~dmstatus_haveresetn;
  
@@ -100,7 +105,7 @@ haltreq and ndmreset together gives one pulse.
     assign dmstatus_running = ~(dmstatus_unavail | dmstatus_halted);
  
     rvdffs  #(1) dmstatus_resumeack_reg  (.din(dmstatus_resumeack_din), .dout(dmstatus_resumeack), .en(dmstatus_resumeack_wren), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
-@@ -493,7 +526,7 @@ import el2_pkg::*;
+@@ -493,7 +528,7 @@ import el2_pkg::*;
        dbg_state_en            = 1'b0;
        abstractcs_busy_wren    = 1'b0;
        abstractcs_busy_din     = 1'b0;
@@ -109,7 +114,7 @@ haltreq and ndmreset together gives one pulse.
        dbg_resume_req          = 1'b0;                                      // single pulse output to the core
        dbg_sb_bus_error        = 1'b0;
        data0_reg_wren2         = 1'b0;
-@@ -506,7 +539,7 @@ import el2_pkg::*;
+@@ -506,7 +541,7 @@ import el2_pkg::*;
              IDLE: begin
                       dbg_nxtstate         = (dmstatus_reg[9] | dec_tlu_mpc_halted_only) ? HALTED : HALTING;         // initiate the halt command to the core
                       dbg_state_en         = dmcontrol_reg[31] | dmstatus_reg[9] | dec_tlu_mpc_halted_only;      // when the jtag writes the halt bit in the DM register, OR when the status indicates H

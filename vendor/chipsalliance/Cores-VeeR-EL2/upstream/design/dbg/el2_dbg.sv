@@ -315,14 +315,16 @@ import el2_pkg::*;
 
    // ndmreset first halts the core. A halted core has no bus access in flight (the halt waits for
    // lsu_idle_any and ifu_miss_state_idle), so the core reset cannot cut an AXI transaction. A core
-   // that does not halt within NDMRESET_HALT_CYCLES is reset anyway. The pending request survives a
-   // write of ndmreset = 0, so each write of 1 resets the core once. The halt request to the core is
-   // one clock wide, as dbg_halt_req must be, and the core holds it until it halts. A core reset
-   // drops it, so it is sent when the request starts with the core out of reset, and again each time
-   // the core leaves reset while the request is pending. It comes from a flop, so the ndmreset core
-   // reset reaches the core only as its reset. It is not sent on the clock after the haltreq pulse of
-   // a dmcontrol write, which the core already holds. The haltreq pulse that IDLE sends when the core
-   // leaves reset comes at least two clocks before rst_l_sync rises.
+   // that does not halt within NDMRESET_HALT_CYCLES of the last halt request is reset anyway. The
+   // pending request survives a write of ndmreset = 0, so each write of 1 resets the core once. The
+   // halt request to the core is one clock wide, as dbg_halt_req must be, and the core holds it until
+   // it halts. A core reset drops it, so it is sent when the request starts with the core out of
+   // reset, and again each time the core leaves reset while the request is pending. It comes from a
+   // flop, so the ndmreset core reset reaches the core only as its reset. It is not sent on the clock
+   // after the haltreq pulse of a dmcontrol write, which the core already holds. The haltreq pulse
+   // that IDLE sends when the core leaves reset comes at least two clocks before rst_l_sync rises.
+   // The wait counter holds at zero while rst_l_sync_q is 0, so the wait restarts with the request
+   // sent when the core leaves reset.
    assign ndmreset_halt_start   = dmcontrol_reg[1] & ~ndmreset_core_rst & ~ndmreset_halt_pend & rst_l_sync;
    assign ndmreset_halt_req_ns  = (ndmreset_halt_start | (ndmreset_halt_pend & rst_l_sync & ~rst_l_sync_q)) &
                                   ~(dmcontrol_wren_Q & dmcontrol_reg[31]);
@@ -331,7 +333,7 @@ import el2_pkg::*;
 
    rvdff  #(1)              ndmreset_halt_pend_ff (.din((ndmreset_halt_pend | ndmreset_halt_start) & ~ndmreset_core_rst_set),
                                                    .dout(ndmreset_halt_pend), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
-   rvdff  #(NDMRESET_CNT_W) ndmreset_halt_cnt_ff  (.din({NDMRESET_CNT_W{ndmreset_halt_pend}} & NDMRESET_CNT_W'(ndmreset_halt_cnt + 1'b1)),
+   rvdff  #(NDMRESET_CNT_W) ndmreset_halt_cnt_ff  (.din({NDMRESET_CNT_W{ndmreset_halt_pend & rst_l_sync_q}} & NDMRESET_CNT_W'(ndmreset_halt_cnt + 1'b1)),
                                                    .dout(ndmreset_halt_cnt), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
    rvdff  #(1)              ndmreset_halt_req_ff  (.din(ndmreset_halt_req_ns), .dout(ndmreset_halt_req), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
    rvdffs #(1)              ndmreset_core_rst_ff  (.din(ndmreset_core_rst_set), .en(ndmreset_core_rst_set | ~dmcontrol_reg[1]),

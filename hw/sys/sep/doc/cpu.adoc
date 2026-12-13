@@ -302,9 +302,9 @@ the watchdog and their locks keep their state. The debug module first requests
 a debug halt and asserts the core reset when the core is halted, which occurs
 only after the LSU and the IFU have no AXI access in progress. A CPU reset in
 this wait, such as a watchdog reset, does not end the request: the debug module
-requests the halt again when the core leaves that reset. If the core does
-not halt within 65536 clock cycles, the debug module asserts the reset anyway,
-and an AXI access in progress at that time does not complete.
+requests the halt again when the core leaves that reset. If the core does not
+halt within 65536 clock cycles of the last halt request, the debug module asserts
+the reset anyway, and an AXI access in progress at that time does not complete.
 
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)
