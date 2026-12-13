@@ -13,8 +13,10 @@ makes the granule 4 KB and widens START_ADDR down and END_ADDR up to it.
 
 The JTAG2AXI bridge issues single-beat accesses and programs the iDMA; a passive tap of the
 outbound boundary interface counts the AW, W, B, AR and R handshakes and the bench responder holds
-the bytes. A refused bridge access reports DECERR through the bridge status; a refused iDMA copy
-leaves the destination bytes and the AW and W counters unchanged.
+the bytes. A refused bridge access reports DECERR through the bridge status, which reduces SLVERR
+and DECERR to one value, and returns DECERR on the BRESP or RRESP of the bridge's port into the
+SMC, which every bridge probe compares; a refused iDMA copy leaves the destination bytes and the
+AW and W counters unchanged.
 
 S1: TAP reset, JTAG2AXI gate open, responder patterns PS at the source and D0 at the destination.
 S2: every outbound entry at reset: an iDMA copy completes and replaces D0 with PS.
@@ -36,6 +38,7 @@ from __future__ import annotations
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from cocotb.utils import get_sim_time
+from ocah_axi_vip import RESP_DECERR, RESP_OKAY
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -69,6 +72,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    smc_dbg_probe,
 )
 
 # hw/ip/axi_filter/regs/gen/c/filter_ctrl.h: FILTER_CONFIG field masks.
@@ -124,13 +128,17 @@ SPAN_END_RAISED = PAGE_R + GRANULE
 BROAD_START = PAGE_R - 4 * GRANULE
 BROAD_END = PAGE_R + 5 * GRANULE - 1
 
-# Responder results of a refused and an admitted access: bridge status, the (AW, W, B, AR, R)
-# handshake counts the access added, and the byte or word the responder returns or holds.
+# Results of a refused and an admitted access: bridge status, the (AW, W, B, AR, R) handshake
+# counts the access added at the outbound boundary, the byte or word the responder returns or
+# holds, and the BRESP or RRESP the bridge's port into the SMC received. A refused access carries
+# DECERR there (hw/ip/axi_filter/doc/index.adoc "Blocked Transactions": terminated "with a
+# `DECERR` response on `BRESP` or `RRESP`"); an admitted one carries the OKAY of the bench
+# responder behind smu_axi_out.
 CHANNELS = ("aw", "w", "b", "ar", "r")
-WRITE_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), FILL_BYTE)
-WRITE_ADMITTED = (J2A_STATUS_SUCCESS, (1, 1, 1, 0, 0), WRITE_BYTE)
-READ_ADMITTED = (J2A_STATUS_SUCCESS, (0, 0, 0, 1, 1), FILL_WORD)
-READ_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), None)
+WRITE_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), FILL_BYTE, RESP_DECERR)
+WRITE_ADMITTED = (J2A_STATUS_SUCCESS, (1, 1, 1, 0, 0), WRITE_BYTE, RESP_OKAY)
+READ_ADMITTED = (J2A_STATUS_SUCCESS, (0, 0, 0, 1, 1), FILL_WORD, RESP_OKAY)
+READ_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), None, RESP_DECERR)
 MAX_REFUSING_SRC_IDS = 1
 
 J2A_POLL_LIMIT = 128
@@ -334,7 +342,7 @@ class smu_out_filter_rule_matrix_test_seq:
             self.entry[idx][reg] = value
 
     # ------------------------------------------------------------------
-    # Bridge probes: status, handshake counts added and responder byte or word.
+    # Bridge probes: status, handshake counts added, responder byte or word, port response code.
     # ------------------------------------------------------------------
 
     async def _probe_write(self, addr: int) -> tuple:
@@ -342,18 +350,20 @@ class smu_out_filter_rule_matrix_test_seq:
         mem.write(addr, bytes([FILL_BYTE]))
         before = self.tap.snapshot()
         lane = addr & 0x7
-        status, _ = await self._j2a(
-            True, addr, WRITE_BYTE << (8 * lane), wstrb=1 << lane, size=AXSIZE_BYTE
+        (status, _), bresp = await smc_dbg_probe(
+            self.dut,
+            self._j2a(True, addr, WRITE_BYTE << (8 * lane), wstrb=1 << lane, size=AXSIZE_BYTE),
+            read=False,
         )
         delta = tuple(a - b for a, b in zip(self.tap.snapshot(), before))
-        return status, delta, mem.read_int(addr, 1)
+        return status, delta, mem.read_int(addr, 1), bresp
 
     async def _probe_read(self, addr: int) -> tuple:
         self.cfg.axi_out_mem.write(addr, bytes([FILL_BYTE]) * 8)
         before = self.tap.snapshot()
-        status, raw = await self._j2a(False, addr)
+        (status, raw), rresp = await smc_dbg_probe(self.dut, self._j2a(False, addr), read=True)
         delta = tuple(a - b for a, b in zip(self.tap.snapshot(), before))
-        return status, delta, raw if status == J2A_STATUS_SUCCESS else None
+        return status, delta, raw if status == J2A_STATUS_SUCCESS else None, rresp
 
     # ------------------------------------------------------------------
     # iDMA copy.

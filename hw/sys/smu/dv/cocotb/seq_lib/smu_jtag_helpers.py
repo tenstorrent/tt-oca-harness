@@ -263,6 +263,20 @@ def smc_dbg_response(
     return resp if count == 1 else None
 
 
+async def smc_dbg_probe(dut, access, *, read: bool):
+    """Await one bridge access and return its result with the port's AXI response code.
+
+    ``access`` is the awaitable of one JTAG2AXI read (``read=True``) or write that the caller
+    built with ``require_complete=True``. The second value is the RRESP or BRESP the SMC fabric
+    returned to the bridge port for it (``smc_dbg_response``): the code that tells DECERR from
+    SLVERR, which the access status reduces to one value. It is None when the port completed
+    no response of that kind, or more than one, during the access.
+    """
+    before = sample_smc_dbg_responses(dut)
+    result = await access
+    return result, smc_dbg_response(before, sample_smc_dbg_responses(dut), read=read)
+
+
 def pack_ic_reset_ports(
     *,
     reset_hold: int = 1,
