@@ -22,12 +22,20 @@ A stable register has an RDL reset on every field, no ``volatile`` field (no
 field that hardware updates), no ``readAction`` (no read side effect, so no
 RMOD and no FIFO pop) and is not write-only. The live word of a row is the
 highest-offset stable register of the extent with a non-zero reset value, so a
-read decoded onto another word that reads 0 fails; a row with no such register
-takes its highest-offset stable register. For the entropy source and ABR, whose
-holes answer OKAY with 0, a non-zero reset value is required (``NONZERO_LIVE``).
-ABR has none (``live_word`` returns None for it), so the leaf grades the ABR
-live word at the value that its hole-write control leaves in the hole
-neighbour, which is non-zero.
+read decoded onto another word that reads 0 fails. Every row in
+``NONZERO_LIVE`` is graded at a non-zero expected value:
+
+* OTBN, HMAC and the Key Manager mailbox have no such register. Their live word
+  is an interrupt-enable register whose ``LIVE_STAGE`` bits the leaf sets to a
+  drawn non-zero value through the LSU before each SI read and restores after
+  it.
+* The lifecycle controller has no such register and no register software can
+  set without a state change. Its live word is the upper 32-bit word of
+  ``FEAT_CTRL`` (``LC_LIVE``), graded at the bring-up golden.
+* The entropy source and ABR answer OKAY with 0 at a hole. ABR has no register
+  with a non-zero reset value (``live_word`` returns None for it), so the leaf
+  grades the ABR live word at the value that its hole-write control leaves in
+  the hole neighbour, which is non-zero.
 """
 
 from __future__ import annotations
@@ -39,6 +47,7 @@ from env.sep_decode_resp import MapRow, expected_unbacked, logical_region, sep_m
 from sep_reg_meta import (
     HMAC,
     KM_MAILBOX_SEP,
+    OTBN,
     SEP_RESET_CTRL,
     iter_addrs,
     iter_register_fields,
@@ -90,8 +99,8 @@ LIVE_SI_ROWS = (
 )
 # The burst windows of the burst leg.
 BURST_ROWS = ("otbn", "hmac", "kmac", "esrc", "abr")
-# Units whose holes answer OKAY with 0: their live word needs a non-zero value.
-NONZERO_LIVE = ("esrc", "abr")
+# Rows whose live word is graded at a non-zero expected value (module docstring).
+NONZERO_LIVE = ("otbn", "hmac", "esrc", "lc", "km_mbox", "abr")
 
 # Reset control (hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc).
 SW_RESET_N = SEP_RESET_CTRL.addr("SW_RESET_N")
@@ -115,6 +124,18 @@ KM_IRQ_ENABLE_CTL = (
     | KM_MAILBOX_SEP.field_mask("SEP_IRQ_ENABLE", "outbound_underflow_en")
     | KM_MAILBOX_SEP.field_mask("SEP_IRQ_ENABLE", "flushed_by_km_en")
 )
+
+# Staged live words: (address, sw = rw bits that take the drawn value). HMAC
+# stages only hmac_done, an event interrupt, and the Key Manager mailbox only
+# the enables that the CHK-ROW-KM control write sets.
+LIVE_STAGE = {
+    "otbn": (sep_reg.OTBN_INTR_ENABLE_REG_ADDR, OTBN.field_mask("INTR_ENABLE", "done")),
+    "hmac": (sep_reg.HMAC_INTR_ENABLE_REG_ADDR, HMAC.field_mask("INTR_ENABLE", "hmac_done")),
+    "km_mbox": (KM_IRQ_ENABLE, KM_IRQ_ENABLE_CTL),
+}
+# Lifecycle live word: the upper word of FEAT_CTRL (lifecycle_controller.adoc,
+# Per-LC-state Feature Control Profile: the Function group, bits [63:48]).
+LC_LIVE = sep_reg.SEP_LIFECYCLE_CTRL_FEAT_CTRL_REG_ADDR + 4
 
 # HMAC CFG one-hot fields (hmac.hjson, CFG): an unsupported value maps to None.
 HMAC_CFG = sep_reg.HMAC_CFG_REG_ADDR
@@ -308,11 +329,20 @@ def live_word(key: str) -> Reg | None:
     """The live word of ``key`` (see the module docstring); None when none exists."""
     if key == "reset_ctrl":
         return reg_by_word()[SW_RESET_N]
+    if key in LIVE_STAGE:
+        return reg_by_word()[LIVE_STAGE[key][0]]
+    if key == "lc":
+        return reg_by_word()[LC_LIVE]
     cands = [r for r in row_regs(key) if r.stable]
     nonzero = [r for r in cands if r.reset & r.word_mask(r.addr)]
     if nonzero or key in NONZERO_LIVE:
         cands = nonzero
     return max(cands, key=lambda r: r.addr) if cands else None
+
+
+def live_addr(key: str) -> int:
+    """Address of the live word of ``key``; for the lifecycle controller, inside FEAT_CTRL."""
+    return LC_LIVE if key == "lc" else live_word(key).addr
 
 
 def stable_regs(key: str) -> tuple[Reg, ...]:
