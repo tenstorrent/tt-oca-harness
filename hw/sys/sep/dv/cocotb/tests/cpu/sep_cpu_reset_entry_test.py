@@ -2272,20 +2272,32 @@ class sep_cpu_reset_entry_test(sep_base_test):
             )
 
     async def _sba_store_leg(self) -> None:
-        """(a): one full-strobe 64-bit system-bus write per pair, read back the same way."""
-        from env.sep_jtag_dmi import DM_DMCONTROL, DMCONTROL_DMACTIVE
+        """(a): one full-strobe 64-bit system-bus write per pair, read back the same way.
+
+        All writes go first, then the reads in the same order, so before each
+        read ``sbdata1``/``sbdata0`` hold another pair's value and not the one
+        the read must capture.
+        """
+        from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DM_SBDATA1, DMCONTROL_DMACTIVE
 
         dut = cocotb.top
         dut.dmi_core_enable_i.value = 1
         tap = self._tap_started(SepFabricTap("PR-DBG-SB"))
         self.attr_tap = self._tap_started(SepFabricTap("PR-DBG-IN-ATTR"))
         await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        vals = [val for _, val in SBA_ACCESSES]
+        if len(set(vals)) != len(vals):
+            raise RuntimeError(f"(a) values are not pairwise distinct: {vals}")
+        werrs = [await self.dmi.sba_write(_WDT.addr(reg), val, size=8) for reg, val in SBA_ACCESSES]
         res = []
-        for reg, val in SBA_ACCESSES:
+        for (reg, val), werr in zip(SBA_ACCESSES, werrs, strict=True):
             addr = _WDT.addr(reg)
-            werr = await self.dmi.sba_write(addr, val, size=8)
+            pre = (await self.dmi.dmi_read(DM_SBDATA1)) << 32 | await self.dmi.dmi_read(DM_SBDATA0)
+            self.logger.info(
+                "INFO-WDT-SBDATA-PRE reg=%s sbdata=0x%016x expect=0x%016x", reg, pre, val
+            )
             rd, rerr = await self.dmi.sba_read(addr, size=8)
-            res.append((reg, addr, val, werr, rd, rerr))
+            res.append((reg, addr, val, werr, rd, rerr, pre))
         await ClockCycles(dut.clk_i, QUIET)
         self._tap_live(tap)
         self._tap_live(self.attr_tap)
@@ -2298,7 +2310,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         wdt_rd = [
             x for x in self._reads(tap) if x[0].addr is not None and WDT_LO <= x[0].addr < WDT_HI
         ]
-        for i, (reg, addr, val, werr, rd, rerr) in enumerate(res):
+        for i, (reg, addr, val, werr, rd, rerr, pre) in enumerate(res):
             aw, w, b = wdt[i] if i < len(wdt) else (None, None, None)
             ar, r = wdt_rd[i] if i < len(wdt_rd) else (None, None)
             self.st_rows.append(
@@ -2316,6 +2328,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     "r": r,
                     "nmi": [],
                     "sberr": (werr, rerr),
+                    "sbdata_pre": pre,
                 }
             )
         if len(wdt) != len(SBA_ACCESSES):
@@ -2332,8 +2345,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
 
         An (a) read-back counts only from the bus: an AR to the pair after the
         write's B, size 8, and an R beat whose data is the written value and is
-        what ``sbdata1``/``sbdata0`` return. The BRESP and RRESP codes are
-        logged (INFO-WDT-STORE-RESP), not graded.
+        what ``sbdata1``/``sbdata0`` return. ``sbdata`` must hold another value
+        before the read, so the read is what put the written value there. The
+        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP), not graded.
         """
 
         def h(v, width=8):
@@ -2368,6 +2382,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     and ar.addr == row["addr"]
                     and ar.size == 3
                     and r.data == row["exp"]
+                    and row["sbdata_pre"] != row["exp"]
                 )
             width = 16 if row["kind"] == "a" else 8
             text = (
@@ -2390,6 +2405,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     f" ar_after_b={int(ar is not None and b is not None and ar.seq > b.seq)}"
                     f" rresp={'X' if r is None or r.resp is None else r.resp}"
                     f" rdata={h(None if r is None else r.data, 16)}"
+                    f" sbdata_pre={h(row['sbdata_pre'], 16)}"
                 )
             rresp = None
             if row["kind"] == "a" and row["r"] is not None:
