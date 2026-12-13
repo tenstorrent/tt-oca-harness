@@ -53,7 +53,9 @@ Checks:
                        specification as the one the core conforms to). The other
                        ``dmcontrol`` bits are logged, not graded.
   CHK-RSTVEC-PERSIST-COLD: after an ``rst_ni`` cold reset (SRAM images written
-                       again while it is low) the same three values hold.
+                       again on the falling ``clk_i`` edge after the SRAM reset
+                       zeroing that follows the cold reset) the same three
+                       values hold.
                        Positive probes: the reset is a cold epoch, the
                        ``sep_cpu_reset_n`` tap falls, ``jtag_trst_ni`` reads 1
                        on every sample of the leg and, with real fuse sense,
@@ -192,8 +194,8 @@ Every CPU reset is applied at a quiet point: after a pass-count store of the
 routine has its write response, while the core runs the routine spin loop in
 the SRAM. No load or store is then in flight, and an in-flight instruction
 fetch goes to the SRAM, not to ``rom_req``. The SRAM images are written again
-while each cold reset holds ``rst_ni`` low, because the SRAM content across a
-cold reset is not stated.
+on the falling ``clk_i`` edge after the SRAM reset zeroing that follows each
+cold reset, because the SRAM content across a cold reset is not stated.
 
 The expected vectors come from the specification (0x1004_0000) and the drawn
 ``A1``/``A2``; the markers and written values come from the staged images. No
@@ -700,9 +702,12 @@ class _TapWatch:
     tck_prev: int | None = None
 
     def ok(self, via: str) -> bool:
-        """TRST: the pin went low. TLR: five TMS-high TCK rises with TRST high."""
+        """TRST: the pin went low and no TCK rise had TMS high.
+
+        TLR: five TMS-high TCK rises with TRST high.
+        """
         if via == "TRST":
-            return self.trst_low > 0
+            return self.trst_low > 0 and self.tms_high_rises == 0
         return self.tms_high_rises >= 5 and self.trst_low == 0
 
     def text(self) -> str:
@@ -1384,7 +1389,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             await self.dmi.tap.step_tms(0)
         self.tapw = _TapWatch()
         if via == "TRST":
-            await self.dmi.trst_pulse(tck_cycles=self.trst_tck)
+            await self.dmi.trst_pulse(tck_cycles=self.trst_tck, tms=0)
         else:
             await self.dmi.tlr()
         await RisingEdge(cocotb.top.clk_i)

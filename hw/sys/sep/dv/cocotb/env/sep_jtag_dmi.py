@@ -332,7 +332,10 @@ class SepJtagDmi:
         for _ in range(5):
             await self.tap.step_tms(1)
 
-    async def trst_pulse(self, tck_cycles: int = 1) -> None:
-        """Assert ``jtag_trst_n`` for ``tck_cycles`` TCK clocks, then release it."""
-        await self.tap.assert_trst(tck_cycles=tck_cycles)
+    async def trst_pulse(self, tck_cycles: int = 1, *, tms: int = 1) -> None:
+        """Assert ``jtag_trst_n`` for ``tck_cycles`` TCK clocks at TMS ``tms``, then release it.
+
+        With ``tms`` 0 those clocks cannot reach Test-Logic-Reset, so only TRST can.
+        """
+        await self.tap.assert_trst(tck_cycles=tck_cycles, tms=tms)
         await self.tap.release_trst()
