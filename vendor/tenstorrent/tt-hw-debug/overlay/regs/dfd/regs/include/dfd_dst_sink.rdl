@@ -74,6 +74,7 @@ addrmap dfd_dst_sink {
         field {
             sw = rw;
             hw = rw;
+            desc = "Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.";
         } Trdstramstartlow[31:2] = 0x0;
     } Trdstramstartlow @ 0x10;
     reg {
@@ -82,6 +83,7 @@ addrmap dfd_dst_sink {
         field {
             sw = rw;
             hw = rw;
+            desc = "Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.";
         } Trdstramstarthigh[31:0] = 0x0;
     } Trdstramstarthigh @ 0x14;
     reg {
@@ -94,6 +96,7 @@ addrmap dfd_dst_sink {
         field {
             sw = rw;
             hw = rw;
+            desc = "Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.";
         } Trdstramlimitlow[31:2] = 0x0;
     } Trdstramlimitlow @ 0x18;
     reg {
@@ -102,6 +105,7 @@ addrmap dfd_dst_sink {
         field {
             sw = rw;
             hw = rw;
+            desc = "Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.";
         } Trdstramlimithigh[31:0] = 0x0;
     } Trdstramlimithigh @ 0x1C;
     reg {

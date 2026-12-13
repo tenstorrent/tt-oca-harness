@@ -51,8 +51,10 @@ from smc_base_test import smc_base_test
 #     write, two mux writes, the empty read), the two pointer reads around
 #     160 mux writes, the closing two-word snapshot and 64 normal-mode
 #     writes                                                                373
-#   window above the RAM: a sink arm (9), DST control write + readback,
-#     8 held action writes, one pointer poll, the start restore write        21
+#   window past the RAM: the sink-off write, 4 window writes and 4 reads,
+#     the memory-mode write + readback, 2 x (window write, read, restore
+#     write), a sink arm (9), the limit read, DST control write + readback,
+#     8 held action writes, one pointer poll                                 38
 #   one-line window: DST control write + readback, a sink arm (9), the limit
 #     read, 8 held writes                                                     20
 #   memory mode: a sink arm (9), DST control write + readback, 100 held
@@ -76,8 +78,8 @@ from smc_base_test import smc_base_test
 #   restore: DST control, DST impl, frame config, EAP, CLA control, CLA
 #     mux, funnel, sink control, DEBUG_BUS_MUX, DEBUG_CTRL                   10
 #                                                                         ------
-#                                                                          1768
-TRACE_SINK_CONCURRENT_MIN_CSR_ACCESSES = 1768
+#                                                                          1785
+TRACE_SINK_CONCURRENT_MIN_CSR_ACCESSES = 1785
 
 
 @pyuvm.test()
@@ -88,11 +90,11 @@ class smc_dfd_trace_sink_concurrent_test(smc_base_test):
         "CHK-DST-CONCURRENT-DRAIN",
         "CHK-DST-CONCURRENT-EDGES",
         "CHK-DST-CONCURRENT-FRAMEWALK",
-        "CHK-DST-CONCURRENT-HIGHSTART",
         "CHK-DST-CONCURRENT-IDLE",
         "CHK-DST-CONCURRENT-MEMORY",
         "CHK-DST-CONCURRENT-MODE",
         "CHK-DST-CONCURRENT-ODDBYTES",
+        "CHK-DST-CONCURRENT-RAMBOUND",
         "CHK-DST-CONCURRENT-STOP",
         "CHK-DST-CONCURRENT-STOPWRAP",
         "CHK-DST-CONCURRENT-SYNCWALK",

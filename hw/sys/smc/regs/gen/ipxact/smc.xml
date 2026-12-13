@@ -44048,6 +44048,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramstartlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44065,6 +44066,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramstarthigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44093,6 +44095,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramlimitlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44110,6 +44113,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramlimithigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
