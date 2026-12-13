@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Narrow-write byte masking; OTBN memory-window accesses logged.
 
-no_cpu / +skip_fuse_sense. Every AxSIZE at every legal lane offset runs on
+no_cpu, real fuse sense of a TEST_DEV image with SIP_DIS = SYS_DIS = 0, whose
+lifecycle profile enables ENTROPY_DBG, so the entropy-source FIFOs capture and
+pop (hw/sys/sep/doc/lifecycle_controller.adoc, DBG_1 bit 4). Every AxSIZE at every legal lane offset runs on
 every seed; the seed varies the staged data, never whether a case is covered.
 
 CHK-STROBE: a write narrower than the bus beat must change only its own byte
@@ -201,6 +203,7 @@ class sep_axi_strobe_window_test(sep_base_test):
     async def run_scenario(self) -> None:
         cfg = SepAxiStrobeWindowCfg(self.random_seed())
         self.logger.info("strobe/window config: %s", cfg.summary())
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu()
         sw = SepAxiStrobeWindow(self)
 

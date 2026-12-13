@@ -1282,7 +1282,7 @@ reported as such rather than counted as a pass.
 
 *Area*: Fabric and remap
 
-*Run mode*: `no_cpu`, `+skip_fuse_sense`, `+esrc_noise_force` (the entropy-source leg drives the raw noise and needs a main-FIFO word)
+*Run mode*: `no_cpu`, real fuse sense of a TEST_DEV image with `SIP_DIS` = `SYS_DIS` = 0, `+esrc_noise_force` (the entropy-source leg drives the raw noise and needs a main-FIFO word). The TEST_DEV profile enables `ENTROPY_DBG` (`hw/sys/sep/doc/lifecycle_controller.adoc`, DBG_1 bit 4), so the entropy-source FIFOs capture and their data registers pop; with `ENTROPY_DBG` disabled they capture nothing and read as zero without popping (`hw/sys/sep/doc/trng.adoc`).
 
 *Source Module*: `sep_axi_strobe_window_test`
 

@@ -456,8 +456,10 @@ timeout_sec = 900
 tags = ["fabric", "axi", "strobe", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-# +esrc_noise_force: the entropy-source leg waits for a main-FIFO word.
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+# Real fuse sense of a TEST_DEV image (the test stages it): its lifecycle profile enables ENTROPY_DBG,
+# so the entropy-source FIFOs capture and pop. +esrc_noise_force: the entropy-source leg waits for a
+# main-FIFO word.
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # A 64-bit CSR read on each crypto host path returns the data crypto.adoc defines. No
