@@ -128,14 +128,17 @@ Checkers:
                   ANY_FAIL_COUNT reads 0 at the last read. Control: the trips
                   of the same threshold reach the alert, the peak is non-zero,
                   and ALERT_THRESHOLD read back T after the start of the leg.
-  CHK-PF-CONSEC   two bursts of T - 2 stuck windows with a clean gap: the peak
-                  of ANY_FAIL_COUNT of each burst is at least T - 2, no alert
-                  at any poll up to LAT_WINDOWS windows of words after the
-                  second burst, and the count clears by the wrap 2W words after
+  CHK-PF-CONSEC   consec_bursts(T) bursts of T - 2 stuck windows (three at
+                  T = 3, two at T >= 4), each pair apart by a clean gap: the
+                  peak of ANY_FAIL_COUNT of each burst is at least T - 2, no
+                  alert at any poll up to LAT_WINDOWS windows of words after the
+                  last burst, and the count clears by the wrap 2W words after
                   the break words (below). A burst of n x W stuck words holds a
                   zero run above REPETITION_LIMIT = 200 for its last
                   n x W - 200 > (n - 1) x W words, so at least n windows fail
-                  in it, whatever its offset to the window wraps. Control: the
+                  in it, whatever its offset to the window wraps. The bursts
+                  sum to at least T failing windows, so a DUT that accumulates
+                  across the gaps trips at every threshold and offset. Control: the
                   trips of the same threshold reach the alert, and
                   ALERT_THRESHOLD read back T after the start of the leg.
   CHK-PF-DISABLE  T = 0, ten stuck windows: no alert at any poll up to
@@ -400,6 +403,11 @@ WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
 STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:173)
+
+
+def consec_bursts(thr: int) -> int:
+    """Bursts of T - 2 windows in the consecutive leg: the fewest k with k x (T - 2) >= T."""
+    return -(-thr // (thr - 2))
 
 
 def _fm(reg: str, field: str) -> tuple[int, int]:
@@ -1210,7 +1218,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         recs.append((i_sm, d_sm, int(a), int((sm & M_BOOT) != 0), i_cnt, cnt))
         return a, (st & M_PF) != 0, cnt
 
-    async def _burst_and_settle(self, segs, win: int, split: int | None = None) -> dict:
+    async def _burst_and_settle(self, segs, win: int, splits: tuple[int, ...] = ()) -> dict:
         """Run ``segs`` while polling, then poll for LAT_WINDOWS windows of words.
 
         The last segment ends with the break words, the last failing words. The
@@ -1222,9 +1230,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         segment reads a non-zero count. The word count is taken at the issue of the
         read, so the read latency is outside the bound. ALERT and PF are polled to
         LAT_WINDOWS windows of words after the last segment, the alert bound of the
-        trip legs. With ``split`` the peak of ANY_FAIL_COUNT is kept apart for the
-        polls before segment ``split`` has ended (burst 1) and for the polls after
-        (burst 2). The FCOV sampler gets the same bound (``set_esrc_af_clear_bound``).
+        trip legs. With ``splits`` the peak of ANY_FAIL_COUNT is kept apart per
+        burst: burst i + 1 holds the polls from the end of segment ``splits[i - 1]``
+        to the end of segment ``splits[i]``, and the last burst the polls after the
+        last split. The FCOV sampler gets the same bound (``set_esrc_af_clear_bound``).
         """
         self.noise.byte_check(True)
         c0, mm0 = self.noise.byte_control()
@@ -1232,7 +1241,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         task = cocotb.start_soon(self._schedule(segs, win, done))
         alert = pf = 0
         peak = 0
-        peaks = [0, 0]
+        peaks = [0] * (len(splits) + 1)
         polls = 0
 
         def track(a: bool, f: bool, cnt: int) -> None:
@@ -1240,7 +1249,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             alert |= a
             pf |= f
             peak = max(peak, cnt)
-            k = 1 if split is not None and done[0] >= split else 0
+            k = sum(done[0] >= sp for sp in splits)
             peaks[k] = max(peaks[k], cnt)
             polls += 1
 
@@ -1285,7 +1294,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             "alert": int(alert),
             "pf": int(pf),
             "peak": peak,
-            "peaks": peaks if split is not None else None,
+            "peaks": peaks if splits else None,
             "watch_words": watch,
             "after": after,
             "zero": (
@@ -1811,13 +1820,18 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         if not blk.start_timeout:
             n = thr - 2
             g = self.plan.gap[thr]
-            first_burst = self._burst_segs(n, win, tail_words=g * win - len(BREAK))
-            segs = first_burst + self._burst_segs(n, win)
+            gap_burst = self._burst_segs(n, win, tail_words=g * win - len(BREAK))
+            segs: list[tuple[list, int]] = []
+            splits = []
+            for _ in range(consec_bursts(thr) - 1):
+                segs += gap_burst
+                splits.append(len(segs))
+            segs += self._burst_segs(n, win)
             open_graded_window(TEST, self.logger)
             try:
                 await self._ensure_clean(thr, win, "consec")
                 blk.consec_thr = self.thr_rb
-                blk.consec = await self._burst_and_settle(segs, win, split=len(first_burst))
+                blk.consec = await self._burst_and_settle(segs, win, splits=tuple(splits))
             except TrialTimeout as exc:
                 blk.consec = {"timeout": f"timeout:{exc.what} bound={exc.bound}"}
             close_graded_window(self.logger)
@@ -2073,7 +2087,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         peaks = cs.get("peaks")
         fields = {
             "thr": blk.thr,
-            "bursts": [blk.thr - 2, blk.thr - 2],
+            "bursts": [blk.thr - 2] * consec_bursts(blk.thr),
             "gap": self.plan.gap[blk.thr],
             "alert": cs.get("alert"),
             "pf": cs.get("pf"),
