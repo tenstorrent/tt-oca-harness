@@ -2544,7 +2544,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
-            "cacheable raises AxCACHE[3:2] on the remapped write and read",
+            "with cacheable at 0x0, 0xF, 0x3 and 0x5 the remapped write and read each cross "
+            "smu_axi_out once with AWCACHE and ARCACHE equal to the field value (compared "
+            "behind the SMU crossbar, a bench-port premise)",
         ),
         (
             "CHK-SEP-SBA-REMAP-SMC",
@@ -3273,7 +3275,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LOCK-STILL-FILTERS",
             "LOCK_STILL_FILTERS",
-            "locked inbound entry admits its page and locked outbound entry blocks its page",
+            "locked inbound entry admits its page with the VERSION_LO reset value and locked "
+            "outbound entry blocks its page with DECERR, as the bridge status and as the RRESP at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-LOCK-PARITY",
@@ -3628,29 +3632,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "launched id, the destination holds the source pattern PS (the D0 the bench placed "
             "there is logged only), the AR handshakes cover exactly the source page and the AW "
             "handshakes exactly the destination page, and with a deny entry over R the write "
-            "outside R still moves AW, W and B by one each",
+            "outside R still moves AW, W and B by one each with the bench responder's OKAY as "
+            "the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-WRITE-DENY",
             "CHK-OUTRULE-WRITE-DENY",
-            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, the AW, W and B "
-            "counters keep their value and the responder byte is unchanged, against the write "
-            "outside R that answers SUCCESS, moves AW, W and B by one each and lands its byte",
+            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, as the bridge status "
+            "and as the BRESP at the bridge's port into the SMC, the AW, W and B counters keep "
+            "their value and the responder byte is unchanged, against the write outside R that "
+            "answers SUCCESS with the bench responder's OKAY as the port BRESP, moves AW, W and "
+            "B by one each and lands its byte",
         ),
         (
             "CHK-OUTRULE-READ-CHANNEL",
             "CHK-OUTRULE-READ-CHANNEL",
-            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with AR and R "
-            "by one each and returns the responder word while the write answers DECERR; with "
-            "read_allowed 0 the read answers DECERR and AR and R keep their value; every refusing "
-            "entry carries src_id 0",
+            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with the "
+            "bench responder's OKAY as the port RRESP and AR and R by one each and returns the "
+            "responder word while the write answers DECERR; with read_allowed 0 the read answers "
+            "DECERR, as the bridge status and as the RRESP at the bridge's port into the SMC, and "
+            "AR and R keep their value; every refusing entry carries src_id 0",
         ),
         (
             "CHK-OUTRULE-PROT1-PAIR",
             "CHK-OUTRULE-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one answers "
-            "DECERR and the other SUCCESS with its counters and byte consistent with the status; "
-            "the refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under allow_ns 1 answers DECERR and "
+            "the one under allow_ns 0 SUCCESS, each with its counters, byte and port BRESP "
+            "(DECERR refused, OKAY admitted) consistent with the status",
         ),
         (
             "CHK-OUTRULE-DMA-DENY",
@@ -3665,7 +3673,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OUTRULE-GRANULE-END",
             "with START 0x1001 and END 0x1002 in one 4 KB granule its first and last byte answer "
             "DECERR and the bytes below and above answer SUCCESS; with END raised by one granule "
-            "the address equal to END answers DECERR and the next granule SUCCESS",
+            "the address equal to END answers DECERR and the next granule SUCCESS, each with "
+            "DECERR (refused) or OKAY (admitted) as the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-PRIORITY",
@@ -3673,14 +3682,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "a narrow deny at entry 0 inside a broad permit at entry 1 refuses the narrow write "
             "and passes a write elsewhere in the broad range; a narrow permit at entry 0 inside a "
             "broad deny at entry 1 passes the narrow write while the write elsewhere in the broad "
-            "range is refused",
+            "range is refused, each with DECERR (refused) or OKAY (admitted) as the BRESP at the "
+            "bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-SRCID-SWEEP",
             "CHK-OUTRULE-SRCID-SWEEP",
-            "src_id 1 to 15 are each probed once and at most one value refuses, every probe with "
-            "counters and byte consistent with its status; the refusing count and value are "
-            "measured and logged only",
+            "src_id 1 to 15 are each probed once and only src_id 3, the SMC_ID of the direct "
+            "path, refuses, every probe with counters, byte and port BRESP consistent with its "
+            "status",
+        ),
+        (
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "each of the 24 FILTER_CONFIG values written to entries 0 and 1 (3 in S3, 1 in S4, "
+            "4 in S7, 16 in S8) reads back over the bridge equal to the value written: "
+            "read_allowed, write_allowed, entry_enabled, allow_ns and src_id at more than one "
+            "value, allow_burst, data_bus_width, group_id and locked at one value only",
         ),
         (
             "CHK-NONVAC",
@@ -3716,7 +3734,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-UNMAPPED",
             "CHK-PERIPH-EXT-UNMAPPED",
-            "the first word past the straps pair, which no block claims, DECERRs "
+            "the first word past the straps pair, which no block claims, DECERRs, as the "
+            "bridge status and as the RRESP at the bridge's port into the SMC "
             "(DV rule; see the VPLAN specification gap)",
         ),
         (

@@ -18,10 +18,17 @@ and DECERR to one value, and returns DECERR on the BRESP or RRESP of the bridge'
 SMC, which every bridge probe compares; a refused iDMA copy leaves the destination bytes and the
 AW and W counters unchanged.
 
+``hw/sys/smc/doc/fabric.adoc`` "Output Remapping": a request outside the M-mode and Xvisor remap
+windows takes the direct path, which leaves with ``SMC_ID`` as its source ID (0x3 in the "SMC
+Source ID by Traffic Path" table) and with NS, AxPROT[1], the inverse of address bit 55. R is
+outside both windows and has bit 55 clear, so a bridge access to R reaches the outbound filter
+with source ID 3 and ``prot[1]`` 1. Every FILTER_CONFIG write is read back over the bridge
+(``filter_ctrl.rdl``: ``accesswidth`` 64).
+
 S1: TAP reset, JTAG2AXI gate open, responder patterns PS at the source and D0 at the destination.
 S2: every outbound entry at reset: an iDMA copy completes and replaces D0 with PS.
-S3: entries 0 (allow_ns 0) and 1 (allow_ns 1) as deny entries over R, one enabled at a time; exactly
-    one refuses the bridge write; the refusing allow_ns value is measured and logged only.
+S3: entries 0 (allow_ns 0) and 1 (allow_ns 1) as deny entries over R, one enabled at a time; the
+    allow_ns 1 entry refuses the bridge write and the allow_ns 0 entry does not match it.
 S4: the refusing entry denies the write to R and passes the write outside R; with read_allowed 1
     the read of R passes and with read_allowed 0 it is refused.
 S5: the iDMA copy over the deny entry leaves D1 at the destination and the AW and W counters still.
@@ -29,7 +36,8 @@ S6: START and END inside one 4 KB granule refuse its first and last byte and pas
     and above; END raised by one granule refuses the address equal to END.
 S7: a narrow deny at entry 0 inside a broad permit at entry 1 refuses the narrow write; a narrow
     permit at entry 0 inside a broad deny at entry 1 passes it.
-S8: entry 0 as the narrow deny with src_id 1 to 15 in turn; the refusing values are logged.
+S8: entry 0 as the narrow deny with src_id 1 to 15 in turn; only src_id 3, the SMC_ID of
+    the direct path, refuses. The FILTER_CONFIG read-backs of S3 to S8 are compared.
 S9: every bounded wait reports its bound, the cycles or polls used and its last state.
 """
 
@@ -62,7 +70,7 @@ from seq_lib.smu_axi_out_addr_len_size_test_seq import (
     DMA_SRC_LO,
     DMA_STATUS_0,
 )
-from seq_lib.smu_filter_helpers import FILTER_BURST_GRANULE_BITS
+from seq_lib.smu_filter_helpers import FILTER_BURST_GRANULE_BITS, SMC_APERTURE_LOCAL_BASE
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_STATUS_DECERR,
@@ -82,12 +90,37 @@ _F_ENTRY = filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__ENTRY_ENABLED_bm")
 _F_ALLOW_NS = filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__ALLOW_NS_bm")
 _F_ALLOW_BURST = filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__ALLOW_BURST_bm")
 _F_BUS_WIDTH_64 = filter_ctrl_field_reset_encode("DATA_BUS_WIDTH")
+# hw/ip/axi_filter/regs/filter_ctrl.rdl FILTER_CONFIG: read_allowed, write_allowed, entry_enabled,
+# allow_ns, src_id, group_id and allow_burst are sw=rw with no hardware update, data_bus_width is
+# sw=r with the reset value the leaf writes, and locked is set only by a write of 1 ("Lock filter
+# configurations. Write once register") and resets to 0, so a read returns the written value.
+# Across the leaf's writes read_allowed, write_allowed, entry_enabled, allow_ns and src_id take
+# more than one value, so their read-back shows the field stores what is written. allow_burst is
+# always 1, data_bus_width always its reset value, group_id and locked always 0: those four are
+# compared at that one value only, which does not show that they store a written value.
+_CFG_READBACK_MASK = (
+    _F_READ
+    | _F_WRITE
+    | _F_ENTRY
+    | _F_ALLOW_NS
+    | _F_ALLOW_BURST
+    | filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__SRC_ID_bm")
+    | filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__DATA_BUS_WIDTH_bm")
+    | filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__GROUP_ID_bm")
+    | filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__LOCKED_bm")
+)
 
 # hw/ip/axi_filter/doc/index.adoc "Address Range Granule": allow_burst 1 makes the granule 4 KB.
 GRANULE = 1 << FILTER_BURST_GRANULE_BITS
 # hw/ip/axi_filter/regs/filter_ctrl.rdl src_id: 0 is the wildcard, 1 to 15 select one source ID.
 WILDCARD_SRC_ID = 0
 SWEEP_SRC_IDS = tuple(range(1, 16))
+# FILTER_CONFIG writes of each step, each followed by one read-back: S3 enables entry 0, enables
+# entry 1 and disables entry 0; S4 clears read_allowed of entry 1; S7 writes both entries twice
+# (deny over permit, then permit over deny); S8 disables entry 1 and writes entry 0 once per
+# swept src_id. S5 and S6 write no FILTER_CONFIG. _program skips a write whose value the entry
+# already holds, so a count other than these shows a write, and its read-back, that did not run.
+CONFIG_WRITES = {"S3": 3, "S4": 1, "S7": 4, "S8": 1 + len(SWEEP_SRC_IDS)}
 # hw/ip/axi_filter/doc/index.adoc "Match, Then Permit": an entry with allow_ns 0 matches prot[1] 0
 # and an entry with allow_ns 1 matches prot[1] 1, so the two entries form a polarity pair.
 POLARITY_PAIR = (0, 1)
@@ -139,10 +172,24 @@ WRITE_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), FILL_BYTE, RESP_DECERR)
 WRITE_ADMITTED = (J2A_STATUS_SUCCESS, (1, 1, 1, 0, 0), WRITE_BYTE, RESP_OKAY)
 READ_ADMITTED = (J2A_STATUS_SUCCESS, (0, 0, 0, 1, 1), FILL_WORD, RESP_OKAY)
 READ_REFUSED = (J2A_STATUS_DECERR, (0, 0, 0, 0, 0), None, RESP_DECERR)
-MAX_REFUSING_SRC_IDS = 1
+
+# hw/sys/smc/doc/fabric.adoc "Fabric Topology": "The 8 MiB M-mode window at `0x0100_0000` and
+# the 8 MiB Xvisor window at `0x0180_0000`, each above either the local or the global SMC base, go
+# through their output remaps; every other address goes straight through."
+REMAP_WINDOWS_OFFSET = 0x0100_0000
+REMAP_WINDOWS_SIZE = 2 * (8 << 20)
+# Same chapter, "Output Remapping": "Direct path:: Any other address goes out untranslated, with
+# `SMC_ID`", and the "SMC Source ID by Traffic Path" table gives SMC_ID the value 0x3. The filter
+# compares AxUSER[3:0] with src_id, so of src_id 1 to 15 only 3 matches a bridge access to R.
+SMC_ID = 0x3
+# Same section: "Direct path: NS is the inverse of address bit 55, so only an address with bit 55
+# set leaves secure." PROBE_IN_R has bit 55 clear, so the bridge write carries prot[1] 1, the
+# allow_ns 1 entry matches it and the allow_ns 0 entry does not.
+DIRECT_PATH_SECURE_ADDR_BIT = 55
+REFUSING_ALLOW_NS = 1 - ((PROBE_IN_R >> DIRECT_PATH_SECURE_ADDR_BIT) & 1)
 
 J2A_POLL_LIMIT = 128
-J2A_ACCESS_BUDGET = 78
+J2A_ACCESS_BUDGET = 102
 RESET_COPY_DONE_POLLS = 8
 REFUSED_COPY_DONE_POLLS = 2
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
@@ -242,6 +289,7 @@ class smu_out_filter_rule_matrix_test_seq:
         self.sites: dict[str, dict] = {}
         self.entry = {i: {"start": None, "end": None, "config": None} for i in OUTBOUND_ENTRIES}
         self.refuse_ns = -1
+        self.cfg_readback: list[tuple[str, int, int, int]] = []
         self.s2: tuple = ()
         self.write_outside_r: tuple = ()
 
@@ -340,6 +388,9 @@ class smu_out_filter_rule_matrix_test_seq:
                 continue
             await self._j2a_ok(True, smc_indexed_addr(sym, idx), value)
             self.entry[idx][reg] = value
+            if reg == "config":
+                got = await self._j2a_ok(False, smc_indexed_addr(sym, idx))
+                self.cfg_readback.append((self.step, idx, value, got))
 
     # ------------------------------------------------------------------
     # Bridge probes: status, handshake counts added, responder byte or word, port response code.
@@ -451,7 +502,26 @@ class smu_out_filter_rule_matrix_test_seq:
         )
         self._log(f"CELL reset-state copy id={start_id} done={done} polls={used}")
 
+    def _direct_path_guard(self) -> None:
+        """Stimulus guard: R must lie outside the output remap windows of both SMC bases."""
+        value = self.dut.smc_global_base_o.value
+        if not value.is_resolvable:
+            raise AssertionError(f"X/Z on smc_global_base_o: {value}")
+        for name, base in (("local", SMC_APERTURE_LOCAL_BASE), ("global", int(value))):
+            low = base + REMAP_WINDOWS_OFFSET
+            if low <= PROBE_IN_R < low + REMAP_WINDOWS_SIZE:
+                raise AssertionError(
+                    f"stimulus premise changed: the probe 0x{PROBE_IN_R:x} lies in the output "
+                    f"remap windows above the {name} SMC base 0x{base:x}, so it does not take "
+                    "the direct path and the expected allow_ns and src_id do not apply"
+                )
+        self._log(
+            f"GUARD direct path: probe 0x{PROBE_IN_R:x} outside the remap windows of the local "
+            f"base 0x{SMC_APERTURE_LOCAL_BASE:x} and the global base 0x{int(value):x}"
+        )
+
     async def _s3(self, sb) -> None:
+        self._direct_path_guard()
         span = (PAGE_R, PAGE_R + GRANULE - 1)
         deny = {ns: _config(allow_ns=ns, read=1, write=0) for ns in POLARITY_PAIR}
         off = {ns: _config(allow_ns=ns, read=1, write=0, enabled=0) for ns in POLARITY_PAIR}
@@ -469,25 +539,19 @@ class smu_out_filter_rule_matrix_test_seq:
         admitted = [
             ns for ns, probe in zip(POLARITY_PAIR, (probe0, probe1)) if probe == WRITE_ADMITTED
         ]
-        self._log(
-            f"OBSERVATION refusing allow_ns={refusing} admitted allow_ns={admitted} "
-            f"admitted awprot={[p[3] for p in aw]} measured and logged only"
-        )
+        self._log(f"OBSERVATION admitted awprot={[p[3] for p in aw]} measured and logged only")
         self._chk(
             sb,
             "CHK-OUTRULE-PROT1-PAIR",
-            "exactly one single-entry probe is refused",
-            (len(refusing), len(admitted)),
-            (1, 1),
-            f"allow_ns 0 probe={probe0} allow_ns 1 probe={probe1} refusing allow_ns={refusing} "
-            "(measured and logged only: which value)",
+            "the allow_ns 1 entry refuses and the allow_ns 0 entry admits",
+            (refusing, admitted),
+            ([REFUSING_ALLOW_NS], [1 - REFUSING_ALLOW_NS]),
+            f"allow_ns 0 probe={probe0} allow_ns 1 probe={probe1}; the direct path issues the "
+            f"probe with NS the inverse of address bit {DIRECT_PATH_SECURE_ADDR_BIT} (fabric.adoc "
+            '"Output Remapping")',
         )
-        if len(refusing) != 1:
-            raise AssertionError(f"polarity pair: refusing allow_ns values {refusing}")
-        self.refuse_ns = refusing[0]
-        if self.refuse_ns == 0:
-            await self._program(0, config=deny[0])
-            await self._program(1, config=off[1])
+        # The compare above passed, so the allow_ns 1 entry, entry 1, is the enabled deny entry.
+        self.refuse_ns = REFUSING_ALLOW_NS
 
     def _deny(self, *, read: int, write: int, src_id: int = WILDCARD_SRC_ID) -> int:
         return _config(allow_ns=self.refuse_ns, read=read, write=write, src_id=src_id)
@@ -625,15 +689,31 @@ class smu_out_filter_rule_matrix_test_seq:
             observed[src_id] = await self._probe_write(PROBE_IN_R)
         refusing = [k for k, probe in observed.items() if probe == WRITE_REFUSED]
         consistent = all(p in (WRITE_REFUSED, WRITE_ADMITTED) for p in observed.values())
-        self._log(f"OBSERVATION refusing src_id values={refusing} measured and logged only")
         self._chk(
             sb,
             "CHK-OUTRULE-SRCID-SWEEP",
-            "at most one src_id value refuses",
-            (list(observed), consistent, len(refusing) <= MAX_REFUSING_SRC_IDS),
-            (list(SWEEP_SRC_IDS), True, True),
-            f"src_id 1 to 15 probed, refusing count={len(refusing)} values={refusing} "
-            "(measured and logged only: count and value; only at most one is compared)",
+            "only the SMC_ID entry refuses",
+            (list(observed), consistent, refusing),
+            (list(SWEEP_SRC_IDS), True, [SMC_ID]),
+            "src_id 1 to 15 probed; the direct path carries SMC_ID (fabric.adoc, SMC Source ID "
+            "by Traffic Path)",
+        )
+
+    def _readback(self, sb) -> None:
+        observed = [(idx, got & _CFG_READBACK_MASK) for _, idx, _, got in self.cfg_readback]
+        expected = [(idx, value & _CFG_READBACK_MASK) for _, idx, value, _ in self.cfg_readback]
+        per_step = {s: sum(1 for step, *_ in self.cfg_readback if step == s) for s in CONFIG_WRITES}
+        self._chk(
+            sb,
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "every FILTER_CONFIG write reads back",
+            (len(observed), per_step, observed),
+            (sum(CONFIG_WRITES.values()), CONFIG_WRITES, expected),
+            f"{len(observed)} FILTER_CONFIG writes to entries 0 and 1, each read back over the "
+            "bridge; read_allowed, write_allowed, entry_enabled, allow_ns and src_id are written "
+            "at more than one value, allow_burst, data_bus_width, group_id and locked are "
+            "compared at one value only; the count per step is compared with the writes the "
+            "steps make",
         )
 
     def _s9(self, sb) -> None:
@@ -676,6 +756,7 @@ class smu_out_filter_rule_matrix_test_seq:
             for step, text, body in plan:
                 await self._mark(step, text)
                 await body(sb)
+            self._readback(sb)
             await self._mark("S9", "TIMEOUT: bounded waits and last state")
             self._s9(sb)
             await ClockCycles(self.clk, 2)
