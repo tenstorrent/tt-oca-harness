@@ -19228,7 +19228,7 @@ Verilator (cocotb).
 * Per-subsystem legs are observed on `ss_reset_ctrl_o[i]` after the mux. The walked pin must move while the other 31 pins of the same vector hold their level, which fails on a wrong bit position in the DV-owned slice table, a swapped ovrd/val half or an override that reaches a neighbour. `SS_WARM_RESET_N` resets released, so the warm walk runs first against the reset value and then with the register asserting one subsystem at a time; `SS_COLD_RESET_N` resets asserted, so the cold walk runs first against the reset value and then with the register written all ones. Both registers are read unchanged across each walk, so the overrides do not write them, and both are restored.
 * The warm leg asserts the warm reset alone: `tb_rst_warm_smc_clk_n` drops while `rst_primary_smc_clk_no`, `rst_cool_no` and the delayed `fuse_reset_n` (`tb_fuse_reset_n`, the `smc_fuse_reset_n_delayed_o` port) stay released on each of 32 edges, twice the 16 stages of the delayed output, so the warm override acts downstream of the fuse reset.
 * The fuse leg moves every consumer of the fuse reset, because `smc_reset_unit` applies the fuse override once (`clk_rst.adoc`, Primary and Warm Reset): `tb_rst_warm_smc_clk_n` and the delayed `fuse_reset_n` both drop with ovrd=1/val=0 and both return with val=1, the delayed output at least 16 `clk_smc_i` edges after the assertion (its 16 stages) and at least 18 after the release (the deassertion is synchronised to `clk_smc_i` ahead of the 16 stages, and a synchroniser has at least two), while `rst_primary_smc_clk_no` and `rst_cool_no` stay released. `SCRATCH_COLD_WARM_0` clears and `SCRATCH_COLD_0` keeps its pattern after each of the two legs.
-* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset and then, at least 18 edges after the override, the delayed `fuse_reset_n`, with `tb_fuse_sense_done` still 0 when the delayed output rises, and is dropped once the sense completes. `SS_COLD_RESET_N` returns to its reset value on the pins, and `SCRATCH_COLD_0` reads 0 and takes a pattern again.
+* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset and then, at least 18 edges after the override, the delayed `fuse_reset_n`, with `tb_fuse_sense_done` still 0 when the delayed output rises, and is dropped once the sense completes. `SS_COLD_RESET_N` is written all ones and read back before the cold override, with the pins following; after the leg the register reads its reset value and the pins show it (`clk_rst.adoc`: "the primary reset clears `SS_COLD_RESET_N`, so each `ss_reset_ctrl_o[i].cold_reset_n` asserts"), and `SCRATCH_COLD_0` reads 0 and takes a pattern again.
 * The cold mux is not asked to release a cold reset the pin asserts: the bench models clocked from `rst_cold_ni` would reset while the SMC kept running. Not DTP `IC_RESET`, the boot-stall JTAG override or any reset the pins drive.
 
 *Test Procedure*:
@@ -19238,7 +19238,7 @@ Verilator (cocotb).
 . For `ss_warm_reset_n[1..31]`: ovrd=1/val=0 drops that pin with the other 31 held 1; ovrd=1/val=1 returns it; ovrd=0/val=1 and then 0 hold the vector released. Then for `ss_warm_reset_n[0..31]`: write `SS_WARM_RESET_N` with that bit clear, require the pin low, ovrd=1/val=1 must raise it, ovrd=0 must drop it again; restore the register.
 . For `ss_cold_reset_n[0..31]` at the register reset: ovrd=1/val=1 raises only that pin and ovrd=0 drops it. Write `SS_COLD_RESET_N` all ones and repeat the released walk of step 2 over `ss_cold_reset_n[0..31]`; read the register unchanged and restore it, requiring the pins to follow.
 . Write patterns to `SCRATCH_COLD_0` and `SCRATCH_COLD_WARM_0`. Warm ovrd=1/val=0 must drop the SMC-clock warm reset with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` held 1; val=1 and the release must return it. Read the warm scratch cleared and the cold scratch kept. Rewrite the warm scratch; fuse ovrd=1/val=0 must drop the warm reset and, at least 16 edges after the write, the delayed `fuse_reset_n`, with the primary reset and `rst_cool_no` held 1; val=1 must return both, the delayed output at least 18 edges later; the release must hold both at 1. Read the warm scratch cleared and the cold scratch kept.
-. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, `tb_fuse_sense_done`, the warm reset and the delayed `fuse_reset_n` must read 0; fuse ovrd=1/val=1 must raise the delayed `fuse_reset_n` at least 18 edges later with the warm reset already 1 and `tb_fuse_sense_done` still 0; wait for the sense, hold both at 1 for 64 further edges (a bench bound by which the fuse-control path has released its own reset, which no probe shows under the override; no document gives the count), drop the override, then read both scratch registers cleared and write the cold scratch again.
+. Write `SS_COLD_RESET_N` all ones, read it back and require `ss_cold_reset_n[0..31]` to follow. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, `tb_fuse_sense_done`, the warm reset and the delayed `fuse_reset_n` must read 0; fuse ovrd=1/val=1 must raise the delayed `fuse_reset_n` at least 18 edges later with the warm reset already 1 and `tb_fuse_sense_done` still 0; wait for the sense, hold both at 1 for 64 further edges (a bench bound by which the fuse-control path has released its own reset, which no probe shows under the override; no document gives the count), drop the override, require `ss_cold_reset_n[0..31]` and a read of `SS_COLD_RESET_N` at the register reset value, then read both scratch registers cleared and write the cold scratch again.
 
 *Checkers*:
 
@@ -19250,7 +19250,7 @@ Verilator (cocotb).
 |`CHK-JTAG-OVRD-WALK-SS-COLD` |At the register reset each `ss_cold_reset_n[0..31]` went 0→1→0 through ovrd=1/val=1 alone; with `SS_COLD_RESET_N` written all ones each went 1→0→1 through its own override with the other 31 pins held 1; the register read unchanged and the pins followed its restore
 |`CHK-JTAG-OVRD-WALK-WARM` |The warm override asserted and released only the warm reset, with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` at 1 on each of 32 edges; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
 |`CHK-JTAG-OVRD-WALK-FUSE` |The fuse override asserted and released the warm reset and the delayed `fuse_reset_n`, the delayed output at least 16 edges after the assertion and at least 18 after the release, with the primary reset and `rst_cool_no` at 1; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
-|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset and the delayed `fuse_reset_n` before the fuse sense finished, the chain, sense and subsystem cold pins recovered, `SCRATCH_COLD_0` read 0 and accepted a pattern again
+|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset and the delayed `fuse_reset_n` before the fuse sense finished, the chain and sense recovered, `SS_COLD_RESET_N`, written all ones and read back before the override, read its reset value with the subsystem cold pins at that value, `SCRATCH_COLD_0` read 0 and accepted a pattern again
 |`CHK-JTAG-OVRD-WALK-BASIC` |Ledger line: all five legs completed
 |===
 
@@ -32259,7 +32259,7 @@ covers the cells of `smc_efuse_read_timeout_status_test`; 3 seeds per regression
 * SPEC declares that block a stand-in: "The eFuse bank model (`efuse_bank_model.sv`) is a reference, simulation-only stand-in for the real foundry OTP macro ...
 * In a production integration it is replaced by the actual foundry macro driven by the SHIM" (`hw/ip/efuse/doc/architecture.adoc`), and its set-once semantics are `onwrite = woset` in the DV RDL `hw/ip/efuse/dv/models/regs/efuse_bank.rdl`.
 * The `OTP=...` observations below therefore show that the controller's command did or did not reach the bank model -- they are **not** proof that a fuse burns in silicon ([BEHAVIORAL-STUB-DECLARED]).
-* **Address range** (`efuse_interface_ctrl.adoc`, EFUSE_INTERFACE_CTRL_STATUS, EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR) -- a program and a read at bit address 0xFFFF set `efuse_program_addr_error` / `efuse_read_addr_error` (and `read_status` for the read); the bit-9 / bit-10 W1P write clears each, and an in-range request at bit 0 leaves it clear. The results at 0x2000 and 0x6000 and `program_status` / `program_done` of the out-of-range program are measured and logged. A program and a read at 0x1FFF complete within the poll bound; their address-error bits are logged (open: which bit addresses the bank accepts as in range).
+* **Address range** (`efuse_interface_ctrl.adoc`, EFUSE_INTERFACE_CTRL_STATUS, EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR) -- a program and a read at bit address 0xFFFF set `efuse_program_addr_error` / `efuse_read_addr_error` (and `read_status` for the read); an in-range read of bit 0 runs just before the 0xFFFF read and `read_status` and `efuse_read_addr_error` must both read 0 after it (`efuse_interface_ctrl.rdl`, `read_status`: "0: No Error"), so the 0xFFFF read is what sets them; the bit-9 / bit-10 W1P write clears each, and an in-range request at bit 0 leaves it clear. The results at 0x2000 and 0x6000 and `program_status` / `program_done` of the out-of-range program are measured and logged. A program and a read at 0x1FFF complete within the poll bound; their address-error bits are logged (open: which bit addresses the bank accepts as in range).
 * **Read data upper bits** (`efuse_interface_ctrl.adoc` READ_INTERFACE_READ_DATA, `architecture.adoc` capture and retention) -- bits 29, 30 and 31 of the first SPARE[0] word are burned, a read of that word completes with `read_status` 0 and returns `dout[31:29]` = 0b111, and a second read after three STATUS reads returns the same word (open: the bits per read and the read-address alignment).
 * **HARNESS_LOCKS slots 5 and 6** (`smc_efuse_map.adoc` HARNESS_LOCKS, RW1S) -- the SPARE[1] and SPARE[2] write locks read 1 after the set and still read 1 after HARNESS_LOCKS is written 0; `efuse_req_error` after a program inside SPARE[1] is logged (open: whether a program into a write-locked slot sets efuse_req_error). The two read locks read 1 after the set; the RRESP and RDATA of SEP_IN reads of SPARE[1] and SPARE[2] are logged (open: the response and data of a read of a read-locked word).
 
@@ -32287,7 +32287,7 @@ after each leg; the no-enable read of the read interface follows the drawn legs.
 |`CHK-EFUSE-GUARD-HI-WRITE` |The SPARE[1] (bit 10) and SPARE[2] (bit 12) write locks read 1 after the set and still read 1 after HARNESS_LOCKS is written 0; `efuse_req_error` after a program inside SPARE[1] is logged (measured, LINKED-ISSUE: whether a program into a write-locked slot sets efuse_req_error). Fails on a lock bit not setting or clearing without reset
 |`CHK-EFUSE-LAST-IN-RANGE` |A program and a read at bit address 0x1FFF each complete (busy low, done high) within the poll bound; both address-error bits are logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in range). Fails on a request that never completes
 |`CHK-EFUSE-OOR-PROG` |A program at bit address 0xFFFF sets `efuse_program_addr_error`; the bit-9 W1P write clears it and an in-range program of bit 0 leaves it clear. The 0x2000 / 0x6000 results and `program_status` / `program_done` are logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in range, and the program status and done of an out-of-range program). Fails on the error not setting, not clearing, setting in range, or a poll timeout
-|`CHK-EFUSE-OOR-READ` |A read at bit address 0xFFFF sets `efuse_read_addr_error` and `read_status`; the bit-10 W1P write clears the error and an in-range read of bit 0 leaves it clear. The 0x2000 / 0x6000 results are logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in range). Fails on either bit not setting, the error not clearing, setting in range, or a poll timeout
+|`CHK-EFUSE-OOR-READ` |A read at bit address 0xFFFF sets `efuse_read_addr_error` and `read_status`, both read as 0 after the in-range read issued just before it; the bit-10 W1P write clears the error and an in-range read of bit 0 leaves it clear. The 0x2000 / 0x6000 results are logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in range). Fails on either bit not setting, either bit already set before the 0xFFFF read, the error not clearing, setting in range, or a poll timeout
 |`CHK-EFUSE-RDATA-UPPER-ONES` |After bits 29 to 31 of the first SPARE[0] word are burned, a read of that word completes with `read_status` 0, `READ_INTERFACE_READ_DATA[31:29]` reads 0b111, and a re-read after three STATUS reads returns the identical word (open: the bits per read and the read-address alignment). Fails on any of those, or a poll timeout
 |`CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE` |Positive control for the `READ_STATUS == 0` compares: with `STATUS.EFUSE_REQ_ERROR` read clear first, the recovery read's command word minus `READ_ENABLE` sets `READ_STATUS` in `EFUSE_READ_CTRL`, the cause `efuse_interface_ctrl.rdl` names for the field; `READ_DATA` is logged, not asserted (`smc_efuse_read_program_timeout_test_seq.py`)
 |`CHK-EFUSE-TMO-BASIC` |Named compare in `smc_efuse_read_program_timeout_test_seq.py`; the run fails if it mismatches
@@ -38933,7 +38933,8 @@ SEP_IN accesses are issued. Enrolled in: `all`, `hosted`.
 
 *BFM / Model*: SEP_IN AXI driver (no external VIP), 8-byte accesses to the 32 inbound mailbox
 instances (`IRQEN` bit `wtirq`, `WRITE_DATA`, `CTRL` bits `wflush` and `rflush`, `IRQS` bits
-`wtirq`, `rtirq` and `eirq`), `CLOCK_GATE_CONTROL` (`mailbox_cg_en`) and `REGION_SIZE` read at its
+`wtirq`, `rtirq` and `eirq`, `IRQP` bit `wtirq`),
+`CLOCK_GATE_CONTROL` (`mailbox_cg_en`) and `REGION_SIZE` read at its
 fixed 16 MiB reset; the CPU Debug Module's system bus access over the JTAG TAP
 (`seq_lib/smc_dm_sba_utils.py`) for PLIC `PRIORITY[289..320]`, `CORE0_MEIP_THRESHOLD`,
 `CORE0_MEIP_ENABLE[9..10]`, `CORE0_MEIP_CLAIM_COMPLETE` and 4-byte reads of PLIC `PENDING` words 9
@@ -38966,6 +38967,15 @@ draws nothing from the seed.
 * Clearing `IRQEN.wtirq` on mailbox 5 while all 32 are asserted drops exactly raw bit 293 and
   mailbox bit 5, and flushing and acknowledging all 32 returns raw bits 319 to 288 and
   `tb_mailbox_interrupts` to 0 (`axil_mailbox.rdl`, `IRQS` and `CTRL`).
+* The flush and the `IRQS` acknowledge are what return the raw bits: `IRQS.wtirq` reads 1 before
+  each acknowledge and 0 after it (`axil_mailbox.rdl`: the `IRQS` fields are sticky and
+  write-one-to-clear), `IRQEN.wtirq` reads 1 after it, `IRQP.wtirq` reads 0 (`axil_mailbox.rdl`:
+  `IRQP` is "the current status of the interrupts sent to the CPU";
+  `hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc`: "Each is the OR of `IRQP = IRQS & IRQEN` for
+  its aperture."), and the raw bits reach 0
+  before `IRQEN` is written 0 and read back. Mailbox 5 in step 4, whose `IRQEN` is cleared first,
+  is the exception: its `IRQP` read cannot fail, since `IRQEN` is already 0 there. The leaf does
+  not read `IRQP` before an acknowledge; the request at 1 is seen on the probes only.
 * The baseline reads 0 on raw bits 319 to 288 and on `tb_mailbox_interrupts`.
 
 *Test Procedure*:
@@ -38977,16 +38987,22 @@ draws nothing from the seed.
 . For each of mailboxes 0, 1, 15, 16, 30 and 31 read `PENDING` words 9 and 10 and require source
   289 + m clear, write `IRQEN.wtirq`, write `WRITE_DATA`, wait up to 128 rises for the expected raw
   bit, require raw bits 319 to 288 and `tb_mailbox_interrupts` to equal exactly `1 << m`, read
-  `PENDING` again and require the newly set bit to be exactly source 289 + m, then write `IRQEN` 0,
-  flush both FIFOs, acknowledge `IRQS`, wait up to 128 rises for raw bits 319 to 288 and
-  `tb_mailbox_interrupts` to return to 0, enable source 289 + m on context 0, read
+  `PENDING` again and require the newly set bit to be exactly source 289 + m, then flush both
+  FIFOs, read `IRQS.wtirq` 1, acknowledge `IRQS`, read `IRQS.wtirq` 0, `IRQEN.wtirq` 1
+  and `IRQP.wtirq` 0, wait up
+  to 128 rises for raw bits 319 to 288 and `tb_mailbox_interrupts` to return to 0, write `IRQEN` 0
+  and read it back, enable source 289 + m on context 0, read
   `CLAIM_COMPLETE` and require 289 + m, complete it, require the next claim 0 and disable it.
 . Repeat for the pairs (0, 1) and (0, 31), then arm and push all 32 mailboxes, wait up to 128 rises
   for all 32 raw bits, require both vectors to equal `0xFFFF_FFFF` and the `PENDING` bits of sources
   289 to 320 to be the ones newly set.
 . Write `IRQEN` 0 on mailbox 5, watch up to 128 rises for the first change of raw bits 319 to 288
-  and require both vectors to read all ones but bit 5, flush and acknowledge all 32 mailboxes, wait
-  up to 128 rises for raw bits 319 to 288 and `tb_mailbox_interrupts` to read 0, then claim and
+  and require both vectors to read all ones but bit 5, flush and acknowledge all 32 mailboxes
+  with the same
+  `IRQS` reads, the `IRQP` read on all 32 and, on the 31 other than mailbox 5, the `IRQEN` read,
+  wait up to 128 rises for raw
+  bits 319 to 288 and `tb_mailbox_interrupts` to read 0, write `IRQEN` 0 on those 31 and read it
+  back, then claim and
   complete sources 289 to 320 on context 0 once each until the claim reads 0.
 . Restore `PRIORITY[289..320]` and `THRESHOLD` over the system bus and `CLOCK_GATE_CONTROL` with
   read-backs, read `REGION_SIZE` at its reset, require at least 267 system bus accesses, check the
@@ -39003,7 +39019,10 @@ draws nothing from the seed.
   bits and PLIC sources, none of them pending before the push; the pairs' sources are claimed as
   their IDs
 |`CHK-MBXIN-CLEAR` |Clearing mailbox 5 `IRQEN` must drop exactly raw bit 293 and mailbox bit 5; the
-  clear and flush of all 32 must return both vectors to 0 within 128 rises, and context 0 must then
+  flush and `IRQS` acknowledge of all 32, with `IRQS.wtirq` read 1 before and 0 after each
+  acknowledge, `IRQEN.wtirq` still read 1 on the other 31 and `IRQP.wtirq` read 0 on all 32, must
+  return both vectors to 0 within
+  128 rises, and context 0 must then
   claim sources 289 to 320 once each
 |`CHK-NONVAC` |Ordered step stamps and all three checker lines occurred, in order
 |`CHK-TIMEOUT-PATHS` |Logs the bounded waits; they raise on expiry
@@ -39014,7 +39033,7 @@ push, the vector returns to 0 within 128 rises after each clear, and the clock-g
 `REGION_SIZE` readbacks match. `CHK-MBXIN-POSITION`, `CHK-MBXIN-MULTI` and `CHK-MBXIN-CLEAR` hold:
 raw bits 319 to 288, `tb_mailbox_interrupts` and the newly pending PLIC sources equal exactly the
 pushed mailboxes' positions. `CHK-NONVAC` holds when all five step stamps and the three checker
-lines appear in order; `CHK-TIMEOUT-PATHS` only logs the bounded waits. At least 200 SEP_IN accesses
+lines appear in order; `CHK-TIMEOUT-PATHS` only logs the bounded waits. At least 418 SEP_IN accesses
 are issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: `CHK-TIMEOUT-PATHS` only logs the bounded waits, which raise on expiry.
@@ -51967,7 +51986,9 @@ draws nothing from the seed.
 * The framing character carries a one, so the frame is not the all-zero one a break is, and the leg requires `LSR.BI` to stay clear. A break sets the framing flag as well, so a break alone cannot separate the two.
 * The framing character also carries a one in its eighth bit, beyond the five the receiver frames. A receiver framing five bits reads back only the low five, so the character read back is required to be exactly those: it shows the word length the receiver framed with rather than assuming it.
 * `PE`, `FE` and `BI` are sticky copies of levels that hold while the character sits in the receiver buffer register, set a cycle after those levels and cleared by any read of LSR, while `ERROR_IN_RCVR_FIFO` follows the levels directly. The read that first sees `DR` can fall in that cycle and return `ERROR_IN_RCVR_FIFO` set with the specific flag not yet set. The character stays in the register until it is read out, so the leg reads LSR once more before reading the character, and the flag is set again by then.
-* The receive trigger level, which `uart_core.sv` builds from `ECR.RCVR_TRIGGER_MS2B` and `FCR.RCVR_TRIGGER` together and compares against the depth the FIFO was built with. Every other leaf programs a level the design supports; this one programs a level above the depth, where the watermark can never be reached.
+* The receive trigger level, which `uart_16550_main.rdl` (`ECR.RCVR_TRIGGER_MS2B`) builds from `ECR.RCVR_TRIGGER_MS2B` and `FCR.RCVR_TRIGGER` together: "The Received Data Ready interrupt asserts while the receive FIFO holds at least the selected number of characters. A level above the receive FIFO depth, and any combined value above `0xB`, never asserts it." Every other leaf programs a level the design supports; this one programs combined level 0x5, 64 characters, above the depth (`hw/sys/smc/doc/periphs.adoc`: `smc_config_pkg::UartRxFifoDepth` is 32 for the SMC). Four characters are held with the combined level at 0x1, four characters, and IIR must report Received Data Ready, which shows the four are held and the interrupt is enabled; `ECR.RCVR_TRIGGER_MS2B` is then written 1 and read back, and IIR must not report it with the same four characters held. An ECR write that did not land leaves the level at four characters and fails the leg. Four characters do not separate a level clamped to the FIFO depth from one that never asserts; that takes a full FIFO. `FCR.RCVR_TRIGGER` is write-only, so the two level names rest on that write: with it dropped the levels are 0x0 and 0x4, one and 32 characters, and four characters pass both compares the same way; the step the leg shows is the `ECR.RCVR_TRIGGER_MS2B` one.
+* Bench bound of that leg: the first IIR read follows the transmitter's `LSR.TEMT`, which `architecture.adoc` ties to the serializer only; no document bounds the receiver's latency after it. A read that comes before the fourth character is held fails the leg, cannot pass it, and the failure text names the premise.
+* Bench bound of that leg: `architecture.adoc` (Interrupt Priority and Service) ranks the receive timeout, raised when the occupancy has not changed for roughly four character times and not gated by IER, above Received Data Ready in IIR. Both IIR reads have to fall before it; a timeout ID at either read fails the leg with a message that says the premise changed, and is never read as the absence of Received Data Ready.
 
 *Test Procedure*:
 
@@ -51975,7 +51996,7 @@ draws nothing from the seed.
 . With both UARTs' FIFOs disabled and the two ends agreeing, send one character and require no error flag.
 . Error injection. Point: the parity setting of the transmitter and the receiver. Kind: the transmitter at odd parity and the receiver at even; one character arrives with a parity disagreement. Expected response: `LSR.PE` set with `FE`, `BI` and `OE` clear.
 . Error injection. Point: the word length of the transmitter and the receiver. Kind: the transmitter at eight bits and the receiver at five, with a character carrying a zero at the receiver's stop position and a one before it. Expected response: `LSR.FE` set with `PE`, `BI` and `OE` clear.
-. Error injection. Point: the receive trigger level built from `ECR.RCVR_TRIGGER_MS2B` and `FCR.RCVR_TRIGGER`. Kind: a level programmed above the FIFO depth, with the FIFOs on. Expected response: `LSR.DR` after one sent character, with no received-data-ready interrupt.
+. Error injection. Point: the receive trigger level built from `ECR.RCVR_TRIGGER_MS2B` and `FCR.RCVR_TRIGGER`. Kind: with the FIFOs on and the combined level at 0x1, four characters are sent and IIR is read; `ECR.RCVR_TRIGGER_MS2B` is then written 1, which makes the combined level 0x5, above the FIFO depth, IIR is read again and ECR is read back. Expected response: Received Data Ready at the first IIR read and not at the second; the four characters are then read out in order, `LSR.DR` set before each and clear after the fourth.
 
 *Checkers*:
 
@@ -51984,13 +52005,13 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-UART-RBR-CLEAN` |A character both ends agreed on reached the receiver buffer register with no error flag
 |`CHK-UART-RBR-ERRORS` |A parity disagreement and a word length disagreement each reached the receiver buffer register with their own flag and no other: `PE` with `FE`, `BI` and `OE` clear, and `FE` with `PE`, `BI` and `OE` clear
-|`CHK-UART-RXILVL-UNSUPPORTED` |With the trigger level above the FIFO depth a character still arrived and the received-data-ready interrupt stayed away
+|`CHK-UART-RXILVL-UNSUPPORTED` |With four characters held, IIR reports Received Data Ready at combined trigger level 0x1 (four characters) and does not report it once `ECR.RCVR_TRIGGER_MS2B` is written 1 and read back (combined level 0x5, above the FIFO depth); the four characters are read out in order and `LSR.DR` reads 0 after them. A receive-timeout ID at either IIR read fails the leg as a bench bound
 |===
 
 *Pass Criteria*: all three checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The trigger-level leg holds four characters, which do not separate a level clamped to the FIFO depth from one that never asserts. Its two level names rest on the write-only `FCR.RCVR_TRIGGER`: with that write dropped four characters pass both compares the same way. Bench bounds: the level-0x1 IIR read follows the transmitter's `LSR.TEMT` with no documented receiver latency, and both IIR reads have to fall before the receive timeout; a miss of either fails the leg and is reported as a changed premise.
 
 '''''
 
@@ -53608,7 +53629,7 @@ the register description.
 * **Held across a byte write on another lane.** `I2C_CTRL.SMBUS_EN` on all three instances is set by a byte write to its own lane and must hold across a byte write to lane 0. I2C0 `SMBUS_CTRL.SMBALERT` must hold across a byte write to lane 1, which has no field. Each is read back after every step and restored.
 * **W1C held across a zero, then cleared.** Six I2C0 `INTR_STATE` events (`RX_OVERFLOW`, `SDA_UNSTABLE`, `UNEXP_STOP`, `SMBALERT`, `CONTROLLER_RX_FIFO_ERROR`, `TARGET_RX_FIFO_ERROR`) and log-engine `INTR_STATUS.LOG_FETCH_ERR` are raised through `INTR_TEST`. Each must survive a full write of zero and clear on a write of one. Anything already latched, such as I2C0's `SMBALERT` event, which follows the SMBALERT output driven above, is cleared first.
 * **Zero into a trigger or a status.** Full writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` (`singlepulse`) and telemetry-receiver `INTR_STATUS` must leave each reading what it read before.
-* **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an external register that `system_timer_octs.rdl` resets on any write, so a write must leave it reading 0. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0 at idle, so a read returns 0.
+* **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an external register that `system_timer_octs.rdl` resets on any write. This leaf leaves the timer strapped PRIMARY, where the same description says "If PRIMARY, this field is always 0.", so it is read 0 before the write and 0 after a write of 0; the leaf does not show the reset on write, and `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0 at idle, so a read returns 0.
 * **A flush held across a partial write.** Telemetry-receiver `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake, AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush stays set, so a byte write to lane 0 must leave it set, and so must a full-word write of 1 to it. Raising AFREADY then clears it.
 * **A byte write at FCR+1.** `uart_16550.sv` sends a write to the write-only block only when its address is exactly THR or FCR. A byte write at FCR+1 therefore reaches the main block, where it decodes at address 8, the read-only IIR word. `IIR` must read the same afterwards, with the FIFOs still off.
 * **Rows left, and why.** A one on a lane whose strobe is off cannot come from SEP_IN, whose master zero-fills unstrobed lanes.
@@ -53629,7 +53650,7 @@ Drive `smc_regblock_partial_write_test_seq`. Each checker below is a named compa
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-REGBLOCK-DOCUMENTED-WRITE` |A write reset OCTS `CREDIT_EXPIRED` to 0; I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` held across a lane-0 byte write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose; a byte write at UART0 FCR+1 left `IIR` unchanged
+|`CHK-REGBLOCK-DOCUMENTED-WRITE` |OCTS `CREDIT_EXPIRED` read 0 before and after a write of 0 (the timer is left strapped PRIMARY, so the reset on write is not shown); I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` held across a lane-0 byte write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose; a byte write at UART0 FCR+1 left `IIR` unchanged
 |`CHK-REGBLOCK-PARTIAL-HOLD` |`SMBUS_EN` on the three `I2C_CTRL` instances and I2C0 `SMBUS_CTRL.SMBALERT` read back set after a byte write to another lane, and each was restored and read back
 |`CHK-REGBLOCK-W1C-HOLD` |The six I2C0 events and `LOG_FETCH_ERR`, raised through `INTR_TEST`, read back set after a write of zero and clear after a write of one
 |`CHK-REGBLOCK-ZERO-WRITE` |Writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` and telemetry `INTR_STATUS` left each reading what it read before
@@ -58578,7 +58599,7 @@ draws nothing from the seed.
 * The CLA is armed with `DEBUG_CTRL.xtrig_clk_halt_mask` bit 0 set and `Action0` of node 0 pair 0 is walked under an activating relation until `tb_cla_halt_clock_global` rises (`smc_dfd_cla_action_seq_utils`), and the first code that raises it has to be 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes).
 * The four controls `dfd.adoc` names are taken away one at a time: the pair is moved to a relation that did not fire, the W2C write clears `CDbgEapStatus.Node0Eap0`, `EnableEap` is cleared, `DisableGlobalClockHalt` is set and `EnableCla` is cleared. The request must read 1 after each. The `CDbgNode0Eap0` write that drops the action and every `CDbgClaCtrlStatus` write are read back, and `Action0`, `LogicalOp`, `EnableCla`, `EnableEap` and `DisableGlobalClockHalt` must read as written (`dfd_cla.rdl`: each is `sw = rw`), so each sample is taken with its control removed.
 * `xtrig_clk_halt_mask` bit 0 is cleared and set again with the request held; `DEBUG_CTRL` is read back as written both times (`dfx_ctrl_status.rdl`: both written fields are `sw = rw`).
-* The SMC primary reset is applied through the cool-reset pin (`clk_rst.adoc`: the filtered pin request feeds the primary reset), the mask bit, the `CDbgNode0Eap0` pair and the control word of the last hold sample are written again and read back, and the request must read 0. The three registers the leaf programmed hold the same values at the sample before the reset and at the sample after it.
+* The SMC primary reset is applied through the cool-reset pin (`clk_rst.adoc`: the filtered pin request feeds the primary reset), the mask bit, the `CDbgNode0Eap0` pair and the control word of the last hold sample are written again and read back, and the request must read 0. `DEBUG_CTRL`, `CDbgNode0Eap0` and `CDbgClaCtrlStatus` hold the same values at the sample before the reset and at the sample after it; `CDbgEapStatus`, the fourth register the leaf writes, takes only the W2C write, and `Node0Eap0` reads 0 after that write and at the sample after the reset.
 
 *Test Procedure*:
 
