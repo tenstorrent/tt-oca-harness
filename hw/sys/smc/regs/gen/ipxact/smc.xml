@@ -35712,8 +35712,9 @@ register with an access that includes byte 0.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>set</ipxact:modifiedWriteValue>
+            <ipxact:readAction>clear</ipxact:readAction>
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
