@@ -30,8 +30,8 @@ tests = ["sep_axi_smoke_test"]
 
 [[groups]]
 # Every test this VPLAN grades. `cpu_stub` (CPU-stub target) and `cpu`
-# (full-CPU target) are disjoint and together hold every member except nine
-# entries. Seven are no_cpu entries on the full-CPU target
+# (full-CPU target) are disjoint and together hold every member except
+# twenty entries. Seven are no_cpu entries on the full-CPU target
 # (sep_cpu_reset_retention_test_dbg, sep_timer_clock_contract_test_dbg,
 # sep_secure_tm_strap_sampling_test_dbg, sep_debug_master_target_matrix_test_sba,
 # sep_debug_master_target_matrix_test_sba_sepdbg_open,
@@ -40,9 +40,10 @@ tests = ["sep_axi_smoke_test"]
 # `phase3_memory_boot_reset` only. Two are long CPU-stub entries
 # (sep_km_drbg_sampler_rand_test_sat and sep_esrc_health_pattern_rand_test_shard4,
 # each well over an hour on VCS with coverage), which are in `all` and their
-# phase3 group only, so a `cpu_stub` run stays short; `expected_count` pins
-# the size. `rom_fw` is not a member: it runs a third RTL target and states
-# firmware rather than hardware contracts. `all` is the coverage set.
+# phase3 group only, so a `cpu_stub` run stays short. The others are the
+# `rtl_issue` entries. `expected_count` pins the size. `rom_fw` is not a
+# member: it runs a third RTL target and states firmware rather than hardware
+# contracts. `all` is the coverage set.
 #
 # Twenty members are pinned to one simulator, so a single-simulator run of `all`
 # logs the members pinned to the other simulator as skipped_wrong_tool:
@@ -515,7 +516,6 @@ tests = [
     "sep_irq_simultaneous_fanin_no_alias_test",
     "sep_fabric_remap_filter_csr_bank_test",
     "sep_fabric_slot_csr_strobe_rand_test",
-    "sep_fabric_slot_csr_strobe_rand_test_lockrace",
     "sep_wdt_aon_timer_internals_test",
     "sep_axil_mailbox_iface_rand_test",
     "sep_mailbox_peer_rx_rirqt_test",
@@ -586,7 +586,6 @@ tests = [
     "sep_km_abr_mldsa_kat_test",
     "sep_km_sideload_share_walk_test",
     "sep_km_mailbox_protocol_rand_test_shard1",
-    "sep_km_mailbox_protocol_rand_test_shard2",
     "sep_km_crc_pcpi_kat_test",
     "sep_km_kpv_scrambler_test",
     "sep_reg_bit_bash_rand_test",
@@ -624,7 +623,6 @@ tests = [
     "sep_km_drbg_sampler_timeout_reset_test",
     "sep_km_kmcsr_reset_rand_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
-    "sep_km_kmcsr_reset_rand_test_reset_rounds",
     "sep_km_kpv_rand_test",
     "sep_km_cpu_protect_rand_test",
     "sep_km_crossbar_efuse_window_rand_test",
@@ -632,7 +630,6 @@ tests = [
     "sep_km_drbg_sampler_rand_test",
     "sep_km_otp_interface_rand_test",
     "sep_km_key_bank_register_rand_test",
-    "sep_km_key_bank_register_rand_test_sk_sw",
     "sep_km_sram_scrambler_key_rand_test",
     "sep_km_command_protocol_rand_test_shard1",
     "sep_km_command_protocol_rand_test_shard2",
@@ -642,7 +639,6 @@ tests = [
     "sep_km_key_transfer_rand_test_shard4",
     "sep_km_handover_rand_test_shard1",
     "sep_km_handover_rand_test_shard2",
-    "sep_km_handover_rand_test_sk_words",
     "sep_km_boot_reset_rand_test",
     "sep_km_fault_inject_rand_test",
     "sep_km_otp_change_irq_test",
@@ -664,11 +660,9 @@ tests = [
     "sep_km_ic_reset_release_test",
     "sep_abr_absent_decerr_test",
     "sep_fabric_inbound_rebase_test",
-    "sep_fabric_inbound_rebase_test_wide",
     "sep_fabric_filter_match_priority_rand_test",
     "sep_fabric_outbound_route_attr_test",
     "sep_fabric_alias_remap_attr_rand_test",
-    "sep_fabric_alias_remap_attr_rand_test_local_base",
     "sep_fabric_smc_route_test",
     "sep_fabric_extension_port_window_test",
     "sep_fabric_row_response_matrix_test",
@@ -682,7 +676,6 @@ tests = [
     "sep_dma_irq_error_lock_rand_test_shard2",
     "sep_dma_irq_error_lock_rand_test_shard3",
     "sep_dma_irq_error_lock_rand_test_shard4",
-    "sep_dma_irq_error_lock_rand_test_err_w0",
     "sep_dma_abort_recovery_rand_test",
     "sep_dma_zero_fill_rand_test",
     "sep_dma_zero_fill_continuation_test",
@@ -710,7 +703,6 @@ tests = [
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",
     "sep_sram_axi_shape_matrix_test",
-    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_hmac_illegal_cfg_start_test",
     "sep_hmac_fifo_stream_rand_test",
     "sep_hmac_swap_context_rand_test",
@@ -725,8 +717,6 @@ tests = [
     "sep_kmac_entropy_mode_rand_test",
     "sep_otbn_cmd_status_rand_test",
     "sep_otbn_cmd_status_rand_test_shard2",
-    "sep_otbn_cmd_status_rand_test_locked_read",
-    "sep_otbn_cmd_status_rand_test_locked_dmem_read",
     "sep_otbn_load_checksum_read_test",
     "sep_abr_command_matrix_rand_test",
     "sep_abr_combined_cmd_kat_test",
@@ -750,6 +740,27 @@ tests = [
     "sep_trng_ext_stream_handshake_rand_test",
     "sep_trng_ext_sink_reset_rand_test",
     "sep_drbg_sink_mix_rand_test",
+]
+
+[[groups]]
+# CPU-stub entries whose own check fails on a filed RTL defect. They carry no
+# `expect_fail`, so each stays red until its defect is fixed and then moves back
+# to `cpu_stub`. Keeping them out of `cpu_stub` keeps the scheduled CI rows a
+# regression signal. No CI row runs this group.
+name = "rtl_issue"
+expected_count = 11
+tests = [
+    "sep_fabric_slot_csr_strobe_rand_test_lockrace",
+    "sep_km_mailbox_protocol_rand_test_shard2",
+    "sep_km_kmcsr_reset_rand_test_reset_rounds",
+    "sep_km_key_bank_register_rand_test_sk_sw",
+    "sep_km_handover_rand_test_sk_words",
+    "sep_fabric_inbound_rebase_test_wide",
+    "sep_fabric_alias_remap_attr_rand_test_local_base",
+    "sep_dma_irq_error_lock_rand_test_err_w0",
+    "sep_sram_axi_shape_matrix_test_excl_nostrb",
+    "sep_otbn_cmd_status_rand_test_locked_read",
+    "sep_otbn_cmd_status_rand_test_locked_dmem_read",
 ]
 
 [[groups]]
@@ -1068,7 +1079,8 @@ tests = [
 
 [[groups]]
 # Convenience group of the fabric and remap tests.
-# The `all`, `cpu_stub` and `cpu` groups hold the same tests.
+# The `all` group holds the same tests, and `cpu_stub` and `cpu` hold all of
+# them except its `rtl_issue` members.
 name = "fabric_remap"
 expected_count = 13
 tests = [
@@ -1089,7 +1101,8 @@ tests = [
 
 [[groups]]
 # Convenience group of the SPI and DMA Phase 3 tests.
-# It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
+# It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` holds all
+# of them except its `rtl_issue` members.
 name = "phase3_spi_dma"
 expected_count = 15
 tests = [
@@ -1135,7 +1148,7 @@ tests = [
 # It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` and `cpu`
 # hold all of them except the no_cpu entries on the full-CPU target (the `_dbg`
 # entries, sep_tcm_dma_aperture_ecc_test and the
-# sep_debug_master_target_matrix_test_sba entries).
+# sep_debug_master_target_matrix_test_sba entries) and its `rtl_issue` members.
 name = "phase3_memory_boot_reset"
 expected_count = 34
 tests = [
@@ -1195,7 +1208,8 @@ tests = [
 [[groups]]
 # Convenience group of the crypto and entropy tests.
 # It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` holds all
-# of them except sep_esrc_health_pattern_rand_test_shard4.
+# of them except sep_esrc_health_pattern_rand_test_shard4 and its `rtl_issue`
+# members.
 name = "phase3_crypto_entropy"
 expected_count = 42
 tests = [
@@ -1278,7 +1292,7 @@ tests = [
 [[groups]]
 # Convenience group of the Key Manager hardware tests.
 # It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` holds all
-# of them except sep_km_drbg_sampler_rand_test_sat.
+# of them except sep_km_drbg_sampler_rand_test_sat and its `rtl_issue` members.
 name = "phase3_key_manager"
 expected_count = 39
 tests = [

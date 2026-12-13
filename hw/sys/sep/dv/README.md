@@ -30,7 +30,7 @@ python3 tools/dv/run_dv.py --dut sep --framework uvm --items smoke     # the SV-
 ```
 
 `--items` takes a test name or a testlist group: `smoke`, `all`, `cpu_stub`,
-`cpu`, `rom_fw` or `rom_fw_smoke`. The "Regression Groups" section of
+`cpu`, `rtl_issue`, `rom_fw` or `rom_fw_smoke`. The "Regression Groups" section of
 `docs/SEP_VPLAN.adoc` defines the groups and the CI tiers that run them.
 
 * Pass both job counts. `--sim-jobs` defaults to 1, which runs the leaves one
