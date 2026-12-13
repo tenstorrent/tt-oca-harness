@@ -674,11 +674,11 @@ and STEE output-remap banks.
 
 |CTRL-GEN-OFF, disable write response
 |`RING_OSC_ENABLE` answers SLVERR to a write of 0.
-|`CTRL-MISSING GEN-OFF: RING_OSC_ENABLE disable write resp=2`, once per generator-off window
+|`CTRL-MISSING GEN-OFF: ENTROPY_SOURCE.RING_OSC_ENABLE disable write resp=2`, once per generator-off window
 
 |CTRL-GEN-OFF, restore write response
 |`RING_OSC_ENABLE` answers SLVERR to a write of `0xFFFFFF` while it holds 0.
-|`CTRL-MISSING GEN-OFF: RING_OSC_ENABLE enable restore resp=2`, once per window
+|`CTRL-MISSING GEN-OFF: ENTROPY_SOURCE.RING_OSC_ENABLE enable restore resp=2`, once per window
 
 |CTRL-GEN-OFF, disable readback
 |`RING_OSC_ENABLE` answers OKAY but ignores a write of 0.
@@ -693,7 +693,7 @@ and STEE output-remap banks.
 |`CTRL-MISSING RANDCFG: write 81/82`
 |===
 
-Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to its first to ninth read, in turn, and the first to sixth write, in turn. The first read fails the CHK-RESET response (`SCRATCH_3_ @0x10802098 resp=2, expected OKAY`). The other reads fail, in order: read 2, write leg pre-write read (`CHK-WRITE FAIL: SCRATCH_3_ @0x10802098 resp=2 before write`); read 3, complement read (`CHK-WRITE FAIL: SCRATCH_3_ complement read resp=2`); read 4, pre-ones clear read (`CHK-WRITE FAIL: SCRATCH_3_ pre-ones clear read resp=2`); read 5, all-ones read (`CHK-WRITE FAIL: SCRATCH_3_ all-ones read resp=2`); read 6, CHK-WRITE restore read (`CHK-WRITE FAIL: SCRATCH_3_ restore read resp=2`); read 7, CHK-BLOCK-TOUCH pre-write read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ resp=2 before write`); read 8, CHK-BLOCK-TOUCH readback (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ read resp=2`); read 9, CHK-BLOCK-TOUCH restore read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore read resp=2`). The writes fail, in order: write 1, complement write (`CHK-WRITE FAIL: SCRATCH_3_ complement write resp=2`); write 2, pre-ones clear write (`CHK-WRITE FAIL: SCRATCH_3_ pre-ones clear write resp=2`); write 3, all-ones write (`CHK-WRITE FAIL: SCRATCH_3_ all-ones write resp=2`); write 4, CHK-WRITE restore write (`CHK-WRITE FAIL: SCRATCH_3_ restore write resp=2`); write 5, CHK-BLOCK-TOUCH write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ write resp=2`); write 6, CHK-BLOCK-TOUCH restore write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore resp=2`). The leaf then stops with the `CHK-WRITE FAIL` summary.
+Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to its first to ninth read, in turn, and the first to sixth write, in turn. The first read fails the CHK-RESET response (`SCRATCH_3_ @0x10802098 resp=2, expected OKAY`). The other reads fail, in order: read 2, write leg pre-write read (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ @0x10802098 resp=2 before write`); read 3, complement read (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ complement read resp=2`); read 4, pre-ones clear read (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ pre-ones clear read resp=2`); read 5, all-ones read (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ all-ones read resp=2`); read 6, CHK-WRITE restore read (`CHK-WRITE FAIL: SCRATCH_3_ restore read resp=2`); read 7, CHK-BLOCK-TOUCH pre-write read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ resp=2 before write`); read 8, CHK-BLOCK-TOUCH readback (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ read resp=2`); read 9, CHK-BLOCK-TOUCH restore read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore read resp=2`). The writes fail, in order: write 1, complement write (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ complement write resp=2`); write 2, pre-ones clear write (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ pre-ones clear write resp=2`); write 3, all-ones write (`CHK-WRITE FAIL: SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_3_ all-ones write resp=2`); write 4, CHK-WRITE restore write (`CHK-WRITE FAIL: SCRATCH_3_ restore write resp=2`); write 5, CHK-BLOCK-TOUCH write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ write resp=2`); write 6, CHK-BLOCK-TOUCH restore write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore resp=2`). The leaf then stops with the `CHK-WRITE FAIL` summary.
 
 '''''
 
@@ -777,7 +777,7 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 
 *Evidence*: each probe that answers a code or read word other than the stated one, or times out, logs `CHK-DEADSPACE-REFUSE FAIL [anchor]` or `[rand]` with the reason; each probe that moves a live register, cannot re-read one, or reads back a live value logs `CHK-DEADSPACE-NO-ALIAS FAIL [anchor]` or `[rand]`. After the probe loop each checker logs its own verdict: a `CHK-DEADSPACE-REFUSE FAIL` summary that counts the accepted and the wrong-code probes, and a `CHK-DEADSPACE-NO-ALIAS FAIL` summary that counts the no-alias lines and the probes that moved a live register, or the PASS line of each (`CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any probe; no read in the TRNG window returned a live value; other windows graded on the stated word (CHK-DEADSPACE-REFUSE)`). Each cell-pass probe logs `CHK-DEADSPACE-NO-ALIAS PASS: <window> <r\|w> 0x<addr> resp=<code> rdata=0x<v>\|n/a (cell\|graded window) no live register moved`, and a TRNG-window read adds ` and the read returned no live value`. A probe that only aliases fails CHK-DEADSPACE-NO-ALIAS alone. The leaf then raises once if either failed.
 
-*Negative controls*: each DUT checker fails on a planted DUT fault, one fault per check, on VCS (2026-12-13). Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). CTRL-DEADSPACE-RAND, CTRL-TRNG-RSP-DRIVE, CTRL-TRNG-RSP-OFF and CTRL-TRNG-ALIAS-ARMED grade the bench's own stimulus and responder, not the DUT, and the INFO lines grade nothing.
+*Negative controls*: each DUT checker, and each compare of a checker that decides a FAIL on its own, fails on a planted DUT fault on VCS (2026-12-13). Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). CTRL-DEADSPACE-RAND, CTRL-TRNG-RSP-DRIVE, CTRL-TRNG-RSP-OFF and CTRL-TRNG-ALIAS-ARMED grade the bench's own stimulus and responder, not the DUT, and the INFO lines grade nothing.
 
 [cols="3,6,5",options="header"]
 |===
@@ -832,6 +832,26 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 |CHK-DEADSPACE-REFUSE, both-codes line
 |The no-TRNG error slave answers B SLVERR when the write data is all ones; the all-zeros write stays DECERR.
 |`trng w 0x10917000 answered code 2 with wdata=0xffffffff and code 3 with wdata=0x0`
+
+|CHK-DEADSPACE-NO-ALIAS, store compare
+|An entropy source write past the last register also writes `MIN_ENTROPY_H` (`entropy_source_reg.sv`); the response stays the stated one.
+|`[anchor]: entropy_src w 0x1091651c wdata=0xffffffff changed live register(s) +0x15c:0xc->0xff`
+
+|CHK-DEADSPACE-BURST, `moved` term
+|The crypto demux forwards a write burst in the OTBN window to OTBN instead of the DECERR slave.
+|`otbn write burst 0x10900000 wdata=0xffffffff BRESP=OKAY expected=DECERR moved=1`
+
+|CHK-TRNG-REPLY, port offset
+|Address bit 2 of the TRNG port AR and AW is inverted, at the master side of the TRNG AXI-Lite cut (`sep_crypto_axi_interconnect.sv`).
+|`leg=single_decerr op=w addr=0x10917b04 size=2 beats=1 port offset=0xb00 issued offset=0xb04`
+
+|CHK-TRNG-REPLY, beat counts
+|After the first TRNG port response that is not DECERR, the crypto demux sends a single-beat read in the TRNG window to its DECERR slave instead of the port.
+|`leg=single_decerr op=r addr=0x109171b4 size=2 beats=1 port addr_beats=0 w_beats=0 reply_beats=0 other_beats=0, expected 1/0/1/0`
+
+|CHK-DEADSPACE-BURST, read-beat live value
+|The crypto DECERR slave returns read data 0 on every beat of a read burst; a single-beat read keeps the stated word.
+|`aes beat0 0x10910084 of the read burst returned 0x0, the value of live register 0x10910004`
 |===
 
 '''''
@@ -1000,7 +1020,80 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Negative controls*: each DUT checker fails on a planted DUT fault on the CPU-LSU path, one fault per leaf: CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CTRL-ORDER-STIM, CTRL-ORDER-BEAT, CTRL-ORDER-XSIZE, CTRL-COVERAGE and CTRL-RANDCFG grade the bench's own stimulus and configuration, not the DUT.
+*Negative controls*: each DUT checker fails on a planted DUT fault on the CPU-LSU path, one fault per leaf, on VCS (2026-12-13): CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CTRL-ORDER-STIM, CTRL-ORDER-BEAT, CTRL-ORDER-XSIZE, CTRL-COVERAGE and CTRL-RANDCFG grade the bench's own stimulus and configuration, not the DUT.
+
+Each control runs at seed 1. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). On a response fault the scoreboard logs `SCOREBOARD FAIL: <read|write> @ 0x<addr> returned a non-OKAY or unverifiable AXI response` first; the row quotes the check line that follows it.
+
+[cols="3,6,5",options="header"]
+|===
+|Check
+|Planted fault
+|FAIL line
+
+|CHK-ORDER-LAND
+|The warm scratch block drops every write whose strobe is not a full word (`sep_scratch_reg.sv`).
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080: wrote 0x02b828d0 over 0xfd47d72f, read 0xfd47d72f, expected 0xfd47d7d0 ... -- the write did not land`
+
+|CHK-ORDER-LAND, cell count
+|Warm `SCRATCH_0_` ignores its first write after reset.
+|`386 of 387 cells produced a data compare (... dropped: 1)`
+
+|CHK-ORDER-DISPLACE, swept-register re-read
+|A warm scratch write to a register other than the one last written also lands on the one last written.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080 changed to 0x400 when SCRATCH_4_ was written`
+
+|CHK-ORDER-DISPLACE, witness readback
+|A warm scratch write to a register other than the one last written lands only on the one last written.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] follow-on write to SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) wrote 0x400 over 0x0, read 0x0`
+
+|CHK-ORDER-DISPLACE, follow-on response
+|Warm `SCRATCH_4_` answers SLVERR to its first write.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] follow-on write to SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) resp=2, expected OKAY`
+
+|CHK-ORDER-LAND, write response
+|Warm `SCRATCH_0_` answers SLVERR to its second write.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] write 0x10802080 resp=2, expected OKAY`
+
+|CHK-ORDER-LAND, readback response
+|Warm `SCRATCH_0_` answers SLVERR to its second read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] readback resp=2`
+
+|CHK-ORDER-DISPLACE, re-read response
+|Warm `SCRATCH_0_` answers SLVERR to its third read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080 re-read resp=2`
+
+|CHK-ORDER-DISPLACE, witness read before the follow-on write
+|Warm `SCRATCH_4_` answers SLVERR to its first read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] witness SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) resp=2 before the follow-on write`
+
+|CHK-ORDER-DISPLACE, witness readback after the follow-on write
+|Warm `SCRATCH_4_` answers SLVERR to its second read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] witness SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ readback resp=2 after the follow-on write`
+
+|CHK-BRIDGE-ID-ORDER, read data
+|The system-CSR AXI-Lite port returns the previous R data while two or more reads are outstanding (`sep_system_peripherals.sv`).
+|`bus=s_axi read id=3 R beat #0 at cycle 20: rid=3 rresp=0 rlast=1 data=0x256433d0, expected rid=3 OKAY rlast=1 SCRATCH_5_=0xfb6e516b`
+
+|CHK-BRIDGE-ID-ORDER, response timeout
+|The same port drops one R beat while two or more reads are outstanding.
+|`bus=s_axi read id=3: ['SCRATCH_6_'] got no response within 4000 clocks`
+
+|CHK-BRIDGE-ID-ORDER, write readback
+|The same port clears the W strobes while two or more writes are in flight, so the register keeps its prime.
+|`bus=s_axi write id=3: SCRATCH_5_ read 0xfb6e516b resp=0 after the same-ID writes, expected 0xdefa2f4a`
+
+|CHK-BRIDGE-ID-ORDER, B fields
+|The same port answers B SLVERR while two or more writes are in flight.
+|`bus=s_axi write id=3 B #0 at cycle 21: bid=3 bresp=2, for SCRATCH_5_ AW at 1 W at 1 wlast=1; expected bid=3 OKAY after both`
+
+|CTRL-BRIDGE-ID-DEPTH, read leg
+|The same port holds AR ready low while a read is outstanding there.
+|`CTRL-MISSING BRIDGE-ID-DEPTH: bus=s_axi read id=3 ar_before_first_r=4 lite_ar_before_first_lite_r=1 floor 3`
+
+|CTRL-BRIDGE-ID-DEPTH, write leg
+|The same port holds AW ready low while a write is outstanding there.
+|`CTRL-MISSING BRIDGE-ID-DEPTH: bus=s_axi write id=3 aw_before_first_b=4 lite_aw_before_first_lite_b=1 floor 3`
+|===
 
 '''''
 
@@ -1056,7 +1149,84 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Negative controls*: each DUT checker fails on a planted DUT fault on the SMN inbound path, one fault per leaf: CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. The allow windows are programmed with OKAY-checked writes; inbound filter entry 0 answering SLVERR to a `FILTER_CONFIG` write fails that set-up. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CTRL-ORDER-STIM, CTRL-ORDER-BEAT, CTRL-ORDER-XSIZE, CTRL-COVERAGE and CTRL-RANDCFG grade the bench's own stimulus and configuration, not the DUT.
+*Negative controls*: each DUT checker fails on a planted DUT fault on the SMN inbound path, one fault per leaf, on VCS (2026-12-13): CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. The allow windows are programmed with OKAY-checked writes; inbound filter entry 0 answering SLVERR to a `FILTER_CONFIG` write fails that set-up. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CTRL-ORDER-STIM, CTRL-ORDER-BEAT, CTRL-ORDER-XSIZE, CTRL-COVERAGE and CTRL-RANDCFG grade the bench's own stimulus and configuration, not the DUT.
+
+Each control runs at seed 1. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check
+|Planted fault
+|FAIL line
+
+|CHK-ORDER-LAND
+|The warm scratch block drops every write whose strobe is not a full word (`sep_scratch_reg.sv`).
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080: wrote 0x02b828d0 over 0xfd47d72f, read 0xfd47d72f, expected 0xfd47d7d0 ... -- the write did not land`
+
+|CHK-ORDER-LAND, cell count
+|Warm `SCRATCH_0_` ignores its first write after reset.
+|`290 of 291 cells produced a data compare (... dropped: 1)`
+
+|CHK-ORDER-DISPLACE, swept-register re-read
+|A warm scratch write to a register other than the one last written also lands on the one last written.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080 changed to 0x400 when SCRATCH_4_ was written`
+
+|CHK-ORDER-DISPLACE, witness readback
+|A warm scratch write to a register other than the one last written lands only on the one last written.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] follow-on write to SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) wrote 0x400 over 0x0, read 0x0`
+
+|CHK-ORDER-DISPLACE, follow-on response
+|Warm `SCRATCH_4_` answers SLVERR to its first write.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] follow-on write to SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) resp=2, expected OKAY`
+
+|CHK-ORDER-LAND, write response
+|Warm `SCRATCH_0_` answers SLVERR to its second write.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] write 0x10802080 resp=2, expected OKAY`
+
+|CHK-ORDER-LAND, readback response
+|Warm `SCRATCH_0_` answers SLVERR to its second read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] readback resp=2`
+
+|CHK-ORDER-DISPLACE, re-read response
+|Warm `SCRATCH_0_` answers SLVERR to its third read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] 0x10802080 re-read resp=2`
+
+|CHK-ORDER-DISPLACE, witness read before the follow-on write
+|Warm `SCRATCH_4_` answers SLVERR to its first read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] witness SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ (0x108020a0) resp=2 before the follow-on write`
+
+|CHK-ORDER-DISPLACE, witness readback after the follow-on write
+|Warm `SCRATCH_4_` answers SLVERR to its second read.
+|`[same-cycle 1B SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_0_] witness SEP_SCRATCH_WRAP_SCRATCH_WARM.SCRATCH_4_ readback resp=2 after the follow-on write`
+
+|CHK-BRIDGE-ID-ORDER, read data
+|The system-CSR AXI-Lite port returns the previous R data while two or more reads are outstanding (`sep_system_peripherals.sv`).
+|`bus=m_axi read id=3 R beat #0 at cycle 14: rid=3 rresp=0 rlast=1 data=0xf5a3c9c3, expected rid=3 OKAY rlast=1 SCRATCH_1_=0xf1846ec0`
+
+|CHK-BRIDGE-ID-ORDER, response timeout
+|The same port drops one R beat while two or more reads are outstanding.
+|`bus=m_axi read id=3: ['SCRATCH_3_'] got no response within 4000 clocks`
+
+|CHK-BRIDGE-ID-ORDER, write readback
+|The same port clears the W strobes while two or more writes are in flight, so the register keeps its prime.
+|`bus=m_axi write id=3: SCRATCH_1_ read 0xf1846ec0 resp=0 after the same-ID writes, expected 0xb2fc64ab`
+
+|CHK-BRIDGE-ID-ORDER, B fields
+|The same port answers B SLVERR while two or more writes are in flight.
+|`bus=m_axi write id=3 B #0 at cycle 15: bid=3 bresp=2, for SCRATCH_1_ AW at 1 W at 1 wlast=1; expected bid=3 OKAY after both`
+
+|CTRL-BRIDGE-ID-DEPTH, read leg
+|The same port holds AR ready low while a read is outstanding there.
+|`CTRL-MISSING BRIDGE-ID-DEPTH: bus=m_axi read id=3 ar_before_first_r=4 lite_ar_before_first_lite_r=1 floor 3`
+
+|CTRL-BRIDGE-ID-DEPTH, write leg
+|The same port holds AW ready low while a write is outstanding there.
+|`CTRL-MISSING BRIDGE-ID-DEPTH: bus=m_axi write id=3 aw_before_first_b=4 lite_aw_before_first_lite_b=1 floor 3`
+
+|Allow-window set-up
+|Inbound filter entry 0 answers SLVERR to a `FILTER_CONFIG` write (`filter_ctrl_reg.sv`).
+|`SCOREBOARD FAIL: write @ 0x10a21000 returned a non-OKAY or unverifiable AXI response`
+|===
 
 *Scope*: the sixteen `INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL` blocks are not swept here and are counted in the skip tally. Those CSRs are the filter the access is passing through, so writing one mid-walk would reprogram the path under the test and measure filter behaviour rather than adapter ordering. They are swept in full on `sep_axi_order_sweep_test`, whose bus has no inbound filter. No allow window covers the filter CSR bank, so the ownership hole `sep_fabric_inbound_filter_rule_matrix_test` asserts stays shut.
 
@@ -2365,7 +2535,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 
 *Scope limit*: The leaf grades the cells that Test Coverage lists, and the open tests named there keep every other cell. It does not grade the Forwarded rows (AP, STEE) or the adopter-defined cells (TRNG, SEP External). It does not grade the response of a burst to a register region outside the crypto region and the SPI host extent, because the specification states none; of the SPI crossing burst it grades the class of each past beat and logs the code. It does not grade an AxSIZE 3 access except the response of the entropy source straddle cell (CHK-ROW-SIZE3); every AxSIZE 3 access is logged (`INFO-ROW-SIZE3 LOG: row=<row> kind=<kind> dir=<R\|W> size=3 resp=<code> rdata=0x<v> graded=<0\|1>[ chk=CHK-ROW-SIZE3]`), and the entropy source straddle response is graded by CHK-ROW-SIZE3. The LSU response of a cell that the SEP CPU does not see as an error is not graded. The live-word cell is a read. An in-extent write is made only at the reference registers, the hole neighbours, the burst control registers and the Key Manager mailbox `SEP_IRQ_ENABLE` of the baseline control. The LSU single read that completes SLVERR at the HMAC CSR and FIFO gap, the KMAC gap and the OTBN CSR and IMEM gap stays with `sep_irq_ip_to_aggregator_test`; this leaf grades only the new hole cells. It does not grade the response of an SI access with non-default AxPROT, AxUSER, AxCACHE, AxQOS, AxREGION, AxLOCK or WUSER, or of a 1-byte or 2-byte SI access to a Reserved, Past Extent or Hole cell (INFO-ROW-ATTR, INFO-ROW-NARROW), because no specification states one.
 
-*Negative controls*: each DUT checker fails on a planted DUT fault, one fault per check, on VCS (2026-12-13), in two runs of one fault set: run B repeats the rows whose check run A did not reach. Each row gives the fault, the run and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). The stimulus and reach controls (CTRL-ROW-RAND, CTRL-ROW-SPI-DEEP-BURST, CTRL-REG-SUBWORD-SHAPE, CTRL-OTBN-CRC-LIVE, CTRL-OTBN-SUBWORD-TL, CTRL-ROW-ATTR, CTRL-ROW-NARROW, CTRL-ROW-FILTER-RANGE) prove that the stimulus reached its cell and take no fault row; CTRL-REG-SUBWORD-LAND has one because a DUT that drops the strobed byte fails it.
+*Negative controls*: each DUT checker, and each compare of a checker that decides a FAIL on its own, fails on a planted DUT fault on VCS (2026-12-13), in four runs: run B repeats the rows whose check run A did not reach, and runs C and D hold the faults of the hole-neighbour, live-word, burst, baseline, `FEAT_CTRL` and AxSIZE 3 write compares. Each row gives the fault, the run and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). The stimulus and reach controls (CTRL-ROW-RAND, CTRL-ROW-SPI-DEEP-BURST, CTRL-REG-SUBWORD-SHAPE, CTRL-OTBN-CRC-LIVE, CTRL-OTBN-SUBWORD-TL, CTRL-ROW-ATTR, CTRL-ROW-NARROW, CTRL-ROW-FILTER-RANGE) prove that the stimulus reached its cell and take no fault row; CTRL-REG-SUBWORD-LAND has one because a DUT that drops the strobed byte fails it, and CTRL-ROW-SIZE3 has one because a block that refuses an AxSIZE 3 access to a hole word fails it.
 
 [cols="3,6,1,5",options="header"]
 |===
@@ -2473,6 +2643,41 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 |The entropy source register block drops a partial `wstrb` to `4'h0`, so the strobed byte does not land.
 |A
 |`CTRL-MISSING REG-SUBWORD-LAND: seed=1 wdata=0x74 word_after=0x6c138b9f`
+
+|CHK-ROW, hole neighbour
+|An entropy source write to a hole word inside the register extent also writes `MIN_ENTROPY_H` (`entropy_source_reg.sv`).
+|C
+|`row=esrc kind=hole_neighbour init=LSU addr=0x1091615c hole=0x109160a8 before=0xc after=0xf3 wdata=0xfffffff3`
+
+|CHK-ROW, live-word value
+|An SI read of the secure DMA `HANDSHAKE_INTR_ENABLE` word (`0x10800098`) goes to `0x1080009C` (`sep.sv`, ahead of the inbound probe); the LSU path is unchanged.
+|C
+|`row=dma kind=live init=SI dir=R size=2 addr=0x10800098 resp=OKAY rdata=0x0 expect=OKAY/0x7ff`
+
+|CHK-ROW-BURST, read branch
+|The crypto DECERR slave answers every non-last R beat SLVERR.
+|C
+|`init=SI addr=0x10900028 kind=reg len=107 dir=R resp=DECERR beats_decerr=1 ... window=otbn ... beats=[2, 2, 2, ...]`
+
+|CHK-ROW-BURST-CONTROL, hole branch
+|The crypto demux sends a single-beat read of an entropy source hole word to its DECERR slave. The leaf first fails the CHK-ROW hole cells (`row=esrc kind=hole init=SI dir=R size=2 addr=0x109160a8 resp=DECERR rdata=0xbadcab1e expect=OKAY/0x0`).
+|C
+|`init=SI addr=0x109160f8 size=2 kind=hole single_resp=DECERR single_rdata=0xbadcab1e write_resp=OKAY expect=OKAY/0x0 window=esrc`
+
+|CHK-ROW-KM, baseline
+|After a push into the inbound FIFO, a read of the Key Manager mailbox `SEP_IRQ_ENABLE` returns bit 0 set (`km_mailbox.sv`).
+|D
+|`baseline moved across the base read, push and flush: SEP_IRQ_ENABLE=0x0->0x1`
+
+|CHK-ROW-FABRIC-CSR, `FEAT_CTRL`
+|An SI read of either word of the lifecycle controller `FEAT_CTRL` (`0x10918000`) goes to the word 8 bytes above it (`sep.sv`, ahead of the inbound probe).
+|C
+|`target=lc_feat_ctrl addr=0x10918000 lsu_rb=0x0 si_resp=OKAY,OKAY si_rdata=0x0 ext_ar=0 expect=0xf000000000000000,ext_ar=2`
+
+|CTRL-ROW-SIZE3, write leg
+|The entropy source answers B SLVERR to an AxSIZE 3 write to a hole word; the straddle write still answers SLVERR.
+|C
+|`CTRL-MISSING ROW-SIZE3: seed=1 row=esrc kind=hole init=SI dir=W size=3 addr=0x109160a8 resp=SLVERR expect=OKAY`
 |===
 
 '''''
