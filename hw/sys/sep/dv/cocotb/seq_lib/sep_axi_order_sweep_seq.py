@@ -80,6 +80,7 @@ from seq_lib.sep_abr_bus_seq import ID_WIDTH, lane_value
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_reg_bit_bash_seq import (
     TOUCH_BLOCKS,
+    side_effect_reason,
     touch_reason,
     touch_write_value,
     write_mask,
@@ -393,10 +394,12 @@ def sweep_candidates(bus: str = "s_axi") -> tuple[list[RegInfo], dict[str, int]]
 
     * ``write_reason() is None`` -- the no-side-effect blocks whose full write
       bash is safe (scratch, CPU control, the inbound filter windows).
-    * ``touch_reason() is None`` restricted to ``TOUCH_BLOCKS`` -- plain RW
-      storage inside the other major IPs. Restricted to that list: a block
-      outside that list may be held in reset or need an init sequence, and a
-      readback mismatch there would report bring-up state as an ordering bug.
+    * ``touch_reason() is None and side_effect_reason() is None`` restricted
+      to ``TOUCH_BLOCKS`` -- plain RW storage inside the other major IPs whose
+      write has no side effect, the storage-touch gate of the bit-bash.
+      Restricted to that list: a block outside that list may be held in reset
+      or need an init sequence, and a readback mismatch there would report
+      bring-up state as an ordering bug.
 
     ``block_exclusions(bus)`` then removes blocks where the access itself,
     rather than the register, would decide the result.
@@ -415,8 +418,11 @@ def sweep_candidates(bus: str = "s_axi") -> tuple[list[RegInfo], dict[str, int]]
             out.append(info)
             seen.add((info.block, info.name))
             continue
-        why_t = touch_reason(info)
-        if why_t is None and info.block in TOUCH_BLOCKS:
+        if (
+            info.block in TOUCH_BLOCKS
+            and touch_reason(info) is None
+            and side_effect_reason(info) is None
+        ):
             out.append(info)
             seen.add((info.block, info.name))
             continue

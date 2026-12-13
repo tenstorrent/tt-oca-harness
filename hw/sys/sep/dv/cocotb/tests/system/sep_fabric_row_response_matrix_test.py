@@ -226,7 +226,13 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import logical_region
-from env.sep_fabric_common import FILTER_ADDR_MASK, RESP_DECERR, RESP_OKAY, RESP_SLVERR
+from env.sep_fabric_common import (
+    FILTER_ADDR_MASK,
+    RESP_DECERR,
+    RESP_OKAY,
+    RESP_SLVERR,
+    granule8,
+)
 from env.sep_fabric_common import RESP_NAME as _RN
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -1058,13 +1064,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     await self._release()
                 s = await self._si(op, word, size=3, wdata=(comp << 32) | comp)
                 self._log_size3(unit, "hole", s.resp_code, s.rdata, d)
-                if unit in STRADDLE_GRADED and op is SepAxiOp.READ:
+                if unit in STRADDLE_GRADED:
                     # Both halves are holes, so the beat answers OKAY: the SLVERR of
                     # the straddle cell then comes from the past-extent half.
-                    self.size3_hole_ok[unit] = self._ctrl(
+                    self.size3_hole_ok[(unit, d)] = self._ctrl(
                         "ROW-SIZE3",
                         s.resp_code == RESP_OKAY,
-                        f"row={unit} kind=hole init=SI dir=R size=3 addr=0x{word:08x} "
+                        f"row={unit} kind=hole init=SI dir={d} size=3 addr=0x{word:08x} "
                         f"resp={_RN.get(s.resp_code)} expect=OKAY",
                     )
             self._close()
@@ -1183,12 +1189,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self._log_size3(key, "straddle", s.resp_code, s.rdata, "R")
         for key in STRADDLE_GRADED:
             a = self._straddle_addr(key)
-            if key not in self.size3_hole_ok:
-                self._ctrl(
-                    "ROW-SIZE3", False, f"row={key} no hole AxSIZE 3 read before the straddle"
-                )
             for op in (SepAxiOp.READ, SepAxiOp.WRITE):
                 d = "R" if op is SepAxiOp.READ else "W"
+                if (key, d) not in self.size3_hole_ok:
+                    self._ctrl(
+                        "ROW-SIZE3",
+                        False,
+                        f"row={key} dir={d} no hole AxSIZE 3 access before the straddle",
+                    )
                 wd = rng.getrandbits(64) if op is SepAxiOp.WRITE else 0
                 s = await self._si(op, a, size=3, wdata=wd)
                 if op is SepAxiOp.READ:
@@ -2315,8 +2323,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         (``INFO-ROW-FABRIC-CSR``): ``memory_map.adoc`` lists the AP/STEE remap
         regions as unreachable from the inbound port.
         """
+        start_mask, _ = granule8(0xFFFF_FFFF)
         targets = (
-            ("infilt_start", INFILT_BASE + FILTER_STRIDE + FILTER_START_ADDR, 0xFFFF_FFF8),
+            ("infilt_start", INFILT_BASE + FILTER_STRIDE + FILTER_START_ADDR, start_mask),
             ("alias_start", ALIAS_BASE + ALIAS_STRIDE + ALIAS_START, ALIAS_START_MASK),
             ("ap_attrs", AP_BASE + REMAP_STRIDE + REMAP_ATTRS, REMAP_OFFSET_LO_MASK),
             ("stee_attrs", STEE_BASE + REMAP_ATTRS, REMAP_OFFSET_LO_MASK),
@@ -2347,7 +2356,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 # non-zero staged value makes a refused read that returns zero
                 # data fail the data terms.
                 _r, src_cur = await self._lsu(SepAxiOp.READ, src_addr)
-                src_staged = self.rng.randrange(1, 1 << 29) << 3
+                src_staged = self.rng.randrange(1, (start_mask >> 3) + 1) << 3
                 await self._lsu(SepAxiOp.WRITE, src_addr, wdata=src_staged)
                 _r, ref = await self._lsu(SepAxiOp.READ, src_addr)
                 ref &= 0xFFFF_FFFF
@@ -2427,7 +2436,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     async def run_scenario(self) -> None:
         self.rng = SepSeededRng(self.random_seed())
         self.walked: set[tuple[str, str, str, str]] = set()
-        self.size3_hole_ok: dict[str, bool] = {}
+        self.size3_hole_ok: dict[tuple[str, str], bool] = {}
         self.fails: list[str] = []
         self.released = 0
         self.si_id_ok = 0

@@ -90,8 +90,9 @@ more inside the graded window of this test. Each instance is graded at once
 under CHK-DEADSPACE-REFUSE (code and read word the memory map states for that
 word) or, in the TRNG window, CHK-TRNG-UNOWNED (the code and word of the
 memory-map note), and under CHK-DEADSPACE-NO-ALIAS (no live register moved, no
-read returned a live value); the window closes on the first FAIL. The sampler holds the row cells of each probe in the window and samples
-them only on the pass label ``row_pass`` (1), which the leaf writes after the
+TRNG-window read returned a live value); the window closes on the first FAIL.
+The sampler holds the row cells of each probe in the window and samples them
+only on the pass label ``row_pass`` (1), which the leaf writes after the
 check of that probe passed; it drops them (2) before each probe and on a FAIL.
 CTRL-TRNG-RSP-OFF: the bench TRNG responder is off for these probes.
 
@@ -624,7 +625,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         else:
             self.logger.info(
                 "CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any "
-                "probe and no read returned a live register value"
+                "probe; no read in the TRNG window returned a live value; other "
+                "windows graded on the stated word (CHK-DEADSPACE-REFUSE)"
             )
         if fails or alias_fails:
             raise AssertionError(
@@ -855,12 +857,16 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self.logger.error("%s FAIL: %s", chk, line)
         raise AssertionError(f"{chk} FAIL: {line}")
 
-    def _grade_no_alias(self, tag: str, alias_hit: list[str], graded: bool) -> None:
-        """CHK-DEADSPACE-NO-ALIAS of one cell probe."""
+    def _grade_no_alias(
+        self, tag: str, alias_hit: list[str], graded: bool, read_value: bool
+    ) -> None:
+        """CHK-DEADSPACE-NO-ALIAS of one cell probe; ``read_value`` when the
+        read word was compared against the live registers."""
         self._grade(
             not alias_hit,
             "CHK-DEADSPACE-NO-ALIAS",
-            f"{tag} no live register moved and no read returned a live value"
+            f"{tag} no live register moved"
+            + (" and the read returned no live value" if read_value else "")
             + ("; " + "; ".join(alias_hit) if alias_hit else ""),
             graded,
         )
@@ -908,7 +914,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         + ("; " + "; ".join(hit) if hit else ""),
                         graded,
                     )
-                    self._grade_no_alias(tag, alias_hit, graded)
+                    self._grade_no_alias(tag, alias_hit, graded, item.op == "r")
                     if graded:
                         await self._label(ROW_PASS_RELEASE)
                     continue
@@ -924,7 +930,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     + ("; " + "; ".join(hit) if hit else ""),
                     graded,
                 )
-                self._grade_no_alias(tag, alias_hit, graded)
+                self._grade_no_alias(tag, alias_hit, graded, False)
                 if graded:
                     await self._label(ROW_PASS_RELEASE)
             if graded:

@@ -890,7 +890,7 @@ class SepRegBitBash:
             return
         en = self.gen_enable
         wr = await self._wr(en.addr, 0, name=f"gen_off_{info.name}")
-        assert wr == 0, f"{en.block}.{en.name} disable write resp={wr}"
+        assert wr == 0, f"CTRL-MISSING GEN-OFF: {en.block}.{en.name} disable write resp={wr}"
         rd, off = await self._rd(en.addr, name=f"gen_off_{info.name}")
         assert rd == 0 and off & en.mask == 0, (
             f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{off:08x} resp={rd} "
@@ -900,7 +900,7 @@ class SepRegBitBash:
             yield
         finally:
             wr = await self._wr(en.addr, en.reset, name=f"gen_on_{info.name}")
-            assert wr == 0, f"{en.block}.{en.name} enable restore resp={wr}"
+            assert wr == 0, f"CTRL-MISSING GEN-OFF: {en.block}.{en.name} enable restore resp={wr}"
             rd, on = await self._rd(en.addr, name=f"gen_on_{info.name}")
             assert rd == 0 and on & en.mask == en.reset & en.mask, (
                 f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{on:08x} resp={rd} "
@@ -933,9 +933,9 @@ class SepRegBitBash:
         if keep != 0xFFFF_FFFF:
             self.reset_masked += 1
             self.log.info(
-                "CHK-RESET masked: %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
+                "INFO-RESET-MASKED %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
                 "mask 0x%08x (unreset-field bits 0x%08x and bits with no "
-                "field 0x%08x not graded)",
+                "field 0x%08x not graded) chk=CHK-RESET",
                 info.block,
                 info.label,
                 info.addr,
@@ -958,7 +958,9 @@ class SepRegBitBash:
     async def bash_write(self, info: RegInfo, *, ones_first: bool) -> None:
         tag = f"{info.block}_{info.label}"
         resp, before = await self._rd(info.addr, name=tag)
-        assert resp == 0, f"{info.block}.{info.label} @0x{info.addr:08x} resp={resp} before write"
+        assert resp == 0, (
+            f"CHK-WRITE FAIL: {info.block}.{info.label} @0x{info.addr:08x} resp={resp} before write"
+        )
         inbound = _is_inbound_addr(info)
         mask = write_mask(info)
         # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
@@ -980,9 +982,9 @@ class SepRegBitBash:
         async def do_complement(entry: int) -> int:
             pat = (~entry) & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_comp")
-            assert wr == 0, f"{info.block}.{info.label} complement write resp={wr}"
+            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} complement write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_comp")
-            assert rd == 0, f"{info.block}.{info.label} complement read resp={rd}"
+            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} complement read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
@@ -1032,9 +1034,13 @@ class SepRegBitBash:
                     return entry
                 pat = entry & ~mask & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
-            assert wr == 0, f"{info.block}.{info.label} pre-ones clear write resp={wr}"
+            assert wr == 0, (
+                f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear write resp={wr}"
+            )
             rd, got = await self._rd(info.addr, name=f"{tag}_clear")
-            assert rd == 0, f"{info.block}.{info.label} pre-ones clear read resp={rd}"
+            assert rd == 0, (
+                f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear read resp={rd}"
+            )
             if inbound:
                 assert got == expected, (
                     f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear read "
@@ -1052,9 +1058,9 @@ class SepRegBitBash:
             pat = 0xFFFF_FFFF
             entry = await clear_before_ones(entry)
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
-            assert wr == 0, f"{info.block}.{info.label} all-ones write resp={wr}"
+            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} all-ones write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_ones")
-            assert rd == 0, f"{info.block}.{info.label} all-ones read resp={rd}"
+            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} all-ones read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
