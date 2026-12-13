@@ -923,8 +923,7 @@ hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit_pkg.sv
 // Package(tt-oca-harness) Target(all(dtp, sep, smc))
 hw/sys/smu/rtl/smu_axi_xbar_pkg.sv
 hw/sys/smu/rtl/smu_pkg.sv
-// Package(tt-oca-harness) Target(any(entropy_source, sep, smc))
-hw/common/axi/axi4lite_intf.sv
+// Package(tt-oca-harness) Target(any(sep, smc))
 hw/common/axi/axi_cg_snoop.sv
 // Package(tt-oca-harness) Target(any(axi_lite_to_ahb, sep))
 hw/common/axi/axi_lite_to_ahb.sv
