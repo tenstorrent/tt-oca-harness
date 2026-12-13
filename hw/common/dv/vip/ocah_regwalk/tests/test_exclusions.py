@@ -62,12 +62,13 @@ class Account(unittest.TestCase):
                 "bank": 1,
                 "lock": 1,
                 "no field with an RDL reset; the default is a placeholder": 1,
+                "rclr field; the read that compares also changes the register": 1,
                 "sw=r with no declared reset; hardware drives the value": 1,
                 "sw=w; a read does not return storage": 1,
             },
         )
         self.assertEqual(excl.tally(), part.tally())
-        self.assertTrue(part.summary().startswith(f"admitted={len(part.admitted)} excluded=5 ["))
+        self.assertTrue(part.summary().startswith(f"admitted={len(part.admitted)} excluded=6 ["))
         self.assertEqual(len(part.admitted) + len(part.excluded), len(MODEL.registers))
 
     def test_admitted_must_cover_the_rest(self):

@@ -35,10 +35,11 @@ schema_version = 1
 #     `hosted` because those groups do not run the UVM framework. Each group is
 #     named for the verification scope it exercises (`csr_uvm_extended`,
 #     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
-#     `reset_uvm_extended`) and runs on demand.
+#     `reset_uvm_extended`, `zeroer_uvm_extended`) and runs on demand.
 #     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
 #     the two left out of it are kept on VCS, a four-state simulator, because each samples
-#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own.
+#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own,
+#     and `zeroer_uvm_extended` runs on VCS only.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
@@ -63,20 +64,6 @@ expect_fail_match = "CHK-WARM-DOMAIN-ACCESS-IN-RESET FAIL"
 # checker off on the warm-reset cycles where that AR is presented, so its
 # VALID-low-in-reset rule does not report the read the leaf makes on purpose.
 args = ["+smc_misc_warm_in_reset_assertoff"]
-
-[[tests]]
-# The CLA global clock-halt request is a set-only flop (cla_action_gen.sv)
-# cleared by the SMC primary reset alone; the W2C, EnableEap and
-# DisableGlobalClockHalt do not reach it, where the wrapper port, dfd.adoc and
-# dfd_cla.rdl describe a level that follows the action.
-name = "smc_dfd_cla_clock_halt_release_test"
-module = "smc_dfd_cla_clock_halt_release_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "the CLA clock-halt request stays asserted after the action drops and DisableGlobalClockHalt is set"
-expect_fail_match = "CHK-CLA-CLOCK-HALT-RELEASE FAIL"
 
 [[tests]]
 name = "smc_prod_rom_occp_ready_test"
@@ -323,10 +310,9 @@ tests = [
 [[groups]]
 # Filed-defect reproducers; the weekly tier's own row.
 name = "rtl_issue"
-expected_count = 4
+expected_count = 3
 tests = [
     "smc_warm_domain_access_during_reset_test",
-    "smc_dfd_cla_clock_halt_release_test",
     "smc_spm_write_cut_by_warm_reset_test",
     "smc_ecc_dcache_clean_line_sec_beu_test",
 ]
@@ -346,3 +332,19 @@ expected_count = 1
 tests = [
     "smc_flr_counter_timing_obs_test",
 ]
+
+[[tests]]
+# Checks held W/B cool-reset interruption, register defaults and fresh recovery.
+name = "smc_zeroer_reset_during_operation_test"
+module = { uvm = "smc_zeroer_reset_during_operation_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+run_modes = ["smoke"]
+tags = ["uvm", "zeroer", "reset"]
+
+[[groups]]
+# On-demand Zeroer cool-reset and recovery scenarios.
+name = "zeroer_uvm_extended"
+expected_count = 1
+tests = ["smc_zeroer_reset_during_operation_test"]

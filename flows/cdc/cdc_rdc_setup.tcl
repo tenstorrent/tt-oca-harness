@@ -92,10 +92,6 @@ configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_dst}] -type {cdc}
 
 # Clearable variants of common_cells CDC suite
-configure_ip_block -names [cdc_mod {axi_cdc_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_src_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_dst_clearable}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr_half}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_4phase}] -type {cdc}

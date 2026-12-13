@@ -7,14 +7,14 @@
 // derive the DTP cross-trigger and extra-STAP parameters from it. SmuConfigs lists DefaultCfg
 // at index 0 and NoSepCfg at index 1. CFG defaults to SmuConfigs[CFG_IDX], and a CFG set
 // directly takes precedence over CFG_IDX. NoSepCfg differs from DefaultCfg only in SEP. The
-// JTAG, cross-trigger and pipeline fields configure the DTP instance in smu, each forwarded to
+// JTAG and cross-trigger fields configure the DTP instance in smu, each forwarded to
 // the DTP parameter of the same name unless its clause says otherwise.
 // XTRIG_NUM_INT_CT and XTRIG_NUM_CLK_STOP_REQ are the SMU-exposed counts; smu adds the
 // SMC-reserved lanes (XtrigSmcIntCtLanes, XtrigSmcClkStopLanes) before passing them to DTP.
 //
 // DefaultCfg enables every JTAG feature with one extra STAP and zero ID fields, and sets 16
 // CTPs, 8 exposed internal CT lanes, 8 exposed clock-stop requests, all lanes in wire-OR
-// mode, pipeline depths of 3, 256 SMC interrupts, two outstanding SMC AXI-Lite transactions,
+// mode, 256 SMC interrupts, two outstanding SMC AXI-Lite transactions,
 // 4-byte eFuse shim windows and SMC chiplet type 0 (memory). It includes the SEP with a zero
 // secure-disable token, three external TRNG streams, Adams Bridge masking on and a one-cycle
 // Adams Bridge SRAM latency.

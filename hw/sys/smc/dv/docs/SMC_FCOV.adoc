@@ -288,6 +288,35 @@ chain, and the cluster's outputs.
 |`c_internal_range_323_320`, `c_custom_action_output_driven` |Cluster interrupt range and the CLA custom-action output
 |===
 
+==== `smc_mutex_fcov`
+
+*Description*: the gap between two reads of the same `MUTEX[i]` at the cpu_ctrl
+register block (idle `clk_smc` cycles between the lock's two read strobes),
+crossed with how the two reads were issued. Each point is a spacing that a leaf
+of this bench issues. A write between the two reads is not told apart here (the
+grant rules of `smc_cpu_ctrl_mutex_sva` grade every read). The ID of each read
+comes from the AR handshake at the cpu_ctrl converter's crossbar port, whose two
+top ID bits name the crossbar input (system, SEP_IN, local), not a single
+manager. A burst (INCR or WRAP) that can reach a `MUTEX` word stops the points of every mutex for the
+rest of the run; a read strobe with no queued AR, or a queue overflow, stops
+those of that mutex.
+
+[cols="3,4",options="header"]
+|===
+|Points |Records
+|`c_mutex_gap0_same_id` |Two same-ID reads decoded back to back (gap 0), the spacing at which the register block's copy of the lock can lag the lock. The hit comes from the `CHK-MUTEX-BACK2BACK` group of `smc_cpu_ctrl_mutex_all_test` at any seed. The leaf stops at the first SVA failure, after its first group, so one hit is the reachable count today (LINKED-ISSUE #4245).
+|`c_mutex_gap8_same_id`, `c_mutex_gap8_diff_id`, `c_mutex_gap8_two_mgr` |Gap of 8 or more idle cycles; the same AXI ID, different IDs through one crossbar input, or two crossbar inputs
+|===
+
+*Spacings with no point*, because no leaf issues the stimulus:
+
+* Two `MUTEX[i]` reads with different AXI IDs, or on two crossbar inputs,
+  decoded back to back: no leaf issues a group of `MUTEX[i]` reads with
+  different IDs, or reads `MUTEX[i]` on two inbound ports at once.
+* Two `MUTEX[i]` reads decoded 1 to 7 idle cycles apart: no leaf issues
+  `MUTEX[i]` reads with set spacing (a group with set timing on one port, or
+  reads on two ports).
+
 ==== `smc_int_fcov`
 
 *Description*: raw interrupt vector bits against the PLIC source each

@@ -41,6 +41,8 @@ from functools import lru_cache
 from ocah_regwalk import (
     FieldSpec,
     PathEntry,
+    RegInst,
+    has_static_reset,
     ipxact_access,
     ipxact_modified_write,
     ipxact_read_action,
@@ -136,13 +138,16 @@ class RdlField:
 
     @property
     def static(self) -> bool:
-        """Reset value survives until software writes the field.
+        """Readable, with a reset value that survives until software writes the field.
 
-        Wider than ``ocah_regwalk.has_static_reset``, which also requires the
-        field to be readable: a write-only field with a constant reset counts
-        here.
+        The decision is ``ocah_regwalk.has_static_reset`` on the model field, the
+        rule the SEP walks use. A write-only field is not static: the RDL gives
+        it a reset for its storage and states no value for a read of it, so a
+        sweep has nothing to hold a read of those bits to.
         """
-        return not self.volatile and self.reset is not None
+        if self.spec is not None:
+            return has_static_reset(self.spec)
+        return self.access != "write-only" and not self.volatile and self.reset is not None
 
 
 @dataclass(frozen=True)
@@ -277,6 +282,28 @@ def _ipxact_paths() -> tuple[tuple[str, tuple[str, ...], int, int, int | None], 
 
 
 @lru_cache(maxsize=1)
+def _joined() -> dict[str, RegInst]:
+    """Every IP-XACT path joined to the model register at its address."""
+    model = load_model(_smc_reg_module())
+    return join_paths(
+        model, (PathEntry(path, addr, 8 * size) for path, _, addr, size, _ in _ipxact_paths())
+    )
+
+
+def rdl_inst(path: str) -> RegInst:
+    """The shared-model register instance behind one IP-XACT path.
+
+    A walk hands it to ``ocah_regwalk.reset_reason`` / ``write_reason`` /
+    ``ExclusionSet``, so an exclusion is decided on the same record the SEP
+    walks use.
+    """
+    try:
+        return _joined()[path]
+    except KeyError as exc:
+        raise KeyError(f"{path} is not a register in {_IPXACT}") from exc
+
+
+@lru_cache(maxsize=1)
 def _registers() -> dict[str, RdlReg]:
     """Every IP-XACT path joined to its model register, in IP-XACT order.
 
@@ -287,8 +314,7 @@ def _registers() -> dict[str, RdlReg]:
     the model register whose symbol ends in it.
     """
     rows = _ipxact_paths()
-    model = load_model(_smc_reg_module())
-    joined = join_paths(model, (PathEntry(path, addr, 8 * size) for path, _, addr, size, _ in rows))
+    joined = _joined()
     fields: dict[str, tuple[RdlField, ...]] = {}
     out: dict[str, RdlReg] = {}
     for path, parts, addr, width_bytes, index in rows:

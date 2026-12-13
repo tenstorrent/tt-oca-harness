@@ -122,6 +122,7 @@ tests = [
     "sep_km_command_set_rand_test",
     "sep_km_kmcsr_reset_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_km_cpu_protect_rand_test",
     "sep_spi_pad_speed_dir_matrix_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
@@ -697,6 +698,7 @@ tests = [
     "sep_esrc_conditioning_matrix_rand_test",
     "sep_esrc_fifo_flow_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_drbg_regwen_lock_rand_test",
     "sep_drbg_cmd_sequence_rand_test",
@@ -1140,7 +1142,7 @@ tests = [
 # Convenience group of the crypto and entropy tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_crypto_entropy"
-expected_count = 38
+expected_count = 39
 tests = [
     "sep_irq_ip_to_aggregator_test",
     "sep_crypto_edn_multisink_arbitration_test",
@@ -1174,6 +1176,7 @@ tests = [
     "sep_esrc_conditioning_matrix_rand_test",
     "sep_esrc_fifo_flow_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_drbg_regwen_lock_rand_test",
     "sep_drbg_cmd_sequence_rand_test",

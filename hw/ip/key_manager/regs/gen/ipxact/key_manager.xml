@@ -2386,15 +2386,29 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>debug_reserved_dbg1</ipxact:name>
-            <ipxact:description>Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:4).</ipxact:description>
+            <ipxact:name>entropy_dbg</ipxact:name>
+            <ipxact:description>ENTROPY_DBG (bit 4): access to the entropy source's readable FIFOs (FIFO_RDATA, BIW_OBS_RDATA, NOISE_OBS_RDATA). 1'b1: disabled for every initiator, the SEP CPU included; the FIFOs read as zero without popping and capture nothing. 1'b0: enabled. Does not gate the entropy pool.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>20</ipxact:bitWidth>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>debug_reserved_dbg1</ipxact:name>
+            <ipxact:description>Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:5).</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>19</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-write</ipxact:access>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
@@ -2504,15 +2518,29 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>debug_reserved_dbg1</ipxact:name>
-            <ipxact:description>Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:4).</ipxact:description>
+            <ipxact:name>entropy_dbg</ipxact:name>
+            <ipxact:description>ENTROPY_DBG (bit 4): access to the entropy source's readable FIFOs (FIFO_RDATA, BIW_OBS_RDATA, NOISE_OBS_RDATA). 1'b1: disabled for every initiator, the SEP CPU included; the FIFOs read as zero without popping and capture nothing. 1'b0: enabled. Does not gate the entropy pool.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>20</ipxact:bitWidth>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>debug_reserved_dbg1</ipxact:name>
+            <ipxact:description>Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:5).</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>19</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-write</ipxact:access>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>

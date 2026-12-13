@@ -39,6 +39,11 @@
 // files and stay instrumented.
 coverage_off -file "*hw/sys/smc/dv/tb/tb_top.sv"
 coverage_off -file "*hw/sys/smc/dv/tb/smc_tb_if.sv"
+// Checkers beside the DUT are bench code too. Verilator 5.050 also stops on an
+// internal error (V3Localize) when it instruments the MUTEX checker's
+// assertions; `coverage_off` removes only the coverage counters, and the
+// assertions stay live.
+coverage_off -file "*hw/sys/smc/dv/tb/smc_cpu_ctrl_mutex_sva.sv"
 coverage_off -file "*hw/sys/smc/dv/tb/verilator_stubs/*"
 // DV collateral bound into smc_ip_integration: counters, FW mailbox, ECC
 // inject hook, scratch image backdoor.

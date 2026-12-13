@@ -48,6 +48,11 @@ _PERMIT_B1 = 0x0000_0000_0100_0013
 _PERMIT_B0 = 0x0000_0000_0000_0013
 _DISABLED_B1 = 0x0000_0000_0100_0003
 _READBACK_BITS = _RESET_CFG
+_ALLOW_BURST = _field_mask(_FILTER_H, "FILTER_CTRL__FILTER_CONFIG__ALLOW_BURST_bm")
+# filter_ctrl.rdl START_ADDR: "The granule is 4KB when allow_burst is 1, and
+# 2^data_bus_width bytes when allow_burst is 0"; data_bus_width reads 3 here.
+_GRANULE_BURST = 0x1000
+_GRANULE_BEAT = 8
 _P0 = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR") + 0x4_0000
 _VERSION_ALIAS = GLOBAL_BASE_RESET + (
     smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_BASE_ADDR") - LOCAL_BASE_RESET
@@ -144,6 +149,7 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_infilt_addr_burst_match_test_seq") -> None:
         super().__init__(name)
         self.sys_accesses = 0
+        self.range_compares = 0
         self._stamps: list[tuple[str, int]] = []
         self._chk_marks: list[tuple[str, int]] = []
         self._waits: list[str] = []
@@ -214,7 +220,13 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
     ) -> dict[str, int]:
         """Program one entry, the word first so its allow_burst governs the range write.
 
-        The range read-backs are returned, not compared.
+        The range read-backs are compared with what `filter_ctrl.rdl` states for
+        `START_ADDR` and `END_ADDR`: the granule is 4 KiB with allow_burst 1 and
+        8 bytes with allow_burst 0 on this 64-bit bus; "Hardware writes the
+        rounded start_addr and end_addr back into these fields only when both
+        land in the same granule; otherwise readback returns the programmed
+        values". Without the compare a probe that misses the range an earlier
+        case left answers the same DECERR as one that misses the written range.
         """
         ranges = (("START_ADDR", start), ("END_ADDR", end)) if start is not None else ()
         await self.csr_write(f"IB{entry}_CFG", _reg("FILTER_CONFIG", entry), word, length=8)
@@ -226,10 +238,23 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
         )
         for reg, val in ranges:
             await self.csr_write(f"IB{entry}_{reg}", _reg(reg, entry), val, length=8)
-        return {
+        got = {
             reg: await self.csr_read(f"IB{entry}_{reg}_RB", _reg(reg, entry), length=8)
             for reg, _ in ranges
         }
+        if ranges:
+            granule = _GRANULE_BURST if word & _ALLOW_BURST else _GRANULE_BEAT
+            want = {"START_ADDR": start, "END_ADDR": end}
+            if start // granule == end // granule:
+                want = {"START_ADDR": start - start % granule, "END_ADDR": end | (granule - 1)}
+            assert got == want, (
+                f"entry {entry}: range reads START 0x{got['START_ADDR']:x} END "
+                f"0x{got['END_ADDR']:x} after START 0x{start:x} END 0x{end:x} were written with "
+                f"a {granule}-byte granule; filter_ctrl.rdl gives START 0x{want['START_ADDR']:x} "
+                f"END 0x{want['END_ADDR']:x}"
+            )
+            self.range_compares += 1
+        return got
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()
@@ -278,7 +303,7 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
             f"and refuses one granule below and above with hit 0: {c1}; allow_burst 0 over an "
             f"8-byte granule holds the same: {c2}; "
             f"range read-backs START 0x{c2_rb['START_ADDR']:x} END 0x{c2_rb['END_ADDR']:x} "
-            "(printed, not compared)",
+            "(compared with the granule-rounded range in every programmed entry)",
         )
 
         # S3: entry_enabled clear removes the match.
@@ -364,6 +389,9 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
         # S8: entry 3 with allow_burst 1 admits the burst entry 2 refuses.
         await self._program(3, _PERMIT_B1, _P0 + 0xE000, _P0 + 0xEFFF)
         fall = await self._read("C8_BURST", _P0 + 0xE000, 0, 1 << 3, want=burst_data, beats=2)
+        assert self.range_compares == 9, (
+            f"{self.range_compares} programmed ranges were compared with their read-back, want 9"
+        )
         self._mark_step("S8")
         self._log_chk(
             "CHK-INB-BURST-FALLTHROUGH",

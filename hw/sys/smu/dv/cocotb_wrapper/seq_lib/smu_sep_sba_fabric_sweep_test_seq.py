@@ -19,8 +19,8 @@ S4: the SMU aperture. A SEP address in ``[SMU_GLOBAL_BASE_ADDR,
     space, since the SMU path sends an address with bit 55 set secure and
     every other address non-secure, every access size at
     every aligned offset of one doubleword, and a write and read at every
-    address bit the aperture leaves free, are held by the bench responder and
-    read back.
+    address bit the aperture leaves free, the bit inverted from its value in
+    the probe address, are held by the bench responder and read back.
 S5: the alias remap. A local-master alias region adds its offset to address
     bits [55:12] of a request inside ``[region_start, region_end)``
     (``alias_remap`` register description), and a remapped address at or above
@@ -30,7 +30,8 @@ S5: the alias remap. A local-master alias region adds its offset to address
     the remapped address. With ``cacheable`` set the write and the read leave
     with the top two AxCACHE bits high. An offset that wraps the page field
     moves the page into the SEP view of the SMC SPM, where a write through the
-    remap reads back both through it and directly. The AP and STEE output
+    remap reads back both through it and directly and no address handshake
+    leaves on the outbound interface meanwhile. The AP and STEE output
     remaps put region 0 of their windows at a programmed 512 KiB target, and a
     write and read there reach the responder at the target.
 S6: responder errors. A one-shot SLVERR and DECERR from the responder on an
@@ -40,7 +41,10 @@ S7: the SMC aperture. A SEP address in the SMC window goes straight to the
     SMC's resources (``hw/sys/sep/doc/fabric.adoc``: "Neighboring SMC
     resources are accessed through the SMC global aperture"). Every access
     size at every aligned offset of one SPM doubleword and a write and read at
-    every SPM address bit read back through the SEP view of the SMC window.
+    every SPM address bit read back through the SEP view of the SMC window, and
+    the outbound interface, which is the default subordinate of an address no
+    aperture claims (``hw/sys/smu/doc/index.adoc``) and is backed by a responder
+    that stores any address, sees no address handshake during the step.
 S8: the external aperture. No adopter peripheral is attached to the SEP
     extension port, whose response the SMU port table ties to DECERR when
     unused (``hw/sys/smu/doc/port_table.adoc``, ``sep_external_resp_i``); the
@@ -52,7 +56,11 @@ S8: the external aperture. No adopter peripheral is attached to the SEP
     Every access size, offset and free address bit of the external aperture,
     an access back below the walk's base, and every address bit and byte
     offset of the TRNG window, returns a non-zero ``sberror`` for both reads
-    and writes.
+    and writes. One read of the eFuse SHIM control word at the window base
+    completes without an error first: the system bus is live and the base
+    decodes to the eFuse SHIM target (``hw/sys/sep/doc/memory_map.adoc``,
+    "External Window Reference Model"), so the non-zero ``sberror`` of the
+    refused accesses is not that of a dead bus.
 
 The order in which the free address bits of the SMU aperture (S4), the SMC SPM
 window (S7) and the external aperture and TRNG window (S8) are walked, and the
@@ -187,6 +195,9 @@ TRNG_WALK_BITS = range(2, TRNG_SIZE.bit_length() - 1)
 SB_NO_ERROR = 0
 SB_BUS_ERROR = 0b010
 POLL_CYCLES = 4000
+# clk_smu_i cycles after the last system-bus access of a step before the outbound tap is read,
+# so an address handshake that access caused is counted.
+TAP_SETTLE_CYCLES = 64
 
 
 def _pattern(tag: int, nbytes: int) -> int:
@@ -328,11 +339,21 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         await self._sb_ok(jtag, SECURE_END_ADDR, 3, ADDR_MASK)
         await self._sb_ok(jtag, SECURE_FILTER_CONFIG, 2, OUTBOUND_CFG_SECURE)
         cells = self._size_cells(SMU_PROBE, 0)
+        # The size cells start and end on the same 64-bit access, which is one key.
+        n_size_cells = len({(addr, size) for addr, size, _tag, _where in cells})
         for bit in self.order["smu_bits"]:
-            addr = SMU_PROBE | (1 << bit)
-            if addr != SMU_PROBE:
-                cells.append((addr, 2, 100 + bit, addr))
+            # The bit inverted from its value in SMU_PROBE: bits 8 and 28 are set there and
+            # are walked cleared, every other bit is walked set.
+            addr = SMU_PROBE ^ (1 << bit)
+            if not SMU_BASE <= addr < SMU_BASE + SMU_SIZE:
+                raise AssertionError(f"walk address 0x{addr:x} left the SMU aperture")
+            cells.append((addr, 2, 100 + bit, addr))
         observed, want = await self._round_trips(jtag, cells, backdoor=True)
+        if len(observed) != n_size_cells + len(SMU_WALK_BITS):
+            raise AssertionError(
+                f"SMU aperture walk: {len(observed)} cells, want {n_size_cells} size cells and "
+                f"one per walked bit ({len(SMU_WALK_BITS)})"
+            )
         self._log(f"CHK-SEP-SBA-OUT-SWEEP {len(observed)} cells {observed}")
         sb.expect_eq(
             f"CHK-SEP-SBA-OUT-SWEEP drawn smu_bits={self.order['smu_bits']}",
@@ -405,18 +426,20 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         wrap = (target - REMAP_LOCAL) & REMAP_OFFSET_BM
         await self._sb_ok(jtag, REMAP_ATTRS, 3, REMAP_VALID | REMAP_CACHEABLE | wrap)
         value = _pattern(310, 8)
+        aw0, ar0 = len(tap.aw), len(tap.ar)
         werr, _ = await self._sb(jtag, REMAP_LOCAL + 8, 3, value)
         rerr, via_remap = await self._sb(jtag, REMAP_LOCAL + 8, 3)
         await self._sb_ok(jtag, REMAP_ATTRS, 3, 0)
         derr, direct = await self._sb(jtag, target + 8, 3)
+        outbound = await self._outbound_since(tap, aw0, ar0)
         self._log(
             f"CHK-SEP-SBA-REMAP-SMC target=0x{target:x} errs=({werr},{rerr},{derr}) "
-            f"remap=0x{via_remap:x} direct=0x{direct:x}"
+            f"remap=0x{via_remap:x} direct=0x{direct:x} outbound_aw_ar={outbound}"
         )
         sb.expect_eq(
             "CHK-SEP-SBA-REMAP-SMC",
-            (werr, rerr, derr, via_remap, direct),
-            (0, 0, 0, value, value),
+            (werr, rerr, derr, via_remap, direct, outbound),
+            (0, 0, 0, value, value, ([], [])),
             evidence="CHK-SEP-SBA-REMAP-SMC",
         )
 
@@ -459,11 +482,22 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         sb.expect_eq("CHK-SEP-SBA-OUT-ERROR", verdict, want, evidence="CHK-SEP-SBA-OUT-ERROR")
         self.steps["s6"] = True
 
+    async def _outbound_since(self, tap: _CacheTap, aw0: int, ar0: int) -> tuple[list, list]:
+        """AW and AR addresses the outbound interface took since the given tap counts.
+
+        The outbound responder stores and returns any address, and ``ext_out`` is the default
+        subordinate of a ``sep_out`` request no aperture claims (``hw/sys/smu/doc/index.adoc``),
+        so a readback alone cannot tell the SMC window from a mis-decode that leaves there.
+        """
+        await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
+        return [hex(a) for a, _ in tap.aw[aw0:]], [hex(a) for a, _ in tap.ar[ar0:]]
+
     def _smc_view(self, local: int) -> int:
         base = self.smc_base
         return base + (local - SMC_LOCAL_BASE)
 
-    async def _smc_window(self, jtag, sb) -> None:
+    async def _smc_window(self, jtag, sb, tap: _CacheTap) -> None:
+        aw0, ar0 = len(tap.aw), len(tap.ar)
         self.smc_base = int(self.dut.smc_global_base_o.value)
         spm = self._smc_view(SMC_SPM_BASE)
         cells = self._size_cells(spm + 0x100, 500)
@@ -475,6 +509,8 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             if spm < addr < spm + SMC_SPM_SIZE:
                 cells.append((addr, 2, 600 + bit, addr))
         observed, want = await self._round_trips(jtag, cells, backdoor=False)
+        observed["outbound aw/ar"] = await self._outbound_since(tap, aw0, ar0)
+        want["outbound aw/ar"] = ([], [])
         self._log(f"CHK-SEP-SBA-SMC-WINDOW {observed}")
         sb.expect_eq(
             f"CHK-SEP-SBA-SMC-WINDOW drawn smc_bits={self.order['smc_bits']}",
@@ -485,6 +521,16 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         self.steps["s7"] = True
 
     async def _external_decerr(self, jtag, sb) -> None:
+        # Live control: the eFuse SHIM control word at the base of the external window answers
+        # (hw/sys/sep/dv/models/regs/sep_external.rdl; hw/sys/sep/doc/memory_map.adoc routes it
+        # to the eFuse wrapper). A read of it with sberror 0 shows the system bus is live and
+        # the window base decodes to the eFuse SHIM target, so the non-zero sberror of the
+        # accesses below is not that of a dead bus.
+        shim_err, shim = await self._sb(jtag, EFUSE_SHIM_BASE, 2)
+        self._log(
+            f"OBSERVATION eFuse SHIM control word 0x{EFUSE_SHIM_BASE:08x} read sberror={shim_err} "
+            f"value=0x{shim:08x} (value logged only)"
+        )
         probe = SEP_EXTERNAL_BASE + 0x100
         cells = [(a, s) for a, s, _, _ in self._size_cells(probe, 0)]
         for bit in self.order["ext_bits"]:
@@ -504,6 +550,9 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             observed[key] = (werr, rerr)
             verdict[key] = (werr != SB_NO_ERROR, rerr != SB_NO_ERROR)
             want[key] = (True, True)
+        observed["eFuse SHIM control read"] = shim_err
+        verdict["eFuse SHIM control read"] = shim_err
+        want["eFuse SHIM control read"] = SB_NO_ERROR
         self._log(f"CHK-SEP-SBA-EXTERNAL-DECERR {observed}")
         self._log(f"OBSERVATION sberror code for the external aperture {observed}")
         sb.expect_eq(
@@ -527,7 +576,7 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             # AXI monitor decode rule: the injected DECERR read and write are two DECERR beats.
             with expected_decerr("ext_out", 2):
                 await self._responder_errors(jtag, sb)
-            await self._smc_window(jtag, sb)
+            await self._smc_window(jtag, sb, tap)
             await self._external_decerr(jtag, sb)
         finally:
             tap.stop()

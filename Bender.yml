@@ -371,7 +371,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "288f00ea21caf929b17ec1234abc3317b7ec071f" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c8d06d4b4f960300dab09b7afcaf0b5e1fb47ba0" }
     include_from_upstream:
       - "LICENSE"
       - "src"
@@ -645,9 +645,8 @@ sources:
     files:
       - hw/sys/smu/rtl/smu_axi_xbar_pkg.sv
       - hw/sys/smu/rtl/smu_pkg.sv
-  - target: any(sep, smc, entropy_source)
+  - target: any(sep, smc)
     files:
-      - hw/common/axi/axi4lite_intf.sv
       - hw/common/axi/axi_cg_snoop.sv
   # axi_lite_to_ahb compiles inside SEP and standalone in its unit bench under
   # hw/common/axi/dv (target `axi_lite_to_ahb`).

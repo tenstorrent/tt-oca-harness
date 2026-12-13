@@ -496,6 +496,10 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         net_inject = self._net()
         feat_inject = await self._feat()
         inject_obs = await self._stap_follow("sep", "_inject")
+        # _stap_follow leaves the SEP STAP selected, which lengthens every PTAP DR scan.
+        # Test-Logic-Reset clears the select so the DMI scans of the fabric read see the
+        # PTAP alone; lc_sigint_inject_i stays high.
+        await self._tlr()
         _, _, delta_inject = await self._fabric_deltas(launches=True, tag="_inject")
         public_inject = await self._smc_public_identity_read("inject")
         lc_injected = self._rd("lc_state_o")
@@ -531,6 +535,10 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
                 FEAT_CTRL_ALL_ENABLED,
             ),
         )
+        # hw/sys/sep/doc/lifecycle_controller.adoc, debug path table, SMC OTP JTAG2AXIL row: the
+        # path is ungated by feature control and "on an integrity error it admits nothing";
+        # hw/ip/efuse/doc/architecture.adoc, lifecycle-based JTAG permissions: with a failed
+        # integrity check "every JTAG write and read is blocked, JTAG_PUBLIC_IDENTITY included".
         self._check(
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             f"SMC OTP JTAG_PUBLIC_IDENTITY read before={public_before} injected={public_inject} "

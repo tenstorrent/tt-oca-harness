@@ -39,7 +39,7 @@ timeout_sec = 900
 tags = ["smoke", "entropy", "crypto", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_entropy.parhex"]
+args = ["+esrc_noise_force", "+km_rom_hex=km_rom_entropy.parhex"]
 
 [[tests]]
 # Same module as sep_esrc_e2e_smoke_test, selected by +esrc_fifo_closed: the DRBG
@@ -52,7 +52,7 @@ timeout_sec = 900
 tags = ["entropy", "crypto", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_entropy.parhex", "+esrc_fifo_closed"]
+args = ["+esrc_noise_force", "+km_rom_hex=km_rom_entropy.parhex", "+esrc_fifo_closed"]
 
 [[tests]]
 # Health-test watermark arming (not the ESRC->DRBG datapath).
@@ -550,7 +550,7 @@ timeout_sec = 1800
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # ESRC per-lane health testers (repetition, adaptive proportion, Markov) under exact
@@ -563,7 +563,7 @@ timeout_sec = 7200
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # Shard 1 of 3 of sep_esrc_health_pattern_rand_test: both pattern trials and the APT enable leg, then the window-length leg and the
@@ -576,7 +576,7 @@ timeout_sec = 7800
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=1"]
+args = ["+esrc_noise_force", "+sep_shard=1"]
 
 [[tests]]
 # Shard 2 of 3 of sep_esrc_health_pattern_rand_test: the repetition enable leg and the limit trials (the Markov-high trial also grades
@@ -590,7 +590,7 @@ timeout_sec = 7200
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=2"]
+args = ["+esrc_noise_force", "+sep_shard=2"]
 
 [[tests]]
 # Shard 3 of 3 of sep_esrc_health_pattern_rand_test: the constant-zero and constant-ones legs. The regression runs the shards; the
@@ -603,7 +603,7 @@ timeout_sec = 7200
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=3"]
+args = ["+esrc_noise_force", "+sep_shard=3"]
 
 [[tests]]
 # ESRC persistent-failure threshold: trip, no trip, burst gap, disable, halt and the
@@ -616,7 +616,7 @@ timeout_sec = 9300
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_esrc_cc_assert_waive"]
+args = ["+esrc_noise_force", "+sep_esrc_cc_assert_waive"]
 
 [[tests]]
 # Shard 2 of sep_esrc_persistent_alert_rand_test: the ALERT_THRESHOLD reset leg and the
@@ -630,7 +630,7 @@ timeout_sec = 900
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=2", "+sep_esrc_cc_assert_waive"]
+args = ["+esrc_noise_force", "+sep_shard=2", "+sep_esrc_cc_assert_waive"]
 
 [[tests]]
 # Shard 3 of sep_esrc_persistent_alert_rand_test: the ALERT_THRESHOLD reset leg and the
@@ -645,7 +645,7 @@ timeout_sec = 10800
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_shard=3"]
+args = ["+esrc_noise_force", "+sep_shard=3"]
 
 [[tests]]
 # ESRC lane detune: the manual DETUNE mask, the auto-tune toggle and AUTOTUNE_FAIL.
@@ -695,7 +695,7 @@ timeout_sec = 5700
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # ESRC conditioning options: lane mask, bypass packing, downsample, SHA-256 whitening
@@ -708,7 +708,7 @@ timeout_sec = 7200
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "logs_open_spec_value", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # ESRC main FIFO: fill, pops, restart, word order, churn and the parity and pointer
@@ -721,7 +721,7 @@ timeout_sec = 1800
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # ESRC noise and BIW observe FIFOs: ungated capture, lane select, packing, flush,
@@ -734,7 +734,19 @@ timeout_sec = 5400
 tags = ["crypto", "esrc", "entropy", "rand_rep", "subsystem", "harness_dv_holes", "sep_spec_log", "logs_open_spec_value", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+esrc_noise_force"]
+
+[[tests]]
+# ESRC FIFO access follows ENTROPY_DBG: refused reads and no capture in undemoted PROD,
+# then capture and pops after DEMOTE_1. Real PROD fuse sense.
+name = "sep_esrc_fifo_access_gate_test"
+module = "crypto.sep_esrc_fifo_access_gate_test"
+seed = 1
+timeout_sec = 1800
+tags = ["crypto", "esrc", "entropy", "lcc", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+esrc_noise_force"]
 
 [[tests]]
 # Forced CSRNG and EDN errors, their interrupt and alert, and the EDN command FIFO

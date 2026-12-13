@@ -2892,7 +2892,9 @@ greater than `TARGET_FIFO_CONFIG.ACQ_THRESH`.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>RX_OVERFLOW</ipxact:name>
-              <ipxact:description>Controller Mode interrupt: asserted when the Controller RX FIFO overflows.
+              <ipxact:description>Controller Mode interrupt: asserted when a read byte is dropped because the
+Controller RX FIFO is full: with `CTRL.RX_FULL_DROP_EN = 1`, or when
+`CTRL.ENABLEHOST` is cleared while the controller holds SCL for RX FIFO space.
 Write `1` to clear.</ipxact:description>
               <ipxact:bitOffset>3</ipxact:bitOffset>
               <ipxact:resets>
@@ -3854,6 +3856,27 @@ bit is:
         entry is written. When a STOP is detected, an `ACQ_STOP` or `ACQ_NACK_STOP`
         entry is written.</ipxact:description>
               <ipxact:bitOffset>7</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>1</ipxact:bitWidth>
+              <ipxact:access>read-write</ipxact:access>
+            </ipxact:field>
+            <ipxact:field>
+              <ipxact:name>RX_FULL_DROP_EN</ipxact:name>
+              <ipxact:description>Controller Mode control: what the controller does with a read byte that finds
+the RX FIFO full. If this bit is:
+ * `0` - The controller holds SCL low after the byte's eighth bit, before its
+         ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
+ * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
+         continues the transfer.
+
+A hold also ends, and the byte is dropped, on a bus timeout (`TIMEOUT_CTRL`
+in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
+`ENABLEHOST` is cleared, reported as `INTR_STATE.RX_OVERFLOW`.</ipxact:description>
+              <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
                   <ipxact:value>'h0</ipxact:value>

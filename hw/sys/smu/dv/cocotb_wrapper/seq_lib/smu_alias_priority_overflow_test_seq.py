@@ -423,19 +423,19 @@ class smu_alias_priority_overflow_test_seq:
         carry_addr = _f(carry_aw, "addr")[0]
         self._log(
             f"OBSERVATION carry write issued=0x{carry_issued:x} leaving=0x{carry_addr:x} "
-            f"page=0x{carry_addr & ~LOW_MASK:x} initiator_status={carry_status} "
-            "measured and logged only"
+            f"page=0x{carry_addr & ~LOW_MASK:x} initiator_status={carry_status}"
         )
+        # alias_remap.rdl REGION_ATTRS.offset: "The addition is modulo 2^44, so a carry out of
+        # bit 55 is discarded. The lower 12 bits of the address are preserved unchanged."
         self._chk(
             sb,
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "the carry write keeps its low 12 bits",
-            carry_addr & LOW_MASK,
-            CARRY_LOW_BITS,
-            f"issued=0x{carry_issued:x} leaving=0x{carry_addr:x}: the low 12 bits "
-            f"0x{carry_addr & LOW_MASK:x} against 0x{CARRY_LOW_BITS:x}; the leaving page "
-            f"0x{carry_addr & ~LOW_MASK:x} and initiator_status={carry_status} are measured "
-            "and logged only",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "the carry write leaves at the page the sum wraps to, with its low 12 bits",
+            carry_addr,
+            CARRY_WRAP_PAGE + CARRY_LOW_BITS,
+            f"issued=0x{carry_issued:x} leaving=0x{carry_addr:x} against the wrapped page "
+            f"0x{CARRY_WRAP_PAGE:x} plus the low 12 bits 0x{CARRY_LOW_BITS:x}; "
+            f"initiator_status={carry_status} is measured and logged only",
         )
 
         await self._mark("S7", "TIMEOUT: bounded waits and last state")

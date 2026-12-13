@@ -38,14 +38,15 @@ from smc_base_test import smc_base_test
 #   sampled-mux discovery: 64 identifier-mode writes, the two-word
 #     snapshot, one probe (write and two-word snapshot)                      69
 #   64 action writes                                                         64
-#   4 segment rotations of the sampled mux (write and two-word snapshot)     12
+#   5 segment rotations of the sampled mux (write, readback and two-word
+#     snapshot)                                                             20
 #   1 further frame-length write + readback on the DST and on the sink        4
 #   the quiesce write and the delivered read                                  2
 #   restore: Trdstcontrol, Trdstimpl, Trdstramimpl, EAP, CLA control, CLA
 #     mux, funnel, sink control, DEBUG_BUS_MUX, DEBUG_CTRL                   10
 #                                                                         ------
-#                                                                            314
-TRACE_FORMAT_MIN_CSR_ACCESSES = 314
+#                                                                            322
+TRACE_FORMAT_MIN_CSR_ACCESSES = 322
 
 
 @pyuvm.test()

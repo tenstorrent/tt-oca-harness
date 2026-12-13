@@ -124,6 +124,68 @@ def posture(state: str, *, demoted: bool = False) -> DebugPosture:
     )
 
 
+#: Groups of the 64-bit feature-control vector: the specification's "Disable
+#: Vector Format" section gives DBG_1 bits [23:0], DBG_2 bits [47:24] and the
+#: function bits [63:48].
+FEAT_DBG_1_MASK = 0x0000_0000_00FF_FFFF
+FEAT_DBG_2_MASK = 0x0000_FFFF_FF00_0000
+FEAT_FUNC_MASK = 0xFFFF_0000_0000_0000
+FEAT_ALL_MASK = FEAT_DBG_1_MASK | FEAT_DBG_2_MASK | FEAT_FUNC_MASK
+
+
+def feat_ctrl_word(state: str, *, demoted: bool, sip_dis: int = 0, sys_dis: int = 0) -> int:
+    """``feat_ctrl_o`` of ``state`` with SEC_DIS = 0, from the feature-control table.
+
+    One row of the specification's "Per-LC-state feature control profile"
+    table, evaluated for the given 64-bit disable vectors. ``demoted`` means
+    both DEMOTE_1 and DEMOTE_2 are set; the table gives demotion an effect in
+    TEST_DEV and PROD only.
+    """
+    both = ~(sip_dis | sys_dis) & FEAT_ALL_MASK
+    debug = FEAT_DBG_1_MASK | FEAT_DBG_2_MASK
+    if state == "TEST_DEV":
+        return (debug | (both & FEAT_FUNC_MASK)) if demoted else both
+    if state == "PROD":
+        return both if demoted else both & FEAT_FUNC_MASK
+    if state == "PROD_END":
+        return both & FEAT_FUNC_MASK
+    if state in ("RMA_SIP_0", "RMA_SIP_1"):
+        return ~sip_dis & FEAT_ALL_MASK
+    if state in ("RMA_CHIPLET", "RMA_CHIP_1"):
+        return FEAT_ALL_MASK
+    raise AssertionError(f"no feature-control row for {state}")
+
+
+def _shadow_preload_words(path: str) -> list[int]:
+    return [
+        int(line.split("//", 1)[0], 16)
+        for line in Path(path).read_text().splitlines()
+        if line.split("//", 1)[0].strip()
+    ]
+
+
+def _map_word_index(name: str) -> int:
+    return (
+        c_header_u32(_SEP_ADDR_H, f"SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_{name}_BASE_ADDR")
+        - c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BASE_ADDR")
+    ) // 4
+
+
+def dis_vectors_from_shadow_preload(path: str) -> tuple[int, int]:
+    """``(SIP_DIS, SYS_DIS)`` programmed by a SEP eFuse shadow preload image.
+
+    Each vector is one 64-bit register of the generated SEP address map, held
+    in the image as two 32-bit words with the low word first.
+    """
+    words = _shadow_preload_words(path)
+
+    def vector(name: str) -> int:
+        index = _map_word_index(name)
+        return words[index] | (words[index + 1] << 32)
+
+    return vector("SIP_DIS"), vector("SYS_DIS")
+
+
 def lc_raw_from_shadow_preload(path: str) -> int:
     """Raw LC_STATE programmed by a SEP eFuse shadow preload image.
 

@@ -16,7 +16,7 @@ SCRATCH_COLD_WARM_0 = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_BASE_ADD
 
 
 class smc_mixed_boot_stall_test_seq(SmcCsrSeq):
-    """GPIO stall gates fuse; JTAG ovrd val=0 releases; val=1 does not re-stall."""
+    """GPIO pad 57 asserts the combined stall; JTAG ovrd val=0 releases; val=1 does not re-stall."""
 
     def __init__(self, name: str = "smc_mixed_boot_stall_test_seq") -> None:
         super().__init__(name)

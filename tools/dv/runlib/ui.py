@@ -410,6 +410,21 @@ class Console:
         else:
             self.event("artifact", f"{label}={path}")
 
+    def failure_diagnostic(self, reason: str, messages: list[str], *, limit: int = 5) -> None:
+        """Name the failure the parser found, which the end of a long log may not show."""
+        if self.quiet:
+            return
+        shown = messages[:limit]
+        if self.pretty:
+            self.write("")
+            self.write(self._paint(f"Failure reason: {reason}", "31"))
+            for message in shown:
+                self.write(f"  {message}")
+        else:
+            self.event("failure", f"messages={len(shown)} reason={reason}")
+            for message in shown:
+                self.write(message)
+
     def failure_tail(self, path: Path, *, lines: int = 40) -> None:
         if self.quiet or not path.is_file():
             return

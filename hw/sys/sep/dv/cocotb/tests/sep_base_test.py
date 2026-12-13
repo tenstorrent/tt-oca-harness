@@ -1346,15 +1346,18 @@ class sep_base_test(uvm_test):
             )
         return n
 
-    def watch_sys_csr_lite(self, *, write: bool) -> tuple[object, list[int]]:
+    def watch_sys_csr_lite(
+        self, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         """Record system-CSR AXI-Lite handshakes until the caller kills the task.
 
         Returns ``(task, addrs)``. ``addrs`` is appended in place while the
         task runs, one entry per AW (``write``) or AR handshake at the
         ``sys_csr_axil_*`` observation ports. Lite has no AxLEN; each handshake
-        is one converted single.
+        is one converted single. With ``rsp``, each B (``write``) or R
+        handshake also appends ``None``, after the request of the same clock.
         """
-        return self._watch_handshakes("sys_csr_axil", write=write)
+        return self._watch_handshakes("sys_csr_axil", write=write, rsp=rsp)
 
     def watch_xbar_ext_in(self, *, write: bool) -> tuple[object, list[int]]:
         """Record AW (``write``) or AR handshakes at the local crossbar's ``ext``
@@ -1365,13 +1368,18 @@ class sep_base_test(uvm_test):
         """
         return self._watch_handshakes("xbar_ext_in", write=write)
 
-    def _watch_handshakes(self, port: str, *, write: bool) -> tuple[object, list[int]]:
+    def _watch_handshakes(
+        self, port: str, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         dut = cocotb.top
         ch = "aw" if write else "ar"
         valid = getattr(dut, f"{port}_{ch}valid_o")
         ready = getattr(dut, f"{port}_{ch}ready_o")
         addr = getattr(dut, f"{port}_{ch}addr_o")
-        addrs: list[int] = []
+        rch = "b" if write else "r"
+        rvalid = getattr(dut, f"{port}_{rch}valid_o") if rsp else None
+        rready = getattr(dut, f"{port}_{rch}ready_o") if rsp else None
+        addrs: list[int | None] = []
 
         async def _mon() -> None:
             while True:
@@ -1379,6 +1387,8 @@ class sep_base_test(uvm_test):
                 await ReadOnly()
                 if self.rd_known(valid) and self.rd_known(ready):
                     addrs.append(self.rd_known(addr) & 0xFFFF_FFFF)
+                if rsp and self.rd_known(rvalid) and self.rd_known(rready):
+                    addrs.append(None)
 
         return cocotb.start_soon(_mon()), addrs
 
@@ -1695,7 +1705,8 @@ class sep_base_test(uvm_test):
         scoreboard (also ``self.drbg_sb``), which drives deterministic ESRC noise.
 
         The caller does the consumer-specific steps afterwards: FIFO drain, ``wait_genbits``,
-        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()``.
+        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()`` with CHK2 on
+        ``esrc_chk2_source()``.
 
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True for
@@ -1724,7 +1735,7 @@ class sep_base_test(uvm_test):
         )
 
         if cfg is None:
-            cfg = SepEntropyCfg()
+            cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             cocotb.top,
@@ -1747,6 +1758,34 @@ class sep_base_test(uvm_test):
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))
         return self.drbg_sb
+
+    def esrc_chk2_source(self) -> str:
+        """CHK2 source for this run: ``"fifo"`` (the ``FIFO_RDATA`` drain) where the
+        undemoted lifecycle golden enables ENTROPY_DBG, and so the ESRC FIFO reads
+        (``hw/sys/sep/doc/trng.adoc``, sep-entropy-fifo-access), else ``"backdoor"``.
+
+        A run that stages no eFuse image uses ``+skip_fuse_sense``: its LC_STATE
+        decodes INVALID, so ``FEAT_CTRL`` is 0 and the bit is disabled.
+        """
+        from env.sep_lcc_golden import ENTROPY_DBG_BIT, feat_ctrl_expected
+
+        image = self._efuse_compare_image
+        if image is None:
+            return "backdoor"
+        feat = feat_ctrl_expected(
+            image.lc_raw(), image.field_int("SIP_DIS"), image.field_int("SYS_DIS")
+        )
+        return "fifo" if (feat >> ENTROPY_DBG_BIT) & 1 else "backdoor"
+
+    def write_esrc_fifo_access_image(self) -> None:
+        """Write a TEST_DEV eFuse image with both disable vectors 0, whose lifecycle
+        golden enables ENTROPY_DBG, for a leaf that captures or reads the ESRC FIFOs.
+        """
+        from env.sep_lcc_golden import LC_TEST_DEV
+
+        self.write_efuse_image(
+            self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed={"SIP_DIS": 0, "SYS_DIS": 0})
+        )
 
     # --- CHK2 frontdoor: concurrent ESRC FIFO_RDATA drain ---------------------
     # Shared by entropy tests so the FIFO never overflows during a long genbits

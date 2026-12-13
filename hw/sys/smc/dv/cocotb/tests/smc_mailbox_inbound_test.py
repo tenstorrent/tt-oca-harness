@@ -25,10 +25,11 @@ class smc_mailbox_inbound_test(smc_base_test):
         await self.record_protocol_vip(
             SmcProtocolVipKind.MAILBOX,
             type(self).__name__,
-            # Directed stimulus floor: 6 SEP_IN AXI inbound-mailbox
-            # STATUS/ERROR/IRQEN accesses. Literal here, not read from
-            # `seq.accesses`.
-            min_csr_accesses=6,
+            # Directed stimulus floor: 7 SEP_IN AXI accesses (the clock-gate
+            # read, write and read-back, the STATUS/ERROR/IRQEN reads of the
+            # inbound mailbox, and the clock-gate restore). Literal here, not
+            # read from `seq.accesses`.
+            min_csr_accesses=7,
             csr_accesses=seq.accesses,
             proxy=False,
             details="inbound mailbox 0 STATUS/ERROR/IRQEN precheck",

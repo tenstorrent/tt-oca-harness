@@ -4,9 +4,8 @@
 
 These checker selftests own both sides of the VIP wire harness. A normal VIP
 responder cannot generate the invalid VALID timing being tested. Fault modes
-are expected-failure leaves; their production assertion reports must be
-checked in the logs: the runner matches expected failures against the
-framework XML, which does not carry simulator assertion reports.
+are expected-failure leaves whose `expect_fail_match` names the production
+assertion each must fire.
 """
 
 from __future__ import annotations
