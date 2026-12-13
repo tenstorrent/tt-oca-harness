@@ -298,6 +298,12 @@ Checkers:
                   ERROR_CODE has a destination-address error that such a
                   write could also fit. Control: ``CTRL-DMA-CLR-RANGE`` of
                   the same run (INTR_SRC_ADDR_0 reads back with bits 1:0 set).
+  CTRL-DMA-CLR-BUS0-ADDR clear-unaligned run: at least one AW of the DMA
+                  master tap lies in the word of CLR_ADDR, so the
+                  INTR_SRC_ADDR_0 value of the clear-bus run, on bus 1,
+                  writes in the word that CHK-DMA-CLR-BUS0 grades; else
+                  CTRL-MISSING. It is the address-reach control of
+                  CHK-DMA-CLR-BUS0.
   INFO-DMA-CLR-RANGE clear-range, clear-bus and clear-unaligned runs
                   (``variant=``): the AWs of the DMA master tap in the word
                   of CLR_ADDR and their B
@@ -1484,6 +1490,15 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             bad[0] if bad else "-",
             st.fmt(),
         )
+        # Reach control of CHK-DMA-CLR-BUS0: the INTR_SRC_ADDR_0 value of the
+        # bus-0 run, on bus 1, puts a write in the word that run grades.
+        reach = (
+            f"variant=unaligned intr_src_addr_0=0x{clr_addr:08x} word_at=0x{CLR_ADDR:08x} "
+            f"clear_aw_in_word={len(near)} expect_aw_ge=1"
+        )
+        if not near:
+            self._ctrl_missing("CTRL-DMA-CLR-BUS0-ADDR", reach)
+        self.logger.info("CTRL-DMA-CLR-BUS0-ADDR PASS seed=%d %s", cfg.seed, reach)
 
     async def _bus0_abort(self, rng: SepSeededRng) -> None:
         """CHK-DMA-CLR-BUS0-ABORT: ABORT out of the unanswered clear write, then a clean copy."""

@@ -79,9 +79,13 @@ FIFO that stays empty fails the leaf. The entropy source runs from reset
 (CTRL.MODULE_ENABLE resets to 1) on the idle noise input, which is constant
 until the driver starts, so its boot window fails the repetition count test.
 The leg starts the driver, then pulses SW_RESET_N.trng_sw_rst_n, so the boot
-window that the FIFO waits on sees only driven noise. The response of a write to a read-only
-register and of a read of INTR_TEST have no specification line and are logged
-only.
+window that the FIFO waits on sees only driven noise. Each write to a read-only
+register must reach the entropy-source block: its B response is not DECERR,
+which answers an address no slave decodes (IHI 0022, BRESP encoding), and a
+write that ends without a response fails too (CTRL-ESRC-RO-WRITE-REACH). A write
+that never reaches the block would also leave RPTR in place. No specification
+line states whether that response is OKAY or SLVERR, so it is logged only, as is
+the response of a read of INTR_TEST.
 
 DEBUG_CTRL takes every SELECT_SIGNAL value 0..255, each with SELECT_FREQ_DIV
 set to the value modulo 8, and each write reads back as written (read-write
@@ -110,7 +114,7 @@ from dataclasses import dataclass
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
-from env.sep_fabric_common import lsu_kw
+from env.sep_fabric_common import RESP_DECERR, RESP_NAME, lsu_kw
 from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import ENTROPY_SOURCE, register_fields, sym, word_reset
@@ -698,6 +702,17 @@ class SepEsrcStrobe:
                 MAIN_SM_LANE0_DATA,
             )
 
+    def _ro_reach(self, reg: str, seq) -> None:
+        """CTRL-ESRC-RO-WRITE-REACH: the write to ``reg`` was answered, and not with DECERR."""
+        resp = seq.resp_code
+        name = RESP_NAME.get(resp, str(resp))
+        if resp < 0 or resp == RESP_DECERR:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-RO-WRITE-REACH: {reg} write resp={resp} ({name}),"
+                " expected a response other than DECERR"
+            )
+        self.log.info("CTRL-ESRC-RO-WRITE-REACH seen: %s write resp=%d (%s)", reg, resp, name)
+
     async def _ro_access(self, addr: int):
         """The full-word write to a read-only FIFO register."""
         return await self._wr(addr, 0xFFFF_FFFF, allow_unverified_write_resp=True)
@@ -740,6 +755,7 @@ class SepEsrcStrobe:
                 " after a FIFO_RDATA read"
             )
         self.log.info("CTRL-ESRC-FIFO-POP seen: RPTR moved by 1 on a FIFO_RDATA read")
+        self._ro_reach("FIFO_RDATA", wr)
         if (before ^ after) & rptr_m:
             self._fail(
                 f"CHK-ESRC-RO-NO-POP FAIL: FIFO_STATUS 0x{before:08x} -> 0x{after:08x}"
@@ -792,6 +808,7 @@ class SepEsrcStrobe:
                 " after a BIW_OBS_RDATA read"
             )
         self.log.info("CTRL-ESRC-BIW-POP seen: RPTR moved by 1 on a BIW_OBS_RDATA read")
+        self._ro_reach("BIW_OBS_RDATA", bw)
         if (ob0 ^ ob1) & rptr_m:
             self._fail(
                 f"CHK-ESRC-RO-NO-POP FAIL: BIW_OBS_STATUS 0x{ob0:08x} -> 0x{ob1:08x}"

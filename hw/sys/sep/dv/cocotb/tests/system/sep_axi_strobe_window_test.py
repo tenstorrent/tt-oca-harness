@@ -107,6 +107,8 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
   CTRL-ESRC-BIW-FILL : BIW_OBS_STATUS.LEVEL is above 0 within the poll bound.
   CTRL-ESRC-BIW-POP : a BIW_OBS_RDATA read moves BIW_OBS_STATUS.RPTR by one.
+  CTRL-ESRC-RO-WRITE-REACH : the FIFO_RDATA write and the BIW_OBS_RDATA write
+                   each end with a B response other than DECERR.
   CHK-ESRC-RO-NO-POP : a FIFO_RDATA write and a BIW_OBS_RDATA write each leave
                    their RPTR in place.
   CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
@@ -120,7 +122,8 @@ contract), after the AES leg, with the owner window closed:
                    Each written value differs on a compared bit from the
                    DEBUG_CTRL value before it.
   INFO-ESRC-INTR-TEST-READ, INFO-ESRC-RO-WRITE : responses with no
-                   specification line, logged only.
+                   specification line (OKAY or SLVERR for the read-only
+                   writes), logged only.
 """
 
 from __future__ import annotations
