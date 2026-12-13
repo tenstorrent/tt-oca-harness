@@ -7,6 +7,12 @@
 # properties, and every input is free. Only assumption: the shadow register file's rst_ni low in
 # the first cycle (counted).
 #
+# efuse_shadow_regs unrolls its shadow-word loops, each of which calls the efuse_pkg range
+# functions, at elaboration; at SEP's shadow size that exceeds yosys-slang's default unroll
+# limit of 4000. --unroll-limit=100000 is the value the yosys synthesis flow uses for the same
+# RTL (flows/synth/yosys/scripts/elab.tcl). Every loop has a parameter bound, so the limit only
+# caps elaboration effort and does not change the model.
+#
 # One task per label: the task removes every other assert after flatten and checks that its label
 # is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
 # tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
@@ -28,7 +34,7 @@ abc pdr
 
 [script]
 plugin -i slang
-read_slang -D FORMAL --top sep_efuse_wrapper --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_fsm_legal_props.sv sep_efuse_sense_fsm_bind.sv
+read_slang -D FORMAL --top sep_efuse_wrapper --unroll-limit=100000 --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_fsm_legal_props.sv sep_efuse_sense_fsm_bind.sv
 hierarchy -top sep_efuse_wrapper
 flatten
 delete -port sep_efuse_wrapper/o:*

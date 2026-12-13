@@ -7,7 +7,7 @@
 #   run_sep_fv.sh [-j N] [-l] [SBY[:TASK] ...]
 #
 #   SBY        a task file name without .sby (sep_esrc_extreq); runs all of its tasks.
-#   SBY:TASK   one task of that file (sep_esrc_extreq:ast_esrc_ack_else).
+#   SBY:TASK   one task of that file (sep_esrc_extreq:ast_esrc_extreq_fifo_rd_only).
 #   no SBY     every task of every task file.
 #   -j N       run N tasks at once (default 1).
 #   -l         list the tasks and exit.
@@ -15,8 +15,8 @@
 # A task named ast_* is graded OK when sby reports PASS. A task named tw_* is graded OK when sby
 # reports FAIL and the counterexample, replayed with yosys sim on the task's prepared model,
 # fails the same assertion. Any other result, a missing status or a missing task is MISMATCH.
-# The summary is build/summary.txt, one row per task; the script exits 0 only when every
-# selected task is OK.
+# The summary is build/summary.txt, one row per task. The script prints it, then prints
+# tasks=N mismatch=M to standard output only, and exits 0 only when every selected task is OK.
 #
 # Tools on PATH: yosys, yosys-abc, yosys-witness, sby, bender and python3, with the yosys-slang
 # plugin loadable by `plugin -i slang`. SEP_FV_SLANG_PLUGIN_DIR, when set, names the directory

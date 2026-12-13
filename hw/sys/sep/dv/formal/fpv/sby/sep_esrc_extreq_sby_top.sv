@@ -95,9 +95,7 @@ module sep_esrc_extreq_sby_top (
     .ext_rd_ack_i  (u_entropy_source_reg.external_rd_ack),
     .dec_req_i     (u_entropy_source_reg.decoded_req),
     .dec_is_wr_i   (u_entropy_source_reg.decoded_req_is_wr),
-    .dec_is_ext_i  (u_entropy_source_reg.decoded_req_is_external),
-    .rd_ack_i      (u_entropy_source_reg.cpuif_rd_ack),
-    .wr_ack_i      (u_entropy_source_reg.cpuif_wr_ack)
+    .dec_is_ext_i  (u_entropy_source_reg.decoded_req_is_external)
   );
 
 endmodule : sep_esrc_extreq_sby_top

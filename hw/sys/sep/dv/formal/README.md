@@ -46,9 +46,11 @@ On `PATH`: `yosys`, `yosys-abc`, `yosys-witness`, `sby` (SymbiYosys),
 `bender` and `python3`. No SMT solver is needed: the task files set
 `aigsmt none`, and the runner replays traces with `yosys sim`.
 
-Yosys must load the yosys-slang front end with `plugin -i slang`. Either use a
-yosys built with it (`nix/packages/yosys-with-slang.nix`), or build the plugin
-from <https://github.com/povik/sv-elab> (the revision that
+Yosys must load the yosys-slang front end with `plugin -i slang`. The shortest
+route is the repository dev shell: `nix develop` puts on `PATH` a yosys that
+carries the plugin (`nix/packages/yosys-with-slang.nix`), `sby`, `bender` and
+`python3` (`ocah_deps.nix`). Without Nix, build the plugin from
+<https://github.com/povik/sv-elab> (the revision that
 `nix/packages/yosys-slang.nix` pins, built with `BUILD_AS_PLUGIN`) and set
 `SEP_FV_SLANG_PLUGIN_DIR` to the directory that holds `slang.so`. The runner
 stops with an error that names that variable when the plugin does not load.
@@ -61,12 +63,13 @@ From any directory:
 hw/sys/sep/dv/formal/run_sep_fv.sh -l                         # list SBY:TASK
 hw/sys/sep/dv/formal/run_sep_fv.sh -j 8                       # every task
 hw/sys/sep/dv/formal/run_sep_fv.sh sep_esrc_extreq            # every task of one file
-hw/sys/sep/dv/formal/run_sep_fv.sh sep_esrc_extreq:tw_esrc_ack_wr   # one task
+hw/sys/sep/dv/formal/run_sep_fv.sh sep_esrc_extreq:tw_esrc_extreq_fifo_req   # one task
 ```
 
-The runner writes `build/sep_fv.f` from the SEP DV bender targets, then runs
-each task with `sby -f -d build/<sby>/<task>`. A task's log is
-`build/<sby>/<task>.log`; its counterexample, for a twin, is
+The runner first runs `bender checkout` in the repository root, which creates
+or updates `.bender/` there, and writes `build/sep_fv.f` from the SEP DV bender
+targets. It then runs each task with `sby -f -d build/<sby>/<task>`. A task's
+log is `build/<sby>/<task>.log`; its counterexample, for a twin, is
 `build/<sby>/<task>/engine_0/trace.vcd`.
 
 ## Reading the summary
@@ -76,9 +79,10 @@ status, the status the task must have, the replay result for a `FAIL`, and the
 verdict. `REPLAY` is `FAILED` when the replayed trace fails the assertion,
 `NOFAIL` when it does not, `ERROR` when it cannot run, and `-` when there is no
 trace. The verdict is `OK` only for `PASS` on an `ast_` task, or for `FAIL` with
-`REPLAY FAILED` on a `tw_` task. The last line counts the tasks and the
-mismatches; the runner exits 0 only when there is none. `TIMEOUT`, `UNKNOWN`,
-`ERROR` and a missing status are mismatches.
+`REPLAY FAILED` on a `tw_` task. `TIMEOUT`, `UNKNOWN`, `ERROR` and a missing
+status are mismatches. The runner prints the summary and then one more line,
+`tasks=N mismatch=M`, to standard output only; that line is not in
+`build/summary.txt`. The runner exits 0 only when `M` is 0.
 
 ## Worked example
 
@@ -100,7 +104,8 @@ hw/sys/sep/dv/formal/run_sep_fv.sh \
   sep_esrc_extreq:ast_esrc_extreq_fifo_rd_only sep_esrc_extreq:tw_esrc_extreq_fifo_req
 ```
 
-An illustrative summary for those two tasks:
+Illustrative standard output for those two tasks, the summary rows and then
+the count line:
 
 ```text
 SBY                    TASK                                       STATUS  WANT  REPLAY  VERDICT
