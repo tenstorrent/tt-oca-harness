@@ -98,7 +98,9 @@ module sep_syscsr_aliasremap_sby_top (
     assign bvalid[i]  = local_master_aR_resps[i].b_valid;
   end
 
-  sep_syscsr_demux_props #(.N(N)) u_sep_syscsr_demux_props (
+  sep_syscsr_demux_props #(
+    .N(N)
+  ) u_sep_syscsr_demux_props (
     .arvalid_i (arvalid),
     .arready_i (arready),
     .awvalid_i (awvalid),

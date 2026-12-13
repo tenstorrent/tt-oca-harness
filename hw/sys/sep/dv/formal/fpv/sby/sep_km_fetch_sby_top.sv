@@ -30,14 +30,14 @@ module sep_km_fetch_sby_top (
   output logic        mem_instr,
   output logic [31:0] mem_addr,
   output logic [31:0] mem_wdata,
-  output logic [ 3:0] mem_wstrb,
-  output logic [ 3:0] mem_rstrb,
+  output logic [3:0]  mem_wstrb,
+  output logic [3:0]  mem_rstrb,
   output logic        mem_la_read,
   output logic        mem_la_write,
   output logic [31:0] mem_la_addr,
   output logic [31:0] mem_la_wdata,
-  output logic [ 3:0] mem_la_wstrb,
-  output logic [ 3:0] mem_la_rstrb,
+  output logic [3:0]  mem_la_wstrb,
+  output logic [3:0]  mem_la_rstrb,
   output logic        pcpi_valid,
   output logic [31:0] pcpi_insn,
   output logic [31:0] pcpi_rs1,
@@ -49,7 +49,8 @@ module sep_km_fetch_sby_top (
 
   logic ocah_fv_first_cycle_q = 1'b1;
   always @(posedge clk) ocah_fv_first_cycle_q <= 1'b0;
-  asm_initial_reset : assume property (@(posedge clk) !ocah_fv_first_cycle_q || !resetn);
+  asm_initial_reset :
+  assume property (@(posedge clk) !ocah_fv_first_cycle_q || !resetn);
 
   logic rst_seen = 1'b0;
   always @(posedge clk) if (!resetn) rst_seen <= 1'b1;

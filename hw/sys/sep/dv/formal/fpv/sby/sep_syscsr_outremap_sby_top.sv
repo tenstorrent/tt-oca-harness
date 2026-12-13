@@ -100,7 +100,9 @@ module sep_syscsr_outremap_sby_top (
     assign bvalid[i]  = ap_output_remap_resps[i].b_valid;
   end
 
-  sep_syscsr_demux_props #(.N(N)) u_sep_syscsr_demux_props (
+  sep_syscsr_demux_props #(
+    .N(N)
+  ) u_sep_syscsr_demux_props (
     .arvalid_i (arvalid),
     .arready_i (arready),
     .awvalid_i (awvalid),

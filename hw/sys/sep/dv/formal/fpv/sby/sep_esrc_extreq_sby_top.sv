@@ -52,7 +52,7 @@ module sep_esrc_extreq_sby_top (
   initial rst_seen = 1'b0;
   always_ff @(posedge clk or negedge arst_n) begin
     if (!arst_n) rst_seen <= 1'b1;
-    else         rst_seen <= rst_seen;
+    else rst_seen <= rst_seen;
   end
 
   entropy_source_reg u_entropy_source_reg (

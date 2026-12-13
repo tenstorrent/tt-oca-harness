@@ -25,10 +25,10 @@ module sep_km_drbg_sampler_props (
 );
 
   // Members of the module-local state_e of km_drbg_sampler.
-  localparam logic [2:0] StRequest      = 3'd1;
+  localparam logic [2:0] StRequest = 3'd1;
   localparam logic [2:0] StByteAssembly = 3'd2;
-  localparam logic [2:0] StTimeout      = 3'd4;
-  localparam logic [2:0] StStreamErr    = 3'd5;
+  localparam logic [2:0] StTimeout = 3'd4;
+  localparam logic [2:0] StStreamErr = 3'd5;
 
 `ifdef FORMAL
   `OCAH_FV_INITIAL_RESET(clk_i, cold_rst_ni)

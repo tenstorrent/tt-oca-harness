@@ -103,7 +103,9 @@ module sep_syscsr_filter_sby_top (
     .axil_resp_o (locked_reg_resp)
   );
 
-  sep_syscsr_demux_props #(.N(1)) u_sep_syscsr_demux_props (
+  sep_syscsr_demux_props #(
+    .N(1)
+  ) u_sep_syscsr_demux_props (
     .arvalid_i (filter_reg_req.ar_valid),
     .arready_i (filter_reg_resp.ar_ready),
     .awvalid_i (filter_reg_req.aw_valid),

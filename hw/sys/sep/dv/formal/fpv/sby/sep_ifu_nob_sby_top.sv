@@ -60,7 +60,8 @@ module sep_ifu_nob_sby_top (
 
 `ifdef FORMAL
   `OCAH_FV_INITIAL_RESET(clk_i, rst_ni)
-  asm_initial_reset_sep : assume property (@(posedge clk_i) !ocah_fv_first_cycle_q || !sep_rst_ni);
+  asm_initial_reset_sep :
+  assume property (@(posedge clk_i) !ocah_fv_first_cycle_q || !sep_rst_ni);
 `endif
 
   ////////////////////////
@@ -73,7 +74,7 @@ module sep_ifu_nob_sby_top (
   sep_pkg::sep_32_64_3_12_axi_resp_t ifu_axi_resp;
 
   always_comb begin
-    ifu_axi_req_raw          = ifu_req_free_i;
+    ifu_axi_req_raw = ifu_req_free_i;
 `ifdef IFU_AW_FREE
     ifu_axi_req_raw.aw_valid = ifu_aw_valid_free_i;
     ifu_axi_req_raw.w_valid  = ifu_w_valid_free_i;
@@ -170,7 +171,7 @@ module sep_ifu_nob_sby_top (
   );
 
   // sep_cpu ports ifu_rom_axi_req_o / ifu_rom_axi_resp_i and ifu_sram_axi_req_o / _resp_i.
-  sep_pkg::sep_32_64_3_12_axi_req_t  ifu_rom_axi_req_o, ifu_sram_axi_req_o;
+  sep_pkg::sep_32_64_3_12_axi_req_t ifu_rom_axi_req_o, ifu_sram_axi_req_o;
   sep_pkg::sep_32_64_3_12_axi_resp_t ifu_rom_axi_resp_i, ifu_sram_axi_resp_i;
 
   assign ifu_rom_axi_req_o = ifu_demux_req[sep_pkg::SEP_IFU_DEMUX_PORT_ROM];
@@ -278,10 +279,10 @@ module sep_ifu_nob_sby_top (
   /////////////////////////////////
 
   sep_pkg::sep_32_64_3_12_axi_resp_t lsu_xbar_axi_resp, dbg_axi_resp, dma_axi_resp, ext_axi_resp;
-  sep_pkg::sep_32_64_6_12_axi_req_t  cpu_tcm_axi_req, dma_csr_req, sram_req, sep_crypto_axi_req;
-  sep_pkg::sep_32_64_6_12_axi_req_t  sep_io_axi_req, entropy_fifo_axi_req;
-  sep_pkg::sep_32_64_6_12_axi_req_t  sep_system_peripherals_axi_req, sep_wdt_axi_req;
-  sep_pkg::sep_32_64_6_12_axi_req_t  sep_reset_ctrl_axi_req, sep_external_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_req_t cpu_tcm_axi_req, dma_csr_req, sram_req, sep_crypto_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_req_t sep_io_axi_req, entropy_fifo_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_req_t sep_system_peripherals_axi_req, sep_wdt_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_req_t sep_reset_ctrl_axi_req, sep_external_axi_req;
   sep_pkg::sep_32_64_6_12_axi_req_t  efuse_shim_axi_req;
   sep_pkg::sep_32_64_6_12_axi_resp_t sram_rsp;
 
@@ -325,7 +326,9 @@ module sep_ifu_nob_sby_top (
   );
 
   localparam int unsigned NumSramDemuxPorts = 2;
-  typedef enum logic [$clog2(NumSramDemuxPorts)-1:0] {
+  typedef enum logic [$clog2(
+NumSramDemuxPorts
+)-1:0] {
     SRAM_DEMUX_MEM     = 1'd0,
     SRAM_DEMUX_ERR_SLV = 1'd1
   } sram_demux_target_e;

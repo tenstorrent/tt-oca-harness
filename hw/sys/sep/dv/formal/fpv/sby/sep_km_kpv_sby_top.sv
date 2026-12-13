@@ -28,15 +28,15 @@ module sep_km_kpv_sby_top (
   initial warm_seen_q = 1'b0;
   always_ff @(posedge clk) begin
     if (!warm_rst_ni) warm_seen_q <= 1'b1;
-    else              warm_seen_q <= warm_seen_q;
+    else warm_seen_q <= warm_seen_q;
   end
 
   logic kpv_seen_q;
   initial kpv_seen_q = 1'b0;
   always_ff @(posedge clk or negedge cold_rst_ni) begin
-    if (!cold_rst_ni)      kpv_seen_q <= 1'b1;
+    if (!cold_rst_ni) kpv_seen_q <= 1'b1;
     else if (!warm_rst_ni) kpv_seen_q <= 1'b1;
-    else                   kpv_seen_q <= kpv_seen_q;
+    else kpv_seen_q <= kpv_seen_q;
   end
 
   km_kpv u_dut (
