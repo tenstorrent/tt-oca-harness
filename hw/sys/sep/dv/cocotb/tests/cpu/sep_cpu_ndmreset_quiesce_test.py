@@ -42,6 +42,26 @@ the core, so the core cannot halt, and writes ``dmcontrol`` = ``dmactive`` |
 held B responses reach the core while it is in reset, then writes ``dmcontrol``
 = ``dmactive`` and waits for the restart.
 
+Leg W (CPU reset during the wait). As leg Q up to the ``ndmreset`` write; ``W_WAIT``
+clocks after the strobe the bench asserts the CPU reset (``wdt_rst_ni`` = 0).
+Once the core reset has asserted it releases the stall, waits until the
+stores in flight have taken their B responses, releases ``wdt_rst_ni`` and
+waits for the ``ndmreset`` core reset, then writes ``dmcontrol`` =
+``dmactive`` and waits for the restart.
+
+Leg W2 (request starts in reset). As leg W, but the bench times the
+``wdt_rst_ni`` assertion so that the core reset asserts on the clock after the
+DTM write strobe, the clock on which the debug module takes ``ndmreset`` = 1.
+The debug module reads the core reset through a two-flop synchroniser, so the
+request starts while the core is in reset. The timing uses the strobe latency
+of the ``ndmreset`` write and the latency from ``wdt_rst_ni`` to
+``core_rst_l`` measured in leg W, both counted from the same clock edge.
+
+Leg H (haltreq with ndmreset). As leg Q, but one ``dmcontrol`` write sets
+``dmactive`` | ``haltreq`` | ``ndmreset``; the bench releases the stall
+``W_WAIT`` clocks after the write and waits for the core reset. The clear
+write of the restart clears ``haltreq`` and ``ndmreset`` together.
+
 After each restart the debug-module system bus writes one word to the mailbox.
 
 Checks:
@@ -63,6 +83,18 @@ Checks:
   CHK-NDM-EARLY-CLEAR: leg E, the core reset falls after the core halted and
                      with no write in flight at the core, although
                      ``ndmreset`` was cleared before the halt.
+  CHK-NDM-CPU-RESET: legs W and W2, after the CPU reset releases the core
+                     halts, the ``ndmreset`` core reset asserts after the halt,
+                     within ``FALL_BOUND`` clocks of the release and before
+                     ``NDMRESET_HALT_CYCLES`` clocks from the ``ndmreset``
+                     write strobe. From the release to the halt no
+                     instruction retires (CPU trace port); from the release to
+                     the ``ndmreset`` core reset the core issues no AW, and at
+                     that reset no write is in flight at the core.
+  CHK-NDM-HALTREQ  : leg H, ``core_rst_l`` stays 1 from the write strobe to the
+                     stall release, then falls within ``FALL_BOUND`` clocks,
+                     after ``dec_tlu_dbg_halted`` read 1, with no write in
+                     flight at the core.
   CHK-NDM-RESTART  : in each leg, after the ``ndmreset`` clear the core reset
                      releases and the routine stores ``BOOT`` and a count.
   CHK-NDM-HAVERESET: in each leg, ``dmstatus.allhavereset`` and
@@ -82,7 +114,10 @@ Checks:
 Control: CTRL-NDM-INFLIGHT (in each leg a store is in flight at the core when
 ``ndmreset`` is written, and in leg Q its W is not accepted by the outbound
 responder); CTRL-NDM-HAVERESET-ACK (``allhavereset`` reads 0 after the
-acknowledge before leg Q).
+acknowledge before leg Q); CTRL-NDM-CPU-RESET-WAIT (leg W: the CPU reset
+asserts the core reset after the ``ndmreset`` strobe, with no core reset and
+no halt between them); CTRL-NDM-WINDOW (leg W2: the core reset asserts on the
+clock after the strobe).
 
 cpu run mode (real core), +skip_fuse_sense; Verilator and VCS.
 """
@@ -99,6 +134,7 @@ from env.sep_jtag_dmi import (
     DM_DMCONTROL,
     DM_DMSTATUS,
     DMCONTROL_DMACTIVE,
+    DMCONTROL_HALTREQ,
     DMCONTROL_NDMRESET,
     DmiError,
     SepJtagDmi,
@@ -167,6 +203,9 @@ FALL_BOUND = 4_000  # clk_i cycles from the stall release to the core reset
 T_SLACK = 4  # clk_i cycles of the strobe-to-reset path beyond the wait
 RISE_BOUND = 20_000  # clk_i cycles from the ndmreset clear strobe to the reset release
 DRAIN_BOUND = 4_000  # clk_i cycles for the held B responses to reach the core
+W_WAIT = 256  # clk_i cycles from the ndmreset write strobe to the CPU reset (leg W)
+CPU_FALL_BOUND = 64  # clk_i cycles from wdt_rst_ni = 0 to the core reset
+WDT_HOLD = 20  # clk_i cycles of wdt_rst_ni = 0 after the stores in flight drain
 SBA_BOUND = 20_000  # clk_i cycles for the system-bus word to reach the mailbox
 TCK_NS = 40
 
@@ -187,6 +226,7 @@ class _Core:
     falls: list[int] = field(default_factory=list)
     rises: list[int] = field(default_factory=list)
     halted: list[int] = field(default_factory=list)
+    retired: list[int] = field(default_factory=list)
     inflight_at_fall: list[tuple[int, int, int]] = field(default_factory=list)
     # From the last reset release: writes issued and responses taken, and the
     # first B response that answered no write of the restarted core.
@@ -208,6 +248,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         "CHK-NDM-QUIESCE",
         "CHK-NDM-TIMEOUT",
         "CHK-NDM-EARLY-CLEAR",
+        "CHK-NDM-CPU-RESET",
+        "CHK-NDM-HALTREQ",
         "CHK-NDM-RESTART",
         "CHK-NDM-HAVERESET",
         "CHK-NDM-SBA",
@@ -290,6 +332,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
                 c.aw_since = c.b_since = 0
             if halted:
                 c.halted.append(self.clk)
+            if self.rd(dut.cpu_trace_valid_o):
+                c.retired.append(self.clk)
             if awv and awr:
                 c.aw += 1
                 c.aw_since += rst
@@ -480,6 +524,111 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             "expect in_flight=(0, 0, 0) halted=1",
         )
 
+    async def _leg_cpu_reset(self, window: bool) -> None:
+        dut = cocotb.top
+        c = self.core
+        self.leg = label = "W2" if window else "W"
+        await self._drained()
+        dut.smn_outbound_ready_stall_i.value = 0b010
+        await self._in_flight()
+        mark = self.mbx.mark()
+        n_fall, n_rise = len(c.falls), len(c.rises)
+        await RisingEdge(dut.clk_i)
+        start = self.clk
+        write = cocotb.start_soon(self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET))
+        if window:
+            target = start + self.strobe_lat + 1 - self.cpu_rst_lat
+            while self.clk < target:
+                await RisingEdge(dut.clk_i)
+        else:
+            self.strobe_lat = await write - start
+            await ClockCycles(dut.clk_i, W_WAIT)
+        dut.wdt_rst_ni_i.value = 0
+        wdt_clk = self.clk
+        set_clk = await write if window else start + self.strobe_lat
+        fell = await self._clocks_until(lambda: len(c.falls) > n_fall, CPU_FALL_BOUND)
+        cpu_fall = c.falls[n_fall] if fell else None
+        if window:
+            self._ctrl(
+                "CTRL-NDM-WINDOW",
+                fell and cpu_fall == set_clk + 1,
+                f"set_strobe_clk={set_clk} core_rst_fall_clk={cpu_fall} expect set_strobe_clk + 1",
+            )
+        else:
+            self.cpu_rst_lat = cpu_fall - wdt_clk if fell else 0
+            self._ctrl(
+                "CTRL-NDM-CPU-RESET-WAIT",
+                fell
+                and set_clk < cpu_fall
+                and c.falls[n_fall:] == [cpu_fall]
+                and not [t for t in c.halted if set_clk <= t < cpu_fall],
+                f"set_strobe_clk={set_clk} wdt_clk={wdt_clk} core_rst_fall_clk={cpu_fall} "
+                f"strobe_lat={self.strobe_lat} cpu_rst_lat={self.cpu_rst_lat}",
+            )
+        dut.smn_outbound_ready_stall_i.value = 0
+        drained = await self._clocks_until(lambda: c.inflight() == 0, DRAIN_BOUND)
+        self.logger.info(
+            "INFO-NDM-CPU-RESET-DRAIN leg=%s B responses taken in reset=%d in_flight=%d",
+            label,
+            int(drained),
+            c.inflight(),
+        )
+        await ClockCycles(dut.clk_i, WDT_HOLD)
+        dut.wdt_rst_ni_i.value = 1
+        rose = await self._clocks_until(lambda: len(c.rises) > n_rise, RISE_BOUND)
+        rise = c.rises[n_rise] if rose else None
+        fell = rose and await self._clocks_until(
+            lambda: len(c.falls) > n_fall + 1, NDMRESET_HALT_CYCLES + 4 * Q_HOLD
+        )
+        fall = c.falls[n_fall + 1] if fell else None
+        aw_since = c.aw_since
+        halt = next((t for t in c.halted if rise <= t < fall), None) if fell else None
+        retired = [t for t in c.retired if rise <= t < (halt or fall or self.clk)] if rose else []
+        self._grade(
+            "CHK-NDM-CPU-RESET",
+            halt is not None
+            and fall - rise <= FALL_BOUND
+            and fall - set_clk < NDMRESET_HALT_CYCLES
+            and not retired
+            and aw_since == 0
+            and c.inflight_at_fall[n_fall + 1] == (0, 0, 0),
+            f"leg={label} set_strobe_clk={set_clk} cpu_rst_fall_clk={cpu_fall} "
+            f"cpu_rst_release_clk={rise} halt_clk={halt} core_rst_fall_clk={fall} "
+            f"retired_before_halt={len(retired)} aw_before_fall={aw_since} in_flight_at_fall="
+            f"{c.inflight_at_fall[n_fall + 1] if fell else None} expect halt, fall within "
+            f"{FALL_BOUND} clk of the release and before {NDMRESET_HALT_CYCLES} clk of the "
+            "strobe, retired=0 aw=0 in_flight=(0, 0, 0)",
+        )
+        await self._restart_and_sba(label, mark)
+
+    async def _leg_haltreq(self) -> None:
+        dut = cocotb.top
+        c = self.core
+        self.leg = "H"
+        await self._drained()
+        dut.smn_outbound_ready_stall_i.value = 0b010
+        await self._in_flight()
+        mark = self.mbx.mark()
+        n_fall = len(c.falls)
+        set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_HALTREQ | DMCONTROL_NDMRESET)
+        await ClockCycles(dut.clk_i, W_WAIT)
+        release_clk = self.clk
+        held_falls = c.falls[n_fall:]
+        dut.smn_outbound_ready_stall_i.value = 0
+        fell = await self._clocks_until(lambda: len(c.falls) > n_fall, FALL_BOUND)
+        fall = c.falls[n_fall] if fell else None
+        inflight = c.inflight_at_fall[n_fall] if fell else None
+        halted_before = fell and any(set_clk <= t < fall for t in c.halted)
+        self._grade(
+            "CHK-NDM-HALTREQ",
+            set_clk > 0 and not held_falls and inflight == (0, 0, 0) and halted_before,
+            f"set_strobe_clk={set_clk} release_clk={release_clk} core_rst_falls_in_hold="
+            f"{held_falls[:4]} core_rst_fall_clk={fall} in_flight_at_fall(aw_no_w,w_no_b,total)="
+            f"{inflight} halted_before_fall={int(bool(halted_before))} expect falls=[] "
+            "in_flight=(0, 0, 0) halted=1",
+        )
+        await self._restart_and_sba("H", mark)
+
     async def _leg_timeout(self) -> None:
         dut = cocotb.top
         c = self.core
@@ -531,12 +680,14 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         self.leg = "-"
         self.logger.info(
             "ENV boot_bound=%d inflight_settle=%d q_hold=%d fall_bound=%d t_slack=%d "
-            "ndmreset_halt_cycles=%d tck_ns=%d",
+            "w_wait=%d wdt_hold=%d ndmreset_halt_cycles=%d tck_ns=%d",
             BOOT_BOUND,
             INFLIGHT_SETTLE,
             Q_HOLD,
             FALL_BOUND,
             T_SLACK,
+            W_WAIT,
+            WDT_HOLD,
             NDMRESET_HALT_CYCLES,
             TCK_NS,
         )
@@ -574,6 +725,9 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             )
             await self._leg_quiesce()
             await self._leg_early_clear()
+            await self._leg_cpu_reset(window=False)
+            await self._leg_cpu_reset(window=True)
+            await self._leg_haltreq()
             await self._leg_timeout()
             counts = lambda: (  # noqa: E731
                 self.out.count(0, "aw"),

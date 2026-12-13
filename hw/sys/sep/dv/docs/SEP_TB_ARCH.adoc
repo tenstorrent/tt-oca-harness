@@ -1830,9 +1830,10 @@ Exceptions (a closed set):
   CHK-LSU-DMA-OVERLAP, CHK-NONVAC, CHK-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
   CHK-FWD-DMA-LSU),
-  `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE and
-  CHK-NDM-EARLY-CLEAR: bit 1 of `smn_outbound_ready_stall_i` keeps core stores
-  in progress while the debug module waits for the halt),
+  `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
+  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET and CHK-NDM-HALTREQ: bit 1 of
+  `smn_outbound_ready_stall_i` keeps core stores in progress while the debug
+  module waits for the halt),
   `sep_outbound_stall_saturation_test` (every checker: the READY stall mask and
   the hold set the delays and the hold and limit sessions, and
   `smn_outbound_rd_addr_data_i` is 1 for the whole leaf, so the read data of
