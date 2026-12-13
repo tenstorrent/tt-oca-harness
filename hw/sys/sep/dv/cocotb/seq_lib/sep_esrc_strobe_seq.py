@@ -92,7 +92,11 @@ so only the register readback is graded.
 The read-write pairs put a write to DEBUG_CTRL and a read of ALERT_THRESHOLD
 (another 8-byte block) in flight together, issued 0 to RW_SKEW_MAX clocks
 apart in either order. CTRL-ESRC-RW-OVERLAP requires every pair to have the
-first access still open when the second one issues. Each access is one
+first access still open when the second one issues. Each pair writes a value
+that differs on a compared bit from the DEBUG_CTRL value before it (the reset
+value after the select walk, then the previous pair's value): where the draw
+equals it, the lowest compared bit is flipped, so a lost write changes the
+read-back. Each access is one
 LSU-shape beat on its own ID. The register block takes one request per clock,
 so a read and a write that reach it together are serialised. The write must read back as written and the read
 must return the ALERT_THRESHOLD reset value, which nothing in this test
@@ -283,13 +287,18 @@ _WALK_BITS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 )
 
 
+def differ(value: int, prior: int, graded: int) -> int:
+    """``value`` with its lowest graded bit flipped when its graded bits equal
+    ``prior``'s, so a lost write changes the read-back."""
+    if graded and not (value ^ prior) & graded:
+        value ^= graded & -graded
+    return value
+
+
 def differ_on_lane(data: int, prime: int, graded: int, lane: int) -> int:
-    """``data`` with the lowest graded bit of ``lane`` flipped when its graded bits
-    equal the prime's, so a lost store changes the read-back."""
+    """``differ`` for a byte stored to ``lane`` over the prime."""
     lane_graded = graded & (0xFF << (8 * lane))
-    if lane_graded and not ((data << (8 * lane)) ^ prime) & lane_graded:
-        data ^= (lane_graded & -lane_graded) >> (8 * lane)
-    return data
+    return differ(data << (8 * lane), prime, lane_graded) >> (8 * lane)
 
 
 class SepEsrcStrobeCfg:
@@ -310,10 +319,13 @@ class SepEsrcStrobeCfg:
         self.stores = tuple(stores)
         self.fips_lock_byte = rng.getrandbits(8)
         dbg = graded_mask(esrc_addr("DEBUG_CTRL"))
-        skews = range(-RW_SKEW_MAX, RW_SKEW_MAX + 1)
-        self.rw_pairs = tuple(
-            (skew, rng.getrandbits(32) & dbg) for skew in skews for _ in range(RW_PAIRS)
-        )
+        prior = word_reset(esrc_addr("DEBUG_CTRL"))
+        pairs: list[tuple[int, int]] = []
+        for skew in range(-RW_SKEW_MAX, RW_SKEW_MAX + 1):
+            for _ in range(RW_PAIRS):
+                prior = differ(rng.getrandbits(32) & dbg, prior, dbg)
+                pairs.append((skew, prior))
+        self.rw_pairs = tuple(pairs)
 
     def summary(self) -> str:
         regs = sorted({s.reg for s in self.stores})
@@ -908,14 +920,25 @@ class SepEsrcStrobe:
 
 
 def _selftest() -> None:
-    """Every byte store to a lane with graded bits differs there from its prime."""
+    """Every byte store to a lane with graded bits differs there from its prime, and
+    every read-write pair value differs from the DEBUG_CTRL value before it."""
+    dbg_addr = esrc_addr("DEBUG_CTRL")
+    dbg = graded_mask(dbg_addr)
     for seed in range(8):
-        for s in SepEsrcStrobeCfg(seed).stores:
+        cfg = SepEsrcStrobeCfg(seed)
+        for s in cfg.stores:
             lane_graded = graded_mask(esrc_addr(s.reg)) & (0xFF << (8 * s.lane))
             assert not lane_graded or ((s.data << (8 * s.lane)) ^ s.prime) & lane_graded, (
                 f"{s.reg} lane {s.lane}: store 0x{s.data:02x} equals prime 0x{s.prime:08x}"
                 f" on graded bits 0x{lane_graded:08x}"
             )
+        prior = word_reset(dbg_addr)
+        for skew, value in cfg.rw_pairs:
+            assert (value ^ prior) & dbg, (
+                f"seed {seed} skew {skew}: DEBUG_CTRL 0x{value:08x} equals the prior"
+                f" 0x{prior:08x} on graded bits 0x{dbg:08x}"
+            )
+            prior = value
 
 
 _selftest()

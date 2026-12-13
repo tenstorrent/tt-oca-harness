@@ -117,6 +117,8 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
                    flight together, the write reads back as written and the
                    read returns the ALERT_THRESHOLD reset value, both OKAY.
+                   Each written value differs on a compared bit from the
+                   DEBUG_CTRL value before it.
   INFO-ESRC-INTR-TEST-READ, INFO-ESRC-RO-WRITE : responses with no
                    specification line, logged only.
 """

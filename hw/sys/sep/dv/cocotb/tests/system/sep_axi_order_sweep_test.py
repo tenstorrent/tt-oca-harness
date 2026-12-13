@@ -67,8 +67,10 @@ Interconnect: the SMN inbound master reaches the system CSRs and, through the
 loopback, every local-crossbar target except CPU TCM, the reset controller and
 System Periph):
 
-The CPU-LSU master programs the allow windows and closes them again after the
-held legs, also when a held leg fails. This set-up CSR traffic uses the bench
+The CPU-LSU master programs seven allow windows, inbound-filter entries 0 to
+6: the six m_axi walk windows, the last of them the whole SEP SRAM, and one
+4 KB SRAM page drawn by the seed. It closes them again after the held legs,
+also when a held leg fails. This set-up CSR traffic uses the bench
 default attributes; only the graded LSU accesses of CHK-LSU-COLLIDE carry the
 LSU request shape.
 

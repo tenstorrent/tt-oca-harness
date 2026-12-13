@@ -369,7 +369,15 @@ clear-unaligned runs):
                   read follows a failed clear write. Control (else
                   CTRL-MISSING): the clear registers read back as written
                   before GO and the trigger probe is high in the window.
-  CHK-DMA-CLR-WALK-RST clear-walk reset run: CLEAR_INTR_SRC selects source 10
+  CHK-DMA-CLR-WALK-RST clear-walk reset run: first a copy with TOTAL_DATA_SIZE
+                  and CHUNK_DATA_SIZE 0 sets STATUS.ERROR and ERROR_CODE
+                  ("TOTAL_DATA_SIZE or CHUNK_SIZE are zero", ``secure_dma.rdl``
+                  ERROR_CODE.SIZE_ERROR); after an ``rst_ni`` pulse STATUS and
+                  ERROR_CODE read their RDL reset values. A transfer starts
+                  only after STATUS.ERROR is cleared, which clears ERROR_CODE
+                  (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/
+                  programmers_guide.md:106``, ``dma.hjson:672``), so the walk
+                  itself holds no error at its fall. CLEAR_INTR_SRC selects source 10
                   only, on the host bus, so the engine passes the ten unset
                   sources before the clear write. ``rst_ni`` falls on the
                   clock ``walk_delay`` (2..10, drawn) after the first clock on
@@ -383,7 +391,9 @@ clear-unaligned runs):
                   equals the source words (``hw/sys/sep/doc/
                   reset_controller.adoc:45-52``: ``sep_reset_no`` asserts
                   asynchronously and resets the DMA). Control
-                  (``CTRL-DMA-CLR-WALK-RST``, else CTRL-MISSING): the clear
+                  (``CTRL-DMA-CLR-WALK-RST``, else CTRL-MISSING): the error
+                  copy reads STATUS.ERROR 1 and an ERROR_CODE off its RDL
+                  reset value before its pulse, the clear
                   registers read back as written before GO,
                   HANDSHAKE_INTR_ENABLE.MASK reads back before GO as the
                   written mask, which differs from its RDL reset value (a
@@ -1632,6 +1642,19 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         dut.rst_ni.value = 0
         return {"rise": k, "busy_pre": busy_pre, "busy": trace, "tap": m_fall}
 
+    async def _walk_error_load(self) -> tuple[int, int]:
+        """STATUS.ERROR and ERROR_CODE set by a copy of TOTAL_DATA_SIZE 0; returns both reads."""
+        dma = self.dma
+        await dma.program_range(SRAM_BASE, NM_RANGE_LIMIT)
+        await dma.program_transfer(src=NM_SRC, dst=NM_DST, total=0, chunk=0, width_enc=2)
+        await dma.go(opcode=OP_COPY, hs=0, initial=1)
+        st = await dma.read_status()
+        for _ in range(ABORT_POLL_BOUND):
+            if st.error:
+                break
+            st = await dma.read_status()
+        return st.raw, await dma.rd(ERROR_CODE)
+
     async def _clear_walk_reset(self) -> None:
         """CHK-DMA-CLR-WALK-RST: rst_ni falls while the engine passes the unset clear sources."""
         cfg = self.cfg_
@@ -1641,6 +1664,22 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         clr_val = unique_words(rng, 1, exclude={self.sentinel})[0]
         rx_bytes = 4 * cfg.wm
         await self._cold_reset("clear_walk_reset", session=False)
+        # STATUS.ERROR and ERROR_CODE hold an error before an rst_ni pulse, so
+        # their reset reads after it show values that the reset cleared.
+        err_st, err_code = await self._walk_error_load()
+        err_code_reset = SECURE_DMA.reset32("ERROR_CODE")
+        await self._cold_reset("clear_walk_error_reset", session=False)
+        err_cmps = [
+            (
+                f"err_reset_{name.lower()}",
+                field_compare(
+                    await dma.rd(SECURE_DMA.addr(name)),
+                    SECURE_DMA.reset32(name),
+                    SECURE_DMA.mask32(name),
+                ),
+            )
+            for name in ("STATUS", "ERROR_CODE")
+        ]
         regs = (
             ("clear_intr_src", CLEAR_INTR_SRC, WALK_SRC),
             ("clear_intr_bus", CLEAR_INTR_BUS, WALK_SRC),
@@ -1678,6 +1717,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         ar_pre = None if ev is None else len(ev.ar)
         busy = w["busy"]
         ctrl = (
+            f"err_status=0x{err_st:x} err_error_code=0x{err_code:x} "
+            f"err_error_code_reset=0x{err_code_reset:x} "
             f"readback_bad={','.join(rb_bad) or '-'} hs_mask=0x{walk_mask:03x} "
             f"hs_mask_rb=0x{hs_rb:03x} hs_mask_reset=0x{hs_reset:03x} walk_delay={delay} "
             f"trig_rise_clks={w['rise'] if w['rise'] is not None else '-'} bound={bound} "
@@ -1687,7 +1728,9 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             f"ar_pre_fall={'-' if ar_pre is None else ar_pre} expect_aw=0 expect_ar=0"
         )
         if (
-            rb_bad
+            not err_st & ST_ERROR
+            or not (err_code ^ err_code_reset) & ERROR_CODE_MASK
+            or rb_bad
             or hs_rb != walk_mask
             or hs_rb == hs_reset
             or w["rise"] is None
@@ -1700,7 +1743,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             self._ctrl_missing("CTRL-DMA-CLR-WALK-RST", ctrl)
         self.logger.info("CTRL-DMA-CLR-WALK-RST PASS seed=%d %s", cfg.seed, ctrl)
         await self._cold_reset("clear_walk_release", session=False)
-        cmps = []
+        cmps = err_cmps
         for name in WALK_RESET_REGS:
             fc = field_compare(
                 await dma.rd(SECURE_DMA.addr(name)),
