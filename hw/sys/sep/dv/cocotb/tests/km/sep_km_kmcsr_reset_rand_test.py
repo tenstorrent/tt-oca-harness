@@ -114,7 +114,8 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     OTP_READ_LOCK and OTP_READ_LOCK_COLD (km_csr.rdl, "Write 1 to
                     set; writing 0 has no effect"), set in full first: a byte
                     store of 0xFF to lane 0, then to lane 1, reads every field
-                    set. The OTP stores run after the last reset round
+                    set. The OTP stores run after the last PARK of the main
+                    legs; the reset rounds run in ``_reset_rounds``.
   CHK-KMCSR-MBOX-REG  KM-side mailbox writes and lane-1 byte stores
                     (km_mailbox_km.rdl): WRITE_SEPARATOR.SET reads 0 after a
                     write of 0 and a store of 0x00, 1 after two writes of 1 and
@@ -2527,6 +2528,13 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             all(warm.values()) and cold and depth == 0,
             kind="cold",
             round=k,
+            sram_lock=_h(post["sram_lock"]),
+            irq_en=_h(post["irq_en"]),
+            irq_status=_h(post["irq_status"]),
+            entry=_h(post["entry"]),
+            entry_lock=post["entry_lock"],
+            otp_lock=_h(post["otp_lock"]),
+            cfg=_h(post["cfg"]),
             cbd=post["cbd"],
             otp_lock_cold=_h(post["otp_cold"]),
             mbox_depth=depth,

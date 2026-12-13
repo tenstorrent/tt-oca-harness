@@ -3,10 +3,10 @@
 //
 // SEP CPU IFU/LSU local alias remap test. A CPU access inside the local alias
 // window is remapped to (addr - (window base - SRAM base)); an access outside
-// the window passes through unchanged. The window base is programmable and its
-// span is fixed (hw/sys/sep/doc/memory_map.adoc); the inbound region size does
-// not size this window, so the test does not program it. The separate
-// alias-table remapper used by other masters is out of scope.
+// the window passes through unchanged. The window base is programmable, and the
+// window runs from the base to 0xFFFF_FFFF (hw/sys/sep/doc/cpu.adoc); the
+// inbound region size does not size this window, so the test does not program
+// it. The separate alias-table remapper used by other masters is out of scope.
 //
 // The test must run on the real CPU: the no_cpu AXI splice sits after the
 // remap, so a no_cpu driver would bypass it.
@@ -620,7 +620,7 @@ int main(void) {
         errors++;
     } else {
         sep_mbx_puts("CHK-CSR PASS: SEP_LOCAL_BASE writable (probed 0xe0000000), restored to "
-                     "0xd0000000 (fixed 768MiB window -> 0x10000000)\n");
+                     "0xd0000000 (768MiB window -> 0x10000000)\n");
     }
 
     // CHK-LSU-WR: write THROUGH the alias, read back at the physical target.

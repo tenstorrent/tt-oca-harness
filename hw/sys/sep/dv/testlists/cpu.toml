@@ -165,12 +165,9 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # CPU-side IFU and LSU alias remap of 0xD000_xxxx to physical SRAM 0x1000_xxxx. MUST be
-# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap.
-# +sep_dma_alias_strb_waive: turns off the DMA W_STRB_IN_LANES assertion only
-# while the window base is not a multiple of 8, the base plus 4 and plus 1 DMA
-# legs. Their remap moves the address and not the data lanes; CHK-DMA-UBASE and
-# CHK-DMA-UBASE1 grade the bytes those legs move. This entry runs every leg except
-# those DMA legs, which the _ubase_dma entry runs.
+# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap. This entry
+# runs every leg except the DMA legs at the window base plus 4 and plus 1, which
+# the _ubase_dma entry runs.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -178,12 +175,15 @@ seed = 1
 timeout_sec = 900
 tags = ["fabric", "alias", "remap", "cpu", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_dma_alias_strb_waive"]
+args = ["+skip_fuse_sense"]
 
 [[tests]]
 # Same module, DMA legs at the window base plus 4 and plus 1 only: CHK-DMA-UBASE,
 # CHK-DMA-UBASE1-END, CHK-DMA-UBASE1 and CHK-DMA-STATUS-CLEAR. The leaf patches the
-# firmware leg word in the DTCM image.
+# firmware leg word in the DTCM image. +sep_dma_alias_strb_waive: turns off the
+# DMA W_STRB_IN_LANES assertion only while the window base is not a multiple of 8.
+# The remap of these legs moves the address and not the data lanes; CHK-DMA-UBASE
+# and CHK-DMA-UBASE1 grade the bytes they move.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"

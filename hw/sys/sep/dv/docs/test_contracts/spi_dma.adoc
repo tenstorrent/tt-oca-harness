@@ -1232,7 +1232,7 @@ The offsets come from `spi_controller.adoc`, and TXDATA at 0x28 and RXDATA at 0x
 
 *Area*: SPI and DMA
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`) with real fuse sense (no `+skip_fuse_sense`), because the leaf asserts `rst_ni`. 4 seeds. Verilator and VCS, all five legs on both; the testlist groups `cpu_stub` and `all` list its four shard entries (*Entries*), file `system.toml`. Leg L1 runs six short trials per run, each from a cold reset.
+*Run mode*: `no_cpu` (`lsu_stub_all_live`) with real fuse sense (no `+skip_fuse_sense`), because the leaf asserts `rst_ni`. 4 seeds. Verilator and VCS, all five legs on both; the testlist groups `cpu_stub` and `all` list its five shard entries (*Entries*), file `system.toml`. Leg L1 runs six short trials per run, each from a cold reset.
 
 *Source Module*: `sep_dma_irq_error_lock_rand_test`
 

@@ -72,16 +72,15 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
   bus access the ``RND`` program held at BUSY_EXECUTE by the TRNG reset, then
              one host read of a drawn IMEM or DMEM word that holds a non-zero
              value; then an OTBN reset.
-  locked read after the bus-access leg, the ``unimp`` program with
-             ``CTRL.software_errs_fatal`` = 1 to LOCKED; then, after the entropy
-             grading, one ``STATUS`` read and one host read of IMEM word 0, the
-             last bus access of the leaf. Only in shard 5 and in the whole leaf.
-  locked DMEM read  at IDLE, the drawn non-zero word written to DMEM word 0 and
-             read back; then the ``unimp`` program with
-             ``CTRL.software_errs_fatal`` = 1 to LOCKED, and, after the entropy
-             grading, one ``STATUS`` read and one host read of DMEM word 0, the
-             last bus access of the leaf. Only in shard 6 and in the whole leaf,
-             where it follows the locked read.
+  locked reads  after the bus-access leg, in shard 5 (IMEM), shard 6 (DMEM)
+             and the whole leaf (both), in this order: at IDLE, the drawn
+             non-zero word written to DMEM word 0 and read back (DMEM); at IDLE,
+             the ``unimp`` program loaded and IMEM word 0 read back (IMEM); one
+             ``unimp`` run with ``CTRL.software_errs_fatal`` = 1, written at
+             IDLE, to LOCKED; the entropy grading; one ``STATUS`` read and one
+             host read of IMEM word 0 (IMEM); one ``STATUS`` read and one host
+             read of DMEM word 0 (DMEM). The last read is the last bus access of
+             the leaf.
 
 Checkers:
   CHK-OTBN-CMD-END     each command returns to IDLE, never 0xFF on the way,
@@ -198,8 +197,7 @@ Checkers:
                        Control ``CTRL-OTBN-LOCKED-MEMWR-REACH``: both writes get
                        a B response and neither is DECERR, so both reached
                        OTBN and the fabric did not decode them away.
-  CHK-OTBN-LOCKED-READ the last bus access of the leaf: with ``STATUS`` read as
-                       0xFF, one host read of IMEM word 0 gets an R response
+  CHK-OTBN-LOCKED-READ with ``STATUS`` read as 0xFF, one host read of IMEM word 0 gets an R response
                        within the agent timeout, with data 0. "If OTBN
                        is busy or locked, read accesses return 0 and write
                        accesses are ignored." (``registers.md`` :302-303 IMEM,
@@ -207,9 +205,15 @@ Checkers:
                        idle, reads return zero" (ToO:30). No R within the
                        timeout fails the check. No sentence states the R
                        response code; it is logged
-                       (``INFO-OTBN-LOCKED-READ-RESP``, ``graded=none``). The
-                       read is the last access of the leaf, so a read without
-                       a response stalls no other check.
+                       (``INFO-OTBN-LOCKED-READ-RESP``, ``graded=none``). In
+                       shard 5 the read is the last access of the leaf, so a
+                       read without a response stalls no other check.
+                       Control ``CTRL-OTBN-LOCKED-READ``: at IDLE before the
+                       lock, ``STATUS`` reads IDLE and IMEM word 0 reads back the
+                       non-zero first word of the ``unimp`` program. Control
+                       ``CTRL-OTBN-RELOCK-SWERR-FATAL``: the ``unimp`` run reads
+                       ``CTRL.software_errs_fatal`` = 1; a run that reads 0
+                       fails the leaf before the reads.
   CHK-OTBN-LOCKED-DMEM-READ the last bus access of the leaf: with ``STATUS``
                        read as 0xFF, one host read of DMEM word 0 gets an R
                        response within the agent timeout, with data 0. "If OTBN
@@ -1159,8 +1163,20 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
 
         if dmem_read:
             await self._stage_locked_dmem()
+        if imem_read:
+            await self._stage_locked_imem()
         if imem_read or dmem_read:
-            relock_vals = (await self._run_unimp(1))[2]
+            relock_ctrl, _, relock_vals, _ = await self._run_unimp(1)
+            if not self._ctrl(
+                "OTBN-RELOCK-SWERR-FATAL",
+                relock_ctrl == 1,
+                ctrl_software_errs_fatal=relock_ctrl,
+                expect=1,
+            ):
+                raise AssertionError(
+                    "CTRL.software_errs_fatal reads 0 before the unimp run of the locked "
+                    "reads, so the run cannot lock OTBN"
+                )
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report()
@@ -2128,6 +2144,27 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             graded="none",
         )
 
+    async def _stage_locked_imem(self) -> None:
+        """At IDLE, load the ``unimp`` program and read IMEM word 0 back.
+
+        The control proves that the word the locked IMEM read targets holds a
+        non-zero value, so a read of 0 at LOCKED comes from the lock. The wait for
+        IDLE also makes the ``CTRL`` write of the ``unimp`` run land at IDLE.
+        """
+        want = OTBN_UNIMP_PROG[0]
+        await self.otbn.wait_idle("locked-imem-stage")
+        await self.otbn.load_program(OTBN_UNIMP_PROG)
+        st = await self._rd(A_STATUS, M_STATUS)
+        back = await self._rd(OTBN_IMEM_BASE)
+        self._ctrl(
+            "OTBN-LOCKED-READ",
+            st == ST_IDLE and want != 0 and back == want,
+            status=f"0x{st:02x}",
+            addr=f"0x{OTBN_IMEM_BASE:08x}",
+            staged=f"0x{want:08x}",
+            rdata_at_idle=f"0x{back:08x}",
+        )
+
     async def _stage_locked_dmem(self) -> None:
         """At IDLE, write the drawn non-zero word to DMEM word 0 and read it back.
 
@@ -2151,8 +2188,9 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
     async def _locked_read(self, check: str, addr: int, spec: str, relock_vals: list[int]) -> None:
         """One host read of word 0 at ``addr`` at LOCKED, bounded by the agent timeout.
 
-        The last bus access of the leaf, so a read without a response stalls no
-        other check. ``relock_vals`` are the ``STATUS`` codes of the ``unimp`` run.
+        In shard 5 or 6 the last bus access of the leaf, so a read without a
+        response stalls no other check; the whole leaf runs the DMEM read last.
+        ``relock_vals`` are the ``STATUS`` codes of the ``unimp`` run.
         """
         bound_clk = self.cfg.axi_timeout_ns * 1000 // self.period_ps
         st = await self._rd(A_STATUS, M_STATUS)

@@ -1362,7 +1362,7 @@ A drawn overlap run of the band between can place the pulse while the `SW_RESET_
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Scope limit*: Byte-lane partial strobes on `SW_RESET_N` have no stated result. The TRNG pass always carries at least one host read; a TRNG reset with no host traffic is not run here. The response of the one halfword store of the last step is logged only (OBS-SWRST-HALF; CTRL-SWRST-HALF: it answers in the bounded wait); the fields after it are graded (CHK-SWRST-HOLD). The `SOFT_RST_CODE` isolation bypass and a Key Manager reset in the middle of a command or a key transfer belong to the Key Manager area. Leg C grades a destination reset with a key-share write in flight; a key-path AW that is valid and not ready at the isolate request has no stated drain result and is logged only.
+*Scope limit*: A store to `SW_RESET_N` whose strobes cover part of the field byte (bits 6:0) has no stated result, and the response to a partial store has no stated result. CHK-SWRST-HOLD grades the fields after the WSTRB 0xF0 store to bits 63:32 and after the halfword store. The TRNG pass always carries at least one host read; a TRNG reset with no host traffic is not run here. The response of the one halfword store of the last step is logged only (OBS-SWRST-HALF; CTRL-SWRST-HALF: it answers in the bounded wait). The `SOFT_RST_CODE` isolation bypass and a Key Manager reset in the middle of a command or a key transfer belong to the Key Manager area. Leg C grades a destination reset with a key-share write in flight; a key-path AW that is valid and not ready at the isolate request has no stated drain result and is logged only.
 
 '''''
 

@@ -61,17 +61,18 @@ Checks:
   Each burst shows one PR-XEXT handshake at the issued address (it passed the
   filter into the local crossbar) and no PR-EXT request or reply beat. The
   read returns AxLEN + 1 R beats, and the low word of beat 0 equals the shim
-  word of the last LSU read. Every beat of the write carries the SHIM reset
-  value (RDL ``EFUSE_BANK_INIT_TIME.init_time`` reset) in its low word, WSTRB
-  0xFF. Beat 0 carries a drawn word in its high word (byte lanes 7:4, offset 4,
-  which ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl`` leaves unmapped: one
-  32-bit register at 0x0), and the later beats carry its inverse. The LSU read
-  before the write does not return the reset value. The LSU read after it
-  returns the reset value, so beat 0 reached the register on its low lanes
-  only (AMBA AXI IHI 0022 byte lanes). The later beats may reach other
-  registers (``hw/sys/sep/doc/memory_map.adoc:99-101``), not the one register
-  at 0x0; whether the word after equals their high word is logged
-  (``OBS-EXT-SHIM-BURST-LATER``).
+  word of the last LSU read. Beat 0 of the write carries the SHIM reset value
+  (RDL ``EFUSE_BANK_INIT_TIME.init_time`` reset) in its low word and a drawn
+  word in its high word (byte lanes 7:4, offset 4, which
+  ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl`` leaves unmapped: one
+  32-bit register at 0x0), WSTRB 0xFF. The later beats carry the inverse of
+  both words with WSTRB 0xF0 (the SMN-inbound WSTRB hook of
+  ``docs/SEP_TB_ARCH.adoc``), so their low word updates no register (AMBA AXI
+  IHI 0022 A3.4.3, write strobes), whatever register a later beat reaches
+  (``hw/sys/sep/doc/memory_map.adoc:99-101``). The LSU read before the write
+  does not return the reset value. The LSU read after it returns the reset
+  value, so beat 0 reached the register on its low lanes only. The W
+  handshakes carry WSTRB 0xFF on beat 0 and 0xF0 on the later beats.
   The response codes and the later read beats are logged only
   (``OBS-EXT-SHIM-BURST-RESP``): a burst to a register region may answer its
   later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:97-100``).
@@ -178,7 +179,14 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, SimTimeoutError, with_timeout
+from cocotb.triggers import (
+    ClockCycles,
+    FallingEdge,
+    ReadOnly,
+    RisingEdge,
+    SimTimeoutError,
+    with_timeout,
+)
 from env.sep_axi_agent import SepAxiOp
 from env.sep_fabric_common import (
     RESP_DECERR,
@@ -241,6 +249,11 @@ SHIM_TERM_MAX_LEN = 255
 SHIM_TERM_BOUND_NS = 30_000
 # Clocks after a termination burst in which a late extra B or R beat is counted.
 SHIM_TERM_SETTLE_CYCLES = 32
+# WSTRB of the later beats of the shim write burst: byte lanes 7:4 only, so the
+# low word of those beats updates no register (AMBA AXI IHI 0022 A3.4.3).
+SHIM_LATER_STRB = 0xF0
+# Clocks that the later-beat strobe drive waits for the last W handshake.
+SHIM_STRB_BOUND_CYCLES = 2000
 # The response-code leg: every code on B and R, drawn on a salted stream of its own.
 RESP_LEG_CODES = (RESP_OKAY, RESP_SLVERR, RESP_DECERR)
 RESP_LEG_SALT = 0x4558_5243
@@ -299,6 +312,28 @@ async def _watch_si_issue(op: SepAxiOp, rec: dict) -> None:
             rec["ax"].append(tuple(int(sig[n].value) for n in ("addr", "len", "size")))
         if op is SepAxiOp.WRITE and top.m_axi_wvalid.value == 1 and top.m_axi_wready.value == 1:
             rec["w_last"].append(int(top.m_axi_wlast.value))
+
+
+async def _drive_later_strb(strb: int, seen: list[int]) -> None:
+    """Drive ``m_axi_wstrb`` to ``strb`` on every W beat after the first of the next burst.
+
+    The drive starts at each falling edge of ``clk_i`` with WVALID high, after the
+    VIP drive on the rising edge, and holds until the W handshake (SEP_TB_ARCH,
+    SMN-inbound WSTRB). ``seen`` takes the WSTRB of each W handshake. The drive
+    ends at the WLAST handshake or after SHIM_STRB_BOUND_CYCLES clocks.
+    """
+    top = cocotb.top
+    for _ in range(SHIM_STRB_BOUND_CYCLES):
+        await FallingEdge(top.clk_i)
+        if top.m_axi_wvalid.value != 1:
+            continue
+        if seen:
+            top.m_axi_wstrb.value = strb
+        await ReadOnly()
+        if top.m_axi_wready.value == 1:
+            seen.append(int(top.m_axi_wstrb.value))
+            if top.m_axi_wlast.value == 1:
+                return
 
 
 class _SepExtStall:
@@ -765,17 +800,33 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             len(c["ext"]) + len(c["ext_rsp"]),
         )
 
-    async def _shim_burst(self, op: SepAxiOp, addr: int, axlen: int, data: int = 0) -> dict:
-        """One SI INCR burst of AxSIZE 3 at ``addr``; the write adds the LSU read after."""
+    async def _shim_burst(
+        self,
+        op: SepAxiOp,
+        addr: int,
+        axlen: int,
+        data: int = 0,
+        later_strb: int | None = None,
+    ) -> dict:
+        """One SI INCR burst of AxSIZE 3 at ``addr``; the write adds the LSU read after.
+
+        With ``later_strb``, every W beat after the first carries that WSTRB.
+        """
         d = "W" if op is SepAxiOp.WRITE else "R"
         m = self._mark()
         if op is SepAxiOp.READ:
             self.env.ext_axi_monitor.start_beat_capture()
+        strbs: list[int] = []
+        drive = None
+        if later_strb is not None:
+            drive = cocotb.start_soon(_drive_later_strb(later_strb, strbs))
         seq = await self._bounded(
             "CHK-EXT-SHIM-BURST",
             f"dir={d} len={axlen}",
             self._access("SI", op, addr, 3, data=data, nbeats=axlen + 1),
         )
+        if drive is not None:
+            await drive
         beats = self.env.ext_axi_monitor.take_beat_capture() if op is SepAxiOp.READ else []
         ext, ext_rsp = self._ext_silent_since(m)
         c = {
@@ -790,6 +841,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             "xext_all": self._since(m, "PR-XEXT"),
             "ext": ext,
             "ext_rsp": ext_rsp,
+            "strbs": strbs,
         }
         if op is SepAxiOp.WRITE:
             after = await self._bounded(
@@ -849,17 +901,18 @@ class sep_fabric_extension_port_window_test(sep_base_test):
 
     def _check_shim_burst_wr(self, c: dict, before: int) -> None:
         tag = self._check_shim_burst_common(c)
-        # Beat 0 is graded: its low word, the RDL reset of init_time, lands in the
-        # shim register, and its high word (offset 4, unmapped) does not. The later
-        # beats may reach other registers (memory_map.adoc:99-101), not the one
-        # register at 0x0, so the word after is the reset value.
+        # Beat 0 writes the RDL reset of init_time on its low lanes; its high word
+        # (offset 4) is unmapped. The later beats carry WSTRB 0xF0, so their low
+        # word, the inverse of the reset value, updates no register (IHI 0022
+        # A3.4.3). The word after is the reset value only when beat 0 landed,
+        # whatever register a later beat reaches.
         hi0 = (c["data"] >> 32) & WORD32
         hi_later = (c["data"] >> 96) & WORD32
-        self.logger.info(
-            "OBS-EXT-SHIM-BURST-LATER: len=%d later_hi=0x%08x after_is_later_hi=%d",
-            c["len"],
-            hi_later,
-            int(c["after"] == hi_later),
+        want_strbs = [0xFF] + [SHIM_LATER_STRB] * c["len"]
+        assert c["strbs"] == want_strbs, (
+            f"CHK-EXT-SHIM-BURST FAIL: {tag} W strobes "
+            f"{[f'0x{s:02x}' for s in c['strbs']]}; expected "
+            f"{[f'0x{s:02x}' for s in want_strbs]}"
         )
         assert before != SHIM_RESET_BEAT and c["after"] == SHIM_RESET_BEAT, (
             f"CHK-EXT-SHIM-BURST FAIL: {tag} shim word before=0x{before:08x} "
@@ -869,13 +922,14 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
         self.logger.info(
             "CHK-EXT-SHIM-BURST PASS: dir=W len=%d xbar_seen=0x%08X ext_seen=0 "
-            "before=0x%08x want_after=0x%08x after=0x%08x beat0_hi=0x%08x",
+            "before=0x%08x want_after=0x%08x after=0x%08x beat0_hi=0x%08x wstrb=%s",
             c["len"],
             c["xext"][0],
             before,
             SHIM_RESET_BEAT,
             c["after"],
             hi0,
+            ",".join(f"0x{s:02x}" for s in c["strbs"]),
         )
 
     async def _shim_term_burst(self, op: SepAxiOp, axlen: int) -> dict:
@@ -1180,18 +1234,20 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         # Step 6a: one-byte shim writes, LSU then SI.
         r["shim_byte"] = [await self._shim_byte_leg(*leg) for leg in p["shim_byte"]]
         # Step 6b: SI read burst, then SI write burst, at the shim window base.
-        # The write carries the SHIM reset value in the low word of every beat,
-        # so it also returns the shim word to its reset value. The high word
-        # is the drawn word in beat 0 and its inverse in the later beats.
+        # Beat 0 carries the SHIM reset value in its low word and the drawn word in
+        # its high word, WSTRB 0xFF. The later beats carry the inverse of both,
+        # WSTRB 0xF0.
         r["shim_rd"] = await self._shim_burst(SepAxiOp.READ, EXT_BASE, p["shim_rd_len"])
+        lo, hi = SHIM_RESET_BEAT, p["shim_wr_hi"]
         r["shim_wr"] = await self._shim_burst(
             SepAxiOp.WRITE,
             EXT_BASE,
             p["shim_wr_len"],
             data=sum(
-                (SHIM_RESET_BEAT | (p["shim_wr_hi"] ^ (WORD32 if k else 0)) << 32) << (64 * k)
+                ((lo | hi << 32) ^ (WORD_MASK if k else 0)) << (64 * k)
                 for k in range(p["shim_wr_len"] + 1)
             ),
+            later_strb=SHIM_LATER_STRB,
         )
         # Step 6c: SI termination bursts at the shim window base.
         r["shim_term"] = [await self._shim_term_burst(op, n) for op, n in p["shim_term"]]
