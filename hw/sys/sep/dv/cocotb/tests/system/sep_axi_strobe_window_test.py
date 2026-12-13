@@ -98,6 +98,8 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a full-word
                    write of one, with CTRL.MODULE_ENABLE at 0; the
                    MAIN_SM_STATUS lane-0 grade of CHK-ESRC-W1C-LANE follows it.
+  CTRL-ESRC-FIPS-LOCK-SET : the last access of the leg, a byte store of 0x01
+                   to lane 0 of FIPS_LOCK, reads LOCK back as 1.
   CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
                    within the poll bound.
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.

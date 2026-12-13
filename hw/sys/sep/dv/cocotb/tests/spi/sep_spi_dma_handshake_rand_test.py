@@ -79,8 +79,8 @@ handshake run keeps GO set:
 
 Wire monitor sessions: ``SepSpiWireMonitor`` (with the output-enable taps)
 runs in each run with SPI traffic, except the clear-range and clear-bus runs,
-whose RX bytes no rule states, and the clear-unaligned run, which grades its
-destination words directly. It starts after the ``rst_ni`` release and
+whose RX bytes no rule states, and the clear-unaligned run, which logs its
+destination words. It starts after the ``rst_ni`` release and
 stops, with the bus idle, before the next ``rst_ni`` pulse. Each session
 starts with an empty flash record and an empty monitor history, so the record
 index and the monitor frame index stay aligned, and has its own
@@ -286,21 +286,18 @@ Checkers:
                   source read follows the clear stage), so the engine took the
                   trigger; else ``CTRL-MISSING CHK-DMA-CLR-BUS0``. BUSY and GO
                   levels are logged.
-  CHK-DMA-CLR-UNALIGNED clear-unaligned run (``variant=unaligned``): after
-                  the window STATUS reads DONE=1 and ERROR=0, ERROR_CODE reads
-                  0, CONTROL.GO reads 0, and the destination holds the
-                  flash-model bytes of the n chunks. Contract: "The engine
-                  keeps `GO` set across chunks and clears it, setting
-                  `STATUS.DONE`, once `TOTAL_DATA_SIZE` bytes have moved"
-                  (``doc/programmer/src/sep-programming.adoc:806-807``), with
-                  INTR_SRC_ADDR_0 a 32-bit rw field (``secure_dma.rdl``
-                  INTR_SRC_ADDR, ADDR_0[31:0]). Control: ``CTRL-DMA-CLR-RANGE``
-                  of the same run (INTR_SRC_ADDR_0 reads back with bits 1:0
-                  set).
   OBS-DMA-CLR-UNALIGNED clear-unaligned run: the AW addresses and first
-                  WSTRB of the DMA master tap in the word of CLR_ADDR, and the
-                  word at CLR_ADDR after the run, logged. No text states where
-                  a clear write to an address with bits 1:0 set lands.
+                  WSTRB of the DMA master tap in the word of CLR_ADDR, the
+                  word at CLR_ADDR after the run, STATUS, ERROR_CODE,
+                  CONTROL.GO and the count of destination words that differ
+                  from the flash-model bytes, logged. No text states where a
+                  clear write to an address with bits 1:0 set lands, or
+                  whether the engine completes, stalls or reports an error
+                  for it: INTR_SRC_ADDR is a 32-bit rw address with no
+                  alignment rule (``dma.hjson`` INTR_SRC_ADDR), and
+                  ERROR_CODE has a destination-address error that such a
+                  write could also fit. Control: ``CTRL-DMA-CLR-RANGE`` of
+                  the same run (INTR_SRC_ADDR_0 reads back with bits 1:0 set).
   INFO-DMA-CLR-RANGE clear-range, clear-bus and clear-unaligned runs
                   (``variant=``): the AWs of the DMA master tap in the word
                   of CLR_ADDR and their B
@@ -723,7 +720,6 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         "CHK-HS-CLR-IDX",
         "CHK-DMA-CLR-BUS0",
         "CHK-DMA-CLR-BUS0-ABORT",
-        "CHK-DMA-CLR-UNALIGNED",
         "CHK-DMA-CLR-BUSERR",
         "CHK-DMA-CLR-WALK-RST",
         "CHK-SPI-SESSION-FRAMES",
@@ -1436,7 +1432,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
     async def _clear_unaligned(
         self, ev, clr_addr: int, clr_val: int, clr_rb: int, st, ecode: int, go: int, nw: int
     ) -> None:
-        """CHK-DMA-CLR-UNALIGNED and OBS-DMA-CLR-UNALIGNED of the clear-unaligned run."""
+        """OBS-DMA-CLR-UNALIGNED of the clear-unaligned run."""
         cfg = self.cfg_
         dest = await self.mem.read(HS_DST, nw)
         want = cfg.flash_bytes()[: 4 * nw]
@@ -1452,7 +1448,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
 
         self.logger.info(
             "OBS-DMA-CLR-UNALIGNED LOG seed=%d intr_src_addr_0=0x%08x clear_aw_addr=%s "
-            "clear_w_strb=%s word_at=0x%08x word=0x%08x wr_val=0x%08x sentinel=0x%08x",
+            "clear_w_strb=%s word_at=0x%08x word=0x%08x wr_val=0x%08x sentinel=0x%08x "
+            "error_code=0x%x go=%d words=%d words_bad=%d first_bad=%s %s",
             cfg.seed,
             clr_addr,
             ",".join(f"0x{ev.aw[j].addr:08x}" for j in near) or "-",
@@ -1461,15 +1458,13 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             clr_rb,
             clr_val,
             self.sentinel,
+            ecode,
+            go,
+            nw,
+            len(bad),
+            bad[0] if bad else "-",
+            st.fmt(),
         )
-        line = (
-            f"contract=sep-programming.adoc:806-807 intr_src_addr_0=0x{clr_addr:08x} "
-            f"done={st.done} error={st.error} error_code=0x{ecode:x} go={go} "
-            f"words={nw} words_bad={len(bad)} first_bad={bad[0] if bad else '-'} {st.fmt()}"
-        )
-        if not (st.done and not st.error and ecode == 0 and go == 0 and not bad):
-            self._fail("CHK-DMA-CLR-UNALIGNED", line)
-        self._pass("CHK-DMA-CLR-UNALIGNED", line)
 
     async def _bus0_abort(self, rng: SepSeededRng) -> None:
         """CHK-DMA-CLR-BUS0-ABORT: ABORT out of the unanswered clear write, then a clean copy."""
@@ -1879,7 +1874,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             "handshake,masked,stop,clear,clear_comp,masked_alt,tx_term checks=CHK-HS-MASKED,"
             "CHK-HS-GO,CHK-HS-STOP,CHK-HS-NOCHUNK,CHK-HS-DATA,CHK-HS-TRIG-EQ,CHK-HS-TRIG-TX,"
             "CHK-HS-LANE-RX,CHK-HS-CLR,CHK-HS-CLR-IDX,CHK-DMA-CLR-BUS0,CHK-DMA-CLR-BUS0-ABORT,"
-            "CHK-DMA-CLR-UNALIGNED,CHK-DMA-CLR-BUSERR,CHK-DMA-CLR-WALK-RST,"
+            "CHK-DMA-CLR-BUSERR,CHK-DMA-CLR-WALK-RST,"
             "CHK-SPI-SESSION-FRAMES,CHK-SPI-SB-RX,CHK-SPI-WIRE",
             cfg.seed,
         )

@@ -2602,19 +2602,19 @@ A precondition failure (the wrong-token hash before a cut does not read `0x2a`, 
 
 *Source Module*: `sep_efuse_window_decode_reset_test`
 
-*BFM / Model*: ocah_axi_vip as the CPU-side master of target `lsu_stub_all_live` (the frontdoor), the OTP bank model (`hw/ip/efuse/dv/models/efuse_bank_model.sv`, no program-fail injection), the reference SHIM in the IP integration, and the SHIM debug output `efuse_debug_bus_o` (a `sep_wrapper` output, listed in SEP_TB_ARCH). Bits 11:8 of that output carry the SHIM write state. No eFuse document or SHIM RDL states the encoding, so the leg uses the bench encoding (the declaration order of the reference SHIM write FSM) only to time the reset and logs the samples (`OBS-SHIM-CUT`, `OBS-SHIM-CUT-COUNT`); no graded value comes from them. No inject, no force.
+*BFM / Model*: ocah_axi_vip as the CPU-side master of target `lsu_stub_all_live` (the frontdoor), the OTP bank model (`hw/ip/efuse/dv/models/efuse_bank_model.sv`, no program-fail injection), the reference SHIM in the IP integration, the program interface outputs `efuse_program_busy_o` and `efuse_program_done_o` (observation taps listed in SEP_TB_ARCH), and the SHIM debug output `efuse_debug_bus_o` (a `sep_wrapper` output, listed in SEP_TB_ARCH). Bits 11:8 of that output carry the SHIM write state. No eFuse document or SHIM RDL states the encoding, so the leg uses the bench encoding (the declaration order of the reference SHIM write FSM) only to time the reset and logs the samples (`OBS-SHIM-CUT`, `OBS-SHIM-CUT-COUNT`); no graded value comes from them. No inject, no force.
 
-*Randomization*: RANDCFG, no reseed: every seed cuts all seven write states. A separate `SepSeededRng` stream (salted from the run seed, so the earlier draws keep their mapping) draws the order of the seven states, one spare-field bit that reads 0 in the image in each of eight distinct words (seven cut targets and the recovery program), and the number of `INIT` samples, 0 to 7, that the `INIT` cut skips after the go retires.
+*Randomization*: RANDCFG, no reseed: every seed aims one cut at each of the seven write states. A separate `SepSeededRng` stream (salted from the run seed, so the earlier draws keep their mapping) draws the order of the seven states, one spare-field bit that reads 0 in the image in each of eight distinct words (seven cut targets and the recovery program), and the number of `INIT` samples, 0 to 7, that the `INIT` cut skips after the go retires.
 
-*Objective*: A cold reset that cuts a fuse program in any write state of the reference SHIM returns the interface registers to their reset values, changes no fuse bit that the program did not address, and leaves the controller able to complete the next program.
+*Objective*: A cold reset that cuts an in-flight fuse program returns the interface registers to their reset values, changes no fuse bit that the program did not address, and leaves the controller able to complete the next program.
 
-*Test Coverage*: SHIM write states `INIT`, `SETUP`, `ACCESS`, `WAIT`, `READ_BACK_SETUP`, `READ_BACK_ACCESS` and `READ_BACK_WAIT`, each ended by `rst_ni`; the 256 shadow words after the last cut; one full program after the cuts.
+*Test Coverage*: seven in-flight programs, each ended by `rst_ni`, timed at the bench codes of the SHIM write states `INIT`, `SETUP`, `ACCESS`, `WAIT`, `READ_BACK_SETUP`, `READ_BACK_ACCESS` and `READ_BACK_WAIT` (which state each cut hit is logged, not graded); the 256 shadow words after the last cut; one full program after the cuts.
 
 *Test Procedure*:
 
 [arabic]
 . After the last step of <<sep_efuse_window_decode_reset_test>> (sense done after its cold reset), for each state in the drawn order: write the drawn bit address to `EFUSE_PROGRAM_ADDR` and read it back. Write `EFUSE_PROGRAM_CTRL` with `efuse_data`, `efuse_program_go` and `program_enable` at 1.
-. On each rising clock read `efuse_debug_bus_o` bits 11:8. After the go write has retired and the sample shows the state (for `INIT`, after the drawn number of further `INIT` samples), drive `rst_ni` low at the next falling clock. Read the write state on the next rising clock, with `rst_ni` low. Every wait is bounded (4096 clocks for the state, 20000 for sense).
+. On each rising clock read `efuse_debug_bus_o` bits 11:8, and after the go write has retired also `efuse_program_busy_o` and `efuse_program_done_o`. After the go write has retired and the sample shows the state (for `INIT`, after the drawn number of further `INIT` samples), drive `rst_ni` low at the next falling clock. Read the write state on the next rising clock, with `rst_ni` low. Every wait is bounded (4096 clocks for the state, 20000 for sense).
 . Hold `rst_ni` low for 20 clocks, release it, wait for `sep_fuse_sense_done_o`. Read `EFUSE_INTERFACE_CTRL_STATUS`, `EFUSE_PROGRAM_CTRL` and `EFUSE_PROGRAM_ADDR`. After the first cut only, the first access after the release, before the wait, is an OTP JTAG write of the bitwise complement of the staged word to shadow word i of <<sep_efuse_window_decode_reset_test>> (its last step); sample `efuse_shadow_apb_pready_o` and `efuse_shadow_apb_pslverr_o` on every rising clock of that write.
 . After the first cut only, after sense done, read shadow word i through the frontdoor.
 . After the seventh cut, read the 256 shadow words through the frontdoor.
@@ -2625,6 +2625,8 @@ A precondition failure (the wrong-token hash before a cut does not read `0x2a`, 
 [cols="2,5",options="header"]
 |===
 |Checker |Contract
+|CHK-SHIM-CUT-INFLIGHT
+|Each cut ends a program in flight: from the retirement of the go write to the last rising clock before the `rst_ni` fall there is at least one sample, `efuse_program_done_o` reads 0 on every sample and `efuse_program_busy_o` reads 1 on the last (`efuse_interface_ctrl.rdl`: `program_busy`, the program is in progress; `program_done`, the program has completed, cleared when the next `efuse_program_go` is accepted). A cut that lands after the program ends, or a go that never retires within the bound, fails. Evidence: `CHK-SHIM-CUT-INFLIGHT PASS: seed=<n> state=<s> bit=<b> samples_after_go=<k> done_seen=0 busy_at_fall=1`.
 |CHK-SHIM-CUT-RESET
 |After each cut and the sense that follows, `EFUSE_INTERFACE_CTRL_STATUS` reads `0x00000001`, `EFUSE_PROGRAM_CTRL` `0x00000000` and `EFUSE_PROGRAM_ADDR` `0x00000000` (`efuse_interface_ctrl.rdl` reset column; `efuse_sense_done` 1 after sense done, `otp_fuse_controller.adoc`, Fuse Sensing and Boot Sequencing). The go wrote `program_enable`, `efuse_data` and a non-zero address, so a register that keeps its value fails.
 |CHK-SHIM-CUT-OTHERS

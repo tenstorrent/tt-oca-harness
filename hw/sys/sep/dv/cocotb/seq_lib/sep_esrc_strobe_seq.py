@@ -22,9 +22,14 @@ register onto the bus without masking it
 (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``:439).
 Those lanes are not written (IHI 0022 A3.4.3), so the expected value ignores
 them. CTRL-ESRC-JUNK-LANES samples the W beat on ``s_axi`` and requires the ones
-on every unstrobed lane of every byte store. FIPS_LOCK.LOCK stays 0 for the whole leg: the
-lock makes every compared field ignore writes (``entropy_source.rdl``
-``swwel``), so a lock read as 1 before the leg is a bench-state failure.
+on every unstrobed lane of every byte store. FIPS_LOCK.LOCK stays 0 until the last step of
+the leg: the lock makes every compared field ignore writes (``entropy_source.rdl``
+``swwel``), so a lock read as 1 before the leg is a bench-state failure. A byte
+store of 0x01 to lane 0 of FIPS_LOCK, with ones on the other lanes, is the last
+access of the leg and must read LOCK back as 1 (CTRL-ESRC-FIPS-LOCK-SET; LOCK
+``woset``, "Write one to set the configuration lock"). It shows that the lane-1
+store of CHK-ESRC-FIPS-LOCK-HOLD grades a bit that takes a strobed write of one.
+Only hardware reset clears the lock, so nothing after it writes the block.
 
 INTR_TEST is single-pulse write-only: a 1 pulses the interrupt source, which
 latches the matching INTR_STATUS bit ("Write one to pulse ...",
@@ -399,6 +404,7 @@ class SepEsrcStrobe:
         finally:
             await noise.stop()
         await self._main_sm_keep()
+        await self._fips_lock_set()
         self._junk_ctrl_line()
         if self.fails:
             raise AssertionError(f"ESRC strobe leg: {len(self.fails)} failure(s): {self.fails[0]}")
@@ -457,6 +463,18 @@ class SepEsrcStrobe:
                 got,
                 self.cfg.fips_lock_byte,
             )
+
+    async def _fips_lock_set(self) -> None:
+        """A byte store of 0x01 to lane 0 of FIPS_LOCK sets LOCK."""
+        addr = esrc_addr("FIPS_LOCK")
+        await self._wr(addr, 0x01, 1)
+        got = await self._rd(addr)
+        if not got & field_mask("FIPS_LOCK", "LOCK"):
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-FIPS-LOCK-SET: FIPS_LOCK=0x{got:08x} after store 0x01@lane0,"
+                " expected LOCK 1"
+            )
+        self.log.info("CTRL-ESRC-FIPS-LOCK-SET seen: FIPS_LOCK=0x%08x after store 0x01@lane0", got)
 
     async def _intr_test(self) -> None:
         """Byte store of one lane's INTR_TEST bits sets that lane's INTR_STATUS bits only."""

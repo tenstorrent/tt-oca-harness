@@ -33,7 +33,8 @@ word w); the word of the pre-sense read from a separate seeded stream. A third
 stream draws the order of the seven SHIM write states that a cold reset cuts, one
 spare bit that reads 0 in the image in each of eight distinct words (seven cut
 targets and the recovery program), and the number of ``INIT`` samples skipped
-before the ``INIT`` cut. Every seed cuts all seven states.
+before the ``INIT`` cut. Every seed aims one cut at each of the seven states; which
+state each cut hit is logged, not graded (see Log-only).
 
 Checkers:
   CHK-CSR-RESET   the seven interface-control registers read their reset values after
@@ -76,8 +77,17 @@ Checkers:
                   returns the staged word (``part=readback``), so a write that lands
                   after the sense has loaded the word fails; the sense overwrites a
                   write that lands before it, and no read can see that write.
+  CHK-SHIM-CUT-INFLIGHT  each cold reset cuts a program in flight: from the
+                  retirement of the go write to the last rising edge before the
+                  ``rst_ni`` fall, the program interface output behind
+                  ``program_done`` reads 0 on every rising edge and the one behind
+                  ``program_busy`` reads 1 on the last
+                  (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``: ``program_busy``, the
+                  program is in progress; ``program_done``, the program has completed,
+                  cleared when the next ``efuse_program_go`` is accepted). A cut that
+                  lands after the program ends fails.
   CHK-SHIM-CUT-RESET  after a cold reset that cut a frontdoor program of one spare bit
-                  in one write state of the reference SHIM, and the sense that
+                  in flight, and the sense that
                   follows, ``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL`` and
                   ``EFUSE_PROGRAM_ADDR`` read their reset values
                   (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl`` reset column; ``efuse_sense_done``
@@ -327,6 +337,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         "CHK-WIN-DECODE",
         "CHK-WIN-PRESENSE-RESET",
         "CHK-WIN-PRESENSE-WRITE",
+        "CHK-SHIM-CUT-INFLIGHT",
         "CHK-SHIM-CUT-RESET",
         "CHK-SHIM-CUT-OTHERS",
         "CHK-SHIM-CUT-WORD",
@@ -1231,9 +1242,18 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         live = None
         skipped = 0
         init_pre = init_post = 0
+        pg = {"samples": 0, "done_seen": 0, "busy": None}
+
+        def _sample_pg() -> None:
+            if go.done():
+                pg["samples"] += 1
+                pg["done_seen"] |= self.rd(dut.efuse_program_done_o)
+                pg["busy"] = self.rd(dut.efuse_program_busy_o)
+
         for _ in range(_SHIM_CUT_BOUND):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
+            _sample_pg()
             st = self._wr_state()
             if st == _SHIM_WR_CODE["INIT"]:
                 if go.done():
@@ -1249,6 +1269,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             break
         if live is None:
             await go
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            _sample_pg()
         else:
             go.result()
         edges = [0]
@@ -1267,6 +1290,15 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         post = self._wr_state()
+        self.chk.ok(
+            "SHIM-CUT-INFLIGHT",
+            pg["samples"] >= 1 and not pg["done_seen"] and pg["busy"] == 1,
+            state=state,
+            bit=bit,
+            samples_after_go=pg["samples"],
+            done_seen=pg["done_seen"],
+            busy_at_fall="none" if pg["busy"] is None else pg["busy"],
+        )
         self.chk.obs(
             "SHIM-CUT",
             state=state,

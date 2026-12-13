@@ -59,9 +59,11 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
   CTRL-INB-BP-LSUBLOCK
                     with the inbound master holding W until its AW stalls
                     at the m_axi pins for SETTLE clocks (holding RREADY) on
-                    the system-CSR bridge, LSU writes (reads) to other scratch
-                    words get no B (R) in the hold window, which is at least
-                    four times the lone LSU read latency measured before it.
+                    the system-CSR bridge, every LSU write (read) to the other
+                    scratch words is on offer at the s_axi pins (an AW (AR)
+                    handshake or a VALID stall) and gets no B (R) in the hold
+                    window, which is at least four times the lone LSU read
+                    latency measured before it.
   CHK-INB-BP-LSU    after the release every LSU and inbound access of that
                     contention answers OKAY, every scratch word reads back the
                     value its own master wrote, and the reads return them.
@@ -345,6 +347,16 @@ async def _wait_until(cond, cap: int) -> bool:
 def _stalled_for(stalls: list, start: int, n: int) -> bool:
     """The last ``n`` stall records after index ``start`` are ``n`` consecutive clocks."""
     return len(stalls) - start >= n and stalls[-1][0] - stalls[-n][0] == n - 1
+
+
+def _presented(recs: list, stalls: list, planned: set) -> int:
+    """How many of the planned (ID, address) requests reached the pins.
+
+    A request counts once whether it completed its handshake or stalled with
+    VALID high: either way it was on offer at the pins.
+    """
+    seen = {(x[1], x[2]) for x in recs} | {(x[1], x[2]) for x in stalls}
+    return len(seen & planned)
 
 
 def _rdata(ev) -> int:
@@ -665,6 +677,7 @@ class InboundBackpressureLeg:
     # ---- the LSU behind an inbound hold on the system-CSR bridge ------------
     async def _lsu_contention(self, cfg: InboundBpCfg) -> None:
         probe = cfg.lsu_regs[0].addr
+        planned = {(k, i.addr) for k, i in enumerate(cfg.lsu_regs)}
         ev = self.s.init_read(probe, 4, arid=0, **lsu_kw(probe, LSU_PROT))
         lone = await _wait_all([ev], DRAIN_CAP)
         if lone < 0 or lone * 4 > LSU_HOLD:
@@ -698,21 +711,24 @@ class InboundBackpressureLeg:
                     f"{FILL_CAP} clocks, inbound aw={in_aw}/{len(in_w)} with W held",
                 )
             ms = self.pin_s.mark()
+            sw0 = len(self.pin_s.aw_stalls)
             lsu_w = [
                 self.s.init_write(i.addr, v, awid=k, **lsu_kw(i.addr, LSU_PROT, write=True))
                 for k, (i, v) in enumerate(zip(cfg.lsu_regs, cfg.lsu_values))
             ]
             await ClockCycles(self.clk, LSU_HOLD)
             held_b = len(self.pin_s.b) - ms[1]
+            lsu_aw = _presented(self.pin_s.aw[ms[0] :], self.pin_s.aw_stalls[sw0:], planned)
             in_aw = len(self.pin.aw) - aw0
         finally:
             wch.pause = False
             wch.queue_occupancy_limit = w_depth
         line = (
             f"inbound aw={in_aw}/{len(in_w)} AW stalled at the m_axi pins, "
-            f"lsu b in {LSU_HOLD} clocks={held_b} lone_read_clocks={lone}"
+            f"lsu aw presented={lsu_aw}/{len(planned)} lsu b in {LSU_HOLD} clocks={held_b} "
+            f"lone_read_clocks={lone}"
         )
-        if held_b != 0:
+        if held_b != 0 or lsu_aw != len(planned):
             self._ctrl_missing("INB-BP-LSUBLOCK", f"write: {line}")
         self.log.info("CTRL-INB-BP-LSUBLOCK seen: write %s", line)
         if await _wait_all(in_w + lsu_w, DRAIN_CAP) < 0:
@@ -739,18 +755,20 @@ class InboundBackpressureLeg:
         )
         await ClockCycles(self.clk, QUEUE_HOLD)
         ms = self.pin_s.mark()
+        sr0 = len(self.pin_s.ar_stalls)
         lsu_r = [
             self.s.init_read(i.addr, 4, arid=k, **lsu_kw(i.addr, LSU_PROT))
             for k, i in enumerate(cfg.lsu_regs)
         ]
         await ClockCycles(self.clk, LSU_HOLD)
         held_r = len(self.pin_s.r) - ms[3]
+        lsu_ar = _presented(self.pin_s.ar[ms[2] :], self.pin_s.ar_stalls[sr0:], planned)
         self._hold_off("r")
         line = (
-            f"inbound ar={len(self.pin.ar) - ar0} lsu r in {LSU_HOLD} clocks={held_r} "
-            f"lone_read_clocks={lone}"
+            f"inbound ar={len(self.pin.ar) - ar0} lsu ar presented={lsu_ar}/{len(planned)} "
+            f"lsu r in {LSU_HOLD} clocks={held_r} lone_read_clocks={lone}"
         )
-        if held_r != 0:
+        if held_r != 0 or lsu_ar != len(planned):
             self._ctrl_missing("INB-BP-LSUBLOCK", f"read: {line}")
         self.log.info("CTRL-INB-BP-LSUBLOCK seen: read %s", line)
         if await _wait_all(in_r + lsu_r, DRAIN_CAP) < 0:

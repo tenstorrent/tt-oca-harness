@@ -386,6 +386,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         "CHK-NMI-DEFAULT",
         "CHK-NMI-LOCK",
         "CHK-CC-INERT",
+        "CHK-CC-TIMEOUT-INTR",
         "CHK-SCR-SHAPE",
         "CHK-SCR-RESET",
         "CHK-CC-FIELDS",

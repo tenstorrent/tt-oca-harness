@@ -218,7 +218,9 @@ Observation probe groups:
 * DRBG lane-adapter channel packs (`drbg_csrng_axil_chan_o` /
   `drbg_edn_axil_chan_o`).
 * The KM internal AXI-Lite SVA bind.
-* eFuse read and program interface retirement outputs and bank-request valids;
+* eFuse read and program interface retirement outputs and bank-request valids
+  (`sep_efuse_window_decode_reset_test` samples `efuse_program_busy_o` and
+  `efuse_program_done_o` before each cold reset, CHK-SHIM-CUT-INFLIGHT);
   the eFuse SHIM `efuse_debug_bus_o` (users: `sep_efuse_interface_status_rand_test`,
   INFO-EFUSE-SHIM-DBG; `sep_efuse_window_decode_reset_test`, which samples the
   write-state field, bits 11:8, to time its cold resets and log them as OBS-SHIM-CUT).

@@ -1230,7 +1230,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |4
 |no_cpu, real fuse sense, +sep_spi_four_lane
 |ocah_axi_vip (LSU master), SPI flash VIP, DMA master tap, trigger probe, DMA BUSY tap
-|Proves that CONTROL.ABORT ends a handshake transfer whose interrupt-clear write never gets a response and leaves the engine ready for a copy, that a clear write answered with DECERR sets STATUS.ERROR and ERROR_CODE.BUS_ERROR, and that a cold reset while the engine passes the unset clear sources returns the DMA registers to their reset values and leaves the engine ready for a copy. The AR count before the STATUS read of the bus-error run is logged (OBS-DMA-CLR-BUSERR-AR). Also proves that a handshake copy whose clear write goes to INTR_SRC_ADDR_0 with bits 1:0 set completes, with DONE set, GO cleared and the flash bytes in the destination (CHK-DMA-CLR-UNALIGNED); where that write lands is logged (OBS-DMA-CLR-UNALIGNED).
+|Proves that CONTROL.ABORT ends a handshake transfer whose interrupt-clear write never gets a response and leaves the engine ready for a copy, that a clear write answered with DECERR sets STATUS.ERROR and ERROR_CODE.BUS_ERROR, and that a cold reset while the engine passes the unset clear sources returns the DMA registers to their reset values and leaves the engine ready for a copy. The AR count before the STATUS read of the bus-error run is logged (OBS-DMA-CLR-BUSERR-AR). A handshake copy whose clear write goes to INTR_SRC_ADDR_0 with bits 1:0 set is logged, not graded: where that write lands, STATUS, ERROR_CODE, GO and the destination words (OBS-DMA-CLR-UNALIGNED), since no specification states the outcome of such a write.
 
 |<<sep_fabric_extension_port_window_test_shim_term,`sep_fabric_extension_port_window_test` (shim burst termination)>>
 |4
@@ -1984,7 +1984,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |4
 |no_cpu, real fuse sense
 |Frontdoor master, OTP bank model, `efuse_debug_bus_o` (observation port)
-|Proves that a cold reset that cuts a fuse program in each of the seven write states of the reference SHIM returns `EFUSE_INTERFACE_CTRL_STATUS`, `EFUSE_PROGRAM_CTRL` and `EFUSE_PROGRAM_ADDR` to their reset values, changes no fuse bit the program did not address, and leaves the controller able to complete the next program. The target bit after the cut is logged, not graded (no source states it). The write state of each cut is timed from the SHIM debug output, whose encoding no eFuse document or SHIM RDL states, so the sampled states are logged (`OBS-SHIM-CUT`, `OBS-SHIM-CUT-COUNT`), not graded.
+|Proves that a cold reset that cuts an in-flight fuse program (program busy, not done, at the `rst_ni` fall; seven cuts per seed) returns `EFUSE_INTERFACE_CTRL_STATUS`, `EFUSE_PROGRAM_CTRL` and `EFUSE_PROGRAM_ADDR` to their reset values, changes no fuse bit the program did not address, and leaves the controller able to complete the next program. The target bit after the cut is logged, not graded (no source states it). Each cut is aimed at one of the seven write states of the reference SHIM through the SHIM debug output, whose encoding no eFuse document or SHIM RDL states, so which state each cut hit is logged (`OBS-SHIM-CUT`, `OBS-SHIM-CUT-COUNT`), not graded.
 |<<sep_efuse_shim_response_fault_test_ext,`sep_efuse_shim_response_fault_test` (AxPROT, SHIM register, timeout-off hold, long timeout, LC_STATE status)>>
 |4
 |no_cpu, real fuse sense

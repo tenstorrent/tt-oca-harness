@@ -116,7 +116,14 @@ from sep_reg_meta import (
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
-from seq_lib.sep_dma_ops import ST_DONE, STATUS, DmaStatus, SepDmaOps
+from seq_lib.sep_dma_ops import (
+    ST_DONE,
+    STATUS,
+    DmaStatus,
+    SepDmaOps,
+    dma_asid_codes,
+    dma_width_codes,
+)
 from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_ATTRS,
     ALIAS_BASE,
@@ -178,10 +185,10 @@ LOW24 = 0xFF_FFFF
 # below 2^32 for every SRAM offset, so the copy stays inside the window.
 BASE_TOP_LO, BASE_TOP_HI = 0xD0, 0xFE
 _LOCAL_BASE_SALT = 0x4C42_4153
-# Secure DMA: ADDR_SPACE_ID 7 selects the internal host port (dma.adoc), and
-# TRANSFER_WIDTH encoding 0 moves one byte per beat, so any address is aligned.
-DMA_ASID = 0x7
-DMA_WIDTH_BYTE = 0
+# Secure DMA: ADDR_SPACE_ID OT_ADDR selects the internal host port, and
+# TRANSFER_WIDTH ONE_BYTE moves one byte per beat, so any address is aligned.
+DMA_ASID = dma_asid_codes()["OT_ADDR"]
+DMA_WIDTH_BYTE = dma_width_codes()["ONE_BYTE"]
 COPY_BYTES = 8
 LSU_PROT = 0b001
 

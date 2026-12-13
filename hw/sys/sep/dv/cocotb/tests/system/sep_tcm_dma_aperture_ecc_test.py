@@ -1495,7 +1495,11 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self.mem.fill(RESTART_DST, [~w & M32 for w in data])
         await self.dma.clean_state()
         await self.dma.program_transfer(
-            src=RESTART_SRC, dst=RESTART_DST, total=n * WORD_BYTES, chunk=RESTART_CHUNK
+            src=RESTART_SRC,
+            dst=RESTART_DST,
+            total=n * WORD_BYTES,
+            chunk=RESTART_CHUNK,
+            width_enc=WIDTH_ENC,
         )
         bound = self.dma.done_bound(n * WORD_BYTES)
         await self.dma.go()

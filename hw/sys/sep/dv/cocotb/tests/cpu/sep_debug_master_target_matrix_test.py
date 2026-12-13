@@ -241,10 +241,11 @@ Checks:
                   ``sbdata``. The reply on PR-EXT-RSP is the bench value (CTL).
   CHK-DBGID-SHIM: (entry S, initiator-mix leg) the debug master writes a drawn
                   word (not the value before) to the eFuse SHIM register at
-                  the base of the external window with 32 bits, the bench LSU
-                  master reads it back, and a debug-master read returns it in
-                  ``sbdata``; both end with ``sberror`` 0. The bench LSU master
-                  then writes a second drawn word and reads it back. The
+                  the base of the external window with 32 bits and the bench
+                  LSU master reads it back; the bench LSU master then writes a
+                  second drawn word, and a debug-master read returns that word
+                  in ``sbdata`` and the bench LSU master reads it back. Both
+                  debug-master accesses end with ``sberror`` 0. The
                   register is one 32-bit RW field
                   (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``;
                   ``hw/sys/sep/doc/memory_map.adoc:160-166``); the debug master
@@ -2080,7 +2081,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._mix_pool(rng)
 
     async def _mix_shim(self, rng: SepSeededRng) -> None:
-        """The SHIM register: debug-master write and read, then bench LSU write and read."""
+        """The SHIM register: debug-master write, bench LSU read and write, debug-master read."""
         clk = cocotb.top.clk_i
         before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
         v_dbg = rng.getrandbits(32)
@@ -2094,15 +2095,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         werr = await self.dmi.sba_write(SHIM_WORD, v_dbg, size=4)
         await ClockCycles(clk, SETTLE)
         rb_dbg = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        await self._lsu(SepAxiOp.WRITE, SHIM_WORD, v_lsu, lsu_shape=True)
         rd, rerr = await self.dmi.sba_read(SHIM_WORD, size=4)
         self._grade(
             "CHK-DBGID-SHIM",
-            werr == 0 and rerr == 0 and rb_dbg == v_dbg and (rd & WORD32) == v_dbg,
+            werr == 0 and rerr == 0 and rb_dbg == v_dbg and (rd & WORD32) == v_lsu,
             f"dir=dbg addr=0x{SHIM_WORD:08x} before=0x{before:08x} wdata=0x{v_dbg:08x} "
-            f"lsu_read=0x{rb_dbg:08x} sbdata=0x{rd & WORD32:08x} sberror_wr={werr} "
-            f"sberror_rd={rerr}",
+            f"lsu_read=0x{rb_dbg:08x} lsu_wdata=0x{v_lsu:08x} sbdata=0x{rd & WORD32:08x} "
+            f"expect_sbdata=0x{v_lsu:08x} sberror_wr={werr} sberror_rd={rerr}",
         )
-        await self._lsu(SepAxiOp.WRITE, SHIM_WORD, v_lsu, lsu_shape=True)
         rb_lsu = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
         self._grade(
             "CHK-DBGID-SHIM",
@@ -2587,7 +2588,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         bench LSU master wrote first, distinct from the debug-master word and the
         reset under the mask; both with ``sberror`` 0. A one-bit target has no
         such word: its read is graded against the debug-master word with one AR
-        beat at the target on PR-DBG-SB. A write of 0 to AES ``ALERT_TEST``
+        beat at the target and one R beat whose 32-bit lane carries that word
+        under the mask on PR-DBG-SB. A write of 0 to AES ``ALERT_TEST``
         answers OKAY with ``sberror`` 0. A read and a write of the TRNG window
         each show one R or B beat on PR-DBG-SB with the memory-map code (the read
         also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
@@ -2643,13 +2645,20 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 data, err = await self.dmi.sba_read(addr)
                 await ClockCycles(clk, SETTLE)
                 ar = [b.addr for b in self._beats(self.sb_tap, sm, "ar")]
+                rsp = self._beats(self.sb_tap, sm, "r")
+                lane = lane32(rsp[0].data, addr) if len(rsp) == 1 else None
                 fc = field_compare(data, wr, mask)
                 self._grade(
                     "CHK-DBG-SBA-CRYPTO",
-                    fc.ok and err == 0 and ar == [addr],
+                    fc.ok
+                    and err == 0
+                    and ar == [addr]
+                    and lane is not None
+                    and field_compare(lane, wr, mask).ok,
                     f"target={name} dir=R addr=0x{addr:08x} dbg_wr=0x{wr:08x} "
                     f"sbdata={_h(data, 8)} field_mask=0x{mask:x} sberror={err} "
-                    f"ar={' '.join(_h(a, 8) for a in ar) or '-'}",
+                    f"ar={' '.join(_h(a, 8) for a in ar) or '-'} r_beats={len(rsp)} "
+                    f"r_lane={_h(lane, 8)}",
                 )
             await self._lsu(SepAxiOp.WRITE, addr, reset)
         sm = self.sb_tap.mark()
