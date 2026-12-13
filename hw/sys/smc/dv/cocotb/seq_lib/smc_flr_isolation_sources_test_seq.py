@@ -223,17 +223,23 @@ class smc_flr_isolation_sources_test_seq(SmcCsrSeq):
         # S4: the register source cleared while the pin source holds the request.
         self._pin(1)
         await self._await(self._skip, 1, "S4_PIN_SYNC")
+        # The pin already holds the output at 1 here, so the output cannot show
+        # either register write. ISOLATE_REQ_REG is sw=rw (reset_unit.rdl), so
+        # each write is read back: bit 3 set, then the whole word 0.
         await self.csr_write("ISO_REG_SET2", ISO_REG, BIT3)
+        await self.csr_read("ISO_REG_SET2_RB", ISO_REG, expected=BIT3)
         await self._await(self._iso3, 1, "S4_REG_UP")
         await self.csr_write("ISO_REG_CLR2", ISO_REG, 0)
+        await self.csr_read("ISO_REG_CLR2_RB", ISO_REG, expected=0)
         await self._hold(self._iso3, 1, _HOLD, "S4_PIN_HOLDS")
         self._pin(0)
         pin_down = await self._await(self._iso3, 0, "S4_PIN_DROP")
         self._stamp("S4")
         self._chk(
             "CHK-FLR-SOURCE-OR",
-            f"register cleared with pin active: tb_isolate_req_o[3] read 1 on {_HOLD} of {_HOLD} "
-            f"rises; read 0 {pin_down} rises after the pin dropped",
+            f"ISOLATE_REQ_REG read 0x{BIT3:x} after bit 3 was set and 0x0 after it was cleared, "
+            f"both with the pin active; with the register cleared tb_isolate_req_o[3] read 1 on "
+            f"{_HOLD} of {_HOLD} rises; read 0 {pin_down} rises after the pin dropped",
         )
 
         # S5: the FLR edge sets the latch.
