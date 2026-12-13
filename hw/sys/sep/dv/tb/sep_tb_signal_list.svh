@@ -290,6 +290,11 @@
 // force block in tb_top.sv.
 `SEP_TB_IN(logic, km_strm_pat_arm_i)
 `SEP_TB_IN(logic [31:0], km_strm_pat_data_i)
+// Key Manager DRBG sampler assertion control. Default 0. While it is 1 the
+// sampler assertion KmDrbgTvalidStability_A is off (VCS), for a leg in which
+// the external TRNG stream source withdraws a held beat. It drives nothing in
+// the DUT. See the assertion control in tb_top.sv.
+`SEP_TB_IN(logic, km_drbg_wd_waive_i)
 // KM-SRAM read address: word index of the KM SRAM array word that
 // km_sram_peek_o shows. A select of the read-only tap; it drives nothing in
 // the DUT. Default 0.

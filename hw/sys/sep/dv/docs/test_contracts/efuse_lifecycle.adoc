@@ -2810,7 +2810,7 @@ A precondition failure (the wrong-token hash before a cut does not read `0x2a`, 
 |===
 |Checker |Contract
 |CHK-PRELOAD-MAP
-|Every software-readable shadow word read over AXI equals the golden of the preloaded file: `LC_STATE` differential-encoded and every other field verbatim. The scoreboard judged exactly 256 reads and rejected none, and `sep_fuse_sense_done_o` reads 1. The golden differs from the zero fill in 253 words, so a run in which the preload did not load fails. Evidence: `CHK-PRELOAD-MAP PASS: file=sep_efuse_default.hex judged=256 of 256 shadow words words differing from the zero fill=253 sep_fuse_sense_done_o=1`; failure: `CHK-PRELOAD-MAP FAIL: scoreboard rejected <n> read(s): ...`.
+|Every software-readable shadow word read over AXI equals the golden of the preloaded file: `LC_STATE` differential-encoded and every other field verbatim. The scoreboard judged exactly 256 reads and rejected none, and `sep_fuse_sense_done_o` reads 1. The golden of the graded words differs from the zero fill in 253 words, so a run in which the preload did not load fails. Evidence: `CHK-PRELOAD-MAP PASS: file=sep_efuse_default.hex judged=256 of 256 shadow words graded words differing from the zero fill=253 sep_fuse_sense_done_o=1`; failure: `CHK-PRELOAD-MAP FAIL: scoreboard rejected <n> read(s): ...`.
 |===
 
 *Pass Criteria*: CHK-PRELOAD-MAP PASS. UVM_ERROR == 0.

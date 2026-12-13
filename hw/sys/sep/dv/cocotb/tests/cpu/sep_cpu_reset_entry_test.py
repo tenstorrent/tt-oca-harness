@@ -148,7 +148,7 @@ Checks:
                        carries the written value. No TT text states the BRESP
                        or RRESP code of these accesses, so the codes are logged
                        (INFO-WDT-STORE-RESP) and not graded.
-                       Graded last, after every other check.
+                       Graded only in the ``_wdt_store`` entries.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
                        leaf carries ARCACHE ``0b1111``: instruction fetches
@@ -246,8 +246,17 @@ only the VeeR debug TAP (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset
 Controller), and fuse-sense done is in the cold reset domain
 (``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture).
 
-cpu run mode (real core); one testlist entry with ``+skip_fuse_sense`` and one
-with real fuse sense of a PROD image; Verilator and VCS.
+Entries. Each fuse-sense mode has two entries. The main entry runs every leg
+except the CPU stores (b) and (c) and grades every checker but
+CHK-WDT-STORE-RESP; it runs the system-bus accesses (a) for CHK-DBG-AXBURST,
+CHK-DBG-AXLOCK, CHK-DBG-AXQOS and CHK-DBG-AXCACHE and does not grade their
+data or response. The ``_wdt_store`` entry (``+sep_reset_entry_leg=wdt_store``)
+runs the first cold reset, releases ``jtag_trst_ni``, waits for a routine pass
+and then runs the WDT store leg, (b), (c) and (a), and grades only
+CHK-WDT-STORE-RESP.
+
+cpu run mode (real core); entries with ``+skip_fuse_sense`` and with real fuse
+sense of a PROD image; Verilator and VCS.
 """
 
 from __future__ import annotations
@@ -267,6 +276,8 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym
 
 TEST = "sep_cpu_reset_entry_test"
+# +sep_reset_entry_leg value that selects the WDT store entry.
+WDT_STORE_LEG = "wdt_store"
 
 ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 # hw/sys/sep/doc/rom.adoc:7-10 (RESET_VEC is the Boot ROM base) and
@@ -1887,6 +1898,20 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self.tap_base: dict[str, tuple[int, int]] = {}
         self._fuse_mode()
         self._draw()
+        self.st_rows: list[dict] = []
+        self.st_errors: list[str] = []
+        if cocotb.plusargs.get("sep_reset_entry_leg", "") == WDT_STORE_LEG:
+            self.required_evidence = ("CHK-WDT-STORE-RESP",)
+            try:
+                await self._wdt_store_steps()
+            except BaseException:
+                close_graded_window(self.logger)
+                raise
+            self._grade_store_resp()
+            if self.failures:
+                raise AssertionError("; ".join(self.failures))
+            self.result_pass(TEST, self.random_seed(), self.n_checks)
+            return
         self.required_evidence = (
             "CHK-RSTVEC-DEFAULT",
             "CHK-NO-EARLY-RETIRE",
@@ -1906,12 +1931,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
             "CHK-DBG-AXLOCK",
             "CHK-DBG-AXQOS",
             "CHK-DBG-AXCACHE",
-            "CHK-WDT-STORE-RESP",
             "CHK-MEMIF-WDT-RST",
             "CHK-RUNREQ0-HALT",
         )
-        self.st_rows: list[dict] = []
-        self.st_errors: list[str] = []
 
         try:
             await self._graded_steps()
@@ -1940,8 +1962,6 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self._grade_memif_wdt_rst()
         self._grade_tdoen()
         self._grade_dbg_attr()
-        # Graded last: every other check above has already run.
-        self._grade_store_resp()
         await self._run_req0_leg()
         if self.failures:
             raise AssertionError("; ".join(self.failures))
@@ -1985,9 +2005,24 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await self._jtag_legs()
         await self._ndmreset_leg()
 
-        # Step 12.
+        # Step 12: the system-bus accesses for the CHK-DBG-AX* checks.
+        await self._store_legs((self._sba_store_leg,))
+
+    async def _wdt_store_steps(self) -> None:
+        """The ``_wdt_store`` entry: first cold reset, TRST release, then the WDT store leg."""
+        dut = cocotb.top
+        ep, mark = await self._power_on()
+        await self._entry(ep, mark, "cold1")
+        dut.jtag_trst_n_i.value = 1
+        await ClockCycles(dut.clk_i, 2)
+        self._make_dmi()
+        await self._store_legs((self._cpu_store_leg, self._sba_store_leg))
+
+    async def _store_legs(self, legs: tuple) -> None:
+        """Run ``legs`` from a quiet point; the graded window closes after the last one."""
+        dut = cocotb.top
         await self._quiet_point()
-        for leg in (self._cpu_store_leg, self._sba_store_leg):
+        for leg in legs:
             try:
                 await leg()
             except AssertionError as exc:
@@ -2041,7 +2076,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self._check_efuse_shadow_after_sense()
         self.logger.info("CTRL-SENSE-DONE: sep_fuse_sense_done_o=1 before cold2 (real sense)")
 
-    async def _jtag_legs(self) -> None:
+    def _make_dmi(self) -> None:
+        """The core TAP driver and the DMI on it; TDO samples go through the TDO-enable tally."""
         dut = cocotb.top
         from env.sep_jtag_dmi import IR_WIDTH, PIN_MAP, SepJtagDmi
         from ocah_jtag_vip import OcahJtagMasterDriver
@@ -2059,6 +2095,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self.dmi.take_pins()
         self.tdoen = _TdoEnTally(tap.bus.tdo, tap, dut.jtag_tdoEn_o)
         tap.bus.tdo = self.tdoen
+
+    async def _jtag_legs(self) -> None:
+        self._make_dmi()
 
         # Step 7: TAP reset with the default TDR, by TRST and by Test-Logic-Reset.
         await self._tap_then_cpu_reset("TRST", "default")

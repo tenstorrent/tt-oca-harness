@@ -57,12 +57,19 @@
 //     (dir=wr). The destination holds the complement of e before the copy; w is
 //     the destination after it. st is STATUS at the end of the run; stc is
 //     STATUS read right after the write of 1 to DONE, ERROR and CHUNK_DONE.
-//   UBASE-DMA1 dir= base= brb= x= st= stc= w0= w1= w2= w3=
-//     With base b0 + 1 the DMA reads the aligned alias address x (dir=rd) and
-//     writes it (dir=wr), so the address after the remap is unaligned. brb is
-//     the base register read right after the write of base. The record logs
-//     the status, stc as in UBASE-DMA and the destination words around the
-//     target.
+//   UBASE-DMA1 dir= base= brb= x= phys= st= stc= w0= e0= w1= e1= w2= e2= w3= e3=
+//     With base b0 + 1 the DMA copies 16 bytes from the aligned alias address
+//     x to an SRAM buffer (dir=rd) and from an SRAM buffer to x (dir=wr); x
+//     reaches the unaligned address phys = x - (base - 0x1000_0000). brb is
+//     the base register read right after the write of base; st and stc are as
+//     in UBASE-DMA. w are the 16 destination bytes, read back with byte loads
+//     as four little-endian words (dir=rd: at the SRAM buffer; dir=wr: at
+//     phys). e are the 16 source bytes as staged by the firmware (dir=rd: at
+//     phys; dir=wr: at the SRAM buffer). The destination is 0 before the copy.
+//
+// Leg select: the host patches g_leg (located by LEG_MAGIC) in the DTCM image.
+// LEG_MAIN, the built value, runs every leg except UBASE-DMA and UBASE-DMA1;
+// LEG_UBASE_DMA runs only UBASE-DMA and UBASE-DMA1. Any other value fails.
 //
 // Contention leg: the secure DMA copies CONT_LEN bytes inside the SRAM while
 // the CPU calls a counting loop in the SRAM (a0 + n after n iterations) until
@@ -79,6 +86,12 @@
 #include "sep_dma.h"
 #include "sep_outbound_filter.h"
 #include "sep_mailbox.h"
+
+#define LEG_MAGIC 0xA11A5E1Eu
+#define LEG_MAIN 0u
+#define LEG_UBASE_DMA 1u
+// Volatile so the patched value is not folded.
+volatile uint32_t g_leg[2] = {LEG_MAGIC, LEG_MAIN};
 
 #define SEP_LOCAL_BASE_ADDR_REG SEP_TOP_SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_BASE_ADDR
 #define WINDOW_BASE SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR_reset
@@ -293,6 +306,8 @@ static int umode_leg(void) {
 #define BASE_LOW_ONES (WINDOW_BASE | 0x00FFFFFFu)
 // The address of phys in the window at base b.
 #define ALIAS_AT(b, phys) ((phys) + ((b)-TARGET_BASE))
+// The address that x in the window at base b reaches.
+#define ALIAS_PHYS(b, x) ((x) - ((b)-TARGET_BASE))
 #define SLED0_PHYS (SRAM_PHYS + 0x1000u)
 #define SLED1_PHYS (SRAM_PHYS + 0x2000u)
 // Sled words below and above each sled address.
@@ -422,10 +437,33 @@ static void ubase_dma_copy(const char *dir, uint32_t base, uint32_t x, uint32_t 
     sep_mbx_putc('\n');
 }
 
-// One 16-byte DMA copy with base b0 + 1; logs the status and four destination
-// words starting at log_phys.
+// Four bytes at addr as a little-endian word, read with byte loads so addr
+// need not be aligned.
+static uint32_t rd8x4(uint32_t addr) {
+    uint32_t v = 0;
+    for (uint32_t i = 0; i < 4u; i++) {
+        uint32_t byte = *(volatile uint8_t *)(addr + i);
+        v |= byte << (8u * i);
+    }
+    return v;
+}
+
+// Four bytes at addr as a little-endian word, taken from the words staged at
+// stage_phys.
+static uint32_t staged8x4(const uint32_t *stage, uint32_t stage_phys, uint32_t addr) {
+    uint32_t v = 0;
+    for (uint32_t i = 0; i < 4u; i++) {
+        uint32_t off = addr + i - stage_phys;
+        v |= ((stage[off / 4u] >> (8u * (off % 4u))) & 0xFFu) << (8u * i);
+    }
+    return v;
+}
+
+// One 16-byte DMA copy with base b0 + 1. e_phys is the source address the
+// staged words give e for, dst_phys the destination address w is read at.
 static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t dst,
-                            uint32_t log_phys, int *errors) {
+                            uint32_t e_phys, uint32_t dst_phys, const uint32_t *stage,
+                            int *errors) {
     wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_U1);
     uint32_t brb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     uint32_t stc;
@@ -436,11 +474,14 @@ static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t 
     put_field("base", BASE_U1);
     put_field("brb", brb);
     put_field("x", x);
+    put_field("phys", ALIAS_PHYS(BASE_U1, x));
     put_field("st", st);
     put_field("stc", stc);
     for (uint32_t i = 0; i < UB_WORDS; i++) {
         char k[3] = {'w', (char)('0' + i), 0};
-        put_field(k, rd32(log_phys + 4u * i));
+        put_field(k, rd8x4(dst_phys + 4u * i));
+        k[0] = 'e';
+        put_field(k, staged8x4(stage, UB1_SRC_PHYS - 8u, e_phys + 4u * i));
     }
     sep_mbx_putc('\n');
 }
@@ -454,17 +495,21 @@ static int ubase_dma_legs(void) {
     ubase_dma_copy("wr", BASE_U4, xw, UB_WDST_PHYS, UB_WSRC_PHYS, UB_WSRC_PHYS, xw, UB_WDST_PHYS,
                    &errors);
     // Base b0 + 1: an aligned alias address reaches phys - 1 after the remap.
+    uint32_t stage[2u * UB_WORDS];
     uint32_t seed = UB_SEED;
     for (uint32_t i = 0; i < 2u * UB_WORDS; i++) {
-        wr32(UB1_SRC_PHYS - 8u + 4u * i, lcg_next(&seed));
+        stage[i] = lcg_next(&seed);
+        wr32(UB1_SRC_PHYS - 8u + 4u * i, stage[i]);
         wr32(UB1_DST_PHYS + 4u * i, 0u);
         wr32(UB1_WDST_PHYS - 8u + 4u * i, 0u);
     }
     __asm__ volatile("fence rw, rw" ::: "memory");
     uint32_t x1r = ALIAS_AT(WINDOW_BASE, UB1_SRC_PHYS);
-    ubase1_dma_copy("rd", x1r, x1r, UB1_DST_PHYS, UB1_DST_PHYS, &errors);
+    ubase1_dma_copy("rd", x1r, x1r, UB1_DST_PHYS, ALIAS_PHYS(BASE_U1, x1r), UB1_DST_PHYS, stage,
+                    &errors);
     uint32_t x1w = ALIAS_AT(WINDOW_BASE, UB1_WDST_PHYS);
-    ubase1_dma_copy("wr", x1w, UB1_SRC_PHYS, x1w, UB1_WDST_PHYS - 8u, &errors);
+    ubase1_dma_copy("wr", x1w, UB1_SRC_PHYS, x1w, UB1_SRC_PHYS, ALIAS_PHYS(BASE_U1, x1w), stage,
+                    &errors);
     return errors;
 }
 
@@ -537,6 +582,23 @@ int main(void) {
 
     sep_outbound_filter_init();
     sep_mbx_puts("SEP CPU IFU/LSU alias-remap test\n");
+
+    uint32_t leg = g_leg[1];
+    if (g_leg[0] != LEG_MAGIC || (leg != LEG_MAIN && leg != LEG_UBASE_DMA)) {
+        sep_mbx_puts("FAIL: bad leg select magic=");
+        sep_mbx_puthex(g_leg[0]);
+        sep_mbx_puts(" leg=");
+        sep_mbx_puthex(leg);
+        sep_mbx_putc('\n');
+        return 1;
+    }
+    if (leg == LEG_UBASE_DMA) {
+        errors = ubase_dma_legs();
+        if (errors == 0) {
+            sep_mbx_puts("PASS: CPU alias-remap DMA legs at unaligned bases ran\n");
+        }
+        return errors;
+    }
 
     // CHK-CSR: probe the window base CSR with a non-reset value, then restore
     // the operating base for the alias accesses below. The operating base is
@@ -622,7 +684,6 @@ int main(void) {
 
     errors += umode_leg();
     ubase_ifu_leg();
-    errors += ubase_dma_legs();
     errors += contend_leg();
 
     if (errors == 0) {

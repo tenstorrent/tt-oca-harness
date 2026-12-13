@@ -560,6 +560,7 @@ class sep_base_test(uvm_test):
             "km_strm_wd_mode_i",
             "km_strm_pat_arm_i",
             "km_strm_pat_data_i",
+            "km_drbg_wd_waive_i",
             "km_sram_peek_addr_i",
             "km_irqset_arm_i",
             "km_irqset_mask_i",

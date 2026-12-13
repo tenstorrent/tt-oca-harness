@@ -395,6 +395,21 @@ args = ["+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000"]
 args = ["+km_rom_hex={repo_root}/hw/sys/sep/dv/cocotb/tests/km_rom_poke.parhex"]
 
 [[tests]]
+# Same module, the four KM reset rounds only (+sep_kmcsr_leg=reset_rounds): SOFT, PARK, COLD and a wrong
+# SOFT_RST_CODE in a drawn order, after the real-sense bring-up. The rounds read no VUART_STATUS bit, so
+# the entry needs no +VUART_PRINT.
+name = "sep_km_kmcsr_reset_rand_test_reset_rounds"
+module = "km.sep_km_kmcsr_reset_rand_test"
+firmware = { name = "km_rom_poke", mode = "km_rom_blob" }
+seed = 1
+reseed = 1
+timeout_sec = 4800
+tags = ["km", "kmcsr", "reset", "sram_lock", "subsystem", "sep_spec_log"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+sep_kmcsr_leg=reset_rounds"]
+
+[[tests]]
 # KPV slot states, CTRL rules, neighbours, KPV scrambler across resets, wipe and cipher. POKE image.
 name = "sep_km_kpv_rand_test"
 module = "km.sep_km_kpv_rand_test"
@@ -476,10 +491,7 @@ target = "lsu_stub_all_live"
 # The leaf resets the KM while its CPU polls the bus. The raised Verilator error
 # limit keeps the leaf running after an assertion error, so its own checks still
 # grade; the regression runner fails the leaf on any logged assertion error.
-# The withdrawal legs drop a held external stream beat before TREADY, which the
-# sampler TVALID-stability assertion forbids, so +km_drbg_tvalid_withdraw_waive
-# turns that one assertion off (VCS).
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+km_drbg_tvalid_withdraw_waive"]
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000"]
 [tests.overrides.uvm]
 args = ["+km_rom_hex={repo_root}/hw/sys/sep/dv/cocotb/tests/km_rom_poke.parhex"]
 
@@ -518,6 +530,8 @@ args = ["+km_rom_hex={repo_root}/hw/sys/sep/dv/cocotb/tests/km_rom_poke.parhex"]
 
 [[tests]]
 # KM-bus key-share words, key_valid rules and the ML-KEM shared-key block. POKE image, Adams Bridge present.
+# Shard 2 (env/sep_shard.py): every step, the engine resets and the AES single-share leg; step 6 grades the
+# consume on key_valid and logs the key words.
 name = "sep_km_key_bank_register_rand_test"
 module = "km.sep_km_key_bank_register_rand_test"
 firmware = { name = "km_rom_poke", mode = "km_rom_blob" }
@@ -527,14 +541,14 @@ timeout_sec = 5400
 tags = ["km", "key_bank", "abr", "mlkem", "subsystem", "sep_spec_log", "logs_open_spec_value", "grades_spec_km_efuse_scan"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000"]
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+sep_shard=2"]
 [tests.overrides.uvm]
 args = ["+km_rom_hex={repo_root}/hw/sys/sep/dv/cocotb/tests/km_rom_poke.parhex"]
 
 [[tests]]
-# Shard 2 of sep_km_key_bank_register_rand_test: every step, the engine resets and the AES single-share
-# leg included; step 6 grades the consume on key_valid and logs the key words (env/sep_shard.py).
-name = "sep_km_key_bank_register_rand_test_shard2"
+# Same module, shard 1 (env/sep_shard.py): steps 2 to 7, the only entry whose step 6 grades the shared-key
+# words after the consume and after the refused set.
+name = "sep_km_key_bank_register_rand_test_sk_sw"
 module = "km.sep_km_key_bank_register_rand_test"
 firmware = { name = "km_rom_poke", mode = "km_rom_blob" }
 seed = 1
@@ -543,7 +557,7 @@ timeout_sec = 5400
 tags = ["km", "key_bank", "abr", "mlkem", "subsystem", "sep_spec_log", "logs_open_spec_value", "grades_spec_km_efuse_scan"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+sep_shard=2"]
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+km_rom_hex=km_rom_poke.parhex", "+verilator+error+limit+10000", "+sep_shard=1"]
 
 [[tests]]
 # IMG-SCR with the block of the leaf seed: dv_sim_prestage.py stages km_rom_scr.param.parhex in the sim
@@ -654,7 +668,7 @@ args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+erro
 [[tests]]
 # KM image load refusals, the fw_crc fault and the KM state at the handover jump (IMG-H, rom_main).
 # The leaf resets the KM while its CPU runs; the raised Verilator error limit keeps it running.
-# Shard 1 of 2 of sep_km_handover_rand_test: the good load, the fw_crc fault, the size rejects and the mid size.
+# Shard 1 of 3 of sep_km_handover_rand_test: the good load, the fw_crc fault, the size rejects and the mid size.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_handover_rand_test_shard1"
 module = "km.sep_km_handover_rand_test"
@@ -670,7 +684,7 @@ args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+erro
 [[tests]]
 # KM image load refusals, the fw_crc fault and the KM state at the handover jump (IMG-H, rom_main).
 # The leaf resets the KM while its CPU runs; the raised Verilator error limit keeps it running.
-# Shard 2 of 2 of sep_km_handover_rand_test: the two handover passes.
+# Shard 2 of 3 of sep_km_handover_rand_test: the two handover passes, every check except the shared-key words.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_handover_rand_test_shard2"
 module = "km.sep_km_handover_rand_test"
@@ -682,6 +696,22 @@ tags = ["km", "handover", "vault", "rand", "subsystem", "entropy", "sep_spec_log
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+sep_shard=2"]
+
+[[tests]]
+# KM image load refusals, the fw_crc fault and the KM state at the handover jump (IMG-H, rom_main).
+# The leaf resets the KM while its CPU runs; the raised Verilator error limit keeps it running.
+# Shard 3 of 3 of sep_km_handover_rand_test: handover pass 1 alone, grading the shared-key words at the jump.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_km_handover_rand_test_sk_words"
+module = "km.sep_km_handover_rand_test"
+firmware = { name = "rom_main", mode = "km_rom_main" }
+seed = 1
+reseed = 1
+timeout_sec = 7200
+tags = ["km", "handover", "vault", "rand", "subsystem", "entropy", "sep_spec_log"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+sep_shard=3"]
 
 [[tests]]
 # KM boot after warm and cold resets on the shipped rom_main build (both wipes on): boot flush,

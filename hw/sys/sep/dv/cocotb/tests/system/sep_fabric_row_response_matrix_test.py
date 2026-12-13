@@ -343,20 +343,24 @@ unchanged, and every read beat answers SLVERR
 
 CHK-ROW-WDT-PIPE: an LSU write of the bark bit to the watchdog ``INTR_TEST``
 sets that bit in ``INTR_STATE``
-(``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-129``);
-four SI writes of 0 to ``INTR_STATE`` with one AxID, issued together while
-BREADY is held, each answer OKAY and leave the word, bark bit set, as the LSU
-read it before (``onwrite = woclr``); then four SI reads with one AxID of
-``INTR_STATE``, ``WKUP_THOLD_LO``, ``INTR_STATE``, ``WKUP_THOLD_LO``, issued
-together while RREADY is held, answer OKAY with the two LSU-read values in issue
-order (one AxID keeps the responses in order, IHI 0022 A6); last, an LSU write of
-the bark bit to ``INTR_STATE`` clears it. ``WKUP_THOLD_LO`` is set to differ from ``INTR_STATE``
-first, so a swapped response fails. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins at
+(``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-129``),
+and the LSU writes a seeded ``WKUP_THOLD_LO`` value (``sw = rw``,
+``aon_timer.rdl:40-46``) that differs from the ``INTR_STATE`` golden, so a
+swapped response fails. The ``INTR_STATE`` golden is the bark bit with every
+other bit at its RDL reset 0 (``aon_timer.rdl:102-115``; ``WKUP_CTRL.enable``
+keeps its reset 0); the ``WKUP_THOLD_LO`` golden is the seeded value. The LSU
+read of ``INTR_STATE`` equals its golden; four SI writes of 0 to
+``INTR_STATE`` with one AxID, issued together while BREADY is held, each answer
+OKAY and leave the word at its golden (``onwrite = woclr``); then four SI reads
+with one AxID of ``INTR_STATE``, ``WKUP_THOLD_LO``, ``INTR_STATE``,
+``WKUP_THOLD_LO``, issued together while RREADY is held, answer OKAY with the
+two goldens in issue order (one AxID keeps the responses in order, IHI 0022
+A6); last, an LSU write of the bark bit to ``INTR_STATE`` clears it. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins at
 least three accesses of each batch were outstanding together and a response
 waited on READY.
 
 CHK-ROW-WDT-EXCL: an SI exclusive read (ARLOCK 1) of ``WKUP_THOLD_LO`` returns
-the LSU-read value. OBS-ROW-WDT-EXCL-RESP logs its response code: the SEP
+the seeded value. OBS-ROW-WDT-EXCL-RESP logs its response code: the SEP
 documents do not state whether the watchdog supports exclusive access, and the
 code differs with and without an exclusive monitor (IHI 0022 A7.2.5).
 
@@ -743,6 +747,8 @@ SRAM_WRAP_BURSTS = 4
 SRAM_WRAP_SPAN = 32
 # Separates the target-leg stream from the other streams of the same seed.
 _TGT_SALT = 0x5447_4154
+# Stream of the seeded WKUP_THOLD_LO value of the watchdog pipeline leg.
+_WDT_THOLD_SALT = 0x5754_484C
 # Separates the exclusive-pair, WRAP and READY-hold leg from every other stream.
 _EXT_ATTR_SALT = 0x4541_5452
 # Default SI request attributes of that leg; AxLOCK is set per access.
@@ -4120,12 +4126,19 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         if drv is None or not hasattr(drv, "set_timing"):
             raise RuntimeError("no VIP master with set_timing() behind the m_axi agent")
         await self._lsu(SepAxiOp.WRITE, WDT_INTR_TEST, wdata=WDT_BARK, lsu_shape=True)
-        _r, state = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
-        _r, thold = await self._lsu(SepAxiOp.READ, WDT_THOLD_LO, lsu_shape=True)
-        if thold == state:
-            thold, _e, _m = await self._lsu_write_reg(
-                WDT_THOLD_LO, ~state & 0xFFFF_FFFF, "wdt pipe threshold", lsu_shape=True
-            )
+        # INTR_TEST sets wdog_timer_bark; wkup_timer_expired keeps its RDL reset 0,
+        # because WKUP_CTRL.enable stays at its reset 0 (aon_timer.rdl:20-32, 102-129).
+        state = rr.word_reset(WDT_INTR_STATE) | WDT_BARK
+        # WKUP_THOLD_LO is one sw = rw field (aon_timer.rdl:40-46), so the seeded
+        # write is the golden; it differs from INTR_STATE so a swapped response fails.
+        rng = SepSeededRng(self.random_seed() ^ _WDT_THOLD_SALT)
+        seeded = state
+        while seeded == state:
+            seeded = rng.getrandbits(32)
+        _got, thold, _mask = await self._lsu_write_reg(
+            WDT_THOLD_LO, seeded, "wdt pipe threshold", lsu_shape=True
+        )
+        _r, before = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         aid = self.tgt_rng.randrange(1, 64)
         common = {
             "size": 2,
@@ -4176,7 +4189,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             f"min={WDT_PIPE_MIN_OUTSTANDING} hold={WDT_PIPE_HOLD}",
         )
         ok = (
-            state & WDT_BARK
+            before == state
             and all(x.resp == OKAY for x in wres)
             and after == state
             and not cleared & WDT_BARK
@@ -4185,8 +4198,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         )
         line = (
             f"axid={aid} write_resp={[_RN.get(x.resp) for x in wres]} "
-            f"intr_state_before=0x{state:08x} intr_state_after=0x{after:08x} "
-            f"bark_mask=0x{WDT_BARK:08x} intr_state_w1c=0x{cleared:08x} "
+            f"intr_state_before=0x{before:08x} intr_state_after=0x{after:08x} "
+            f"intr_state_expect=0x{state:08x} bark_mask=0x{WDT_BARK:08x} "
+            f"intr_state_w1c=0x{cleared:08x} "
             f"read_addrs={[hex(a) for a in rd_addrs]} read_resp={[_RN.get(x.resp) for x in rres]} "
             f"rdata={[hex(v) for v in got_rd]} expect={[hex(v) for v in want_rd]}"
         )

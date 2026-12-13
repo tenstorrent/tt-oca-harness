@@ -50,12 +50,16 @@ Checkers:
   CTRL-ALIAS-RAND   stimulus completeness: at least one hit, one miss and one
                    AxCACHE override ran (no DUT claim).
 
+Two entries run this module. ``sep_fabric_alias_remap_attr_rand_test`` runs
+every leg except the local alias base leg and grades the checkers above. The
+``_local_base`` entry (``+sep_alias_leg=local_base``) runs only the local alias
+base leg after bring-up and grades CHK-ALIAS-LOCAL-BASE.
+
 CHK-ALIAS-LOCAL-BASE (``hw/sys/sep/doc/cpu.adoc``, "Firmware can move the
 alias window"; ``hw/sys/sep/doc/fabric.adoc``, the secure DMA master passes a
 local alias remap that rewrites the window at ``SEP_LOCAL_BASE_ADDR`` to
 ``0x1000_0000``; ``sep_cpu_ctrl.rdl`` SEP_LOCAL_BASE_ADDR, legal values
-0xD000_0000 to 0xFFFF_FFFF): after the alias regions are restored,
-``SEP_LOCAL_BASE_ADDR`` takes two seeded legal bases that are not 16 MiB
+0xD000_0000 to 0xFFFF_FFFF): ``SEP_LOCAL_BASE_ADDR`` takes two seeded legal bases that are not 16 MiB
 aligned. Bits [31:24] are drawn from 0xD0 to 0xFE, bits [23:0] of the first base
 are a seeded value r and of the second base r XOR 0xFF_FFFF, so every bit of
 [23:0] moves both ways across the two bases and the restore. For each base the
@@ -89,6 +93,7 @@ carriage on that path.
 
 from __future__ import annotations
 
+import cocotb
 import pyuvm
 from env.sep_axi_agent import SepAxiOp
 from env.sep_fabric_common import (
@@ -174,6 +179,8 @@ PROBE_PROT = 0b010
 
 # CHK-ALIAS-LOCAL-BASE. The window at SEP_LOCAL_BASE_ADDR reaches SEP-local
 # 0x1000_0000, the SRAM base (memory_map.adoc, SEP Local Alias row).
+# +sep_alias_leg value that selects the local alias base entry.
+LOCAL_BASE_LEG = "local_base"
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_MASK = SEP_CPU_CTRL.mask("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_RESET = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
@@ -324,12 +331,15 @@ def attrs_word(offset: int, cacheable: int, valid: bool) -> int:
 class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
     """Alias remap boundary classes, AxCACHE override and valid gate."""
 
-    required_evidence = (
-        "CHK-ALIAS-CLASS",
-        "CHK-ALIAS-CACHE",
-        "CHK-ALIAS-OVERLAP",
-        "CHK-ALIAS-LOCAL-BASE",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == LOCAL_BASE_LEG:
+            return ("CHK-ALIAS-LOCAL-BASE",)
+        return ("CHK-ALIAS-CLASS", "CHK-ALIAS-CACHE", "CHK-ALIAS-OVERLAP")
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_alias_leg", "")
 
     async def _probe(
         self,
@@ -551,7 +561,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
     async def _local_base_rd(self) -> int:
         return await self._lsu_reg(SepAxiOp.READ, LOCAL_BASE_REG, size=3)
 
-    async def _local_base_leg(self, alias: _AliasRegion) -> None:
+    async def _local_base_leg(self) -> None:
         """CHK-ALIAS-LOCAL-BASE: secure DMA copies through two unaligned local bases."""
         rng = SepSeededRng(self.random_seed() ^ _LOCAL_BASE_SALT)
         r = rng.getrandbits(24)
@@ -619,6 +629,9 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
 
         # Step 1.
         await self.bring_up_no_cpu()
+        if self._leg() == LOCAL_BASE_LEG:
+            await self._local_base_leg()
+            return
         feat = 0
         for half in (0, 1):
             rd = SepAxiAccessSeq(
@@ -735,14 +748,6 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         await self.tap_out.stop()
         await self.tap_pr_out.stop()
 
-        # Step 14: secure DMA copies through two unaligned local alias bases. A failure
-        # is raised after the closing controls, so they still report.
-        local_base_fail: AssertionError | None = None
-        try:
-            await self._local_base_leg(alias)
-        except AssertionError as exc:
-            local_base_fail = exc
-
         assert self.n_cache_in >= 1, "CTRL-ALIAS-CACHE-IN FAIL: no AxCACHE probe ran"
         self.logger.info(
             "CTRL-ALIAS-CACHE-IN PASS: probes=%d; the remap input AxCACHE equals the issued "
@@ -757,8 +762,6 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             f"CTRL-ALIAS-RAND FAIL: {line}"
         )
         self.logger.info("CTRL-ALIAS-RAND LOG: %s", line)
-        if local_base_fail is not None:
-            raise local_base_fail
 
 
 def _hx(v) -> str:

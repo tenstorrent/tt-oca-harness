@@ -56,8 +56,14 @@ word inside the window, writes a second drawn word at a plain SRAM address
 below 2^32, reads the window back at the plain-written word and reads the plain
 SRAM address of the window-written word. Each 8-byte access answers OKAY with
 one PR-XEXT handshake at the ``env.sep_rebase_model`` local address, and each
-read returns the word the other path wrote. Configuration E runs before
-configuration D.
+read returns the word the other path wrote.
+
+Two entries run this module. ``sep_fabric_inbound_rebase_test`` runs every
+leg except configuration D and grades every checker but CHK-REBASE-WIDE. The
+``_wide`` entry (``+sep_rebase_leg=wide``) runs only configuration D: after
+bring-up the LSU stages the SRAM read marker and the 64-bit word that the
+configuration D writes merge into, reads both back, and then runs
+configuration D and the aperture restore.
 
 CHK-REBASE-WIDE: configuration D puts the window at a seeded base that the
 ``SEP_GLOBAL_BASE_ADDR`` field accepts (``sep_cpu_ctrl.rdl``, ``addr[55:0]``,
@@ -124,6 +130,8 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 
 TEST_NAME = "sep_fabric_inbound_rebase_test"
+# +sep_rebase_leg value that selects the configuration D entry.
+WIDE_LEG = "wide"
 
 
 # Pinned bring-up image: PROD, and SIP_DIS / SYS_DIS with DBG_1 bit 0 clear in
@@ -300,19 +308,26 @@ def _entry(start: int, end: int) -> FilterEntry:
 class sep_fabric_inbound_rebase_test(sep_base_test):
     """Inbound filter-first order, global-to-local rebase and the crossbar limit."""
 
-    required_evidence = (
-        "CHK-REBASE",
-        "CHK-REBASE-FILTER-FIRST",
-        "CHK-REBASE-EDGE",
-        "CHK-REBASE-XBAR-LIMIT",
-        "CHK-REBASE-ABOVE",
-        "CHK-REBASE-UNREACH",
-        "CHK-REBASE-RESET",
-        "CHK-REBASE-SIZE-RO",
-        "CHK-APERTURE-PORTS",
-        "CHK-REBASE-WIDE",
-        "CHK-REBASE-HIGH",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == WIDE_LEG:
+            return ("CHK-REBASE-WIDE",)
+        return (
+            "CHK-REBASE",
+            "CHK-REBASE-FILTER-FIRST",
+            "CHK-REBASE-EDGE",
+            "CHK-REBASE-XBAR-LIMIT",
+            "CHK-REBASE-ABOVE",
+            "CHK-REBASE-UNREACH",
+            "CHK-REBASE-RESET",
+            "CHK-REBASE-SIZE-RO",
+            "CHK-APERTURE-PORTS",
+            "CHK-REBASE-HIGH",
+        )
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_rebase_leg", "")
 
     # ------------------------------------------------------------------ access
     async def _lsu(
@@ -834,6 +849,34 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         self.logger.info("CHK-REBASE-WIDE PASS: %s", line)
         return fails
 
+    async def _restore_aperture(self) -> None:
+        await self.infilt.set_enabled(0, False)
+        await self.infilt.set_enabled(1, False)
+        await self._write_aperture(RESTORE_BASE)
+        base1, size1 = await self._read_aperture()
+        self.logger.info(
+            "INFO-APERTURE-RESTORE LOG: SEP_GLOBAL_BASE_ADDR=0x%x SEP_REGION_SIZE=0x%x",
+            base1,
+            size1,
+        )
+
+    async def _wide_leg(self) -> None:
+        """The ``_wide`` entry: stage M1 and W in SRAM, configuration D, the restore."""
+        d = self.d
+        self.ap_size = REGION
+        for a, v in ((SRAM_BASE + d.o, d.m1), (SRAM_BASE + d.o2, d.w)):
+            await self._lsu_wr(a, v, 8)
+            got = await self._lsu_rd(a, 8)
+            if (got & ADDR_64) != v:
+                raise AssertionError(f"STAGE FAIL: 0x{a:08x} read back 0x{got:x}, staged 0x{v:x}")
+        fails = await self._wide_base_cells()
+        await self._restore_aperture()
+        await self.xext.stop()
+        await self.csr.stop()
+        await self.inflt.stop()
+        if fails:
+            raise AssertionError("; ".join(fails))
+
     async def _reset_window_cells(self) -> None:
         """CHK-REBASE-RESET: the window at the RDL reset aperture.
 
@@ -903,6 +946,9 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         self.xext = SepFabricTap("PR-XEXT").start()
         self.csr = SepFabricTap("PR-CSR").start()
         self.inflt = SepFabricTap("PR-INFLT").start()
+        if self._leg() == WIDE_LEG:
+            await self._wide_leg()
+            return
 
         # Step 2.
         base0, size0 = await self._read_aperture()
@@ -1159,19 +1205,8 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         for field in (None, *BASE_E_PINNED):
             deferred += await self._high_base_cells(rng_e, field)
 
-        # Step 37b: configuration D, an unaligned base with the high bits set.
-        deferred += await self._wide_base_cells()
-
         # Step 38: clean-up.
-        await self.infilt.set_enabled(0, False)
-        await self.infilt.set_enabled(1, False)
-        await self._write_aperture(RESTORE_BASE)
-        base1, size1 = await self._read_aperture()
-        self.logger.info(
-            "INFO-APERTURE-RESTORE LOG: SEP_GLOBAL_BASE_ADDR=0x%x SEP_REGION_SIZE=0x%x",
-            base1,
-            size1,
-        )
+        await self._restore_aperture()
 
         # Steps 39 to 43: the window at the reset aperture.
         await self._reset_window_cells()

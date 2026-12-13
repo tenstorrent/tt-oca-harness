@@ -11,9 +11,15 @@ kinds with their hash-width controls and their grading; ``+sep_shard=2`` runs
 the rest of L2 (the release trials, the INTR_TEST release, the size edge, the
 configuration errors, the two-fault pairs, the extension-port source and the
 width-1 alignment copy); ``+sep_shard=3`` runs L3 and L4; ``+sep_shard=4`` runs
-L5. Each shard draws the whole plan and grades the checks of its parts. A shard
-outside 1 to 4 fails before any stimulus. Without the plusarg the leaf runs
-every leg.
+L5; ``+sep_shard=5`` runs the STATUS write of 0 in the error state of
+``err_w0_kind`` (CHK-DMA-ERR-W0) and nothing else. Each shard draws the whole
+plan and grades the checks of its parts. A shard outside 1 to 5 fails before
+any stimulus. Without the plusarg the leaf runs every leg.
+
+Entries: ``sep_dma_irq_error_lock_rand_test_shard1`` to ``_shard4`` run shards
+1 to 4 and ``sep_dma_irq_error_lock_rand_test_err_w0`` runs shard 5, so
+CHK-DMA-ERR-W0 is graded in its own entry and no other entry writes STATUS
+with 0.
 
 Leg L1, enable gate (``secure_dma.adoc``, INTR_STATE, INTR_ENABLE;
 ``interrupts.adoc``, SEP CPU Interrupt Vector Map). Six trials: a single-chunk
@@ -322,22 +328,19 @@ Checkers:
                     case is the live control of the hold.
   CHK-DMA-RO-HOLD   per L2 kind: ERROR_CODE reads its SIZE_ERROR value after a
                     write of all-ones and after a write of 0.
-  CHK-DMA-ERR-W0    on one L2 kind per seed (``err_w0_kind`` on the
-                    INFO-DRAW line): a write of 0 to STATUS in the error state
-                    returns OKAY (``resp=`` on the line), then STATUS.ERROR
-                    reads 1 and ERROR_CODE is unchanged.
-                    On that kind the ERROR_CODE clear of CHK-DMA-SIZE-ERR
-                    ("The error is cleared by writing the RW1C STATUS.error
-                    register", ``dma.hjson:672``) is not graded
-                    (``code_cleared=-``): the STATUS write of 0 comes before
-                    the W1C, so the read after the W1C does not show what the
-                    W1C cleared. The leaf logs ERROR_CODE before and after
-                    the W1C on ``INFO-BLOCKED
-                    CHK-DMA-SIZE-ERR-CODE-CLEARED``. Every other kind writes
-                    no STATUS before the W1C, and its ERROR_CODE must read
-                    the SIZE_ERROR value just before it (else CTRL-MISSING).
-                    A FAIL is logged at once and raised at the end of the
-                    run, so the later checks still run and print.
+  CHK-DMA-ERR-W0    shard 5 only: from a cold reset, the size fault of one
+                    L2 kind per seed (``err_w0_kind`` on the INFO-DRAW line)
+                    raises ERROR; then a write of 0 to STATUS in the error
+                    state returns OKAY (``resp=`` on the line), then
+                    STATUS.ERROR reads 1 and ERROR_CODE is unchanged.
+                    Control, else CTRL-MISSING (CTRL-DMA-ERR-W0): before the
+                    write STATUS.ERROR reads 1 and ERROR_CODE equals
+                    SIZE_ERROR alone. A FAIL is logged at once and raised at
+                    the end of the run. The L2 kinds of shard 1 write no
+                    STATUS before the W1C, and on every kind ERROR_CODE must
+                    read the SIZE_ERROR value just before it (else
+                    CTRL-MISSING), so CHK-DMA-SIZE-ERR grades the ERROR_CODE
+                    clear on every kind.
   CHK-DMA-REGWEN-CLR per L2 kind: after the write of 1 to STATUS.ERROR, STATUS
                     is polled for BUSY=0 (at most 200 reads, else
                     CTRL-MISSING; the line logs ``busy_polls``), then
@@ -690,7 +693,7 @@ RELEASE_STEPS = ("status_w1c", "intr_test_0", "none")
 
 
 # Shards (env/sep_shard.py): 1 = L1 and the L2 size-error kinds, 2 = the rest of
-# L2, 3 = L3 and L4, 4 = L5.
+# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS write of 0 in the error state.
 SHARD_EVIDENCE = {
     1: (
         "CHK-DMA-IRQ",
@@ -700,7 +703,6 @@ SHARD_EVIDENCE = {
         "CHK-DMA-INTR-RELEASE",
         "CHK-DMA-INTR-RO",
         "CHK-DMA-RO-HOLD",
-        "CHK-DMA-ERR-W0",
         "CHK-DMA-REGWEN-CLR",
     ),
     2: (
@@ -724,6 +726,7 @@ SHARD_EVIDENCE = {
         "CHK-DMA-TIEOFF-ABORT",
         "CHK-DMA-CFG-LOCK",
     ),
+    5: ("CHK-DMA-ERR-W0",),
 }
 
 
@@ -1182,17 +1185,20 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             self._pass("CHK-DMA-IRQ-SINGLE", line)
 
     # ---- L2 ------------------------------------------------------------------
-    async def _l2_kind(self, kind: str) -> tuple[str, bool, tuple[int, int, int]]:
+    async def _l2_fault(self, kind: str, *, graded: bool = True):
+        """From a cold reset, the size fault of ``kind`` up to ERROR, with the graded
+        window open when ``graded``; returns the STATUS that showed ERROR,
+        ERROR_CODE and the source-line mark taken before the fault."""
         c = self.cfg_t
         ops = self.ops
         size = c.l2_size[kind]
-        rsize = c.l2_rec[kind]
         opcode = c.hash_op.get(kind, OP_COPY)
         await self._cold_reset()
         await self._base_config(MAX_BYTES // 4)
         await ops.wr(INTR_ENABLE, INTR_EN_ALL)
         await ops.program_transfer(src=c.src, dst=c.dst, total=size, chunk=size)
-        open_graded_window(TEST, self.logger)
+        if graded:
+            open_graded_window(TEST, self.logger)
         m = self.irq.mark()
         if kind in ("total", "both"):
             await ops.wr(TOTAL_DATA_SIZE, 0)
@@ -1208,7 +1214,15 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"kind={kind} opcode={opcode} no ERROR within {ERR_POLL_BOUND} STATUS reads "
                 f"(last {st.fmt()})",
             )
-        ecode = await ops.rd(ERROR_CODE)
+        return st, await ops.rd(ERROR_CODE), m
+
+    async def _l2_kind(self, kind: str) -> tuple[str, bool, tuple[int, int, int]]:
+        c = self.cfg_t
+        ops = self.ops
+        size = c.l2_size[kind]
+        rsize = c.l2_rec[kind]
+        opcode = c.hash_op.get(kind, OP_COPY)
+        st, ecode, m = await self._l2_fault(kind)
         istate = await ops.rd(INTR_STATE)
         await ClockCycles(cocotb.top.clk_i, IRQ_SETTLE)
         src11 = int(self.irq.any_high_since(m, "src11"))
@@ -1226,14 +1240,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         )
         await self._intr_ro(kind, "pending", istate, self.irq.level("src11"))
         await self._ro_hold(kind, ecode)
-        w0 = kind == c.err_w0_kind
-        if w0:
-            await self._err_w0(kind, ecode)
         # Control of CHK-DMA-INTR-RELEASE: the bit and the line read 1 just before the write.
         istate_pre = await ops.rd(INTR_STATE)
         ecode_pre = await ops.rd(ERROR_CODE)
         src11_pre = self.irq.level("src11")
-        if not w0 and ecode_pre != ecode:
+        if ecode_pre != ecode:
             self._ctrl_missing(
                 "CTRL-DMA-SIZE-ERR",
                 f"CHK-DMA-SIZE-ERR code_cleared control: kind={kind} "
@@ -1263,30 +1274,17 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         fc_errc = field_compare(st_c.raw, 0, ST_ERROR)
         fc_codec = field_compare(ecode_c, 0, ERROR_CODE_MASK)
         rec_ok = res.status.done and not res.status.error and mism == 0
-        if w0:
-            # The STATUS write of CHK-DMA-ERR-W0 comes before the W1C, so the
-            # ERROR_CODE read after the W1C cannot show what the W1C cleared.
-            self.logger.info(
-                "INFO-BLOCKED CHK-DMA-SIZE-ERR-CODE-CLEARED reason=err_w0_kind seed=%d kind=%s "
-                "error_code_before_w1c=0x%x error_code_after_w1c=0x%x",
-                c.seed,
-                kind,
-                ecode_pre,
-                ecode_c,
-            )
-        code_cleared = "-" if w0 else str(int(fc_codec.ok))
         return (
             f"kind={kind} opcode={opcode} error={st.error} "
             f"size_error={int(bool(ecode & SIZE_ERR_MASK))} code_exact={int(fc_code.ok)} "
             f"intr_dma_error={int(bool(istate & INTR_ERROR))} src11={src11} "
-            f"error_cleared={int(fc_errc.ok)} code_cleared={code_cleared} "
+            f"error_cleared={int(fc_errc.ok)} code_cleared={int(fc_codec.ok)} "
             f"recovery_done={int(rec_ok)} @@CTRL@@ size={size} recovery_size={rsize} "
             f"recovery_mismatch={mism} error_code=0x{ecode:x} code_mask=0x{SIZE_ERR_MASK:x} "
             f"intr_state=0x{istate:x} intr_mask=0x{INTR_ERROR:x} "
             f"error_code_before_w1c=0x{ecode_pre:x} "
             f"code[{fc_code.fields()}] code_after_clear[{fc_codec.fields()}]",
-            all(f.ok for f in (fc_err, fc_code, fc_int, fc_errc))
-            and (w0 or fc_codec.ok)
+            all(f.ok for f in (fc_err, fc_code, fc_int, fc_errc, fc_codec))
             and src11 == 1
             and rec_ok,
             (istate_pre, istate_c, src11_c, src11_pre),
@@ -1326,6 +1324,23 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if any(rb != ecode for _, _, rb in got):
             self._fail("CHK-DMA-RO-HOLD", text)
         self._pass("CHK-DMA-RO-HOLD", text)
+
+    async def _leg_err_w0(self) -> None:
+        """Shard 5: the size fault of ``err_w0_kind``, then CHK-DMA-ERR-W0."""
+        c = self.cfg_t
+        kind = c.err_w0_kind
+        # The size-error cells of this kind sample in shard 1, where CHK-DMA-SIZE-ERR
+        # grades them, so this leg keeps the graded window closed.
+        st, ecode, _ = await self._l2_fault(kind, graded=False)
+        fc_code = field_compare(ecode, SIZE_ERR_MASK, ERROR_CODE_MASK)
+        line = (
+            f"kind={kind} error={st.error} error_code=0x{ecode:x} "
+            f"code_mask=0x{SIZE_ERR_MASK:x} code[{fc_code.fields()}]"
+        )
+        if not (st.error and fc_code.ok):
+            self._ctrl_missing("CTRL-DMA-ERR-W0", f"CHK-DMA-ERR-W0 control: {line}")
+        self.logger.info("CTRL-DMA-ERR-W0 LOG seed=%d %s", c.seed, line)
+        await self._err_w0(kind, ecode)
 
     async def _err_w0(self, kind: str, ecode: int) -> None:
         """An OKAY write of 0 to STATUS in the error state leaves ERROR=1 and ERROR_CODE."""
@@ -2664,6 +2679,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if shard in (None, 1):
             await self._leg_l1()
             await self._leg_l2_kinds()
+        if shard in (None, 5):
+            await self._leg_err_w0()
         if shard in (None, 2):
             await self._leg_l2_rest()
         if shard in (None, 3):

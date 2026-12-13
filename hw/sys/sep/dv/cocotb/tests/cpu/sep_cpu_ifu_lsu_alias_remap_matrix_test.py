@@ -70,9 +70,21 @@ firmware prints one record per leg (fw cpu_alias_remap_test.c header):
 * CHK-DMA-UBASE1-END: with base b0 + 1 the DMA reads and writes an aligned alias
   address, so the remapped address is unaligned; the base register reads back
   b0 + 1 right after its write (sep_cpu_ctrl.rdl:184-196) and each copy ends
-  with DONE or ERROR (STATUS). OBS-UBASE-DMA1 logs the status and the destination words:
-  AMBA AXI leaves the read lanes below the start address undefined, and no
-  text states which bytes an unaligned write with a full strobe updates.
+  with DONE or ERROR (STATUS).
+* CHK-DMA-UBASE1: each of those copies ends DONE without ERROR, and the 16
+  destination bytes equal the 16 source bytes at the remapped address phys =
+  x - (b0 + 1 - 0x1000_0000): the window starts at any legal base, needs no
+  alignment and reaches 0x1000_0000 onwards byte for byte, for CPU and secure
+  DMA accesses (sep_cpu_ctrl.rdl:190; cpu.adoc:59-63). The read copy takes its
+  source at the unaligned phys; the write copy puts its destination there.
+
+Two entries run this module. ``sep_cpu_ifu_lsu_alias_remap_matrix_test`` runs
+every leg except the DMA legs at bases b0 + 4 and b0 + 1 and grades every
+checker but CHK-DMA-UBASE, CHK-DMA-UBASE1-END and CHK-DMA-UBASE1. The
+``_ubase_dma`` entry (``+sep_alias_leg=ubase_dma``) runs only those DMA legs:
+the leaf patches the firmware leg word (``g_leg``, located by its magic) in
+the DTCM image, and grades CHK-DMA-UBASE, CHK-DMA-UBASE1-END, CHK-DMA-UBASE1
+and CHK-DMA-STATUS-CLEAR on the four DMA records.
 
 Contention: the secure DMA copies 4 KiB inside the SRAM while the CPU calls a
 counting loop in the SRAM until the DMA is no longer busy.
@@ -112,6 +124,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_boot_scoreboard import SepBootScoreboard
+from env.sep_dtcm_param_patch import patch_param_block
 from env.sep_fabric_tap import (
     AXPROT_IFU_AR,
     AXPROT_LSU,
@@ -129,6 +142,18 @@ _DV_ROOT = str(Path(__file__).resolve().parents[3])
 _FW_DIR = os.path.join(_DV_ROOT, "fw", "build", "tests", "cpu_alias_remap_test")
 _ITCM_HEX = os.path.join(_FW_DIR, "cpu_alias_remap_test.itcm.hex")
 _DTCM_HEX = os.path.join(_FW_DIR, "cpu_alias_remap_test.dtcm.hex")
+
+# Firmware leg word (fw cpu_alias_remap_test.c, g_leg): magic, then the leg.
+_LEG_MAGIC = 0xA11A5E1E
+_LEG_UBASE_DMA = 1
+# +sep_alias_leg value that selects the DMA legs at unaligned bases.
+UBASE_DMA_LEG = "ubase_dma"
+_UBASE_DMA_EVIDENCE = (
+    "CHK-DMA-UBASE",
+    "CHK-DMA-UBASE1-END",
+    "CHK-DMA-UBASE1",
+    "CHK-DMA-STATUS-CLEAR",
+)
 
 _ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 _SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
@@ -173,7 +198,9 @@ _UB_DMA_KEYS = ("base", "x", "phys", "st", "stc") + tuple(
     k for i in range(_WORDS) for k in (f"w{i}", f"e{i}")
 )
 _UB_DMA_RE = _record_re("UBASE-DMA", _UB_DMA_KEYS, r" dir=(?P<dir>rd|wr)")
-_UB1_KEYS = ("base", "brb", "x", "st", "stc") + tuple(f"w{i}" for i in range(_WORDS))
+_UB1_KEYS = ("base", "brb", "x", "phys", "st", "stc") + tuple(
+    k for i in range(_WORDS) for k in (f"w{i}", f"e{i}")
+)
 _UB1_RE = _record_re("UBASE-DMA1", _UB1_KEYS, r" dir=(?P<dir>rd|wr)")
 _CONT_KEYS = ("n", "calls", "busy", "sum", "st", "stc", "nbad", "csrc", "cdst")
 _CONT_RE = _record_re("CONTEND", _CONT_KEYS)
@@ -186,19 +213,26 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
     """Alias-window LSU and IFU accesses reach SEP SRAM; other accesses pass through unchanged."""
 
     build_env = False
-    # The leaf's own graded record; the base-class records do not count.
-    required_evidence = (
-        "CHK-IFU-AXPROT",
-        "CHK-IFU-SINGLE-BEAT",
-        "CHK-LSU-UMODE-AXPROT",
-        "CHK-UBASE-CSR",
-        "CHK-IFU-UBASE",
-        "CHK-DMA-UBASE",
-        "CHK-DMA-UBASE1-END",
-        "CHK-FETCH-CONTEND",
-        "CHK-DMA-CONTEND",
-        "CHK-DMA-STATUS-CLEAR",
-    )
+
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        """The leaf's own graded records; the base-class records do not count."""
+        if self._leg() == UBASE_DMA_LEG:
+            return _UBASE_DMA_EVIDENCE
+        return (
+            "CHK-IFU-AXPROT",
+            "CHK-IFU-SINGLE-BEAT",
+            "CHK-LSU-UMODE-AXPROT",
+            "CHK-UBASE-CSR",
+            "CHK-IFU-UBASE",
+            "CHK-FETCH-CONTEND",
+            "CHK-DMA-CONTEND",
+            "CHK-DMA-STATUS-CLEAR",
+        )
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_alias_leg", "")
 
     def build_phase(self) -> None:
         super().build_phase()
@@ -239,11 +273,17 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         cpu_lsu = SepFabricTap("PR-CPU-LSU").start()
         # CTRL-UMODE-ENTRY: LSU addresses after the remap, at the local crossbar.
         lsu_xbar = SepFabricTap("PR-LSU-XBAR").start()
+        ubase_dma = self._leg() == UBASE_DMA_LEG
+        dtcm = _DTCM_HEX
+        if ubase_dma:
+            dtcm = os.path.join(os.getcwd(), "sep_dtcm_alias_leg.hex")
+            patch_param_block(_DTCM_HEX, dtcm, _LEG_MAGIC, [_LEG_MAGIC, _LEG_UBASE_DMA])
+            self.logger.info("INFO-CFG leg=%s dtcm=%s", UBASE_DMA_LEG, dtcm)
         try:
             await self.boot_firmware(
                 self.sb,
                 _ITCM_HEX,
-                _DTCM_HEX,
+                dtcm,
                 rst_vec=_ICCM_BASE >> 1,
                 max_run_cycles=_MAX_RUN_CYCLES,
                 no_boot_cycles=_NO_BOOT_CYCLES,
@@ -257,6 +297,9 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             await cpu_lsu.stop()
             await lsu_xbar.stop()
             log_axprot(self.logger, cpu_ifu, "ifu", "ar", "M")
+        if ubase_dma:
+            self._check_ubase_dma(self.sb.console_text())
+            return
         check_axprot(self.logger, "CHK-IFU-AXPROT", cpu_ifu, "ifu", "ar", AXPROT_IFU_AR)
         self._check_single_beat(self._ifu)
         await self._release()
@@ -265,7 +308,7 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             check_axprot(self.logger, "CHK-LSU-UMODE-AXPROT", cpu_lsu, "lsu", ch, AXPROT_LSU)
         text = self.sb.console_text()
         bad = []
-        for step in (self._check_ubase_ifu, self._check_ubase_dma, self._check_contend):
+        for step in (self._check_ubase_ifu, self._check_contend):
             try:
                 step(text)
             except AssertionError as exc:
@@ -383,8 +426,8 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         self._grade("CHK-IFU-UBASE", a1 is not None and a1 - a0 == expect, line)
 
     def _check_ubase_dma(self, text: str) -> None:
-        """CHK-DMA-UBASE and CHK-DMA-UBASE1-END on the four DMA records. Every record
-        is graded before the step fails."""
+        """CHK-DMA-UBASE, CHK-DMA-UBASE1-END and CHK-DMA-UBASE1 on the four DMA records.
+        Every record is graded before the step fails."""
         bad = []
 
         def each(grade, *args) -> None:
@@ -417,17 +460,6 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             r = self._fields(m, _UB1_KEYS)
             st = r["st"]
             ended = bool(st & (ST_DONE | ST_ERROR))
-            words = " ".join(f"w{i}={r[f'w{i}']:#010x}" for i in range(_WORDS))
-            self.logger.info(
-                "OBS-UBASE-DMA1 LOG dir=%s base=%#010x x=%#010x st=%#x done=%d error=%d %s",
-                m.group("dir"),
-                r["base"],
-                r["x"],
-                st,
-                int(bool(st & ST_DONE)),
-                int(bool(st & ST_ERROR)),
-                words,
-            )
             each(
                 self._grade,
                 "CHK-DMA-UBASE1-END",
@@ -435,6 +467,19 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
                 f"dir={m.group('dir')} base={r['base']:#010x} brb={r['brb']:#010x} "
                 f"x={r['x']:#010x} st={st:#x} ended={int(ended)} expect_ended=1 "
                 f"expect_brb=base (sep_cpu_ctrl.rdl:184-196)",
+            )
+            # The window maps byte for byte from any legal base, so the copy
+            # moves the 16 bytes at the unaligned phys (sep_cpu_ctrl.rdl:190,
+            # cpu.adoc:59-63).
+            got = [r[f"w{i}"] for i in range(_WORDS)]
+            exp = [r[f"e{i}"] for i in range(_WORDS)]
+            each(
+                self._grade,
+                "CHK-DMA-UBASE1",
+                bool(st & ST_DONE) and not st & ST_ERROR and got == exp,
+                f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} "
+                f"phys={r['phys']:#010x} st={st:#x} got={[hex(v) for v in got]} "
+                f"expect={[hex(v) for v in exp]} (sep_cpu_ctrl.rdl:190, cpu.adoc:59-63)",
             )
             each(self._check_status_clear, f"UBASE-DMA1/{m.group('dir')}", r)
         if bad:

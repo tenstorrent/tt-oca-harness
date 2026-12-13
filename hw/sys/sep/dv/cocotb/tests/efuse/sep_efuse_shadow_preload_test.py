@@ -21,7 +21,7 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from env.sep_efuse_image import NUM_FUSE_WORDS, SepEfuseImage
+from env.sep_efuse_image import SepEfuseImage
 from sep_base_test import sep_base_test
 from seq_lib.sep_efuse_shadow_check_seq import sep_efuse_shadow_check_seq
 
@@ -43,14 +43,19 @@ class sep_efuse_shadow_preload_test(sep_base_test):
         path = Path(str(cocotb.plusargs[_PLUSARG]))
         img = _golden(path)
         fill = SepEfuseImage()
-        changed = sum(img.shadow_word(i) != fill.shadow_word(i) for i in range(NUM_FUSE_WORDS))
+        seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
+        words = sum(len(img.expected_field(n)) for n in seq.field_names)
+        changed = sum(
+            want != zero
+            for n in seq.field_names
+            for (_, want), (_, zero) in zip(img.expected_field(n), fill.expected_field(n))
+        )
         assert changed, (
-            f"CHK-PRELOAD-MAP FAIL: {path.name} equals the zero fill, so it cannot show the load"
+            f"CHK-PRELOAD-MAP FAIL: the graded words of {path.name} equal the zero fill, so "
+            "they cannot show the load"
         )
         await self.bring_up_no_cpu()
 
-        seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
-        words = sum(len(img.expected_field(n)) for n in seq.field_names)
         mark = self.sb_mark()
         await self.start_seq(seq)
         judged = self.assert_sb_judged(mark, "CHK-PRELOAD-MAP", expected=words)
@@ -58,7 +63,7 @@ class sep_efuse_shadow_preload_test(sep_base_test):
         assert done == 1, f"CHK-PRELOAD-MAP FAIL: sep_fuse_sense_done_o={done}"
         self.logger.info(
             "CHK-PRELOAD-MAP PASS: file=%s judged=%d of %d shadow words "
-            "words differing from the zero fill=%d sep_fuse_sense_done_o=%d",
+            "graded words differing from the zero fill=%d sep_fuse_sense_done_o=%d",
             path.name,
             judged,
             words,

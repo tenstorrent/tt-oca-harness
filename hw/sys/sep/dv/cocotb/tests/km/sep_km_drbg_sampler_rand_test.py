@@ -27,7 +27,10 @@ prefetch-withdrawal leg come from the error inject ``HK-STRM-PAT``
 initialization, the external-stream legs set ``EXT_TRNG_SRC_SEL`` bit 0 (read
 back) and drive stream 0 through the External TRNG streams hook
 (``env/sep_ext_trng_stream.py``), which shows TSTRB 0xF with TVALID 0 between
-beats; each leg ends with no beat pending, and the
+beats; the source withdraws a held beat in the held-word withdrawal and the
+assembly-reset legs, so ``km_drbg_wd_waive_i`` turns the sampler assertion
+``KmDrbgTvalidStability_A`` off for those two legs only (``docs/SEP_TB_ARCH.adoc``,
+HK-STRM); each leg ends with no beat pending, and the
 entropy initialization selects the internal source again (read back). The KM
 CPU interrupt is read on the tap ``km_csr_irq_o``; no KM CPU interrupt line is
 armed.
@@ -333,6 +336,8 @@ _SW_ALL = sum(1 << b for b in SW_RESET_N_BIT.values())
 _EXT = 0
 _EXT_SEL = SEP_CPU_CTRL.reset("EXT_TRNG_SRC_SEL") | (1 << _EXT)
 _EXT_SENT_BOUND = 256
+# External-stream legs whose source withdraws a held beat (km_drbg_wd_waive_i).
+_WD_WAIVE_LEGS = ("pre_held_wd", "asm_rst")
 # Clocks from the end of a POKE sync to the beats of the DATA read that follows
 # it: the KM image takes about a thousand clocks per op, and with PREFETCH 0 the
 # sampler raises TREADY only once that read starts.
@@ -1338,8 +1343,12 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             await self._cpu_ctrl_wr("EXT_TRNG_SRC_SEL", _EXT_SEL)
             sel = await self._cpu_ctrl_rd("EXT_TRNG_SRC_SEL")
             self.chk.ctrl("SMP-EXT-SEL", sel == _EXT_SEL, leg=name, sel=_h(sel), want=_h(_EXT_SEL))
+            # The source of these two legs withdraws a held beat, which the sampler
+            # assertion KmDrbgTvalidStability_A forbids; it is off for their span only.
+            cocotb.top.km_drbg_wd_waive_i.value = int(name in _WD_WAIVE_LEGS)
             await leg()
             await self.ext.wait_sent(_EXT, _EXT_SENT_BOUND)
+            cocotb.top.km_drbg_wd_waive_i.value = 0
         await RisingEdge(cocotb.top.clk_i)
         await self.ext.stop(release=True)
 

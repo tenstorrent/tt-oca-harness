@@ -5375,26 +5375,23 @@ module sep_uvm_top
             endcase
         end
     end
-    // The withdrawal breaks the AXI-Stream rule that the sampler assertion
+    // A withdrawal breaks the AXI-Stream rule that the sampler assertion
     // KmDrbgTvalidStability_A states, so that assertion is off while the arm of
-    // HK-STRM or of HK-STRM-PAT is 1 and on otherwise. Every other assertion
-    // stays on. Verilator applies $assertoff to the whole design, so its builds
-    // keep the assertion on.
+    // HK-STRM or of HK-STRM-PAT is 1 or km_drbg_wd_waive_i is 1, and on
+    // otherwise. km_drbg_wd_waive_i covers a withdrawal by the external TRNG
+    // stream source. Every other assertion stays on. Verilator applies
+    // $assertoff to the whole design, so its builds keep the assertion on.
 `ifndef VERILATOR
-    bit km_drbg_wd_waive_plusarg;
-    always @(km_strm_wd_arm_i or km_strm_pat_arm_i) begin
-        if ((km_strm_wd_arm_i === 1'b1) || (km_strm_pat_arm_i === 1'b1))
+    bit km_drbg_wd_waive_q;
+    always @(km_strm_wd_arm_i or km_strm_pat_arm_i or km_drbg_wd_waive_i) begin
+        if ((km_strm_wd_arm_i === 1'b1) || (km_strm_pat_arm_i === 1'b1) ||
+            (km_drbg_wd_waive_i === 1'b1))
             $assertoff(0, `KM_SMP.KmDrbgTvalidStability_A);
-        else if (!km_drbg_wd_waive_plusarg) $asserton(0, `KM_SMP.KmDrbgTvalidStability_A);
-    end
-    // The external TRNG stream source of a leaf withdraws a held beat on
-    // purpose, so with +km_drbg_tvalid_withdraw_waive the assertion is off for
-    // the whole run and the arm block does not turn it back on.
-    initial begin
-        if ($test$plusargs("km_drbg_tvalid_withdraw_waive")) begin
-            km_drbg_wd_waive_plusarg = 1'b1;
-            $display("[tb] KmDrbgTvalidStability_A off (+km_drbg_tvalid_withdraw_waive)");
-            $assertoff(0, `KM_SMP.KmDrbgTvalidStability_A);
+        else $asserton(0, `KM_SMP.KmDrbgTvalidStability_A);
+        if ((km_drbg_wd_waive_i === 1'b1) != km_drbg_wd_waive_q) begin
+            km_drbg_wd_waive_q = (km_drbg_wd_waive_i === 1'b1);
+            $display("[tb] KmDrbgTvalidStability_A %s (km_drbg_wd_waive_i)",
+                     km_drbg_wd_waive_q ? "off" : "on");
         end
     end
 `endif
@@ -6702,6 +6699,7 @@ module sep_uvm_top
     assign km_strm_wd_mode_i        = 1'b0;
     assign km_strm_pat_arm_i        = 1'b0;
     assign km_strm_pat_data_i       = '0;
+    assign km_drbg_wd_waive_i       = 1'b0;
     assign km_sram_peek_addr_i      = '0;
     assign km_irqset_arm_i          = 1'b0;
     assign km_irqset_mask_i         = '0;
@@ -6743,6 +6741,20 @@ module sep_uvm_top
     assign smn_outbound_rresp_i     = '0;
     assign smn_outbound_rsp_user_i  = '0;
     assign smn_outbound_rdata_xor_i = '0;
+    assign bh_smc_bresp_i           = '0;
+    assign bh_smc_rresp_i           = '0;
+    assign bh_smc_rsp_user_i        = '0;
+    assign tbadp_aw_prot_i          = '0;
+    assign tbadp_ar_prot_i          = '0;
+    assign tbadp32_ready_stall_i    = '0;
+    assign tbadp32_bresp_i          = '0;
+    assign tbadp32_rresp_i          = '0;
+    assign tbadp32_rdata_en_i       = 1'b0;
+    assign tbadp32_rdata_i          = '0;
+    assign tb_mpc_debug_halt_req    = 1'b0;
+    assign tb_mpc_debug_run_req     = 1'b0;
+    assign tb_cpu_halt_req          = 1'b0;
+    assign tb_dmi_uncore_rdata      = '0;
     assign rst_vec_i                = '0;
     assign jtag_id_i                = '0;
     assign i_cpu_run_req_i          = 1'b0;

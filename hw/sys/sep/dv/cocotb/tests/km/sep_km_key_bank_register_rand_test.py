@@ -235,12 +235,16 @@ their seed mapping.
                    and ``hw/sys/sep/doc/fabric.adoc:24-27`` leaves the rule to
                    each register definition.
 
-Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
-``+sep_shard=1`` runs steps 2 to 7. ``+sep_shard=2`` runs every leg too; its
-step 6 grades CHK-BANK-SK-CONSUME and logs the KEY words after the consume and
-after the refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. Both the run
-without a shard and shard 2 grade the key-CSR no-op leg, CHK-BANK-RST,
-CHK-BANK-RST-OTHERS, CHK-KM-PARK, CHK-KM-UNMAP-DECERR and CHK-KM-ISO-RD.
+Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg
+and grades every check. ``+sep_shard=2`` (testlist entry
+``sep_km_key_bank_register_rand_test``) runs every leg too; its step 6 grades
+CHK-BANK-SK-CONSUME and logs the KEY words after the consume and after the
+refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
+(entry ``sep_km_key_bank_register_rand_test_sk_sw``) runs steps 2 to 7, the
+same steps in the same order as the full leaf, and is the entry that grades
+CHK-BANK-SK-SW. Both the run without a shard and shard 2 grade the key-CSR
+no-op leg, CHK-BANK-RST, CHK-BANK-RST-OTHERS, CHK-KM-PARK, CHK-KM-UNMAP-DECERR
+and CHK-KM-ISO-RD.
 
 Logged only: the share-read responses; the reserved KEY_CTRL bits of the eight
 banks at reset; the shared-key words before the consume (``OBS-SK-WORDS``,

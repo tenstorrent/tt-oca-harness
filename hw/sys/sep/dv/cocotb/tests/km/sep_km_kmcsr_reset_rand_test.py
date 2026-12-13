@@ -206,6 +206,17 @@ on ``s_axi_aw*``. The first PARK uses the largest W and gives the fall delay and
 the AW latency that time the shorter holds; the leaf logs the measured W of
 every PARK and records a missed W as a missing control.
 
+Entries: ``+sep_kmcsr_leg=reset_rounds`` (testlist entry
+``sep_km_kmcsr_reset_rand_test_reset_rounds``) runs step 1 and then only the
+four reset rounds (SOFT, PARK, COLD, SOFT-WRONG, order drawn), which start from
+the warm and cold reset values the bring-up leaves. It grades CHK-RST-WARM,
+CHK-RST-COLD, CHK-RST-WRONG, CHK-RST-PARK-DOMAINS, CHK-ISO, CHK-RST-SOFT-MBOX and
+CHK-HOLD, with the round controls. The witnesses do not include VUART_STATUS, so
+the rounds do not depend on ``+VUART_PRINT``. Without the plusarg (entries
+``sep_km_kmcsr_reset_rand_test`` and ``sep_km_kmcsr_reset_rand_test_print_off``)
+the leaf runs every other leg and grades every other check; CHK-HOLD is graded
+in both: on the PARK holds of the SRAM legs and on the PARK round.
+
 Logged only (no register text states them): ``INFO-KMCSR-ACCESS``, the AXI
 response of the IRQ_SET read and of each read-only register write, and the
 data of the hardware-driven virtual UART and testbench words other than
@@ -262,6 +273,51 @@ _REBOOT_SETTLE = 4_000  # clocks for the restarted image to take a stale word
 _MBOX_POLL_LOADS = 200_000  # loads of the KM-side poll for the pushed mailbox word
 _DELAY_OPS = 2  # re-arm points between an interrupt source and the count read
 _WRONG_GAP_OPS = 8  # idle ops after each wrong code (the no-reset window)
+# +sep_kmcsr_leg value that selects the reset-round entry.
+RESET_ROUNDS_LEG = "reset_rounds"
+MAIN_EVIDENCE = (
+    "CHK-CSR-VER",
+    "CHK-CSR-STATUS",
+    "CHK-CSR-SET",
+    "CHK-CSR-SET-READ",
+    "CHK-CSR-W1S-ZERO",
+    "CHK-CSR-W1S-LANE",
+    "CHK-CSR-ENABLE",
+    "CHK-CSR-ENTRY",
+    "CHK-CSR-SCR",
+    "CHK-CSR-DEBUG",
+    "CHK-CSR-RO",
+    "CHK-CSR-RO-SWEEP",
+    "CHK-KMCSR-TB-WR",
+    "CHK-KMCSR-SUBWORD",
+    "CHK-SRAM-SIZE",
+    "CHK-SRAM-LOCK",
+    "CHK-SRAM-DROP",
+    "CHK-SRAM-LAND",
+    "CHK-SRAM-R31",
+    "CHK-SRAM-RELEASE",
+    "CHK-REAL-CAUSE",
+    "CHK-HOLD",
+    "CHK-KMCSR-RESET-READ",
+    "CHK-KMCSR-VUART-STATUS",
+    "CHK-CSR-SET-RSVD",
+    "CHK-KMCSR-MBOX-LANE",
+    "CHK-KMCSR-MBOX-STICKY",
+    "CHK-KMCSR-MBOX-RESP",
+    "CHK-KMCSR-MBOX-FIFO",
+    "CHK-KMCSR-SUBWORD-STICKY",
+    "CHK-KMCSR-MBOX-REG",
+    "CHK-KMCSR-TB-TOGGLE",
+)
+RESET_ROUNDS_EVIDENCE = (
+    "CHK-RST-WARM",
+    "CHK-RST-PARK-DOMAINS",
+    "CHK-RST-COLD",
+    "CHK-RST-WRONG",
+    "CHK-ISO",
+    "CHK-RST-SOFT-MBOX",
+    "CHK-HOLD",
+)
 
 
 def _h(v: int | None) -> str:
@@ -380,46 +436,15 @@ class _ResetWatch:
 class sep_km_kmcsr_reset_rand_test(sep_base_test):
     """KMCSR register semantics, SRAM lock and size, KM reset-domain matrix."""
 
-    required_evidence = (
-        "CHK-CSR-VER",
-        "CHK-CSR-STATUS",
-        "CHK-CSR-SET",
-        "CHK-CSR-SET-READ",
-        "CHK-CSR-W1S-ZERO",
-        "CHK-CSR-W1S-LANE",
-        "CHK-CSR-ENABLE",
-        "CHK-CSR-ENTRY",
-        "CHK-CSR-SCR",
-        "CHK-CSR-DEBUG",
-        "CHK-CSR-RO",
-        "CHK-CSR-RO-SWEEP",
-        "CHK-KMCSR-TB-WR",
-        "CHK-KMCSR-SUBWORD",
-        "CHK-SRAM-SIZE",
-        "CHK-SRAM-LOCK",
-        "CHK-SRAM-DROP",
-        "CHK-SRAM-LAND",
-        "CHK-SRAM-R31",
-        "CHK-SRAM-RELEASE",
-        "CHK-RST-WARM",
-        "CHK-RST-PARK-DOMAINS",
-        "CHK-RST-COLD",
-        "CHK-RST-WRONG",
-        "CHK-REAL-CAUSE",
-        "CHK-HOLD",
-        "CHK-ISO",
-        "CHK-RST-SOFT-MBOX",
-        "CHK-KMCSR-RESET-READ",
-        "CHK-KMCSR-VUART-STATUS",
-        "CHK-CSR-SET-RSVD",
-        "CHK-KMCSR-MBOX-LANE",
-        "CHK-KMCSR-MBOX-STICKY",
-        "CHK-KMCSR-MBOX-RESP",
-        "CHK-KMCSR-MBOX-FIFO",
-        "CHK-KMCSR-SUBWORD-STICKY",
-        "CHK-KMCSR-MBOX-REG",
-        "CHK-KMCSR-TB-TOGGLE",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == RESET_ROUNDS_LEG:
+            return RESET_ROUNDS_EVIDENCE
+        return MAIN_EVIDENCE
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_kmcsr_leg", "")
 
     # ------------------------------------------------------------------ main
 
@@ -481,6 +506,19 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         await self.poke.wait_boot()
         await self.watch.stop()
 
+        if self._leg() == RESET_ROUNDS_LEG:
+            open_graded_window(TEST, self.logger)
+            await self._reset_rounds()
+        else:
+            await self._main_legs()
+
+        if not (self.swrst.value >> SW_RESET_N_BIT["km"]) & 1:
+            await self.swrst.release("km")
+        close_graded_window(self.logger)
+        self.chk.finish()
+
+    async def _main_legs(self) -> None:
+        """Steps 2 to 16 and the OTP lock stores: every leg but the reset rounds."""
         open_graded_window(TEST, self.logger)
         await self._csr_reset_reads()
         await self._w1s_zero()
@@ -504,13 +542,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             await self._sram_round(rnd)
             await self._park_w(k + 1, f"after SRAM round {rnd.index}")
             await self._sram_release(rnd)
-        await self._reset_rounds()
         await self._subword_otp()
-
-        if not (self.swrst.value >> SW_RESET_N_BIT["km"]) & 1:
-            await self.swrst.release("km")
-        close_graded_window(self.logger)
-        self.chk.finish()
 
     # ------------------------------------------------------------ plumbing
 
@@ -1016,8 +1048,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         [31:9] ``sw = r``) are set in full first. A byte store of 0xFF to lane 0
         and then to lane 1 puts ones on the other, unstrobed lane, a write of 1
         over a set bit, so every outcome reads every field set. The locks hold
-        until a warm or a cold reset, so this step runs after the last reset
-        round.
+        until a warm or a cold reset, so this step runs last.
         """
         f = pl.OTP_CHANGE_FIELDS
         _clr, before, st, after = await self._run(

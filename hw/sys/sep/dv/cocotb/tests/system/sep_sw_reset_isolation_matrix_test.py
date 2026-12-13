@@ -107,7 +107,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SWRST-HOLD    last, with the Key Manager field at 1 and every domain field
                     at 0, a word store of all ones to bits 63:32, with the
                     complement of the fields on its unstrobed lanes (bits 6:0),
-                    leaves the 64-bit readback of bits 6:0 unchanged.
+                    leaves the 64-bit readback of bits 6:0 unchanged. Then a
+                    halfword store of all ones to bits 31:16, which strobes no
+                    byte of bits 6:0, leaves them unchanged too (one more
+                    CHK-SWRST-HOLD line, store=half); its response is logged
+                    (OBS-SWRST-HALF).
                     Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
                     pins, one W beat with WSTRB 0xF0 and the fill on bits 6:0.
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
@@ -1006,11 +1010,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
 
         With the Key Manager field at 1 and every domain field at 0, a word store
         to bits 63:32 with every data bit 1 strobes no byte of bits 6:0, so the
-        64-bit read-back shows the same fields. Then a halfword store to bits
-        31:16, whose result no document states, is logged (OBS-SWRST-HALF;
-        CTRL-SWRST-HALF: it answers in the bounded wait). The leg writes the RDL
-        reset value back and reads it with a 4-byte LSU-shaped read
-        (CHK-SWRST-WORD).
+        64-bit read-back shows the same fields. A halfword store to bits 31:16
+        strobes no byte of bits 6:0 either, so the read-back after it shows the
+        same fields (CHK-SWRST-HOLD, store=half); its response, which no
+        document states, is logged (OBS-SWRST-HALF; CTRL-SWRST-HALF: it answers
+        in the bounded wait). The leg writes the RDL reset value back and reads
+        it with a 4-byte LSU-shaped read (CHK-SWRST-WORD).
         """
         held = 1 << IPRST["km"]
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, held)
@@ -1036,6 +1041,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             RESP_NAME.get(rd.resp_code, rd.resp_code),
             int(rd.rdata),
             format(held, "07b"),
+        )
+        fields = int(rd.rdata) & SW_FIELDS
+        self._chk(
+            "CHK-SWRST-HOLD",
+            rd.resp_code == RESP_OKAY and fields == held,
+            f"store=half held_fields=0b{held:07b} addr=0x{SW + 2:08x} size=2 data=0xffff "
+            f"readback_resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
+            f"readback_fields=0b{fields:07b}",
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS

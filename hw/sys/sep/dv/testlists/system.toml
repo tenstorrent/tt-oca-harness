@@ -566,6 +566,7 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # Inbound global-to-local rebase, the filter-first order, the window edges and the crossbar limit. Real PROD fuse sense: the inbound filter is active.
+# Every leg except configuration D (unaligned base), which the _wide entry runs.
 name = "sep_fabric_inbound_rebase_test"
 module = "system.sep_fabric_inbound_rebase_test"
 seed = 1
@@ -574,6 +575,19 @@ timeout_sec = 900
 tags = ["fabric", "rebase", "inbound_filter", "system", "subsystem", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
+
+[[tests]]
+# Same module, configuration D only: rebase and pass-through at an unaligned 56-bit
+# base (CHK-REBASE-WIDE). Real PROD fuse sense.
+name = "sep_fabric_inbound_rebase_test_wide"
+module = "system.sep_fabric_inbound_rebase_test"
+seed = 1
+reseed = 1
+timeout_sec = 900
+tags = ["fabric", "rebase", "inbound_filter", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_rebase_leg=wide"]
 
 [[tests]]
 # Filter match, priority, source ID, default deny and granule rules on both filter instances. RANDCFG and RAND-REP legs. Real PROD fuse sense.
@@ -600,6 +614,7 @@ args = ["+axi_sva_need_smn"]
 
 [[tests]]
 # Local-master alias remap: region boundary classes, the AxCACHE override and the valid gate. RANDCFG.
+# Every leg except the local alias base leg, which the _local_base entry runs.
 name = "sep_fabric_alias_remap_attr_rand_test"
 module = "system.sep_fabric_alias_remap_attr_rand_test"
 seed = 1
@@ -609,6 +624,20 @@ tags = ["fabric", "alias", "remap", "system", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
+
+[[tests]]
+# Same module, local alias base leg only: secure DMA copies through two seeded unaligned
+# SEP_LOCAL_BASE_ADDR values (CHK-ALIAS-LOCAL-BASE). The seed draws the bases, offsets
+# and byte skews.
+name = "sep_fabric_alias_remap_attr_rand_test_local_base"
+module = "system.sep_fabric_alias_remap_attr_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 900
+tags = ["fabric", "alias", "remap", "dma", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+sep_alias_leg=local_base"]
 
 [[tests]]
 # SMC aperture route through BH-SMC: the aperture edges, the word above the top and the first-match order. The seed draws the aperture.
@@ -669,7 +698,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Shard 1 of 4 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
+# Shard 1 of 5 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard1"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -682,7 +711,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 4 of sep_dma_irq_error_lock_rand_test: the L2 release trials, INTR_TEST release, size edge, configuration errors and two-fault pairs. The regression runs the
+# Shard 2 of 5 of sep_dma_irq_error_lock_rand_test: the L2 release trials, INTR_TEST release, size edge, configuration errors and two-fault pairs. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard2"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -695,7 +724,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=2"]
 
 [[tests]]
-# Shard 3 of 4 of sep_dma_irq_error_lock_rand_test: L3 range copies and locks, and L4 ADDR_HI copies. The regression runs the
+# Shard 3 of 5 of sep_dma_irq_error_lock_rand_test: L3 range copies and locks, and L4 ADDR_HI copies. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard3"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -708,7 +737,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=3"]
 
 [[tests]]
-# Shard 4 of 4 of sep_dma_irq_error_lock_rand_test: L5 tied-off address spaces. The regression runs the
+# Shard 4 of 5 of sep_dma_irq_error_lock_rand_test: L5 tied-off address spaces. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard4"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -719,6 +748,20 @@ tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+sep_shard=4"]
+
+[[tests]]
+# Shard 5 of 5 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and a write
+# of 0 to STATUS in its error state, alone. The regression runs the shards; the shards together
+# grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_err_w0"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=5"]
 
 [[tests]]
 # Secure DMA ABORT at a drawn phase, the quiet bus after the abort and the next clean transfer. Real PROD fuse sense: the leaf pulses rst_ni.

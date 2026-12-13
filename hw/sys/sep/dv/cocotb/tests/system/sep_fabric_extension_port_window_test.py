@@ -67,11 +67,11 @@ Checks:
   which ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl`` leaves unmapped: one
   32-bit register at 0x0), and the later beats carry its inverse. The LSU read
   before the write does not return the reset value. The LSU read after it
-  returns the reset value or the inverse, never the drawn word, so beat 0
-  reached the register on its low lanes only (AMBA AXI IHI 0022 byte lanes).
-  The later beats may reach other registers
-  (``hw/sys/sep/doc/memory_map.adoc:96-100``), so whether the word after is
-  the inverse is logged only (``OBS-EXT-SHIM-BURST-LATER``).
+  returns the reset value, so beat 0 reached the register on its low lanes
+  only (AMBA AXI IHI 0022 byte lanes). The later beats may reach other
+  registers (``hw/sys/sep/doc/memory_map.adoc:99-101``), not the one register
+  at 0x0; whether the word after equals their high word is logged
+  (``OBS-EXT-SHIM-BURST-LATER``).
   The response codes and the later read beats are logged only
   (``OBS-EXT-SHIM-BURST-RESP``): a burst to a register region may answer its
   later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:97-100``).
@@ -850,9 +850,9 @@ class sep_fabric_extension_port_window_test(sep_base_test):
     def _check_shim_burst_wr(self, c: dict, before: int) -> None:
         tag = self._check_shim_burst_common(c)
         # Beat 0 is graded: its low word, the RDL reset of init_time, lands in the
-        # shim register, and its high word (offset 4, unmapped) does not. A later
-        # beat may reach the register (memory_map.adoc:96-100), so the word after
-        # may also be the later beats' high word.
+        # shim register, and its high word (offset 4, unmapped) does not. The later
+        # beats may reach other registers (memory_map.adoc:99-101), not the one
+        # register at 0x0, so the word after is the reset value.
         hi0 = (c["data"] >> 32) & WORD32
         hi_later = (c["data"] >> 96) & WORD32
         self.logger.info(
@@ -861,22 +861,21 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             hi_later,
             int(c["after"] == hi_later),
         )
-        assert before != SHIM_RESET_BEAT and c["after"] in (SHIM_RESET_BEAT, hi_later), (
+        assert before != SHIM_RESET_BEAT and c["after"] == SHIM_RESET_BEAT, (
             f"CHK-EXT-SHIM-BURST FAIL: {tag} shim word before=0x{before:08x} "
-            f"after=0x{c['after']:08x} beat0_hi=0x{hi0:08x}; expected before != "
-            f"0x{SHIM_RESET_BEAT:08x} (the SHIM reset value) and after = it or "
-            f"0x{hi_later:08x} (the later beats' high word)"
+            f"after=0x{c['after']:08x} beat0_hi=0x{hi0:08x} later_hi=0x{hi_later:08x}; "
+            f"expected before != 0x{SHIM_RESET_BEAT:08x} (the SHIM reset value) and "
+            "after = it"
         )
         self.logger.info(
             "CHK-EXT-SHIM-BURST PASS: dir=W len=%d xbar_seen=0x%08X ext_seen=0 "
-            "before=0x%08x wrote_lo=0x%08x beat0_hi=0x%08x later_hi=0x%08x after=0x%08x",
+            "before=0x%08x want_after=0x%08x after=0x%08x beat0_hi=0x%08x",
             c["len"],
             c["xext"][0],
             before,
             SHIM_RESET_BEAT,
-            hi0,
-            hi_later,
             c["after"],
+            hi0,
         )
 
     async def _shim_term_burst(self, op: SepAxiOp, axlen: int) -> dict:

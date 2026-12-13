@@ -479,7 +479,8 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force"]
 
 [[tests]]
-# OTBN commands, status codes, INSN_CNT, the done line and the ignored writes.
+# OTBN commands, status codes, INSN_CNT, the done line and the ignored writes. Every leg
+# except the two reads at LOCKED.
 name = "sep_otbn_cmd_status_rand_test"
 module = "crypto.sep_otbn_cmd_status_rand_test"
 seed = 1
@@ -488,7 +489,7 @@ timeout_sec = 1500
 tags = ["crypto", "otbn", "rand_rep", "subsystem", "harness_dv_holes", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_otbn_intg_flip"]
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_otbn_intg_flip", "+sep_shard=4"]
 
 [[tests]]
 # The RND-clean and software-error-kind legs of sep_otbn_cmd_status_rand_test only.
@@ -502,6 +503,32 @@ tags = ["crypto", "otbn", "rand_rep", "subsystem", "harness_dv_holes", "sep_spec
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_otbn_intg_flip", "+sep_shard=2"]
+
+[[tests]]
+# A host read of OTBN IMEM word 0 at LOCKED returns 0, the last bus access of the run.
+# The locked IMEM read of sep_otbn_cmd_status_rand_test only.
+name = "sep_otbn_cmd_status_rand_test_locked_read"
+module = "crypto.sep_otbn_cmd_status_rand_test"
+seed = 1
+reseed = 1
+timeout_sec = 900
+tags = ["crypto", "otbn", "rand_rep", "subsystem", "harness_dv_holes", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_otbn_intg_flip", "+sep_shard=5"]
+
+[[tests]]
+# A host read of OTBN DMEM word 0 at LOCKED returns 0, the last bus access of the run.
+# The locked DMEM read of sep_otbn_cmd_status_rand_test only.
+name = "sep_otbn_cmd_status_rand_test_locked_dmem_read"
+module = "crypto.sep_otbn_cmd_status_rand_test"
+seed = 1
+reseed = 1
+timeout_sec = 900
+tags = ["crypto", "otbn", "rand_rep", "subsystem", "harness_dv_holes", "sep_spec_log", "sep_spec_chk_crypto_entropy"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_otbn_intg_flip", "+sep_shard=6"]
 
 [[tests]]
 # A host read of OTBN IMEM or DMEM leaves LOAD_CHECKSUM unchanged.
