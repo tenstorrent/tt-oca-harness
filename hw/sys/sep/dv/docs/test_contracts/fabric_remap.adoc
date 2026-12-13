@@ -3845,7 +3845,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Source Module*: `sep_outbound_contention_rand_test` (`_fwd_order_run`)
 
-*BFM / Model*: ocah_axi_vip (LSU master) in the LSU shape (single beat, INCR, AxSIZE 2, AxPROT 0b001, AxUSER 0xF, AxREGION = address[31:28], AxCACHE 0, IDs 0 to 3, each in flight once, RREADY and BREADY high); the Secure DMA (AxID 0), programmed with LSU-shaped register writes; the outbound responder `tb/sep_outbound_mbx.sv` with `smn_outbound_resp_hold_i` and `smn_outbound_rd_addr_data_i` at 1 (`docs/SEP_TB_ARCH.adoc`, "Outbound responder response control"); PR-OUT, PR-OUT-RSP, PR-ALIAS (`pr_alias_in_*` valids and readies); handshake watch on the `s_axi` pins.
+*BFM / Model*: ocah_axi_vip (LSU master) in the LSU shape (single beat, INCR, AxSIZE 2, AxPROT 0b001, AxUSER 0xF, AxREGION = address[31:28], AxCACHE 0, IDs 0 to 3, each in flight once, RREADY and BREADY high); the Secure DMA, which issues AxID 0, programmed with LSU-shaped register writes; the outbound responder `tb/sep_outbound_mbx.sv` with `smn_outbound_resp_hold_i` and `smn_outbound_rd_addr_data_i` at 1 (`docs/SEP_TB_ARCH.adoc`, "Outbound responder response control"); PR-OUT, PR-OUT-RSP, PR-ALIAS (`pr_alias_in_*` valids and readies); handshake watch on the `s_axi` pins.
 
 *Randomization*: RANDCFG, from a salted stream of the run seed, so no draw of the open legs moves. Per half the seed draws the cold scratch register and its value, the SRAM word of the DMA, and, for the write half, the store data and the DMA word.
 
