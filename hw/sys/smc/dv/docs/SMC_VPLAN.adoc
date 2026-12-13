@@ -1121,7 +1121,7 @@ uncore reset pulse.
 |`smc_output_filter_remap_security_test` |2 |Verify the output filter passes NS writes a secure-only entry misses and blocks writes an NS read-only entry matches, at protocol level.
 |`smc_output_remap_window_test` |3 |Outbound words through the M-mode and hypervisor remap windows, at both their LOCAL_BASE and GLOBAL_BASE copies, land in SYS_OUT memory where the programmed entry puts them.
 |`smc_remap_region_offset_walk_test` |3 |Every alias, M-mode and Xvisor remap address field holds all-ones, zero and a walking one; `valid` sets and clears on all 24 entries; one JTAG read per table leaves SYS_OUT translated, untranslated with `valid` clear, and (alias) untranslated at the region end.
-|`smc_peripheral_instance_decode_test` |2 |Every declared peripheral block reads a non-zero generated reset, multi-instance blocks at their first and last instance.
+|`smc_peripheral_instance_decode_test` |2 |Every peripheral block of the `periphs.adoc` SMC Peripheral Summary reads a non-zero generated reset, multi-instance blocks at their first and last instance.
 |`smc_region_size_plic_clint_beu_decode_test` |2 |`REGION_SIZE` reads 16 MiB after a 256 MiB write, and inbound reads and writes of PLIC, CLINT and BEU registers answer DECERR.
 |`smc_remap_cla_test` |2 |ALIAS_REMAP address translation, remap-table reset sweep, CLA window.
 |`smc_sep_in_axi_flow_control_test` |3 |SEP_IN keeps writes and reads outstanding while the manager holds BREADY and RREADY low; every access still returns its own address's word.
@@ -1217,7 +1217,7 @@ four queued descriptors and a copy starting on a 4 KiB boundary each land byte f
 SYS_OUT responder.
 |`smc_past_extent_decerr_units_test` |3 |For the four cluster watchdogs, whose past-extent response the generated map declares
 DECERR, a read at the first address past the decoded extent and at the last word of the aperture
-answers DECERR with 0xBADCAB1E, and the unit's live register is unchanged by the writes.
+answers DECERR with 0xBADCAB1E, and the unlocked unit's live register and lock are unchanged by the writes.
 |`smc_past_extent_slverr_units_test` |3 |For every unit whose past-extent response the generated
 memory map declares, the misc and eFuse sub-block windows, the peripheral windows and the CLA window,
 a read and a write past the decoded extent answer the declared response and data and the live
@@ -9388,7 +9388,7 @@ draws nothing from the seed.
 * Three addresses no generated-map block declares and no crossbar rule covers (past the watchdog cluster, the 4 KiB page after the eFuse wrapper's at BASE + 0x8000, the 4 KiB page at BASE + 0xF000 below the base configuration unit) are declared expected-error to the SEP_IN monitor and required to answer DECERR from the fabric error slave. The last two are checked against the generated memory map to lie in no unit's aperture.
 * The first word past the straps block in the external window (`SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_BASE_ADDR` plus `SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_SIZE` from the generated `smc_addr.h`) is claimed by no target of the window's demux. It must reach the external port and be answered DECERR there, and `STRAPS_LO`/`STRAPS_HI` must read the same on both sides of it.
 * **Past a block's generated extent.** A read and a write at the first word past `GPIO_INTF[66]` (`GPIO_INTF_TOTAL_SIZE`), and a write past misc_wrap (`SIZE`), must each be refused with an error response, and the last register before each must read the same afterwards.
-* **Data-accelerator control blocks.** The DMA and zeroer control blocks each own a 4 KiB page. `SMC_TOP_DMA_CTRL_SIZE` and `SMC_TOP_ZEROER_CTRL_SIZE` are cross-checked against the decoded extent of the generated memory map (`regs/gen/py/smc_memory_map.py`), whose RDL past-extent response (`ocah_past_extent_resp`) for both blocks is SLVERR for a read and a write (`doc/trm/src/memory_map.adoc`, Decode Response Codes: a block alone in its page answers SLVERR past its last register). The first word past the DMA registers (`0xC0038138` in the current map) and the first word past the zeroer registers (`0xC0011018`), each inside its own block's page, take a read and an all-ones write: each access must answer SLVERR, and the read data must equal the value the generated map states for that block. Every DMA descriptor register and the zeroer's `DEST_ADDR` read 0 before and after, so a write that reached either block at any offset fails the readback.
+* **Data-accelerator control blocks.** The DMA and zeroer control blocks each own a 4 KiB page. `SMC_TOP_DMA_CTRL_SIZE` and `SMC_TOP_ZEROER_CTRL_SIZE` are cross-checked against the decoded extent of the generated memory map (`regs/gen/py/smc_memory_map.py`), whose RDL past-extent response (`ocah_past_extent_resp`) for both blocks is SLVERR for a read and a write (`doc/trm/src/memory_map.adoc`, Decode Response Codes: a block alone in its page answers SLVERR past its last register). The first word past the DMA registers (`0xC0038150` in the current map) and the first word past the zeroer registers (`0xC0011018`), each inside its own block's page, take a read and an all-ones write: each access must answer SLVERR, and the read data must equal the value the generated map states for that block. The eighteen DMA descriptor registers from `DST_ADDRESS_LO` to `SCALE_STRIDE_HI` (the count is derived from the generated map: every 32-bit register from `DST_ADDRESS_LO` to the end of the decoded extent) and the three zeroer registers `DEST_ADDR`, `SIZE` and `CTRL_STATUS`, each read at its full 64 bits, read 0 before and after, so a write that reached one of them fails the readback. The DMA registers below `DST_ADDRESS_LO` (`CONFIG` and the `STATUS`, `NEXT_ID` and `DONE` banks) are not read here.
 * The 32-bit peripheral CSR blocks behind the AXI-Lite peripheral crossbar are read at their generated-map addresses, and 32-bit reads are required to return values with bits above 16 set, so the 32-bit data path is exercised beyond a 16-bit window.
 * The regions SEP_IN cannot reach in this bench are named in the log and left open rather than claimed: the PLIC and CLINT/BEU windows lie outside the local and global apertures at the fixed 16 MiB `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` checks that response), the generated map declares no register in the debug-module region, and the M-mode/Xvisor remap regions are outbound apertures with no inbound decode pinned by the specification.
 
@@ -9408,7 +9408,7 @@ Drive `smc_address_map_region_decode_test_seq` on the SEP_IN AXI sequencer. The 
 
 *Pass Criteria*: every region's generated-reset compare or co-resident readback holds, the three beyond-region addresses each answer DECERR, the external window accesses drive `smc_external_req_o` and the one past the straps block answers DECERR with the straps unchanged, the past-extent probes are refused (SLVERR with the generated read data past the DMA and zeroer registers) with their neighbouring registers unchanged, and the scoreboard books at least `EXPECTED_VALUE_CHECKS` exact-value compares. The cells named NOT closed are not part of the claim. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The regions SEP_IN cannot reach in this bench are named in the log as cells not closed and are not part of the claim: the PLIC and CLINT/BEU windows, which lie outside the local and global apertures at the fixed 16 MiB `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` checks that response); the debug-module region, in which the generated map declares no register; and the M-mode/Xvisor remap regions, which are outbound apertures with no inbound decode pinned by the specification.
+*Scope limit*: The regions SEP_IN cannot reach in this bench are named in the log as cells not closed and are not part of the claim: the PLIC and CLINT/BEU windows, which lie outside the local and global apertures at the fixed 16 MiB `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` checks that response); the debug-module region, in which the generated map declares no register; and the M-mode/Xvisor remap regions, which are outbound apertures with no inbound decode pinned by the specification. Around the write past the DMA registers only the eighteen registers from `DST_ADDRESS_LO` to `SCALE_STRIDE_HI` are read; the DMA registers below `DST_ADDRESS_LO` (`CONFIG` and the `STATUS`, `NEXT_ID` and `DONE` banks) are not, so a write that reached one of those is not told.
 
 '''''
 
@@ -9950,11 +9950,11 @@ Drive `smc_axil_downstream_concurrency_test_seq` on the SEP_IN AXI sequencer wit
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every peripheral block the generated map declares reads a register with a non-zero generated reset, every multi-instance peripheral is proven at its first and last instance, and the PVT wrapper is proven at the adopter external port.
+*Objective*: Every peripheral block of the `hw/sys/smc/doc/periphs.adoc` SMC Peripheral Summary reads a register with a non-zero generated reset, every multi-instance peripheral is proven at its first and last instance, and the PVT wrapper is proven at the adopter external port.
 
 *Test Coverage*:
 
-* Single-instance blocks are closed by a register whose generated reset is non-zero, so the compare can tell a decoded block from an absent window that reads 0.
+* Single-instance blocks are closed by a register whose generated reset is non-zero, so the compare can tell a decoded block from an absent window that reads 0. The PWM (`hw/sys/smc/doc/periphs.adoc`, SMC Peripheral Summary and PWM Registers: "The PWM wrapper map places the OpenTitan PWM registers at offset 0x000") is closed by `CFG` at its generated reset `0x38008000`; the wrapper's pad-control register `CTRL` at offset 0x800 resets to 0 and is not probed here.
 * Multi-instance peripherals are additionally proven with distinct patterns written to all probed instances before any is read back, so a stride that aliases two instances returns a neighbour's pattern and fails: the I3C CSR windows, the GPIO interfaces, the mailbox pairs and the log engines at their first and last instance, and the four watchdogs (`CMP` through the `KEY` unlock, one key write per register write), the three I2C controllers (`TARGET_ID`), the four UARTs (`SCR`) and the three telemetry receivers (`INTR_ENABLE`) at every instance. A reset read alone cannot tell N registers from one aliased register or from an undecoded window answering OKAY with the reset word, so every multi-instance block carries a co-resident leg.
 * The PVT wrapper is proven at its consumer: `smc_external_req_o` must present a read request carrying the probed address while the access is in flight, not merely complete.
 * The fabric refuses an address inside a unit's aperture but past its decoded extent (`memmap.adoc`, Address Space Organization). A read and a write past the core 0 watchdog's 36-byte extent and past `smc_cpu_ctrl`'s 704-byte extent must each answer an error, and the watchdog's `CMP` must keep its reset value across them; the error code is not asserted, since no document fixes it.
@@ -9976,7 +9976,7 @@ Drive `smc_peripheral_instance_decode_test_seq` on the SEP_IN AXI sequencer: swe
 
 *Pass Criteria*: every probed block matches its non-zero generated reset, every probed instance returns its own co-resident pattern, the PVT access drives the external port, and the scoreboard books at least `EXPECTED_VALUE_CHECKS` compares. The DTP window and the bus error units are recorded as not closed. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The error code of the read and write past the core 0 watchdog's and `smc_cpu_ctrl`'s decoded extents is not asserted, since no document fixes it; each is held only to answering an error with `CMP` unchanged. The DTP control window and the bus error units are named as cells not closed and are not claimed: the bench leaves the DTP AXI-Lite response idle, so an access there would never complete, and the bus error units lie outside the local and global apertures at the reset `REGION_SIZE`.
+*Scope limit*: The error code of the read and write past the core 0 watchdog's and `smc_cpu_ctrl`'s decoded extents is not asserted, since no document fixes it; each is held only to answering an error with `CMP` unchanged. The DTP control window and the bus error units are named as cells not closed and are not claimed: the bench leaves the DTP AXI-Lite response idle, so an access there would never complete, and the bus error units lie outside the local and global apertures at the reset `REGION_SIZE`. The PWM wrapper's pad-control register `CTRL` at offset 0x800 resets to 0 and is not probed. The control sub-blocks the generated map declares inside the I2C wrapper (`SMC_I2C_WRAP_I2C_CTRL_REGS`) and beside the UART log engine are not in the Peripheral Summary and are not addressed.
 
 '''''
 
@@ -15202,7 +15202,8 @@ are measured and printed, not compared, because no document fixes them.
 *BFM / Model*: SEP_IN AXI driver (`ocah_axi_vip (AXI)` master, `env.sys_axi_agent`) issuing 4-byte
 reads and writes at `LOCAL_BASE` (0xC000_0000) plus the unit's generated window;
 `env.axi_monitor.expected_decerr_addrs` carrying every probed address; the live register read
-before and after each write: `CMP` of the probed watchdog;
+before and after each write: `CMP` of the probed watchdog, and its `KEY`, read after the
+unlock, after each write and after the closing `CMP` write;
 `tb_fuse_sense_done`, `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n`
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
@@ -15213,7 +15214,7 @@ draws nothing from the seed.
 
 *Objective*: For the four cluster watchdogs, whose past-extent response the generated map declares
 DECERR, a read at the first address past the decoded extent and at the last word of the aperture
-answers DECERR with 0xBADCAB1E, and the unit's live register is unchanged by the writes.
+answers DECERR with 0xBADCAB1E, and the unlocked unit's live register and lock are unchanged by the writes.
 
 *Test Coverage*:
 
@@ -15231,7 +15232,17 @@ answers DECERR with 0xBADCAB1E, and the unit's live register is unchanged by the
   declares its response DECERR (`ocah_past_extent_resp` bresp), and the observed code must equal
   the declaration.
 * The live register of each unit, read before the probes and again after each write, holds the
-  same value, so a past-extent write did not land in a neighbouring register.
+  same value, so a past-extent write did not land in a neighbouring register. The unit is unlocked
+  first (the magic key written to `KEY`, which must then read 1), because `wdt.rdl` states that a
+  write to a locked watchdog "changes no field": on a locked unit `CMP` would hold whether or not
+  the write reached it.
+* `KEY` must still read 1 after each of the two writes. `wdt.rdl`: "Each effective write to a
+  register other than KEY locks the watchdog", so a past-extent write that reached any other
+  register of the unit would leave `KEY` at 0. A write that reached `KEY` itself is not told apart
+  by this compare.
+* After the two probes `CMP` is written its own value; `KEY` must then read 0 and `CMP` its
+  earlier value. This is the control that the `KEY` compare tells a landed write, and it leaves
+  each watchdog locked with `CMP` at the value it had.
 
 *Test Procedure*:
 
@@ -15243,8 +15254,11 @@ past its decoded extent and the last word of its aperture, both added to the mon
 expected-DECERR addresses. Kind: a read and then a 4-byte write of 0xA5A5_5A5A at each of the two
 addresses. Expected response: the read answers DECERR with 0xBADCAB1E, the write response equals
 the declared DECERR (printed), and the watchdog's `CMP`, read before the probes, re-reads the
-earlier value after each write; print `CHK-PAST-EXTENT-WDT` with the four units.
-. Require 28 accesses against the sequence's own count and the scoreboard's checked count, print
+earlier value after each write, with `KEY` still at 1. Before the first probe of a unit write the
+magic key to its `KEY` and require `KEY` to read 1; after the second, write `CMP` its own value and
+require `KEY` to read 0 and `CMP` the earlier value; print `CHK-PAST-EXTENT-WDT` with the four
+units.
+. Require 56 accesses against the sequence's own count and the scoreboard's checked count, print
 `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
 
 *Checkers*:
@@ -15254,10 +15268,11 @@ earlier value after each write; print `CHK-PAST-EXTENT-WDT` with the four units.
 |Checker |Description
 |`CHK-PAST-EXTENT-WDT` |For each of the four watchdogs the reads at the first address past its
 extent and at the last word of its 0x400 aperture answer DECERR with 0xBADCAB1E, exact compares,
-and its `CMP` reads the same value before and after each write; the write responses must equal the
-declared DECERR.
+and, with the unit unlocked through `KEY`, its `CMP` reads the same value before and after each
+write and `KEY` still reads 1 after each; the write responses must equal the declared DECERR. A
+closing write of `CMP` with its own value must leave `KEY` at 0.
 |`CHK-NONVAC` |The step stamps S1 and S2 are in increasing time order, the checker line above was
-printed after its own step, and at least 28 accesses were issued.
+printed after its own step, and at least 56 accesses were issued.
 |`CHK-TIMEOUT-PATHS` |Reports each bounded wait with its bound and last observed value (the three
 fuse-sense waits of 200000 `clk_smc_i` rises and the 50 us guard of every SEP_IN access); it is a
 printed report with no compare, each wait raising its own failure when its bound expires.
@@ -15265,9 +15280,11 @@ printed report with no compare, each wait raising its own failure when its bound
 
 *Pass Criteria*: `CHK-PAST-EXTENT-WDT`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all
 printed; every past-extent and last-word read answers DECERR with 0xBADCAB1E, every live register
-holds its value across the writes, and exactly 28 accesses are issued. Enrolled in: `all`, `hosted`.
+holds its value across the writes with the unit unlocked, `KEY` reads 1 after each write and 0
+after the closing `CMP` write, and exactly 56 accesses are issued. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: `KEY` still at 1 tells a past-extent write that reached any register of the unit
+other than `KEY`; a write that reached `KEY` itself is not told apart by this compare.
 
 '''''
 
@@ -32058,7 +32075,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* The lifecycle-gated JTAG eFuse policy is exercised end-to-end in the test via `tb_lc_state` + `ej_axi` (same ports as the access-matrix test): under PROD the reads of `LOCKS` (the low `HARNESS_LOCKS` word), of the high `HARNESS_LOCKS` word and of the `I2C_I3C_ID` word just above the identity window complete SLVERR with `0xBADCAB1E`, the write to `LOCKS` and the write to `JTAG_PUBLIC_IDENTITY` complete SLVERR, and the first and the last word of `JTAG_PUBLIC_IDENTITY` read OKAY with the words the sensed image holds there; once the state moves to TEST_DEV, `LOCKS` and the first identity word read OKAY as the sensed words, so neither refused write landed, and the same `LOCKS` write of `0xA5A5_5A5A` is then not refused (its response is not SLVERR) and the following read completes OKAY and matches in the compared bits `0x5A5A_FFFF`, the live control that a JTAG write to `LOCKS` lands when the state allows it. The compared bits are the fields `smc_efuse_map.rdl` declares (bits 15:0), which must read the written value over the sensed 0, and every bit the pattern writes 0, which a write-1-to-set word must leave at its sensed value; the bits above 15 that the pattern writes 1 are not compared, because the RDL calls those lock slots reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set (#4316).
+* The lifecycle-gated JTAG eFuse policy is exercised end-to-end in the test via `tb_lc_state` + `ej_axi` (same ports as the access-matrix test): under PROD the reads of `LOCKS` (the low `HARNESS_LOCKS` word), of the high `HARNESS_LOCKS` word, of the map word just below the identity window (the high `SUPPLEMENTARY_LOCKS` word, at the window base minus 4) and of the `I2C_I3C_ID` word just above the identity window complete SLVERR with `0xBADCAB1E` (`hw/ip/efuse/doc/architecture.adoc`, SMC JTAG Policy: in PROD "JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY"), the write to `LOCKS` and the write to `JTAG_PUBLIC_IDENTITY` complete SLVERR, and the first and the last word of `JTAG_PUBLIC_IDENTITY` read OKAY with the words the sensed image holds there; once the state moves to TEST_DEV, `LOCKS`, the word just below the identity window and the first identity word read OKAY as the sensed words (the leaf's image holds 0 in the word below the window, so that read is told from a blocked one by its OKAY response and by not returning `0xBADCAB1E`, not by a distinct data word), so neither refused write landed and the PROD block of the word below the window is the lifecycle gate's (the `I2C_I3C_ID` word above the window has no TEST_DEV read in this leaf), and the same `LOCKS` write of `0xA5A5_5A5A` is then not refused (its response is not SLVERR) and the following read completes OKAY and matches in the compared bits `0x5A5A_FFFF`, the live control that a JTAG write to `LOCKS` lands when the state allows it. The compared bits are the fields `smc_efuse_map.rdl` declares (bits 15:0), which must read the written value over the sensed 0, and every bit the pattern writes 0, which a write-1-to-set word must leave at its sensed value; the bits above 15 that the pattern writes 1 are not compared, because the RDL calls those lock slots reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set (#4316).
 * The leaf senses its own image (`smc_efuse_jtag_lc_image`), every lock clear and a distinct known word in every `JTAG_PUBLIC_IDENTITY`, `I2C_I3C_ID` and `SPARE` word: a read-locked identity window answers SLVERR with `0xBADCAB1E` for the lock, the same response as the gate, so the exception could not be told from the block.
 * This module only holds PeakRDL addresses and the CHIP_CONFIG LC_STATE CSR probe used as a secondary observability check over SEP_IN.
 
@@ -32075,13 +32092,13 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_negative_test.py`; it holds the 
 |`CHK-CPU-JTAG-DTMCS` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-IDCODE` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-SCAN-ACTIVITY` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
-|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS` and the first identity word read OKAY with the sensed words, and the `LOCKS` write was not answered with SLVERR and read back OKAY in the compared bits `0x5A5A_FFFF` (`smc_efuse_jtag_lc_negative_test.py`)
+|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word, high `SUPPLEMENTARY_LOCKS` word (the word just below the identity window) and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS`, the word just below the identity window (sensed word 0 in this image) and the first identity word read OKAY with the sensed words, and the `LOCKS` write was not answered with SLVERR and read back OKAY in the compared bits `0x5A5A_FFFF` (`smc_efuse_jtag_lc_negative_test.py`)
 |===
 
 
 *Pass Criteria*: `CHK-CPU-JTAG-DTMCS`, `CHK-CPU-JTAG-IDCODE`, `CHK-CPU-JTAG-SCAN-ACTIVITY`, `CHK-EFUSE-JTAG-LC-NEG` hold after their compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The `I2C_I3C_ID` word above the identity window has no TEST_DEV read in this leaf, so its PROD block is not shown to be the lifecycle gate's. The word below the window is 0 in the leaf's image (a lock word the hardware consumes), so its TEST_DEV read compares 0 with 0 and rests on the OKAY response and on not reading `0xBADCAB1E`.
 '''''
 
 
@@ -53221,7 +53238,7 @@ specification states.
 * sdata is held low long enough to raise the slave interrupt, and a command queued while it is still low has to launch and read back its reply intact.
 * The readback FIFO is filled to one slot short, and a pair of commands is sent with the first answered unavailable and a retry budget of 1. The retried command's good reply takes the last slot, and the second command's reply, which waited behind the retry, meets a full FIFO. `READBACK_OVERFLOW_INT` must set. The interrupt line must be low with every source masked and high with only that source unmasked. The FIFO must drain the prefill and the retried reply, with the waiting reply the one dropped.
 * The AVS clock duty-cycle numerator is changed on its own. Both divider fields reset to 0, a sentinel that leaves the divider on its hardware defaults (`interface.adoc`), so the defaults (divisor 4, numerator 0x80) are first written as real values. The numerator alone then goes to 0x40 and back. The clock at the pad must read 25% high and then 50% again. `smc_avsbus_clock_divider_test` changes the numerator with the divisor held, but its programming helper first writes back the saved reset `AVS_CFG_1`, divisor 0, under `TURN_OFF_ALL_PREMUX_CLOCKS`, so the divider sees the divisor drop to 0 and return together with the new numerator.
-* Both FIFOs are filled and one `AVS_CMD` write more is made, which is refused. `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` must all be set. The AVSBus interrupt line, `tb_avsbus_irq`, must be low with every source masked and high with each of the three unmasked on its own, and every reply must then drain intact.
+* Both FIFOs are filled and one `AVS_CMD` write more is made. `hw/ip/avsbus_controller/doc/architecture.adoc` (Command Path): "If the FIFO is full, the write is dropped and completes with an error response." The response code of that write must not be OKAY (the document names no code), and the master subframes of the leg on `tb_avs_mdata_from_dut` must be those of the sixteen commands queued before it and no other: eight of the first command word and eight of the second, CRC-3 bits excluded. The write more carries a third command word that differs from both in every `AVS_CMD` field (type, group, code, rail and data), so neither a late launch of it (a seventeenth subframe) nor its word stored over a queued one (sixteen subframes, one of them different) can pass. The subframes are compared as a multiset, because no document sentence fixes the order in which the command FIFO gives its words out. The count and the content are sampled after the drain, after a fixed wait of 3000 `clk_smc_i` cycles (the bench's bound for a queued command to show in the status) and once `AVS_NORMAL_STATUS` reads `CMD_FIFO_EMPTY` and `AVS_BUS_IS_IDLE` together, a poll of at most 400 reads 50 `clk_smc_i` cycles apart that fails on expiry. `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` must all be set. The AVSBus interrupt line, `tb_avsbus_irq`, must be low with every source masked and high with each of the three unmasked on its own, and every reply must then drain intact.
 * A slave resync is forced while commands are still going out, with more queued behind it and the replies drained as they come. Every command must be answered intact. `AVS_READBACK` read with the FIFO empty must then be refused on the bus.
 
 *Test Procedure*:
@@ -53233,7 +53250,7 @@ specification states.
 . Fill the readback FIFO, queue two more commands, force a resync, and drain.
 . Hold sdata low with the bus idle, then clear the slave interrupt.
 . Hold sdata low again and queue a command while it is low.
-. Error injection. Point: `AVS_CMD`, with both FIFOs full. Kind: one command write more than the command FIFO holds. Expected response: the write is refused, with `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` set. Then unmask each FIFO interrupt on its own and drain.
+. Error injection. Point: `AVS_CMD`, with both FIFOs full. Kind: one command write more than the command FIFO holds. Expected response: the write completes with a response code other than OKAY and launches no master subframe (the subframes of the leg are those of the commands queued before it, and none carries the word of that write), with `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` set. Then unmask each FIFO interrupt on its own and drain.
 . Error injection. Point: the readback FIFO, prefilled to one slot short, and the sdata responder. Kind: a pair of commands with the first answered unavailable under a retry budget of 1; the second's reply waits behind the retry and meets a full FIFO. Expected response: `READBACK_OVERFLOW_INT` set, with the waiting reply the one dropped. Unmask the overflow interrupt on its own, and drain.
 . Write the divider defaults as real values, then change only the duty-cycle numerator to a quarter and back, measuring the clock at the pad.
 . Error injection. Point: `AVS_READBACK`. Kind: a read with the readback FIFO empty, after a resync forced mid-traffic. Expected response: the read is refused on the bus. Before it, queue four commands, force a slave resync, queue four more, and drain.
@@ -53253,7 +53270,7 @@ specification states.
 |`CHK-AVS-SLAVE-RB-OVERFLOW` |A reply that waited behind a retry met a full readback FIFO and raised `READBACK_OVERFLOW_INT`; the line followed the mask for that source alone, and the waiting reply was the one dropped
 |`CHK-AVS-SLAVE-NUMERATOR` |With only the duty-cycle numerator changing, the AVS clock went to 25% high and back to 50%
 |`CHK-AVS-SLAVE-INTERRUPT-LAUNCH` |A command queued during a slave interrupt, with sdata still low, launched and read back its reply intact
-|`CHK-AVS-SLAVE-MASKS` |With both FIFOs full and one command refused, three FIFO interrupts were set; the interrupt line followed the mask for each alone, and every reply drained
+|`CHK-AVS-SLAVE-MASKS` |With both FIFOs full one `AVS_CMD` write more completed with a response code other than OKAY and launched no master subframe (the subframes of the leg equal, as a multiset, those of the commands queued before it, and none carries the word of that write), three FIFO interrupts were set; the interrupt line followed the mask for each alone, and every reply drained
 |`CHK-AVS-SLAVE-RESYNC-BUSY` |A resync forced mid-traffic left every command answered intact, and an empty readback read was refused
 |===
 
