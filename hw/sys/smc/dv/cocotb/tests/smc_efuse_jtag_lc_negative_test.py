@@ -9,13 +9,16 @@ Drives product ports only:
 
 Under PROD (raw 0x1):
 
-  * non-identity read (LOCKS, the LOCKS word just below the identity window,
-    the I2C_I3C_ID word just above it) → BLOCK (SLVERR + 0xBADCAB1E); write to
-    LOCKS and write to JTAG_PUBLIC_IDENTITY → BLOCK (SLVERR)
+  * non-identity read (LOCKS, the high HARNESS_LOCKS word, the high
+    SUPPLEMENTARY_LOCKS word, which is the map word just below the identity
+    window, and the I2C_I3C_ID word just above it) → BLOCK (SLVERR +
+    0xBADCAB1E); write to LOCKS and write to JTAG_PUBLIC_IDENTITY → BLOCK (SLVERR)
   * JTAG_PUBLIC_IDENTITY read, first and last word → ALLOW (resp=OKAY with the
     word the sensed image holds there; timeout fails)
-  * TEST_DEV control: LOCKS and the first identity word read OKAY as the sensed
-    words, so neither refused write landed; then the same LOCKS write that PROD
+  * TEST_DEV control: LOCKS, the word just below the identity window and the
+    first identity word read OKAY as the sensed words, so neither refused write
+    landed and the PROD block of the word below the window is the lifecycle
+    gate's; then the same LOCKS write that PROD
     refused completes OKAY and reads back, so a JTAG write to LOCKS does land
     when the state allows it
 
@@ -66,11 +69,17 @@ assert WRITE_PATTERN & LOCKS_LO_FIELDS, "the write pattern sets no declared LOCK
 #: bit the pattern writes 0, which a write-1-to-set word must leave at its sensed value
 #: whether or not the RDL declares a field there.
 LOCKS_LO_COMPARED = LOCKS_LO_FIELDS | (~WRITE_PATTERN & 0xFFFF_FFFF)
-# The map words on either side of the JTAG_PUBLIC_IDENTITY window: the high LOCKS word
-# below it and the first I2C_I3C_ID word above it (generated map).
+# The high word of HARNESS_LOCKS: a second non-identity word, not next to the window.
 SMC_EFUSE_MAP_LOCKS_HI = (
     smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR") + 4
 )
+# The map words on either side of the JTAG_PUBLIC_IDENTITY window (generated map): the
+# word just below it, which is the high SUPPLEMENTARY_LOCKS word, and the first
+# I2C_I3C_ID word above it.
+SMC_EFUSE_MAP_BELOW_IDENTITY = SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY - 4
+assert SMC_EFUSE_MAP_BELOW_IDENTITY == (
+    smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_BASE_ADDR") + 4
+), "the word below JTAG_PUBLIC_IDENTITY is not the high SUPPLEMENTARY_LOCKS word"
 SMC_EFUSE_MAP_I2C_I3C_ID0 = smc_indexed_addr(
     "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", 0
 )
@@ -149,8 +158,13 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
             expect_data=self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_LAST),
         )
         # The words on either side of the window stay blocked: the exception
-        # covers the identity window and nothing next to it.
+        # covers the identity window and nothing next to it. Document-stated
+        # (hw/ip/efuse/doc/architecture.adoc, SMC JTAG Policy): in PROD "JTAG reads
+        # are blocked except for JTAG_PUBLIC_IDENTITY".
         await self._check_read("PROD", "LOCKS_HI", SMC_EFUSE_MAP_LOCKS_HI, expect_block=True)
+        await self._check_read(
+            "PROD", "BELOW_IDENTITY", SMC_EFUSE_MAP_BELOW_IDENTITY, expect_block=True
+        )
         await self._check_read("PROD", "I2C_I3C_ID0", SMC_EFUSE_MAP_I2C_I3C_ID0, expect_block=True)
         await self._check_write("PROD", "NON_ID", SMC_EFUSE_MAP_LOCKS, expect_block=True)
         # architecture.adoc:363: no write exception for the identity window.
@@ -192,6 +206,17 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
                 SMC_EFUSE_MAP_LOCKS,
                 dev_rdata,
             )
+        # Positive control for the word just below the window: with only the
+        # lifecycle state changed it reads OKAY with the sensed word, so its PROD
+        # block is the lifecycle gate's and not a refusal the address gets in
+        # every state.
+        await self._check_read(
+            "TEST_DEV",
+            "BELOW_IDENTITY",
+            SMC_EFUSE_MAP_BELOW_IDENTITY,
+            expect_block=False,
+            expect_data=self._sensed(SMC_EFUSE_MAP_BELOW_IDENTITY),
+        )
         # The identity word PROD refused to write still holds the sensed word.
         await self._check_read(
             "TEST_DEV",
@@ -223,13 +248,17 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
 
         assert not self.errors, "eFuse JTAG LC negative mismatch:\n" + "\n".join(self.errors)
         self.logger.info(
-            "CHK-EFUSE-JTAG-LC-NEG: under PROD the LOCKS, LOCKS_HI and I2C_I3C_ID0 reads "
+            "CHK-EFUSE-JTAG-LC-NEG: under PROD the LOCKS, LOCKS_HI, I2C_I3C_ID0 reads and "
+            "the read of the word just below the identity window (0x%08x, the high "
+            "SUPPLEMENTARY_LOCKS word) "
             "completed SLVERR with 0x%08x, the writes to LOCKS and to JTAG_PUBLIC_IDENTITY "
             "completed SLVERR, and the first and the last JTAG_PUBLIC_IDENTITY word read "
-            "OKAY with the sensed words 0x%08x and 0x%08x; under TEST_DEV LOCKS and the "
+            "OKAY with the sensed words 0x%08x and 0x%08x; under TEST_DEV LOCKS, the word "
+            "just below the window and the "
             "first identity word read OKAY with the sensed words, and the LOCKS write of "
             "0x%08x completed OKAY and read back in the compared bits 0x%08x (the "
             "declared LOCKS fields and every bit written 0)",
+            SMC_EFUSE_MAP_BELOW_IDENTITY,
             BLOCK_SIGNATURE,
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY),
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_LAST),
@@ -241,18 +270,20 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
         await self.record_protocol_vip(
             SmcProtocolVipKind.JTAG,
             type(self).__name__,
-            # Directed stimulus floor: the seven PROD legs, the four TEST_DEV
+            # Directed stimulus floor: the eight PROD legs, the five TEST_DEV
             # control accesses, and the LC-state CSR read. Literal here, not
             # read from the sequence counters.
-            min_csr_accesses=12,
+            min_csr_accesses=14,
             csr_accesses=self.checks + lc_seq.accesses,
             proxy=False,
             details=(
-                "PROD JTAG eFuse: LOCKS, LOCKS_HI and I2C_I3C_ID0 reads BLOCK "
+                "PROD JTAG eFuse: LOCKS, LOCKS_HI, the word below the identity window and "
+                "I2C_I3C_ID0 reads BLOCK "
                 "(SLVERR+0xBADCAB1E), LOCKS and JTAG_PUBLIC_IDENTITY writes BLOCK (SLVERR); "
                 "JTAG_PUBLIC_IDENTITY first and last word ALLOW via resp=OKAY with the sensed "
-                "words after fuse sense, on an image with every lock clear; TEST_DEV LOCKS "
-                "and identity read OKAY with the sensed words, LOCKS write OKAY and read "
+                "words after fuse sense, on an image with every lock clear; TEST_DEV LOCKS, "
+                "the word below the window and identity read OKAY with the sensed words, "
+                "LOCKS write OKAY and read "
                 "back; "
                 "CHIP_CONFIG_LC_STATE exact; CPU JTAG pins checked"
             ),
