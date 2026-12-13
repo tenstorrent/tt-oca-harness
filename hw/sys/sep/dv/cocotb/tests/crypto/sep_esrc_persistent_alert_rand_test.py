@@ -217,7 +217,11 @@ Checkers:
                   and ERR reads 1; the input drops (the state machine is not
                   forced, so no cause remains; ``docs/SEP_TB_ARCH.adoc``), and
                   SM_ERR_WAIT_CLKS clocks later ERR still reads 1
-                  (``entropy_source.rdl`` ERR: woclr, stickybit).
+                  (``entropy_source.rdl`` ERR: woclr, stickybit). Control:
+                  CTRL-SM-ERR-STICKY-CAUSE, at that read the inject input
+                  reads 0 and the STATE field equals the STATE of the read
+                  before the force (ERR 0 there), so no cause drives ERR at
+                  the graded read.
   CHK-SM-ERR-W0   then a write of 0 to MAIN_SM_STATUS, and ERR still reads 1
                   (``entropy_source.rdl`` ERR: woclr, so only a 1 clears).
                   Control: CTRL-SM-ERR-W0, ERR read 0 before the force and 1
@@ -2505,7 +2509,11 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         Golden: entropy_source.rdl MAIN_SM_STATUS.ERR (woclr, stickybit; "Write one
         or reset the block to clear"). The inject leaves no cause after its input
         drops (docs/SEP_TB_ARCH.adoc), so ERR stays 1 only by the sticky latch: a
-        write of 0 leaves it 1, and a write of 1 then clears it.
+        write of 0 leaves it 1, and a write of 1 then clears it. CTRL-SM-ERR-STICKY-CAUSE
+        shows no cause at the graded read: the inject input reads 0, and the STATE
+        field of that read equals the STATE of the read before the force, which read
+        ERR 0. The error output is a function of the state alone, so the state of
+        a read with ERR 0 drives no error.
         """
         close_graded_window(self.logger)
         open_graded_window(TEST, self.logger)
@@ -2516,6 +2524,17 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         self._sm_err_force(False)
         await self._clocks_wait(SM_ERR_WAIT_CLKS)
         err2, w2 = await self._err_read()
+        inject = self.rd_known(cocotb.top.esrc_main_sm_err_inject_i)
+        st0, st2 = w0 & M_STATE, w2 & M_STATE
+        self._ctrl(
+            "SM-ERR-STICKY-CAUSE",
+            inject == 0 and err0 == 0 and st2 == st0,
+            inject=inject,
+            expect_inject=0,
+            err_before=err0,
+            state_before=f"0x{st0:03x}",
+            state=f"0x{st2:03x}",
+        )
         await self._grade(
             "SM-ERR",
             err0 == 0 and err1 == 1 and err2 == 1,
