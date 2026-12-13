@@ -51,6 +51,7 @@ module sep_io (
 
   sep_pkg::sep_32_32_6_12_axi_req_t  axi_req;
   sep_pkg::sep_32_32_6_12_axi_resp_t axi_resp;
+  sep_pkg::sep_32_32_6_12_axi_req_t  axi_req_modifiable;
 
   axi_dw_converter #(
     .AxiMaxReads         (16),
@@ -78,6 +79,13 @@ module sep_io (
     .mst_resp_i          (axi_resp)
   );
 
+  // Mark the access modifiable: axi_to_axi_lite splits a 64-bit beat only then.
+  always_comb begin
+    axi_req_modifiable          = axi_req;
+    axi_req_modifiable.ar.cache = axi_req.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+    axi_req_modifiable.aw.cache = axi_req.aw.cache | axi_pkg::CACHE_MODIFIABLE;
+  end
+
   axi_to_axi_lite #(
     .AxiAddrWidth    (sep_io_pkg::AddrWidth),
     .AxiDataWidth    (sep_io_pkg::DataWidth),
@@ -99,7 +107,7 @@ module sep_io (
   ) u_axi_to_axi_lite (
     .clk_i,
     .rst_ni,
-    .slv_req_i       (axi_req),
+    .slv_req_i       (axi_req_modifiable),
     .slv_resp_o      (axi_resp),
     .mst_req_o       (axil_req),
     .mst_resp_i      (axil_resp)

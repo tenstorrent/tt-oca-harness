@@ -108,11 +108,14 @@ module sep_wdt_wrap (
     .mst_resp_i          (sep_wdt_tlul_axi_resp)
   );
 
-  // Convert absolute address to offset by subtracting base address
+  // Convert absolute address to offset by subtracting base address, and mark
+  // the access modifiable: axi_to_axi_lite splits a 64-bit beat only then.
   always_comb begin
-    sep_wdt_tlul_axi_req_offset         = sep_wdt_tlul_axi_req;
-    sep_wdt_tlul_axi_req_offset.ar.addr = sep_wdt_tlul_axi_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
-    sep_wdt_tlul_axi_req_offset.aw.addr = sep_wdt_tlul_axi_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
+    sep_wdt_tlul_axi_req_offset          = sep_wdt_tlul_axi_req;
+    sep_wdt_tlul_axi_req_offset.ar.addr  = sep_wdt_tlul_axi_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
+    sep_wdt_tlul_axi_req_offset.aw.addr  = sep_wdt_tlul_axi_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
+    sep_wdt_tlul_axi_req_offset.ar.cache = sep_wdt_tlul_axi_req.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+    sep_wdt_tlul_axi_req_offset.aw.cache = sep_wdt_tlul_axi_req.aw.cache | axi_pkg::CACHE_MODIFIABLE;
   end
 
   tlul_pkg::tl_h2d_t tl_d_i;

@@ -86,8 +86,10 @@ The `sep_crypto` module implements the integration layer, with
 64-bit AXI slave port from the SEP system fabric is decoded to the accelerators
 and internal peripherals. The host paths to OTBN, HMAC, AES, KMAC, ESRC, CSRNG,
 and EDN are converted to AXI4-Lite before isolation, with data-width conversion
-where required by the endpoint. The OpenTitan wrappers then bridge the isolated
-AXI4-Lite paths to TL-UL.
+where required by the endpoint. The interconnect marks each host access
+modifiable, so where the path narrows to 32 bits a 64-bit access to a register
+pair is two 32-bit accesses and is not atomic. The OpenTitan wrappers then
+bridge the isolated AXI4-Lite paths to TL-UL.
 
 The Key Manager drives private AXI4-Lite key buses to the accelerator wrappers,
 which map key words into the sideload structures expected by the OpenTitan

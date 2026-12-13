@@ -124,6 +124,7 @@ module sep_crypto_axi_interconnect (
   // Host-path axi_to_axi_lite instances use the same limit.
   localparam int unsigned IsolateNumPending = 4;
 
+  sep_pkg::sep_32_64_6_12_axi_req_t  sep_crypto_axi_req_modifiable;
   sep_pkg::sep_32_64_6_12_axi_req_t  [sep_crypto_pkg::SepCryptoNumAxiMst-1:0] sep_crypto_axi_reqs;
   sep_pkg::sep_32_64_6_12_axi_resp_t [sep_crypto_pkg::SepCryptoNumAxiMst-1:0] sep_crypto_axi_resps;
 
@@ -293,6 +294,14 @@ module sep_crypto_axi_interconnect (
     end
   end
 
+  // Mark each host access modifiable: on the paths that narrow to 32 bits, axi_to_axi_lite
+  // splits a 64-bit beat only then.
+  always_comb begin
+    sep_crypto_axi_req_modifiable          = sep_crypto_axi_req_i;
+    sep_crypto_axi_req_modifiable.aw.cache = sep_crypto_axi_req_i.aw.cache | axi_pkg::CACHE_MODIFIABLE;
+    sep_crypto_axi_req_modifiable.ar.cache = sep_crypto_axi_req_i.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+  end
+
   axi_demux #(
     .AxiIdWidth      (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
     .AtopSupport     (1'b0),
@@ -318,7 +327,7 @@ module sep_crypto_axi_interconnect (
     .rst_ni          (rst_ni),
     .sel_hash_i      (2'h0),
 
-    .slv_req_i       (sep_crypto_axi_req_i),
+    .slv_req_i       (sep_crypto_axi_req_modifiable),
     .slv_aw_select_i (aw_select),
     .slv_ar_select_i (ar_select),
     .slv_resp_o      (sep_crypto_axi_resp_o),
@@ -352,22 +361,6 @@ module sep_crypto_axi_interconnect (
 
   // ---- OTBN ----
 
-  // Force the AXCACHE modifiable bit on the OTBN path: VeeR EL2 may issue
-  // cache=0 for MMIO, and the downstream axi_to_axi_lite burst splitter
-  // requires cache[1]=1 to accept the len=1 bursts the dw converter makes
-  // from 64-bit beats.
-  sep_pkg::sep_32_64_6_12_axi_req_t otbn_axi_req_cache_forced;
-
-  always_comb begin
-    otbn_axi_req_cache_forced = sep_crypto_axi_reqs[sep_crypto_pkg::SEP_CRYPTO_AXI_OTBN];
-    otbn_axi_req_cache_forced.aw.cache =
-            sep_crypto_axi_reqs[sep_crypto_pkg::SEP_CRYPTO_AXI_OTBN].aw.cache |
-            axi_pkg::CACHE_MODIFIABLE;
-    otbn_axi_req_cache_forced.ar.cache =
-            sep_crypto_axi_reqs[sep_crypto_pkg::SEP_CRYPTO_AXI_OTBN].ar.cache |
-            axi_pkg::CACHE_MODIFIABLE;
-  end
-
   sep_pkg::sep_32_32_6_12_axi_req_t  otbn_axi32_req;
   sep_pkg::sep_32_32_6_12_axi_resp_t otbn_axi32_resp;
 
@@ -391,7 +384,7 @@ module sep_crypto_axi_interconnect (
   ) u_otbn_axi_dw_converter (
     .clk_i     (clk_i),
     .rst_ni    (rst_ni),
-    .slv_req_i (otbn_axi_req_cache_forced),
+    .slv_req_i (sep_crypto_axi_reqs[sep_crypto_pkg::SEP_CRYPTO_AXI_OTBN]),
     .slv_resp_o(sep_crypto_axi_resps[sep_crypto_pkg::SEP_CRYPTO_AXI_OTBN]),
     .mst_req_o (otbn_axi32_req),
     .mst_resp_i(otbn_axi32_resp)

@@ -207,11 +207,14 @@ module sep_dma_wrap #(
     .mst_resp_i (axi32_slv_resp)
   );
 
-  // Convert absolute address to offset by subtracting base address
+  // Convert absolute address to offset by subtracting base address, and mark
+  // the access modifiable: axi_to_axi_lite splits a 64-bit beat only then.
   always_comb begin
-    axi32_slv_req_offset         = axi32_slv_req;
-    axi32_slv_req_offset.ar.addr = axi32_slv_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
-    axi32_slv_req_offset.aw.addr = axi32_slv_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
+    axi32_slv_req_offset          = axi32_slv_req;
+    axi32_slv_req_offset.ar.addr  = axi32_slv_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
+    axi32_slv_req_offset.aw.addr  = axi32_slv_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
+    axi32_slv_req_offset.ar.cache = axi32_slv_req.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+    axi32_slv_req_offset.aw.cache = axi32_slv_req.aw.cache | axi_pkg::CACHE_MODIFIABLE;
   end
 
   // Convert AXI to AXI-Lite (after data width conversion)
