@@ -507,6 +507,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-OTBN-IMEM-SUBWORD-CRC",
         "CHK-ROW-SIZE3",
         "CHK-REG-SUBWORD-KEEP",
+        "CHK-REG-SUBWORD-WDT",
     )
 
     # ------------------------------------------------------------------ access
