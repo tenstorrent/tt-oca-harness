@@ -830,14 +830,34 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         )
         self.chk_seen.add("CHK-EFUSE-OOR-PROG")
 
-        # S4: out-of-range read at 0xFFFF.
+        # S4: out-of-range read at 0xFFFF. A refused read earlier in the leaf, such as the
+        # no-enable read, sets `read_status`, so an in-range read runs first and both bits
+        # must read 0 after it (efuse_interface_ctrl.rdl, `read_status`: "0: No Error"); the
+        # 1 required below is then set by the 0xFFFF read.
+        await self._read_cmd("S4_PRE_READ", _BIT, complete=True)
+        pre_ctrl = await self.csr_read("S4_PRE_READ_CTRL", READ_CTRL)
+        pre_st = await self._status("S4_PRE_READ_STATUS")
+        assert pre_ctrl & READ_ERR == 0 and pre_st & READ_ADDR_ERR == 0, (
+            f"S4: before the read at 0x{OOR_ADDR:x}, READ_CTRL=0x{pre_ctrl:x} "
+            f"STATUS=0x{pre_st:x} after an in-range read of bit {_BIT}; read_status and "
+            f"efuse_read_addr_error must both read 0 so the out-of-range read is what sets them"
+        )
+        await self.csr_write("S4_PRE_READ_IDLE", READ_CTRL, 0)
         ctrl, st = await self._read_cmd("S4_OOR_READ", OOR_ADDR, complete=False)
         rctrl = await self.csr_read("S4_OOR_READ_CTRL", READ_CTRL)
         assert st & READ_ADDR_ERR and rctrl & READ_ERR, (
             f"S4: read at 0x{OOR_ADDR:x} gave STATUS=0x{st:x} READ_CTRL=0x{rctrl:x}; "
             f"efuse_read_addr_error and read_status must both read 1"
         )
-        cocotb.log.info("STEP S4: read 0x%x -> STATUS=0x%x READ_CTRL=0x%x", OOR_ADDR, st, rctrl)
+        cocotb.log.info(
+            "STEP S4: in-range read first READ_CTRL=0x%x STATUS=0x%x; read 0x%x -> STATUS=0x%x "
+            "READ_CTRL=0x%x",
+            pre_ctrl,
+            pre_st,
+            OOR_ADDR,
+            st,
+            rctrl,
+        )
         self._stamp("OOR-READ")
 
         # S5: W1P clear, then an in-range read of bit 0.
@@ -869,7 +889,8 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
             await self.csr_write(f"S4_READ_{addr:x}_CLR", STATUS, READ_ADDR_ERR_CLR)
             await self.csr_write(f"S4_READ_{addr:x}_IDLE", READ_CTRL, 0)
         cocotb.log.info(
-            "CHK-EFUSE-OOR-READ: addr 0x%04X err=1 read_status=1; clear -> 0; in-range -> 0; "
+            "CHK-EFUSE-OOR-READ: addr 0x%04X err=1 read_status=1, both read 0 after the "
+            "in-range read before it; clear -> 0; in-range -> 0; "
             "%s logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in "
             "range)",
             OOR_ADDR,

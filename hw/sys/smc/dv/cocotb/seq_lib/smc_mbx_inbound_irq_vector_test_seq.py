@@ -6,6 +6,16 @@ Spec sources: interrupts.adoc SMC indexed interrupt map table, row [319:288] (ma
 drives raw bit 288 + m) and PLIC Sources and Contexts (raw bit N is PLIC source N + 1);
 axil_mailbox.rdl IRQEN, IRQS and CTRL; plic.rdl PENDING.
 
+The raw bits fall through the flush and the IRQS acknowledge alone: IRQS is read with `wtirq` set
+before the acknowledge and clear after it (axil_mailbox.rdl: the IRQS fields are sticky and
+write-one-to-clear, and IRQS reads and clears requests "regardless of IRQEN register"), IRQEN is
+read back with `wtirq` still set after the acknowledge, IRQP, "the current status of the interrupts
+sent to the CPU" (axil_mailbox.rdl), is read with `wtirq` 0, and the fall is polled before the
+sequence writes IRQEN 0. The one exception is mailbox 5 in S4, whose IRQEN is cleared first on
+purpose: its IRQP read cannot fail, since `IRQP = IRQS & IRQEN` (architecture.adoc of the mailbox
+unit) is 0 with IRQEN at 0. IRQP is not read before an acknowledge; the request at 1 is seen on the
+probes only.
+
 The PLIC lies above the fixed 16 MiB local window and answers DECERR on the inbound ports
 (memmap.adoc), so its registers are read and written from inside the cluster, through the Debug
 Module's system bus access (cpu.adoc, Debug). The mailboxes and CLOCK_GATE_CONTROL stay on SEP_IN.
@@ -39,6 +49,7 @@ EIRQ = _field_mask(_AXIL_MAILBOX_H, "AXIL_MAILBOX__IRQS__EIRQ_bm")
 WFLUSH = _field_mask(_AXIL_MAILBOX_H, "AXIL_MAILBOX__CTRL__WFLUSH_bm")
 RFLUSH = _field_mask(_AXIL_MAILBOX_H, "AXIL_MAILBOX__CTRL__RFLUSH_bm")
 IRQ_ALL = WTIRQ | RTIRQ | EIRQ
+WTIRQ_PENDING = _field_mask(_AXIL_MAILBOX_H, "AXIL_MAILBOX__IRQP__WTIRQ_bm")
 
 FUSE_SENSE_RISES = 200_000
 AXI_TIMEOUT_NS = 50_000
@@ -204,11 +215,48 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         await self._acc(f"{tag}_EN{m}", SmcSysAxiOp.WRITE, m, "IRQEN", WTIRQ)
         await self._acc(f"{tag}_PUSH{m}", SmcSysAxiOp.WRITE, m, "WRITE_DATA", WORD)
 
-    async def _disarm(self, tag: str, m: int, enable_off: bool = True) -> None:
-        if enable_off:
-            await self._acc(f"{tag}_EN0_{m}", SmcSysAxiOp.WRITE, m, "IRQEN", 0)
+    async def _clear(self, chk: str, tag: str, m: int, enabled: bool = True) -> None:
+        """Flush mailbox m and acknowledge its write-threshold request, each shown to land.
+
+        axil_mailbox.rdl: the IRQS fields are sticky and write-one-to-clear, so `wtirq` reads 1
+        from the push until the acknowledge and 0 after it. With `enabled`, IRQEN is read back
+        with `wtirq` still set after the acknowledge, so the fall the caller polls next is not
+        the enable being taken away.
+        """
         await self._acc(f"{tag}_FLUSH{m}", SmcSysAxiOp.WRITE, m, "CTRL", WFLUSH | RFLUSH)
+        latched = await self._acc(f"{tag}_IRQS_PRE{m}", SmcSysAxiOp.READ, m, "IRQS")
+        assert latched & WTIRQ, (
+            f"{chk}: mailbox {m}: IRQS reads 0x{latched:x} before the acknowledge, wtirq not "
+            f"latched by the push; the acknowledge would have nothing to clear"
+        )
         await self._acc(f"{tag}_ACK{m}", SmcSysAxiOp.WRITE, m, "IRQS", IRQ_ALL)
+        acked = await self._acc(f"{tag}_IRQS_POST{m}", SmcSysAxiOp.READ, m, "IRQS")
+        assert acked & WTIRQ == 0, (
+            f"{chk}: mailbox {m}: IRQS reads 0x{acked:x} after the write-one-to-clear of wtirq "
+            f"with the mailbox flushed; axil_mailbox.rdl makes the field woclr"
+        )
+        if enabled:
+            irqen = await self._acc(f"{tag}_IRQEN_HELD{m}", SmcSysAxiOp.READ, m, "IRQEN")
+            assert irqen & WTIRQ, (
+                f"{chk}: mailbox {m}: IRQEN reads 0x{irqen:x} after the acknowledge, wtirq not "
+                f"set; the fall polled next could not be attributed to the flush and acknowledge"
+            )
+        # axil_mailbox.rdl, IRQP: "the current status of the interrupts sent to the CPU",
+        # wtirq "[0]: No write threshold IRQ pending". A 64-bit read, the register's accesswidth.
+        # The 0 follows from hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc: "Each is the OR
+        # of `IRQP = IRQS & IRQEN` for its aperture.", with IRQS.wtirq read 0 just above.
+        irqp = await self._acc(f"{tag}_IRQP{m}", SmcSysAxiOp.READ, m, "IRQP")
+        assert irqp & WTIRQ_PENDING == 0, (
+            f"{chk}: mailbox {m}: IRQP reads 0x{irqp:x} after the flush and the acknowledge; "
+            f"axil_mailbox.rdl makes IRQP.wtirq 0 when no write threshold IRQ is pending"
+        )
+
+    async def _enable_off(self, chk: str, tag: str, m: int) -> None:
+        await self._acc(f"{tag}_EN0_{m}", SmcSysAxiOp.WRITE, m, "IRQEN", 0)
+        irqen = await self._acc(f"{tag}_EN0_RB{m}", SmcSysAxiOp.READ, m, "IRQEN")
+        assert irqen & WTIRQ == 0, (
+            f"{chk}: mailbox {m}: IRQEN reads 0x{irqen:x} after 0 was written"
+        )
 
     @staticmethod
     def _require_exact(chk: str, members, raw: int, mbx: int, n: int) -> None:
@@ -240,12 +288,15 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         self._require_exact(chk, members, raw, mbx, n)
         after = await self._require_pending(chk, tag, members, before)
         for m in members:
-            await self._disarm(tag, m)
+            await self._clear(chk, tag, m)
         await self._poll(f"{tag}_fall", 0, False)
+        for m in members:
+            await self._enable_off(chk, tag, m)
         claimed = await self._claim_members(chk, tag, members)
         return (
             f"mailboxes {list(members)}: raw {_bits(raw)} mailbox=0x{mbx:08x} rise@{n} "
-            f"PLIC newly pending {_ids(after & ~before)}, claimed {claimed} after the clear"
+            f"PLIC newly pending {_ids(after & ~before)}, claimed {claimed} after the flush and "
+            f"the IRQS acknowledge returned the raw bits to 0 with IRQEN.wtirq still read 1"
         )
 
     async def body(self) -> None:
@@ -328,16 +379,23 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
             f"{RAW_BASE + 5} and mailbox bit 5 to fall: {_bits(want5)}"
         )
         for m in ALL32:
-            await self._disarm("S4_ALL", m, enable_off=m != 5)
+            await self._clear("CHK-MBXIN-CLEAR", "S4_ALL", m, enabled=m != 5)
         n, raw, mbx = await self._poll("S4_all_fall", 0, False)
+        for m in ALL32:
+            if m != 5:
+                await self._enable_off("CHK-MBXIN-CLEAR", "S4_ALL", m)
         claimed = await self._claim_members("CHK-MBXIN-CLEAR", "S4_ALL", ALL32)
         self._mark_step("S4")
         self._log_chk(
             "CHK-MBXIN-CLEAR",
             f"after IRQEN=0 on mailbox 5 only raw bit {RAW_BASE + 5} and mailbox bit 5 fell, raw "
-            f"{_bits(after[0])} mailbox=0x{after[1]:08x} first change at rise {seen}; after clear "
-            f"and flush of all 32 raw {_bits(raw)} mailbox=0x{mbx:08x} reached the baseline "
-            f"0x{base_raw:08x} at rise {n}; context 0 then claimed the {len(claimed)} latched "
+            f"{_bits(after[0])} mailbox=0x{after[1]:08x} first change at rise {seen}; after the "
+            f"flush and the IRQS acknowledge of all 32, each IRQS.wtirq read 1 before and 0 after "
+            f"its acknowledge, IRQEN.wtirq read 1 on the 31 mailboxes still enabled and "
+            f"IRQP.wtirq read 0 on all 32, raw "
+            f"{_bits(raw)} mailbox=0x{mbx:08x} reached the baseline "
+            f"0x{base_raw:08x} at rise {n}, before IRQEN was written 0 and read back on those "
+            f"31; context 0 then claimed the {len(claimed)} latched "
             f"sources {min(claimed)}..{max(claimed)} once each and read 0",
         )
 
