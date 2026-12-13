@@ -19,21 +19,25 @@ Checks:
                         never opens debug raises here.
   CTRL-TDR-ARM        : with debug open, after the TDR write and a ``wdt_rst_ni``
                         CPU reset, the first retired PC is ``A1`` and the marker
-                        is ``M1``; ``dbg_disable_stap_sep_o`` still reads 0.
+                        is ``M1``; ``dbg_disable_stap_sep_o`` reads 0 at the
+                        ``sep_cpu_reset_n`` rise and still reads 0 after it.
   CTRL-DBG-CLOSED     : from the cold reset assertion to the first retirement
                         after it, ``dbg_disable_stap_sep_o`` reads 1 on every
                         sample, ``jtag_trst_n_i`` reads 1 on every sample and
-                        ``jtag_tck_i`` shows no rising edge; fuse-sense done
+                        ``jtag_tck_i`` shows no rising edge; the window has
+                        one sample per ``clk_i`` edge; fuse-sense done
                         falls and reads 1 again. The window ends at that
                         retirement: the ROM code that runs after it sets both
                         demotions again, which opens SEP debug.
   CTRL-TDR-HELD       : after that marker ``dbg_disable_stap_sep_o`` reads 0
-                        again, and after one more ``wdt_rst_ni`` CPU reset the
+                        again, also at the ``sep_cpu_reset_n`` rise, and after
+                        one more ``wdt_rst_ni`` CPU reset the
                         first fetch covers ``A1``, the first retired PC is
                         ``A1`` and the marker is ``M1``. From the release of
                         the CPU reset of CTRL-TDR-ARM to that retirement
                         ``jtag_trst_n_i`` reads 1 on every sample and
-                        ``jtag_tck_i`` shows no rising edge. So the TDR held
+                        ``jtag_tck_i`` shows no rising edge, with one sample
+                        per ``clk_i`` edge. So the TDR held
                         ``A1`` through the cold reset, and the default start
                         of CHK-RSTVEC-DBG-CLOSED is not a cleared TDR.
   CHK-RSTVEC-DBG-CLOSED: after that cold reset the first fetch covers the boot
@@ -78,9 +82,8 @@ from sep_reg_meta import sym
 
 TEST = "sep_cpu_rstvec_dbg_closed_test"
 
+DEMOTE_1 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_1_REG_ADDR")
 DEMOTE_2 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR")
-# integration/rdl/sep/sep_lifecycle_ctrl.rdl: DEMOTE_1 @0x08, DEMOTE_2 @0x10.
-DEMOTE_1 = DEMOTE_2 - 0x8
 
 
 def rom_demote_words() -> list[int]:
@@ -115,9 +118,11 @@ class _ClosedWatch:
 
 
 class _PinWatch:
-    """TAP reset and clock pin samples from the TDR write to the last CPU reset."""
+    """TAP reset and clock pin samples, one per clk_i edge, from the TDR write to the last reset."""
 
-    def __init__(self) -> None:
+    def __init__(self, start_clk: int) -> None:
+        # clk_i count when the sampler starts.
+        self.start_clk = start_clk
         self.samples = 0
         self.trst_not1 = 0
         self.tck_rises = 0
@@ -211,6 +216,8 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
 
         # Boot 1: PROD, default TDR, the ROM code sets both demotions.
         ep, mark = await self._power_on()
+        # The leaf claims no functional coverage bin: no graded window stays open.
+        close_graded_window(self.logger)
         pc, marker, _ = await self._entry(ep, mark, "boot1")
         dut.jtag_trst_n_i.value = 1
         await self._sense_done_before_cold2()
@@ -251,22 +258,29 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             await self._program(self.a1)
 
         ep, mark = await self._cpu_reset(_arm_a1)
-        pw = _PinWatch()
+        pw = _PinWatch(self.clk)
         cocotb.start_soon(self._pin_sampler(pw))
         pc, marker, _ = await self._entry(ep, mark, "redirect (debug open)")
         await self._quiet_point()
         await ReadOnly()
         dis_armed = self._dis()
         await RisingEdge(dut.clk_i)
-        armed = (pc, marker, dis_armed) == (self.a1, "M1", 0) and self._fetch_covers(ep, self.a1)
+        armed = (pc, marker, dis_armed, ep.dis_at_rise) == (
+            self.a1,
+            "M1",
+            0,
+            0,
+        ) and self._fetch_covers(ep, self.a1)
         self.logger.info(
-            "%s: vector=0x%08x %s first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s",
+            "%s: vector=0x%08x %s first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s "
+            "dbg_disable_stap_sep_o_at_release=%s",
             "CTRL-TDR-ARM" if armed else "CTRL-MISSING TDR-ARM",
             self.a1,
             self._fetch_text(ep),
             pc,
             marker,
             dis_armed,
+            ep.dis_at_rise,
         )
         if not armed:
             raise AssertionError("the TDR write in the open debug session did not redirect the CPU")
@@ -288,10 +302,10 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         closed = (
             ep.kind == "cold"
             and ep.idx == cw.epoch_idx
-            and cw.samples > 0
             and cw.end_clk is not None
             and retire_clk is not None
             and 0 <= cw.end_clk - retire_clk <= 1
+            and cw.samples == cw.end_clk - ep.start_clk + 1
             and cw.dis_not1 == 0
             and cw.trst_not1 == 0
             and cw.tck_rises == 0
@@ -328,16 +342,18 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             pc, marker, _ = await self._entry(ep, mark, "held (debug reopened)")
             pw.done = True
             await RisingEdge(dut.clk_i)
+            pin_clks = self.clk - pw.start_clk
             held = (
-                (ep.kind, pc, marker, dis_reopen) == ("cpu", self.a1, "M1", 0)
+                (ep.kind, pc, marker, dis_reopen, ep.dis_at_rise) == ("cpu", self.a1, "M1", 0, 0)
                 and self._fetch_covers(ep, self.a1)
-                and pw.samples > 0
+                and -1 <= pw.samples - pin_clks <= 0
                 and pw.trst_not1 == 0
                 and pw.tck_rises == 0
             )
             self.logger.info(
                 "%s: vector=0x%08x kind=%s %s first_pc=0x%08x marker=%s "
-                "dbg_disable_stap_sep_o=%s pin_samples=%d jtag_trst_n_not1=%d tck_rises=%d",
+                "dbg_disable_stap_sep_o=%s dbg_disable_stap_sep_o_at_release=%s pin_samples=%d "
+                "pin_clks=%d jtag_trst_n_not1=%d tck_rises=%d",
                 "CTRL-TDR-HELD" if held else "CTRL-MISSING TDR-HELD",
                 self.a1,
                 ep.kind,
@@ -345,7 +361,9 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
                 pc,
                 marker,
                 dis_reopen,
+                ep.dis_at_rise,
                 pw.samples,
+                pin_clks,
                 pw.trst_not1,
                 pw.tck_rises,
             )
