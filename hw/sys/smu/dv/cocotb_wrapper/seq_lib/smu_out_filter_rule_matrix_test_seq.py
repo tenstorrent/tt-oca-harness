@@ -693,10 +693,11 @@ class smu_out_filter_rule_matrix_test_seq:
             sb,
             "CHK-OUTRULE-SRCID-SWEEP",
             "only the SMC_ID entry refuses",
-            (list(observed), consistent, refusing),
-            (list(SWEEP_SRC_IDS), True, [SMC_ID]),
-            "src_id 1 to 15 probed; the direct path carries SMC_ID (fabric.adoc, SMC Source ID "
-            "by Traffic Path)",
+            (consistent, refusing),
+            (True, [SMC_ID]),
+            "one probe per src_id 1 to 15 written to the deny entry (the written values are "
+            "graded by CHK-OUTRULE-CONFIG-READBACK); the direct path carries SMC_ID "
+            "(fabric.adoc, SMC Source ID by Traffic Path)",
         )
 
     def _readback(self, sb) -> None:

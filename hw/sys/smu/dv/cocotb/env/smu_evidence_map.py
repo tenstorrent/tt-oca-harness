@@ -2419,9 +2419,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEPOUT-PROT1-PAIR",
             "CHK-SEPOUT-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one is "
-            "refused with no AW and the byte unchanged and the other lands with one AW; the "
-            "refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under the allow_ns 1 entry is "
+            "refused with no AW and the byte unchanged and the one under the allow_ns 0 entry "
+            "lands with one AW (NS is the inverse of address bit 55, clear in the probe)",
         ),
         (
             "CHK-SEPOUT-GRANULE-END",
@@ -2544,9 +2544,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
-            "with cacheable at 0x0, 0xF, 0x3 and 0x5 the remapped write and read each cross "
-            "smu_axi_out once with AWCACHE and ARCACHE equal to the field value (compared "
-            "behind the SMU crossbar, a bench-port premise)",
+            "with cacheable at 0x0, 0xF, 0x3, 0x5, 0xA and 0xC the remapped write and read "
+            "each cross smu_axi_out once with AWCACHE and ARCACHE equal to the field value "
+            "(compared behind the SMU crossbar, a bench-port premise)",
         ),
         (
             "CHK-SEP-SBA-REMAP-SMC",
@@ -3688,9 +3688,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OUTRULE-SRCID-SWEEP",
             "CHK-OUTRULE-SRCID-SWEEP",
-            "src_id 1 to 15 are each probed once and only src_id 3, the SMC_ID of the direct "
-            "path, refuses, every probe with counters, byte and port BRESP consistent with its "
-            "status",
+            "of the probes made with the deny entry at src_id 1 to 15 in turn only the one at "
+            "src_id 3, the SMC_ID of the direct path, refuses, every probe with counters, byte "
+            "and port BRESP consistent with its status",
         ),
         (
             "CHK-OUTRULE-CONFIG-READBACK",
@@ -5571,20 +5571,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-CTP-DEFAULT",
             "CHK-SMU-CTP-DEFAULT",
             "CONFIG.MODE reads its RDL reset value (wire-OR) and every CTP pad "
-            "control sits at the wire-OR level of the CTP signal interface table "
+            "control sits at the wire-OR level of CTP_PAD_LEVELS "
             "on all CROSS_TRIGGER_NETWORK_CTP_NUM lanes",
         ),
         (
             "CHK-SMU-CTP-TIEOFF",
             "CHK-SMU-CTP-TIEOFF",
-            "the five pad-ring controls the CTP signal interface defines no "
-            "driver for read 0 in both modes",
+            "the five pad-ring controls the CTP defines no driver for read 0 in both modes",
         ),
         (
             "CHK-SMU-CTP-P2P-MODE",
             "CHK-SMU-CTP-P2P-MODE",
             "CONFIG.MODE=1 moves the written lane's pad controls to the "
-            "point-to-point level of the CTP signal interface table and leaves "
+            "point-to-point level of CTP_PAD_LEVELS and leaves "
             "every other lane at its wire-OR level",
         ),
         (

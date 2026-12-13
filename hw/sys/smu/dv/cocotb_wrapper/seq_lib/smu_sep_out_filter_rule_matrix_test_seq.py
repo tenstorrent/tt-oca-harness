@@ -14,8 +14,17 @@ unmatched traffic and has no bypass, so SEP-scope debug being open does not open
 
 The debug module's system bus (RISC-V Debug Specification 0.13, "System Bus Access") reports a
 refused access in ``sbcs.sberror``; the code is measured and logged. The system bus issues
-single-beat accesses, so ``allow_burst`` against ``AxLEN`` is not exercised. Which ``allow_ns``
-value matches the system bus is measured and logged.
+single-beat accesses, so ``allow_burst`` against ``AxLEN`` is not exercised.
+
+``hw/sys/sep/doc/fabric.adoc`` (SEP output fabric): "the SMU aperture from ``SMU_GLOBAL_BASE_ADDR``
+and ``SMU_REGION_SIZE``, and any address at or above ``0x1_0000_0000``, goes to the outbound mux
+with the source ID set to SEP and NS set to the inverse of address bit 55"; the route demux takes
+the SMC aperture first. ``doc/integrator/src/smu-composition.adoc`` (Source ID and NS on
+``smu_axi_out``) repeats the NS rule for the SEP row. The polarity probe lies in the SMU aperture
+with address bit 55 clear, so it leaves with NS 1 and the ``allow_ns`` 1 entry is the one that
+matches it. A stimulus guard checks the probe against the reset SMU aperture, bit 55 and the SMC
+aperture sampled at ``smc_global_base_o`` and ``smc_region_size_o``. The leaf writes no alias
+remap region; the reset state of the alias remap is a premise the leaf does not read.
 
 S1: bring up the debug module over the SEP STAP; the probe window sits in the SMU aperture.
 S2: every outbound entry at reset refuses a write and a read; an admit-all pair at entries 30
@@ -23,8 +32,10 @@ S2: every outbound entry at reset refuses a write and a read; an admit-all pair 
 S3: a deny pair at entries 0 and 1 over one 4 KB page: ``write_allowed`` 0 refuses the write and
     admits the read, ``read_allowed`` 0 admits the write and refuses the read, and a write
     outside the page is admitted.
-S4: with one entry of the pair enabled at a time, exactly one of the two write probes is refused;
-    the refusing entry alone stays enabled.
+S4: with one entry of the pair enabled at a time, the write probe is refused under the
+    ``allow_ns`` 1 entry and admitted under the ``allow_ns`` 0 entry; the refusing entry alone
+    stays enabled. The first probe uses the ``allow_ns`` 1 entry as S3 left it. The system bus
+    issues 32-bit addresses, so only the bit-55-clear polarity of the NS rule is exercised.
 S5: ``START_ADDR`` 0x1001 and ``END_ADDR`` 0x1002 refuse 0x1000 and 0x1FFF and admit 0x0FFF and
     0x2000; ``END_ADDR`` 0x2000 refuses 0x2000 and admits 0x3000.
 S6: each of entries 0, 15, 16 and 31 alone admits a probe; entry 0 as a narrow deny over entry 31
@@ -150,6 +161,11 @@ PATTERN_SEED = 0xC3A5_96E1_7B2D_4F08
 
 ACCESS_BUDGET = 67
 OBSERVE_BOUND_CYCLES = 4000
+# hw/sys/sep/doc/fabric.adoc (SEP output fabric): an access to the SMU aperture leaves with "NS set
+# to the inverse of address bit 55". The polarity probe has bit 55 clear, so its NS is 1 and the
+# deny entry that matches and refuses it is the one with allow_ns 1.
+NS_ADDRESS_BIT = 55
+REFUSING_ALLOW_NS = 1
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 ACCESS_STEPS = STEPS[1:-1]
 EXPECTED_WAIT_LABELS = ("dmi_retry", "posture_settle", "responder_observe", "sba_busy_poll")
@@ -479,7 +495,39 @@ class smu_sep_out_filter_rule_matrix_test_seq(smu_sep_sba_fabric_sweep_test_seq)
             "and the byte unchanged, and the write outside the page is admitted",
         )
 
+    def _sep_path_guard(self) -> None:
+        """Stimulus guard: the polarity probe takes the SMU aperture leg with bit 55 clear."""
+        base = self.dut.smc_global_base_o.value
+        size = self.dut.smc_region_size_o.value
+        if not (base.is_resolvable and size.is_resolvable):
+            raise AssertionError(f"X/Z on the SMC aperture ports: base={base} size={size}")
+        smc_low, smc_size = int(base), int(size)
+        facts = (
+            (SMU_BASE <= POLARITY_PROBE < SMU_BASE + SMU_SIZE, "inside the reset SMU aperture"),
+            ((POLARITY_PROBE >> NS_ADDRESS_BIT) & 1 == 0, "address bit 55 clear"),
+            (
+                not smc_low <= POLARITY_PROBE < smc_low + smc_size,
+                "outside the SMC aperture, which the route demux matches first",
+            ),
+        )
+        for held, name in facts:
+            if not held:
+                raise AssertionError(
+                    f"stimulus premise changed: the probe 0x{POLARITY_PROBE:x} is not {name} "
+                    f"(SMU aperture 0x{SMU_BASE:x} size 0x{SMU_SIZE:x}, SMC aperture "
+                    f"0x{smc_low:x} size 0x{smc_size:x}), so the expected allow_ns does not apply"
+                )
+        self._log(
+            f"GUARD SEP SMU-aperture path: probe 0x{POLARITY_PROBE:x} inside the reset SMU "
+            f"aperture 0x{SMU_BASE:x} size 0x{SMU_SIZE:x}, bit 55 clear, outside the sampled SMC "
+            f"aperture 0x{smc_low:x} size 0x{smc_size:x}"
+        )
+
     async def _s4(self, sb) -> None:
+        # The first probe runs against the allow_ns 1 deny entry that S3 left enabled at entry 1:
+        # S4 disables entry 0 only, and S3 wrote entry 1 with the value deny[1] holds. Entry 1 is
+        # first rewritten by S4 after both probes. Each probe has one deny entry enabled.
+        self._sep_path_guard()
         deny = {entry: _config(entry, read=1, write=0) for entry in (0, 1)}
         off = {entry: _config(entry, read=1, write=0, enabled=0) for entry in (0, 1)}
         await self._config(DENY_ENTRY_LOW, off[0])
@@ -492,9 +540,10 @@ class smu_sep_out_filter_rule_matrix_test_seq(smu_sep_sba_fabric_sweep_test_seq)
             probe_high == self._write_outcome(probe_high[0], POLARITY_PROBE, 2, 20),
             probe_low == self._write_outcome(probe_low[0], POLARITY_PROBE, 2, 21),
         )
+        refusing = [ns for ns in (0, 1) if refused[ns]]
+        admitted = [ns for ns in (0, 1) if not refused[ns]]
         self.allow_ns = 1 if refused[1] else 0
         self._log(
-            f"OBSERVATION allow_ns of the refusing entry={self.allow_ns} "
             f"single-entry probe allow_ns0_refused={refused[0]} allow_ns1_refused={refused[1]}"
         )
         if self.allow_ns == 1:
@@ -503,11 +552,11 @@ class smu_sep_out_filter_rule_matrix_test_seq(smu_sep_sba_fabric_sweep_test_seq)
         self._chk(
             sb,
             "CHK-SEPOUT-PROT1-PAIR",
-            (sum(refused.values()), consistent),
-            (1, (True, True)),
-            "of the single-entry write probes (allow_ns 0 and allow_ns 1) exactly one is refused "
-            "with the responder consistent with the answer; the refusing value is measured and "
-            "logged only",
+            (refusing, admitted, consistent),
+            ([REFUSING_ALLOW_NS], [1 - REFUSING_ALLOW_NS], (True, True)),
+            "of the single-entry write probes the allow_ns 1 entry refuses and the allow_ns 0 "
+            "entry admits (fabric.adoc: NS is the inverse of address bit 55, clear in the "
+            "probe), with the responder consistent with each answer",
         )
 
     async def _s5(self, sb) -> None:
