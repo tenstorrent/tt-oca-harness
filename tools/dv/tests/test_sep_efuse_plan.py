@@ -167,7 +167,9 @@ class ImageRuleTest(unittest.TestCase):
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    self.assertEqual((img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> 18, 0)
+                    self.assertEqual(
+                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> 18, 0
+                    )
                     if test not in (P.T_FIELD_LAYOUT, P.T_IF_STATUS, P.T_LOCK_SLOT):
                         self.assertEqual(img.field_int("LOCKS"), 0)
                         self.assertEqual(img.field_int("LOCKS_SPARE"), 0)
