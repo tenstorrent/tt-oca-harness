@@ -22,9 +22,11 @@ register onto the bus without masking it
 (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``:439).
 Those lanes are not written (IHI 0022 A3.4.3), so the expected value ignores
 them. CTRL-ESRC-JUNK-LANES samples the W beat on ``s_axi`` and requires the ones
-on every unstrobed lane of every byte store. FIPS_LOCK.LOCK stays 0 until the last step of
-the leg: the lock makes every compared field ignore writes (``entropy_source.rdl``
-``swwel``), so a lock read as 1 before the leg is a bench-state failure. A byte
+on every unstrobed lane of every byte store. CTRL-ESRC-STORE-SHAPE samples the
+AW beat of every byte store on ``s_axi`` and requires the store address and
+AWSIZE 0 (1 for a halfword); it logs the count of each AWSIZE it saw.
+FIPS_LOCK.LOCK stays 0 until the last step of the leg: the lock makes every
+compared field ignore writes (``entropy_source.rdl`` ``swwel``), so a lock read as 1 before the leg is a bench-state failure. A byte
 store of 0x01 to lane 0 of FIPS_LOCK, with ones on the other lanes, is the last
 access of the leg and must read LOCK back as 1 (CTRL-ESRC-FIPS-LOCK-SET; LOCK
 ``woset``, "Write one to set the configuration lock"). It shows that the lane-1
@@ -89,9 +91,10 @@ so only the register readback is graded.
 
 The read-write pairs put a write to DEBUG_CTRL and a read of ALERT_THRESHOLD
 (another 8-byte block) in flight together, issued 0 to RW_SKEW_MAX clocks
-apart in either order. Each access is one LSU-shape beat on its own ID. The
-register block takes one request per clock, so a read and a write that reach
-it together are serialised. The write must read back as written and the read
+apart in either order. CTRL-ESRC-RW-OVERLAP requires every pair to have the
+first access still open when the second one issues. Each access is one
+LSU-shape beat on its own ID. The register block takes one request per clock,
+so a read and a write that reach it together are serialised. The write must read back as written and the read
 must return the ALERT_THRESHOLD reset value, which nothing in this test
 writes before the pairs (read-write fields in ``entropy_source.rdl``).
 """
@@ -192,6 +195,15 @@ async def _capture_w() -> tuple[int, int]:
         await RisingEdge(dut.clk_i)
         if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
             return int(dut.s_axi_wdata.value), int(dut.s_axi_wstrb.value)
+
+
+async def _capture_aw() -> tuple[int, int]:
+    """AWADDR and AWSIZE of the next AW handshake on s_axi."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        if dut.s_axi_awvalid.value == 1 and dut.s_axi_awready.value == 1:
+            return int(dut.s_axi_awaddr.value), int(dut.s_axi_awsize.value)
 
 
 def _unstrobed(strb: int, lanes: int = 8) -> int:
@@ -319,6 +331,10 @@ class SepEsrcStrobe:
         self.merge_ok = 0
         self.junk_stores = 0
         self.junk_seen = 0
+        self.shape_seen = 0
+        self.shape_bad = ""
+        self.aw_sizes: dict[int, int] = {}
+        self.rw_overlaps = 0
 
     def _fail(self, line: str) -> None:
         self.fails.append(line)
@@ -353,6 +369,7 @@ class SepEsrcStrobe:
     async def _junk_store(self, addr: int, data: int, nbytes: int):
         """A byte or halfword store with JUNK on the other lanes of its W beat."""
         cap = cocotb.start_soon(_capture_w())
+        cap_aw = cocotb.start_soon(_capture_aw())
         with _JunkLanes(self.test.env.axi_agent.driver.axi.driver):
             seq = await self.test._lsu(SepAxiOp.WRITE, addr, nbytes, data)
         if not seq.resp_ok:
@@ -365,20 +382,69 @@ class SepEsrcStrobe:
                 self.junk_seen += 1
         else:
             cap.cancel()
+        want_size = nbytes.bit_length() - 1
+        if cap_aw.done():
+            awaddr, awsize = cap_aw.result()
+            self.aw_sizes[awsize] = self.aw_sizes.get(awsize, 0) + 1
+            if awaddr == addr and awsize == want_size:
+                self.shape_seen += 1
+            elif not self.shape_bad:
+                self.shape_bad = (
+                    f"first miss AWADDR 0x{awaddr:08x} AWSIZE {awsize},"
+                    f" want 0x{addr:08x} AWSIZE {want_size}"
+                )
+        else:
+            cap_aw.cancel()
+            self.shape_bad = self.shape_bad or f"no AW handshake for the store at 0x{addr:08x}"
         return seq
 
-    def _junk_ctrl_line(self) -> None:
-        if self.junk_seen != self.junk_stores or not self.junk_stores:
-            raise AssertionError(
-                f"CTRL-MISSING ESRC-JUNK-LANES: {self.junk_seen} of {self.junk_stores} byte"
+    def _ctrl_lines(self) -> None:
+        """The stimulus controls of the leg; each missing one is logged, then the leg fails."""
+        missing: list[str] = []
+        n = self.junk_stores
+        sizes = ",".join(f"{k}:{v}" for k, v in sorted(self.aw_sizes.items()))
+        if self.shape_seen != n or not n:
+            missing.append(
+                f"CTRL-MISSING ESRC-STORE-SHAPE: {self.shape_seen} of {n} byte stores had"
+                f" the store address and AWSIZE log2(bytes) on s_axi; AWSIZE:count {sizes};"
+                f" {self.shape_bad}"
+            )
+        else:
+            self.log.info(
+                "CTRL-ESRC-STORE-SHAPE seen: %d of %d byte stores had the store address and"
+                " AWSIZE log2(bytes) on s_axi; AWSIZE:count %s",
+                self.shape_seen,
+                n,
+                sizes,
+            )
+        if self.junk_seen != n or not n:
+            missing.append(
+                f"CTRL-MISSING ESRC-JUNK-LANES: {self.junk_seen} of {n} byte"
                 " stores showed ones on every unstrobed s_axi lane"
             )
-        self.log.info(
-            "CTRL-ESRC-JUNK-LANES seen: %d of %d byte stores carried ones on every unstrobed"
-            " s_axi lane",
-            self.junk_seen,
-            self.junk_stores,
-        )
+        else:
+            self.log.info(
+                "CTRL-ESRC-JUNK-LANES seen: %d of %d byte stores carried ones on every"
+                " unstrobed s_axi lane",
+                self.junk_seen,
+                n,
+            )
+        pairs = len(self.cfg.rw_pairs)
+        if self.rw_overlaps != pairs:
+            missing.append(
+                f"CTRL-MISSING ESRC-RW-OVERLAP: {self.rw_overlaps} of {pairs} pairs had both"
+                " accesses in flight"
+            )
+        else:
+            self.log.info(
+                "CTRL-ESRC-RW-OVERLAP seen: %d of %d pairs had both accesses in flight",
+                self.rw_overlaps,
+                pairs,
+            )
+        for line in missing:
+            self.log.error(line)
+        if missing:
+            raise AssertionError(missing[0])
 
     async def run(self) -> None:
         lock_addr = esrc_addr("FIPS_LOCK")
@@ -405,7 +471,7 @@ class SepEsrcStrobe:
             await noise.stop()
         await self._main_sm_keep()
         await self._fips_lock_set()
-        self._junk_ctrl_line()
+        self._ctrl_lines()
         if self.fails:
             raise AssertionError(f"ESRC strobe leg: {len(self.fails)} failure(s): {self.fails[0]}")
 
@@ -815,10 +881,10 @@ class SepEsrcStrobe:
         wr_addr, rd_addr = esrc_addr("DEBUG_CTRL"), esrc_addr("ALERT_THRESHOLD")
         wr_mask, rd_mask = graded_mask(wr_addr), graded_mask(rd_addr)
         rd_want = word_reset(rd_addr)
-        overlaps = ok = 0
+        ok = 0
         for skew, value in self.cfg.rw_pairs:
             overlap, r_resp, rdata, w_resp = await self._rw_pair(drv, skew, value)
-            overlaps += overlap
+            self.rw_overlaps += overlap
             got = await self._rd(wr_addr)
             want = value
             if r_resp or w_resp or (got ^ want) & wr_mask or (rdata ^ rd_want) & rd_mask:
@@ -830,16 +896,6 @@ class SepEsrcStrobe:
             else:
                 ok += 1
         await self._wr(wr_addr, word_reset(wr_addr))
-        if not overlaps:
-            raise AssertionError(
-                f"CTRL-MISSING ESRC-RW-OVERLAP: none of {len(self.cfg.rw_pairs)} pairs"
-                " had both accesses in flight"
-            )
-        self.log.info(
-            "CTRL-ESRC-RW-OVERLAP seen: %d of %d pairs had both accesses in flight",
-            overlaps,
-            len(self.cfg.rw_pairs),
-        )
         if ok == len(self.cfg.rw_pairs):
             self.log.info(
                 "CHK-ESRC-RW-PAIR PASS: %d read-write pairs, skews -%d..%d; every write read"

@@ -117,8 +117,14 @@ BLOCK_EXCLUDE: dict[str, str] = {
 }
 
 # Blocks kept out of the sweep when it is driven from the SMN inbound master,
-# for a reason that belongs to that path. Each entry names the RTL fact.
+# for a reason that belongs to that path.
 BLOCK_EXCLUDE_M_AXI: dict[str, str] = {
+    # The m_axi leaf runs clk_wdt at eight core clocks per period, so the slow-domain
+    # reason of BLOCK_EXCLUDE does not hold there. The walk keeps the block set
+    # of the CPU-LSU walk, and the leaf reaches the watchdog timer from this
+    # master in its per-target hold leg, on the four threshold registers.
+    "WDT_TIMER": "watchdog timer: the per-target hold leg of this leaf reaches it from "
+    "this master; the walk keeps the CPU-LSU walk's block set",
     # Every INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_<n>_ block IS the rule set that gates this bus.
     # hw/sys/sep/doc/fabric.adoc (Filtering and Protection) states the inbound
     # filter has 16 entries and that each entry is one filter_ctrl register
@@ -129,9 +135,11 @@ BLOCK_EXCLUDE_M_AXI: dict[str, str] = {
     # need an allow window over the filter CSR bank, which is the software hole
     # sep_fabric_inbound_filter_rule_matrix_test asserts must stay shut. The CPU-LSU
     # sweep covers these registers; that path has no inbound filter.
-    f"INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_{n}_": "inbound-filter rule bank: the entry's own address window gates this "
-    "bus, so a sweep write reprograms the path under the walk"
-    for n in range(16)
+    **{
+        f"INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_{n}_": "inbound-filter rule bank: the entry's own address window gates this "
+        "bus, so a sweep write reprograms the path under the walk"
+        for n in range(16)
+    },
 }
 
 # Coarse inbound-filter allow windows for the m_axi walk, as
@@ -208,9 +216,10 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
 )
 
 # A floor on the m_axi walk, set to the count the walk presents: 97 cells per
-# ordering over 65 registers in 11 blocks. BLOCK_EXCLUDE_M_AXI is the only
-# reduction the path justifies, so a map or routing change that removes even one
-# register must fail here rather than let a shrinking walk report a clean pass.
+# ordering over 65 registers in 11 blocks. The inbound-filter rule banks are the
+# only blocks this walk drops that the CPU-LSU walk sweeps, so a map or routing
+# change that removes even one register must fail here rather than let a
+# shrinking walk report a clean pass.
 M_AXI_CELL_FLOOR = 291
 
 # The same floor for s_axi, set to the count the walk presents, like

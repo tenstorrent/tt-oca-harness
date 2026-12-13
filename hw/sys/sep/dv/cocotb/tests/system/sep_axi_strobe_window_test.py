@@ -78,6 +78,8 @@ contract), after the AES leg, with the owner window closed:
                    driver starts, so the boot window sees driven noise only.
   CTRL-ESRC-JUNK-LANES : every byte store showed ones on every unstrobed s_axi
                    lane of its W beat.
+  CTRL-ESRC-STORE-SHAPE : every byte store showed the store address and AWSIZE
+                   0 on its s_axi AW beat; the line logs each AWSIZE seen.
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
@@ -110,8 +112,8 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
   CHK-ESRC-DEBUG-SELECT-WALK : DEBUG_CTRL reads back every SELECT_SIGNAL value
                    0..255 and SELECT_FREQ_DIV 0..7 as written.
-  CTRL-ESRC-RW-OVERLAP : at least one read-write pair had both accesses in
-                   flight together.
+  CTRL-ESRC-RW-OVERLAP : every read-write pair had both accesses in flight
+                   together.
   CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
                    flight together, the write reads back as written and the
                    read returns the ALERT_THRESHOLD reset value, both OKAY.

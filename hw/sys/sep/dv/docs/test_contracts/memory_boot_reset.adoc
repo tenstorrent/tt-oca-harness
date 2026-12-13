@@ -3022,7 +3022,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |===
 |Checker |Contract |Source
 |CHK-REFCNT-HIGH
-|After each write of W, a poll read returns a value in [W, W + E + 2] within 400 reads. Reads before the load crosses return the old count, which the draw keeps outside the window. A DUT that drops the write, loads another value or drops a carry into bits 63:32 never enters the window. The allowance of 2 edges is an environment choice; the specification gives no tolerance. Evidence: `CHK-REFCNT-HIGH PASS: write=<i> W=0x<..> readback=0x<..> edges=<E> polls=<n>`.
+|After each write of W, a poll read returns a value in [W, W + E + 2] within 400 reads. Reads before the load crosses return the old count, which the draw keeps outside the window. A DUT that drops the write or loads another value never enters the window. The allowance of 2 edges is an environment choice; the specification gives no tolerance. Evidence: `CHK-REFCNT-HIGH PASS: write=<i> W=0x<..> readback=0x<..> edges=<E> polls=<n>`.
 |`sep_cpu_ctrl.adoc` (`REFERENCE_COUNTER`); `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl` (`rc`, sw=rw)
 |CHK-SCR-BYTE
 |Each 1-byte read returns byte 1 or byte 3 of the written low word, and the 64-bit readback after them returns the written low word. The four bytes differ, so a read that drops the byte offset returns the wrong byte. Evidence: `CHK-SCR-BYTE PASS: warm[<i>] offset=<1\|3> word=0x<..> byte=0x<..>` and `CHK-SCR-BYTE PASS: warm[<i>] 64-bit readback=0x<..>`.

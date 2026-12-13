@@ -1319,7 +1319,6 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         sense = await clocks_to_sense(self, _SENSE_BOUND, started=True)
         if sense is None:
             raise AssertionError(f"sense did not complete within {_SENSE_BOUND} clocks")
-        await ClockCycles(dut.clk_i, 20)
         if presense_write:
             await self._presense_readback(bit)
 

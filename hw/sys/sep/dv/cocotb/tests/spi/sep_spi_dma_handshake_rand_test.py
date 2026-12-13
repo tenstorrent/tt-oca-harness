@@ -326,8 +326,14 @@ DMA_CHUNK_DONE=1 in the handshake run (``CTRL-HS-INTR-EN``). A missing control l
 CTRL-MISSING and fails the leaf.
 
 Probes: ``spi_lsio_trigger_probe_o``, ``dma_busy_probe_o``, ``spi_tx_qd_probe_o``
-(logged), ``dma_axi_req_probe_o`` (handshake, interrupt-clear, complement and clear-walk reset runs), ``dbg_sep_reset_n_o``, ``sep_internal_interrupts_probe_o`` bit 9, the
-SPI pad ports and lane taps, and the register frontdoor over ``s_axi``.
+(logged), ``dma_axi_req_probe_o``, ``dbg_sep_reset_n_o``,
+``sep_internal_interrupts_probe_o`` bit 9 (PIC source 10, DMA chunk done) and
+bit 8 (PIC source 9, DMA done, CHK-HS-GO), the SPI pad ports and lane taps, and
+the register frontdoor over ``s_axi``. The ``dma_axi_req_probe_o`` tap runs in
+the handshake run, the interrupt-clear and complement runs, the clear-range,
+clear-bus and clear-unaligned runs, the clear bus-error run and the clear-walk
+reset run. Only the clear-walk reset run keeps it across an ``rst_ni`` fall,
+and that run grades the tap up to the clock before the fall.
 
 Clear-stage abort, bus error and reset (after the clear-range, clear-bus and
 clear-unaligned runs):
@@ -378,7 +384,10 @@ clear-unaligned runs):
                   reset_controller.adoc:45-52``: ``sep_reset_no`` asserts
                   asynchronously and resets the DMA). Control
                   (``CTRL-DMA-CLR-WALK-RST``, else CTRL-MISSING): the clear
-                  registers read back as written before GO, the trigger
+                  registers read back as written before GO,
+                  HANDSHAKE_INTR_ENABLE.MASK reads back before GO as the
+                  written mask, which differs from its RDL reset value (a
+                  seed whose mask equals it redraws bits 10:1), the trigger
                   probe rises within the bound, BUSY reads 0 on the clock
                   before that rise and 1 on the last clock before the
                   ``rst_ni`` fall (BUSY "may be set as long as hardware
@@ -1645,12 +1654,20 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             got = await dma.rd(reg)
             if got != v:
                 rb_bad.append(f"{name}=0x{got:x}/0x{v:x}")
+        # HANDSHAKE_INTR_ENABLE holds a value off its reset value before GO, so
+        # its reset read after the rst_ni pulse shows a value that the reset cleared.
+        hs_reset = SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE") & HS_MASK_FIELD
+        walk_mask = cfg.mask_on & HS_MASK_FIELD
+        while walk_mask == hs_reset:
+            walk_mask = (0x001 | rng.getrandbits(10) << 1) & HS_MASK_FIELD
+        await dma.wr(HANDSHAKE_INTR_ENABLE, walk_mask)
+        hs_rb = await dma.rd(HANDSHAKE_INTR_ENABLE) & HS_MASK_FIELD
         bound = cfg.seg_clks(rx_bytes)
         self.dtap.start()
         m_tap = self.dtap.mark()
         hit = cocotb.start_soon(self._reset_after_trigger(delay, bound))
         await self._hs_start(
-            mask=cfg.mask_on, total=cfg.n * cfg.chunk, dst_words=cfg.n * cfg.cw, rx_bytes=rx_bytes
+            mask=walk_mask, total=cfg.n * cfg.chunk, dst_words=cfg.n * cfg.cw, rx_bytes=rx_bytes
         )
         w = await hit
         # The clear write of source 10 and the source read follow the walk of
@@ -1661,7 +1678,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         ar_pre = None if ev is None else len(ev.ar)
         busy = w["busy"]
         ctrl = (
-            f"readback_bad={','.join(rb_bad) or '-'} walk_delay={delay} "
+            f"readback_bad={','.join(rb_bad) or '-'} hs_mask=0x{walk_mask:03x} "
+            f"hs_mask_rb=0x{hs_rb:03x} hs_mask_reset=0x{hs_reset:03x} walk_delay={delay} "
             f"trig_rise_clks={w['rise'] if w['rise'] is not None else '-'} bound={bound} "
             f"busy_pre_rise={w['busy_pre']} busy_last={busy[-1] if busy else '-'} "
             f"busy_trace={''.join(map(str, busy)) or '-'} "
@@ -1670,6 +1688,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         )
         if (
             rb_bad
+            or hs_rb != walk_mask
+            or hs_rb == hs_reset
             or w["rise"] is None
             or w["busy_pre"] != 0
             or not busy
