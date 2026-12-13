@@ -667,9 +667,11 @@ Observation probe groups:
 * Memory-interface reset taps (`pr_sram_memif_rst_n_o` /
   `pr_rom_memif_rst_n_o`): the `rst_ni` inputs of the SEP SRAM and boot ROM
   memory interfaces (`u_sram_memory_interface`, `u_boot_rom_memory_interface`).
-  Monitor only. Owner: `sep_cpu_reset_entry_test` (CHK-MEMIF-WDT-RST). User:
+  Monitor only. Owner: `sep_cpu_reset_entry_test` (CHK-MEMIF-WDT-RST). Users:
   `sep_ip_reset_override_matrix_test` (CHK-OVR-AND: low in the `sep_reset_n`
-  override, 1 after it).
+  override, 1 after it) and `sep_sram_axi_shape_matrix_test`
+  (CHK-SRAM-OTF-REFUSE: low while `rst_ni` holds the SEP in reset, when the
+  abandoned words are read from the SRAM array).
 * SRAM init-done tap (`pr_sram_init_done_o`): `init_done_o` of
   `u_sram_memory_interface`, low from each SEP reset until the interface has
   zeroed every SRAM word. Monitor only. Owner: `sep_sram_ecc_test`

@@ -121,11 +121,15 @@ Checkers:
   CHK-OTBN-CMD-IGNORE  an unrecognised ``CMD`` at IDLE starts nothing for
                        4 x t_cmd; a ``CMD`` write at 0x01 leaves ``STATUS`` 0x01.
                        The line logs the B response of each ignored write;
-                       no TT text states it, so it is not graded.
+                       no text states its code, so the code is not graded.
+                       Control ``CTRL-OTBN-CMD-IGNORE-REACH``: each B at 0x01
+                       is OKAY or SLVERR (not DECERR, not missing), so each
+                       write reached OTBN.
   CHK-OTBN-BUSYWR      ``CTRL.software_errs_fatal`` written at 0x01 reads 0;
                        ``STATUS`` stays 0x01; not 0xFF after the release.
                        The B response of each write at 0x01 is logged
-                       (``ctrl_bresp``, not graded).
+                       (``ctrl_bresp``); control ``CTRL-OTBN-BUSYWR-REACH``:
+                       each is OKAY or SLVERR, so each write reached OTBN.
   CHK-OTBN-INITDONE    after the first OTBN reset the probe shows 0x04 at the
                        first clock after the release, then 0x00. "After reset,
                        OTBN is busy with the internal secure wipe and the
@@ -173,7 +177,9 @@ Checkers:
                        state the byte order of a record, so the check accepts
                        the little-endian and the big-endian 6-byte record and
                        ``INFO-OTBN-CKSUM-ORDER`` logs which one matched.
-  CHK-OTBN-LOCKED-HOLD a ``CMD`` = EXECUTE write (B response logged, not graded) at LOCKED leaves ``STATUS`` at
+  CHK-OTBN-LOCKED-HOLD a ``CMD`` = EXECUTE write (B response logged; control
+                       ``CTRL-OTBN-LOCKED-HOLD-REACH``: OKAY or SLVERR) at
+                       LOCKED leaves ``STATUS`` at
                        0xFF for 4 x t_cmd and ``FATAL_ALERT_CAUSE`` unchanged;
                        after an OTBN reset the probe shows 0x04 then 0x00 and
                        ``FATAL_ALERT_CAUSE`` reads 0. "The locked state is a
@@ -257,7 +263,9 @@ Checkers:
                        n2 x b body NOPs and the NOP that ends the outer body; and
                        ``ecall``. A stored write leaves a final count of at least W,
                        above the program count; a write that clears the counter
-                       leaves a final count below it.
+                       leaves a final count below it. Control
+                       ``CTRL-OTBN-INSNCNT-BUSYWR-REACH``: the B of the write is
+                       OKAY or SLVERR, so the write reached OTBN.
   CHK-OTBN-ERRBITS-BUSYWR  the ``ERR_BITS`` write at 0x01 is ignored: the
                        ``ERR_BITS`` read after it, with ``STATUS`` still 0x01,
                        equals the value P that the ``unimp`` run left. The
@@ -266,7 +274,8 @@ Checkers:
                        ``ERR_BITS`` are ignored while OTBN is busy (``otbn.hjson``
                        :562-563); ``ERR_BITS`` is set at the end of the run
                        (ToO:137), and no text changes it when EXECUTE starts
-                       (ToO:128-137).
+                       (ToO:128-137). Control ``CTRL-OTBN-ERRBITS-BUSYWR-REACH``:
+                       the B of the write is OKAY or SLVERR.
   CHK-OTBN-CMDIGN-ERR  the unrecognised ``CMD`` at IDLE leaves ``ERR_BITS`` at its
                        value before the write (non-zero). "Unrecognized commands
                        are ignored." (``otbn.hjson`` :464); ``ERR_BITS`` is set at
@@ -946,6 +955,21 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         )
         await self.start_seq(seq)
         return resp_name(seq.resp_code)
+
+    def _reach(self, name: str, bresps: list[str], **fields) -> bool:
+        """``CTRL-<name>-REACH``: each ignored write got a B that is not DECERR.
+
+        A B of OKAY or SLVERR shows that the write reached OTBN, so the value
+        that the check reads back unchanged was not left unchanged by a write
+        that never arrived. ``otbn.hjson`` says busy and locked writes are
+        ignored and names no response code, so OKAY and SLVERR both pass.
+        """
+        return self._ctrl(
+            f"{name}-REACH",
+            bool(bresps) and all(b != "DECERR" and not b.startswith("none") for b in bresps),
+            bresp=",".join(bresps),
+            **fields,
+        )
 
     def _clk(self) -> int:
         return self.irq.clk
@@ -1692,6 +1716,8 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             for _ in range(p.j):
                 bresps.append(await self._wr_b(A_CMD, CMD_SEC_WIPE_DMEM, refused=True))
                 st_after_cmd.append(await self._rd(A_STATUS, M_STATUS))
+            self._reach("OTBN-BUSYWR", ctrl_bresps, reg="CTRL", writes=p.k)
+            self._reach("OTBN-CMD-IGNORE", bresps, reg="CMD", writes=p.j)
             if self._grade(
                 "OTBN-CMD-IGNORE",
                 all(s == ST_BUSY_EXECUTE for s in st_after_cmd),
@@ -1707,6 +1733,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             err_bresp = await self._wr_b(A_ERR_BITS, p.errbits_v, refused=True)
             err_busy = await self._rd(A_ERR_BITS, M_ERR_BITS)
             st_err_busy = await self._rd(A_STATUS, M_STATUS)
+            self._reach("OTBN-ERRBITS-BUSYWR", [err_bresp], reg="ERR_BITS")
             self._grade(
                 "OTBN-ERRBITS-BUSYWR",
                 err_busy == err_pre and st_err_busy == ST_BUSY_EXECUTE,
@@ -1804,6 +1831,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         bresp = await self._wr_b(A_INSN_CNT, p.insn_w, refused=True)
         c1 = await self._rd(A_INSN_CNT, M_INSN)
         st1 = await self._rd(A_STATUS, M_STATUS)
+        self._reach("OTBN-INSNCNT-BUSYWR", [bresp], reg="INSN_CNT")
         idle, vals, clks = await self._wait_idle(_OUTER_CLK, gap=4)
         final = await self._rd(A_INSN_CNT, M_INSN)
         err = await self._rd(A_ERR_BITS, M_ERR_BITS)
@@ -2078,6 +2106,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             await self._pass_label(OTBN_CMD_PASS_SWERR_FATAL)
         # LOCKED hold: a recognised command at LOCKED, then the OTBN reset exit.
         hold_bresp = await self._wr_b(A_CMD, CMD_EXECUTE, refused=True)
+        self._reach("OTBN-LOCKED-HOLD", [hold_bresp], reg="CMD")
         _, hvals, hclks = await self._poll_status(lambda s: s != ST_LOCKED, win)
         fatal_hold = await self._rd(A_FATAL, M_FATAL)
         await self._locked_mem_write(err, fatal)
@@ -2114,12 +2143,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             ("dmem", OTBN_DMEM_BASE + 4 * p.lmw_dmem_idx, p.lmw_dmem_val),
         )
         bresp = [await self._wr_b(addr, val, refused=True) for _, addr, val in words]
-        self._ctrl(
-            "OTBN-LOCKED-MEMWR-REACH",
-            all(b != "DECERR" and not b.startswith("none") for b in bresp),
-            mems=",".join(m for m, _, _ in words),
-            bresp=",".join(bresp),
-        )
+        self._reach("OTBN-LOCKED-MEMWR", bresp, mems=",".join(m for m, _, _ in words))
         st = await self._rd(A_STATUS, M_STATUS)
         err_after = await self._rd(A_ERR_BITS, M_ERR_BITS)
         fatal_after = await self._rd(A_FATAL, M_FATAL)

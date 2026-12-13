@@ -234,8 +234,8 @@ BURST_PAGE = EXT_BASE + 0x1000
 PAGE = 0x1000
 # SI requests are non-secure data accesses; the entry takes allow_ns = AxPROT[1].
 SI_PROT = 0b010
-# The VeeR LSU drives AxPROT 0b001 on every access
-# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:877-907).
+# The VeeR LSU drives AxPROT 0b001 on every access (LSU row of the AxPROT table in
+# hw/sys/sep/doc/cpu.adoc, anchor sep-cpu-axprot-table).
 LSU_PROT = 0b001
 BUS_BYTES = 8
 WORD_MASK = (1 << 64) - 1
@@ -418,7 +418,7 @@ class _SepSiResp:
 
 
 def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
-    """AxPROT and AxUSER of a VeeR LSU access at ``addr`` (el2_lsu_bus_buffer.sv:877-907,
+    """AxPROT and AxUSER of a VeeR LSU access at ``addr`` (AxPROT from ``hw/sys/sep/doc/cpu.adoc``,
     cited at ``LSU_PROT``); the other attributes come from ``lsu_attrs``.
     """
     return {"prot": LSU_PROT, "user": SEP_SOURCE_ID, "attrs": lsu_attrs(addr, size, write=write)}

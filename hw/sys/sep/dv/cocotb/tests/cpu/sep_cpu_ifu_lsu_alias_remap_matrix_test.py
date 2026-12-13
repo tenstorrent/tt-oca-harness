@@ -246,7 +246,10 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         self._ifu.start()
 
     async def _release(self) -> None:
-        """Every check of the run passed: ifu_remap_pass 1 samples the held cells."""
+        """CHK-IFU-AXPROT and CHK-IFU-SINGLE-BEAT passed: ifu_remap_pass 1 samples the held cells.
+
+        Only those two checks gate the label; the checks after it do not.
+        """
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
         set_ifu_remap_pass(True, self.logger)
