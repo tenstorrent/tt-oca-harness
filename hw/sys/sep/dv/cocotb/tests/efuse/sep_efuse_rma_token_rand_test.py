@@ -186,13 +186,13 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
     _spare_landed: tuple[int, int] | None = None
 
     async def _check_lc(self, image: SepEfuseImage, raw: int, tag: str) -> None:
-        # The image pins SEC_DISABLE clear and no SEC_DIS token is presented, so
+        # The image pins SEC_DISABLE clear and only wrong SEC_DIS tokens are presented, so
         # the value is known ahead of the read. Feeding the probe into the golden
         # would let a spuriously asserted security-disable move the expectation
         # with it instead of failing.
         sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
         assert sec_dis == 0, (
-            f"SEC_DIS asserted ({sec_dis}) but this test presents no token; the "
+            f"SEC_DIS asserted ({sec_dis}) but this test presents no legal token; the "
             "FEAT_CTRL golden below would follow the DUT rather than grade it"
         )
         seq = sep_lcc_stitch_check_seq(image, sec_dis=0)
