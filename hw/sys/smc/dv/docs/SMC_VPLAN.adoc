@@ -5513,7 +5513,8 @@ right offsets, stay independent of each other, and the CTRL fields and the CMP w
   written alone reads back exactly, 20 cells. `wdogenalways` and `wdogcoreawake` are cleared again
   after their read.
 * Reserved bits: a `CTRL` write of 0xEFFF_CCF0 (reserved bits 7:4, 11:10, 27:14 and 31:29 only)
-  reads back 0.
+  reads back 0; the same bits written together with `wdogscale` 2 (0xEFFF_CCF2) read back 0x2, so
+  the write is shown to land and the reserved bits store nothing (`wdt.rdl`: `rsvd0` to `rsvd3`).
 * Locked and all-ones write: an all-ones `CTRL` write while locked reads back 0; after `KEY` it
   reads 0x0000_330F with bit 28 masked (`wdogscale` 0xF, `wdogrsten`, `wdogzerocmp`, `wdogenalways`,
   `wdogcoreawake`). Bit 28 (`wdogip0`) is printed and not compared (its value after an all-ones
@@ -5550,7 +5551,9 @@ right offsets, stay independent of each other, and the CTRL fields and the CMP w
   read `CTRL` requiring the same value, and clear `wdogenalways` and `wdogcoreawake` afterwards;
   restore `CMP` 0x1000.
 . Error injection. Point: the core 0 `CTRL` register. Kind: a keyed `CTRL` write of 0xEFFF_CCF0, the
-  reserved bits 7:4, 11:10, 27:14 and 31:29 only. Expected response: `CTRL` reads back 0.
+  reserved bits 7:4, 11:10, 27:14 and 31:29 only. Expected response: `CTRL` reads back 0. A second
+  keyed write of 0xEFFF_CCF2 (the same bits with `wdogscale` 2) reads back 0x2, and `CTRL` is then
+  cleared and read back 0.
 . Error injection. Point: the core 0 `CTRL` register. Kind: an all-ones `CTRL` write while locked,
   then an all-ones `CTRL` write after `KEY`. Expected response: the locked write reads back 0 and
   the keyed write reads 0x0000_330F under the bit 28 mask. Restore `CTRL` 0.
@@ -5580,7 +5583,7 @@ right offsets, stay independent of each other, and the CTRL fields and the CMP w
   pairs
 |`CHK-WDT-CTRL-FIELD-READBACK` |Each of `wdogscale` 0 to 15, `wdogrsten`, `wdogzerocmp`,
   `wdogenalways` and `wdogcoreawake` written alone reads back exactly, 20 of 20 cells
-|`CHK-WDT-CTRL-RESERVED` |A `CTRL` write of 0xEFFF_CCF0 leaves `CTRL` reading 0
+|`CHK-WDT-CTRL-RESERVED` |A `CTRL` write of 0xEFFF_CCF0 leaves `CTRL` reading 0, and a `CTRL` write of 0xEFFF_CCF2 reads back 0x2
 |`CHK-WDT-CTRL-LOCKED-WRITE` |An all-ones `CTRL` write while locked reads back 0, and after `KEY` it
   reads 0x0000_330F with bit 28 masked; bit 28 is printed and not compared
 |`CHK-WDT-CMP-WIDE-WRITE` |A 32-bit `CMP` write of 0xDEAD_A5A5 reads back 0x0000_A5A5
@@ -6762,6 +6765,9 @@ draws nothing from the seed.
 * The frontend casts register values to the effective widths of `dma.adoc` (DMA register storage and
   effective field widths): addresses, lengths and strides 56 bits, repetitions 32 bits; upper bits
   are discarded, not validated as an out-of-range access.
+* Every HI word that carries injected bits is read back whole before its copy is launched
+  (`dma_ctrl.rdl`: each HI register is `DATA` [31:0], `sw = rw`), eight read-backs over the five
+  copies, so a copy that ignores those bits is not one whose HI write was dropped.
 * Address top byte: `SRC_ADDRESS_HI` and `DST_ADDRESS_HI` with bits [31:24] set must give a first AR
   at the source and a first AW at the destination programmed without those bits, an exact 64-byte
   copy and only OKAY responses on the 56-bit address bus.
@@ -6789,7 +6795,9 @@ draws nothing from the seed.
   set above the 56-bit effective address width on a 64-byte one-row copy. Expected response: the
   first AR and AW are at the addresses programmed without those bits, the destination image is exact
   and every response is OKAY. Seed source and destination, write `CONFIG` with `ENABLED_ND` and all
-  twelve descriptor registers, read `NEXT_ID_0` to launch, poll `DONE_0` to the id, wait two cycles,
+  twelve descriptor registers, read back each HI word written non-zero and require it whole
+  (`dma_ctrl.rdl`: each HI register is `DATA` [31:0] `sw=rw`; this step and each program below
+  does the same), read `NEXT_ID_0` to launch, poll `DONE_0` to the id, wait two cycles,
   then compare the image and the first AR and AW addresses.
 . Error injection. Point: the `LENGTH_HI` register. Kind: bits [31:24] set above the 56-bit
   effective length width with `LENGTH_LO` 64. Expected response: exactly 64 bytes are copied and the
@@ -6804,7 +6812,8 @@ draws nothing from the seed.
 . Run a 64-byte copy between the two addresses with bits [55:32] nonzero, compare the image and
   require the first AR and AW at those addresses.
 . Require the step stamps to strictly increase, the checker lines to appear in step order and each
-  after its own compare; record the non-vacuity checker.
+  after its own compare, and exactly eight HI read-backs over the five programs (2, 1, 2, 1 and
+  2); record the non-vacuity checker.
 
 *Checkers*:
 
@@ -6821,8 +6830,8 @@ draws nothing from the seed.
   `NUM_REPETITIONS_LO` rows with that many AW bursts and the next row is unchanged
 |`CHK-DMA-FW-ADDR-55-32` |Source and destination addresses with bits [55:32] nonzero are issued
   unchanged as the first AR and AW and the destination equals the source
-|`CHK-NONVAC` |The six step stamps are strictly increasing and the five checker lines appear in step
-  order, each after its own compare
+|`CHK-NONVAC` |The six step stamps are strictly increasing, the five checker lines appear in step
+  order, each after its own compare, and the eight HI read-backs were made
 |===
 
 *Pass Criteria*: all six checkers hold and every sequence assert holds: each copy retires with its
@@ -11793,7 +11802,9 @@ is cleared over SEP_IN while twelve JTAG writes into that region are outstanding
 not say from which point a cleared `valid` governs writes already in flight,
 so the leaf requires only that every write is OKAY, lands exactly once at either the remapped or the
 identity address, the write count rises by twelve, and in issue order no write lands remapped after
-one landed unmapped and the landing changes at most once.
+one landed unmapped and the landing changes at most once. The clear itself is then read back
+(`REGION_ATTRS` of M-mode region 0 holds the offset with `valid` clear) and one more write into the
+region must land at its own address with the remapped address untouched.
 * All programmed regions return to their reset word.
 
 *Test Procedure*:
@@ -11816,8 +11827,10 @@ checks.
 and require each landing as above.
 . Start a group of twelve JTAG writes at 0xC100_0400 + 8k, clear `valid` of M-mode region 0 over
 SEP_IN, wait for the group and the write count, and require each write at exactly one of the two
-addresses and the landing order to change at most once, remapped first.
-. Restore all eleven programmed `REGION_ATTRS` to the reset word, require at least 83 SEP_IN and
+addresses and the landing order to change at most once, remapped first. Read `REGION_ATTRS` of
+M-mode region 0 and require the offset with `valid` clear, then JTAG-write 0xC100_0460 and require
+it at its own address with the sentinel at 0x0240_0460 kept.
+. Restore all eleven programmed `REGION_ATTRS` to the reset word, require at least 85 SEP_IN and
 JTAG accesses in total, then print the wait record and the ordered-fence line.
 
 *Checkers*:
@@ -11844,12 +11857,13 @@ their own offsets and the unprogrammed regions 2 and 4 pass their writes unchang
 |`CHK-OUTREMAP-VALID-TOGGLE` |The twelve writes outstanding while `valid` is cleared are all OKAY,
 each lands at exactly one of the remapped or identity address, the write count rises by twelve and
 the landing order changes at most once from remapped to identity; which writes the clear governs is
-not required
+not required; after the group `REGION_ATTRS` of M-mode region 0 reads the offset with `valid` clear
+and a write at 0xC100_0460 lands at its own address with 0x0240_0460 untouched
 |`CHK-OUTROUTE-DIRECT-ADDRS` |The writes at 0xC200_0008 and 0x4200_0008, outside both windows, reach
 SYS_OUT at their own addresses with one AW handshake each
 |`CHK-NONVAC` |The step stamps S1 to S9 are recorded in order with strictly increasing time, each
 checker line is printed after its step in the fixed order, and the SEP_IN plus JTAG access count
-reaches the floor of 83; a control-flow invariant, not a DUT compare
+reaches the floor of 85; a control-flow invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, SEP_IN and JTAG access
 bounds, the 200-cycle write-count poll and the 64-cycle write hold; the compares are the bounded
 waits themselves, so an expired bound raises before this line
@@ -11860,7 +11874,7 @@ waits themselves, so an expired bound raises before this line
 `CHK-OUTREMAP-VALID-TOGGLE` hold: every probe lands at its translated or own address with its low 20
 bits kept and exactly one AW handshake, the region registers read their reset words at the start and
 after the restore, and the twelve writes under a cleared `valid` land once each with at most one
-change of landing. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of 83.
+change of landing. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of 85.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The response to the write at 0xC0FF_FFF8, below the M-mode window, is printed and
@@ -39530,7 +39544,9 @@ and `PENDING[9]`; SEP_IN AXI driver (no external VIP): inbound mailbox 0 (`IRQEN
 `CTRL`, `IRQS`, 8-byte), `CLOCK_GATE_CONTROL`, the Debug Module reset release in CPU_CTRL
 `RESET_CTRL` and `REGION_SIZE` reads; bench input
 `tb_top.tb_ext_interrupt_0_i` (raw bit 0, PLIC source 1); observed `tb_plic_pending_low` bit 0,
-`tb_plic_meip` bit 0 and `tb_cpu_interrupts` bits 0 and 288 on `clk_smc_i`; `tb_fuse_sense_done`.
+`tb_plic_meip` bit 0 and `tb_cpu_interrupts` bits 0 and 288 on `clk_smc_i`; the PLIC's context 0
+claim and completion strobes `tb_plic_claim0` and `tb_plic_complete0` and the completion's source ID
+`tb_plic_completer_dev`, bench probes of signals inside the PLIC; `tb_fuse_sense_done`.
 
 *Run mode*: one testlist entry in `testlists/irq.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`, `irq`; seed 1; tool Verilator (cocotb).
@@ -39575,15 +39591,21 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
   low/high eight times holding each level 8 rises, then hold it high 64 rises, requiring the
   pending bit 0 at every rise and exactly eight rising edges of raw bit 0; write the completion 1
   and require the pending bit within 64 rises of the PLIC's completion strobe
-  (`tb_plic_complete0`, watched the same way) and MEIP within 64 rises after it; read the claim
+  (`tb_plic_complete0`, watched the same way, with `tb_plic_completer_dev` equal to 1 at the
+  strobe) and MEIP within 64 rises after it; read the claim
   and require 1.
-. Pulse eight more times ending low, write the completion, require the pending bit 0 for 128 rises
+. Pulse eight more times ending low, write the completion and require the PLIC's completion strobe
+  (`tb_plic_complete0`, watched from before the write) with `tb_plic_completer_dev` equal to 1,
+  require the pending bit 0 for 128 rises (the 64 and 128 rise counts of this procedure are bench
+  bounds; no document gives a cycle count from a claim or a completion to the pending bit or MEIP)
   and the claim 0.
 . Enable source 289; write mailbox 0 `IRQEN.wtirq` and push `WRITE_DATA`; wait up to 128 rises for
   raw bit 288; require `PENDING[9]` bit 1 set and `IRQS.wtirq` set; read the claim and require 289,
   write the completion 289; require `IRQS.wtirq` still set and `PENDING[9]` bit 1 set again; read
   the claim and require 289; flush and acknowledge `IRQS`; wait up to 128 rises for raw bit 288 at
-  0; write the completion 289; require `IRQS.wtirq` and `PENDING[9]` bit 1 clear and the claim 0;
+  0; write the completion 289 and require the completion strobe with `tb_plic_completer_dev` equal
+  to 289 (sources 1 and 289 are both enabled and the strobe pulses for either); require
+  `IRQS.wtirq` and `PENDING[9]` bit 1 clear and the claim 0;
   write `IRQEN` 0.
 . Restore the PLIC words and `CLOCK_GATE_CONTROL`, read back `THRESHOLD`, read `REGION_SIZE`
   expecting `0x0100_0000` and require at least 31 system bus accesses; print the bounded waits and
@@ -39596,13 +39618,16 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
 |Checker |Description
 |`CHK-PLIC-REPEND-AFTER-COMPLETE` |With input 0 held high, source 1 must pend within 64 rises with
   MEIP rising, claim as 1 with MEIP falling within 64 rises of the PLIC's claim strobe, stay
-  unpending through the pulses, and pend again within 64 rises of the completion strobe with MEIP
-  rising and claim as 1 again
+  unpending through the pulses, and pend again within 64 rises of the completion strobe, taken by
+  the PLIC for source 1, with MEIP rising and claim as 1 again; 64 rises is a bench bound, not a
+  latency requirement
 |`CHK-PLIC-GATEWAY-ONE-IN-FLIGHT` |While a claim of source 1 is open, sixteen rising edges of raw
-  bit 0 must leave the pending bit at 0 at every rise; after the completion with the input low the
-  pending bit must stay 0 for 128 rises and the claim must read 0
+  bit 0 must leave the pending bit at 0 at every rise; after the completion, seen at the PLIC's
+  completion strobe with source ID 1, with the input low the
+  pending bit must stay 0 for 128 rises, a bench bound, and the claim must read 0
 |`CHK-PLIC-STICKY-STATUS` |After the claim and completion of source 289 mailbox 0 `IRQS.wtirq` must
-  still be set and the source must pend and claim again; only the write-one-to-clear must clear it
+  still be set and the source must pend and claim again; only the write-one-to-clear must clear it,
+  with the completion that follows seen at the PLIC's completion strobe with source ID 289
 |`CHK-NONVAC` |The six steps must stamp in order with strictly increasing time and the four
   checker lines must print in step order
 |`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the pending and raw-bit waits,
@@ -40536,8 +40561,8 @@ Drive `smc_smbus_pmbus_test_seq`. Each checker below is a named compare the DUT 
 . Ungate the I2C peripheral clock and require instance 0's PLIC bit to read 0.
 . Set INTR_ENABLE.CMD_COMPLETE, pulse INTR_TEST, require INTR_STATE to latch and the IRQ to assert, held 32 cycles.
 . Clear INTR_ENABLE only and sample the IRQ.
-. W1C the status, prove it cleared, then pulse INTR_TEST with INTR_ENABLE=0 and set the enable afterwards.
-. Require INTR_STATE to hold the event.
+. W1C the status, prove it cleared, then pulse INTR_TEST with INTR_ENABLE=0, require the IRQ low for a 32-cycle bench hold, and set the enable afterwards.
+. Require INTR_STATE to hold the event and the IRQ to rise within the 512-cycle bench bound of the late enable (a wait bound for the interrupt crossing, not a latency requirement).
 . Sweep every source: clear it, enable it alone, raise it through INTR_TEST, require the IRQ to rise, release it and require the IRQ to fall with INTR_STATE clear.
 
 *Checkers*:
@@ -40548,7 +40573,7 @@ Drive `smc_smbus_pmbus_test_seq`. Each checker below is a named compare the DUT 
 |`CHK-I2C-INTR-MASK-ARM` |The set path, the status register and the probe are all alive
 |`CHK-I2C-INTR-MASK-DEASSERT` |Clearing the enable de-asserts the IRQ, holds it de-asserted for the same span the arm leg holds it asserted, and leaves INTR_STATE still carrying the bit -- the last is what separates an output mask from a DUT that simply clears the state
 |`CHK-I2C-INTR-MASK-EVERY-SOURCE` |At least 16 of the twenty interrupt sources each raised the IRQ while it was the only enabled source, and released it again with `INTR_STATE` clear
-|`CHK-I2C-INTR-MASK-LATCH` |An event arriving while masked is still latched and surfaces once the enable is set
+|`CHK-I2C-INTR-MASK-LATCH` |An event arriving while masked leaves the IRQ low for the 32-cycle bench hold, is still latched in `INTR_STATE`, and raises the IRQ once the enable is set
 |===
 
 *Pass Criteria*: `CHK-I2C-INTR-MASK-ARM`, `CHK-I2C-INTR-MASK-DEASSERT`, `CHK-I2C-INTR-MASK-EVERY-SOURCE` and `CHK-I2C-INTR-MASK-LATCH` hold after their compares; the last three are measured before any raises, so none hides another. Enrolled in: `all`, `hosted`, `i2c`.
@@ -50828,10 +50853,12 @@ draws nothing from the seed.
 
 * `smc_alias_remap_spare_block_decode_test` writes `REGION_START` on all eight regions and restores it; this leaf writes only `REGION_ATTRS`, marking one region cacheable and valid and holding both attribute bits across a write that does not select their byte lanes.
 * **The region cannot match an address, by its own reset.** `alias_remap.rdl` makes `REGION_END` "End of remap region (non-inclusive)", and the generated map gives both `REGION_START` and `REGION_END` the reset `0x0`. A region whose non-inclusive end equals its start contains no address, so the leaf never writes either register: it leaves the window empty and touches only `REGION_ATTRS`. It reads both back first and fails if they are not equal, so a window somebody else had opened would stop it. That is a stronger guarantee than choosing an address range believed to be unused, and it holds the footprint to one register.
-* **`valid` is an identity remap even so.** `REGION_ATTRS.offset` is "added to bits [55:12] of the input address when it falls within the remap region", and the leaf leaves it at its reset of zero, checking that in the guard read. So even if the empty window could match, the remap would add nothing.
+* **The offset is zero at the moment `valid` is set.** `REGION_ATTRS.offset` is "added to bits [55:12] of the input address when it falls within the remap region", and the guard read requires it at its reset of zero. A later 64-bit write stores a non-zero offset, and the empty window is what keeps that offset from applying to any address.
 * **Nothing else is remapping.** All eight regions are read first and every one must have `valid` clear, so the region the leaf marks valid is the only one in the block and no rule of somebody else's can be what the readbacks report.
 * With both attribute bits still at their reset of 0, the register first takes a four-byte write at the low half, which leaves their lanes deasserted, and one at the upper half, which selects their lanes and writes the 0 they already hold; both bits have to read 0 after each. `valid` stays clear throughout, so neither write can open a remap.
-* The two attribute bits are then set together, the register is read back as a guard before anything depends on it, and **only the low four bytes** are written -- the half `offset` occupies, with the byte lanes over bits 62 and 63 deasserted. Both attribute bits have to still be set, which is the retain behaviour of a field a write did not select, and the offset has to remain zero. `REGION_ATTRS` is restored to its reset and read back.
+* The two attribute bits are then set together, the register is read back as a guard before anything depends on it, and **only the low four bytes** are written, with 0 -- the half bits [31:12] of `offset` occupy, with the byte lanes of `cacheable` and `valid` deasserted. Both attribute bits have to still be set and the offset has to remain zero. This compare does not decide how a narrow write is treated: it holds for a block that ignores a write narrower than its access width and for one that applies it per byte lane, and fails only if a lane the write does not strobe changes. No document states which of the first two `REGION_ATTRS` does.
+* **A write shown to land is a 64-bit write.** `alias_remap.rdl` declares `REGION_ATTRS` with `regwidth = 64; accesswidth = 64` and makes `offset` [55:12] `sw = rw`. The whole register is written once with both attribute bits and the offset 0x00A5_C3C3_3C3C_3000, and the offset has to read back as written with both attribute bits set; a dropped write would leave the offset at zero.
+* **What a four-byte write does to `offset` is logged, not graded.** A second low-half write carries 0x5A5A_5000 and the register read after it is printed without a compare. The RDL declares a 64-bit access width and no document states what a narrower write does to a field of `REGION_ATTRS`: for the remap tables `hw/sys/smc/doc/memmap.adoc` (Generated Register Blocks) speaks of byte strobes only for bits that belong to no field. `REGION_ATTRS` is restored to its reset and read back.
 
 *Test Procedure*:
 
@@ -50842,7 +50869,7 @@ Drive `smc_alias_remap_region_attrs_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-ALIAS-REMAP-ATTRS-RETAIN` |All eight alias-remap regions read with valid clear; on region 7 cacheable and valid held their reset of 0 across four-byte writes at each half, were then marked set over a window its own reset leaves empty with the remap offset at zero, survived a four-byte write of the half they do not occupy, and the register was restored to its reset and read back
+|`CHK-ALIAS-REMAP-ATTRS-RETAIN` |All eight alias-remap regions read with valid clear; on region 7 cacheable and valid held their reset of 0 across four-byte writes at each half, were then marked set over a window its own reset leaves empty with the remap offset at zero, survived a four-byte write of the half they do not occupy, a 64-bit write of both bits with offset 0x00A5_C3C3_3C3C_3000 read back whole, and the register was restored to its reset and read back
 |===
 
 *Pass Criteria*: `CHK-ALIAS-REMAP-ATTRS-RETAIN` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
