@@ -110,7 +110,11 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         await self._wr("S1", "CTRL", 0)
         await self._wr("S1", "COUNT", COUNT_START)
         s1 = await self._window("S1_R", 3)
-        s1_held = s1[0] == s1[1] == s1[2]
+        # wdt.rdl, CTRL.wdogenalways: "With this field and wdogcoreawake both clear,
+        # COUNT does not increment and holds its value."
+        assert s1[0] == s1[1] == s1[2], (
+            f"S1: COUNT moved with wdogenalways and wdogcoreawake both clear: {_hexes(s1)}"
+        )
         self._mark_step("S1")
 
         # S2
@@ -128,24 +132,21 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         # S4
         await self._wr("S4", "CTRL", 0)
         s4 = await self._window("S4_R", 3)
-        if s1_held:
-            assert s4[0] == s4[1] == s4[2], (
-                f"S4: COUNT moved after wdogenalways was cleared although S1 held: {s4} (S1 {s1})"
-            )
-        else:
-            assert _increasing(s4), (
-                f"S4: COUNT not increasing after wdogenalways was cleared although S1 counted: "
-                f"{s4} (S1 {s1})"
-            )
+        assert s4[0] == s4[1] == s4[2], (
+            f"S4: COUNT moved after both enables were cleared: {_hexes(s4)}"
+        )
+        assert s4[0] > s3[-1] >= s2[-1] > s1[0], (
+            f"S4: the held value {_hexes(s4)} is not above the counts of S2 {_hexes(s2)} and "
+            f"S3 {_hexes(s3)}, so the hold was not taken from a counter that had moved"
+        )
         self._mark_step("S4")
         self._log_chk(
             "CHK-WDT-COUNT-ENABLE-MATRIX",
             f"wdogenalways: reads {_hexes(s2)} strictly increasing; wdogenalways+wdogcoreawake: "
             f"reads {_hexes(s3)} strictly increasing (2 of 2 cells); both clear: reads "
-            f"{_hexes(s1)} increase per read {_deltas(s1)} ({'held' if s1_held else 'counted'}, "
-            f"not specified, measured, not asserted); wdogenalways cleared: reads {_hexes(s4)} "
-            f"increase per "
-            f"read {_deltas(s4)} matches the S1 behaviour",
+            f"{_hexes(s1)} held, increase per read {_deltas(s1)}; "
+            f"both cleared after counting: reads {_hexes(s4)} held above the last counted "
+            f"value 0x{s3[-1]:x}, increase per read {_deltas(s4)}",
         )
 
         # S5

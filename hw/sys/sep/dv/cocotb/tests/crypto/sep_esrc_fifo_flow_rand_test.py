@@ -32,8 +32,8 @@ Output FIFO):
   * The TRNG reset is a full-IP reset (architecture.adoc:225-228), and
     ``INTR_STATUS`` resets to 0 (entropy_source.rdl:117-123).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. The exact-pattern noise
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. The exact-pattern noise
 driver (``env/sep_esrc_pattern_noise.py``) drives ``balanced`` from before the
 first TRNG reset release. The ESRC FIFO integrity inject
 (``esrc_fifo_parity_*``, ``esrc_fifo_ptr_*``, docs/SEP_TB_ARCH.adoc) forces one
@@ -440,6 +440,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
     )
 
     async def run_scenario(self) -> None:
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=PARK)
         seed = self.random_seed()
         plan = draw_plan(seed)

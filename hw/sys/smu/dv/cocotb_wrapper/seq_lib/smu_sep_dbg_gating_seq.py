@@ -183,6 +183,11 @@ class SmuSepDbgGatingSeq:
 
         after_aw, after_ar = self._counts()
         launched = (after_ar > before_ar) or (after_aw > before_aw)
+        # The stimulus is one JTAG2AXI read. hw/ip/jtag/jtag_ptap/doc/architecture.adoc: a
+        # write of sbaddress0 "starts a read when `sbreadonaddr` is 1", and "A bridge has one
+        # AXI transfer in progress at a time, and each transfer has one beat". An open path
+        # therefore carries exactly one AR and no AW.
+        one_read = (after_ar - before_ar, after_aw - before_aw) == (1, 0)
         self.log.info(
             "debug AXI after a JTAG2AXI read of 0x%08x: AW %d->%d AR %d->%d (launched=%s)",
             J2A_READ_ADDR,
@@ -205,6 +210,12 @@ class SmuSepDbgGatingSeq:
                 "debug is open but no transaction reached the DTP->SMC debug "
                 "port; the scan payload or the TAP path is wrong, so the gated "
                 "case would prove nothing"
+            )
+        if not expect_gated and launched and not one_read:
+            errors.append(
+                "debug is open but the one JTAG2AXI read did not appear as exactly one AR "
+                f"and no AW on the DTP->SMC debug port: AR {before_ar}->{after_ar}, "
+                f"AW {before_aw}->{after_aw}"
             )
         assert not errors, "SEP debug gating: " + "; ".join(errors)
 

@@ -164,7 +164,8 @@ only the unstrobed bytes and states the write response and ``landing``:
 states the word after a refused write, so only the unstrobed bytes are graded), ``no_rw_strobed`` where the strobed bytes hold no ``sw = rw`` bit
 (the Key Manager mailbox, OTBN, HMAC and KMAC interrupt-enable words and
 ``SW_RESET_N``). Control
-CTRL-REG-SUBWORD-LAND: on the scratch word and ``SEP_NMI_VEC`` the write answers
+CTRL-REG-SUBWORD-LAND: on the scratch word, ``SEP_NMI_VEC`` and the entropy source
+``MARKOV_TEST_PROB_THRESHOLDS`` word the write answers
 OKAY and the ``sw = rw`` bits of its strobed bytes read back as the written
 complement, so a dropped write is a recorded failure. Control
 CTRL-REG-SUBWORD-PRELOAD: each register target that takes the complement is first
@@ -676,6 +677,11 @@ SUBWORD_TARGETS = (
     ("cpu_ctrl_nmi_vec", sep_reg.SEP_CPU_CTRL_SEP_NMI_VEC_REG_ADDR, True),
     ("spi_csid", sep_reg.SPI_CONTROLLER_CSID_REG_ADDR, True),
     ("spi_configopts", sep_reg.SPI_CONTROLLER_CONFIGOPTS_REG_ADDR, True),
+    (
+        "esrc_markov_thresholds",
+        sep_reg.ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_REG_ADDR,
+        True,
+    ),
     ("km_mbox_irq_enable", rr.KM_IRQ_ENABLE, True),
     ("dma_src_addr_lo", sep_reg.SECURE_DMA_SRC_ADDR_LO_REG_ADDR, True),
     ("otbn_intr_enable", sep_reg.OTBN_INTR_ENABLE_REG_ADDR, True),
@@ -698,7 +704,7 @@ SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # that hardware writes, or the RDL properties do not state the access.
 SUBWORD_KEEP_UNGRADED = frozenset(("efuse_shadow", "efuse_program_ctrl"))
 # Sub-word targets whose narrow write lands: the strobed bytes hold sw = rw bits.
-SUBWORD_LANDS = frozenset(("scratch", "cpu_ctrl_nmi_vec"))
+SUBWORD_LANDS = frozenset(("scratch", "cpu_ctrl_nmi_vec", "esrc_markov_thresholds"))
 # Sub-word access shapes: (AxSIZE, byte offset in the word).
 SUBWORD_SHAPES = ((0, 1), (1, 2))
 # The sub-word preload values come from their own stream, so the draws of the

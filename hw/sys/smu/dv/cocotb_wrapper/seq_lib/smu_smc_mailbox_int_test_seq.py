@@ -19,7 +19,7 @@ raising the outbound write-threshold IRQ of mailbox 0 and of mailbox
 NUM_MAILBOXES-1 over the SMC fabric JTAG2AXI frontdoor and requiring exactly
 that bit of the boundary vector to move.
 
-CHANNELS.S2/S3 and EXT.S1 are owned by SMU_ALL_008 — out of scope.
+CHANNELS.S2/S3 and EXT.S1 are out of scope; SMU_ALL_008 grades SMC-PWRGOOD-DTP-POR.S2 only.
 No Force/deposit on smc_ext_mailbox_interrupts_o; all stimulus is MMIO.
 """
 

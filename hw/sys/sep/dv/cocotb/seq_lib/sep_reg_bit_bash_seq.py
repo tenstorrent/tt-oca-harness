@@ -9,7 +9,9 @@ check, which take a write bash, and the seed-selected walk order.
 Exclusions are data: one reason string per entry. A silent skip is a bug.
 ``iter_register_walk`` takes one row per register instance of the shared
 register model and counts what it cannot bind (``nometa``) instead of
-dropping it without a tally.
+dropping it without a tally. The sweep walks its ``words``: one row per 32-bit
+word, so the upper words of a 64-bit or 256-bit register are reset-compared,
+bashed and touched under their own masks at their own addresses.
 Inbound-filter START/END stay in the write sweep under the full export
 mask. ``axi_filter_wrap`` rewrites a same-beat window only
 (``START[2:0]->0``, ``END[2:0]->1``; END reset ``0x7``). Solo bash keeps
@@ -269,7 +271,7 @@ def write_mask(info: RegInfo) -> int:
     """
     mask = info.mask
     if info.block == "KM_MAILBOX_SEP" and info.name == "SEP_CTRL":
-        mask &= ~KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
+        mask &= ~(KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush") >> (32 * info.word))
     return mask & 0xFFFF_FFFF
 
 
@@ -291,9 +293,16 @@ def inbound_addr_expected(name: str, written: int) -> int:
 
 
 def _is_inbound_addr(info: RegInfo) -> bool:
+    """START/END low word, the word the same-beat wrap rewrites.
+
+    An upper-word write moves the address out of the peer's beat or back into
+    it, and the wrap rewrites only bits [2:0], so an upper word reads back what
+    was written.
+    """
     return (
         info.block.startswith("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_")
         and info.name in _INBOUND_ADDR
+        and info.word == 0
     )
 
 
@@ -426,9 +435,9 @@ def must_refuse_violations(inventory: tuple[RegInfo, ...]) -> list[str]:
             continue
         seen.add(row)
         if write_reason(info) is None:
-            out.append(f"{info.block}.{info.name} admitted to the write bash")
+            out.append(f"{info.block}.{info.label} admitted to the write bash")
         if touch_reason(info) is None and side_effect_reason(info) is None:
-            out.append(f"{info.block}.{info.name} admitted to the storage touch")
+            out.append(f"{info.block}.{info.label} admitted to the storage touch")
     out += [f"{row} matches no register" for row in rows if row not in seen]
     return sorted(out)
 
@@ -437,7 +446,8 @@ def contract_write_reason(info: RegInfo) -> str | None:
     """Why the RDL field contract says a write of the walked mask does not read back.
 
     The shared ``ocah_regwalk.write_reason`` on the model instance the row was
-    read from, over the mask the walk writes (``write_mask``): no writable
+    read from, over the mask the walk writes (``write_mask``, placed at the
+    row's word): no writable
     field, or a read-only, write-modified, read-modified or singlepulse field
     under the mask. Its volatile arm is off. The RDL marks a field volatile
     whenever hardware can also write it, and that covers both a status bit and
@@ -447,7 +457,7 @@ def contract_write_reason(info: RegInfo) -> str | None:
     """
     if info.inst is None:
         return None
-    return rdl_write_reason(info.inst, write_mask(info), volatile=False)
+    return rdl_write_reason(info.inst, write_mask(info) << (32 * info.word), volatile=False)
 
 
 def touch_write_value(before: int, mask: int, rng: SepSeededRng) -> int:
@@ -473,6 +483,9 @@ def _suffix_reason(name: str) -> str | None:
 
 
 _NO_RESET_WORD = "no field with an RDL reset; the default is a placeholder"
+# The register description gives an upper word with no field no read value
+# (Access "-" on bits 63:32 of the scratch and CPU control registers).
+_NO_FIELD_WORD = "upper word with no field; no stated read value"
 
 
 def reset_reason(info: RegInfo) -> str | None:
@@ -497,6 +510,8 @@ def reset_reason(info: RegInfo) -> str | None:
             return why
     if info.unreset and (info.mask_all & ~info.unreset) == 0:
         return _NO_RESET_WORD
+    if info.word > 0 and info.mask_all == 0:
+        return _NO_FIELD_WORD
     hit = _lookup(RESET_EXCLUDE, info.block, info.name) or _suffix_reason(info.name)
     if hit is not None:
         return hit
@@ -546,13 +561,31 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row, seen in hits.items() if not seen)
 
 
+def graded_bits(info: RegInfo) -> int:
+    """Bits of the row's word whose read value the register description states.
+
+    Every bit of word 0. In an upper word, only the bits a field holds: the
+    register description gives the bits of an upper word that no field holds
+    no read value (Access "-"). A hand-built row with no model instance uses
+    its storage mask.
+    """
+    if info.word == 0:
+        return 0xFFFF_FFFF
+    if info.inst is None:
+        return info.mask_all
+    bits = 0
+    for field in info.inst.fields:
+        bits |= field.mask
+    return (bits >> (32 * info.word)) & 0xFFFF_FFFF
+
+
 def reset_compare_mask(info: RegInfo) -> int:
-    """Bits a reset read-compare grades: every bit except unreset-field bits.
+    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits.
 
     Reserved bits stay in the compare (they read 0). Fields with no RDL reset
     leave it, because ``info.reset`` holds a generator placeholder for them.
     """
-    return ~info.unreset & 0xFFFF_FFFF
+    return graded_bits(info) & ~info.unreset & 0xFFFF_FFFF
 
 
 # Entropy-source sample-clock registers. Software changes a lane's clock source
@@ -618,8 +651,9 @@ def write_reason(info: RegInfo) -> str | None:
 class SepRegBitBashCfg:
     """Seeded walk of the generated register export.
 
-    Discrete cells every seed: every reset-eligible register, every
-    bash-safe register, then every register the masked storage touch admits.
+    Discrete cells every seed: every reset-eligible register word, every
+    bash-safe register word, then every register word the masked storage touch
+    admits.
     The seed shuffles block order, picks the touch values, and picks whether
     the complement write or the all-ones write runs first. It does not change
     which cells run, so coverage is the same at every seed.
@@ -629,36 +663,37 @@ class SepRegBitBashCfg:
         self.seed = seed
         rng = SepSeededRng(seed)
         walk = iter_register_walk()
-        inventory = list(walk.regs)
+        inventory = list(walk.words)
         if not inventory:
             raise RuntimeError("generated register export is empty")
         self.export = walk.export
         self.inventory = walk.inventory
         self.nometa = walk.nometa
+        self.words = len(walk.words)
         gen_enable = [
             i for i in inventory if i.block == GEN_OFF_BLOCK and i.name == GEN_ENABLE_NAME
         ]
         if len(gen_enable) != 1:
             raise RuntimeError(f"{GEN_OFF_BLOCK}.{GEN_ENABLE_NAME}: {len(gen_enable)} in export")
         self.gen_enable = gen_enable[0]
-        redundant = redundant_reset_rows(walk.regs)
+        redundant = redundant_reset_rows(walk.words)
         if redundant:
             raise RuntimeError(
                 "hand reset exclusions the RDL field contract already covers: "
                 + ", ".join(redundant)
             )
 
-        dead = dead_reset_rows(walk.regs)
+        dead = dead_reset_rows(walk.words)
         if dead:
             raise RuntimeError("hand reset exclusions that match no register: " + ", ".join(dead))
-        dead = dead_touch_rows(walk.regs)
+        dead = dead_touch_rows(walk.words)
         if dead:
             raise RuntimeError(
                 "hand touch exclusions that decide no register (not in the register "
                 "model, or already refused by the RDL field contract): " + ", ".join(dead)
             )
 
-        broken = must_refuse_violations(walk.regs)
+        broken = must_refuse_violations(walk.words)
         if broken:
             raise RuntimeError("must-refuse list: " + "; ".join(broken))
 
@@ -695,16 +730,17 @@ class SepRegBitBashCfg:
             raise RuntimeError("reset sweep is empty after exclusions")
         if not self.write_regs:
             raise RuntimeError("write sweep is empty after exclusions")
-        inbound_addr = [
-            info
-            for info in self.write_regs
-            if info.block.startswith("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_")
-            and info.name in _INBOUND_ADDR
-        ]
-        if len(inbound_addr) != 32:
+        inbound_words = [0, 0]
+        for info in self.write_regs:
+            if (
+                info.block.startswith("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_")
+                and info.name in _INBOUND_ADDR
+            ):
+                inbound_words[info.word] += 1
+        if inbound_words != [32, 32]:
             raise RuntimeError(
-                f"inbound START/END write sweep is {len(inbound_addr)}, "
-                "expected 32 (16 entries x START/END)"
+                f"inbound START/END write sweep is {inbound_words} (low, upper word), "
+                "expected 32 each (16 entries x START/END)"
             )
 
         # Masked storage touch: every register that is plain storage AND whose
@@ -757,6 +793,7 @@ class SepRegBitBashCfg:
         return (
             f"seed={self.seed} ones_first={int(self.ones_first)} "
             f"export={self.export} inventory={self.inventory} nometa={self.nometa} "
+            f"words={self.words} "
             f"reset={len(self.reset_regs)}/{len(self.reset_blocks)}blocks "
             f"write={len(self.write_regs)}/{len(self.write_blocks)}blocks "
             f"touch={len(self.touch_regs)}/{len(self.touch_blocks)}blocks"
@@ -860,16 +897,16 @@ class SepRegBitBash:
         )
 
     async def check_reset(self, info: RegInfo) -> str | None:
-        resp, got = await self._rd(info.addr, name=f"{info.block}_{info.name}")
+        resp, got = await self._rd(info.addr, name=f"{info.block}_{info.label}")
         if resp != 0:
             return (
-                f"CHK-RESET FAIL: {info.block}.{info.name} @0x{info.addr:08x} "
+                f"CHK-RESET FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
                 f"resp={resp}, expected OKAY"
             )
         keep = reset_compare_mask(info)
         if (got & keep) != (info.reset & keep):
             return (
-                f"CHK-RESET FAIL: {info.block}.{info.name} @0x{info.addr:08x} "
+                f"CHK-RESET FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
                 f"read 0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{keep:08x}"
             )
         self.reset_ok += 1
@@ -877,21 +914,23 @@ class SepRegBitBash:
             self.reset_masked += 1
             self.log.info(
                 "CHK-RESET masked: %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
-                "mask 0x%08x (unreset-field bits 0x%08x not graded)",
+                "mask 0x%08x (unreset-field bits 0x%08x and upper-word bits with no "
+                "field 0x%08x not graded)",
                 info.block,
-                info.name,
+                info.label,
                 info.addr,
                 got,
                 info.reset,
                 keep,
                 info.unreset,
+                ~graded_bits(info) & 0xFFFF_FFFF,
             )
         return None
 
     async def bash_write(self, info: RegInfo, *, ones_first: bool) -> None:
-        tag = f"{info.block}_{info.name}"
+        tag = f"{info.block}_{info.label}"
         resp, before = await self._rd(info.addr, name=tag)
-        assert resp == 0, f"{info.block}.{info.name} @0x{info.addr:08x} resp={resp} before write"
+        assert resp == 0, f"{info.block}.{info.label} @0x{info.addr:08x} resp={resp} before write"
         inbound = _is_inbound_addr(info)
         mask = write_mask(info)
         # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
@@ -900,25 +939,26 @@ class SepRegBitBash:
         # `reserved` field is sw=rw storage (TIMEOUT_COUNT_*) and reads back
         # what was written. A register whose write mask drops a field has none
         # either.
-        rsvd = info.reserved if mask != 0 and mask == info.mask else 0
-        ro = ~(mask | rsvd) & 0xFFFF_FFFF
+        graded = graded_bits(info)
+        rsvd = info.reserved & graded if mask != 0 and mask == info.mask else 0
+        ro = ~(mask | rsvd) & graded
 
         def check_reserved(after: int, step: str) -> None:
             assert after & rsvd == 0, (
-                f"CHK-RESERVED FAIL: {info.block}.{info.name} reserved "
+                f"CHK-RESERVED FAIL: {info.block}.{info.label} reserved "
                 f"0x{rsvd:08x} read 0x{after & rsvd:08x} after {step}"
             )
 
         async def do_complement(entry: int) -> int:
             pat = (~entry) & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_comp")
-            assert wr == 0, f"{info.block}.{info.name} complement write resp={wr}"
+            assert wr == 0, f"{info.block}.{info.label} complement write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_comp")
-            assert rd == 0, f"{info.block}.{info.name} complement read resp={rd}"
+            assert rd == 0, f"{info.block}.{info.label} complement read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
-                    f"CHK-WRITE FAIL: {info.block}.{info.name} wrote "
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} wrote "
                     f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x} "
                     f"(same-beat wrap vs peer reset)"
                 )
@@ -933,7 +973,7 @@ class SepRegBitBash:
                 self.reserved_ok += 1
             leaked = moved & ro
             assert leaked == 0, (
-                f"CHK-RO FAIL: {info.block}.{info.name} bits outside mask "
+                f"CHK-RO FAIL: {info.block}.{info.label} bits outside mask "
                 f"0x{mask:08x} and reserved 0x{rsvd:08x} moved 0x{leaked:08x} "
                 f"(before 0x{entry:08x} after 0x{after:08x})"
             )
@@ -942,7 +982,7 @@ class SepRegBitBash:
             if mask != 0:
                 landed = moved & mask
                 assert landed == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} mask "
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} mask "
                     f"0x{mask:08x} moved 0x{landed:08x} "
                     f"(before 0x{entry:08x} after 0x{after:08x})"
                 )
@@ -964,17 +1004,17 @@ class SepRegBitBash:
                     return entry
                 pat = entry & ~mask & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
-            assert wr == 0, f"{info.block}.{info.name} pre-ones clear write resp={wr}"
+            assert wr == 0, f"{info.block}.{info.label} pre-ones clear write resp={wr}"
             rd, got = await self._rd(info.addr, name=f"{tag}_clear")
-            assert rd == 0, f"{info.block}.{info.name} pre-ones clear read resp={rd}"
+            assert rd == 0, f"{info.block}.{info.label} pre-ones clear read resp={rd}"
             if inbound:
                 assert got == expected, (
-                    f"CHK-WRITE FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear read "
                     f"0x{got:08x}, expected 0x{expected:08x}"
                 )
             else:
                 assert got & mask == 0, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} pre-ones clear read "
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} pre-ones clear read "
                     f"0x{got:08x} mask 0x{mask:08x}"
                 )
             self.ones_cleared += 1
@@ -984,25 +1024,25 @@ class SepRegBitBash:
             pat = 0xFFFF_FFFF
             entry = await clear_before_ones(entry)
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
-            assert wr == 0, f"{info.block}.{info.name} all-ones write resp={wr}"
+            assert wr == 0, f"{info.block}.{info.label} all-ones write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_ones")
-            assert rd == 0, f"{info.block}.{info.name} all-ones read resp={rd}"
+            assert rd == 0, f"{info.block}.{info.label} all-ones read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
-                    f"CHK-WRITE FAIL: {info.block}.{info.name} all-ones read "
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} all-ones read "
                     f"0x{after:08x}, expected 0x{expected:08x}"
                 )
                 return after
             check_reserved(after, "all-ones")
             leaked = (entry ^ after) & ro
             assert leaked == 0, (
-                f"CHK-RO FAIL: {info.block}.{info.name} all-ones moved outside mask "
+                f"CHK-RO FAIL: {info.block}.{info.label} all-ones moved outside mask "
                 f"and reserved 0x{leaked:08x}"
             )
             if mask != 0:
                 assert after & mask == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.name} all-ones read "
+                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} all-ones read "
                     f"0x{after:08x} mask 0x{mask:08x}"
                 )
                 self.lands_ones_ok += 1
@@ -1016,12 +1056,12 @@ class SepRegBitBash:
             await do_ones(mid)
 
         wr = await self._wr(info.addr, info.reset, name=f"{tag}_restore")
-        assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore write resp={wr}"
+        assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore write resp={wr}"
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.name} restore read resp={rd}"
-        assert got == info.reset, (
-            f"CHK-WRITE FAIL: {info.block}.{info.name} restore read 0x{got:08x} "
-            f"!= reset 0x{info.reset:08x}"
+        assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore read resp={rd}"
+        assert got & graded == info.reset & graded, (
+            f"CHK-WRITE FAIL: {info.block}.{info.label} restore read 0x{got:08x} "
+            f"!= reset 0x{info.reset:08x} under mask 0x{graded:08x}"
         )
         self.write_ok += 1
 
@@ -1035,47 +1075,48 @@ class SepRegBitBash:
         the next), so ``inbound_addr_expected`` is the readback contract. A
         raw ``x`` compare would fail on the RTL widen of bits [2:0].
         """
-        tag = f"touch_{info.block}_{info.name}"
+        tag = f"touch_{info.block}_{info.label}"
         mask = write_mask(info)
         shadowed = "SHADOWED" in info.name
         x &= 0xFFFF_FFFF
         resp, before = await self._rd(info.addr, name=tag)
         assert resp == 0, (
-            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} @0x{info.addr:08x} "
+            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
             f"resp={resp} before write"
         )
         wr = await self._wr(info.addr, x, name=f"{tag}_wr")
-        assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} write resp={wr}"
+        assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} write resp={wr}"
         if shadowed:
             wr = await self._wr(info.addr, x, name=f"{tag}_wr2")
             assert wr == 0, (
-                f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} shadow commit resp={wr}"
+                f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} shadow commit resp={wr}"
             )
         rd, after = await self._rd(info.addr, name=f"{tag}_rd")
-        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} read resp={rd}"
+        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} read resp={rd}"
         want = inbound_addr_expected(info.name, x) if _is_inbound_addr(info) else x
         assert (after & mask) == (want & mask), (
-            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} "
+            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} "
             f"(read 0x{after:08x} & mask 0x{mask:08x})=0x{after & mask:08x} "
             f"!= (expected 0x{want:08x} & mask)=0x{want & mask:08x} "
             f"(wrote 0x{x:08x})"
         )
-        leaked = (before ^ after) & ~mask & 0xFFFF_FFFF
+        graded = graded_bits(info)
+        leaked = (before ^ after) & ~mask & graded
         assert leaked == 0, (
-            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} bits outside mask moved 0x{leaked:08x}"
+            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} bits outside mask moved 0x{leaked:08x}"
         )
         wr = await self._wr(info.addr, info.reset, name=f"{tag}_restore")
-        assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore resp={wr}"
+        assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore resp={wr}"
         if shadowed:
             wr = await self._wr(info.addr, info.reset, name=f"{tag}_restore2")
             assert wr == 0, (
-                f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} shadow restore resp={wr}"
+                f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} shadow restore resp={wr}"
             )
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
-        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read resp={rd}"
-        assert got == info.reset, (
-            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.name} restore read "
-            f"0x{got:08x} != reset 0x{info.reset:08x}"
+        assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read resp={rd}"
+        assert got & graded == info.reset & graded, (
+            f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read "
+            f"0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{graded:08x}"
         )
         self.touch_ok += 1
         return after
@@ -1216,6 +1257,65 @@ def _selftest() -> None:
         inst=wide,
     )
     assert reset_reason(wide_row) == _NO_RESET_WORD
+    # An upper-word row is judged on its own word: the RDL write arms see the
+    # word's mask placed at that word, so a write-one-to-set bit in the upper
+    # word refuses that row and leaves the plain low word in the bash.
+    locked = RegInst(
+        "INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_",
+        "LOCK_PROBE",
+        "LOCK_PROBE",
+        "P",
+        0,
+        0,
+        64,
+        None,
+        (
+            FieldSpec("LO", 0, 31, "rw", "r", "", "", False, False, 0),
+            FieldSpec("LOCKED", 63, 63, "rw", "r", "woset", "", False, False, 0),
+        ),
+    )
+
+    def word_row(inst: RegInst, word: int, mask: int, **row) -> RegInfo:
+        return RegInfo(
+            block=inst.block,
+            name=inst.name,
+            addr=4 * word,
+            reset=0,
+            mask=mask,
+            mask_all=mask,
+            inst=inst,
+            word=word,
+            **row,
+        )
+
+    assert contract_write_reason(word_row(locked, 0, 0xFFFF_FFFF)) is None
+    assert contract_write_reason(word_row(locked, 1, 0x8000_0000)) == (
+        "woset field inside the mask; a write does not land as written"
+    )
+    # The same-beat wrap rewrites only the low word of START/END.
+    assert _is_inbound_addr(start)
+    start_upper = RegInfo(
+        block=start.block,
+        name="START_ADDR",
+        addr=4,
+        reset=0,
+        mask=0xFF_FFFF,
+        mask_all=0xFF_FFFF,
+        word=1,
+    )
+    assert not _is_inbound_addr(start_upper)
+    empty_upper = RegInfo(
+        block="SEP_SCRATCH_WRAP_SCRATCH_COLD",
+        name="SCRATCH_0_",
+        addr=4,
+        reset=0,
+        mask=0,
+        mask_all=0,
+        word=1,
+    )
+    assert reset_reason(empty_upper) == _NO_FIELD_WORD
+    assert write_reason(empty_upper) == _NO_FIELD_WORD
+    assert start_upper.label == "START_ADDR[w1]"
     # A hand row the RDL arm already covers is reported; one it does not is kept.
     assert redundant_reset_rows(
         (probe("WDT_TIMER", "WDOG_COUNT", "w", 0, reset=0, mask=0, mask_all=0),)
@@ -1277,6 +1377,26 @@ def _selftest() -> None:
     ]
     assert reset_compare_mask(part_unreset) == 0xFFFF_FFFC
     assert reset_compare_mask(scratch) == 0xFFFF_FFFF
+    # An upper word grades only the bits a field holds: alias-remap
+    # REGION_ATTRS word 1 has cacheable [59:56] and valid [63], so bits 28-30
+    # (60-62) are left out.
+    attrs = RegInst(
+        "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_",
+        "REGION_REGION_ATTRS",
+        "ATTRS_PROBE",
+        "P",
+        0,
+        0,
+        64,
+        None,
+        (
+            FieldSpec("offset", 12, 55, "rw", "r", "", "", False, False, 0),
+            FieldSpec("cacheable", 56, 59, "rw", "r", "", "", False, False, 0),
+            FieldSpec("valid", 63, 63, "rw", "r", "", "", False, False, 0),
+        ),
+    )
+    assert reset_compare_mask(word_row(attrs, 1, 0x8FFF_FFFF)) == 0x8FFF_FFFF
+    assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
     assert touch_reason(scratch) is None
 

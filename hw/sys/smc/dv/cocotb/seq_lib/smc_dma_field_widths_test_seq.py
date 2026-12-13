@@ -53,6 +53,19 @@ REGION_MARGIN = 0x1000
 ROW_BYTES = 16
 ROW_STRIDE = 0x40
 
+# The registers whose injected bits the steps depend on.
+_HI_REGS = (
+    DMA_CTRL_DST_ADDRESS_HI,
+    DMA_CTRL_SRC_ADDRESS_HI,
+    DMA_CTRL_LENGTH_HI,
+    DMA_CTRL_DST_STRIDE_HI,
+    DMA_CTRL_SRC_STRIDE_HI,
+    DMA_CTRL_NUM_REPETITIONS_HI,
+)
+# S2 and S6 two address words each, S3 one length word, S4 two stride words, S5
+# one repetition word.
+_HI_READBACKS = 8
+
 _EGRESS = (
     "tb_output_axi_arvalid",
     "tb_output_axi_arready",
@@ -162,6 +175,7 @@ class smc_dma_field_widths_test_seq(SmcCsrSeq):
         self.chk_ids: list[str] = []
         self.log_e: _EgressLog | None = None
         self.next_expected_id = 0
+        self.hi_readbacks = 0
 
     # -- plumbing ---------------------------------------------------------
 
@@ -233,6 +247,13 @@ class smc_dma_field_widths_test_seq(SmcCsrSeq):
             (DMA_CTRL_NUM_REPETITIONS_HI, d.reps_hi),
         ):
             await self.csr_write(f"{d.name}_0x{reg & 0xFFF:03x}", reg, value)
+            # Each HI register is 32 bits of storage (dma_ctrl.rdl: DATA [31:0],
+            # sw = rw), and all of them reset to 0. A HI word that carries the bits
+            # a step injects is read back whole before the launch, so a copy that
+            # ignores those bits is not one whose HI write was dropped.
+            if reg in _HI_REGS and value:
+                await self.csr_read(f"{d.name}_0x{reg & 0xFFF:03x}_RB", reg, expected=value)
+                self.hi_readbacks += 1
 
     async def _launch(self, d: _Desc) -> None:
         d.start_index = len(self.log_e.ars)
@@ -401,9 +422,14 @@ class smc_dma_field_widths_test_seq(SmcCsrSeq):
             ("S6", "CHK-DMA-FW-ADDR-55-32"),
         ]
         assert self.chk_steps == want, f"checker lines {self.chk_steps}"
+        assert self.hi_readbacks == _HI_READBACKS, (
+            f"{self.hi_readbacks} HI read-backs made, expected {_HI_READBACKS}"
+        )
         cocotb.log.info(
             "CHK-NONVAC: ordered fence checker lines in step order, step stamps strictly "
-            "increasing, each line after its own compare; checker lines %s; stamps %s",
+            "increasing, each line after its own compare, %d HI read-backs; checker lines %s; "
+            "stamps %s",
+            self.hi_readbacks,
             ",".join(self.chk_ids),
             ",".join(f"{s}={ps}" for s, ps in self.steps),
         )

@@ -43,6 +43,7 @@ from env.smc_sys_axi_agent import idle_axil_master_inputs
 from ocah_axi_vip import OcahAxiLiteMasterAgent
 from seq_lib.smc_addr_map import smc_addr, smc_indexed_addr
 from seq_lib.smc_base_test_seq import wait_fuse_sense_done
+from seq_lib.smc_efuse_image_pattern_test_seq import LOCKS_SET_MASKS
 from seq_lib.smc_efuse_jtag_lc_negative_test_seq import (
     SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY,
     SMC_EFUSE_MAP_LOCKS,
@@ -53,8 +54,18 @@ from smc_base_test import smc_base_test
 from smc_efuse_jtag_lc_image import word_index, write_unlocked_image
 
 BLOCK_SIGNATURE = 0xBADCAB1E
-#: Data of every JTAG write; LOCKS is set-only, so from the sensed 0 it reads back as written.
+#: Data of every JTAG write; LOCKS is set-only, so from the sensed 0 its declared
+#: fields read back as written.
 WRITE_PATTERN = 0xA5A5_5A5A
+#: The bits of the low HARNESS_LOCKS word that smc_efuse_map.rdl declares as fields. The
+#: RDL calls the other lock slots reserved while architecture.adoc calls the whole shadow
+#: copy write-1-to-set, so the read-back compare covers the declared fields.
+LOCKS_LO_FIELDS = LOCKS_SET_MASKS[0]
+assert WRITE_PATTERN & LOCKS_LO_FIELDS, "the write pattern sets no declared LOCKS field"
+#: The bits of the low LOCKS word the read-back compares: the declared fields, and every
+#: bit the pattern writes 0, which a write-1-to-set word must leave at its sensed value
+#: whether or not the RDL declares a field there.
+LOCKS_LO_COMPARED = LOCKS_LO_FIELDS | (~WRITE_PATTERN & 0xFFFF_FFFF)
 # The map words on either side of the JTAG_PUBLIC_IDENTITY window: the high LOCKS word
 # below it and the first I2C_I3C_ID word above it (generated map).
 SMC_EFUSE_MAP_LOCKS_HI = (
@@ -191,11 +202,17 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
         )
         # Live control for "did not land": the same write to LOCKS completes
         # OKAY in TEST_DEV and, LOCKS being set-only over the sensed 0, reads
-        # back as written; a JTAG write to LOCKS that never commits would make
-        # the PROD readback above insensitive to the gate.
+        # back as written in its declared fields and unchanged in every bit written
+        # 0; a JTAG write to LOCKS that never commits would make the PROD readback
+        # above insensitive to the gate.
         await self._check_write("TEST_DEV", "NON_ID", SMC_EFUSE_MAP_LOCKS, expect_block=False)
         await self._check_read(
-            "TEST_DEV", "NON_ID", SMC_EFUSE_MAP_LOCKS, expect_block=False, expect_data=WRITE_PATTERN
+            "TEST_DEV",
+            "NON_ID",
+            SMC_EFUSE_MAP_LOCKS,
+            expect_block=False,
+            expect_data=WRITE_PATTERN | self._sensed(SMC_EFUSE_MAP_LOCKS),
+            data_mask=LOCKS_LO_COMPARED,
         )
         dut.tb_lc_state.value = packed
         await ClockCycles(dut.clk_smc_i, 20)
@@ -211,11 +228,13 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
             "completed SLVERR, and the first and the last JTAG_PUBLIC_IDENTITY word read "
             "OKAY with the sensed words 0x%08x and 0x%08x; under TEST_DEV LOCKS and the "
             "first identity word read OKAY with the sensed words, and the LOCKS write of "
-            "0x%08x completed OKAY and read back",
+            "0x%08x completed OKAY and read back in the compared bits 0x%08x (the "
+            "declared LOCKS fields and every bit written 0)",
             BLOCK_SIGNATURE,
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY),
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_LAST),
             WRITE_PATTERN,
+            LOCKS_LO_COMPARED,
         )
 
         await check_cpu_jtag_pin_vip()
@@ -269,6 +288,7 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
         *,
         expect_block: bool,
         expect_data: int | None = None,
+        data_mask: int = 0xFFFF_FFFF,
     ) -> None:
         rdata, code = await self._read(addr)
         # Timeout on a claimed path is a hard fail ([TIMEOUT-MUST-FAIL]).
@@ -312,10 +332,11 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
                 f"[{label}] {cls} read @0x{addr:08x} expected ALLOW "
                 f"(resp=OKAY) but got resp={code} rdata=0x{rdata:08x}"
             )
-        elif expect_data is not None and rdata != expect_data:
+        elif expect_data is not None and rdata & data_mask != expect_data & data_mask:
             self.errors.append(
                 f"[{label}] {cls} read @0x{addr:08x} completed OKAY but data "
-                f"0x{rdata:08x} != expected word 0x{expect_data:08x}"
+                f"0x{rdata:08x} != expected word 0x{expect_data:08x} under mask "
+                f"0x{data_mask:08x}"
             )
         else:
             self.logger.info(

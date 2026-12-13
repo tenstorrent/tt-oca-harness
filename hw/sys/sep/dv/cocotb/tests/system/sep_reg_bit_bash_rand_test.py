@@ -6,6 +6,14 @@ Run mode: no_cpu with +skip_fuse_sense. RANDCFG: block order and complement-vs-o
 order come from the run seed. The reset walk is the inventory after
 reasoned skips, not the raw OFFSET export.
 
+The walk is per 32-bit word. A 64-bit or 256-bit register is one row per word,
+each at its own address and graded under that word's reset and masks, so an
+upper-word field (the filter ``locked`` bit, the remap ``valid`` bit, the high
+address bits) is reset-compared like a low-word one. Upper-word bits that no
+field holds have no stated read value: an upper word is graded only on its
+field bits, and an upper word with no field is skipped. The skips below apply
+per word as well.
+
 Two of those skips are read off the RDL rather than named: a write-only
 register returns no storage on a read, and a read-only register the RDL gives
 no reset value is driven by hardware, so the generated DEFAULT is a field
@@ -115,13 +123,13 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         n_scrub = 0
         for info in cfg.reset_regs:
             if info.addr in AES_SCRUB_ADDRS:
-                resp, got = await bash._rd(info.addr, name=f"{info.block}_{info.name}")
+                resp, got = await bash._rd(info.addr, name=f"{info.block}_{info.label}")
                 n_scrub += 1
                 self.logger.info(
                     "INFO-RESET-AES-SCRUB %s.%s @0x%08x resp=%d read=0x%08x rdl_reset=0x%08x "
                     "chk=CHK-RESET",
                     info.block,
-                    info.name,
+                    info.label,
                     info.addr,
                     resp,
                     got,
@@ -129,7 +137,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                 )
                 if resp != 0:
                     reset_fails.append(
-                        f"CHK-RESET FAIL: {info.block}.{info.name} @0x{info.addr:08x} "
+                        f"CHK-RESET FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
                         f"resp={resp}, expected OKAY"
                     )
                 continue
@@ -144,12 +152,13 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             for line in reset_fails:
                 self.logger.error(line)
             raise AssertionError(
-                f"CHK-RESET FAIL: {len(reset_fails)} register(s) missed the "
+                f"CHK-RESET FAIL: {len(reset_fails)} register word(s) missed the "
                 f"exported reset ({bash.reset_ok} matched)"
             )
         self.logger.info(
-            "CHK-RESET PASS: %d register(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset; %d AES IV/DATA_OUT "
+            "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
+            "under a mask that drops fields with no RDL reset or upper-word bits no "
+            "field holds; %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,
@@ -218,7 +227,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                     "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x wrote 0x%08x, "
                     "readback 0x%08x & mask 0x%08x = 0x%08x",
                     info.block,
-                    info.name,
+                    info.label,
                     info.addr,
                     x,
                     after,
@@ -257,20 +266,32 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             ),
         )
         short = [f"{what} {done}/{want}" for what, done, want in walked if done != want]
+        # Floor on the upper words: a walk that fell back to one row per
+        # register would still match every count above.
+        upper = (
+            sum(info.word > 0 for info in cfg.reset_regs),
+            sum(info.word > 0 for info in cfg.write_regs),
+            sum(info.word > 0 for info, _x in cfg.touch_regs),
+        )
+        if 0 in upper:
+            short.append(f"upper words reset/write/touch {upper}")
         if short:
             raise AssertionError(
                 f"CTRL-MISSING RANDCFG: walk did not cover the configuration: {', '.join(short)}"
             )
         self.logger.info(
-            "CTRL-RANDCFG PASS: export=%d inventory=%d nometa=%d "
-            "reset=%d reset_obs=%d write=%d touch=%d gen_off=%d ones_first=%d seed=%d",
+            "CTRL-RANDCFG PASS: export=%d inventory=%d nometa=%d words=%d "
+            "reset=%d reset_obs=%d write=%d touch=%d upper_reset=%d upper_write=%d "
+            "upper_touch=%d gen_off=%d ones_first=%d seed=%d",
             cfg.export,
             cfg.inventory,
             cfg.nometa,
+            cfg.words,
             len(cfg.reset_regs) - len(AES_SCRUB_ADDRS),
             n_scrub,
             len(cfg.write_regs),
             len(cfg.touch_regs),
+            *upper,
             bash.gen_off_windows,
             int(cfg.ones_first),
             cfg.seed,

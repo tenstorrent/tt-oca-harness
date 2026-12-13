@@ -412,6 +412,9 @@ class SmcI2cMasterVip:
         _set_ext_low(self._sda_ext, _SDA_LOW, self._id, False)
         _set_ext_low(self._scl_ext, _SCL_LOW, self._id, False)
         self._active = False
+        #: The address-phase acknowledge bit of the last ``read()``: 0 is ACK, 1 is NACK,
+        #: ``None`` before the first read. It is the level this master sampled on SDA.
+        self.last_read_addr_ack: int | None = None
         self.scl_timeout_ns = (
             scl_timeout_ns
             if scl_timeout_ns is not None
@@ -545,7 +548,8 @@ class SmcI2cMasterVip:
     async def read(self, addr: int, count: int) -> bytes:
         self.log.info("Read %d bytes from device at I2C address 0x%02x", count, addr)
         await self.send_start()
-        if await self.send_byte(((addr & 0x7F) << 1) | 1):
+        self.last_read_addr_ack = await self.send_byte(((addr & 0x7F) << 1) | 1)
+        if self.last_read_addr_ack:
             await self.send_stop()
             # Match cocotbext-i2c: address NACK → return 0xFF bytes (no raise).
             return bytes([0xFF] * count)

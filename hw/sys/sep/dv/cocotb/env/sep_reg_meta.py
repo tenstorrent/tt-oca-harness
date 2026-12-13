@@ -667,6 +667,14 @@ class RegInfo:
     # (``ocah_regwalk.RegInst``), so a walk asks the shared ``reset_reason`` /
     # ``write_reason`` about the same record. None on a hand-built row.
     inst: object | None = dc_field(default=None, compare=False, repr=False)
+    # Which 32-bit word of the register this row is: ``addr``, ``reset`` and the
+    # masks are that word's. Word 0 is the register's own address.
+    word: int = 0
+
+    @property
+    def label(self) -> str:
+        """``name``, with the word index for a word above word 0."""
+        return self.name if self.word == 0 else f"{self.name}[w{self.word}]"
 
     @property
     def reserved(self) -> int:
@@ -862,6 +870,10 @@ class RegisterWalk:
 
     regs: tuple[RegInfo, ...]
     export: int
+    # One row per 32-bit word of every register in ``regs``: word 0 is the
+    # register's own row, and a register wider than 32 bits adds one row per
+    # upper word at ``addr + 4 * word``.
+    words: tuple[RegInfo, ...] = ()
     # Dropped OFFSET symbols, split by cause so a change of cause is visible
     # rather than absorbed into one figure. All three are real code paths.
     no_default: int = 0  # always 0: the walk refuses a register with no field record
@@ -914,6 +926,7 @@ def iter_register_walk() -> RegisterWalk:
         )
     no_instance = sorted(exported - modelled)
     found: list[RegInfo] = []
+    words: list[RegInfo] = []
     seen: set[tuple[str, str]] = set()
     no_default = duplicate = 0
     for reg in model.registers:
@@ -926,22 +939,30 @@ def iter_register_walk() -> RegisterWalk:
                 f"{reg.symbol} has no field record in the generated register header, so the "
                 "walk has no reset, mask or access for it"
             )
-        found.append(
-            RegInfo(
-                reg.block,
-                reg.name,
-                reg.addr,
-                reg.reset & 0xFFFF_FFFF,
-                _usable_mask(reg.fields) & 0xFFFF_FFFF,
-                _storage_mask(reg.fields) & 0xFFFF_FFFF,
-                access[reg.addr],
-                word_unreset_mask(reg.addr),
-                reg,
+        usable = _usable_mask(reg.fields)
+        storage = _storage_mask(reg.fields)
+        for word in range(reg.words):
+            shift = 32 * word
+            addr = reg.addr + 4 * word
+            words.append(
+                RegInfo(
+                    reg.block,
+                    reg.name,
+                    addr,
+                    (reg.reset >> shift) & 0xFFFF_FFFF,
+                    (usable >> shift) & 0xFFFF_FFFF,
+                    (storage >> shift) & 0xFFFF_FFFF,
+                    access[reg.addr],
+                    word_unreset_mask(addr),
+                    reg,
+                    word,
+                )
             )
-        )
+        found.append(words[-reg.words])
     unknown_block = len(no_instance)
     found.sort(key=lambda info: (info.addr, info.block, info.name))
-    return RegisterWalk(tuple(found), export, no_default, unknown_block, duplicate)
+    words.sort(key=lambda info: (info.addr, info.block, info.name))
+    return RegisterWalk(tuple(found), export, tuple(words), no_default, unknown_block, duplicate)
 
 
 # Registers hardware owns but never changes after reset. `sw = r` means hardware
@@ -1187,6 +1208,27 @@ def _selftest() -> int:
     filt = by_key.get(("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_", "FILTER_CONFIG"))
     if filt is None or (filt.reset & 0xFFFF) != 0x3000:
         failures.append(f"iter_registers missed inbound filter config: {filt}")
+    # Every 32-bit word of every register is a row: the walk's 64-bit and
+    # 256-bit registers add their upper words, each at its own address with
+    # that word's reset and masks.
+    if len(walk.words) != sum(info.inst.words for info in regs) or len(walk.words) != 2781:
+        failures.append(f"iter_register_walk words {len(walk.words)} != 2781")
+    word_key = {(info.block, info.name, info.word): info for info in walk.words}
+    attrs = word_key.get(
+        ("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_", "REGION_REGION_ATTRS", 1)
+    )
+    base = by_key.get(
+        ("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_", "REGION_REGION_ATTRS")
+    )
+    if (
+        attrs is None
+        or base is None
+        or attrs.addr != base.addr + 4
+        or attrs.mask != 0x8FFF_FFFF
+        or attrs.mask_all != 0xFFFF_FFFF
+        or attrs.label != "REGION_REGION_ATTRS[w1]"
+    ):
+        failures.append(f"alias-remap REGION_ATTRS upper word row is wrong: {attrs}")
     if INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.field_mask("FILTER_CONFIG", "read_allowed") != 0x1:
         failures.append("inbound filter read_allowed mask is not bit 0")
     if AXIL_MAILBOX_OUTBOUND_0.field_mask("STATUS", "empty") != 0x1:

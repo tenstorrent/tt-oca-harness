@@ -528,7 +528,7 @@ class sep_crypto_edn_round_robin_grant_test(sep_base_test):
 
         # Same entropy bring-up as the other no_cpu consumers, split so the
         # grant monitor is not running during wait_seed_ready.
-        cfg = SepEntropyCfg()
+        cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             dut,

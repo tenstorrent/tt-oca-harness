@@ -150,11 +150,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "plus its low 12 bits with SUCCESS and the responder holds the data",
         ),
         (
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "the write whose offset sum passes bit 55 leaves with its low 12 bits 0x240 preserved "
-            "(alias_remap.rdl: the lower 12 bits of the address are preserved unchanged); the "
-            "leaving page and the initiator status are measured and logged only",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "the write whose offset sum passes bit 55 leaves at 0x0900_0000 plus its low 12 bits "
+            "0x240 (alias_remap.rdl: the addition is modulo 2^44, so a carry out of bit 55 is "
+            "discarded, and the lower 12 bits of the address are preserved unchanged); the "
+            "initiator status is measured and logged only",
         ),
         (
             "CHK-NONVAC",
@@ -364,19 +365,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CLA-CUSTOM-ACTION",
             "CHK-CLA-CUSTOM-ACTION",
             "each CLA custom action programmed alone drives exactly its bit of the custom "
-            "action bus, and a pair with no custom enable clears it",
+            "action bus, and a pair with no custom enable clears it; at the SEP boundary custom "
+            "action bits 0, 1, 3 and 4 raise only mpc_debug_halt_req, mpc_debug_run_req, "
+            "cpu_halt_req and cpu_run_req in that order, bit 2 drives only mpc_reset_run_req to "
+            "0, and bits 5 to 15 and the cleared bus leave the five inputs at (0, 0, 1, 0, 0)",
         ),
         (
             "CHK-CLA-XTRIGGER",
             "CHK-CLA-XTRIGGER",
             "with every halt mask bit clear the cross-trigger pair leaves both SMC "
-            "cross-trigger lanes into the DTP low",
+            "cross-trigger lanes into the DTP low, with mask bit 0 set it raises both, and "
+            "each cross-trigger action code alone raises only its own lane",
         ),
         (
             "CHK-CLA-CLOCK-HALT",
             "CHK-CLA-CLOCK-HALT",
-            "with the clock-stop enable set and no action the report and DTP clock-stop "
-            "lane 0 are low, and with the enable clear lane 0 stays low under the action",
+            "with the clock-stop enable set the report and DTP clock-stop lane 0 are low "
+            "with no action and high under the clock halt action, and with the enable clear "
+            "lane 0 is low under the action",
         ),
     ],
     "smu_octs_reset_and_secondary_hold_test": [
@@ -1727,7 +1733,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-FILTER-IN-INSTANCES-S1",
             "CHK-FILTER-IN-INSTANCES-S1",
-            "inbound filter instances 0,1,7,14,15 programmed and read back at their indexed bases",
+            "inbound filter instances 0,1,7,14,15 programmed and read back at their indexed bases, "
+            "and all five read again with their own values after the last one is written",
         ),
     ],
     "smu_axi_filter_out_instance_matrix_test": [
@@ -1896,6 +1903,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BSR-EXTEST",
             "BSR_EXTEST_TDO_MATCH",
             "TB BSR scan loopback TDO (declared stub; pad BSR out of scope)",
+        ),
+        (
+            "CHK-BSR-EXTEST-SCAN-NET",
+            "BSR_EXTEST_SCAN_NET",
+            "BSR select high on at least one TCK per shifted bit of each EXTEST DR scan",
         ),
     ],
     "smu_dtp_debug_control_fields_test": [
@@ -2337,13 +2349,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-LSU-OUT",
             "CHK-SEP-LSU-OUT",
-            "the probe completes through a stalling responder, which holds every byte, and each load "
-            "returns the store word",
+            "the probe completes through a stalling responder, which holds every byte, each load "
+            "returns the store word, and every write and read address phase in the probe window "
+            "carries AxCACHE 0b1111 (hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
-            "with the side-effect bit the probe completes and each load returns the store word",
+            "with the side-effect bit the probe completes, each load returns the store word, and "
+            "every write and read address phase in the probe window carries AxCACHE 0b0000 "
+            "(hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-SMC",
@@ -2516,8 +2531,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-OUT-SWEEP",
             "CHK-SEP-SBA-OUT-SWEEP",
-            "every size, offset and free SMU-aperture address bit, the bits walked in the "
-            "seed-drawn order, is held by the responder and reads back",
+            "every size, offset and free SMU-aperture address bit, each bit inverted from its "
+            "value in the probe address and the bits walked in the seed-drawn order, is held by "
+            "the responder and reads back",
         ),
         (
             "CHK-SEP-SBA-REMAP-HIGH",
@@ -2533,7 +2549,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-SMC",
             "CHK-SEP-SBA-REMAP-SMC",
-            "a wrapping offset moves a page into the SMC SPM view; the word reads back both ways",
+            "a wrapping offset moves a page into the SMC SPM view; the word reads back both ways "
+            "with no AW or AR handshake on smu_axi_out",
         ),
         (
             "CHK-SEP-SBA-OUTPUT-REMAP",
@@ -2550,13 +2567,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEP-SBA-SMC-WINDOW",
             "CHK-SEP-SBA-SMC-WINDOW",
             "every size, offset and SPM address bit, the bits walked in the seed-drawn order, "
-            "reads back through the SEP view of the SMC window",
+            "reads back through the SEP view of the SMC window with no AW or AR handshake on "
+            "smu_axi_out",
         ),
         (
             "CHK-SEP-SBA-EXTERNAL-DECERR",
             "CHK-SEP-SBA-EXTERNAL-DECERR",
             "every external-aperture and TRNG-window access, the address bits walked in the "
-            "seed-drawn order, returns a non-zero sberror (code logged)",
+            "seed-drawn order, returns a non-zero sberror (code logged), after a read of the "
+            "eFuse SHIM control word with sberror 0",
         ),
     ],
     "smu_sep_external_irq_pins_test": [
@@ -2609,52 +2628,65 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-OTBN-ISOLATE",
             "SW_RESET_N bit 1 (SEP-local 0x10900000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-AES-ISOLATE",
             "CHK-SEPRST-AES-ISOLATE",
             "SW_RESET_N bit 2 (SEP-local 0x10910000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-HMAC-ISOLATE",
             "CHK-SEPRST-HMAC-ISOLATE",
             "SW_RESET_N bit 3 (SEP-local 0x10911000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-KMAC-ISOLATE",
             "CHK-SEPRST-KMAC-ISOLATE",
             "SW_RESET_N bit 4 (SEP-local 0x10913000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-ABR-ISOLATE",
             "CHK-SEPRST-ABR-ISOLATE",
             "SW_RESET_N bit 6 (SEP-local 0x10940000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-TRNG-ISOLATE",
             "CHK-SEPRST-TRNG-ISOLATE",
             "ESRC reads accepted before the bit 5 = 0 write complete; SW_RESET_N reads back 0x5E "
-            "after the 0 write and 0x7E after the 1 write in each drain cell; ESRC, CSRNG and EDN "
-            "reads are SLVERR with 0x1501A7ED in each 32-bit word and writes SLVERR; the entropy "
+            "after the 0 write and 0x7E after the 1 write in each drain cell; an ESRC write and "
+            "64-bit read accepted before the first held read's R handshake at ext_in are "
+            "SLVERR; ESRC, CSRNG "
+            "and EDN reads are SLVERR with 0x1501A7ED in each 32-bit word and writes SLVERR; the "
+            "entropy "
             "pool answers without the isolation response; after bit 5 = 1 each path reads OKAY",
         ),
         (
@@ -2963,18 +2995,27 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "while the chiplet result changed",
         ),
         (
+            "CHK-SEP-RMA-SIP-MISMATCH",
+            "CHK-SEP-RMA-SIP-MISMATCH",
+            "the SIP token with bit 0 flipped, started after the chiplet legs, reads 0x2a, having "
+            "read 0x15 before it; the correct SIP token written and started after it reads 0x15; "
+            "the chiplet result reads 0x2a right after the SIP start and after both SIP legs",
+        ),
+        (
             "CHK-NONVAC",
             "CHK-NONVAC",
-            "ordered simulation-time fence S1<S2<S3<S4<S5<S6<S7<S8<S9<S10<S11 (S6 the pinned "
-            "mismatch leg, S7 the correct-token leg, S8 the drawn mismatch leg); the PASS stamp is "
-            "two clk_smu_i cycles after S10",
+            "ordered simulation-time fence S1<S2<S3<S4<S5<S6<S7<S8<S9<S10<S11<S12<S13 (S6 the "
+            "pinned mismatch leg, S7 the correct-token leg, S8 the drawn mismatch leg, S10 the SIP "
+            "mismatch leg, S11 the SIP correct-again leg); the end stamp is two clk_smu_i cycles "
+            "after S12",
         ),
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "four bounded result polls, one for the SIP match and, in leg order, one for the "
-            "pinned chiplet mismatch, one for the chiplet match and one for the drawn chiplet "
-            "mismatch, none expired, with the poll bound, polls used and last value recorded",
+            "six bounded result polls, in leg order one for the SIP match, one for the pinned "
+            "chiplet mismatch, one for the chiplet match, one for the drawn chiplet mismatch, one "
+            "for the SIP mismatch and one for the SIP match again, none expired, with the poll "
+            "bound, polls used and last value recorded",
         ),
     ],
     "smu_sep_sba_peripheral_test": [
@@ -4126,7 +4167,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-JTAG2AXI-SMOKE-SPM",
             "CHK-JTAG2AXI-SMOKE-SPM",
-            "64-bit write and readback of the SPM base word, data equal",
+            "64-bit write and readback of the SPM base word, data equal, with a decoy word written "
+            "to the second SPM doubleword before the read and read back after it",
         ),
     ],
     "smu_smc_mailbox_aperture_layout_test": [
@@ -5620,7 +5662,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CTP-CFG-STRETCH-RW",
             "CHK-CTP-CFG-STRETCH-RW",
             "the seed-drawn storage port reads back CONFIG 0x7, its drawn CONFIG value and then "
-            "0x0, and STRETCH_MULT 0, 0xFFFF and its drawn value as written",
+            "0x0, and STRETCH_MULT 0xFFFF, 0 and its drawn value as written",
         ),
         (
             "CHK-CTP-STATUS-WRITE-IGNORED",
