@@ -231,6 +231,14 @@ module idma_frontend_wrapper #(
       .mst_resp_i(reg_axi_resps_flopped[i])
     );
 
+    // Mark the access modifiable: axi_to_axi_lite splits a full-width beat only then.
+    reg_axi_req_t reg_axi_req_modifiable;
+    always_comb begin
+      reg_axi_req_modifiable          = reg_axi_reqs_flopped[i];
+      reg_axi_req_modifiable.ar.cache = reg_axi_reqs_flopped[i].ar.cache | axi_pkg::CACHE_MODIFIABLE;
+      reg_axi_req_modifiable.aw.cache = reg_axi_reqs_flopped[i].aw.cache | axi_pkg::CACHE_MODIFIABLE;
+    end
+
     axi_to_axi_lite #(
       .AxiAddrWidth   (CTRL_ADDR_WIDTH),
       .AxiDataWidth   (DmaCtrlRegDataW),
@@ -245,7 +253,7 @@ module idma_frontend_wrapper #(
     ) u_dma_ctrl_axi_to_axi_lite (
       .clk_i     (clk_i),
       .rst_ni    (rst_ni),
-      .slv_req_i (reg_axi_reqs_flopped[i]),
+      .slv_req_i (reg_axi_req_modifiable),
       .slv_resp_o(reg_axi_resps_flopped[i]),
       .mst_req_o (reg_axil_reqs[i]),
       .mst_resp_i(reg_axil_resps[i])

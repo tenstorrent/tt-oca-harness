@@ -276,6 +276,7 @@ module smc_local_xbar
   smc_local_xbar_pkg::xbar_out_periph_reg_resp_t xbar_out_periph_reg_resp;
   smc_local_xbar_pkg::periph_reg_stage1_req_t  periph_reg_stage1_req;
   smc_local_xbar_pkg::periph_reg_stage1_resp_t periph_reg_stage1_resp;
+  smc_local_xbar_pkg::periph_reg_stage1_req_t  periph_reg_stage1_req_modifiable;
   smc_local_xbar_pkg::periph_reg_req_t  periph_reg_req;
   smc_local_xbar_pkg::periph_reg_resp_t periph_reg_resp;
 
@@ -311,6 +312,15 @@ module smc_local_xbar
     .mst_resp_i (periph_reg_stage1_resp)
   );
 
+  // Mark the access modifiable: axi_to_axi_lite splits a 64-bit beat only then.
+  always_comb begin
+    periph_reg_stage1_req_modifiable = periph_reg_stage1_req;
+    periph_reg_stage1_req_modifiable.ar.cache =
+        periph_reg_stage1_req.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+    periph_reg_stage1_req_modifiable.aw.cache =
+        periph_reg_stage1_req.aw.cache | axi_pkg::CACHE_MODIFIABLE;
+  end
+
   // AXI to AXI-Lite Protocol Converter
   axi_to_axi_lite #(
     .AxiAddrWidth    (32),
@@ -327,7 +337,7 @@ module smc_local_xbar
   ) u_periph_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .slv_req_i  (periph_reg_stage1_req),
+    .slv_req_i  (periph_reg_stage1_req_modifiable),
     .slv_resp_o (periph_reg_stage1_resp),
     .mst_req_o  (periph_reg_req),
     .mst_resp_i (periph_reg_resp)
@@ -346,6 +356,7 @@ module smc_local_xbar
   smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t xbar_out_smc_dfd_reg_resp;
   smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t  smc_dfd_reg_stage1_req;
   smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t smc_dfd_reg_stage1_resp;
+  smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t  smc_dfd_reg_stage1_req_modifiable;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t  smc_dfd_reg_stage2_req;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t smc_dfd_reg_stage2_resp;
   smc_local_xbar_pkg::smc_dfd_reg_req_t  smc_dfd_reg_req;
@@ -383,6 +394,15 @@ module smc_local_xbar
     .mst_resp_i (smc_dfd_reg_stage1_resp)
   );
 
+  // Mark the access modifiable: axi_to_axi_lite splits a 64-bit beat only then.
+  always_comb begin
+    smc_dfd_reg_stage1_req_modifiable = smc_dfd_reg_stage1_req;
+    smc_dfd_reg_stage1_req_modifiable.ar.cache =
+        smc_dfd_reg_stage1_req.ar.cache | axi_pkg::CACHE_MODIFIABLE;
+    smc_dfd_reg_stage1_req_modifiable.aw.cache =
+        smc_dfd_reg_stage1_req.aw.cache | axi_pkg::CACHE_MODIFIABLE;
+  end
+
   // AXI to AXI-Lite Protocol Converter
   axi_to_axi_lite #(
     .AxiAddrWidth    (32),
@@ -399,7 +419,7 @@ module smc_local_xbar
   ) u_smc_dfd_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .slv_req_i  (smc_dfd_reg_stage1_req),
+    .slv_req_i  (smc_dfd_reg_stage1_req_modifiable),
     .slv_resp_o (smc_dfd_reg_stage1_resp),
     .mst_req_o  (smc_dfd_reg_stage2_req),
     .mst_resp_i (smc_dfd_reg_stage2_resp)

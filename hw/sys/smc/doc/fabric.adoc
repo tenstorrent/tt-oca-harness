@@ -187,7 +187,8 @@ The AXI4 network has a 64-bit data bus. In the AXI4-Lite network, the
 internal CSR crossbar and the CPU control registers have a 64-bit data bus, and
 the peripheral crossbar and its targets have a 32-bit data bus. The CLA
 register window of the DFD block is the only APB4 port of the fabric and has a
-32-bit data bus.
+32-bit data bus. The converters in front of these two 32-bit ports mark each
+access modifiable, so a 64-bit access is two 32-bit accesses and is not atomic.
 
 The CPU cluster sends requests into the fabric through one AXI4 manager port,
 the MMIO port. The fabric sends requests into the cluster through one AXI4
