@@ -562,12 +562,14 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
 
 
 def graded_bits(info: RegInfo) -> int:
-    """Bits of the row's word whose read value the register description states.
+    """Bits of the row's word that the write checks grade.
 
-    Every bit of word 0. In an upper word, only the bits a field holds: the
-    register description gives the bits of an upper word that no field holds
-    no read value (Access "-"). A hand-built row with no model instance uses
-    its storage mask.
+    Every bit of word 0; ``reset_compare_mask`` leaves out the word-0 bits
+    that no field holds (``nofield_bits``), whose reset value no source
+    states. In an upper word, only the bits a field holds: the register
+    description gives the bits of an upper word that no field holds no read
+    value (Access "-"). A hand-built row with no model instance uses its
+    storage mask.
     """
     if info.word == 0:
         return 0xFFFF_FFFF

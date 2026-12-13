@@ -342,7 +342,12 @@ def live_word(key: str) -> Reg | None:
 
 def live_addr(key: str) -> int:
     """Address of the live word of ``key``; for the lifecycle controller, inside FEAT_CTRL."""
-    return LC_LIVE if key == "lc" else live_word(key).addr
+    if key == "lc":
+        return LC_LIVE
+    reg = live_word(key)
+    if reg is None:
+        raise ValueError(f"row {key!r} has no live word")
+    return reg.addr
 
 
 def stable_regs(key: str) -> tuple[Reg, ...]:
