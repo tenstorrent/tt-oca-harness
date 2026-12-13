@@ -91,7 +91,7 @@ Toggle decoded_err "logic decoded_err"
 Toggle readback_err "logic readback_err"
 
 CHECKSUM: "476930421 3790533153"
-ANNOTATION: "SEP-REGBLOCK-A1-NOSTALL: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:220-221 assign cpuif_req_stall_rd and cpuif_req_stall_wr the constant '0. SEP-REGBLOCK-A2-NOERROR: :249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345), readback_err (:366) and cpuif_rd_err (:371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:334, :345, :402, :413), so decoded_err stays 0 and the AXI-Lite response holds 2'b00. NOT waived: the OKAY response and the response handshake."
+ANNOTATION: "SEP-REGBLOCK-A1-NOSTALL: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:220-221 assign cpuif_req_stall_rd and cpuif_req_stall_wr the constant '0. SEP-REGBLOCK-A2-NOERROR: :249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345), readback_err (:366) and cpuif_rd_err (:371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336, :347, :404, :415), so decoded_err stays 0 and the AXI-Lite response holds 2'b00. NOT waived: the OKAY response and the response handshake."
 MODULE: output_remap_reg
 Toggle s_axil_bresp "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp "logic s_axil_rresp[1:0]"
@@ -201,12 +201,12 @@ Branch 4 "2022485169" "axil_resp_buffer_err[axil_resp_rptr[0]]" (0) "axil_resp_b
 
 CHECKSUM: "476930421 2979237983"
 MODULE: output_remap_reg
-ANNOTATION: "SEP-REGBLOCK-A2-NOERROR: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345) and cpuif_rd_err (:366, :371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:334, :345, :402, :413). These are the only loads of axil_resp_buffer_err (:166, :176, :181), so the SLVERR statements at :209-210 never execute. NOT waived: the OKAY arm and the rest of the response path."
+ANNOTATION: "SEP-REGBLOCK-A2-NOERROR: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345) and cpuif_rd_err (:366, :371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336, :347, :404, :415). These are the only loads of axil_resp_buffer_err (:166, :176, :181), so the SLVERR statements at :209-210 never execute. NOT waived: the OKAY arm and the rest of the response path."
 Block 66 "3040295231" "s_axil_bresp = 2'b10;"
 
 CHECKSUM: "476930421 1795492639"
 MODULE: output_remap_reg
-ANNOTATION: "SEP-REGBLOCK-A2-NOERROR: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345) and cpuif_rd_err (:366, :371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:334, :345, :402, :413). These are the only loads of axil_resp_buffer_err (:166, :176, :181), so the true arm of the branch at :208 never executes. NOT waived: the false (OKAY) arm of that branch."
+ANNOTATION: "SEP-REGBLOCK-A2-NOERROR: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:249-250 set decoded_err only for cpuif_addr >= 4'h8, and cpuif_wr_err (:345) and cpuif_rd_err (:366, :371) copy it. cpuif_addr is {axil_araddr[3], 3'b0} or {axil_awaddr[3], 3'b0} (:137, :142, :147), and every SEP instance ties address bit 3 to 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336, :347, :404, :415). These are the only loads of axil_resp_buffer_err (:166, :176, :181), so the true arm of the branch at :208 never executes. NOT waived: the false (OKAY) arm of that branch."
 Branch 4 "2022485169" "axil_resp_buffer_err[axil_resp_rptr[0]]" (0) "axil_resp_buffer_err[axil_resp_rptr[0]] 1"
 
 CHECKSUM: "2808571631 3811330331"
