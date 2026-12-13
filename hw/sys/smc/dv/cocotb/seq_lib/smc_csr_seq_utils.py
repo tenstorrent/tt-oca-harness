@@ -24,11 +24,16 @@ from .smc_i2c_field_masks import (
     I2C_WRAP_CTRL_HOST,
 )
 from .smc_pad_table import pad_index
+from .smc_rdl_regmap import rdl_register
 
 #: A one on every bit of a 32-bit word.
 ALL_ONES_WORD = 0xFFFF_FFFF
 #: Strobe that enables only the top byte lane of a 32-bit word.
 TOP_BYTE_LANE = 0b1000
+#: Words `csr_pair_non_modifiable` loads into a register pair: different from
+#: each other in every byte, so a swapped or dropped half shows.
+PAIR_LO_WORD = 0x0123_4567
+PAIR_HI_WORD = 0x89AB_CDEF
 
 
 class SmcCsrSeq(smc_base_test_seq):
@@ -300,6 +305,40 @@ class SmcCsrSeq(smc_base_test_seq):
     async def csr_write_readback(self, name: str, addr: int, data: int) -> None:
         await self.csr_write(name, addr, data)
         await self.csr_read(name, addr, expected=data)
+
+    async def csr_pair_non_modifiable(self, lo_path: str, hi_path: str) -> int:
+        """Read and write the register pair `lo_path`/`hi_path` as one 64-bit AxCACHE 0 access.
+
+        The pair must be two adjacent registers, read-write in all 32 bits,
+        the first 8-byte aligned. 32-bit writes load PAIR_LO_WORD and
+        PAIR_HI_WORD; the 64-bit read must return them in their halves, and a
+        64-bit write of the two words swapped must land each in its register.
+        The pair is then restored. Ten accesses; returns the pair's address.
+        """
+        lo, hi = rdl_register(lo_path), rdl_register(hi_path)
+        assert lo.addr % 8 == 0 and hi.addr == lo.addr + 4, f"{lo_path}/{hi_path}: not a pair"
+        assert lo.rw_mask == hi.rw_mask == ALL_ONES_WORD, f"{lo_path}/{hi_path}: not all RW"
+        held = [await self.csr_read(f"{reg.path}:held", reg.addr) for reg in (lo, hi)]
+        await self.csr_write(f"{lo_path}:load", lo.addr, PAIR_LO_WORD)
+        await self.csr_write(f"{hi_path}:load", hi.addr, PAIR_HI_WORD)
+        for op in (SmcSysAxiOp.READ, SmcSysAxiOp.WRITE):
+            item = SmcSysAxiItem(f"{op.value}64_{lo_path}")
+            item.op = op
+            item.addr = lo.addr
+            item.length = 8
+            item.axi_cache = 0
+            if op is SmcSysAxiOp.READ:
+                item.expected = (PAIR_HI_WORD << 32) | PAIR_LO_WORD
+            else:
+                item.wdata = (PAIR_LO_WORD << 32) | PAIR_HI_WORD
+            await self.start_item(item)
+            await self.finish_item(item)
+            self.accesses += 1
+        await self.csr_read(f"{lo_path}:swapped", lo.addr, expected=PAIR_HI_WORD)
+        await self.csr_read(f"{hi_path}:swapped", hi.addr, expected=PAIR_LO_WORD)
+        for reg, word in zip((lo, hi), held):
+            await self.csr_write(f"{reg.path}:restore", reg.addr, word)
+        return lo.addr
 
     async def csr_restore(self, name: str, addr: int, data: int = 0) -> None:
         await self.csr_write(f"{name}_RESTORE", addr, data)

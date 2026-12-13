@@ -29626,6 +29626,7 @@ draws nothing from the seed.
 * Offsets inside each block's register hole are read and written: offset 0x40 of the DST block, which is also the sink's RAM data port offset in its own block, so the read has to be decoded as an ordinary register access; offset 0x8 of the sink block; and offsets 0x10, 0x14, 0x18 and 0x1C of the funnel block, the offsets the sink block gives its window start and limit registers. Each access has to complete, a read that completes without error has to return 0 in every bit, as any bit no field occupies does, and the registers on either side of the hole have to hold their values across an all-ones write.
 
 * The SMC local crossbar decodes the DFD port to the SMC_CLA window, the base and size the generated header gives it (16 KiB, cross-checked against the decoded extent of the generated memory map), and sends every address above it to the error slave. A read and an all-ones write go to the first word past the window and to the last word of the unmapped gap above it, which ends where the next generated window starts (`0xC03FFFFC`). Each access has to answer DECERR, and none of the swept registers may move across them.
+* The sink's ScratchLo/ScratchHi pair is loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, then read and written as one 64-bit access with AxCACHE 0, and restored. The 32-bit DFD port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -29638,6 +29639,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 |===
 |Checker |Description
 |`CHK-DFD-MMR-BYTE` |Every swept register took a one-byte store of the low byte's complement, no other byte moved, the writable bits in the low byte took either their old or their new value, and the whole write-back read back exactly; a moved byte, a partial or corrupted low byte, or a failed write-back fails it
+|`CHK-DFD-MMR-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of the sink's ScratchLo/ScratchHi answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |`CHK-DFD-MMR-PAST-WINDOW` |The reads and writes past the SMC_CLA window each answered DECERR, and every swept register read the same value before and after; a hang, any other response or a moved register fails it
 |`CHK-DFD-MMR-UNMAPPED` |The read and the write to each unmapped offset completed, the read returned 0 when it completed without error, and the neighbouring registers held their values; a hang, a non-zero read or a moved neighbour fails it
 |===
@@ -29647,7 +29649,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 *Design note*: with no N-trace sink block, the MMR fabric's window-limit legality check for that block decodes on the block index the funnel occupies, so it acts on writes to the funnel's unmapped offsets 0x10 to 0x1C. Those offsets hold no funnel register, so the observable effect is nil; the funnel accesses above are what exercise that check.
 
 
-*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-FULL-WIDTH-NONMOD`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The register contract pins neither whether a swept register takes a partial-lane store nor whether an unmapped offset inside a block completes OKAY, so the byte-store and unmapped-offset checks accept either outcome. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
 '''''
@@ -50386,6 +50388,7 @@ draws nothing from the seed.
 * Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
 * Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
+* The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written as one 64-bit access with AxCACHE 0, and restored. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -50398,9 +50401,10 @@ Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named comp
 |Checker |Description
 |`CHK-DMA-REG-BYTE-LANE-MERGE` |At each writable DMA register a two-byte write over the upper half and then the lower half was answered OKAY and read back with exactly the writable bits of its enabled lanes replaced and every other bit unchanged
 |`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
+|`CHK-DMA-REG-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |===
 
-*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE`, `CHK-DMA-REG-FULL-WIDTH-NONMOD` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The read-only registers are left alone.
 
