@@ -9,15 +9,19 @@ made sticky across cold (fuse gated), this corner checks:
      the cold override asserts the SMC primary reset
   2. IC_RESET DEFAULT: domain ovrd clears; the primary reset releases again and
      the still-sticky stall gates fuse_reset across that reset too
-  3. TRST clears stall AND IC_RESET; fuse_reset releases
+  3. TRST clears stall AND IC_RESET; fuse_reset releases. The warm and cold
+     overrides are armed again before the TRST, each with reset_control 1 and
+     with reset_hold at 0, so the override flags read 1 before the TRST and
+     their 0 after it is the TRST's doing. The stall half is not told apart
+     from a clear by Test-Logic-Reset: the TAP reset clocks TMS high too
 
 The SMC eFuse sense runs for real on the wrapper: every gated fuse_reset is
 sampled only after smc_fuse_sense_done_o has risen for the primary reset it
 follows (the cold reset, then the IC_RESET-driven one), and the release after
 TRST is bounded by the gate path, not the sense.
 
-Must FAIL if IC_RESET clears stall, stall survives TRST, or wrong IC_RESET
-domain asserts while stall is active.
+Must FAIL if IC_RESET clears stall, stall survives TRST, an armed IC_RESET
+override survives TRST, or wrong IC_RESET domain asserts while stall is active.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from seq_lib.smu_fuse_gate_helpers import (
     expect_gate_held_after_sense,
     expect_gate_release,
     expect_release_after_sense,
+    hold_level,
     wait_level,
 )
 from seq_lib.smu_jtag_helpers import (
@@ -217,6 +222,58 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
             name="fuse still gated after IC_RESET DEFAULT",
         )
 
+        # --- Arm both overrides again, so the TRST below has something to clear ---
+        # hw/ip/jtag/jtag_ptap/doc/architecture.adoc, "PTAP IC_RESET fields": reset_enable
+        # resets to 1 (override off), and "TRST/POR will always reset all bits"; with
+        # reset_hold at 0 "TLR will not reset the reset_enable and reset_control bits", so
+        # the Test-Logic-Reset the TAP passes through on the way cannot clear them. Each
+        # port's reset_control stays at 1 and, per port, only its select moves
+        # (doc/programmer/src/dtp-programming.adoc, "IC_RESET Overrides"), so the override
+        # drives each port at its deasserted level and the SMC primary reset must stay
+        # released. No document gives the latency from the override to that reset: the hold
+        # below lasts FUSE_GATE_RELEASE_BOUND_CYCLES, the bench bound the cold leg above
+        # gives the same path to assert the reset, which that leg measures in this bench.
+        armed_ports = (SMU_IC_RESET_SMC_WARM_PORT, SMU_IC_RESET_SMC_COLD_PORT)
+        armed_pat = pack_ic_reset_ports(
+            reset_hold=0,
+            port_enable={port: 0 for port in armed_ports},
+            port_control={port: 1 for port in armed_ports},
+        )
+        await jtag.write("IC_RESET", armed_pat)
+        await ClockCycles(dut.clk_smu_i, 16)
+        await hold_level(
+            smc_primary_reset(dut),
+            dut.clk_smu_i,
+            expect=1,
+            cycles=FUSE_GATE_RELEASE_BOUND_CYCLES,
+            name=(
+                "rst_primary under the warm and cold overrides armed with reset_control 1 "
+                f"(bench bound {FUSE_GATE_RELEASE_BOUND_CYCLES} clk_smu, the bound of the cold "
+                "override leg; not a specification value)"
+            ),
+        )
+        armed_leaves = (
+            "warm_reset_n_ovrd",
+            "cold_reset_n_ovrd",
+            "warm_reset_n_val",
+            "cold_reset_n_val",
+        )
+        sb.expect_eq(
+            f"warm and cold overrides armed with reset_control 1 before TRST {armed_leaves}",
+            [read_smc_reset_ctrl_bit(dut, leaf) for leaf in armed_leaves],
+            [1, 1, 1, 1],
+        )
+        sb.expect_eq(
+            "stall survives the armed overrides",
+            int(dut.jtag_boot_stall_ovrd.value),
+            1,
+        )
+        sb.expect_eq(
+            "fuse still gated under the armed overrides",
+            int(dut.smc_fuse_reset_n_delayed_o.value),
+            0,
+        )
+
         # --- TRST clears stall and IC_RESET ---
         armed_ns = arm_gate_release(dut, sb, name="fuse_reset high after TRST")
         await jtag.reset_tap()
@@ -231,15 +288,17 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
             int(dut.jtag_boot_stall.value),
             0,
         )
+        # Sampled 16 clk_smu after the TRST pulse ends: a bench settle bound, no document
+        # gives the latency from TRST to the override outputs.
         sb.expect_eq(
-            "warm idle after TRST",
-            read_smc_reset_ctrl_bit(dut, "warm_reset_n_ovrd"),
-            0,
-        )
-        sb.expect_eq(
-            "cold idle after TRST",
-            read_smc_reset_ctrl_bit(dut, "cold_reset_n_ovrd"),
-            0,
+            "warm and cold overrides, armed with reset_hold 0, cleared by TRST "
+            "(warm_reset_n_ovrd, cold_reset_n_ovrd)",
+            [
+                read_smc_reset_ctrl_bit(dut, "warm_reset_n_ovrd"),
+                read_smc_reset_ctrl_bit(dut, "cold_reset_n_ovrd"),
+            ],
+            [0, 0],
+            evidence="IC_RESET_TRST_CLEAR",
         )
         await expect_gate_release(
             dut,

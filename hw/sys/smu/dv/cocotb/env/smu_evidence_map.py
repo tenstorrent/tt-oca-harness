@@ -1847,6 +1847,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
         ("CHK-STALL-VS-IC", "STALL_VS_IC_RESET", "IC_RESET does not clear stall"),
+        (
+            "CHK-IC-RESET-TRST-CLEAR",
+            "IC_RESET_TRST_CLEAR",
+            "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
+            "and read 1 before the TRST, read 0 after it",
+        ),
     ],
     "smu_clock_stop_coordination_test": [
         (
@@ -2545,8 +2551,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "with cacheable at 0x0, 0xF, 0x3, 0x5, 0xA and 0xC the remapped write and read "
-            "each cross smu_axi_out once with AWCACHE and ARCACHE equal to the field value "
-            "(compared behind the SMU crossbar, a bench-port premise)",
+            "each cross smu_axi_out at least once with AWCACHE and ARCACHE equal to the field "
+            "value (compared behind the SMU crossbar, a bench-port premise)",
         ),
         (
             "CHK-SEP-SBA-REMAP-SMC",
@@ -5154,7 +5160,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BOOT-SHADOW-ELEMENTS",
             "BOOT_SHADOW_ELEMENTS",
             "the first word of each named smc_efuse_map element equals its word in the eFuse "
-            "image the run loads",
+            "image the run loads; HARNESS_LOCKS and SUPPLEMENTARY_LOCKS are 0 in the image, the "
+            "SMC shadow reset value (hw/ip/efuse/doc/architecture.adoc, eFuse security-disable "
+            "behavior table), so those two cells show the register served and no store",
         ),
         (
             "CHK-BOOT-SENSE-STATUS",

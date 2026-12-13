@@ -454,7 +454,8 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
                 )
             caches[label] = (tap.aw[aw0:], tap.ar[ar0:])
         self._log(f"CHK-SEP-SBA-REMAP-CACHEABLE {caches}")
-        # (AWADDR, ARADDR, AWCACHE, ARCACHE) of the one write and the one read of each leg.
+        # (AWADDR, ARADDR, AWCACHE, ARCACHE) of the write and the read of each leg, as captured
+        # when the wait ends: each crossed at least once; the compare requires exactly one entry each.
         cache_observed = {
             label: ([a for a, _ in aw], [a for a, _ in ar], [c for _, c in aw], [c for _, c in ar])
             for label, (aw, ar) in caches.items()
