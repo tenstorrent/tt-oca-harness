@@ -1089,10 +1089,11 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         await self.bring_up_no_cpu(park=("aes", "hmac", "kmac", "abr"))
         self.suppress_host_axi_transaction_info()
         self.swrst = getattr(self, "swrst", None) or SepSwReset(self)
-        # SepEntropyCfg() selects the internal source in EXT_TRNG_SRC_SEL. Without the
-        # busy-write leg, the RND sink is scored from the start.
+        # SepEntropyCfg() selects the internal source in EXT_TRNG_SRC_SEL. When the
+        # RND-clean leg runs without the busy-write leg, the RND sink is scored from
+        # the start. The locked-read shards run no RND program, so they score URND only.
         sinks = {"otbn_urnd": "observe"}
-        if not exec_legs:
+        if err_legs and not exec_legs:
             sinks["otbn_rnd"] = "observe"
         await self._bring_up_chain(sinks)
         baseline = await self.swrst.read_back()

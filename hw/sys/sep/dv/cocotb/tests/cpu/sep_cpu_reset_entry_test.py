@@ -224,7 +224,10 @@ as the earlier legs do. The WDT store leg runs after the ``ndmreset`` leg. The
 bench sets a flag word in
 the SRAM; the routine reads it after each spin and jumps to the store routine,
 which issues the (b) and (c) stores, reads each register back and stores the
-read value to the mailbox, then idles in a self-loop. The CPU issues no 8-byte
+read value to the mailbox, then stores an end record and idles in a self-loop.
+In the main entries the staged store routine holds no store: it stores the end
+record and idles, so the retention loop stops before the (a) accesses write
+``WKUP_THOLD_LO``. The CPU issues no 8-byte
 store (RV32), so the full 64-bit write (a) comes from the debug-module system
 bus (``sbaccess`` 64) through the core TAP with ``dmi_core_enable_i`` at 1, and
 read back the same way. The write address, size, strobe and BRESP of each access
@@ -248,7 +251,8 @@ Controller), and fuse-sense done is in the cold reset domain
 
 Entries. Each fuse-sense mode has two entries. The main entry runs every leg
 except the CPU stores (b) and (c) and grades every checker but
-CHK-WDT-STORE-RESP; it runs the system-bus accesses (a) for CHK-DBG-AXBURST,
+CHK-WDT-STORE-RESP; it parks the core in a store routine with no store and
+then runs the system-bus accesses (a) for CHK-DBG-AXBURST,
 CHK-DBG-AXLOCK, CHK-DBG-AXQOS and CHK-DBG-AXCACHE and does not grade their
 data or response. The ``_wdt_store`` entry (``+sep_reset_entry_leg=wdt_store``)
 runs the first cold reset, releases ``jtag_trst_ni``, waits for a routine pass
@@ -612,10 +616,14 @@ def routine_words() -> list[int]:
     return a.words()
 
 
-def store_words() -> list[int]:
-    """WDT store routine: each CPU access, a fence, a read-back to the mailbox; then idle."""
+def store_words(accesses: tuple = CPU_ACCESSES) -> list[int]:
+    """WDT store routine: each of ``accesses``, a fence, a read-back to the mailbox; then idle.
+
+    With no accesses it stores the end record and idles, which parks the core
+    out of the retention loop.
+    """
     w = _li(T0, MBX)
-    for _k, _r, addr, val in CPU_ACCESSES:
+    for _k, _r, addr, val in accesses:
         w += _li(S0, addr) + _li(A0, val) + [_sw(A0, S0, 0), FENCE]
         w += [_lw(T1, S0, 0), _sw(T1, T0, OFF_ST_RD), FENCE]
     w += _li(T2, ST_DONE) + [_sw(T2, T0, OFF_ST_DONE), FENCE]
@@ -899,7 +907,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 ST_FLAG: bytes(8),
                 NMI_HANDLER: _to_bytes(nmi_words()),
                 ROUTINE: _to_bytes(routine_words()),
-                STORE_RT: _to_bytes(store_words()),
+                STORE_RT: _to_bytes(store_words(self.store_accesses)),
                 self.a1: _to_bytes(entry_words(MARKERS["M1"])),
                 self.a2: _to_bytes(entry_words(MARKERS["M2"])),
             },
@@ -1900,7 +1908,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self._draw()
         self.st_rows: list[dict] = []
         self.st_errors: list[str] = []
-        if cocotb.plusargs.get("sep_reset_entry_leg", "") == WDT_STORE_LEG:
+        wdt_store = cocotb.plusargs.get("sep_reset_entry_leg", "") == WDT_STORE_LEG
+        self.store_accesses = CPU_ACCESSES if wdt_store else ()
+        if wdt_store:
             self.required_evidence = ("CHK-WDT-STORE-RESP",)
             try:
                 await self._wdt_store_steps()
@@ -2005,8 +2015,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await self._jtag_legs()
         await self._ndmreset_leg()
 
-        # Step 12: the system-bus accesses for the CHK-DBG-AX* checks.
-        await self._store_legs((self._sba_store_leg,))
+        # Step 12: park the routine, then the system-bus accesses for the CHK-DBG-AX* checks.
+        await self._store_legs((self._park_leg, self._sba_store_leg))
+        self.failures += [e for e in self.st_errors if e.startswith("_park_leg:")]
 
     async def _wdt_store_steps(self) -> None:
         """The ``_wdt_store`` entry: first cold reset, TRST release, then the WDT store leg."""
@@ -2198,17 +2209,29 @@ class sep_cpu_reset_entry_test(sep_base_test):
             out.append((ar, r))
         return out
 
-    async def _cpu_store_leg(self) -> None:
-        """(b) and (c): the store routine, started by the SRAM flag at a quiet point."""
-        dut = cocotb.top
-        tap = self._tap_started(SepFabricTap("PR-LSU-XBAR"))
-        await RisingEdge(dut.clk_i)
+    async def _start_store_routine(self) -> int:
+        """Set the SRAM flag, wait for the store routine end record; return the mailbox mark."""
+        await RisingEdge(cocotb.top.clk_i)
         mark = len(self._mbx())
         mem = self._mem("sram")
         mem[(ST_FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
         self.logger.info("INFO-STORE-LEG: flag set at 0x%08x", ST_FLAG)
         await self._wait_rec(mark, OFF_ST_DONE, PASS_BOUND, "store routine end")
         await self._wait_b_drain()
+        return mark
+
+    async def _park_leg(self) -> None:
+        """Main entry: the store routine holds no store, so the core leaves the retention loop.
+
+        The (a) accesses write ``WKUP_THOLD_LO``, which the retention loop compares.
+        """
+        await self._start_store_routine()
+
+    async def _cpu_store_leg(self) -> None:
+        """(b) and (c): the store routine, started by the SRAM flag at a quiet point."""
+        dut = cocotb.top
+        tap = self._tap_started(SepFabricTap("PR-LSU-XBAR"))
+        mark = await self._start_store_routine()
         await ClockCycles(dut.clk_i, ST_SETTLE)
         self._tap_live(tap)
         await tap.stop()
