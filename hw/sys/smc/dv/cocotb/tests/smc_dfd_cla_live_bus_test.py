@@ -4,8 +4,9 @@
 
 Gives the CLA a debug bus that moves between two measured states, programs the
 edge, change, transition, comparator and LFSR generators from them, runs
-counters 1 to 3 under the auto-increment and clear codes ``dfd.adoc`` gives them
-(the second of two reads higher, then two reads of 0), drives the
+counters 1 to 3 with the auto-increment and clear codes ``dfd.adoc`` gives them,
+reading each with the action field back at None (after auto-increment the second
+of two reads higher, after clear two reads of 0), drives the
 action field with the cross-trigger stretch, clock halt and counter reset on
 target enabled, sweeps the actions again with the lowest clock-halt mask bit
 set, takes the CLA mux through fine-grain normal mode into identifier mode,
@@ -42,9 +43,10 @@ from smc_base_test import smc_base_test
 #   running-counter search: the counter set-up write + readback, one try
 #     (action write, enable off, 2 counter reads, enable on), then 64 x
 #     (running-action write, action write, counter target write)            199
-#   counters 1 to 3 under their auto-increment and clear codes: 3 x (the
-#     counter set-up write + readback, the start write, 2 counter reads,
-#     the clear write, 2 counter reads), and the pair quiesce                25
+#   counters 1 to 3 after their auto-increment and clear codes: 3 x (the
+#     counter set-up write + readback, the start write, the None write, 2
+#     counter reads, the clear write, the None write, 2 counter reads), and
+#     the pair quiesce                                                       31
 #   actions: stretch write + readback, 4 counter writes + readbacks, 3 CLA
 #     control writes, 3 sweeps of 64 action writes, 4 counter reads         209
 #   the halt-mask sweep: DEBUG_CTRL write + readback, 64 action writes,
@@ -74,8 +76,8 @@ from smc_base_test import smc_base_test
 #   trace restore: CDbgMuxSelLo, Trdstcontrol, Trdstramcontrol and 8 sink
 #     pointers, each write + readback, then 4 reset writes                   26
 #                                                                         ------
-#                                                                          5402
-CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5402
+#                                                                          5408
+CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5408
 
 
 @pyuvm.test()

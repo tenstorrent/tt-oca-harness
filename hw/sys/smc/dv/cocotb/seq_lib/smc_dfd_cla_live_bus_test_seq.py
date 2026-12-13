@@ -156,7 +156,9 @@ _LOGIC_SWITCHES = 4
 _HALT_MASK_LOWEST = 0x1
 # hw/sys/smc/doc/dfd.adoc, SMC CLA action codes: 17+4n is "Counter n clear. It
 # also stops auto-increment", 18+4n is "Counter n start auto-increment, which
-# runs until stop or clear".
+# runs until stop or clear", 16+4n is "Counter n increment, by one each cycle
+# while active and not auto-incrementing", and 0 is "None".
+_ACTION_NONE = 0
 _COUNTER_CLEAR_CODE = 17
 _COUNTER_AUTO_CODE = 18
 _COUNTER_CODE_STRIDE = 4
@@ -517,12 +519,17 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         )
 
     async def _counters_start_clear(self, logical_op: int) -> None:
-        """Counters 1 to 3 run under their auto-increment code and read 0 under their clear code.
+        """Counters 1 to 3 keep running after their auto-increment code and stay 0 after clear.
 
-        The codes are the ones ``dfd.adoc`` gives. The target is out of reach and
-        ``ResetOnTarget`` is clear, so a running counter only grows between two reads.
+        The codes are the ones ``dfd.adoc`` gives. Each pair of reads is taken with
+        the action field back at None, so no counter action is active while the
+        counter is read: a count that still grows is auto-increment running on its
+        own, and a count that stays 0 is auto-increment stopped. The target is out of
+        reach and ``ResetOnTarget`` is clear, so a running counter only grows between
+        two reads.
         """
         eap = cla_register("CDbgNode0Eap0")
+        none = pack_fields(eap, {"LogicalOp": logical_op, "DestNode": 0, "Action0": _ACTION_NONE})
         for index in range(1, _COUNTERS):
             cfg = cla_register(f"CDbgClaCounter{index}Cfg")
             target = cla_field(cfg, "Target")
@@ -544,27 +551,36 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
                 pack_fields(eap, {"LogicalOp": logical_op, "DestNode": 0, "Action0": start}),
                 f"auto{index}_start",
             )
+            await self._write(eap, none, f"auto{index}_start_release")
             first = self._count(cfg, await self._read(cfg, f"auto{index}_a"))
             second = self._count(cfg, await self._read(cfg, f"auto{index}_b"))
             assert second > first, (
-                f"CDbgClaCounter{index}Cfg counts {first} then {second} with action code {start} "
-                f"on an activating pair; dfd.adoc gives {start} as counter {index} start "
-                f"auto-increment, which runs until stop or clear, so the second read is higher"
+                f"CDbgClaCounter{index}Cfg counts {first} then {second} at two reads taken "
+                f"with the action field back at None (code {_ACTION_NONE}) after action code "
+                f"{start} was on an activating pair; dfd.adoc gives {start} as counter {index} "
+                f"start auto-increment, which runs until stop or clear, so the count still "
+                f"grows with no counter action active. Premises (bench bounds): the first read "
+                f"follows the None write by more than the one cycle dfd.adoc gives an action "
+                f"to start, and the two reads are separate SEP_IN accesses, more than one "
+                f"cycle apart; one SEP_IN access exceeds one cycle in this bench"
             )
             await self._write(
                 eap,
                 pack_fields(eap, {"LogicalOp": logical_op, "DestNode": 0, "Action0": clear}),
                 f"auto{index}_clear",
             )
+            await self._write(eap, none, f"auto{index}_clear_release")
             cleared = [
                 self._count(cfg, await self._read(cfg, f"auto{index}_{tag}")) for tag in "cd"
             ]
             assert cleared == [0, 0], (
-                f"CDbgClaCounter{index}Cfg counts {cleared} at two reads with action code "
-                f"{clear} on an activating pair, after it counted {second}; dfd.adoc gives "
-                f"{clear} as counter {index} clear, which also stops auto-increment. Premise: "
-                f"each read follows the action write by more than the one cycle dfd.adoc gives "
-                f"an action to start, which one SEP_IN access exceeds in this bench"
+                f"CDbgClaCounter{index}Cfg counts {cleared} at two reads taken with the action "
+                f"field back at None (code {_ACTION_NONE}) after action code {clear} was on an "
+                f"activating pair, and after it counted {second}; dfd.adoc gives {clear} as "
+                f"counter {index} clear, which also stops auto-increment, so the count stays 0 "
+                f"with no counter action active. Premise (bench bound): each read follows the "
+                f"None write by more than the one cycle dfd.adoc gives an action to start, "
+                f"which one SEP_IN access exceeds in this bench"
             )
             self.counter_runs.append((first, second))
             self.value_checks += 2
@@ -1204,9 +1220,10 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
             "clear, %d action writes; every counter read at or below its target afterwards "
             "(%s). Action %d was measured leaving counter 0 running, and was paired with every "
             "action value with the counter set back to its target after each pair. Counters 1 "
-            "to 3, each under the auto-increment code dfd.adoc gives it with its target out of "
-            "reach, read a higher count at the second of two reads (%s) and 0 at two reads "
-            "under their clear code",
+            "to 3, each with its target out of reach, were given the auto-increment code "
+            "dfd.adoc gives them and then, with the action field back at None, read a higher "
+            "count at the second of two reads (%s); they were given their clear code and then, "
+            "with the action field back at None, read 0 at two reads",
             _COUNTER_TARGET,
             self.action_values,
             self.counter_after,

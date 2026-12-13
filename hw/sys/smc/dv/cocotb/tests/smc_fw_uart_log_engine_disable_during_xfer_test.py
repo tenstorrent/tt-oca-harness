@@ -10,8 +10,9 @@ loopback returns: at least one and fewer than 32, all from the slot, none once
 the UART is idle,
 with INTR_STATUS held at 0 while both error interrupts are enabled. A 16-byte
 re-trigger must deliver exactly 16 bytes. It then makes four 16-byte entries
-pending together and requires 64 looped-back bytes in four runs of 16, each run
-the bytes of one slot in increasing address order and each slot once, before it
+pending together, on slots 0, 2, 5 and 11 of a region whose every byte is
+different, and requires 64 looped-back bytes in four runs of 16, each run the
+bytes of one of those slots in increasing address order and each slot once, before it
 waits for all four LOG_CTRL words to hwclr; aborts another 32-byte transfer from
 the WAIT state with the same byte-count halt check and recovery; and finally
 runs a 16-byte entry on replica 1 (wrap 1), whose 16 bytes must come back in
@@ -19,7 +20,7 @@ order through UART1's loopback. Every count, order, completion and status check
 is the firmware's.
 
 Bench observation: after the PASS word the 256-byte SPM source holds the
-multi-entry fill 0xC0 + (i & 0x3F) that the later scenarios reuse, and both
+multi-entry fill (0xC0 + i) mod 256 that the later scenarios reuse, and both
 engines read back programmed at that buffer -- REGION_SIZE 0x100,
 LOG_WRITE_ADDR at their own UART's THR -- with CTRL.EN and MCR.LOOP cleared on
 both wraps by the cleanup.
@@ -47,7 +48,7 @@ from smc_base_test import smc_base_test
 
 LOG_REGION_SIZE = 0x100
 # Scenario B fills the whole 256-byte region; nothing after it rewrites the buffer.
-SPM_PATTERN = bytes(0xC0 + (i & 0x3F) for i in range(LOG_REGION_SIZE))
+SPM_PATTERN = bytes((0xC0 + i) & 0xFF for i in range(LOG_REGION_SIZE))
 
 
 @pyuvm.test()

@@ -9,8 +9,9 @@
  * loopback, so the firmware counts the bytes it moved. Each abort must move at
  * least one byte and fewer than the entry holds, all from the slot, and none
  * once the UART is idle; a following 16-byte entry must then deliver exactly
- * its bytes in order without an error. Four entries pending together must
- * deliver 64 bytes as four runs of 16, each run the bytes of one slot in
+ * its bytes in order without an error. Four entries pending together, on slots
+ * 0, 2, 5 and 11 of a region whose every byte is different, must deliver 64
+ * bytes as four runs of 16, each run the bytes of one of those slots in
  * increasing address order and each slot served once, and an entry on wrapper
  * 1 its 16 bytes in order. The first abort lands one register
  * access after the trigger and must not raise an error; the second lands after
@@ -127,17 +128,24 @@ static uint32_t drain_uart_rx(uint8_t (*expect)(uint32_t), int *pattern_ok) {
 // pending slots in round-robin order and completes one message before moving
 // to the next" (index.adoc, Overview); "Scheduling is per message, not per
 // byte" and "The write FSM sends bytes in increasing address order"
-// (architecture.adoc, Arbitration and Data Transfer). So the 64 bytes are four
-// runs of 16: byte k of a run is 0xC0 + 16 * slot + k for one slot of 0 to 3,
-// and no slot is served twice. The documents name neither the slot the
-// round-robin starts from nor its direction, so the order of the four slots is
-// not compared; it is returned for the log, first slot served in the low
-// nibble.
+// (architecture.adoc, Arbitration and Data Transfer); "slot i starts at
+// LOG_REGION_ADDR + (LOG_REGION_SIZE / 16) * i" (architecture.adoc, Memory
+// Slots and Lengths). The region byte at offset i holds (0xC0 + i) mod 256, a
+// different value at each of the 256 offsets, and the pending slots are 0, 2,
+// 5 and 11. So the 64 bytes are four runs of 16: byte k of a run is
+// (0xC0 + 16 * slot + k) mod 256 for one pending slot, and no slot is served
+// twice. A run read from another slot (slot n + 4 for n, or an address taken
+// from a running pointer, which would serve offsets 0, 16, 32 and 48) holds
+// the bytes of a slot that is not pending and fails. The documents name
+// neither the slot the round-robin starts from nor its direction, so the order
+// of the four slots is not compared; it is returned for the log, first slot
+// served in the low nibble.
 #define MULTI_ENTRY_SLOTS 4u
 #define MULTI_ENTRY_SLOT_BYTES 16u
+#define MULTI_ENTRY_PENDING ((1u << 0) | (1u << 2) | (1u << 5) | (1u << 11))
 #define MULTI_ENTRY_BYTES (MULTI_ENTRY_SLOTS * MULTI_ENTRY_SLOT_BYTES)
 #define RUN_OK 0u
-#define RUN_ERR_ORDER 1u  // a byte is not byte k of one slot of 0 to 3 at index k of its run
+#define RUN_ERR_ORDER 1u  // a byte is not byte k of one pending slot at index k of its run
 #define RUN_ERR_REPEAT 2u // a run is the run of a slot already served
 #define RUN_NO_SLOT 0xFFu
 
@@ -167,10 +175,13 @@ static void drain_uart_rx_runs(struct run_result *res) {
             // Bytes past the 64th are left to the count check.
             if (res->count < MULTI_ENTRY_BYTES) {
                 if (k == 0u) {
-                    // 0xC0 to 0xFF is exactly the four slots' fill
-                    slot = (got >= 0xC0u) ? (got - 0xC0u) / MULTI_ENTRY_SLOT_BYTES : RUN_NO_SLOT;
+                    // Every region byte is different, so the first byte of a
+                    // run names the one slot it can come from
+                    slot = ((got - 0xC0u) & 0xFFu) / MULTI_ENTRY_SLOT_BYTES;
+                    if (((MULTI_ENTRY_PENDING >> slot) & 1u) == 0u) slot = RUN_NO_SLOT;
                 }
-                if (slot == RUN_NO_SLOT || got != 0xC0u + MULTI_ENTRY_SLOT_BYTES * slot + k) {
+                if (slot == RUN_NO_SLOT ||
+                    got != ((0xC0u + MULTI_ENTRY_SLOT_BYTES * slot + k) & 0xFFu)) {
                     fault = RUN_ERR_ORDER;
                     slot = RUN_NO_SLOT;
                 } else if (k == 0u) {
@@ -196,7 +207,7 @@ static uint8_t abort_pattern_a(uint32_t index) {
     return (uint8_t)(0xA0u + index);
 }
 static uint8_t abort_pattern_c(uint32_t index) {
-    return (uint8_t)(0xC0u + (index & 0x3Fu));
+    return (uint8_t)(0xC0u + index);
 }
 
 // Abort check shared by scenarios A and C: the entry had started (at least one
@@ -336,8 +347,9 @@ int main(void) {
     check_retrigger_delivers("scenario A re-trigger", abort_pattern_a);
 
     //--------------------------------------------------------------------------
-    // SCENARIO B: four entries pending together must all complete and deliver
-    // their 64 bytes as four runs of 16, one slot per run, each slot once.
+    // SCENARIO B: four entries pending together, on slots 0, 2, 5 and 11, must
+    // all complete and deliver their 64 bytes as four runs of 16, one pending
+    // slot per run, each slot once.
     //--------------------------------------------------------------------------
     info_msg_s(0, "scenario B: multi-entry simultaneous trigger");
 
@@ -345,22 +357,23 @@ int main(void) {
     (SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_LOG_CTRL_BASE_ADDR(0, (i)) - \
      SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_BASE_ADDR(0))
 
-    // Scenario C's abort reads this pattern too
+    // A different value at each of the 256 offsets. Scenario C's abort and
+    // scenario D read the start of this pattern too
     for (uint32_t i = 0; i < LOG_REGION_SIZE; i++) {
-        buf[i] = (uint8_t)(0xC0u + (i & 0x3Fu));
+        buf[i] = (uint8_t)(0xC0u + i);
     }
 
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, LOG_ENGINE__CTRL__EN_bm);
 
     write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(0), 16u);
-    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(1), 16u);
     write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(2), 16u);
-    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(3), 16u);
+    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(5), 16u);
+    write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(11), 16u);
 
     // LOG_LEN reads 0 from reset, so the poll below alone would pass with no
     // entry moved. The looped-back bytes are checked as they land: 64 bytes in
-    // four runs of 16, each run one slot's bytes in increasing address order,
-    // each slot once.
+    // four runs of 16, each run one pending slot's bytes in increasing address
+    // order, each slot once.
     {
         struct run_result res;
         drain_uart_rx_runs(&res);
@@ -376,8 +389,9 @@ int main(void) {
                 info_msg_s(0, "FAIL: scenario B: a run of 16 bytes is the run of a slot already "
                               "served, so one slot was sent twice and one not at all");
             } else {
-                info_msg_s(0, "FAIL: scenario B: a byte is not the next byte of one slot in "
-                              "increasing address order (messages interleaved or misordered)");
+                info_msg_s(0, "FAIL: scenario B: a byte is not the next byte of one pending slot "
+                              "(0, 2, 5 or 11) in increasing address order (messages interleaved, "
+                              "misordered or read from another slot)");
             }
             info_msg_hex32_s(0, "FAIL: scenario B: first wrong byte index=", res.err_index);
             info_msg_hex32_s(0, "FAIL: scenario B: first wrong byte value=", res.err_got);
@@ -396,11 +410,11 @@ int main(void) {
             uint32_t c0 =
                 read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(0)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
             uint32_t c1 =
-                read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(1)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
-            uint32_t c2 =
                 read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(2)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
+            uint32_t c2 =
+                read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(5)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
             uint32_t c3 =
-                read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(3)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
+                read_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(11)) & LOG_ENGINE__LOG_CTRL__LOG_LEN_bm;
             if ((c0 | c1 | c2 | c3) == 0u) break;
             timeout--;
         }
