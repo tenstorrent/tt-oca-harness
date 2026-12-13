@@ -1547,7 +1547,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dbs_idle_test` |1 |Run the DBS/DFD/ECC diagnostic CSR precheck.
 |`smc_dfd_cla_mmr_sweep_test` |3 |Every software-owned CLA MMR register driven half at a time against its generated RDL contract and restored.
 |`smc_dfd_cla_node_eap_sweep_test` |3 |Every CLA event-action pair of every node activated over the whole LogicalOp range, cleared through its own W2C bit, with the node walk reaching all four nodes.
-|`smc_dfd_trace_accumulator_fill_test` |3 |Debug-bus trace driven into the DST packetizer until its accumulator bank fills and the trace RAM sink takes it.
+|`smc_dfd_trace_accumulator_fill_test` |3 |With the debug-bus mux array shown to feed the traced bus, trace is started by a swept action until the DST accumulator bank leaves the empty state and the trace RAM sink takes a bank. The packets are not decoded.
 |`smc_dfd_cla_counter_edge_test` |3 |All four CLA counters driven from the action bus and read back counting and cleared, and every edge-detect select value walked.
 |`smc_dfd_trace_format_sweep_test` |3 |The trace path run uncompressed on a moving payload and two frame lengths.
 |`smc_dfd_trace_vlt_format_test` |2 |The trace path run in XOR plus VLT compression on a moving payload and two frame lengths.
@@ -1980,7 +1980,7 @@ enrolled through `dual_*` and `occp_*` rather than `all`.
 |`smc_fw_i2c_fifo_full_test` |3 |Fill and reset of the four FIFOs of an I2C pair: FMT and TX by software stores until full at the documented depth of 64 entries, RX and ACQ by real 8-byte transfers, with the driver's software-drain repair flag read back so a repaired FIFO fails.
 |`smc_fw_uart_log_engine_single_entry_test` |2 |Log-engine golden path: one 16-byte SRAM entry fetched and written to UART0, returned through MCR.LOOP and read back from RBR in order; LOG_CTRL[0] hwclr; INTR_STATUS 0.
 |`smc_fw_uart_log_engine_boundary_backpressure_test` |3 |Log-engine effective-length boundaries -- request shorter than the slot, request clamped to the slot, non-word-aligned slot rounded to one beat -- and a log write under UART TX backpressure.
-|`smc_fw_uart_log_engine_disable_during_xfer_test` |3 |CTRL.EN cleared mid-transfer halts the engine, measured as at least one but fewer bytes than the entry reaching the UART and none after it goes idle; a re-trigger delivers exactly its bytes; four entries triggered together all hwclr; the same halt measurement on a second abort landed a short spin after the trigger; replica 1 runs an entry.
+|`smc_fw_uart_log_engine_disable_during_xfer_test` |3 |CTRL.EN cleared mid-transfer halts the engine, measured as at least one but fewer bytes than the entry reaching the UART and none after it goes idle; a re-trigger delivers exactly its bytes; four entries pending together deliver 64 bytes as four runs of 16, each run one slot's bytes in increasing address order and each slot once, and all hwclr; the same halt measurement on a second abort landed a short spin after the trigger; replica 1 delivers the 16 bytes of an entry in order.
 |`smc_fw_uart_log_engine_fetch_err_test` |3 |A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR whose entry is still pending with its whole length at the first error and then runs to its end (LOG_CTRL hwclr) with LOG_FETCH_ERR latched, WRITE_ERR staying clear, and the fault on replica 1.
 |`smc_fw_narrow_store_lane_test` |3 |CPU word stores into one half of a 64-bit register word, which put the word on the other half's byte lanes with their strobes clear, leave the other half's fields unchanged.
 |`smc_avsbus_clock_divider_test` |2 |A written AVSBus clock divider setting must reach the clock the block drives.
@@ -20433,6 +20433,12 @@ acknowledges raised again, or left high into the next trigger, do.
   edges into the next wait end it early as seq_ack, and a sequence that starts with them still
   high from the one before, across its cool reset, ends 1 to 8 edges after its trigger edge as
   seq_ack.
+* The record of that held sequence equals the record of the sequence before it (seq_ack and the
+  whole mask), so a last pair shows the overwrite: a sequence with the mask 0x80010005 and N = 96
+  times out with the input low and must read seq_timeout and capture 0; all four enabled lanes
+  rise inside its cool-reset hold, after the capture was taken, and stay on the input. The
+  sequence after it starts with them high and must end 1 to 8 edges after its trigger edge and
+  read seq_ack and capture 0x80010005, both different from the record before.
 
 *Test Procedure*:
 
@@ -20440,11 +20446,15 @@ acknowledges raised again, or left high into the next trigger, do.
 . Wait for `tb_fuse_sense_done`; hold the trigger and the acknowledges low, `rst_cool_ni` high and
   the isolation pin low; read ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0, and
   ISOLATE_REQ_VIS and ISOLATE_REQ_ACK_CAPTURE expecting the cause none and 0.
-. One leg is the leg of entry 625, with three options. A leg that carries its acknowledges leaves
-  the input unchanged from the cool-reset fall to its return, and the sequence requires the value
-  the leg last drove at the fall and the value read back from the input after the pulse to be the
-  carried value; the recovery that follows writes only the trigger and the request latch, not the
-  input. A leg that starts from carried acknowledges does not write them: it reads the input
+. One leg is the leg of entry 625, with four options. A leg that carries its acknowledges
+  (CARRY_ACK, REDRIVE, CARRY_TIMEOUT) leaves the input unchanged from the cool-reset fall to its
+  return, and the sequence requires the value the leg last drove at the fall and the value read
+  back from the input after the pulse to be the carried value; the recovery that follows writes
+  only the trigger and the request latch, not the input. A leg that raises its acknowledges in
+  the hold (TIMEOUT_THEN_RAISE) drives nothing in the wait and drives the mask once the cool
+  reset has fallen; the sequence requires 0 at the fall and the mask read back after the pulse,
+  and the input then stays as a carrying leg leaves it. A leg that starts from carried
+  acknowledges does not write them: it reads the input
   before it writes anything, and again after the mask is programmed, and requires the carried
   value both times. A leg that drops them then drives the input to 0 and waits 64 `clk_ref_i`
   edges before it raises the trigger.
@@ -20457,6 +20467,10 @@ acknowledges raised again, or left high into the next trigger, do.
 . CARRY_TIMEOUT (N = 96, M = 32, mask 0x80010005): 0x80000005 on edge 10, carried.
 . NEXT_AFTER_TIMEOUT (N = 96, M = 32, mask 0x80000005): starts from the carried 0x80000005, no
   acknowledge driven in the wait.
+. TIMEOUT_THEN_RAISE (N = 96, M = 32, mask 0x80010005): no acknowledge driven in the wait;
+  0x80010005 driven once the cool reset has fallen, carried.
+. HELD_AFTER_TIMEOUT (N = 2000, M = 32, mask 0x80010005): the carried 0x80010005 stays on the
+  input up to the trigger and through the wait; it goes to 0 at the cool-reset fall.
 . Write the mask and both counters to 0 and read them back.
 
 *Checkers*:
@@ -20464,9 +20478,10 @@ acknowledges raised again, or left high into the next trigger, do.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-ISO-ACK-CARRY-HELD-EXIT` |In HELD the cool reset must fall 1 to 8 `clk_ref_i` edges after
-  the trigger edge and before N+1, hold M edges, `cool_reset_cause` must read seq_ack and
-  `ISOLATE_REQ_ACK_CAPTURE` the mask.
+|`CHK-ISO-ACK-CARRY-HELD-EXIT` |In HELD and HELD_AFTER_TIMEOUT the cool reset must fall 1 to 8
+  `clk_ref_i` edges after the trigger edge and before N+1, hold M edges, `cool_reset_cause` must
+  read seq_ack and `ISOLATE_REQ_ACK_CAPTURE` the mask. Before HELD_AFTER_TIMEOUT the record must
+  read seq_timeout and capture 0, so both fields change.
 |`CHK-ISO-ACK-CARRY-NEXT-TIMEOUT` |In NEXT_AFTER_ACK and NEXT_AFTER_TIMEOUT the delay must be
   N+1, the hold M, the cause seq_timeout, `ISOLATE_REQ_ACK_CAPTURE` 0 and
   `ISOLATE_REQ_SMCEN_REG & ~ISOLATE_REQ_ACK_CAPTURE` the whole mask.
@@ -20475,7 +20490,7 @@ acknowledges raised again, or left high into the next trigger, do.
   seq_ack and `ISOLATE_REQ_ACK_CAPTURE` the mask.
 |===
 
-*Pass Criteria*: The three checkers are emitted and the sequence asserts hold; 6 isolation
+*Pass Criteria*: The three checkers are emitted and the sequence asserts hold; 8 isolation
 sequences run, each with exactly one cool pulse. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: One hold count, two timeout values and one gap of 64 edges between the input going
@@ -20483,8 +20498,8 @@ low and the next trigger; the gap and the 8-edge allowance are the bench's bound
 acknowledge synchronizer, not specified latencies. The leaf observes the delay and the two
 registers only: it shows that a carried acknowledge that has gone low does not shorten the next
 sequence, and does not show at which point of the cool reset the synchronizer lost it. CARRY_TIMEOUT
-is a precondition of its pair and is compared by sequence asserts, not by a checker. The carrying
-legs and HELD keep `isolate_req_ack_i` high outside the window the integrator guide allows
+and TIMEOUT_THEN_RAISE are preconditions of their pairs and are compared by sequence asserts, not
+by a checker. The carrying legs, HELD and HELD_AFTER_TIMEOUT keep `isolate_req_ack_i` high outside the window the integrator guide allows
 (`smu-smc.adoc`: a subsystem raises the acknowledge only while `isolate_req_o[i]` is high and
 lowers it before the request falls); that stimulus is the scenario under test, not a supported
 use.
@@ -29078,11 +29093,12 @@ Drive `smc_dfd_cla_node_eap_sweep_test_seq`. Each checker below is a named compa
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Debug-bus trace driven into the DST packetizer until its accumulator bank fills and the trace RAM sink takes it.
+*Objective*: With the debug-bus mux array shown to feed the traced bus, trace is started by a swept action until the DST accumulator bank leaves the empty state and the trace RAM sink takes a bank. The packets are not decoded.
 
 *Test Coverage*:
 
-* The DFD clock held on through `DFX_CTRL.DEBUG_CTRL.force_clk_en`, and every value of the 6-bit `DEBUG_BUS_MUX.Dbmid` field written in the normal debug mode its RDL description names, so every debug-bus mux of the array passes its lanes.
+* The DFD clock held on through `DFX_CTRL.DEBUG_CTRL.force_clk_en`, and every value of the 6-bit `DEBUG_BUS_MUX.Dbmid` field written in the normal debug mode its RDL description names. One mux is shown to respond to its mode (next item); that every mux of the array passes its lanes is not shown.
+* With the CLA armed and node 0 pair 0 activating, the CLA's own mux (`CDbgMuxSelLo`) is put in normal mode and one `DEBUG_BUS_MUX` identifier is found, by measurement, whose identifier output mode (`Dbmmode` 2) and normal mode (`Dbmmode` 1) put two different values on the node 0 pair 0 debug-signal snapshot. Every identifier is then written back to normal mode. Each snapshot is read more than 32 `clk_smc_i` after the mode write, a bench bound.
 * The DST enabled with `Trdstformat` at the uncompressed value its own RDL description names, the trace funnel enabled, and the trace RAM sink given a 0x1000-byte window, written through the limit field's own bit positions, and activated.
 * The CLA armed and `CDbgNode0Eap0.Action0` driven over all 64 values of its 6-bit field. `hw/sys/smc/doc/dfd.adoc` (Action Codes) gives the trace start, stop and pulse codes; the sweep holds the DUT to none of them, names none and reads the outcome off the DUT.
 * `Trdstcontrol.Trdstempty` and `Trdstramwplow`, both read at their RDL reset first, are the two hardware-driven witnesses that the accumulator bank left the empty state and that a filled bank was taken by the sink.
@@ -29101,14 +29117,15 @@ Drive `smc_dfd_trace_accumulator_fill_test_seq`. Each checker below is a named c
 |Checker |Description
 |`CHK-DST-TRACE-SINK-DISABLED` |The sink control write that clears the enable with the sink active reads back exactly, and the action sweep that follows completes; a rejected write fails it. The write pointer is recorded, not held to a value
 |`CHK-DST-TRACE-IDLE` |`Trdstcontrol.Trdstempty` reads its RDL reset of 1 and `Trdstramwplow` reads its RDL reset of 0 with the DFD clock held on and no trace running; either one already off its reset fails it and makes the later observations unattributable
-|`CHK-DST-TRACE-ACCUMULATE` |At least one value of the 6-bit `Action0` field made the DUT clear `Trdstcontrol.Trdstempty`, so the debug bus reached the packetizer and its accumulator bank left the empty state; a sweep in which the bit never clears fails it
+|`CHK-DST-TRACE-BUS-LIVE` |One `DEBUG_BUS_MUX` identifier moves the node 0 pair 0 debug-signal snapshot between its identifier and normal modes, each snapshot read more than 32 `clk_smc_i` after its mode write (a bench bound, named in the failure text); a mux array whose mode changes do not reach the traced bus fails it
+|`CHK-DST-TRACE-ACCUMULATE` |At least one value of the 6-bit `Action0` field made the DUT clear `Trdstcontrol.Trdstempty`, so the packetizer accumulator bank left the empty state; a sweep in which the bit never clears fails it. The packets are not decoded here
 |`CHK-DST-TRACE-BANK-HANDOFF` |The `Trdstramwplow` write pointer field moved off 0 and stays inside the 0x1000-byte window, so the trace RAM sink took at least one filled bank from the accumulator and the bank went empty again; a pointer still at its reset, or a word that changed only in the wrap flag, fails it
 |===
 
 
-*Pass Criteria*: `CHK-DST-TRACE-ACCUMULATE`, `CHK-DST-TRACE-BANK-HANDOFF`, `CHK-DST-TRACE-IDLE`, `CHK-DST-TRACE-SINK-DISABLED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DST-TRACE-ACCUMULATE`, `CHK-DST-TRACE-BANK-HANDOFF`, `CHK-DST-TRACE-BUS-LIVE`, `CHK-DST-TRACE-IDLE`, `CHK-DST-TRACE-SINK-DISABLED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `hw/sys/smc/doc/dfd.adoc` (Action Codes) gives the trace start, stop and pulse codes; the sweep holds the DUT to none of them, names none and reads the outcome off the DUT. What a disabled sink does with trace that still arrives is not in the register contract, so the write pointer after the sink enable is cleared is recorded, not held to a value.
+*Scope limit*: `hw/sys/smc/doc/dfd.adoc` (Action Codes) gives the trace start, stop and pulse codes; the sweep holds the DUT to none of them, names none and reads the outcome off the DUT. What a disabled sink does with trace that still arrives is not in the register contract, so the write pointer after the sink enable is cleared is recorded, not held to a value. The leaf shows that the mux array feeds the traced bus and that the accumulator fills and hands a bank on; it does not decode the packets, so it does not show that the packet payload is the bus value (`smc_dfd_trace_packet_decode_test` decodes packets). The 32 `clk_smc_i` between a mux mode write and the snapshot read are a bench bound; no document gives that latency.
 '''''
 
 [[sec-213-smc_dfd_cla_counter_edge_test]]
@@ -29844,6 +29861,7 @@ draws nothing from the seed.
 * The other CLA leaves leave the CLA's own mux at its off reset, so every signal event generator sees a bus that never moves. Here the CLA mux is put in normal mode and the DEBUG_BUS_MUX identifier feeding it is found by measurement; its identifier and normal modes put two different values on the bus, both read through the node 0 pair 0 snapshot.
 * From those two states: both edge detectors select the lowest differing bit with opposite polarities, then swapped; the change mask covers the differing bits; the transition registers describe the move between the states; the four comparators take a value between the states and a value equal to the first, under a low-byte mask and its complement; the LFSR is enabled from a non-zero seed. The bus is switched 16 times under each edge configuration.
 * The two match events whose indices the descriptions of `CDbgSignalMask0Lo` and `CDbgSignalMask1Lo` give (0x2 and 0x4) are set to follow the two states, and node 0 pair 1 selecting them is walked over every value of its relation field while the bus switches, once with the two events and once with the first event twice.
+* Counters 1 to 3 are each given a target out of reach with `ResetOnTarget` clear and driven, on the activating pair, with the code `hw/sys/smc/doc/dfd.adoc` (Action Codes) gives them: under 18+4__n__ ("Counter _n_ start auto-increment, which runs until stop or clear") the second of two reads must be higher than the first, and under 17+4__n__ ("Counter _n_ clear. It also stops auto-increment") two reads must return 0.
 * The action that leaves counter 0 moving after the pair's enable is cleared is found by measurement and written before every action value in turn, with the counter set back to its target after each pair. Then, with a non-zero cross-trigger stretch, both clock-halt disables cleared (the halt output does not gate the SMC's own clocks in this bench) and every counter given a target of 2 with `ResetOnTarget` set, the action field is swept twice with an activating pair and once more with `EnableEap` clear.
 * The action field is swept once more with the lowest bit of `DEBUG_CTRL.xtrig_clk_halt_mask` set, which its description makes the halt enable for that position, and the mask is cleared again.
 * Each custom-action enable of pair 0 is set on its own and `Resync` is set with no cross trigger.
@@ -29869,7 +29887,7 @@ Drive `smc_dfd_cla_live_bus_test_seq`. Each checker below is a named compare the
 |Checker |Description
 |`CHK-CLA-LIVE-BUS` |A DEBUG_BUS_MUX identifier moves the snapshot, every generator register write reads back exactly, and the snapshot shows both measured states across the switches; no feeding mux, a rejected write, or a bus that does not reach both states fails it
 |`CHK-CLA-LIVE-MATCH` |The four match-event registers read back exactly and node 0 pair 1 activates under at least one relation value with its events on the match events while the bus switches; no activation fails it
-|`CHK-CLA-LIVE-ACTIONS` |A running action is found, every stretch, counter and halt-mask write reads back exactly, and after the sweeps every counter reads at or below its target, as the description of `ResetOnTarget` makes it; no running action, a rejected write or a counter past its target fails it
+|`CHK-CLA-LIVE-ACTIONS` |Counters 1 to 3 each read a higher count at the second of two reads under their auto-increment code and 0 at two reads under their clear code; a running action is found for counter 0; every stretch, counter and halt-mask write reads back exactly; and after the sweeps every counter reads at or below its target, as the description of `ResetOnTarget` makes it. A counter that does not move or does not clear, no running action, a rejected write or a counter past its target fails it
 |`CHK-CLA-LIVE-MUXMODES` |The snapshot with the CLA mux in normal mode and `Finegraintime` set differs from the normal-mode state measured with it clear, and the identifier-mode snapshot differs from it in turn; a mode change that leaves the bus where it was fails it
 |`CHK-CLA-LIVE-MUXSEL-FIELDS` |Both `CDbgMuxSelLo` readbacks equal the written 64-bit word in every field, `Muxselseg4`..`Muxselseg7` and `Rsvd159` included, as their RW access makes them; a field reading back differently or a non-OKAY response fails it. The access width is logged (open question: how a 64-bit CLA register is accessed)
 |`CHK-CLA-LIVE-TOGGLE-MODE` |`CDbgMuxSelLo` reads back `Dbmmode` 3 and `Dbmid` 0 with every other field 0; another readback or a non-OKAY response fails it. The 16 snapshots taken in toggle mode are logged and not compared (open questions: the toggle-mode payload, and whether `DEBUG_BUS_MUX` must also be programmed)
@@ -29887,7 +29905,7 @@ Drive `smc_dfd_cla_live_bus_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-CLA-LIVE-ACTIONS`, `CHK-CLA-LIVE-BUS`, `CHK-CLA-LIVE-MATCH`, `CHK-CLA-LIVE-MUXMODES`, `CHK-CLA-LIVE-MUXSEL-FIELDS`, `CHK-CLA-LIVE-NODE`, `CHK-CLA-LIVE-TOGGLE-MODE`, `CHK-CLA-TOGGLE-TRACE-DATA`, `CHK-CLA-TOGGLE-UNCOMP-CFG`, `CHK-CLA-TRACE-FILL`, `CHK-CLA-TRACE-READ`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The CLA timestamp input is tied to 0 in the SMC, so the time-match event can never fire, however the match value is programmed. The halt output does not gate the SMC's own clocks in this bench.
+*Scope limit*: The CLA timestamp input is tied to 0 in the SMC, so the time-match event can never fire, however the match value is programmed. The halt output does not gate the SMC's own clocks in this bench. The return of a counter to 0 on reaching its target is bounded by the "at or below its target" read, not shown as an event. The clear compare of counters 1 to 3 rests on each read following the action write by more than the one cycle `dfd.adoc` gives an action to start, which one SEP_IN access exceeds in this bench; its failure text names that premise.
 '''''
 
 [[sec-301-smc_dfd_trace_flush_corner_test]]
@@ -49048,8 +49066,10 @@ draws nothing from the seed.
 
 *Objective*: CTRL.EN cleared mid-transfer halts the engine, measured as at least one but fewer bytes
   than the entry reaching the UART and none after it goes idle; a re-trigger delivers exactly its
-  bytes; four entries triggered together all hwclr; the same halt measurement on a second abort
-  landed a short spin after the trigger; replica 1 runs an entry.
+  bytes; four entries pending together deliver 64 bytes as four runs of 16, each run one slot's
+  bytes in increasing address order and each slot once, and all hwclr; the same halt measurement
+  on a second abort landed a short spin after the trigger; replica 1 delivers the 16 bytes of an
+  entry in order.
 
 *Test Coverage*:
 
@@ -49057,17 +49077,33 @@ draws nothing from the seed.
   still moving bytes) triggered and CTRL.EN cleared one register access later, the loopback drained
   as bytes land and required to return at least one and fewer than 32 bytes, all from the slot and
   none once the UART is idle, with INTR_STATUS required to stay 0 while both error interrupts are
-  enabled; a re-enable and a 16-byte re-trigger that must deliver exactly 16 bytes; four entries
-  fired at once and all four LOG_CTRL words waited to hwclr; another 32-byte transfer aborted a
-  short spin after its trigger, with the same halt measurement and recovery; and a 16-byte entry on
-  replica 1 (wrap 1). Every count, completion and status check is the firmware's.
+  enabled; a re-enable and a 16-byte re-trigger that must deliver exactly 16 bytes; four 16-byte
+  entries made pending together, the loopback drained as bytes land and required to return 64
+  bytes in four runs of 16, byte k of a run being 0xC0 + 16 * slot + k for one slot of 0 to 3 and
+  no slot served twice, and all
+  four LOG_CTRL words then waited to hwclr; another 32-byte transfer aborted a short spin after its
+  trigger, with the same halt measurement and recovery; and a 16-byte entry on replica 1 (wrap 1)
+  whose 16 bytes must come back through UART1's loopback in order before LOG_CTRL is waited to
+  hwclr. `LOG_LEN` reads 0 from reset, so the two hwclr polls alone would pass with no entry moved;
+  the byte counts are what show the entries ran. Every count, order, completion and status check
+  is the firmware's.
+* Source of the byte order in the four-entry scenario:
+  `hw/ip/uart/log_engine/doc/index.adoc` (Overview), "The engine selects pending slots in
+  round-robin order and completes one message before moving to the next."; `architecture.adoc`
+  (Arbitration and Data Transfer), "Scheduling is per message, not per byte." and "The write FSM
+  sends bytes in increasing address order"; slot `i` starts at
+  `LOG_REGION_ADDR + (LOG_REGION_SIZE / 16) * i`. The documents name neither the slot the
+  round-robin starts from nor its direction, so the order in which the four slots are served is
+  logged by the firmware and not compared.
 * What the bench observes on its own: the 256-byte SPM source holds the multi-entry fill 0xC0 + (i & 0x3F) that the later scenarios reuse, and both engines read back programmed at that buffer with CTRL.EN and MCR.LOOP cleared on both wraps by the cleanup.
 
 *Test Procedure*:
 
 [arabic]
 . Build `uart_log_engine_disable_during_xfer` through `[c_build.default]`, stage `uart_log_engine_disable_during_xfer.ecc.hex`, hold `boot_stall` from t=0, clear CPU_CTRL SCRATCH_0 and read the clear back.
-. Program the reset vector, release, and poll SCRATCH_0 for the PASS magic.
+. Program the reset vector, release, and poll SCRATCH_0 for the PASS magic. Inside the image
+  every byte-count drain ends once the UART has read idle (LSR.TEMT set, LSR.DR clear) on
+  `UART_IDLE_POLLS` = 2000 consecutive polls, a bench bound.
 . Read both wraps' engine registers and both UARTs' MCR over SEP_IN and compare with the image's final programming.
 . Read the 256-byte SPM source and compare with 0xC0 + (i & 0x3F).
 
@@ -49085,7 +49121,12 @@ draws nothing from the seed.
 
 *Scope limit*: Every count, completion and status check of the halt, re-trigger, multi-entry,
 second-abort and replica-1 scenarios is the firmware's; the bench claims only the final CSR
-state of both wraps and the SPM source.
+state of both wraps and the SPM source. The firmware's byte counts rest on a bench bound: a drain
+ends after `UART_IDLE_POLLS` = 2000 consecutive idle polls, and no document bounds the time from
+a trigger to the first byte of an entry or from one entry to the next. A longer gap fails a count
+check on a correct DUT; the failure lines of the count checks of the four-entry and replica-1
+scenarios name that premise. The order in which the four slots are served is not compared: the
+documents give round-robin order without a start slot or a direction.
 
 '''''
 
@@ -51239,6 +51280,7 @@ draws nothing from the seed.
 * Data-phase injections land after the address was acknowledged, so each leaves a START entry in the acquisition FIFO, checked per injection rather than as a total.
 * The acknowledge slots are injected after rather than during. The target owns SDA while it acknowledges, so a controller physically cannot release SDA for a STOP in the middle of one; attempting it wedges the bus rather than testing anything.
 * The target-disable leg holds the target in a named state before it clears the enable, rather than waiting a number of bit periods from a poll. The bench stops clocking at a chosen payload bit, so the target waits for the next bit for as long as the bench chooses, and the ACK Control Mode leg leaves it stretching until software answers. A delay measured from a poll of `STATUS` returns some cycles after the event it waits for, and how many depends on the traffic of the run, so a poll-timed disable lands in a seed-dependent state; holding the target in a named state removes that dependence.
+* The controller-disable leg opens with a clean write from controller I2C0 that target I2C1 must acquire (the same write, with the same polls, is the recovery write that closes the leg), queues an address and 4 data bytes on I2C0, clears `CTRL` host enable once `STATUS.HOSTIDLE` reads 0, requires `STATUS.HOSTIDLE` to read 1 again, and closes with a second clean write that the target must acquire. No document gives the effect of a cleared `CTRL.ENABLEHOST` on a write in flight: `hw/ip/i2c/regs/i2c.rdl` gives `CTRL.ENABLEHOST` only its mode table, and `hw/ip/i2c/doc/index.adoc` covers only a read held for RX FIFO space ("Software clears `CTRL.ENABLEHOST`. The held byte and the rest of the read entry are dropped with `INTR_STATE.RX_OVERFLOW`. No STOP is added: the transfer ends only with a STOP its own entry carries."). The idle that follows the disable is also what a transaction that ran to its end leaves. So the number of queued data bytes target I2C1 acquired, read 200 `clk_smc_i` after that idle (a bench bound), is logged as an observation and is not a pass/fail term. Each clean write of this leg is followed by three bounded polls that fail on expiry: `STATUS.HOSTIDLE` reads 0 (400 polls, 40 `clk_smc_i` apart), `STATUS.HOSTIDLE` reads 1 again (400 polls, 200 `clk_smc_i` apart), and the target's acquisition FIFO shows a data byte (400 polls, 40 `clk_smc_i` apart). The first rests on a bench premise: the two queued bytes take about 18 bit times of the timing the leg programs, longer than one poll period, so a poll falls inside the transaction. No document bounds the time from an `FDATA` write to the controller leaving idle, or from a byte's acknowledge to the acquisition FIFO; the other two polls wait for the event itself.
 * Every leg opens and closes with a clean transaction. The opening one is the positive control -- without it a sweep against an unreachable instance would satisfy every "nothing was acquired" check vacuously -- and the closing one is the recovery proof.
 * Each injection waits for the target to report itself between transactions before the next begins, so one transaction's tail cannot land in the next one's acquisition window.
 
@@ -51260,7 +51302,7 @@ Drive `smc_i2c_protocol_interruption_test_seq`. Each checker below is a named co
 |`CHK-I2C2-INTR-ADDR-PHASE` |The address-phase sweep on I2C2
 |`CHK-I2C2-INTR-DATA-PHASE` |The data-phase sweep on I2C2
 |`CHK-I2C2-INTR-TARGET-DISABLE` |The same states on I2C2
-|`CHK-I2C0-INTR-HOST-DISABLE` |Clearing `CTRL` host enable while a queued format-FIFO transaction was on the wire returned controller I2C0 to idle, and it then drove a clean write that the target acquired
+|`CHK-I2C0-INTR-HOST-DISABLE` |Controller I2C0 drove a clean write that target I2C1 acquired; with a queued format-FIFO transaction started (`STATUS.HOSTIDLE` read 0) `CTRL` host enable was cleared and `STATUS.HOSTIDLE` read 1 again; and the controller then drove a clean write that the target acquired. A controller that cannot reach the target, one that never leaves or never returns to idle within the poll bounds (bench bounds), or one that cannot run a transaction afterwards fails it. Whether the queued transfer was cut short is not graded: no document gives that behaviour, and the count of acquired data bytes is only logged
 |===
 
 *Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -51268,7 +51310,17 @@ Drive `smc_i2c_protocol_interruption_test_seq`. Each checker below is a named co
 *Scope limit*: The acknowledge slots are injected after rather than during: the target owns SDA
 while it acknowledges, so a controller cannot release SDA for a STOP in the middle of one, and
 attempting it wedges the bus rather than testing anything. Address-phase injections claim only
-that the instance can still run a clean transaction, since nothing is acquired there.
+that the instance can still run a clean transaction, since nothing is acquired there. The
+controller-disable leg does not show that clearing `CTRL` host enable cuts a write in flight: no
+document gives that behaviour, so the leaf holds the DUT to none. It grades the clean write
+before, the return of `STATUS.HOSTIDLE` to 1 after the disable, and the clean write after. The
+count of queued data bytes the target acquired is a logged observation; whether the `CTRL` write
+lands before the last queued byte is on the wire depends on the SEP_IN write latency against the
+bit time the leg programs, and the 200 `clk_smc_i` between the controller's idle and the
+acquisition FIFO read are a bench bound. The clean writes of this leg wait on bounded polls (400
+polls each); the poll for `STATUS.HOSTIDLE` 0 rests on the bench premise that a transaction of
+about 18 bit times outlasts one poll period of 40 `clk_smc_i` plus one SEP_IN read, and its
+failure text names that premise.
 
 '''''
 
@@ -53653,7 +53705,7 @@ the register description.
 * **Held across a byte write on another lane.** `I2C_CTRL.SMBUS_EN` on all three instances is set by a byte write to its own lane and must hold across a byte write to lane 0. I2C0 `SMBUS_CTRL.SMBALERT` must hold across a byte write to lane 1, which has no field. Each is read back after every step and restored.
 * **W1C held across a zero, then cleared.** Six I2C0 `INTR_STATE` events (`RX_OVERFLOW`, `SDA_UNSTABLE`, `UNEXP_STOP`, `SMBALERT`, `CONTROLLER_RX_FIFO_ERROR`, `TARGET_RX_FIFO_ERROR`) and log-engine `INTR_STATUS.LOG_FETCH_ERR` are raised through `INTR_TEST`. Each must survive a full write of zero and clear on a write of one. Anything already latched, such as I2C0's `SMBALERT` event, which follows the SMBALERT output driven above, is cleared first.
 * **Zero into a trigger or a status.** Full writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` (`singlepulse`) and telemetry-receiver `INTR_STATUS` must leave each reading what it read before.
-* **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an external register that `system_timer_octs.rdl` resets on any write. This leaf leaves the timer strapped PRIMARY, where the same description says "If PRIMARY, this field is always 0.", so it is read 0 before the write and 0 after a write of 0; the leaf does not show the reset on write, and `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0 at idle, so a read returns 0.
+* **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an external register that `system_timer_octs.rdl` resets on any write. This leaf leaves the timer strapped PRIMARY and reads `STATUS.MODE` 0 ("0=PRIMARY (is_primary_i=1), 1=SECONDARY") to show it; there the same description says "If PRIMARY, this field is always 0.", so it is read 0 before the write and 0 after a write of 0; the leaf does not show the reset on write, and `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0 at idle, so a read returns 0.
 * **A flush held across a partial write.** Telemetry-receiver `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake, AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush stays set, so a byte write to lane 0 must leave it set, and so must a full-word write of 1 to it. Raising AFREADY then clears it.
 * **A byte write at FCR+1.** `uart_16550.sv` sends a write to the write-only block only when its address is exactly THR or FCR. A byte write at FCR+1 therefore reaches the main block, where it decodes at address 8, the read-only IIR word. `IIR` must read the same afterwards, with the FIFOs still off.
 * **Rows left, and why.** A one on a lane whose strobe is off cannot come from SEP_IN, whose master zero-fills unstrobed lanes.
@@ -53674,7 +53726,7 @@ Drive `smc_regblock_partial_write_test_seq`. Each checker below is a named compa
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-REGBLOCK-DOCUMENTED-WRITE` |OCTS `CREDIT_EXPIRED` read 0 before and after a write of 0 (the timer is left strapped PRIMARY, so the reset on write is not shown); I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` held across a lane-0 byte write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose; a byte write at UART0 FCR+1 left `IIR` unchanged
+|`CHK-REGBLOCK-DOCUMENTED-WRITE` |OCTS `STATUS.MODE` read 0 (PRIMARY) and `CREDIT_EXPIRED` read 0 before and after a write of 0 (in PRIMARY the reset on write is not shown); I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` held across a lane-0 byte write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose; a byte write at UART0 FCR+1 left `IIR` unchanged
 |`CHK-REGBLOCK-PARTIAL-HOLD` |`SMBUS_EN` on the three `I2C_CTRL` instances and I2C0 `SMBUS_CTRL.SMBALERT` read back set after a byte write to another lane, and each was restored and read back
 |`CHK-REGBLOCK-W1C-HOLD` |The six I2C0 events and `LOG_FETCH_ERR`, raised through `INTR_TEST`, read back set after a write of zero and clear after a write of one
 |`CHK-REGBLOCK-ZERO-WRITE` |Writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` and telemetry `INTR_STATUS` left each reading what it read before

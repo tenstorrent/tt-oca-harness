@@ -9,7 +9,10 @@
  * loopback, so the firmware counts the bytes it moved. Each abort must move at
  * least one byte and fewer than the entry holds, all from the slot, and none
  * once the UART is idle; a following 16-byte entry must then deliver exactly
- * its bytes in order without an error. The first abort lands one register
+ * its bytes in order without an error. Four entries pending together must
+ * deliver 64 bytes as four runs of 16, each run the bytes of one slot in
+ * increasing address order and each slot served once, and an entry on wrapper
+ * 1 its 16 bytes in order. The first abort lands one register
  * access after the trigger and must not raise an error; the second lands after
  * a short spin, and its error status is only logged. The entry length read
  * while the engine is disabled is not specified, so it is only logged.
@@ -84,23 +87,28 @@
 #define ABORT_ENTRY_BYTES 32u
 #define RETRIGGER_ENTRY_BYTES 16u
 
-// Consecutive RBR-empty polls after which the loopback is taken as idle. One
-// byte at the fastest divisor is 160 clocks; a poll is a handful of register
-// reads, so this covers many byte times.
+// Bench bound, not a documented value: consecutive RBR-empty polls with TEMT
+// set after which the loopback is taken as idle. One byte at the fastest
+// divisor is 160 clocks; a poll is a handful of register reads, so this covers
+// many byte times. No document bounds the time from a trigger to the first
+// byte of an entry or from one entry to the next; a gap longer than this bound
+// ends a drain early, and a count check then fails on a correct DUT. The
+// failure lines of the count checks name this premise.
 #define UART_IDLE_POLLS 2000u
 
 // Drain RBR as bytes arrive until the UART has been idle (TEMT set, DR clear)
 // for UART_IDLE_POLLS polls. Reading as they land keeps the count independent
 // of the RX FIFO depth. Returns the byte count; *pattern_ok clears on the first
 // byte that differs from expect(index).
-static uint32_t drain_uart_rx(uint8_t (*expect)(uint32_t), int *pattern_ok) {
+static uint32_t drain_uart_rx_at(uint32_t uart_base, uint8_t (*expect)(uint32_t),
+                                 int *pattern_ok) {
     uint32_t count = 0u;
     uint32_t idle = 0u;
     *pattern_ok = 1;
     while (idle < UART_IDLE_POLLS) {
-        uint32_t lsr = read_reg(WRAP0_UART_BASE + UART_LSR_OFF);
+        uint32_t lsr = read_reg(uart_base + UART_LSR_OFF);
         if ((lsr & UART_LSR_DR) != 0u) {
-            uint8_t got = (uint8_t)(read_reg(WRAP0_UART_BASE + UART_RBR_OFF) & 0xFFu);
+            uint8_t got = (uint8_t)(read_reg(uart_base + UART_RBR_OFF) & 0xFFu);
             if (got != expect(count)) *pattern_ok = 0;
             count++;
             idle = 0u;
@@ -109,6 +117,80 @@ static uint32_t drain_uart_rx(uint8_t (*expect)(uint32_t), int *pattern_ok) {
         }
     }
     return count;
+}
+
+static uint32_t drain_uart_rx(uint8_t (*expect)(uint32_t), int *pattern_ok) {
+    return drain_uart_rx_at(WRAP0_UART_BASE, expect, pattern_ok);
+}
+
+// Scenario B: four 16-byte entries pending together. The log-engine documents
+// give the delivery order inside and between messages: "The engine selects
+// pending slots in round-robin order and completes one message before moving
+// to the next" (index.adoc, Overview); "Scheduling is per message, not per
+// byte" and "The write FSM sends bytes in increasing address order"
+// (architecture.adoc, Arbitration and Data Transfer). So the 64 bytes are four
+// runs of 16: byte k of a run is 0xC0 + 16 * slot + k for one slot of 0 to 3,
+// and no slot is served twice. The documents name neither the slot the
+// round-robin starts from nor its direction, so the order of the four slots is
+// not compared; it is returned for the log, first slot served in the low
+// nibble.
+#define MULTI_ENTRY_SLOTS 4u
+#define MULTI_ENTRY_SLOT_BYTES 16u
+#define MULTI_ENTRY_BYTES (MULTI_ENTRY_SLOTS * MULTI_ENTRY_SLOT_BYTES)
+#define RUN_OK 0u
+#define RUN_ERR_ORDER 1u  // a byte is not byte k of one slot of 0 to 3 at index k of its run
+#define RUN_ERR_REPEAT 2u // a run is the run of a slot already served
+#define RUN_NO_SLOT 0xFFu
+
+struct run_result {
+    uint32_t count;      // bytes received
+    uint32_t err;        // first fault, RUN_OK when none
+    uint32_t err_index;  // index of the first faulty byte
+    uint32_t err_got;    // its value
+    uint32_t slot_order; // slots in the order served, 4 bits each
+};
+
+static void drain_uart_rx_runs(struct run_result *res) {
+    uint32_t idle = 0u;
+    uint32_t served = 0u;
+    uint32_t slot = RUN_NO_SLOT;
+    res->count = 0u;
+    res->err = RUN_OK;
+    res->err_index = 0u;
+    res->err_got = 0u;
+    res->slot_order = 0u;
+    while (idle < UART_IDLE_POLLS) {
+        uint32_t lsr = read_reg(WRAP0_UART_BASE + UART_LSR_OFF);
+        if ((lsr & UART_LSR_DR) != 0u) {
+            uint32_t got = read_reg(WRAP0_UART_BASE + UART_RBR_OFF) & 0xFFu;
+            uint32_t k = res->count % MULTI_ENTRY_SLOT_BYTES;
+            uint32_t fault = RUN_OK;
+            // Bytes past the 64th are left to the count check.
+            if (res->count < MULTI_ENTRY_BYTES) {
+                if (k == 0u) {
+                    // 0xC0 to 0xFF is exactly the four slots' fill
+                    slot = (got >= 0xC0u) ? (got - 0xC0u) / MULTI_ENTRY_SLOT_BYTES : RUN_NO_SLOT;
+                }
+                if (slot == RUN_NO_SLOT || got != 0xC0u + MULTI_ENTRY_SLOT_BYTES * slot + k) {
+                    fault = RUN_ERR_ORDER;
+                    slot = RUN_NO_SLOT;
+                } else if (k == 0u) {
+                    if (((served >> slot) & 1u) != 0u) fault = RUN_ERR_REPEAT;
+                    served |= 1u << slot;
+                    res->slot_order |= slot << (4u * (res->count / MULTI_ENTRY_SLOT_BYTES));
+                }
+            }
+            if (fault != RUN_OK && res->err == RUN_OK) {
+                res->err = fault;
+                res->err_index = res->count;
+                res->err_got = got;
+            }
+            res->count++;
+            idle = 0u;
+        } else if ((lsr & UART_LSR_TEMT) != 0u) {
+            idle++;
+        }
+    }
 }
 
 static uint8_t abort_pattern_a(uint32_t index) {
@@ -255,8 +337,8 @@ int main(void) {
     check_retrigger_delivers("scenario A re-trigger", abort_pattern_a);
 
     //--------------------------------------------------------------------------
-    // SCENARIO B: four entries triggered together must all complete. The
-    // looped-back bytes are discarded unchecked.
+    // SCENARIO B: four entries pending together must all complete and deliver
+    // their 64 bytes as four runs of 16, one slot per run, each slot once.
     //--------------------------------------------------------------------------
     info_msg_s(0, "scenario B: multi-entry simultaneous trigger");
 
@@ -275,6 +357,37 @@ int main(void) {
     write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(1), 16u);
     write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(2), 16u);
     write_reg(WRAP0_LE_BASE + LE_LOG_CTRL_I_OFF(3), 16u);
+
+    // LOG_LEN reads 0 from reset, so the poll below alone would pass with no
+    // entry moved. The looped-back bytes are checked as they land: 64 bytes in
+    // four runs of 16, each run one slot's bytes in increasing address order,
+    // each slot once.
+    {
+        struct run_result res;
+        drain_uart_rx_runs(&res);
+        if (res.count != MULTI_ENTRY_BYTES) {
+            info_msg_s(0, "FAIL: scenario B: four 16-byte entries did not deliver 64 bytes. "
+                          "Premise (bench bound): no gap of UART_IDLE_POLLS idle polls before "
+                          "the last byte");
+            info_msg_hex32_s(0, "FAIL: scenario B: count=", res.count);
+            test_fail(0);
+        }
+        if (res.err != RUN_OK) {
+            if (res.err == RUN_ERR_REPEAT) {
+                info_msg_s(0, "FAIL: scenario B: a run of 16 bytes is the run of a slot already "
+                              "served, so one slot was sent twice and one not at all");
+            } else {
+                info_msg_s(0, "FAIL: scenario B: a byte is not the next byte of one slot in "
+                              "increasing address order (messages interleaved or misordered)");
+            }
+            info_msg_hex32_s(0, "FAIL: scenario B: first wrong byte index=", res.err_index);
+            info_msg_hex32_s(0, "FAIL: scenario B: first wrong byte value=", res.err_got);
+            test_fail(0);
+        }
+        info_msg_hex32_s(0, "scenario B bytes delivered=", res.count);
+        info_msg_hex32_s(0, "scenario B slots in the order served (first in the low nibble)=",
+                         res.slot_order);
+    }
 
     {
         /* Poll bound: far longer than the four entries take to complete, and
@@ -296,10 +409,6 @@ int main(void) {
             info_msg_s(0, "FAIL: scenario B: 4-entry trigger did not all clear");
             test_fail(0);
         }
-    }
-    // Discard the looped-back bytes
-    for (int i = 0; i < 64; i++) {
-        (void)read_reg(WRAP0_UART_BASE + UART_RBR_OFF);
     }
 
     //--------------------------------------------------------------------------
@@ -367,6 +476,26 @@ int main(void) {
     write_reg(WRAP1_LE_BASE + WRAP1_LE_CTRL_OFF, LOG_ENGINE__CTRL__EN_bm);
     write_reg(WRAP1_LE_BASE + WRAP1_LE_LOG_CTRL0, 16u);
 
+    // As in scenario B, LOG_LEN 0 is also the reset state: the 16 bytes of slot
+    // 0 must come back through wrapper 1's loopback, in order.
+    {
+        int pattern_ok = 0;
+        uint32_t moved = drain_uart_rx_at(WRAP1_UART_BASE, abort_pattern_c, &pattern_ok);
+        if (moved != RETRIGGER_ENTRY_BYTES) {
+            info_msg_s(0, "FAIL: scenario D: replica[1] did not deliver the 16 bytes of its "
+                          "entry. Premise (bench bound): no gap of UART_IDLE_POLLS idle polls "
+                          "before the last byte");
+            info_msg_hex32_s(0, "FAIL: scenario D: count=", moved);
+            test_fail(0);
+        }
+        if (!pattern_ok) {
+            info_msg_s(0, "FAIL: scenario D: replica[1] delivered 16 bytes that are not slot "
+                          "0's bytes in increasing address order");
+            test_fail(0);
+        }
+        info_msg_hex32_s(0, "scenario D bytes delivered=", moved);
+    }
+
     {
         /* Poll bound: a 16-byte entry takes ~2600 peripheral clocks at the
          * fastest divisor, about 650 register reads at the 1.25 ns core clock;
@@ -381,7 +510,6 @@ int main(void) {
             test_fail(0);
         }
     }
-    for (int i = 0; i < 32; i++) (void)read_reg(WRAP1_UART_BASE + WRAP1_UART_RBR);
     write_reg(WRAP1_LE_BASE + WRAP1_LE_CTRL_OFF, 0u);
     write_reg(WRAP1_UART_BASE + WRAP1_UART_MCR, 0u);
     write_reg(WRAP1_CTRL_REG, 0u);

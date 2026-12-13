@@ -17,7 +17,11 @@ cool-reset hold, the recovery and the programming of the second sequence, and dr
 fixed number of ``clk_ref_i`` edges before the second trigger rises. The second sequence runs
 with the input low. A third sequence raises the acknowledges again inside its wait, and a fourth
 starts with the input still high from the third: both must end early, which shows that the
-acknowledge path is live after the legs that timed out. The delay and the hold are measured on
+acknowledge path is live after the legs that timed out. The record of the fourth equals the
+record of the third (seq_ack, the full capture), so a last pair shows the overwrite: a sequence
+times out with the input low (seq_timeout, capture 0), its acknowledges rise inside its
+cool-reset hold, and the sequence after it starts with them high and must record seq_ack and
+the full capture. The delay and the hold are measured on
 ``clk_ref_i`` between the synchronized trigger edge (``tb_flr_posedge_ref``) and the fall and
 rise of ``tb_rst_cool_from_flr``.
 """
@@ -54,6 +58,11 @@ CHK_LIVE = "CHK-ISO-ACK-CARRY-HELD-EXIT"
 
 async def _leave_high() -> None:
     """Hold hook of a leg that keeps its acknowledges on the input through the cool reset."""
+
+
+async def _raise_all() -> None:
+    """Hold hook of a leg that timed out: every enabled acknowledge rises in the hold."""
+    cocotb.top.tb_isolate_req_ack.value = MASK
 
 
 class smc_isolate_ack_carry_over_test_seq(SmcIsoAckSeq):
@@ -195,6 +204,43 @@ class smc_isolate_ack_carry_over_test_seq(SmcIsoAckSeq):
                 carried=True,
             )
             self._want_stale_timeout(stale_to, PARTIAL)
+
+            # A sequence that times out with the input low, so the record reads seq_timeout
+            # and capture 0, and whose acknowledges all rise inside its cool-reset hold. The
+            # next sequence starts with them high and must overwrite both record fields.
+            raised = await self.ack_leg(
+                "TIMEOUT_THEN_RAISE",
+                TIMEOUT_N,
+                HOLD_M,
+                MASK,
+                {},
+                in_hold=_raise_all,
+                keep_ack=True,
+            )
+            assert (
+                raised["pre"] == TIMEOUT_N + 1
+                and raised["hold"] == HOLD_M
+                and raised["cause"] == CAUSE_SEQ_TIMEOUT
+                and raised["capture"] == 0
+                and raised["ack_at_fall"] == 0
+                and raised["ack_left"] == MASK
+            ), (
+                f"TIMEOUT_THEN_RAISE: want a timeout with the input low at the cool-reset fall, "
+                f"capture 0 (reset_unit.rdl: the capture holds the input as captured when the "
+                f"sequence asserted the cool reset) and 0x{MASK:08x} left on the input: "
+                f"{_text(raised)}, ack_at_fall=0x{raised['ack_at_fall']:08x}, "
+                f"ack_left=0x{raised['ack_left']:08x}"
+            )
+            held_to = await self.ack_leg(
+                "HELD_AFTER_TIMEOUT", LONG_N, HOLD_M, MASK, {}, pre_ack=MASK, carried=True
+            )
+            self._want_exit(CHK_LIVE, held_to, 0)
+            assert (
+                held_to["carried"]
+                and held_to["ack_seen"] == MASK
+                and not held_to["driven"]
+                and held_to["ack_at_fall"] == MASK
+            ), f"HELD_AFTER_TIMEOUT: the acknowledge input changed between the sequences: {held_to}"
         finally:
             self.mon.stop()
             dut.tb_isolate_sequence_trigger.value = 0
@@ -226,8 +272,13 @@ class smc_isolate_ack_carry_over_test_seq(SmcIsoAckSeq):
         cocotb.log.info(
             "%s: with the acknowledges left high from the sequence before, through its cool "
             "reset and up to this trigger, the cool reset fell 1 to %d clk_ref_i edges after "
-            "the trigger edge and recorded seq_ack: %s",
+            "the trigger edge and recorded seq_ack: %s. The same after a sequence that timed out "
+            "with the input low (record seq_timeout, capture 0) and whose acknowledges rose "
+            "inside its cool-reset hold, so the record was overwritten in both fields: %s "
+            "(after %s)",
             CHK_LIVE,
             ACK_SYNC_BOUND,
             _text(held),
+            _text(held_to),
+            _text(raised),
         )

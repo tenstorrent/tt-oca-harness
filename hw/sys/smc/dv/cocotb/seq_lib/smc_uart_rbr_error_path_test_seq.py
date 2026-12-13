@@ -340,8 +340,9 @@ class smc_uart_rbr_error_path_test_seq(SmcCsrSeq):
             f"(four characters) and {RXILVL_CHARS} characters sent; uart_16550_main.rdl asserts "
             f"Received Data Ready while the FIFO holds at least the selected number. Bench "
             f"bound: the read follows the transmitter's LSR.TEMT and the receiver's latency "
-            f"after it is not documented, so the premise that four characters were held by "
-            f"this read may have changed; that is a bench timing failure, not a DUT one"
+            f"after it is not documented, so either the premise that four characters were "
+            f"held by this read changed (bench timing), or the DUT did not assert Received "
+            f"Data Ready at the four-character level"
         )
         assert _id(iir) != _INTR_RDR, (
             f"the received-data-ready interrupt is pending (IIR=0x{iir:08x}) with the combined "

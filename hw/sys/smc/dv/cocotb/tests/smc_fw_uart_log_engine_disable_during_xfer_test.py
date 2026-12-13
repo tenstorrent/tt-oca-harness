@@ -9,11 +9,14 @@ bytes) and clears CTRL.EN one register access later, then counts the bytes the
 loopback returns: at least one and fewer than 32, all from the slot, none once
 the UART is idle,
 with INTR_STATUS held at 0 while both error interrupts are enabled. A 16-byte
-re-trigger must deliver exactly 16 bytes. It then fires four entries at once and
-waits for all four LOG_CTRL words to hwclr, aborts another 32-byte transfer from
-the WAIT state with the same byte-count halt check and recovery, and finally
-runs a 16-byte entry on replica 1 (wrap 1). Every count, completion and status
-check is the firmware's.
+re-trigger must deliver exactly 16 bytes. It then makes four 16-byte entries
+pending together and requires 64 looped-back bytes in four runs of 16, each run
+the bytes of one slot in increasing address order and each slot once, before it
+waits for all four LOG_CTRL words to hwclr; aborts another 32-byte transfer from
+the WAIT state with the same byte-count halt check and recovery; and finally
+runs a 16-byte entry on replica 1 (wrap 1), whose 16 bytes must come back in
+order through UART1's loopback. Every count, order, completion and status check
+is the firmware's.
 
 Bench observation: after the PASS word the 256-byte SPM source holds the
 multi-entry fill 0xC0 + (i & 0x3F) that the later scenarios reuse, and both
