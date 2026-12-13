@@ -37,8 +37,8 @@ Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
   * With whitening on, 16 input words give 8 digest words
     (architecture.adoc:142; entropy_source.adoc:104).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
 pattern noise driver (``env/sep_esrc_pattern_noise.py``) runs from before the
 first TRNG reset release to the end of the leaf. Every start is a TRNG reset,
 the eight defined ``INTR_ENABLE`` bits set, and the clean start
@@ -604,6 +604,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def run_scenario(self) -> None:
         dut = cocotb.top
         shard = sep_shard(self, SHARD_EVIDENCE)
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         self.logger.info("BASELINE sw_reset_n=0x%02x", self.swrst.value)
         seed = self.random_seed()

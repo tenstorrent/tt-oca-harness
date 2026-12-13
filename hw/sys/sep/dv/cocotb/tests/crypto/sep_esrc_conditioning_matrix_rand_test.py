@@ -27,8 +27,8 @@ BIW Mixing, SHA-256 Whitening):
     it clear the BIW words reach the FIFO unchanged (architecture.adoc:142;
     entropy_source.adoc:104).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
 Key Manager and every engine are held. The exact-pattern noise driver
 (``env/sep_esrc_pattern_noise.py``) drives ``balanced`` on all lanes from before
 the first TRNG reset release and never stops; each leg changes the patterns.
@@ -681,6 +681,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
     )
 
     async def run_scenario(self) -> None:
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=PARK)
         seed = self.random_seed()
         plan = draw_plan(seed)
