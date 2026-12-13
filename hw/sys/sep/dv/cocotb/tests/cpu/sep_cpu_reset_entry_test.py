@@ -117,7 +117,7 @@ Checks:
                        at the value it wrote before the pulse. ``ndmreset``
                        resets the core complex only; the system and scratch
                        registers and the watchdog keep their state
-                       (cpu.adoc:294-302). Control CTRL-NDMRESET-SCOPE-ARMED:
+                       (cpu.adoc:294-305). Control CTRL-NDMRESET-SCOPE-ARMED:
                        the last routine pass before the pulse compared all
                        four true, and each written value differs from the RDL
                        reset value of its register.
@@ -384,7 +384,7 @@ DBG_ATTR = (
 # hw/sys/sep/doc/cpu.adoc:122: "Instruction fetches carry `0b1111`".
 IFU_ARCACHE = 0b1111
 DBG_ATTR_CITE = "EL2 PRM core complex signals, sb_axi_aw*/sb_axi_ar* hardwired (cpu.adoc:23)"
-NDM_SCOPE_CITE = "cpu.adoc:294-302, ndmreset resets the core complex only"
+NDM_SCOPE_CITE = "cpu.adoc:294-305, ndmreset resets the core complex only"
 
 # The mailbox address has bit 55 clear, so the SMU path delivers it non-secure.
 FILTER_CFG_OPEN = (

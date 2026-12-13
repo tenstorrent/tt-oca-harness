@@ -1894,6 +1894,20 @@ module sep_uvm_top
 `else
     assign dmi_req_probe_o = '0;
 `endif
+    // Core reset, debug halt and LSU write channels of the core; the CPU stub has none.
+`ifndef SEP_CPU_STUB
+    assign cpu_ndmreset_probe_o = {
+        `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer.core_rst_l,
+        `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer.dec_tlu_dbg_halted,
+        `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw_valid,
+        `SEP_CORE.u_sep_cpu.lsu_axi_resp_raw.aw_ready,
+        `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.w_valid,
+        `SEP_CORE.u_sep_cpu.lsu_axi_resp_raw.w_ready,
+        `SEP_CORE.u_sep_cpu.lsu_axi_resp_raw.b_valid
+    };
+`else
+    assign cpu_ndmreset_probe_o = 7'b100_0000;
+`endif
     // Read source of TIMEOUT_INTERRUPT.reserved, the value a register read returns.
 `define SEP_SYS_CSR `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
     assign timeout_interrupt_probe_o =

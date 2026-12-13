@@ -298,8 +298,11 @@ status in `dmstatus` and returns the abstract-command engine to idle; the other
 debug module registers keep their values. It does not reset the ICCM and DCCM
 contents or any SEP state outside `sep_cpu`: the system and
 scratch registers, the secure DMA, the cryptographic engines, the Key Manager,
-the watchdog and their locks keep their state. Transactions the core had in
-flight on its AXI masters are not drained.
+the watchdog and their locks keep their state. The debug module first requests
+a debug halt and asserts the core reset when the core is halted, which occurs
+only after the LSU and the IFU have no AXI access in progress. If the core does
+not halt within 65536 clock cycles, the debug module asserts the reset anyway,
+and an AXI access in progress at that time does not complete.
 
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)
