@@ -516,7 +516,8 @@ The SEP and SMC each expose a free-running 64-bit `REFERENCE_COUNTER` in their
 CPU control block, counting the always-on reference clock from reset. To reload
 it, write one value at a time: write the new value, then poll
 `REFERENCE_COUNTER` until the readback is at or just above the written value
-before issuing the next write. Compare against a window above the written value
+before issuing the next write. The readback keeps the previous count until the
+reload lands. Compare against a window above the written value
 rather than for equality, since the counter advances while the poll runs. Where
 the written value is too close to the free-running count to tell the two apart,
 separate consecutive writes by at least eight reference-clock periods instead.
