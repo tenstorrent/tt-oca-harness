@@ -1211,6 +1211,27 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             part="readback",
         )
 
+    async def _wait_cpu_reset_release(self) -> None:
+        """Wait for ``sep_cpu_reset_n_o`` to read 1 before the next frontdoor access.
+
+        The frontdoor enters through the CPU LSU port, which ``sep_cpu_reset_n``
+        resets. That reset follows ``sep_reset_n``, which the Reset Controller
+        releases only after fuse-sense done (``hw/sys/sep/doc/reset_controller.adoc``,
+        reset logic), so an access issued at sense done would cross the release.
+        """
+        dut = cocotb.top
+        for _ in range(_SENSE_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True):
+                break
+        else:
+            raise AssertionError(
+                f"SETUP FAIL: sep_cpu_reset_n_o did not read 1 within {_SENSE_BOUND} clocks "
+                "after sense done"
+            )
+        await FallingEdge(dut.clk_i)
+
     async def _shim_cut(
         self, state: str, bit: int, init_skip: int, presense_write: bool = False
     ) -> tuple[bool, int, int]:
@@ -1319,6 +1340,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         sense = await clocks_to_sense(self, _SENSE_BOUND, started=True)
         if sense is None:
             raise AssertionError(f"sense did not complete within {_SENSE_BOUND} clocks")
+        await self._wait_cpu_reset_release()
         if presense_write:
             await self._presense_readback(bit)
 
