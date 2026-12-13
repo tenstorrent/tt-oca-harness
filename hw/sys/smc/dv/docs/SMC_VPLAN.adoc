@@ -50904,6 +50904,7 @@ draws nothing from the seed.
 * The sdata pad is held low, which `interface.adoc` "AVSBus Slave Subframe" makes a valid frame with slave acknowledgment 0, so the controller takes the accept path rather than the retry path.
 * The single-cycle end-of-subframe and post-resync launch states are not directly observable: `cur_state_debug_o` reaches the bench through two handshake data synchronizers, which forward the value they hold when a transfer opens. Their effect is checked instead.
 * The slave response word is not compared: the readback register reads 0 both for the all-zero subframe and for an empty FIFO.
+* While the idle gate holds the pad clock still, the target has no clock edge to launch sdata from, so the slave interrupt is signalled with an sdata fall 7919 ps after a register read completes, at no fixed phase of any bench clock.
 * With the reply driver on sdata and `AVS_CFG_0.MAX_RETRIES` at 0, AVS_CMD 0x08052E18 and 0x18052E18 (CmdGroup 1, commit then hold write, CMD_DATA 0xA5C3) and 0x0002D1E0 (CmdGroup 0, CMD_DATA 0x5A3C) are captured on `avs_mdata_o`; the CRC-3 bits [2:0] of each subframe must equal the remainder of its bits [31:3] times x^3 over x^3 + x + 1 (`architecture.adoc`, CRC Verification Engine), and the most-significant-first shift order is logged.
 * A reply with slave acknowledgment 0, StatusResponse 0b00010 and data 0xFFFF is sent once with each of the eight CRC-3 codes against a broadcast commit write; `architecture.adoc` "CRC Verification Engine" lets exactly one pass the check and update `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS`. `AVS_SLAVE_ISSUED_INTERRUPT` is logged after that reply and after `AVS_INTERRUPT_CLEAR` = 0x1, not compared.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
@@ -50931,6 +50932,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-CMD-STROBE-IGNORED` |An AVS_CMD write with only byte lane 0 strobed goes out as a master subframe carrying the whole written word in [29:3], bits [29:8] included, and lands one readback entry (`memmap.adoc`: the window ignores write strobes and pushes the whole 32-bit write data word)
 |`CHK-AVS-CRC3-ACCEPT` |The one CRC code of eight the controller accepts for the StatusResponse-bit-1 reply, and the first code it accepts for the status-0 reply, each equal the model's remainder for that reply; the seven other codes of the first reply were rejected
 |`CHK-AVS-IDLE-CLOCK-STOPS` |With STOP_AVS_CLOCK_ON_IDLE set, RESYNC_INTERVAL at its maximum and `tb_avsbus_cur_state_debug` in AVS_IDLE, `tb_avs_clk_from_dut` shows zero edges over 2048 clk_smc_i cycles while AVS_NORMAL_STATUS still answers AVS_BUS_IS_IDLE; with the bit cleared the same window shows at least 8 edges (`architecture.adoc` "Clock Generation and Management")
+|`CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT` |With the pad clock gated in AVS_IDLE, sdata released high and AVS_INTERRUPT_CLEAR = 0x1, AVS_SLAVE_ISSUED_INTERRUPT reads 0 and stays 0 over 2048 clk_smc_i cycles; an sdata fall at no fixed bench-clock phase then sets it, with `tb_avs_clk_from_dut` showing no edge until it reads 1
 |`CHK-AVS-READBACK-NARROW-POPS` |A 1-byte read of AVS_READBACK pops one entry, occupancy 3 to 2 (`memmap.adoc`: the FIFO pops on any read, whatever the access width)
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
@@ -50939,7 +50941,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
 |===
 
-*Pass Criteria*: all eighteen checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all nineteen checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The single-cycle end-of-subframe and post-resync launch states are not directly
 observable, because the debug state reaches the bench through two handshake data synchronizers;

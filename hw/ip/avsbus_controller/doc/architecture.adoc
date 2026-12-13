@@ -217,6 +217,16 @@ status bits cross through `prim_sync3` three-stage synchronizers, and pulses
 through `prim_sync3_pulse`. The reset synchronizers are six stages deep and
 take their scan bypass from `scan_rst_ni`.
 
+The reply shift register samples `avs_sdata_i` on the falling edge of
+`avs_clk`, because the target launches each reply bit from `avs_clock_o`. In
+idle, in the slave resync and in the launch cycle after it, the target can
+instead pull `avs_sdata_i` low to signal an interrupt. While
+`STOP_AVS_CLOCK_ON_IDLE` holds the pin clock stopped, no pin-clock edge
+launches that change, so the interrupt detection reads `avs_sdata_i` through a
+`prim_sync3` synchronizer clocked by `avs_clk`. Two consecutive low samples
+taken in those states raise `AVS_SLAVE_ISSUED_INTERRUPT`. The synchronizer adds
+three `avs_clk` cycles to that detection.
+
 === Protocol State Machine
 
 `cur_state_debug_o` exposes the FSM state as a 17-bit one-hot vector,

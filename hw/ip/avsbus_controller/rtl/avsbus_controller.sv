@@ -50,7 +50,9 @@ module avsbus_controller #(
   input  logic            avs_sdata_i,                      // AVS slave data in.
                                                             // Serial response from the target
                                                             // device, sampled on the falling edge
-                                                            // of the AVS clock.
+                                                            // of the AVS clock. Synchronized to
+                                                            // the AVS clock for the idle
+                                                            // interrupt detection.
   output logic            avs_mdata_o,                      // AVS master data out.
                                                             // Serial command transmission, driven
                                                             // on the rising edge of the AVS clock;
@@ -263,6 +265,10 @@ module avsbus_controller #(
   logic avs_got_pending_sdata_from_after_retry_frame;
   logic [7:0] avs_retry_countdown;
   logic [1:0] avs_sdata_interrupt_detect;
+  logic avs_sdata_RS_avs_clk;
+  logic avs_sdata_interrupt_window;
+  logic [2:0] avs_sdata_interrupt_window_d;
+  logic [2:0] avs_sdata_interrupt_window_q;
   logic avs_max_retries_attempted;
   logic avs_max_retries_attempted_q;
   logic avs_max_retries_attempted_RS_apb_clk;
@@ -577,6 +583,14 @@ module avsbus_controller #(
     .clk_i(avs_clk),
     .d_i (slave_resync_pending),
     .q_o (slave_resync_pending_RS_avs_clk)
+  );
+
+  // A slave can signal an interrupt while the bus clock is stopped, with no clock edge to
+  // launch avs_sdata_i from:
+  prim_sync3 u_avs_sdata_resync (
+    .clk_i(avs_clk),
+    .d_i (avs_sdata_i),
+    .q_o (avs_sdata_RS_avs_clk)
   );
 
   prim_sync3 u_readback_fifo_full_resync (
@@ -1482,11 +1496,7 @@ module avsbus_controller #(
                     (cur_state == AVS_END_1ST_SUBFRAME ||
                      cur_state == AVS_RETRY_END_XMIT_SUBFRAME) &&
                      avs_sdata_capture[31:30] == 2'b00
-                ) || (
-                    (cur_state == AVS_IDLE ||
-                     cur_state == AVS_SLAVE_RESYNC ||
-                     cur_state == AVS_LAUNCH_FRAME_POST_RESYNC) && avs_sdata_interrupt_detect == 2'b00
-               ))
+                ) || avs_sdata_interrupt_detect == 2'b00)
    begin
       R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK <= 1'b1;
     end else if (R_avs_interrupt_clear_F_clear_avs_slave_issued_interrupt_RS_avs_clk) begin
@@ -1577,14 +1587,23 @@ module avsbus_controller #(
 
 
   // To detect 2 back-to-back '0' bits from slave during IDLE or RESYNC, indicating
-  // an interrupt:
-  always_ff @(negedge avs_clk) begin
+  // an interrupt. The window is delayed by the depth of u_avs_sdata_resync, so each
+  // synchronized sample is qualified by the state it was taken in:
+  assign avs_sdata_interrupt_window = cur_state == AVS_IDLE ||
+                                      cur_state == AVS_SLAVE_RESYNC ||
+                                      cur_state == AVS_LAUNCH_FRAME_POST_RESYNC;
+
+  assign avs_sdata_interrupt_window_d = {avs_sdata_interrupt_window_q[1:0],
+                                         avs_sdata_interrupt_window};
+
+  `OCAH_FFSRN(avs_sdata_interrupt_window_q, avs_sdata_interrupt_window_d, '0, avs_clk,
+              reset_n_avs_clk_syncd)
+
+  always_ff @(posedge avs_clk) begin
     if (~reset_n_avs_clk_syncd) begin
       avs_sdata_interrupt_detect <= 2'b11;
-    end else if (cur_state == AVS_IDLE ||
-                cur_state == AVS_SLAVE_RESYNC ||
-                cur_state == AVS_LAUNCH_FRAME_POST_RESYNC) begin
-      avs_sdata_interrupt_detect <= {avs_sdata_interrupt_detect[0], avs_sdata_i};
+    end else if (avs_sdata_interrupt_window_q[2]) begin
+      avs_sdata_interrupt_detect <= {avs_sdata_interrupt_detect[0], avs_sdata_RS_avs_clk};
     end else if (R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK) begin
       // Reset once an interrupt has been detected:
       avs_sdata_interrupt_detect <= 2'b11;
