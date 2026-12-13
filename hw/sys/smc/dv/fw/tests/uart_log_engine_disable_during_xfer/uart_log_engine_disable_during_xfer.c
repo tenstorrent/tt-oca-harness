@@ -100,8 +100,7 @@
 // for UART_IDLE_POLLS polls. Reading as they land keeps the count independent
 // of the RX FIFO depth. Returns the byte count; *pattern_ok clears on the first
 // byte that differs from expect(index).
-static uint32_t drain_uart_rx_at(uint32_t uart_base, uint8_t (*expect)(uint32_t),
-                                 int *pattern_ok) {
+static uint32_t drain_uart_rx_at(uint32_t uart_base, uint8_t (*expect)(uint32_t), int *pattern_ok) {
     uint32_t count = 0u;
     uint32_t idle = 0u;
     *pattern_ok = 1;
@@ -385,8 +384,8 @@ int main(void) {
             test_fail(0);
         }
         info_msg_hex32_s(0, "scenario B bytes delivered=", res.count);
-        info_msg_hex32_s(0, "scenario B slots in the order served (first in the low nibble)=",
-                         res.slot_order);
+        info_msg_hex32_s(
+            0, "scenario B slots in the order served (first in the low nibble)=", res.slot_order);
     }
 
     {
