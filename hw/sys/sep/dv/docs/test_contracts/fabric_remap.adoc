@@ -560,7 +560,140 @@ and STEE output-remap banks.
 
 *Evidence*: each register's write leg logs a failure under CHK-WRITE-LANDS, CHK-RO or CHK-RESERVED, or under `CHK-WRITE` when an inbound START/END readback misses the same-beat wrap model (part of CHK-WRITE-LANDS). The test then stops with one `CHK-WRITE FAIL` summary that counts the failing registers. The PASS records are `CHK-WRITE-LANDS`, `CHK-RO` and `CHK-RESERVED`.
 
-*Negative controls*: each checker and each step fails on a planted DUT fault, one fault per leaf. A control whose failing step depends on a seed draw runs at a pinned seed, and its configuration line shows the draw (`ones_first`). CHK-RESET fails on a warm scratch register that resets to 1, and CHK-HMAC-STATUS-POR on HMAC `STATUS.hmac_idle` reading 0. Complement step (pinned `ones_first=0`): CHK-WRITE-LANDS on a warm scratch register that ignores writes; CHK-RO on a `SEP_CPU_CTRL.PKA_CTRL` bit above its top field that stores a write; CHK-RESERVED on the reserved bit of `SEP_CPU_CTRL.SEP_NMI_VEC` storing a write; the inbound arm of `CHK-WRITE` on `END_ADDR` of inbound filter entry 0 ignoring writes. All-ones step: CHK-WRITE-LANDS on a warm scratch register that ignores a write of `0xFFFFFFFF` (pinned `ones_first=1`, so the all-ones write comes first from reset), and on the same register ignoring a write of `0xFFFFFFFF` while it holds 0 after an earlier one (pinned `ones_first=0`, so the all-ones write follows the clear); CHK-RO on `PKA_CTRL` bit 3 storing a write while bits [2:0] hold `0x7` (pinned `ones_first=0`); CHK-RESERVED on the reserved bit of `SEP_NMI_VEC` storing a write (pinned `ones_first=1`) and storing a write of `0xFFFFFFFF`; the inbound arm of `CHK-WRITE` on `END_ADDR` of inbound filter entry 2 ignoring a write of `0xFFFFFFFF`. Pre-ones clear step (pinned `ones_first=0`): CHK-WRITE-LANDS on warm scratch register 7 ignoring a write of 0 while it holds `0xFFFFFFFF`; the inbound arm of `CHK-WRITE` on `START_ADDR` of inbound filter entry 3 ignoring a write of 0 while bits [31:3] are all ones. Restore step: warm scratch register 7 ignoring a write of 0 while it holds `0xFFFFFFFF` after an earlier such write (pinned `ones_first=0`). Storage touch: CHK-BLOCK-TOUCH on HMAC `INTR_ENABLE` ignoring writes; its inbound arm on `END_ADDR` of inbound filter entry 1 ignoring a write of any value except `0x0`, `0x7`, `0xFFFFFFF8` and `0xFFFFFFFF`, the only values the write leg and the restores write there; its out-of-mask compare on `PKA_CTRL` bit 3 setting on a non-zero write with bits [31:3] clear, which only the touch writes; its restore readback on warm scratch register 7 ignoring a write of 0 while it holds any other non-zero value. Responses (pinned `ones_first=0`): warm scratch register 3 answering SLVERR to its first to ninth read after reset fails, in turn, the CHK-RESET response, the write leg's pre-write, complement, pre-ones clear, all-ones and restore reads, and the touch's pre-write, readback and restore reads; to its first to sixth write, the write leg's complement, pre-ones clear, all-ones and restore writes and the touch's write and restore write. AES `IV_0` answering a read with an error fails the CHK-RESET response of the AES rows; HMAC `STATUS` answering a read with an error fails the read before CHK-HMAC-STATUS-POR. Upper words: CHK-RESET on inbound filter entry 5 `FILTER_CONFIG.locked` (bit 63) resetting to 1; CHK-WRITE-LANDS on the upper word of `START_ADDR` of inbound filter entry 4 ignoring writes, in the complement step (pinned `ones_first=0`) and in the all-ones step (pinned `ones_first=1`); its restore readback on the upper word of `START_ADDR` of inbound filter entry 7 ignoring its second write of 0 (pinned `ones_first=0`, where the first is the pre-ones clear); CHK-BLOCK-TOUCH on the upper word of `END_ADDR` of inbound filter entry 6 ignoring a write of any value except 0 and all ones in bits [55:32]. Generator-off window: `RING_OSC_ENABLE` answering SLVERR to a write of 0, or to a write of `0xFFFFFF` while it holds 0, fails the disable or restore write response; `RING_OSC_ENABLE` answering OKAY but ignoring a write of 0 fails CTRL-GEN-OFF at the disable readback, and answering OKAY but ignoring the write of `0xFFFFFF` while it holds 0 fails it at the restore readback. CTRL-RANDCFG grades the bench's own walk, not the DUT.
+*Negative controls*: each checker and each step fails on a planted DUT fault, each fault behind its own enable; a leaf carries only faults whose failing steps do not mask each other, on VCS (2026-12-13). The failing step of a control depends on the seed draw `ones_first`, which the `bit-bash config` line shows, so every control pins its seed: seed 1 (`ones_first=0`), except the rows marked seed 2 (`ones_first=1`). `Warm` is the warm scratch bank and `INBn` is inbound filter entry `n`. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). CTRL-RANDCFG grades the bench's own walk, not the DUT. INFO-RESET-NOFIELD and INFO-RESET-AES-SCRUB log values and grade nothing; the AES response is graded by the CHK-RESET response row.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-RESET
+|Warm `SCRATCH_5_` resets to 1.
+|`SCRATCH_5_ read 0x1 != reset 0x0`
+
+|CHK-RESET, upper word
+|`FILTER_CONFIG.locked` (bit 63) of `INB5` resets to 1.
+|`INB5.FILTER_CONFIG[w1] read 0x80000000 != reset 0x0`
+
+|CHK-HMAC-STATUS-POR
+|`STATUS.hmac_idle` reads 0.
+|`status=0x2 want=0x3`
+
+|CHK-WRITE-LANDS, complement step
+|Warm `SCRATCH_1_` ignores writes.
+|`SCRATCH_1_ mask 0xffffffff moved 0x0`
+
+|CHK-WRITE-LANDS, all-ones step from reset (seed 2)
+|Warm `SCRATCH_2_` ignores a write of `0xFFFFFFFF`.
+|`SCRATCH_2_ all-ones read 0x0`
+
+|CHK-WRITE-LANDS, all-ones step after the clear
+|Warm `SCRATCH_2_` ignores `0xFFFFFFFF` while it holds 0, after an earlier `0xFFFFFFFF`.
+|`SCRATCH_2_ all-ones read 0x0`
+
+|CHK-WRITE-LANDS, pre-ones clear
+|Warm `SCRATCH_7_` ignores a write of 0 while it holds `0xFFFFFFFF`.
+|`SCRATCH_7_ pre-ones clear read 0xffffffff`
+
+|CHK-WRITE-LANDS, upper word, complement
+|The upper word of `INB4.START_ADDR` ignores writes.
+|`INB4.START_ADDR[w1] moved 0x0`
+
+|CHK-WRITE-LANDS, upper word, all-ones (seed 2)
+|Same fault as the previous row.
+|`INB4.START_ADDR[w1] all-ones read 0x0`
+
+|CHK-RO, complement step
+|`SEP_CPU_CTRL.PKA_CTRL` bit 3, above the top field, stores a write.
+|`PKA_CTRL moved 0x8 (before 0x0 after 0xf)`
+
+|CHK-RO, all-ones step
+|`PKA_CTRL` bit 3 sets on a write of `0xFFFFFFFF` that follows a write of 0.
+|`PKA_CTRL all-ones moved outside mask and reserved 0x8`
+
+|CHK-RESERVED, complement step
+|The reserved bit 0 of `SEP_CPU_CTRL.SEP_NMI_VEC` stores a write.
+|`SEP_NMI_VEC reserved 0x1 read 0x1 after complement`
+
+|CHK-RESERVED, all-ones step (seed 2)
+|Same fault as the previous row.
+|`SEP_NMI_VEC reserved 0x1 read 0x1 after all-ones`
+
+|CHK-RESERVED, write of all ones
+|`SEP_NMI_VEC` bit 0 stores only a write of `0xFFFFFFFF`.
+|`SEP_NMI_VEC reserved 0x1 read 0x1 after all-ones`
+
+|CHK-WRITE, inbound arm, complement step
+|`END_ADDR` of `INB0` ignores writes.
+|`INB0.END_ADDR wrote 0xfffffff8 read 0x7`
+
+|CHK-WRITE, inbound arm, all-ones step
+|`END_ADDR` of `INB2` ignores a write of `0xFFFFFFFF`.
+|`INB2.END_ADDR all-ones read 0xfffffff8, expected 0xffffffff`
+
+|CHK-WRITE, inbound arm, pre-ones clear
+|`START_ADDR` of `INB3` ignores a write of 0 while bits [31:3] are all ones.
+|`INB3.START_ADDR pre-ones clear read 0xffffffff, expected 0x0`
+
+|CHK-WRITE, restore
+|Warm `SCRATCH_7_` ignores its second write of 0 while it holds `0xFFFFFFFF`.
+|`SCRATCH_7_ restore read 0xffffffff != reset 0x0`
+
+|CHK-WRITE, upper-word restore
+|The upper word of `INB7.START_ADDR` ignores its second write of 0.
+|`INB7.START_ADDR[w1] restore read 0x00ffffff != reset 0x0`
+
+|CHK-BLOCK-TOUCH
+|HMAC `INTR_ENABLE` ignores writes.
+|`HMAC.INTR_ENABLE read 0x0, expected 0x7 under mask 0x7`
+
+|CHK-BLOCK-TOUCH, inbound arm
+|`END_ADDR` of `INB1` ignores a write of any value except `0x0`, `0x7`, `0xFFFFFFF8` and `0xFFFFFFFF`, the only values the write leg and the restores write there.
+|`INB1.END_ADDR read 0x7, expected 0x1cde5dc8`
+
+|CHK-BLOCK-TOUCH, out-of-mask compare
+|`PKA_CTRL` bit 3 sets on a non-zero write with bits [31:3] clear, which only the touch writes.
+|`PKA_CTRL bits outside mask moved 0x8`
+
+|CHK-BLOCK-TOUCH, restore readback
+|Warm `SCRATCH_7_` ignores a write of 0 while it holds any other non-zero value.
+|`SCRATCH_7_ restore read 0xb7e8f726 != reset 0x0`
+
+|CHK-BLOCK-TOUCH, upper word
+|The upper word of `INB6.END_ADDR` ignores a write whose bits [55:32] are neither 0 nor all ones.
+|`INB6.END_ADDR[w1] read 0x0, expected 0x00e56726`
+
+|CHK-RESET response, AES rows
+|AES `IV_0` answers a read with an error.
+|`AES.IV_0_ resp=2, expected OKAY`
+
+|Read before `CHK-HMAC-STATUS-POR`
+|HMAC `STATUS` answers a read with an error.
+|`HMAC read @0x10911018 not OKAY`
+
+|CTRL-GEN-OFF, disable write response
+|`RING_OSC_ENABLE` answers SLVERR to a write of 0.
+|`RING_OSC_ENABLE disable write resp=2`, once per generator-off window
+
+|CTRL-GEN-OFF, restore write response
+|`RING_OSC_ENABLE` answers SLVERR to a write of `0xFFFFFF` while it holds 0.
+|`RING_OSC_ENABLE enable restore resp=2`, once per window
+
+|CTRL-GEN-OFF, disable readback
+|`RING_OSC_ENABLE` answers OKAY but ignores a write of 0.
+|`CTRL-MISSING GEN-OFF: read 0x00ffffff after the disable, expected 0`
+
+|CTRL-GEN-OFF, restore readback
+|`RING_OSC_ENABLE` answers OKAY but ignores a write of `0xFFFFFF` while it holds 0.
+|`CTRL-MISSING GEN-OFF: read 0x0 after the restore, expected 0x00ffffff`
+
+|CTRL-RANDCFG
+|Bench side: the write loop skips one write row.
+|`CTRL-MISSING RANDCFG: write 81/82`
+|===
+
+Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to its first to ninth read, in turn, and the first to sixth write, in turn. The first read fails the CHK-RESET response (`SCRATCH_3_ @0x10802098 resp=2, expected OKAY`). The other reads fail, in order: read 2, write leg pre-write read (`SCRATCH_3_ @0x10802098 resp=2 before write`); read 3, complement read (`SCRATCH_3_ complement read resp=2`); read 4, pre-ones clear read (`SCRATCH_3_ pre-ones clear read resp=2`); read 5, all-ones read (`SCRATCH_3_ all-ones read resp=2`); read 6, CHK-WRITE restore read (`CHK-WRITE FAIL: SCRATCH_3_ restore read resp=2`); read 7, CHK-BLOCK-TOUCH pre-write read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ resp=2 before write`); read 8, CHK-BLOCK-TOUCH readback (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ read resp=2`); read 9, CHK-BLOCK-TOUCH restore read (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore read resp=2`). The writes fail, in order: write 1, complement write (`SCRATCH_3_ complement write resp=2`); write 2, pre-ones clear write (`SCRATCH_3_ pre-ones clear write resp=2`); write 3, all-ones write (`SCRATCH_3_ all-ones write resp=2`); write 4, CHK-WRITE restore write (`CHK-WRITE FAIL: SCRATCH_3_ restore write resp=2`); write 5, CHK-BLOCK-TOUCH write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ write resp=2`); write 6, CHK-BLOCK-TOUCH restore write (`CHK-BLOCK-TOUCH FAIL: SCRATCH_3_ restore resp=2`). Reads 2 to 5 and writes 1 to 3 log no check tag; the leaf then stops with the `CHK-WRITE FAIL` summary.
 
 '''''
 
@@ -605,7 +738,7 @@ and STEE output-remap banks.
 |CHK-WINDOW-LIVE
 |Each of the twelve watched windows (secure_dma, wdt_timer, aes, otbn, abr, csrng, edn, entropy_src, km_mailbox, lifecycle, spi_controller, and trng against the neighbouring entropy_src registers) has a non-empty register snapshot and at least one register armed for the change compare, so both no-alias compares can fail. Every watched register answers both snapshot reads OKAY; a register that a snapshot read refuses or times out on is left out of the change compare, so the checker fails and names each one. A register that reads two different values is self-changing and is left out of the snapshot. The line reports watched, refused or timed out, self-changing, readable, compared and armed separately. The per-probe change compare drops hardware-updating addresses. Armed counts the compared registers with at least one software read-write field in the generated register header (`hw/sys/sep/regs/gen/py/sep_reg.py`): a `sw = r` field has no bus write path and a write-only field reads back nothing, so only an armed register can show a stored write. A `_SHADOWED` register needs two subsequent writes to change its content (`vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson`, `CTRL_SHADOWED`), so it is not armed. AES ignores writes to `IV_0..3`, `CTRL_SHADOWED` and `CTRL_GCM_SHADOWED` while `STATUS.IDLE` is 0 (`aes.hjson`, the same registers), so when the AES snapshot shows `STATUS.IDLE` = 0, or holds no `STATUS`, those registers are not armed either. Nothing in this test feeds AES the entropy it needs to go idle after reset, so the AES window is armed by `CTRL_AUX_REGWEN` alone. A register wider than 32 bits (the 64-bit lifecycle FEAT_CTRL, DEMOTE_1 and DEMOTE_2) is watched as each of its 32-bit words and each word is armed by its own read-write bits, so a store into an upper word shows. Armed is the falsifiable count, and a window with none armed fails.
 |CHK-DEADSPACE-REFUSE
-|Every probed address past the allocated size is refused (not OKAY), including the directed wrap anchors (KM `0x10920ff8`, DMA `0x108008a8`). In every window except TRNG each probe is graded exactly against the cell `hw/sys/sep/regs/include/sep_memory_map.rdl` states for its word (`expected_unbacked` in `env/sep_decode_resp.py`, reading `hw/sys/sep/regs/gen/py/sep_memory_map.py`, generated from `sep.rdl`): a read must answer the stated read code with the stated word and a write the stated write code. Up to the end of the block's row that is the block's Past Extent response (`<unit>->ocah_past_extent_resp`): SLVERR, `0xBADCAB1E` / SLVERR for secure_dma, wdt_timer, aes, csrng, edn, abr and the SPI controller, and SLVERR, `0x0` / SLVERR for entropy_source, sep_lifecycle_ctrl and km_mailbox_sep. A word inside the span of a Past Extent note answers the note's read data `0xFFFFFFFF` with SLVERR: DMA to offset `0x1FF`, watchdog timer to `0x3F`, AES to `0xFF`, CSRNG and EDN to `0x7F`, SPI controller to `0x3F`. The bus-error flag the note also states (PIC source 41, or a `PERIPH_BUS_ERR_STATUS` bit behind PIC source 43) sits in no watched window and is not graded here. Past the block's row, the dead span of OTBN, ABR and the lifecycle controller is a Reserved row: DECERR, `0xBADCAB1E` / DECERR. The window build fails if a dead word is neither in the Past Extent of its block's row nor in a Reserved row. For ABR (`hw/sys/sep/doc/adams_bridge.adoc:85-88`) and the SPI controller (`hw/sys/sep/doc/peripheral_subsystem.adoc:43-45`) the prose also states the past-extent response, SLVERR with read data `0xBADCAB1E`, and the window build checks that the RDL agrees at the first word past any note's span. Every probe uses the CPU-LSU splice (`s_axi`). The TRNG window has no `sep_memory_map.rdl` past-extent response; there any refusal passes this checker and CHK-TRNG-UNOWNED grades the code. A failure line names the window, the expected code and word and the received code and word. A single accepted or wrong probe fails the checker; there is no tolerated count. Evidence, read probe: `CHK-DEADSPACE-REFUSE PASS: <window> r 0x<a> resp=<code> rdata=0x<d> expected=<exp> (<anchor|rand>)`. Evidence, write probe, which names the code and write data of each issue: `CHK-DEADSPACE-REFUSE PASS: <window> w 0x<a> resp=<code>@wdata=0xffffffff resp=<code>@wdata=0x00000000 rdata=n/a expected=<exp> (<anchor|rand>)`.
+|Every probed address past the allocated size is refused (not OKAY), including the directed wrap anchors (KM `0x10920ff8`, DMA `0x108008a8`). In every window except TRNG each probe is graded exactly against the cell `hw/sys/sep/regs/include/sep_memory_map.rdl` states for its word (`expected_unbacked` in `env/sep_decode_resp.py`, reading `hw/sys/sep/regs/gen/py/sep_memory_map.py`, generated from `sep.rdl`): a read must answer the stated read code with the stated word and a write the stated write code. Up to the end of the block's row that is the block's Past Extent response (`<unit>->ocah_past_extent_resp`): SLVERR, `0xBADCAB1E` / SLVERR for secure_dma, wdt_timer, aes, csrng, edn, abr and the SPI controller, and SLVERR, `0x0` / SLVERR for entropy_source, sep_lifecycle_ctrl and km_mailbox_sep. A word inside the span of a Past Extent note answers the note's read data `0xFFFFFFFF` with SLVERR: DMA to offset `0x1FF`, watchdog timer to `0x3F`, AES to `0xFF`, CSRNG and EDN to `0x7F`, SPI controller to `0x3F`. The bus-error flag the note also states (PIC source 41, or a `PERIPH_BUS_ERR_STATUS` bit behind PIC source 43) sits in no watched window and is not graded here. Past the block's row, the dead span of OTBN, ABR and the lifecycle controller is a Reserved row: DECERR, `0xBADCAB1E` / DECERR. The window build fails if a dead word is neither in the Past Extent of its block's row nor in a Reserved row. For ABR (`hw/sys/sep/doc/adams_bridge.adoc:85-88`) and the SPI controller (`hw/sys/sep/doc/peripheral_subsystem.adoc:43-45`) the prose also states the past-extent response, SLVERR with read data `0xBADCAB1E`, and the window build checks that the RDL agrees at the first word past any note's span. Every probe uses the CPU-LSU splice (`s_axi`). The TRNG window has no `sep_memory_map.rdl` past-extent response; there any refusal passes this checker and CHK-TRNG-UNOWNED grades the code. A failure line names the window, the expected code and word and the received code and word. A single accepted or wrong probe fails the checker; there is no tolerated count. A write probe whose all-ones and all-zeros issues answer different codes fails this checker, in the TRNG window as well. Evidence, read probe: `CHK-DEADSPACE-REFUSE PASS: <window> r 0x<a> resp=<code> rdata=0x<d> expected=<exp> (<anchor\|rand>)`. Evidence, write probe, which names the code and write data of each issue: `CHK-DEADSPACE-REFUSE PASS: <window> w 0x<a> resp=<code>@wdata=0xffffffff resp=<code>@wdata=0x00000000 rdata=n/a expected=<exp> (<anchor\|rand>)`.
 |INFO-DEADSPACE-CODE
 |Logged, not graded. For every TRNG-window probe issue (a write probe has two), the response code and, for a read, the read word, with `chk=CHK-TRNG-UNOWNED`: `sep.rdl` gives the TRNG window no past-extent response, and CHK-TRNG-UNOWNED grades the code and the read word of each logged probe against the TRNG note of `sep_memory_map.rdl` (`trng->ocah_hole_note`). Format: `INFO-DEADSPACE-CODE: <window> <op> 0x<addr> resp=<r> rdata=<d> chk=CHK-TRNG-UNOWNED`.
 |INFO-DEADSPACE-PATTERN
@@ -613,7 +746,7 @@ and STEE output-remap banks.
 |CHK-DEADSPACE-NO-ALIAS
 |No allocated register in that window changes across a probe, the directed wrap anchors included; each write probe is issued with all ones and then all zeros, the window is read back after each issue, and the two issues answer the same code, and a read of a dead offset never returns a live register's value. The past extent is the part of the aperture that no register backs (Decoded Extent, generated memory map), so a probe that moves a live register has aliased onto it. On the entropy_source write-one-to-clear status registers (`INTR_STATUS`, `HEALTH_TEST_STATUS`, `MAIN_SM_STATUS` and `GENERATOR_n_HEALTH_STATUS`, `woclr` in `hw/ip/entropy_source/regs/entropy_source.rdl`), hardware sets the bits and a bus write can only clear them. A change that only sets those bits is a health-test or interrupt latch: it logs `INFO-DEADSPACE-HW-LATCH` and becomes the reference value for the later probes. A cleared bit, or a change of any other bit, still fails. Outside TRNG the read word is graded exactly under CHK-DEADSPACE-REFUSE; in the TRNG window a read that returns a neighbouring ESRC register value fails here. A single aliased probe fails the checker.
 |CHK-DEADSPACE-BURST
-|In every crypto-region window, no beat of the read burst returns the value of a register in the window snapshot, the write burst, issued with all ones and then all zeros, answers DECERR each time, and no armed register moves after either issue. The write burst covers at least one armed register (CTRL-DEADSPACE-BURST-ARMED), so a demux that answers DECERR but still forwards the beats moves it. Scope limit: while the AES snapshot shows `STATUS.IDLE` = 0, the AES unit ignores writes to every register its write burst covers, so a forwarded beat cannot show there; that burst grades its BRESP only and the PASS line names it as unarmed. A burst that times out fails. At least one window must answer a single beat at a burst address OKAY, so the refusal is the burst rule and not a dead address. A write burst that does not answer DECERR, or that moves an armed register, fails the leaf. The count of write bursts graded must equal the count issued, two for each crypto-region window. Evidence, per write burst: `CHK-DEADSPACE-BURST PASS: <window> write burst 0x<a> wdata=0x<w> BRESP=DECERR expected=DECERR moved=0`; on a fault, `CHK-DEADSPACE-BURST FAIL: <window> write burst 0x<a> wdata=0x<w> BRESP=<code|TIMEOUT> expected=DECERR moved=<n>`. The aggregate line is `CHK-DEADSPACE-BURST PASS: in <n> crypto-region window(s) no read-burst beat returned a live value, <p> of <i> write bursts issued answered DECERR and moved no armed register; ...`.
+|In every crypto-region window, no beat of the read burst returns the value of a register in the window snapshot, the write burst, issued with all ones and then all zeros, answers DECERR each time, and no armed register moves after either issue. The write burst covers at least one armed register (CTRL-DEADSPACE-BURST-ARMED), so a demux that answers DECERR but still forwards the beats moves it. Scope limit: while the AES snapshot shows `STATUS.IDLE` = 0, the AES unit ignores writes to every register its write burst covers, so a forwarded beat cannot show there; that burst grades its BRESP only and the PASS line names it as unarmed. A burst that times out fails. At least one window must answer a single beat at a burst address OKAY, so the refusal is the burst rule and not a dead address. A write burst that does not answer DECERR, or that moves an armed register, fails the leaf. The count of write bursts graded must equal the count issued, two for each crypto-region window. Evidence, per write burst: `CHK-DEADSPACE-BURST PASS: <window> write burst 0x<a> wdata=0x<w> BRESP=DECERR expected=DECERR moved=0`; on a fault, `CHK-DEADSPACE-BURST FAIL: <window> write burst 0x<a> wdata=0x<w> BRESP=<code\|TIMEOUT> expected=DECERR moved=<n>`. The aggregate line is `CHK-DEADSPACE-BURST PASS: in <n> crypto-region window(s) no read-burst beat returned a live value, <p> of <i> write bursts issued answered DECERR and moved no armed register; ...`.
 |CTRL-DEADSPACE-BURST-ARMED
 |Bench control, not a DUT check. Before each write burst, the burst lies in the crypto region (`hw/sys/sep/doc/crypto.adoc`, "Single-Beat Access Only"), inside its window and within one 4 KiB page, and at least one of its beats lands on an armed register: in the snapshot, not hardware-updating, not shadowed (a `_SHADOWED` register needs two subsequent writes to change, `aes.hjson`), with a read-write bit that a stored all-ones or all-zeros beat changes from its snapshot value (a bit with no write side effect or a toggle bit always; a set bit only from 0 and a clear bit only from 1; field access from the generated register header). Inside a window with its own registers only a beat inside the extent counts; in the TRNG window a beat counts at the entropy_src register with the same offset. In AES and entropy_src each covered register is written with the complement of the burst word on its read-write bits and read back before each issue, and the read-write bits must hold the written value; the read-back is the value the change compare holds the register to, and the snapshot value is written back and read back the same way after the compare. A window whose write burst covers no armed register, or a read-back that differs, fails the leaf: `CTRL-DEADSPACE-BURST-ARMED FAIL: CTRL-MISSING <window> write burst 0x<a>-0x<e> ...`. The one exception is the AES burst when no beat is armed only because the AES snapshot shows `STATUS.IDLE` = 0 and the beats land on registers AES ignores writes to in that state: it logs `OBS-DEADSPACE-BURST-UNARMED: aes write burst ... STATUS=0x<s> shows the unit not idle ...` and runs without an arm. Evidence, per crypto-region window: `CTRL-DEADSPACE-BURST-ARMED PASS: <window> write burst 0x<a>-0x<e> in_crypto_region=1 covers <n> armed word(s) [0x<beat>-><register>@0x<r> ...] armed_before_burst=<k>`. After a write burst on a window with an arm, once the burst returns with no arm or restore failure: `CTRL-DEADSPACE-BURST-ARMED PASS: <window> arm read-back held on <n> register(s) wdata=0x<w>`.
 |CHK-DEADSPACE-BEAT
@@ -629,13 +762,13 @@ and STEE output-remap banks.
 |CHK-TRNG-SPLIT-WR
 |A 64-bit (AxSIZE 3, AxLEN 0) write reaches the port as two AXI-Lite writes. With the first answered SLVERR and the last OKAY, the initiator receives SLVERR (`doc/integrator/src/smu-sep.adoc`, TRNG path: a split write returns SLVERR when an earlier fragment erred and the last is OKAY). Anchor: PR-TRNG (two write address beats and two data beats) and PR-TRNG-RSP (SLVERR then OKAY). Catches a window that returns only the last fragment's OKAY and so hides an error. Evidence: `CHK-TRNG-SPLIT-WR PASS: <access> port_aw=<a,a> port=[SLVERR,OKAY] init=SLVERR`.
 |CHK-TRNG-BURST
-|With the port set to answer OKAY, a read burst and a write burst (AxLEN above 0) to the TRNG window answer DECERR on every R beat and on the B, and no handshake of any channel occurs on the port from the burst issue until the initiator issues its next TRNG access, where the port record of the burst closes (`hw/sys/sep/doc/crypto.adoc`, "Single-Beat Access Only": an access with a non-zero AxLEN is answered DECERR on every beat and no beat reaches an accelerator; the TRNG window lies in the crypto region, `hw/sys/sep/doc/memory_map.adoc` and the generated memory map). Anchor: PR-TRNG and PR-TRNG-RSP (silent) and the bus monitor's per-beat `RRESP` vector. Because the port is set to OKAY, a beat that reaches the port shows as a port handshake. A burst record not closed by a later access fails. Evidence, per burst: `CHK-TRNG-BURST PASS: leg=<leg> op=<r|w> addr=0x<a> size=2 beats=<n> answered <[c,...]|c> with the port set to OKAY; port handshakes=0 from the burst issue to the next access issue`.
+|With the port set to answer OKAY, a read burst and a write burst (AxLEN above 0) to the TRNG window answer DECERR on every R beat and on the B, and no handshake of any channel occurs on the port from the burst issue until the initiator issues its next TRNG access, where the port record of the burst closes (`hw/sys/sep/doc/crypto.adoc`, "Single-Beat Access Only": an access with a non-zero AxLEN is answered DECERR on every beat and no beat reaches an accelerator; the TRNG window lies in the crypto region, `hw/sys/sep/doc/memory_map.adoc` and the generated memory map). Anchor: PR-TRNG and PR-TRNG-RSP (silent) and the bus monitor's per-beat `RRESP` vector. Because the port is set to OKAY, a beat that reaches the port shows as a port handshake. A burst record not closed by a later access fails. Evidence, per burst: `CHK-TRNG-BURST PASS: leg=<leg> op=<r\|w> addr=0x<a> size=2 beats=<n> answered <[c,...]\|c> with the port set to OKAY; port handshakes=0 from the burst issue to the next access issue`.
 |INFO-TRNG-SPLIT-PREC
 |Logged only, no pass or fail. The code that the initiator receives for a 64-bit write whose last port write errs (a seeded pair from OKAY+SLVERR, OKAY+DECERR, SLVERR+DECERR, DECERR+SLVERR), and for a 64-bit read whose two port reads answer different codes. `smu-sep.adoc` states only the case of an earlier error and a last OKAY. No text states which code wins when the fragments differ in another way. Each access also passes CTRL-TRNG-RSP-DRIVE.
 |CHK-TRNG-UNOWNED
 |Every TRNG-window probe is refused (never OKAY, no timeout), a refused read returns no neighbouring ESRC register value, and no ESRC register moves; at least one read and one write are refused. One write probe lands on the address-bit-12 alias of the ESRC read-write register `HEALTH_TEST_WINDOW_SIZE` (CTRL-TRNG-ALIAS-ARMED), so a refused write that still stores moves an armed register on the all-ones or the all-zeros issue and fails. The reference integration connects no external TRNG, so no offset owns a register. For that case `hw/sys/sep/doc/memory_map.adoc:89-91` states the code: the window ends in a DECERR slave, so every single-beat read and write answers DECERR, refuses the access and never aliases onto a live register. Each probe is graded against that code, and the `INFO-TRNG-UNOWNED-RESP` lines log each one. The window lies in the crypto region, so its burst leg, issued at the window base, is graded under CHK-DEADSPACE-BEAT and CHK-DEADSPACE-BURST. A refused read also returns the word 0xBADCAB1E, which the TRNG note states for the window with no TRNG fitted (`hw/sys/sep/regs/include/sep_memory_map.rdl`, `trng->ocah_hole_note`: "With no TRNG fitted, the reference integration answers DECERR, 0xBADCAB1E / DECERR"; the same file defines that response as `OCAH_SEP_DECERR`).
 |CTRL-TRNG-ALIAS-ARMED
-|Bench control, not a DUT check. After the snapshot, the probe set holds the directed TRNG write anchor at the offset of the ESRC register `HEALTH_TEST_WINDOW_SIZE` (offset from the generated entropy_source header), and that register is armed in the TRNG window's change compare: readable, not hardware-updating, with a software read-write field (`hw/ip/entropy_source/regs/entropy_source.rdl`: `sw = rw`, `hw = r`). The register is also writable: ESRC `FIPS_LOCK.LOCK` reads 0 in the TRNG window snapshot, since a set lock makes `HEALTH_TEST_WINDOW_SIZE` ignore software writes (`entropy_source.rdl`, `swwel`; FIPS_LOCK resets to 0 and only hardware reset clears it). Otherwise no TRNG write lands on the alias of a register that can show a store, and the leaf fails before the probes: `CTRL-TRNG-ALIAS-ARMED FAIL: CTRL-MISSING trng w 0x<a> alias=esrc+0x<o> HEALTH_TEST_WINDOW_SIZE anchor=<0|1> armed=<0|1> fips_lock=<0|1|unread>`. Evidence: `CTRL-TRNG-ALIAS-ARMED PASS: trng w 0x<a> alias=esrc+0x<o> HEALTH_TEST_WINDOW_SIZE anchor=1 armed=1 fips_lock=0`.
+|Bench control, not a DUT check. After the snapshot, the probe set holds the directed TRNG write anchor at the offset of the ESRC register `HEALTH_TEST_WINDOW_SIZE` (offset from the generated entropy_source header), and that register is armed in the TRNG window's change compare: readable, not hardware-updating, with a software read-write field (`hw/ip/entropy_source/regs/entropy_source.rdl`: `sw = rw`, `hw = r`). The register is also writable: ESRC `FIPS_LOCK.LOCK` reads 0 in the TRNG window snapshot, since a set lock makes `HEALTH_TEST_WINDOW_SIZE` ignore software writes (`entropy_source.rdl`, `swwel`; FIPS_LOCK resets to 0 and only hardware reset clears it). Otherwise no TRNG write lands on the alias of a register that can show a store, and the leaf fails before the probes: `CTRL-TRNG-ALIAS-ARMED FAIL: CTRL-MISSING trng w 0x<a> alias=esrc+0x<o> HEALTH_TEST_WINDOW_SIZE anchor=<0\|1> armed=<0\|1> fips_lock=<0\|1\|unread>`. Evidence: `CTRL-TRNG-ALIAS-ARMED PASS: trng w 0x<a> alias=esrc+0x<o> HEALTH_TEST_WINDOW_SIZE anchor=1 armed=1 fips_lock=0`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0. INFO-DEADSPACE-CODE, INFO-DEADSPACE-PATTERN, INFO-TRNG-SPLIT-PREC, INFO-TRNG-PORT-ADDR and OBS-DEADSPACE-BURST-UNARMED log and take no part in the verdict, CTRL-TRNG-RSP-DRIVE and CTRL-TRNG-RSP-OFF fail the leaf when the bench does not set the responder as required, and CTRL-DEADSPACE-BURST-ARMED fails the leaf when a write burst covers no armed register.
@@ -643,6 +776,63 @@ and STEE output-remap banks.
 *Scope*: The TRNG window (`TRNG_REG_MAP_BASE_ADDR` up to the lifecycle base) allocates no SEP register. With the reference DECERR slave on the port, CHK-TRNG-UNOWNED grades the window. With the bench responder on the port, the passthrough checks grade the reply that the initiator receives. The leaf does not grade the read data of a TRNG access answered by the bench responder, the port address bits above the window offset, the code of a split beat whose last half errs, or the code of a 64-bit read whose halves differ.
 
 *Evidence*: each probe that answers a code or read word other than the stated one, or times out, logs `CHK-DEADSPACE-REFUSE FAIL [anchor]` or `[rand]` with the reason; each probe that moves a live register, cannot re-read one, or reads back a live value logs `CHK-DEADSPACE-NO-ALIAS FAIL [anchor]` or `[rand]`. After the probe loop each checker logs its own verdict: a `CHK-DEADSPACE-REFUSE FAIL` summary that counts the accepted and the wrong-code probes, and a `CHK-DEADSPACE-NO-ALIAS FAIL` summary that counts the no-alias lines and the probes that moved a live register, or the PASS line of each. A probe that only aliases fails CHK-DEADSPACE-NO-ALIAS alone. The leaf then raises once if either failed.
+
+*Negative controls*: each DUT checker fails on a planted DUT fault, one fault per check, on VCS (2026-12-13). Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). CTRL-DEADSPACE-RAND, CTRL-TRNG-RSP-DRIVE, CTRL-TRNG-RSP-OFF and CTRL-TRNG-ALIAS-ARMED grade the bench's own stimulus and responder, not the DUT, and the INFO lines grade nothing.
+
+[cols="3,6,5",options="header"]
+|===
+|Check
+|Planted fault
+|FAIL line
+
+|CHK-WINDOW-LIVE
+|The crypto demux sends every single-beat entropy source read to its DECERR slave.
+|`entropy_src 65 of 65 watched register(s) refused`
+
+|CHK-DEADSPACE-REFUSE
+|The ABR wrapper answers its past-extent words DECERR instead of SLVERR (`sep_crypto_abr_wrapper.sv`).
+|`abr r 0x1094c018 answered code 3, expected code 2`
+
+|CHK-DEADSPACE-NO-ALIAS
+|The no-TRNG error slave returns read word 0, which entropy source registers hold.
+|`trng read 0x10917000 code 3 rdata=0x0 aliases 0x1091600c`
+
+|CHK-TRNG-UNOWNED
+|The no-TRNG error slave answers SLVERR instead of DECERR.
+|`r 0x10917000 answered SLVERR, the memory map states DECERR`
+
+|CHK-DEADSPACE-BEAT
+|The crypto DECERR slave answers every non-last R beat SLVERR.
+|`aes beat0 0x10910084 answered SLVERR inside a read burst`
+
+|CHK-DEADSPACE-BURST
+|The crypto DECERR slave answers B with SLVERR when the accepted AW had AxLEN above 0.
+|`aes write burst at 0x10910044 wdata=0xffffffff answered SLVERR`
+
+|CHK-DEADSPACE-BURST, write-burst BRESP line
+|Same fault as the previous row.
+|`aes write burst 0x10910044 wdata=0xffffffff BRESP=SLVERR expected=DECERR moved=0`
+
+|CHK-TRNG-REPLY
+|A port R reply of SLVERR reaches the initiator as DECERR (the change is between the port and the initiator; the port itself shows SLVERR).
+|`leg=single_slverr op=r addr=0x10917ab4 port=SLVERR init=DECERR`
+
+|CHK-TRNG-SPLIT-WR
+|A 64-bit write whose port replies are SLVERR then OKAY reaches the initiator as OKAY.
+|`leg=split_wr size=3 port=[SLVERR,OKAY] init=OKAY expected SLVERR`
+
+|CHK-TRNG-BURST
+|A read burst in the TRNG window is forwarded to the port instead of refused.
+|`leg=burst_rd op=r addr=0x109172cc beats=4 per-beat RRESP ['OKAY', 'OKAY', 'OKAY', 'OKAY'] (monitor), expected DECERR on all 4 beats`
+
+|CTRL-DEADSPACE-BURST-ARMED
+|The entropy source `NOISE_OBS_CTRL.LANE_SEL` field ignores software writes, so the arm of the write-burst register fails its readback.
+|`entropy_src arm of NOISE_OBS_CTRL 0x10916170: wrote 0xf1, read 0x1`
+
+|CHK-DEADSPACE-REFUSE, both-codes line
+|The no-TRNG error slave answers B SLVERR when the write data is all ones; the all-zeros write stays DECERR.
+|`trng w 0x10917000 answered code 2 with wdata=0xffffffff and code 3 with wdata=0x0`
+|===
 
 '''''
 
@@ -2174,6 +2364,116 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 *Functional coverage*: owner window 231. Each owned sample is held and samples only on the `row_pass` release, which the leaf writes after every check of the instance passed; the start of each instance and a FAIL drop the held samples. `cp_otbn_cache_reg` samples only on the release value 3, which the leaf writes only after CHK-ROW-CACHE of an OTBN cache instance passed. `cp_si_pool` and `cp_burst_region[spi_cross_extent_r, spi_cross_extent_w]` are filled by the pool and SPI legs. The open-value legs fill `sep_open_value_leg_cg` (`row_attr_drawn_read`, `row_attr_pool_cell`, `row_attr_spi_dma_cell`, `row_attr_drawn_write`, `row_narrow_unbacked`): the leaf writes the code of a leg only after every reach control of that leg passed, holds it two clocks and writes 0. The legs fill no `row_pass` bin.
 
 *Scope limit*: The leaf grades the cells that Test Coverage lists, and the open tests named there keep every other cell. It does not grade the Forwarded rows (AP, STEE) or the adopter-defined cells (TRNG, SEP External). It does not grade the response of a burst to a register region outside the crypto region and the SPI host extent, because the specification states none; of the SPI crossing burst it grades the class of each past beat and logs the code. It does not grade an AxSIZE 3 access except the response of the entropy source straddle cell (CHK-ROW-SIZE3); every AxSIZE 3 access is logged (`INFO-ROW-SIZE3 LOG: row=<row> kind=<kind> dir=<R\|W> size=3 resp=<code> rdata=0x<v> graded=<0\|1>[ chk=CHK-ROW-SIZE3]`), and the entropy source straddle response is graded by CHK-ROW-SIZE3. The LSU response of a cell that the SEP CPU does not see as an error is not graded. The live-word cell is a read. An in-extent write is made only at the reference registers, the hole neighbours, the burst control registers and the Key Manager mailbox `SEP_IRQ_ENABLE` of the baseline control. The LSU single read that completes SLVERR at the HMAC CSR and FIFO gap, the KMAC gap and the OTBN CSR and IMEM gap stays with `sep_irq_ip_to_aggregator_test`; this leaf grades only the new hole cells. It does not grade the response of an SI access with non-default AxPROT, AxUSER, AxCACHE, AxQOS, AxREGION, AxLOCK or WUSER, or of a 1-byte or 2-byte SI access to a Reserved, Past Extent or Hole cell (INFO-ROW-ATTR, INFO-ROW-NARROW), because no specification states one.
+
+*Negative controls*: each DUT checker fails on a planted DUT fault, one fault per check, on VCS (2026-12-13), in two runs of one fault set: run B repeats the rows whose check run A did not reach. Each row gives the fault, the run and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). The stimulus and reach controls (CTRL-ROW-RAND, CTRL-ROW-SPI-DEEP-BURST, CTRL-REG-SUBWORD-SHAPE, CTRL-OTBN-CRC-LIVE, CTRL-OTBN-SUBWORD-TL, CTRL-ROW-ATTR, CTRL-ROW-NARROW, CTRL-ROW-FILTER-RANGE) prove that the stimulus reached its cell and take no fault row; CTRL-REG-SUBWORD-LAND has one because a DUT that drops the strobed byte fails it.
+
+[cols="3,6,1,5",options="header"]
+|===
+|Check
+|Planted fault
+|Run
+|FAIL line
+
+|CHK-ROW-NOALIAS
+|A reset-control write that decodes to an error (gap or tail) also writes `SW_RESET_N.trng_sw_rst_n`; the response stays SLVERR.
+|A
+|`unit=reset_ctrl live=0x10803000 before=0x7e after=0x5e`
+
+|CHK-ROW-CACHE
+|On the OTBN host path, a read with AxCACHE `0xF` at `INTR_ENABLE` goes to `INTR_STATE` (`sep_crypto_axi_interconnect.sv`).
+|A
+|`init=LSU cache=0xf readback=0x0 written=0x1`
+
+|CHK-ROW-KM
+|The Key Manager mailbox register block gives no decode error at offsets from `0x1C` and answers OKAY with 0 (`km_mailbox_sep_reg.sv`).
+|A
+|`off=0x1c dir=R resp=OKAY rdata=0x0`
+
+|CHK-ROW-KM-BASE
+|`km_mailbox` answers DECERR to a read of offset 0.
+|A
+|`addr=0x10920000 reg=SEP_WRITE_DATA dir=R resp=DECERR`
+
+|CHK-ROW-KM-PUSH
+|`km_mailbox` ties the inbound write valid to 0: the `SEP_WRITE_DATA` write answers OKAY and pushes nothing.
+|A
+|`status_pushed=0x5 pushed depth=0 empty=1`
+
+|CHK-ROW-BURST
+|The crypto demux forwards a write burst in the OTBN window to OTBN instead of the DECERR slave.
+|A
+|`init=SI addr=0x10900028 len=4 dir=W resp=SLVERR beats_decerr=0 window=otbn`
+
+|CHK-ROW-BURST-CONTROL
+|The first single-beat SI write to HMAC `CFG` goes to `KEY_0` (`sep.sv`, one shot, so the restore write lands).
+|B
+|`addr=0x10911010 size=2 single_resp=OKAY window=hmac`
+
+|CHK-ROW-POOL-W
+|The entropy pool answers a write with OKAY (`sep_entropy_fifo.sv`).
+|B
+|`addr=0x10950008 bresp=OKAY expect=SLVERR`
+
+|CHK-ROW-POOL-UNMAPPED
+|The entropy pool answers a read of an unmapped offset with OKAY and 0.
+|B
+|`addr=0x109501c0 rresp=OKAY rdata=0x0 expect=SLVERR/0x0`
+
+|CHK-ROW-SPI-BURST
+|The `sep_io` address demux answers a miss (SPI page past the 64-byte window) with DECERR instead of SLVERR.
+|B
+|`start=0x10b00030 len=4 0x10b00040:DECERR exp=SLVERR`
+
+|CHK-ROW-SPI-BURST-CONTROL
+|`sep_io` shifts a read burst that starts at offset `0x2C` (`ERROR_ENABLE`) by 4 bytes.
+|B
+|`start=0x10b0002c len=2 beats=[0, 0, 2]`
+
+|CHK-ROW-FILTER-SRC
+|The read side of `axi_filter_wrap` matches the source ID against the entry's own ID, so every read matches.
+|B
+|`entry_src_id=6 axuser_mismatch=0x7 mismatch=OKAY`
+
+|CHK-ROW-FABRIC-CSR
+|System peripherals send a read of alias remap region 1 `START` (`0x10A10020`) to `0x10A10028`.
+|A
+|`target=alias_start lsu_rb=0x5c92e000 si_rdata=0x0`
+
+|CHK-SI-ID-ECHO
+|Bench side: the expected ID of one SI read is changed by one bit. A DUT that returns a wrong ID only stops the AXI VIP with a timeout and no check line.
+|A
+|`SI read 0x10920004 RID=18 expected 19`
+
+|CHK-OTBN-IMEM-SUBWORD-CRC
+|The OTBN load CRC also advances on an IMEM write whose byte mask is not full (`otbn.sv`).
+|A
+|`addr=0x10904001 size=0 crc_before=0x7e79fed3 crc_after=0x7368bcc0`
+
+|CHK-REG-SUBWORD-WDT
+|The watchdog wrapper sends a read with AxSIZE below 2 to offset `0xFFC`, outside its window.
+|A
+|`addr=0x1080100d size=0 rd_resp=SLVERR`
+
+|CHK-ROW
+|The entropy source register block forces its read response to OKAY (`entropy_source.sv`).
+|A
+|`row=esrc kind=past dir=R addr=0x1091617c resp=OKAY expect=SLVERR/0x0`
+
+|CHK-ROW-SIZE3
+|The entropy source register block forces its write response to OKAY.
+|A
+|`row=esrc kind=straddle dir=W size=3 addr=0x10916178 resp=OKAY expect=SLVERR`
+
+|CHK-REG-SUBWORD-KEEP
+|The entropy source register block ties `wstrb` to `4'hF`, so a byte write also overwrites the unstrobed bytes.
+|B
+|`target=esrc_markov_thresholds addr=0x10916039 word_before=0x6c138b9f word_after=0x00007400`
+
+|CTRL-REG-SUBWORD-LAND
+|The entropy source register block drops a partial `wstrb` to `4'h0`, so the strobed byte does not land.
+|A
+|`CTRL-MISSING REG-SUBWORD-LAND: seed=1 wdata=0x74 word_after=0x6c138b9f`
+|===
 
 '''''
 
