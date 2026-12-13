@@ -218,7 +218,9 @@ Checkers:
   CHK-SM-ERR-W0   then a write of 0 to MAIN_SM_STATUS, and ERR still reads 1
                   (``entropy_source.rdl`` ERR: woclr, so only a 1 clears).
                   Control: CTRL-SM-ERR-W0, ERR read 0 before the force and 1
-                  before the write.
+                  before the write. Control: CTRL-SM-ERR-W0-WR, the CPU-LSU
+                  master port shows the AW handshake at MAIN_SM_STATUS and a B
+                  handshake with BRESP OKAY for the write of 0.
   CHK-SM-ERR-W1C  then a write of 1 to ERR, and ERR reads 0 (``entropy_source.rdl``
                   ERR: "Write one or reset the block to clear"). The leaf then
                   clears PERSISTENT_FAILURE, which the inject also set.
@@ -322,6 +324,7 @@ import cocotb
 import pyuvm
 from cocotb.handle import Force, Release
 from cocotb.triggers import ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
@@ -351,8 +354,15 @@ from env.sep_fcov_gate import (
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
 from env.sep_trial_wait import TrialTimeout, poll_until
+from ocah_axi_vip import RESP_OKAY
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
+from seq_lib.sep_axi_access_seq import (
+    SepAxiAccessSeq,
+    capture_addr_handshake,
+    capture_resp_handshake,
+    take_handshake,
+)
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_ALERT_SUMMARY_FAIL_COUNTS,
@@ -847,6 +857,38 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
     async def _wr(self, addr: int, data: int) -> None:
         await self.esrc._wr(addr, data)
+
+    async def _wr_ctrl(self, name: str, addr: int, data: int) -> None:
+        """One register write, logged as control ``name`` from the CPU-LSU master port.
+
+        The control is seen only when the port shows an AW handshake at ``addr``
+        and a B handshake, and the write response is OKAY. A write that issues
+        no handshake, or a response that is not OKAY, logs ``CTRL-MISSING``.
+        """
+        aw = cocotb.start_soon(capture_addr_handshake("aw"))
+        b = cocotb.start_soon(capture_resp_handshake("b"))
+        seq = SepAxiAccessSeq(
+            "esrc_wr",
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=data,
+            length=4,
+            size=_Esrc._AXI_SIZE,
+        )
+        await self.start_seq(seq)
+        aw_seen = take_handshake(aw)
+        b_seen = take_handshake(b) is not None
+        aw_addr = None if aw_seen is None else aw_seen["addr"]
+        self._ctrl(
+            name,
+            aw_addr == addr and b_seen and seq.resp_code == RESP_OKAY,
+            addr=f"0x{addr:08x}",
+            aw_addr="none" if aw_addr is None else f"0x{aw_addr:08x}",
+            wdata=f"0x{data:08x}",
+            b_seen=b_seen,
+            bresp=seq.resp_code,
+            expect_bresp=RESP_OKAY,
+        )
 
     def _clocks(self, words: int) -> int:
         assert self.p is not None, "strobe period not measured"
@@ -2476,7 +2518,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             word=f"0x{w2:08x}",
         )
         self._ctrl("SM-ERR-W0", err0 == 0 and err2 == 1, err_before_force=err0, err_before=err2)
-        await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
+        await self._wr_ctrl("SM-ERR-W0-WR", ESRC_MAIN_SM_STATUS, SM_W0)
         err_w0, w_w0 = await self._err_read()
         await self._grade(
             "SM-ERR-W0",
