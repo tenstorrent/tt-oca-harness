@@ -2638,7 +2638,7 @@ extent and its declared error response past it.
   past-extent word.
 * One drawn interior word per island, read at a drawn AxSIZE: a 4-byte read answers OKAY with its
   data printed; a 1-, 2- or 8-byte read is printed.
-* The same words written: each of the 46 words answers the write response its island's RDL
+* The same words written with the complement of the word read there: each of the 46 words answers the write response its island's RDL
   declares (SLVERR or DECERR, as above); any other response fails.
 * A refused write takes no effect: after all writes every past-extent and aperture-end word still
   reads its island's response and data and every read-write last decoded word equals its earlier value.
@@ -2662,7 +2662,7 @@ extent and its declared error response past it.
   SEP_IN AXI. Kind: a past-extent read of each of the 46 words. Expected response: the island's RDL
   response and data, as listed under Test Coverage. Stamp S6.
 . Error injection. Point: the first past-extent word and the aperture-end word of every island.
-  Kind: a write of the value read to each of the 46 words. Expected response: the island's RDL
+  Kind: a write of the complement of the value read to each of the 46 words. Expected response: the island's RDL
   write response on each. Stamp S7.
 . Read every past-extent and aperture-end word again requiring its island's response and data, and every
   read-write last decoded word again requiring OKAY and its earlier value; stamp S8.
@@ -7083,7 +7083,7 @@ the per-beat stalls; the busy and ordering contracts hold whatever the timing.
   the AW handshake count.
 * Random stalls: with random AW and W stalls (4 to 8 and 1 to 5 cycles) and per-beat B delays of 1
   to 8 cycles, a 4 KiB job must complete with the range exactly zero, the guard bytes unchanged,
-  `STATUS` 0 and `tb_zeroer_outstanding` 0, and each stall kind must have been applied. The seed is
+  `STATUS` 0 and `tb_zeroer_outstanding` 0. `AWREADY` is held low until a SYS_OUT AW of the job has waited the drawn AW stall, so the count of stalled AW rises must be at least the drawn stall, and at least one stalled W rise and one drawn B delay are required. The seed is
   printed.
 * Long stall: with B held for 4096 rises, `STATUS` must read 1 at every read, and no interrupt
   pulse may occur, `CTRL_STATUS` outside `STATUS` must hold only `INT_EN`, and after
@@ -7115,9 +7115,9 @@ the per-beat stalls; the busy and ordering contracts hold whatever the timing.
   `tb_zeroer_outstanding` 16 times, requiring 1 and at least 1 and no B handshake; release the hold,
   poll to idle, and require the B count to equal the burst count and `tb_zeroer_busy` to fall after
   the last B handshake.
-. Draw the stalls from the seed, enable the AW and W stalls and the B delays, run a 4 KiB job, poll
-  to idle and compare the zeroed range and the guards, require `tb_zeroer_outstanding` 0 and every
-  stall kind to have been applied.
+. Draw the stalls from the seed, hold `AWREADY` low, enable the W stall and the B delays, start a 4 KiB job, wait (bounded) until a SYS_OUT AW has been held for the drawn AW stall and then enable the repeating AW stall; poll
+  to idle and compare the zeroed range and the guards, require `tb_zeroer_outstanding` 0, the count of
+  stalled AW rises at least the drawn AW stall, and at least one stalled W rise and one drawn B delay.
 . Hold B, start a 2 KiB job and read `CTRL_STATUS` for 4096 rises, requiring `STATUS` 1 on every
   read and only `INT_EN` outside it; assert the test issued no register write itself and see no
   interrupt pulse during the hold;
@@ -7146,8 +7146,8 @@ the per-beat stalls; the busy and ordering contracts hold whatever the timing.
   `tb_zeroer_outstanding` stays at least 1 for 16 polls with no B handshake, and after the release
   `tb_zeroer_busy` falls after the last B handshake with the B count equal to the AW count
 |`CHK-ZEROER-RANDOM-STALL` |Under random AW and W stalls and B delays a 4 KiB job ends with the
-  range exactly zero, guards unchanged, `STATUS` 0 and `tb_zeroer_outstanding` 0, with each stall
-  kind applied
+  range exactly zero, guards unchanged, `STATUS` 0 and `tb_zeroer_outstanding` 0, with the stalled
+  AW rises at least the drawn AW stall and at least one stalled W rise and one drawn B delay
 |`CHK-ZEROER-LONG-STALL` |Through the 4096-rise hold `STATUS` reads 1 and `tb_zeroer_intp` stays
   low; after the release the job completes with the range zero and at least
   one completion interrupt pulse
@@ -10778,7 +10778,7 @@ DECERR. Then read `SCRATCH_COLD` 1 and `VERSION_LO` over SEP_IN and compare.
 . Error injection. Point: inbound entries 3 and 4, with entry 3 (0x0000_0000_0100_0013) programmed
 over 0x0200_0000..0x0200_0FFF and entry 4 programmed with `allow_ns` 1 (0x0000_0000_0100_0113) over
 the window. Kind: the SYS_IN read and write against an entry that does not cover the registers and
-an entry whose `allow_ns` mismatches AxPROT[1]. Expected response: both must be DECERR.
+an entry whose `allow_ns` mismatches AxPROT[1]. Expected response: both must be DECERR. Every range the leaf programs, here and for entries 2 and 1 below, starts on a granule base and ends on a granule top (`filter_ctrl.rdl`, `START_ADDR`: 4 KiB with `allow_burst` set), and its `START_ADDR` and `END_ADDR` are read back and required equal to the written values.
 . Error injection. Point: inbound entry 2, after it has admitted SYS_IN. Kind: the disabled word
 0x0000_0000_0100_0003 written to entry 2, then a SYS_IN read of `VERSION_LO`. Expected response:
 DECERR with hit vector 0. Before it, disable entries 3 and 4; program entry 2 over
@@ -11036,8 +11036,8 @@ Permit"): the deny entries of cases 1, 2 and 4 to 7 set `allow_ns` 1.
 * `index.adoc` (Address Range Granule): with `allow_burst` 1 the range 0x0200_4000..0x0200_4FFF
 denies 0x0200_4800 and admits 0x0200_3FF8 and 0x0200_5000; with `allow_burst` 0 the range
 0x0200_6040..0x0200_6047 denies 0x0200_6040 and admits 0x0200_6038 and 0x0200_6048.
-* `index.adoc` (`entry_enabled`): with `entry_enabled` clear the same range admits 0x0200_4800
-although its permissions would deny it.
+* `index.adoc` (`entry_enabled`): with the case 1 word less `entry_enabled` alone (`allow_ns` and `allow_burst` still set) the same range, read back as written, admits 0x0200_4800
+although case 1 showed that word with `entry_enabled` set denies it.
 * `fabric.adoc` (Filtering and Protection, 56-bit addresses): an entry over
 0x00AB_0200_4000..0x00AB_0200_4FFF denies 0x00AB_0200_4800 and admits 0x0000_0200_4800 and
 0x00CD_0200_4800, which differ in bits [55:32].
@@ -11071,7 +11071,7 @@ the inside probe (0x0200_4800, then 0x0200_6040) is DECERR and the outside probe
 0x0200_5000, then 0x0200_6038 and 0x0200_6048) are OKAY. For each case disable entry 1, write
 `START_ADDR`, `END_ADDR` and `FILTER_CONFIG` and read `FILTER_CONFIG` back before the probes, and
 disable the entry after the case.
-. Case 3: program the 4 KB range with `entry_enabled` clear and JTAG-write 0x0200_4800.
+. Case 3: program the 4 KB range with the case 1 word less `entry_enabled`, read `START_ADDR` and `END_ADDR` back requiring the written values, and JTAG-write 0x0200_4800.
 . Error injection. Point: outbound deny entry 1 over the 56-bit range
 0x00AB_0200_4000..0x00AB_0200_4FFF (case 4). Kind: JTAG writes at 0x00AB_0200_4800, 0x0000_0200_4800
 and 0x00CD_0200_4800. Expected response: the first is DECERR and the two that differ in bits [55:32]
@@ -11110,8 +11110,8 @@ ordered-fence line.
 0x0200_3FF8 and 0x0200_5000 are OKAY and land, and with `allow_burst` 0 the write at 0x0200_6040 is
 DECERR and those at 0x0200_6038 and 0x0200_6048 are OKAY and land; a denied write keeps the sentinel
 and leaves the write count unchanged
-|`CHK-OUT-DISABLED-NO-MATCH` |With `entry_enabled` clear the write at 0x0200_4800 is OKAY and lands
-although the range and the clear permissions would deny it
+|`CHK-OUT-DISABLED-NO-MATCH` |With `entry_enabled` clear, `allow_ns` and `allow_burst` set and the range read back as written, the write at 0x0200_4800 is OKAY and lands
+although the range, the set `allow_ns` and the clear permissions would deny it
 |`CHK-OUT-HIGH-ADDRESS-BITS` |The write at 0x00AB_0200_4800 is DECERR and the writes at
 0x0000_0200_4800 and 0x00CD_0200_4800, which differ in bits [55:32], are OKAY and land
 |`CHK-OUT-SPAN-WHOLE` |The writes at 0x0200_8000, 0x0200_9FF8 and 0x0200_BFF8 are DECERR and the
@@ -11137,7 +11137,7 @@ waits themselves, so an expired bound raises before this line
 hold: every probe inside the widened range of an entry whose `allow_ns` equals its NS is DECERR
 with the sentinel kept and the write count unchanged; every probe outside it, with the entry
 disabled, or with an `allow_ns` that differs (case 8) is OKAY with its word landed; the unaligned
-`START_ADDR` and `END_ADDR` of case 7 and the range of case 8 read back as written. `CHK-NONVAC` and
+`START_ADDR` and `END_ADDR` of case 7 and the ranges of cases 3 and 8 read back as written. `CHK-NONVAC` and
 `CHK-TIMEOUT-PATHS` are printed after both access floors. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
@@ -11943,7 +11943,7 @@ draws nothing from the seed.
 
 [arabic]
 . Wait for the fuse sense to finish (bounded by 200 000 `clk_smc_i` cycles), start the output
-  interface watcher, and read `REGION_ATTRS` of regions 2, 4, 5 and 6 over SEP_IN expecting 0.
+  interface watcher, and read `REGION_ATTRS`, `REGION_START` and `REGION_END` of regions 2, 4, 5 and 6 over SEP_IN expecting 0.
 . Program region 2 (`REGION_START` 0x0200_2000, `REGION_END` 0x0200_3000, read back) and, for each
   of cacheable 0xF, 0xB and 0x2, write `REGION_ATTRS` valid with that cacheable value, read it back,
   JTAG-write 0x0200_2100 and JTAG-read 0x0200_2108 with the SYS_OUT words seeded; require OKAY, the
@@ -13487,7 +13487,7 @@ draws nothing from the seed.
   of SEP_IN, SYS_IN and JTAG as the writer, so the two bases address one storage and the input
   multiplexer merges the initiators (`fabric.adoc`, Fabric Topology).
 * JTAG at both bases reads `REGION_SIZE` 0x0100_0000 and writes and reads `SCRATCH_COLD` word 3 at
-  its own address; the alias remap is at reset and transparent (`fabric.adoc`, Alias Remapping), so
+  its own address, with a different pattern for each base, because both bases reach one register and a shared pattern would let the first base's write satisfy the second base's read; the alias remap is at reset and transparent (`fabric.adoc`, Alias Remapping), so
   the data lands untranslated. The remap hit vectors the bench lifts are not described by any
   document, so they are sampled and printed, not compared.
 * Inbound filter entry 0 is opened to pass everything for the run and restored with the scratch
@@ -13516,7 +13516,7 @@ draws nothing from the seed.
   JTAG and SEP_IN at the local base; word 2 through JTAG at the local base, read through SEP_IN and
   SYS_IN at the global base; each read is an exact compare.
 . With the remap watcher running, for each base read `REGION_SIZE` from JTAG requiring 0x0100_0000,
-  write a pattern to `SCRATCH_COLD` word 3 and read it back exactly; require the remap hit probes to
+  write that base's own pattern to `SCRATCH_COLD` word 3 and read it back exactly; require the remap hit probes to
   have been sampled while a JTAG request was valid and print their values.
 . Write 0 to `SCRATCH_COLD` words 0 to 3 and read each back expecting 0; restore inbound filter
   entry 0 `FILTER_CONFIG`, `END_ADDR` and `START_ADDR` to their register description reset values
@@ -13544,7 +13544,7 @@ the guard and its response and data are printed, not compared
 exactly through the other base from two different ports, for the writers SEP_IN (word 0),
 SYS_IN (word 1) and JTAG (word 2)
 |`CHK-JTAG-LOCAL-WINDOW` |JTAG reads `REGION_SIZE` 0x0100_0000 and writes and reads back
-`SCRATCH_COLD` word 3 at both bases; the remap hit vectors sampled while a JTAG request is
+`SCRATCH_COLD` word 3 at both bases, each base with its own pattern; the remap hit vectors sampled while a JTAG request is
 valid are printed, not compared
 |`CHK-JTAG-CROSS-PORT-STORAGE` |The word JTAG wrote is read exactly through SEP_IN and SYS_IN, and
 the words SEP_IN and SYS_IN wrote are read exactly through JTAG
@@ -13614,7 +13614,7 @@ port step
   hold their own patterns and neither array shows the other's (`smc.rdl`); `FILTER_CONFIG` is not
   touched.
 * The 67 `GPIO_INTF` `ACCESS_FILTER` registers at a 0x10 stride each hold their own AWPROT and
-  ARPROT requirement fields (`gpio_intf.rdl`), in two rounds of different distinct pairs with the
+  ARPROT requirement fields (`gpio_intf.rdl`), in two rounds of different distinct pairs, no written word equal to the reset word, with the
   filter enables clear.
 * A 32-bit `SCRATCH_COLD` word written through an 8-byte write with strobe 0x0F from each of SEP_IN,
   SYS_IN and JTAG is read back exactly by all three ports, and the next word stays 0.
@@ -13636,8 +13636,8 @@ port step
 . Write distinct 64-bit patterns to the sixteen inbound and sixteen outbound `START_ADDR` entries,
   read all thirty-two back exactly, require no cross-array pattern, restore the `START_ADDR`
   register description reset value and read it back.
-. Write distinct protection patterns to all 67 `GPIO_INTF` `ACCESS_FILTER` entries and read all back
-  exactly, then repeat with a second distinct pairing; restore the reset word and read it back.
+. Write a protection pattern, never the reset word, to all 67 `GPIO_INTF` `ACCESS_FILTER` entries and read all back
+  exactly, then repeat with a second pattern per entry so that the pair of patterns differs for every entry; restore the reset word and read it back.
 . Program inbound filter entry 0 pass-all and read `FILTER_CONFIG` back; from each of SEP_IN, SYS_IN
   and JTAG write a distinct pattern to `SCRATCH_COLD` word 0 as an 8-byte write with strobe 0x0F,
   read it back exactly through all three ports, and require `SCRATCH_COLD` word 1 to read 0; restore
@@ -18959,7 +18959,7 @@ reported as the precondition.
 |`CHK-COOL-GLITCH-NO-ASSERT` |After a 31-sample low pulse the primary resets and `rst_cold_n_o` read 1 at all 95 sampled `clk_ref_i` edges, and `SCRATCH[0]` reads the reference value both before the pulse (the read-back of its write) and after it
 |`CHK-COOL-PIN-PRIMARY-EFFECTS` |After the 40-sample pin the primary reset is asserted with `rst_cold_n_o` at 1, the cores are held at every sample, `SCRATCH[0]` reads 0x0 (was 0xC001_0001) and the threshold reads 0x1000 (was 0x2345); the "was" values are the pre-reset read-backs, graded on the line
 |`CHK-JTAG-COOL-OVERRIDE-ENTRY` |With the pin and FLR idle the override value 0 asserts the primary reset with the same effects as the pin, the pre-reset read-backs graded on the line; `rst_cool_ni` 1 and `tb_isolate_sequence_trigger` 0 sampled at the assertion are graded and printed as `CTRL-JTAG-ENTRY-SOURCES-IDLE`
-|`CHK-FLR-ENTRY-PRIMARY` |The FLR edge drives `tb_rst_cool_from_flr` low then high with the primary reset asserted; `ISOLATE_REQ_SMC_REG` reads 0x1 after the edge and 0x0 after a written 1; because the FLR cool reset feeds the primary reset (`clk_rst.adoc`), `SCRATCH[0]` reads 0x0 (was 0xC001_0001) and the threshold reads 0x1000 (was 0x2345) after the release, as for the pin; the "was" values are the pre-reset read-backs, graded on the line
+|`CHK-FLR-ENTRY-PRIMARY` |The FLR edge drives `tb_rst_cool_from_flr` low then high with the primary reset asserted, the cores held at every sample of the window and `rst_cold_n_o` at 1; `ISOLATE_REQ_SMC_REG` reads 0x1 after the edge and 0x0 after a written 1; because the FLR cool reset feeds the primary reset (`clk_rst.adoc`), `SCRATCH[0]` reads 0x0 (was 0xC001_0001) and the threshold reads 0x1000 (was 0x2345) after the release, as for the pin; the "was" values are the pre-reset read-backs, graded on the line
 |`CHK-FRESH-ACCESS-SYS-IN` |After each entry a fresh SYS_IN write completes OKAY and the read returns the word written on that entry, a different word per entry
 |`CHK-FRESH-ACCESS-JTAG-IN` |The same on JTAG_IN
 |`CHK-FRESH-ACCESS-SEP-IN` |The same on SEP_IN, with `tb_cpu_l2_pending_ar` and `tb_cpu_l2_pending_aw` at 0 once the read returns
@@ -19173,7 +19173,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * The pin is driven one third into a clock period on both the assert and the release, so none of the timestamp coincidences below can be an artefact of the stimulus landing on a clock edge.
-* Assertion: `rst_primary_smc_clk_no` is required to read 0 at the very instant `rst_primary_ref_clk_no` falls, and that instant is required to equal the most recent recorded `clk_ref_i` rising edge. A synchronous assertion in the SMC domain would have waited for the next `clk_smc_i` edge and could not coincide.
+* Assertion: the fall of `rst_primary_smc_clk_no` is stamped and required to be the very instant `rst_primary_ref_clk_no` falls, where it must also read 0, and that instant is required to equal the most recent recorded `clk_ref_i` rising edge. A synchronous assertion in the SMC domain would have waited for the next `clk_smc_i` edge and could not coincide.
 * Deassertion: each output's rise is required to fall exactly on a recorded rising edge of its own clock, and the reference output's rise is required to be a whole number of `clk_ref_i` periods after the release anchor -- the first `clk_ref_i` edge after the pin was released.
 * Stages: `clk_rst.adoc` pins no stage count, so only "at least two target-clock edges" is asserted, in both domains, and the measured counts are reported.
 * The cool pin is the source because its de-glitch path has no release extender. Both bounded legs are scoreboard `WAIT_STATE` handshakes with exact expected levels, and the leaf requires at least two of them.
@@ -19183,7 +19183,7 @@ draws nothing from the seed.
 
 [arabic]
 . Start the two edge logs, sample the entry state with every reset observable released.
-. Assert `rst_cool_ni` one third into a `clk_smc_i` period; timestamp the reference output's fall, inspect the SMC output at that instant, and check the instant against the `clk_ref_i` edge log. Match the bounded asserted handshake and hold the pin low past the de-glitch window.
+. Assert `rst_cool_ni` one third into a `clk_smc_i` period; timestamp the reference output's fall and the SMC output's fall and require the two stamps equal, inspect the SMC output at that instant, and check the instant against the `clk_ref_i` edge log. Match the bounded asserted handshake and hold the pin low past the de-glitch window.
 . Release `rst_cool_ni` one third into a `clk_ref_i` period; timestamp each output's rise against its own clock's edge log. Match the bounded released handshake.
 . Compute the release anchor and the per-domain edge counts, and assert the period relation and the stage minimums.
 
@@ -28990,7 +28990,7 @@ the register description.
 * The registers of the block with no software-writable field are hardware-driven status and carry no write expectation; their reset content is read by `smc_remap_cla_test`.
 * *Map and design disagree*: the generated map declares `Rsvd` (bit 63) of `CDbgClaCounter0Cfg` to `CDbgClaCounter3Cfg` plain read-write, while the vendored MMR specification (`cla_mmrs.yml`) gives it a single legal value of 0 under a WARL register, and the design reads 0 after a write of 1. The generation of `dfd_cla.rdl` from that specification drops the legal-value constraint. The leaf holds those bits to the specified value 0 rather than the map's contract and fails if one reads back the written value or the map stops declaring it read-write, so the entry is revisited either way.
 
-* `CDbgClaTimestamp`, which the generated map declares `sw = rw; hw = rw` for both fields and the sweep leaves out as hardware-driven, is driven on its own with the CLA enabled (pairs left disabled). It advances by itself while the CLA is enabled, the CLA's time tick counting it up: a whole-register write reads back at or above the written value, and an upper half written alone reads back exactly above a still-counting lower half (`CHK-CLA-TIMESTAMP`). The map's `hw = rw` matches: hardware writes the register every cycle it ticks, so the value software reads is its own write carried forward, never below it. The capture register and the capture bit of `CDbgClaTimestampConfig` stay unexercised because the only trigger is the cross-trigger input, which the bench ties to 0.
+* `CDbgClaTimestamp`, which the generated map declares `sw = rw; hw = rw` for both fields and the sweep leaves out as hardware-driven, is driven on its own with the CLA enabled (pairs left disabled). It advances by itself while the CLA is enabled, the CLA's time tick counting it up (`dfd.adoc`): of two reads 64 `clk_smc_i` cycles apart the second must be above the first, a whole-register write reads back at or above the written value, and an upper half written alone reads back exactly above a still-counting lower half (`CHK-CLA-TIMESTAMP`). The map's `hw = rw` matches: hardware writes the register every cycle it ticks, so the value software reads is its own write carried forward, never below it. The capture register and the capture bit of `CDbgClaTimestampConfig` stay unexercised because the only trigger is the cross-trigger input, which the bench ties to 0.
 * One offset of the block's register hole (0x310, between `CDbgClaTimestampOffset` and `CDbgSignalMask0Hi`) is read and written with all ones.
 
 *Test Procedure*:
@@ -29003,7 +29003,7 @@ Drive `smc_dfd_cla_mmr_sweep_test_seq`. Each checker below is a named compare th
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CLA-TIMESTAMP` |With the CLA enabled, `CDbgClaTimestamp` written whole reads back at or above the written value, and its upper half written alone reads that value; a readback below the write or a wrong upper half fails it
+|`CHK-CLA-TIMESTAMP` |With the CLA enabled, the second of two `CDbgClaTimestamp` reads 64 `clk_smc_i` cycles apart is above the first, the register written whole reads back at or above the written value, and its upper half written alone reads that value; a second read not above the first, a readback below the write or a wrong upper half fails it
 |`CHK-CLA-MMR-HOLE` |The read and the all-ones write to the hole complete, a read that completes OKAY returns 0, and the registers on either side hold their values; a hang, a non-zero OKAY read or a moved neighbour fails it
 |`CHK-CLA-MMR-WRITE-SWEEP` |Every swept CLA MMR register read its generated RDL reset, returned exactly the software-writable bits written by each half-register access (the legal-value-pinned counter `Rsvd` bits read their specified value 0 instead) while the other half kept its value, drove 0 in every bit no field occupies, and read its RDL reset back after the two restore writes; a wrong readback, a half-write that spilled into the other half, or a driven undeclared bit fails it
 |===
@@ -30458,7 +30458,7 @@ draws nothing from the seed.
 * After a cold reset `DEBUG_CTRL` reads 0, and after a write of all ones register bit 31, which
   no `DEBUG_CTRL` field covers in `dfx_ctrl_status.rdl`, reads 0 because no field stores it. The
   documents state no value for that bit, and the leaf requires 0; the `DEBUG_CTRL` storage leaf
-  (card 429) writes the same bit and only prints the readback.
+  (card 450) writes the same bit and only prints the readback.
 * With every no-effect field set, `tb_cla_clock_stop` and `tb_cla_halt_clock_global` stay 0 for
   256 `clk_smc_i` cycles. This leg is measured: the CLA is not programmed in the leaf, so the
   probes are not shown to rise, and the cross-trigger output lanes are not exported to the
@@ -30492,7 +30492,7 @@ draws nothing from the seed.
   group while watching the SEP_IN read and write handshakes; require OKAY for each and a
   positive number of cycles with both admitted and neither answered; write `cg_en` back to 0
   and compare.
-. Write `cg_en`, read `STATUS_SMU` and require the idle word, write `cg_en` with `debug_marker`
+. Write `cg_en`, read `DEBUG_CTRL` back and require the written word, read `STATUS_SMU` and require the idle word, write `cg_en` with `debug_marker`
   0xA5 and compare the readback, then write 0 and compare.
 . Log the bounded waits, wait one rising edge of `clk_smc_i`, require the steps in order with
   increasing stamps and the checker lines in order, and print the ordered-fence line.
@@ -36570,7 +36570,7 @@ scoreboard's SEP_IN value-check count; no pad pin is driven and no output is pro
 * On one instance, a write to any one of the three registers leaves the other two at their earlier
   values, so the three registers do not alias each other.
 * The Programmer's Guide address formula, base plus pin times 0x10 plus the register offset, equals
-  the generated address of each register for pins 0, 32 and 64, and `ACCESS_FILTER` read at the
+  the generated address of each register for pins 0, 32, 64 and 66, and `ACCESS_FILTER` read at the
   formula address returns its reset word 0x0001_0100 (both requirement fields reset to 1,
   `gpio_intf.rdl`).
 
@@ -36594,7 +36594,7 @@ scoreboard's SEP_IN value-check count; no pad pin is driven and no output is pro
   to `DATA_CTRL`, then to `DATA_CTRL_ENABLE`, then to `ACCESS_FILTER`, each alone, and after each
   write require all three registers to read the held values with only the written register changed;
   restore the snapshot values and require them.
-. For pins 0, 32 and 64 require the formula address of each register to equal the generated address,
+. For pins 0, 32, 64 and 66 require the formula address of each register to equal the generated address,
   and read `ACCESS_FILTER` at the formula address and require the reset word.
 . Require the steps in order with increasing time stamps and the checker line order; print the
   fence.
@@ -36614,7 +36614,7 @@ differ, and all registers restore.
 and `ACCESS_FILTER` leaves the other two at their earlier values.
 |`CHK-GPIO-DECODE-PG-FORMULA` |The Programmer's Guide formula 0xC000_3000 plus 0x10 per pin plus
 0x0, 0x4 or 0x8 equals the generated address of `DATA_CTRL`, `DATA_CTRL_ENABLE` and `ACCESS_FILTER`
-for pins 0, 32 and 64, and `ACCESS_FILTER` read at the formula address returns its reset word.
+for pins 0, 32, 64 and 66, and `ACCESS_FILTER` read at the formula address returns its reset word.
 |`CHK-NONVAC` |The ordered fence (snapshot, endpoint patterns, co-resident writes, co-resident
 read-backs, register distinct, formula compare) with increasing time stamps and each checker line
 printed after its step ended.
@@ -37386,7 +37386,7 @@ draws nothing from the seed.
 
 * Hang-detector CTRL.irq_test on each lifted IRQ.
 * Real bus-stall timeout is not claimed.
-* The `irq_test` gating poison runs three ways: `irq_test` alone, `enable` with `irq_test`, and `irq_en` with `irq_test`. `smc_base_config.rdl` says `irq_test` "is gated by enable and irq_en", so none of them may raise `irq_o`.
+* The `irq_test` gating poison runs three ways: `irq_test` alone, `enable` with `irq_test`, and `irq_en` with `irq_test`. `smc_base_config.rdl` says `irq_test` is "Gated by enable and irq_en", so none of them may raise `irq_o`. On each of the three legs the status read of `HANG_DET_SYS_AXI_CTRL` must also show the written `enable`, `irq_en` and `irq_test` bits, so the quiet interrupt is graded with the written combination in the register.
 
 *Test Procedure*:
 
@@ -37407,7 +37407,7 @@ Drive `smc_hang_detector_sanity_test_seq`. Each checker below is a named compare
 |`CHK-HANG-POISON` |Named compare in `smc_hang_detector_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-HANG-SEP-CLR` |Clearing `HANG_DET_SEP_AXI_CTRL` drops `tb_axi_hang_irq_sep` and the OR to 0 inside the bounded handshake (`smc_hang_detector_sanity_test_seq.py`)
 |`CHK-HANG-SEP-FIRE` |A fire write to `HANG_DET_SEP_AXI_CTRL` raises `tb_axi_hang_irq_sep` and the OR `tb_axi_hang_irq` while the other two detector pins stay 0, inside the bounded `_await_irqs` handshake (`smc_hang_detector_sanity_test_seq.py`)
-|`CHK-HANG-STATUS-GATED` |Every `HANG_DET_*_CTRL.irq` reads 0 at idle and on each `irq_test` poison leg, matching the gated `irq_o`
+|`CHK-HANG-STATUS-GATED` |Every `HANG_DET_*_CTRL.irq` reads 0 at idle and on each `irq_test` poison leg, matching the gated `irq_o`; on each poison leg `HANG_DET_SYS_AXI_CTRL` reads the written `enable`, `irq_en` and `irq_test` bits in the same read
 |`CHK-HANG-STATUS-MAP` |Firing each detector alone sets its own `HANG_DET_*_CTRL.irq` and no other, and clearing it returns all three to 0; all three are read each time, so a status bit wired to the wrong detector fails
 |`CHK-HANG-STATUS-OR` |With all three detectors fired every `HANG_DET_*_CTRL.irq` reads 1; after SYS and SEP clear only DATA reads 1; after DATA clears none does
 |`CHK-HANG-SYS-CLR` |Clearing `HANG_DET_SYS_AXI_CTRL` drops `tb_axi_hang_irq_sys` and the OR to 0 inside the bounded handshake (`smc_hang_detector_sanity_test_seq.py`)
@@ -38021,14 +38021,14 @@ after a timeout and gate `irq_test` with each enable.
   threshold 0x80 both rise within 192 rises, again with the SYS and SEP interrupts 0 at every rise,
   and the data interrupt rise is exactly 0x40 rises later than in the second job. Setup and
   remaining actions: write 0x40 to the SYS and SEP threshold registers and `enable | irq_en` to
-  both control registers before the second job, then, as the live control for the peer probes,
+  both control registers before the second job and read each threshold back as written and each control register back with the written `enable`, `irq_en` and `irq_test` bits, then, as the live control for the peer probes,
   write `enable | irq_en | irq_test` to each of those control registers in turn, require that
   detector's interrupt and raw bit 286 to read 1 within 128 rises with the data and the other peer
   interrupt 0 and its `irq` = 1, and write `enable | irq_en` again, requiring it back at 0 within
   128 rises; poll `DONE_0` until it increments after each
   release; write 0x80 to the data threshold with readback and re-arm before the third job; after it
   release, write 0, poll `DONE_0`, wait for both to read 0, write 0 to the SYS and SEP control
-  registers and restore the data threshold to 0x40.
+  registers, read each back with `enable`, `irq_en` and `irq_test` 0, and restore the data threshold to 0x40.
 . Error injection. Point: the SYS_OUT response hold `tb_output_axi_resp_hold`. Kind: a response
   stall of exactly 0x40 rises after the handshake, equal to the threshold, on a fourth DMA job.
   Expected response: none is required; the first rise at which the data interrupt reads 1 over 0x48
@@ -38039,18 +38039,18 @@ after a timeout and gate `irq_test` with each enable.
   `HANG_DET_DATA_ACCEL_CTRL`, hold and start a fifth job, wait up to 128 rises after the SYS_OUT
   handshake for the data interrupt and raw bit 286 to read 1, read `HANG_DET_DATA_ACCEL_CTRL` and
   require `irq` = 1; with the stall held write `irq_en` alone (`enable` 0), wait up to 128 rises
-  for both to read 0, read the control register and require `irq` = 0, then require both at 0 on
+  for both to read 0, read the control register and require `irq` = 0 and its `enable`, `irq_en` and `irq_test` bits equal to the written word, then require both at 0 on
   each of 0x80 held rises. A per-rise watch from the write onwards records the drop rise and fails
   on any re-assertion. Release and poll `DONE_0` until it increments.
 . `irq_en` clear after timeout: write `enable | irq_en`, hold and start a sixth job, wait up to 128
   rises for the data interrupt, write `enable` alone with the stall held, wait up to 128 rises for
-  the data interrupt and raw bit 286 to read 0, require `irq` = 0 and both at 0 for 0x80 held
+  the data interrupt and raw bit 286 to read 0, require `irq` = 0 with its `enable`, `irq_en` and `irq_test` bits equal to the written word, and both at 0 for 0x80 held
   rises, release, poll `DONE_0` until it increments and write 0.
 . `irq_test` raise: with no stall write `enable | irq_en | irq_test`, wait up to 128 rises for the
   data interrupt and raw bit 286 to read 1 and require `irq` = 1; write `enable | irq_en`, wait up
   to 128 rises for both to read 0 and require `irq` = 0.
 . `irq_test` with `enable` = 0 (`irq_en | irq_test`), then with `irq_en` = 0 (`enable | irq_test`):
-  require the data interrupt and raw bit 286 at 0 on each of 0x80 rises and `irq` = 0, write 0,
+  require the data interrupt and raw bit 286 at 0 on each of 0x80 rises, then `irq` = 0 and the written combination in the same control read, write 0,
   then require the data interrupt and `irq` at 0.
 . Release the hold, write 0 to `HANG_DET_DATA_ACCEL_CTRL`, restore the threshold to 0x1000, restore
   the `INBOUND0` and `OUTBOUND0` configuration, start and end registers to their register defaults
@@ -38066,11 +38066,11 @@ after a timeout and gate `irq_test` with each enable.
 |`CHK-DATAWIN-BELOW` |A 16-rise stall below 0x40 keeps data irq and bit 286 at 0 for 256 rises
 |`CHK-DATAWIN-BEYOND` |irq_test raises each armed peer (sys, sep) alone; stall past 0x40 raises data irq and bit 286, armed sys, sep 0, CTRL.irq 1; 0x80 shifts the rise by 0x40
 |`CHK-DATAWIN-AT-LOG` |Records the first data irq rise for a stall of 0x40 rises; no compare
-|`CHK-DATAWIN-DISABLE-AFTER-TIMEOUT` |enable=0 after a timeout drops data irq, bit 286, CTRL.irq for 0x80 held rises
-|`CHK-DATAWIN-IRQEN-CLEAR` |irq_en=0 after a timeout drops data irq and bit 286 for 0x80 held rises, CTRL.irq 0
+|`CHK-DATAWIN-DISABLE-AFTER-TIMEOUT` |enable=0 after a timeout drops data irq, bit 286, CTRL.irq for 0x80 held rises; CTRL reads the written word in its enable, irq_en and irq_test bits
+|`CHK-DATAWIN-IRQEN-CLEAR` |irq_en=0 after a timeout drops data irq and bit 286 for 0x80 held rises, CTRL.irq 0; CTRL reads the written word in its enable, irq_en and irq_test bits
 |`CHK-DATAWIN-IRQTEST-RAISE` |irq_test with enable and irq_en raises data irq, bit 286, CTRL.irq; clearing drops them
-|`CHK-DATAWIN-IRQTEST-DISABLED` |irq_test with enable=0 keeps data irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0
-|`CHK-DATAWIN-IRQTEST-NOIRQEN` |irq_test with irq_en=0 keeps data irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0
+|`CHK-DATAWIN-IRQTEST-DISABLED` |irq_test with enable=0 keeps data irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0, and CTRL reads the written combination
+|`CHK-DATAWIN-IRQTEST-NOIRQEN` |irq_test with irq_en=0 keeps data irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0, and CTRL reads the written combination
 |`CHK-NONVAC` |Ordered fence of the nine terms with counts, step stamps, eight checker lines, six DMA jobs
 |`CHK-TIMEOUT-PATHS` |Every bounded wait logs its bound, allow_timeout, timed_out, last state; none expired
 |===
@@ -38085,7 +38085,7 @@ stall held drops the data interrupt and raw bit 286 within 128 rises and keeps t
 rises with `irq` = 0; `irq_test` raises them only with both enables set. `CHK-NONVAC` holds when
 the nine fence terms, eight step stamps and eight checker lines appear in order with non-zero
 counts and six DMA jobs were started; `CHK-TIMEOUT-PATHS` holds when no bounded wait or SEP_IN
-access expired or tolerates expiry. Eight phases complete and at least 60 SEP_IN accesses are
+access expired or tolerates expiry. Eight phases complete and at least 66 SEP_IN accesses are
 issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The rise at which the data interrupt first reads 1 for a stall of exactly 0x40 rises
@@ -38479,8 +38479,8 @@ draws nothing from the seed.
   JTAG shows `irq` = 1 and of the three `HANG_DET_*_CTRL.irq` bits only the SEP one is set; after
   the release and a write of 0 to `HANG_DET_SEP_AXI_CTRL` the SEP interrupt and raw bit 286 read 0
   within 128 rises. Before the read write 0x40 to the SYS and data threshold registers and
-  `enable | irq_en` to both control registers; after the release wait for the read, and at the end
-  write 0 to the SYS and data control registers.
+  `enable | irq_en` to both control registers, and read each threshold back as written and each control register back with the written `enable`, `irq_en` and `irq_test` bits; after the release wait for the read, and at the end
+  write 0 to the SYS and data control registers and read each back with `enable`, `irq_en` and `irq_test` 0.
 . Error injection. Point: the SEP_IN read response hold `tb_sep_axi_r_hold`. Kind: a third read
   stalled for exactly 0x40 rises after the AR handshake, equal to the threshold. Expected response:
   none is required; the first rise of the SEP interrupt and of raw bit 286 over 0x48 sampled rises
@@ -38516,7 +38516,7 @@ set, and read 0 again within 128 rises of the release. `CHK-SEPWIN-EXACT-DELTA` 
 interrupt rise moves by exactly the threshold difference. `CHK-SEPWIN-AT-LOG` records a measurement
 and is not compared with an expected value. `CHK-NONVAC` holds when all six step
 stamps and the four checker lines appear in order and five held reads were started;
-`CHK-TIMEOUT-PATHS` only logs the bounded waits. Six phases complete and at least 22 SEP_IN accesses
+`CHK-TIMEOUT-PATHS` only logs the bounded waits. Six phases complete and at least 28 SEP_IN accesses
 are issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The rise for a stall of exactly 0x40 rises is measured and printed without a compare,
@@ -38625,18 +38625,18 @@ after a timeout and gate `irq_test` with each enable.
   `HANG_DET_SYS_AXI_CTRL`, hold a fifth read, wait up to 128 rises after the AR handshake for the
   SYS interrupt and raw bit 286 to read 1, read `HANG_DET_SYS_AXI_CTRL` and require `irq` = 1; with
   the stall held write `irq_en` alone (`enable` 0), wait up to 128 rises for both to read 0, read
-  the control register and require `irq` = 0, then require both at 0 on each of 0x80 held rises. A
+  the control register and require `irq` = 0 and its `enable`, `irq_en` and `irq_test` bits equal to the written word, then require both at 0 on each of 0x80 held rises. A
   per-rise watch from the write onwards records the drop rise and fails on any re-assertion.
   Release and require the read to complete OKAY.
 . `irq_en` clear after timeout: write `enable | irq_en`, hold a sixth read, wait up to 128 rises
   for the SYS interrupt, write `enable` alone with the stall held, wait up to 128 rises for the SYS
-  interrupt and raw bit 286 to read 0, require `irq` = 0 and both at 0 for 0x80 held rises, release,
+  interrupt and raw bit 286 to read 0, require `irq` = 0 with its `enable`, `irq_en` and `irq_test` bits equal to the written word, and both at 0 for 0x80 held rises, release,
   require the read to complete OKAY and write 0.
 . `irq_test` raise: with no stall write `enable | irq_en | irq_test`, wait up to 128 rises for the
   SYS interrupt and raw bit 286 to read 1 and require `irq` = 1; write `enable | irq_en`, wait up
   to 128 rises for both to read 0 and require `irq` = 0.
 . `irq_test` with `enable` = 0 (`irq_en | irq_test`), then with `irq_en` = 0 (`enable | irq_test`):
-  require the SYS interrupt and raw bit 286 at 0 on each of 0x80 rises and `irq` = 0, write 0, then
+  require the SYS interrupt and raw bit 286 at 0 on each of 0x80 rises, then `irq` = 0 and the written combination in the same control read, write 0, then
   require the SYS interrupt and `irq` at 0.
 . Release the hold, write 0 to `HANG_DET_SYS_AXI_CTRL`, restore the threshold to 0x1000, restore the
   `INBOUND0` configuration, start and end registers to their register defaults and read the
@@ -38652,11 +38652,11 @@ after a timeout and gate `irq_test` with each enable.
 |`CHK-SYSWIN-BELOW` |A 16-rise stall below 0x40 keeps the sys irq and raw bit 286 at 0 for 256 rises
 |`CHK-SYSWIN-BEYOND` |irq_test raises each armed peer (sep, data) alone; stall past 0x40 raises sys irq, bit 286; armed sep, data 0; 0x80 shifts rise by 0x40
 |`CHK-SYSWIN-AT-LOG` |Records the first sys irq rise for a stall of 0x40 rises; no compare
-|`CHK-SYSWIN-DISABLE-AFTER-TIMEOUT` |enable=0 after a timeout drops sys irq, bit 286, CTRL.irq for 0x80 held rises
-|`CHK-SYSWIN-IRQEN-CLEAR` |irq_en=0 after a timeout drops sys irq and bit 286 for 0x80 held rises, CTRL.irq 0
+|`CHK-SYSWIN-DISABLE-AFTER-TIMEOUT` |enable=0 after a timeout drops sys irq, bit 286, CTRL.irq for 0x80 held rises; CTRL reads the written word in its enable, irq_en and irq_test bits
+|`CHK-SYSWIN-IRQEN-CLEAR` |irq_en=0 after a timeout drops sys irq and bit 286 for 0x80 held rises, CTRL.irq 0; CTRL reads the written word in its enable, irq_en and irq_test bits
 |`CHK-SYSWIN-IRQTEST-RAISE` |irq_test with enable and irq_en raises sys irq, bit 286, CTRL.irq; clearing drops them
-|`CHK-SYSWIN-IRQTEST-DISABLED` |irq_test with enable=0 keeps sys irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0
-|`CHK-SYSWIN-IRQTEST-NOIRQEN` |irq_test with irq_en=0 keeps sys irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0
+|`CHK-SYSWIN-IRQTEST-DISABLED` |irq_test with enable=0 keeps sys irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0, and CTRL reads the written combination
+|`CHK-SYSWIN-IRQTEST-NOIRQEN` |irq_test with irq_en=0 keeps sys irq and bit 286 at 0 for 0x80 rises, CTRL.irq 0, and CTRL reads the written combination
 |`CHK-NONVAC` |Ordered fence of the nine terms with counts, step stamps, eight checker lines, six reads
 |`CHK-TIMEOUT-PATHS` |Every bounded wait logs its bound, allow_timeout, timed_out, last state; none expired
 |===
@@ -40037,7 +40037,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* ACQ_THRESHOLD (I2C1→I2C0, +smc_i2c_shared_bus) and TX_THRESHOLD on empty TX FIFO.
+* ACQ_THRESHOLD (I2C1→I2C0, +smc_i2c_shared_bus) and TX_THRESHOLD on empty TX FIFO. The `TARGET_FIFO_CONFIG` word that carries `ACQ_THRESH` is read back and required equal to the written word.
 
 *Test Procedure*:
 
@@ -43182,7 +43182,7 @@ mid-transfer and by a clear `I2C_CONTROLLER_MODE_EN`.
   with no STOP, write 1 to `SMBUS_CTRL.SMBSUS`, poll `tb_i2c0_smbsus_dut_low` until it differs from
   the earlier sample, wait for completion and require 0xF4, 0xF1 and the counter deltas; write
   `SMBSUS` 0 and poll the probe back to the earlier level; require SCL 1.
-. Write the wrapper register with `I2C_EN` and `SMBUS_EN` only, repeat the 0x88 read and require
+. Write the wrapper register with `I2C_EN` and `SMBUS_EN` only, read it back and require the written word, repeat the 0x88 read and require
   0xF4, 0xF1 and the counter deltas; wait for SCL and SDA to read 1.
 . Clear `CTRL`, the wrapper register and restore `CLOCK_GATE_CONTROL`; print the list of bounded
   waits and check the ordered fence TARGET_ARMED, WORD_READ, NEG_WORD_READ, SUS_DURING_XFER,
@@ -44920,7 +44920,7 @@ Drive `smc_mailbox_inbound_test_seq`. Each checker below is a named compare the 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-MAILBOX-INBOUND-RESET-SURFACE` |With the mailbox clock gate enabled, inbound mailbox 0 STATUS read 0x1 (FIFO empty), ERROR_FLAGS read 0x0 and IRQEN read 0x0, each in a scoreboard value compare, with all 6 accesses checked by the scoreboard and exactly 3 value compares booked; a non-OKAY response, a mismatched word or a compare that never ran fails it
+|`CHK-MAILBOX-INBOUND-RESET-SURFACE` |With the mailbox clock gate enabled and `CLOCK_GATE_CONTROL` read back equal to the written word, inbound mailbox 0 STATUS read 0x1 (FIFO empty), ERROR_FLAGS read 0x0 and IRQEN read 0x0, each in a scoreboard value compare, with all 7 accesses checked by the scoreboard and exactly 3 value compares booked; a non-OKAY response, a mismatched word or a compare that never ran fails it
 |===
 
 
@@ -46901,9 +46901,9 @@ defines at or below the 32-deep receive FIFO, 1, 4, 8, 14 and 32 characters, cod
 the compares below and above the level run in every seed, and the fill count 32 at level 32 (the
 only occupancy at the level, nothing above it), filters the code needs; the read gap a full drain
 or a partial drain of a drawn count before a one-character refill); after each looped character
-the pending ID 2 of `IIR` is compared absent below the level and present above it
+the pending ID 2 of `IIR` is compared absent below the level and present at and above it
 (`uart_16550/doc/architecture.adoc`, interrupt service table: ID 2 is cleared by draining `RBR`
-below the selected trigger) and printed at the level, as the Scope limit says, beside the
+below the selected trigger; `smc-programming.adoc`: asserted while the FIFO "contains at least this many characters"), beside the
 relative compares of `CHK-UART-TRIG-COMPOSE`; after a full drain `IIR` is compared with neither
 ID 2 nor the receive timeout ID 6 pending (at occupancy 0 the same table lets neither source stay
 pending); after a partial drain, where the timeout source can preempt ID 2, and after the refill
@@ -46947,12 +46947,12 @@ the interrupt is printed; every character reads back in order; the states A to D
   field back to 0, `ECR` 1) and D (`ECR` 0, `FCR` field 0). The exact onset values of the four
   states are printed only and their compares are relative: A has an onset, B shows none within 32
   characters, C equals A, and D is below A. The drawn leg compares the pending ID 2 at every
-  occupancy of its fill: absent below the level and present above it, per the interrupt service
-  table of `uart_16550/doc/architecture.adoc` (ID 2 is cleared by draining `RBR` below the
-  selected trigger), and printed at the level: there the sentence of `smc-programming.adoc`
-  ("while the receive FIFO contains more than this amount of characters") differs from that
-  table by one character, so the at-level cell is printed until an owner rules between the two
-  documents; the pinned states A and D measure the onset at the level.
+  occupancy of its fill: absent below the level and present at the level and above it, per the
+  interrupt service table of `uart_16550/doc/architecture.adoc` (ID 2 is cleared by draining `RBR`
+  below the selected trigger) and the sentence of `smc-programming.adoc`
+  ("While the receive FIFO contains at least this many characters, the UART asserts the Received
+  Data Ready interrupt"), which agree at the level;
+  the pinned states A and D measure the onset at the level.
 * Receive order: five looped characters read from `RBR` in arrival order with `LSR.DR` 1 before
   each read and still 1 after every read except the last; an `RBR` read with the buffer empty is
   issued, its response, data and `LSR` printed without a compare, and the next looped character
@@ -46992,7 +46992,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   at a time reading `IIR` after each, record the occupancy of the first pending ID 2, and drain.
   Require the onset of A, none for B, C equal to A, and D below A. Then the drawn leg: program
   the drawn level, loop the drawn fill count one character at a time reading `IIR` after each
-  (ID 2 required absent below the level and present above it, printed at the level), drain fully or
+  (ID 2 required absent below the level and present at the level and above it), drain fully or
   partially as drawn, read `IIR`, loop one more character, read `IIR`, drain and require every
   character in order. Stamp S7 and print the line.
 . Error injection. Point: UART0 `RBR`. Kind: an `RBR` read with the receive buffer empty (`LSR.DR`
@@ -47062,11 +47062,11 @@ the extra write is accepted or refused. Whether a second `FIFO_ENABLE` = 1 write
 four held characters, and whether a held character survives the `FCR` reset bits with the FIFOs
 disabled, are printed, not required, since the document does not say. The exact trigger onset
 occupancies of states A to D are printed only and their compares are relative; the drawn leg
-compares the pending ID 2 below and above the level against the interrupt service table of
-`uart_16550/doc/architecture.adoc` and prints it at the level, where the `smc-programming.adoc`
-sentence "more than this amount" contradicts that table by one character: whether the comparator
-fires at or above the level is not settled between the two documents, a discrepancy for an issue
-against the programmer's guide, and the cell stays printed until an owner rules. The response,
+compares the pending ID 2 below, at and above the level against the interrupt service table of
+`uart_16550/doc/architecture.adoc` and the `smc-programming.adoc` sentence "contains at least
+this many characters"; after a partial drain and after the refill the interrupt is printed
+without a compare, because the timeout source can preempt ID 2 there.
+The response,
 data and `LSR` of the empty `RBR` read are printed without a compare.
 
 '''''
@@ -50604,7 +50604,7 @@ draws nothing from the seed.
 
 * `smc_filter_config_field_sweep_test` cycles `FILTER_CONFIG` on every entry and `smc_filter_multi_entry_test` reads the reset of all of them, but nothing programs `START_ADDR` and `END_ADDR` into a region. A sweep cannot: its ones and zeros patterns give both registers the same value, so the start and the end always land in the same granule. Only `smc_dma_sanity_test_seq` programs a spanning region, and only on entry 0; this leaf gives entries 1 to 15 a start and an end in different granules.
 * **The outbound filter carries the region, and the choice is from the document.** `hw/sys/smc/doc/fabric.adoc` separates the two: inbound filtering "protects SMC resources from unauthorized external access", which is the path this sequence's own CSR accesses arrive on, while outbound filtering "manages which external resources the SMC can access, restricting SMC-initiated requests". No access this leaf makes to program or read a filter can therefore be caught by the filter it is programming. The same document records the difference the traffic leg relies on: of traffic matching no entry, "the inbound filter blocks it, and the outbound filter permits it".
-* **What the region proves comes from the RDL.** `filter_ctrl.rdl` states the write-back rule for both address registers: "Hardware writes the rounded start_addr and end_addr back into these fields only when both land in the same granule; otherwise readback returns the programmed values even though matching is still granule-aligned." Each of entries 1 to 15 is driven both ways and both readbacks are required -- a single-granule region must read back rounded down to the granule base and up to its top, a spanning one exactly as programmed -- so the leaf fails if hardware rounds a spanning region or leaves a single-granule one alone. `FILTER_CONFIG.allow_burst` is set, which that RDL makes the 4 KiB granule.
+* **What the region proves comes from the RDL.** `filter_ctrl.rdl` states the write-back rule for both address registers: "Hardware writes the rounded start_addr and end_addr back into these fields only when both land in the same granule; otherwise readback returns the programmed values even though matching is still granule-aligned." Each of entries 1 to 15 is driven both ways and both readbacks are required -- a spanning region must read back exactly as programmed, and a single-granule region, placed in the granule after the spanning region's first so that its rounded start differs from the start the spanning case left in the register, must read back rounded down to the granule base and up to its top -- so the leaf fails if hardware rounds a spanning region or leaves a single-granule one alone. `FILTER_CONFIG.allow_burst` is set, which that RDL makes the 4 KiB granule.
 * **The enforcement leg uses the DMA, which is the outbound master.** `fabric.adoc` lists the DMA controller among the SMC-initiated paths that run "Alias remap -> filtering -> destination". The DMA issues AxPROT 0x1 (`fabric.adoc`, table "AxPROT of the SMC initiators") and its destinations have bit 55 clear, so the direct path gives its writes NS 1 ("Direct path: NS is the inverse of address bit 55"). Entry 1 is first enabled over the spanning region with `write_allowed` clear, `read_allowed` set and `allow_ns` 0: an entry matches only traffic whose AxPROT[1] equals `allow_ns` (`hw/ip/axi_filter/doc/index.adoc`, "Match, Then Permit"), so the DMA copy into the region misses it and must land (`doc/programmer/src/sep-smc-common.adoc`: "the same entry does not block non-secure traffic, because unmatched traffic passes"). The sentinel is reseeded and the entry rewritten with `allow_ns` 1, read back, and the DMA copies a word into the region and a word a granule above it. The copy inside must leave its destination holding the sentinel it was seeded with; the copy outside must land, and that second copy is what shows the first was refused rather than the DMA idle. Both descriptors are required to complete, so neither result can come from a transfer that never ran.
 * The observable there is memory rather than the response: the backend is elaborated with `ErrorCap(idma_pkg::NO_ERROR_HANDLING)`, so a refused write raises no error the DMA reports. The JTAG2AXI bridge seeds and reads those addresses and is not the master under test: its writes take the direct path with NS 1 and are issued only while the entry does not match them (`allow_ns` 0, or before the entry is enabled), and its reads pass because the entry sets `read_allowed`.
 * Entry 1 is the highest-priority entry `smc_dma_sanity_test_seq` leaves alone, the hit index being a leading-zero count over the entries. The leaf reads entry 0 first and fails if it is already enabled, so a rule of somebody else's cannot be what the traffic leg measures.
@@ -51616,14 +51616,14 @@ draws nothing from the seed.
 * The address phase, which `smc_i2c_target_acq_stretch_test` does not reach: that leaf fills the FIFO part-way through a transfer, so the target stretches at a data byte. Holding the address phase needs the FIFO to still be out of room when a new address arrives, which only a repeated START can arrange -- a STOP would end the transfer and let software drain at leisure.
 * Both settings of `CTRL.NACK_ADDR_AFTER_TIMEOUT`, which `i2c.rdl` gives as ACK the address byte even if a stretch timeout occurs (`0`, for SMBus) or NACK it (`1`). The two settings take the target down different paths to the same hold, and in both the transfer has to complete once the FIFO is drained.
 * A third leg where the repeated START asks the target to *transmit*. `TARGET_EVENTS.TX_PENDING` is not raised on this path and the leg does not look for it: `i2c_core.sv` gates the event on `event_read_cmd_received`, which `i2c_target_fsm.sv` emits from `ADDR_ACK_HOLD` only on the branch where the address phase did *not* stretch. The register's own contract is checked in `smc_i2c_target_nack_timeout_test`, on a read whose address phase was acknowledged normally. The target leaves the address-phase stretch into the transmit stretch rather than into byte acquisition, and stays there until software supplies a byte: the drain alone does not release it, and the leg requires that.
-* One instance per entry. Filling an acquisition FIFO byte by byte is most of the leaf's time, so three of them in one simulation run past the time a single run is given; the instance is a parameter of the sequence and the package carries an entry for each, this one for I2C0 and cards 242 and 243 for I2C1 and I2C2. Only I2C0 has pads of its own on the bench bus, so the other two are reached through `+smc_i2c_shared_bus` with only the instance under test enabled.
+* One instance per entry. Filling an acquisition FIFO byte by byte is most of the leaf's time, so three of them in one simulation run past the time a single run is given; the instance is a parameter of the sequence and the package carries an entry for each, this one for I2C0 and cards 264 and 243 for I2C1 and I2C2. Only I2C0 has pads of its own on the bench bus, so the other two are reached through `+smc_i2c_shared_bus` with only the instance under test enabled.
 * No stretch timeout is enabled in either leg, so a drain by software is the only thing that can release the hold. A leg that passed without the drain would be a different mechanism.
 * `CTRL.ACQ_START_STOP_EN` is set, so the acquired stream carries its own framing and the repeated START arrives as an `ACQDATA.SIGNAL` of `RESTART` after every byte written before it. The STOP entry is matched on its signal alone, since the RDL defines no byte for it.
 
 *Test Procedure*:
 
 [arabic]
-. Bring up I2C0 as a target and require its acquisition FIFO to read empty and not full.
+. Bring up I2C0 as a target, read `CTRL` back and require the written word, and require its acquisition FIFO to read empty and not full.
 . Write bytes one at a time, checking `STATUS.ACQFULL` between them, and stop as soon as the target reports it is out of room.
 . Issue a repeated START and the address again in the background, and measure the hold: only samples where the bus is low while the bench has released its own pull are counted.
 . Require the bench's transfer to still be in flight, then drain `ACQDATA` until it completes.
@@ -53054,7 +53054,7 @@ The fall is clock synchronisation and must raise `INTR_STATE.SCL_INTERFERENCE`.
 ** SCL pulled low there means another device took the bus first. The transfer must still complete intact.
 ** SDA pulled low there must raise `INTR_STATE.SDA_INTERFERENCE`.
 * Every point in a transfer is placed by counting edges on the pads from the START, as in `smc_i2c_controller_scl_events_test`. Each leg disables the controller, clears its events and returns the bus to idle afterwards.
-* A repeated START set up too briefly. With `TIMING1.T_R` 0 and `TIMING2.TSU_STA` 1, the setup ends before the SCL the controller has just released is seen high, so the hold that follows starts with SCL still low. `TIMEOUT_CTRL` is set to stretch-timeout mode with `VAL` 0, so the setup ends with the stretch count past it. The controller must return to idle with no event; how many STARTs the bench target counts, and whether `INTR_STATE.STRETCH_TIMEOUT` is set, are recorded.
+* A repeated START set up too briefly. With `TIMING1.T_R` 0 and `TIMING2.TSU_STA` 1, the setup ends before the SCL the controller has just released is seen high, so the hold that follows starts with SCL still low. `TIMEOUT_CTRL` is set to stretch-timeout mode with `VAL` 0, so the setup ends with the stretch count past it. `TIMING1` and `TIMEOUT_CTRL` are read back and required equal to the written words before the transfer is queued. The controller must return to idle with no event; how many STARTs the bench target counts, and whether `INTR_STATE.STRETCH_TIMEOUT` is set, are recorded.
 
 *Test Procedure*:
 
@@ -53597,7 +53597,7 @@ draws nothing from the seed.
 ** The word must be unchanged.
 * The two locks hold until reset and are left set.
 * With `EFUSE_REQ_ERROR` still set, which "must be cleared by writing 1" (`efuse_interface_ctrl.rdl`), a read and a program of SPARE_TAIL[0] must both be refused, and the program must not burn.
-* Timeouts configured but not reached. A program with the program timeout enabled at its reset length, and another with the timeout disabled and its length 0, must both complete. A program with no data bit must fail. A read with the read timeout disabled at length 0 must return exactly the two bits programmed.
+* Timeouts configured but not reached. A program with the program timeout enabled at its reset length, and another with the timeout disabled and its length 0, must both complete; each timeout register written for these legs is read back and required equal to the written word. A program with no data bit must fail. A read with the read timeout disabled at length 0 must return exactly the two bits programmed.
 
 *Test Procedure*:
 
@@ -53608,7 +53608,7 @@ draws nothing from the seed.
 . Program one SPARE[2] bit, read the word, and program the same bit again.
 . Error injection. Point: the reference SHIM's write-phase response, after its read/program demux (`tb_efuse_write_pslverr_inject`). Kind: PSLVERR on the write of a third program of the SPARE[2] bit, already set. Expected response: the program completes with `PROGRAM_STATUS` set, and without `EFUSE_REQ_ERROR`, although its verify read finds the bit set, and the word is unchanged.
 . Error injection. Point: both interfaces, with `EFUSE_REQ_ERROR` still set from the locked read. Kind: a read and a program of SPARE_TAIL[0] issued before the error is cleared. Expected response: both refused, and the program does not burn.
-. Error injection. Point: the program interface. Kind: a program with no data bit. Expected response: the program fails. Also program two SPARE_TAIL[0] bits under the two timeout settings, which must both complete, and read the word with the read timeout disabled at length 0.
+. Error injection. Point: the program interface. Kind: a program with no data bit. Expected response: the program fails. Also program two SPARE_TAIL[0] bits under the two timeout settings, each timeout register read back as written, which must both complete, and read the word with the read timeout disabled at length 0.
 
 *Checkers*:
 
@@ -53781,7 +53781,7 @@ draws nothing from the seed.
 ** A read from the target whose controller sends the STOP in the byte's acknowledge slot, where the controller rather than the target owns SDA, must raise it.
 ** The same read with `CTRL.ENABLETARGET` cleared before the STOP, and the controller enabled so the bus monitor still sees it, must not raise it.
 * A NACK request that does not apply. `TARGET_ACK_CTRL.NACK` takes effect "when `STATUS.ACK_CTRL_STRETCH = 1`". With ACK Control Mode off, the target is made to stretch on a full acquisition FIFO, and `NACK` is written during that stretch. Every byte of the write must still be acknowledged and read out in order.
-* SCL taken during the bus-free time. `TIMING4.T_BUF` is lengthened and SCL is pulled low inside the wait after a STOP. The target must still answer the next write.
+* SCL taken during the bus-free time. `TIMING4.T_BUF` is lengthened (every target bring-up of the leaf reads the written `TIMING4` word back and requires it equal) and SCL is pulled low inside the wait after a STOP. The target must still answer the next write.
 * An access inside the I2C wrapper's window, above its last instance stride and below its control registers, belongs to no register map. A read and a write there must both be refused on the bus. The window extent, the instance strides and the control register base come from the generated address map, and the probe is asserted to lie inside the window.
 * LSIO ownership withdrawn. `gpio_intf.rdl` sets `lsio_enable` "while `lsio_interface_select_i` is asserted and `lsio_disable` is clear".
 ** With I2C0 enabled, its SCL pad (`DATA_CTRL[37]`, the "I2C[0] SCL" row of the integrator pad table `doc/integrator/meta/ocah_gpio_table.csv`) must report `lsio_enable`.
@@ -56200,7 +56200,7 @@ entry's `*Randomization*` field.
 |`smc_uart_fifo_control_depth_test`
 |<<smc-vplan-area-uart,UART>>
 |RAND-REP
-|the seed draws the fill count (in [level + 1, 32] below level 32; the fill count 32 at level 32, the only occupancy at the level, nothing above it), the trigger level (1, 4, 8, 14 or 32 characters, codes 0 to 4 of `ECR.RCVR_TRIGGER_MS2B` with `FCR.RCVR_TRIGGER`) and the read gap (a full drain, or a partial drain of a drawn count before a one-character refill) of a leg inside step 7; the pending ID 2 of `IIR` compared absent below the level and present above it (`uart_16550/doc/architecture.adoc`, interrupt service table) and printed at the level, where `smc-programming.adoc` differs by one character, beside the relative compares of `CHK-UART-TRIG-COMPOSE`, printed after the drain and the refill; 3 seeds per regression.
+|the seed draws the fill count (in [level + 1, 32] below level 32; the fill count 32 at level 32, the only occupancy at the level, nothing above it), the trigger level (1, 4, 8, 14 or 32 characters, codes 0 to 4 of `ECR.RCVR_TRIGGER_MS2B` with `FCR.RCVR_TRIGGER`) and the read gap (a full drain, or a partial drain of a drawn count before a one-character refill) of a leg inside step 7; the pending ID 2 of `IIR` compared absent below the level and present at and above it (`uart_16550/doc/architecture.adoc`, interrupt service table; `smc-programming.adoc`, "contains at least this many characters"), beside the relative compares of `CHK-UART-TRIG-COMPOSE`, printed after a partial drain and after the refill; 3 seeds per regression.
 |`smc_uart_irq_thre_identify_test`
 |<<smc-vplan-area-uart,UART>>
 |RAND-NONE
@@ -56852,8 +56852,8 @@ burst with the watchdog warm reset and asserts the drain reading under `expect_f
 |`smc_uart_fifo_control_depth_test` issues the 33rd write and logs its response, the later `LSR` and the readable count; for the enable write it accepts either none or exactly the four in order with `DR` clear after the last, and logs which.
 |<<smc-vplan-area-uart,UART>>
 |The receive trigger level fires at the programmed level.
-|`doc/programmer/src/smc-programming.adoc` says the receive interrupt fires when the FIFO holds "more than" the trigger amount, and its trigger table reads at the level; which reading is normative. Source: `doc/programmer/src/smc-programming.adoc` (UART, the receive trigger).
-|`smc_uart_fifo_control_depth_test` logs the onset count for each trigger code and grades the ordering of the onsets, not the exact count.
+|None open at the level: `doc/programmer/src/smc-programming.adoc` states that the UART asserts the Received Data Ready interrupt while the receive FIFO "contains at least this many characters", which agrees at the level with the interrupt service table of `hw/ip/uart/uart_16550/doc/architecture.adoc` (ID 2 cleared by draining `RBR` below the selected trigger). Source: `doc/programmer/src/smc-programming.adoc` (UART, the receive trigger).
+|`smc_uart_fifo_control_depth_test` compares ID 2 pending at the level on its drawn leg (`CHK-UART-TRIG-COMPOSE`); for the pinned states A to D it logs the onset count and grades the ordering of the onsets, not the exact count.
 |<<smc-vplan-area-uart,UART>>
 |`IIR` with `IER.ETBEI` set on an already empty transmit buffer.
 |Whether `IIR` reports ID 1 at once. Source: `hw/ip/uart/uart_16550/doc/architecture.adoc` (Interrupt Priority and Service); `hw/ip/uart/uart_16550/regs/uart_16550_main.rdl` (`IER.ETBEI`).
@@ -57902,13 +57902,13 @@ drops the flip and the arm leg fails (no refetch), which does not match `expect_
 
 *BFM / Model*: `tb_isolate_sequence_trigger` raises the request; observation on `ISOLATE_REQ_SMC_REG`
 
-*Objective*: A write of 1 to `ISOLATE_REQ_SMC_REG` bit 0 clears the FLR-latched request; a write of 0, or one that does not strobe byte 0, leaves it set.
+*Objective*: A write of 1 to `ISOLATE_REQ_SMC_REG` bit 0 clears the FLR-latched request; a write of 0, or one that does not strobe byte 0 whatever its data, leaves it set.
 
 *Test Coverage*:
 
 * `reset_unit.rdl` makes `isolate_req_smc_reg` a single `onwrite = woclr` field at bit 0, set by hardware when `isolate_sequence_trigger_i` rises and cleared by a software write of 1 to bit 0 with byte 0's strobe set. A write of 0, or a write whose byte strobes do not select byte 0, leaves it unchanged; `smc_cool_reset_wrap.sv` qualifies the clear with the field's own write enable and its written data.
 * Arm leg: with the FLR counters at their reset value of 0, raising `isolate_sequence_trigger_i` sets the request without starting the cool-reset sequence, and bit 0 must read 1.
-* Hold leg: a one-byte write of 0 at byte 1, a one-byte write of 0xFF at byte 1 and a word write of 0 must each leave the request reading 1.
+* Hold leg: a one-byte write of 0 at byte 1, a word write of 1 to bit 0 with the byte 0 strobe off (strobe 0b1110), a one-byte write of 0xFF at byte 1 and a word write of 0 must each leave the request reading 1.
 * Clear leg: a one-byte write of 1 to bit 0 must leave the request reading 0 within a bounded poll.
 
 *Test Procedure*:
@@ -57920,7 +57920,7 @@ Drive `smc_isolate_req_smc_lane_test_seq`. Each checker below is a named compare
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-ISOLATE-REQ-SMC-LANE` |The FLR-latched request stayed set across a one-byte write of 0 at byte 1, a one-byte write of 0xFF at byte 1 and a word write of 0, and cleared on a one-byte write of 1 to bit 0
+|`CHK-ISOLATE-REQ-SMC-LANE` |The FLR-latched request stayed set across a one-byte write of 0 at byte 1, a write of 1 to bit 0 with the byte 0 strobe off, a one-byte write of 0xFF at byte 1 and a word write of 0, and cleared on a one-byte write of 1 to bit 0
 |===
 
 *Pass Criteria*: every checker above holds; enrolled in `reset.toml` with the `ci` tag and in `all`.
@@ -58421,7 +58421,7 @@ draws nothing from the seed.
 
 * `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en` and `force_clk_en`: with `cg_en` 1 and `force_clk_en` 0 a read of `Scratch` and of `Trdstimpl` completes with SLVERR and 0xBADCAB1E in every 32-bit lane, and a write of `Scratch` completes with SLVERR and leaves the word; with `force_clk_en` 1 the reads return the held words OKAY and a write takes; with `cg_en` 0 the read answers OKAY with that word.
 * With `DEBUG_CTRL` 0 (`cg_en` 0, `force_clk_en` 0), the CLA is armed, a relation value is found that sets `CDbgEapStatus.Node0Eap0`, and `CDbgClaTimestamp` is polled until it changes; `force_clk_en` is then set and the pair is quieted, cleared, fired again and the timestamp polled again.
-* `dfd_cla.rdl` `CDbgClaCtrlStatus.EnableCla` and `ClaLock`: with the pair on its quiet relation and cleared, `EnableCla` is written 0 and the activating relation selected; the status is read eight times. `EnableCla` is written 1 and the status polled. The pair is quieted and cleared, `ClaLock` written 1 with `EnableCla` 1, then `EnableCla` written 0 in a word that also moves `ClaChainLoopDelay` off its reset; the control register is read back and the activating relation selected again.
+* `dfd_cla.rdl` `CDbgClaCtrlStatus.EnableCla` and `ClaLock`: with the pair on its quiet relation and cleared, `EnableCla` is written 0 and the activating relation selected; the status is read eight times. `EnableCla` is written 1 and the status polled. The pair is quieted and cleared and the status read eight times on the quiet relation, `ClaLock` written 1 with `EnableCla` 1, then `EnableCla` written 0 in a word that also moves `ClaChainLoopDelay` off its reset; the control register is read back and the activating relation selected again.
 
 *Test Procedure*:
 
@@ -58435,7 +58435,7 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 |Checker |Description
 |`CHK-DFD-CG-EN-GATED-ACCESS` |With `cg_en` 1 and `force_clk_en` 0 the `Scratch` and `Trdstimpl` reads answer SLVERR with 0xBADCAB1E in every lane and the `Scratch` write answers SLVERR; with `force_clk_en` 1 the reads answer OKAY with the words held before the gate, so the refused write took no effect, and a write reads back; with `cg_en` 0 the read answers OKAY with that word. Any other response or word fails it
 |`CHK-DFD-CLOCK-RUNS-UNFORCED` |With `DEBUG_CTRL` 0 a relation value sets `Node0Eap0` and `CDbgClaTimestamp` changes within 64 polls; with `force_clk_en` 1 the quiet relation holds the cleared status at 0 over 8 reads, the activating relation sets it within 4 polls, and the timestamp changes within 64 polls. A pair that never sets, a timestamp that holds, or a status that sets on the quiet relation fails it
-|`CHK-CLA-ENABLE-CLA-GATES` |With `EnableCla` 0 the cleared status stays 0 over 8 reads with the activating relation selected; with `EnableCla` 1 it sets within 4 polls; after `ClaLock` 1 a write of `EnableCla` 0 carrying a moved `ClaChainLoopDelay` reads back that delay with `EnableCla` 1 and `ClaLock` 1, so the write landed and the enable held, and the status sets again within 4 polls. The counter 0 and timestamp words across the gated window are logged, not compared
+|`CHK-CLA-ENABLE-CLA-GATES` |With `EnableCla` 0 the cleared status stays 0 over 8 reads with the activating relation selected; with `EnableCla` 1 it sets within 4 polls; quieted and cleared again it stays 0 over 8 reads on the quiet relation, so a later 1 is a new event; after `ClaLock` 1 a write of `EnableCla` 0 carrying a moved `ClaChainLoopDelay` reads back that delay with `EnableCla` 1 and `ClaLock` 1, so the write landed and the enable held, and the status sets again within 4 polls. The counter 0 and timestamp words across the gated window are logged, not compared
 |===
 
 
