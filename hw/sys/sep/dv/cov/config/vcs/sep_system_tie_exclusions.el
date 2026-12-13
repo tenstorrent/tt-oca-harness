@@ -4748,12 +4748,11 @@ Toggle sep_region_size_o "logic sep_region_size_o[55:0]"
 
 CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-SRAM-RESP-USER-EXOKAY: the SEP SRAM responses come from axi_to_detailed_mem inside memory_interface, which sets b.user and r.user to '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:544-556) and receives mem_exokay_i = 1'b0 (hw/ip/memory_interface/rtl/memory_interface.sv:258), so resp is OKAY or SLVERR and resp[0] is 0. sram_rsp, sram_demux_resp[0] and ifu_sram_axi_resp carry that response unchanged. NOT waived: resp[1], ids, data and handshakes."
+ANNOTATION: "SEP-SRAM-RESP-USER: the SEP SRAM responses come from axi_to_detailed_mem inside memory_interface, which sets b.user and r.user to '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:544-556). sram_rsp and sram_demux_resp[0] carry that user field unchanged. NOT waived: resp, ids, data and handshakes."
 Toggle sram_demux_resp[0].b.user "logic sram_demux_resp[0].b.user[11:0]"
 Toggle sram_demux_resp[0].r.user "logic sram_demux_resp[0].r.user[11:0]"
 Toggle sram_rsp.b.user "logic sram_rsp.b.user[11:0]"
 Toggle sram_rsp.r.user "logic sram_rsp.r.user[11:0]"
-Toggle sram_rsp.b.resp [0] "logic sram_rsp.b.resp[1:0]"
 
 CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
