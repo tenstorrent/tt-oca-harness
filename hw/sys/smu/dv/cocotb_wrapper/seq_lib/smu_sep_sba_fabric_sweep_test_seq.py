@@ -32,8 +32,8 @@ S5: the alias remap. A local-master alias region adds its offset to address
     override all existing axcache bits"; ``hw/sys/sep/doc/cpu.adoc``: debug
     system-bus writes carry ``0b1111`` and reads ``0b0000``, and a hit in an
     outbound alias-remap region replaces AxCACHE with the region's
-    ``REGION_ATTRS.cacheable`` field), so with the field at 0x0, 0xF and 0x6
-    the write and the read each leave with that value. An offset that wraps the page field
+    ``REGION_ATTRS.cacheable`` field), so with the field at 0x0, 0xF, 0x3 and
+    0x5 the write and the read each leave with that value. An offset that wraps the page field
     moves the page into the SEP view of the SMC SPM, where a write through the
     remap reads back both through it and directly and no address handshake
     leaves on the outbound interface meanwhile. The AP and STEE output
@@ -159,14 +159,19 @@ REMAP_CACHEABLE_BP = c_header_u32(
 # alias_remap.rdl cacheable[59:56]: "This field will override all existing axcache bits."
 # hw/sys/sep/doc/cpu.adoc: debug system-bus writes carry 0b1111 and reads 0b0000, and a hit in an
 # outbound alias-remap region replaces AxCACHE with the region's cacheable field. 0x0 clears the
-# bits the write issues, 0xF sets the bits the read leaves clear, and 0x6 differs from both
-# initiator values in two bits each, so each of the four bits is carried one for one.
+# bits the write issues and 0xF sets the bits the read leaves clear, so every bit is seen at 0
+# and at 1 on both channels and an OR with the write value or an AND with the read value fails.
+# 0x3 and 0x5 tell the bit positions apart: over the two legs bit 0 reads (1, 1), bit 1 (1, 0),
+# bit 2 (0, 1) and bit 3 (0, 0), four different pairs, so of the 24 ways to wire four field bits
+# to four AxCACHE bits only the identity returns both values (0x3 alone passes the swaps 0/1 and
+# 2/3, 0x5 alone the swaps 0/2 and 1/3; a leg equal to its own bit reversal, such as 0x6, passes
+# the swaps 0/3 and 1/2 and the full reversal).
 # Bench-port premise: the compare is made at smu_axi_out, behind the SMU crossbar. cpu.adoc covers
 # the path to the SEP boundary ("SEP forwards AxCACHE unchanged, except that a hit in an outbound
 # alias-remap region replaces it"); hw/sys/smu/doc/index.adoc and
 # doc/integrator/src/smu-composition.adoc have no AxCACHE sentence, so the compare also rests on
 # the SMU crossbar carrying AxCACHE to ext_out unchanged, and its failure message names that.
-REMAP_CACHEABLE_LEGS = (("plain", 0x0), ("cacheable", 0xF), ("mixed", 0x6))
+REMAP_CACHEABLE_LEGS = (("plain", 0x0), ("cacheable", 0xF), ("low_pair", 0x3), ("alternate", 0x5))
 REMAP_OFFSET_BM = c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bm")
 REMAP_PAGE = 1 << c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bp")
 

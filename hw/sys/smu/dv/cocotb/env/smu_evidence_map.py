@@ -2544,7 +2544,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
-            "with cacheable at 0x0, 0xF and 0x6 the remapped write and read each cross "
+            "with cacheable at 0x0, 0xF, 0x3 and 0x5 the remapped write and read each cross "
             "smu_axi_out once with AWCACHE and ARCACHE equal to the field value (compared "
             "behind the SMU crossbar, a bench-port premise)",
         ),
@@ -3696,8 +3696,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OUTRULE-CONFIG-READBACK",
             "CHK-OUTRULE-CONFIG-READBACK",
             "each of the 24 FILTER_CONFIG values written to entries 0 and 1 (3 in S3, 1 in S4, "
-            "4 in S7, 16 in S8) reads back over the bridge with every field equal to the value "
-            "written",
+            "4 in S7, 16 in S8) reads back over the bridge equal to the value written: "
+            "read_allowed, write_allowed, entry_enabled, allow_ns and src_id at more than one "
+            "value, allow_burst, data_bus_width, group_id and locked at one value only",
         ),
         (
             "CHK-NONVAC",

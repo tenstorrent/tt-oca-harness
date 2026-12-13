@@ -93,8 +93,11 @@ _F_BUS_WIDTH_64 = filter_ctrl_field_reset_encode("DATA_BUS_WIDTH")
 # hw/ip/axi_filter/regs/filter_ctrl.rdl FILTER_CONFIG: read_allowed, write_allowed, entry_enabled,
 # allow_ns, src_id, group_id and allow_burst are sw=rw with no hardware update, data_bus_width is
 # sw=r with the reset value the leaf writes, and locked is set only by a write of 1 ("Lock filter
-# configurations. Write once register") and resets to 0, so a read returns the written value in
-# every field of the register; the leaf writes group_id and locked as 0.
+# configurations. Write once register") and resets to 0, so a read returns the written value.
+# Across the leaf's writes read_allowed, write_allowed, entry_enabled, allow_ns and src_id take
+# more than one value, so their read-back shows the field stores what is written. allow_burst is
+# always 1, data_bus_width always its reset value, group_id and locked always 0: those four are
+# compared at that one value only, which does not show that they store a written value.
 _CFG_READBACK_MASK = (
     _F_READ
     | _F_WRITE
@@ -707,8 +710,10 @@ class smu_out_filter_rule_matrix_test_seq:
             (len(observed), per_step, observed),
             (sum(CONFIG_WRITES.values()), CONFIG_WRITES, expected),
             f"{len(observed)} FILTER_CONFIG writes to entries 0 and 1, each read back over the "
-            "bridge and compared under the field masks of filter_ctrl.rdl; the count per step "
-            "is compared with the writes the steps make",
+            "bridge; read_allowed, write_allowed, entry_enabled, allow_ns and src_id are written "
+            "at more than one value, allow_burst, data_bus_width, group_id and locked are "
+            "compared at one value only; the count per step is compared with the writes the "
+            "steps make",
         )
 
     def _s9(self, sb) -> None:
