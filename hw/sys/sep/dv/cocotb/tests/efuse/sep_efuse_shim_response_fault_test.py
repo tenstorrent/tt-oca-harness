@@ -11,6 +11,28 @@ disabled, shows ``program_busy`` and not ``program_done`` while it waits, and sh
 Leg C: a bank APB error on a post-sense READ or PROGRAM ends the command: the read
 shows ``read_done``, ``read_status`` 1 and no busy, and the program shows ``program_done``,
 ``program_status`` 1 and no busy.
+Leg D (step 13): two SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` with AWPROT
+0b101 and 0b000 each land; then a read and a write of the SHIM register
+``EFUSE_BANK_INIT_TIME``, one from each master, in flight together over a sweep of
+launch offsets: each read returns the value before or after the write. Then two
+exclusive pairs (ARLOCK and AWLOCK 1) from the SMN-inbound master, each a read and a
+write of ``EFUSE_BANK_INIT_TIME`` followed by a CPU-LSU read: both get OKAY and the
+write lands. Then one halfword read and one halfword write of
+``EFUSE_BANK_INIT_TIME`` on the CPU-LSU master, and the reset value.
+Leg E (step 14): a held program with the program timeout disabled and its cycle count
+0 waits busy for the response and completes with status 0 after the release.
+Leg E2 (step 14b): ``EFUSE_BANK_INIT_TIME`` at 2^16 + 256 for one priming READ of
+word r, then the reset value; a READ of word r with ``EFUSE_READ_REQ_TIMEOUT`` at 2^16
+cycles times out, and one READ with the timeout disabled follows.
+Leg F (step 15): ``EFUSE_PROGRAM_REQ_TIMEOUT`` back at its reset value;
+``EFUSE_BANK_INIT_TIME`` written with every bit above bit 5 set, then one program and,
+after the program shows done and no busy, one READ; then the reset value.
+Leg G (step 16): the status bit on the sense response of a drawn control word, then of
+the ``LC_STATE`` word.
+Leg H (step 17, last): after a reset, ``EFUSE_BANK_INIT_TIME`` at 2^16 + 256 for one
+priming program of bit a, then the reset value; a program of bit b with
+``EFUSE_PROGRAM_REQ_TIMEOUT`` at 2^16 cycles times out, and one program of bit b with the
+timeout disabled follows. Only the timeout status of the timed program is graded.
 
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse Sensing and Boot
 Sequencing, the sensing sequence, lines 96-103: ST_READ issues a single READ command for
@@ -24,7 +46,15 @@ strobe of the last word); ``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``
 bit and the READ command encoding; the reference SHIM sets the status on a write or
 read-back PSLVERR); ``doc/integrator/src/smu-smc.adoc`` (a set status ends a firmware
 read or program command with an error); ``doc/programmer/src/smc-programming.adoc``
-(poll until busy clears and done is set).
+(poll until busy clears and done is set; lines 1809-1811, the timeout applies only when
+it is enabled); ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl`` (``EFUSE_PROGRAM_REQ_TIMEOUT``
+``sw = rw``, no AxPROT qualifier); ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``
+(``EFUSE_BANK_INIT_TIME``, ``sw = rw``, reset 0x20); ``hw/ip/efuse/doc/architecture.adoc``
+(lines 206-207, the SHIM control register is an AXI4-Lite interface) with AMBA AXI
+IHI 0022 (no ordering between transactions of different managers);
+``hw/sys/sep/doc/fabric.adoc`` (lines 245-253, the inbound filter matches NS and source
+ID only, and blocks traffic that matches no entry; lines 343-353, external masters reach
+the system CSRs only through an enabled inbound filter entry).
 
 Image: fixed TEST_DEV image of ``env/sep_efuse_plan.py`` (non-zero distinct words in
 shadow words 10 to 254, no lock bit), written before the first reset. Draws:
@@ -79,12 +109,12 @@ Checkers:
                     (the address is in ``EFUSE_PROGRAM_ADDR``), and the read right before that ``rst_ni`` shows
                     ``efuse_data`` 1, so a register that the reset does not clear fails.
 
-  CHK-SENSE-STATUS-CTRLWORD  a last sense with the status bit on the response of a
+  CHK-SENSE-STATUS-CTRLWORD  the drawn control-word sense (step 16), with the status bit on the response of a
                     control word, drawn from shadow words 0 to 9 whose staged value
                     differs from the RDL reset value: that word reads its RDL reset value
                     at ``efuse_shadow_probe_o`` and ``sep_fuse_sense_done_o`` reads 1
                     (same sensing-sequence source as CHK-SENSE-STATUS).
-  CHK-SENSE-STATUS-CTRLWORD-FEAT  the same last sense, every drawn word (255 included):
+  CHK-SENSE-STATUS-CTRLWORD-FEAT  the same sense, every drawn word (255 included):
                     ``lcc_feat_ctrl_probe_o`` equals the profile row of the sensed
                     ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` shadows, with the drawn word
                     at its RDL reset value (``hw/sys/sep/doc/lifecycle_controller.adoc``,
@@ -143,11 +173,103 @@ Checkers:
                     Control (``CTRL-BANK-ERR-INJ``, one line per leg including
                     ``leg=read``): from the go to the done there is exactly one shim
                     response at the ``sep`` input; for the read leg it carries status 1.
+  CHK-AXPROT-WRITE  both SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` get OKAY
+                    and the CPU-LSU readback after each equals the written enable and
+                    cycles. Control (``CTRL-AXPROT-PORT``): the AW handshakes at the
+                    ``m_axi`` port carry AWPROT 0b101, then 0b000.
+  CHK-SHIM-CONC     every trial of the sweep (2 x (2D + 1), D the larger measured round
+                    trip, at most 128 clocks) gets OKAY on both accesses, the read
+                    returns the value before or after the write of its pair, and the
+                    last read equals the last write. Controls: ``CTRL-SHIM-CONC-CAL``
+                    (the first read returns the RDL reset value 0x20 and D is in
+                    1 to 128), ``CTRL-SHIM-CONC-OVERLAP`` (in both d = 0 trials the
+                    later of the AW, W and AR handshakes at the ``s_axi`` and ``m_axi``
+                    ports comes before the earlier of the B and R handshakes),
+                    ``CTRL-SHIM-CONC-RESTORE``
+                    (the register reads 0x20 after the leg).
+  CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
+                    and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
+                    value before the pair, and the CPU-LSU read after it returns the
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:206-207``:
+                    the register sits on an AXI4-Lite interface, which has no exclusive
+                    access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
+                    support answers OKAY and performs the access, IHI 0022 A7.2.5).
+                    Controls: ``CTRL-SHIM-EXCL-LOCK`` (the AR and AW handshakes at the
+                    ``m_axi`` port carry ARLOCK 1 and AWLOCK 1, in the order AR, AW,
+                    AR, AW), ``CTRL-SHIM-EXCL-RESTORE`` (the register reads 0x20 after
+                    the second pair).
+  CHK-TMO-OFF-HOLD  a held program of spare bit g with ``EFUSE_PROGRAM_REQ_TIMEOUT`` 0:
+                    ``program_busy`` 1 and ``program_done`` 0 at every clock of the held
+                    window and every frontdoor read; after the release done 1, status 0,
+                    busy 0, and bit g reads 1 at the direct read. Controls:
+                    ``CTRL-TMO-OFF-ARMED`` (the register reads 0 before the go),
+                    ``CTRL-TMO-OFF-PRE`` (done, busy, status and ``efuse_req_error`` 0
+                    before the go), ``CTRL-TMO-OFF-HOOK`` (busy rose and the program
+                    command to bit g reached ``efuse_shim_command_req_o``).
+  CHK-SHIM-INIT-TIME  ``EFUSE_BANK_INIT_TIME`` reads back the written value (bits 31 to
+                    6 set, bits 5 to 0 drawn). Controls: ``CTRL-TMO-RESTORE``
+                    (``EFUSE_PROGRAM_REQ_TIMEOUT`` reads its RDL reset value before the
+                    leg), ``CTRL-SHIM-INIT-CMDS`` (the program shows done 1 and busy 0, a
+                    program command to bit h and a READ command reach the command tap,
+                    and the register still holds the value after them),
+                    ``CTRL-SHIM-INIT-RESTORE`` (the register reads 0x20 after the leg).
+  CHK-TMO-LONG-STATUS  ``leg=read``: the timed READ of step 14b, with the read timeout
+                    enabled at T = 2^16 cycles and the SHIM command waiting 2^16 + 256
+                    cycles, ends with ``read_done`` 1, ``read_status`` 1 and ``read_busy``
+                    0 at the read after the done (``efuse_interface_ctrl.rdl:133``:
+                    ``read_status`` is set when the read request times out). A missing
+                    done fails.
+  CHK-TMO-LONG-WAIT  the same READ: from the first clock ``efuse_read_busy_o`` reads 1 to
+                    the first clock ``efuse_read_done_o`` reads 1, at least T clocks pass
+                    (``efuse_interface_ctrl.rdl:161-176``: the cycles the interface waits
+                    for a response). The upper bound T + 8 is a DV tolerance; no
+                    document gives one.
+  CHK-TMO-LONG-ERRBITS  the same READ: ``EFUSE_INTERFACE_CTRL_STATUS`` shows
+                    ``efuse_req_error``, ``efuse_program_addr_error`` and
+                    ``efuse_read_addr_error`` 0 after the done. A command that exceeds
+                    its timeout sets only its status bit, so no write-1-to-clear bit
+                    needs a clear (``doc/programmer/src/smc-programming.adoc:1809-1811``).
+  CHK-TMO-LONG-NEXT  ``leg=read``: the READ after it, with the timeout disabled, ends with
+                    ``read_done`` 1 and ``read_status`` 0, and ``efuse_read_done_o``
+                    is 0 on at least one clock between its go and its done
+                    (``done_cleared``). Done of the timed READ clears when the next
+                    go is accepted, and the status reports the new READ
+                    (``efuse_interface_ctrl.rdl:127,133``).
+                    Controls: ``CTRL-TMO-LONG-INIT-ARMED`` (the SHIM register reads
+                    2^16 + 256), ``CTRL-TMO-LONG-PRIME`` (the priming READ ends with done
+                    1 and status 0), ``CTRL-TMO-LONG-ARMED`` (the timeout register reads
+                    back the enable and T), ``CTRL-TMO-LONG-PRE`` (status 0 and no error
+                    bit before the go), ``CTRL-TMO-LONG-HELD`` (busy rose and no SHIM
+                    response strobe reaches the ``sep`` input from before the go to the
+                    done, so the done comes from the timeout), ``CTRL-TMO-LONG-RESTORE``
+                    (``EFUSE_BANK_INIT_TIME`` and ``EFUSE_READ_REQ_TIMEOUT`` read their
+                    RDL reset values after the leg).
+  CHK-TMO-LONG-STATUS ``leg=prog``  the timed program of step 17 ends with
+                    ``program_done`` 1, ``program_status`` 1 and ``program_busy`` 0
+                    (``efuse_interface_ctrl.rdl:96``). Controls as for ``leg=read`` plus
+                    ``CTRL-TMO-LONG-BITS-SET`` (bits a and b read 1 before the leg);
+                    ``CTRL-TMO-LONG-RESTORE`` reads ``EFUSE_PROGRAM_REQ_TIMEOUT``.
+  CTRL-SHIM-HALF-REACH  neither halfword access timed out or got DECERR, so both
+                    reached the SHIM; any other response is the SHIM's answer (OBS).
+  CTRL-SHIM-HALF-BUS  the halfword read and write of ``EFUSE_BANK_INIT_TIME`` (step 13d)
+                    are LSU-legal ``lh`` and ``sh`` shapes at the ``s_axi`` port: one AR
+                    and one AW handshake, each with the register address, AxLEN 0,
+                    AxSIZE 1, AxBURST INCR, AxPROT 0b001 (``hw/sys/sep/doc/cpu.adoc``,
+                    table ``sep-cpu-axprot-table``, LSU row), AxUSER the SEP source ID, the
+                    ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
+                    handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID, bench
+                    shaping: WUSER has no defined attribute
+                    (``doc/integrator/src/smu-composition.adoc:206-208``).
+                    ``CTRL-SHIM-HALF-RESTORE``: the register reads 0x20 after the leg.
+  CHK-SENSE-STATUS-CTRLWORD and CHK-SENSE-STATUS-CTRLWORD-FEAT also run with
+                    ``case=lc_state`` on every seed (``LC_STATE`` word, staged away from
+                    its reset value); ``CTRL-SENSE-STATUS-CTRLWORD-INJ`` shows that the
+                    inject reached that word.
 
 Log-only: ``OBS-PROG-TIMEOUT`` (``program_busy`` at the same read after m x T clocks of
 the held program with the timeout enabled, with the done and status that
 CHK-PROG-TIMEOUT-STATUS grades; no text states when busy clears after a timeout).
-``OBS-SENSE-STATUS-CTRLWORD`` (the same last sense when the drawn word is 255: that
+``OBS-SENSE-STATUS-CTRLWORD`` (the drawn control-word sense when the drawn word is 255: that
 shadow word, ``sep_fuse_sense_done_o`` and ``lcc_feat_ctrl_probe_o``; the sensing
 sequence says both that a strobe with its status bit set leaves its word unwritten and
 that the strobe at counter 255 stores the last word).
@@ -163,17 +285,46 @@ the bank error, and the staged word; the specification does not state the read d
 after a bank error).
 ``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; a bit
 that reads 1 enters the shadow golden).
+``OBS-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
+for the program and the READ issued after the large value is written to
+``EFUSE_BANK_INIT_TIME``; no text states when a written init time takes effect or how it
+bounds a command. Bit h enters the shadow golden only when the READ shows it
+programmed).
+
+``OBS-TMO-LONG-LATE`` (the clocks from the busy rise to the first SHIM response strobe
+after the timeout, and its status, or none within the bound; the SHIM must abandon the
+command at a timeout, ``doc/integrator/src/smu-smc.adoc:447-449``, and lines 462-463
+defer that scenario to a future release).
+
+``INFO-TMO-LONG-TIMING`` (``leg=prog``: the busy-to-done clocks and
+``EFUSE_INTERFACE_CTRL_STATUS`` of the timed program, not graded).
+``OBS-PROG-AFTER-TIMEOUT`` (step 17: OTP word 0 at ``otp_bank_probe_o`` after the program
+that follows the timed program, against the staged word, and that program's
+``EFUSE_PROGRAM_CTRL``; ``doc/integrator/src/smu-smc.adoc:447-449`` requires the SHIM to
+abandon the timed command, and lines 462-463 defer that scenario to a future release).
+Step 17 runs after the last sense of the leaf, so a stray bank write changes no later
+step.
+
+``OBS-SHIM-HALF`` (the response codes and the read data of the halfword read and
+write of the SHIM register, and the register value after them; the reference SHIM
+answers these, and no document states how its register takes a halfword access).
+
+Draws after the ones above: spare bits g and h (distinct from a to f and s),
+``init_time_low`` (bits 5 to 0 of the init time), ``conc_ext_reads`` (which master
+reads in the sweep), a register-value stream ``SepSeededRng(seed ^ 0x53524652)``,
+and the halfword stream ``SepSeededRng(seed ^ 0x53484846)`` (the written halfword).
 
 FCOV: the graded window is open over the second injected sense and the held program,
 each to its own grade. The control sense and the first injected sense are graded
 with the window closed, so the window opens on a sense only after the same check has
-passed. The bank-error legs run with the window closed and sample nothing. Every
-sample of the leaf (``cp_sense_status_word``, ``cp_sense_shape``, ``x_prog_lifecycle``) is held with the tag of its graded step (``set_ef_hold_tag``)
-and samples only when the leaf writes that tag to the pass label
-(``set_ef_hold_pass``) after the check of that instance passed: CHK-SENSE-STATUS of
-the second injected sense, and CHK-PROG-RESET with its control and CHK-PROG-LIFE
-with its hook control for the held program. The first failed check or missing control closes the window and keeps it
-closed for the rest of the leaf.
+passed. The bank-error legs and steps 13 to 16 run with the window closed and sample
+nothing. Every sample of the leaf (``cp_sense_status_word``, ``cp_sense_shape``,
+``x_prog_lifecycle``) is held with the tag of its graded step (``set_ef_hold_tag``) and
+samples only when the leaf writes that tag to the pass label (``set_ef_hold_pass``)
+after the check of that instance passed: CHK-SENSE-STATUS of the second injected sense,
+and CHK-PROG-RESET with its control and CHK-PROG-LIFE with its hook control for the held
+program. The first failed check or missing control closes the window and keeps it closed
+for the rest of the leaf.
 """
 
 from __future__ import annotations
@@ -181,6 +332,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_bank_watch import WORD_MASK, SepShimCmdMonitor, bank_words
 from env.sep_efuse_image import SHADOW_BASE
@@ -215,14 +367,18 @@ from env.sep_efuse_test_lib import (
     rst_pulse,
     set_shadow_golden,
 )
+from env.sep_fabric_common import RESP_DECERR, RESP_NAME, RESP_OKAY, SEP_SOURCE_ID, lsu_attrs
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
     set_ef_hold_pass,
     set_ef_hold_tag,
 )
+from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, sym, word_reset
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, RegBlock, sym, word_reset
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter, SepInboundFilterCfg
 
 TEST = T_SHIM_FAULT
 
@@ -242,6 +398,60 @@ _M_RD_DONE = _IC.field_mask("EFUSE_READ_CTRL", "read_done")
 _M_RD_BUSY = _IC.field_mask("EFUSE_READ_CTRL", "read_busy")
 _M_RD_STATUS = _IC.field_mask("EFUSE_READ_CTRL", "read_status")
 _RD_DATA_ADDR = _IC.addr("EFUSE_READ_INTERFACE_READ_DATA")
+_M_REQ_ERR = _IC.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error")
+_TMO_MASK = _TMO_EN | _TMO_CYC
+_TMO_RESET = _IC.reset32("EFUSE_PROGRAM_REQ_TIMEOUT")
+# The SHIM control register (hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl).
+_SHIM = RegBlock("SEP_EXTERNAL_EFUSE_SHIM_CTRL")
+_SHIM_ADDR = _SHIM.addr("EFUSE_BANK_INIT_TIME")
+_SHIM_RESET = _SHIM.reset("EFUSE_BANK_INIT_TIME")
+_SHIM_MASK = _SHIM.mask_all("EFUSE_BANK_INIT_TIME")
+# AxPROT of the SMN-inbound accesses: secure (bit 1 clear), so one inbound filter entry
+# with allow_ns 0 admits both; privileged instruction, then unprivileged data.
+_PROT_PRIV_INSTR = 0b101
+_PROT_DATA = 0b000
+_AXPROT_BITS = 0b111
+# ARLOCK and AWLOCK 1: an exclusive access (AMBA AXI IHI 0022, A7.2).
+_EXCL = {"lock": 1}
+# Bound of the launch-offset sweep of the concurrent SHIM read and write, in clocks. It
+# bounds the sweep to 2 x 257 trials, which fits the testlist timeout.
+_CONC_D_MAX = 128
+# Salt of the stream that draws the SHIM and timeout register values.
+_REG_SALT = 0x5352_4652
+# Salt of the stream that draws the halfword written to the SHIM register.
+_HALF_SALT = 0x5348_4846
+_RD_TMO_ADDR = _IC.addr("EFUSE_READ_REQ_TIMEOUT")
+_RD_TMO_EN = _IC.field_mask("EFUSE_READ_REQ_TIMEOUT", "read_req_timout_enable")
+_RD_TMO_CYC = _IC.field_mask("EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles")
+_RD_TMO_MASK = _RD_TMO_EN | _RD_TMO_CYC
+_RD_TMO_RESET = _IC.reset32("EFUSE_READ_REQ_TIMEOUT")
+_M_ERR_BITS = (
+    _M_REQ_ERR
+    | _IC.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efuse_program_addr_error")
+    | _IC.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efuse_read_addr_error")
+)
+# Steps 14b and 17: the timeout at 2^16 cycles, so the timeout counter reaches bit 16.
+# The reference SHIM loads its init-time counter from EFUSE_BANK_INIT_TIME when a
+# command ends its init wait, and the next command of the same kind waits that many
+# cycles (hw/ip/efuse/rtl/efuse_interface_shim.sv:109-110,179-199 read,
+# :273-274,355-372 program), so one priming command sets the wait of the timed one.
+_TMO_LONG_T = 1 << 16
+_TMO_LONG_MARGIN = 256
+_TMO_LONG_HOLD = _TMO_LONG_T + _TMO_LONG_MARGIN
+# DV tolerance over T from the busy rise to the done; no document states a bound.
+_TMO_LONG_TOL = 8
+# A CPU-LSU lh or sh to region 2 (0x2000_0000): one beat, INCR, AxPROT 0b001
+# (hw/sys/sep/doc/cpu.adoc, table sep-cpu-axprot-table, LSU row). crt0 marks region 2
+# side-effect (fw/startup/crt0.s:44-51), so the access keeps AxSIZE 1 and carries
+# AxCACHE 0. AxID 0 for the load and 1 for the store is
+# the choice of this leaf.
+_HALF_SIZE = 1
+_HALF_BYTES = 2
+_BURST_INCR = 1
+_LSU_PROT = 0b001
+_HALF_IDS = {"ar": 0, "aw": 1}
+# WSTRB of a halfword at byte 0 of the 64-bit s_axi data bus.
+_HALF_STRB = 0x3
 # One shadow word per 32-bit register of the MAP window.
 _N_WORDS = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE") // 4
 # READ commands of one sense: ST_READ issues a single READ command for all shadow
@@ -367,6 +577,16 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-READ-BANK-ERR",
         "CHK-READ-BANK-ERR-STATUS",
         "CHK-PROG-BANK-ERR",
+        "CHK-AXPROT-WRITE",
+        "CHK-SHIM-CONC",
+        "CHK-TMO-OFF-HOLD",
+        "CHK-SHIM-INIT-TIME",
+        "CHK-SHIM-EXCL",
+        "CHK-SENSE-STATUS-CTRLWORD",
+        "CHK-TMO-LONG-STATUS",
+        "CHK-TMO-LONG-WAIT",
+        "CHK-TMO-LONG-ERRBITS",
+        "CHK-TMO-LONG-NEXT",
     )
 
     async def _rd(self, addr: int) -> int:
@@ -380,15 +600,31 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         word = await direct_word(self, spare["addr"] // 32)
         return word, (word >> spare["bit"]) & 1
 
-    async def _otp_read_obs(self, bit_addr: int, bound: int) -> tuple[int, int, int] | None:
+    async def _otp_read_obs(
+        self, bit_addr: int, bound: int, cleared: dict | None = None
+    ) -> tuple[int, int, int] | None:
         """(read_done, read_status, data) of the OTP word that holds ``bit_addr``.
 
         Polls ``EFUSE_READ_CTRL`` every 8 clocks for ``read_done``; None at the bound.
         It never raises on ``read_status`` or a missing done, so a log-only record can
         report every outcome. ``read_enable`` is cleared before it returns.
+
+        With ``cleared`` it records, from the go write to the first poll with
+        ``read_done`` 1, the clocks with ``efuse_read_done_o`` 0 (``clks``) and the
+        polls with ``read_done`` 0 (``polls``).
         """
         dut = cocotb.top
         await self._wr(READ_ADDR_ADDR, read_addr_word(bit_addr // 32 * 32))
+        low = {"clks": 0, "polls": 0}
+
+        async def _sample() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if not self.rd_known(dut.efuse_read_done_o) & 1:
+                    low["clks"] += 1
+
+        task = cocotb.start_soon(_sample()) if cleared is not None else None
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
         out = None
         start = self.clk
@@ -397,9 +633,56 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             if v & _M_RD_DONE:
                 out = (1, _b(v, _M_RD_STATUS), await self._rd(_RD_DATA_ADDR))
                 break
+            low["polls"] += 1
             await ClockCycles(dut.clk_i, 8)
+        if task is not None:
+            task.kill()
+            cleared.update(low)
         await self._wr(READ_CTRL_ADDR, 0)
         return out
+
+    async def _held_window(
+        self, poll_bound: int, hold_win: int
+    ) -> tuple[int | None, dict, list[int]]:
+        """Busy poll of a held program, then ``hold_win`` clocks of the program taps.
+
+        Returns the first ``EFUSE_PROGRAM_CTRL`` read with ``program_busy`` 1 while
+        ``efuse_program_busy_o`` is 1 (None at the bound); the record of the window
+        (``n`` clocks, ``bad`` clocks with ``efuse_program_busy_o`` not 1 or
+        ``efuse_program_done_o`` not 0, and the first bad one); and the ``_HOLD_READS``
+        frontdoor reads of ``EFUSE_PROGRAM_CTRL`` spread over the window.
+        """
+        dut = cocotb.top
+        busy_seen = None
+        start = self.clk
+        while self.clk - start < poll_bound:
+            v = await self._rd(PROGRAM_CTRL_ADDR)
+            if _b(v, _M_PG_BUSY) and self.rd(dut.efuse_program_busy_o):
+                busy_seen = v
+                break
+        held = {"n": 0, "bad": 0, "first_bad": None}
+
+        async def _sample() -> None:
+            for _ in range(hold_win):
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                held["n"] += 1
+                busy = self.rd(dut.efuse_program_busy_o)
+                done = self.rd(dut.efuse_program_done_o)
+                if busy != 1 or done != 0:
+                    held["bad"] += 1
+                    if held["first_bad"] is None:
+                        held["first_bad"] = (held["n"], busy, done)
+
+        reads: list[int] = []
+        if busy_seen is not None:
+            task = cocotb.start_soon(_sample())
+            gap = hold_win // (_HOLD_READS + 1)
+            for _ in range(_HOLD_READS):
+                await ClockCycles(dut.clk_i, gap)
+                reads.append(await self._rd(PROGRAM_CTRL_ADDR))
+            await task
+        return busy_seen, held, reads
 
     def _probe_words(self) -> list[int]:
         return probe_words(self, cocotb.top.efuse_shadow_probe_o, _N_WORDS)
@@ -722,6 +1005,965 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             clks=clks,
         )
 
+    async def _acc(
+        self,
+        op: SepAxiOp,
+        addr: int,
+        data: int = 0,
+        *,
+        ext: bool,
+        prot: int | None = None,
+        attrs: dict[str, int] | None = None,
+    ) -> tuple[SepAxiAccessSeq, int, int]:
+        """One 32-bit access on the SMN-inbound master (``ext``) or the CPU-LSU master.
+
+        An SMN-inbound access with no ``prot`` carries AWPROT/ARPROT 0b000, which the
+        inbound filter entries of step 13 admit. Returns the sequence and the clocks at
+        its start and its end. The scoreboard grades the response of a CPU-LSU access
+        only; the caller grades ``resp_ok``.
+        """
+        if ext and prot is None:
+            prot = _PROT_DATA
+        seq = SepAxiAccessSeq(
+            f"srf_{'ext' if ext else 'lsu'}_{op.value}",
+            op=op,
+            addr=addr,
+            wdata=data,
+            length=4,
+            size=2,
+            prot=prot,
+            attrs=attrs,
+        )
+        t0 = self.clk
+        if ext:
+            await self.start_ext_seq(seq)
+        else:
+            await self.start_seq(seq)
+        return seq, t0, self.clk
+
+    @staticmethod
+    def _acc_ok(seq: SepAxiAccessSeq) -> bool:
+        return bool(seq.resp_ok) and not seq.timed_out
+
+    async def _aw_prot_mon(self, out: list[int]) -> None:
+        """AWPROT of every AW handshake on the SMN-inbound port ``m_axi``, into ``out``."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if self.rd_known(dut.m_axi_awvalid) & 1 and self.rd_known(dut.m_axi_awready) & 1:
+                out.append(self.rd_known(dut.m_axi_awprot) & _AXPROT_BITS)
+
+    async def _hs_mon(
+        self, port: str, fields: dict[str, tuple[str, ...]], out: list[tuple[str, dict]]
+    ) -> None:
+        """(channel, {field: value}) of every handshake on ``port`` (``s_axi`` or ``m_axi``).
+
+        ``fields`` maps each watched channel to the fields sampled at its handshake.
+        """
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            for ch, names in fields.items():
+                valid = self.rd_known(getattr(dut, f"{port}_{ch}valid")) & 1
+                if valid and self.rd_known(getattr(dut, f"{port}_{ch}ready")) & 1:
+                    out.append(
+                        (ch, {f: self.rd_known(getattr(dut, f"{port}_{ch}{f}")) for f in names})
+                    )
+
+    async def _port_hs_mon(self, out: list[tuple[int, str, str]]) -> None:
+        """Handshakes on the CPU-LSU (``s_axi``) and SMN-inbound (``m_axi``) ports.
+
+        Appends (clock, port, channel) for every AW, W, B, AR and R handshake, sampled
+        after ``ReadOnly`` on each rising clock; clock 0 is the first sample.
+        """
+        dut = cocotb.top
+        sigs = [
+            (port, ch, getattr(dut, f"{port}_axi_{ch}valid"), getattr(dut, f"{port}_axi_{ch}ready"))
+            for port in ("s", "m")
+            for ch in ("aw", "w", "b", "ar", "r")
+        ]
+        n = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            for port, ch, v, r in sigs:
+                if self.rd_known(v) & 1 and self.rd_known(r) & 1:
+                    out.append((n, port, ch))
+            n += 1
+
+    @staticmethod
+    def _pair_overlap(evs: list[tuple[int, str, str]], w_port: str, r_port: str) -> bool:
+        """Both requests of one pair outstanding at the DUT ports on one clock.
+
+        The write is outstanding from the later of its AW and W handshakes to its B
+        handshake, the read from its AR handshake to its R handshake. Each master has
+        one access of the pair in flight, so the first event of each kind is its own.
+        """
+
+        def first(port: str, ch: str) -> int | None:
+            return next((c for c, p, k in evs if p == port and k == ch), None)
+
+        aw, w, b = first(w_port, "aw"), first(w_port, "w"), first(w_port, "b")
+        ar, r = first(r_port, "ar"), first(r_port, "r")
+        if None in (aw, w, b, ar, r):
+            return False
+        return max(aw, w, ar) < min(b, r)
+
+    async def _axprot_leg(self, rng: SepSeededRng) -> None:
+        """Step 13a: two SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT``.
+
+        Inbound filter entries 0 and 1 admit secure reads and writes of
+        ``EFUSE_PROGRAM_REQ_TIMEOUT`` and of the SHIM register. The first write
+        carries AWPROT 0b101 and the enable with drawn cycles, the second AWPROT 0b000
+        and the reset value. Grades ``CHK-AXPROT-WRITE`` and ``CTRL-AXPROT-PORT``.
+        """
+        filt = SepInboundFilter(self)
+        for entry, addr in ((0, _PG_TMO_ADDR), (1, _SHIM_ADDR)):
+            await filt.program_rule(
+                SepInboundFilterCfg(entry=entry, allow_addr=addr),
+                read_allowed=True,
+                write_allowed=True,
+                allow_ns=False,
+            )
+        x1 = _TMO_EN | (rng.getrandbits(32) & _TMO_CYC)
+        x2 = _TMO_CYC_RESET & _TMO_MASK
+        prots: list[int] = []
+        mon = cocotb.start_soon(self._aw_prot_mon(prots))
+        w1, _t0, _t1 = await self._acc(
+            SepAxiOp.WRITE, _PG_TMO_ADDR, x1, ext=True, prot=_PROT_PRIV_INSTR
+        )
+        rb1 = await self._rd(_PG_TMO_ADDR)
+        w2, _t0, _t1 = await self._acc(SepAxiOp.WRITE, _PG_TMO_ADDR, x2, ext=True, prot=_PROT_DATA)
+        rb2 = await self._rd(_PG_TMO_ADDR)
+        mon.cancel()
+        exp_prots = [_PROT_PRIV_INSTR, _PROT_DATA]
+        self._ctrl(
+            "AXPROT-PORT",
+            prots == exp_prots,
+            awprot=",".join(f"0b{v:03b}" for v in prots) or "none",
+            exp=",".join(f"0b{v:03b}" for v in exp_prots),
+        )
+        self._grade(
+            "AXPROT-WRITE",
+            self._acc_ok(w1)
+            and self._acc_ok(w2)
+            and rb1 & _TMO_MASK == x1
+            and rb2 & _TMO_MASK == x2,
+            resp=f"{w1.resp_code},{w2.resp_code}",
+            rb1=f"0x{rb1:08x}",
+            exp1=f"0x{x1:08x}",
+            rb2=f"0x{rb2:08x}",
+            exp2=f"0x{x2:08x}",
+            mask=f"0x{_TMO_MASK:08x}",
+        )
+
+    async def _shim_conc_leg(self, rng: SepSeededRng, ext_reads: bool) -> None:
+        """Step 13b: a read and a write of the SHIM register in flight together.
+
+        The reader is the SMN-inbound master when ``ext_reads`` (the CPU-LSU master
+        writes), else the reverse. A lone read and a lone write measure the round trip
+        of each; D is the larger. Each launch offset d in [-D, D] runs twice, after a
+        read of the register by the reader and after a write by the writer; the read
+        of the pair starts d clocks after its write (before it when d < 0).
+        ``CTRL-SHIM-CONC-OVERLAP`` reads the AW, W, B, AR and R handshakes at the
+        ``s_axi`` and ``m_axi`` ports. Grades ``CHK-SHIM-CONC``, ``CTRL-SHIM-CONC-CAL``, ``CTRL-SHIM-CONC-OVERLAP`` and
+        ``CTRL-SHIM-CONC-RESTORE``.
+        """
+        dut = cocotb.top
+        rd, wr = SepAxiOp.READ, SepAxiOp.WRITE
+        r_ext, w_ext = ext_reads, not ext_reads
+        cal_r, t0, t1 = await self._acc(rd, _SHIM_ADDR, ext=r_ext)
+        rtt_r = t1 - t0
+        cur = rng.getrandbits(32) & _SHIM_MASK
+        cal_w, t0, t1 = await self._acc(wr, _SHIM_ADDR, cur, ext=w_ext)
+        rtt_w = t1 - t0
+        span = max(rtt_r, rtt_w)
+        self._ctrl(
+            "SHIM-CONC-CAL",
+            self._acc_ok(cal_r)
+            and cal_r.rdata & _SHIM_MASK == _SHIM_RESET
+            and self._acc_ok(cal_w)
+            and 0 < span <= _CONC_D_MAX,
+            reader="ext" if r_ext else "lsu",
+            rtt_read=rtt_r,
+            rtt_write=rtt_w,
+            d_max=span,
+            bound=_CONC_D_MAX,
+            cal_read=f"0x{cal_r.rdata & _SHIM_MASK:08x}",
+            reset=f"0x{_SHIM_RESET:08x}",
+        )
+        span = min(max(span, 1), _CONC_D_MAX)
+        stats = {"trials": 0, "bad": 0, "old": 0, "new": 0, "overlap": 0, "overlap_d0": 0}
+        first_bad = None
+
+        async def _late(op: SepAxiOp, delay: int, data: int, ext: bool):
+            if delay:
+                await ClockCycles(dut.clk_i, delay)
+            return await self._acc(op, _SHIM_ADDR, data, ext=ext)
+
+        w_port, r_port = ("m" if w_ext else "s"), ("m" if r_ext else "s")
+        evs: list[tuple[int, str, str]] = []
+        hs_mon = cocotb.start_soon(self._port_hs_mon(evs))
+
+        for d in range(-span, span + 1):
+            for prime in ("read", "write"):
+                if prime == "read":
+                    pr, _a, _b2 = await self._acc(rd, _SHIM_ADDR, ext=r_ext)
+                    prime_ok = self._acc_ok(pr) and pr.rdata & _SHIM_MASK == cur
+                else:
+                    cur = rng.getrandbits(32) & _SHIM_MASK
+                    pr, _a, _b2 = await self._acc(wr, _SHIM_ADDR, cur, ext=w_ext)
+                    prime_ok = self._acc_ok(pr)
+                new = rng.getrandbits(32) & _SHIM_MASK
+                if new == cur:
+                    new ^= 1
+                mark = len(evs)
+                w_task = cocotb.start_soon(_late(wr, max(0, -d), new, w_ext))
+                r_task = cocotb.start_soon(_late(rd, max(0, d), 0, r_ext))
+                w_res = await w_task
+                r_res = await r_task
+                (w_seq, _w0, _w1), (r_seq, _r0, _r1) = w_res, r_res
+                got = r_seq.rdata & _SHIM_MASK
+                ok = prime_ok and self._acc_ok(w_seq) and self._acc_ok(r_seq)
+                ok = ok and got in (cur, new)
+                stats["trials"] += 1
+                stats["old"] += int(got == cur)
+                stats["new"] += int(got == new)
+                if self._pair_overlap(evs[mark:], w_port, r_port):
+                    stats["overlap"] += 1
+                    stats["overlap_d0"] += int(d == 0)
+                if not ok:
+                    stats["bad"] += 1
+                    if first_bad is None:
+                        first_bad = f"d={d}:{prime}:got=0x{got:08x}:old=0x{cur:08x}:new=0x{new:08x}"
+                cur = new
+        hs_mon.cancel()
+        fin, _a, _b2 = await self._acc(rd, _SHIM_ADDR, ext=r_ext)
+        fin_v = fin.rdata & _SHIM_MASK
+        n_exp = 2 * (2 * span + 1)
+        self._grade(
+            "SHIM-CONC",
+            stats["trials"] == n_exp and stats["bad"] == 0 and self._acc_ok(fin) and fin_v == cur,
+            reader="ext" if r_ext else "lsu",
+            d_range=f"{-span}..{span}",
+            trials=stats["trials"],
+            exp_trials=n_exp,
+            bad=stats["bad"],
+            first_bad=first_bad or "none",
+            read_old=stats["old"],
+            read_new=stats["new"],
+            final=f"0x{fin_v:08x}",
+            last_write=f"0x{cur:08x}",
+        )
+        self._ctrl(
+            "SHIM-CONC-OVERLAP",
+            stats["overlap_d0"] == 2,
+            overlap=stats["overlap"],
+            overlap_d0=stats["overlap_d0"],
+            trials=stats["trials"],
+        )
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        rb = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "SHIM-CONC-RESTORE",
+            rb & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
+            before=f"0x{cur:08x}",
+        )
+
+    async def _shim_excl_leg(self, rng: SepSeededRng) -> None:
+        """Step 13c: two exclusive read and write pairs of the SHIM register.
+
+        Each pair is an SMN-inbound read, then write, of ``EFUSE_BANK_INIT_TIME`` with
+        ARLOCK and AWLOCK 1, followed by a CPU-LSU read. The first pair writes a drawn
+        value, the second the reset value 0x20. Grades ``CHK-SHIM-EXCL``,
+        ``CTRL-SHIM-EXCL-LOCK`` and ``CTRL-SHIM-EXCL-RESTORE``.
+        """
+        val = rng.getrandbits(32) & _SHIM_MASK
+        if val == _SHIM_RESET:
+            val ^= _SHIM_MASK & -_SHIM_MASK
+        hs: list[tuple[str, dict]] = []
+        mon = cocotb.start_soon(self._hs_mon("m_axi", {"ar": ("lock",), "aw": ("lock",)}, hs))
+        prev, rb = _SHIM_RESET, _SHIM_RESET
+        for pair, data in enumerate((val, _SHIM_RESET)):
+            r, _t0, _t1 = await self._acc(SepAxiOp.READ, _SHIM_ADDR, ext=True, attrs=_EXCL)
+            w, _t0, _t1 = await self._acc(SepAxiOp.WRITE, _SHIM_ADDR, data, ext=True, attrs=_EXCL)
+            rb = await self._rd(_SHIM_ADDR)
+            self._grade(
+                "SHIM-EXCL",
+                not r.timed_out
+                and not w.timed_out
+                and r.resp_code == RESP_OKAY
+                and w.resp_code == RESP_OKAY
+                and r.rdata & _SHIM_MASK == prev
+                and rb & _SHIM_MASK == data,
+                pair=pair,
+                resp=f"{r.resp_code},{w.resp_code}",
+                exp_resp=f"{RESP_OKAY},{RESP_OKAY}",
+                rd=f"0x{r.rdata:08x}",
+                exp_rd=f"0x{prev:08x}",
+                rb=f"0x{rb:08x}",
+                exp_rb=f"0x{data:08x}",
+            )
+            prev = data
+        mon.cancel()
+        locks = [(ch, f["lock"] & 1) for ch, f in hs]
+        exp_locks = [("ar", 1), ("aw", 1)] * 2
+        self._ctrl(
+            "SHIM-EXCL-LOCK",
+            locks == exp_locks,
+            lock=",".join(f"{c}{v}" for c, v in locks) or "none",
+            exp=",".join(f"{c}{v}" for c, v in exp_locks),
+        )
+        self._ctrl(
+            "SHIM-EXCL-RESTORE",
+            rb & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
+        )
+
+    async def _shim_half_leg(self, rng: SepSeededRng) -> None:
+        """Step 13d: one halfword read and one halfword write of the SHIM register.
+
+        Both are CPU-LSU ``lh`` / ``sh`` shapes to ``EFUSE_BANK_INIT_TIME``. The
+        reference SHIM answers them, so their responses, the read data and the
+        register value after them are logged (``OBS-SHIM-HALF``). Grades
+        ``CTRL-SHIM-HALF-REACH``, ``CTRL-SHIM-HALF-BUS`` and ``CTRL-SHIM-HALF-RESTORE``.
+        """
+        half = rng.getrandbits(8 * _HALF_BYTES)
+        self.chk.info("DRAW", draw="shim_half", value=f"0x{half:04x}")
+        ax = (
+            "addr",
+            "len",
+            "size",
+            "burst",
+            "prot",
+            "user",
+            "cache",
+            "region",
+            "qos",
+            "lock",
+            "id",
+        )
+        fields = {"ar": ax, "aw": ax, "w": ("strb", "last", "user")}
+        hs: list[tuple[str, dict]] = []
+        mon = cocotb.start_soon(self._hs_mon("s_axi", fields, hs))
+        common = {
+            "addr": _SHIM_ADDR,
+            "length": _HALF_BYTES,
+            "size": _HALF_SIZE,
+            "burst": _BURST_INCR,
+            "prot": _LSU_PROT,
+            "user": SEP_SOURCE_ID,
+        }
+        rd = SepAxiAccessSeq(
+            "srf_lsu_half_read",
+            op=SepAxiOp.READ,
+            axi_id=_HALF_IDS["ar"],
+            attrs=lsu_attrs(_SHIM_ADDR, _HALF_SIZE),
+            allow_ungraded_read_resp=True,
+            **common,
+        )
+        await self.start_seq(rd)
+        wr = SepAxiAccessSeq(
+            "srf_lsu_half_write",
+            op=SepAxiOp.WRITE,
+            wdata=half,
+            axi_id=_HALF_IDS["aw"],
+            attrs=lsu_attrs(_SHIM_ADDR, _HALF_SIZE, write=True),
+            allow_unverified_write_resp=True,
+            **common,
+        )
+        await self.start_seq(wr)
+        mon.cancel()
+        after = await self._rd(_SHIM_ADDR)
+        self.chk.obs(
+            "SHIM-HALF",
+            rresp=RESP_NAME.get(rd.resp_code, rd.resp_code),
+            rdata=f"0x{rd.rdata & 0xFFFF:04x}",
+            bresp=RESP_NAME.get(wr.resp_code, wr.resp_code),
+            wdata=f"0x{half:04x}",
+            after=f"0x{after:08x}",
+            reset=f"0x{_SHIM_RESET:08x}",
+            graded=0,
+        )
+        # A response other than TIMEOUT or DECERR is the answer of the SHIM; DECERR
+        # is the fabric's answer to an address it does not route
+        # (hw/sys/sep/doc/fabric.adoc:72-75).
+        self._ctrl(
+            "SHIM-HALF-REACH",
+            all(not q.timed_out and q.resp_code != RESP_DECERR for q in (rd, wr)),
+            rresp=RESP_NAME.get(-1 if rd.timed_out else rd.resp_code, rd.resp_code),
+            bresp=RESP_NAME.get(-1 if wr.timed_out else wr.resp_code, wr.resp_code),
+        )
+        got = {ch: [f for c, f in hs if c == ch] for ch in fields}
+        exp_ax = {k: v for k, v in common.items() if k != "length"} | {
+            "len": 0,
+        }
+        exp = {
+            ch: [{**exp_ax, **lsu_attrs(_SHIM_ADDR, _HALF_SIZE), "id": _HALF_IDS[ch]}]
+            for ch in ("ar", "aw")
+        }
+        exp["w"] = [{"strb": _HALF_STRB, "last": 1, "user": SEP_SOURCE_ID}]
+
+        def fmt(beats: list[dict[str, int]]) -> str:
+            return "|".join(",".join(f"{k}=0x{v:x}" for k, v in b.items()) for b in beats) or "none"
+
+        self._ctrl(
+            "SHIM-HALF-BUS",
+            got == exp,
+            ar=fmt(got["ar"]),
+            aw=fmt(got["aw"]),
+            w=fmt(got["w"]),
+            exp_ar=fmt(exp["ar"]),
+            exp_aw=fmt(exp["aw"]),
+            exp_w=fmt(exp["w"]),
+        )
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        rb = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "SHIM-HALF-RESTORE",
+            rb & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
+        )
+
+    async def _tmo_off_hold_leg(self, g: dict, poll_bound: int, hold_win: int) -> None:
+        """Step 14: a held program of spare bit ``g`` with the timeout off and 0 cycles.
+
+        Grades ``CHK-TMO-OFF-HOLD`` with controls ``CTRL-TMO-OFF-ARMED``,
+        ``CTRL-TMO-OFF-PRE`` and ``CTRL-TMO-OFF-HOOK``.
+        """
+        dut = cocotb.top
+        await self._wr(_PG_TMO_ADDR, 0)
+        tmo = await self._rd(_PG_TMO_ADDR)
+        self._ctrl(
+            "TMO-OFF-ARMED",
+            tmo & _TMO_MASK == 0,
+            tmo=f"0x{tmo:08x}",
+            reset=f"0x{_TMO_CYC_RESET:08x}",
+            mask=f"0x{_TMO_MASK:08x}",
+        )
+        pre = await self._rd(PROGRAM_CTRL_ADDR)
+        st = await self._rd(STATUS_ADDR)
+        self._ctrl(
+            "TMO-OFF-PRE",
+            _b(pre, _M_PG_DONE) == 0
+            and _b(pre, _M_PG_BUSY) == 0
+            and _b(pre, _M_PG_STATUS) == 0
+            and _b(st, _M_REQ_ERR) == 0,
+            pg=f"0x{pre:08x}",
+            status_reg=f"0x{st:08x}",
+            req_error=_b(st, _M_REQ_ERR),
+        )
+        cmds = SepShimCmdMonitor(dut).start()
+        m_go = cmds.mark()
+        dut.efuse_shim_resp_hold_i.value = 1
+        await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(g["addr"]))
+        await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
+        busy_seen, held, reads = await self._held_window(poll_bound, hold_win)
+        await ClockCycles(dut.clk_i, 1)
+        n_prog = len(cmds.programs_since(m_go, address=g["addr"]))
+        dut.efuse_shim_resp_hold_i.value = 0
+        rel = await self._poll_pg(_M_PG_DONE, poll_bound)
+        rel = await self._rd(PROGRAM_CTRL_ADDR) if rel is not None else None
+        await cmds.stop()
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        word_g, bit_g = await self._direct_bit(g)
+        self._ctrl(
+            "TMO-OFF-HOOK",
+            busy_seen is not None and n_prog >= 1,
+            bit_addr=g["addr"],
+            prog_cmds=n_prog,
+            busy_seen=int(busy_seen is not None),
+        )
+        held_ok = (
+            busy_seen is not None
+            and held["bad"] == 0
+            and held["n"] == hold_win
+            and len(reads) == _HOLD_READS
+            and all(_b(r, _M_PG_BUSY) and not _b(r, _M_PG_DONE) for r in reads)
+        )
+        self._grade(
+            "TMO-OFF-HOLD",
+            held_ok
+            and rel is not None
+            and _b(rel, _M_PG_DONE) == 1
+            and _b(rel, _M_PG_STATUS) == 0
+            and _b(rel, _M_PG_BUSY) == 0
+            and bit_g == 1,
+            bit_addr=g["addr"],
+            hold_win=hold_win,
+            held_samples=held["n"],
+            held_bad=held["bad"],
+            held_first_bad="none" if held["first_bad"] is None else held["first_bad"],
+            held_reads=",".join(f"0x{r:08x}" for r in reads) or "none",
+            rel="none" if rel is None else f"0x{rel:08x}",
+            bit_read=bit_g,
+            word_read=f"0x{word_g:08x}",
+        )
+        if bit_g == 1:
+            self.burned.append(g)
+            self._set_golden()
+
+    async def _tmo_long_watch(self, busy, done, bound: int, late_bound: int) -> dict:
+        """Taps of one timed command, from before its go.
+
+        Records the clock of the first ``busy`` high (``rise``), then of the first ``done``
+        high after it (``done``), within ``bound`` clocks, and the status of every SHIM
+        response strobe at the ``sep`` input before that done (``resp``). After the done,
+        records the clock and status of the first strobe within ``late_bound`` clocks.
+        """
+        dut = cocotb.top
+        w: dict = {"rise": None, "done": None, "resp": [], "late": None, "late_status": None}
+        for _ in range(bound):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if w["rise"] is not None and self.rd_known(done) & 1:
+                w["done"] = self.clk
+                break
+            if self.rd_known(dut.efuse_shim_resp_valid_o) & 1:
+                w["resp"].append(self.rd_known(dut.efuse_shim_resp_status_o) & 1)
+            if w["rise"] is None and self.rd_known(busy) & 1:
+                w["rise"] = self.clk
+        for _ in range(late_bound if w["done"] is not None else 0):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if self.rd_known(dut.efuse_shim_resp_valid_o) & 1:
+                w["late"] = self.clk
+                w["late_status"] = self.rd_known(dut.efuse_shim_resp_status_o) & 1
+                break
+        await RisingEdge(dut.clk_i)
+        return w
+
+    async def _tmo_long_timed(
+        self, leg: str, t_cyc: int, go, ctrl_addr: int, taps: tuple, poll_bound: int, **masks: int
+    ) -> None:
+        """One timed command and its grades.
+
+        ``go`` writes the address and the go; ``ctrl_addr`` is its control register,
+        ``taps`` its interface (busy, done) outputs and ``masks`` its ``done``,
+        ``status`` and ``busy`` fields. The caller arms the timeout and clears the
+        command after.
+        """
+        pre = await self._rd(ctrl_addr)
+        st = await self._rd(STATUS_ADDR)
+        self._ctrl(
+            "TMO-LONG-PRE",
+            _b(pre, masks["status"]) == 0 and st & _M_ERR_BITS == 0,
+            leg=leg,
+            ctrl=f"0x{pre:08x}",
+            status_reg=f"0x{st:08x}",
+        )
+        late_bound = max(_TMO_LONG_HOLD - t_cyc, 0) + poll_bound
+        task = cocotb.start_soon(
+            self._tmo_long_watch(*taps, t_cyc + _TMO_LONG_TOL + poll_bound, late_bound)
+        )
+        await go()
+        w = await task
+        v = await self._rd(ctrl_addr)
+        st = await self._rd(STATUS_ADDR)
+        fired = w["done"] is not None
+        took = w["done"] - w["rise"] if fired else None
+        self._grade(
+            "TMO-LONG-STATUS",
+            fired
+            and _b(v, masks["done"]) == 1
+            and _b(v, masks["status"]) == 1
+            and _b(v, masks["busy"]) == 0,
+            leg=leg,
+            cycles=t_cyc,
+            init_time=_TMO_LONG_HOLD,
+            ctrl=f"0x{v:08x}",
+            done=_b(v, masks["done"]) if fired else "none",
+            status=_b(v, masks["status"]),
+            busy=_b(v, masks["busy"]),
+        )
+        if leg == "read":
+            self._grade(
+                "TMO-LONG-WAIT",
+                took is not None and t_cyc <= took <= t_cyc + _TMO_LONG_TOL,
+                leg=leg,
+                cycles=t_cyc,
+                busy_rise_clk="none" if w["rise"] is None else w["rise"],
+                done_clk="none" if w["done"] is None else w["done"],
+                clks="none" if took is None else took,
+                dv_tol=_TMO_LONG_TOL,
+            )
+            self._grade(
+                "TMO-LONG-ERRBITS",
+                fired and st & _M_ERR_BITS == 0,
+                leg=leg,
+                status_reg=f"0x{st:08x}",
+                err_mask=f"0x{_M_ERR_BITS:08x}",
+            )
+        else:
+            self.chk.info(
+                "TMO-LONG-TIMING",
+                leg=leg,
+                cycles=t_cyc,
+                clks="none" if took is None else took,
+                status_reg=f"0x{st:08x}",
+            )
+        self._ctrl(
+            "TMO-LONG-HELD",
+            fired and not w["resp"],
+            leg=leg,
+            resp_n=len(w["resp"]),
+            resp_status=",".join(map(str, w["resp"])) or "none",
+        )
+        self.chk.obs(
+            "TMO-LONG-LATE",
+            leg=leg,
+            late_clks="none" if w["late"] is None else w["late"] - w["rise"],
+            late_status="none" if w["late_status"] is None else w["late_status"],
+            init_time=_TMO_LONG_HOLD,
+            graded=0,
+        )
+
+    async def _tmo_long_read_leg(self, r: int, poll_bound: int) -> None:
+        """Step 14b: a READ of word ``r`` times out at 2^16 cycles.
+
+        A priming READ of word ``r`` loads the SHIM read wait of 2^16 + 256 cycles;
+        then ``EFUSE_BANK_INIT_TIME`` returns to 0x20, so the timed READ loads 0x20 for
+        the READ after it. Grades ``CHK-TMO-LONG-STATUS``, ``-WAIT``, ``-ERRBITS`` and
+        ``-NEXT`` (``leg=read``) with their controls; logs ``OBS-TMO-LONG-LATE``.
+        """
+        dut = cocotb.top
+        t_cyc = _TMO_LONG_T
+        self.chk.info("TMO-LONG-PARAM", leg="read", cycles=t_cyc, init_time=_TMO_LONG_HOLD, word=r)
+        await self._wr(_SHIM_ADDR, _TMO_LONG_HOLD)
+        rb = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "TMO-LONG-INIT-ARMED",
+            rb & _SHIM_MASK == _TMO_LONG_HOLD,
+            leg="read",
+            got=f"0x{rb:08x}",
+            exp=f"0x{_TMO_LONG_HOLD:08x}",
+        )
+        await self._wr(_RD_TMO_ADDR, _RD_TMO_RESET)
+        rd = await self._otp_read_obs(32 * r, poll_bound)
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        self._ctrl(
+            "TMO-LONG-PRIME",
+            rd is not None and rd[1] == 0,
+            leg="read",
+            rd="none" if rd is None else f"{rd[0]}/{rd[1]}",
+        )
+        want = _RD_TMO_EN | t_cyc
+        await self._wr(_RD_TMO_ADDR, want)
+        tmo = await self._rd(_RD_TMO_ADDR)
+        self._ctrl("TMO-LONG-ARMED", tmo & _RD_TMO_MASK == want, leg="read", tmo=f"0x{tmo:08x}")
+
+        async def _go() -> None:
+            await self._wr(READ_ADDR_ADDR, read_addr_word(32 * r))
+            await self._wr(READ_CTRL_ADDR, read_ctrl_word())
+
+        await self._tmo_long_timed(
+            "read",
+            t_cyc,
+            _go,
+            READ_CTRL_ADDR,
+            (dut.efuse_read_busy_o, dut.efuse_read_done_o),
+            poll_bound,
+            done=_M_RD_DONE,
+            status=_M_RD_STATUS,
+            busy=_M_RD_BUSY,
+        )
+        await self._wr(READ_CTRL_ADDR, 0)
+        await self._wr(_RD_TMO_ADDR, _RD_TMO_RESET)
+        low: dict = {}
+        nxt = await self._otp_read_obs(32 * r, poll_bound, cleared=low)
+        self._grade(
+            "TMO-LONG-NEXT",
+            nxt is not None and nxt[1] == 0 and low["clks"] > 0,
+            leg="read",
+            rd="none" if nxt is None else f"{nxt[0]}/{nxt[1]}",
+            done_cleared=low["clks"],
+            done_low_polls=low["polls"],
+        )
+        init_rb = await self._rd(_SHIM_ADDR) & _SHIM_MASK
+        tmo_rb = await self._rd(_RD_TMO_ADDR) & _RD_TMO_MASK
+        self._ctrl(
+            "TMO-LONG-RESTORE",
+            init_rb == _SHIM_RESET and tmo_rb == _RD_TMO_RESET & _RD_TMO_MASK,
+            leg="read",
+            init_time=f"0x{init_rb:08x}/0x{_SHIM_RESET:08x}",
+            tmo=f"0x{tmo_rb:08x}/0x{_RD_TMO_RESET & _RD_TMO_MASK:08x}",
+        )
+
+    async def _tmo_long_prog_leg(self, a: dict, b: dict, sense_bound: int, poll_bound: int) -> None:
+        """Step 17: a program of bit ``b`` times out at 2^16 cycles; the next program is logged.
+
+        Runs last, after a reset with no post-sense compare. A priming program of bit
+        ``a`` loads the SHIM write wait of 2^16 + 256 cycles; then
+        ``EFUSE_BANK_INIT_TIME`` returns to 0x20. Grades ``CHK-TMO-LONG-STATUS``
+        (``leg=prog``) with its controls. The program of ``b`` that follows, with the
+        timeout disabled, and OTP word 0 after it are logged (``OBS-PROG-AFTER-TIMEOUT``).
+        """
+        dut = cocotb.top
+        t_cyc = _TMO_LONG_T
+        await self._reset_to_frontdoor(sense_bound)
+        _wa, bit_a = await self._direct_bit(a)
+        _wb, bit_b = await self._direct_bit(b)
+        self._ctrl(
+            "TMO-LONG-BITS-SET",
+            bit_a == 1 and bit_b == 1,
+            a_addr=a["addr"],
+            a_bit=bit_a,
+            b_addr=b["addr"],
+            b_bit=bit_b,
+        )
+        self.chk.info(
+            "TMO-LONG-PARAM", leg="prog", cycles=t_cyc, init_time=_TMO_LONG_HOLD, bit=b["addr"]
+        )
+        await self._wr(_SHIM_ADDR, _TMO_LONG_HOLD)
+        rb = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "TMO-LONG-INIT-ARMED",
+            rb & _SHIM_MASK == _TMO_LONG_HOLD,
+            leg="prog",
+            got=f"0x{rb:08x}",
+            exp=f"0x{_TMO_LONG_HOLD:08x}",
+        )
+        await self._wr(_PG_TMO_ADDR, _TMO_RESET)
+        await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(a["addr"]))
+        await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
+        pg = await self._poll_pg(_M_PG_DONE, poll_bound)
+        pg = await self._rd(PROGRAM_CTRL_ADDR) if pg is not None else None
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        self._ctrl(
+            "TMO-LONG-PRIME",
+            pg is not None
+            and _b(pg, _M_PG_DONE) == 1
+            and _b(pg, _M_PG_STATUS) == 0
+            and _b(pg, _M_PG_BUSY) == 0,
+            leg="prog",
+            pg="none" if pg is None else f"0x{pg:08x}",
+        )
+        want = _TMO_EN | t_cyc
+        await self._wr(_PG_TMO_ADDR, want)
+        tmo = await self._rd(_PG_TMO_ADDR)
+        self._ctrl("TMO-LONG-ARMED", tmo & _TMO_MASK == want, leg="prog", tmo=f"0x{tmo:08x}")
+
+        async def _go() -> None:
+            await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(b["addr"]))
+            await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
+
+        await self._tmo_long_timed(
+            "prog",
+            t_cyc,
+            _go,
+            PROGRAM_CTRL_ADDR,
+            (dut.efuse_program_busy_o, dut.efuse_program_done_o),
+            poll_bound,
+            done=_M_PG_DONE,
+            status=_M_PG_STATUS,
+            busy=_M_PG_BUSY,
+        )
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        await self._wr(_PG_TMO_ADDR, _TMO_RESET)
+        await _go()
+        nxt = await self._poll_pg(_M_PG_DONE, poll_bound)
+        nxt = await self._rd(PROGRAM_CTRL_ADDR) if nxt is not None else None
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        word0 = bank_words(self.rd_known(dut.otp_bank_probe_o))[0]
+        staged0 = self.p.image.words[0]
+        self.chk.obs(
+            "PROG-AFTER-TIMEOUT",
+            word0=f"0x{word0:08x}",
+            staged=f"0x{staged0:08x}",
+            diff=f"0x{word0 ^ staged0:08x}",
+            leg="tmo_long",
+            next_pg="none" if nxt is None else f"0x{nxt:08x}",
+            graded=0,
+        )
+        init_rb = await self._rd(_SHIM_ADDR) & _SHIM_MASK
+        tmo_rb = await self._rd(_PG_TMO_ADDR) & _TMO_MASK
+        self._ctrl(
+            "TMO-LONG-RESTORE",
+            init_rb == _SHIM_RESET and tmo_rb == _TMO_RESET & _TMO_MASK,
+            leg="prog",
+            init_time=f"0x{init_rb:08x}/0x{_SHIM_RESET:08x}",
+            tmo=f"0x{tmo_rb:08x}/0x{_TMO_RESET & _TMO_MASK:08x}",
+        )
+
+    async def _init_time_leg(self, h: dict, init_time: int, poll_bound: int) -> None:
+        """Step 15: ``EFUSE_BANK_INIT_TIME`` = ``init_time``, one program, one READ, restore.
+
+        ``EFUSE_PROGRAM_REQ_TIMEOUT`` first returns to its RDL reset value
+        (``CTRL-TMO-RESTORE``). The READ runs only after the program shows done 1 and
+        busy 0. Grades ``CHK-SHIM-INIT-TIME`` with controls ``CTRL-SHIM-INIT-CMDS`` and
+        ``CTRL-SHIM-INIT-RESTORE``; logs the command outcomes as ``OBS-SHIM-INIT-TIME``.
+        Spare bit ``h`` enters the shadow golden only when the READ shows it programmed.
+        """
+        dut = cocotb.top
+        await self._wr(_PG_TMO_ADDR, _TMO_RESET)
+        tmo = await self._rd(_PG_TMO_ADDR)
+        self._ctrl(
+            "TMO-RESTORE",
+            tmo & _TMO_MASK == _TMO_RESET & _TMO_MASK,
+            got=f"0x{tmo:08x}",
+            exp=f"0x{_TMO_RESET & _TMO_MASK:08x}",
+        )
+        await self._wr(_SHIM_ADDR, init_time)
+        rb = await self._rd(_SHIM_ADDR)
+        self._grade(
+            "SHIM-INIT-TIME",
+            rb & _SHIM_MASK == init_time,
+            got=f"0x{rb:08x}",
+            exp=f"0x{init_time:08x}",
+            reset=f"0x{_SHIM_RESET:08x}",
+        )
+        cmds = SepShimCmdMonitor(dut).start()
+        m0 = cmds.mark()
+        await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(h["addr"]))
+        go = self.clk
+        await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
+        pg = await self._poll_pg(_M_PG_DONE, poll_bound)
+        pg_clks = self.clk - go
+        pg = await self._rd(PROGRAM_CTRL_ADDR) if pg is not None else None
+        pg_idle = pg is not None and _b(pg, _M_PG_DONE) == 1 and _b(pg, _M_PG_BUSY) == 0
+        rd = None
+        rd_go = self.clk
+        if pg_idle:
+            await self._wr(PROGRAM_CTRL_ADDR, 0)
+            rd_go = self.clk
+            rd = await self._otp_read_obs(h["addr"], poll_bound)
+        rd_clks = self.clk - rd_go
+        rb2 = await self._rd(_SHIM_ADDR)
+        await ClockCycles(dut.clk_i, 1)
+        n_prog = len(cmds.programs_since(m0, address=h["addr"]))
+        n_read = len(cmds.reads_since(m0))
+        await cmds.stop()
+        self._ctrl(
+            "SHIM-INIT-CMDS",
+            pg_idle and n_prog >= 1 and n_read >= 1 and rb2 & _SHIM_MASK == init_time,
+            pg="none" if pg is None else f"0x{pg:08x}",
+            prog_cmds=n_prog,
+            read_cmds=n_read,
+            bit_addr=h["addr"],
+            init_time_after=f"0x{rb2:08x}",
+        )
+        bit_h = None if rd is None else (rd[2] >> h["bit"]) & 1
+        self.chk.obs(
+            "SHIM-INIT-TIME",
+            init_time=f"0x{init_time:08x}",
+            bit_addr=h["addr"],
+            pg="none" if pg is None else f"0x{pg:08x}",
+            pg_clks=pg_clks,
+            rd="none" if rd is None else f"{rd[0]}/{rd[1]}",
+            rd_word="none" if rd is None else f"0x{rd[2]:08x}",
+            rd_clks=rd_clks,
+            bit="none" if bit_h is None else bit_h,
+            graded=0,
+        )
+        await self._wr(_SHIM_ADDR, _SHIM_RESET)
+        rb3 = await self._rd(_SHIM_ADDR)
+        self._ctrl(
+            "SHIM-INIT-RESTORE",
+            rb3 & _SHIM_MASK == _SHIM_RESET,
+            got=f"0x{rb3:08x}",
+            exp=f"0x{_SHIM_RESET:08x}",
+        )
+        if rd is not None and rd[1] == 0 and bit_h == 1:
+            self.burned.append(h)
+            self._set_golden()
+
+    async def _ctrlword_sense(self, cw: int, case: str, sense_bound: int) -> None:
+        """A sense with the status bit on the response of control word ``cw``.
+
+        ``case`` is ``drawn`` (the plan's control word) or ``lc_state`` (the
+        ``LC_STATE`` word, on every seed). Grades ``CHK-SENSE-STATUS-CTRLWORD-FEAT``,
+        ``CHK-SENSE-STATUS-CTRLWORD`` (word 255: ``OBS-SENSE-STATUS-CTRLWORD``) and the
+        control ``CTRL-SENSE-STATUS-CTRLWORD-INJ``.
+        """
+        dut = cocotb.top
+        seed = self.seed
+        staged = self.p.image.words
+        # The bank keeps the programs of the steps before (a spare bit can lie in word
+        # 255), so the sense of word cw carries the bank word, not the staged one.
+        bank_cw = bank_words(self.rd_known(dut.otp_bank_probe_o))[cw]
+        dut.efuse_sense_status_word_i.value = cw
+        dut.efuse_sense_status_inject_i.value = 1
+        cw_rec = _SenseRec()
+        cw_task = cocotb.start_soon(self._sense_mon(cw_rec))
+        await rst_pulse(self, hold=_RST_HOLD)
+        n = await clocks_to_sense(self, sense_bound, started=True)
+        await ClockCycles(dut.clk_i, 20)
+        cw_done = cw_task.done()
+        if not cw_done:
+            cw_task.cancel()
+        await cw_rec.stop()
+        # The inject reached word cw: exactly one response of the sense carries
+        # status 1, at word cw, with the bank data.
+        cw_err = [k for k, (st, _d) in enumerate(cw_rec.resp) if st]
+        cw_resp = cw_rec.resp[cw] if len(cw_rec.resp) > cw else None
+        self._ctrl(
+            "SENSE-STATUS-CTRLWORD-INJ",
+            cw_done
+            and len(cw_rec.resp) == _N_WORDS
+            and cw_err == [cw]
+            and cw_resp is not None
+            and cw_resp[1] == bank_cw,
+            case=case,
+            word=cw,
+            n_resp=len(cw_rec.resp),
+            err_idx=cw_err[:4],
+            data="none" if cw_resp is None else f"0x{cw_resp[1]:08x}",
+            bank=f"0x{bank_cw:08x}",
+            staged=f"0x{staged[cw]:08x}",
+        )
+        await ReadOnly()
+        shadow = self._probe_words()[cw]
+        done_o = self.rd(dut.sep_fuse_sense_done_o, allow_unknown=True)
+        feat = self.rd_known(dut.lcc_feat_ctrl_probe_o)
+        await RisingEdge(dut.clk_i)
+        want = word_reset(SHADOW_BASE + 4 * cw)
+        sensed = list(staged)
+        sensed[cw] = want
+        row = _profile_row(sensed)
+        self._grade(
+            "SENSE-STATUS-CTRLWORD-FEAT",
+            done_o == 1 and feat == row.value,
+            case=case,
+            word=cw,
+            feat=f"0x{feat:016x}",
+            exp=f"0x{row.value:016x}",
+            state=row.state,
+            row=row.row,
+            sense_done=done_o,
+        )
+        if cw == _N_WORDS - 1:
+            self.logger.info(
+                "OBS-SENSE-STATUS-CTRLWORD LOG seed=%d word=%d shadow=0x%08x staged=0x%08x "
+                "sense_done=%d t_sense=%s feat=0x%016x",
+                seed,
+                cw,
+                shadow,
+                staged[cw],
+                done_o,
+                "none" if n is None else n,
+                feat,
+            )
+        else:
+            self._grade(
+                "SENSE-STATUS-CTRLWORD",
+                n is not None and done_o == 1 and staged[cw] != want and shadow == want,
+                case=case,
+                word=cw,
+                shadow=f"0x{shadow:08x}",
+                want=f"0x{want:08x}",
+                staged=f"0x{staged[cw]:08x}",
+                sense_done=done_o,
+                t_sense="none" if n is None else n,
+            )
+        dut.efuse_sense_status_inject_i.value = 0
+
     async def _clk_counter(self) -> None:
         while True:
             await RisingEdge(cocotb.top.clk_i)
@@ -871,35 +2113,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(b["addr"]))
         held_go = self.clk
         await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
-        busy_seen = None
-        start = self.clk
-        while self.clk - start < poll_bound:
-            v = await self._rd(PROGRAM_CTRL_ADDR)
-            if _b(v, _M_PG_BUSY) and self.rd(dut.efuse_program_busy_o):
-                busy_seen = v
-                break
-        held = {"n": 0, "bad": 0, "first_bad": None}
-
-        async def _sample() -> None:
-            for _ in range(hold_win):
-                await RisingEdge(dut.clk_i)
-                await ReadOnly()
-                held["n"] += 1
-                busy = self.rd(dut.efuse_program_busy_o)
-                done = self.rd(dut.efuse_program_done_o)
-                if busy != 1 or done != 0:
-                    held["bad"] += 1
-                    if held["first_bad"] is None:
-                        held["first_bad"] = (held["n"], busy, done)
-
-        reads: list[int] = []
-        if busy_seen is not None:
-            task = cocotb.start_soon(_sample())
-            gap = hold_win // (_HOLD_READS + 1)
-            for _ in range(_HOLD_READS):
-                await ClockCycles(dut.clk_i, gap)
-                reads.append(await self._rd(PROGRAM_CTRL_ADDR))
-            await task
+        busy_seen, held, reads = await self._held_window(poll_bound, hold_win)
         held_span = self.clk - held_go
         if busy_seen is not None:
             await ClockCycles(dut.clk_i, 1)
@@ -1270,81 +2484,50 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                 self.burned.append(spare)
                 self._set_golden()
 
-        # Step 12: status bit on the sense response of one control word.
-        cw = int(p.leg["ctrl_word"])
-        # The bank keeps the programs of the steps before (a spare bit can lie in word
-        # 255), so the sense of word cw carries the bank word, not the staged one.
-        bank_cw = bank_words(self.rd_known(dut.otp_bank_probe_o))[cw]
-        dut.efuse_sense_status_word_i.value = cw
-        dut.efuse_sense_status_inject_i.value = 1
-        cw_rec = _SenseRec()
-        cw_task = cocotb.start_soon(self._sense_mon(cw_rec))
-        await rst_pulse(self, hold=_RST_HOLD)
-        n = await clocks_to_sense(self, sense_bound, started=True)
-        await ClockCycles(dut.clk_i, 20)
-        cw_done = cw_task.done()
-        if not cw_done:
-            cw_task.cancel()
-        await cw_rec.stop()
-        # The inject reached the drawn word: exactly one response of the sense
-        # carries status 1, at word cw, with the bank data.
-        cw_err = [k for k, (st, _d) in enumerate(cw_rec.resp) if st]
-        cw_resp = cw_rec.resp[cw] if len(cw_rec.resp) > cw else None
-        self._ctrl(
-            "SENSE-STATUS-CTRLWORD-INJ",
-            cw_done
-            and len(cw_rec.resp) == _N_WORDS
-            and cw_err == [cw]
-            and cw_resp is not None
-            and cw_resp[1] == bank_cw,
-            word=cw,
-            n_resp=len(cw_rec.resp),
-            err_idx=cw_err[:4],
-            data="none" if cw_resp is None else f"0x{cw_resp[1]:08x}",
-            bank=f"0x{bank_cw:08x}",
-            staged=f"0x{staged[cw]:08x}",
-        )
-        await ReadOnly()
-        shadow = self._probe_words()[cw]
-        done_o = self.rd(dut.sep_fuse_sense_done_o, allow_unknown=True)
-        feat = self.rd_known(dut.lcc_feat_ctrl_probe_o)
-        await RisingEdge(dut.clk_i)
-        want = word_reset(SHADOW_BASE + 4 * cw)
-        sensed = list(staged)
-        sensed[cw] = want
-        row = _profile_row(sensed)
-        self._grade(
-            "SENSE-STATUS-CTRLWORD-FEAT",
-            done_o == 1 and feat == row.value,
-            word=cw,
-            feat=f"0x{feat:016x}",
-            exp=f"0x{row.value:016x}",
-            state=row.state,
-            row=row.row,
-            sense_done=done_o,
-        )
-        if cw == _N_WORDS - 1:
-            self.logger.info(
-                "OBS-SENSE-STATUS-CTRLWORD LOG seed=%d word=%d shadow=0x%08x staged=0x%08x "
-                "sense_done=%d t_sense=%s feat=0x%016x",
-                seed,
-                cw,
-                shadow,
-                staged[cw],
-                done_o,
-                "none" if n is None else n,
-                feat,
-            )
-        else:
-            self._grade(
-                "SENSE-STATUS-CTRLWORD",
-                n is not None and done_o == 1 and staged[cw] != want and shadow == want,
-                word=cw,
-                shadow=f"0x{shadow:08x}",
-                want=f"0x{want:08x}",
-                staged=f"0x{staged[cw]:08x}",
-                sense_done=done_o,
-                t_sense="none" if n is None else n,
-            )
-        dut.efuse_sense_status_inject_i.value = 0
+        # Steps 13-15 run with the graded window closed and the hold tag 0. Their
+        # draws follow every draw above, so the earlier draws keep their values.
+        taken = abcd | {e["addr"], s["addr"], f["addr"]}
+        g = self._draw_spare("spare_bit_g", d_cands, taken)
+        h = self._draw_spare("spare_bit_h", d_cands, taken | {g["addr"]})
+        init_low = p.draw.randrange("init_time_low", 0, 64)
+        ext_reads = bool(p.draw.choice("conc_ext_reads", (0, 1)))
+        self.chk.info("DRAW", draw="init_time_low", value=init_low)
+        self.chk.info("DRAW", draw="conc_ext_reads", value=int(ext_reads))
+        reg_rng = SepSeededRng(seed ^ _REG_SALT)
+        half_rng = SepSeededRng(seed ^ _HALF_SALT)
+
+        # Step 13: SMN-inbound writes with AWPROT 0b101 and 0b000, a concurrent read
+        # and write of the SHIM register from the two masters, then exclusive read and
+        # write pairs of it from the SMN-inbound master, then a halfword read and write
+        # of it from the CPU-LSU master.
+        await self._reset_to_frontdoor(sense_bound)
+        await self._axprot_leg(reg_rng)
+        await self._shim_conc_leg(reg_rng, ext_reads)
+        await self._shim_excl_leg(reg_rng)
+        await self._shim_half_leg(half_rng)
+
+        # Step 14: a held program with the program timeout disabled and its cycle
+        # count 0.
+        await self._tmo_off_hold_leg(g, poll_bound, hold_win)
+
+        # Step 14b: a READ that times out at 2^16 cycles, then a READ with the timeout
+        # disabled.
+        await self._tmo_long_read_leg(r, poll_bound)
+
+        # Step 15: EFUSE_BANK_INIT_TIME with every bit above bit 5 set, one program and
+        # one READ, then the reset value. The rst_ni of step 16 follows before any other
+        # fuse command.
+        await self._init_time_leg(h, _SHIM_MASK ^ init_low, poll_bound)
+
+        # Step 16: status bit on the sense response of the drawn control word, then of
+        # the LC_STATE word.
+        lc_w = field_word("LC_STATE")
+        if staged[lc_w] == word_reset(SHADOW_BASE + 4 * lc_w):
+            raise AssertionError(f"SETUP FAIL seed={seed} reason=lc_state_word_at_reset")
+        await self._ctrlword_sense(int(p.leg["ctrl_word"]), "drawn", sense_bound)
+        await self._ctrlword_sense(lc_w, "lc_state", sense_bound)
+
+        # Step 17, after the last sense: a program that times out at 2^16 cycles, and
+        # the program after it, logged.
+        await self._tmo_long_prog_leg(a, b, sense_bound, poll_bound)
         self.chk.finish()

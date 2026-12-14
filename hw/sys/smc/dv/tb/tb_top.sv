@@ -1922,6 +1922,8 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o;
     assign tb_cla_halt_clock_global =
         u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.halt_clock_global_or_o;
+    assign tb_cla_xtrigger_ss =
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.xtrigger_ss_o;
     assign tb_dma_intp = u_dut.u_smc.u_smc_base.dma_intp;
 
     // PLIC and CLINT live inside the generated cluster; the names below are
@@ -3914,6 +3916,42 @@ module smc_uvm_top
         .cool_pad_core2pad_i        (tb_core2pad_o[CoolResetOutPad]),
         .cool_pad_core2pad_en_i     (tb_core2pad_en_o[CoolResetOutPad])
     );
+
+    // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the
+    // cpu_ctrl register block, and the read spacing of each MUTEX[i] (smc_mutex_fcov.sv) with the
+    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port.
+`define SMC_MUTEX_LXBAR \
+    u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_req[5]
+`define SMC_MUTEX_LXBAR_RSP \
+    u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_resp[5]
+    smc_cpu_ctrl_mutex_sva u_smc_cpu_ctrl_mutex_sva (
+        .clk_smc_i      (clk_smc),
+        .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
+        .en_i           (`SMC_AXI_SVA_ON),
+        .ar_valid_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_req.ar_valid),
+        .ar_ready_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.ar_ready),
+        .ar_addr_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.ar.addr[11:0]),
+        .aw_valid_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_req.aw_valid),
+        .aw_ready_i     (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.aw_ready),
+        .aw_addr_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.aw.addr[11:0]),
+        .r_valid_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.r_valid),
+        .r_ready_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.r_ready),
+        .r_data0_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.r.data[0]),
+        .b_valid_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_resp.b_valid),
+        .b_ready_i      (u_dut.u_smc.cpu_axil_cpu_ctrl_req.b_ready)
+    );
+    smc_mutex_fcov u_smc_mutex_fcov (
+        .clk_smc_i      (clk_smc),
+        .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
+        .rd_swacc_i     (`SMC_RST_SVA_CTRL.mutex_rd_swacc),
+        .ar_valid_i     (`SMC_MUTEX_LXBAR.ar_valid),
+        .ar_ready_i     (`SMC_MUTEX_LXBAR_RSP.ar_ready),
+        .ar_id_i        (`SMC_MUTEX_LXBAR.ar.id),
+        .ar_addr_i      (`SMC_MUTEX_LXBAR.ar.addr[11:0]),
+        .ar_len_i       (`SMC_MUTEX_LXBAR.ar.len)
+    );
+`undef SMC_MUTEX_LXBAR_RSP
+`undef SMC_MUTEX_LXBAR
 `undef SMC_RST_SVA_COOL_PAD
 `undef SMC_RST_SVA_COOL
 `undef SMC_RST_SVA_L2
@@ -6015,6 +6053,18 @@ module smc_uvm_top
         u_dut.u_smc.u_smc_base.sys_out_filter_bus_active
     };
     assign u_tb_if.zeroer_busy               = tb_zeroer_busy;
+    assign u_tb_if.zeroer_state            = tb_zeroer_state;
+    assign u_tb_if.zeroer_awvalid          = tb_zeroer_awvalid;
+    assign u_tb_if.zeroer_awready          = tb_zeroer_awready;
+    assign u_tb_if.zeroer_wvalid           = tb_zeroer_wvalid;
+    assign u_tb_if.zeroer_wready           = tb_zeroer_wready;
+    assign u_tb_if.zeroer_wlast            = tb_zeroer_wlast;
+    assign u_tb_if.zeroer_wstrb            = tb_zeroer_wstrb;
+    assign u_tb_if.zeroer_bvalid           = tb_zeroer_bvalid;
+    assign u_tb_if.zeroer_bready           = tb_zeroer_bready;
+    assign u_tb_if.zeroer_intp             = tb_zeroer_intp;
+    assign u_tb_if.zeroer_outstanding      = tb_zeroer_outstanding;
+
     assign u_tb_if.clk_smc                   = clk_smc;
     assign u_tb_if.wdt_first_timeout         = tb_wdt_first_timeout;
     assign u_tb_if.wdt_second_timeout        = tb_wdt_second_timeout;
@@ -6253,8 +6303,8 @@ module smc_uvm_top
     assign ej_axi_arvalid = 1'b0;
     assign ej_axi_rready  = 1'b0;
 
-    // SYS_OUT responder control: no response hold.
-    assign tb_output_axi_resp_hold = 1'b0;
+    // SYS_OUT response hold is owned by the scenario.
+    assign tb_output_axi_resp_hold = u_tb_if.output_axi_resp_hold;
 
     // FCOV graded-window gate: no covergroup that needs it is sampled here.
     assign tb_fcov_gate = 1'b0;

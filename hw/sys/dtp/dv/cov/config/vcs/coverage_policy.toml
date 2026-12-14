@@ -14,7 +14,7 @@
 
 schema_version = 1
 dut = "dtp"
-scope_epoch = "dtp-vcs-cov-v4"
+scope_epoch = "dtp-vcs-cov-v5"
 
 # The code-coverage points a formal unreachability analysis over the `all`
 # regression's merged coverage database proves no stimulus reaches in the
@@ -32,21 +32,18 @@ role = "unreachable"
 path = "dtp_unreachable.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
-sha256 = "dab6102c4d44bd70bb7daf44e353ff2ad176f4af8dd92faa5dbdde2a0cf148c4"
+sha256 = "8e64d4609b2aa32279480987fbf5b0c15513aa03cabc648b78d72f54982c1ff5"
 
 # The points the bench reaches by no stimulus the DTP's interface contract
 # allows, each with the fact that rules it out: the SMC fabric response ID
-# echo from the DTP port through the bridge's clock-domain crossing, the
-# EXOKAY arm of each JTAG2AXI bridge's response decode, the W-refused state of
-# each bridge's write path, the CT_Ack_out pad
-# inputs, the burst rules of the SMC fabric checker, a one-cycle CT_Req_in gap
-# at a CTP receiver, and the cross-trigger crossbar points its register map and
-# flow control rule out. Its entries take design review; the digest pins the
-# file.
+# echo at the DTP port, the CT_Ack_out pad inputs, the burst rules of the SMC
+# fabric checker, a one-cycle CT_Req_in gap at a CTP receiver, and the
+# cross-trigger crossbar points its register map and flow control rule out.
+# Its entries take design review; the digest pins the file.
 [[native_files]]
 tool = "vcs"
 role = "waive"
 path = "dtp_waivers.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
-sha256 = "088c9d53113535d5687ab77a76d51e6afc7dae990dd48e89f427683218e96f33"
+sha256 = "0601b2869f2ab332bec55ba8c8537b085bd46b4c4331db5cbde230a32d340ccb"

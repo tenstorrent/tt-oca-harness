@@ -150,11 +150,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "plus its low 12 bits with SUCCESS and the responder holds the data",
         ),
         (
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "CHK-ALIASPRI-OVERFLOW-OBS",
-            "the write whose offset sum passes bit 55 leaves with its low 12 bits 0x240 preserved "
-            "(alias_remap.rdl: the lower 12 bits of the address are preserved unchanged); the "
-            "leaving page and the initiator status are measured and logged only",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "CHK-ALIASPRI-OVERFLOW-WRAP",
+            "the write whose offset sum passes bit 55 leaves at 0x0900_0000 plus its low 12 bits "
+            "0x240 (alias_remap.rdl: the addition is modulo 2^44, so a carry out of bit 55 is "
+            "discarded, and the lower 12 bits of the address are preserved unchanged); the "
+            "initiator status is measured and logged only",
         ),
         (
             "CHK-NONVAC",
@@ -295,7 +296,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIOUT-ERROR-RESP",
             "CHK-AXIOUT-ERROR-RESP",
-            "responder SLVERR and DECERR on a read and a write reach JTAG2AXI as that status",
+            "responder SLVERR and DECERR on a read and a write reach the bridge's port as that "
+            "code and the bridge as J2A_STATUS_DECERR",
         ),
         (
             "CHK-AXIOUT-ZEROER",
@@ -363,19 +365,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CLA-CUSTOM-ACTION",
             "CHK-CLA-CUSTOM-ACTION",
             "each CLA custom action programmed alone drives exactly its bit of the custom "
-            "action bus, and a pair with no custom enable clears it",
+            "action bus, and a pair with no custom enable clears it; at the SEP boundary custom "
+            "action bits 0, 1, 3 and 4 raise only mpc_debug_halt_req, mpc_debug_run_req, "
+            "cpu_halt_req and cpu_run_req in that order, bit 2 drives only mpc_reset_run_req to "
+            "0, and bits 5 to 15 and the cleared bus leave the five inputs at (0, 0, 1, 0, 0)",
         ),
         (
             "CHK-CLA-XTRIGGER",
             "CHK-CLA-XTRIGGER",
             "with every halt mask bit clear the cross-trigger pair leaves both SMC "
-            "cross-trigger lanes into the DTP low",
+            "cross-trigger lanes into the DTP low, with mask bit 0 set it raises both, and "
+            "each cross-trigger action code alone raises only its own lane",
         ),
         (
             "CHK-CLA-CLOCK-HALT",
             "CHK-CLA-CLOCK-HALT",
-            "with the clock-stop enable set and no action the report and DTP clock-stop "
-            "lane 0 are low, and with the enable clear lane 0 stays low under the action",
+            "with the clock-stop enable set the report and DTP clock-stop lane 0 are low "
+            "with no action and high under the clock halt action, and with the enable clear "
+            "lane 0 is low under the action",
         ),
     ],
     "smu_octs_reset_and_secondary_hold_test": [
@@ -431,13 +438,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the SMC is in reset while the cool reset pin is held, and after it a "
             "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS with the word the "
             "SMC shadow image holds there",
-        ),
-        (
-            "CHK-OTP-PROD-SMC-SERIES",
-            "CHK-OTP-PROD-SMC-SERIES",
-            "an SMC OTP series read of JTAG_PUBLIC_IDENTITY with pipeline depth 3 completes "
-            "with SUCCESS, data shifts 2 and 3 capture the 0xDEADBEEF marker and shift 5 captures "
-            "the word the SMC shadow image holds there",
         ),
     ],
     "smu_lc_rma_chip_1_export_test": [
@@ -503,7 +503,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-FABRIC-LAUNCH-TEST-DEV",
             "CHK-LC-FABRIC-LAUNCH-TEST-DEV",
-            "an SMC fabric SINGLE_OP read and write advance the DTP-to-SMC debug AXI AR, AW and "
+            "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
             "B counters by 1 each with lcc_dbg_disable_smc_jtag2axi_o at 1'b0",
         ),
         (
@@ -551,10 +551,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-FABRIC-NOLAUNCH-PROD",
             "CHK-LC-FABRIC-NOLAUNCH-PROD",
-            "an SMC fabric SINGLE_OP read and write leave the AR, AW and B counters unchanged "
+            "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
             "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
-            "op 0 and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "SUCCESS and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
             "another word",
         ),
         (
@@ -624,9 +624,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
-            "an SMC fabric SINGLE_OP read and write leave the AR, AW and B counters unchanged "
+            "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
-            "read of LC_STATE completes with op 0 and returns 0x78",
+            "read of LC_STATE completes with SUCCESS and returns 0x78",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
@@ -694,7 +694,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
-            "an SMC fabric SINGLE_OP read and write advance the DTP-to-SMC debug AXI AR, AW and "
+            "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
             "B counters by 1 each with lcc_dbg_disable_smc_jtag2axi_o at 1'b0",
         ),
         (
@@ -739,7 +739,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-FABRIC-LAUNCH-RMA-CHIPLET",
             "CHK-LC-FABRIC-LAUNCH-RMA-CHIPLET",
-            "an SMC fabric SINGLE_OP read and write advance the DTP-to-SMC debug AXI AR, AW and "
+            "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
             "B counters by 1 each with lcc_dbg_disable_smc_jtag2axi_o at 1'b0",
         ),
         (
@@ -761,14 +761,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SECDIS-TOKEN-MATCH-JTAG-PROD",
             "SEC_DISABLE_TOKEN_MATCH reads 6'b010101 after the eight all-zero token words and "
             "the TOKEN_EOP go bit, and read a value different from 6'b010101 before the go bit "
-            "with op 0 over the SEP OTP bridge",
+            "with SUCCESS over the SEP OTP bridge",
         ),
         (
             "CHK-LC-OTP-SEP-POLICY-PROD-MMR",
             "CHK-LC-OTP-SEP-POLICY-PROD-MMR",
             "in PROD the eight SEC_DISABLE_TOKEN_I writes, the TOKEN_EOP write, the "
             "SEC_DISABLE_TOKEN_I[0] read and the SEC_DISABLE_TOKEN_MATCH read each complete "
-            "with op 0, and the match read returns 6'b010101",
+            "with SUCCESS, and the match read returns 6'b010101",
         ),
         (
             "CHK-LC-SECDIS-NET-PROD",
@@ -805,7 +805,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SECDIS-FABRIC-LAUNCH-PROD",
             "CHK-LC-SECDIS-FABRIC-LAUNCH-PROD",
             "AR, AW and B at the DTP-to-SMC debug AXI port advance by 1 each after the match, "
-            "with all three unchanged before it and a SEP OTP bridge read completing with op 0 "
+            "with all three unchanged before it and a SEP OTP bridge read completing with SUCCESS "
             "in the same leaf",
         ),
         (
@@ -813,7 +813,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD",
             "with lc_sigint_inject_i high and the match held, lc_sigint_err_o is 1, "
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF, the SEP STAP host TMS follows the "
-            "PTAP TMS and an SMC fabric SINGLE_OP launches AR, AW and B; after the release "
+            "PTAP TMS and an SMC fabric JTAG2AXI launches AR, AW and B; after the release "
             "lc_sigint_err_o is 0 and lcc_feat_ctrl_o stays all ones",
         ),
         (
@@ -921,7 +921,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FABRIC-NOLAUNCH-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-FABRIC-NOLAUNCH-SYS-DIS-CHIPLET-DBG",
             "AR, AW and B at the DTP-to-SMC debug AXI port do not move across an SMC fabric "
-            "SINGLE_OP read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b1 before and "
+            "JTAG2AXI read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b1 before and "
             "after, with the Case 1 control passing in the same leaf",
         ),
         (
@@ -983,7 +983,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FABRIC-LAUNCH-SIP-DIS-SEP-DBG-TEST-DEV",
             "CHK-LC-FABRIC-LAUNCH-SIP-DIS-SEP-DBG-TEST-DEV",
             "AR, AW and B at the DTP-to-SMC debug AXI port each advance by 1 across an SMC "
-            "fabric SINGLE_OP read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b0 "
+            "fabric JTAG2AXI read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b0 "
             "before and after (Case 2 open, SEP_DBG disabled)",
         ),
         (
@@ -1108,7 +1108,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FABRIC-CONTROL-RMA-SIP-SYS-DIS",
             "CHK-LC-FABRIC-CONTROL-RMA-SIP-SYS-DIS",
             "AR, AW and B at the DTP-to-SMC debug AXI port each advance by 1 across an SMC "
-            "fabric SINGLE_OP read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b0 "
+            "fabric JTAG2AXI read and write and lcc_dbg_disable_smc_jtag2axi_o equals 1'b0 "
             "before and after (nothing closed with SYS_DIS bits 0, 1 and 24 set)",
         ),
         (
@@ -1145,7 +1145,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-CASE2-CONTROL-SIP-DIS-RMA-SIP",
             "the SMC debug STAP host TMS edge count equals the PTAP TMS edge count with both "
             "levels seen and its TDO-enable asserted, and AR, AW and B at the DTP-to-SMC debug "
-            "AXI port each advance by 1 across an SMC fabric SINGLE_OP read and write (Case 2 "
+            "AXI port each advance by 1 across an SMC fabric JTAG2AXI read and write (Case 2 "
             "open: SEP_DBG alone is cleared)",
         ),
         (
@@ -1193,7 +1193,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SECTM-SECDIS-NOT-QUALIFIED",
             "CHK-LC-SECTM-SECDIS-NOT-QUALIFIED",
             "the eight SEC_DISABLE_TOKEN_I writes, the TOKEN_EOP write and the match read "
-            "complete with op 0 and the match status reads 6'b010101; lcc_feat_ctrl_o then "
+            "complete with SUCCESS and the match status reads 6'b010101; lcc_feat_ctrl_o then "
             "equals 64'hFFFF_FFFF_FFFF_FFFF and tb_secure_tm still reads 1",
         ),
         (
@@ -1374,10 +1374,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-G4-APERTURE",
             "at the reset sizes base+0x00FF_FFFF of each aperture decodes inside and "
             "base+0x0100_0000 outside, routed per the routing table for smc_out and ext_in (no "
-            "smc_out read inside the SMC aperture, which is not drivable); with "
-            "base+size above 2^56 0xFF_FFFF_FFFF_FFFF decodes inside; with a 32-bit SEP_REGION_SIZE "
-            "the last word below base+size decodes inside and base+size outside; every aperture "
-            "register reads back its reset value",
+            "smc_out read inside the SMC aperture, which is not drivable); with the SEP base at "
+            "0xFF_FFFF_FF80_0000 base+size is above 2^56 and 0xFF_FFFF_FFFF_FFFF decodes inside; "
+            "with the SEP base at 0x1_0000_0000 the last word below base+0x0100_0000 decodes "
+            "inside and base+0x0100_0000 outside; after 0x1000_1000 is offered to SEP_REGION_SIZE "
+            "its port and readback stay 0x0100_0000 and the word at base+0x1000_0FF8 decodes "
+            "outside; every aperture register reads back its reset value",
         ),
         (
             "CHK-NONVAC",
@@ -1457,19 +1459,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-G4B-APERTURE",
             "CHK-G4B-APERTURE",
-            "with both apertures in the SEP's SMU window at the reset sizes and after one "
-            "reprogram, base and base+size-1 decode inside and base-1 and base+size outside each "
-            "aperture, routed per the table for sep_out, smc_out and ext_in; the sep_out reads "
-            "inside the SMC aperture are observed only, and the smc_out reads inside it are not "
-            "issued",
+            "with both apertures in the SEP's SMU window, and again with both bases moved, the "
+            "sizes fixed at 16 MiB, base and base+size-1 decode inside and base-1 and base+size "
+            "outside each aperture, routed per the table for sep_out, smc_out and ext_in; the "
+            "sep_out reads inside the SMC aperture are observed only, and the smc_out reads inside "
+            "it are not issued",
         ),
         (
             "CHK-G4B-ZERO",
             "CHK-G4B-ZERO",
-            "with SEP_REGION_SIZE 0, then REGION_SIZE 0, then both, sep_out and smc_out requests "
-            "into each zero-size range reach ext_out with the word written, ext_in requests there "
-            "get DECERR and move no target port, a sep_out request into the SEP aperture while it "
-            "is enabled gets DECERR, and the SEP aperture reads back its reset after the restore",
+            "a 0 written to SEP_REGION_SIZE, to REGION_SIZE and to both completes and leaves each "
+            "size port and readback at 0x0100_0000; after each, a sep_out write and read into the "
+            "SEP aperture get DECERR and an ext_in read into each aperture reaches sep_in or "
+            "smc_in, and the SEP aperture reads back its reset after the restore",
         ),
         (
             "CHK-NONVAC",
@@ -1582,8 +1584,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-G2A-DTP-LINK",
             "CHK-G2A-DTP-LINK",
-            "dtp_dbg VALIDs are 0 on every sampled reset edge of both legs and a fresh JTAG2AXI "
-            "write and read after each release get one response with the issued ID",
+            "dtp_dbg VALIDs are 0 on every sampled reset edge of both legs, a fresh JTAG2AXI "
+            "write and read after each release get one response with the issued ID, and the "
+            "bridge reads its reset state after each release (cool, FLR and the held leg)",
         ),
         (
             "CHK-G2A-JTAG2AXI",
@@ -1730,7 +1733,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-FILTER-IN-INSTANCES-S1",
             "CHK-FILTER-IN-INSTANCES-S1",
-            "inbound filter instances 0,1,7,14,15 programmed and read back at their indexed bases",
+            "inbound filter instances 0,1,7,14,15 programmed and read back at their indexed bases, "
+            "and all five read again with their own values after the last one is written",
         ),
     ],
     "smu_axi_filter_out_instance_matrix_test": [
@@ -1843,6 +1847,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
         ("CHK-STALL-VS-IC", "STALL_VS_IC_RESET", "IC_RESET does not clear stall"),
+        (
+            "CHK-IC-RESET-TRST-CLEAR",
+            "IC_RESET_TRST_CLEAR",
+            "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
+            "(the arming word read back from the TDR) and read 1 after the Test-Logic-Reset "
+            "walk, read 0 after the TRST",
+        ),
+        (
+            "CHK-IC-RESET-TLR-HOLD",
+            "IC_RESET_TLR_HOLD",
+            "the warm and cold IC_RESET overrides, armed with reset_hold 0, still read 1 after "
+            "fifteen TCK cycles with TMS high and TRST deasserted (Test-Logic-Reset without "
+            "TRST)",
+        ),
     ],
     "smu_clock_stop_coordination_test": [
         (
@@ -1899,6 +1917,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BSR-EXTEST",
             "BSR_EXTEST_TDO_MATCH",
             "TB BSR scan loopback TDO (declared stub; pad BSR out of scope)",
+        ),
+        (
+            "CHK-BSR-EXTEST-SCAN-NET",
+            "BSR_EXTEST_SCAN_NET",
+            "BSR select high on at least one TCK per shifted bit of each EXTEST DR scan",
         ),
     ],
     "smu_dtp_debug_control_fields_test": [
@@ -1977,8 +2000,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "tb_stap_io_tdo carries the IDCODE LSB first then the tail and the zero fill behind "
             "it on all 45 Shift-DR TCKs, the enable is high on every Shift-IR and Shift-DR TCK "
             "and low on every other TCK, read against the PTAP state, and covers exactly the 6 + "
-            "45 shift TCKs, host TMS matches the primary TAP on every TCK, and the extra STAP "
-            "drives no TDO enable",
+            "45 shift TCKs, host TMS follows the pad TMS on every clk_ref_i sample of the window, "
+            "and the extra STAP drives no TDO enable",
         ),
         (
             "CHK-SMU-STAP-EXTRA-SELECT",
@@ -1991,7 +2014,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the IDCODE LSB first, the tail and the zero fill behind it on all 44 Shift-DR TCKs, "
             "the enable is high on every Shift-IR and Shift-DR TCK and low on every other TCK, "
             "read against the PTAP state, and covers exactly the 6 + 44 shift TCKs, host TMS "
-            "matches the primary TAP on every TCK, and the I/O STAP drives no TDO enable",
+            "follows the pad TMS on every clk_ref_i sample of the window, and the I/O STAP "
+            "drives no TDO enable",
         ),
     ],
     "smu_dtp_bsr_ijtag_scan_test": [
@@ -2045,43 +2069,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-B2B-GATE-OPEN",
             "CHK-B2B-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
+            "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
         ("CHK-B2B-ALLOW", "CHK-B2B-ALLOW", "VERSION_LO reads its reset value over JTAG2AXI"),
-        ("CHK-J2A-B2B", "J2A_B2B_OK", "DECERR then immediate SUCCESS"),
         (
-            "CHK-B2B-WR-DECERR",
-            "CHK-B2B-WR-DECERR",
-            "the unmapped write returns DECERR and VERSION_LO still reads its reset value",
+            "CHK-J2A-B2B",
+            "J2A_B2B_OK",
+            "the unmapped read returns DECERR with 0xBADCAB1E, then VERSION_LO reads SUCCESS",
+        ),
+        (
+            "CHK-B2B-WR-BUSERR",
+            "CHK-B2B-WR-BUSERR",
+            "the unmapped write returns a bus error and VERSION_LO still reads its reset value",
         ),
         (
             "CHK-B2B-STICKY",
             "CHK-B2B-STICKY",
-            "the sticky status reads SUCCESS after the error-then-success pair",
-        ),
-    ],
-    "smu_dtp_jtag2axi_smc_error_path_test": [
-        (
-            "CHK-J2A-ERROR-JTAG-READY",
-            "CHK-J2A-ERROR-JTAG-READY",
-            "PTAP IDCODE reads the default DTP IDCODE after the TAP reset",
-        ),
-        (
-            "CHK-J2A-ERROR-GATE-OPEN",
-            "CHK-J2A-ERROR-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
-        ),
-        (
-            "CHK-J2A-ERROR-ALLOW",
-            "CHK-J2A-ERROR-ALLOW",
-            "VERSION_LO reads its reset value on the allowed path",
-        ),
-        ("CHK-J2A-DECERR", "J2A_DECERR_POISON", "unmapped access returns DECERR"),
-        ("CHK-J2A-RECOVERY", "J2A_RECOVERY_OK", "VERSION_LO SUCCESS after error"),
-        (
-            "CHK-J2A-ERROR-SERIES-INCR",
-            "CHK-J2A-ERROR-SERIES-INCR",
-            "the SERIES_DATA_INCR readback equals the written series",
+            "sbcs sberror still reports the bus error after the unmapped read completes",
         ),
     ],
     "smu_dtp_jtag2axi_smc_rw_matrix_test": [
@@ -2093,41 +2097,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-J2A-MATRIX-GATE-OPEN",
             "CHK-J2A-MATRIX-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
+            "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
         (
             "CHK-J2A-WSTRB-WIDTH",
             "CHK-J2A-WSTRB-WIDTH",
-            "1/2/4/8-byte WSTRB writes on SPM read back the strobed bytes only",
-        ),
-        ("CHK-J2A-RW-MATRIX", "J2A_RW_MATRIX_OK", "partial WSTRB 0x55/0xAA merge"),
-        (
-            "CHK-J2A-MATRIX-STICKY",
-            "CHK-J2A-MATRIX-STICKY",
-            "the sticky status reads SUCCESS and VERSION_LO its reset value after the matrix",
-        ),
-    ],
-    "smu_dtp_jtag2axi_wstrb_partial_sticky_test": [
-        (
-            "CHK-J2A-WSTRB-JTAG-READY",
-            "CHK-J2A-WSTRB-JTAG-READY",
-            "PTAP IDCODE reads the default DTP IDCODE after the TAP reset",
+            "1/2/4/8-byte writes on SPM read back the written bytes only",
         ),
         (
-            "CHK-J2A-WSTRB-GATE-OPEN",
-            "CHK-J2A-WSTRB-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
+            "CHK-J2A-RW-MATRIX",
+            "J2A_RW_MATRIX_OK",
+            "byte writes on the even and odd lanes merge as WSTRB 0x55/0xAA would",
         ),
         (
-            "CHK-J2A-WSTRB-SEED",
-            "CHK-J2A-WSTRB-SEED",
-            "both seed words read back as written before the partial writes",
-        ),
-        ("CHK-J2A-WSTRB-NBR", "J2A_WSTRB_NEIGHBOR", "partial merge; neighbor intact"),
-        (
-            "CHK-J2A-WSTRB-STICKY",
-            "CHK-J2A-WSTRB-STICKY",
-            "the sticky status reads SUCCESS after the partial writes",
+            "CHK-J2A-MATRIX-CSR-READ",
+            "CHK-J2A-MATRIX-CSR-READ",
+            "a 4-byte VERSION_LO read after the matrix returns its reset value",
         ),
     ],
     "smu_dtp_jtag_smc_cpu_register_test": [
@@ -2139,7 +2124,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CPU-REG-GATE-OPEN",
             "CHK-CPU-REG-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
+            "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
         ("CHK-JTAG2AXI-RW", "JTAG2AXI_RW_OK", "SCRATCH_15 two-pattern R/W"),
         ("CHK-CPU-REG-STALL", "CPU_REG_STALL", "DEBUG_CONTROL boot_stall hold"),
@@ -2185,48 +2170,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
         ("CHK-OTP-SMC-MAP-GATE-OPEN", "CHK-OTP-SMC-MAP-GATE-OPEN", "the OTP J2A gate reads 0"),
         (
-            "CHK-OTP-SMC-MAP-CAPS",
-            "CHK-OTP-SMC-MAP-CAPS",
-            "SMC OTP JTAG2AXI CAPS equals the expected geometry",
+            "CHK-OTP-SMC-MAP-DTMCS",
+            "CHK-OTP-SMC-MAP-DTMCS",
+            "SMC_OTP_DTMCS reads the expected DTMCS value",
         ),
         ("CHK-OTP-SMC-MAP-RW", "CHK-OTP-SMC-MAP-RW", "SMC OTP MAP SPARE[0] R/W"),
         (
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
             "the allowed-path readback equals the written pattern",
-        ),
-    ],
-    "smu_dtp_otp_smc_series_error_test": [
-        (
-            "CHK-OTP-SMC-SERIES-JTAG-READY",
-            "CHK-OTP-SMC-SERIES-JTAG-READY",
-            "PTAP IDCODE reads the default DTP IDCODE after the TAP reset",
-        ),
-        (
-            "CHK-OTP-SMC-SERIES-GATE-OPEN",
-            "CHK-OTP-SMC-SERIES-GATE-OPEN",
-            "the OTP J2A gate reads 0",
-        ),
-        (
-            "CHK-OTP-SMC-SERIES-RW",
-            "CHK-OTP-SMC-SERIES-RW",
-            "the series write then readback returns the written word",
-        ),
-        (
-            "CHK-OTP-SMC-SINGLE-OP-ALLOW",
-            "CHK-OTP-SMC-SINGLE-OP-ALLOW",
-            "a SINGLE_OP on the allowed path reads back the expected word",
-        ),
-        (
-            "CHK-OTP-SMC-DECODE-SLVERR",
-            "CHK-OTP-SMC-DECODE-SLVERR",
-            "the gap's first word and every further seed-drawn OTP decode-hole word, read in the "
-            "drawn order, return SLVERR",
-        ),
-        (
-            "CHK-OTP-SMC-SPARE-STABLE",
-            "CHK-OTP-SMC-SPARE-STABLE",
-            "SPARE reads the same word after each decode-hole error",
         ),
     ],
     "smu_dtp_smc_stap_smoke_test": [
@@ -2411,13 +2363,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-LSU-OUT",
             "CHK-SEP-LSU-OUT",
-            "the probe completes through a stalling responder, which holds every byte, and each load "
-            "returns the store word",
+            "the probe completes through a stalling responder, which holds every byte, each load "
+            "returns the store word, and every write and read address phase in the probe window "
+            "carries AxCACHE 0b1111 (hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
             "CHK-SEP-LSU-OUT-SIDE-EFFECT",
-            "with the side-effect bit the probe completes and each load returns the store word",
+            "with the side-effect bit the probe completes, each load returns the store word, and "
+            "every write and read address phase in the probe window carries AxCACHE 0b0000 "
+            "(hw/sys/sep/doc/cpu.adoc)",
         ),
         (
             "CHK-SEP-LSU-SMC",
@@ -2478,9 +2433,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEPOUT-PROT1-PAIR",
             "CHK-SEPOUT-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one is "
-            "refused with no AW and the byte unchanged and the other lands with one AW; the "
-            "refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under the allow_ns 1 entry is "
+            "refused with no AW and the byte unchanged and the one under the allow_ns 0 entry "
+            "lands with one AW (NS is the inverse of address bit 55, clear in the probe)",
         ),
         (
             "CHK-SEPOUT-GRANULE-END",
@@ -2590,8 +2545,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-OUT-SWEEP",
             "CHK-SEP-SBA-OUT-SWEEP",
-            "every size, offset and free SMU-aperture address bit, the bits walked in the "
-            "seed-drawn order, is held by the responder and reads back",
+            "every size, offset and free SMU-aperture address bit, each bit inverted from its "
+            "value in the probe address and the bits walked in the seed-drawn order, is held by "
+            "the responder and reads back",
         ),
         (
             "CHK-SEP-SBA-REMAP-HIGH",
@@ -2602,12 +2558,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
-            "cacheable raises AxCACHE[3:2] on the remapped write and read",
+            "with cacheable at 0x0, 0xF, 0x3, 0x5, 0xA and 0xC the remapped write and read "
+            "each cross smu_axi_out at least once with AWCACHE and ARCACHE equal to the field "
+            "value (compared behind the SMU crossbar, a bench-port premise)",
         ),
         (
             "CHK-SEP-SBA-REMAP-SMC",
             "CHK-SEP-SBA-REMAP-SMC",
-            "a wrapping offset moves a page into the SMC SPM view; the word reads back both ways",
+            "a wrapping offset moves a page into the SMC SPM view; the word reads back both ways "
+            "with no AW or AR handshake on smu_axi_out",
         ),
         (
             "CHK-SEP-SBA-OUTPUT-REMAP",
@@ -2624,13 +2583,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEP-SBA-SMC-WINDOW",
             "CHK-SEP-SBA-SMC-WINDOW",
             "every size, offset and SPM address bit, the bits walked in the seed-drawn order, "
-            "reads back through the SEP view of the SMC window",
+            "reads back through the SEP view of the SMC window with no AW or AR handshake on "
+            "smu_axi_out",
         ),
         (
             "CHK-SEP-SBA-EXTERNAL-DECERR",
             "CHK-SEP-SBA-EXTERNAL-DECERR",
             "every external-aperture and TRNG-window access, the address bits walked in the "
-            "seed-drawn order, returns a non-zero sberror (code logged)",
+            "seed-drawn order, returns a non-zero sberror (code logged), after a read of the "
+            "eFuse SHIM control word with sberror 0",
         ),
     ],
     "smu_sep_external_irq_pins_test": [
@@ -2683,52 +2644,65 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-OTBN-ISOLATE",
             "SW_RESET_N bit 1 (SEP-local 0x10900000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-AES-ISOLATE",
             "CHK-SEPRST-AES-ISOLATE",
             "SW_RESET_N bit 2 (SEP-local 0x10910000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-HMAC-ISOLATE",
             "CHK-SEPRST-HMAC-ISOLATE",
             "SW_RESET_N bit 3 (SEP-local 0x10911000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-KMAC-ISOLATE",
             "CHK-SEPRST-KMAC-ISOLATE",
             "SW_RESET_N bit 4 (SEP-local 0x10913000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-ABR-ISOLATE",
             "CHK-SEPRST-ABR-ISOLATE",
             "SW_RESET_N bit 6 (SEP-local 0x10940000): every read accepted before the system-bus 0 "
             "write completes; SW_RESET_N reads back the 0 write and then 0x7E after the 1 write "
-            "in each drain cell; new 64- and 32-bit reads during the drain and with the reset "
-            "held are SLVERR with 0x1501A7ED in each 32-bit word and new writes SLVERR; after the "
-            "1 write a fresh read and write are OKAY",
+            "in each drain cell; a write and a 64-bit read accepted before the first held "
+            "read's R handshake at ext_in, and new 64- "
+            "and 32-bit reads right after the 0 write and with the reset held, are SLVERR with "
+            "0x1501A7ED in each 32-bit word and new writes SLVERR; "
+            "after the 1 write a fresh read and write are OKAY",
         ),
         (
             "CHK-SEPRST-TRNG-ISOLATE",
             "CHK-SEPRST-TRNG-ISOLATE",
             "ESRC reads accepted before the bit 5 = 0 write complete; SW_RESET_N reads back 0x5E "
-            "after the 0 write and 0x7E after the 1 write in each drain cell; ESRC, CSRNG and EDN "
-            "reads are SLVERR with 0x1501A7ED in each 32-bit word and writes SLVERR; the entropy "
+            "after the 0 write and 0x7E after the 1 write in each drain cell; an ESRC write and "
+            "64-bit read accepted before the first held read's R handshake at ext_in are "
+            "SLVERR; ESRC, CSRNG "
+            "and EDN reads are SLVERR with 0x1501A7ED in each 32-bit word and writes SLVERR; the "
+            "entropy "
             "pool answers without the isolation response; after bit 5 = 1 each path reads OKAY",
         ),
         (
@@ -2846,9 +2820,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMC-ISO-LATCH-ACCESS",
             "CHK-SMC-ISO-LATCH-ACCESS",
-            "ISOLATE_REQ_SMC_REG, read with 8-byte correctly framed JTAG2AXI captures, reads 1 "
-            "when the latched ext_in and smc_out accesses are issued and 0 after the byte-0 "
-            "strobed clearing write; the FLR edge is applied and the framing probe ran before "
+            "ISOLATE_REQ_SMC_REG, read with 8-byte correctly framed JTAG2AXI accesses, reads 1 "
+            "when the latched ext_in and smc_out accesses are issued and 0 after the 1-byte "
+            "clearing write to byte 0; the FLR edge is applied and the framing probe ran before "
             "the reads; the accesses' outcomes are logged",
         ),
         (
@@ -3037,18 +3011,27 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "while the chiplet result changed",
         ),
         (
+            "CHK-SEP-RMA-SIP-MISMATCH",
+            "CHK-SEP-RMA-SIP-MISMATCH",
+            "the SIP token with bit 0 flipped, started after the chiplet legs, reads 0x2a, having "
+            "read 0x15 before it; the correct SIP token written and started after it reads 0x15; "
+            "the chiplet result reads 0x2a right after the SIP start and after both SIP legs",
+        ),
+        (
             "CHK-NONVAC",
             "CHK-NONVAC",
-            "ordered simulation-time fence S1<S2<S3<S4<S5<S6<S7<S8<S9<S10<S11 (S6 the pinned "
-            "mismatch leg, S7 the correct-token leg, S8 the drawn mismatch leg); the PASS stamp is "
-            "two clk_smu_i cycles after S10",
+            "ordered simulation-time fence S1<S2<S3<S4<S5<S6<S7<S8<S9<S10<S11<S12<S13 (S6 the "
+            "pinned mismatch leg, S7 the correct-token leg, S8 the drawn mismatch leg, S10 the SIP "
+            "mismatch leg, S11 the SIP correct-again leg); the end stamp is two clk_smu_i cycles "
+            "after S12",
         ),
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "four bounded result polls, one for the SIP match and, in leg order, one for the "
-            "pinned chiplet mismatch, one for the chiplet match and one for the drawn chiplet "
-            "mismatch, none expired, with the poll bound, polls used and last value recorded",
+            "six bounded result polls, in leg order one for the SIP match, one for the pinned "
+            "chiplet mismatch, one for the chiplet match, one for the drawn chiplet mismatch, one "
+            "for the SIP mismatch and one for the SIP match again, none expired, with the poll "
+            "bound, polls used and last value recorded",
         ),
     ],
     "smu_sep_sba_peripheral_test": [
@@ -3306,7 +3289,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LOCK-STILL-FILTERS",
             "LOCK_STILL_FILTERS",
-            "locked inbound entry admits its page and locked outbound entry blocks its page",
+            "locked inbound entry admits its page with the VERSION_LO reset value and locked "
+            "outbound entry blocks its page with DECERR, as the bridge status and as the RRESP at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-LOCK-PARITY",
@@ -3531,7 +3516,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-FABRIC",
             "CHK-J2A-WALK-FABRIC",
             "SMC fabric bridge bytes written at offsets 1-3 read back and land in the word; an "
-            "off-map write completes",
+            "off-map read and its write-back complete",
         ),
         (
             "CHK-J2A-WALK-EXTERNAL",
@@ -3542,19 +3527,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-J2A-WALK-DTP-CSR",
             "CHK-J2A-WALK-DTP-CSR",
-            "a read and a zero-strobe write at every address bit of the DTP CSR window arrive at "
-            "that offset on the DTP CSR link",
+            "a read and its write-back at every address bit of the DTP CSR window arrive at that "
+            "offset on the DTP CSR link",
         ),
         (
             "CHK-J2A-WALK-SMC-OTP",
             "CHK-J2A-WALK-SMC-OTP",
-            "SMC OTP bridge reads and zero-strobe writes at every address bit arrive with that "
+            "SMC OTP bridge reads and their write-backs at every address bit arrive with that "
             "address on the DTP-to-OTP link",
         ),
         (
             "CHK-J2A-WALK-SEP-OTP",
             "CHK-J2A-WALK-SEP-OTP",
-            "SEP OTP bridge reads and zero-strobe writes at every address bit arrive with that "
+            "SEP OTP bridge reads and their write-backs at every address bit arrive with that "
             "address on the DTP-to-OTP link",
         ),
         (
@@ -3585,15 +3570,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OTP-FABRIC-BLOCKED",
             "CHK-OTP-FABRIC-BLOCKED",
-            "with SMC_AXI_SINGLE_OP selected, a non-zero pattern and its complement "
-            "shifted through the SINGLE_OP register come back after exactly 132 bits; "
-            "then, with the bridge's PTAP disable input at 1 before and after, a "
-            "SINGLE_OP read on the primary TAP moves neither the AW nor the AR handshake "
-            "count on the DTP -> SMC debug AXI port, no AWVALID, WVALID or ARVALID is high "
-            "or X/Z on any clk_smu_i edge of the window, and the bridge's SINGLE_OP "
-            "capture reads op 0 and address 0 (update not latched); the open-posture "
-            "controls are smu_jtag2axi_access_matrix_rand_test (same driver: "
-            "make_smu_jtag_tap and pack_single_op) and smu_sep_dbg_gating_test_dev_test",
+            "with SMC_DMI selected, a non-zero pattern and its complement shifted "
+            "through the DMI register come back after exactly 41 bits; then, with the "
+            "bridge's PTAP disable input at 1 before and after, a JTAG2AXI read on the "
+            "primary TAP moves neither the AW nor the AR handshake count on the DTP -> SMC "
+            "debug AXI port, no AWVALID, WVALID or ARVALID is high or X/Z on any clk_smu_i "
+            "edge of the window, and the read ends with sberror 2, the error slave's DECERR; "
+            "the open-posture control is smu_sep_dbg_gating_test_dev_test",
         ),
         (
             "CHK-OTP-SMC-RW-WHILE-BLOCKED",
@@ -3663,29 +3646,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "launched id, the destination holds the source pattern PS (the D0 the bench placed "
             "there is logged only), the AR handshakes cover exactly the source page and the AW "
             "handshakes exactly the destination page, and with a deny entry over R the write "
-            "outside R still moves AW, W and B by one each",
+            "outside R still moves AW, W and B by one each with the bench responder's OKAY as "
+            "the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-WRITE-DENY",
             "CHK-OUTRULE-WRITE-DENY",
-            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, the AW, W and B "
-            "counters keep their value and the responder byte is unchanged, against the write "
-            "outside R that answers SUCCESS, moves AW, W and B by one each and lands its byte",
+            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, as the bridge status "
+            "and as the BRESP at the bridge's port into the SMC, the AW, W and B counters keep "
+            "their value and the responder byte is unchanged, against the write outside R that "
+            "answers SUCCESS with the bench responder's OKAY as the port BRESP, moves AW, W and "
+            "B by one each and lands its byte",
         ),
         (
             "CHK-OUTRULE-READ-CHANNEL",
             "CHK-OUTRULE-READ-CHANNEL",
-            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with AR and R "
-            "by one each and returns the responder word while the write answers DECERR; with "
-            "read_allowed 0 the read answers DECERR and AR and R keep their value; every refusing "
-            "entry carries src_id 0",
+            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with the "
+            "bench responder's OKAY as the port RRESP and AR and R by one each and returns the "
+            "responder word while the write answers DECERR; with read_allowed 0 the read answers "
+            "DECERR, as the bridge status and as the RRESP at the bridge's port into the SMC, and "
+            "AR and R keep their value; every refusing entry carries src_id 0",
         ),
         (
             "CHK-OUTRULE-PROT1-PAIR",
             "CHK-OUTRULE-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one answers "
-            "DECERR and the other SUCCESS with its counters and byte consistent with the status; "
-            "the refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under allow_ns 1 answers DECERR and "
+            "the one under allow_ns 0 SUCCESS, each with its counters, byte and port BRESP "
+            "(DECERR refused, OKAY admitted) consistent with the status",
         ),
         (
             "CHK-OUTRULE-DMA-DENY",
@@ -3700,7 +3687,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OUTRULE-GRANULE-END",
             "with START 0x1001 and END 0x1002 in one 4 KB granule its first and last byte answer "
             "DECERR and the bytes below and above answer SUCCESS; with END raised by one granule "
-            "the address equal to END answers DECERR and the next granule SUCCESS",
+            "the address equal to END answers DECERR and the next granule SUCCESS, each with "
+            "DECERR (refused) or OKAY (admitted) as the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-PRIORITY",
@@ -3708,14 +3696,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "a narrow deny at entry 0 inside a broad permit at entry 1 refuses the narrow write "
             "and passes a write elsewhere in the broad range; a narrow permit at entry 0 inside a "
             "broad deny at entry 1 passes the narrow write while the write elsewhere in the broad "
-            "range is refused",
+            "range is refused, each with DECERR (refused) or OKAY (admitted) as the BRESP at the "
+            "bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-SRCID-SWEEP",
             "CHK-OUTRULE-SRCID-SWEEP",
-            "src_id 1 to 15 are each probed once and at most one value refuses, every probe with "
-            "counters and byte consistent with its status; the refusing count and value are "
-            "measured and logged only",
+            "of the probes made with the deny entry at src_id 1 to 15 in turn only the one at "
+            "src_id 3, the SMC_ID of the direct path, refuses, every probe with counters, byte "
+            "and port BRESP consistent with its status",
+        ),
+        (
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "each of the 24 FILTER_CONFIG values written to entries 0 and 1 (3 in S3, 1 in S4, "
+            "4 in S7, 16 in S8) reads back over the bridge equal to the value written: "
+            "read_allowed, write_allowed, entry_enabled, allow_ns and src_id at more than one "
+            "value, allow_burst, data_bus_width, group_id and locked at one value only",
         ),
         (
             "CHK-NONVAC",
@@ -3751,7 +3748,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-UNMAPPED",
             "CHK-PERIPH-EXT-UNMAPPED",
-            "the first word past the straps pair, which no block claims, DECERRs "
+            "the first word past the straps pair, which no block claims, DECERRs, as the "
+            "bridge status and as the RRESP at the bridge's port into the SMC "
             "(DV rule; see the VPLAN specification gap)",
         ),
         (
@@ -3776,6 +3774,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
         ("CHK-SEP-DCCM-WRITE", "SEP_DCCM_WRITE_OK", "SEP firmware stored results into DCCM"),
         ("CHK-NONVAC", "CHK-NONVAC", "boot scoreboard verdict with the SMC arm TEST_PASS seen"),
+        (
+            "CHK-SEP-SMOKE-FW-VERDICT",
+            "SEP_FW_VERDICT_PASS_OK",
+            "the smoke firmware's DCCM verdict words read TEST_MAGIC0 then TEST_MAGIC_PASS, "
+            "each row with the ECC of its data, and held neither before the SEP was released",
+        ),
     ],
     "smu_smc_aperture_reset_state_test": [
         (
@@ -4190,26 +4194,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-JTAG2AXI-SMOKE-GATE-OPEN",
             "CHK-JTAG2AXI-SMOKE-GATE-OPEN",
-            "the SMC J2A gate reads 0 and SMC_JTAG2AXI_CAPS equals the expected geometry",
+            "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
         ("CHK-JTAG2AXI-SMOKE-SCRATCH", "CHK-JTAG2AXI-SMOKE-SCRATCH", "J2A scratch write/readback"),
         (
             "CHK-JTAG2AXI-SMOKE-SPM",
             "CHK-JTAG2AXI-SMOKE-SPM",
-            "SINGLE_OP 64-bit write and readback of the SPM base word, data equal",
-        ),
-        (
-            "CHK-JTAG2AXI-SMOKE-SERIES-INCR",
-            "CHK-JTAG2AXI-SMOKE-SERIES-INCR",
-            "SERIES_DATA_INCR write then readback at SPM+0x40, data equal",
+            "64-bit write and readback of the SPM base word, data equal, with a decoy word written "
+            "to the second SPM doubleword before the read and read back after it",
         ),
     ],
     "smu_smc_mailbox_aperture_layout_test": [
         (
             "CHK-MBX-OFFSET-MAP",
             "MBX_OFFSET_MAP",
-            "ten offsets of outbound mailbox 0 answer as distinct registers, WIRQT and IRQEN read "
-            "back",
+            "ten offsets of outbound mailbox 0 answer as distinct registers, the empty READ_DATA "
+            "read answering 0xFEEDDEAD with SLVERR on the bridge port, WIRQT and IRQEN read back",
         ),
         (
             "CHK-MBX-STRIDE-WIRQT",
@@ -4262,7 +4262,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-MBX-ERR-READ-EMPTY",
             "MBX_ERR_READ_EMPTY",
-            "empty READ_DATA read is SLVERR with 0xFEEDDEAD, ERROR_FLAGS 0x1, IRQS bit 2 set",
+            "empty READ_DATA read is SLVERR on the bridge port (bridge status J2A_STATUS_DECERR) "
+            "with 0xFEEDDEAD, ERROR_FLAGS 0x1, IRQS bit 2 set",
         ),
         (
             "CHK-MBX-STATUS-LEVELS",
@@ -4270,14 +4271,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "STATUS reads 0x5 after the first and 0x7 after the second seed-drawn push word "
             "(depth 2), STATUS read after each of the first two pushes; the two words read "
             "back through the pair-0 inbound aperture's READ_DATA equal the drawn words, a "
-            "third inbound READ_DATA read is SLVERR with 0xFEEDDEAD, and the refill completes "
-            "with SUCCESS with STATUS 0x7 again",
+            "third inbound READ_DATA read is SLVERR on the bridge port with 0xFEEDDEAD, and the "
+            "refill completes with SUCCESS with STATUS 0x7 again",
         ),
         (
             "CHK-MBX-ERR-WRITE-FULL",
             "MBX_ERR_WRITE_FULL",
-            "the seed-drawn third word written to the full FIFO is SLVERR, ERROR_FLAGS 0x2, "
-            "IRQS bit 2 set, STATUS 0x7",
+            "the seed-drawn third word written to the full FIFO is SLVERR on the bridge port, "
+            "ERROR_FLAGS 0x2, IRQS bit 2 set, STATUS 0x7",
         ),
         (
             "CHK-MBX-ERR-CLEAR-ON-READ",
@@ -4297,7 +4298,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-MBX-RO-WRITES",
             "MBX_RO_WRITES",
-            "writes to STATUS, READ_DATA, ERROR_FLAGS and IRQP are SLVERR and change nothing",
+            "writes to STATUS, READ_DATA, ERROR_FLAGS and IRQP are SLVERR on the bridge port and "
+            "change nothing",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded J2A and lane-0 waits with last state"),
     ],
@@ -4701,8 +4703,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-COMP-SS-CONFIG-ALL-ONES-ZERO",
             "COMP_SS_CONFIG_ALL_ONES_ZERO",
-            "all-ones then all-zeros writes drive ss_config_o to the same value and SS_CONFIG "
-            "reads 0",
+            "all-ones then all-zeros writes drive ss_config_o to the same value",
+        ),
+        (
+            "CHK-COMP-SS-CONFIG-READBACK",
+            "COMP_SS_CONFIG_READBACK",
+            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write, "
+            "each read with exactly one R handshake and RRESP OKAY at the bridge's port into "
+            "the SMC",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -4751,6 +4759,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the WDT returns OKAY under the wide window",
         ),
         (
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "the ABOVE probe, in the first populated page above the narrow window, returns OKAY "
+            "under the wide window within the poll bound",
+        ),
+        (
             "CHK-FILTER-SHRINK-NARROW-VER",
             "CHK-FILTER-SHRINK-NARROW-VER",
             "VERSION_LO still returns OKAY under the narrow window",
@@ -4759,6 +4773,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "the WDT returns DECERR under the narrow window",
+        ),
+        (
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "the ABOVE probe returns DECERR under the narrow window within the poll bound",
         ),
         ("CHK-AXI-FILTER-OKAY", "AXI_FILTER_OKAY", "shrink restores BLOCK_BY_DEFAULT"),
     ],
@@ -5121,11 +5140,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the bench binds in CFG",
         ),
         (
-            "CHK-SMU-OTPAXI-SEP-S3",
-            "CHK-SMU-OTPAXI-SEP-S3",
-            "DTP SEP OTP pipeline depths are the specified fixed 3",
-        ),
-        (
             "CHK-SMU-NOSEP-S4",
             "CHK-SMU-NOSEP-S4",
             "CFG reaches smu unchanged and each consumer parameter is its specified default",
@@ -5171,7 +5185,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BOOT-SHADOW-ELEMENTS",
             "BOOT_SHADOW_ELEMENTS",
             "the first word of each named smc_efuse_map element equals its word in the eFuse "
-            "image the run loads",
+            "image the run loads; HARNESS_LOCKS and SUPPLEMENTARY_LOCKS are 0 in the image, the "
+            "SMC shadow reset value (hw/ip/efuse/doc/architecture.adoc, eFuse security-disable "
+            "behavior table), so those two cells show the register served and no store",
         ),
         (
             "CHK-BOOT-SENSE-STATUS",
@@ -5361,15 +5377,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-END-EXCL",
             "CHK-END-EXCL",
-            "E-8 and 0x4000_07F8 are counted once at the SEP / SMC port and E-8 reads back OKAY; "
-            "E and 0x4000_0800 answer DECERR with no counter moving (index.adoc:116-121)",
+            "the SEP base word is written and read back OKAY and B-8 answers DECERR; the write and "
+            "read at E-8 and 0x40FF_FFF8 are counted once at the SEP / SMC port and at no other "
+            "counter; E and 0x4100_0000 answer DECERR with no counter moving (index.adoc:116-121)",
         ),
         (
             "CHK-SEP-NOALIGN",
             "CHK-SEP-NOALIGN",
-            "SEP_REGION_SIZE and sep_xbar_region_size_o read 0x1000_0840, the edges route as "
-            "[B, B+size), and the word written at base+0x1000_0000 is at SEP-local SRAM "
-            "0x1000_0000; OBS-SEP-NOALIGN-LEGAL logged",
+            "at base 0x0400_0040 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "after 0x1000_0840 is offered, E-8 is counted at sep_in, E moves no counter and the "
+            "word 8 bytes below the offered end answers DECERR with no counter moving; with base "
+            "0x0400_1000 the word written at the base is at SEP-local SRAM 0x1000_0000; "
+            "OBS-SEP-NOALIGN-LEGAL logged",
         ),
         (
             "CHK-SEP-PAST-END",
@@ -5381,7 +5400,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-WRAP-FIXED",
             "CHK-WRAP-FIXED",
             "WRAP ARLEN 15 and FIXED ARLEN/AWLEN 3 at the SEP end: one AR / AW at sep_in, ARLEN+1 "
-            "beats with RLAST last, one B; OBS-WRAP-FIXED-RESP",
+            "beats with RLAST last, one B, no other counter; OBS-WRAP-FIXED-RESP",
         ),
         (
             "CHK-CARRY-BURST",
@@ -5392,8 +5411,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WIDE-SEP",
             "CHK-WIDE-SEP",
-            "a SEP aperture of 0x8000_0000 routes B+0x4000_0008 and B+0x4000_0000 to sep_in and "
-            "the SEP answers DECERR with the ID echoed; OBS-WIDE-SEP-RDATA",
+            "at base 0x1_0000_0000 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "after 0x8000_0000 is offered: B+0x4000_0008 and B+0x4000_0000 answer DECERR with the "
+            "ID echoed and no counter moving, and the last word of the 16 MiB window is counted "
+            "once at sep_in; OBS-WIDE-SEP-RDATA",
+        ),
+        (
+            "CHK-SMC-SIZE-HELD",
+            "CHK-SMC-SIZE-HELD",
+            "the SMC REGION_SIZE reads back 0x0100_0000 and the SMC base and size ports keep "
+            "their reset values after 0x400 is offered over JTAG2AXI, both accesses answer OKAY, "
+            "and the read at the SMC base + 0x400 is counted once at smc_in and at no other "
+            "counter",
         ),
         (
             "CHK-ADJACENT-SINGLES",
@@ -5404,15 +5433,17 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-ADJACENT-BURST",
             "CHK-ADJACENT-BURST",
-            "a burst running into the adjacent aperture is counted only at its first address's "
-            "port with 8 beats and RLAST last; the SMC word at 0x4000_0400 reads OKAY unchanged, "
-            "and a KEY-unlocked CTRL write of WDOGCOREAWAKE reads back changed",
+            "a burst ending on the edge of the adjacent aperture is counted only at its first "
+            "address's port with 8 beats and RLAST last; with KEY written before the write burst "
+            "the SMC CTRL word at 0x4000_0000 reads OKAY unchanged (no write reached CTRL), and a "
+            "KEY-unlocked CTRL write of WDOGCOREAWAKE reads back changed",
         ),
         (
             "CHK-SMC-PAST-END",
             "CHK-SMC-PAST-END",
-            "INCR read and write of 8 beats from 0x4000_07F0 past the SMC end: one AR / AW at "
-            "smc_in, 8 beats with RLAST last, 8 W and one B, IDs echoed; OBS-PAST-END-SMC-RESP",
+            "INCR read and write of 8 beats from 0x40FF_FFC0 ending on the last word below the SMC "
+            "end: one AR / AW at smc_in, 8 beats with RLAST last, 8 W and one B, IDs echoed, no "
+            "other counter; OBS-PAST-END-SMC-RESP",
         ),
         (
             "CHK-NONVAC",
@@ -5517,7 +5548,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-XBAR-SELF-SMC-LOCAL",
             "CHK-XBAR-SELF-SMC-LOCAL",
-            "a JTAG2AXI SINGLE_OP write and read at GLOBAL_BASE plus the VERSION_LO offset, the "
+            "a JTAG2AXI write and read at GLOBAL_BASE plus the VERSION_LO offset, the "
             "SMC's own global window at its reset values, answer SUCCESS, the read returns the "
             "VERSION_LO reset value, and neither reaches the crossbar's smc_out port nor the "
             "smc_in, sep_in and ext_out taps; the local-alias VERSION_LO read answers SUCCESS "
@@ -5573,20 +5604,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-CTP-DEFAULT",
             "CHK-SMU-CTP-DEFAULT",
             "CONFIG.MODE reads its RDL reset value (wire-OR) and every CTP pad "
-            "control sits at the wire-OR level of the CTP signal interface table "
+            "control sits at the wire-OR level of CTP_PAD_LEVELS "
             "on all CROSS_TRIGGER_NETWORK_CTP_NUM lanes",
         ),
         (
             "CHK-SMU-CTP-TIEOFF",
             "CHK-SMU-CTP-TIEOFF",
-            "the five pad-ring controls the CTP signal interface defines no "
-            "driver for read 0 in both modes",
+            "the five pad-ring controls the CTP defines no driver for read 0 in both modes",
         ),
         (
             "CHK-SMU-CTP-P2P-MODE",
             "CHK-SMU-CTP-P2P-MODE",
             "CONFIG.MODE=1 moves the written lane's pad controls to the "
-            "point-to-point level of the CTP signal interface table and leaves "
+            "point-to-point level of CTP_PAD_LEVELS and leaves "
             "every other lane at its wire-OR level",
         ),
         (
@@ -5642,7 +5672,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CTP-RESET-MID-REQUEST",
             "CHK-CTP-RESET-MID-REQUEST",
-            "xtrig_ctp_req_out_dout_o[1] is low within 16 clk_smu of the reset and stays low, "
+            "xtrig_ctp_req_out_dout_o[1] is 1 on every traced edge before the DTP reset asserts "
+            "in the REQ_ASSERTED leg, is low within 16 clk_smu of the reset and stays low, "
             "CTP[1].STATUS reads 0 (only ACK_IN while the acknowledge is still held), from "
             "REQ_ASSERTED and WAIT_ACK_DEASSERT",
         ),
@@ -5683,7 +5714,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CTP-CFG-STRETCH-RW",
             "CHK-CTP-CFG-STRETCH-RW",
             "the seed-drawn storage port reads back CONFIG 0x7, its drawn CONFIG value and then "
-            "0x0, and STRETCH_MULT 0, 0xFFFF and its drawn value as written",
+            "0x0, and STRETCH_MULT 0xFFFF, 0 and its drawn value as written",
         ),
         (
             "CHK-CTP-STATUS-WRITE-IGNORED",
@@ -5754,232 +5785,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "bounded J2A and pad waits with last state",
         ),
     ],
-    "smu_dtp_jtag2axi_series_contention_test": [
-        (
-            "CHK-DBG-J2A-SERIES-SETUP",
-            "CHK-DBG-J2A-SERIES-SETUP",
-            "the SMC fabric gate tap reads 0 before the first bridge scan, SERIES_CTRL scans 63 "
-            "bits wide and reads op 0 after SERIES_CTRL.reset, and the AW, AR and B counter "
-            "baselines are sampled",
-        ),
-        (
-            "CHK-DBG-J2A-SERIES-INCR",
-            "CHK-DBG-J2A-SERIES-INCR",
-            "an eight-beat 32-bit INCR write raises the AW and B counters by 8 and leaves op 0, "
-            "SINGLE_OP reads return W0, W1, W6 and W7, a single-load series read returns W1 on "
-            "capture 2, the 64-bit leg raises the counters by 2 and reads back both words, and "
-            "the eight-scan read stream is measured and logged only",
-        ),
-        (
-            "CHK-DBG-J2A-SERIES-NOINCR",
-            "CHK-DBG-J2A-SERIES-NOINCR",
-            "a two-beat NO_INCR write leaves the last word at word 5 with the AW and B counters "
-            "up by 2, word 4 of the same 8-byte beat is unchanged, and a single-load NO_INCR read"
-            " returns X2 before a SINGLE_OP rewrite and X3 after it",
-        ),
-        (
-            "CHK-DBG-J2A-SERIES-ERRSTATUS",
-            "CHK-DBG-J2A-SERIES-ERRSTATUS",
-            "WITH_ERROR_STATUS scans are 33 bits wide, report status 0 on every OKAY beat, land "
-            "P0, P2, P3 on words 0 to 2 by the increment bits with the counters up by 4, a "
-            "single-load read returns P0 with status 0, a read of 0xC000E000 followed by two "
-            "scans with increment 0 shifts out status 1 on the second, and SERIES_CTRL.reset "
-            "returns op from 2 to 0",
-        ),
-        (
-            "CHK-DBG-J2A-SERIES-PIPELINE",
-            "CHK-DBG-J2A-SERIES-PIPELINE",
-            "for pl_depth 0 and 3 two back-to-back write beats raise the AW and B counters by 2 "
-            "and land in order, and op reads 0 after the leg; the pending indication is measured "
-            "and logged only",
-        ),
-        (
-            "CHK-DBG-J2A-STICKY-SLVERR-FIRST",
-            "CHK-DBG-J2A-STICKY-SLVERR-FIRST",
-            "with the mailbox STATUS read showing EMPTY, a series read of the empty mailbox "
-            "READ_DATA returns 0xFEEDDEAD and SERIES_CTRL.op reads 1, stays 1 after an OKAY beat "
-            "and after a DECERR gap read (0xBADCAB1E), and a single-load read of word 6 is clean;"
-            " the 0xE000 window write response is measured and logged only",
-        ),
-        (
-            "CHK-DBG-J2A-STICKY-DECERR-FIRST",
-            "CHK-DBG-J2A-STICKY-DECERR-FIRST",
-            "SERIES_CTRL.op reads 2 after a DECERR gap read and stays 2 after a clean single-load"
-            " read and an empty mailbox READ_DATA series read that returns 0xFEEDDEAD",
-        ),
-        (
-            "CHK-DBG-J2A-STICKY-RESET",
-            "CHK-DBG-J2A-STICKY-RESET",
-            "SERIES_CTRL.reset returns op from 1 and from 2 to 0 and a following OKAY beat keeps "
-            "it 0",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-INDEP",
-            "CHK-DBG-J2A-SINGLE-INDEP",
-            "with series code 2 latched a SINGLE_OP OKAY read reports op 0 and a SINGLE_OP read "
-            "of the empty mailbox READ_DATA reports op 1 with 0xFEEDDEAD, and SERIES_CTRL.op "
-            "stays 2 after each",
-        ),
-        (
-            "CHK-DBG-J2A-BUSY-OP3",
-            "CHK-DBG-J2A-BUSY-OP3",
-            "the op field and AR delta of unspaced SINGLE_OP pairs are measured and logged only, "
-            "the retry after 64 Run-Test/Idle TCKs reads op 0 with word 7, and spaced pairs read "
-            "op 0",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK-TIMEOUT-PATHS",
-            "the gate wait, the SERIES_CTRL.op polls, the B counter waits, the SINGLE_OP capture "
-            "polls, the unspaced-attempt loop and its single retry capture site finish inside "
-            "their "
-            "bounds with a recorded last state and the stated site count per kind",
-        ),
-        (
-            "CHK-NONVAC",
-            "CHK-NONVAC",
-            "ordered sim-time fence S1<...<S12<PASS, the pass point is stamped after the last "
-            "step and every step S1 to S11 has a nonzero scan count",
-        ),
-    ],
-    "smu_dtp_jtag2axi_caps_single_op_test": [
-        (
-            "CHK-DBG-J2A-CAPS-SETUP",
-            "CHK-DBG-J2A-CAPS-SETUP",
-            "the SMC fabric gate tap reads 0 before the first bridge scan, IDCODE reads the "
-            "documented value and the AW, AR and B counter baselines are sampled",
-        ),
-        (
-            "CHK-DBG-J2A-CAPS-SMC",
-            "CHK-DBG-J2A-CAPS-SMC",
-            "SMC_JTAG2AXI_CAPS reads 0x3DF0 with bus_type 0, addr_size 56, data_size 3, "
-            "wr_pl_depth 3 and rd_pl_depth 3, each field compared separately",
-        ),
-        (
-            "CHK-DBG-J2A-CAPS-OTP",
-            "CHK-DBG-J2A-CAPS-OTP",
-            "SMC_OTP and SEP_OTP JTAG2AXI_CAPS both read 0x3D41 with bus_type 1, addr_size 32, "
-            "data_size 2, wr_pl_depth 3 and rd_pl_depth 3, each field compared separately",
-        ),
-        (
-            "CHK-DBG-J2A-CAPS-STABLE",
-            "CHK-DBG-J2A-CAPS-STABLE",
-            "each CAPS word recaptures as 0x3DF0, 0x3D41 and 0x3D41 after zeros, ones and 0x2AAA "
-            "shift-ins and after an intervening IDCODE scan and BYPASS load",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-SLVERR",
-            "CHK-DBG-J2A-SINGLE-SLVERR",
-            "STATUS reads EMPTY with op 0, the empty-mailbox READ_DATA read captures op 1 with "
-            "0xFEEDDEAD and raises the AR counter by 1 after a capture of op 0, the SINGLE_OP "
-            "scan is 132 bits wide, and the response of the 0xC000E000 window write is measured "
-            "and logged only",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-DECERR",
-            "CHK-DBG-J2A-SINGLE-DECERR",
-            "a read at 0xC000E000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-OKAY",
-            "CHK-DBG-J2A-SINGLE-OKAY",
-            "the capture before a write of SCRATCH[13] reads op 2, the write reads op 0 with the "
-            "AW and B counters up by 1, a gap read right before the read of SCRATCH[13] captures "
-            "op 2 with 0xBADCAB1E, and the read returns 0x0A11CE5E with op 0 and the AR counter "
-            "up by 1",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-RECOVERY",
-            "CHK-DBG-J2A-SINGLE-RECOVERY",
-            "a second empty-mailbox READ_DATA read captures op 1 with 0xFEEDDEAD and a clean read "
-            "of SCRATCH[13] captures op 0 with 0x0A11CE5E",
-        ),
-        (
-            "CHK-DBG-J2A-SINGLE-NOP",
-            "CHK-DBG-J2A-SINGLE-NOP",
-            "two op 0 scans with a non-zero address, data and strobe leave the AR counter flat "
-            "and, after the op 1 scan of the same fields completes, the AW counter flat and the "
-            "AR counter up by 1",
-        ),
-        (
-            "CHK-NONVAC",
-            "CHK-NONVAC",
-            "ordered sim-time fence S1<...<S11<PASS, the pass point is stamped after the last "
-            "step and every step S1 to S10 has a nonzero scan count",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK-TIMEOUT-PATHS",
-            "the gate wait and the ten SINGLE_OP capture polls finish inside their bounds with a "
-            "recorded last state and the stated site count per kind",
-        ),
-    ],
-    "smu_dtp_otp_sep_series_error_test": [
-        (
-            "CHK-DBG-SEP-OTP-SETUP",
-            "CHK-DBG-SEP-OTP-SETUP",
-            "lc_state_o leaves its pre-sense value inside its bound, the SEP OTP gate tap reads "
-            "0, IDCODE reads the documented value, the AW, AR and B counter baselines are "
-            "sampled and SERIES_CTRL.reset leaves op 0",
-        ),
-        (
-            "CHK-DBG-SEP-OTP-POSCTRL",
-            "CHK-DBG-SEP-OTP-POSCTRL",
-            "NO_INCR writes of 0x13579BDF and 0x2468ACE0 to the SPARE0 words leave op 0, the "
-            "single-load NO_INCR read returns the first word and the single-load INCR reads "
-            "return both words with op 0, and the 72-bit SINGLE_OP read of word 0 captures op 0 "
-            "with the first word; the three-scan INCR stream is measured and logged only",
-        ),
-        (
-            "CHK-DBG-SEP-OTP-HOLE-SINGLE",
-            "CHK-DBG-SEP-OTP-HOLE-SINGLE",
-            "a SINGLE_OP read at 0x10930024 captures op 1 and the SINGLE_OP read of SPARE0 word "
-            "0 right after it captures op 0 with 0x13579BDF; the data word of the SLVERR read "
-            "is measured and logged only",
-        ),
-        (
-            "CHK-DBG-SEP-OTP-HOLE-SERIES",
-            "CHK-DBG-SEP-OTP-HOLE-SERIES",
-            "SERIES_CTRL.op reads 0 before a series beat at 0x10930024 and 1 after it, the "
-            "single-load read of SPARE0 word 0 after it returns 0x13579BDF with op 1, and op "
-            "stays 1 beside a SINGLE_OP read that captures op 0; the first capture of the SPARE0 "
-            "load after the series hole beat is measured and logged only",
-        ),
-        (
-            "CHK-DBG-SEP-OTP-ISOLATION",
-            "CHK-DBG-SEP-OTP-ISOLATION",
-            "the AW, AR and B counters equal their baselines after all SEP OTP traffic, then "
-            "the SMC fabric SINGLE_OP read at 0xC000E000 captures op 2 and the read of "
-            "0xC00390E8 captures op 0 with the AR counter up by 2 and the AW and B counters "
-            "unchanged",
-        ),
-        (
-            "CHK-DBG-SEP-OTP-RESET",
-            "CHK-DBG-SEP-OTP-RESET",
-            "the SERIES_CTRL write with bit 38 set captures op 1 and the next capture reads "
-            "op 0, and the single-load series read of SPARE0 word 0 after it returns "
-            "0x13579BDF with op 0",
-        ),
-        (
-            "CHK-NONVAC",
-            "CHK-NONVAC",
-            "ordered sim-time fence S1<...<S8<PASS, the pass point is stamped after the last "
-            "step and every step S1 to S7 has a nonzero scan count",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK-TIMEOUT-PATHS",
-            "the sensing wait, the SERIES_CTRL.op polls and the SINGLE_OP capture polls finish "
-            "inside their bounds with a recorded last state and the stated site count per kind",
-        ),
-    ],
     "smu_dtp_sep_ic_reset_effect_test": [
         (
             "CHK-DBG-IC-SEP-SETUP",
             "CHK-DBG-IC-SEP-SETUP",
             "IDCODE reads the documented value, JTAG_CAPS reports 68, 8 and 1 IC_RESET ports, "
             "the IC_RESET scan returns a 155-bit all-ones image, the SCRATCH[11] write of "
-            "0x5C5C0B01 captures op 0 and dmcontrol.dmactive reads 1 through the SEP STAP",
+            "0x5C5C0B01 completes with SUCCESS and dmcontrol.dmactive reads 1 through the SEP STAP",
         ),
         (
             "CHK-DBG-IC-SEP-POSITION",
@@ -6002,9 +5814,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-IC-SEP-ISOLATION",
             "during the SEP override jtag_ic_reset_ext_o reads ovrd 0 and val 1, "
             "rst_primary_smc_clk_no reads 1 on every sample of its window and the SMC fabric "
-            "read of "
-            "0xC00390D8 captures op 0 with 0x5C5C0B01; the external control leg drives ovrd 1 "
-            "and val 0 and releases to ovrd 0",
+            "read of 0xC00390D8 completes with SUCCESS and returns 0x5C5C0B01; the external "
+            "control leg drives ovrd 1 and val 0 and releases to ovrd 0",
         ),
         (
             "CHK-DBG-IC-SEP-HOLD-TLR",
@@ -6029,62 +5840,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "the sensing wait, the capture polls, the reset and external-output waits, the "
+            "the sensing wait, the fabric status polls, the reset and external-output waits, the "
             "system-bus completion polls and the dmi retry loops finish inside their bounds "
             "with a recorded last state and the stated site count per kind",
-        ),
-    ],
-    "smu_dtp_jtag2axi_ratio_floor_test": [
-        (
-            "CHK-DBG-RATIO-SETUP",
-            "CHK-DBG-RATIO-SETUP",
-            "the clk_smu_i period measured over four rising edges is within 1 % of the 10 ns "
-            "system clock setting and the bench period from +pll_sys_period_ns equals it, the "
-            "absent TCK floor is logged, the gate tap reads 0 before the first bridge scan, "
-            "SERIES_CTRL.reset leaves op 0 and the counter baselines are sampled",
-        ),
-        (
-            "CHK-DBG-RATIO-COMPLETE-4P0",
-            "CHK-DBG-RATIO-COMPLETE-4P0",
-            "at the seed-drawn TCK period of 40 to 47 ns the four-word series write raises the "
-            "AW and B counters by 4 and the four single-load series reads return the four "
-            "words with op 0 after every load; the AR delta is measured and logged only",
-        ),
-        (
-            "CHK-DBG-RATIO-COMPLETE-4P8",
-            "CHK-DBG-RATIO-COMPLETE-4P8",
-            "at the seed-drawn TCK periods of 48 to 69 ns and of 70 to 100 ns the four-word "
-            "series write raises the AW and B counters by 4 and the four single-load series "
-            "reads return the four words with op 0 after every load",
-        ),
-        (
-            "CHK-DBG-RATIO-OP3-RULE",
-            "CHK-DBG-RATIO-OP3-RULE",
-            "every SERIES_CTRL.op capture of the seed-drawn 20 to 39 ns leg and of the 20 ns leg "
-            "run in every seed is 0 or 3 and never 1 or 2, and the graded legs read 0; a leg that "
-            "never reads 3 is reported as NOT-EXERCISED for that branch",
-        ),
-        (
-            "CHK-DBG-RATIO-RECOVERY",
-            "CHK-DBG-RATIO-RECOVERY",
-            "after SERIES_CTRL.reset at TCK 40 ns op reads 0 and a new four-word series write "
-            "and four single-load reads complete with equal data, op 0 after every load and "
-            "the AW and B counters up by 4",
-        ),
-        (
-            "CHK-NONVAC",
-            "CHK-NONVAC",
-            "ordered sim-time fence S1<...<S9<PASS, the pass point is stamped after the last step, "
-            "every scanning step has a nonzero access count, and each checker token registered its "
-            "stated number of compares (the 48 to 69 and 70 to 100 ns legs two under one token, "
-            "the op code rule over the two logged legs one)",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK-TIMEOUT-PATHS",
-            "the gate wait, the op polls, the B counter waits and the retry loops of the two "
-            "logged legs finish inside their bounds with a recorded last state and the stated site "
-            "count per kind",
         ),
     ],
     "smu_dtp_smc_dm_dmi_test": [
@@ -6106,9 +5864,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-SMC-DM-RELEASE",
             "CHK-DBG-SMC-DM-RELEASE",
-            "the RESET_CTRL write with bit 24 set captures op 0 with the AW and B counters each up "
-            "by 1 and the read back has bit 24 = 1 with bits 8:0 equal to the value read while "
-            "held",
+            "the RESET_CTRL write with bit 24 set completes with SUCCESS with the AW and B "
+            "counters each up by 1 and the read back has bit 24 = 1 with bits 8:0 equal to the "
+            "value read while held",
         ),
         (
             "CHK-DBG-SMC-DM-DMACTIVE",
@@ -6148,10 +5906,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-SMC-DM-SBA-READ",
             "CHK-DBG-SMC-DM-SBA-READ",
-            "the fabric read of 0xC00390F8 captures op 0 with 0x5BA0F15E, the system-bus read of "
-            "SCRATCH[14] (0xC00390F0) returns 0x0ECCA114 written over the fabric first and the "
-            "system-bus read of 0xC00390F8 then returns 0x5BA0F15E, with sbbusy, sberror and "
-            "sbbusyerror 0 after each",
+            "the fabric read of 0xC00390F8 completes with SUCCESS with 0x5BA0F15E, the "
+            "system-bus read of SCRATCH[14] (0xC00390F0) returns 0x0ECCA114 written over the "
+            "fabric first and the system-bus read of 0xC00390F8 then returns 0x5BA0F15E, with "
+            "sbbusy, sberror and sbbusyerror 0 after each",
         ),
         (
             "CHK-DBG-SMC-DM-SBA-PATH",
@@ -6169,7 +5927,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "the gate wait, the five fabric op capture polls, the sixteen dmi retry loops and the "
+            "the gate wait, the five fabric status polls, the sixteen dmi retry loops and the "
             "three sbbusy polls finish inside their bounds with a recorded last state and the "
             "stated site count per kind",
         ),
@@ -6246,40 +6004,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-J2A-RV-BASELINE",
             "CHK-J2A-RV-BASELINE",
-            "the JTAG2AXI read of RESET_VECTOR[0] out of reset captures OKAY with 0xC0040000, "
-            "and the ISOLATE_REQ_REG and SS_CONFIG pattern writes capture OKAY and read back",
+            "the JTAG2AXI read of RESET_VECTOR[0] out of reset completes OKAY with 0xC0040000, "
+            "and the ISOLATE_REQ_REG and SS_CONFIG pattern writes complete OKAY and read back",
         ),
         (
             "CHK-J2A-DURING-COOL",
             "CHK-J2A-DURING-COOL",
             "obs_smc_rst_n_o reads 0 at the Update-DR of the read and the write and at every "
             "clk_smu sample until the scheduled release, for the pin and the FLR cool reset; "
-            "the outcomes are OBS lines",
+            "no AW or AR reaches the bridge's port and the bridge reads its reset state after "
+            "each release",
         ),
         (
             "CHK-J2A-MID-RELEASE",
             "CHK-J2A-MID-RELEASE",
             "for the 0, 8 and 32 TCK offsets the primary reset reads 0 at the launching "
-            "Update-DR and rises before the capture poll ends",
+            "Update-DR and rises before the status poll ends; no AW or AR reaches the bridge's "
+            "port, and the bridge reads its reset state after the rise",
         ),
         (
             "CHK-J2A-POST-RESET-VALUES",
             "CHK-J2A-POST-RESET-VALUES",
-            "after the resets SS_CONFIG captures OKAY with 0x0 and ISOLATE_REQ_REG captures OKAY "
-            "with its written pattern",
+            "after the resets the SS_CONFIG read completes OKAY with 0x0 and the ISOLATE_REQ_REG "
+            "read completes OKAY with its written pattern",
         ),
         (
             "CHK-J2A-FRESH-ACCESS",
             "CHK-J2A-FRESH-ACCESS",
-            "the fresh SCRATCH[0] write captures OKAY, its readback captures OKAY with the "
+            "the fresh SCRATCH[0] write completes OKAY, its readback completes OKAY with the "
             "written word and RESET_VECTOR[0] reads 0xC0040000",
         ),
         (
             "CHK-J2A-DURING-WARM",
             "CHK-J2A-DURING-WARM",
             "the warm probe reads 0 and the primary reset 1 at the launching Update-DR, the "
-            "primary reset reads 1 from arming to the warm release, and an OKAY capture carries "
-            "the SS_CONFIG pattern",
+            "primary reset reads 1 from arming to the warm release, the read completes OKAY "
+            "with the SS_CONFIG pattern, and dmactive reads 1 after the warm release",
         ),
         (
             "CHK-NONVAC",
@@ -6290,7 +6050,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "37 bounded waits in four kinds (capture 17, in-reset capture 8, reset 10, warm 2) "
+            "37 bounded waits in four kinds (capture 18, in-reset capture 7, reset 10, warm 2) "
             "logged with bound, used and last state; no graded wait expired and no probe "
             "sample was unresolved",
         ),
@@ -6300,7 +6060,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-EXTERR-RESP",
             "CHK-EXTERR-RESP",
             "a responder SLVERR or DECERR on the single beat of a JTAG2AXI read or write at the "
-            "cell's address reads op 1 or op 2 at the bridge, and on a SEP system-bus read or "
+            "cell's address reaches the bridge port as that code with bridge status "
+            "J2A_STATUS_DECERR, and on a SEP system-bus read or "
             "write reads a non-zero sbcs.sberror, on each pinned and drawn bridge and SEP cell",
         ),
         (
@@ -6330,7 +6091,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-EXTERR-INBOUND",
             "a read inject armed at the word of an ext_in read outside both apertures is still "
             "armed after that read and is consumed by the next JTAG2AXI read there, which reads "
-            "op 1 or op 2 with the code on the tap",
+            "J2A_STATUS_DECERR with the code on the bridge port and on the tap",
         ),
         (
             "CHK-NONVAC",
@@ -6391,70 +6152,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "inside its bound with its clk_smu_i cycles and last state recorded and none expires; "
             "the JTAG2AXI record carries the most status polls one access used against the "
             "128-poll limit",
-        ),
-    ],
-    "smu_jtag2axi_access_matrix_rand_test": [
-        (
-            "CHK-J2AMX-ADDR",
-            "CHK-J2AMX-ADDR",
-            "every pinned and drawn adopter and DTP CSR offset (a read and a zero-strobe write) "
-            "arrives on its far-end link at the issued offset, every drawn OTP register word "
-            "reads op 0 and arrives on its DTP-to-OTP link as issued, every outside address "
-            "leaves on u_axi_out_if AW and AR exactly as issued, and the SPM and SCRATCH_COLD "
-            "word at the issued address reads back the merged payload after a write with op 0",
-        ),
-        (
-            "CHK-J2AMX-SIZE",
-            "CHK-J2AMX-SIZE",
-            "AxSIZE of the AW and AR of every outside cell equals min(size field, data size 3), "
-            "the four sizes on every seed",
-        ),
-        (
-            "CHK-J2AMX-WSTRB",
-            "CHK-J2AMX-WSTRB",
-            "the W strobe of every outside cell equals the drawn strobe with the responder "
-            "doublewords on either side unchanged, and every SPM doubleword holds the strobe "
-            "merge of the payload over its complement with both neighbours intact, a full and a "
-            "partial strobe on every seed",
-        ),
-        (
-            "CHK-J2AMX-DATA",
-            "CHK-J2AMX-DATA",
-            "every SPM, SCRATCH_COLD and outside write and read completes with op 0, the read at "
-            "the issued address returns the merged payload on the selected lanes and the word "
-            "held equals the merge, and every eFuse-map word read through an OTP bridge equals "
-            "the shadow preload word at its index; adopter and DTP CSR responses and the "
-            "interface-control, MMR and SEP LC_STATE words are measured and logged only",
-        ),
-        (
-            "CHK-J2AMX-SERIES",
-            "CHK-J2AMX-SERIES",
-            "every series write reads status 0 after the reset, its address list is A + k x 2^E "
-            "on the SMC external bus tap or u_axi_out_if and the B counter moves by the count; "
-            "outside both apertures AxSIZE is E, the responder holds every word and the status "
-            "reads 0 after it; the status after an adopter-window series is logged only",
-        ),
-        (
-            "CHK-J2AMX-STICKY-DRAWN",
-            "CHK-J2AMX-STICKY-DRAWN",
-            "the series status reads 0 after a reset, 2 after a failed read at the first drawn "
-            "address between unit apertures, still 2 after a read of the SPM word the pinned "
-            "full-strobe cell wrote whose error-status bit reads 0 with the modelled low word, "
-            "still 2 after a second failure at the second drawn address, and 0 after "
-            "AXI_SERIES_CTRL.reset",
-        ),
-        (
-            "CHK-NONVAC",
-            "CHK-NONVAC",
-            "a graded cell per bridge and per cell kind, a graded non-zero image word per OTP "
-            "bridge, and all four sizes on the outbound tap; the step stamps and the seed are "
-            "logged, not compared",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK-TIMEOUT-PATHS",
-            "every JTAG2AXI poll and counter wait finishes inside its bound with a recorded last "
-            "state and none expires; sites per kind equal the number the drawn cells make",
         ),
     ],
     "smu_filter_match_priority_rand_test": [

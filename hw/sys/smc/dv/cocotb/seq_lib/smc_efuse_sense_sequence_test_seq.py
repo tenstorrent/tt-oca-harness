@@ -51,8 +51,9 @@ _SENSE_DONE_BM = _field_mask(
 _MAP_PREFIX = "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_"
 _AXI_OKAY = 0
 _STEPS = ("REFERENCE-READ", "S1", "S2", "PRESENSE-READ", "S3", "S4", "S5", "S6", "POSTSENSE-READ")
-# Harness map words plus the supplementary region of the reference wrappers
-# (hw/top/smc_supplementary_fuse_example_pkg.sv, FuseWords = 128), sensed as one linear READ.
+# Harness map words plus the supplementary region of the reference wrappers, sensed as one
+# linear READ (hw/ip/efuse/doc/architecture.adoc: the reference wrappers enable 128 words, and
+# the controller issues one READ of 64 + WORDS words from bit 0).
 _SUPPLEMENTARY_WORDS = 128
 _NUM_WORDS = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE") // 4 + _SUPPLEMENTARY_WORDS
 _HOLD_SAMPLES = 8

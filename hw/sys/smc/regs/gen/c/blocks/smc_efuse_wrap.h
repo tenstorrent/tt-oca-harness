@@ -626,7 +626,7 @@ typedef struct __attribute__ ((__packed__)) {
 // reg - smc_efuse_map::SMC_CONFIG
 // SMC boot and configuration controls sourced from fuse. Only the low word carries
 // assigned bits, so firmware reads it as a single 32-bit access.
-// When set, the ROM interface swaps byte order on instruction fetch.
+// When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.
 #define SMC_EFUSE_MAP__SMC_CONFIG__ROM_FLIP_ENDIANNESS_bm 0x1
 #define SMC_EFUSE_MAP__SMC_CONFIG__ROM_FLIP_ENDIANNESS_bp 0
 #define SMC_EFUSE_MAP__SMC_CONFIG__ROM_FLIP_ENDIANNESS_bw 1

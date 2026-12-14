@@ -42,7 +42,7 @@ BURST_INCR = 1
 _EXCL_MAX_BEATS = 16
 _EXCL_MAX_BYTES = 128
 # AxCACHE[1] is the modifiable bit; [3:2] are the allocate hints.
-_CACHE_MODIFIABLE = 0b0010
+CACHE_MODIFIABLE = 0b0010
 # AxPROT[1] is the NS bit the filter matches against allow_ns.
 PROT_NS = 0b010
 
@@ -55,8 +55,8 @@ def legal_cache(rng: SepSeededRng, *, modifiable: bool = False) -> int:
     """A non-reserved AxCACHE. ``modifiable`` forces bit 1 set."""
     cache = rng.getrandbits(4)
     if modifiable:
-        cache |= _CACHE_MODIFIABLE
-    if not cache & _CACHE_MODIFIABLE:
+        cache |= CACHE_MODIFIABLE
+    if not cache & CACHE_MODIFIABLE:
         cache &= 0b0011
     return cache
 

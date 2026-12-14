@@ -88,12 +88,20 @@ words at the jump of each pass (``INFO-HO-SK-WORDS``), the VAL_0 reads of the OT
 SRAM store and violation readbacks, the demotion lock bit and the full CPU IRQ
 mask. CHK-HO-NOIRQ and CHK-HO-SK-WORDS remain graded contracts.
 
-The regression runs the leaf as two shards (``+sep_shard``, ``env/sep_shard.py``),
+The regression runs the leaf as three shards (``+sep_shard``, ``env/sep_shard.py``),
 each from its own seed and its own boot, and each draws the whole plan: shard 1 the
 good load, the fw_crc leg, the size refusals and the mid size (steps 2 to 9); shard
-2 the warm reset before pass 1 and passes 1 and 2 (steps 10 to 16). Pass 2 runs the
-image that pass 1 loads, so both passes are in one shard. Without the plusarg the
-leaf runs every leg, as one boot.
+2 the warm reset before pass 1 and passes 1 and 2 (steps 10 to 16), with every check
+of the passes except CHK-HO-SK-WORDS; shard 3 the warm reset before pass 1 and pass 1
+(steps 10 to 14), grading only CHK-HO-FIRST and CHK-HO-SK-WORDS. Pass 2 runs the
+image that pass 1 loads, so both passes are in one shard. CHK-HO-SK-WORDS is graded
+in pass 1, which hands over with the shared key pending, so shard 3 needs no state
+of pass 2; CHK-HO-FIRST shows that its sample is at the jump. Without the plusarg
+the leaf runs every leg, as one boot, and grades every check.
+
+Entries: ``sep_km_handover_rand_test_shard1`` runs shard 1,
+``sep_km_handover_rand_test_shard2`` shard 2 and
+``sep_km_handover_rand_test_sk_words`` shard 3.
 """
 
 from __future__ import annotations
@@ -382,6 +390,7 @@ class _RiseHold:
 
 _LOAD_SHARD = 1
 _PASS_SHARD = 2
+_SK_SHARD = 3
 SHARD_EVIDENCE = {
     _LOAD_SHARD: ("CHK-FWCRC", "CHK-SIZE-REJ", "CHK-SIZE-MID"),
     _PASS_SHARD: (
@@ -392,11 +401,11 @@ SHARD_EVIDENCE = {
         "CHK-HO-OTP",
         "CHK-HO-KPV-LOCK",
         "CHK-HO-SIDELOAD",
-        "CHK-HO-SK-WORDS",
         "CHK-HO-SIDELOAD-BUS",
         "CHK-HO-SRAM",
         "CHK-HO-MBOX",
     ),
+    _SK_SHARD: ("CHK-HO-FIRST", "CHK-HO-SK-WORDS"),
 }
 
 
@@ -876,7 +885,9 @@ class sep_km_handover_rand_test(sep_base_test):
         """Steps 12 to 14 (pass 1) or step 16 (pass 2), and the checks of the pass."""
         image = imgh.read_image()
         bus = _KeyBusWatch(self)
-        await self._graded(True)
+        # Shard 3 grades only CHK-HO-FIRST and CHK-HO-SK-WORDS, so its pass samples
+        # no owner cell; shard 2 runs the same pass with the window open.
+        await self._graded(self.shard != _SK_SHARD)
         head = None
         if via_load:
             seq = await self.km.send_command(KM_CMD_SRAM_LOAD_EXEC, [len(image)])
@@ -915,7 +926,7 @@ class sep_km_handover_rand_test(sep_base_test):
         await bus.stop()
         ok, f = md.grade_first(first, confirm_ok, exp)
         self.chk.ok("HO-FIRST", ok, **f)
-        if exp.shared_before:
+        if exp.shared_before and self.shard != _PASS_SHARD:
             ok, f = md.grade_sk_words(sk_words, exp)
             self.chk.ok("HO-SK-WORDS", ok, **f)
         self.logger.info(
@@ -983,6 +994,8 @@ class sep_km_handover_rand_test(sep_base_test):
             {k: _hx(v) for k, v in rep.key_ctrl.items()},
             bus.count,
         )
+        if self.shard == _SK_SHARD:
+            return
         for name, grade, args in (
             ("HO-REGS", md.grade_regs, (rep, exp)),
             ("HO-NOIRQ", md.grade_noirq, (rep, exp)),
@@ -1102,9 +1115,10 @@ class sep_km_handover_rand_test(sep_base_test):
             edge = (KM_FW_LOAD_LIMIT - md.SRAM_BASE) // 4
             for w in (self.plan.mid, edge, edge + 1):
                 await self._mid_size(w)
-        if self.shard in (None, _PASS_SHARD):
+        if self.shard in (None, _PASS_SHARD, _SK_SHARD):
             await self._warm("pass 1 pre-state")
             await self._state_pass(1)  # steps 10 to 14
+        if self.shard in (None, _PASS_SHARD):
             await self._state_pass(2)  # steps 15 and 16
 
         # Step 18: leave the leaf with km_sw_rst_n high.

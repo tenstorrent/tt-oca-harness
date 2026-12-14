@@ -32,4 +32,5 @@ source -echo [file join $ocah_dtp_cdc_dir ../synth/dtp_io_delays.sdc]
 # Shared type-level synchronizer / verified-IP setup (applies once per session).
 source -echo [file join $ocah_dtp_flows_dir cdc cdc_rdc_setup.tcl]
 
+source -echo [file join $ocah_dtp_cdc_dir dtp.case_analysis.tcl]
 source -echo [file join $ocah_dtp_cdc_dir dtp.resets.tcl]

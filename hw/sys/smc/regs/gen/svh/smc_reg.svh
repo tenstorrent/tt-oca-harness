@@ -12101,6 +12101,9 @@ localparam int unsigned I2C_CTRL_TX_STRETCH_CTRL_EN_SHIFT                       
 localparam int unsigned I2C_CTRL_ACQ_START_STOP_EN_MASK                                                           = 32'h80;
 localparam int unsigned I2C_CTRL_ACQ_START_STOP_EN_SHIFT                                                          = 7;
 
+localparam int unsigned I2C_CTRL_RX_FULL_DROP_EN_MASK                                                             = 32'h100;
+localparam int unsigned I2C_CTRL_RX_FULL_DROP_EN_SHIFT                                                            = 8;
+
 localparam int unsigned I2C_STATUS_FMTFULL_MASK                                                                   = 32'h1;
 localparam int unsigned I2C_STATUS_FMTFULL_SHIFT                                                                  = 0;
 
@@ -17980,6 +17983,7 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [0:0]   rx_full_drop_en ;
     logic [0:0]   acq_start_stop_en ;
     logic [0:0]   tx_stretch_ctrl_en ;
     logic [0:0]   multi_controller_monitor_en ;

@@ -106,6 +106,12 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
 * CHK-EXT-IN       one (two) asserted boundary bits show as one (two) pending
                    sources above 43, the assigned sources stay at their
                    baseline, and the band drops at the release.
+* CHK-EXT-ALL      every bit of ``sep_ext_interrupts_i`` asserted at once
+                   shows as pending on exactly the sources 44 to 255, the
+                   slots the PIC reserves for the boundary inputs
+                   (``hw/sys/sep/doc/interrupts.adoc:33-37,266-268``); the port
+                   is as wide as that band, the assigned sources stay at their
+                   baseline, and the band drops to 0 at the release.
 * CHK-GW-L2E       an event source held at its active level in level mode
                    switches to edge mode with the input asserted; ``meip``
                    reads 1 once the input settles in edge mode, 1 after a
@@ -232,8 +238,10 @@ EDN adapter fault legs (the last of the leaf; only ``rst_ni`` ends the fault).
 ``+sep_edn_ack_sm_inject`` arms the bench force of one ``edn_ack_sm`` state
 register to an illegal encoding (``edn_ack_sm_inj_sel``); the crypto adapter
 leg forces one seeded endpoint of four, the pool adapter leg its one endpoint.
-A cold reset (``rst_ni``, CPU held off) lies between the two legs, so each
-adapter fault has its own held interval:
+After the crypto leg the other three crypto endpoints are forced in seeded
+order, so every crypto endpoint holds a fault. A cold reset (``rst_ni``, CPU
+held off, no second boot) follows each adapter, so each adapter fault has its
+own held interval and its own reset:
 
 * CTRL-EDN-FAULT-INJECT  before the force, source 33 reads 0 with no X and
                    neither adapter ``err_o`` is set on every clock of the
@@ -255,6 +263,16 @@ adapter fault has its own held interval:
                    from a crypto or pool EDN adapter fault until reset). The
                    line also logs the field's high runs from the start write
                    and the high clocks of the adapter ``err_o``.
+* CTRL-EDN-FAULT-REST  each of the other three crypto endpoints reads the
+                   injected value on the clock after its start write; a miss
+                   fails the leaf. Reach only, not graded.
+* CHK-EDN-FAULT-RESET-CLEAR  after each cold reset (one line per adapter),
+                   source 33, ``sep_ras_o.crypto_alert`` and both adapter
+                   ``err_o`` bits read 0 with no X, with ``rst_ni`` at 1, on
+                   every clock of the 64 clocks after the reset release
+                   (``hw/sys/sep/doc/crypto.adoc``: ``err_o`` holds until
+                   reset; ``port_table.adoc:131``: ``crypto_alert`` is held
+                   high from an EDN adapter fault until reset).
 
 Logged, not graded: ``INFO-IDLE-UNSTATED`` (sources 13, 15, 16, 37 and 38,
 masked in every compare; source 39 is masked in the same compares and graded
@@ -303,7 +321,9 @@ from env.sep_fcov_gate import set_open_value_leg_pass
 from env.sep_fw_console import SepFwConsole, parse_kv
 from env.sep_pic_map import (
     EXCLUDED_IDLE_SOURCES,
+    FIRST_BOUNDARY_SOURCE,
     MEIP_WORDS,
+    NUM_SOURCES,
     NUM_VEC,
     SRC_CRYPTO_ALERT,
     SRC_DMA_ALERT,
@@ -513,6 +533,7 @@ class WalkCfg:
     t17_hold: int
     t17_level_first: int
     edn_sel: int
+    edn_rest: tuple[int, ...]
 
     @classmethod
     def from_seed(cls, seed: int, ext_width: int) -> "WalkCfg":
@@ -549,10 +570,13 @@ class WalkCfg:
         t17_width = leg.randrange(T17_WIDTH[0], T17_WIDTH[1] + 1)
         t17_hold = leg.randrange(T17_HOLD[0], T17_HOLD[1] + 1)
         t17_level_first = leg.getrandbits(1)
-        edn_sel = SepSeededRng(seed ^ _EDN_SALT).choice(EDN_CRYPTO_SELS)
+        edn = SepSeededRng(seed ^ _EDN_SALT)
+        edn_sel = edn.choice(EDN_CRYPTO_SELS)
+        edn_rest = tuple(_shuffled(edn, [s for s in EDN_CRYPTO_SELS if s != edn_sel]))
         return cls(seed, ord1, ord2, gap1, gap2, alert_order, (k1, k2), pair_gap, akind,
                    native_order, mask1, gw_cell, gw_order, clr_x, (b1, b2, b3), ext_width,
-                   dinj_val, l2e, t17_width, t17_hold, t17_level_first, edn_sel)  # fmt: skip
+                   dinj_val, l2e, t17_width, t17_hold, t17_level_first, edn_sel,
+                   edn_rest)  # fmt: skip
 
     def enabled(self, src: int, pas: int) -> bool:
         on = bool((self.mask1 >> src) & 1)
@@ -651,9 +675,11 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         "CHK-GWCLR-VALUE",
         "CHK-GW-NONVAC",
         "CHK-EXT-IN",
+        "CHK-EXT-ALL",
         "CHK-GW-L2E",
         "CHK-PIC-CRYPTO-ALERT-HOLD",
         "CHK-RAS-CRYPTO_ALERT-EDN-FAULT",
+        "CHK-EDN-FAULT-RESET-CLEAR",
         *(f"CHK-RAS-{f.upper()}-{h}" for f, halves in RAS_HALVES.items() for h in halves),
         f"CHK-RAS-{RAS_POOL_ERR.upper()}-IDLE",
         "CHK-FW-IDENTITY",
@@ -715,6 +741,8 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         step = int(kv["step"])
         b1, b2, b3 = self.wc.ext
         mask = {0: 1 << b1, 2: (1 << b2) | (1 << b3), 4: 1 << b1}.get(step, 0)
+        if step == 6:
+            mask = (1 << self.wc.ext_width) - 1
         await RisingEdge(self.dut.clk_i)
         self.dut.sep_ext_interrupts_i.value = mask
         self.logger.info("INFO-EXT-DRIVE LOG step=%d mask=0x%x", step, mask)
@@ -1548,6 +1576,19 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"bits_asserted={n} above43_pending={len(pend)} assigned_same={int(same)} "
                 f"after_release={len(rel)} ctrl_src24={int(live)} width={self.wc.ext_width}",
             )
+        band = list(range(FIRST_BOUNDARY_SOURCE, NUM_SOURCES))
+        _, on = self._meip("extall")
+        _, off = self._meip("extallr")
+        pend = boundary_pending(on)
+        rel = boundary_pending(off)
+        same = assigned_masked(on) == base_a and assigned_masked(off) == base_a
+        missing = sorted(set(band) - set(pend))
+        self._check(
+            pend == band and not rel and same and self.wc.ext_width == len(band),
+            "CHK-EXT-ALL",
+            f"sources={band[0]}..{band[-1]} pending={len(pend)}/{len(band)} missing={missing[:8]} "
+            f"after_release={len(rel)} assigned_same={int(same)} width={self.wc.ext_width}",
+        )
 
     def _t17_reads(self, line_idx: int, n: int, body: str) -> list[tuple[int, int, int, int]]:
         """The last ``n`` tap copies of meip word 0 before console line ``line_idx``.
@@ -1980,6 +2021,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "src33": (vec >> vb) & 1 & ~(vxm >> vb),
             "src33_x": (vxm >> vb) & 1,
             "ras": (ras >> rb) & 1 & ~(rxm >> rb),
+            "ras_x": (rxm >> rb) & 1,
             "err": err & ~exm & 0b11,
             "err_x": exm & 0b11,
             "state": (st >> sh) & smask,
@@ -2098,26 +2140,99 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"CTRL-MISSING EDN-FAULT-INJECT {ctrl}: err_o of the {adapter} adapter reads 0"
             )
 
+    async def _edn_fault_rest(self) -> None:
+        """Force each crypto endpoint the leg did not draw, ``FAULT_FORCE_CLK`` clocks each.
+
+        Every endpoint of the crypto adapter then holds a fault, so the reset
+        after the leg ends a fault in each of them.
+        """
+        dut, clk, seed = self.dut, self.dut.clk_i, self.wc.seed
+        val, _ = _value_bits(dut.edn_ack_sm_inj_val)
+        seen = []
+        for sel in self.wc.edn_rest:
+            await RisingEdge(clk)
+            dut.edn_ack_sm_inj_sel.value = sel
+            await RisingEdge(clk)
+            await ReadOnly()
+            s = self._edn_fault_sample(sel)
+            seen.append(f"{sel}:0x{s['state']:03x}:{s['state_x']}")
+            if s["state_x"] or s["state"] != val:
+                raise AssertionError(
+                    f"CTRL-MISSING EDN-FAULT-REST seed={seed} sel={sel} inj_val=0x{val:03x} "
+                    f"state_at_inject=0x{s['state']:03x} state_x={s['state_x']}"
+                )
+            await ClockCycles(clk, FAULT_FORCE_CLK - 1)
+        await RisingEdge(clk)
+        dut.edn_ack_sm_inj_sel.value = 0
+        self.logger.info(
+            "CTRL-EDN-FAULT-REST LOG seed=%d inj_val=0x%03x force_clk=%d sel:state:x=%s",
+            seed,
+            val,
+            FAULT_FORCE_CLK,
+            ",".join(seen),
+        )
+
+    async def _edn_fault_reset(self, adapter: str) -> None:
+        """Cold reset with the CPU held off after the ``adapter`` fault, then grade the clear.
+
+        crypto.adoc and port_table.adoc state that an adapter fault holds source 33
+        and ``crypto_alert`` until reset: on every clock of ``FAULT_PRE_CLK`` after
+        the reset release, source 33, ``sep_ras_o.crypto_alert`` and both adapter
+        ``err_o`` bits read 0 with no X, with ``rst_ni`` at 1.
+        """
+        dut, clk = self.dut, self.dut.clk_i
+        retired = self.cpu_trace_mon.trace_count
+        await RisingEdge(clk)
+        dut.mpc_reset_run_req.value = 0
+        por = await self.pulse_rst_ni()
+        self.logger.info(
+            "INFO-EDN-FAULT-POR LOG seed=%d adapter=%s cpu_run_after_reset=0 "
+            "sep_reset_n_at_hold_end=%d release_clks=%d retired_after_reset=%d",
+            self.wc.seed,
+            adapter,
+            por["sep_reset_n_at_hold_end"],
+            por["release_clks"],
+            self.cpu_trace_mon.trace_count - retired,
+        )
+        n = Counter()
+        sel = EDN_POOL_SEL if adapter == "pool" else self.wc.edn_sel
+        for _ in range(FAULT_PRE_CLK):
+            await RisingEdge(clk)
+            await ReadOnly()
+            s = self._edn_fault_sample(sel)
+            n["clk"] += 1
+            n["src33"] += s["src33"]
+            n["src33_x"] += s["src33_x"]
+            n["ras"] += s["ras"]
+            n["ras_x"] += s["ras_x"]
+            n["err"] += int(s["err"] != 0)
+            n["err_x"] += int(s["err_x"] != 0)
+            n["rst_low"] += int(not s["rst"])
+        ok = n["clk"] == FAULT_PRE_CLK and all(
+            n[k] == 0 for k in ("src33", "src33_x", "ras", "ras_x", "err", "err_x", "rst_low")
+        )
+        self._check(
+            ok,
+            "CHK-EDN-FAULT-RESET-CLEAR",
+            f"adapter={adapter} graded_clk={n['clk']} src33_high_clk={n['src33']} "
+            f"src33_x_clk={n['src33_x']} ras_high_clk={n['ras']} ras_x_clk={n['ras_x']} "
+            f"err_high_clk={n['err']} err_x_clk={n['err_x']} rst_low_clk={n['rst_low']}",
+        )
+
     async def _edn_fault_legs(self) -> None:
-        """The crypto adapter leg, a cold reset with the CPU held off, then the pool adapter leg."""
+        """The crypto adapter leg, a cold reset, the pool adapter leg and a cold reset.
+
+        The CPU stays held off through both resets, so no second boot runs.
+        """
         dut = self.dut
         assert len(dut.edn_ack_sm_state_o) == EDN_STATE_W * EDN_POOL_SEL, (
             f"edn_ack_sm_state_o is {len(dut.edn_ack_sm_state_o)} bits wide"
         )
         await self._edn_fault_leg("crypto", self.wc.edn_sel)
-        retired = self.cpu_trace_mon.trace_count
-        await RisingEdge(dut.clk_i)
-        dut.mpc_reset_run_req.value = 0
-        por = await self.pulse_rst_ni()
+        await self._edn_fault_rest()
+        await self._edn_fault_reset("crypto")
         await self._edn_fault_leg("pool", EDN_POOL_SEL)
-        self.logger.info(
-            "INFO-EDN-FAULT-POR LOG seed=%d cpu_run_after_reset=0 sep_reset_n_at_hold_end=%d "
-            "release_clks=%d retired_after_reset=%d",
-            self.wc.seed,
-            por["sep_reset_n_at_hold_end"],
-            por["release_clks"],
-            self.cpu_trace_mon.trace_count - retired,
-        )
+        await self._edn_fault_reset("pool")
 
     async def _pass_legs(self, legs: tuple[str, ...]) -> None:
         """Raise the FCOV pass label of each leg whose control passed (two clocks each)."""
@@ -2190,7 +2305,11 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             c.t17_hold,
             c.t17_level_first,
         )
-        self.logger.info("INFO-DRAW edn_fault_crypto_ep=%d", c.edn_sel - 1)
+        self.logger.info(
+            "INFO-DRAW edn_fault_crypto_ep=%d edn_fault_rest_ep=%s",
+            c.edn_sel - 1,
+            ",".join(str(s - 1) for s in c.edn_rest),
+        )
         patched = os.path.join(os.getcwd(), "sep_dtcm_pic_walk.hex")
         patch_param_block(_DTCM_HEX, patched, P_MAGIC_WORD, c.words())
 
@@ -2353,8 +2472,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-GWCLR-VALUE": 1,
             "CHK-GW-NONVAC": 1,
             "CHK-EXT-IN": 2,
+            "CHK-EXT-ALL": 1,
             "CHK-PIC-CRYPTO-ALERT-HOLD": 2,
             "CHK-RAS-CRYPTO_ALERT-EDN-FAULT": 2,
+            "CHK-EDN-FAULT-RESET-CLEAR": 2,
         }
         self._leg_dma_alert_integ()
         self._leg_gw_level_to_edge()

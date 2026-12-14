@@ -191,18 +191,22 @@ class smc_hang_sep_drop_controls_test_seq(SmcCsrSeq):
         )
 
     async def _rises_to_high(self, label: str, ceiling: int) -> int:
-        """Rises until tb_axi_hang_irq_sep reads 1; expiry raises with the last samples."""
+        """Rises until tb_axi_hang_irq_sep and tb_cpu_interrupts[286] both read 1.
+
+        Expiry raises with the last samples, so a raw bit that never follows the SEP
+        net fails the leaf here.
+        """
         wait = f"{label} sep irq watch"
         self._waits[wait] = (ceiling, "no rise yet")
         for n in range(1, ceiling + 1):
             await RisingEdge(cocotb.top.clk_smc_i)
             sep, raw = self._sample(f"{wait}[{n}]")
             self._waits[wait] = (ceiling, f"sep={sep} raw286={raw} rise {n}")
-            if sep:
+            if sep and raw:
                 return n
         raise AssertionError(
-            f"{wait}: tb_axi_hang_irq_sep still 0 after {ceiling} rises "
-            f"(last sep={sep} raw286={raw})"
+            f"{wait}: tb_axi_hang_irq_sep and tb_cpu_interrupts[{SEP_BIT}] not both 1 "
+            f"after {ceiling} rises (last sep={sep} raw286={raw})"
         )
 
     async def _await_high(self, label: str) -> int:
@@ -258,7 +262,7 @@ class smc_hang_sep_drop_controls_test_seq(SmcCsrSeq):
         )
         self._log_chk(
             "CHK-DROPCTL-IRQEN-CLEAR",
-            f"sep irq 1 at rise {raise_at}; irq_en cleared, readback 0x{rdata:x} == "
+            f"sep irq and raw286 1 at rise {raise_at}; irq_en cleared, readback 0x{rdata:x} == "
             f"enable; sep irq, raw286 0 at {HOLD_WINDOW_RISES} rises with the hold on; "
             f"CTRL.irq 0 (CTRL=0x{status:x})",
         )
@@ -308,7 +312,7 @@ class smc_hang_sep_drop_controls_test_seq(SmcCsrSeq):
         cocotb.log.info("LIFECYCLE CHK-DROPCTL-ENABLE-CLEAR checked_cleared: all read 0")
         self._log_chk(
             "CHK-DROPCTL-ENABLE-CLEAR",
-            f"sep irq 1 at rise {live_at} with CTRL armed; enable cleared with irq_en set, "
+            f"sep irq and raw286 1 at rise {live_at} with CTRL armed; enable cleared with irq_en set, "
             f"sep irq, raw286 0 one rise after the readback; CTRL.irq 0 (CTRL=0x{status:x})",
         )
 

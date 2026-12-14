@@ -7,8 +7,8 @@ Hard gates, each read back over the DMI:
     cmderr=4 (halt/resume), and command reads back the written value.
   * A Quick Access write while cmderr=4 replaces cmderr with 2 (not
     supported) and replaces the stored command.
-  * An Access Register write while cmderr=2 leaves cmderr at 2 and busy=0
-    (nothing executes) and still replaces the stored command.
+  * An Access Register write while cmderr=2 leaves cmderr at 2 and still
+    replaces the stored command; busy=0 follows from the poll.
   * Writing 1s to abstractcs.cmderr clears it to 0.
 
 The RISC-V debug specification ignores command writes while cmderr is

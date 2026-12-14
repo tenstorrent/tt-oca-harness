@@ -187,10 +187,11 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-EDN-EDGE  URND is granted, then a KMAC software reset is stepped
                     across one measured acknowledge period. URND may
                     complete its own beat and is not disturbed (a URND
-                    word that reads 0 on an edge with ``edn_ack`` low is
-                    the last word acknowledged to URND before the edge, the
-                    pop of a delivered word, and URND is acknowledged again
-                    within a bound), and the KMAC endpoint's
+                    word that changes on an edge with ``edn_ack`` low is
+                    the pop of the last word acknowledged to URND before
+                    the edge, and the next URND acknowledge, within a
+                    bound, carries the word the pop staged, or a non-zero
+                    word when the pop left the bus 0), and the KMAC endpoint's
                     ``edn_ack`` is 0 on every gated-reset edge. An edge
                     with no KMAC ``edn_req`` outstanding is logged as
                     INFO-EDN-EDGE-KMAC-IDLE.
@@ -407,7 +408,7 @@ AES_CTRL_RESET = word_reset(AES_CTRL_SHADOWED) & AES_CTRL_FIELD_MASK
 AES_CTRL_ECB256_ENC = build_aes_ctrl(sideload=False, operation=AES_OP_ENC) & AES_CTRL_FIELD_MASK
 
 # s_axi ARIDs for the drain-window legs. Neither is ID 0, which the background
-# entropy FIFO drain uses: the fabric holds a read back while reads with the
+# entropy FIFO drain uses where it runs: the fabric holds a read back while reads with the
 # same ID are outstanding to another target, and a background read held that
 # way at the head of the AR channel would hold the arrival read back with it.
 # The arrival read has its own ID so its AR handshake is found on the bus.
@@ -1065,7 +1066,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         The drain reads must go out in the same cycle as the reset request. A
         sequencer write can wait behind a background sequence read (the
-        entropy FIFO drain) for an unknown number of cycles. The value is the
+        entropy FIFO drain, where it runs) for an unknown number of cycles. The value is the
         same one ``SepCryptoResetIso.assert_reset`` writes, and the B response
         is checked here.
         """
@@ -1703,9 +1704,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             return
         # The cycle after URND's own ack retires the request. That drop is
         # the handshake ending, not the KMAC reset cancelling it. A word that
-        # reads 0 with ack low must be the last word acknowledged to URND (the
-        # caller grades it). Replacing a requested word with a different
-        # non-zero word fails here.
+        # changes with ack low is URND's own pop, which the caller grades; a
+        # changed edn_fips under an unchanged word is not a pop.
         if pre["ack"]:
             return
         if pre["req"] and not cur["req"]:
@@ -1713,16 +1713,11 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 f"{tag} FAIL: KMAC reset dropped URND edn_req {where} "
                 f"(pre bus=0x{pre['bus']:08x}) with edn_ack low"
             )
-        if (
-            pre["req"]
-            and pre["bus"] != 0
-            and cur["bus"] != 0
-            and (cur["bus"] != pre["bus"] or cur["fips"] != pre["fips"])
-        ):
+        if pre["req"] and cur["bus"] == pre["bus"] and cur["fips"] != pre["fips"]:
             raise AssertionError(
-                f"{tag} FAIL: KMAC reset replaced URND bus "
-                f"0x{pre['bus']:08x}->0x{cur['bus']:08x} fips "
-                f"{int(pre['fips'])}->{int(cur['fips'])} {where} with edn_ack low"
+                f"{tag} FAIL: KMAC reset rewrote URND edn_fips "
+                f"{int(pre['fips'])}->{int(cur['fips'])} {where} with edn_bus "
+                f"0x{pre['bus']:08x} unchanged and edn_ack low"
             )
 
     def _last_urnd_ack(self, before: int) -> tuple[int, int] | None:
@@ -1733,51 +1728,57 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 return c, w
         return None
 
-    async def _require_zeroed_word_acked(
-        self, tag: str, where: str, edge: int, word: int
+    async def _require_popped_word_acked(
+        self, tag: str, where: str, edge: int, word: int, staged: int = 0
     ) -> tuple[int, int, int]:
-        """A URND word that reads 0 on a KMAC reset edge with ``edn_ack`` low
-        must be a word URND already received, and URND must keep being served.
+        """A URND word that changes to ``staged`` on a KMAC reset edge with
+        ``edn_ack`` low must be a word URND already received, and URND must
+        keep being served with its own staged word.
 
         EDN acknowledges the word at the head of the endpoint FIFO and leaves
         it on ``edn_bus``; the next ``edn_req`` pops it ("the next request will
         change the prior data by popping the data FIFO",
         vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160).
-        A KMAC software reset leaves the other clients unaffected
-        (hw/sys/sep/doc/reset_controller.adoc:162-166). So the last URND
-        acknowledge before the edge must carry ``word``: a different word
-        there means the edge cleared a word that URND never received. Then
-        the next URND acknowledge after the edge must come within
-        ``_EDN_KEEP_CYCLES`` cycles with a non-zero word. ``edge`` is the
-        recorder cycle of the edge; the caller states whether the KMAC reset
-        is still asserted during the wait. Returns ``(cycles from that last
-        acknowledge to the edge, cycles from the edge to the next
-        acknowledge, the next word)``.
+        The pop puts the next word on ``edn_bus`` on the cycle ``edn_req`` rises,
+        before ``edn_ack`` (the waveform in the same document, :155-164). No
+        document states the bus value when the pop empties the FIFO, so a 0 word
+        on the edge is logged as OBS-EDN-EDGE-ZERO. A KMAC software reset leaves the other
+        clients unaffected (hw/sys/sep/doc/reset_controller.adoc:162-166). So
+        the last URND acknowledge before the edge must carry ``word``: a
+        different word there means the edge cleared a word that URND never
+        received. Then the next URND acknowledge after the edge must come
+        within ``_EDN_KEEP_CYCLES`` cycles and carry ``staged``, or a non-zero
+        word when ``staged`` is 0. ``edge`` is the recorder cycle of the edge;
+        the caller states whether the KMAC reset is still asserted during the
+        wait. Returns ``(cycles from that last acknowledge to the edge, cycles
+        from the edge to the next acknowledge, the next word)``.
         """
         clk = cocotb.top.clk_i
         last = self._last_urnd_ack(edge)
         if last is None:
             raise AssertionError(
-                f"{tag} FAIL: URND word 0x{word:08x} read 0 with edn_ack low on the "
-                f"KMAC reset edge {where}, and URND has no acknowledge before the "
-                "edge. The KMAC reset cleared a word that URND never received"
+                f"{tag} FAIL: URND word 0x{word:08x} read 0x{staged:08x} with edn_ack "
+                f"low on the KMAC reset edge {where}, and URND has no acknowledge "
+                "before the edge. The KMAC reset cleared a word that URND never received"
             )
         at, last_word = last
         if last_word != word:
             raise AssertionError(
-                f"{tag} FAIL: URND word 0x{word:08x} read 0 with edn_ack low on the "
-                f"KMAC reset edge {where}, but the last URND acknowledge before the "
-                f"edge ({edge - at} cycles before it) carried 0x{last_word:08x}. "
-                "The KMAC reset cleared a word that URND never received"
+                f"{tag} FAIL: URND word 0x{word:08x} read 0x{staged:08x} with edn_ack "
+                f"low on the KMAC reset edge {where}, but the last URND acknowledge "
+                f"before the edge ({edge - at} cycles before it) carried "
+                f"0x{last_word:08x}. The KMAC reset cleared a word that URND never "
+                "received"
             )
         while True:
             nxt = [(c, w) for c, b, w in self._edn_acked if b == _EDN_URND and c > edge]
             if nxt:
                 c, w = nxt[0]
-                if w == 0:
+                if w == 0 or (staged and w != staged):
                     raise AssertionError(
                         f"{tag} FAIL: the first URND acknowledge after the KMAC reset "
-                        f"edge {where} ({c - edge} cycles after it) carried a zero bus"
+                        f"edge {where} ({c - edge} cycles after it) carried 0x{w:08x}, "
+                        f"not the staged word 0x{staged:08x}"
                     )
                 return edge - at, c - edge, w
             if self._edn_cycle > edge + _EDN_KEEP_CYCLES:
@@ -1824,11 +1825,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         walks one measured acknowledge period. On the falling edge of the
         KMAC gated reset the KMAC endpoint gives no acknowledge, and URND may
         acknowledge its own word. The KMAC bus on the edge has no stated value
-        and is logged as ``INFO-EDN-CANCEL-BUS``. A URND word that reads 0 on
-        the edge with ``edn_ack`` low must be the last word acknowledged to
-        URND before the edge (the pop of a delivered word), and URND must be
-        acknowledged again within ``_EDN_KEEP_CYCLES`` while the KMAC reset is
-        still asserted. The software-reset write is an AXI transaction and
+        and is logged as ``INFO-EDN-CANCEL-BUS``. A URND word that changes on
+        the edge with ``edn_ack`` low must be the pop of the last word
+        acknowledged to URND before the edge, and URND must be acknowledged
+        again with its staged word within ``_EDN_KEEP_CYCLES`` while the KMAC
+        reset is still asserted. At least one edge must find a URND request
+        waiting with ``edn_ack`` low. The software-reset write is an AXI transaction and
         outlasts one KMAC seed, so a KMAC request outstanding on the edge is
         graded only when one occurs.
         """
@@ -1843,7 +1845,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         stop = False
         kmac_live = 0
         kmac_idle = 0
-        zeroed = 0
+        popped = 0
+        urnd_armed = 0
 
         async def watch() -> None:
             nonlocal prev_ack, prev_rst, prev_urnd, prev_kmac, cycle
@@ -1872,7 +1875,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 prev_kmac = kmac
 
         async def take_edge(where: str) -> dict:
-            nonlocal kmac_live, kmac_idle, zeroed
+            nonlocal kmac_live, kmac_idle, popped, urnd_armed
             edge.clear()
             await self.rst.assert_reset(ENG_KMAC.rst_bit)
             for _ in range(_EDN_DROP_CYCLES):
@@ -1898,26 +1901,38 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             self._require_urnd_undisturbed(tag, where_txt, snap["urnd_pre"], snap["urnd"])
             pre_u = snap["urnd_pre"]
             cur_u = snap["urnd"]
+            if pre_u["req"] and not pre_u["ack"] and not cur_u["ack"]:
+                urnd_armed += 1
             if (
                 pre_u["req"]
                 and not pre_u["ack"]
                 and pre_u["bus"] != 0
-                and cur_u["bus"] == 0
+                and cur_u["bus"] != pre_u["bus"]
                 and not cur_u["ack"]
             ):
                 # The KMAC reset stays asserted during this wait.
-                dist, lat, nxt = await self._require_zeroed_word_acked(
-                    tag, where_txt, snap["ack_cycle"], pre_u["bus"]
+                dist, lat, nxt = await self._require_popped_word_acked(
+                    tag, where_txt, snap["ack_cycle"], pre_u["bus"], cur_u["bus"]
                 )
-                zeroed += 1
+                popped += 1
+                if cur_u["bus"] == 0:
+                    self.logger.info(
+                        "OBS-EDN-EDGE-ZERO: %s URND edn_bus read 0 on the edge %s after the "
+                        "pop of 0x%08x; no document states the bus value of an emptied "
+                        "endpoint FIFO",
+                        tag,
+                        where,
+                        pre_u["bus"],
+                    )
                 self.logger.info(
-                    "%s %s: URND bus 0x%08x->0 with edn_ack low: the pop of the word "
-                    "acknowledged to URND %d cycles before the edge; with the KMAC "
-                    "reset asserted, the next URND acknowledge came %d cycles after "
-                    "the edge with 0x%08x",
+                    "%s %s: URND bus 0x%08x->0x%08x with edn_ack low: the pop of the "
+                    "word acknowledged to URND %d cycles before the edge; with the "
+                    "KMAC reset asserted, the next URND acknowledge came %d cycles "
+                    "after the edge with 0x%08x",
                     _info_name(tag),
                     where,
                     pre_u["bus"],
+                    cur_u["bus"],
                     dist,
                     lat,
                     nxt,
@@ -1982,6 +1997,18 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     f"edge across {steady} offsets, so the walk never showed a "
                     "sibling beat completing"
                 )
+            if urnd_armed < 1:
+                raise AssertionError(
+                    f"{tag} FAIL: no KMAC reset edge across {steady} offsets found URND "
+                    "edn_req high with edn_ack low, so the walk never graded a waiting "
+                    "URND beat"
+                )
+            if not popped:
+                self.logger.info(
+                    "INFO-EDN-EDGE-POPPED: %s no URND word changed on an edge with "
+                    "edn_ack low, so the popped-word rule graded no edge",
+                    tag,
+                )
             await self._arm_kmac_edn(tag)
             snap = await take_edge("after a KMAC edn_req")
             pre_k = snap["kmac_pre"]
@@ -2019,9 +2046,11 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 )
                 self.logger.info(
                     "%s PASS: URND was not disturbed on any of the %d reset edges "
-                    "and acknowledged its own beat on %d of them; %d URND words "
-                    "that read 0 on an edge were each the last word acknowledged "
-                    "to URND before it, and URND was acknowledged again after it; "
+                    "and acknowledged its own beat on %d of them; %d edges found "
+                    "a URND edn_req waiting with edn_ack low and kept it; %d URND words "
+                    "that changed on an edge with edn_ack low were each the pop of "
+                    "the last word acknowledged to URND before it, and URND's next "
+                    "acknowledge carried the staged word; "
                     "KMAC edn_ack was "
                     "0 on every edge, %d of them with a KMAC edn_req outstanding; "
                     "the outstanding KMAC edn_req of the last edge (bus=0x%08x on "
@@ -2030,7 +2059,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     tag,
                     steady + 1,
                     urnd_completions,
-                    zeroed,
+                    urnd_armed,
+                    popped,
                     kmac_live,
                     pre_k["bus"],
                     _EDN_QUIET_CYCLES,
@@ -2038,16 +2068,19 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             else:
                 self.logger.info(
                     "%s PASS: URND was not disturbed on any of the %d reset edges "
-                    "and acknowledged its own beat on %d of them; %d URND words "
-                    "that read 0 on an edge were each the last word acknowledged "
-                    "to URND before it, and URND was acknowledged again after it; "
+                    "and acknowledged its own beat on %d of them; %d edges found "
+                    "a URND edn_req waiting with edn_ack low and kept it; %d URND words "
+                    "that changed on an edge with edn_ack low were each the pop of "
+                    "the last word acknowledged to URND before it, and URND's next "
+                    "acknowledge carried the staged word; "
                     "KMAC edn_ack was "
                     "0 on every edge. KMAC edn_req was outstanding on %d edges and "
                     "idle on %d (INFO-EDN-EDGE-KMAC-IDLE)",
                     tag,
                     steady + 1,
                     urnd_completions,
-                    zeroed,
+                    urnd_armed,
+                    popped,
                     kmac_live,
                     kmac_idle,
                 )
@@ -2164,10 +2197,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     self.logger.error(msg)
                     raise AssertionError(msg)
                 await ClockCycles(clk, attempt % _EDN_HOLD_STEP)
-                # A sequencer write waits behind the background entropy FIFO
-                # drain read for an unknown number of cycles, which would
-                # erase the step offset. The direct write does not queue
-                # behind it.
+                # A sequencer write can wait behind a background sequence read
+                # (the entropy FIFO drain, where it runs) for an unknown number
+                # of cycles, which would erase the step offset. The direct write
+                # does not queue behind it.
                 await self._request_reset_direct(ENG_KMAC.rst_bit)
                 for _ in range(_EDN_DROP_CYCLES):
                     if seen:
@@ -2185,7 +2218,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 if gap_pre is not None and not armed:
                     pops += 1
                     # The KMAC reset is released before this wait.
-                    dist, lat, nxt = await self._require_zeroed_word_acked(
+                    dist, lat, nxt = await self._require_popped_word_acked(
                         tag, f"on attempt {attempt}", edge_pre["cycle"], gap_pre["bus"]
                     )
                     self.logger.info(
@@ -2462,7 +2495,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         """Request the reset of ``eng`` and count the acknowledges of its cancel window.
 
         With ``direct`` the reset is written on the AXI master itself, so the
-        write does not wait behind the background entropy FIFO drain read.
+        write does not wait behind a background sequence read such as the
+        entropy FIFO drain.
         """
         clk = cocotb.top.clk_i
         if direct:
@@ -3299,7 +3333,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # The entropy complex resets as one domain, so pulsing only its bit must
         # not reach the accelerators. Both results are re-established here: the
         # domain walk above secure-wiped AES and cleared HMAC. The scoreboard's
-        # FIFO drainer is an ESRC CSR client and is already stopped, which is the
+        # FIFO drainer, where it runs, is an ESRC CSR client and is already stopped, which is the
         # same quiesce firmware owes the TRNG before requesting its reset.
         h_digest = await self._run_hmac()
         c_block = await self._run_aes()

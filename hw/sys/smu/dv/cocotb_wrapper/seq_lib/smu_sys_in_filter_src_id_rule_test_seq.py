@@ -10,9 +10,11 @@ blocked transaction answers DECERR. "Address Range Granule" and the chapter's in
 ID matching is disabled at build time, so ``group_id`` has no effect.
 
 The leaf drives the source ID in AxUSER[3:0] of the external master and, in S6, a transaction
-group_id in AxUSER[7:4]; every other AxUSER bit is zero. No document states which AxUSER bits
-carry either value: the S2/S3 pair (5 admitted, 6 and 0 refused) is the witness that the entry
-reads the source-ID lane, and the group_id lane rests on the leaf's choice alone.
+group_id in AxUSER[7:4]; every other AxUSER bit is zero. The source ID occupies
+AxUSER[3:0], the four bits the SMC inbound and outbound filters compare
+(``hw/sys/smc/doc/fabric.adoc`` "Output Remapping"), and the S2/S3 pair (5 admitted, 6 and 0
+refused) is the witness that the entry reads that lane. No document states which AxUSER bits
+carry the group_id, so that lane rests on the leaf's choice alone.
 
 S1: TAP reset, JTAG2AXI gate open, SMC aperture routed, entry 0 programmed over one page of
     SCRATCH_COLD with src_id 5 and read back.

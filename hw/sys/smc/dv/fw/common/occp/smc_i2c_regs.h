@@ -486,6 +486,7 @@ typedef struct {
     uint32_t multi_controller_monitor_en : 1;
     uint32_t tx_stretch_ctrl_en : 1;
     uint32_t acq_start_stop_en : 1;
+    uint32_t rx_full_drop_en : 1;
 } I2C_CTRL_reg_t;
 
 typedef union {

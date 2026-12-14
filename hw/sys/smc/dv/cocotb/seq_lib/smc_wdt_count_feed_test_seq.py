@@ -110,7 +110,11 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         await self._wr("S1", "CTRL", 0)
         await self._wr("S1", "COUNT", COUNT_START)
         s1 = await self._window("S1_R", 3)
-        s1_held = s1[0] == s1[1] == s1[2]
+        # wdt.rdl, CTRL.wdogenalways: "With this field and wdogcoreawake both clear,
+        # COUNT does not increment and holds its value."
+        assert s1[0] == s1[1] == s1[2], (
+            f"S1: COUNT moved with wdogenalways and wdogcoreawake both clear: {_hexes(s1)}"
+        )
         self._mark_step("S1")
 
         # S2
@@ -128,24 +132,21 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         # S4
         await self._wr("S4", "CTRL", 0)
         s4 = await self._window("S4_R", 3)
-        if s1_held:
-            assert s4[0] == s4[1] == s4[2], (
-                f"S4: COUNT moved after wdogenalways was cleared although S1 held: {s4} (S1 {s1})"
-            )
-        else:
-            assert _increasing(s4), (
-                f"S4: COUNT not increasing after wdogenalways was cleared although S1 counted: "
-                f"{s4} (S1 {s1})"
-            )
+        assert s4[0] == s4[1] == s4[2], (
+            f"S4: COUNT moved after both enables were cleared: {_hexes(s4)}"
+        )
+        assert s4[0] > s3[-1] >= s2[-1] > s1[0], (
+            f"S4: the held value {_hexes(s4)} is not above the counts of S2 {_hexes(s2)} and "
+            f"S3 {_hexes(s3)}, so the hold was not taken from a counter that had moved"
+        )
         self._mark_step("S4")
         self._log_chk(
             "CHK-WDT-COUNT-ENABLE-MATRIX",
             f"wdogenalways: reads {_hexes(s2)} strictly increasing; wdogenalways+wdogcoreawake: "
             f"reads {_hexes(s3)} strictly increasing (2 of 2 cells); both clear: reads "
-            f"{_hexes(s1)} increase per read {_deltas(s1)} ({'held' if s1_held else 'counted'}, "
-            f"not specified, measured, not asserted); wdogenalways cleared: reads {_hexes(s4)} "
-            f"increase per "
-            f"read {_deltas(s4)} matches the S1 behaviour",
+            f"{_hexes(s1)} held, increase per read {_deltas(s1)}; "
+            f"both cleared after counting: reads {_hexes(s4)} held above the last counted "
+            f"value 0x{s3[-1]:x}, increase per read {_deltas(s4)}",
         )
 
         # S5
@@ -196,23 +197,43 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         )
 
         # S7
-        await self._wr("S7_EN", "CTRL", WDT_ENALWAYS)
+        # CTRL is 0 here (S5 cleared it): with both enables clear COUNT holds its value
+        # (wdt.rdl, CTRL.wdogenalways), so the read after the write shows the write landed
+        # before the count is released: the two sentences together give the exact value.
         await self._wr("S7", "COUNT", ROLLOVER_START)
+        held7 = await self._rd("S7_HELD", "COUNT")
+        assert held7 == ROLLOVER_START, (
+            f"S7: COUNT reads 0x{held7:x} after the 0x{ROLLOVER_START:x} write with both "
+            f"enables clear, want 0x{ROLLOVER_START:x} (wdt.rdl COUNT: on write the counter "
+            f"is set to the written value; CTRL: with both enables clear COUNT holds)"
+        )
+        await self._wr("S7_EN", "CTRL", WDT_ENALWAYS)
         s7 = await self._window("S7_R", ROLLOVER_READS)
         bit31 = [r for r in s7 if r >> 31]
         assert not bit31, f"S7: COUNT bit 31 read 1 in {_hexes(bit31)} (reads {_hexes(s7)})"
         below = next(((i, r) for i, r in enumerate(s7) if r < ROLLOVER_START), None)
-        self._mark_step("S7")
-        below_txt = (
-            f"first read below 0x7ffffff0 is read {below[0]} = 0x{below[1]:x}"
-            if below
-            else "no read fell below 0x7ffffff0"
+        # Stimulus guard, a bench premise and not a DUT compare: the count started at
+        # 0x7ffffff0, so a read below it means the eight reads went past 0x7fffffff. If none
+        # did (the count did not run, eight reads no longer span sixteen counts, or the
+        # counter does not wrap past 0x7fffffff, which the documents leave open), the bit 31
+        # compare above looked at no rollover.
+        assert below is not None, (
+            f"stimulus guard: no COUNT read fell below 0x{ROLLOVER_START:x} in "
+            f"{ROLLOVER_READS} reads after wdogenalways was set ({_hexes(s7)}), so the count "
+            f"did not pass 0x7fffffff and the bit 31 compare saw no rollover: the count did "
+            f"not run, {ROLLOVER_READS} reads no longer span more than 16 counts, or the "
+            f"counter does not wrap past 0x7fffffff (the documents do not state the value "
+            f"after it)"
         )
+        self._mark_step("S7")
+        below_txt = f"first read below 0x7ffffff0 is read {below[0]} = 0x{below[1]:x}"
         self._log_chk(
             "CHK-WDT-COUNT-ROLLOVER",
-            f"{ROLLOVER_READS} reads from 0x7ffffff0: {_hexes(s7)}; bit 31 never read 1; "
+            f"COUNT=0x7ffffff0 both enables clear read 0x{held7:08x}, equal to the written "
+            f"value; then with wdogenalways {ROLLOVER_READS} reads: "
+            f"{_hexes(s7)}; bit 31 never read 1; stimulus guard, a read fell below the start: "
             f"{below_txt} (the value after 0x7fffffff is not specified and is not "
-            f"asserted)",
+            f"compared; the guard needs only one read below the start)",
         )
 
         # S8

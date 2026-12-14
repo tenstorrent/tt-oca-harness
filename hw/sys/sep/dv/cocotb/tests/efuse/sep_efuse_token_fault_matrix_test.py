@@ -24,6 +24,10 @@ to that array before the reset (``token_processing.adoc:12-13``: the arrays have
 no reset; ``:124-125``: reset does not erase the input arrays). The comparator rail
 taps show the injected kind on the copy of the cell only (hook control).
 
+After the eight cells, a fixed SEC_DIS cell: a disagreeing copy 1 with a held
+Mismatch, graded as a fault cell, so every seed runs a SEC_DIS comparator
+disagreement whatever the drawn SEC_DIS cell is.
+
 Common-mode cells (RMA_CHIPLET, held Match and held Mismatch): a unanimous legal
 flip inverts the held result with no flag and no request.
 
@@ -194,6 +198,8 @@ _TE_INJECT = {
 }
 # Token B of a freeze cell: a mismatch token of the channel, other than TOKEN_OTHER.
 _FREEZE_B = {CH_SIP: TOKEN_T2, CH_CHIPLET: TOKEN_T1, CH_SEC_DIS: TOKEN_T1}
+# The fixed SEC_DIS cell after the drawn cells: kind, copy and held phase.
+_SDIS_FIXED = {"kind": "disagree", "copy": 1, "held": "mismatch"}
 # Cell label of the plan -> (kind, channel).
 _CELLS = {
     "fault_sip": ("fault", CH_SIP),
@@ -830,6 +836,10 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
                 else:
                     held = kind.removeprefix("cm_")
                     await self._fault_like_cell(ch, kind, None, held)
+            self.cell_idx = len(order)
+            await self._sec_dis_control("ctl.fixed_sec_dis")
+            f = _SDIS_FIXED
+            await self._fault_like_cell(CH_SEC_DIS, f["kind"], f["copy"], f["held"])
         finally:
             set_ef_hold_tag(0, self.logger)
             close_graded_window(self.logger)
