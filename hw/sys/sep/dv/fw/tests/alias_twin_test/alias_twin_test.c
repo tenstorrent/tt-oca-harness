@@ -20,6 +20,11 @@
 // same words are the controls. The leg runs before the seed writes, so its SRAM
 // writes and fetches precede the SRAM accesses that the test pairs with them.
 //
+// Unmapped-alias leg (hw/sys/sep/doc/cpu.adoc, alias window): with the window
+// back at its reset base, the alias 0xDF00_0000 rewrites to 0x1F00_0000, a
+// Reserved row of the SEP Local region that answers DECERR. The firmware loads
+// from and stores to it, each armed: the NMI handler records the bus-error NMI.
+//
 // The firmware only drives the accesses and prints what it read. The cocotb
 // test sep_cpu_lsu_alias_window_twin_test seeds the values, patches them into
 // g_twin_params, and grades every printed value against them. main() returns
@@ -37,6 +42,8 @@
 //   TWIN-BUSERR kind=<ld|st|if> addr=<addr> n=<n> mcause=<v> addr_csr=<v> mepc=<v>
 //               scratch=<v>                one armed access outside the moved window
 //   TWIN-BUSERR-RESTORE readback=<v>       CSR read back after the reset base write
+//   TWIN-UNMAPPED kind=<ld|st> addr=<addr> n=<n> mcause=<v> addr_csr=<v>
+//                                          one armed access to the unmapped alias
 //   TWIN unit=<name> d1=<v> a=<v> d2=<v>   static word: direct, alias, direct
 //   TWIN unit=<name> d1=<v> a=<v>          SRAM word: direct, alias
 //   TWIN-WR alias=<addr> direct=<v>        marker write through the alias
@@ -109,6 +116,10 @@
 // the store outside the window, which must not reach the scratch word.
 #define BUSERR_CTL_MARK 0xC7A11E55u
 #define BUSERR_ST_MARK 0x0DEC0E44u
+// Offset of the unmapped-alias accesses from the reset base: the alias of
+// 0x1F00_0000. Must equal _UNMAPPED_OFF of the cocotb test.
+#define UNMAPPED_OFF 0x0F000000u
+#define UNMAPPED_ST_MARK 0x0DEC0F1Fu
 
 #define CSR_READ(n) \
     ({ \
@@ -299,6 +310,36 @@ static void buserr_leg(void) {
     sep_mbx_puts("\n");
 }
 
+static void put_unmapped(const char *kind, uint32_t addr, uint32_t n, uint32_t mcause,
+                         uint32_t addr_csr) {
+    sep_mbx_puts("TWIN-UNMAPPED kind=");
+    sep_mbx_puts(kind);
+    put_kv(" addr=", addr);
+    put_kv(" n=", n);
+    put_kv(" mcause=", mcause);
+    put_kv(" addr_csr=", addr_csr);
+    sep_mbx_puts("\n");
+}
+
+// Unmapped-alias leg. The window is at its reset base; the NMI vector of the
+// bus-error leg stays installed.
+static void unmapped_leg(void) {
+    uint32_t a = WINDOW_BASE + UNMAPPED_OFF;
+    nmi_arm();
+    (void)rd32(a);
+    nmi_wait_disarm();
+    uint32_t ld_n = g_nmi_n, ld_mc = g_nmi_mcause, ld_a = g_nmi_mdseac;
+
+    nmi_arm();
+    wr32(a, UNMAPPED_ST_MARK);
+    FENCE();
+    nmi_wait_disarm();
+    uint32_t st_n = g_nmi_n, st_mc = g_nmi_mcause, st_a = g_nmi_mdseac;
+
+    put_unmapped("ld", a, ld_n, ld_mc, ld_a);
+    put_unmapped("st", a, st_n, st_mc, st_a);
+}
+
 static void twin_sram(const char *name, uint32_t direct) {
     uint32_t d1 = rd32(direct);
     uint32_t a = rd32(ALIAS_OF(direct));
@@ -365,6 +406,7 @@ int main(void) {
     sep_mbx_puts("\n");
 
     buserr_leg();
+    unmapped_leg();
 
     // Seed each writable static word and both SRAM words at the direct address.
     wr32(SCRATCH_WORD, g_twin_params[1]);

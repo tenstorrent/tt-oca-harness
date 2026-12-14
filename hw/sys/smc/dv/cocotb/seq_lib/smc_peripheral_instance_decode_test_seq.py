@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Peripheral block and instance-stride decode over the SEP_IN AXI port.
 
-Every peripheral block the generated map declares is read at a register whose
+Every peripheral block of the ``periphs.adoc`` SMC Peripheral Summary is read at a register whose
 reset value is non-zero, and every multi-instance peripheral is proven at every
 probed instance: single-instance blocks by their generated reset,
 multi-instance ones additionally by distinct patterns written to all probed
@@ -60,6 +60,7 @@ from smc_reg import (  # noqa: E402
     I2C_STATUS_REG_DEFAULT,
     I2C_TARGET_ID_REG_DEFAULT,
     LOG_ENGINE_LOG_REGION_SIZE_REG_DEFAULT,
+    PWM_CFG_REG_DEFAULT,
     RESET_UNIT_SS_WARM_RESET_N_REG_DEFAULT,
     SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT,
     TELEMETRY_RECEIVER_INTR_ENABLE_REG_DEFAULT,
@@ -157,6 +158,7 @@ _CLA_PATTERNS = (0x3C3C_C3C3, 0xC3C3_3C3C)
 
 # One word past the middle of each aperture, well beyond the unit's decoded
 # extent (smc_addr.h *_SIZE) and inside its aperture (smc.rdl ocah_aperture_size).
+PWM_CFG = smc_addr("SMC_TOP_SMC_PWM_PWM_CFG_BASE_ADDR")
 WDT0_BASE = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR")
 WDT_DECODED_EXTENT = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE")
 WDT0_PAST_EXTENT = WDT0_BASE + 0x200
@@ -168,8 +170,8 @@ CPU_CTRL_PAST_EXTENT = CPU_CTRL_BASE + 0x800
 assert CPU_CTRL_DECODED_EXTENT < 0x800 < 0x1000
 
 # Literal floors: exact-value compares and total accesses the body issues.
-EXPECTED_VALUE_CHECKS = 93
-EXPECTED_ACCESSES = 169
+EXPECTED_VALUE_CHECKS = 94
+EXPECTED_ACCESSES = 170
 
 
 class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
@@ -333,6 +335,12 @@ class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
         self.close_cell(
             "avsbus-decode", f"AVS_CFG_0 == 0x{AVSBUS_CONTROLLER_AVS_CFG_0_REG_DEFAULT:x}"
         )
+        # periphs.adoc, SMC Peripheral Summary and PWM Registers: the PWM wrapper map
+        # places the OpenTitan PWM registers at offset 0x000. CFG is the one with a
+        # non-zero generated reset next to registers that reset to 0 or 1.
+        assert PWM_CFG_REG_DEFAULT not in (0, 1), "PWM CFG resets to a value an idle bus returns"
+        await self.read_reset("PWM_CFG", PWM_CFG, PWM_CFG_REG_DEFAULT)
+        self.close_cell("pwm-decode", f"PWM CFG == 0x{PWM_CFG_REG_DEFAULT:x}")
         for idx in range(I2C_NUM):
             await self.read_reset(
                 f"I2C{idx}_STATUS",

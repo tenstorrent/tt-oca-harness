@@ -63,11 +63,13 @@ A_SRAM_LOCK = _csr("SRAM_LOCK")
 A_IRQ_SET = _csr("IRQ_SET")
 A_VIOL = _csr("SRAM_WRITE_LOCK_VIOLATION")
 A_BOOT = _csr("BOOT_STATUS")
+A_EXEC_MODE = _csr("SRAM_EXEC_MODE")
 A_ENTRY = _csr("IRQ_ENTRY_ADDR")
 A_ENTRY_LOCK = _csr("IRQ_ENTRY_LOCK")
 A_DEBUG = _csr("DEBUG")
 A_OTP_LOCK = _csr("OTP_READ_LOCK")
 A_OTP_LOCK_COLD = _csr("OTP_READ_LOCK_COLD")
+A_RECOV = _csr("RECOVERABLE_ERR")
 # Reads of the write-only IRQ_SET and of the virtual UART and testbench words, and
 # writes to the read-only registers. A read of a readable register expects OKAY;
 # the IRQ_SET read and the read-only writes log their response.
@@ -91,6 +93,50 @@ OBS_READS = tuple(
 OBS_RO_WRITES = tuple(
     (reg, _csr(reg)) for reg in ("CTRL", "DEBUG", "OTP_LIFE_CYCLE", "OTP_DEMOTION_STATE")
 )
+# The other read-only words (sw = r): the testbench-driven virtual UART and command
+# result words and the dual-rail OTP readout words (``km_csr.rdl`` OTP_DR_WORD), in
+# address order. km_csr.rdl carries 7 dual-rail fields of 8 value and 8 complement words.
+_OTP_DR = re.compile(r"^KEY_MANAGER_KMCSR_(OTP_\w+_(?:VAL|CPL)_\d+)_BASE_ADDR$")
+OTP_DR_WORDS = tuple(
+    sorted(
+        ((m.group(1), a) for n, a in _MAP.items() if (m := _OTP_DR.match(n))), key=lambda t: t[1]
+    )
+)
+if len(OTP_DR_WORDS) != 7 * 16:
+    raise RuntimeError(f"{len(OTP_DR_WORDS)} OTP readout words in {_ADDR_H}, expected 112")
+RO_SWEEP = (
+    *((reg, _csr(reg)) for reg in ("VUART_RX", "VUART_STATUS", "TB_CMD_RESULT")),
+    *OTP_DR_WORDS,
+)
+RO_BATCH = 16
+
+
+# Sub-word stores (byte offset, size, value). All-ones data puts a 1 on every
+# lane the strobe leaves off. The first IRQ_ENABLE store leaves lane 0 off
+# while its bits read 0, the next two store lanes 0 and 1 over set bits, and
+# the last stores lane 3, which holds no field.
+SUBWORD_ALL = ((2, 2, 0xFFFF), (0, 1, 0xFF), (1, 1, 0xFF), (3, 1, 0xFF))
+# SCRAMBLER_CTRL and RECOVERABLE_ERR take stores to lanes 1 to 3 only. Their
+# data has the lane-0 field bits at 0, so a whole-word write leaves ENABLE,
+# LOCK and RECOVERABLE_ERR at 0 (LOCK survives a warm reset, architecture.adoc
+# "SRAM scrambling ... survives warm reset").
+SUBWORD_SCR_CTRL = ((1, 1, 0xFC), (3, 1, 0xFC), (2, 2, 0xFFFC))
+SUBWORD_RECOV = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFFFE))
+# IRQ_SET stores: data with bits 5:4 at 0 on every lane, so the store sets
+# neither AXI_SLVERR nor AXI_DECERR and the response report stays readable.
+SUBWORD_IRQ_SET = ((2, 2, 0xFFCF), (0, 1, 0xCF), (1, 1, 0xCF), (3, 1, 0xCF))
+# RECOVERABLE_ERR stores over a set field: all-ones data, so lanes merged and
+# whole word written both keep RECOVERABLE_ERR at 1 (sw = rw; RSVD sw = r).
+SUBWORD_RECOV_SET = ((1, 1, 0xFF), (3, 1, 0xFF), (2, 2, 0xFFFF))
+# Testbench words that software writes (sw = rw, hw = r): a write lands and reads back.
+TB_RW = tuple(
+    (reg, _csr(reg))
+    for reg in ("TB_RESULT", "TB_SIGNATURE", "TB_ERRCODE", "TB_SUBTEST", "TB_CMD_ARG")
+)
+# Testbench words with sw = rw and a hardware write in every clock without a software
+# write: no register text states the readback after a write.
+TB_HW = tuple((reg, _csr(reg)) for reg in ("TB_CMD", "TB_CMD_STATUS"))
+A_VUART_TX = _csr("VUART_TX")
 A_SMP_DATA = km_addr("DRBG_SAMPLER_DATA_BASE_ADDR")
 A_SMP_CFG = km_addr("DRBG_SAMPLER_CFG_BASE_ADDR")
 A_MBOX_KM_STATUS = km_addr("MAILBOX_KM_KM_STATUS_BASE_ADDR")
@@ -132,18 +178,94 @@ IRQ_SRAM_PARITY = bm(KM_CSR, "IRQ_STATUS_REG", "SRAM_PARITY_ERR")
 IRQ_ROM_WRITE = bm(KM_CSR, "IRQ_STATUS_REG", "ROM_WRITE_ERR")
 IRQ_SRAM_LOCK = bm(KM_CSR, "IRQ_STATUS_REG", "SRAM_WRITE_LOCK_ERR")
 IRQ_SLVERR = bm(KM_CSR, "IRQ_STATUS_REG", "AXI_SLVERR")
+IRQ_DECERR = bm(KM_CSR, "IRQ_STATUS_REG", "AXI_DECERR")
 IRQ_EN_FIELDS = field_mask(KM_CSR, "IRQ_ENABLE_REG")
+SET_RSVD = bm(KM_CSR, "IRQ_SET_REG", "RSVD")
 ENTRY_LOCK_BIT = bm(KM_CSR, "IRQ_ENTRY_LOCK_REG", "LOCK")
 CBD_BIT = bm(KM_CSR, "BOOT_STATUS_REG", "COLD_BOOT_DONE")
+EXEC_EN_BIT = bm(KM_CSR, "SRAM_EXEC_MODE_REG", "ENABLE")
 OTP_LOCK_FIELDS = field_mask(KM_CSR, "OTP_READ_LOCK_REG")
 OTP_COLD_FIELDS = field_mask(KM_CSR, "OTP_READ_LOCK_COLD_REG")
 SCR_CTRL_FIELDS = field_mask(KM_CSR, "SCRAMBLER_CTRL_REG")
+RECOV_FIELDS = field_mask(KM_CSR, "RECOVERABLE_ERR_REG")
 CFG_FIELDS = field_mask(KM_SMP, "CFG_REG")
+A_OTP_CHANGE = _csr("OTP_CHANGE_STATUS")
+OTP_CHANGE_FIELDS = field_mask(KM_CSR, "OTP_CHANGE_STATUS_REG")
+# IRQ_STATUS bits that a POKE report op leaves alone (it clears AXI_SLVERR and
+# AXI_DECERR before each access and reads them after).
+IRQ_GRADED = IRQ_FIELDS & ~(IRQ_SLVERR | IRQ_DECERR)
+
+
+def _irq_status_store(byte: int) -> tuple[int, int, int, int]:
+    """(offset, size, data, preset) of a halfword store to IRQ_STATUS lanes 2 and 3.
+
+    The data byte lands on the unstrobed lanes 0 and 1. The preset is every
+    graded bit whose data bit is 0. IRQ_STATUS is write 1 to clear with no
+    field in lanes 2 and 3, so with the data-1 bits clear and the preset set,
+    lanes merged, whole word written and SLVERR with no change all leave the
+    preset.
+    """
+    ones = byte * 0x0101
+    return 2, 2, ones, IRQ_GRADED & ~ones & 0xFFFF
+
+
+SUBWORD_IRQ_STATUS = (_irq_status_store(0x0F), _irq_status_store(0xF0))
+if SUBWORD_IRQ_STATUS[0][2] | SUBWORD_IRQ_STATUS[1][2] != 0xFFFF:
+    raise RuntimeError("the IRQ_STATUS stores do not put data 1 on every bit of lanes 0 and 1")
+# An IRQ_SET byte store to lane 1 (bits 15:8 hold RSVD at 13:12) with data 1 on
+# the AXI_SLVERR_SET and AXI_DECERR_SET bits of the unstrobed lane 0.
+SUBWORD_IRQ_SET_ERR = (
+    1,
+    1,
+    bm(KM_CSR, "IRQ_SET_REG", "AXI_SLVERR_SET") | bm(KM_CSR, "IRQ_SET_REG", "AXI_DECERR_SET"),
+)
 MBOX_KM_INBOUND_EMPTY = bm(KM_MBX, "STATUS_REG", "INBOUND_EMPTY")
+A_MBOX_KM_WDATA = km_addr("MAILBOX_KM_KM_WRITE_DATA_BASE_ADDR")
+A_MBOX_KM_RDATA = km_addr("MAILBOX_KM_KM_READ_DATA_BASE_ADDR")
+A_MBOX_KM_IRQ_STATUS = km_addr("MAILBOX_KM_KM_IRQ_STATUS_BASE_ADDR")
+A_MBOX_KM_CTRL = km_addr("MAILBOX_KM_KM_CTRL_BASE_ADDR")
+MBOX_KM_IN_OVF = bm(KM_MBX, "STATUS_REG", "INBOUND_OVERFLOW")
+MBOX_KM_OUT_OVF = bm(KM_MBX, "STATUS_REG", "OUTBOUND_OVERFLOW")
+MBOX_KM_IN_UFL = bm(KM_MBX, "STATUS_REG", "INBOUND_UNDERFLOW")
+MBOX_KM_OUT_UFL = bm(KM_MBX, "STATUS_REG", "OUTBOUND_UNDERFLOW")
+MBOX_KM_STICKY = MBOX_KM_IN_OVF | MBOX_KM_OUT_OVF | MBOX_KM_IN_UFL | MBOX_KM_OUT_UFL
+MBOX_KM_IRQ_STICKY = (
+    bm(KM_MBX, "IRQ_STATUS_REG", "OUTBOUND_OVERFLOW")
+    | bm(KM_MBX, "IRQ_STATUS_REG", "INBOUND_UNDERFLOW")
+    | bm(KM_MBX, "IRQ_STATUS_REG", "FLUSHED_BY_SEP")
+)
+MBOX_KM_OVF_RESP = bm(KM_MBX, "CTRL_REG", "OUTBOUND_OVERFLOW_RESP")
+MBOX_KM_CTRL_RESP = MBOX_KM_OVF_RESP | bm(KM_MBX, "CTRL_REG", "INBOUND_UNDERFLOW_RESP")
+A_MBOX_KM_WSEP = km_addr("MAILBOX_KM_KM_WRITE_SEPARATOR_BASE_ADDR")
+A_MBOX_KM_IRQ_ENABLE = km_addr("MAILBOX_KM_KM_IRQ_ENABLE_BASE_ADDR")
+MBOX_KM_WSEP_SET = bm(KM_MBX, "WRITE_SEPARATOR_REG", "SET")
+MBOX_KM_WSEP_FIELDS = field_mask(KM_MBX, "WRITE_SEPARATOR_REG")
+MBOX_KM_IRQ_EN_FIELDS = field_mask(KM_MBX, "IRQ_ENABLE_REG")
+MBOX_KM_IRQ_IN_UFL = bm(KM_MBX, "IRQ_STATUS_REG", "INBOUND_UNDERFLOW")
+MBOX_KM_CTRL_FIELDS = field_mask(KM_MBX, "CTRL_REG")
+# The outbound word the KM writes with WRITE_SEPARATOR.SET at 1.
+MBOX_SEP_WORD = 0x4D53_0001
+KM_MBX_SEP = CHeaderRegBlock(
+    "KM_MAILBOX_SEP", ip_c_header("key_manager").with_name("km_mailbox_sep.h")
+)
+MBOX_SEP_STICKY = bm(KM_MBX_SEP, "STATUS_REG", "INBOUND_OVERFLOW") | bm(
+    KM_MBX_SEP, "STATUS_REG", "OUTBOUND_UNDERFLOW"
+)
+MBOX_SEP_OUT_SEPARATOR = bm(KM_MBX_SEP, "STATUS_REG", "OUTBOUND_SEPARATOR")
+# Each mailbox FIFO holds 16 words in SEP (hw/ip/key_manager/doc/architecture.adoc,
+# "Mailbox Transport").
+MBOX_DEPTH = 16
+MBOX_IN_WORDS = tuple(0x4D49_0000 | i for i in range(MBOX_DEPTH + 1))
+MBOX_OUT_WORDS = tuple(0x4D4F_0000 | i for i in range(MBOX_DEPTH + 2))
 
 VERSION_RESET = KM_CSR.reset("VERSION_REG")
 CTRL_RESET = KM_CSR.reset("CTRL_REG")
 DEBUG_RESET = KM_CSR.reset("DEBUG_REG")
+VUART_TX_BYTE = bm(KM_CSR, "VUART_TX_REG", "TX_BYTE")
+VUART_TX_RSVD = bm(KM_CSR, "VUART_TX_REG", "RSVD0")
+# km_csr.rdl VUART_TX.DATA_VALID: "Set by firmware on write, cleared by hardware
+# after one cycle."
+VUART_TX_VALID = bm(KM_CSR, "VUART_TX_REG", "DATA_VALID")
 ENTRY_RESET = KM_CSR.reset("IRQ_ENTRY_ADDR_REG")
 ENTRY_LOCK_RESET = KM_CSR.reset("IRQ_ENTRY_LOCK_REG")
 IRQ_ENABLE_RESET = KM_CSR.reset("IRQ_ENABLE_REG")
@@ -279,6 +401,8 @@ class Plan:
     sram_rounds: list[SramRound]
     wrong_codes: list[int]
     rounds: list[WitnessRound] = field(default_factory=list)
+    tb_values: dict[str, int] = field(default_factory=dict)
+    vuart_byte: int = 0
 
 
 def _nz32(rng: SepSeededRng, avoid: set[int] = frozenset()) -> int:
@@ -481,6 +605,9 @@ def draw_plan(seed: int) -> Plan:
             locked_regions |= lock
         else:
             locked_regions = 0
+    for reg, _ in TB_RW + TB_HW:
+        plan.tb_values[reg] = _nz32(rng, set(plan.tb_values.values()))
+    plan.vuart_byte = rng.randrange(1, VUART_TX_BYTE + 1)
     return plan
 
 
@@ -524,4 +651,9 @@ def plan_draw_lines(p: Plan) -> list[str]:
             f"otp_bit={w.otp_bit} sram_lock=0x{w.sram_lock:08x} mbox={h(w.mbox_word)} sram="
             + ",".join(f"0x{a:04x}:{h(v)}" for a, v in w.sram)
         )
+    out.append(
+        "INFO-DRAW tb_values="
+        + ",".join(f"{r}:{h(v)}" for r, v in p.tb_values.items())
+        + f" vuart_byte=0x{p.vuart_byte:02x}"
+    )
     return out
