@@ -64,15 +64,24 @@ that drops address bit 12 reaches.
 Known wrap offsets that alias onto live registers stay in the probe set
 every seed. The seed adds further dead offsets. Do not shrink the set to
 the addresses that already pass.
+
+``SepCryptoIcBus`` drives the SMN-inbound master (``m_axi``) directly for the
+crypto-interconnect accesses that only that master may issue: several
+outstanding accesses with RREADY or BREADY held low, narrow transfers, and a
+write whose W leads its AW.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cocotb
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_decode_resp import expected_unbacked, sep_map_row, sep_map_rows
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import AxiTimingProfile
 from sep_reg_meta import (
     AES,
     block_size,
@@ -1189,3 +1198,300 @@ class SepDeadspace:
         # still caught -- at that control register, where it lands.
         fails.extend(await self.changed_registers(win, snap, what))
         return fails
+
+
+# Crypto-interconnect leg on the SMN-inbound master (m_axi). AXI lets a master
+# hold BREADY and RREADY low (IHI 0022 A3.2.1), issue narrow transfers (A3.4.1)
+# and present W before AW (A3.3). The CPU-LSU splice does none of the first and
+# third, so these accesses use m_axi only.
+# Requests issued together on a held response channel: more than the m_axi
+# path to the CSRNG, EDN and TRNG windows takes in while its responses are
+# held, so the request channel back-pressures.
+CI_HELD_REQUESTS = 48
+# Requests the fabric must accept while the response channel is held. The
+# CSRNG and EDN page converters and their miss responders track four
+# transactions (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv, MAX_TRANS).
+CI_HELD_FLOOR = 4
+CI_HELD_HOLD_RANGE = (48, 97)
+# Clocks to wait for the first response to be presented and not taken.
+CI_HELD_WAIT_BOUND = 400
+# Each AW leads its W by this many clocks on the held writes.
+CI_W_LEAD_RANGE = (24, 49)
+# W leads AW by this many clocks on the W-first write.
+CI_AW_LAG_RANGE = (4, 17)
+# Distinct AXI IDs the leg draws from (three bits fit every TB master).
+CI_ID_SPACE = 8
+# Clocks an access may take after its response channel is released.
+CI_DRAIN_CYCLES = 4000
+
+
+def lane(word: int, addr: int, nbytes: int) -> int:
+    """The ``nbytes`` bytes of the 32-bit ``word`` at byte offset ``addr & 3``."""
+    return (word >> (8 * (addr & 3))) & ((1 << (8 * nbytes)) - 1)
+
+
+def word_rw_mask(addr: int) -> int:
+    """Read-write bits of the 32-bit register word at ``addr`` (generated header)."""
+    return _word_rw_mask(addr)
+
+
+def miss_lo(win: DeadWindow) -> int:
+    """First word of a window's dead span that answers the plain past-extent cell.
+
+    A Past Extent note can give a span below that word its own read data (the
+    CSRNG and EDN notes: up to offset 0x7F, read data 0xFFFFFFFF); the words
+    from the end of that span to the window end answer the cell itself.
+    """
+    past = sep_map_row(win.base).past
+    near = past.near_end if past is not None else 0
+    return max(win.dead_lo, win.base + near)
+
+
+@dataclass(frozen=True)
+class CiReq:
+    """One m_axi access and its expected answer."""
+
+    op: str  # "r" or "w"
+    addr: int
+    size: int
+    wdata: int = 0
+    axi_id: int = 0
+    # Expected response code, or None when the code is logged and not graded.
+    want_resp: int | None = None
+    # Expected read data of the ``1 << size`` bytes, or None when not graded.
+    want_data: int | None = None
+    label: str = ""
+    # AxPROT, and the lock/cache/qos/region attributes; None keeps the VIP default.
+    prot: int | None = None
+    attrs: dict[str, int] | None = None
+
+    @property
+    def nbytes(self) -> int:
+        return 1 << self.size
+
+    def fmt(self) -> str:
+        attr = "" if self.prot is None else f" prot=0b{self.prot:03b}"
+        attr += "".join(f" {k}=0x{v:x}" for k, v in sorted((self.attrs or {}).items()))
+        return (
+            f"{self.label} {self.op} 0x{self.addr:08x} size={self.size} id={self.axi_id}{attr}"
+            + (f" wdata=0x{self.wdata:0{2 * self.nbytes}x}" if self.op == "w" else "")
+        )
+
+
+# Request-channel fields sampled at each m_axi AW and AR handshake.
+CI_AX_FIELDS = ("id", "addr", "size", "lock", "cache", "prot", "qos", "region")
+
+
+@dataclass(frozen=True)
+class CiResult:
+    req: CiReq
+    resp: int
+    data: int | None
+    timed_out: bool
+    # Request-channel fields of the request's handshake on the m_axi pins, or
+    # None when no handshake on its ID and word was seen.
+    issued: dict[str, int | None] | None = None
+
+    def issue_fail(self) -> str:
+        """Empty when the handshake on the pins carries the requested size,
+        AxPROT and lock/cache/qos/region attributes; a field the request
+        leaves to the VIP default is logged, not graded."""
+        r = self.req
+        if self.issued is None:
+            return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
+        want = {"size": r.size, **(r.attrs or {})}
+        if r.prot is not None:
+            want["prot"] = r.prot
+        bad = [
+            f"{k}={self.issued.get(k)} expected {v}"
+            for k, v in want.items()
+            if self.issued.get(k) != v
+        ]
+        return f"{r.fmt()} pins {self.issue_fmt()}: {' '.join(bad)}" if bad else ""
+
+    def issue_fmt(self) -> str:
+        if self.issued is None:
+            return "none"
+        return " ".join(f"{k}={'X' if v is None else hex(v)}" for k, v in self.issued.items())
+
+    def fail(self) -> str:
+        """Empty when the answer matches the request's graded fields."""
+        r = self.req
+        want = r.want_resp
+        if self.timed_out:
+            return f"{r.fmt()} timed out"
+        bad = []
+        if want is not None and self.resp != want:
+            bad.append(f"resp={self.resp} expected {want}")
+        if r.want_data is not None and self.data != r.want_data:
+            got = "X" if self.data is None else f"0x{self.data:0{2 * r.nbytes}x}"
+            bad.append(f"rdata={got} expected 0x{r.want_data:0{2 * r.nbytes}x}")
+        return f"{r.fmt()} {' '.join(bad)}" if bad else ""
+
+    def fmt(self) -> str:
+        d = "" if self.data is None else f" rdata=0x{self.data:0{2 * self.req.nbytes}x}"
+        return f"{self.req.fmt()} resp={'TIMEOUT' if self.timed_out else self.resp}{d}"
+
+
+class SepCryptoIcBus:
+    """Direct m_axi accesses with a channel monitor and a response-ready hold.
+
+    Accesses go to the VIP master behind ``env.ext_axi_agent``, so several can
+    be outstanding at once on distinct IDs.
+    """
+
+    def __init__(self, test) -> None:
+        self.test = test
+        self.master = test.env.ext_axi_agent.driver.axi
+        self.drv = self.master.driver
+        self.period = test.cfg.sys_clk_period_ns
+        self.mon = SepAxiChanMon("m_axi")
+        self.hold = SepAxiReadyHold(test, "m_axi")
+        self.ax: dict[str, list[dict[str, int | None]]] = {"aw": [], "ar": []}
+        self._ax_task = None
+
+    def start(self) -> "SepCryptoIcBus":
+        self.mon.start()
+        self._ax_task = cocotb.start_soon(self._ax_watch())
+        return self
+
+    async def stop(self) -> None:
+        self.hold.release_all()
+        self.drv.set_timing(AxiTimingProfile())
+        if self._ax_task is not None:
+            self._ax_task.kill()
+            self._ax_task = None
+        await self.mon.stop()
+
+    async def _ax_watch(self) -> None:
+        """Record the request-channel fields of every AW and AR handshake."""
+        top = cocotb.top
+        pins = {
+            ch: (
+                getattr(top, f"m_axi_{ch}valid"),
+                getattr(top, f"m_axi_{ch}ready"),
+                {f: getattr(top, f"m_axi_{ch}{f}") for f in CI_AX_FIELDS},
+            )
+            for ch in self.ax
+        }
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            for ch, (valid, ready, fields) in pins.items():
+                v, r = valid.value, ready.value
+                if v.is_resolvable and r.is_resolvable and int(v) and int(r):
+                    self.ax[ch].append(
+                        {
+                            f: (int(s.value) if s.value.is_resolvable else None)
+                            for f, s in fields.items()
+                        }
+                    )
+
+    def _issued(self, ch: str, mark: int, req: CiReq) -> dict[str, int | None] | None:
+        for hs in self.ax[ch][mark:]:
+            if (
+                hs["id"] == req.axi_id
+                and hs["addr"] is not None
+                and hs["addr"] & ~3 == req.addr & ~3
+            ):
+                return hs
+        return None
+
+    async def issue(self, req: CiReq, timeout_cycles: int = CI_DRAIN_CYCLES) -> CiResult:
+        kw = dict(
+            size=req.size,
+            id=req.axi_id,
+            check_response=False,
+            timeout_ns=max(1, int(timeout_cycles * self.period)),
+            allow_timeout=True,
+            prot=req.prot,
+            attrs=req.attrs,
+        )
+        ch = "ar" if req.op == "r" else "aw"
+        mark = len(self.ax[ch])
+        if req.op == "r":
+            res = await self.master.read_bytes_result(req.addr, req.nbytes, **kw)
+            data = None if res.timed_out else int.from_bytes(res.data_bytes, "little")
+            return CiResult(req, res.resp, data, res.timed_out, self._issued(ch, mark, req))
+        res = await self.master.write_bytes_result(
+            req.addr, req.wdata.to_bytes(req.nbytes, "little"), **kw
+        )
+        return CiResult(req, res.resp, None, res.timed_out, self._issued(ch, mark, req))
+
+    async def held(
+        self, reqs: list[CiReq], hold: int, w_lead: int = 0
+    ) -> tuple[list[CiResult], dict]:
+        """Issue ``reqs`` (all reads or all writes) together with RREADY or
+        BREADY held low; release after the first response waits plus ``hold``
+        clocks.
+
+        ``w_lead`` arms ``AxiTimingProfile.w_delay``: each W is held that many
+        clocks behind its AW, so write addresses reach the fabric ahead of
+        their write data. Returns the
+        results and the reach record: requests accepted before the release,
+        clocks a response waited on the master, and responses taken during
+        the hold.
+        """
+        op = reqs[0].op
+        resp_ch, req_ch = ("r", "ar") if op == "r" else ("b", "aw")
+        if w_lead:
+            self.drv.set_timing(AxiTimingProfile(w_delay=w_lead))
+        self.hold.hold(resp_ch)
+        mark = self.mon.mark()
+        wait0 = self.mon.waiting_clocks(resp_ch)
+        budget = CI_HELD_WAIT_BOUND + hold + w_lead + CI_DRAIN_CYCLES
+        tasks = [cocotb.start_soon(self.issue(r, budget)) for r in reqs]
+        reached = True
+        try:
+            try:
+                await self.mon.wait_valid_waiting(resp_ch, CI_HELD_WAIT_BOUND)
+            except AssertionError:
+                reached = False
+            await ClockCycles(cocotb.top.clk_i, hold)
+            await ReadOnly()
+            reach = {
+                "reached": reached,
+                "accepted": self.mon.count(mark, req_ch),
+                "waited": self.mon.waiting_clocks(resp_ch) - wait0,
+                "early": self.mon.count(mark, resp_ch),
+                "n": len(reqs),
+                "hold": hold,
+                "w_lead": w_lead,
+            }
+            await RisingEdge(cocotb.top.clk_i)
+        finally:
+            self.hold.release(resp_ch)
+            if w_lead:
+                self.drv.set_timing(AxiTimingProfile())
+        results = [await t for t in tasks]
+        return results, reach
+
+    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
+        """Write with W presented ``aw_lag`` clocks before AW.
+
+        Returns the result and the first clock on which WVALID and AWVALID
+        were seen high on the m_axi pins.
+        """
+        top = cocotb.top
+        first: dict[str, int | None] = {"w": None, "aw": None}
+        sig = {"w": top.m_axi_wvalid, "aw": top.m_axi_awvalid}
+
+        async def watch() -> None:
+            clk = 0
+            while None in first.values():
+                await RisingEdge(top.clk_i)
+                await ReadOnly()
+                clk += 1
+                for ch, s in sig.items():
+                    v = s.value
+                    if first[ch] is None and v.is_resolvable and int(v) == 1:
+                        first[ch] = clk
+
+        task = cocotb.start_soon(watch())
+        self.drv.set_timing(AxiTimingProfile(aw_delay=aw_lag))
+        try:
+            res = await self.issue(req, CI_DRAIN_CYCLES + aw_lag)
+        finally:
+            self.drv.set_timing(AxiTimingProfile())
+            task.kill()
+        return res, first["w"], first["aw"]

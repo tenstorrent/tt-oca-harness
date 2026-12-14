@@ -26,6 +26,9 @@ responses; ``hw/ip/axi_lite_mailbox_unit/regs/gen/adoc/axil_mailbox.adoc``):
   0x0 and changes no live register and no FIFO.
 * K6 (control): the same hole access answers SLVERR with the window open and
   DECERR with the window closed.
+* Hole walk: on each of the 15 apertures other than outbound mailbox 0, one
+  32-bit hole read and one 32-bit hole write from the external master, in a
+  drawn order, each answer SLVERR (the read with data 0x0) and move no FIFO.
 * An ``ERROR_FLAGS`` read returns and clears the flags; ``IRQS.eirq`` stays
   set until its write-one-to-clear; two errors before one read show both
   flags; the error cause drives the line of its port only with
@@ -60,8 +63,9 @@ other bit moves.
 
 Checks: CHK-ERR-RD, CHK-ERR-WR, CHK-RO, CHK-HOLE, CHK-EXTENT, CHK-HOLE-FLAGS,
 CHK-FLAGS-CLEAR, CHK-FLAGS-BOTH, CHK-ERR-LINE, CHK-WO-READ, CHK-TWIN,
-CHK-MBX-ERR-UPPER-CLEAR.
-CHK-HOLE-FLAGS: after each K4 hole, K5 past-extent and K6 access, ``ERROR_FLAGS``
+CHK-MBX-ERR-UPPER-CLEAR, CHK-HOLE-WALK.
+CHK-HOLE-FLAGS: after each K4 hole, K5 past-extent and K6 access and each hole
+walk aperture, ``ERROR_FLAGS``
 reads 0 and ``IRQS`` bit 2 reads 0 on both ports of the mailbox
 (``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc:57-58`` and
 ``interface.adoc:50-53`` give the only set conditions: an empty ``READ_DATA`` read
@@ -78,8 +82,9 @@ Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, RAND-REP:
 every draw comes from ``SepSeededRng`` and the run seed. The base set (K1 and
 K2 on both ports, K3 on each of the four read-only registers on both ports, K4
 at 0x50, an interior word and 0x7F8 on both ports, K5 read and write, K6) runs
-on every seed; the seed draws the order, the extra
-injections, mailboxes, offsets, halves, words and live values.
+on every seed, and so does the hole walk; the seed draws the order, the extra
+injections, mailboxes, offsets, halves, words and live values, and the offset,
+order and words of each hole walk aperture.
 """
 
 from __future__ import annotations
@@ -203,6 +208,7 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         "CHK-WO-READ",
         "CHK-TWIN",
         "CHK-MBX-ERR-UPPER-CLEAR",
+        "CHK-HOLE-WALK",
     )
 
     # ------------------------------------------------------------------ log
@@ -407,6 +413,18 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         self.logger.info(
             "INFO-DRAW wo_first_half=%s",
             ",".join(f"{mm}{pp}:{h}" for (mm, pp), h in sorted(self.wo_first_half.items())),
+        )
+        self.walk = {
+            k: (self._hole_off(), r.randrange(0, 2), r.getrandbits(32), self._word64())
+            for k in self.wo_first_half
+            if k != (0, "out")
+        }
+        self.logger.info(
+            "INFO-DRAW hole_walk=%s",
+            ",".join(
+                f"{mm}{pp}:0x{o:x}/{'rd' if f else 'wr'}_first"
+                for (mm, pp), (o, f, _, _) in sorted(self.walk.items())
+            ),
         )
 
     # ------------------------------------------------------------------ legs
@@ -902,6 +920,47 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
             f"status_same={n} flags=0x0",
         )
 
+    async def _hole_walk(self) -> None:
+        """CHK-HOLE-WALK: a hole read and a hole write on each of the 15 apertures."""
+        for (m, p), (off, rd_first, word, w) in sorted(self.walk.items()):
+            await self._setup_push(m, PEER[p], w)
+            s0 = (await self._rd(m, "out", "STATUS"), await self._rd(m, "in", "STATUS"))
+            pre = await self._hole_flags_pre("WALK", m)
+            addr = port_base(m, p) + off
+            got = {}
+            for op in ("rd", "wr") if rd_first else ("wr", "rd"):
+                if op == "rd":
+                    got[op] = await self.ops[m].raw("in", SepAxiOp.READ, addr, size=SIZE_4B)
+                else:
+                    got[op] = await self.ops[m].raw(
+                        "in", SepAxiOp.WRITE, addr, wdata=word, size=SIZE_4B
+                    )
+            s1 = (await self._rd(m, "out", "STATUS"), await self._rd(m, "in", "STATUS"))
+            presp, pg, pe = await self._pop_cmp(m, p)
+            st = await self._rd(m, p, "STATUS")
+            rdata = got["rd"][1] & M32
+            txt = (
+                f"mbox={m} port={p} addr=0x{addr:08x} first={'rd' if rd_first else 'wr'} "
+                f"rd_resp={resp_name(got['rd'][0])} rd_data=0x{rdata:x} "
+                f"wr_resp={resp_name(got['wr'][0])} wr_word=0x{word:08x} "
+                f"status_before=0x{s0[0]:x}/0x{s0[1]:x} status_after=0x{s1[0]:x}/0x{s1[1]:x} "
+                f"pop=0x{pg:016x} exp=0x{pe:016x} empty_after={int(bool(st & ST_EMPTY))}"
+            )
+            ok = (
+                got["rd"][0] == RESP_SLVERR
+                and rdata == 0
+                and got["wr"][0] == RESP_SLVERR
+                and s0 == s1
+                and not s0[0 if p == "out" else 1] & ST_EMPTY
+                and presp == RESP_OKAY
+                and pg == pe == w
+                and st & ST_EMPTY
+            )
+            if not ok:
+                self._fail("CHK-HOLE-WALK", txt)
+            self._pass("CHK-HOLE-WALK", txt)
+            await self._hole_flags("WALK", m, pre)
+
     async def _induce(self, m: int, p: str, kind: str) -> tuple[int, int, list[int]]:
         """Empty read ("rd") or full write ("wr") on ``p``. Returns (response,
         the flag the model expects, the words queued by a full write)."""
@@ -1053,6 +1112,7 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         await self._flags_both()
         await self._err_line()
         await self._wo_read()
+        await self._hole_walk()
         await self._upper_clear()
         close_graded_window(self.logger)
         self.result_pass(TEST, self.seed, self.n_checks)

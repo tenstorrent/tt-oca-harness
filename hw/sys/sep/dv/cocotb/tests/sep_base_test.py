@@ -481,6 +481,10 @@ class sep_base_test(uvm_test):
         # plusarg inside the generic efuse model.
         self._set_if_exists(dut, "i_cpu_run_req_i", 0)
         self._set_if_exists(dut, "tcm_load_i", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_halt_req", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_run_req", 0)
+        self._set_if_exists(dut, "tb_cpu_halt_req", 0)
+        self._set_if_exists(dut, "tb_dmi_uncore_rdata", 0)
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
@@ -556,6 +560,7 @@ class sep_base_test(uvm_test):
             "km_strm_wd_mode_i",
             "km_strm_pat_arm_i",
             "km_strm_pat_data_i",
+            "km_drbg_wd_waive_i",
             "km_sram_peek_addr_i",
             "km_irqset_arm_i",
             "km_irqset_mask_i",
@@ -579,7 +584,11 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "smn_outbound_ready_stall_i", 0)
         self._set_if_exists(dut, "smn_outbound_rd_addr_data_i", 0)
         # Mailbox lane inject off (docs/SEP_TB_ARCH.adoc).
-        for pin in ("mbox_lane_inject_arm_i", "mbox_lane_inject_mbx_i", "mbox_lane_inject_data_i"):
+        for pin in (
+            "mbox_lane_inject_arm_i",
+            "mbox_lane_inject_mbx_i",
+            "mbox_lane_inject_data_i",
+        ):
             self._set_if_exists(dut, pin, 0)
         # DFT pins in functional mode, DMI enables off, the core TAP pins on the
         # tb_top registers, and the TCM and ROM bit-flip injects and the runtime
@@ -770,7 +779,11 @@ class sep_base_test(uvm_test):
         term that another coroutine releases within ``hold_bound`` cycles passes.
         """
         dut = cocotb.top
-        done, memif_rst_n, clk = dut.pr_sram_init_done_o, dut.pr_sram_memif_rst_n_o, dut.clk_i
+        done, memif_rst_n, clk = (
+            dut.pr_sram_init_done_o,
+            dut.pr_sram_memif_rst_n_o,
+            dut.clk_i,
+        )
         while str(done.value) != "1":
             in_reset = str(memif_rst_n.value) != "1"
             bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
@@ -1190,7 +1203,8 @@ class sep_base_test(uvm_test):
                 )
             if cycle >= no_boot_cycles and mon.trace_count == 0:
                 self.logger.error(
-                    "core retired no instructions in %d cycles; aborting", no_boot_cycles
+                    "core retired no instructions in %d cycles; aborting",
+                    no_boot_cycles,
                 )
                 break
         if sb.console:
@@ -1401,6 +1415,44 @@ class sep_base_test(uvm_test):
         DEMOTE_1).
         """
         await seq.start(self.env.ext_axi_agent.sequencer)
+
+    async def run_held_response_set(
+        self,
+        mon,
+        hold,
+        ch: str,
+        issue: Callable[[], list],
+        *,
+        fill_cap: int,
+        queue_clocks: int,
+        drain_cap: int,
+        guard: str,
+    ) -> list:
+        """Issue requests with response channel ``ch`` READY held, then release it.
+
+        ``hold`` is a ``SepAxiReadyHold`` and ``mon`` a running ``SepAxiChanMon`` of
+        the same master. ``issue()`` starts the requests and returns their events.
+        READY stays low until a response waits on it (bounded by ``fill_cap``
+        clocks), then ``queue_clocks`` more so later requests queue behind it. The
+        set must complete within ``drain_cap`` clocks of the release, or the test
+        fails with ``guard``. Returns the events.
+        """
+        hold.hold(ch)
+        try:
+            evs = issue()
+            await mon.wait_valid_waiting(ch, fill_cap)
+            await ClockCycles(cocotb.top.clk_i, queue_clocks)
+        finally:
+            hold.release(ch)
+        for _ in range(drain_cap):
+            if all(ev.is_set() for ev in evs):
+                return evs
+            await RisingEdge(cocotb.top.clk_i)
+        done = sum(1 for ev in evs if ev.is_set())
+        raise AssertionError(
+            f"{guard} FAIL: {ch}-hold set: {done}/{len(evs)} completed within "
+            f"{drain_cap} clocks of the release"
+        )
 
     # --- SEP-OTP JTAG AXI-Lite master (j_axi) ---------------------------------
     # The DUT's real axil_sep_otp_jtag port, brought out flat as j_axi_* in
@@ -2027,7 +2079,10 @@ class sep_base_test(uvm_test):
             if os.path.isfile(km_path):
                 digest, nbytes = self._sha256_file(km_path)
                 self.logger.info(
-                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d", km_path, digest, nbytes
+                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d",
+                    km_path,
+                    digest,
+                    nbytes,
                 )
             else:
                 self.logger.info("RUN-IDENTITY-FW: km_rom=%s missing -- bytes not hashed", km_path)

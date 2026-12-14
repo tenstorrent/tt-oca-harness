@@ -169,11 +169,11 @@ class SepOutboundRemap(SepAxiRegDriver):
         await self._wr(ebase + FILTER_CONFIG, cfg_lo)
 
 
-def remap_probe_seq(addr: int, *, expect_error: bool) -> SepAxiAccessSeq:
-    """32-bit CPU-LSU read of an AP/STEE window address."""
+def remap_probe_seq(addr: int, *, expect_error: bool, write: bool = False) -> SepAxiAccessSeq:
+    """32-bit CPU-LSU read, or write of 0, at an AP/STEE window address."""
     return SepAxiAccessSeq(
-        "outremap_rd",
-        op=SepAxiOp.READ,
+        "outremap_wr" if write else "outremap_rd",
+        op=SepAxiOp.WRITE if write else SepAxiOp.READ,
         addr=addr,
         length=4,
         size=2,

@@ -70,7 +70,7 @@ from seq_lib.sep_abr_mlkem_seq import (
     MLKEM_VERSION1,
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
-from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter, SepInboundFilterCfg
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
 
 ABR_WINDOW = window("ABR")
 
@@ -381,17 +381,8 @@ class SepAbrBus:
         which does not pass through it. Entry 0 only; every other entry is
         cleared first so no leftover rule widens the grant.
         """
-        filt = SepInboundFilter(self.test)
-        await filt.disable_all()
-        rule = SepInboundFilterCfg(entry=0, allow_addr=ABR_WINDOW.base)
-        await filt.program_rule(
-            rule, read_allowed=True, write_allowed=write, end_addr=ABR_WINDOW.end
-        )
-        self.log.info(
-            "inbound filter entry 0 allows m_axi %s on ABR 0x%08x..0x%08x",
-            "r+w" if write else "r",
-            ABR_WINDOW.base,
-            ABR_WINDOW.end,
+        await SepInboundFilter(self.test).open_window(
+            ABR_WINDOW.base, ABR_WINDOW.end, write=write, what="ABR"
         )
 
     async def run(self, acc: AbrAccess) -> AbrAccess:

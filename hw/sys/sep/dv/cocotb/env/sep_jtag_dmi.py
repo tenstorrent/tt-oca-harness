@@ -77,6 +77,14 @@ SBCS_SBREADONDATA = 1 << 15
 SBCS_SBERROR_LSB = 12
 SBCS_SBERROR_MASK = 0x7 << SBCS_SBERROR_LSB
 
+# abstractcs fields and the Access Register abstract command (cmdtype 0).
+ABSTRACTCS_BUSY = 1 << 12
+ABSTRACTCS_CMDERR_LSB = 8
+ABSTRACTCS_CMDERR_MASK = 0x7 << ABSTRACTCS_CMDERR_LSB
+COMMAND_AARSIZE_32 = 2 << 20
+COMMAND_TRANSFER = 1 << 17
+COMMAND_WRITE = 1 << 16
+
 # dmcontrol fields.
 DMCONTROL_DMACTIVE = 1 << 0
 DMCONTROL_NDMRESET = 1 << 1
@@ -287,6 +295,31 @@ class SepJtagDmi:
         sbcs = await self.wait_sbbusy_clear()
         return (sbcs >> SBCS_SBERROR_LSB) & 0x7
 
+    async def reg_access(self, regno: int, value: int | None = None) -> tuple[int, int]:
+        """One 32-bit Access Register command; returns (``data0``, ``cmderr``).
+
+        A write when ``value`` is given, else a read. ``abstractcs.busy`` is
+        polled to 0 (bounded by ``busy_bound``). A non-zero ``cmderr`` is
+        cleared (W1C) before the return, and the returned data is then 0.
+        """
+        cmd = COMMAND_AARSIZE_32 | COMMAND_TRANSFER | (regno & 0xFFFF)
+        if value is not None:
+            await self.dmi_write(DM_DATA0, value & 0xFFFF_FFFF)
+            cmd |= COMMAND_WRITE
+        await self.dmi_write(DM_COMMAND, cmd)
+        for _ in range(self.busy_bound):
+            cs = await self.dmi_read(DM_ABSTRACTCS)
+            if not cs & ABSTRACTCS_BUSY:
+                break
+        else:
+            raise DmiError(f"abstractcs.busy still 1 after {self.busy_bound} reads")
+        cmderr = (cs & ABSTRACTCS_CMDERR_MASK) >> ABSTRACTCS_CMDERR_LSB
+        if cmderr:
+            await self.dmi_write(DM_ABSTRACTCS, ABSTRACTCS_CMDERR_MASK)
+            return 0, cmderr
+        data = 0 if value is not None else await self.dmi_read(DM_DATA0)
+        return data, 0
+
     async def shift_rstvec(self, vector: int) -> int:
         """Shift ``vector`` into the reset-vector TDR; returns the captured bits."""
         if vector & 1:
@@ -299,7 +332,10 @@ class SepJtagDmi:
         for _ in range(5):
             await self.tap.step_tms(1)
 
-    async def trst_pulse(self, tck_cycles: int = 1) -> None:
-        """Assert ``jtag_trst_n`` for ``tck_cycles`` TCK clocks, then release it."""
-        await self.tap.assert_trst(tck_cycles=tck_cycles)
+    async def trst_pulse(self, tck_cycles: int = 1, *, tms: int = 1) -> None:
+        """Assert ``jtag_trst_n`` for ``tck_cycles`` TCK clocks at TMS ``tms``, then release it.
+
+        With ``tms`` 0 those clocks cannot reach Test-Logic-Reset, so only TRST can.
+        """
+        await self.tap.assert_trst(tck_cycles=tck_cycles, tms=tms)
         await self.tap.release_trst()

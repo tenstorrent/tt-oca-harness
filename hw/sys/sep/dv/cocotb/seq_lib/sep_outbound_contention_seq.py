@@ -56,12 +56,14 @@ RESP_DECERR = 3
 BURST_INCR = 1
 AXSIZE_8B = 3
 AXSIZE_4B = 2
-# The outbound window of both leaves: one page above the SMU global base, with
+# The outbound window of both leaves: a page inside the SMU region, with
 # outbound filter entry 4 opening it to the LSU and the DMA and inbound filter
-# entry 0 opening it to the SMN inbound master. The DMA stages its words in
-# SEP SRAM.
+# entry 0 opening it to the SMN inbound master. Its offset sets address bits
+# 27:25, which the DMA reads of the page carry on the DMA master path. The DMA
+# stages its words in SEP SRAM.
 SMU_BASE = SEP_CPU_CTRL.reset("SMU_GLOBAL_BASE_ADDR")
-PAGE = SMU_BASE + 0x0002_0000
+PAGE = SMU_BASE + 0x0E02_0000
+assert PAGE + 0xFFF < SMU_BASE + SEP_CPU_CTRL.reset("SMU_REGION_SIZE")
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 DMA_DST = SRAM_BASE + 0x0003_0000
 DMA_SRC = DMA_DST + 0x100

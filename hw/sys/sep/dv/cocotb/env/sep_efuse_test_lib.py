@@ -83,6 +83,9 @@ class SepEfuseFd(SepAxiRegDriver):
         data: int = 0,
         *,
         length: int = 4,
+        size: int | None = None,
+        axi_id: int = 0,
+        prot: int | None = None,
         ungraded_read: bool = False,
         unverified_write: bool = False,
         allow_timeout: bool = False,
@@ -91,6 +94,8 @@ class SepEfuseFd(SepAxiRegDriver):
 
         ``ungraded_read`` and ``unverified_write`` let a response that is not OKAY
         pass the scoreboard, for an access whose effect or data the leaf grades.
+        ``size`` (AxSIZE) defaults to 2 for a 4-byte access and to the bus width
+        otherwise; ``axi_id`` and ``prot`` set AxID and AxPROT (VIP default prot).
         """
         seq = SepAxiAccessSeq(
             f"fd_{op.value}_0x{addr:08x}",
@@ -98,7 +103,9 @@ class SepEfuseFd(SepAxiRegDriver):
             addr=addr,
             wdata=data,
             length=length,
-            size=2 if length == 4 else None,
+            size=size if size is not None else (2 if length == 4 else None),
+            axi_id=axi_id,
+            prot=prot,
             allow_ungraded_read_resp=ungraded_read and op is SepAxiOp.READ,
             allow_unverified_write_resp=unverified_write and op is SepAxiOp.WRITE,
             allow_timeout=allow_timeout,
