@@ -24,6 +24,8 @@ the following major functional areas:
 * DRBG and firmware PRNG support
 * KPV management
 * Crypto-engine sideload drivers for HMAC, KMAC, AES, OTBN, and Adams Bridge
+* Crypto-engine ownership: holding, releasing and taking back the engines' host
+  interfaces, and loading shared OTBN applications
 * CRC support functions
 * SP 800-108r1 counter-mode key derivation
 * Key registry and key lifecycle management
@@ -32,8 +34,8 @@ the following major functional areas:
 
 The firmware supports the SEP-facing command set for version and status
 queries, random key generation, key loading, key transfer, key
-revocation, engine shredding, recoverable-fault acknowledgement, and
-mutable firmware handover. `CMD_SRAM_VER` returns failure unless mutable
+revocation, engine shredding, crypto-engine ownership, recoverable-fault
+acknowledgement, and mutable firmware handover. `CMD_SRAM_VER` returns failure unless mutable
 (SRAM-loaded) firmware is present and executing;
 because the ROM hands control to the mutable firmware before returning,
 `CMD_SRAM_VER` is only meaningful when sent to running mutable firmware.
@@ -292,6 +294,14 @@ What the reset destroys is everything derived under the old state:
   come back different, because they bind both `LC_STATE` and `DEMOTION` and this
   reset fires only when one of the two has changed; the three `ID_ROOT` values
   bind neither and reproduce unchanged.
+* Every crypto engine returns to the KM. `CRYPTO_CONTROL` resets to `KM`, and the
+  boot flow resets and scrubs the engines before it uses one
+  (<<km-engine-resets>>). An engine operation the SEP had running is lost, and so
+  is a loaded OTBN application.
+
+The root derivation runs on the HMAC engine (<<km-firmware-kdf-library>>). That
+does not make the interlock depend on the SEP: the reset gives the engine back to
+the KM, and the SEP cannot reset an engine the KM holds (<<km-engine-hw>>).
 
 One exception to the ordinary warm-reset rules is specific to this trigger:
 
@@ -324,8 +334,9 @@ The handover-inhibit flag from `CMD_EXEC_ROM` clears, as it does on any reset.
 without a response to whatever command was in flight. The SEP observes an
 unsolicited `RESP_KM_READY` (<<km-resp-km-ready>>) arriving with no command
 outstanding, and must treat it as it would any KM restart: every handle it holds
-is stale, every sideloaded key is gone, and any non-ephemeral key it still needs
-must be re-derived by reissuing the original request. Because the sequence
+is stale, every sideloaded key is gone, the engines are back with the KM and
+must be requested again (<<km-engine-ownership>>), and any non-ephemeral key it
+still needs must be re-derived by reissuing the original request. Because the sequence
 numbers reset with the KM, a `RESP_KM_READY` that arrives unexpectedly is also
 the SEP's signal to resynchronize its own counters.
 
@@ -518,6 +529,324 @@ What the SEP obtains is a handle and the public metadata behind it. That asymmet
 — the SEP directs key *use* without ever observing key *material* — is the property
 the whole design exists to protect.
 
+[[km-engine-ownership]]
+== Crypto Engine Ownership
+
+Each crypto engine (HMAC, KMAC, AES, OTBN and Adams Bridge) has two interfaces,
+and this chapter keeps them apart:
+
+* The *key port*: the two key-share registers and `KEY_VALID` that the KM writes
+  (<<km-firmware-crypto-drivers>>). The key ports belong to the KM in every
+  state. The SEP never reads or writes one.
+* The *host interface*: the engine's control, status, data and result registers
+  and, for OTBN, its instruction memory (IMEM) and data memory (DMEM) windows.
+  Whoever holds the host interface runs the engine.
+
+Every host interface passes through a multiplexer that the KM controls, so at any
+moment each one belongs to the KM or to the SEP and never to both. The KM holds
+all of them out of reset and releases them only when the SEP asks. Ownership
+decides who may run an engine. It never decides who may load a key: that stays
+with the KM, which is what lets it place a key in an engine the SEP is running
+without the SEP ever handling the material (<<km-material-flow>>).
+
+The KM needs the engines itself. Key derivation runs on the HMAC engine
+(<<km-firmware-kdf-library>>), and the KM loads the OTBN applications that may
+compute with a KM-held private key (<<km-otbn-apps>>). While the SEP holds an
+engine the KM cannot use it, and a command that needs it is refused until the SEP
+gives the engines back.
+
+[[km-engine-states]]
+=== Ownership states
+
+.Engine Ownership States
+[cols="^12%,<24%,<36%,<28%",options="header"]
+|===
+| State | HMAC, KMAC, AES and Adams Bridge host interfaces | OTBN host interface | Entered by
+| `KM` | KM | KM | Every KM reset, warm or cold; `CMD_CRYPTO_CONTROL_KM`
+| `SEP` | SEP | SEP, IMEM included | `CMD_CRYPTO_CONTROL_SEP`, from `KM` only
+| `OTBN_APP` | KM | The SEP holds the control registers and the loaded application's DMEM input and output range. IMEM holds an application the KM loaded and is closed to the SEP | `CMD_LOAD_OTBN_APP`, from `KM` only
+|===
+
+Every change passes through `KM`: `SEP` and `OTBN_APP` are each reached only
+from `KM`, and each returns only to `KM`. A command that asks for a state the
+current one cannot reach returns _failure_ with `KM_ERR_ENGINE_OWNER`. A control
+command that asks for the state already in force succeeds without doing
+anything. `CMD_LOAD_OTBN_APP` is not such a command: it always loads, and so it
+is refused in every state but `KM`.
+
+In state `SEP` the SEP reaches every register of every engine and both OTBN
+memories. The one thing it cannot have in that state is a KM-held key loaded
+into OTBN (<<km-engine-key-ports>>).
+
+The engines start with the KM, so a SEP that needs one first waits for
+`RESP_KM_READY` and then asks (<<km-seq-engine-ownership>>). A KM that does not
+boot therefore leaves the SEP without any engine. That is intended: the SEP's
+cryptography is anchored in the KM, and a KM failure is a SEP failure.
+
+[[km-crypto-control]]
+*The `CRYPTO_CONTROL` register*
+
+The state is held in the KMCSR register `CRYPTO_CONTROL`, which drives the
+multiplexer.
+
+.CRYPTO_CONTROL Fields
+[cols="^15%,<20%,<65%",options="header"]
+|===
+| Bits | Field | Description
+| `0` | `owner` | `0`: the KM holds the engine host interfaces. `1`: the SEP holds them.
+| `1` | `otbn_app` | `1`: a KM-loaded application is in OTBN IMEM, and the OTBN control registers and that application's DMEM input and output range are switched to the SEP. Never set together with `owner`.
+| `[7:2]` | reserved | Read as zero.
+| `[15:8]` | `app_id` | The `APP_ID` of the loaded application (<<km-otbn-apps>>). Meaningful only while `otbn_app` is set, and zero otherwise.
+| `[31:16]` | reserved | Read as zero.
+|===
+
+State `KM` is `owner = 0` with `otbn_app = 0`. State `SEP` is `owner = 1`. State
+`OTBN_APP` is `owner = 0` with `otbn_app = 1`.
+
+Only KM firmware writes the register, with the triple-write convention used for
+the other security-critical KMCSR writes. It resets to zero, state `KM`, on every
+KM reset. The SEP reads the same value from its own register space as
+`KM_CRYPTO_CONTROL`, read-only, so it can tell who holds the engines without a
+mailbox round trip, and `CMD_STAT` repeats the two state bits
+(<<km-cmd-stat>>).
+
+[[km-engine-changes]]
+=== What an ownership change does
+
+An engine that changes hands carries nothing across. The two directions differ,
+because what must not cross differs.
+
+.Ownership Changes
+[cols="<18%,<41%,<41%",options="header"]
+|===
+| | Taking the engines back, to `KM` | Releasing the engines, to `SEP`
+| Used by | `CMD_CRYPTO_CONTROL_KM`, ROM boot, the SRAM firmware handover | `CMD_CRYPTO_CONTROL_SEP`
+| Order | The multiplexer switches first, then the engines are cleared | The engines are cleared first, then the multiplexer switches
+| Engines | Every engine is reset | AES, HMAC and Adams Bridge are cleared through their own clear controls. No engine is reset
+| Key ports | Every port is shredded, and a pending Adams Bridge shared key is zeroized | The OTBN port is shredded. The HMAC, KMAC, AES and Adams Bridge ports are left as they are
+| OTBN memories | Scrubbed (<<km-otbn-scrub>>) | Scrubbed (<<km-otbn-scrub>>)
+|===
+
+Taking back switches first, so the SEP loses access before anything is cleared
+and nothing it does can race the clearing. The reset makes the operation
+unconditional: the SEP may have left an engine in any condition, and an OTBN
+that is executing accepts no command and no memory access for as long as its
+program runs, which a program can make indefinite.
+
+Releasing uses the engines' own clear controls and no reset, because an engine
+reset also clears that engine's `KEY_VALID`, and the ports other than OTBN's
+must survive a release. A key the KM placed in one of them at the SEP's request,
+the bootloader decryption key above all, is there for the SEP to use next
+(<<km-cmd-bl-decrypt-key>>). None of the KM's own keys is in a port at that
+point, since a port the KM uses for its own work is shredded when that work ends
+(<<km-engine-key-ports>>). KMAC has no clear control that reaches its key
+registers and its state, and it needs none here: no function in this chapter
+drives the KMAC host interface from the KM, so KMAC holds nothing of the KM's.
+
+The execution flows are under <<km-firmware-crypto-drivers>>.
+
+[[km-engine-key-ports]]
+=== Key ports under each state
+
+The KM writes key ports in every state. Three rules govern what it will write,
+and when what it wrote goes away.
+
+. *The OTBN port is open only in state `OTBN_APP`.* OTBN is the one engine that
+  hands both key shares to the program it runs, so a key in its port is as safe
+  as that program. In state `SEP` the program is the SEP's. `CMD_KEY_TRANSFER`
+  to `otbn` and `CMD_INVOKE_ID_KEY` therefore succeed only in `OTBN_APP`, and
+  only for a key whose type the loaded application accepts (<<km-otbn-apps>>).
+  In any other state they return _failure_ with `KM_ERR_ENGINE_OWNER`, and a
+  type the application does not accept returns `KM_ERR_APP_KEY_TYPE`.
+. *The other ports are open in every state.* The HMAC, KMAC, AES and Adams
+  Bridge engines take the key inside hardware and expose none of it to
+  software, so the KM may load them whoever runs the engine. One exclusion
+  applies: a key that carries `SYM_KDF` is never written to the HMAC port for
+  the SEP (<<km-caps-kdf-hmac>>).
+. *A port the KM uses for its own work is shredded when that work ends.* The
+  HMAC port carries the key of every derivation and is shredded after each one
+  (<<km-firmware-kdf-library>>). A key the SEP had transferred to `hmac_sha2`
+  while the KM holds the HMAC engine, in states `KM` and `OTBN_APP`, is
+  destroyed by the next derivation.
+
+An ownership change clears ports as <<km-engine-changes>> lists. Two
+consequences for the SEP follow.
+
+* *Transfer after taking control.* The reliable order is
+  `CMD_CRYPTO_CONTROL_SEP` first and `CMD_KEY_TRANSFER` second. Giving the
+  engines back shreds every port, so a key the SEP still needs is transferred
+  again after the next release.
+* *One key is delivered before taking control.* `CMD_BL_DECRYPT_KEY` derives on
+  the HMAC engine, so it runs while the KM holds the engines, and it leaves its
+  result in the AES port. A release does not touch that port, so the order there
+  is `CMD_BL_DECRYPT_KEY` first and `CMD_CRYPTO_CONTROL_SEP` second.
+
+[[km-engine-commands]]
+=== Commands and the state they need
+
+A command that only reads, revokes or manages registry state uses no engine and
+is served in every state. The commands below are the ones the state affects.
+
+.Commands Affected by the Ownership State
+[cols="<26%,<32%,<42%",options="header"]
+|===
+| Command | What it uses | Served in
+| `CMD_KEY_GENERATE` | The HMAC host interface, for the KDF | `KM` and `OTBN_APP`. `KM_ERR_ENGINE_OWNER` in `SEP`
+| `CMD_BL_DECRYPT_KEY` | The HMAC host interface, then the AES key port | `KM` and `OTBN_APP`. `KM_ERR_ENGINE_OWNER` in `SEP`
+| `CMD_INVOKE_ID_KEY` | The HMAC host interface, then the OTBN key port | `OTBN_APP`, with an application that accepts `ECC_P256`. `KM_ERR_ENGINE_OWNER` in `KM` and `SEP`
+| `CMD_KEY_TRANSFER` | Key ports | `otbn`: `OTBN_APP` only. Every other destination: every state
+| `CMD_ENGINE_SHRED` | Key ports | Every state
+| `CMD_GEN_ML_KEM_MVAL` | The Adams Bridge message key port | Every state
+| `CMD_ABR_SK_INGEST` | The KM's own shared-key interface | Every state. A shared key appears only while the SEP runs Adams Bridge, in `SEP`
+| `CMD_LOAD_OTBN_APP` | The OTBN host interface | `KM` only
+| `CMD_CRYPTO_CONTROL_SEP` | Every host interface | `KM`. Succeeds with no action in `SEP`. `KM_ERR_ENGINE_OWNER` in `OTBN_APP`
+| `CMD_CRYPTO_CONTROL_KM` | Every host interface | Every state. Succeeds with no action in `KM`
+| `CMD_SRAM_LOAD_EXEC`, `CMD_SRAM_EXEC` | Every host interface the ROM holds | Every state. The ROM takes the engines back first unless the state is `SEP` (<<km-seq-sram-fw-handover>>)
+|===
+
+A handler checks the state after it has validated its arguments and after the
+`LC`/`D` lock check (<<km-otp-lock-disables-keys>>). A refusal that lasts for the
+rest of the power cycle is thus reported ahead of one the caller can clear, and
+a SEP that sees `KM_ERR_ENGINE_OWNER` knows the command is not locked out.
+
+[[km-otbn-apps]]
+=== OTBN applications
+
+OTBN runs whatever program is in its instruction memory, and that program can
+read a sideloaded key. The KM therefore lets a KM-held key into OTBN only beside
+a program the KM itself loaded, from an application ROM that the SEP cannot
+write. `CMD_LOAD_OTBN_APP` loads one of these applications and leaves the SEP
+able to run it and unable to change it (<<km-cmd-load-otbn-app>>). Sharing an
+application this way also spares the SEP a copy of the same code.
+
+.KM-Owned OTBN Applications
+[cols="^12%,<16%,<18%,<54%",options="header"]
+|===
+| `APP_ID` | Application | Accepted key type | Modes
+| `0x00` | ECC P-256 | `ECC_P256` | Public key from the sideloaded key; ECDSA signature with the sideloaded key; ECDSA signature verification
+| `0x01` | ECC P-384 | `ECC_P384` | Public key from the sideloaded key; ECDSA signature with the sideloaded key; ECDSA signature verification
+| any other | — | — | `CMD_LOAD_OTBN_APP` returns _invalid_arg_
+|===
+
+For each application the application ROM holds the IMEM image, the initial DMEM
+image, the `LOAD_CHECKSUM` value expected once both are written, the bounds of
+the DMEM input and output range, and the key types the application accepts. The
+layout inside the input and output range (the mode word, the inputs and the
+outputs) belongs to each application's own interface description and is not
+defined here.
+
+*Applications the SEP owns*
+
+In state `SEP` the SEP may load and run any OTBN program of its own, with its
+own key material in DMEM. The SEP boot ROM's RSA signature verification is one
+such program, and applications for Ed25519 and X25519 are others. No KM-held key
+reaches such a program, because the OTBN key port is closed in state `SEP`.
+
+KM-held keys of types `ED25519` and `X25519` cannot be used until KM-owned
+applications that accept them join the table above. Until then both types are
+reserved, and a request to create or load one is rejected
+(<<km-kdf-out-type>>).
+
+[[km-otbn-app-rules]]
+*Requirements on a KM-owned application*
+
+Loading the code does not by itself protect a sideloaded key. In state
+`OTBN_APP` the SEP still chooses the mode, writes the inputs, starts the run and
+reads the outputs. A KM-owned application MUST therefore meet all of the
+following.
+
+. *No computation with the sideloaded key depends on memory the SEP can write,
+  other than the declared inputs.* The curve constants in particular lie outside
+  the input and output range. An application whose generator or modulus the SEP
+  could overwrite would return results that disclose the key a few bits at a
+  time. The multiplexer enforces the SEP's side of this by passing only DMEM
+  accesses inside the loaded application's range (<<km-engine-hw>>).
+. *The input and output range never holds a value derived from the sideloaded
+  key other than a declared output,* whenever the application stops, on success
+  or on an error.
+. *Every working value derived from the sideloaded key is cleared before the
+  application stops,* in DMEM and in OTBN's registers. The scrub removes such
+  values at every ownership change regardless (<<km-otbn-scrub>>). Clearing them
+  in the application means the property does not rest on that one step.
+. *A signing nonce is not predictable to the SEP.* Whoever knows the nonce of one
+  ECDSA signature can compute the private key from that signature.
+. *The image contains the modes listed for it and no others.* The SEP selects the
+  mode, so every mode in the image is a use the SEP can make of the key.
+
+NOTE: The fourth requirement has no settled mechanism. OTBN draws its random
+numbers from the SEP's entropy block, whose source the SEP selects until that
+selection is locked. Two candidates are a KM check that the selection is locked
+before it loads an OTBN key, and an application that derives the nonce from the
+key and the message. Until one is chosen the requirement stands as stated, and
+an application that draws its nonce from OTBN's random source meets it only
+where the entropy configuration is trusted.
+
+[[km-engine-resets]]
+=== Resets and faults
+
+*A KM reset returns every engine to the KM.* `CRYPTO_CONTROL` resets to `KM` on
+every KM reset, warm or cold, including the reset a device-state change forces
+(<<km-device-state-reset>>). The SEP loses the engines without notice, whatever
+it had running on them. The boot sequence then takes the engines back in full,
+with a reset, a shred of every key port and an OTBN scrub, before it uses one
+(<<km-boot-sequence>>), so nothing the SEP left in an engine and nothing the
+previous KM epoch left there survives. The SEP sees `RESP_KM_READY` and asks for
+the engines again.
+
+*The SEP cannot reset an engine the KM holds.* An engine reset clears that
+engine's `KEY_VALID`. If the SEP could reset the HMAC engine between the KM
+loading a key and the KM starting the computation, the engine would compute
+under its own zeroed key registers, and the KM would store a key the SEP can
+compute. Hardware therefore masks the SEP's reset requests for an engine while
+the KM holds any part of its host interface (<<km-engine-hw>>), which includes
+OTBN in state `OTBN_APP`. The KDF additionally confirms that `KEY_VALID` is
+still set after each PRF call (<<km-firmware-kdf-library>>).
+
+An OTBN application that stops on a fatal error is recovered with
+`CMD_CRYPTO_CONTROL_KM`, which resets OTBN, followed by a new
+`CMD_LOAD_OTBN_APP`.
+
+*A halt changes nothing.* When the KM halts on an unrecoverable fault,
+`CRYPTO_CONTROL` stays as it was. Engines the KM held remain closed to the SEP
+until the KM is reset and boots again. A halting KM cannot be relied on to scrub
+an engine, so it does not release one.
+
+*A KM access to an engine it does not hold is a firmware defect.* The
+multiplexer refuses it, and the error response reaches the KM as an AXI fault,
+which is unrecoverable (<<km-irq-axi-decerr>>). Every function that drives a
+host interface therefore reads `CRYPTO_CONTROL` first.
+
+[[km-engine-hw]]
+=== Hardware requirements
+
+This ownership model depends on hardware that the architecture chapter does not
+describe yet. The requirements below are what the firmware in this chapter
+assumes. Their implementation is for the hardware design to settle.
+
+. *A KM master on every engine host interface, and a multiplexer for each
+  engine.* The side that does not hold an engine can neither read nor write its
+  host interface. Its accesses have no effect on the engine and return an error.
+. *`CRYPTO_CONTROL`,* in the KMCSR and in the KM warm-reset domain, reset to
+  zero, writable by KM firmware in both execution modes, and readable by the SEP
+  as `KM_CRYPTO_CONTROL`.
+. *Separate switching of OTBN's control registers, IMEM window and DMEM window,*
+  and a filter that limits the SEP's DMEM accesses in state `OTBN_APP` to the
+  loaded application's input and output range.
+. *An engine reset that the KM can request,* for each engine.
+. *Masking of the SEP's reset requests,* software and debug alike, for an engine
+  while the KM holds any part of its host interface.
+. *An OTBN application ROM* that only the KM can read, holding the application
+  table, the application images and the wipe program. It holds public code, so
+  it stays readable to the KM after the handover to mutable firmware.
+. *A fresh OTBN memory scrambling key for each secure wipe.* OTBN's wipe
+  commands clear a memory by replacing its scrambling key. Where every request
+  is answered with the same key they clear nothing, and the scrub has to
+  overwrite the memories and run a wipe program instead (<<km-otbn-scrub>>).
+
+An integration may add an override that makes the SEP the reset owner of the
+engines, for use when the KM cannot be brought up. This document does not define
+the KM's behavior under such an override.
+
 [[km-firmware-command-message-reference]]
 == Command Message Reference
 
@@ -600,6 +929,9 @@ The rest of this section describes all valid commands and their payloads.
 | `0x38` | `CMD_CLEAR_KEY_TREE` | Revoke a key and all of its live KDF descendants.
 | `0x39` | `CMD_GEN_ML_KEM_MVAL` | Mint an ephemeral ML-KEM encapsulation seed and sideload it.
 | `0x3A` | `CMD_CLEAR_ORPHANED_KEYS` | Revoke every key whose lineage reference no longer resolves.
+| `0x50` | `CMD_CRYPTO_CONTROL_SEP` | Release every crypto engine's host interface to the SEP.
+| `0x51` | `CMD_CRYPTO_CONTROL_KM` | Return every crypto engine's host interface to the KM.
+| `0x52` | `CMD_LOAD_OTBN_APP` | Load a KM-owned OTBN application and let the SEP run it.
 |===
 
 [[km-cmd-hw-ver]]
@@ -729,7 +1061,9 @@ and a return argument containing the KM status information.
 | `7` | `lock_ci` | `OTP_SEP_CHIPLET_ID_VAL/CPL` reads are locked.
 | `8` | `lock_sii` | `OTP_SEP_SIP_ID_VAL/CPL` reads are locked.
 | `9` | `lock_ssi` | `OTP_SEP_SYS_ID_VAL/CPL` reads are locked.
-| `[31:10]` | `reserved` | All other fields reserved.
+| `10` | `crypto_owner` | The value of `CRYPTO_CONTROL.owner`: `1` if the SEP holds the crypto engine host interfaces.
+| `11` | `otbn_app` | The value of `CRYPTO_CONTROL.otbn_app`: `1` if a KM-loaded OTBN application is switched to the SEP.
+| `[31:12]` | `reserved` | All other fields reserved.
 |===
 
 [[km-stat-lock-bits]]
@@ -767,6 +1101,16 @@ back with its cold-domain locks intact, so a `lock_lc` or `lock_d` that survives
 a restart *and* is confirmed in the cold register is a device deliberately
 retired earlier in this power cycle, not a transient condition.
 
+*The ownership bits*
+
+Bits 10 and 11 repeat the two state bits of `CRYPTO_CONTROL`
+(<<km-crypto-control>>). Both clear means the KM holds every engine. The SEP can
+read the register itself, so these bits tell it nothing it could not learn
+otherwise. They are here so that one status read describes the KM completely,
+including for a caller that reaches the KM through the mailbox alone. The loaded
+`APP_ID` is not repeated; it is in the register and in the response to
+`CMD_LOAD_OTBN_APP`.
+
 Only recoverable faults are reported via status; when the KM encounters an
 unrecoverable fault, we cannot rely on it to answer this command. An unrecoverable 
 fault asserts `unrecoverable_err_o`, which interrupts the SEP directly, wipes all 
@@ -784,7 +1128,9 @@ and should not look for either in the other's place:
 * *Unrecoverable* — reported by the `unrecoverable_err_o` signal and by the
   unsolicited `RESP_UNRECOVERABLE_FAULT` (<<km-resp-unrecoverable-fault>>)
   written directly to the outbound FIFO before the core halts. The KM is gone
-  until it is reset, and no command will be answered again.
+  until it is reset, and no command will be answered again. Engine ownership
+  stays as it was at the halt, so engines the KM held are unavailable to the SEP
+  until that reset (<<km-engine-resets>>).
 
 A SEP that has lost track of KM liveness should treat *silence* rather than a
 status bit as the unrecoverable indicator: if the interrupt has fired, or if
@@ -851,6 +1197,8 @@ If the CRC check fails, the KM triggers an unrecoverable fault
 
 If the CRC check passes, the KM:
 
+. Takes the crypto engines back unless the SEP holds them, so that the image
+  inherits engines that hold nothing (<<km-seq-sram-fw-handover>>).
 . Locks OTP secret fields and the `rom_persist` SRAM region, and locks down the
   KPV (read-locks registered slots, shreds free slots).
 . Write-locks the SRAM regions containing the firmware image.
@@ -935,8 +1283,9 @@ command in an earlier boot epoch (i.e., `sram_fw_size > 0` in the
 `rom_persist` region).
 
 The KM sends a `RESP_CMD` success response directly, then executes the same
-handover finish sequence as `CMD_SRAM_LOAD_EXEC` (lock sensitive data, lock
-SRAM firmware regions, scramble, clear GPRs, jump).  The mutable firmware
+handover finish sequence as `CMD_SRAM_LOAD_EXEC` (take back the crypto engines
+unless the SEP holds them, lock sensitive data, lock SRAM firmware regions,
+scramble, clear GPRs, jump).  The mutable firmware
 is responsible for sending its own ready message to the SEP.
 
 *Payload*
@@ -971,6 +1320,10 @@ The KM derives rather than randomly generates. Derived keys are reproducible
 from the same inputs, which is what allows a key to be revoked and later
 re-derived byte-identically; only the ephemeral opcodes mix fresh DRBG entropy
 and are therefore not reproducible.
+
+The derivation runs on the HMAC engine, so the KM must hold that engine. The
+command is served in ownership states `KM` and `OTBN_APP`, and returns _failure_
+with `KM_ERR_ENGINE_OWNER` in state `SEP` (<<km-engine-commands>>).
 
 *Payload*
 
@@ -1080,7 +1433,7 @@ are little-endian.
 | 5   | 1  | `RESERVED`  | KM  | Domain. Forged: inherited from the parent, so a HW-rooted chain stays HW.
 | 6   | 2  | `RESERVED`  | KM  | Provenance flags. Forged: ephemeral, imported, ROM-created and ROM-lineage bits.
 | 8   | 2  | `PURPOSE`   | SEP | Free-form label, opaque to the KM, returned by `CMD_KEY_INFO`.
-| 10  | 2  | `OUT_BITS`  | SEP | SYMMETRIC: requested key length in bits, 8 to 512, a multiple of 8 (one KPV slot). Note this is the STORAGE limit, not a transfer guarantee — the symmetric engine ports are 256 bits, so a key above that is derivable and usable as a KDF parent but not sideloadable; see <<km-sideload-port-widths>>. PRIVATE: must be `0x0000` — the type dictates the width. Violations return `KM_ERR_INVALID_SIZE`.
+| 10  | 2  | `OUT_BITS`  | SEP | SYMMETRIC: requested key length in bits, 8 to 256, a multiple of 8. Every symmetric key therefore fits the 256-bit symmetric engine ports, and fits the HMAC key port through which the KDF takes a `DERIVE_*` parent; see <<km-sideload-port-widths>> and <<km-firmware-kdf-library>>. PRIVATE: must be `0x0000` — the type dictates the width. Violations return `KM_ERR_INVALID_SIZE`.
 | 12  | 4  | `CAPS`      | SEP | Requested capabilities; see <<km-kdf-caps>>.
 | 16  | 4  | `RESERVED`  | KM  | Device state. Forged: the KM samples live LC_STATE and DEMOTION immediately before deriving.
 | 20  | 12 | `RESERVED`  | —   | Future expansion.
@@ -1121,8 +1474,8 @@ distinction.
 | `0x00` | `SYM_RAW`  | Generic symmetric byte string. `OUT_BITS` gives the length.
 | `0x10` | `ECC_P256` | NIST P-256 private key.
 | `0x11` | `ECC_P384` | NIST P-384 private key.
-| `0x12` | `ED25519`  | Ed25519 signing key.
-| `0x13` | `X25519`   | X25519 key-agreement key.
+| `0x12` | `ED25519`  | Ed25519 signing key. Reserved until a KM-owned OTBN application accepts the type (<<km-otbn-apps>>); rejected with `KM_ERR_INVALID_TYPE`.
+| `0x13` | `X25519`   | X25519 key-agreement key. Reserved until a KM-owned OTBN application accepts the type (<<km-otbn-apps>>); rejected with `KM_ERR_INVALID_TYPE`.
 | `0x30` | `MLDSA_87`   | ML-DSA-87 seed (FIPS 204 xi, 32 bytes).
 | `0x38` | `MLKEM_1024` | ML-KEM-1024 decapsulation seed pair (FIPS 203 d ‖ z, 64 bytes: d in the low 32, z in the high 32).
 | `0x31`/`0x32` | `MLDSA_44`/`MLDSA_65` | Reserved — not implemented by Adams Bridge; rejected with `KM_ERR_INVALID_TYPE`.
@@ -1203,6 +1556,27 @@ NOTE: There is deliberately no capability for the `abr_mlkem_msg` destination.
 The encapsulation seed `m` is ephemeral by definition and is never a stored
 key; it is produced only by <<km-cmd-gen-ml-kem-mval,`CMD_GEN_ML_KEM_MVAL`>>.
 
+[[km-caps-kdf-hmac]]
+*`SYM_KDF` and `SYM_HMAC` are mutually exclusive*
+
+A `CAPS` value that sets both `SYM_KDF` and `SYM_HMAC` returns _failure_ with
+`KM_ERR_CAPS_CONFLICT`, on every path that creates a key: `CMD_KEY_GENERATE`,
+`CMD_KEY_LOAD` and `CMD_ABR_SK_INGEST`.
+
+The KDF's PRF is HMAC-SHA-256 (<<km-firmware-kdf-library>>). A derivation parent
+loaded into the HMAC engine for the SEP would let the SEP run that PRF under the
+parent itself. For a non-ephemeral opcode the fixed KDF input holds nothing the
+SEP cannot reconstruct, so the SEP could compute any such `DERIVE_*` child
+outside the KM and read it from the engine's digest registers. A key is
+therefore either a derivation parent or an HMAC key, never both.
+
+The same exclusion is enforced a second time where a key is used.
+`CMD_KEY_TRANSFER` never writes a key that carries `SYM_KDF` to the `hmac_sha2`
+port, and returns `KM_ERR_CAPS_CONFLICT` if asked to (<<km-cmd-key-transfer>>).
+That check applies in every ownership state and not only while the SEP holds the
+HMAC engine, because the HMAC port keeps its contents when the engines are
+released (<<km-engine-changes>>).
+
 *Response*
 
 If any argument is invalid, this command has a `RESP_CMD` response with a return
@@ -1214,7 +1588,8 @@ return code of _failure_ and a single return argument carrying the `KM_ERR_*`
 status. This covers a full KPV, an unusable parent handle, a revoked root, and
 every request-validation failure. It also covers `KM_ERR_LOCKED`, returned for
 every opcode once `LC_STATE` or `DEMOTION` reads are locked
-(<<km-otp-lock-disables-keys>>).
+(<<km-otp-lock-disables-keys>>), and `KM_ERR_ENGINE_OWNER`, returned for every
+opcode while the SEP holds the HMAC engine (<<km-engine-commands>>).
 
 If the request is granted, this command has a `RESP_CMD` response with a return
 code of _success_ and the new key's 64-bit handle in two return-argument words,
@@ -1359,19 +1734,40 @@ than its port is accepted, and both the material and its mask are
 zero-extended to the register width so each share stays as narrow as the key
 (<<km-firmware-crypto-drivers>>, *Write Key*).
 
-IMPORTANT: The ports are NOT uniformly wide, so a key the KM can store is not
-automatically a key every destination can accept. The symmetric engines take
-256 bits while `OUT_BITS` admits up to 512: a 264-to-512-bit symmetric key is
-legal to derive and legal to use as a KDF parent, yet `CMD_KEY_TRANSFER`
-refuses it for `hmac_sha2`, `kmac_sha3` and `aes` with `KM_ERR_INVALID_SIZE`.
-Truncating instead of refusing would silently deliver a different key than
-the one the handle names.
+Every key the KM can store fits the port its capabilities name. A symmetric key
+is at most 256 bits (<<km-kdf-request-block>>) and the symmetric engine ports
+are 256 bits, and each private type is as wide as its port or narrower.
+`CMD_KEY_TRANSFER` nevertheless checks the key's width against every requested
+port and refuses with `KM_ERR_INVALID_SIZE` instead of truncating, because
+truncating would silently deliver a different key than the one the handle
+names.
 
 Because capabilities are class- and type-family-scoped at creation, one
 capability test per requested bit is a complete legality check: a SYMMETRIC
 key can never carry `PRV_OTBN`, and an ML-KEM key can never carry the ML-DSA
 capability. No capability names the `abr_mlkem_msg` destination, so bit 7 is
 never legal for this command.
+
+*Ownership state*
+
+Key ports belong to the KM in every ownership state, so a transfer is not
+refused because the SEP holds the engines: loading a key into an engine the SEP
+is running is what the command is for. Two destinations carry rules of their own
+(<<km-engine-key-ports>>).
+
+* `otbn` is legal only in state `OTBN_APP`, and only for a key whose type the
+  loaded application accepts (<<km-otbn-apps>>). In state `KM` or `SEP` the
+  command returns `KM_ERR_ENGINE_OWNER`, and for a type the application does not
+  accept it returns `KM_ERR_APP_KEY_TYPE`.
+* `hmac_sha2` is never legal for a key that carries `SYM_KDF`
+  (<<km-caps-kdf-hmac>>), and the command returns `KM_ERR_CAPS_CONFLICT`. A key
+  delivered to `hmac_sha2` while the KM holds the HMAC engine is also destroyed
+  by the KM's next derivation, so the SEP transfers to this port after it has
+  taken control.
+
+A transferred key stays in its port until `CMD_ENGINE_SHRED`, until the KM next
+takes the engines back or, for the OTBN port, until the engines are released to
+the SEP (<<km-engine-changes>>).
 
 *Payload*
 
@@ -1415,7 +1811,10 @@ If the request cannot be satisfied for any other reason, this command has a
 argument carrying the `KM_ERR_*` status: `KM_ERR_INVALID_HANDLE` for a handle
 that does not resolve, `KM_ERR_INVALID_DEST` for a destination the key's
 capabilities do not permit, `KM_ERR_INVALID_SIZE` for a key wider than the
-engine port. The transfer is ALL-OR-NOTHING: if _any_ requested engine is
+engine port, `KM_ERR_CAPS_CONFLICT` for a `SYM_KDF` key aimed at `hmac_sha2`,
+`KM_ERR_ENGINE_OWNER` for `otbn` outside state `OTBN_APP`, and
+`KM_ERR_APP_KEY_TYPE` for a key type the loaded OTBN application does not
+accept. The transfer is ALL-OR-NOTHING: if _any_ requested engine is
 disallowed nothing is written, and a transfer that fails mid-multicast purges
 the ports it had already written before reporting the failure.
 
@@ -1463,7 +1862,12 @@ already-purged port succeeds and leaves it in the same purged state. Engine
 state is otherwise never purged implicitly by key-management commands
 (revoking a key does not reach material already sideloaded to an engine), so
 this command is the SEP's half of sideload hygiene — see
-<<km-seq-key-transfer-purge>>.
+<<km-seq-key-transfer-purge>>. The ownership commands are the one exception:
+taking the engines back shreds every port, and releasing them shreds the OTBN
+port (<<km-engine-changes>>).
+
+The command is served in every ownership state, because the key ports are the
+KM's in all of them.
 
 *Payload*
 
@@ -1578,7 +1982,7 @@ material itself.
 | `0` | `OUT_OWNER` | Owning agent; see <<km-owners>>. `0x00` and values above `0x03` are rejected.
 | `1` | `PURPOSE` | Free-form label, opaque to the KM, returned by `CMD_KEY_INFO`. Any value is legal, including `0x0000` for unlabelled.
 | `2` | `CAPS` | Capabilities to grant the loaded key; see <<km-kdf-caps>>. Scoped by class and type family exactly as for a derived key.
-| `3` | `KEY_BITS` | Length of the material supplied in `KEY_DATA`, in bits: `8` to `512`, a multiple of 8.
+| `3` | `KEY_BITS` | Length of the material supplied in `KEY_DATA`, in bits: `8` to `512`, a multiple of 8. A symmetric key is limited to 256 bits (<<km-key-load-length>>).
 | `4`+ | `KEY_DATA` | The key material, least-significant word first, occupying `N = ceil(KEY_BITS / 32)` words. Any pad bytes above `KEY_BITS` in the final word must be transmitted as zero.
 |===
 
@@ -1595,31 +1999,33 @@ so the KM stores exactly that much and discards any excess from the tail of
 and returns `KM_ERR_INVALID_SIZE`.
 
 `SYM_RAW` is the one type with no intrinsic width: it stores exactly `KEY_BITS`,
-so a symmetric key may be any length from 8 to 512 bits and is never truncated.
+so a symmetric key may be any length from 8 to 256 bits and is never truncated.
+A `SYM_RAW` load above 256 bits returns `KM_ERR_INVALID_SIZE`.
 
 [[km-key-load-types]]
 .OUT_TYPE Values for CMD_KEY_LOAD
 [cols="^12%,<20%,^14%,^14%,<40%",options="header"]
 |===
 | Value | Type | Class | Stored | Accepted `KEY_BITS`
-| `0x00` | `SYM_RAW`  | SYMMETRIC | `KEY_BITS` | `8`–`512`; stored as supplied
+| `0x00` | `SYM_RAW`  | SYMMETRIC | `KEY_BITS` | `8`–`256`; stored as supplied
 | `0x10` | `ECC_P256` | PRIVATE | 256 | `>= 256`; excess truncated
 | `0x11` | `ECC_P384` | PRIVATE | 384 | `>= 384`; excess truncated
-| `0x12` | `ED25519`  | PRIVATE | 256 | `>= 256`; excess truncated
-| `0x13` | `X25519`   | PRIVATE | 256 | `>= 256`; excess truncated
+| `0x12` | `ED25519`  | PRIVATE | — | Reserved; `KM_ERR_INVALID_TYPE` (<<km-kdf-out-type>>)
+| `0x13` | `X25519`   | PRIVATE | — | Reserved; `KM_ERR_INVALID_TYPE` (<<km-kdf-out-type>>)
 | `0x30` | `MLDSA_87` | PRIVATE | 256 | `>= 256`; excess truncated
 | `0x38` | `MLKEM_1024` | PRIVATE | 512 | `512` exactly; the `d ‖ z` pair, `d` in the low 256 bits
 | any other | — | — | — | `KM_ERR_INVALID_TYPE`, including the reserved parameter sets in <<km-kdf-out-type>>
 |===
 
-The 512-bit ceiling is one KPV slot, which is also the widest key the KM mints,
-so it covers every type this command can name. It is the same range as
-`CMD_KEY_GENERATE` uses for a symmetric key: `KEY_BITS` here and `OUT_BITS` there
-(<<km-kdf-request-block>>) are both a bit count from 8 to 512 in multiples of 8.
-Key lengths are counted in bits throughout the KM command ABI, so no command can
-express a length another cannot. Note that this is a STORAGE ceiling and not a
-transfer guarantee: a symmetric key above 256 bits is loadable and usable as a
-KDF parent but cannot be sideloaded to `hmac_sha2`, `kmac_sha3` or `aes`
+The 512-bit ceiling on the field is one KPV slot, which is also the widest key
+the KM mints, so it covers every type this command can name. A symmetric key has
+a lower limit of its own, 256 bits, and it is the same limit `CMD_KEY_GENERATE`
+applies: `KEY_BITS` here and `OUT_BITS` there (<<km-kdf-request-block>>) are both
+a bit count from 8 to 256 in multiples of 8 for a symmetric key. Key lengths are
+counted in bits throughout the KM command ABI, so no command can express a
+length another cannot. At 256 bits a symmetric key fits every symmetric engine
+port and the HMAC key port the KDF uses, so whatever can be loaded can also be
+transferred or used as a KDF parent, as its capabilities allow
 (<<km-sideload-port-widths>>).
 
 Truncation is silent to the cryptography but never silent to the caller: the
@@ -1669,11 +2075,12 @@ conditions. Checks run in a strict, fixed order and stop at the first failure.
 | 5 | `KEY_BITS` is `0`, above `512`, or not a multiple of 8 | _invalid_arg_ | `3`
 | 6 | `PAYLOAD_LEN != 4 + ceil(KEY_BITS / 32)` | _invalid_arg_ | `3`
 | 7 | Pad bytes above `KEY_BITS` in the final `KEY_DATA` word are nonzero | _invalid_arg_ | `3`
-| 8 | `OUT_TYPE` is not a value in <<km-key-load-types>> | _failure_ | `KM_ERR_INVALID_TYPE`
+| 8 | `OUT_TYPE` is not an accepted value in <<km-key-load-types>> | _failure_ | `KM_ERR_INVALID_TYPE`
 | 9 | `OUT_CLASS` does not agree with `OUT_TYPE` | _failure_ | `KM_ERR_CLASS_MISMATCH`
-| 10 | `KEY_BITS` is below the declared type's stored width | _failure_ | `KM_ERR_INVALID_SIZE`
+| 10 | `KEY_BITS` is below the declared type's stored width, or above 256 for `SYM_RAW` | _failure_ | `KM_ERR_INVALID_SIZE`
 | 11 | `OUT_OWNER` is `0x00` or above `0x03` | _failure_ | `KM_ERR_INVALID_OWNER`
 | 12 | `CAPS` is zero, sets a reserved bit, or names a capability outside the legal set for the class and type family | _failure_ | `KM_ERR_INVALID_CAPS`
+| 13 | `CAPS` sets both `SYM_KDF` and `SYM_HMAC` (<<km-caps-kdf-hmac>>) | _failure_ | `KM_ERR_CAPS_CONFLICT`
 |===
 
 An out-of-range `OUT_CLASS` can agree with no legal `OUT_TYPE`, so it is caught
@@ -1819,8 +2226,8 @@ preference: a type whose natural width differs cannot describe these bytes.
 | `0x00` | `SYM_RAW`  | SYMMETRIC | 256 | Accepted; the stored length is 256 bits.
 | `0x10` | `ECC_P256` | PRIVATE   | 256 | Accepted.
 | `0x11` | `ECC_P384` | PRIVATE   | 384 | `KM_ERR_INVALID_SIZE`
-| `0x12` | `ED25519`  | PRIVATE   | 256 | Accepted.
-| `0x13` | `X25519`   | PRIVATE   | 256 | Accepted.
+| `0x12` | `ED25519`  | PRIVATE   | — | Reserved; `KM_ERR_INVALID_TYPE` (<<km-kdf-out-type>>).
+| `0x13` | `X25519`   | PRIVATE   | — | Reserved; `KM_ERR_INVALID_TYPE` (<<km-kdf-out-type>>).
 | `0x30` | `MLDSA_87` | PRIVATE   | 256 | Accepted; the FIPS 204 xi seed.
 | `0x38` | `MLKEM_1024` | PRIVATE | 512 | `KM_ERR_INVALID_SIZE`
 | any other | — | — | — | `KM_ERR_INVALID_TYPE`, including the reserved parameter sets in <<km-kdf-out-type>>.
@@ -1830,9 +2237,9 @@ NOTE: The width rule structurally excludes `MLKEM_1024`. A KEM *shared secret*
 can therefore never be re-ingested as a KEM *decapsulation seed* — the two
 sides of FIPS 203 stay separated by arithmetic rather than by policy.
 
-For the ECC and Ed25519/X25519 types the ingested 256 bits are stored as the
-private *seed*; scalar reduction and clamping remain engine-internal, exactly
-as they are for a derived key of the same type (<<km-kdf-out-type>>).
+For the ECC types the ingested 256 bits are stored as the private *seed*;
+scalar reduction remains engine-internal, exactly as it is for a derived key of
+the same type (<<km-kdf-out-type>>).
 
 *Argument validation*
 
@@ -1849,11 +2256,12 @@ order and stop at the first failure.
 | 1 | `PAYLOAD_LEN != 3` | _invalid_arg_ | `0`
 | 2 | Word 0 reserved bits set (`[31:24]`) | _invalid_arg_ | `0`
 | 3 | Word 1 reserved bits set (`[31:16]`) | _invalid_arg_ | `1`
-| 4 | `OUT_TYPE` is not a value in <<km-abr-sk-ingest-types>> | _failure_ | `KM_ERR_INVALID_TYPE`
+| 4 | `OUT_TYPE` is not an accepted value in <<km-abr-sk-ingest-types>> | _failure_ | `KM_ERR_INVALID_TYPE`
 | 5 | `OUT_CLASS` does not agree with `OUT_TYPE` | _failure_ | `KM_ERR_CLASS_MISMATCH`
 | 6 | The declared type's width is not 256 bits | _failure_ | `KM_ERR_INVALID_SIZE`
 | 7 | `OUT_OWNER` is `0x00` or above `0x03` | _failure_ | `KM_ERR_INVALID_OWNER`
 | 8 | `CAPS` is zero, sets a reserved bit, or names a capability outside the legal set for the class and type family | _failure_ | `KM_ERR_INVALID_CAPS`
+| 9 | `CAPS` sets both `SYM_KDF` and `SYM_HMAC` (<<km-caps-kdf-hmac>>) | _failure_ | `KM_ERR_CAPS_CONFLICT`
 |===
 
 An out-of-range `OUT_CLASS` can agree with no legal `OUT_TYPE`, so it is caught
@@ -1877,6 +2285,13 @@ differ: the first means wait for Adams Bridge to deliver one, the second means
 free capacity and reissue. In every _failure_ case the KPV, the key registry and
 the pending shared key are left exactly as they were before the command
 arrived; the ingest is atomic.
+
+The command is served in every ownership state, since the shared-key interface
+is the KM's own and not part of any engine's host interface. A shared key
+appears only while the SEP runs Adams Bridge, which is state `SEP`, and one that
+has not been ingested is zeroized when the KM takes the engines back
+(<<km-engine-changes>>). The SEP therefore ingests before it issues
+`CMD_CRYPTO_CONTROL_KM`.
 
 If the request is granted, the command returns `RESP_CMD` _success_ with a
 return argument containing the handle of the newly stored key. The declared
@@ -2078,6 +2493,16 @@ Everything that only reads, revokes or shreds — `CMD_KEY_INFO`, `CMD_KEY_LIST`
 working. A locked-down KM can still be inspected and still be made *more*
 restrictive, which is the direction a host locking fuses is trying to travel.
 
+The three ownership commands, `CMD_CRYPTO_CONTROL_SEP`, `CMD_CRYPTO_CONTROL_KM`
+and `CMD_LOAD_OTBN_APP`, create no key material and keep working as well. A
+locked-down KM must still be able to hand the engines to the SEP and take them
+back.
+
+Where a command that this lock disables is also in the wrong ownership state, it
+returns `KM_ERR_LOCKED` and not `KM_ERR_ENGINE_OWNER`. The lock lasts for the
+power cycle, so reporting it first saves the caller an ownership change that
+could not have helped (<<km-engine-commands>>).
+
 [[km-cmd-key-info]]
 === 0x30 - CMD_KEY_INFO
 
@@ -2207,6 +2632,12 @@ restriction does not depend on the KM's mode: it follows from the root being
 gone, and so holds equally for an owner whose root `CMD_CLEAR_ID_ROOT` had
 already cleared.
 
+The derivation runs on the HMAC engine and the result goes to the OTBN key port.
+The command is therefore served only in ownership state `OTBN_APP`, with an
+application loaded that accepts `ECC_P256`, which is application `0x00`
+(<<km-otbn-apps>>). In state `KM` or `SEP` it returns `KM_ERR_ENGINE_OWNER`, and
+with another application loaded it returns `KM_ERR_APP_KEY_TYPE`.
+
 *Payload*
 
 The owner, the USER_SEED length in bytes, and the 64-byte USER_SEED field.
@@ -2234,8 +2665,9 @@ An invalid owner or a revoked identity root returns _failure_ with the
 `KM_ERR_*` status, as does an `LC_STATE` or `DEMOTION` read-lock, which returns
 `KM_ERR_LOCKED` — identity keys bind no device state, but minting one is a key
 service and an `LC`/`D` lock disables all of them
-(<<km-otp-lock-disables-keys>>). Otherwise _success_, with the length in bytes of
-the material delivered to the engine port.
+(<<km-otp-lock-disables-keys>>). The ownership refusals above are reported after
+those. Otherwise _success_, with the length in bytes of the material delivered
+to the engine port.
 
 [[km-cmd-clear-id-root]]
 === 0x33 - CMD_CLEAR_ID_ROOT
@@ -2287,6 +2719,16 @@ Three requirements follow, and all three are normative:
   (<<km-handover-domain-split>>), so the gate is already closed before any
   mutable firmware runs.
 
+The derivation runs on the HMAC engine, so the command needs the KM to hold that
+engine and returns `KM_ERR_ENGINE_OWNER` in ownership state `SEP`. Its result is
+for the SEP to use on the AES engine, which the SEP does not hold while this
+command can run. The order is therefore fixed: issue this command in state `KM`,
+then `CMD_CRYPTO_CONTROL_SEP`. Releasing the engines leaves the AES port as it
+is, so the key is in place when the SEP gains the AES host interface
+(<<km-engine-key-ports>>). The command is accepted in state `OTBN_APP` too, but
+to no purpose: the way from there to `SEP` passes through `KM`, and taking the
+engines back shreds the AES port.
+
 *Payload*
 
 The 64-byte context (typically the image-header nonce, zero-padded).
@@ -2309,7 +2751,8 @@ port, or _failure_ with the `KM_ERR_*` status.
 which gates the CLASS_KEY fuse this command reads, or an `LC`/`DEMOTION` lock,
 which disables key services generally (<<km-otp-lock-disables-keys>>). The
 status does not distinguish them, and does not need to — both mean the command
-will not work again for the rest of the power cycle.
+will not work again for the rest of the power cycle. `KM_ERR_ENGINE_OWNER` is
+reported only when neither lock applies.
 
 [[km-cmd-assign-key-owner]]
 === 0x35 - CMD_ASSIGN_KEY_OWNER
@@ -2442,7 +2885,8 @@ returns _success_ with a count of zero.
 |===
 
 NOTE: Engine sideload registers are not touched — a key already transferred to
-an engine survives there until `CMD_ENGINE_SHRED`.
+an engine survives there until `CMD_ENGINE_SHRED` or an ownership change that
+shreds its port (<<km-engine-changes>>).
 
 [[km-cmd-clear-hw-keys]]
 === 0x37 - CMD_CLEAR_HW_KEYS
@@ -2486,7 +2930,8 @@ of zero and leaves the roots cleared.
 |===
 
 NOTE: Engine sideload registers are not touched — a key already transferred to
-an engine survives there until `CMD_ENGINE_SHRED`.
+an engine survives there until `CMD_ENGINE_SHRED` or an ownership change that
+shreds its port (<<km-engine-changes>>).
 
 [[km-cmd-clear-key-tree]]
 === 0x38 - CMD_CLEAR_KEY_TREE
@@ -2559,6 +3004,11 @@ It is never KPV-resident, receives no handle, and cannot be reached through
 `CMD_KEY_TRANSFER` (no capability names the message port). One command
 delivers exactly one `m`; the SEP issues it once per encapsulation.
 
+The command is served in every ownership state. The value is of use only while
+the SEP runs Adams Bridge, so the SEP issues it after it has taken control: the
+KM's next take-back shreds this port with every other
+(<<km-engine-changes>>).
+
 *Payload*
 
 This command has no payload.
@@ -2622,6 +3072,177 @@ single return argument.
 | Arg | Name | Description
 | `0` | `SWEPT_COUNT` | Number of descriptors revoked. Zero is the healthy result and is not an error.
 |===
+
+[[km-cmd-crypto-control-sep]]
+=== 0x50 - CMD_CRYPTO_CONTROL_SEP
+
+*Description*
+
+Releases the host interface of every crypto engine to the SEP, taking the KM
+from ownership state `KM` to state `SEP` (<<km-engine-states>>). The KM first
+clears whatever its own work left in the engines and scrubs OTBN, and only then
+switches the multiplexer (<<km-engine-changes>>).
+
+Once the command has succeeded the SEP reaches every register of every engine
+and both OTBN memories. The key ports stay with the KM. The SEP still obtains
+keys in the engines through `CMD_KEY_TRANSFER`, except in OTBN, whose key port
+is closed in this state (<<km-engine-key-ports>>).
+
+While the SEP holds the engines the KM cannot derive. `CMD_KEY_GENERATE`,
+`CMD_INVOKE_ID_KEY`, `CMD_BL_DECRYPT_KEY` and `CMD_LOAD_OTBN_APP` return
+_failure_ with `KM_ERR_ENGINE_OWNER` until the SEP issues
+`CMD_CRYPTO_CONTROL_KM`.
+
+*Payload*
+
+This command has no payload.
+
+*Response*
+
+In state `KM`, this command has a `RESP_CMD` response with a return code of
+_success_ once the multiplexer has switched, and a return argument carrying the
+new value of `CRYPTO_CONTROL`.
+
+In state `SEP`, the command does nothing and returns the same _success_
+response. Nothing is scrubbed, since the KM no longer reaches the engines.
+
+In state `OTBN_APP`, the command returns _failure_ with `KM_ERR_ENGINE_OWNER`.
+The SEP returns the engines with `CMD_CRYPTO_CONTROL_KM` first.
+
+If an engine does not complete its clear, or the OTBN scrub does not complete,
+the command returns _failure_ with `KM_ERR_CRYPTO` and the state stays `KM`. The
+KM does not release an engine it could not clear.
+
+.RESP_CMD _Success_ Return Argument
+[cols="32*^",options="header"]
+|===
+| [31] | [30] | [29] | [28] | [27] | [26] | [25] | [24] | [23] | [22] | [21] | [20] | [19] | [18] | [17] | [16] | [15] | [14] | [13] | [12] | [11] | [10] | [9] | [8] | [7] | [6] | [5] | [4] | [3] | [2] | [1] | [0]
+32+^| `CRYPTO_CONTROL[31:0]`
+|===
+
+The fields are those of the register (<<km-crypto-control>>).
+
+[[km-cmd-crypto-control-km]]
+=== 0x51 - CMD_CRYPTO_CONTROL_KM
+
+*Description*
+
+Returns the host interface of every crypto engine to the KM, from state `SEP` or
+state `OTBN_APP` to state `KM`. The KM switches the multiplexer first, so the
+SEP's access ends at once, and then resets every engine, shreds every key port,
+zeroizes a pending Adams Bridge shared key and scrubs OTBN
+(<<km-engine-changes>>).
+
+The SEP SHOULD issue this command as soon as it has finished with the engines.
+Until it does, every command that needs the KM to hold an engine is refused
+with `KM_ERR_ENGINE_OWNER` (<<km-engine-commands>>). Nothing forces the SEP to
+give the engines back. What it loses by keeping them is every KM service that
+derives.
+
+Giving the engines back ends whatever is in them:
+
+* An engine operation still running is lost.
+* Every sideloaded key is shredded. A key the SEP still needs is transferred
+  again after the next release, from the same handle.
+* A loaded OTBN application is gone, and `CMD_LOAD_OTBN_APP` loads it again.
+* An Adams Bridge shared key that has not been ingested is zeroized, so the SEP
+  issues `CMD_ABR_SK_INGEST` before this command (<<km-cmd-abr-sk-ingest>>).
+
+*Payload*
+
+This command has no payload.
+
+*Response*
+
+This command has a `RESP_CMD` response with a return code of _success_ and a
+return argument carrying the new value of `CRYPTO_CONTROL`, which is zero.
+
+In state `KM` the command does nothing and returns the same response.
+
+The multiplexer switch is the first step and is unconditional. If an engine
+then fails to come out of reset, or the OTBN scrub does not complete, the
+command returns _failure_ with `KM_ERR_CRYPTO`. The state is `KM` regardless,
+because the SEP's access has ended either way.
+
+.RESP_CMD _Success_ Return Argument
+[cols="32*^",options="header"]
+|===
+| [31] | [30] | [29] | [28] | [27] | [26] | [25] | [24] | [23] | [22] | [21] | [20] | [19] | [18] | [17] | [16] | [15] | [14] | [13] | [12] | [11] | [10] | [9] | [8] | [7] | [6] | [5] | [4] | [3] | [2] | [1] | [0]
+32+^| `CRYPTO_CONTROL[31:0]`
+|===
+
+[[km-cmd-load-otbn-app]]
+=== 0x52 - CMD_LOAD_OTBN_APP
+
+*Description*
+
+Loads a KM-owned OTBN application and gives the SEP what it needs to run it,
+taking the KM from ownership state `KM` to state `OTBN_APP`
+(<<km-engine-states>>). The KM writes the application's instruction memory image
+and its initial data memory image from the application ROM, confirms the load
+against the checksum recorded for that application, and then switches OTBN's
+control registers and the application's DMEM input and output range to the SEP.
+The instruction memory is not switched. Only `CMD_CRYPTO_CONTROL_SEP` gives the
+SEP the instruction memory, and the way there removes the application first
+(<<km-engine-changes>>).
+
+The other engines stay with the KM in this state, so derivation keeps working
+and the SEP can obtain a key for the application: `CMD_KEY_TRANSFER` to `otbn`
+for a stored key, or `CMD_INVOKE_ID_KEY` for an identity key
+(<<km-engine-key-ports>>). The SEP then writes the mode and the inputs, starts
+OTBN, and reads the status and the outputs as it would for a program of its own.
+The applications and the key types they accept are listed in <<km-otbn-apps>>.
+
+The KM can load the same applications for work of its own, in state `KM`,
+without this command.
+
+When the SEP has finished, it returns OTBN with `CMD_CRYPTO_CONTROL_KM`. Loading
+a different application takes the same route: back to `KM`, then this command
+again.
+
+*Payload*
+
+The application to load.
+
+.Command Payload
+[cols="32*^",options="header"]
+|===
+| [31] | [30] | [29] | [28] | [27] | [26] | [25] | [24] | [23] | [22] | [21] | [20] | [19] | [18] | [17] | [16] | [15] | [14] | [13] | [12] | [11] | [10] | [9] | [8] | [7] | [6] | [5] | [4] | [3] | [2] | [1] | [0]
+24+^| `RESERVED`
+8+^| `APP_ID[7:0]`
+|===
+
+*Response*
+
+If the reserved bits `[31:8]` are set, or `APP_ID` names no application, this
+command has a `RESP_CMD` response with a return code of _invalid_arg_ and a
+return argument pointing to the index of the invalid payload word (`0`).
+
+If the state is not `KM`, the command returns _failure_ with
+`KM_ERR_ENGINE_OWNER`. That includes state `OTBN_APP`: an application is
+replaced by returning to `KM` first.
+
+If `LOAD_CHECKSUM` does not match the value recorded for the application once
+both images are written, the command returns _failure_ with `KM_ERR_APP_LOAD`.
+The KM scrubs OTBN and stays in state `KM`. If OTBN does not complete an
+operation the load needs, the command returns _failure_ with `KM_ERR_CRYPTO`,
+with the same outcome.
+
+If the request is granted, this command has a `RESP_CMD` response with a return
+code of _success_ and two return arguments: the new value of `CRYPTO_CONTROL`,
+and the checksum of the loaded images.
+
+.RESP_CMD _Success_ Return Argument
+[cols="32*^",options="header"]
+|===
+| [31] | [30] | [29] | [28] | [27] | [26] | [25] | [24] | [23] | [22] | [21] | [20] | [19] | [18] | [17] | [16] | [15] | [14] | [13] | [12] | [11] | [10] | [9] | [8] | [7] | [6] | [5] | [4] | [3] | [2] | [1] | [0]
+32+^| `CRYPTO_CONTROL[31:0]`
+32+^| `APP_CHECKSUM[31:0]`
+|===
+
+`APP_CHECKSUM` is the `LOAD_CHECKSUM` value of the loaded application. It is
+public and identifies the exact images, so the SEP can record which build of an
+application a result came from.
 
 [[km-firmware-response-message-reference]]
 == Response Message Reference
@@ -2756,7 +3377,7 @@ The status value occupies bits `[7:0]` of the return-argument word; bits
 | `0x08` | `KM_ERR_NOT_KDF_KEY` | `DERIVE_*` parent is not a live SYMMETRIC key carrying `SYM_KDF`. | `KEY_GENERATE`
 | `0x09` | `KM_ERR_ROOT_CLEARED` | The required root was never derived, has been cleared, or failed its CRC. The three are deliberately indistinguishable (<<km-root-registry>>). | `KEY_GENERATE`, `INVOKE_ID_KEY`
 | `0x0A` | `KM_ERR_REGISTRY_FULL` | No free descriptor, or not enough free KPV slots. The two causes share one status because the remedy is the same: revoke something and retry. | `KEY_GENERATE`, `KEY_LOAD`, `ABR_SK_INGEST`
-| `0x0B` | `KM_ERR_CRYPTO` | The DRBG could not supply required entropy, or the PRNG could not supply engine overwrite data. Fail-closed: nothing is created and nothing is retained. | `KEY_GENERATE`, `GEN_ML_KEM_MVAL`, `ENGINE_SHRED`
+| `0x0B` | `KM_ERR_CRYPTO` | The DRBG could not supply required entropy, the PRNG could not supply engine overwrite data, or an engine the KM was driving did not complete or reported an error. Fail-closed: nothing is created and nothing is retained. | `KEY_GENERATE`, `INVOKE_ID_KEY`, `BL_DECRYPT_KEY`, `GEN_ML_KEM_MVAL`, `ENGINE_SHRED`, `CRYPTO_CONTROL_SEP`, `CRYPTO_CONTROL_KM`, `LOAD_OTBN_APP`
 | `0x0C` | `KM_ERR_INVALID_CAPS` | `CAPS` is zero, sets a reserved bit, or names a capability outside the legal set for the class and type family. | `KEY_GENERATE`, `KEY_LOAD`, `ABR_SK_INGEST`
 | `0x0D` | `KM_ERR_INVALID_OPCODE` | `KDF_OPCODE` is outside the defined eight (<<km-kdf-opcodes>>). | `KEY_GENERATE`
 | `0x0E` | `KM_ERR_INVALID_DEST` | A requested `DEST_ENGINE` destination is not permitted by the key's capabilities. | `KEY_TRANSFER`
@@ -2765,9 +3386,13 @@ The status value occupies bits `[7:0]` of the return-argument word; bits
 | `0x11` | `KM_ERR_HANDOVER_DISABLED` | The handover decision has already been made in this warm-reset epoch, by this or another handover command (<<km-cmd-exec-rom>>). | `EXEC_ROM`, `SRAM_LOAD_EXEC`, `SRAM_EXEC`
 | `0x12` | `KM_ERR_NO_SHARED_KEY` | No Adams Bridge shared key is pending — the interface `KEY_VALID` is clear. | `ABR_SK_INGEST`
 | `0x13` | `KM_ERR_FAULT_PENDING` | A recoverable fault is outstanding and this command is not in the allowlist. Acknowledge with `CMD_RECOV_ACK` and retry (<<km-seq-error-recovery>>). | any gated command
+| `0x14` | `KM_ERR_ENGINE_OWNER` | The crypto engines are not in the ownership state this command needs (<<km-engine-commands>>). Read `CRYPTO_CONTROL`, change the state and retry. | `KEY_GENERATE`, `INVOKE_ID_KEY`, `BL_DECRYPT_KEY`, `KEY_TRANSFER`, `CRYPTO_CONTROL_SEP`, `LOAD_OTBN_APP`
+| `0x15` | `KM_ERR_APP_LOAD` | The OTBN load checksum did not match the value recorded for the application. OTBN has been scrubbed and the state is still `KM`. | `LOAD_OTBN_APP`
+| `0x16` | `KM_ERR_APP_KEY_TYPE` | The loaded OTBN application does not accept the key's type (<<km-otbn-apps>>). | `KEY_TRANSFER`, `INVOKE_ID_KEY`
+| `0x17` | `KM_ERR_CAPS_CONFLICT` | `SYM_KDF` and `SYM_HMAC` together: either both requested in `CAPS`, or a key carrying `SYM_KDF` aimed at the `hmac_sha2` port (<<km-caps-kdf-hmac>>). | `KEY_GENERATE`, `KEY_LOAD`, `ABR_SK_INGEST`, `KEY_TRANSFER`
 |===
 
-Values `0x14` and above are reserved. A client MUST treat an unrecognised status
+Values `0x18` and above are reserved. A client MUST treat an unrecognised status
 as a generic failure rather than rejecting the response, so that a KM revision
 may add codes without breaking an older host.
 
@@ -2794,8 +3419,9 @@ are deliberate:
 Everywhere else, a caller that gets _failure_ can tell what to do next from the
 status alone: `KM_ERR_REGISTRY_FULL` means revoke something and retry,
 `KM_ERR_FAULT_PENDING` means acknowledge and retry, `KM_ERR_INVALID_CAPS` means
-fix the request and retry, and `KM_ERR_HANDOVER_DISABLED` means the decision is
-already made and retrying will never help.
+fix the request and retry, `KM_ERR_ENGINE_OWNER` means change the ownership
+state and retry, and `KM_ERR_HANDOVER_DISABLED` means the decision is already
+made and retrying will never help.
 
 [[km-resp-km-ready]]
 === 0x55 - RESP_KM_READY
@@ -2805,6 +3431,11 @@ already made and retrying will never help.
 An unsolicited response message that indicates the KM has completed
 initialization and has entered its main event loop. Serves as a proof of
 life indicator for the SEP.
+
+It also tells the SEP where the crypto engines are. The KM that sends this
+message holds every engine host interface, in ownership state `KM`, and the SEP
+asks for them with `CMD_CRYPTO_CONTROL_SEP` when it needs them
+(<<km-engine-ownership>>).
 
 *Payload*
 
@@ -2899,6 +3530,7 @@ A signed 8-bit code indicating the cause of the fault.
 | `-16` | `shred_range` | A shred operation was requested with a word count that exceeded the shred-order buffer. The KM halts; recovery requires a warm or cold reset.
 | `-17` | `exec` | An instruction fetch was attempted from a non-whitelisted (non-executable) memory region other than the ROM (execute-permission whitelist violation). The KM halts; recovery requires a warm or cold reset.
 | `-18` | `rom_access` | A ROM instruction fetch or data read was attempted after the ROM lockout engaged. Reportable as a fault code only while the ROM is still live, which in practice means an `IRQ_SET` self-test: after handover the ROM ISR is itself unreachable, so a real breach halts the KM through the illegal-instruction trap with no fault code emitted. Recovery requires a warm or cold reset.
+| `-19` | `kdf_selftest` | The KDF known-answer test failed during boot. This includes the HMAC engine not completing the test. The KM halts; recovery requires a warm or cold reset.
 |===
 
 [[km-firmware-common-sequences]]
@@ -2916,6 +3548,12 @@ boot process is complete, the KM sends a liveness message to the SEP via
 
 At this point the SEP may want to query hardware and/or firmware version
 and status via the `CMD_HW_VER`, `CMD_ROM_VER`, and `CMD_STAT`.
+
+The KM holds every crypto engine throughout boot. It resets and scrubs the
+engines before it derives its roots on the HMAC engine, and it does not release
+them on its own. A SEP that needs an engine, for the hashing and signature
+verification of its own boot for instance, waits for `RESP_KM_READY` and then
+follows <<km-seq-engine-ownership>>.
 
 [[km-seq-sep-key-loading]]
 === SEP Key Loading
@@ -2964,12 +3602,81 @@ For an ML-KEM encapsulation, the SEP does not transfer a stored key at all:
 it issues `CMD_GEN_ML_KEM_MVAL`, which mints a fresh ephemeral `m`, lands it
 on the `abr_mlkem_msg` port and retains nothing — once per encapsulation.
 
+The ownership state brackets this flow. The SEP takes the engines with
+`CMD_CRYPTO_CONTROL_SEP` before it transfers, because a key in the HMAC port
+does not survive a KM derivation and no port survives the KM taking the engines
+back (<<km-engine-key-ports>>). A key for OTBN follows a flow of its own,
+<<km-seq-otbn-app>>.
+
+[[km-seq-engine-ownership]]
+=== Crypto Engine Ownership
+
+The KM holds every engine host interface from reset, and the SEP borrows them. A
+typical exchange is as follows:
+
+. The SEP waits for `RESP_KM_READY`. `KM_CRYPTO_CONTROL` reads zero: the KM
+holds the engines.
+. If the SEP needs a key that the KM must derive, it asks for it now, while the
+KM still holds the HMAC engine: `CMD_KEY_GENERATE` for a stored key, or
+`CMD_BL_DECRYPT_KEY` for the bootloader decryption key, which lands in the AES
+port.
+. The SEP issues `CMD_CRYPTO_CONTROL_SEP`. The KM clears the engines, scrubs
+OTBN, switches the multiplexer and responds with _success_.
+. The SEP transfers the stored keys it needs with `CMD_KEY_TRANSFER`, and runs
+the engines through their host interfaces: hashing, encryption, Adams Bridge
+operations, and OTBN programs of its own with its own key material.
+. While the SEP holds the engines, every command that derives returns
+`KM_ERR_ENGINE_OWNER`.
+. When the SEP has finished, it ingests any pending Adams Bridge shared key and
+issues `CMD_CRYPTO_CONTROL_KM`. The KM switches the multiplexer, resets the
+engines, shreds every key port, scrubs OTBN and responds with _success_.
+. The KM derives again. The SEP repeats the exchange whenever it next needs an
+engine.
+
+The SEP reads `KM_CRYPTO_CONTROL`, or the ownership bits of `CMD_STAT`, to learn
+the state at any time, for instance after a KM restart it did not ask for
+(<<km-engine-resets>>).
+
+[[km-seq-otbn-app]]
+=== Shared OTBN Application
+
+A KM-held private key is used on OTBN only beside an application the KM loaded.
+The flow for a signature with a stored P-384 key is as follows:
+
+. The engines are with the KM. If the SEP holds them, it issues
+`CMD_CRYPTO_CONTROL_KM` first.
+. The SEP issues `CMD_LOAD_OTBN_APP` with `APP_ID` `0x01`. The KM loads the
+application, confirms the load checksum, switches OTBN's control registers and
+the application's DMEM input and output range to the SEP, and responds with
+_success_.
+. The SEP issues `CMD_KEY_TRANSFER` with the key's handle and the `otbn`
+destination. The KM confirms that the application accepts the key's type and
+writes the key to the OTBN port.
+. The SEP writes the mode and the message digest into the input and output
+range, starts OTBN, waits for it to finish, and reads the status and the
+signature.
+. The SEP repeats the previous step for as many operations as it needs. The key
+stays in the port and the application stays loaded.
+. The SEP issues `CMD_CRYPTO_CONTROL_KM`. The KM takes OTBN back, shreds the
+port and scrubs the memories.
+
+An identity key follows the same flow with application `0x00` and
+`CMD_INVOKE_ID_KEY` in place of the transfer. A signature verification needs no
+key at all, and the SEP may run it in this state or with a program of its own in
+state `SEP`.
+
+The other engines stay with the KM for the whole flow. A SEP that must hash a
+message before it signs does so earlier, while it holds the engines, and
+presents the digest here.
+
 [[km-seq-abr-shared-key-capture]]
 === Adams Bridge Shared-Key Capture
 
 The Adams Bridge ML-KEM shared-key interface flows in the opposite direction
 from the seed and engine sideloads: Adams Bridge computes a shared key and
-delivers it _into_ the KM. The capture flow is as follows:
+delivers it _into_ the KM. A shared key is produced when the SEP runs an ML-KEM
+operation on Adams Bridge, so the flow takes place in ownership state `SEP`. The
+capture flow is as follows:
 
 . Adams Bridge loads the 256-bit shared key into the KM shared-key interface
 and the hardware sets the sticky `IRQ_STATUS.key_valid` bit, which (when
@@ -2989,6 +3696,9 @@ source registers), writes the key into a freshly allocated KPV slot,
 write-locks the slot, and responds with _success_ and the new key handle.
 . The SEP may then use the handle with any other key-management command,
 including transferring the captured key to a permitted engine.
+
+The SEP ingests before it gives the engines back. `CMD_CRYPTO_CONTROL_KM`
+zeroizes a shared key that is still pending (<<km-engine-changes>>).
 
 [[km-seq-key-revocation]]
 === Key Revocation
@@ -3016,8 +3726,9 @@ a key between the per-owner sweep sets and permanently marks it
 `OWNER_XFERRED`.
 
 Revocation never reaches engine sideload registers — material already
-transferred to an engine persists there until `CMD_ENGINE_SHRED`
-(<<km-seq-key-transfer-purge>>).
+transferred to an engine persists there until `CMD_ENGINE_SHRED` or an ownership
+change that shreds its port (<<km-seq-key-transfer-purge>>,
+<<km-engine-changes>>).
 
 [[km-seq-error-recovery]]
 === Error Recovery
@@ -3045,6 +3756,9 @@ SEP can tell a gated command apart from one that genuinely failed:
 . The KM deasserts the recoverable error signal.
 . The KM resumes normal operation, handling all valid commands.
 
+The ownership commands are not in that list. A SEP that needs the engines while
+a fault is pending acknowledges the fault first.
+
 When a recoverable fault is triggered by a command handler (for example, a
 `key_slot_crc` fault raised while processing a command), the KM sends
 *both* the `RESP_RECOVERABLE_FAULT` and that command's own `RESP_CMD`
@@ -3071,6 +3785,10 @@ followed by two passes of a xoshiro128++ PRNG.
 to interrupt the SEP.
 . The SEP must hard-reset the KM to bring it back through the boot
 sequence.
+
+A halt does not change engine ownership (<<km-engine-resets>>). Engines the KM
+held stay closed to the SEP until the hard reset in the last step. The KM then
+boots holding every engine, and the SEP asks for them again.
 
 [[km-seq-sram-fw-handover]]
 === SRAM Firmware Handover
@@ -3115,6 +3833,15 @@ The high-level steps for `CMD_SRAM_LOAD_EXEC` are:
   scramble below cannot reach them; shredding here denies mutable firmware any
   key material the ROM previously sideloaded or any shared key delivered but
   not yet consumed.
++
+If the KM holds any engine host interface at this point, in ownership state `KM`
+or `OTBN_APP`, the ROM runs the whole take-back sequence here, of which this
+shred is one part (<<km-engine-changes>>): `CRYPTO_CONTROL` goes to `KM`, every
+engine is reset and OTBN is scrubbed. The image then inherits engines that hold
+nothing, with no derivation state in the HMAC engine and no residue of a
+HW-domain key in OTBN. In state `SEP` the ROM holds no host interface and the
+shred alone applies. `CRYPTO_CONTROL` is therefore `KM` or `SEP` at the jump,
+and never `OTBN_APP`.
 
 . *Revoke the HW domain.*  The ROM sweeps out everything mutable firmware must
   not inherit (<<km-handover-domain-split>>).  Every HW-domain key is revoked
@@ -3249,11 +3976,15 @@ surviving `ID_ROOT` would let it assert who the device is, a claim that must
 remain attributable to immutable code, which is why identity minting ends at the
 handover boundary even though SW derivation does not.
 
+Engine ownership crosses the handover too, as `KM` or `SEP`, and with it the
+control of the multiplexer (<<km-seq-sram-fw-handover>>). What that means for
+the host is under <<km-handover-posture>>.
+
 [[km-rom-mutable-split]]
 === ROM and mutable firmware
 
-The KM can executes from two memories; ROM and SRAM. Execution from either is mutually exculsive. 
-The KM CPU may never executre from from both in either ROM or mutable software mode.
+The KM can executes from two memories; ROM and SRAM. Execution from either is mutually exclusive.
+The KM CPU may never execute from from both in either ROM or mutable software mode.
 
 .KM Execution Memories
 [cols="^16%,^14%,<28%,<42%",options="header"]
@@ -3329,6 +4060,13 @@ same KPV, DRBG, CRC accelerator, crypto engines and mailbox registers. It
 loses access to the ROM's compiled abstractions over them, not the peripherals
 themselves.
 
+That includes `CRYPTO_CONTROL` and, while the image holds them, the engine host
+interfaces. An image that serves the ownership commands carries its own
+take-back, release and application-load functions
+(<<km-firmware-crypto-drivers>>). The OTBN application ROM is not part of the
+ROM lockout. It holds public code, and it stays readable so that an image can
+load the same applications (<<km-engine-hw>>).
+
 *What mutable firmware must do first*
 
 Two obligations fall on the image before it can service its first command, and
@@ -3354,8 +4092,9 @@ a derivation can be served, but nothing that writes a descriptor can be.
 `SRAM_EXEC_MODE` cannot be undone within a boot, and what the loaded image
 inherits is fixed at the moment of the jump: the three `SW_ROOT` slots readable,
 every surviving SW-domain key readable, the registries and the handle sealing
-state, and unrestricted use of the KPV, the DRBG and every crypto-engine key
-port. From that point the KM's behaviour is whatever the image implements.
+state, and unrestricted use of the KPV, the DRBG, every crypto-engine key
+port, and `CRYPTO_CONTROL` with every engine host interface it switches. From
+that point the KM's behaviour is whatever the image implements.
 
 The controls this chapter describes therefore fall into two classes, and only
 one of them survives a hostile or defective image:
@@ -3365,12 +4104,16 @@ one of them survives a hostile or defective image:
   clearing a sealed slot, `ERASE` as the only path that clears a root,
   `SRAM_EXEC_MODE` being write-1-only, the execute-permission whitelist and the
   ROM lockout, the OTP read-locks, the per-slot `lock_write`, `lock_use` and
-  `seal` bits, and the dual-share engine key ports.
+  `seal` bits, the dual-share engine key ports, and the engine multiplexer,
+  which keeps the side that does not hold an engine away from it.
 * *Firmware-conventional,* and so only as trustworthy as the image: domain and
   provenance forging, the reserved-region zero check, the per-opcode
   domain-separation labels, capability scoping by class and type family, the
   `SYM_KDF` gate on derivation parents, the engine port-width checks,
-  all-or-nothing transfer, handle sealing, and the KDF construction itself.
+  all-or-nothing transfer, handle sealing, the KDF construction itself, and the
+  ownership rules of <<km-engine-ownership>>: when the engines are released,
+  what is scrubbed first, the closed OTBN key port outside `OTBN_APP`, and the
+  exclusion of `SYM_KDF` keys from the HMAC port.
 
 The asymmetry stated in <<km-kpv-slot-map>> — that mutable firmware may narrow
 what the device can do but never widen it — is a property of the first class.
@@ -3398,6 +4141,12 @@ specified, and they are only effective in this order:
 
 A host that defers any of these until after the jump is asking the loaded image
 to enforce them on its behalf.
+
+No command denies the loaded image the engines. It inherits the multiplexer
+control, so whether it starts in `KM` or in `SEP` it can take the engines or
+release them as it chooses. What the ROM guarantees is narrower: engines it held
+are reset and scrubbed before the jump, so the image inherits nothing in them
+(<<km-seq-sram-fw-handover>>).
 
 [[km-rom-stack-budget]]
 === ROM Stack Budget and the Static Load Ceiling
@@ -3465,6 +4214,12 @@ CPU execution (jump to address 0).
 .. Enable the KPV scrambler.
 .. Lock the KPV scrambler.
 .. Shred all KPV slots.
+. Take the crypto engines back (*Take Back Engines*,
+<<km-firmware-crypto-drivers>>). `CRYPTO_CONTROL` reads `KM` out of every KM
+reset, so the multiplexer already points at the KM. The ROM resets every engine
+here and carries out the shreds in the five steps below. Nothing the SEP was
+running on an engine, and nothing a previous KM epoch left in one, reaches the
+root derivation.
 . Initialize the HMAC engine key interface.
 .. Shred the HMAC key registers.
 . Initialize the KMAC engine key interface.
@@ -3477,6 +4232,10 @@ CPU execution (jump to address 0).
 .. Shred the four Adams Bridge seed sideload interfaces (ML-DSA seed, ML-KEM
 seed D, ML-KEM seed Z, ML-KEM message).
 .. Zeroize the Adams Bridge ML-KEM shared key.
+. Scrub OTBN (<<km-otbn-scrub>>). This completes the take-back. The scrub runs a
+program on OTBN, so OTBN's random-number inputs must be live by this step, as
+the DRBG already must be for the steps above. The ROM does not release the
+engines; they stay in state `KM` until the SEP asks (<<km-engine-ownership>>).
 . Initialize the key registry (*Reset Registry*, <<km-firmware-key-registry>>).
 This runs on every boot, warm or cold, and reinitializes the registry in place
 in the `rom_persist` region (<<km-registry-residency>>). Any registry state left
@@ -3494,7 +4253,9 @@ A KM that cannot name keys cannot serve its purpose, and continuing with a
 registry that refuses every allocation would leave the SEP talking to a KM that
 answers but can never create a key.
 . Derive and seal the roots (<<km-roots>>).
-.. Run the KDF known-answer test. A mismatch raises an unrecoverable fault and
+.. Run the KDF known-answer test. The test runs on the HMAC engine, as every
+derivation does (<<km-firmware-kdf-library>>). A mismatch, or an engine that
+does not complete the test, raises the unrecoverable `kdf_selftest` fault and
 halts the KM; no real key material may be derived before this test has passed,
 and a KDF that fails its own known-answer vector cannot be trusted to fail
 safely on anything else.
@@ -3604,6 +4365,10 @@ registers, SRAM scrambler key, and KPV scrambler key. The shuffle
 operates on an index array initialized to `[0, 1, ..., n-1]` and produces
 a uniformly random permutation.
 
+The rule covers key material. It does not cover the bulk writes to OTBN's
+memories in an application load or an OTBN scrub (<<km-otbn-scrub>>), which
+carry no secret and are made in address order, once.
+
 *Index Generation*
 
 The random index `j` in the range `[0, bound)` is generated using
@@ -3684,6 +4449,9 @@ trigger an unrecoverable fault, and finally shred the entire SRAM.
 Hardware will automatically clear the KPV, so firmware can skip it. The
 interrupt status bit is not cleared.
 
+The handler purges the key ports and leaves `CRYPTO_CONTROL` as it stands. It
+does not drive any engine host interface (<<km-engine-resets>>).
+
 SRAM shredding is done last, and must be implemented entirely within
 assembly code that does not perform any SRAM read operations. Any
 operations after SRAM shredding must also be implemented in assembly since
@@ -3728,6 +4496,11 @@ in future firmware revisions.
 The AXI DECERR interrupt handler will trigger an unrecoverable fault. The
 interrupt status bit is not cleared. This behavior may change in future
 firmware revisions.
+
+An access by the KM to an engine host interface it does not hold is refused by
+the engine multiplexer and ends here or in the AXI SLVERR handler. Firmware
+therefore reads `CRYPTO_CONTROL` before it drives a host interface
+(<<km-engine-resets>>).
 
 [[km-irq-axi-slverr]]
 === AXI SLVERR
@@ -4203,10 +4976,9 @@ Zero extension leaks nothing that is not already public: how many bytes a key
 occupies follows from its type and `KEY_BITS`, both reported by
 <<km-cmd-key-info>>.
 
-NOTE: This applies only to material narrower than its destination port, which
-today is P-256 alone (40 of 48 bytes). P-384 fills the OTBN port exactly, the
-`curve25519` modes read only `KEY_S*_L` and ignore the upper register
-entirely, and every symmetric and Adams Bridge key matches its port width.
+NOTE: Among the private types this applies to P-256 alone (40 of 48 bytes).
+P-384 fills the OTBN port exactly, and every Adams Bridge key matches its port
+width. A symmetric key shorter than 256 bits is extended the same way.
 
 *Adams Bridge ML-KEM shared-key driver*
 
@@ -4228,6 +5000,92 @@ without consuming the key.
 bit. The masked CPU interrupt is `IRQ_STATUS & IRQ_ENABLE`; firmware enables
 it during boot and leaves it enabled, relying on the sticky-status W1C
 acknowledgement rather than toggling the enable per event.
+
+*Host-interface drivers*
+
+The functions above write key ports, which the KM holds in every ownership
+state. The functions below drive an engine's host interface, which the KM holds
+only in the states that <<km-engine-states>> lists. Each one reads
+`CRYPTO_CONTROL` before its first access and returns an error if the KM does not
+hold the interface it needs. Every wait on an engine is bounded. An engine that
+does not answer within the bound is reported to the caller as a failure, which
+a command handler returns as `KM_ERR_CRYPTO`.
+
+*Take Back Engines*
+
+Brings every engine host interface to the KM and leaves the engines empty. Backs
+`CMD_CRYPTO_CONTROL_KM`, the boot sequence and the SRAM firmware handover
+(<<km-engine-changes>>). It has the following execution flow:
+
+. Writes `CRYPTO_CONTROL` to state `KM`, using the triple-write convention. From
+this write on the SEP has no access to any engine host interface.
+. Requests a reset of every engine and waits for each to leave reset.
+. Shreds every key port (*Shred Key*) and zeroizes a pending Adams Bridge ML-KEM
+shared key.
+. Scrubs OTBN (*Scrub OTBN*).
+
+The write in step 1 is unconditional and comes first. A failure in a later step
+is reported to the caller, and it leaves the state at `KM`.
+
+*Release Engines*
+
+Hands every engine host interface to the SEP with nothing of the KM's left in
+any engine. Backs `CMD_CRYPTO_CONTROL_SEP`. It has the following execution flow:
+
+. Clears the AES engine by triggering `KEY_IV_DATA_IN_CLEAR` and
+`DATA_OUT_CLEAR`, and waits for the engine to return to idle.
+. Clears the HMAC engine with `WIPE_SECRET`, writing a value drawn from the
+PRNG.
+. Clears Adams Bridge with the `ZEROIZE` control of its ML-DSA half and of its
+ML-KEM half.
+. Scrubs OTBN (*Scrub OTBN*) and shreds the OTBN key port.
+. Writes `CRYPTO_CONTROL` to state `SEP`, using the triple-write convention.
+
+No engine is reset, and the HMAC, KMAC, AES and Adams Bridge key ports are not
+written (<<km-engine-changes>>). If any of steps 1 to 4 fails, step 5 does not
+run and the state stays `KM`.
+
+[[km-otbn-scrub]]
+*Scrub OTBN*
+
+Removes every trace of a program and its data from OTBN. It runs with OTBN idle
+and the whole OTBN host interface with the KM. It has the following execution
+flow:
+
+. Overwrites every word of IMEM and every bus-visible word of DMEM with zero, in
+address order.
+. Loads the wipe program from the application ROM into IMEM, confirms
+`LOAD_CHECKSUM`, and runs it. The wipe program overwrites all of DMEM, including
+the half that no bus access reaches, and clears every OTBN register it used.
+. Overwrites IMEM with zero again, which removes the wipe program.
+. Issues `SEC_WIPE_DMEM` and `SEC_WIPE_IMEM`, and waits for OTBN to return to
+idle.
+
+IMPORTANT: Steps 1 to 3 are what remove the contents. The secure-wipe commands
+in step 4 work by replacing each memory's scrambling key. Where every key
+request is answered with the same key, they change nothing that can be read
+back afterwards. With a fresh key for each wipe (<<km-engine-hw>>), step 4
+alone would be sufficient and the earlier steps would become a second line.
+
+*Load OTBN Application*
+
+Places a KM-owned application in OTBN. Backs `CMD_LOAD_OTBN_APP`, and serves any
+use the KM itself makes of an application. Given an `APP_ID` (<<km-otbn-apps>>),
+it has the following execution flow:
+
+. Confirms the state is `KM` and looks the application up in the application
+ROM's table.
+. Clears `LOAD_CHECKSUM`, then writes the application's IMEM image and its
+initial DMEM image, in address order.
+. Compares `LOAD_CHECKSUM` with the value the table records for the
+application. On a mismatch it scrubs OTBN and returns with an error.
+. Returns success with the checksum.
+
+For `CMD_LOAD_OTBN_APP` the handler then writes `CRYPTO_CONTROL` to state
+`OTBN_APP` with the `APP_ID`, using the triple-write convention. From that write
+the SEP reaches OTBN's control registers and the application's DMEM input and
+output range, and nothing else of OTBN. The OTBN key port is empty at that
+point, because every way into state `KM` shreds it.
 
 [[km-firmware-kdf-library]]
 == Key Derivation Function Library
@@ -4275,24 +5133,54 @@ output-length fields are big-endian.
 | `128-191` | `entropy` | DRBG input for ephemeral operations; otherwise all zero.
 |===
 
-`rom_kdf_800_108()` uses `rom_hmac_sha256()` for each counter iteration.
-An HMAC key of at most 64 bytes is passed directly to HMAC. A longer key is
-first reduced to a 32-byte SHA-256 digest as specified by RFC 2104. Since the
-KM symmetric-key limit is 64 bytes, one KPV slot, every parent key the KM can
-actually hold takes the direct path.
+`rom_kdf_800_108()` computes each counter iteration as one HMAC-SHA-256 on the
+HMAC engine, through the engine's host interface. The ROM carries no software
+HMAC. The KM must therefore hold the HMAC host interface, which it does in
+ownership states `KM` and `OTBN_APP` (<<km-engine-ownership>>). A derivation
+requested in state `SEP` is refused before this library is called.
 
-The KDF rejects null required pointers, a null key with non-zero length,
-and output lengths outside the supported range. Invalid arguments leave
-the output buffer unchanged. If SHA-256 or HMAC fails after validation,
-the KDF zeroes the complete requested output region before returning an
-error. The implementation also securely clears its normalized key,
-HMAC message, and digest scratch buffers before returning.
+Every KDF key is at most 256 bits. Each root is 256 bits, and a `DERIVE_*`
+parent is a symmetric key, which is capped at 256 bits
+(<<km-kdf-request-block>>). The key therefore always reaches the engine through
+the HMAC key port, as two shares (*Write Key*, <<km-firmware-crypto-drivers>>),
+and the engine's own key registers are never written. A key shorter than 256
+bits is zero-extended at its tail, which HMAC defines to be the same key.
+
+One call has the following execution flow:
+
+. Writes the key to the HMAC key port as two shares, which sets `KEY_VALID`.
+. Configures the engine for HMAC with a SHA-256 digest and a 256-bit key.
+. For each counter value `i`:
+.. Starts the engine, writes the 196-byte message
+`BE16(i) || input[192] || BE16(L)` into the message FIFO, signals the end of
+the message, and waits for the engine to finish.
+.. Reads `KEY_VALID` back from the key port. It must still be set. A cleared bit
+means the engine was reset while it held the key, and the digest is discarded
+(<<km-engine-resets>>).
+.. Reads the 256-bit digest as `K(i)`.
+. Clears the engine with `WIPE_SECRET`, writing a value drawn from the PRNG, and
+shreds the HMAC key port.
+
+The last step runs on every exit, the error exits included, so the port never
+holds a root or a parent key between calls. It also destroys any key the SEP had
+transferred to the HMAC port (<<km-engine-key-ports>>).
+
+The KDF rejects null required pointers, a null key with non-zero length, a key
+longer than 32 bytes, and output lengths outside the supported range. Invalid
+arguments leave the output buffer unchanged. If the engine reports an error,
+does not finish within its bound, or loses `KEY_VALID`, the KDF zeroes the
+complete requested output region before returning an error. The implementation
+also securely clears its key, HMAC message, and digest scratch buffers before
+returning.
 
 `rom_kdf_selftest()` provides the KDF power-on known-answer test. It
 derives a 512-bit output from an embedded 32-byte key and 192-byte input,
 thereby exercising two counter iterations, and compares the result with
 the embedded expected value. A boot flow that derives real key material
-must run this test first and fail closed if it does not pass.
+must run this test first and fail closed if it does not pass. The test runs on
+the HMAC engine like any other derivation, so it checks the engine, its
+configuration and the key port path together. The expected value depends only
+on the construction above, and not on where the PRF runs.
 
 [[km-firmware-crc-library]]
 == CRC Function Library
@@ -5094,8 +5982,14 @@ region transmitted as zero, `OUT_CLASS` against the opcode, `OUT_TYPE` against
 the class, `CAPS` against the class and type family, and length in range.
 `OUT_OWNER` is checked according to the opcode — in range for a `GEN_*`
 request, where it selects the root, and zero for a `DERIVE_*` request, where it
-is a KM-written region. Returns with an error at the first failure, before any
-resource is touched.
+is a KM-written region. A `CAPS` value that sets both `SYM_KDF` and `SYM_HMAC`
+is refused here with `KM_ERR_CAPS_CONFLICT` (<<km-caps-kdf-hmac>>). Returns with
+an error at the first failure, before any resource is touched.
+. Confirms that the KM holds the HMAC host interface, in ownership state `KM` or
+`OTBN_APP`, and returns `KM_ERR_ENGINE_OWNER` otherwise. This check follows the
+request validation and the `LC`/`D` lock check, so that a refusal lasting for
+the power cycle is reported ahead of one the caller can clear
+(<<km-engine-commands>>).
 . Resolves the parent:
 .. For a `GEN_*` opcode, selects the one root named by the opcode's fixed domain
 together with the request's `OUT_OWNER`, and fetches it through *Check Root*
@@ -5117,14 +6011,16 @@ the per-opcode domain-separation label, and — for the ephemeral opcodes only �
 cannot supply that entropy.
 +
 For a `DERIVE_*` opcode this step also writes `OUT_OWNER`, taking it from the
-parent resolved in step 2 exactly as it takes the domain
-(<<km-owner-invariant>>). It must therefore run after step 2 and not before: the
+parent resolved in step 3 exactly as it takes the domain
+(<<km-owner-invariant>>). It must therefore run after step 3 and not before: the
 parent is where both values come from. For a `GEN_*` opcode the value received in
 step 1 already *is* the resolved parent's owner — selecting that root is what it
 did — so the KM leaves it in place, and what gets hashed is the root's owner
 either way. Neither path hashes an owner the SEP chose independently of the
 parent.
-. Runs the KDF over the completed 192-byte block to produce the key material.
+. Runs the KDF over the completed 192-byte block to produce the key material. The
+KDF runs on the HMAC engine and shreds the HMAC key port when it ends
+(<<km-firmware-kdf-library>>). An engine failure returns `KM_ERR_CRYPTO`.
 . Allocates key slots, writes the material, and write-locks the slots.
 . Commits a descriptor carrying the requested and forged metadata and the
 parent reference, which seals it with the CRC-32C over the descriptor and the
@@ -5132,7 +6028,7 @@ stored material (<<km-descriptor-crc>>).
 . Scrubs the derivation output buffer and returns the handle.
 
 NOTE: The zero-transmission check in step 1 and the unconditional overwrite in
-step 3 are deliberately redundant, and firmware must keep both. The check
+step 4 are deliberately redundant, and firmware must keep both. The check
 rejects a malformed or probing request early; the overwrite is what makes the
 derivation's correctness independent of the check having run. These regions are
 inside the hashed input, so a KM that trusted the request's bytes here would be
@@ -5150,7 +6046,8 @@ It has the following execution flow:
 
 . Validates the declared metadata in full — type, class agreement, owner,
 capabilities, and that `KEY_BITS` is at least the declared type's stored width
-— returning with an error at the first failure.
+and no more than 256 for `SYM_RAW` — returning with an error at the first
+failure.
 . Determines the stored width: `KEY_BITS` for `SYM_RAW`, the type's fixed width
 otherwise, discarding any excess from the tail (<<km-key-load-length>>). This is
 the conversion point: `KEY_BITS` is always a multiple of 8, and everything below
@@ -5302,7 +6199,13 @@ It has the following execution flow:
 . Checks the integrity of the key, returning with an error if invalid.
 . Gets the key's `CAPS` from the registry and checks that *every* requested
 destination is permitted, mapping each `DEST_ENGINE` bit to the capability it
-requires per <<km-cmd-key-transfer>>. Returns with an error if any is not.
+requires per <<km-cmd-key-transfer>>. Returns with an error if any is not. Two
+destinations carry a further check in this step. For `hmac_sha2`, a key that
+carries `SYM_KDF` is refused with `KM_ERR_CAPS_CONFLICT`, whatever else its
+`CAPS` say (<<km-caps-kdf-hmac>>). For `otbn`, the ownership state must be
+`OTBN_APP`, or the step returns `KM_ERR_ENGINE_OWNER`, and the loaded
+application must accept the key's type, or it returns `KM_ERR_APP_KEY_TYPE`
+(<<km-engine-key-ports>>).
 . Checks the key width against every requested engine's port, returning with an
 error if the key is wider than any of them.
 . For each requested destination in turn, writes the key through that engine's
@@ -5342,7 +6245,8 @@ When the KM encounters an unrecoverable fault, it will flush the mailbox
 FIFOs and then write a `RESP_UNRECOVERABLE_FAULT` message directly to the
 outgoing mailbox FIFO. The message transmit buffer is entirely bypassed
 for this operation. Finally, the PicoRV32 will trap so that it halts
-execution. At this point, the SEP must hard-reset the KM.
+execution. At this point, the SEP must hard-reset the KM. Engine ownership is
+not changed on this path (<<km-engine-resets>>).
 
 When the KM encounters a recoverable fault, it should set the
 `RECOVERABLE_ERR` register bit in the KMCSR. The intent is that the KM
