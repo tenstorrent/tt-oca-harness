@@ -21,7 +21,8 @@ block's generated header.
   `INTR_STATUS` changes nothing that reads back.
 * **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an
   external register that `system_timer_octs.rdl` resets on any write. This
-  leaf leaves the timer strapped PRIMARY, where the same description says "If
+  leaf leaves the timer strapped PRIMARY and reads `STATUS.MODE` 0 to show it;
+  there the same description says "If
   PRIMARY, this field is always 0.", so it is read 0 before the write and 0
   after a write of 0; the leaf does not show the reset on write, and
   `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and
@@ -45,6 +46,7 @@ from cocotb.triggers import ClockCycles
 from .smc_addr_map import _REPO, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_log_engine_utils import FCR_OFFSET, IIR_FIFOS_ENABLED, uart_base, uart_reg
+from .smc_octs_dual_sync_test_seq import _OCTS_STATUS, _OCTS_STATUS_MODE
 
 _I2C_H = _REPO / "hw" / "ip" / "i2c" / "regs" / "gen" / "c" / "i2c.h"
 _I2C_CTRL_H = _REPO / "hw" / "ip" / "i2c" / "regs" / "gen" / "c" / "i2c_ctrl.h"
@@ -170,6 +172,12 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         self.zero_writes += 1
 
     async def _documented_writes(self) -> None:
+        # system_timer_octs.rdl STATUS.MODE: "0=PRIMARY (is_primary_i=1), 1=SECONDARY".
+        status = await self.csr_read("OCTS_STATUS_MODE", _OCTS_STATUS)
+        assert not status & _OCTS_STATUS_MODE, (
+            f"OCTS STATUS=0x{status:08x}: STATUS.MODE reads SECONDARY, so the PRIMARY premise "
+            f"of the CREDIT_EXPIRED reads of 0 does not hold"
+        )
         # system_timer_octs.rdl: "If PRIMARY, this field is always 0."
         await self.csr_read("OCTS_CREDIT_EXPIRED_PRE", CREDIT_EXPIRED, expected=0)
         await self.csr_write("OCTS_CREDIT_EXPIRED_WRITE", CREDIT_EXPIRED, 0)
@@ -247,7 +255,7 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         await self._fcr_plus_one()
         cocotb.log.info(
             "CHK-REGBLOCK-DOCUMENTED-WRITE: OCTS CREDIT_EXPIRED read 0 before and after a write "
-            "of 0 (the timer is left strapped PRIMARY, so the reset on write is not shown), I2C0 "
+            "of 0 (STATUS.MODE read PRIMARY, so the reset on write is not shown), I2C0 "
             "TARGET_NACK_COUNT read 0 at idle, telemetry TX_FLUSH held across a lane-0 byte "
             "write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose, "
             "and a byte write at UART0 FCR+1 left IIR unchanged with the FIFOs off"
