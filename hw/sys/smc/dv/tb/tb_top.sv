@@ -3919,7 +3919,16 @@ module smc_uvm_top
 
     // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the
     // cpu_ctrl register block, and the read spacing of each MUTEX[i] (smc_mutex_fcov.sv) with the
-    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port.
+    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port. A read of MUTEX[i] is
+    // counted in the cycle the register block decodes it, the cycle in which a read of a free
+    // MUTEX[i] takes it.
+`define SMC_MUTEX_REG `SMC_RST_SVA_CTRL.u_cpu_ctrl_reg
+    wire [3:0] tb_mutex_rd_dec;
+    for (genvar i = 0; i < 4; i++) begin : gen_tb_mutex_rd_dec
+        assign tb_mutex_rd_dec[i] = `SMC_MUTEX_REG.decoded_reg_strb.MUTEX[i]
+                                    && !`SMC_MUTEX_REG.decoded_req_is_wr;
+    end
+`undef SMC_MUTEX_REG
 `define SMC_MUTEX_LXBAR \
     u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_req[5]
 `define SMC_MUTEX_LXBAR_RSP \
@@ -3943,7 +3952,7 @@ module smc_uvm_top
     smc_mutex_fcov u_smc_mutex_fcov (
         .clk_smc_i      (clk_smc),
         .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
-        .rd_swacc_i     (`SMC_RST_SVA_CTRL.mutex_rd_swacc),
+        .rd_dec_i       (tb_mutex_rd_dec),
         .ar_valid_i     (`SMC_MUTEX_LXBAR.ar_valid),
         .ar_ready_i     (`SMC_MUTEX_LXBAR_RSP.ar_ready),
         .ar_id_i        (`SMC_MUTEX_LXBAR.ar.id),

@@ -20179,12 +20179,12 @@ class CPU_CTRL_SMC_ATTRIBUTES_reg_u(Union):
 
 CPU_CTRL_MUTEX_REG_DEFAULT = 0x0000000000000001
 CPU_CTRL_MUTEX_REG_FIELD_ACCESS = (
-    ('mutex', 'rw', '', '', False),
+    ('mutex', 'rw', 'wset', 'rclr', False),
 )
 
 CPU_CTRL_MUTEX_REG_WIDTH = 64
 CPU_CTRL_MUTEX_REG_FIELDS = (
-    ('mutex', 0, 0, 'rw', 'w', '', '', False, True, 1),
+    ('mutex', 0, 0, 'rw', 'na', 'wset', 'rclr', False, False, 1),
 )
 
 class CPU_CTRL_MUTEX_reg_t(Structure):
