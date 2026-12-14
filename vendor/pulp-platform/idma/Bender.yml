@@ -2,17 +2,15 @@
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 # SPDX-License-Identifier: SHL-0.51
 
-# Sources are vendored from tenstorrent/tt-iDMA (upstream pulp-platform/iDMA v0.7.4 plus the TT
-# OCAH_PULP_ assertion prefix) into upstream/ via the `vendor_package` entry in the root Bender.yml
-# (bender vendor init). The TT-local delta to upstream src/ is applied as numbered patches in sorted
-# filename order: 0001 backend, 0003 typedef, 0004 midend, 0005 generated-width sizing, 0006
-# OCAH register macros and 0007 register map offsets. Patch 0005 updates templates modified by
-# 0001, so it must follow it. See the package README. Do not hand-edit the upstream/ files;
-# edit/regenerate the patches instead.
+# upstream/ is the src/ tree of tenstorrent/tt-iDMA, copied by the `vendor_package` entry in the
+# root Bender.yml without local patches. The fork is upstream pulp-platform/iDMA v0.7.4 plus the TT
+# delta: the OCAH_PULP_ assertion prefix, backend, typedef and midend changes, explicitly sized
+# generated arithmetic, the OCAH_FF* register macros and the OCAH register-frontend address map.
+# Do NOT hand-edit the upstream/ files.
 #
 # overlay/target/rtl/ holds the TT-generated RTL OCA compiles (idma_generated.sv is the backend and
 # register-frontend bundle; include/idma/{tracer,compute}.svh). tt-iDMA ships no generated RTL, and
-# this TT bundle is generated from the patched templates with a TT generator config, so it has no
+# this TT bundle is generated from the vendored templates with a TT generator config, so it has no
 # upstream equivalent: it lives under overlay/ (TT-owned collateral) and is committed directly, not
 # touched by bender vendor init.
 

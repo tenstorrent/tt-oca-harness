@@ -1851,7 +1851,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-IC-RESET-TRST-CLEAR",
             "IC_RESET_TRST_CLEAR",
             "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
-            "and read 1 before the TRST, read 0 after it",
+            "(the arming word read back from the TDR) and read 1 after the Test-Logic-Reset "
+            "walk, read 0 after the TRST",
+        ),
+        (
+            "CHK-IC-RESET-TLR-HOLD",
+            "IC_RESET_TLR_HOLD",
+            "the warm and cold IC_RESET overrides, armed with reset_hold 0, still read 1 after "
+            "fifteen TCK cycles with TMS high and TRST deasserted (Test-Logic-Reset without "
+            "TRST)",
         ),
     ],
     "smu_clock_stop_coordination_test": [
@@ -4695,8 +4703,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-COMP-SS-CONFIG-ALL-ONES-ZERO",
             "COMP_SS_CONFIG_ALL_ONES_ZERO",
-            "all-ones then all-zeros writes drive ss_config_o to the same value and SS_CONFIG "
-            "reads 0",
+            "all-ones then all-zeros writes drive ss_config_o to the same value",
+        ),
+        (
+            "CHK-COMP-SS-CONFIG-READBACK",
+            "COMP_SS_CONFIG_READBACK",
+            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write, "
+            "each read with exactly one R handshake and RRESP OKAY at the bridge's port into "
+            "the SMC",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -4745,6 +4759,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the WDT returns OKAY under the wide window",
         ),
         (
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "the ABOVE probe, in the first populated page above the narrow window, returns OKAY "
+            "under the wide window within the poll bound",
+        ),
+        (
             "CHK-FILTER-SHRINK-NARROW-VER",
             "CHK-FILTER-SHRINK-NARROW-VER",
             "VERSION_LO still returns OKAY under the narrow window",
@@ -4753,6 +4773,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "the WDT returns DECERR under the narrow window",
+        ),
+        (
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "the ABOVE probe returns DECERR under the narrow window within the poll bound",
         ),
         ("CHK-AXI-FILTER-OKAY", "AXI_FILTER_OKAY", "shrink restores BLOCK_BY_DEFAULT"),
     ],
@@ -5647,7 +5672,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CTP-RESET-MID-REQUEST",
             "CHK-CTP-RESET-MID-REQUEST",
-            "xtrig_ctp_req_out_dout_o[1] is low within 16 clk_smu of the reset and stays low, "
+            "xtrig_ctp_req_out_dout_o[1] is 1 on every traced edge before the DTP reset asserts "
+            "in the REQ_ASSERTED leg, is low within 16 clk_smu of the reset and stays low, "
             "CTP[1].STATUS reads 0 (only ACK_IN while the acknowledge is still held), from "
             "REQ_ASSERTED and WAIT_ACK_DEASSERT",
         ),

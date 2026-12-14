@@ -341,6 +341,9 @@ minor release it updates.
   patches as commits and takes upstream `e38442b8`. Its `patches/` directory
   keeps no patch of i3c-core itself, only those of the bundled caliptra-rtl and
   cocotbext-i3c (#4292).
+- Vendored iDMA pins tt-iDMA `b7c2efd0`, which carries the six OCAH patches as
+  commits. Its `patches/` directory is empty, and the vendored sources change
+  in whitespace only (#4151).
 - Documentation: the SEP releases its own reset once its fuse sensing completes
   and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
   releases it; the SEP ROM boot flow orders the canary check and the fuse lock
@@ -365,7 +368,14 @@ minor release it updates.
   byte-reverses every 64-bit word that the boot ROM returns, data loads
   included, where it named instruction fetches only. The eFuse architecture
   chapter names lifecycle encodings 0x2 and 0x3 and their token RMA_SIP, where
-  it said RMA_SOP (#4374).
+  it said RMA_SOP (#4374). The SMC memory map, fabric, DMA and zeroer
+  chapters and the guides state that SMC register regions, the `smc_external`
+  window included, support single-beat transactions only, where they said that
+  a burst to a register unit is split into single-beat writes with a merged
+  response. Firmware runs no code from a register region, sets no
+  `allow_burst` on an inbound entry that covers one, limits the DMA to single
+  beats on a side in one with `CONFIG.*_REDUCE_LEN` 1 and `CONFIG.*_MAX_LLEN`
+  0, and does not point the zeroer at one (#4291).
 
 ### Removed
 
@@ -384,6 +394,13 @@ minor release it updates.
   (#4123).
 - `hw/common/axi/axi4lite_intf.sv` and its interface `axi4lite_intf`, which
   no design uses (#4358).
+- The vendored packages register_interface (`axi_to_reg_v2`, `periph_to_reg`,
+  `reg_demux`, `reg_mux` and the interface `REG_BUS`) and unbent
+  (`axi_err_unit_wrap` and the `bus_err_unit` modules), their `vendor_package`
+  entries in `Bender.yml`, the register_interface override in `Bender.local`
+  and their NOTICE entries. No harness RTL instantiates them and no integration
+  filelist lists them; a design that uses them takes them from upstream
+  (#4151).
 - `SMU_BL1_SEP_REGION_SIZE` in `smu_bl1_contract.h`. The SMU BL1 contract no
   longer gives a `SEP_REGION_SIZE`, which it set to `0x2000_0000` (#3916).
 - PTAP instructions `0x1B` to `0x2C` of the previous JTAG2AXI bridge: the

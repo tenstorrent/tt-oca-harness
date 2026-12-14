@@ -38,7 +38,8 @@ values then drive:
   names and ``Trdstsyncmax`` at 0, a timestamp is due every 16 cycles. The
   delay between the start and a stop action, and between the start and
   clearing ``Trdstenable``, is walked over 32 values, two periods, so each
-  lands at every phase of that period.
+  is driven at every phase of that period. The walk is stimulus: nothing is
+  read after a delay.
 * **Frame changes mid-frame.** With ``FrameClosureMode`` 1 the frame length is
   toggled between 128 and 64 bytes 64 times under the running trace, with a
   varying delay between toggles; the write pointer has to keep moving.
@@ -628,7 +629,8 @@ class smc_dfd_trace_flush_corner_test_seq(SmcCsrSeq):
         await self._frame_toggles()
         cocotb.log.info(
             "CHK-DST-FLUSH-PHASES: with a timestamp due every %d cycles, a stop action and a "
-            "Trdstenable clear each landed %d different delays after the start; with "
+            "Trdstenable clear were each driven at %d different delays after the start "
+            "(stimulus, nothing read after a delay); with "
             "FrameClosureMode 1 the frame length toggled %d times between encodings %s under "
             "the running trace and the write pointer kept moving",
             _TIMESTAMP_PERIOD,
