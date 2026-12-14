@@ -261,6 +261,21 @@ its scratch SRAM and boot ROM macros, for physical design to place along a long
 read path. The macros still return read data on the next clock; each stage adds
 one clock to every access of that memory without reducing its throughput.
 
+`CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (default 0 in every preset) lets
+`test_en_i` select `scan_rst_ni` for the reset of the SMC CPU debug module, so
+that scan controls its flops. It also releases the debug module in test mode
+without a `RESET_CTRL` write. Set it only when the test mode and the scan
+access of the chiplet are qualified by the life-cycle state. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:clk_rst.adoc#smc-debug-reset-test-mode[Debug-Module Reset in Test Mode]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+_Debug-Module Reset in Test Mode_
+endif::backend-pdf[]
+section of the Technical Reference Manual gives the conditions. With `CFG.SEP` =
+0 the SMC STAP disable is constant 0: keep this field 0, or set
+`CFG.JTAG_SMC_DBG_ENABLE` = 0.
+
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
 endif::backend-html5[]
@@ -374,6 +389,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_HIGHZ_ENABLE` |1 |Yes |
 |`JTAG_RUNBIST_ENABLE` |1 |Yes |
 |`JTAG_TMP_ENABLE` |1 |Yes |
+|`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
@@ -1071,6 +1087,10 @@ the SEP-to-SMC dedicated AXI connection.
 `test_en_i` is low during functional operation. Change it only while
 `scan_rst_ni` is low and the functional resets are stable: the reset bypass
 multiplexers are hazard-free only when their select moves with settled inputs.
+With `CFG.JTAG_TEST_RST_BYPASS_ENABLE` = 1, change `test_en_i` only while TRST
+(`jtag_ptap_client_tap_ctrl_i.trst_n`) is low. TRST must arrive
+scan-controlled; inside the SMU, `scan_rst_ni` replaces the power-on reset of
+the DTP in test mode.
 
 The integration must qualify test mode with the life-cycle state; test mode
 must not be available in a life-cycle state in which the SMC is held.
