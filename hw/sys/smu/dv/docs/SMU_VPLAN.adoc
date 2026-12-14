@@ -2819,6 +2819,7 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 * `doc/integrator/src/smu-smc.adoc` ("External CPU cluster NDM reset") and `hw/sys/smu/doc/port_table.adoc` (`smc_ndmreset_request_i`, `smc_ndmreset_process_o`) are the source of the cluster count of 4 for this harness and of the bit-per-cluster port mapping.
 * Request lane 0 and lane 3 are each driven high and then low; `NDMRESET_REQUEST` must read that single bit and then 0, and with all four request pins high it must read 0xF.
 * `NDMRESET_CLUSTER_COUNT` must read 4; after a cold reset with the request pins low `NDMRESET_REQUEST` must read 0, and it must then read 0x1 with request pin 0 driven high again.
+* Each of the two cold resets is observed before `rst_cold_ni` is released: `rst_cold_n_o` and `obs_smc_rst_n_o` (the SMC primary reset) must both read 1 before the pin falls and both read 0 while it is held low. `hw/sys/smu/doc/port_table.adoc` (`rst_cold_ni`) says the assertion is de-glitched for 32 `clk_ref_i` cycles; the leaf holds the pin 64 cycles and, when an output has not read 0 by then, keeps holding up to 8192 cycles, a bound the leaf sets. `rst_cold_n_o` is the bench output of the stable cold reset, and `hw/sys/smc/doc/clk_rst.adoc` ("Reset Architecture") makes the primary reset the AND of the stable cold reset and the other reset sources, so a low stable cold reset gives a low primary reset.
 * Process bit 0 and bit 3 are each written and cleared; `smc_ndmreset_process_o` must show that bit alone and then 0.
 * `NDMRESET_PROCESS` written 0xFFFFFFF0 must read back 0xFFFFFFF0 with the port at 0, and written 0xFFFFFFFF must read back 0xFFFFFFFF with the port at 0xF.
 * After a cold reset `NDMRESET_PROCESS` must read its RDL reset value and the port must read 0.
@@ -2831,10 +2832,10 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 . For lane 0 and lane 3 in turn, drive the request pin high and read `NDMRESET_REQUEST` until the bit reads 1, requiring that single bit; drive it low and read until the bit reads 0, requiring 0.
 . Drive all four request pins high, read until every lane reads 1 and require `NDMRESET_REQUEST` to read 0xF.
 . Read `NDMRESET_CLUSTER_COUNT` and require 4.
-. Drive the request pins low, run a cold reset and require `NDMRESET_REQUEST` to read 0; drive request pin 0 high, read until bit 0 reads 1 and require 0x1, then drive it low and read until bit 0 reads 0.
+. Drive the request pins low, run a cold reset, requiring both reset outputs at 1 before it and at 0 while `rst_cold_ni` is held low, and require `NDMRESET_REQUEST` to read 0; drive request pin 0 high, read until bit 0 reads 1 and require 0x1, then drive it low and read until bit 0 reads 0.
 . For lane 0 and lane 3 in turn, write the process bit, sample the port until the bit reads 1 and require that single bit; write 0, sample until the bit reads 0 and require 0.
 . Write `NDMRESET_PROCESS` 0xFFFFFFF0 then 0xFFFFFFFF; after each write require the read back to equal the written value and the port to settle at 0x0 then 0xF.
-. Run a cold reset and require `NDMRESET_PROCESS` to read its reset value and the port to read 0.
+. Run a cold reset with the same two requirements on the reset outputs and require `NDMRESET_PROCESS` to read its reset value and the port to read 0.
 
 *Checkers*:
 
@@ -2844,15 +2845,15 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 |`CHK-NDM-REQUEST-S1` |`NDMRESET_REQUEST` follows request pin 0 and pin 3 high and low.
 |`CHK-NDM-REQUEST-S2` |`NDMRESET_REQUEST` reads 0xF with all four request pins high.
 |`CHK-NDM-REQUEST-S3` |`NDMRESET_CLUSTER_COUNT` reads 4.
-|`CHK-NDM-REQUEST-S4` |`NDMRESET_REQUEST` reads 0 with all four request pins low after a cold reset and follows request pin 0 high again.
+|`CHK-NDM-REQUEST-S4` |`rst_cold_n_o` and `obs_smc_rst_n_o` read 0 while `rst_cold_ni` is held low; `NDMRESET_REQUEST` reads 0 with all four request pins low after that cold reset and follows request pin 0 high again.
 |`CHK-NDM-PROCESS-S1` |`NDMRESET_PROCESS` bit 0 and bit 3 each drive only their own process lane.
 |`CHK-NDM-PROCESS-S2` |`NDMRESET_PROCESS` stores 32 bits and only bits 3:0 reach the port.
-|`CHK-NDM-PROCESS-S3` |`NDMRESET_PROCESS` and the process port read 0 after a cold reset.
+|`CHK-NDM-PROCESS-S3` |`rst_cold_n_o` and `obs_smc_rst_n_o` read 0 while `rst_cold_ni` is held low; `NDMRESET_PROCESS` and the process port read 0 after that cold reset.
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: None stated.
+*Scope limit*: The 0 that step 5 reads from `NDMRESET_REQUEST` equals the mirror of the low request pins, so that value does not tell a cold reset from none; in step 5 the reset is graded by the two reset outputs alone. The outputs are sampled on `clk_ref_i` edges from the fall of `rst_cold_ni`; the cycle at which each first reads 0 is logged and not compared, so the 32-cycle de-glitch is not graded. The level of the two outputs at the release of `rst_cold_ni` is not compared: an output that reads 0 once and returns to 1 with the pin still low passes. Which reset clears the NDM reset registers is not told apart: step 8 shows `NDMRESET_PROCESS` back at its reset value after a cold reset that reached the SMC primary reset.
 
 '''''
 [[sec-137-smu_reset_csr_access_test]]
@@ -3799,7 +3800,7 @@ is in flight at a reset.
 
 *Source Module*: `smu_ss_config_lane_drive_test` (`cocotb_wrapper/tests/`; the sequence `smu_ss_config_lane_drive_test_seq` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: `ocah_jtag_vip` primary TAP and the SMC JTAG2AXI bridge (with `tb_smc_jtag2axi_security_disable` read as open); the bench probe `tb_ss_config`, which carries the 32-bit `ss_config_o` boundary output and is polled every four `clk_smu_i` cycles; the reset unit registers SS_CONFIG and SS_CONFIG_LOCK at the addresses of the generated SMC address header; the run mode `sep_rtl` plusargs `+expected_sep=1`, `+smc_efuse_hex=smc_efuse_default.hex`, `+sep_efuse_hex=sep_efuse_default.hex`, `+sep_boot_rom_image=sep_boot_rom_default.hex`, `+sep_itcm_hex=sep_itcm_default.hex`, `+sep_dtcm_hex=sep_dtcm_default.hex`, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload` and `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload`; `elaboration` firmware mode
+*BFM / Model*: `ocah_jtag_vip` primary TAP and the SMC JTAG2AXI bridge (with `tb_smc_jtag2axi_security_disable` read as open); the bench probe `tb_ss_config`, which carries the 32-bit `ss_config_o` boundary output and is polled every four `clk_smu_i` cycles; the reset unit registers SS_CONFIG, SS_CONFIG_LOCK and SS_WARM_RESET_N at the addresses of the generated SMC address header, with the reset values of the last two from the generated reset unit header; the response pins of the bridge's port into the SMC (`dtp_smc_dbg_r_count_o`, `dtp_smc_dbg_rresp_o`); the run mode `sep_rtl` plusargs `+expected_sep=1`, `+smc_efuse_hex=smc_efuse_default.hex`, `+sep_efuse_hex=sep_efuse_default.hex`, `+sep_boot_rom_image=sep_boot_rom_default.hex`, `+sep_itcm_hex=sep_itcm_default.hex`, `+sep_dtcm_hex=sep_dtcm_default.hex`, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload` and `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload`; `elaboration` firmware mode
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `smc`, `sep`, `real_rtl`, `composition`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
 
@@ -3813,6 +3814,7 @@ is in flight at a reset.
 * For i from 0 to 31, writing `1 << i` to SS_CONFIG makes `ss_config_o` equal `1 << i` within a bound of 64 polls of four `clk_smu_i` cycles; the polling bound is the value the leaf sets and the 32-bit `ss_config` field of the RDL and `hw/sys/smu/doc/port_table.adoc` (`ss_config_o [31:0]`, subsystem configuration output) give the one-to-one lane mapping.
 * Writing `0xFFFF_FFFF` makes `ss_config_o` equal `0xFFFF_FFFF`, and writing 0 makes it equal 0, within the same bound.
 * A read of SS_CONFIG returns `0xFFFF_FFFF` after the all-ones write and 0 after the zero write. Each of the two reads is taken with the response pins of the bridge's port into the SMC, and the compare requires exactly one R handshake with RRESP OKAY during the read beside the value: the bridge's data register may hold the written word before each read (no document says what it holds after a write), so the value alone is not taken to show that a read ran. The all-ones value differs from the RDL reset 0 of SS_CONFIG.
+* Each read-back follows a read of another reset unit register whose RDL reset value differs from the word just written: SS_CONFIG_LOCK (`config_lock` reset `0x0`) before the all-ones read-back and SS_WARM_RESET_N (`reset_n_n0_scan` reset `0xFFFFFFFF`) before the zero read-back, both in `hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl`. The interposed read is compared with that reset value under the same handshake rule and carries no mapped evidence token: the scoreboard logs only a token derived from the compare's own name (`INTERPOSED_READ_...`), which no evidence-map row carries (`COMP_SS_CONFIG_READBACK` is logged with each of the two SS_CONFIG read-back compares, so it is in the log after the first), so a bridge that returns the written word for a read fails there, and the SS_CONFIG word that follows is not the word the bridge returned for the read before it. The leaf writes neither interposed register; that nothing else in this run writes them is a bench premise, and a changed value fails the interposed compare.
 * The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write.
 * The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
 
@@ -3821,7 +3823,7 @@ is in flight at a reset.
 [arabic]
 . Wait for reset done, reset the TAP, read the IDCODE, require the JTAG2AXI gate open and read SS_CONFIG_LOCK, requiring 0.
 . For each lane from 0 to 31, write `1 << lane` to SS_CONFIG, poll `ss_config_o` until it equals the value or the bound expires, and compare it.
-. Write all ones, compare `ss_config_o` and read SS_CONFIG back; write 0, compare `ss_config_o` and read SS_CONFIG back. Each read-back compares the port's RRESP of the one R handshake and the value.
+. Write all ones, compare `ss_config_o`, read SS_CONFIG_LOCK and compare its reset value 0, then read SS_CONFIG back; write 0, compare `ss_config_o`, read SS_WARM_RESET_N and compare its reset value `0xFFFF_FFFF`, then read SS_CONFIG back. Each of the four reads compares the port's RRESP of the one R handshake and the value.
 . Log the last state of the JTAG2AXI and pin waits, require none expired and the wait counts to match the declared accesses, and require positive simulated time between the starts of steps 1 to 4.
 
 *Checkers*:
@@ -3831,14 +3833,14 @@ is in flight at a reset.
 |Checker |Description
 |`CHK-COMP-SS-CONFIG-SINGLE-LANE` |writing `1 << i` to SS_CONFIG leaves `ss_config_o` equal to `1 << i` for each of the 32 lanes
 |`CHK-COMP-SS-CONFIG-ALL-ONES-ZERO` |writing all ones and then all zeros drives `ss_config_o` to the same value
-|`CHK-COMP-SS-CONFIG-READBACK` |SS_CONFIG reads `0xFFFF_FFFF` after the all-ones write and 0 after the zero write, each read with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC
+|`CHK-COMP-SS-CONFIG-READBACK` |SS_CONFIG reads `0xFFFF_FFFF` after the all-ones write and 0 after the zero write; before each of those reads another reset unit register reads its RDL reset value, which differs from the written word (SS_CONFIG_LOCK 0, SS_WARM_RESET_N `0xFFFF_FFFF`); each of the four reads has exactly one R handshake and RRESP OKAY at the bridge's port into the SMC
 |`CHK-TIMEOUT-PATHS` |none of the bounded JTAG2AXI and `ss_config_o` waits expires
 |`CHK-NONVAC` |the setup, lane, and all-ones and zero steps each take positive simulated time before the wait-report step starts
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write. The read-back is compared at the all-ones and zero words only, so it does not grade each bit of the read path apart from the others; the 32 single-lane words are compared on `ss_config_o` and are not read back. The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
+*Scope limit*: The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write. The read-back is compared at the all-ones and zero words only, so it does not grade each bit of the read path apart from the others; the 32 single-lane words are compared on `ss_config_o` and are not read back. The R handshake is counted at the port and is not tied to the read address, and RDATA at the port is not sampled; the interposed reads show that two successive reads return two different words, not which address the port carried. Write access to SS_CONFIG_LOCK and SS_WARM_RESET_N is not exercised. The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
 
 '''''
 
@@ -5606,7 +5608,7 @@ sticky DMI status the bridge presents.
 
 *Source Module*: `smu_smc_mailbox_sanity_test`
 
-*BFM / Model*: `ocah_jtag_vip`
+*BFM / Model*: `ocah_jtag_vip`; in the cocotb view the response pins of the bridge's port into the SMC (`dtp_smc_dbg_r_count_o`, `dtp_smc_dbg_rresp_o`)
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `mailbox`, `no_sep`, `smc`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_efuse_hex=hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex`, `+sep_efuse_hex=hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex`, `+sep_boot_rom_image=hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex`, `+sep_itcm_hex=hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex`, `+sep_dtcm_hex=hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex`; module `{ cocotb, uvm }` (the enrolled groups run the cocotb view; `--framework uvm` on VCS or Verilator runs the SV-UVM view).
 
@@ -5617,6 +5619,7 @@ sticky DMI status the bridge presents.
 *Test Coverage*:
 
 * Mailbox outbound-0 IRQEN/STATUS via J2A.
+* In the cocotb view each IRQEN read-back follows a read of STATUS, whose idle value `0x1` differs from the word just written to IRQEN (`0x7`, then 0); `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl` gives STATUS `empty` the reset value `0x1` and `full` and the two threshold flags 0. That nothing fills outbound mailbox 0 in this run is a bench premise. Both reads are taken with the response pins of the bridge's port into the SMC, and each compare requires exactly one R handshake with RRESP OKAY during the read beside the value. The bridge's data register may hold the written word before a read (no document says what it holds after a write), so a bridge that returns that word for a read fails the STATUS compare, and the IRQEN word that follows is not the word the bridge returned for the read before it. The interposed STATUS compare carries no mapped evidence token: the scoreboard logs only a token derived from the compare's own name (`INTERPOSED_READ_...`), which no evidence-map row carries; each mapped token is logged with its IRQEN read-back compare.
 * IRQ pin / doorbell not claimed.
 
 *Test Procedure*:
@@ -5628,8 +5631,10 @@ sticky DMI status the bridge presents.
 
 The scenario has two implementations that share this claim: the cocotb
 `smu_smc_mailbox_sanity_test_seq.py` and the SV-UVM
-`smu_smc_mailbox_sanity_test_seq.svh` (`--framework uvm`). The SV-UVM shape issues
-the same seven 4-byte System Bus Accesses through the `dtp_env_pkg` codec on the SMC
+`smu_smc_mailbox_sanity_test_seq.svh` (`--framework uvm`). The cocotb shape issues nine
+4-byte accesses: the seven of the SV-UVM shape and the two STATUS reads placed before the
+IRQEN read-backs. The SV-UVM shape issues
+seven 4-byte System Bus Accesses through the `dtp_env_pkg` codec on the SMC
 fabric bridge, takes the addresses from the generated `smc_top_addrmap_pkg` and the
 field values from the generated register header, grades every access's
 `sbcs.sberror` as 0 under the check of its step, grades the post-clear STATUS read under
@@ -5649,8 +5654,8 @@ run on cocotb only.
 |`CHK-MBX-JTAG-READY` |Evidence token, emitted only after the compares it names have held
 |`CHK-MBX-STATUS` |Evidence token, emitted only after the compares it names have held
 |`CHK-MBX-ERR-FLAGS` |Evidence token, emitted only after the compares it names have held
-|`CHK-MBX-IRQEN` |Evidence token, emitted only after the compares it names have held
-|`CHK-MBX-IRQEN-CLR` |Evidence token, emitted only after the compares it names have held
+|`CHK-MBX-IRQEN` |Evidence token, emitted only after the compares it names have held; cocotb view: IRQEN reads back the written pattern with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC, after a compare of STATUS at its idle value under the same handshake rule, which carries no mapped evidence token (the scoreboard logs only a token derived from that compare's own name, `INTERPOSED_READ_...`, which no evidence-map row carries), between the write and that read-back
+|`CHK-MBX-IRQEN-CLR` |Evidence token, emitted only after the compares it names have held; cocotb view: IRQEN reads 0 with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC, after a compare of STATUS at its idle value under the same handshake rule, which carries no mapped evidence token (the scoreboard logs only a token derived from that compare's own name, `INTERPOSED_READ_...`, which no evidence-map row carries), between the clear and that read-back
 |assertion |mailbox_sanity incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |`CHK-TIMEOUT-PATHS` |SV-UVM shape only (`--framework uvm`): eight bounded waits (the TAP-state confirmation and one status poll per bridge access) each name a finite bound and their last status; none expired
 |`CHK-SB-MIN-ACTIVITY` |SV-UVM shape only (`--framework uvm`): the `jtag2axi_req` and `jtag2axi_status` features' comparison counts, from the always-on scoreboard, are at or above the seven bridge transactions the pass launches
@@ -5659,7 +5664,7 @@ run on cocotb only.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`. Under `--framework uvm` the checker rows above and the SV-UVM shape rows govern together, and `+SMU_MBX_JTAG_READY_NEGATIVE`, `+SMU_MBX_STATUS_NEGATIVE`, `+SMU_MBX_ERR_FLAGS_NEGATIVE`, `+SMU_MBX_IRQEN_NEGATIVE`, `+SMU_MBX_IRQEN_CLR_NEGATIVE` and `+SMU_J2A_SCOREBOARD_NEGATIVE` must each fail the run.
 
-*Scope limit*: IRQ pin / doorbell not claimed.
+*Scope limit*: IRQ pin / doorbell not claimed. In the cocotb view the R handshake is counted at the port and is not tied to the read address, and RDATA at the port is not sampled: the STATUS reads show that two successive reads return two different words, not which address the port carried, so a bridge that returns the written word only for a read of the address last written passes. The one-handshake term of this leaf's reads has no planted-fault control of its own.
 
 '''''
 
