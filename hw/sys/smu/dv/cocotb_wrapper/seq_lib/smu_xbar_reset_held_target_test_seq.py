@@ -15,10 +15,12 @@ sep_in is on the crossbar reset net; only the SEP-side ID truncation is behind
 ``sep_reset_no``. Each measurement gets its own hold, and a cold reset
 separates the holds.
 
-S1:  over the SEP debug system bus SEP_GLOBAL_BASE_ADDR 0x0 and SEP_REGION_SIZE
-     0x1100_0000, which covers the reset window [0, 16 MiB) and SEP SRAM at
-     0x1000_0000; SMC inbound filter entry 0 opened over the whole space over
-     JTAG2AXI. Baseline: the orphan's SRAM block is written, then an ext_in read
+S1:  over the SEP debug system bus SEP_GLOBAL_BASE_ADDR 0x1400_0000, off its
+     reset value 0x0 and clear of the SMC window; SEP_REGION_SIZE is read-only
+     at 16 MiB (sep_cpu_ctrl.rdl), and offset n of the aperture reaches
+     SEP-local 0x1000_0000 + n, so SEP SRAM, SEP-local 0x1000_0000, is at SEP
+     global 0x1400_0000; SMC inbound filter entry 0 opened over the whole space
+     over JTAG2AXI. Baseline: the orphan's SRAM block is written, then an ext_in read
      of SEP SRAM and of SMC VERSION_LO answer OKAY; every counter is sampled.
 Hold A
 S2:  ARID 0x11 reads 256 INCR beats of SEP SRAM with RREADY dropped after 4
@@ -32,10 +34,12 @@ S5:  ARIDs 0x21..0x24 single reads of VERSION_LO one after another, with no
      ARID 0x11 and no sep_in-bound request issued since the orphan; each must
      complete within 2000 cycles, OKAY with the RDL reset value, and smc_in
      counts four ARs.
-S6:  ARID 0x31 read and AWID 0x32 write at SEP global 0x0000_1000; 20000 cycles.
+S6:  ARID 0x31 read and AWID 0x32 write at SEP global 0x0000_4000, a SEP SRAM
+     page through the aperture as the hold leaves it: the hold returns
+     SEP_GLOBAL_BASE_ADDR to its reset value 0x0; 20000 cycles.
 S7:  the slice is scanned back, the aperture re-programmed if the hold reset
      it, a 20000-cycle window, then a fresh SEP SRAM write and read.
-S8:  rst_cold_ni as in smu_xbar_zero_aperture_test, the S1 programming again,
+S8:  rst_cold_ni driven by this sequence, the S1 programming again,
      then a fresh SEP SRAM write, its read-back and a VERSION_LO read.
 Hold B
 S9:  the S2 read orphan only, then the S3 hold.
@@ -45,12 +49,12 @@ S11: one JTAG2AXI read at 0x8000_0000, outside both apertures, while the S10
 S12: release as in S7, then clear as in S8.
 Hold C
 S13: the S9 orphan and hold.
-S14: sixteen ARID 0x41 reads at SEP global 0x0000_1000 + 8k; the AR
+S14: sixteen ARID 0x41 reads at SEP global 0x0000_4000 + 8k; the AR
      handshakes accepted before ARREADY stays low for 4096 cycles.
 S15: release as in S7, then clear as in S8.
 Hold D
 S16: the S9 orphan and hold.
-S17: twenty-four reads under ARIDs 0x50..0x67 at SEP global 0x0000_1000 + 8k.
+S17: twenty-four reads under ARIDs 0x50..0x67 at SEP global 0x0000_4000 + 8k.
 S18: release as in S7, then clear as in S8.
 S19: every wait is bounded and every window logs its length and outcome.
 
@@ -96,7 +100,6 @@ from seq_lib.smu_dtp_sep_dm_sba_test_seq import (
     SBDATA1_ADDR,
     SEP_GLOBAL_BASE_ADDR,
     SEP_GLOBAL_BASE_RESET,
-    SEP_REGION_SIZE_ADDR,
     SEP_REGION_SIZE_RESET,
 )
 from seq_lib.smu_dtp_sep_ic_reset_effect_test_seq import (
@@ -115,17 +118,16 @@ from seq_lib.smu_filter_helpers import (
 )
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
-    DTP_IR_SMC_AXI_SINGLE_OP,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_8B,
-    SMC_DBG_SINGLE_OP_LEN,
+    Jtag2AxiScanPort,
+    jtag2axi_start,
+    jtag2axi_status,
     make_smu_jtag_tap,
-    pack_single_op,
     require_jtag_tdo_resolved,
-    unpack_single_op,
 )
 from seq_lib.smu_lifecycle_table import LC_STATE_PRESENSE
 from seq_lib.smu_tb_pins import smc_primary_reset
@@ -140,12 +142,43 @@ from seq_lib.smu_xbar_decerr_burst_response_test_seq import (
 
 _SEP_ADDR_H = Path(__file__).resolve().parents[6] / "hw/sys/sep/regs/gen/c/sep_addr.h"
 SRAM_LOCAL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_SRAM_BASE_ADDR")
+SRAM_SIZE = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_SRAM_SIZE")
 
-# Aperture placement and probe addresses stated by the contract.
-SEP_WIN_BASE = 0x0
-SEP_WIN_SIZE = 0x1100_0000
-SRAM_GLOBAL = SEP_WIN_BASE + SRAM_LOCAL
-DURING_ADDR = 0x0000_1000
+# Aperture placement and probe addresses of this sequence; the contract record
+# the header names is not in the tree, and the values follow sep_cpu_ctrl.rdl.
+# SEP_REGION_SIZE is read-only ("16MB (0x100_0000), fixed"), and offset n of
+# the aperture reaches SEP-local SEP_APERTURE_LOCAL_BASE + n ("offset n of that
+# range reaches SEP-local 0x1000_0000 + n"). The base is 16 MiB aligned, clear
+# of the SMC window at its reset values, and off its own reset value, so the
+# ports show whether a hold reset the aperture and the write that places it is
+# observable.
+SEP_WIN_BASE = 0x1400_0000
+SEP_WIN_SIZE = SEP_REGION_SIZE_RESET
+SEP_APERTURE_LOCAL_BASE = 0x1000_0000
+SRAM_GLOBAL = SEP_WIN_BASE + SRAM_LOCAL - SEP_APERTURE_LOCAL_BASE
+# A fifth SEP SRAM page, apart from the four below, for the requests issued
+# during a hold. The hold resets SEP_GLOBAL_BASE_ADDR, so during it the aperture
+# sits at the RDL reset base and a request has to be addressed through that base
+# to reach sep_in; the programmed base is outside the aperture until S7 places
+# it again.
+DURING_OFFSET = SRAM_LOCAL - SEP_APERTURE_LOCAL_BASE + 0x4000
+DURING_ADDR = SEP_GLOBAL_BASE_RESET + DURING_OFFSET
+if SEP_WIN_BASE == SEP_GLOBAL_BASE_RESET or SEP_WIN_BASE % SEP_WIN_SIZE:
+    raise AssertionError(
+        f"SEP aperture base 0x{SEP_WIN_BASE:x} has to differ from the reset value "
+        f"0x{SEP_GLOBAL_BASE_RESET:x} and be aligned to 0x{SEP_WIN_SIZE:x}"
+    )
+if not (
+    SEP_WIN_BASE <= SRAM_GLOBAL
+    and SRAM_GLOBAL + DURING_OFFSET + 0x1000 <= SRAM_GLOBAL + SRAM_SIZE
+    and SRAM_GLOBAL + SRAM_SIZE <= SEP_WIN_BASE + SEP_WIN_SIZE
+    and not SEP_WIN_BASE <= DURING_ADDR < SEP_WIN_BASE + SEP_WIN_SIZE
+):
+    raise AssertionError(
+        f"SEP SRAM [0x{SRAM_LOCAL:x}, +0x{SRAM_SIZE:x}) does not hold the five probe pages inside "
+        f"the SEP aperture [0x{SEP_WIN_BASE:x}, +0x{SEP_WIN_SIZE:x}) at SEP-local "
+        f"0x{SEP_APERTURE_LOCAL_BASE:x}"
+    )
 OTHER_INIT_ADDR = EXT_FABRIC_PROBE_ADDR
 # Four 4 KiB pages of SEP SRAM, one per use, so no burst crosses a 4 KiB boundary
 # and no two uses share a word.
@@ -509,15 +542,16 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         return statuses
 
     async def _program_sep_aperture(self, tag: str) -> dict[str, int | None]:
-        """SEP_GLOBAL_BASE_ADDR then SEP_REGION_SIZE (the window grows), then the ports."""
+        """SEP_GLOBAL_BASE_ADDR, then the ports; SEP_REGION_SIZE is read-only and not written."""
         await self._sba_write64(SEP_GLOBAL_BASE_ADDR, SEP_WIN_BASE, f"{tag}_sep_base")
-        await self._sba_write64(SEP_REGION_SIZE_ADDR, SEP_WIN_SIZE, f"{tag}_sep_size")
         dut = self.dut
         await self._until(
             f"{tag}_sep_base_port",
             lambda: _val(dut.sep_xbar_global_base_o) == SEP_WIN_BASE,
             PORT_BOUND,
         )
+        # SEP_REGION_SIZE is read-only, so this wait holds from reset on; it
+        # fails only if the port leaves the RDL reset value.
         await self._until(
             f"{tag}_sep_size_port",
             lambda: _val(dut.sep_xbar_region_size_o) == SEP_WIN_SIZE,
@@ -652,7 +686,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         raise AssertionError(f"TIMEOUT {label}: bound={BEAT_BOUND} cycles; {last}")
 
     async def _cold_reset(self, tag: str = "S11") -> None:
-        """rst_cold_ni as smu_xbar_zero_aperture_test drives it, each wait bounded."""
+        """Pulse rst_cold_ni, each wait bounded."""
         dut = self.dut
         dut.rst_cold_ni.value = 0
         dut.jtag_trst.value = 0
@@ -1236,7 +1270,10 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
     async def _s6_fresh_during(self) -> None:
         dut = self.dut
         mon = self.mon
-        self._step("S6", "ARID 0x31 read and AWID 0x32 write at SEP global 0x1000 during the hold")
+        self._step(
+            "S6",
+            f"ARID 0x31 read and AWID 0x32 write at SEP global 0x{DURING_ADDR:x} during the hold",
+        )
         pre = _val(dut.sep_reset_n_o)
         mk = mon.mark()
         self._issue_read(DURING_ADDR, BEAT_BYTES, SIZE_8B, DURING_ARID)
@@ -1399,18 +1436,11 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         )
         arvalid, arready = _val(dut.ext_in_arvalid), _val(dut.ext_in_arready)
         c0 = self._counts()
-        raw = pack_single_op(J2A_OP_READ, OTHER_INIT_ADDR, 0, wstrb=0, size=SMC_DBG_AXSIZE_8B)
-        await self._dr(DTP_IR_SMC_AXI_SINGLE_OP, raw, SMC_DBG_SINGLE_OP_LEN, "s11_j2a_issue")
+        port = Jtag2AxiScanPort(self._ptap_scan, self.jtag)
+        access = await jtag2axi_start(port, J2A_OP_READ, OTHER_INIT_ADDR, size=SMC_DBG_AXSIZE_8B)
         status, rdata, used = J2A_STATUS_BUSY, 0, 0
         for used in range(1, J2A_OBS_CAPTURES + 1):
-            captured, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP,
-                0,
-                SMC_DBG_SINGLE_OP_LEN,
-                f"s11_j2a_c{used}",
-                counted=used == 1,
-            )
-            status, rdata = unpack_single_op(captured)
+            status, rdata = await jtag2axi_status(port, access)
             if status != J2A_STATUS_BUSY:
                 break
             await ClockCycles(dut.clk_smu_i, CAPTURE_POLL_CLK)
@@ -1528,7 +1558,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         return {"accepted": accepted, "outcome": outcome, "used": used}
 
     async def _limits(self, hold: str, step: str, arids: tuple[int, ...]) -> dict:
-        """Reads at SEP global 0x1000 + 8k under ``arids`` during the hold; the accepted counts."""
+        """Reads at DURING_ADDR + 8k under ``arids`` during the hold; the accepted counts."""
         dut = self.dut
         mon = self.mon
         ahead = self._queued_ahead(hold)
@@ -1563,7 +1593,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         }
 
     async def _s14_same_id_limit(self) -> None:
-        self._step("S14", "sixteen reads under ARID 0x41 at SEP global 0x1000 + 8k during hold C")
+        self._step("S14", "sixteen reads under ARID 0x41 at DURING_ADDR + 8k during hold C")
         res = await self._limits("C", "S14", (SAME_ARID,) * SAME_COUNT)
         self.o["same"] = res
         self.log.info(
@@ -1597,7 +1627,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         self.steps["S14"] = True
 
     async def _s17_distinct_limit(self) -> None:
-        self._step("S17", "twenty-four reads under ARIDs 0x50..0x67 at SEP 0x1000 + 8k, hold D")
+        self._step("S17", "twenty-four reads under ARIDs 0x50..0x67 at DURING_ADDR + 8k, hold D")
         res = await self._limits("D", "S17", DISTINCT_ARIDS)
         same = self.o["same"]
         self.log.info(

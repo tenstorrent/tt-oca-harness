@@ -340,6 +340,13 @@ set_clock_groups -logically_exclusive \
 # SEP WDT clock
 create_clock -add -name SEP_WDT_CLK -period $clock_periods(REFCLK_PERIOD) [get_ports "clk_sep_wdt_i"]
 
+# SEP entropy sample clock. A flat replay stamps it with the rest of the pad
+# boundary, after the children's files.
+if {!$smu_inherit_children} {
+    create_clock -add -name ENTROPY_ROSC_CLK -period $clock_periods(ENTROPY_ROSC_PERIOD) \
+        [get_ports "entropy_rosc_sample_clk_i"]
+}
+
 # I2C
 # controller uses PERIPHCLK + a counter to create output SCL, there is no logic based on SCL output
 # input SCL is also not used as a clock

@@ -9,8 +9,8 @@ From SEP_IN the leaf programs inbound entries E (admitting the inbound-filter co
 and the base-config block), j, L, U, G and B. Through E, SYS_IN reads entry and base-config
 state, writes an unlocked entry, meets a deny entry below and above E, writes the locked entry
 L, turns E into a deny entry, writes base-config registers and moves GLOBAL_BASE; through B it
-exercises allow_burst and the address granule; the last leg shrinks REGION_SIZE and recovers
-with the primary reset. Every answer is graded from a passive per-port handshake sampler, and
+exercises allow_burst and the address granule; the last leg writes the read-only REGION_SIZE
+and reads it and LOCAL_BASE from both ports. Every answer is graded from a passive per-port handshake sampler, and
 decode expectations come from the entry configuration read back from SEP_IN.
 
 Run (VCS: the X-hygiene and data-known rules of the AXI checkers grade on VCS only):

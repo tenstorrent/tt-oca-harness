@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The OCTS timer started as PRIMARY from reset, and started again during its own sync pulse.
+"""The OCTS timer started as PRIMARY from its preset, and a second START that it ignores.
 
 This leaf keeps the bench strap at PRIMARY and starts a timer that has never
 run:
@@ -9,13 +9,20 @@ run:
   with the setting it runs on: `CREDIT_VAL` 0xFF and `PULSE_WIDTH` 0xF0, which
   keeps the RDL's rule that the credit value exceed the pulse width.
   `STATUS.RUNNING` must read clear.
-* **A first start from zero.** `TIMER_PRESET` is 0, so the count starts at
-  zero. After `TIMER_START` `STATUS.RUNNING` must set and `TIMER_COUNT` must
-  advance.
-* **A start during the sync pulse.** `TIMER_START` "asserts the sync_load
-  signal"; a pulse lasts `PULSE_WIDTH` cycles. A second start written while
-  the first one's pulse is still out must reload the preset: the count read
-  right after it has to be below the count read twice after the first start.
+* **A first start from the preset.** `TIMER_PRESET_HI:LO` is written
+  0x1_4000_0000, low half first as the RDL requires, and both halves are read
+  back. `system_timer_octs.rdl`, `TIMER_START.START`: "In PRIMARY mode, the
+  first write of 1 after reset loads the preset". `TIMER_COUNT` resets to 0,
+  so after `TIMER_START` the first `TIMER_COUNT_LO` read must be at or above
+  the preset's low half and `TIMER_COUNT_HI` must read its high half; a start
+  that did not load the preset reads below both. `STATUS.RUNNING` must set
+  and `TIMER_COUNT` must advance.
+* **A second start.** "The first write of 1 to `TIMER_START.START` after
+  reset starts the primary and loads `TIMER_PRESET_HI:LO`. The primary
+  ignores later START writes." A second start is written while the first
+  one's pulse is still out: the count read right after it has to be above
+  the count read twice after the first start, where a reload of the preset
+  would put it below.
 """
 
 from __future__ import annotations
@@ -42,13 +49,17 @@ def _ctrl(credit: int, pulse: int, step: int = 1) -> int:
 
 
 #: The credit value above the pulse width, as the RDL requires, and the pulse
-#: long enough to still be out when a second start lands.
+#: long enough to still be out when the second start lands.
 RUN_CTRL = _ctrl(0xFF, 0xF0)
 RUN_CYCLES = 400
+#: The preset the first START loads. Both halves differ from the TIMER_COUNT
+#: reset value of 0, so a count that did not start from it reads below it.
+PRESET_LO = 0x4000_0000
+PRESET_HI = 0x1
 
 
 class smc_octs_primary_start_test_seq(SmcCsrSeq):
-    """Start a never-run PRIMARY OCTS timer from zero, then again during its sync pulse."""
+    """Start a never-run PRIMARY OCTS timer from its preset, then write a START it ignores."""
 
     async def _count(self, label: str) -> int:
         lo = await self.csr_read(f"{label}_LO", _OCTS_COUNT_LO)
@@ -63,8 +74,10 @@ class smc_octs_primary_start_test_seq(SmcCsrSeq):
         )
         await self.csr_write("CTRL_RUN", _OCTS_CTRL, RUN_CTRL)
         await self.csr_read("CTRL_RUN_RB", _OCTS_CTRL, expected=RUN_CTRL)
-        await self.csr_write("PRESET_LO", _OCTS_PRESET_LO, 0)
-        await self.csr_write("PRESET_HI", _OCTS_PRESET_HI, 0)
+        await self.csr_write("PRESET_LO", _OCTS_PRESET_LO, PRESET_LO)
+        await self.csr_write("PRESET_HI", _OCTS_PRESET_HI, PRESET_HI)
+        await self.csr_read("PRESET_LO_RB", _OCTS_PRESET_LO, expected=PRESET_LO)
+        await self.csr_read("PRESET_HI_RB", _OCTS_PRESET_HI, expected=PRESET_HI)
         status = await self.csr_read("STATUS_IDLE", _OCTS_STATUS)
         assert not status & _OCTS_STATUS_RUNNING, (
             f"STATUS.RUNNING set before TIMER_START (0x{status:08x})"
@@ -81,20 +94,35 @@ class smc_octs_primary_start_test_seq(SmcCsrSeq):
         assert status & _OCTS_STATUS_RUNNING, (
             f"STATUS.RUNNING clear after TIMER_START (0x{status:08x})"
         )
-        assert first < second, f"TIMER_COUNT did not advance after the start ({first}, {second})"
-        assert again < second, (
-            f"TIMER_COUNT read {first} and then {second} after the first start, and {again} "
-            f"after the second; a start reloads the preset of 0, so the read after it, taken "
-            f"as soon after it as the first read was after the first start, is below the "
-            f"second read"
+        assert first >= PRESET_LO and later >> 32 == PRESET_HI, (
+            f"TIMER_COUNT_LO read 0x{first:x} after the first START and TIMER_COUNT read "
+            f"0x{later:x} later; TIMER_PRESET_HI:LO read back 0x{PRESET_HI:x}:0x{PRESET_LO:08x} "
+            f"and the first START loads the preset, so the low half starts at or above "
+            f"0x{PRESET_LO:08x} and the high half reads 0x{PRESET_HI:x}: the START did not load "
+            f"the preset"
         )
-        assert later > again, f"TIMER_COUNT did not advance after the second start ({later})"
+        assert first < second, f"TIMER_COUNT did not advance after the start ({first}, {second})"
+        assert again > second, (
+            f"TIMER_COUNT read {first} and then {second} after the first start, and {again} "
+            f"after the second; the primary ignores a later START, so the count keeps its "
+            f"course and the read after it is above the second read, where a reload of the "
+            f"preset would read below it"
+        )
+        assert later & 0xFFFF_FFFF >= again + RUN_CYCLES, (
+            f"TIMER_COUNT_LO read {later & 0xFFFF_FFFF}, {RUN_CYCLES} clk_smc_i and more after "
+            f"it read {again}"
+        )
         cocotb.log.info(
             "CHK-OCTS-PRIMARY-START: a never-run PRIMARY timer programmed while idle started "
-            "from a preset of 0 with STATUS.RUNNING set; a second TIMER_START written during "
-            "the first one's sync pulse brought the count back to 0x%x after it had reached "
-            "0x%x, and it advanced to 0x%x",
-            again,
+            "from its preset 0x%x:0x%08x (read back) with STATUS.RUNNING set and read "
+            "TIMER_COUNT_LO 0x%x then 0x%x; a second TIMER_START written during the first one's "
+            "sync pulse left the count on its course at 0x%x, and TIMER_COUNT read 0x%x after "
+            "%d more clk_smc_i",
+            PRESET_HI,
+            PRESET_LO,
+            first,
             second,
+            again,
             later,
+            RUN_CYCLES,
         )

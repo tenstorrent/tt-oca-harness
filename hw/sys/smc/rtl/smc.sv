@@ -592,6 +592,8 @@ module smc #(
   logic [NumCpuInterrupts-1:0]                cpu_interrupts;
   smc_pkg::smc_local_32_64_8_12_axi_req_t     cpu_axi_front_port_req;
   smc_pkg::smc_local_32_64_8_12_axi_resp_t    cpu_axi_front_port_resp;
+  smc_pkg::smc_axil_32_64_req_t               cpu_axil_cpu_ctrl_req;
+  smc_pkg::smc_axil_32_64_resp_t              cpu_axil_cpu_ctrl_resp;
   smc_pkg::smc_cpu_mmio_axi_req_t             cpu_axi_mmio_port_req;
   smc_pkg::smc_cpu_mmio_axi_resp_t            cpu_axi_mmio_port_resp;
   logic [NumCpuCores-1:0]                     cpu_wdt_timeout_cluster;
@@ -643,6 +645,8 @@ module smc #(
     // CPU wrapper bridge ports (outputs to smc_cpu_wrapper)
     .cpu_axi_front_port_req_o               (cpu_axi_front_port_req),
     .cpu_axi_front_port_resp_i              (cpu_axi_front_port_resp),
+    .cpu_axil_cpu_ctrl_req_o                (cpu_axil_cpu_ctrl_req),
+    .cpu_axil_cpu_ctrl_resp_i               (cpu_axil_cpu_ctrl_resp),
     .cpu_interrupts_o                       (cpu_interrupts),
 
     // CPU wrapper bridge ports (inputs from smc_cpu_wrapper)
@@ -739,6 +743,8 @@ module smc #(
     .interrupts_i                       (cpu_interrupts),
     .axi_front_port_req_i               (cpu_axi_front_port_req),
     .axi_front_port_resp_o              (cpu_axi_front_port_resp),
+    .axil_cpu_ctrl_req_i                (cpu_axil_cpu_ctrl_req),
+    .axil_cpu_ctrl_resp_o               (cpu_axil_cpu_ctrl_resp),
 
     // To smc_base
     .axi_mmio_port_req_o                (cpu_axi_mmio_port_req),

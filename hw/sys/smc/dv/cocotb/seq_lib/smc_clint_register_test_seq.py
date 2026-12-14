@@ -3,7 +3,11 @@
 """smc_clint_register_test: CLINT MSIP, MTIMECMP and MTIME register behaviour.
 
 Sources: hw/sys/smc/regs/blocks/clint/clint.rdl, hw/sys/smc/doc/clk_rst.adoc,
-hw/sys/smc/doc/memmap.adoc, hw/sys/smc/doc/fabric.adoc (REGION_SIZE).
+hw/sys/smc/doc/memmap.adoc (the CLINT lies above the fixed 16 MiB local window),
+hw/sys/smc/doc/cpu.adoc (Debug Module system bus access).
+
+The CLINT is not reachable from the inbound AXI ports, so the registers are read and written
+from inside the cluster, through the Debug Module's system bus access.
 """
 
 from __future__ import annotations
@@ -11,28 +15,29 @@ from __future__ import annotations
 import cocotb
 from cocotb.triggers import RisingEdge
 from cocotb.utils import get_sim_time
-from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import REGION_SIZE_RESET, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
 CORES = 4
-OKAY = 0
 FUSE_SENSE_MAX_CYCLES = 200_000
 MTIME_CHANGE_MAX_CYCLES = 20_000
 MTIME_LOAD_MAX_READS = 200
 MTIME_READS = 4
-REGION_SIZE_256M = 0x1000_0000
 ALL_ONES_32 = 0xFFFF_FFFF
 ALL_ONES_64 = 0xFFFF_FFFF_FFFF_FFFF
 MTIMECMP_PATTERN = 0x0123_4567_89AB_CD00
 MTIME_LOAD_VALUE = 0x0000_0001_0000_0000
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 MTIME_ADDR = smc_addr("SMC_TOP_SMC_CLUSTER_CLINT_MTIME_BASE_ADDR")
+# System bus accesses the sequence issues at least: S2 saves and clears 12, S3 MSIP 28,
+# S4 MTIMECMP 32, S5 MTIME reads 4, S6 one write and one poll read 2, S6R restores 16.
+SBA_ACCESS_FLOOR = 12 + 28 + 32 + 4 + 2 + 16
 STEP_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6", "S6R")
 FENCE_TERMS = {
     "S1": "BRINGUP_DONE",
-    "S2": "REGION_SIZE_WIDENED",
+    "S2": "SYSTEM_BUS_PATH_OPEN",
     "S3": "MSIP_COMPARED",
     "S4": "MTIMECMP_COMPARED",
     "S5": "MTIME_ADVANCE_COMPARED",
@@ -61,7 +66,7 @@ def _mtimecmp_value(core: int) -> int:
 
 
 class smc_clint_register_test_seq(SmcCsrSeq):
-    """Drive the CLINT registers over SEP_IN and compare them with the exported CLINT probes."""
+    """Drive the CLINT registers over the system bus and compare them with the CLINT probes."""
 
     def __init__(self, name: str = "smc_clint_register_test_seq") -> None:
         super().__init__(name)
@@ -70,6 +75,7 @@ class smc_clint_register_test_seq(SmcCsrSeq):
         self._chk_order: list[tuple[str, int]] = []
         self._waits: list[tuple[str, str, str]] = []
         self._last_access = "none"
+        self._sba: SmcDmSba | None = None
 
     def _stamp(self, step: str) -> None:
         self._stamps.append((step, int(get_sim_time("ps"))))
@@ -86,20 +92,15 @@ class smc_clint_register_test_seq(SmcCsrSeq):
         return int(sig.value)
 
     async def _read(self, name: str, addr: int, length: int = 4) -> int:
-        item = SmcSysAxiItem(f"rd_{name}")
-        item.op = SmcSysAxiOp.READ
-        item.addr = addr
-        item.length = length
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        self._last_access = f"{name}@0x{addr:08x} resp={item.resp_code} rdata=0x{item.rdata:x}"
-        assert item.resp_code == OKAY, f"read not OKAY: {self._last_access}"
-        return item.rdata
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr, length)
+        self._last_access = self._sba.last
+        return value
 
     async def _write(self, name: str, addr: int, data: int, length: int = 4) -> None:
-        await self.csr_write(name, addr, data, length=length)
-        self._last_access = f"{name}@0x{addr:08x} wdata=0x{data:x} written"
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data, length)
+        self._last_access = self._sba.last
 
     async def _read_expect(self, name: str, addr: int, expected: int, length: int = 4) -> None:
         got = await self._read(name, addr, length)
@@ -168,8 +169,9 @@ class smc_clint_register_test_seq(SmcCsrSeq):
         self._stamp("S1")
 
         # S2
-        await self._write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self._read_expect("REGION_SIZE_256M_RB", REGION_SIZE, REGION_SIZE_256M)
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_clint_register_sba")
+        await self._sba.open()
         saved_msip = [await self._read(f"MSIP{n}_SAVE", _msip_addr(n)) for n in range(CORES)]
         saved_cmp = [
             await self._read(f"MTIMECMP{n}_SAVE", _mtimecmp_addr(n), 8) for n in range(CORES)
@@ -236,6 +238,9 @@ class smc_clint_register_test_seq(SmcCsrSeq):
         )
 
         # S6
+        assert reads[-1] < MTIME_LOAD_VALUE, (
+            f"MTIME read 0x{reads[-1]:x} before the load, not below 0x{MTIME_LOAD_VALUE:x}"
+        )
         await self._write("MTIME_LOAD", MTIME_ADDR, MTIME_LOAD_VALUE, 8)
         hit = None
         for poll in range(1, MTIME_LOAD_MAX_READS + 1):
@@ -275,9 +280,20 @@ class smc_clint_register_test_seq(SmcCsrSeq):
             await self._read_expect(f"MSIP{n}_RESTORE_RB", _msip_addr(n), saved_msip[n])
             await self._write(f"MTIMECMP{n}_RESTORE", _mtimecmp_addr(n), saved_cmp[n], 8)
             await self._read_expect(f"MTIMECMP{n}_RESTORE_RB", _mtimecmp_addr(n), saved_cmp[n], 8)
-        await self._write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self._read_expect("REGION_SIZE_RESTORE_RB", REGION_SIZE, REGION_SIZE_RESET)
-        self._waits.append(("sep_in_access", f"{axi_bound}ns", self._last_access))
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._waits.append(("sep_in_access", f"{axi_bound}ns", f"{self.accesses} accesses"))
+        self._waits.append(
+            (
+                "system_bus_access",
+                f"{SBBUSY_BOUND}sbcs-reads",
+                f"{self._sba.accesses} accesses, at most {self._sba.max_polls} reads; "
+                f"last {self._last_access}",
+            )
+        )
+        self._waits.append(("debug_module_bringup", OPEN_WAITS, "open returned"))
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S6R")
 
         self.assert_all_reachable(self.accesses, "CLINT")

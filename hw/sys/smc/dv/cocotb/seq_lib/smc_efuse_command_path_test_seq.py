@@ -17,6 +17,12 @@ program stays in flight long enough for a `HARNESS_LOCKS` write to land during i
 `efuse_interface_ctrl.rdl` states `read_status` is set when `read_go` is asserted while the
 read is not enabled or when the read request times out; `read_done` is set when the read has
 completed. The leaf grades those words and reports what else the interface returned.
+
+`efuse_interface_ctrl.rdl` (`efuse_program_go`): a program request made while `program_enable`
+is clear is refused: it issues no command and completes at once with `program_done` 1 and
+`program_status` 1. The leaf issues that request with `efuse_data` 1 at an unburnt, unlocked
+bit and reads the bit before and after; the in-flight program of the lock leg, the same
+request with `program_enable` set, is its positive control.
 """
 
 from __future__ import annotations
@@ -60,10 +66,16 @@ WORD0_BIT = 0
 WORD0 = efuse_preload_word_at(LOCKS_ADDR)
 #: The SPARE field programmed under a late write lock; no other leaf of a run touches it.
 LOCK_FIELD = 2
-LOCK_WORD_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", LOCK_FIELD)
+LOCK_WORD_ADDR = smc_indexed_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", LOCK_FIELD
+)
 LOCK_WRITE = smc_efuse_map_u32(f"SMC_EFUSE_MAP__HARNESS_LOCKS__SPARE{LOCK_FIELD}_WRITE_LOCK_bm")
 LOCK_BIT_IN_FLIGHT = 0
 LOCK_BIT_REFUSED = 1
+#: The SPARE bit the program go without program_enable targets; no leg burns it.
+NO_ENABLE_BIT = 2
+#: Rises watched for a SHIM command or a busy sample after the go without program_enable.
+NO_ENABLE_WINDOW = 256
 LOCKS_BYTES = 8
 #: Read timeout for the read issued with both enables set, in cycles.
 READ_TIMEOUT_CYCLES = 64
@@ -253,6 +265,64 @@ class smc_efuse_command_path_test_seq(SmcCsrSeq):
             f"command, 0x{WORD0:08x}",
         )
 
+    async def _read_word(self, label: str, bit: int, watch: _CmdWatch) -> int:
+        """Read the fuse word that holds bit address `bit`; one SHIM command, no error."""
+        mark = watch.mark()
+        await self.csr_write(f"{label}_ADDR", READ_ADDR, bit)
+        await self.csr_write(f"{label}_GO", READ_CTRL, _read_cmd(True))
+        ctrl, _ = await self._poll(f"{label}_DONE", READ_CTRL, READ_DONE)
+        data = await self.csr_read(f"{label}_DATA", READ_DATA)
+        await self.csr_write(f"{label}_IDLE", READ_CTRL, 0)
+        cmds, _, _ = watch.since(mark)
+        assert cmds == 1 and not ctrl & READ_ERR, (
+            f"{label}: read raised {cmds} SHIM commands, READ_CTRL=0x{ctrl:08x}"
+        )
+        return data
+
+    async def _program_go_without_enable(self, watch: _CmdWatch) -> None:
+        locks = await self.csr_read("NOEN_LOCKS", LOCKS_ADDR, length=LOCKS_BYTES)
+        assert not locks & LOCK_WRITE, f"SPARE{LOCK_FIELD} write lock already set: 0x{locks:016x}"
+        bit = _bit_addr(LOCK_WORD_ADDR, NO_ENABLE_BIT)
+        before = await self._read_word("NOEN_BEFORE", bit, watch)
+        assert not before >> NO_ENABLE_BIT & 1, (
+            f"SPARE{LOCK_FIELD} bit {NO_ENABLE_BIT} is already burnt: 0x{before:08x}"
+        )
+        mark = watch.mark()
+        await self.csr_write("NOEN_ADDR", PROGRAM_ADDR, bit)
+        await self.csr_write("NOEN_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO)
+        first = await self.csr_read("NOEN_FIRST", PROGRAM_CTRL)
+        for _ in range(NO_ENABLE_WINDOW):
+            await RisingEdge(cocotb.top.clk_smc_i)
+        cmds, _, busy = watch.since(mark)
+        last = await self.csr_read("NOEN_LAST", PROGRAM_CTRL)
+        status = await self.csr_read("NOEN_STATUS", STATUS)
+        await self.csr_write("NOEN_IDLE", PROGRAM_CTRL, 0)
+        if status & REQ_ERR:
+            await self.csr_write("NOEN_REQ_ERR_CLR", STATUS, REQ_ERR_CLR)
+            await self.csr_write("NOEN_REQ_ERR_CLR0", STATUS, 0)
+        assert cmds == 0 and busy == 0, (
+            f"program go with program_enable clear: {cmds} SHIM commands and program_busy high "
+            f"on {busy} samples over {NO_ENABLE_WINDOW} rises"
+        )
+        for label, word in (("first", first), ("last", last)):
+            assert word & PROG_DONE and word & PROG_ERR and not word & (PROG_BUSY | PROG_EN), (
+                f"program go with program_enable clear: {label} PROGRAM_CTRL read 0x{word:08x}, "
+                f"want program_done 1, program_status 1, program_busy 0, program_enable 0"
+            )
+        after = await self._read_word("NOEN_AFTER", bit, watch)
+        assert after == before, (
+            f"SPARE{LOCK_FIELD} read 0x{before:08x} before and 0x{after:08x} after a program go "
+            f"of bit {NO_ENABLE_BIT} with program_enable clear"
+        )
+        self._chk(
+            "CHK-EFUSE-PROGRAM-GO-WITHOUT-ENABLE",
+            f"program go of SPARE{LOCK_FIELD} bit {NO_ENABLE_BIT} with efuse_data=1 and "
+            f"program_enable=0: 0 SHIM commands and 0 program_busy samples over "
+            f"{NO_ENABLE_WINDOW} rises, first PROGRAM_CTRL 0x{first:08x} and last 0x{last:08x} "
+            f"(done 1, status 1), STATUS 0x{status:08x} (reported), the word read "
+            f"0x{before:08x} before and 0x{after:08x} after, 1 SHIM command per read",
+        )
+
     async def _lock_after_issue(self, watch: _CmdWatch) -> None:
         locks = await self.csr_read("HARNESS_LOCKS_ENTRY", LOCKS_ADDR, length=LOCKS_BYTES)
         assert not locks & LOCK_WRITE, f"SPARE{LOCK_FIELD} write lock already set: 0x{locks:016x}"
@@ -328,6 +398,7 @@ class smc_efuse_command_path_test_seq(SmcCsrSeq):
         task = cocotb.start_soon(watch.run())
         try:
             await self._read_under_program_enable(watch)
+            await self._program_go_without_enable(watch)
             await self._lock_after_issue(watch)
         finally:
             self._stall(0)

@@ -47,10 +47,9 @@ proc _dtp_gen_reset { name sense master net } {
 #
 # Block top: a generated child of pwr_on_rst_ni.
 # Parent (SMU flat) runs: declared as its OWN reset. There pwr_on_rst_ni aliases to
-# POWERGOOD_STABLE_N, which carries "-to_clock ... JTAG_TCK" assertion sequences (SMC
-# smc.resets.tcl, SEP sep.resets.tcl: TCK has no edges while power-good is low). A generated
-# child would inherit those sequences and prune every TRST-sourced RDC crossing into a
-# TCK-clocked flop. TRST asserts from the pad with TCK running, so that pruning is not valid.
+# POWERGOOD_STABLE_N, which carries the SMC and SEP power-good assertion sequences. A
+# generated child would inherit them, but TRST also asserts from the pad on its own, so
+# they do not hold for trst_n_combined.
 # The only true ordering is kept explicitly: power-good asserting forces trst_n_combined low
 # through the AND gate, so POWERGOOD -> trst_n_combined crossings stay pruned.
 if { [cdc_is_block_top] } {
@@ -83,5 +82,44 @@ foreach {rst_name rst_net} {
 }
 
 _dtp_gen_reset ic_reset_ctrl_rst_n low trst_n_combined {u_jtag_intf_unit/u_jtag_ptap/gen_ic_reset_reg.u_jtag_ic_reset_reg/reset_enable_control_scan_ctrl.rst_n}
+
+# JTAG2AXI bridge reset synchronizers. Each tdr2axi instance synchronizes rst_n_i into its
+# system clock (u_rst_clk_sync) and into TCK (u_rst_tck_sync) with rstgen_bypass, a wrapper
+# of prim_sync_reset. rst_n_i resets every stage of the chain, so a synchronizer output
+# asserts asynchronously with rst_n_i and deasserts on its own clock. Each output is its own
+# reset domain with rst_n_i as the root. Without these declarations the tool reports the
+# bridge flops as SETUP_RESET_ASSERT_MISSING. The outputs and rst_n_i assert together, so
+# they form one reset group. In a parent run, the reset that rst_n_i aliases already
+# belongs to a reset group of the parent, and a reset can be in only one group, so the
+# group there holds the six outputs only. Guarded per entry: which bridges exist depends
+# on the DTP elaboration parameters.
+set jtag2axi_resets {}
+foreach {rst_name rst_pin} {
+    jtag2axi_smc_clk_rst_n      {u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_smc_tck_rst_n      {u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_tck_sync/rst_no}
+    jtag2axi_smc_otp_clk_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_smc_otp_tck_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
+    jtag2axi_sep_otp_clk_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_sep_otp_tck_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
+} {
+    set obj [get_pins -quiet [cdc_inst $rst_pin]]
+    if { [sizeof_collection $obj] > 0 } {
+        create_reset -name $rst_name $obj -both -type reset -value low -disable_assertions_db
+        lappend jtag2axi_resets $rst_name
+    } else {
+        puts "WARNING: dtp.resets: no pin matches '[cdc_inst $rst_pin]' - reset '$rst_name' skipped"
+    }
+}
+if { [llength $jtag2axi_resets] > 0 } {
+    if { [cdc_is_block_top] } {
+        set_reset_groups -name JTAG2AXI_RESET_GROUP -group [concat rst_n_i $jtag2axi_resets]
+    } else {
+        set_reset_groups -name JTAG2AXI_RESET_GROUP -group $jtag2axi_resets
+        # Every synchronizer stage resets asynchronously on rst_n_i, so rst_n_i asserts no
+        # later than the synchronizer outputs.
+        set_rdc_define_assertion_sequence -from_reset $jtag2axi_resets -to_reset [cdc_rst rst_n_i]
+    }
+}
+unset -nocomplain obj jtag2axi_resets
 
 rename _dtp_gen_reset {}

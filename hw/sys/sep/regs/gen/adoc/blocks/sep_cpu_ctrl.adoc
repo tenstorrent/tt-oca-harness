@@ -29,7 +29,7 @@ SEP CPU control and status registers: PKA and crypto configuration, boot and fas
 | 0xB0 | <<reg-{regmap-instance}-sep_cpu_ctrl-SEP_TEST_CTRL,SEP_TEST_CTRL>> | R a| -
 | 0xC0 | <<reg-{regmap-instance}-sep_cpu_ctrl-SEP_GLOBAL_BASE_ADDR,SEP_GLOBAL_BASE_ADDR>> | RW a| -
 | 0xC8 | <<reg-{regmap-instance}-sep_cpu_ctrl-SEP_LOCAL_BASE_ADDR,SEP_LOCAL_BASE_ADDR>> | RW a| -
-| 0xD0 | <<reg-{regmap-instance}-sep_cpu_ctrl-SEP_REGION_SIZE,SEP_REGION_SIZE>> | RW a| -
+| 0xD0 | <<reg-{regmap-instance}-sep_cpu_ctrl-SEP_REGION_SIZE,SEP_REGION_SIZE>> | R a| -
 | 0x100 | <<reg-{regmap-instance}-sep_cpu_ctrl-SMU_GLOBAL_BASE_ADDR,SMU_GLOBAL_BASE_ADDR>> | RW a| -
 | 0x110 | <<reg-{regmap-instance}-sep_cpu_ctrl-SMU_REGION_SIZE,SMU_REGION_SIZE>> | RW a| -
 | 0x140 | <<reg-{regmap-instance}-sep_cpu_ctrl-SMC_FUSE_SENSE_STATUS,SMC_FUSE_SENSE_STATUS>> | R a| -
@@ -285,7 +285,14 @@ base shortens it. An address outside the window is not translated.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | RW | 0x1000000 a| -
+| 31:0 | `size` | R | 0x1000000 a| Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),
+fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +
+this size) to the SEP, and offset n of that range reaches SEP-local
+0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through
+0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,
+just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is
+recommended: the aperture then fits one naturally aligned region, such as
+a single PMP NAPOT entry.
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SMU_GLOBAL_BASE_ADDR]

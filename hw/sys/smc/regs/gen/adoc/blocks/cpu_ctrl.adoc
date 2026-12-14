@@ -60,11 +60,10 @@ register with an access that includes byte 0.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Core n starts fetching here when
-its reset releases, so a write takes effect at that core's next reset release;
-bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-instead. The register is on the primary reset and keeps its value across a warm
-reset.
+| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Core n starts fetching here each
+time its reset releases, including the release when a warm reset ends, so a
+write takes effect at that core's next reset release; bit 0 is ignored. The
+register is on the primary reset and keeps its value across a warm reset.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-RESET_CTRL]

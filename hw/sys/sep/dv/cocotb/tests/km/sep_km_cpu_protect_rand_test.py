@@ -80,6 +80,11 @@ Checks:
   CHK-REGION         region r locked runs (C2); region r + 1 is refused (C3).
   CHK-EXEC-RST       after a warm and a cold reset following C2 the enable reads
                      0 and the ROM word reads back.
+  CHK-EXEC-W1S-LANE  C2: a byte store to lane 1 of SRAM_EXEC_MODE (data 0x01 on
+                     every lane, WSTRB 0x2) with ENABLE set leaves it at 1 and
+                     never answers DECERR: lanes merged, whole word written and
+                     SLVERR with no change (IHI 0022 Issue H.c, B1.1, "Write
+                     strobes") all keep the woset bit (km_csr.rdl SRAM_EXEC_MODE)
   CHK-NONVAC         each "stays 0" check has a hit of the same signal elsewhere
                      in the leaf.
 
@@ -676,6 +681,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         "CHK-LOCKOUT-ORDER",
         "CHK-REGION",
         "CHK-EXEC-RST",
+        "CHK-EXEC-W1S-LANE",
         "CHK-NONVAC",
     )
 
@@ -1211,7 +1217,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
     async def _plain_reset_kpv_control(self, kind: str) -> None:
         """Control of CHK-TRAP-WIPE: a reset with no trap keeps the KPV words.
 
-        architecture.adoc:474 ("Key and Policy Vault (KPV)"): cold or warm reset
+        architecture.adoc:471 ("Key and Policy Vault (KPV)"): cold or warm reset
         alone does not overwrite their contents. One slot per lock kind of the
         trap witnesses (lock_write, lock_use, seal) is written, read back,
         locked, and reset with no trap. A zero after a trap and the same kind of
@@ -1332,9 +1338,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         EXEC runs its entry with every CPU interrupt masked (``km_rom_poke.S``, op
         EXEC), so the illegal instruction takes the PicoRV32 trap state: the CPU
         halts and ``unrecoverable_err_o`` asserts. Golden:
-        ``hw/ip/key_manager/doc/architecture.adoc:781-785`` (illegal instruction
-        with its interrupt masked), ``:532-533`` and ``:744-746`` (the trap halts
-        the CPU and asserts ``unrecoverable_err_o``), ``:1063-1066`` (custom0
+        ``hw/ip/key_manager/doc/architecture.adoc:778-782`` (illegal instruction
+        with its interrupt masked), ``:529-530`` and ``:741-743`` (the trap halts
+        the CPU and asserts ``unrecoverable_err_o``), ``:1060-1063`` (custom0
         encodings other than the CRC ones take illegal-instruction handling), and
         ``hw/ip/key_manager/doc/assets/km-architecture.svg:97`` (RV32EMC).
         """
@@ -1681,6 +1687,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.rd(SRAM_EXEC_MODE_A),
             kp.wr(p.rom_addr, p.rom_store),
             kp.rd(IRQ_STATUS_A),
+            kp.stb(SRAM_EXEC_MODE_A + 1, 0x01, 1),
+            kp.rd(SRAM_EXEC_MODE_A),
             kp.wr(IRQ_STATUS_A, IRQ_DEFINED),
             *self._sentinel_ops(sentinel),
             kp.rd(kp.sram_addr(W_P + 6)),
@@ -1694,7 +1702,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         en_pre = self._field(res[6].value, EXEC_ENABLE, "C2 SRAM_EXEC_MODE", self.logger)
         st_pre = res[7]
         irq_st = self._field(res[8].value, IRQ_DEFINED, "C2 IRQ_STATUS", self.logger)
-        pre_ok = self._sentinel_ok(res, 10, sentinel) and res[16].value == sentinel
+        lane_st = res[9]
+        en_lane = self._field(res[10].value, EXEC_ENABLE, "C2 SRAM_EXEC_MODE", self.logger)
+        pre_ok = self._sentinel_ok(res, 12, sentinel) and res[18].value == sentinel
         self.logger.info(
             "LOG C2 before the lockout: enable_after_w0=%d store slv=%d dec=%d rom_write_err=%d "
             "control=1",
@@ -1709,6 +1719,24 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         irq_rd = self._field(pw[3], IRQ_DEFINED, "P IRQ_STATUS after the ROM read", self.logger)
         irq_wr = self._field(pw[4], IRQ_DEFINED, "P IRQ_STATUS after the ROM store", self.logger)
         en_post = self._field(pw[5], EXEC_ENABLE, "P SRAM_EXEC_MODE", self.logger)
+
+        # CHK-EXEC-W1S-LANE: lanes merged, whole word written and SLVERR with no
+        # change all keep a set woset bit, because the bus word has bit 0 set.
+        assert en_pre and lane_st.flags_known and lane_st.dec == 0 and en_lane, (
+            f"CHK-EXEC-W1S-LANE FAIL: C2: SRAM_EXEC_MODE.enable before={en_pre} "
+            f"after={en_lane} after a lane-1 store of 0x01 (dec={lane_st.dec})"
+        )
+        self.logger.info(
+            "CHK-EXEC-W1S-LANE PASS: case=C2 leg=%s before=%d after=%d lane_mask=0x%x "
+            "bus_word=0x%08x st_slv=%d st_dec=%d",
+            leg,
+            en_pre,
+            en_lane,
+            kp.stb_lane_mask(1, 1),
+            kp.stb_bus_word(0x01, 1),
+            lane_st.slv,
+            lane_st.dec,
+        )
 
         # CHK-EXEC-OK: ROM before the lockout, then the locked region r.
         assert pre_ok, "CHK-EXEC-OK FAIL: C2: a P result word did not hold the sentinel"

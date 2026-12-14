@@ -2,10 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """The L2 frontend isolate holds four reads and blocks a fifth; isolated, it blocks a new one.
 
-cpu.adoc, "CPU AXI Isolation": "Two instances wrap the AXI ports listed above, each sized
-for up to four outstanding transactions: the *L2 frontend* slave port, which blocks new
-transactions rather than terminating them, and the *MMIO* master port, which terminates
-new transactions presented while isolated with SLVERR responses".
+cpu.adoc, "CPU AXI Isolation": "Two instances wrap the AXI ports listed above: the *L2
+frontend* slave port, which blocks new transactions rather than terminating them, and the
+*MMIO* master port, which terminates new transactions presented while isolated with SLVERR
+responses" and "Each instance tracks up to four outstanding reads and four outstanding
+writes".
 
 Depth: SEP_IN R is held at the SMC boundary and five 64-byte scratchpad reads are
 issued on one ID. `tb_cpu_l2_pending_ar` is sampled on every clk_smc_i rise from the

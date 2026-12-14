@@ -103,6 +103,14 @@ source [file join $ocah_flow_constraints_dir clock_periods.tcl]
 
 source [file join $ocah_sdc_dir smu_clocks.sdc]
 
+# The SEP entropy source's ring-oscillator loop breaks and divider clocks, which
+# reach into the SEP hierarchy.
+if {$smu_owns_child_copies} {
+    cdc_begin_block gen_sep.u_sep/
+    source [file normalize [file join $ocah_sdc_dir ../../sep/synth/sep_entropy_clocks.sdc]]
+    cdc_end_block
+}
+
 ##################
 # CLOCK GROUPS
 ##################

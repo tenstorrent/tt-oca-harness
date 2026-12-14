@@ -8,7 +8,7 @@
 //   * sweep sep_cpu_ctrl by access class (cpu_ctrl_sweep() below): reset
 //     compares (CHK-ADDRMAP), response-only reads of the hardware-driven
 //     registers, two reads of the REFERENCE_COUNTER low half that must
-//     advance (CHK-REFCNT-READ), write/readback/restore of the SEP base/size
+//     advance (CHK-REFCNT-READ), write/readback/restore of the SEP base
 //     registers (CHK-BASEADDR-RW) and of the pure read/write storage
 //     registers plus CLOCK_GATE_CTRL (CHK-RW-READBACK), and a write to each
 //     write-only register;
@@ -50,7 +50,7 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     READ_CHECK,      // sw=r or sw=rw with a value set only by reset: compare to reset
     READ_ONLY,       // value set by hardware: response check only
     REF_COUNTER,     // free-running counter: must advance between two reads
-    BASE_ADDR_RW,    // SEP base/size register: write, readback, restore, readback
+    BASE_ADDR_RW,    // SEP base register: write, readback, restore, readback
     WRITE_READBACK,  // pure sw=rw storage: write, masked readback, restore, readback
     WRITE_ONLY       // sw=w: write only; a read is not part of the contract
   } access_class_e;
@@ -107,8 +107,7 @@ class sep_address_map_test_seq extends sep_base_test_seq;
   //                  Hardware sets the value, so the RDL reset is not what
   //                  the DUT presents.
   //   REF_COUNTER    REFERENCE_COUNTER (rc[63:0], hw=rw, counts on clk_ref_i).
-  //   BASE_ADDR_RW   SEP_GLOBAL_BASE_ADDR, SEP_LOCAL_BASE_ADDR, SEP_REGION_SIZE
-  //                  (sw=rw). The SMU registers stay reset compares only.
+  //   BASE_ADDR_RW   SEP_GLOBAL_BASE_ADDR, SEP_LOCAL_BASE_ADDR (sw=rw). The SMU registers stay reset compares only.
   //   WRITE_READBACK sw=rw, hw=r storage with no side effect: SEP_SW_DEBUG,
   //                  TIMEOUT_COUNT_DMA, TIMEOUT_COUNT_SYS_IN, TIMEOUT_ENABLE.
   //   WRITE_ONLY     sw=w: TIMEOUT_CLEAR, TIMEOUT_MODE.
@@ -206,9 +205,6 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     rows.push_back('{"SEP_LOCAL_BASE_ADDR", 64'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_ADDR),
                    32'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_DEFAULT),
                    32'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK), BASE_ADDR_RW, 32'hE000_0000});
-    rows.push_back('{"SEP_REGION_SIZE", 64'(SEP_CPU_CTRL_SEP_REGION_SIZE_REG_ADDR),
-                   32'(SEP_CPU_CTRL_SEP_REGION_SIZE_REG_DEFAULT),
-                   32'(SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_MASK), BASE_ADDR_RW, 32'h2000_0000});
     // WRITE_READBACK.
     rows.push_back('{"SEP_SW_DEBUG", 64'(SEP_CPU_CTRL_SEP_SW_DEBUG_REG_ADDR),
                    32'(SEP_CPU_CTRL_SEP_SW_DEBUG_REG_DEFAULT),
@@ -251,8 +247,10 @@ class sep_address_map_test_seq extends sep_base_test_seq;
                    32'(SECURE_DMA_HANDSHAKE_INTR_ENABLE_REG_DEFAULT)});
     rows.push_back('{"WDT_TIMER", 64'(WDT_TIMER_WDOG_REGWEN_REG_ADDR), 1'b1,
                    32'(AON_TIMER_WDOG_REGWEN_REG_DEFAULT)});
-    rows.push_back('{"SEP_SCRATCH_COLD", 64'(SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR), 1'b0, 32'h0});
-    rows.push_back('{"SEP_SCRATCH_WARM", 64'(SEP_SCRATCH_WARM_REG_MAP_BASE_ADDR), 1'b0, 32'h0});
+    rows.push_back('{"SEP_SCRATCH_WRAP_SCRATCH_COLD",
+                   64'(SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR), 1'b0, 32'h0});
+    rows.push_back('{"SEP_SCRATCH_WRAP_SCRATCH_WARM",
+                   64'(SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR), 1'b0, 32'h0});
     rows.push_back('{"SEP_RESET_CTRL", 64'(SEP_RESET_CTRL_SW_RESET_N_REG_ADDR), 1'b1,
                    32'(SEP_RESET_CTRL_SW_RESET_N_REG_DEFAULT)});
     rows.push_back('{"OTBN", 64'(OTBN_INTR_STATE_REG_ADDR), 1'b0, 32'h0});
@@ -270,17 +268,19 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     rows.push_back('{"ENTROPY_POOL", 64'(ENTROPY_POOL_STATUS_REG_ADDR), 1'b0, 32'h0});
     rows.push_back('{"SEP_LIFECYCLE", 64'(SEP_LIFECYCLE_CTRL_REG_MAP_BASE_ADDR), 1'b0, 32'h0});
     rows.push_back('{"KM_MAILBOX", 64'(KM_MAILBOX_SEP_SEP_STATUS_REG_ADDR), 1'b0, 32'h0});
-    rows.push_back('{"SEP_EFUSE_SHADOW", 64'(SEP_EFUSE_MAP_LC_STATE_REG_ADDR), 1'b0, 32'h0});
+    rows.push_back('{"SEP_EFUSE_SHADOW", 64'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR), 1'b0,
+                   32'h0});
     rows.push_back('{"AXIL_MAILBOX", 64'(AXIL_MAILBOX_OUTBOUND_MAILBOX_0_STATUS_REG_ADDR), 1'b1,
                    32'(AXIL_MAILBOX_STATUS_REG_DEFAULT)});
     rows.push_back('{"INBOUND_FILTER",
                    64'(INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_ADDR), 1'b1,
                    32'(FILTER_CTRL_FILTER_CONFIG_REG_DEFAULT)});
     rows.push_back('{"ALIAS_REMAP",
-                   64'(LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR), 1'b0,
-                   32'h0});
+                   64'(SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR),
+                   1'b0, 32'h0});
     rows.push_back('{"AP_OUTPUT_REMAP",
-                   64'(AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR), 1'b0, 32'h0});
+                   64'(SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR), 1'b0,
+                   32'h0});
     rows.push_back('{"OT_SPI_HOST", 64'(SPI_CONTROLLER_CONTROL_REG_ADDR), 1'b1,
                    32'(SPI_CONTROLLER_CONTROL_REG_DEFAULT)});
   endfunction
@@ -492,10 +492,10 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     csr_write(sw_addr, sw_restore, "SEP_SW_DEBUG.restore");
   endtask
 
-  // ext_demux_decode() selects the eFuse-shim port for the shim window and
-  // sends the next word out of SEP to the extension error slave. The value
-  // behind the shim is adopter-owned and is not graded, only which port the
-  // decode selected.
+  // The local crossbar's efuse_shim rule selects the eFuse-shim port for the
+  // shim window and sends the next word out of SEP to the extension error
+  // slave. The value behind the shim is adopter-owned and is not graded, only
+  // which port the decode selected.
   task ext_demux_bound();
     bit [63:0]    base = 64'(SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_BASE_ADDR);
     bit [63:0]    past = base + 64'(SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE);

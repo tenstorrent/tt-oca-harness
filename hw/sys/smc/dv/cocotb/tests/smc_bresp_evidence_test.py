@@ -4,7 +4,7 @@
 
 The merged response of a split two-beat write follows the rule memmap.adoc states (the last
 beat's error code, else SLVERR after an earlier error, else OKAY); every declared past-extent
-and gap write is recorded beside its declaration.
+and gap access the port reaches answers its declared read and write codes.
 
 Run:
     python3 tools/dv/run_dv.py --dut smc --items smc_bresp_evidence_test --tool verilator

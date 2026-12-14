@@ -498,8 +498,8 @@ def build_instances() -> tuple[Inst, ...]:
         ("system_timer_octs", "smc_system_timer_octs/TIMER_PRESET_LO"),
         ("dfx_ctrl_status", "dfx_ctrl/DEBUG_BUS_MUX"),
         ("smc_base_config", "smc_base_config/HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD"),
-        ("efuse_interface_ctrl", "efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT"),
-        ("efuse_shadow", "smc_efuse_map/I2C_I3C_ID[0]"),
+        ("efuse_interface_ctrl", "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT"),
+        ("efuse_shadow", "smc_efuse_wrap/smc_efuse_map/I2C_I3C_ID[0]"),
         ("zeroer_ctrl", "zeroer_ctrl/DEST_ADDR"),
         ("idma_ctrl", "dma_ctrl/DST_ADDRESS_LO"),
         ("i3c_csr[0]", "oca_i3c_wrap/i3c_csr[0]/I3CBase/DEV_CTX_BASE_LO"),
@@ -1223,6 +1223,19 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             saved_lcr = item.rdata
             await self._write(
                 x, "lcr_dlab", saved_lcr | LCR_DLAB, addr=lcr, width=_lcr_width(x.dlab_wrap)
+            )
+            # LCR.DLAB is sw=rw (uart_16550_main.rdl) and uart_16550_dl.rdl holds
+            # "the registers accessible only when `LCR.DLAB = 1`": without the bit
+            # every leg of this instance runs on RBR/THR at the same offset.
+            dlab_rb = await self._read(
+                x,
+                "lcr_dlab_rb",
+                addr=lcr,
+                width=_lcr_width(x.dlab_wrap),
+                expected=saved_lcr | LCR_DLAB,
+            )
+            assert dlab_rb == saved_lcr | LCR_DLAB, (
+                f"{x.name}: LCR read 0x{dlab_rb:x} after DLAB was set over 0x{saved_lcr:x}"
             )
         values = None
 

@@ -23,8 +23,8 @@ two-instruction `wfi; j` pair, so both a static PC and a two-PC cycle are accept
 distinct PC means execution continued.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      controller rom-mode image           (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> controller rom-mode image           (required)
     +dft_scenario=<name>      failure mode, see above             (required)
     +fuse_dft_ignore_error=0  SMC_CONFIG.dft_ignore_error clear   (required)
     +rom_test_timeout=<ns>    bound on reaching the status write  (default: DEFAULT_POLL_ITERS)
@@ -109,8 +109,8 @@ async def _expect_halted(dut, harness, case: str) -> set[int]:
 async def smc_rom_dft_fail_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_rom_dft_fail_test")
-    controller_image = required_plusarg("bfm_rom_hex", "smc_rom_dft_fail_test")
+    required_plusarg("smc_rom_image", "smc_rom_dft_fail_test")
+    controller_image = required_plusarg("smc_bfm_rom_image", "smc_rom_dft_fail_test")
     scenario = required_plusarg("dft_scenario", "smc_rom_dft_fail_test")
     if scenario not in EXPECTED_STATUS:
         raise AssertionError(

@@ -33,7 +33,9 @@
 // substitute with their own vendor IP/macros.
 //-----------------------------------------------------------------------------
 
-module smc_ip_integration (
+module smc_ip_integration #(
+    parameter ROM_INIT_FILE = ""  // $readmemh image the CPU ROM holds from time 0; "" loads none.
+) (
     output logic clk_ref_o,
     output logic clk_sys_o,
     output logic clk_periph_o,
@@ -348,7 +350,8 @@ module smc_ip_integration (
     assign rom_cfg = '0;
 
     OCAH4CORECluster_mems #(
-        .MEM_CFG_WIDTH (MemCfgWidth)
+        .MEM_CFG_WIDTH (MemCfgWidth),
+        .ROM_INIT_FILE (ROM_INIT_FILE)
     ) u_mems (
         // Memory interfaces (inputs to mems from DigitalTop)
         .l1_icache_tag_req  (l1_icache_tag_intf_req),

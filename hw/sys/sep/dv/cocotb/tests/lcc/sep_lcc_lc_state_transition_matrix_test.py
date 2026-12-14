@@ -67,13 +67,24 @@ required checks; it grades nothing). Each walk names its required checks
                          -- the ordering gate, with the token gate already open.
     * CHK-GATE-SIP-FAULT a collapsed SIP comparator reports the error code, and
                          bit 1 then does not set (the gate fails closed).
+    * CHK-SIP-HELD-W1S   with the RMA_SIP match held, a write without bit 1
+                         sets nothing: the match opens the gate, the write sets
+                         the bit.
     * CHK-SIP-ADVANCE    bit 1 with a match advances PROD -> RMA_SIP.
   1 + demote
+    * CHK-DEMOTE-NOSTROBE  a 4-byte write to the upper word of DEMOTE_1 and
+                           DEMOTE_2, with the demote and lock bits on the
+                           unstrobed byte-0 lane, sets neither bit. The write
+                           sets ``rsvd`` bit 32, which reads back 1
+                           (CTRL-DEMOTE-NOSTROBE-LANDED).
     * CHK-DEMOTE-OPEN      DEMOTE_1+DEMOTE_2 in PROD is observable in FEAT_CTRL,
                            so the cell below cannot pass vacuously.
     * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted.
   2 (RMA_SIP_0)
     * CHK-RMA-BIT0       bit 0 sets inside RMA_SIP (0x2 -> 0x3).
+    * CHK-SIP-HELD-W1S   with the RMA_SIP match held, a write of 0 keeps bit 1:
+                         the token gate does not turn the write into an
+                         assignment.
     * CHK-GATE-CHIP-TOK  bit 2 without a CHIPLET match does not set.
     * CHK-CHIP-ADVANCE   bit 2 with a match reaches RMA_CHIPLET.
     * CHK-INVALID-REACH  a write of bit 3 lands outside the named set, and
@@ -166,6 +177,7 @@ from functools import partial
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage, lc_encode
 from env.sep_efuse_test_lib import shadow_word
 from env.sep_lc_transition import SIP_DIS, SYS_DIS, SepLcTransitionCfg
@@ -174,6 +186,8 @@ from env.sep_lcc_golden import (
     LC_PROD_END,
     LC_RMA_CHIP_0,
     LC_RMA_SIP_0,
+    LCC_DEMOTE_1,
+    LCC_DEMOTE_2,
     feat_ctrl_expected,
     is_invalid_lc,
     is_valid_lc_transition,
@@ -182,6 +196,8 @@ from env.sep_lcc_golden import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
+from sep_reg_meta import sep_reg
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_efuse_rma_token_seq import (
     TOKEN_CMP_INJECT_COLLAPSE,
     TOKEN_CMP_INJECT_OFF,
@@ -199,9 +215,15 @@ from seq_lib.sep_lc_shadow_write_seq import (
     LC_STATE_UPPER_MASK,
     SepLcShadowWriteSeq,
 )
-from seq_lib.sep_lcc_inbound_filter_gating_seq import DEMOTE_BIT, SepLccDemoteSeq
+from seq_lib.sep_lcc_inbound_filter_gating_seq import (
+    DEMOTE_BIT,
+    DEMOTE_FIELD_MASK,
+    SepLccDemoteSeq,
+)
 
 _MAX_SENSE_CYCLES = 20_000
+# Byte offset of the upper 32-bit word of a 64-bit DEMOTE register.
+_DEMOTE_HI_OFF = sep_reg.SEP_LIFECYCLE_CTRL_DEMOTE_REG_WIDTH // 16
 
 # Starting states this test knows how to walk. A leaf that asks for anything
 # else is a testlist/registry mistake, not a DUT failure, so it fails loudly.
@@ -214,7 +236,7 @@ _PROD_END_EXITS = ("bit0", "rma_sip")
 # stream drawn from the same seed.
 _PROD_END_EXIT_SALT = 0x5052_4F44_454E_4400
 # LC_STATE bits kept out of the seeded [31:8] patterns, so CTRL-LC-WR-LANDED has
-# an unused bit for each write cell. Eight bits cover the longest walk (seven writes).
+# an unused bit for each write cell. Eight bits cover the longest walk (eight writes).
 _MARK_POOL = 0xFF00_0000
 # Checks each walk emits; a leaf that misses one fails its evidence gate.
 _REQUIRED = {
@@ -224,10 +246,12 @@ _REQUIRED = {
         "CHK-GATE-SIP",
         "CHK-GATE-CHIP-ORD",
         "CHK-GATE-SIP-FAULT",
+        "CHK-SIP-HELD-W1S",
         "CHK-SIP-ADVANCE",
         "CHK-LC-B13-NOSTROBE",
     ),
     "prod-demoted": (
+        "CHK-DEMOTE-NOSTROBE",
         "CHK-DEMOTE-OPEN",
         "CHK-W1S-NO-CLEAR",
         "CHK-DEMOTE-NO-BLOCK",
@@ -237,6 +261,7 @@ _REQUIRED = {
         "CHK-START-SENSED",
         "CHK-RMA-BIT0",
         "CHK-W1S-NO-CLEAR",
+        "CHK-SIP-HELD-W1S",
         "CHK-GATE-CHIP-TOK",
         "CHK-CHIP-ADVANCE",
         "CHK-INVALID-REACH",
@@ -390,16 +415,18 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         self._demote_1 = 1
         self._demote_2 = 1
 
-    async def _write_strobed_out(self, seq: SepLcShadowWriteSeq, byte0: int) -> None:
-        """Run ``seq`` with ``byte0`` on the LC_STATE byte-0 W lane, strobe low.
+    async def _write_strobed_out(
+        self, seq, byte0: int, addr: int = LC_STATE_SHADOW, ctrl: str = "LC-B13-BYTE0"
+    ) -> None:
+        """Run ``seq`` with ``byte0`` on the W lane of byte address ``addr``, strobe low.
 
         The VIP drives 0 on every unstrobed lane, which a W1S word ignores. The
         W-channel send of the s_axi master puts ``byte0`` on that lane, and a
         pin tap of the s_axi W handshakes requires the write's one beat to carry
-        it there with the lane strobe low (``CTRL-LC-B13-BYTE0``).
+        it there with the lane strobe low (``CTRL-<ctrl>``).
         """
         dut = cocotb.top
-        lane = LC_STATE_SHADOW % (len(dut.s_axi_wdata) // 8)
+        lane = addr % (len(dut.s_axi_wdata) // 8)
         channel = self.env.axi_agent.driver.axi.driver.channels["w_delay"]
         original = channel.send
 
@@ -426,11 +453,12 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
             channel.send = original
         lane_bytes = [(strb >> lane & 1, data >> 8 * lane & 0xFF) for strb, data in beats]
         assert lane_bytes == [(0, byte0)], (
-            f"CTRL-MISSING LC-B13-BYTE0: expected one s_axi W beat with lane {lane} "
+            f"CTRL-MISSING {ctrl}: expected one s_axi W beat with lane {lane} "
             f"strobe 0 and data 0x{byte0:02x}, saw (strobe, data) {lane_bytes}"
         )
         self.logger.info(
-            "CTRL-LC-B13-BYTE0 LOG lane=%d wstrb=0x%02x lane_data=0x%02x",
+            "CTRL-%s LOG lane=%d wstrb=0x%02x lane_data=0x%02x",
+            ctrl,
             lane,
             beats[0][0],
             byte0,
@@ -690,9 +718,58 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         await self._set_token_inject(TOKEN_CMP_INJECT_OFF, TOKEN_CMP_SEL_SIP)
 
         await self._match(TOKEN_RMA_SIP)
+        await self._cell(0x0, "CHK-SIP-HELD-W1S")
         await self._cell(0x2, "CHK-SIP-ADVANCE")
 
+    async def _demote_nostrobe(self) -> None:
+        """CHK-DEMOTE-NOSTROBE: DEMOTE bits on an unstrobed byte lane set nothing.
+
+        A 4-byte write to the upper word of each DEMOTE register carries the demote
+        and lock bits on the W lane of byte 0, whose strobe is low. A lane whose
+        strobe is low holds no data (AXI IHI 0022 A3.4.3), so both registers keep
+        demote and lock at their reset value 0 (``sep_lifecycle_ctrl.rdl``, register
+        ``DEMOTE``: ``onwrite = woset``). ``CHK-DEMOTE-OPEN`` then sets both demote
+        bits, which a lock set here would refuse.
+
+        The upper-word write sets ``rsvd`` bit 32 (``sep_lifecycle_ctrl.rdl``,
+        ``rsvd [63:2]``, ``onwrite = woset``). ``CTRL-DEMOTE-NOSTROBE-LANDED`` requires
+        bit 0 of the upper word to read 1, so the write reached the register and a
+        dropped write cannot pass the check.
+        """
+        got = {}
+        for group, base in ((1, LCC_DEMOTE_1), (2, LCC_DEMOTE_2)):
+            hi_addr = base + _DEMOTE_HI_OFF
+            wr = SepAxiAccessSeq(
+                f"demote{group}_nostrobe", op=SepAxiOp.WRITE, addr=hi_addr, wdata=1
+            )
+            await self._write_strobed_out(
+                wr, DEMOTE_FIELD_MASK, addr=base, ctrl="DEMOTE-NOSTROBE-BYTE0"
+            )
+            rd = SepAxiAccessSeq(f"demote{group}_nostrobe_rd", op=SepAxiOp.READ, addr=base)
+            await self.start_seq(rd)
+            rd_hi = SepAxiAccessSeq(f"demote{group}_nostrobe_rd_hi", op=SepAxiOp.READ, addr=hi_addr)
+            await self.start_seq(rd_hi)
+            hi = rd_hi.rdata & 0xFFFF_FFFF
+            assert hi & 1, (
+                f"CTRL-MISSING DEMOTE-NOSTROBE-LANDED: DEMOTE_{group} upper word "
+                f"0x{hi:08x} after a write of 0x1, expect bit 0 set"
+            )
+            self.logger.info(
+                "CTRL-DEMOTE-NOSTROBE-LANDED LOG group=%d addr=0x%08x upper=0x%08x",
+                group,
+                hi_addr,
+                hi,
+            )
+            got[group] = (int(wr.resp_code), int(rd.resp_ok), rd.rdata & DEMOTE_FIELD_MASK)
+        ok = all(r_ok == 1 and bits == 0 for _, r_ok, bits in got.values())
+        line = " ".join(
+            f"demote{g}_bits=0x{b:x} wr_resp={w} rd_ok={r}" for g, (w, r, b) in got.items()
+        )
+        assert ok, f"CHK-DEMOTE-NOSTROBE FAIL: {line} expect bits=0x0"
+        self.logger.info("CHK-DEMOTE-NOSTROBE PASS: %s", line)
+
     async def _walk_prod_demoted(self) -> None:
+        await self._demote_nostrobe()
         await self._demote()
         # Non-vacuity for the advance below: this readback's FEAT_CTRL golden
         # carries demote_1/2=1, so it passes only if the demotion took effect.
@@ -706,6 +783,8 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         await self._cell(0x0, "CHK-START-SENSED", do_write=False, expect=LC_RMA_SIP_0)
         await self._cell(0x1, "CHK-RMA-BIT0")
         await self._prove_upper_write()
+        await self._match(TOKEN_RMA_SIP)
+        await self._cell(0x0, "CHK-SIP-HELD-W1S")
         # No CHIPLET token presented yet: the token gate alone.
         await self._cell(0x4, "CHK-GATE-CHIP-TOK")
         await self._match(TOKEN_RMA_CHIPLET)

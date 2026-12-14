@@ -611,7 +611,7 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
         first, last = generated_window(I2C_WRAP_UNIT)
         assert LOCAL_BASE_RESET + first == I2C_WRAP_BASE, "I2C wrapper window base mismatch"
         offsets = (extent, last - first + 1 - 4)
-        assert offsets == (0xE0C, 0xFFC), f"I2C wrapper probe offsets {[hex(o) for o in offsets]}"
+        assert offsets == (0xE10, 0xFFC), f"I2C wrapper probe offsets {[hex(o) for o in offsets]}"
         rresp, bresp = generated_past_extent_resp(I2C_WRAP_UNIT)
         assert (rresp, bresp) == ("DECERR", "DECERR"), f"past-extent response {rresp}/{bresp}"
         before_smbus = {

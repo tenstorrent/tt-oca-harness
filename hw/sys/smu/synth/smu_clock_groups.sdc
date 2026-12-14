@@ -29,6 +29,7 @@ if {$smu_owns_child_copies} {
 # families are already `-logically_exclusive` above, so `-exclude` keeps them out
 # of the asynchronous declaration -- a clock pair cannot carry both
 # relationships. Their async relationship with every other clock is unaffected.
+# The two SEP entropy sample-clock families are excluded for the same reason.
 source [file normalize [file join [file dirname [info script]] \
     ../../../../flows/synth/constraints/async_clock_groups.tcl]]
 
@@ -67,6 +68,12 @@ if {!$smu_inherit_children} {
         {TELEMETRYCLK} \
         {JTAG_TCK JTAG_STAP_IO_TCK JTAG_STAP_EXTRA_TCK JTAG_BSR_TCK JTAG_STAP_SCAN_TCK JTAG_DFD_TCK JTAG_DFT_SECURE_TCK JTAG_DFT_TCK JTAG_TCK_*} \
         {SEP_WDT_CLK} \
+        {ENTROPY_ROSC_CLK ENTROPY_SCLK_FROM_ROSC_*} \
+        {ENTROPY_SHARED_RO ENTROPY_SCLK_FROM_SHARED_RO_*} \
+        {ENTROPY_DBG_MON_*} \
         {ck_feedthru} \
-    ] -exclude {{AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}}
+    ] -exclude {
+        {AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}
+        {ENTROPY_*ROSC* ENTROPY_*SHARED_RO*}
+    }
 }

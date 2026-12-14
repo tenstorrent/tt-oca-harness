@@ -129,11 +129,11 @@ Checkers:
                    (``CTRL-IF-PRESENSE-JTAG-TWIN``) landed. ``CHK-HOOK FAIL ...
                    check=IF-PRESENSE-JTAG`` when a JTAG access completes after the
                    rise. The refused map read returns SLVERR. Golden:
-                   ``hw/sys/sep/doc/otp_fuse_controller.adoc:104`` (until sense
-                   done, APB accesses to the MAP window return SLVERR), ``:41-45``
-                   (the JTAG port merges into the same AXI-Lite to APB bridge;
-                   the lifecycle filter answers only a blocked access),
-                   ``:136-137`` (programming only after LOCKS is sensed);
+                   ``hw/sys/sep/doc/otp_fuse_controller.adoc:108-109`` (until
+                   sense done, APB accesses to the MAP window return SLVERR),
+                   ``:46-51`` (the JTAG port merges into the same AXI-Lite to APB
+                   bridge; any other or blocked access answers SLVERR),
+                   ``:171-172`` (programming only after LOCKS is sensed);
                    ``hw/sys/sep/doc/lifecycle_controller.adoc:806-813`` (TEST_DEV
                    JTAG reaches the shadow map and the program controls, so the
                    filter blocks neither access; nothing on the path executes

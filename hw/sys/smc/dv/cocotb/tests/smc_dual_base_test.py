@@ -9,6 +9,7 @@ import logging
 import os
 import random
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
@@ -28,6 +29,7 @@ from env.smc_env_cfg import (
 from ocah_axi_vip import OcahAxiMasterAgent, OcahAxiSlaveAgent, OcahAxiSlaveSequence
 from ocah_lib import require_file_plusargs
 from smc_base_test import FILE_PLUSARGS, _EvidenceRecorder, log_build_model_identity
+from smc_rom_init import SMC_INSTANCES, check_record
 
 # Clock periods in ns, the pll_wrap values of hw/sys/smc/dv/cocotb/env/
 # smc_env_cfg.py; the bench drives both instances' oscillators from one set.
@@ -176,17 +178,17 @@ class SmcDualHarness:
         self.sys_out_mem: dict[str, OcahAxiSlaveSequence] = {}
 
     def _attach_cpu_symbols(self) -> None:
-        rom = cocotb.plusargs.get("rom_bin64")
+        rom = cocotb.plusargs.get("smc_rom_image")
         if rom is not None:
-            derived = symbol_file_for_image("rom_bin64", str(rom))
+            derived = symbol_file_for_image("smc_rom_image", str(rom))
             if derived is not None:
                 self.cpu_trace["dut"].attach_symbol_file(derived)
         payload_sym = cocotb.plusargs.get("occp_payload_sym")
         if payload_sym is not None:
             self.cpu_trace["dut"].attach_symbol_file(str(payload_sym))
-        ctrl = cocotb.plusargs.get("bfm_rom_hex")
+        ctrl = cocotb.plusargs.get("smc_bfm_rom_image")
         if ctrl is not None:
-            derived = symbol_file_for_image("bfm_rom_hex", str(ctrl))
+            derived = symbol_file_for_image("smc_bfm_rom_image", str(ctrl))
             if derived is not None:
                 self.cpu_trace["bfm"].attach_symbol_file(derived)
 
@@ -668,6 +670,8 @@ def dual_test(
         @functools.wraps(leaf)
         async def run(_dut: object) -> None:
             require_file_plusargs(FILE_PLUSARGS)
+            for line in check_record(cocotb.plusargs, Path.cwd(), SMC_INSTANCES):
+                cocotb.log.info(line)
             harness = SmcDualHarness(test_name=leaf.__name__, required_evidence=required_evidence)
             await leaf(harness)
             harness.finalize_evidence()

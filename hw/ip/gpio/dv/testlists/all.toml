@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+schema_version = 1
+
+# GPIO pad shim IP-level scenarios.
+
+[[tests]]
+name = "gpio_shim_sanity_test"
+module = { cocotb = "gpio_shim_sanity_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci", "gpio_shim"]
+run_modes = ["smoke"]
+
+[[tests]]
+name = "gpio_shim_strap_test"
+module = { cocotb = "gpio_shim_strap_test" }
+seed = 1
+timeout_sec = 900
+tags = ["gpio_shim", "strap", "reset"]
+run_modes = ["functional"]
+
+[[tests]]
+name = "gpio_shim_electrical_test"
+module = { cocotb = "gpio_shim_electrical_test" }
+seed = 1
+timeout_sec = 900
+tags = ["gpio_shim", "electrical", "lsio", "reset"]
+run_modes = ["functional"]
+
+[[tests]]
+name = "gpio_shim_hw2_override_test"
+module = { cocotb = "gpio_shim_hw2_override_test" }
+seed = 1
+timeout_sec = 900
+tags = ["gpio_shim", "hw2"]
+run_modes = ["functional"]
+
+[[groups]]
+name = "smoke"
+tests = ["gpio_shim_sanity_test"]
+
+[[groups]]
+name = "all"
+tests = [
+  "gpio_shim_sanity_test",
+  "gpio_shim_strap_test",
+  "gpio_shim_electrical_test",
+  "gpio_shim_hw2_override_test",
+]

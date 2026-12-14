@@ -70,9 +70,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           ``DMA_BUS_ERR_STATUS`` reads ``reg_path_err`` alone
                           and ``PERIPH_BUS_ERR_STATUS`` reads the aes, kmac,
                           otbn and wdt bits that the leaf latched before the
-                          pulses, and no other bit (``sep_cpu_ctrl.rdl:353-354``
+                          pulses, and no other bit (``sep_cpu_ctrl.rdl:361-362``
                           "Neither bit is cleared by a CPU-only reset",
-                          ``:405-406`` "No bit is cleared by a CPU-only
+                          ``:413-414`` "No bit is cleared by a CPU-only
                           reset"); the bits read 0 after the clear writes.
                           Reach control CTRL-LATCH: each of those bits reads 1
                           before the first pulse.
@@ -103,15 +103,16 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-DMA-COLDRST         the cold reset in the middle of a copy returns every
                           moved Secure DMA register, both status registers and
                           ``SW_RESET_N`` to their reset values, and
-                          ``ADDR_SPACE_ID`` reads its reset value; the destination
-                          does not change after the reset when its control holds.
+                          ``ADDR_SPACE_ID`` reads its reset value; ``STATUS``
+                          reads its reset value in the SRAM zeroing window, and
+                          the destination reads 0 and does not change after it.
   CHK-DMA-COLDRST-RECOVER a new copy after the cold reset completes and matches.
   CHK-SWRST-KEEP          per overlap run without a cold reset: the SPI
                           ``CONFIGOPTS``, DMA ``SRC_ADDR_LO`` and DMA range
                           registers written before the run read their written
                           values after the ``SW_RESET_N`` engine reset and the
                           pulse (``reset_controller.adoc:45-50``; SW_RESET_N
-                          fields table ``:93-105``: no SPI or DMA bit). The WDT pulse
+                          fields table ``:92-104``: no SPI or DMA bit). The WDT pulse
                           of the "before" band cannot cut the write, so every
                           seed has such a run; a leaf with none fails.
   CHK-WDT-COLD-RECOVER    last leg, every seed and build: a ``wdt_rst_ni`` pulse
@@ -139,8 +140,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-RST-CPUCTRL-KEEP    after each pulse sequence: ``SEP_NMI_VEC``,
                           ``SEP_NMI_VEC_LOCK``, ``EXT_TRNG_SRC_SEL_LOCK``,
                           ``SEP_GLOBAL_BASE_ADDR``, ``SEP_LOCAL_BASE_ADDR``,
-                          ``SEP_REGION_SIZE``, ``SMU_GLOBAL_BASE_ADDR`` and
-                          ``SMU_REGION_SIZE`` read their armed values, and
+                          ``SMU_GLOBAL_BASE_ADDR`` and ``SMU_REGION_SIZE``
+                          read their armed values, ``SEP_REGION_SIZE`` reads
+                          its RDL reset value 0x100_0000 although a drawn
+                          other value is written to it before each sequence
+                          (``sw = r``, fixed, ``sep_cpu_ctrl.rdl``), and
                           ``REFERENCE_COUNTER`` reads at or above its last
                           readback, so it did not restart from the armed count.
                           Every ``sep_cpu_ctrl`` register takes the
@@ -155,9 +159,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           Control CTRL-CPUCTRL-ARMED: before each sequence,
                           after the fault latch, each register reads its armed
                           value, which differs from its RDL reset value. The
-                          four window registers (``SEP_GLOBAL_BASE_ADDR``,
-                          ``SEP_REGION_SIZE``, ``SMU_GLOBAL_BASE_ADDR``,
-                          ``SMU_REGION_SIZE``) are armed only from there to the
+                          three window registers (``SEP_GLOBAL_BASE_ADDR``,
+                          ``SMU_GLOBAL_BASE_ADDR``, ``SMU_REGION_SIZE``) are
+                          armed only from there to the
                           check line, and then written back to their RDL reset
                           values (CTRL-CPUCTRL-WINDOWS-RESTORED).
   CHK-BANK                after each reset event: a ``wdt_rst_ni`` pulse clears
@@ -207,12 +211,12 @@ their RDL reset value, so the readback of CHK-DEMOTE-HELD is live);
 ``CTRL-JTAG-TRST-EDGE`` (``jtag_trst_probe_o`` falls and then rises in the
 ``jtag_trst_ni`` pulse). Info: ``INFO-AGG-UNLATCHED``
 records that ``host_path_err`` and the hmac, csrng and edn bits of
-``PERIPH_BUS_ERR_STATUS`` are not observable in this bench, with the reason
+``PERIPH_BUS_ERR_STATUS`` are not latched by this leaf, with the reason
 per bit: a host-path fault needs a DMA bus fault, and the leaf locks the DMA
 range to the SRAM before the sequences; the leaf holds HMAC in its engine
-reset through every pulse; the CSRNG and EDN windows answer an unmapped offset
-with DECERR before the register bridge (``docs/SEP_FCOV.adoc``
-``periph_bus_err_csrng``). These bits read 0 before and after each pulse
+reset through every pulse; the leaf makes no access past the CSRNG or EDN
+registers, the only access that latches those bits
+(``hw/sys/sep/regs/gen/adoc/memory_map.adoc:91-92``). These bits read 0 before and after each pulse
 sequence, so the line shows nothing about their retention, and that question
 stays open. The DBG lines of CHK-BANK
 and CHK-CPU-RST-DBG take credit only after CHK-DBG-SYNC passes.
@@ -318,18 +322,20 @@ CPUCTRL_KEEP = (
     "EXT_TRNG_SRC_SEL_LOCK",
     "SEP_GLOBAL_BASE_ADDR",
     "SEP_LOCAL_BASE_ADDR",
-    "SEP_REGION_SIZE",
     "SMU_GLOBAL_BASE_ADDR",
     "SMU_REGION_SIZE",
 )
+# Read-only sep_cpu_ctrl registers of CHK-RST-CPUCTRL-KEEP (sep_cpu_ctrl.rdl: sw = r).
+# Each takes a write of a drawn non-reset value before each pulse sequence and reads
+# its RDL reset value.
+CPUCTRL_FIXED = ("SEP_REGION_SIZE",)
 # The SEP inbound and SMU outbound windows. They hold their armed values (drawn bits
-# [55:32], a drawn power-of-two size, so each window lies above the 32-bit space) only
+# [55:32], a drawn power-of-two SMU size, so each window lies above the 32-bit space) only
 # from after the fault latch of a pulse sequence to its CHK-RST-CPUCTRL-KEEP line;
 # that span carries CPU-LSU accesses to local SEP registers only, and the SMU window
 # holds the bench stdout mailbox. The leaf then writes their RDL reset values back.
 CPUCTRL_WINDOWS = (
     "SEP_GLOBAL_BASE_ADDR",
-    "SEP_REGION_SIZE",
     "SMU_GLOBAL_BASE_ADDR",
     "SMU_REGION_SIZE",
 )
@@ -366,7 +372,7 @@ def _partial_byte_addr(block, reg: str) -> int:
 
 # Bridge faults latched before each CPU-only pulse sequence: the two in-extent
 # holes and a 1-byte write that misses an owned byte (a partial write) of an AES
-# and a watchdog register (sep_cpu_ctrl.rdl:394-398). Each access answers SLVERR.
+# and a watchdog register (sep_cpu_ctrl.rdl:402-406). Each access answers SLVERR.
 PERIPH_PARTIAL = {
     "aes": _partial_byte_addr(AES, "CTRL_AUX_REGWEN"),
     "wdt": _partial_byte_addr(WDT_TIMER, "WDOG_BARK_THOLD"),
@@ -375,13 +381,13 @@ SEQ_LATCHED = ("aes", "kmac", "otbn", "wdt")
 SEQ_SET = sum(PERIPH_BIT[n] for n in SEQ_LATCHED)
 SEQ_CLR = sum(PERIPH_CLR[n] for n in SEQ_LATCHED)
 # Status bits no access of this leaf latches before a CPU-only pulse. Their
-# retention is not observable in this bench; INFO-AGG-UNLATCHED records the
+# retention is not observed by this leaf; INFO-AGG-UNLATCHED records the
 # reason per bit.
 SEQ_UNLATCHED = {
     "host_path_err": "needs_a_dma_bus_fault_the_leaf_dma_range_is_locked_to_sram",
     "hmac": "hmac_held_in_its_engine_reset_through_every_pulse",
-    "csrng": "csrng_window_decerrs_an_unmapped_offset_before_the_bridge",
-    "edn": "edn_window_decerrs_an_unmapped_offset_before_the_bridge",
+    "csrng": "no_access_of_the_leaf_past_the_csrng_registers",
+    "edn": "no_access_of_the_leaf_past_the_edn_registers",
 }
 DMA_HOLE = dma_reg_unmapped_addr()
 PERIPH_MASK = SEP_CPU_CTRL.mask32("PERIPH_BUS_ERR_STATUS")
@@ -976,14 +982,16 @@ class sep_cpu_reset_retention_test(sep_base_test):
         self.nmi_armed = other_value(xr, NMI_MASK, (NMI_RESET,))
         local = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR") & 0xFFFF_FFFF
         sizes = [1 << k for k in range(20, 31)]
+        sep_global = xr.randrange(1, 0xFF_0000) << 32
+        sep_local = xr.randrange(1, 0xFF_0000) << 32 | local
+        self.fixed_writes = {
+            n: xr.choice([v for v in sizes if v != SEP_CPU_CTRL.reset(n)]) for n in CPUCTRL_FIXED
+        }
         self.cpuctrl_armed = {
             "SEP_NMI_VEC_LOCK": 1,
             "EXT_TRNG_SRC_SEL_LOCK": 1,
-            "SEP_GLOBAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32,
-            "SEP_LOCAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32 | local,
-            "SEP_REGION_SIZE": xr.choice(
-                [v for v in sizes if v != SEP_CPU_CTRL.reset("SEP_REGION_SIZE")]
-            ),
+            "SEP_GLOBAL_BASE_ADDR": sep_global,
+            "SEP_LOCAL_BASE_ADDR": sep_local,
             "SMU_GLOBAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32,
             "SMU_REGION_SIZE": xr.choice(
                 [v for v in sizes if v != SEP_CPU_CTRL.reset("SMU_REGION_SIZE")]
@@ -991,12 +999,13 @@ class sep_cpu_reset_retention_test(sep_base_test):
         }
         self.refcnt_armed = 1 << 62 | xr.getrandbits(61)
         self.logger.info(
-            "INFO-ARM mbox=%d word=0x%016x nmi_vec=0x%08x refcnt=0x%016x %s",
+            "INFO-ARM mbox=%d word=0x%016x nmi_vec=0x%08x refcnt=0x%016x %s ro_write=%s",
             self.mbx_m,
             self.mbx_word,
             self.nmi_armed,
             self.refcnt_armed,
             " ".join(f"{n}=0x{v:x}" for n, v in self.cpuctrl_armed.items()),
+            " ".join(f"{n}=0x{v:x}" for n, v in self.fixed_writes.items()),
         )
         await self._wr(self._mbx("out", "WIRQT"), 1)
         await self._acc64(SepAxiOp.WRITE, self._mbx("out", "WRITE_DATA"), self.mbx_word)
@@ -1020,9 +1029,15 @@ class sep_cpu_reset_retention_test(sep_base_test):
                 raise AssertionError(f"write {n} resp={RESP_NAME[seq.resp_code]}")
 
     async def _arm_windows(self, cls: str) -> None:
-        """Arm the windows before a pulse sequence; CTRL-CPUCTRL-ARMED reads every
-        register of CHK-RST-CPUCTRL-KEEP at its armed, non-reset value."""
+        """Arm the windows and write the read-only registers before a pulse sequence;
+        CTRL-CPUCTRL-ARMED reads every armed register of CHK-RST-CPUCTRL-KEEP at its
+        armed, non-reset value. The write response of a read-only register is logged,
+        not graded."""
         await self._wr_cpuctrl({n: self.cpuctrl_armed[n] for n in CPUCTRL_WINDOWS})
+        ro_resp = {}
+        for n, v in self.fixed_writes.items():
+            wr = await self._acc64(SepAxiOp.WRITE, SEP_CPU_CTRL.addr(n), v)
+            ro_resp[n] = RESP_NAME[wr.resp_code]
         got = await self._cpuctrl_regs()
         bad = [
             f"{n}=0x{got[n]:x}"
@@ -1038,7 +1053,8 @@ class sep_cpu_reset_retention_test(sep_base_test):
             "CTRL-CPUCTRL-ARMED",
             not bad,
             f"event={cls} regs={len(CPUCTRL_KEEP) + 2} refcnt=0x{self.refcnt_last:x} "
-            f"refcnt_armed=0x{self.refcnt_armed:x} not_armed={bad or 'none'}",
+            f"refcnt_armed=0x{self.refcnt_armed:x} not_armed={bad or 'none'} "
+            f"ro_write_resp={ro_resp} (not graded)",
         )
 
     async def _restore_windows(self) -> None:
@@ -1054,7 +1070,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
 
     async def _cpuctrl_regs(self) -> dict[str, int]:
         got = {"SEP_NMI_VEC": (await self._rd(NMI_VEC)) & NMI_MASK}
-        for n in CPUCTRL_KEEP:
+        for n in CPUCTRL_KEEP + CPUCTRL_FIXED:
             rd = await self._acc64(SepAxiOp.READ, SEP_CPU_CTRL.addr(n))
             got[n] = int(rd.rdata) & SEP_CPU_CTRL.mask(n)
         return got
@@ -1088,7 +1104,11 @@ class sep_cpu_reset_retention_test(sep_base_test):
             return
         got = await self._cpuctrl_regs()
         ref = int((await self._acc64(SepAxiOp.READ, REFCNT)).rdata)
-        expect = {"SEP_NMI_VEC": self.nmi_armed & NMI_MASK, **self.cpuctrl_armed}
+        expect = {
+            "SEP_NMI_VEC": self.nmi_armed & NMI_MASK,
+            **self.cpuctrl_armed,
+            **{n: SEP_CPU_CTRL.reset(n) & SEP_CPU_CTRL.mask(n) for n in CPUCTRL_FIXED},
+        }
         bad = [f"{n}=0x{got[n]:x}/expect=0x{v:x}" for n, v in expect.items() if got[n] != v]
         if ref < self.refcnt_last:
             bad.append(f"REFERENCE_COUNTER=0x{ref:x}/below=0x{self.refcnt_last:x}")
@@ -1337,7 +1357,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
             f"DMA_BUS_ERR_STATUS=0x{dst:x} expect=0x{DMA_REG_PATH_BIT:x} "
             f"PERIPH_BUS_ERR_STATUS=0x{pst:x} expect=0x{SEQ_SET:x}({','.join(SEQ_LATCHED)}) "
             f"after_clear={a40 | a42} status_after_clear=0x{dst2:x},0x{pst2:x} "
-            f"golden=sep_cpu_ctrl.rdl:353-354,405-406"
+            f"golden=sep_cpu_ctrl.rdl:361-362,413-414"
         )
         if not ok:
             self.logger.error("CHK-AGG-SURVIVE FAIL: %s", self.agg[cls])
@@ -1545,7 +1565,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
         """CHK-SWRST-KEEP: a SW_RESET_N engine reset leaves the SPI host and the DMA.
 
         ``hw/sys/sep/doc/reset_controller.adoc:45-50``: ``sep_reset_no`` resets
-        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:93-105``)
+        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:92-104``)
         has no SPI or DMA bit. Each SPI, DMA and DMA range register written
         before the run reads its written value after the engine reset and the
         CPU reset pulse.
@@ -2193,9 +2213,16 @@ class sep_cpu_reset_retention_test(sep_base_test):
             "ctl_pre": ctl_pre,
             "dst_pre": dst_pre,
             "pst_pre": pst_pre,
+            "st_mid": st_mid.raw,
         }
 
     async def _after_cold(self, c: dict) -> None:
+        # STATUS is read inside the SRAM zeroing window (clk_rst.adoc:58), where the
+        # next SRAM access of a copy that survived the reset still waits, so such a
+        # copy reads BUSY = 1 here.
+        st_r = DMA_REG_BY_NAME["STATUS"]
+        st_cold = await self.dma.rd(st_r.addr)
+        st_ok = field_compare(st_cold, st_r.reset, st_r.mask).ok
         r1 = await self.mem.read(COPY_DST, COPY_WORDS)
         graded, unmoved, mism = [], [], []
         for r in DMA_REGS:
@@ -2243,21 +2270,21 @@ class sep_cpu_reset_retention_test(sep_base_test):
         self.cold_defaults = (defaults, len(regs))
         await self._bank_ctl("COLD")
         await self._cycles(self.c)
+        # R1 completes after the zeroing and R2 starts at least C clocks later, so
+        # every write of a copy that survived the reset lands before R2.
         r2 = await self.mem.read(COPY_DST, COPY_WORDS)
-        src_m = sum(1 for a, b in zip(r1, c["src"]) if a == b)
-        b_m = sum(1 for a, b in zip(r1, c["pat_b"]) if a == b)
-        dest_graded = src_m >= 1 and b_m >= 1
-        unchanged = r1 == r2
-        if not dest_graded:
-            self.logger.info("INFO-DMA-COLD-MEM: src_match=%d patB_match=%d", src_m, b_m)
+        r1_nonzero = sum(1 for w in r1 if w)
+        r2_changed = sum(1 for a, b in zip(r1, r2) if a != b)
         ok = (
             not mism
             and asid_ok
+            and st_ok
+            and r1_nonzero == 0
+            and r2_changed == 0
             and (dst_st & DMA_ST_MASK) == DMA_ST_RESET
             and (pst & PERIPH_MASK) == PERIPH_RESET
             and (swv & SW_FIELDS) == SW_DEFAULT
             and (c["sw_pre"] & SW_FIELDS) == SW_HMAC_HELD
-            and (unchanged or not dest_graded)
         )
         self._chk(
             "CHK-DMA-COLDRST",
@@ -2268,9 +2295,9 @@ class sep_cpu_reset_retention_test(sep_base_test):
             f"bus_err_status=0x{dst_st & DMA_ST_MASK:02x} "
             f"periph_status_pre=0x{c['pst_pre'] & PERIPH_MASK:02x} "
             f"periph_latch={self.plan.latch} periph_status=0x{pst & PERIPH_MASK:02x} "
-            f"SW_RESET_N=0x{swv & SW_FIELDS:02x} dest_graded={int(dest_graded)} "
-            f"dest_unchanged_after_reset={int(unchanged) if dest_graded else 'na'} "
-            f"control_src_words={src_m} control_patB_words={b_m} "
+            f"SW_RESET_N=0x{swv & SW_FIELDS:02x} "
+            f"STATUS_pre=0x{c['st_mid'] & st_r.mask:02x} STATUS=0x{st_cold & st_r.mask:02x} "
+            f"dest_words={COPY_WORDS} dest_nonzero_r1={r1_nonzero} dest_changed_r2={r2_changed} "
             f"CONTROL_pre=0x{c['ctl_pre'] & CONTROL_RD_MASK:08x} "
             f"CONTROL=0x{ctl & CONTROL_RD_MASK:08x} INTR_STATE_pre=0x{c['intr_pre'] & INTR_STATE_MASK:x} "
             f"INTR_STATE=0x{intr & INTR_STATE_MASK:x} graded_regs={','.join(graded)}"

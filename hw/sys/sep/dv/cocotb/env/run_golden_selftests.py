@@ -33,6 +33,9 @@ _GOLDENS = (
     _HERE / "sep_crc_golden.py",
     _HERE / "sep_dma_model.py",
     _HERE / "sep_pic_map.py",
+    # Register field contract (access, reset, side effects) read from the generated
+    # header through ocah_regwalk, pinned against sep_cpu_ctrl.rdl values and walk counts.
+    _HERE / "sep_reg_meta.py",
     _HERE / "sep_mbox_pair_model.py",
     _HERE / "sep_oca_console.py",
     _HERE / "sep_rv_isa_golden.py",

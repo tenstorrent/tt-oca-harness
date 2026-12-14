@@ -87,6 +87,17 @@ waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_ctm_src_selector} \
     -filter [apply_modprefix {(ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ReasonInfoList:ReasonInfo:ReasonCode == "GRAY_CHECK_IGNORED_SEQ_CONV") AND (ConvergencePoint =~ "*u_ctm*u_src_selector/ct_src_comb") AND (Module == "${MODPREFIX}dtp")}] \
     -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
+# CDC_COHERENCY_RECONV_* : per-bit dbg_disable_i synchronizers reconverging at the STAP and SIB scan muxes
+waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux} \
+    -comment {Each dbg_disable_i bit has its own two-flop TCK synchronizer, so bits that change together can reach the STAP/SIB scan muxes a TCK cycle apart. sep_lifecycle_ctrl builds the vector from three nested terms (case_1_dis implies case_2_dis implies case_3_dis), so it only takes one of four nested levels; a mix of an old and a new value enables nothing the larger of the two does not, and the skew can only corrupt a scan shifting across the change.} \
+    -filter [apply_modprefix [apply_prefix {((ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/sib_client_scan_in") OR (ConvergencePoint =~ "${PREFIX}u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[*].u_stap_extra/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/ptap_stap_host_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/u_dft_nonsecure_sib/client_scan_out_o")) AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
+waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_COMB_dbg_disable_scan_mux} \
+    -comment {Same mechanism as ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux, reported combinationally at the I/O STAP scan-in mux: the disable vector takes only nested levels, so a skewed mix enables nothing beyond the larger of its old and new values.} \
+    -filter [apply_modprefix [apply_prefix {(ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_COMB } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
 #=======================================================================================================================
 # CDC_UNSYNC_NOSCHEME : pwr_on_rst_ni forwarded directly to STAP TRST_N outputs
 #=======================================================================================================================
@@ -104,8 +115,8 @@ waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_ctm_src_selector} \
 # appropriate or expected on this path.
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst} \
-    -comment {pwr_on_rst_ni is forwarded directly to STAP TRST_N outputs (stap_extra, stap_io, stap_sep, stap_smc). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion (1->0) shall be asynchronous to TCK by definition. Deassertion (0->1) has a documented race if TRST* and TCK rise simultaneously with TMS=0 (Recommendation 4.6.1(d)); the standard resolves this via a host protocol constraint (hold TMS=1 during deassertion) rather than a synchronizer on TRST* itself. No in-chip synchronizer is expected or appropriate.} \
-    -filter [apply_modprefix {(SrcObject == "pwr_on_rst_ni") AND (DestObject =~ "*jtag_stap_*host_tap_ctrl_o*.trst_n") AND (Module == "${MODPREFIX}dtp")}] \
+    -comment {pwr_on_rst_ni is forwarded directly to STAP TRST_N outputs (stap_extra, stap_io, stap_sep, stap_smc). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion (1->0) shall be asynchronous to TCK by definition. Deassertion (0->1) has a documented race if TRST* and TCK rise simultaneously with TMS=0 (Recommendation 4.6.1(d)); the standard resolves this by holding TMS=1 during deassertion rather than by a synchronizer on TRST* itself. Each STAP drives that TMS: the same reset holds its 3DCR at tms_hold=1 with the STAP deselected (IEEE 1838-2019 3DCR rule h), so the host TMS is 1 across the release and the host TAP stays in Test-Logic-Reset. No in-chip synchronizer is expected or appropriate.} \
+    -filter [apply_modprefix [apply_prefix {(SrcObject == "${PREFIX}pwr_on_rst_ni") AND (DestObject =~ "${PREFIX}jtag_stap_*host_tap_ctrl_o*.trst_n") AND (Module == "${MODPREFIX}dtp")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
 #=======================================================================================================================
@@ -176,33 +187,19 @@ waive_violation -add {ocah_dtp_SETUP_CLOCK_UNUSED_output_tck_clocks} \
 #=======================================================================================================================
 # CDC_GLITCH_CTRL : OR-reduction of clk-stop-request signals before synchronizers
 #=======================================================================================================================
-# Both ctn_clock_stop_ctrl and jtag_debug_ctrl_reg reduce multi-bit clock-stop request
-# vectors combinationally (via | operator) before feeding a 2-stage synchronizer.
-# The tool flags two patterns:
-#
-# u_cla_clock_stop_sync (TCK domain):
-#   xtrig_clk_stop_req_i[8:0] (ck_feedthru) are all in the same domain; their OR
-#   reduction is glitch-free in practice because the bits are synchronous to each other.
-#   Any sub-cycle glitch on the OR output is far shorter than one TCK period and will
-#   be resolved by the 2-stage synchronizer.
-#
-# u_clk_stop_sync (DTPCLK domain):
-#   xtrig_clk_stop_req_i[8:0] (ck_feedthru) and jtag_clock_stop (JTAG_TCK) are OR'd
-#   before the DTPCLK synchronizer. The 2-stage synchronizer is precisely the mechanism
-#   designed to handle multi-domain asynchronous inputs: any transient at the synchronizer
-#   input is resolved within 2 DTPCLK cycles. For a safety-fail-safe "stop clock" signal,
-#   metastability at the synchronizer input is acceptable because the resolved output is
-#   always correct (clocks stop if and only if a stop is genuinely requested).
+# xtrig_clk_stop_req_i[8:0] arrive from independent devices on ck_feedthru and are not
+# synchronous to each other. The OR is waived on its shape: it cannot pulse high, and a dip
+# is the same as two requests arriving in the other order.
 #=======================================================================================================================
-waive_violation -add {ocah_dtp_CDC_GLITCH_CTRL_ctn_clk_stop_sync} \
-    -comment {ctn_clock_stop_ctrl/u_clk_stop_sync (DTPCLK domain), GLITCH_SOURCES_FROM_DIFF_DOMAIN: xtrig_clk_stop_req_i[8:0] (ck_feedthru) is OR'd with jtag_clock_stop (JTAG_TCK) before the 2-stage synchronizer. The synchronizer is precisely the correct mechanism for asynchronous multi-domain inputs; any transient at its input resolves within 2 DTPCLK cycles. Fail-safe stop-clock path -- output is metastability-free regardless of input waveform.} \
-    -filter [apply_modprefix {(GlitchDestInfo:DestObject =~ "*u_clock_stop_ctrl/u_clk_stop_sync*") AND (Module == "${MODPREFIX}dtp")}] \
-    -app { cdc } -tag { CDC_GLITCH_CTRL } -user { bmelton } -timestamp { 15-05-2026 04:30:00 }
-
 waive_violation -add {ocah_dtp_CDC_GLITCH_CTRL_cla_clock_stop_sync} \
-    -comment {jtag_debug_ctrl_reg/u_cla_clock_stop_sync (JTAG_TCK domain), GLITCH_SOURCES_FROM_SAME_DOMAIN: xtrig_clk_stop_req_i[8:0] (all ck_feedthru) is OR-reduced before the 2-stage synchronizer. The 9 bits are synchronous to each other so the OR is glitch-free in practice. The synchronizer captures the result during JTAG Capture-DR; any residual transient resolves within 2 TCK cycles. Worst-case incorrect capture is harmless -- JTAG host re-reads on the next scan.} \
+    -comment {jtag_debug_ctrl_reg/u_cla_clock_stop_sync (JTAG_TCK domain): the OR of xtrig_clk_stop_req_i[8:0], independent asynchronous requests, feeds a 2-flop synchronizer whose only consumer is the read-only DEBUG_CONTROL status bit captured in Capture-DR. A glitch can at worst return one wrong status read, which the next scan corrects; nothing in the chiplet acts on it.} \
     -filter [apply_modprefix {(GlitchDestInfo:DestObject =~ "*u_jtag_debug_ctrl_reg/u_cla_clock_stop_sync*") AND (Module == "${MODPREFIX}dtp")}] \
     -app { cdc } -tag { CDC_GLITCH_CTRL } -user { bmelton } -timestamp { 15-05-2026 04:30:00 }
+
+waive_violation -add {ocah_dtp_CDC_GLITCH_CTRL_ctn_clk_stop_or} \
+    -comment {u_clk_stop_sync samples the OR of the clock-stop request lanes and the DEBUG_CONTROL jtag_clock_stop bit. An OR of clean levels cannot pulse high, so it never requests a stop no input asked for; it can only dip when one request falls as another rises, the same as the second request arriving just after the first released, and a request held high holds the OR high.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject == "${PREFIX}u_cross_trigger_network/u_clock_stop_ctrl/u_clk_stop_sync/u_sync_1/q_o/Q[0]") AND ((GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}xtrig_clk_stop_req_i*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_debug_ctrl_scan_reg/u_update_flop/q_o/Q[3]")) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
 #=======================================================================================================================
 # CDC_UNSYNC_CTRL : NONSTATIC_COMBO_IN_CROSSING for clock-stop synchronizer inputs
@@ -224,12 +221,12 @@ waive_violation -add {ocah_dtp_CDC_GLITCH_CTRL_cla_clock_stop_sync} \
 #   (partially-matched because the OR before the sync merges this with the ck_feedthru signal)
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_CDC_UNSYNC_CTRL_cla_clock_stop_sync} \
-    -comment {NONSTATIC_COMBO_IN_CROSSING: xtrig_clk_stop_req_i[8:0] is OR-reduced combinationally before u_cla_clock_stop_sync. ctn_clock_stop_ctrl lacks the ck_feedthru clock so pre-registration in source domain is not possible here. Tool confirms SYNC_BY_NFF (2-stage synchronizer present). The synchronizer correctly resolves any metastability within 2 TCK cycles.} \
+    -comment {NONSTATIC_COMBO_IN_CROSSING: xtrig_clk_stop_req_i[8:0] is OR-reduced combinationally before u_cla_clock_stop_sync; no ck_feedthru clock exists in the DTP to register it. The 2-flop synchronizer (SYNC_BY_NFF) resolves metastability; the OR's glitch exposure is the CDC_GLITCH_CTRL check.} \
     -filter [apply_modprefix {(DestObject =~ "*u_cla_clock_stop_sync*") AND (Module == "${MODPREFIX}dtp")}] \
     -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { bmelton } -timestamp { 15-05-2026 04:30:00 }
 
 waive_violation -add {ocah_dtp_CDC_UNSYNC_CTRL_clk_stop_sync} \
-    -comment {NONSTATIC_COMBO_IN_CROSSING + ASYNC_SRC_CONVERGE: xtrig_clk_stop_req_i[8:0] (ck_feedthru) and jtag_clock_stop Q[3] (JTAG_TCK) are OR'd combinationally before u_clk_stop_sync. Two sources from different domains cannot be pre-registered together without knowing which domain to use. The OR-then-sync pattern is the standard approach for "is any stop requested?" logic; the 2-stage synchronizer handles both sources. Tool confirms SYNC_BY_NFF.} \
+    -comment {NONSTATIC_COMBO_IN_CROSSING + ASYNC_SRC_CONVERGE: xtrig_clk_stop_req_i[8:0] (ck_feedthru) and jtag_clock_stop (JTAG_TCK) are OR'd combinationally before u_clk_stop_sync. The 2-flop synchronizer (SYNC_BY_NFF) resolves metastability; the OR's glitch exposure is the CDC_GLITCH_CTRL check.} \
     -filter [apply_modprefix {(DestObject =~ "*u_clk_stop_sync*") AND (Module == "${MODPREFIX}dtp")}] \
     -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { bmelton } -timestamp { 15-05-2026 04:30:00 }
 
@@ -253,16 +250,18 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_CTRL_clk_stop_sync} \
 # Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by
 # definition; deassertion is governed by the host-protocol constraint in
 # Recommendation 4.6.1(d) (hold TMS=1 while TRST* deasserts, with TCK either
-# inactive or stably clocking). At chip power-on, TCK is quiescent (no JTAG host
-# activity yet), so any pwr_on_rst_ni deassertion is safe by construction. A
+# inactive or stably clocking). With TMS held high the TAP stays in
+# Test-Logic-Reset across the release, and the other TCK-domain flops update only
+# in data-register states, so each flop's next state equals its reset value on
+# the edges around the release. A
 # pwr_on_rst_ni assertion during JTAG activity would be a chip-level fault
 # requiring host re-synchronisation anyway; no in-chip synchronizer is expected.
 # Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst
 # (which covers the dtp.sv boundary STAP TRST_N outputs).
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops} \
-    -comment {pwr_on_rst_ni (DTPCLK-domain primary reset) is gated with TRST_N via prim_and2 (u_trst_n_and) into trst_n_combined and further per-STAP rst_n gates. All 27 destinations are JTAG-domain flop async-reset pins inside u_jtag_intf_unit (TAP FSM flops, dr_scan_select_reg, tdo_retimed, per-STAP config_hold_sticky_flop, *_3dcr update flops, jtag_ic_reset_reg update flop, jtag_tmp state flop). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by definition; deassertion is governed by Recommendation 4.6.1(d) (host holds TMS=1 with TCK inactive or stably clocking). At chip power-on TCK is quiescent so pwr_on_rst_ni deassertion is safe by construction. Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst.} \
-    -filter [apply_modprefix {(Tag == "CDC_UNSYNC_ASYNCRESET") AND (SrcObject == "pwr_on_rst_ni") AND (Module == "${MODPREFIX}dtp") AND (DestObject =~ "*u_jtag_intf_unit*")}] \
+    -comment {pwr_on_rst_ni (DTPCLK-domain primary reset) is gated with TRST_N via prim_and2 (u_trst_n_and) into trst_n_combined and further per-STAP rst_n gates. All 27 destinations are JTAG-domain flop async-reset pins inside u_jtag_intf_unit (TAP FSM flops, dr_scan_select_reg, tdo_retimed, per-STAP config_hold_sticky_flop, *_3dcr update flops, jtag_ic_reset_reg update flop, jtag_tmp state flop). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by definition; deassertion is governed by Recommendation 4.6.1(d) (host holds TMS=1 with TCK inactive or stably clocking). With TMS held high through power-on (pad pull-up or board) the TAP sits in Test-Logic-Reset across the release, and every other listed flop updates only in data-register states, so its next state equals its reset value on the edges around the release. Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst.} \
+    -filter [apply_modprefix [apply_prefix {(Tag == "CDC_UNSYNC_ASYNCRESET") AND (SrcObject == "${PREFIX}pwr_on_rst_ni") AND (Module == "${MODPREFIX}dtp") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/*")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { bmelton } -timestamp { 17-05-2026 22:30:00 }
 
 #=======================================================================================================================
@@ -283,7 +282,7 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops} \
 #           ├── stap_3dcr_rst             (= prim_and2(trst_n_combined, local rst_n))
 #           ├── stap_extra0_rst           (= prim_and2(trst_n_combined, local rst_n))
 #           ├── stap_smc_dbg_rst          (= prim_and2(trst_n_combined, local rst_n))
-#           └── ic_reset_ctrl_rst_n       (= prim_and2(trst_n_combined, scan enable))
+#           └── ic_reset_ctrl_rst_n       (= prim_or2(TAP rst_n, ~reset_hold))
 #
 # tlr_reset also reaches each STAP/IC gated reset because the TLR flop output is
 # wired into the same TAP-side reset tree those gates drive (IEEE 1149.1: TLR
@@ -304,7 +303,7 @@ waive_violation -add {ocah_dtp_cdc_SETUP_RESET_OVERLAP_pwr_on_rst_to_trst_n_comb
 
 # Edges: trst_n_combined -> {5 STAP gated resets, ic_reset_ctrl_rst_n}
 waive_violation -add {ocah_dtp_cdc_SETUP_RESET_OVERLAP_trst_n_combined_to_children} \
-    -comment {Declared edges trst_n_combined -> {stap_sep_dbg_rst, stap_io_rst, stap_3dcr_rst, stap_extra0_rst, stap_smc_dbg_rst, ic_reset_ctrl_rst_n}. Each child is computed as prim_and2(trst_n_combined, local enable); the master physically feeding its child's AND gate is by construction. Hierarchy declared in dtp.resets.tcl.} \
+    -comment {Declared edges trst_n_combined -> {stap_sep_dbg_rst, stap_io_rst, stap_3dcr_rst, stap_extra0_rst, stap_smc_dbg_rst, ic_reset_ctrl_rst_n}. Each STAP child is prim_and2(trst_n_combined, local rst_n) and ic_reset_ctrl_rst_n is prim_or2(TAP rst_n, ~reset_hold); the master physically feeding its child's gate is by construction. Hierarchy declared in dtp.resets.tcl.} \
     -filter {(Tag == "SETUP_RESET_OVERLAP") AND (SrcRstInfo:ResetName == "trst_n_combined") AND ((DesRstInfo:ResetName == "stap_sep_dbg_rst") OR (DesRstInfo:ResetName == "stap_io_rst") OR (DesRstInfo:ResetName == "stap_3dcr_rst") OR (DesRstInfo:ResetName == "stap_extra0_rst") OR (DesRstInfo:ResetName == "stap_smc_dbg_rst") OR (DesRstInfo:ResetName == "ic_reset_ctrl_rst_n"))} \
     -app { cdc } -tag { SETUP_RESET_OVERLAP } -user { bmelton } -timestamp { 17-05-2026 17:30:00 }
 

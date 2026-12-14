@@ -41,9 +41,11 @@ while the SMC is idle:
 * I2C control `I2C_CTRL[0]` enables (the I2C0 pads carry the bench pull-ups and
   no transaction is issued), I2C0 `INTR_TEST` read-write bits (restored to 0)
   and `FIFO_CTRL` FIFO resets on empty FIFOs.
-* eFuse `EFUSE_PROGRAM_CTRL` address and data fields with `efuse_program_go`
-  and `program_enable` 0 through every write, and the clear bits of
-  `EFUSE_INTERFACE_CTRL_STATUS` with no error pending.
+* eFuse `EFUSE_PROGRAM_ADDR` (all four lanes of `efuse_addr`) and
+  `EFUSE_PROGRAM_CTRL` `efuse_data`, with `efuse_program_go` and
+  `program_enable` 0 through every write: a program request while
+  `program_enable` is clear issues no command, and no request is written.
+  Then the clear bits of `EFUSE_INTERFACE_CTRL_STATUS` with no error pending.
 * UART0 `SCR`, `LCR` with `DLAB` and `SET_BREAK` 0 through every write, `FCR`
   with `FIFO_ENABLE` toggled by the lane-0 writes on empty FIFOs (written back
   to 0), and the wrapper `CTRL.UART_EN` restored to 0.
@@ -91,7 +93,7 @@ _UART = "smc_uart_wrap/uart_log_engine_wrap[0]/uart"
 _LOG = "smc_uart_wrap/uart_log_engine_wrap[0]/log_engine"
 _I2C0 = "smc_i2c_wrap/i2c[0]"
 _TEL1 = "smc_telemetry_receiver_wrap/telemetry_receiver[1]"
-_EFUSE = "efuse_interface_ctrl"
+_EFUSE = "smc_efuse_wrap/efuse_interface_ctrl"
 _AVS = "smc_avsbus_controller"
 _GPIO5 = "gpio_intf_wrap/gpio_intf[5]"
 
@@ -265,9 +267,16 @@ def build_legs() -> tuple[Leg, ...]:
         ),
         _leg(
             "EFUSE-CTRL",
+            "EFUSE_PROGRAM_ADDR",
+            f"{_EFUSE}/EFUSE_PROGRAM_ADDR",
+            {"efuse_addr": 0x5A5A},
+            f"{_EFUSE}/EFUSE_READ_ADDR",
+        ),
+        _leg(
+            "EFUSE-CTRL",
             "EFUSE_PROGRAM_CTRL",
             f"{_EFUSE}/EFUSE_PROGRAM_CTRL",
-            {"efuse_addr": 0x5A5A, "efuse_data": 1},
+            {"efuse_data": 1},
             f"{_EFUSE}/EFUSE_READ_CTRL",
             hold=("program_enable", "efuse_program_go"),
         ),

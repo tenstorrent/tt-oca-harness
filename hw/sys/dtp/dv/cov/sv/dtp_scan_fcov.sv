@@ -158,8 +158,10 @@ module dtp_scan_fcov (
 
   // ------------------------------------------------------------------
   // cg_3dcr_hold: CONFIG_HOLD across the TAP resets. Each 3DCR image is
-  // {config_hold, select, tms_hold}, PTAP first (it has no tms_hold), and
-  // only a non-zero image is sampled. The snapshot holds the images from the
+  // {config_hold, select, tms_hold}, PTAP first (it has no tms_hold). A STAP
+  // 3DCR resets to tms_hold 1 with select and config_hold 0 (jtag_stap
+  // architecture.adoc, 3DCR Register table) and the PTAP 3DCR to 0, and only
+  // an image off its reset value is sampled. The snapshot holds the images from the
   // last edge outside the TAP reset. A TMS walk enters Test-Logic-Reset only
   // from Select-IR-Scan and resets the 3DCRs on the falling edge inside the
   // first Test-Logic-Reset cycle, so the edge leaving that cycle compares the
@@ -184,7 +186,8 @@ module dtp_scan_fcov (
     ptap_stap_select_i,
     1'b0
   };
-  logic [3*HoldRegs-1:0] tdcr_snap_q;
+  localparam logic [3*HoldRegs-1:0] TdcrReset = {{(HoldRegs - 1) {3'b001}}, 3'b000};
+  logic [3*HoldRegs-1:0] tdcr_snap_q = TdcrReset;
   always_ff @(posedge tck_i) begin
     if (!in_reset) tdcr_snap_q <= tdcr_image;
   end
@@ -196,9 +199,9 @@ module dtp_scan_fcov (
   logic [HoldRegs-1:0] hold_loaded, hold_held, hold_ok;
   always_comb begin
     for (int unsigned k = 0; k < HoldRegs; k++) begin
-      hold_loaded[k] = |tdcr_before[3*k+:3];
+      hold_loaded[k] = tdcr_before[3*k+:3] != TdcrReset[3*k+:3];
       hold_held[k] = tdcr_before[3*k+2];
-      hold_ok[k] = (trst_reset || !hold_held[k]) ? (tdcr_image[3*k+:3] == 3'b000)
+      hold_ok[k] = (trst_reset || !hold_held[k]) ? (tdcr_image[3*k+:3] == TdcrReset[3*k+:3])
                                                  : (tdcr_image[3*k+:3] == tdcr_before[3*k+:3]);
     end
   end
@@ -331,8 +334,9 @@ module dtp_scan_fcov (
   endgroup
 
   // hold_case is {ok, trst, held}: ok is the result the reset and
-  // CONFIG_HOLD call for (the TAP reset clears, Test-Logic-Reset clears unless
-  // CONFIG_HOLD is set); any other result is a design failure.
+  // CONFIG_HOLD call for (the TAP reset restores the reset image,
+  // Test-Logic-Reset restores it unless CONFIG_HOLD is set); any other result
+  // is a design failure.
   covergroup cg_3dcr_hold with function sample (logic [2:0] reg_idx, logic [2:0] hold_case);
     option.per_instance = 1;
     cp_reg: coverpoint reg_idx {

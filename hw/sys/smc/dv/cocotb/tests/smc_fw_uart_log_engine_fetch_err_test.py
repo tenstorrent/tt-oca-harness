@@ -9,9 +9,11 @@ compile time to lie before the reset unit), and on wrap 0 runs: the INTR_TEST
 self-test for both bits, INTR_STATUS capture while INTR_ENABLE masks irq_o, a
 fetch from the unmapped region that must latch LOG_FETCH_ERR and clear on W1C
 once the engine is stopped, a good fetch proving the engine recovers, a
-sustained DECERR over a 4 KB region whose LOG_CTRL must not hwclr, the same
-fault with WRITE_ERR unmasked, and the fault on replica 1. Sixteen CHK tokens
-are counted inside the image and PASS is refused if any is missing.
+sustained DECERR over a 4 KB region whose entry must still be pending with its
+whole length at the first error and then run to its end (LOG_CTRL hwclr) with
+LOG_FETCH_ERR still latched, the same fault with WRITE_ERR unmasked, and the
+fault on replica 1. Sixteen CHK tokens are counted inside the image and PASS is
+refused if any is missing.
 
 Bench observation: a SEP_IN AXI read of that unmapped address returns an error
 response, so the fabric really answers the image's fetch region with DECERR;
@@ -44,8 +46,8 @@ from smc_base_test import smc_base_test
 GOOD_REGION_SIZE = 0x100
 GOOD_XFER_LEN = 16
 # UNMAPPED_ADDR in the image: the first 4 KB-aligned address past the WDT cluster.
-_WDT_END = smc_addr("SMC_TOP_SMC_CLUSTER_CORE3_WDT_BASE_ADDR") + smc_addr(
-    "SMC_TOP_SMC_CLUSTER_CORE3_WDT_SIZE"
+_WDT_END = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR") + smc_addr(
+    "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_SIZE"
 )
 UNMAPPED_ADDR = (_WDT_END + 0xFFF) & ~0xFFF
 assert UNMAPPED_ADDR + 0x1000 <= smc_addr("SMC_TOP_SMC_RESET_UNIT_BASE_ADDR"), (

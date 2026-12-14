@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_base_config reset values, threshold round trip and the LOCAL_BASE write.
+"""smc_base_config reset values, threshold round trip and the read-only writes.
 
 Sources: hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl, hw/sys/smc/doc/memmap.adoc
 """
@@ -35,6 +35,10 @@ THRESHOLD_RESET = _field_mask(
 )
 THRESHOLD_PATTERN = 0x5A5A5
 LOCAL_BASE_WRITE_DATA = 0xB000_0000
+# The complement of the fixed size over the 32-bit field: every bit of the
+# field differs from what the register holds.
+REGION_SIZE_WRITE_DATA = 0xFEFF_FFFF
+assert REGION_SIZE_WRITE_DATA == REGION_SIZE_RESET ^ 0xFFFF_FFFF
 
 FUSE_SENSE_MAX_SMC_CYCLES = 200_000
 AXI_TIMEOUT_NS = 50_000
@@ -47,16 +51,20 @@ FENCE_ORDER = (
     "LOCAL_BASE_BEFORE",
     "LOCAL_BASE_WRITE",
     "LOCAL_BASE_AFTER",
+    "REGION_SIZE_BEFORE",
+    "REGION_SIZE_WRITE",
+    "REGION_SIZE_AFTER",
 )
 CHK_ORDER = (
     ("CHK-BASECFG-RESET-READ", "BASECFG_RESET_READS"),
     ("CHK-BASECFG-THRESHOLD-WRITE", "THRESHOLD_WRITE_READ"),
     ("CHK-BASECFG-RO-IGNORED", "LOCAL_BASE_AFTER"),
+    ("CHK-BASECFG-REGION-SIZE-RO-IGNORED", "REGION_SIZE_AFTER"),
 )
 
 
 class smc_clk_ratio_base_config_test_seq(SmcCsrSeq):
-    """smc_base_config reset values, threshold round trip and the LOCAL_BASE write."""
+    """smc_base_config reset values, threshold round trip and the read-only writes."""
 
     def __init__(self, name: str = "smc_clk_ratio_base_config_test_seq") -> None:
         super().__init__(name)
@@ -173,6 +181,51 @@ class smc_clk_ratio_base_config_test_seq(SmcCsrSeq):
             f"CHK-BASECFG-RO-IGNORED: LOCAL_BASE before 0x{before:x} (resp{bresp}); write "
             f"0x{LOCAL_BASE_WRITE_DATA:x} write_resp={write_resp} "
             f"(printed, not specified, measured); after 0x{after:x} (resp{aresp})",
+        )
+
+        log_step("S5", "REGION_SIZE read, 64-bit and 32-bit writes of 0xFEFFFFFF tolerated, reads")
+        size_before, sbresp = await self._read("REGION_SIZE_BEFORE", REGION_SIZE, 8)
+        assert size_before == REGION_SIZE_RESET, f"REGION_SIZE before 0x{size_before:x}"
+        self._stamp("REGION_SIZE_BEFORE")
+        item = await self._access(
+            "REGION_SIZE_WRITE",
+            REGION_SIZE,
+            SmcSysAxiOp.WRITE,
+            8,
+            REGION_SIZE_WRITE_DATA,
+            tolerate_error=True,
+        )
+        size_write_resp = item.resp_code
+        assert size_write_resp is not None, "REGION_SIZE write returned no response code"
+        size_mid, _ = await self._read("REGION_SIZE_AFTER_64", REGION_SIZE, 8)
+        assert size_mid == REGION_SIZE_RESET, (
+            f"REGION_SIZE changed: generated reset 0x{REGION_SIZE_RESET:x}, after the 64-bit "
+            f"write of 0x{REGION_SIZE_WRITE_DATA:x} it reads 0x{size_mid:x}"
+        )
+        item = await self._access(
+            "REGION_SIZE_WRITE_32",
+            REGION_SIZE,
+            SmcSysAxiOp.WRITE,
+            4,
+            REGION_SIZE_WRITE_DATA,
+            tolerate_error=True,
+        )
+        size_write_resp_32 = item.resp_code
+        assert size_write_resp_32 is not None, "REGION_SIZE 32-bit write returned no response code"
+        self._stamp("REGION_SIZE_WRITE")
+        size_after, saresp = await self._read("REGION_SIZE_AFTER", REGION_SIZE, 8)
+        assert size_after == REGION_SIZE_RESET, (
+            f"REGION_SIZE changed: generated reset 0x{REGION_SIZE_RESET:x}, after the 32-bit "
+            f"write of 0x{REGION_SIZE_WRITE_DATA:x} it reads 0x{size_after:x}"
+        )
+        self._stamp("REGION_SIZE_AFTER")
+        self._chk(
+            "CHK-BASECFG-REGION-SIZE-RO-IGNORED",
+            f"CHK-BASECFG-REGION-SIZE-RO-IGNORED: REGION_SIZE before 0x{size_before:x} "
+            f"(resp{sbresp}); 64-bit write 0x{REGION_SIZE_WRITE_DATA:x} "
+            f"write_resp={size_write_resp} then read 0x{size_mid:x}; 32-bit write "
+            f"0x{REGION_SIZE_WRITE_DATA:x} write_resp={size_write_resp_32} (responses printed, "
+            f"not specified, measured); after 0x{size_after:x} (resp{saresp})",
         )
 
         self.bounded_waits.append(("sep_in_axi_access", f"{AXI_TIMEOUT_NS}ns", self.last_access))

@@ -46,13 +46,14 @@ extra_ignore_patterns = [
   # entropy source's whitener and the eFuse token processing.
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_trng\.u_entropy_source_s3c_scan\.u_sha256_whitener\.u_sha2\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_efuse_wrapper\.u_efuse_interface_controller\.gen_mmr_reg\.u_efuse_token_processing\.u_sha256_\w+\.u_prim_sha2_32\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
-  # The SPI host's checks, which fire only on the X of the first microsecond,
-  # before its reset completes; the same checks failing later still fail the
-  # run. Known-value checks of SEP blocks the wrapper leaves never program,
+  # The SPI host's checks and those of the alert receivers beside it in the
+  # SPI wrapper, which fire only on the X of the first microsecond, before
+  # their reset completes; the same checks failing later still fail the run.
+  # Known-value checks of SEP blocks the wrapper leaves never program,
   # which fire on their quiescent X: the key manager, the secure DMA and its
   # alert receivers. Every other SEP assertion, the SEP SRAM interface's
   # included, fails the run.
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.u_spi_host\..*: at time \d{1,9} fs$',
+  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{1,9} fs$',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*: at time',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*: at time',
 ]
@@ -62,9 +63,9 @@ extra_ignore_patterns = [
 # (`tools/dv/runlib/logparse.py`), so a guard here overrides the ignore it pairs
 # with, and a firing outside the window fails the run.
 #
-# The SPI host, key manager and secure DMA checks fire only on the X of the
-# first microsecond, so their guards start at ten digits of femtoseconds, where
-# the SPI host's ignore stops.
+# The SPI host, SPI wrapper alert receiver, key manager and secure DMA checks
+# fire only on the X of the first microsecond, so their guards start at ten
+# digits of femtoseconds, where the SPI host's ignore stops.
 #
 # ValidDigestModeFlag_A has no guard: no window separates its firings from a
 # real event. It fires whenever a SHA-256-only whitener or token instance
@@ -85,7 +86,7 @@ extra_ignore_patterns = [
 # primary reset falls while the window is open.
 extra_hard_fail_patterns = [
   'assert_bad_ext_(wr|rd)_ack: started at .* failed at [1-9]',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.u_spi_host\..*: at time \d{10,}',
+  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{10,}',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*(: at time|failed at) \d{10,}',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*(: at time|failed at) \d{10,}',
   'crypto EDN request-hold window still open at end',
@@ -166,7 +167,7 @@ sources = [
   "hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv",
   # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
   "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
-  # SMC CPU-memory DV hooks: the ROM and scratch image backdoors, the access
+  # SMC CPU-memory DV hooks: the scratch image backdoor, the access
   # counters and the firmware mailbox. Binds into smc_ip_integration, which
   # holds the memory macros. hw/sys/smc/dv carries the same entry; without it
   # this environment has none of those hooks.
@@ -322,7 +323,6 @@ argv = [
   "preloads",
 ]
 outputs = [
-  "hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
@@ -405,7 +405,7 @@ outputs = [
 ]
 
 # The one engine image that boots from ROM with no TCM preload: fw.mk links it
-# in its rom_only mode and emits a VMEM for +sep_boot_rom_hex instead of TCM
+# in its rom_only mode and emits a VMEM for +sep_boot_rom_image instead of TCM
 # hex, so the SEP boot-ROM trampoline is not staged.
 [c_build.sep_dv_fw_rom_only]
 cwd = "."
@@ -734,7 +734,7 @@ sources = [
   "hw/common/dv/shims/analog/ocah_open_drain_bus.sv",
   # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
   "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
-  # SMC CPU-memory DV hooks (the ROM and scratch image backdoors, the access counters and
+  # SMC CPU-memory DV hooks (the scratch image backdoor, the access counters and
   # the firmware mailbox), bound into smc_ip_integration.
   "hw/sys/smc/dv/models/smc_scratch_map_pkg.sv",
   "hw/sys/smc/dv/models/smc_cpu_mem_dv.sv",

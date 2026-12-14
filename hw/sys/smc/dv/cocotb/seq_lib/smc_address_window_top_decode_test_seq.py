@@ -14,11 +14,14 @@ below is derived from that generated map, and ``LOCAL_BASE`` from the generated
 
 The map gives each unit an aperture and a decoded extent, the part of the
 aperture that decodes, and the RDL fixes what happens between the two
-(``ocah_past_extent_resp``, the map's ``past_response``): the fabric refuses an
-address past the decoded extent with DECERR, and inside it an offset that owns
-no register answers OKAY (``ocah_hole_resp``). So where a unit's aperture is
-larger than its decoded extent, the last word *of the decoded extent* is the
-window top that must answer, and the last word of the aperture must be refused.
+(``ocah_past_extent_resp``, the map's ``past_response``): an address past the
+decoded extent is refused, with SLVERR by a block that owns its 4 KiB page and
+with DECERR by the address demux of a wrapper whose sub-blocks share the page,
+and inside the extent an offset that owns no register answers OKAY
+(``ocah_hole_resp``). So where a unit's aperture is larger than its decoded
+extent, the last word *of the decoded extent* is the window top that must
+answer, and the last word of the aperture must be refused with the response
+the map states for that unit.
 
 * Scratchpad memory (``spm_memory``, 1 MiB): the first and the last 64-bit word
   hold distinct co-resident patterns, so a short or aliased window fails the
@@ -28,13 +31,13 @@ window top that must answer, and the last word of the aperture must be refused.
   and refuses a write with an error response and an unchanged word, which is
   what read-only means at this boundary. No specification pins the word an
   unprogrammed ROM offset holds, so its value is not compared.
-* DMA controller (``dma_ctrl``, 512 B aperture, 336 B decoded) and memory
-  zeroer (``zeroer_ctrl``, 256 B aperture, 24 B decoded): with distinct
+* DMA controller (``dma_ctrl``, 4 KiB page, 336 B decoded) and memory
+  zeroer (``zeroer_ctrl``, 4 KiB page, 24 B decoded): with distinct
   patterns resident in ``DMA_CTRL.DST_ADDRESS_LO`` and ``ZEROER_CTRL.DEST_ADDR``,
   the last word of each decoded extent answers OKAY and returns neither
   pattern -- no specification pins what an in-extent offset without a register
-  returns, so the value is not compared -- and the last word of each aperture,
-  past the decoded extent, is refused with DECERR.
+  returns, so the value is not compared -- and the last word of each page,
+  past the registers, is refused with SLVERR by the block that owns the page.
 * DMA stream banks (``dma.adoc``, Stream Support: "the register file is always
   generated with all 16 stream banks, and every bank decodes normally", and the
   reserved banks' ``NEXT_ID`` "completes with no bus error and returns 0"):
@@ -50,9 +53,10 @@ window top that must answer, and the last word of the aperture must be refused.
   8-byte word is the trace destination's ``ScratchLo``/``ScratchHi`` pair,
   which holds distinct co-resident patterns and reads them back.
 
-The miscellaneous wrapper's 2 KiB aperture carries a 524 B decoded extent, so
-it is driven the same way: the last word of the decoded extent answers OKAY
-and the last word of the aperture is refused with DECERR.
+The miscellaneous wrapper's 4 KiB page carries a decoded extent that ends
+with its last sub-block, so it is driven the same way: the last word of the
+decoded extent answers OKAY and the last word of the page, which belongs to no
+sub-block window, is refused with DECERR by the wrapper's address demux.
 """
 
 from __future__ import annotations
@@ -69,6 +73,7 @@ from .smc_addr_map import (
     LOCAL_BASE_RESET,
     SPM_MEMORY_BASE,
     ZEROER_CTRL_DEST_ADDR,
+    _component_row,
     dma_ctrl_offset,
     generated_decoded_extent,
     generated_past_extent_resp,
@@ -134,8 +139,12 @@ assert _window_base("dma_ctrl") == DMA_CTRL_BASE
 assert generated_decoded_extent("dma_ctrl") == smc_addr("SMC_TOP_DMA_CTRL_SIZE")
 assert generated_decoded_extent("zeroer_ctrl") == smc_addr("SMC_TOP_ZEROER_CTRL_SIZE")
 assert DMA_DECODED_TOP < DMA_APERTURE_TOP and ZEROER_DECODED_TOP < ZEROER_APERTURE_TOP
-assert generated_past_extent_resp("dma_ctrl")[0] == "DECERR"
-assert generated_past_extent_resp("zeroer_ctrl")[0] == "DECERR"
+# memory_map.adoc, Decode Response Codes: a block alone in its 4 KiB page
+# answers SLVERR past its last register.
+assert generated_window("dma_ctrl")[1] - generated_window("dma_ctrl")[0] + 1 == 4096
+assert generated_window("zeroer_ctrl")[1] - generated_window("zeroer_ctrl")[0] + 1 == 4096
+assert generated_past_extent_resp("dma_ctrl")[0] == "SLVERR"
+assert generated_past_extent_resp("zeroer_ctrl")[0] == "SLVERR"
 DMA_NEXT_ID = tuple(
     DMA_CTRL_BASE + dma_ctrl_offset(f"DMA_CTRL_NEXT_ID_{bank}_BASE_ADDR") for bank in range(16)
 )
@@ -151,14 +160,33 @@ assert SMC_CLA_DST_0__SCRATCHHI_REG_ADDR == CLA_SPEC_TOP + 4
 _CLA_TOP_PATTERNS = (0x3C3C_C3C3, 0xC3C3_3C3C)
 
 # Apertures larger than their decoded extent, driven at both tops. Each entry
-# is (cell, unit, decoded top, aperture top).
-MISC_WRAP_DECODED_TOP = _decoded_top("smc_misc_wrap")
+# is (cell, unit, decoded top, access size of the decoded-top read, aperture top).
+MISC_WRAP_LAST_REG = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_CLUSTER_COUNT_BASE_ADDR")
 MISC_WRAP_APERTURE_TOP = _window_top("smc_misc_wrap")
-assert generated_decoded_extent("smc_misc_wrap") == smc_addr("SMC_TOP_SMC_MISC_WRAP_SIZE")
-assert MISC_WRAP_DECODED_TOP < MISC_WRAP_APERTURE_TOP
+# misc_wrap.rdl: the last sub-block holds three 32-bit registers in a 16-byte window, so the
+# wrapper's last register is the 32-bit word that ends at the generated header's size, and the
+# word after it, still inside the decoded extent, lies past the sub-block's registers
+# (memmap.adoc: an offset past the last register answers SLVERR, including the part of a wider
+# access that runs past it). The decoded top is therefore read as that one 32-bit register.
+_MISC_WRAP_REG_BYTES = 4
+assert MISC_WRAP_LAST_REG + _MISC_WRAP_REG_BYTES == _window_base("smc_misc_wrap") + smc_addr(
+    "SMC_TOP_SMC_MISC_WRAP_SIZE"
+)
+# The register is the low half of its 64-bit bus word; the high half lies past the registers.
+assert MISC_WRAP_LAST_REG % _WORD == 0
+assert generated_decoded_extent("smc_misc_wrap") == (
+    smc_addr("SMC_TOP_SMC_MISC_WRAP_SIZE") + _MISC_WRAP_REG_BYTES
+)
+assert MISC_WRAP_LAST_REG < MISC_WRAP_APERTURE_TOP
 assert generated_past_extent_resp("smc_misc_wrap")[0] == "DECERR"
 _SHORT_WINDOW_TOPS = (
-    ("misc-wrap-top-decodes", "smc_misc_wrap", MISC_WRAP_DECODED_TOP, MISC_WRAP_APERTURE_TOP),
+    (
+        "misc-wrap-top-decodes",
+        "smc_misc_wrap",
+        MISC_WRAP_LAST_REG,
+        _MISC_WRAP_REG_BYTES,
+        MISC_WRAP_APERTURE_TOP,
+    ),
 )
 
 _SPM_PATTERN_FIRST = 0xA5A5_5A5A_0000_0001
@@ -252,9 +280,18 @@ class smc_address_window_top_decode_test_seq(SmcDecodeProbeSeq):
                     f"{pattern_name} pattern 0x{pattern:x} (read 0x{word:x}): the extent aliases "
                     f"onto that register"
                 )
-        # Past the decoded extent the fabric refuses the access (RDL ocah_past_extent_resp).
-        await self.read_decerr("DMA_APERTURE_TOP", DMA_APERTURE_TOP, length=_WORD)
-        await self.read_decerr("ZEROER_APERTURE_TOP", ZEROER_APERTURE_TOP, length=_WORD)
+        # Past its registers each block refuses the access from its own page
+        # (RDL ocah_past_extent_resp).
+        for label, addr, unit in (
+            ("DMA_APERTURE_TOP", DMA_APERTURE_TOP, "dma_ctrl"),
+            ("ZEROER_APERTURE_TOP", ZEROER_APERTURE_TOP, "zeroer_ctrl"),
+        ):
+            want = _component_row(unit)["past_response"]["rdata"]
+            rdata = await self.read_slverr(label, addr, length=_WORD) & 0xFFFF_FFFF
+            assert rdata == want, (
+                f"{label} @ 0x{addr:08x}: the refused read returned 0x{rdata:08x}, the generated "
+                f"memory map states 0x{want:08x}"
+            )
         await self.csr_write("DMA_DST_RESTORE", DMA_CTRL_DST_ADDRESS_LO, 0)
         await self.csr_read("DMA_DST_RESTORE_RB", DMA_CTRL_DST_ADDRESS_LO, expected=0)
         await self.csr_write("ZEROER_DEST_RESTORE", ZEROER_CTRL_DEST_ADDR, 0)
@@ -265,8 +302,8 @@ class smc_address_window_top_decode_test_seq(SmcDecodeProbeSeq):
             f"dma_ctrl decoded extent) answered OKAY with 0x{dma_top:x}, neither the resident "
             f"DMA nor the resident zeroer pattern -- no specification pins an in-extent word "
             f"without a register, so its value is reported, not compared -- and "
-            f"0x{DMA_APERTURE_TOP:08x} (last word of the 512 B aperture, past the decoded "
-            f"extent) was refused with DECERR as the RDL's past-extent response requires",
+            f"0x{DMA_APERTURE_TOP:08x} (last word of the 4 KiB page, past the decoded "
+            f"extent) was refused with SLVERR as the RDL's past-extent response requires",
         )
         self.close_cell(
             "zeroer-aperture-top",
@@ -274,8 +311,8 @@ class smc_address_window_top_decode_test_seq(SmcDecodeProbeSeq):
             f"{generated_decoded_extent('zeroer_ctrl')} B zeroer_ctrl decoded extent) answered "
             f"OKAY with 0x{zeroer_top:x}, neither the resident DMA nor the resident zeroer "
             f"pattern -- reported, not compared, for the same reason -- and "
-            f"0x{ZEROER_APERTURE_TOP:08x} (last word of the 256 B aperture, past the decoded "
-            f"extent) was refused with DECERR as the RDL's past-extent response requires",
+            f"0x{ZEROER_APERTURE_TOP:08x} (last word of the 4 KiB page, past the decoded "
+            f"extent) was refused with SLVERR as the RDL's past-extent response requires",
         )
 
     async def _stream_banks(self) -> None:
@@ -332,17 +369,16 @@ class smc_address_window_top_decode_test_seq(SmcDecodeProbeSeq):
         )
 
     async def _short_window_tops(self) -> None:
-        for cell, unit, decoded_top, aperture_top in _SHORT_WINDOW_TOPS:
-            word = await self.csr_read(f"DECODED_TOP_{cell}", decoded_top, length=_WORD)
+        for cell, unit, decoded_top, size, aperture_top in _SHORT_WINDOW_TOPS:
+            word = await self.csr_read(f"DECODED_TOP_{cell}", decoded_top, length=size)
             await self.read_decerr(f"APERTURE_TOP_{cell}", aperture_top, length=_WORD)
             extent = generated_decoded_extent(unit)
             self.close_cell(
                 cell,
-                f"0x{decoded_top:08x} (last word of the {extent} B {unit} decoded extent) "
-                f"answered OKAY with 0x{word:x} -- an in-extent offset without a register, so "
-                f"the value is reported, not compared -- and 0x{aperture_top:08x} (last word of "
-                f"the aperture, past the decoded extent) was refused with DECERR as the RDL's "
-                f"past-extent response requires",
+                f"0x{decoded_top:08x} (last {size}-byte register of the {extent} B {unit} decoded "
+                f"extent) answered OKAY with 0x{word:x} -- the value is reported, not compared "
+                f"-- and 0x{aperture_top:08x} (last word of the aperture, past the decoded "
+                f"extent) was refused with DECERR as the RDL's past-extent response requires",
             )
 
     async def body(self) -> None:
@@ -350,8 +386,7 @@ class smc_address_window_top_decode_test_seq(SmcDecodeProbeSeq):
         sb = self.env.scoreboard
         value_checks_before = sb.sys_axi_value_checks_seen
         self.env.axi_monitor.expected_decerr_addrs.update(
-            {DMA_APERTURE_TOP, ZEROER_APERTURE_TOP}
-            | {aperture_top for _cell, _unit, _decoded, aperture_top in _SHORT_WINDOW_TOPS}
+            {aperture_top for _cell, _unit, _decoded, _size, aperture_top in _SHORT_WINDOW_TOPS}
         )
 
         await self._memory_tops()

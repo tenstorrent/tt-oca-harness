@@ -15,6 +15,16 @@ the time to the flag is logged (INFO-POOL-STALL-TIME). CHK-STALL-DURATION holds
 the same stall STALL_THRESH * 3 clocks after the flag rose and requires [37]
 and the fill-stall cause to stay set. Drain-under-fill is not claimed.
 
+CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS fill_stall is
+also raised to the PIC): every STATUS read from the read at empty to the read
+after the drain returns fill_stall equal to [37] sampled before and after it; a
+read whose two samples differ is counted and not graded. The bp-read batch is in
+flight together, so one [37] sample before it and one after it bracket each of its
+reads. At least one graded read has both 0 and one has both 1. No document states a point where fill_stall
+clears; CHK-STALL-CLEAR grades the [37] fall after the EDN and ESRC re-enable,
+and the STATUS read after it must have [37] 0 before and after the read and
+fill_stall 0, by the equality.
+
 CHK-POP-DATA: each accepted pop after CHK-HALF-READ, the drain pops included,
 returns the next packed word of the captured pool EDN beats, in the packing
 order that CHK-HALF-READ found.
@@ -22,6 +32,15 @@ order that CHK-HALF-READ found.
 CHK-HALF-READ: a 32-bit read at a register's upper word is refused with RDATA 0
 and does not pop. CHK-WRITE-ORDER: aw-first and w-first writes each get one
 SLVERR and leave the pool level unchanged.
+
+CHK-WRITE-DATA-WALK (hw/sys/sep/doc/entropy_pool.adoc:38-39, fabric.adoc:59): with the
+pool armed below full, 64-bit writes of all-ones, all-zeros and WRITE_DATA_DRAWS
+seeded words, each at a seeded live or unique-dead offset, answer BRESP=SLVERR
+and leave fifo_level unchanged. The two fixed words move every data lane both
+ways. The writes and their STATUS reads carry the VeeR LSU attributes of a
+64-bit access (AxPROT 0b001, SEP source ID, AxCACHE 0xF, AxREGION addr[31:28]).
+CTRL-WRITE-DATA-WALK: each write presents its word with all eight strobes at
+the s_axi W handshake (stimulus check, no DUT claim).
 
 CHK-POOL-LEVEL-STEP (hw/sys/sep/doc/entropy_pool.adoc:31-43): every pool
 access followed by a 64-bit STATUS read, with no captured pool EDN beat from
@@ -33,7 +52,7 @@ graded pair. In the stall phase two IRQ_CAUSE reads are followed by a STATUS
 read that must show the armed level.
 
 Queued accesses (hw/sys/sep/doc/entropy_pool.adoc:22 names the pool an AXI
-aperture, so AMBA AXI IHI 0022 applies). Three writes go out with W late and
+aperture, so AMBA AXI IHI 0022E applies). Three writes go out with W late and
 BREADY held, and four DATA reads with RREADY held, all with ID 0; the read leg
 adds one read every QUEUE_STEP clocks, up to QUEUED_MAX, until an AR waits at
 the pool's AXI slave port. The tap entropy_pool_axi_hs_o records the valid and
@@ -42,7 +61,7 @@ are issued and an AWVALID (ARVALID) waits with AWREADY (ARREADY) low while an
 earlier write (read) has no B (R). The fabric in front of the pool takes each B
 and R at once, so INFO-POOL-QUEUED-WAIT gives the clocks a B (R) waited with its
 ready low; a B (R) that falls before its ready in those clocks fails the check
-(IHI 0022 A3.2.1). CHK-POOL-QUEUED-RESP: the tap shows exactly one B per AW and
+(IHI 0022E A3.2.1). CHK-POOL-QUEUED-RESP: the tap shows exactly one B per AW and
 one R per AR, the master gets one response per request, each write answers
 SLVERR (entropy_pool.adoc:38-39), and the reads answer in issue order (one ID):
 OKAY with the next packed word while the pool holds a word, then SLVERR
@@ -86,22 +105,86 @@ The field before the first fill (INFO-RAS-ENTROPY_FILL_STALL-BRINGUP; no text st
 whether the detector counts before the first EDN acknowledge), the rise delay and the
 fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
 
-RANDCFG: extra accepted pops come from the run seed. Every seed walks the
-high-bit mirrors of the live registers (the offsets that catch a truncated
-decode) and all three unique-dead offsets. Run mode: no_cpu with
-+skip_fuse_sense and +esrc_noise_force.
+Attribute leg (entropy_pool.adoc:22 and fabric.adoc:21-23: an AXI aperture behind
+a bridge that keeps the AXI IDs, so AMBA AXI and ACE Protocol Specification ARM IHI
+0022E applies). It runs on the SMN inbound master (m_axi): the inbound path forwards
+every address below 0x4000_0000 to the SEP local crossbar (memory_map.adoc:110-112;
+fabric.adoc:67-75), which reaches the pool. Inbound filter entries 0 (non-secure) and
+1 (secure) open the pool page for the legs and are disabled after them. With EDN off
+and the pool level fixed at a nonzero value, accesses go out with drawn AxID
+(nonzero), AxUSER, AxPROT, AxCACHE (AXI4 legal values, IHI 0022E A4.4), AxLOCK,
+AxQOS, AxREGION and WUSER; the first access of each kind has every attribute bit but
+AxLOCK 1 and the last every bit 0. The access policy (entropy_pool.adoc:31-48) does
+not depend on these values. The first two seeded reads and the top-offset write are
+exclusive, with AxCACHE[3:2] 0 (IHI 0022E A7.2.4). CTRL-POOL-ATTR: each drawn
+attribute is presented at the m_axi port, every exclusive access there is
+non-Cacheable, and the walk includes FIXED, INCR and WRAP bursts with AxLEN 1 to 3,
+an INCR burst of each direction with a modifiable AxCACHE (AxCACHE[1] 1), unaligned
+starts, narrow and partial-strobe writes and a write at the top of the 4 KiB window.
+The control does not prove that the attributes reach the pool port.
+CHK-POOL-ATTR-READ: each single-beat aligned 64-bit STATUS or IRQ_CAUSE read answers
+OKAY, or OKAY or EXOKAY when AxLOCK is 1, and each STATUS read shows the fixed level
+(entropy_pool.adoc:34, 40-41). IHI 0022E A7.2.5: a slave without exclusive support
+answers an exclusive read OKAY, a slave with it answers EXOKAY. CHK-POOL-EXCL-SAME:
+every exclusive read of the leg gets the same code, because the pool either supports
+exclusive accesses or does not (IHI 0022E A7.2.5). CHK-POOL-ATTR-WRITE: each write,
+whatever its shape, answers one SLVERR (entropy_pool.adoc:38-39). CHK-POOL-ID-ECHO:
+every access of the leg gets a response with RID (BID) equal to its AxID (IHI 0022E
+A5.2, AXI transaction identifiers). The response and data of the unaligned and burst
+reads are not stated (memory_map.adoc:97-101) and are logged only
+(OBS-POOL-ATTR-READ). Which of OKAY and EXOKAY the pool gives an exclusive read is not
+stated, and is logged only (OBS-POOL-EXCL-RESP). CHK-POOL-LEVEL-STEP grades the level
+across the leg.
+
+s_axi ID leg, after the write-data walk with EDN off and the level fixed, on the
+full 3-bit ID of the s_axi master (the attribute leg's m_axi IDs reach the local
+crossbar reduced to 3 bits, fabric.adoc:150-151). A STATUS read and
+a write go out on s_axi with seeded AxIDs whose top bit is 1, then a STATUS read
+and a write with seeded nonzero AxIDs whose top bit is 0. CTRL-POOL-ID-TOP: each
+AxID, with its top bit, is presented at the s_axi handshake. CHK-POOL-ID-ECHO
+part=s_axi: each response ID equals its AxID (IHI 0022E A5.2; fabric.adoc:21-23).
+The reads answer OKAY with the fixed fifo_level and the writes SLVERR
+(entropy_pool.adoc:34, 38-39).
+
+Backpressure leg, on m_axi through the same filter entries: writes, then STATUS
+reads, each on the next ID of a rotation over BP_IDS seeded nonzero IDs, with BREADY
+(RREADY) held, one every QUEUE_STEP clocks until a B (R) waits at the pool port with
+its ready low (CTRL-POOL-BACKPRESSURE), up to QUEUED_MAX requests.
+CHK-POOL-QUEUED-RESP parts bp-write and bp-read: one B (R) per request on the tap and
+at the master, no response VALID falls before its ready (IHI 0022E A3.2.1), each
+write answers SLVERR and each read OKAY with the fixed fifo_level.
+
+Cold-reset leg, after the graded window: EDN and ESRC refill the pool to a level
+of at least 1 and are disabled. CHK-POOL-WR-RESET: a 64-bit write to STATUS
+answers BRESP=SLVERR and leaves fifo_level unchanged (entropy_pool.adoc:38-39).
+CTRL-POOL-WR-RESET: the tap entropy_pool_axi_hs_o shows one AW and one B at the
+pool port for that write. Then rst_ni is pulsed, which resets the local crossbar
+and the pool (reset_controller.adoc:70-74). No text states fifo_level after the
+reset, so OBS-POOL-RESET-EMPTY logs the STATUS response and level and the DATA
+response after it.
+
+RANDCFG: extra accepted pops, the attribute-leg draws and the backpressure ID
+rotation come from the run seed. Every seed walks the high-bit mirrors of the live
+registers (the offsets that catch a truncated decode) and all three unique-dead
+offsets. Run mode: no_cpu with +skip_fuse_sense and +esrc_noise_force.
 """
 
 from __future__ import annotations
+
+import functools
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
+from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
+from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
-from ocah_axi_vip import AxiTimingProfile, worst_resp
+from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import window
+from ocah_axi_vip import RESP_EXOKAY, AxiTimingProfile, worst_resp
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_entropy_pool_seq import (
@@ -111,6 +194,7 @@ from seq_lib.sep_entropy_pool_seq import (
     HALF_UPPER,
     IRQ_FILL_STALL,
     IRQ_POOL_LOW,
+    POOL_BASE,
     POOL_IRQ_CAUSE,
     POOL_POP,
     POOL_STATUS,
@@ -125,6 +209,8 @@ from seq_lib.sep_entropy_pool_seq import (
     pool_flag,
     pool_level,
 )
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter, SepInboundFilterCfg
+from seq_lib.sep_sram_burst_type_seq import BURST_FIXED, BURST_INCR, BURST_WRAP
 
 TEST = "sep_entropy_pool_aperture_test"
 
@@ -161,9 +247,100 @@ QUEUED_MAX = 16
 QUEUE_STEP = 64
 QUEUE_HOLD = 16
 QUEUE_WAIT_CAP = 2000
+# CHK-WRITE-DATA-WALK: seeded words after the fixed all-ones and all-zeros words, on
+# their own salted stream so the RANDCFG draws keep their values. DV-owned count.
+WRITE_DATA_DRAWS = 4
+WRITE_DATA_SALT = 0x9D07_A1E5
+WORD_ONES = (1 << 64) - 1
+STRB_ALL = 0xFF
+# s_axi ID leg: its own salted stream so the other draws keep their values.
+LSU_ID_SALT = 0x1D70_9B2C
+# A 64-bit VeeR LSU access: AxPROT, AxUSER and the attributes the LSU bus buffer
+# drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-92,
+# :120-123).
+LSU_PROT = 0b001
+LSU_CACHE_64 = 0xF
 # Bit positions of each channel's valid in entropy_pool_axi_hs_o; ready is the
 # next bit (hw/sys/sep/dv/tb/sep_tb_signal_list.svh).
 POOL_HS_LSB = {"aw": 0, "w": 2, "b": 4, "ar": 6, "r": 8}
+# Attribute leg. AxCACHE values AXI4 defines for a read and a write (IHI 0022E
+# A4.4, memory types); the other attributes take any value of their port width.
+AXI4_CACHE_LEGAL = (0b0000, 0b0001, 0b0010, 0b0011, 0b0110, 0b0111, 0b1010, 0b1011, 0b1110, 0b1111)
+AXI4_CACHE_MODIFIABLE = tuple(c for c in AXI4_CACHE_LEGAL if c & 0b0010)
+# An exclusive access must not be Cacheable: AxCACHE[3:2] is 0 (IHI 0022E A7.2.4).
+AXI4_CACHE_EXCL = tuple(c for c in AXI4_CACHE_LEGAL if not c & 0b1100)
+ATTR_FIELDS = ("id", "user", "prot", "lock", "cache", "qos", "region")
+# Seeded single-beat aligned reads between the all-ones and all-zeros reads; DV-owned.
+ATTR_SEEDED_READS = 4
+# Keeps the attribute draws apart from the SepEntropyPoolCfg stream of the same seed.
+ATTR_STREAM = 0x5A17_7E57
+# Distinct IDs of a backpressure leg; DV-owned. No document states how many distinct
+# IDs the inbound path keeps in flight, and no check depends on it: the leg issues
+# until a response waits at the pool port, or fails on CTRL-MISSING POOL-BACKPRESSURE.
+BP_IDS = 4
+
+
+def _attr_widths() -> dict[str, int]:
+    """Width of each attribute at the m_axi (SMN inbound) master port, and of WUSER."""
+    top = cocotb.top
+    widths = {f: len(getattr(top, f"m_axi_ar{f}")) for f in ATTR_FIELDS}
+    widths["wuser"] = len(top.m_axi_wuser)
+    return widths
+
+
+def _attr_fill(widths: dict[str, int], ones: bool) -> dict[str, int]:
+    """Every attribute bit 1 (``ones``) or 0, AxLOCK 0.
+
+    0b1111 and 0b0000 are both legal AxCACHE; 0b1111 is Cacheable, so the all-ones
+    access is not exclusive (IHI 0022E A7.2.4).
+    """
+    fill = {f: (1 << w) - 1 if ones else 0 for f, w in widths.items()}
+    fill["lock"] = 0
+    return fill
+
+
+def _attr_draw(
+    rng: SepSeededRng, widths: dict[str, int], *, lock: int | None, modifiable: bool = False
+) -> dict[str, int]:
+    """Seeded attributes with a nonzero AxID; AxLOCK is ``lock``, or drawn when None.
+
+    An exclusive draw takes AxCACHE from AXI4_CACHE_EXCL; otherwise ``modifiable``
+    draws AxCACHE from the values with AxCACHE[1] (Modifiable) 1.
+    """
+    draw = {f: rng.getrandbits(w) for f, w in widths.items()}
+    draw["id"] = rng.randrange(1, 1 << widths["id"])
+    draw["lock"] = rng.randrange(0, 2) if lock is None else lock
+    if draw["lock"]:
+        caches = AXI4_CACHE_EXCL
+    else:
+        caches = AXI4_CACHE_MODIFIABLE if modifiable else AXI4_CACHE_LEGAL
+    draw["cache"] = rng.choice(caches)
+    return draw
+
+
+async def _capture_id_at(channel: str, addr: int) -> int:
+    """AxID of the next ``channel`` handshake at ``addr`` on the s_axi port.
+
+    Handshakes at other addresses (the background ESRC FIFO drain) are skipped.
+    """
+    top = cocotb.top
+    sig = {f: getattr(top, f"s_axi_{channel}{f}") for f in ("valid", "ready", "addr", "id")}
+    while True:
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if sig["valid"].value == 1 and sig["ready"].value == 1 and int(sig["addr"].value) == addr:
+            return int(sig["id"].value)
+
+
+async def _capture_beat(channel: str, fields: tuple[str, ...]) -> dict[str, int]:
+    """``fields`` of the next ``channel`` handshake at the m_axi (SMN inbound) port."""
+    top = cocotb.top
+    sig = {f: getattr(top, f"m_axi_{channel}{f}") for f in ("valid", "ready", *fields)}
+    while True:
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if sig["valid"].value == 1 and sig["ready"].value == 1:
+            return {f: int(sig[f].value) for f in fields}
 
 
 class _PoolHsWatch:
@@ -258,6 +435,15 @@ async def _wait_events(evs: list, cycles: int) -> int:
     return sum(1 for ev in evs if ev.is_set())
 
 
+async def _capture_w_beat() -> tuple[int, int]:
+    """(WDATA, WSTRB) of the next W handshake on the s_axi port of the DUT."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
+            return int(dut.s_axi_wdata.value), int(dut.s_axi_wstrb.value)
+
+
 async def _capture_ar_at(addr: int) -> dict[str, int]:
     """The next AR handshake at ``addr``; background reads at other addresses are skipped."""
     while True:
@@ -344,17 +530,108 @@ class _LevelStep:
         return ", ".join(f"{c}={self.counts[c]} {sorted(self.steps[c])}" for c in STEP_CLASSES)
 
 
+class _StallEdge:
+    """CHK-STALL-EDGE: STATUS fill_stall equals aggregate [37] at every STATUS read.
+
+    hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS reports the EDN fill stall
+    (``fill_stall``), and the same condition is also raised to the PIC, which is
+    aggregate bit [37]. [37] is sampled before the read issues and after it
+    returns. A read whose two samples differ spans a [37] transition and is
+    counted, not graded; every other read must return fill_stall equal to both
+    samples. ``counts`` holds the graded reads per value; CHK-STALL-EDGE needs
+    at least one graded read with both 0 and one with both 1.
+    """
+
+    def __init__(self, sample) -> None:
+        self.sample = sample
+        self.counts = {0: 0, 1: 0}
+        self.spanned = 0
+        self.last: tuple[int, int, int] | None = None  # ([37] before, fill_stall, [37] after)
+
+    async def around(self, run):
+        """Await ``run()``; return its result and [37] sampled before and after it."""
+        pre = await self.sample(IRQ_FILL_STALL)
+        out = await run()
+        post = await self.sample(IRQ_FILL_STALL)
+        return out, pre, post
+
+    def grade(self, st: int, pre: int, post: int) -> None:
+        """Grade one STATUS word against the [37] samples around its read."""
+        flag = pool_flag(st, ST_FILL_STALL)
+        self.last = (pre, flag, post)
+        if pre != post:
+            self.spanned += 1
+            return
+        if flag != post:
+            raise AssertionError(
+                f"CHK-STALL-EDGE FAIL: STATUS fill_stall={flag} but [37]={post} before and "
+                f"after the read (status=0x{st:x} level={pool_level(st)})"
+            )
+        self.counts[flag] += 1
+
+    async def status(self, read) -> int:
+        st, pre, post = await self.around(read)
+        self.grade(st, pre, post)
+        return st
+
+
 class _LevelStepPool(SepEntropyPool):
-    """``SepEntropyPool`` whose every aperture access feeds ``_LevelStep``."""
+    """``SepEntropyPool`` whose every aperture access feeds ``_LevelStep``.
+
+    With ``edge`` set, every STATUS read is also graded by ``_StallEdge``.
+    """
 
     step: _LevelStep | None = None
+    edge: _StallEdge | None = None
 
-    async def access(self, addr: int, **kw) -> SepAxiAccessSeq:
+    async def status(self) -> int:
+        if self.edge is None:
+            return await super().status()
+        return await self.edge.status(super().status)
+
+    async def status_access(self, **kw) -> SepAxiAccessSeq:
+        """``access(POOL_STATUS, **kw)``; with ``edge`` set, an OKAY read is graded by it."""
+        if self.edge is None:
+            return await self.access(POOL_STATUS, **kw)
+        seq, pre, post = await self.edge.around(lambda: self.access(POOL_STATUS, **kw))
+        if not kw.get("write", False) and seq.resp_code == RESP_OKAY and not seq.timed_out:
+            self.edge.grade(seq.rdata, pre, post)
+        return seq
+
+    async def access(self, addr: int, *, lsu: bool = False, **kw) -> SepAxiAccessSeq:
+        """``lsu=True`` issues the 64-bit access with the VeeR LSU attributes."""
         step = self.step
         issue_beats = len(step.beats) if step is not None else 0
-        seq = await super().access(addr, **kw)
+        seq = await (self._lsu_access(addr, **kw) if lsu else super().access(addr, **kw))
         if step is not None:
             step.note(addr, kw.get("write", False), kw.get("nbytes", 8), seq, issue_beats)
+        return seq
+
+    async def _lsu_access(
+        self,
+        addr: int,
+        *,
+        write: bool = False,
+        wdata: int = 0,
+        expect_error: bool = False,
+        axi_id: int = 0,
+    ) -> SepAxiAccessSeq:
+        if addr % 8:
+            raise ValueError(f"a 64-bit LSU access is 8-byte aligned, not 0x{addr:08x}")
+        seq = SepAxiAccessSeq(
+            f"pool_lsu_{'wr' if write else 'rd'}_0x{addr:08x}",
+            op=SepAxiOp.WRITE if write else SepAxiOp.READ,
+            addr=addr,
+            wdata=wdata,
+            length=8,
+            size=3,
+            expect_error=expect_error,
+            axi_id=axi_id,
+            user=SEP_SOURCE_ID,
+            prot=LSU_PROT,
+            attrs=lsu_attrs(addr, 3, write=write),
+        )
+        await self.test.start_seq(seq)
         return seq
 
 
@@ -372,15 +649,16 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         await ReadOnly()
         raw = cocotb.top.sep_internal_interrupts_probe_o.value
         if not raw.is_resolvable:
-            raise AssertionError(f"sep_internal_interrupts X/Z while sampling bit [{idx}]")
+            chk = "CHK-POOL-LOW-EDGE" if idx == IRQ_POOL_LOW else "CHK-STALL-EDGE"
+            raise AssertionError(f"{chk} FAIL: sep_internal_interrupts X/Z at bit [{idx}]")
         return (int(raw) >> idx) & 1
 
-    async def _wait_irq(self, idx: int, expect: int, *, cycles: int) -> None:
+    async def _wait_irq(self, idx: int, expect: int, *, cycles: int, chk: str) -> None:
         for _ in range(cycles):
             if await self._irq(idx) == expect:
                 return
         raise AssertionError(
-            f"sep_internal_interrupts[{idx}] did not become {expect} in {cycles} cycles"
+            f"{chk} FAIL: sep_internal_interrupts[{idx}] did not become {expect} in {cycles} cycles"
         )
 
     def _ras_chk(self, half: str, ok: bool, **fields) -> None:
@@ -432,7 +710,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             chk="CHK-RAS-ENTROPY_FILL_STALL-CLEAR",
         )
 
-    async def _arm_not_full_no_ack(self, pool: SepEntropyPool) -> int:
+    async def _arm_not_full_no_ack(self, pool: SepEntropyPool, chk: str) -> int:
         """Pop leftover until the pool has room and EDN acks have stopped.
 
         A full pool holds ``req_pending`` low and clears the stall counter.
@@ -444,7 +722,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             last = pool_level(await pool.status())
             if last >= FIFO_DEPTH:
                 pop = await pool.access(POOL_POP)
-                assert pop.resp_code == RESP_OKAY, "room-making pop not OKAY on a full pool"
+                assert pop.resp_code == RESP_OKAY, (
+                    f"{chk} FAIL: room-making pop resp={pop.resp_code} on a full pool, expected OKAY"
+                )
                 continue
             ack = 0
             for _c in range(32):
@@ -452,13 +732,15 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 await ReadOnly()
                 raw = cocotb.top.pool_edn_ack_o.value
                 if not raw.is_resolvable:
-                    raise AssertionError("pool_edn_ack_o X/Z during leftover wait")
+                    raise AssertionError(f"{chk} FAIL: pool_edn_ack_o X/Z during leftover wait")
                 ack |= int(raw)
             await RisingEdge(cocotb.top.clk_i)
             nxt = pool_level(await pool.status())
             if (not ack) and nxt == last and nxt < FIFO_DEPTH:
                 return nxt
-        raise AssertionError("EDN acks did not stop with pool not full after EDN_ENABLE=0")
+        raise AssertionError(
+            f"{chk} FAIL: EDN acks did not stop with pool not full after EDN_ENABLE=0"
+        )
 
     async def _capture_pool_beats(self) -> None:
         """Record every 32-bit EDN beat the pool accepts, in order.
@@ -477,7 +759,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             if int(req) and int(ack):
                 bus = top.pool_edn_bus_o.value
                 if not bus.is_resolvable:
-                    raise AssertionError("pool_edn_bus_o X/Z on an accepted pool EDN beat")
+                    raise AssertionError(
+                        "CHK-POP-DATA FAIL: pool_edn_bus_o X/Z on an accepted pool EDN beat"
+                    )
                 self._pool_beats.append(int(bus) & 0xFFFF_FFFF)
 
     def _pair_index(self, word: int) -> list[tuple[int, bool]]:
@@ -524,7 +808,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         level0 = pool_level(await pool.status())
         assert level0 >= 3, f"CHK-HALF-READ FAIL: precondition needs >=3 pool words, level={level0}"
         before = await pool.access(POOL_POP)
-        assert before.resp_code == RESP_OKAY, f"pre-half pop resp={before.resp_code}"
+        assert before.resp_code == RESP_OKAY, (
+            f"CHK-HALF-READ FAIL: pre-half pop resp={before.resp_code}"
+        )
         level1 = pool_level(await pool.status())
         assert level1 == level0 - 1, f"pre-half pop level {level0} -> {level1}"
         hits = self._pair_index(before.rdata)
@@ -542,7 +828,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 ar_task = cocotb.start_soon(_capture_ar_at(addr))
                 half = await pool.access(addr, expect_error=True, nbytes=4)
                 ar = take_handshake(ar_task)
-                # AxSIZE 2 is a 4-byte beat (AMBA IHI 0022, A3.4.1), so the refusal
+                # AxSIZE 2 is a 4-byte beat (AMBA IHI 0022E, A3.4.1), so the refusal
                 # graded below answers a 32-bit read and not a wider one.
                 assert ar is not None and ar["addr"] == addr and ar["size"] == 2, (
                     f"CHK-HALF-READ FAIL: {label} upper-word read presented AR={ar}, "
@@ -571,7 +857,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             f"0x{after.rdata:016x}, expected the next packed word 0x{want:016x}"
         )
         level2 = pool_level(await pool.status())
-        assert level2 == level1 - 1, f"post-half pop level {level1} -> {level2}"
+        assert level2 == level1 - 1, f"CHK-HALF-READ FAIL: post-half pop level {level1} -> {level2}"
         # CHK-POP-DATA continues from here: the next pop packs beats idx + 4, idx + 5.
         self._pop_next = idx + 4
         self._pop_hi_first = hi_first
@@ -631,6 +917,117 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         if bad:
             raise AssertionError(f"CHK-POOL-QUEUED-RESP FAIL: part={part} " + "; ".join(bad))
 
+    async def _write_data_walk(
+        self, pool: _LevelStepPool, cfg: SepEntropyPoolCfg, level: int
+    ) -> None:
+        """CHK-WRITE-DATA-WALK: refused 64-bit writes of every data lane value.
+
+        The pool is read-only: a write to any offset answers BRESP=SLVERR and
+        changes no state (hw/sys/sep/doc/entropy_pool.adoc:38-39,
+        hw/sys/sep/doc/fabric.adoc:59). All-ones then all-zeros move every WDATA
+        bit both ways; the seeded words follow. CTRL-WRITE-DATA-WALK takes the
+        word from the W handshake on the DUT port, so a lost or altered beat
+        shows that the stimulus did not reach the DUT.
+        """
+        rng = SepSeededRng(self.random_seed() ^ WRITE_DATA_SALT)
+        cells = (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP) + tuple(
+            POOL_STATUS + off for off in cfg.unmapped_offs
+        )
+        words = [WORD_ONES, 0] + [rng.getrandbits(64) for _ in range(WRITE_DATA_DRAWS)]
+        for word in words:
+            addr = rng.choice(cells)
+            beat = cocotb.start_soon(_capture_w_beat())
+            wr = await pool.access(addr, lsu=True, write=True, wdata=word, expect_error=True)
+            seen = take_handshake(beat)
+            assert wr.resp_code == RESP_SLVERR and not wr.timed_out, (
+                f"CHK-WRITE-DATA-WALK FAIL: write @0x{addr:08x} data 0x{word:016x} "
+                f"resp={wr.resp_code} timed_out={wr.timed_out}, expected SLVERR"
+            )
+            st = await pool.status_access(lsu=True)
+            assert st.resp_code == RESP_OKAY, f"pool status resp={st.resp_code}, expected OKAY"
+            after = pool_level(st.rdata)
+            assert after == level, (
+                f"CHK-WRITE-DATA-WALK FAIL: write @0x{addr:08x} data 0x{word:016x} "
+                f"moved fifo_level {level} -> {after}, expected unchanged"
+            )
+            assert seen == (word, STRB_ALL), (
+                f"CTRL-WRITE-DATA-WALK FAIL: write @0x{addr:08x} of 0x{word:016x} showed "
+                f"W (data, strb)={seen} at the s_axi handshake, expected "
+                f"(0x{word:016x}, 0x{STRB_ALL:x})"
+            )
+        self.logger.info(
+            "CTRL-WRITE-DATA-WALK PASS: %d 64-bit writes showed their word with strobe 0x%x "
+            "at the s_axi W handshake",
+            len(words),
+            STRB_ALL,
+        )
+        self.logger.info(
+            "CHK-WRITE-DATA-WALK PASS: %d 64-bit writes (all-ones, all-zeros, %d seeded) "
+            "returned SLVERR, fifo_level unchanged (%d)",
+            len(words),
+            WRITE_DATA_DRAWS,
+            level,
+        )
+
+    async def _lsu_id_leg(self, pool: _LevelStepPool, level: int) -> None:
+        """CTRL-POOL-ID-TOP and CHK-POOL-ID-ECHO part=s_axi at a fixed ``level``.
+
+        A STATUS read and a write go out on s_axi with a seeded AxID whose top
+        bit is 1, then a STATUS read and a write with a seeded nonzero AxID whose
+        top bit is 0. Each response ID must equal its AxID (IHI 0022E A5.2;
+        fabric.adoc:21-23).
+        """
+        rng = SepSeededRng(self.random_seed() ^ LSU_ID_SALT)
+        width = len(cocotb.top.s_axi_arid)
+        msb = 1 << (width - 1)
+        plan = []
+        for half in ("top1", "top0"):
+            for write in (False, True):
+                axid = rng.randrange(msb, 1 << width) if half == "top1" else rng.randrange(1, msb)
+                plan.append((half, write, axid))
+        seen: list[tuple[str, str, int, int, int, int | None]] = []
+        for half, write, axid in plan:
+            ch = "aw" if write else "ar"
+            a_task = cocotb.start_soon(_capture_id_at(ch, POOL_STATUS))
+            seq = await pool.status_access(lsu=True, write=write, expect_error=write, axi_id=axid)
+            pin = take_handshake(a_task)
+            if seq.timed_out or seq.resp_id != axid:
+                raise AssertionError(
+                    f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} "
+                    f"response ID={seq.resp_id} timed_out={seq.timed_out}, expected {axid}"
+                )
+            want_resp = RESP_SLVERR if write else RESP_OKAY
+            assert seq.resp_code == want_resp, (
+                f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} "
+                f"resp={seq.resp_code}, expected {want_resp}"
+            )
+            got = None if write else pool_level(seq.rdata)
+            assert got is None or got == level, (
+                f"CHK-POOL-ID-ECHO FAIL: part=s_axi {ch} {half} AxID={axid} STATUS "
+                f"fifo_level={got}, expected {level}"
+            )
+            seen.append((ch, half, axid, -1 if pin is None else pin, seq.resp_code, got))
+        log = " ".join(
+            f"{ch}:{half}:id={axid}:pin={pin}:resp={resp}" + ("" if lv is None else f":level={lv}")
+            for ch, half, axid, pin, resp, lv in seen
+        )
+        for ch, half, axid, pin, _resp, _lv in seen:
+            if pin != axid or bool(pin & msb) != (half == "top1"):
+                raise AssertionError(
+                    f"CTRL-MISSING POOL-ID-TOP: {ch} {half} AxID={axid} showed {pin} at the "
+                    f"s_axi handshake, expected AxID[{width - 1}]={int(half == 'top1')} ({log})"
+                )
+        self.logger.info(
+            "CTRL-POOL-ID-TOP seen: s_axi AxID[%d] 1 then 0 on AR and AW (%s)", width - 1, log
+        )
+        self.logger.info(
+            "CHK-POOL-ID-ECHO PASS: part=s_axi %d accesses, each response ID equal to its "
+            "AxID, reads OKAY with fifo_level %d, writes SLVERR (%s)",
+            len(seen),
+            level,
+            log,
+        )
+
     async def _queued_writes(self, pool: _LevelStepPool, drv, level: int) -> None:
         """Writes with W late and BREADY held: CTRL-POOL-QUEUED, CHK-POOL-QUEUED-RESP.
 
@@ -685,7 +1082,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         Four reads go out, and reads are added until an AR waits at the pool
         port with an earlier read unanswered.
         The reads share ID 0, so their R beats return in issue order (AMBA AXI
-        IHI 0022, transaction identifiers and ordering): the first ``level`` pop
+        IHI 0022E, transaction identifiers and ordering): the first ``level`` pop
         the next packed words with OKAY and the rest find the pool empty and
         answer SLVERR. The empty-read data is not graded. ESRC and EDN are
         disabled; the FIFO drain on the same master is stopped for the leg.
@@ -740,6 +1137,384 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             ",".join(f"0x{w:016x}" for w in words),
         )
 
+    async def _attr_access(self, label: str, shape: tuple, draw: dict, *, write: bool):
+        """One attribute-leg access on m_axi; returns the sequence and the AW/AR and W beats.
+
+        ``shape`` is (addr, nbytes, size, burst, graded, wdata).
+        """
+        addr, nbytes, size, burst, graded, wdata = shape
+        a_task = cocotb.start_soon(
+            _capture_beat("aw" if write else "ar", (*ATTR_FIELDS, "addr", "len", "size", "burst"))
+        )
+        w_task = cocotb.start_soon(_capture_beat("w", ("strb", "user"))) if write else None
+        attrs = {k: draw[k] for k in ("lock", "cache", "qos", "region")}
+        if write:
+            attrs["wuser"] = draw["wuser"]
+        seq = SepAxiAccessSeq(
+            f"pool_attr_{'wr' if write else 'rd'}_{label}",
+            op=SepAxiOp.WRITE if write else SepAxiOp.READ,
+            addr=addr,
+            wdata=wdata,
+            length=nbytes,
+            size=size,
+            burst=burst,
+            expect_error=write,
+            allow_ungraded_read_resp=not write and not graded,
+            axi_id=draw["id"],
+            user=draw["user"],
+            prot=draw["prot"],
+            attrs=attrs,
+        )
+        await self.start_ext_seq(seq)
+        return seq, take_handshake(a_task), take_handshake(w_task) if write else None
+
+    async def _attribute_leg(self, pool: _LevelStepPool, level: int, rng: SepSeededRng) -> None:
+        """CTRL-POOL-ATTR, CHK-POOL-ATTR-READ/-WRITE, -EXCL-SAME, -ID-ECHO at a fixed ``level``.
+
+        The accesses go out on the SMN inbound master (m_axi) through the inbound
+        filter entries of ``_inbound_pool_legs``. EDN is disabled, so no fill can
+        enter. The all-ones access comes first and the all-zeros access last in
+        each direction, so every attribute bit but AxLOCK is 1 and then 0 at the
+        m_axi port on every seed; the first two seeded reads and the top-offset
+        write are exclusive. The INCR bursts draw a modifiable AxCACHE, which the
+        bridge may split into single beats for the pool register decoder.
+        """
+        if level < 1:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-ATTR: fixed level {level}; a DATA pop moves "
+                f"fifo_level only from a nonzero level"
+            )
+        widths = _attr_widths()
+        ones, zero = _attr_fill(widths, True), _attr_fill(widths, False)
+        top_off = window("EPOOL").size - 8
+        # (label, (addr, nbytes, size, burst, graded, wdata), draw). Only an aligned
+        # full-width single beat carries AxLOCK 1 (IHI 0022E A7.2.4 exclusive rules).
+        reads = [("ones", (POOL_STATUS, 8, None, None, True, 0), ones)]
+        for i in range(ATTR_SEEDED_READS):
+            addr = (POOL_STATUS, POOL_IRQ_CAUSE)[i % 2]
+            draw = _attr_draw(rng, widths, lock=1 if i < 2 else None)
+            reads.append((f"seed{i}", (addr, 8, None, None, True, 0), draw))
+        for label, shape in (
+            ("unaligned", (POOL_STATUS + 3, 5, None, None, False, 0)),
+            ("fixed-len3", (POOL_STATUS, 32, None, BURST_FIXED, False, 0)),
+            ("wrap-len1", (POOL_STATUS, 16, None, BURST_WRAP, False, 0)),
+            ("incr-len1", (POOL_STATUS, 16, None, BURST_INCR, False, 0)),
+        ):
+            draw = _attr_draw(rng, widths, lock=0, modifiable=shape[3] == BURST_INCR)
+            reads.append((label, shape, draw))
+        reads.append(("zero", (POOL_STATUS, 8, None, None, True, 0), zero))
+        writes = [("ones", (POOL_STATUS, 8, None, None, True, (1 << 64) - 1), ones)]
+        for label, addr, nbytes, size, burst, lock in (
+            ("unaligned", POOL_STATUS + 3, 5, None, None, 0),
+            ("upper-lanes", POOL_IRQ_CAUSE + 4, 4, None, None, 0),
+            ("byte", POOL_POP + 5, 1, 0, None, 0),
+            ("half", POOL_STATUS + 2, 2, 1, None, 0),
+            ("top-offset", POOL_STATUS + top_off, 8, None, None, 1),
+            ("fixed-len3", POOL_STATUS, 32, None, BURST_FIXED, 0),
+            ("wrap-len1", POOL_STATUS, 16, None, BURST_WRAP, 0),
+            ("incr-len2", POOL_STATUS, 24, None, BURST_INCR, 0),
+        ):
+            wdata = rng.getrandbits(8 * nbytes)
+            shape = (addr, nbytes, size, burst, True, wdata)
+            draw = _attr_draw(rng, widths, lock=lock, modifiable=burst == BURST_INCR)
+            writes.append((label, shape, draw))
+        writes.append(("zero", (POOL_STATUS, 8, None, None, True, 0), zero))
+
+        graded0 = self._step.graded
+        seen: dict[str, set] = {
+            k: set()
+            for k in (
+                "ar_len",
+                "aw_len",
+                "ar_burst",
+                "aw_burst",
+                "aw_size",
+                "ar_lsb",
+                "aw_lsb",
+                "wstrb",
+                "id",
+                "incr_modifiable",
+            )
+        }
+        attr_reads: list[str] = []
+        obs: list[str] = []
+        excl: list[tuple[str, int]] = []
+        mon = self.env.ext_axi_monitor
+        mon.open_error_rdata_window()
+        try:
+            for write, plan in ((False, reads), (True, writes)):
+                ch = "aw" if write else "ar"
+                for label, shape, draw in plan:
+                    run = functools.partial(self._attr_access, label, shape, draw, write=write)
+                    (seq, a, w), pre, post = await self._edge.around(run)
+                    addr = shape[0]
+                    want = {f: draw[f] for f in ATTR_FIELDS} | {"addr": addr}
+                    if (
+                        a is None
+                        or any(a[f] != v for f, v in want.items())
+                        or (write and (w is None or w["user"] != draw["wuser"]))
+                    ):
+                        raise AssertionError(
+                            f"CTRL-MISSING POOL-ATTR: {ch} {label} presented {a} W={w}, "
+                            f"expected {want} wuser={draw['wuser'] if write else None}"
+                        )
+                    if a["lock"] and a["cache"] & 0b1100:
+                        raise AssertionError(
+                            f"CTRL-MISSING POOL-ATTR: {ch} {label} exclusive with Cacheable "
+                            f"AxCACHE=0b{a['cache']:04b}; an exclusive access has AxCACHE[3:2] 0 "
+                            f"(IHI 0022E A7.2.4)"
+                        )
+                    seen[f"{ch}_len"].add(a["len"])
+                    seen[f"{ch}_burst"].add(a["burst"])
+                    seen[f"{ch}_lsb"].add(a["addr"] & 3)
+                    seen["id"].add(a["id"])
+                    if a["burst"] == BURST_INCR and a["len"] > 0 and a["cache"] & 0b0010:
+                        seen["incr_modifiable"].add(ch)
+                    if write:
+                        seen["aw_size"].add(a["size"])
+                        seen["wstrb"].add(w["strb"])
+                    # RID / BID return the AxID of the request (IHI 0022E A5.2;
+                    # fabric.adoc:21-23, the bridge keeps the IDs).
+                    want_id = draw["id"]
+                    if seq.timed_out or seq.resp_id != want_id:
+                        raise AssertionError(
+                            f"CHK-POOL-ID-ECHO FAIL: {ch} {label} AxID={draw['id']} "
+                            f"response ID={seq.resp_id} timed_out={seq.timed_out}, "
+                            f"expected {want_id}"
+                        )
+                    if write:
+                        # Any write terminates with BRESP=SLVERR (entropy_pool.adoc:38-39).
+                        want_resp = RESP_SLVERR
+                        if seq.resp_code != want_resp:
+                            raise AssertionError(
+                                f"CHK-POOL-ATTR-WRITE FAIL: {label} write @0x{addr:08x} "
+                                f"len={a['len']} size={a['size']} burst={a['burst']} "
+                                f"strb=0x{w['strb']:02x} "
+                                f"bresp={seq.resp_code}, expected {want_resp}"
+                            )
+                        continue
+                    if not shape[4]:
+                        obs.append(f"{label}:resp={seq.resp_code} rdata=0x{seq.rdata:x}")
+                        continue
+                    # STATUS and IRQ_CAUSE are non-destructive 64-bit reads
+                    # (entropy_pool.adoc:34, 40-41). IHI 0022E A7.2.5: an exclusive
+                    # read answers OKAY from a slave without exclusive support and
+                    # EXOKAY from one with it. EXOKAY is an exclusive-access response
+                    # only (IHI 0022E A3.4.4), so a normal read must answer OKAY.
+                    codes = (RESP_OKAY, RESP_EXOKAY) if draw["lock"] else (RESP_OKAY,)
+                    if seq.resp_code not in codes:
+                        raise AssertionError(
+                            f"CHK-POOL-ATTR-READ FAIL: {label} read @0x{addr:08x} {want} "
+                            f"resp={seq.resp_code}, expected one of {codes}"
+                        )
+                    if draw["lock"]:
+                        excl.append((label, seq.resp_code))
+                    if addr == POOL_STATUS:
+                        want_level = level
+                        got = pool_level(seq.rdata)
+                        if got != want_level:
+                            raise AssertionError(
+                                f"CHK-POOL-ATTR-READ FAIL: {label} STATUS read {want} "
+                                f"fifo_level={got}, expected {want_level}"
+                            )
+                        self._edge.grade(seq.rdata, pre, post)
+                    attr_reads.append(f"{label}@0x{addr & 0xFF:02x}:resp={seq.resp_code}")
+        finally:
+            mon.close_error_rdata_window()
+        reach = (
+            {1, 3} <= seen["ar_len"]
+            and {1, 2, 3} <= seen["aw_len"]
+            and {BURST_FIXED, BURST_INCR, BURST_WRAP} <= seen["ar_burst"] & seen["aw_burst"]
+            and {0, 1, 3} <= seen["aw_size"]
+            and 3 in seen["ar_lsb"]
+            and {1, 2, 3} <= seen["aw_lsb"]
+            and any(s != 0xFF for s in seen["wstrb"])
+            and {"ar", "aw"} <= seen["incr_modifiable"]
+        )
+        summary = ", ".join(f"{k}={sorted(v)}" for k, v in seen.items())
+        if not reach:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-ATTR: walk shapes not all presented ({summary})"
+            )
+        self.logger.info(
+            "CTRL-POOL-ATTR seen: %d reads, %d writes, %s", len(reads), len(writes), summary
+        )
+        excl_log = " ".join(f"{lb}:resp={c}" for lb, c in excl)
+        if len(excl) < 2:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-ATTR: {len(excl)} exclusive read(s) ({excl_log}), "
+                f"expected at least 2"
+            )
+        excl_codes = {c for _lb, c in excl}
+        if len(excl_codes) != 1:
+            raise AssertionError(
+                f"CHK-POOL-EXCL-SAME FAIL: exclusive reads answered {excl_log}, "
+                f"expected one code for all"
+            )
+        self.logger.info(
+            "CHK-POOL-ATTR-READ PASS: %d single-beat aligned reads with drawn attributes "
+            "(%s), each OKAY or, when exclusive, OKAY or EXOKAY; each STATUS fifo_level %d",
+            len(attr_reads),
+            ",".join(attr_reads),
+            level,
+        )
+        self.logger.info(
+            "CHK-POOL-EXCL-SAME PASS: %d exclusive reads each answered resp=%d (%s)",
+            len(excl),
+            next(iter(excl_codes)),
+            excl_log,
+        )
+        self.logger.info(
+            "CHK-POOL-ATTR-WRITE PASS: %d writes (%s) answered BRESP=SLVERR each",
+            len(writes),
+            ",".join(label for label, _s, _d in writes),
+        )
+        self.logger.info(
+            "CHK-POOL-ID-ECHO PASS: %d accesses, each response ID equal to its AxID (ids %s)",
+            len(reads) + len(writes),
+            sorted(seen["id"]),
+        )
+        self.logger.info("OBS-POOL-ATTR-READ %s", " ".join(obs))
+        self.logger.info("OBS-POOL-EXCL-RESP %s", excl_log)
+        self._step.note_queued(True, 0)
+        st = await pool.status()
+        self._level_pair(graded0, "write", level, pool_level(st), "attribute")
+
+    async def _inbound_pool_legs(self, pool: _LevelStepPool, level: int) -> None:
+        """The attribute and backpressure legs on the SMN inbound master (m_axi).
+
+        The inbound path reaches the pool (hw/sys/sep/doc/fabric.adoc:67-75,
+        memory_map.adoc:110-112). The inbound filter blocks by default and matches
+        AxPROT[1] by equality (hw/ip/axi_filter/doc/index.adoc:57-63), so entries 0
+        and 1 open the pool page for non-secure and secure requests, single beats and
+        bursts. The rules are programmed from s_axi, and every entry is disabled after
+        the legs.
+        """
+        rng = SepSeededRng(self.random_seed() ^ ATTR_STREAM)
+        filt = SepInboundFilter(self)
+        end = POOL_BASE + window("EPOOL").size - 1
+        await filt.disable_all()
+        try:
+            for entry, ns in ((0, True), (1, False)):
+                await filt.program_rule(
+                    SepInboundFilterCfg(entry=entry, allow_addr=POOL_BASE),
+                    read_allowed=True,
+                    write_allowed=True,
+                    allow_burst=True,
+                    end_addr=end,
+                    expect_page_widen=True,
+                    allow_ns=ns,
+                )
+            self.logger.info(
+                "inbound filter entries 0 (NS) and 1 (secure) allow m_axi r+w on 0x%08x..0x%08x",
+                POOL_BASE,
+                end,
+            )
+            await self._attribute_leg(pool, level, rng)
+            ext = self.env.ext_axi_agent.driver.axi.driver
+            await self._backpressure(pool, ext, level, rng, write=True)
+            await self._backpressure(pool, ext, level, rng, write=False)
+        finally:
+            await filt.disable_all()
+
+    async def _backpressure(
+        self, pool: _LevelStepPool, drv, level: int, rng: SepSeededRng, *, write: bool
+    ) -> None:
+        """CTRL-POOL-BACKPRESSURE and CHK-POOL-QUEUED-RESP part bp-write or bp-read.
+
+        On the m_axi master ``drv``, BREADY (RREADY) is held while writes (STATUS
+        reads) go out one every QUEUE_STEP clocks, each on the next ID of a rotation
+        over BP_IDS seeded nonzero IDs, until a B (R) waits at the pool port with
+        its ready low.
+        """
+        req, rsp = ("aw", "b") if write else ("ar", "r")
+        part = "bp-write" if write else "bp-read"
+        chan = drv.channels["b_ready_delay" if write else "r_ready_delay"]
+        free = list(range(1, 1 << len(cocotb.top.m_axi_arid)))
+        rot = [free.pop(rng.randrange(0, len(free))) for _ in range(BP_IDS)]
+        ids: list[int] = []
+
+        def issue(i: int):
+            axid = rot[i % BP_IDS]
+            ids.append(axid)
+            if write:
+                return drv.init_write(POOL_STATUS, 0xFFFF, awid=axid)
+            return drv.init_read(POOL_STATUS, arid=axid)
+
+        graded0 = self._step.graded
+        watch = _PoolHsWatch().start()
+
+        def waiting() -> bool:
+            return watch.resp_wait[rsp] > 0
+
+        chan.pause = True
+        try:
+            pre = await self._edge.sample(IRQ_FILL_STALL)
+            evs = [issue(0)]
+            await _issue_until(evs, issue, waiting)
+            if not waiting():
+                raise AssertionError(
+                    f"CTRL-MISSING POOL-BACKPRESSURE: part={part} no {rsp.upper()}VALID waited "
+                    f"with its ready low at the pool port after {len(evs)} requests on IDs "
+                    f"{sorted(set(ids))} (hs={watch.hs})"
+                )
+            await ClockCycles(cocotb.top.clk_i, QUEUE_HOLD)
+            chan.pause = False
+            got = await _wait_events(evs, QUEUE_WAIT_CAP)
+            post = await self._edge.sample(IRQ_FILL_STALL)
+            await ClockCycles(cocotb.top.clk_i, 2)
+        finally:
+            chan.pause = False
+            watch.stop()
+        n = len(evs)
+        self.logger.info(
+            "CTRL-POOL-BACKPRESSURE seen: part=%s issued=%d ids=%s %s_wait_clocks=%d",
+            part,
+            n,
+            sorted(set(ids)),
+            rsp,
+            watch.resp_wait[rsp],
+        )
+        self._queued_resp(part, watch, req, rsp, n, got)
+        resps = [worst_resp(ev.data.resp) for ev in evs]
+        if write:
+            # Any write terminates with BRESP=SLVERR (entropy_pool.adoc:38-39).
+            want = RESP_SLVERR
+            if any(r != want for r in resps):
+                raise AssertionError(
+                    f"CHK-POOL-QUEUED-RESP FAIL: part={part} bresp={resps}, expected {want} each"
+                )
+            self._step.note_queued(True, 0)
+            levels: list[int] = []
+        else:
+            # STATUS is a non-destructive read of fifo_level (entropy_pool.adoc:34-35).
+            want_resp, want = RESP_OKAY, level
+            words = [int.from_bytes(bytes(ev.data.data), "little") for ev in evs]
+            levels = [pool_level(st) for st in words]
+            if any(r != want_resp for r in resps) or any(lv != want for lv in levels):
+                raise AssertionError(
+                    f"CHK-POOL-QUEUED-RESP FAIL: part={part} rresp={resps} fifo_level={levels}, "
+                    f"expected resp {want_resp} and level {want} each"
+                )
+            # Every read of the batch lies between the two [37] samples.
+            for st in words:
+                self._edge.grade(st, pre, post)
+        st = await pool.status()
+        self._level_pair(graded0, "write" if write else "status", level, pool_level(st), part)
+        self.logger.info(
+            "CHK-POOL-QUEUED-RESP PASS: part=%s %d %s, %d %s on the tap, %d master responses, "
+            "resp=%s, STATUS fifo_level=%s, level %d kept",
+            part,
+            watch.hs[req],
+            req.upper(),
+            watch.hs[rsp],
+            rsp.upper(),
+            got,
+            resps,
+            levels or "-",
+            level,
+        )
+
     async def _wait_pool_low(
         self, pool: SepEntropyPool, expect: int, *, iters: int = FILL_POLL_CAP
     ) -> int:
@@ -748,7 +1523,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             st = await pool.status()
             level = pool_level(st)
             err = pool_flag(st, ST_POOL_ERROR)
-            assert err == 0, f"pool_err set in status 0x{st:x}"
+            assert err == 0, f"CHK-POOL-FILL FAIL: pool_err set in status 0x{st:x}"
             if pool_flag(st, ST_POOL_LOW) == expect:
                 return st
             self._fill_prev_level = level
@@ -788,6 +1563,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
 
         await self.bring_up_no_cpu()
         pool = _LevelStepPool(self)
+        self._edge = pool.edge = _StallEdge(self._irq)
         check_tap_width(cocotb.top.sep_ras_probe_o)
         self._ras_lines = RasChkLines(self.logger, self.random_seed())
         self._ras = SepBitWatch(
@@ -803,7 +1579,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         # [36] carries the STATUS pool_low flag at empty, before any fill.
         st0 = await pool.status()
         level0 = pool_level(st0)
-        assert level0 == 0, f"pool not empty at reset: status=0x{st0:x}"
+        assert level0 == 0, f"CHK-POOL-LOW-HIGH FAIL: pool not empty at reset: status=0x{st0:x}"
         low0 = pool_flag(st0, ST_POOL_LOW)
         irq0 = await self._irq(IRQ_POOL_LOW)
         cause0 = await pool.irq_cause()
@@ -855,13 +1631,90 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         close_graded_window(self.logger)
 
         capture.cancel()
+        level_wr = await self._write_before_reset(pool)
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report(), (
-            "sep_drbg_scoreboard report failed (CHK5_pool beat floor or CHK1..CHK4)"
+            "CHK5_pool FAIL: sep_drbg_scoreboard report failed (CHK5_pool beat floor or CHK1..CHK4)"
         )
         self.logger.info("CHK5_pool PASS: observe-mode pool adapter beats reached the floor")
+        await self._reset_after_write(pool, level_wr)
         self.logger.info("entropy-pool aperture ALL CHECKS PASS")
+
+    async def _write_before_reset(self, pool: _LevelStepPool) -> int:
+        """CTRL-POOL-WR-RESET and CHK-POOL-WR-RESET: a refused write to a non-empty pool.
+
+        EDN and ESRC refill the pool to a level of at least 1 and are disabled
+        again, so the level is fixed. A 64-bit write to STATUS answers
+        BRESP=SLVERR and leaves fifo_level unchanged
+        (hw/sys/sep/doc/entropy_pool.adoc:38-39). CTRL-POOL-WR-RESET: the tap
+        ``entropy_pool_axi_hs_o`` shows one AW and one B handshake at the pool
+        port for the write, so the write reached the pool. Returns the level.
+        """
+        await pool.enable_edn()
+        await pool.enable_esrc()
+        for _ in range(FILL_POLL_CAP):
+            if pool_level(await pool.status()) >= 1:
+                break
+            await ClockCycles(cocotb.top.clk_i, 20)
+        else:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-WR-RESET: the pool did not refill in {FILL_POLL_CAP} "
+                "status polls after the EDN and ESRC re-enable"
+            )
+        await pool.disable_edn()
+        await pool.disable_esrc()
+        level = await self._arm_not_full_no_ack(pool, "CTRL-POOL-WR-RESET")
+        watch = _PoolHsWatch().start()
+        try:
+            wr = await pool.access(POOL_STATUS, write=True, wdata=WORD_ONES, expect_error=True)
+            await ClockCycles(cocotb.top.clk_i, 2)
+        finally:
+            watch.stop()
+        after = pool_level(await pool.status())
+        if level < 1 or watch.hs["aw"] != 1 or watch.hs["b"] != 1:
+            raise AssertionError(
+                f"CTRL-MISSING POOL-WR-RESET: level={level} (expected >= 1), pool port "
+                f"AW handshakes={watch.hs['aw']} B handshakes={watch.hs['b']} (expected 1 each)"
+            )
+        self.logger.info(
+            "CTRL-POOL-WR-RESET seen: write @0x%08x took 1 AW and 1 B at the pool port, "
+            "level %d before the cold reset",
+            POOL_STATUS,
+            level,
+        )
+        ok = wr.resp_code == RESP_SLVERR and not wr.timed_out and after == level
+        detail = (
+            f"write @0x{POOL_STATUS:08x} resp={wr.resp_code} timed_out={wr.timed_out} "
+            f"fifo_level {level} -> {after}, expected SLVERR and the level unchanged"
+        )
+        if not ok:
+            raise AssertionError(f"CHK-POOL-WR-RESET FAIL: {detail}")
+        self.logger.info("CHK-POOL-WR-RESET PASS: %s", detail)
+        return level
+
+    async def _reset_after_write(self, pool: _LevelStepPool, level: int) -> None:
+        """OBS-POOL-RESET-EMPTY: the pool after a cold reset, logged and not graded.
+
+        ``rst_ni`` resets the local crossbar and the entropy pool
+        (hw/sys/sep/doc/reset_controller.adoc:70-74). No text states the
+        ``fifo_level`` after the reset, so the STATUS response and level and the
+        DATA response after the pulse are logged only.
+        """
+        await self.pulse_rst_ni()
+        st = await pool.access(POOL_STATUS, allow_timeout=True)
+        pop = await pool.access(POOL_POP, allow_timeout=True)
+        got = pool_level(st.rdata) if st.resp_code == RESP_OKAY else None
+        self.logger.info(
+            "OBS-POOL-RESET-EMPTY level_before=%d status_resp=%d status_timed_out=%s "
+            "fifo_level=%s data_resp=%d data_timed_out=%s reason=post_reset_level_not_stated",
+            level,
+            st.resp_code,
+            st.timed_out,
+            got,
+            pop.resp_code,
+            pop.timed_out,
+        )
 
     async def _graded(self, pool: _LevelStepPool, cfg: SepEntropyPoolCfg, cause0: int):
         """The graded window body: fill, refusals, stall, pops and drain to empty."""
@@ -872,7 +1725,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         capture = cocotb.start_soon(self._capture_pool_beats())
         self._step.on = True
         await self.bring_up_entropy(strict=False, score_km=False, score_sinks={"pool": "observe"})
-        assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"
+        assert await self.wait_genbits(), (
+            "CHK-POOL-FILL FAIL: CSRNG CTR_DRBG never produced genbits"
+        )
         self.start_fifo_drain()
 
         st_fill = await self._wait_pool_low(pool, 0)
@@ -887,6 +1742,10 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         self._fill_level = level_fill
         low_fill = pool_flag(st_fill, ST_POOL_LOW)
         irq_fill = await self._irq(IRQ_POOL_LOW)
+        assert irq_fill == 0, (
+            f"CHK-POOL-LOW-LOW FAIL: [36]={irq_fill} at the fill read, fifo_level={level_fill} "
+            f"pool_low={low_fill} (status=0x{st_fill:x}), expected [36] 0"
+        )
         assert level_fill > 0 and low_fill == 0 and irq_fill == 0, (
             f"CHK-POOL-FILL FAIL: fifo_level={level_fill} pool_low={low_fill} [36]={irq_fill} "
             f"(status=0x{st_fill:x}), expected fifo_level > 0 with pool_low 0 and [36] 0"
@@ -942,11 +1801,11 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         # in the FIFO: a full pool cannot show a refused fill.
         m_dis = self._ras.mark()
         await pool.disable_edn()
-        level_room = await self._arm_not_full_no_ack(pool)
+        level_room = await self._arm_not_full_no_ack(pool, "CTRL-WRITE-ARM")
         # DUT-side precondition for the refused-fill check: the pool has an
         # outstanding entropy request, which is what keeps req_pending asserted.
         req = cocotb.top.pool_edn_req_o.value
-        assert req.is_resolvable, f"pool_edn_req_o is unresolvable ({req})"
+        assert req.is_resolvable, f"CTRL-WRITE-ARM FAIL: pool_edn_req_o is unresolvable ({req})"
         arm_line = (
             f"CTRL-WRITE-ARM {'PASS' if int(req) == 1 else 'FAIL'}: "
             f"pool_edn_req_o={int(req)} level={level_room}"
@@ -978,7 +1837,8 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             )
             st_after_wr = await pool.status()
             assert pool_level(st_after_wr) == level_room, (
-                f"{label} write changed fifo_level {level_room} -> {pool_level(st_after_wr)}"
+                f"CHK-WRITE-SLVERR FAIL: {label} write changed fifo_level {level_room} -> "
+                f"{pool_level(st_after_wr)}"
             )
         self.logger.info(
             "CHK-WRITE-SLVERR PASS: %d live/unmapped write cells, AW and W observed "
@@ -986,16 +1846,19 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             len(write_cells),
             level_room,
         )
+        await self._write_data_walk(pool, cfg, level_room)
+        await self._lsu_id_leg(pool, level_room)
 
-        # AW and W carry no ordering requirement between them (AMBA IHI 0022
+        # AW and W carry no ordering requirement between them (AMBA IHI 0022E
         # A3.3); one write transaction answers one BRESP. The backend presents
         # both in the same cycle, so the aw-first and w-first arms of that
         # handshake are unreachable without arming the master. The profile is
         # only a request: the order the DUT saw is taken from the s_axi monitor,
         # which records the first AWVALID and WVALID cycle after it is armed.
         # The background ESRC FIFO drain shares this master, so it is paused
-        # while the profile is armed; ESRC is already disabled, so the FIFO
-        # cannot overflow meanwhile.
+        # while the profile is armed. The FIFO keeps taking words while the
+        # drain is paused, so the pause spans only the write-order and
+        # queued-write legs, and the drain runs again before the inbound legs.
         drv = self.env.axi_agent.driver.axi.driver
         await self.stop_fifo_drain()
         for order, profile in (
@@ -1017,13 +1880,14 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 "cannot be credited from the timing profile alone"
             )
             assert wr.resp_code == RESP_SLVERR and not wr.timed_out, (
-                f"{order} write resp={wr.resp_code} timed_out={wr.timed_out}, "
+                f"CHK-WRITE-ORDER FAIL: {order} write resp={wr.resp_code} timed_out={wr.timed_out}, "
                 f"expected one SLVERR; a slave that assumes same-cycle arrival "
                 f"either wedges or answers twice"
             )
             st = await pool.status()
             assert pool_level(st) == level_room, (
-                f"{order} write changed fifo_level {level_room} -> {pool_level(st)}"
+                f"CHK-WRITE-ORDER FAIL: {order} write changed fifo_level {level_room} -> "
+                f"{pool_level(st)}"
             )
             self.logger.info(
                 "CHK-WRITE-ORDER PASS: %s write observed on s_axi (AWVALID cycle %s, "
@@ -1035,6 +1899,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             )
         await self._queued_writes(pool, drv, level_room)
         self.start_fifo_drain()
+        await self._inbound_pool_legs(pool, level_room)
 
         # The stall threshold is not stated: poll STATUS until fill_stall reads 1, up
         # to the DV ceiling, and log the time to the flag.
@@ -1138,17 +2003,29 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         self._ack_level_at_en = self._ack.level()
         await pool.enable_edn()
         await pool.enable_esrc()
-        await self._wait_irq(IRQ_FILL_STALL, 0, cycles=STALL_CLEAR_CAP)
-        self.logger.info("CHK-STALL-CLEAR PASS: [37]=0 after EDN/ESRC re-enable")
+        await self._wait_irq(IRQ_FILL_STALL, 0, cycles=STALL_CLEAR_CAP, chk="CHK-STALL-CLEAR")
+        # The STATUS read after the [37] fall: CHK-STALL-EDGE grades fill_stall
+        # equal to [37] there, so both read 0.
+        st_clr = await pool.status()
+        assert self._edge.last == (0, 0, 0), (
+            f"CHK-STALL-CLEAR FAIL: ([37] before, STATUS fill_stall, [37] after) = "
+            f"{self._edge.last} at the STATUS read after the [37] fall "
+            f"(status=0x{st_clr:x}), expected (0, 0, 0)"
+        )
+        self.logger.info(
+            "CHK-STALL-CLEAR PASS: [37]=0 after EDN/ESRC re-enable, next STATUS=0x%x "
+            "fill_stall=0 with [37]=0 before and after the read",
+            st_clr,
+        )
         await self._ras_hold_clear(m_dis, m_en, a_en)
 
         await pool.disable_edn()
         await pool.disable_esrc()
-        await self._arm_not_full_no_ack(pool)
+        await self._arm_not_full_no_ack(pool, "CHK-HALF-READ")
         await self._check_half_reads(pool)
         st_pre = await pool.status()
         level = pool_level(st_pre)
-        assert level >= 1, "pool empty before accepted-pop leg"
+        assert level >= 1, "CHK-POP-DATA FAIL: pool empty before the accepted-pop leg"
         pops = min(cfg.extra_pops, max(level - 1, 1))
         popped: list[int] = []
         for i in range(pops):
@@ -1185,7 +2062,9 @@ class sep_entropy_pool_aperture_test(sep_base_test):
                 queued_reads = True
                 continue
             pop = await pool.access(POOL_POP)
-            assert pop.resp_code == RESP_OKAY, f"drain pop resp={pop.resp_code} while level>0"
+            assert pop.resp_code == RESP_OKAY, (
+                f"CHK-POP-DATA FAIL: drain pop resp={pop.resp_code} while level>0"
+            )
             self._check_pop_word(f"drain[{drain_iters}]", pop.rdata)
             drain_iters += 1
             assert drain_iters <= FIFO_DEPTH + 2, "drain did not empty"
@@ -1247,6 +2126,21 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             self._step.graded,
             self._step.skipped,
             self._step.summary(),
+        )
+        edge = self._edge
+        if edge.counts[0] == 0 or edge.counts[1] == 0:
+            raise AssertionError(
+                f"CHK-STALL-EDGE FAIL: graded STATUS reads with fill_stall=[37]=0: "
+                f"{edge.counts[0]}, with fill_stall=[37]=1: {edge.counts[1]}; each needs "
+                f"at least one ({edge.spanned} reads spanned a [37] transition)"
+            )
+        self.logger.info(
+            "CHK-STALL-EDGE PASS: STATUS fill_stall equal to [37] before and after the read "
+            "on every graded STATUS read: %d with both 0, %d with both 1, %d spanned a "
+            "[37] transition and were not graded",
+            edge.counts[0],
+            edge.counts[1],
+            edge.spanned,
         )
         await self._ras.stop()
         await self._ack.stop()

@@ -49,7 +49,7 @@ module dtp
   parameter logic [10:0]  JTAG_IDCODE_MFR_ID   = 11'h000,  // JTAG IDCODE manufacturer ID.
   parameter logic [15:0]  JTAG_IDCODE_PART_NUM = 16'h0000,  // JTAG IDCODE part number.
   parameter logic [3:0]   JTAG_IDCODE_SI_REV   = 4'h0,  // JTAG IDCODE silicon revision.
-  parameter logic [7:0]   JTAG_OCH_VER         = 8'h00,  // DTP IP major version number reported in
+  parameter logic [7:0]   JTAG_OCH_VER         = 8'h01,  // DTP IP major version number reported in
                                                          // JTAG_CAPS.
 
   localparam int unsigned  JtagNumExtraStapPorts = (JTAG_NUM_EXTRA_STAPS > 0) ? JTAG_NUM_EXTRA_STAPS : 1,  // Extra STAP port count; at least one for tie-off.
@@ -83,19 +83,6 @@ module dtp
   parameter type  sep_otp_axil_resp_t = dtp_axil_32_32_resp_t,  // SEP OTP debug AXI-Lite response
                                                                 // type.
 
-  parameter logic [1:0]  SMC_OTP_RD_PL_DEPTH = 2'h3,  // SMC OTP read pipeline depth; 0 = single
-                                                      // outstanding.
-  parameter logic [1:0]  SMC_OTP_WR_PL_DEPTH = 2'h3,  // SMC OTP write pipeline depth; 0 = single
-                                                      // outstanding.
-  parameter logic [1:0]  SEP_OTP_RD_PL_DEPTH = 2'h3,  // SEP OTP read pipeline depth; 0 = single
-                                                      // outstanding.
-  parameter logic [1:0]  SEP_OTP_WR_PL_DEPTH = 2'h3,  // SEP OTP write pipeline depth; 0 = single
-                                                      // outstanding.
-  parameter logic [1:0]  SMC_RD_PL_DEPTH     = 2'h3,  // SMC fabric read pipeline depth; 0 = single
-                                                      // outstanding.
-  parameter logic [1:0]  SMC_WR_PL_DEPTH     = 2'h3,  // SMC fabric write pipeline depth; 0 = single
-                                                      // outstanding.
-
   parameter type  xtrig_axil_req_t = dtp_pkg::dtp_axil_32_32_req_t,  // Cross-trigger CSR AXI-Lite request type.
   parameter type  xtrig_axil_resp_t = dtp_pkg::dtp_axil_32_32_resp_t  // Cross-trigger CSR AXI-Lite response type.
 ) (
@@ -105,8 +92,10 @@ module dtp
   input  logic pwr_on_rst_ni,                   // Power-on reset for JTAG logic, active-low.
 
   input  sep_lifecycle_ctrl_pkg::dbg_disable_t  dbg_disable_i,  // Per-TAP debug/test disables from
-                                                                // SEP lifecycle; active-high,
-                                                                // synchronized to TCK inside.
+                                                                // SEP lifecycle; active-high. The
+                                                                // JTAG2AXI fields are synchronized
+                                                                // to clk_i inside, the others to
+                                                                // TCK.
 
   input  jtag_tap_ctrl_t  jtag_ptap_client_tap_ctrl_i,  // Primary JTAG TAP control.
   input  logic            jtag_ptap_client_tdi_i,  // Primary JTAG TAP TDI.
@@ -232,9 +221,12 @@ module dtp
   input  logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_i,  // CTP ack-out pad input.
   output logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_en_o,  // CTP ack-out pad input enable.
 
-  input  logic  scan_rst_ni                     // DFT scan reset, active-low; unused. DTP has no
-                                                // reset synchronizer, so rst_n_i must arrive
-                                                // scan-controlled.
+  input  logic  test_en_i,                      // DFT test-mode enable, active-high, for the
+                                                // JTAG2AXI bridges.
+  input  logic  scan_rst_ni                     // DFT scan reset, active-low; resets the JTAG2AXI
+                                                // bridges while test_en_i is high. No other DTP
+                                                // logic has a reset synchronizer, so rst_n_i
+                                                // must arrive scan-controlled.
 );
 
   //--------------------------------------------------------------------------
@@ -279,16 +271,12 @@ module dtp
     .smc_otp_axil_req_t  (smc_otp_axil_req_t),
     .smc_otp_axil_resp_t (smc_otp_axil_resp_t),
     .sep_otp_axil_req_t  (sep_otp_axil_req_t),
-    .sep_otp_axil_resp_t (sep_otp_axil_resp_t),
-    .SMC_OTP_RD_PL_DEPTH (SMC_OTP_RD_PL_DEPTH),
-    .SMC_OTP_WR_PL_DEPTH (SMC_OTP_WR_PL_DEPTH),
-    .SEP_OTP_RD_PL_DEPTH (SEP_OTP_RD_PL_DEPTH),
-    .SEP_OTP_WR_PL_DEPTH (SEP_OTP_WR_PL_DEPTH),
-    .SMC_RD_PL_DEPTH     (SMC_RD_PL_DEPTH),
-    .SMC_WR_PL_DEPTH     (SMC_WR_PL_DEPTH)
+    .sep_otp_axil_resp_t (sep_otp_axil_resp_t)
   ) u_jtag_intf_unit (
     .clk_i                       (clk_i),
     .rst_n_i                     (rst_n_i),
+    .test_en_i                   (test_en_i),
+    .scan_rst_ni                 (scan_rst_ni),
     .pwr_on_rst_ni               (pwr_on_rst_ni),
     .dbg_disable_i               (dbg_disable_i),
     .ptap_client_tap_ctrl_i      (jtag_ptap_client_tap_ctrl_i),

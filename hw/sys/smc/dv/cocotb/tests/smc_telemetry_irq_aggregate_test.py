@@ -19,9 +19,10 @@ class smc_telemetry_irq_aggregate_test(smc_base_test):
         "CHK-TELEMETRY-IRQ-EACH-SOURCE",
         "CHK-TELEMETRY-IRQ-LAST-RELEASE",
         "CHK-TELEMETRY-IRQ-MASKED-QUIET",
+        "CHK-TELEMETRY-IRQ-RAW-SOURCE-ID",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 6
+    min_evidence = 7
 
     auto_protocol_vip = False
 

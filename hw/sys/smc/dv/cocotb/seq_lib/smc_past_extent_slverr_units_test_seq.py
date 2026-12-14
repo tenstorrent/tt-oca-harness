@@ -29,9 +29,10 @@ from .smc_addr_map import (
     UART_CG_EN,
     ZEROER_CTRL_DEST_ADDR,
     ZEROER_CTRL_STATUS,
+    _component_row,
     _field_mask,
+    generated_aperture_at,
     generated_decoded_extent,
-    generated_past_extent_resp,
     generated_window,
     reg_reset_word,
     smc_addr,
@@ -47,6 +48,7 @@ WRITE_PATTERN = 0xA5A55A5A
 FUSE_WAIT_BOUND_SMC_CYCLES = 200_000
 AXI_TIMEOUT_NS = 50_000
 _RESP_NAMES = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+_RESP_CODES = {name: code for code, name in _RESP_NAMES.items()}
 
 _STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
 _TERMS = (
@@ -100,11 +102,15 @@ FUSE_WAITS = 3
 # (unit, tag, live register read before and after each write)
 _RESET_UNIT = ("smc_reset_unit", "RST", smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_CONFIG_BASE_ADDR"))
 _EFUSE_UNITS = (
-    ("smc_efuse_map", "EFMAP", smc_addr("SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR")),
     (
-        "efuse_interface_ctrl",
+        "smc_efuse_wrap.smc_efuse_map",
+        "EFMAP",
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR"),
+    ),
+    (
+        "smc_efuse_wrap.efuse_interface_ctrl",
         "EFCTL",
-        smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR"),
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR"),
     ),
 )
 _TIMER_UNIT = (
@@ -143,16 +149,39 @@ _FABRIC_UNITS = (
     ),
 )
 _SPARE_LIVE = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 0)
-# Offsets from LOCAL_BASE: first and last word of each gap, past ndm_reset, last aperture word.
-_SPARE_OFFSETS = (
-    ("GAP1_FIRST", 0x2820),
-    ("GAP1_LAST", 0x287C),
-    ("GAP2_FIRST", 0x28A0),
-    ("GAP2_LAST", 0x28FC),
-    ("GAP3_FIRST", 0x2910),
-    ("GAP3_LAST", 0x29FC),
-    ("PAST_NDM_RESET", 0x2A0C),
-    ("TOP", 0x2FF8),
+# misc_wrap.rdl gives each sub-block a window (ocah_aperture_size) that starts at its base;
+# the words of a window past the sub-block's registers answer the wrapper row's
+# "past sub-block registers" response. (sub-block, window size)
+_MISC = "SMC_TOP_SMC_MISC_WRAP"
+_MISC_SUB_BLOCKS = (
+    ("SCRATCH_COLD", 0x80),
+    ("SCRATCH_COLD_WARM", 0x80),
+    ("CHIP_CONFIG", 0x100),
+    ("NDM_RESET", 0x10),
+)
+
+
+def _misc_sub_block_points() -> tuple[tuple[str, int], ...]:
+    """(where, address) of the first and the last word past each misc sub-block's registers."""
+    points = []
+    for sub, window in _MISC_SUB_BLOCKS:
+        base = smc_addr(f"{_MISC}_{sub}_BASE_ADDR")
+        size = smc_addr(f"{_MISC}_{sub}_SIZE")
+        assert size % 4 == 0 and size < window, f"{sub}: 0x{size:x} registers fill the window"
+        points.append((f"{sub}_PAST_FIRST", base + size))
+        if window - size > 4:
+            points.append((f"{sub}_PAST_LAST", base + window - 4))
+    return tuple(points)
+
+
+_MISC_SUB_BLOCK_POINTS = _misc_sub_block_points()
+# The windows are contiguous from the wrapper base, so the wrapper's decoded extent ends where
+# the last window does and the generated map gives everything above it to the wrapper's own
+# past-extent response.
+assert smc_addr(f"{_MISC}_NDM_RESET_BASE_ADDR") + _MISC_SUB_BLOCKS[-1][1] == smc_addr(
+    f"{_MISC}_BASE_ADDR"
+) + generated_decoded_extent("smc_misc_wrap"), (
+    "the NDM-reset window does not end at the misc wrapper's decoded extent"
 )
 _PERIPH_UNITS = (
     (
@@ -197,14 +226,15 @@ UARTWRAP_PAST_UART_OFF = 0x140
 UARTWRAP_PAST_LOG_ENGINE_OFF = 0x280
 UARTWRAP_LIVE_BASE = 0x0000_1000
 UARTWRAP_HOLE_PAIR = (AXI_RESP_OKAY, 0x0000_0000)
-UARTWRAP_GAP_PAIR = (AXI_RESP_DECERR, PAST_EXTENT_RDATA)
-# memory_map.adoc UART window row: a hole answers OKAY, a gap between sub-blocks DECERR.
-UARTWRAP_PAIR_BRESP = {UARTWRAP_HOLE_PAIR: AXI_RESP_OKAY, UARTWRAP_GAP_PAIR: AXI_RESP_DECERR}
-# The generated wrapper sub-blocks whose extents separate a hole from a gap between sub-blocks;
-# an offset past the wrapper's own extent lies in the UART window's gap between wrappers.
+UARTWRAP_GAP_PAIR = (AXI_RESP_SLVERR, 0x0000_0000)
+# memory_map.adoc UART window row: a hole answers OKAY, a word past a sub-block's registers
+# SLVERR with read data 0.
+UARTWRAP_PAIR_BRESP = {UARTWRAP_HOLE_PAIR: AXI_RESP_OKAY, UARTWRAP_GAP_PAIR: AXI_RESP_SLVERR}
+# The generated wrapper sub-blocks whose extents separate a hole from a word past a sub-block's
+# registers; the sub-block windows fill each wrapper's stride.
 _UARTWRAP_SUBBLOCKS = ("UART_LOG_ENGINE_CTRL", "UART", "LOG_ENGINE")
-UARTWRAP_GAP = "gap"
-UARTWRAP_WRAPPER_GAP = "wrapper gap"
+UARTWRAP_GAP = "past sub-block registers"
+UARTWRAP_WRAPPER_GAP = "past sub-block registers, past the wrapper extent"
 
 # Unimplemented-offset probes. Offsets are from LOCAL_BASE unless named as window or bank
 # offsets. memmap.adoc: the UART, I3C, AVSBus and telemetry windows answer SLVERR with
@@ -223,11 +253,12 @@ CLA_TRDSTRAMIMPL_OFF = _field_mask(
     _DFD_GEN_C / "smc_cla_addr.h", "SMC_CLA_DST_SINK_TRDSTRAMIMPL_BASE_ADDR"
 )
 CLA_TRDSTRAMIMPL_RESET = reg_reset_word(_DFD_GEN_C / "smc_cla.h", "DFD_DST_SINK", "TRDSTRAMIMPL")
-DMA_PAST_OFF = 0x3_8180
 DMA_CTRL0_OFF = generated_window("dma_ctrl")[0]
-ZEROER_PAST_OFF = 0x3_8280
-ZEROER_DEST_ADDR_OFF = 0x3_8200
-ZEROER_CTRL_STATUS_OFF = 0x3_8210
+DMA_PAST_OFF = DMA_CTRL0_OFF + 0x180
+ZEROER_FIRST_OFF = generated_window("zeroer_ctrl")[0]
+ZEROER_PAST_OFF = ZEROER_FIRST_OFF + 0x80
+ZEROER_DEST_ADDR_OFF = ZEROER_FIRST_OFF
+ZEROER_CTRL_STATUS_OFF = ZEROER_FIRST_OFF + 0x10
 ZEROER_STATUS_BIT = _field_mask(
     _REPO / "hw" / "ip" / "zeroer" / "regs" / "gen" / "c" / "zeroer_ctrl.h",
     "ZEROER_CTRL__CTRL_STATUS__STATUS_bp",
@@ -239,10 +270,16 @@ UART_SCR_VALUE = 0x5A
 LOGENG_PROBE_OFFSETS = ((0x20, 0x220), (0xC0, 0x2C0))
 LOG_WRITE_ADDR_OFF = 0x210
 LOG_WRITE_ADDR_VALUE = 0x1357_9BDF
-EFUSE_CTRL_PAST_OFF = 0x8800
-EFUSE_CTRL_STATUS_OFF = 0x8000
-EFUSE_SHADOW_PAST_OFF = 0x7800
-EFUSE_SHADOW_FIRST_OFF = generated_window("smc_efuse_map")[0]
+# memory_map.adoc, eFuse page: the control registers own the first 1 KiB of the page, the
+# controller answers the second 1 KiB itself, and the shadow map owns the upper 2 KiB.
+EFUSE_CTRL_FIRST_OFF = generated_window("smc_efuse_wrap.efuse_interface_ctrl")[0]
+EFUSE_CTRL_WINDOW = 0x400
+EFUSE_CTRL_PAST_OFF = EFUSE_CTRL_FIRST_OFF + 0x100
+EFUSE_CTRL_STATUS_OFF = EFUSE_CTRL_FIRST_OFF
+EFUSE_BETWEEN_OFFSETS = (EFUSE_CTRL_FIRST_OFF + EFUSE_CTRL_WINDOW, EFUSE_CTRL_FIRST_OFF + 0x7FC)
+EFUSE_SHADOW_FIRST_OFF = generated_window("smc_efuse_wrap.smc_efuse_map")[0]
+EFUSE_SHADOW_PAST_OFF = EFUSE_SHADOW_FIRST_OFF + 0x400
+assert EFUSE_SHADOW_FIRST_OFF == EFUSE_CTRL_FIRST_OFF + 0x800, "eFuse shadow map not at +2 KiB"
 # I3C window offset and the unimplemented offset inside it.
 I3C_WINDOW_OFF = 0x3_A000
 I3C_HOLE_OFF = 0x3F0
@@ -251,18 +288,34 @@ TELEMETRY_PAST_OFF = 0x9800
 TELEMETRY_CTRL_OFF = 0x9000
 AVS_PAST_OFF = 0x4800
 AVS_FIRST_OFF = generated_window("smc_avsbus_controller")[0]
+# memory_map.adoc: a generated register block alone in its page answers SLVERR with read data 0
+# past its last register; the DMA control page answers SLVERR with the error word.
+for _unit in (
+    "smc_reset_unit",
+    "smc_system_timer_octs",
+    "smc_base_config",
+    "zeroer_ctrl",
+    "smc_avsbus_controller",
+):
+    _past = _component_row(_unit)["past_response"]
+    assert (_past["rresp"], _past["rdata"], _past["bresp"]) == ("SLVERR", 0, "SLVERR"), (
+        f"{_unit} declares {_past['text']} past its registers"
+    )
+_past = _component_row("dma_ctrl")["past_response"]
+assert (_past["rresp"], _past["rdata"], _past["bresp"]) == ("SLVERR", 0xBADC_AB1E, "SLVERR"), (
+    f"dma_ctrl declares {_past['text']} past its registers"
+)
+# An unimplemented offset inside the external window, and the first word past the window the
+# generated map allocates (the mandatory and supplementary blocks of smc_external.rdl).
 EXTERNAL_UNCLAIMED_OFF = 0x40_6000
-EXTERNAL_PAST_OFF = 0x40_6548
-# Probes whose documented answer is an error, or one of a pair that includes DECERR.
+EXTERNAL_PAST_OFF = generated_window("smc_external")[1] + 1
+assert LOCAL_BASE_RESET + EXTERNAL_PAST_OFF == smc_addr(
+    "SMC_TOP_SMC_EXTERNAL_BASE_ADDR"
+) + smc_addr("SMC_TOP_SMC_EXTERNAL_SIZE"), "external window end differs from the generated header"
+assert EXTERNAL_PAST_OFF % 0x1000 == 0, "external window does not end on a 4 KiB page"
+# Probes whose documented answer is DECERR, or adopter-defined.
 _ERROR_PROBE_OFFSETS = (
-    DMA_PAST_OFF,
-    ZEROER_PAST_OFF,
-    *(0x6000 + off for off in UART_PROBE_OFFSETS),
-    *(0x6000 + off for _, off in LOGENG_PROBE_OFFSETS),
-    EFUSE_CTRL_PAST_OFF,
-    EFUSE_SHADOW_PAST_OFF,
     TELEMETRY_PAST_OFF,
-    AVS_PAST_OFF,
     EXTERNAL_UNCLAIMED_OFF,
     EXTERNAL_PAST_OFF,
 )
@@ -296,24 +349,30 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         cocotb.log.info("%s: %s", chk_id, text)
         self._chk_marks.append((chk_id, int(get_sim_time("ps"))))
 
-    async def _read_past(self, label: str, addr: int) -> int:
+    async def _read_past(
+        self,
+        label: str,
+        addr: int,
+        rresp: int = AXI_RESP_DECERR,
+        rdata: int = PAST_EXTENT_RDATA,
+    ) -> int:
+        """Read a refused word: the response code and the read data are compared exactly."""
         item = SmcSysAxiItem(f"rd_{label}")
         item.op = SmcSysAxiOp.READ
         item.addr = addr
         item.length = 4
         item.allow_error = True
         item.expect_error = True
-        item.expected_resp = AXI_RESP_DECERR
+        item.expected_resp = rresp
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code == AXI_RESP_DECERR, (
-            f"{label} @ 0x{addr:08x}: rresp {item.resp_code}, want DECERR (rdata 0x{item.rdata:x})"
+        assert item.resp_code == rresp, (
+            f"{label} @ 0x{addr:08x}: rresp {_RESP_NAMES.get(item.resp_code, item.resp_code)}, "
+            f"want {_RESP_NAMES[rresp]} (rdata 0x{item.rdata:x})"
         )
         got = item.rdata & 0xFFFF_FFFF
-        assert got == PAST_EXTENT_RDATA, (
-            f"{label} @ 0x{addr:08x}: rdata 0x{got:08x}, want 0x{PAST_EXTENT_RDATA:08x}"
-        )
+        assert got == rdata, f"{label} @ 0x{addr:08x}: rdata 0x{got:08x}, want 0x{rdata:08x}"
         return got
 
     async def _observe_read(self, label: str, addr: int, length: int = 4) -> tuple[int, int]:
@@ -399,10 +458,20 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         assert item.resp_code is not None, f"{label} @ 0x{addr:08x}: no bresp recorded"
         return item.resp_code
 
-    def _declared(self, unit: str) -> str:
-        rresp_name, bresp_name = generated_past_extent_resp(unit)
-        assert rresp_name == "DECERR", f"{unit}: RDL past-extent rresp {rresp_name}"
-        return bresp_name
+    @staticmethod
+    def _triple(resp: dict | None, what: str) -> tuple[int, int, int]:
+        """(rresp, rdata, bresp) of one response the generated map declares."""
+        assert resp is not None, f"{what}: the generated map declares no response"
+        return _RESP_CODES[resp["rresp"]], resp["rdata"], _RESP_CODES[resp["bresp"]]
+
+    def _declared(self, unit: str) -> tuple[int, int, int]:
+        """(rresp, rdata, bresp) the generated map declares past ``unit``'s decoded extent."""
+        return self._triple(_component_row(unit)["past_response"], f"{unit} past extent")
+
+    def _declared_hole(self, unit: str, hole: str) -> tuple[int, int, int]:
+        """(rresp, rdata, bresp) of the ``hole`` response of the wrapper row ``unit``."""
+        holes = dict(_component_row(unit)["hole_responses"])
+        return self._triple(holes.get(hole), f"{unit} {hole!r}")
 
     def _past_addr(self, unit: str) -> int:
         first, _ = generated_window(unit)
@@ -415,22 +484,33 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         return (LOCAL_BASE_RESET + last) & ~0x7
 
     async def _probe_addrs(
-        self, unit: str, tag: str, live_addr: int | None, points: list[tuple[str, int]]
+        self,
+        unit: str,
+        tag: str,
+        live_addr: int | None,
+        points: list[tuple[str, int]],
+        hole: str | None = None,
     ) -> tuple[str, list[str]]:
         """Read and write each (where, address) point of ``unit``.
 
-        The read must answer DECERR with 0xBADCAB1E and the write must answer the bresp the
-        generated map declares for the unit. ``live_addr`` is read before the points and
-        after each write.
+        The read must answer the response code and the read data, and the write the bresp,
+        that the generated map declares past the unit's decoded extent, or for the wrapper
+        row's ``hole`` response when one is named. ``live_addr`` is read before the points
+        and after each write.
         """
-        declared = self._declared(unit)
-        self.env.axi_monitor.expected_decerr_addrs.update(addr for _, addr in points)
+        want_rresp, want_rdata, want_bresp = (
+            self._declared(unit) if hole is None else self._declared_hole(unit, hole)
+        )
+        declared = _RESP_NAMES[want_bresp]
+        rname = _RESP_NAMES[want_rresp]
+        if want_rresp == AXI_RESP_DECERR:
+            self.env.axi_monitor.expected_decerr_addrs.update(addr for _, addr in points)
         before = None
         if live_addr is not None:
             before = await self.csr_read(f"{tag}_LIVE_PRE", live_addr)
         parts = []
         for where, addr in points:
-            rdata = await self._read_past(f"{tag}_{where}", addr)
+            rdata = await self._read_past(f"{tag}_{where}", addr, want_rresp, want_rdata)
             bresp = await self._write_past(f"{tag}_{where}", addr)
             if live_addr is not None:
                 after = await self.csr_read(f"{tag}_LIVE_POST_{where}", live_addr)
@@ -451,15 +531,15 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
                 f"{declared}"
             )
             parts.append(
-                f"{where}@0x{addr:08x} rresp=DECERR rdata=0x{rdata:08X} "
-                f"bresp={observed} (declared {declared})"
+                f"{where}@0x{addr:08x} rresp={rname} rdata=0x{rdata:08X} "
+                f"bresp={observed} (declared {rname}, 0x{want_rdata:08X} / {declared})"
             )
         first, last = generated_window(unit)
         live_txt = f"; live 0x{live_addr:08X}=0x{before:X} unchanged" if live_addr else ""
         head = (
             f"{unit} aperture 0x{LOCAL_BASE_RESET + first:08X}..0x{LOCAL_BASE_RESET + last:08X} "
-            f"extent 0x{generated_decoded_extent(unit):X}{live_txt}; bresp compared with the "
-            f"generated declaration"
+            f"extent 0x{generated_decoded_extent(unit):X}{live_txt}; rresp, rdata and bresp "
+            f"compared with the generated declaration" + ("" if hole is None else f" ({hole})")
         )
         return head, parts
 
@@ -523,7 +603,24 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         self._mark_leg("RESET_UNIT")
         self._log_chk("CHK-PAST-EXTENT-RESET-UNIT", text)
 
-        text = " || ".join([await self._probe_unit(*u) for u in _EFUSE_UNITS])
+        texts = []
+        for unit, tag, live in _EFUSE_UNITS:
+            first, last = generated_window(unit)
+            points = [("PAST", self._past_addr(unit))]
+            if unit.endswith("efuse_interface_ctrl"):
+                points.append(("WINDOW_TOP", LOCAL_BASE_RESET + first + EFUSE_CTRL_WINDOW - 4))
+            else:
+                points.append(("TOP", (LOCAL_BASE_RESET + last) & ~0x3))
+            head, parts = await self._probe_addrs(unit, tag, live, points)
+            texts.append(f"{head}; {'; '.join(parts)}")
+        points = [
+            (f"BETWEEN_{i}", LOCAL_BASE_RESET + off) for i, off in enumerate(EFUSE_BETWEEN_OFFSETS)
+        ]
+        head, parts = await self._probe_addrs(
+            "smc_efuse_wrap", "EFBTW", _EFUSE_UNITS[1][2], points, hole="between sub-blocks"
+        )
+        texts.append(f"{head}; {'; '.join(parts)}")
+        text = " || ".join(texts)
         self._mark_leg("EFUSE")
         self._log_chk("CHK-PAST-EXTENT-EFUSE", text)
 
@@ -546,10 +643,21 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         self._mark_leg("FABRIC_CTRL")
         self._log_chk("CHK-PAST-EXTENT-FABRIC-CTRL", text)
 
-        points = [(where, LOCAL_BASE_RESET + off) for where, off in _SPARE_OFFSETS]
+        head, parts = await self._probe_addrs(
+            "smc_misc_wrap",
+            "SPARE",
+            _SPARE_LIVE,
+            list(_MISC_SUB_BLOCK_POINTS),
+            hole="past sub-block registers",
+        )
+        text = f"{head}; {'; '.join(parts)}"
+        points = [
+            ("PAST", self._past_addr("smc_misc_wrap")),
+            ("TOP", self._top_addr("smc_misc_wrap")),
+        ]
         head, parts = await self._probe_addrs("smc_misc_wrap", "SPARE", _SPARE_LIVE, points)
         self._mark_leg("SPARE")
-        self._log_chk("CHK-PAST-EXTENT-SPARE", f"{head}; {'; '.join(parts)}")
+        self._log_chk("CHK-PAST-EXTENT-SPARE", f"{text} || {head}; {'; '.join(parts)}")
 
         texts = [await self._probe_unit(*u) for u in _PERIPH_UNITS]
         texts.extend([await self._observe_aperture_end(*u) for u in _APERTURE_ONLY_UNITS])
@@ -582,7 +690,6 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         first, last = generated_window(unit)
         top = self._top_addr(unit)
         monitor = self.env.axi_monitor
-        monitor.expected_decerr_addrs.add(top)
         beats_before = monitor.r_beats
         if declared is None:
             n = (top - smc_indexed_addr(f"{_UARTWRAP}_BASE_ADDR", 0)) // UARTWRAP_STRIDE
@@ -601,6 +708,7 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         else:
             rresp_declared, bresp_declared = declared
             source = "window"
+            monitor.expected_decerr_addrs.add(top)
             exempt_before = (monitor.ar_exempt, monitor.r_beats_exempt)
             with monitor.declared_unknown_rdata():
                 rresp, resolvable, bits = await self._read_unconverted(f"{tag}_TOP", top)
@@ -679,10 +787,9 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
 
         An offset inside one of the wrapper's generated sub-block extents is a hole of that
         sub-block; an offset inside the wrapper's extent but outside every sub-block lies
-        between sub-blocks (``uart_log_engine_wrap.rdl``, ``ocah_gap_resp``); an offset past
-        the wrapper's extent, within its stride, lies in the UART window's gap between
-        wrappers (``uart_wrap.rdl``, ``ocah_gap_resp``). The UART window row of
-        memory_map.adoc gives the hole pair and the one pair both gaps share.
+        between sub-blocks and an offset past the wrapper's extent, within its stride, both
+        lie in a sub-block window past that sub-block's registers. The UART window row of
+        memory_map.adoc gives the hole pair and the past-sub-block-registers pair.
         """
         count = smc_addr(f"{_UARTWRAP}_NUM")
         stride = smc_addr(f"{_UARTWRAP}_STRIDE")
@@ -701,8 +808,6 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         count = smc_addr(f"{_UARTWRAP}_NUM")
         assert count == UARTWRAP_COUNT, f"generated map has {count} UART wrappers, want 4"
         wrappers = [self._uart_wrapper_points(n) for n in range(UARTWRAP_COUNT)]
-        for _, _, points in wrappers:
-            self.env.axi_monitor.expected_decerr_addrs.update(a for _, _, a in points)
 
         written = []
         live_codes = []
@@ -747,9 +852,9 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
 
         hole_gap = (
             f"{len(parts)} reads each answering the pair the generated wrapper extents declare "
-            f"for its offset, hole=(OKAY, 0x00000000), between sub-blocks and past the wrapper "
-            f"extent=(DECERR, 0xBADCAB1E), and {len(parts)} writes each answering the "
-            f"documented bresp of that pair, hole=OKAY gap=DECERR, exact compares; "
+            f"for its offset, hole=(OKAY, 0x00000000), past a sub-block's registers="
+            f"(SLVERR, 0x00000000), and {len(parts)} writes each answering the "
+            f"documented bresp of that pair, hole=OKAY past=SLVERR, exact compares; "
             f"regions: hole={regions.count('hole')} {UARTWRAP_GAP}={regions.count(UARTWRAP_GAP)} "
             f"{UARTWRAP_WRAPPER_GAP}={regions.count(UARTWRAP_WRAPPER_GAP)}; " + "; ".join(parts)
         )
@@ -812,10 +917,21 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         first, _ = generated_window(unit)
         extent = generated_decoded_extent(unit)
         assert off >= first + extent, f"{unit}: offset 0x{off:x} inside the 0x{extent:x} extent"
-        assert generated_past_extent_resp(unit) == ("DECERR", "DECERR"), (
-            f"{unit}: generated past-extent response {generated_past_extent_resp(unit)}"
-        )
         return addr
+
+    async def _past_probe(self, win: str | None, unit: str, label: str, off: int) -> str:
+        """Read and write the word at LOCAL_BASE + ``off`` past ``unit``'s decoded extent.
+
+        The read pair and the bresp are the ones the generated map declares past the unit's
+        extent, compared exactly; a gated window answers the gated pair instead.
+        """
+        addr = self._past_extent(unit, off)
+        rresp, rdata, bresp = self._declared(unit)
+        if rresp == AXI_RESP_DECERR:
+            self.env.axi_monitor.expected_decerr_addrs.add(addr)
+        got = await self._rd_exact(win, label, addr, (rresp, rdata))
+        await self._wr_exact(win, label, addr, bresp)
+        return f"past rd {_RESP_NAMES[rresp]} 0x{got:08X} wr {_RESP_NAMES[bresp]}"
 
     def _want(self, win: str | None, pair: tuple[int, int]) -> tuple[int, int]:
         return GATED_PAIR if win is not None and self.gated[win] else pair
@@ -875,11 +991,9 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         )
 
     async def _err_dma_zeroer(self) -> tuple[str, str]:
-        past = self._past_extent("dma_ctrl", DMA_PAST_OFF)
-        rd = await self._read_past("DMA_PAST", past)
-        await self._wr_exact(None, "DMA_PAST", past, AXI_RESP_DECERR)
+        past = await self._past_probe(None, "dma_ctrl", "DMA_PAST", DMA_PAST_OFF)
         ctrl0 = await self._rd_code(None, "DMA_CTRL0", self._in_window("dma_ctrl", DMA_CTRL0_OFF))
-        dma = f"past rd DECERR 0x{rd:08X}, wr DECERR; +0x0 rd OKAY data=0x{ctrl0:08X}"
+        dma = f"{past}; +0x0 rd OKAY data=0x{ctrl0:08X}"
 
         status_addr = self._in_window("zeroer_ctrl", ZEROER_CTRL_STATUS_OFF)
         dest_addr = self._in_window("zeroer_ctrl", ZEROER_DEST_ADDR_OFF)
@@ -888,19 +1002,14 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         pre = await self._rd_code(None, "ZEROER_CTRL_STATUS_PRE", status_addr, length=8)
         status_pre = (pre >> ZEROER_STATUS_BIT) & 1
         assert status_pre == 0, f"zeroer STATUS={status_pre} before the probe (0x{pre:016x})"
-        past = self._past_extent("zeroer_ctrl", ZEROER_PAST_OFF)
-        rd = await self._read_past("ZEROER_PAST", past)
-        await self._wr_exact(None, "ZEROER_PAST", past, AXI_RESP_DECERR)
+        past = await self._past_probe(None, "zeroer_ctrl", "ZEROER_PAST", ZEROER_PAST_OFF)
         post = await self._rd_code(None, "ZEROER_CTRL_STATUS_POST", status_addr, length=8)
         status_post = (post >> ZEROER_STATUS_BIT) & 1
         assert status_post == 0, f"zeroer STATUS={status_post} after the probe (0x{post:016x})"
         dest = await self._rd_exact(
             None, "ZEROER_DEST_ADDR", dest_addr, (AXI_RESP_OKAY, 0), length=8
         )
-        zeroer = (
-            f"past rd DECERR 0x{rd:08X}, wr DECERR; STATUS {status_pre}->{status_post}; "
-            f"DEST_ADDR=0x{dest:X} OKAY"
-        )
+        zeroer = f"{past}; STATUS {status_pre}->{status_post}; DEST_ADDR=0x{dest:X} OKAY"
         return dma, zeroer
 
     async def _pair_probe(self, win: str, label: str, addr: int) -> tuple[str, str]:
@@ -910,8 +1019,11 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
             allowed_rd = {GATED_PAIR: "gated"}
             allowed_wr = {AXI_RESP_SLVERR}
         else:
-            allowed_rd = {UARTWRAP_HOLE_PAIR: "hole", UARTWRAP_GAP_PAIR: "gap"}
-            allowed_wr = {AXI_RESP_OKAY, AXI_RESP_DECERR}
+            region, want_pair, want_bresp = self._uartwrap_declared(
+                0, addr - smc_indexed_addr(f"{_UARTWRAP}_BASE_ADDR", 0)
+            )
+            allowed_rd = {want_pair: region}
+            allowed_wr = {want_bresp}
         assert got in allowed_rd, (
             f"{label} @ 0x{addr:08x}: read {self._pair(got)} is none of "
             f"{', '.join(self._pair(p) for p in allowed_rd)}"
@@ -935,8 +1047,8 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
         await self._wr_exact("UART", "UART_SCR", scr, AXI_RESP_OKAY, UART_SCR_VALUE)
         got = await self._rd_exact("UART", "UART_SCR_RB", scr, (AXI_RESP_OKAY, UART_SCR_VALUE))
         uart = (
-            f"{', '.join(parts)} (LINKED-ISSUE: the UART wrapper sub-block extents and "
-            f"log-engine gap answers); SCR=0x{got:X} OKAY"
+            f"{', '.join(parts)} (each pair and write code compared with the one the "
+            f"generated wrapper extents declare); SCR=0x{got:X} OKAY"
         )
 
         parts = []
@@ -954,26 +1066,28 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
             "UART", "LOG_WRITE_ADDR_RESTORE_RB", lwa, (AXI_RESP_OKAY, 0)
         )
         logeng = (
-            f"bank {', '.join(parts)} (LINKED-ISSUE: the UART wrapper sub-block extents and "
-            f"log-engine gap answers); LOG_WRITE_ADDR=0x{got:08X} OKAY "
+            f"bank {', '.join(parts)} (each pair and write code compared with the one the "
+            f"generated wrapper extents declare); LOG_WRITE_ADDR=0x{got:08X} OKAY "
             f"(restored 0x{restored:X})"
         )
         return uart, logeng
 
     async def _err_efuse(self) -> str:
-        past = self._past_extent("efuse_interface_ctrl", EFUSE_CTRL_PAST_OFF)
-        rd_ctrl = await self._read_past("EFUSE_CTRL_PAST", past)
-        await self._wr_exact(None, "EFUSE_CTRL_PAST", past, AXI_RESP_DECERR)
-        status_addr = self._in_window("efuse_interface_ctrl", EFUSE_CTRL_STATUS_OFF)
+        ctrl = await self._past_probe(
+            None, "smc_efuse_wrap.efuse_interface_ctrl", "EFUSE_CTRL_PAST", EFUSE_CTRL_PAST_OFF
+        )
+        status_addr = self._in_window("smc_efuse_wrap.efuse_interface_ctrl", EFUSE_CTRL_STATUS_OFF)
         assert status_addr == smc_addr(
-            "SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR"
+            "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR"
         ), f"EFUSE_INTERFACE_CTRL_STATUS at 0x{status_addr:08x}"
         status = await self._rd_code(None, "EFUSE_INTERFACE_CTRL_STATUS", status_addr)
-        past = self._past_extent("smc_efuse_map", EFUSE_SHADOW_PAST_OFF)
-        rd_shadow = await self._read_past("EFUSE_SHADOW_PAST", past)
-        await self._wr_exact(None, "EFUSE_SHADOW_PAST", past, AXI_RESP_DECERR)
+        shadow = await self._past_probe(
+            None, "smc_efuse_wrap.smc_efuse_map", "EFUSE_SHADOW_PAST", EFUSE_SHADOW_PAST_OFF
+        )
         first = await self._rd_code(
-            None, "EFUSE_SHADOW_FIRST", self._in_window("smc_efuse_map", EFUSE_SHADOW_FIRST_OFF)
+            None,
+            "EFUSE_SHADOW_FIRST",
+            self._in_window("smc_efuse_wrap.smc_efuse_map", EFUSE_SHADOW_FIRST_OFF),
         )
         cocotb.log.info(
             "EFUSE: EFUSE_INTERFACE_CTRL_STATUS=0x%08x shadow +0x0=0x%08x (data recorded; "
@@ -981,10 +1095,7 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
             status,
             first,
         )
-        return (
-            f"ctrl past rd DECERR 0x{rd_ctrl:08X} wr DECERR, STATUS OKAY; shadow past rd DECERR "
-            f"0x{rd_shadow:08X} wr DECERR, +0x0 OKAY"
-        )
+        return f"ctrl {ctrl}, STATUS OKAY; shadow {shadow}, +0x0 OKAY"
 
     async def _err_i3c(self) -> str:
         first, _ = generated_window("oca_i3c_wrap")
@@ -1025,11 +1136,9 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
             )
 
         unit = "smc_avsbus_controller"
-        past = self._past_extent(unit, AVS_PAST_OFF)
-        await self._rd_exact("AVS", "AVS_PAST", past, (AXI_RESP_DECERR, PAST_EXTENT_RDATA))
-        await self._wr_exact("AVS", "AVS_PAST", past, AXI_RESP_DECERR)
+        past_txt = await self._past_probe("AVS", unit, "AVS_PAST", AVS_PAST_OFF)
         first = await self._rd_code("AVS", "AVS_FIRST", self._in_window(unit, AVS_FIRST_OFF))
-        avs = f"past rd DECERR 0xBADCAB1E wr DECERR; +0x0 rd OKAY data=0x{first:08X}"
+        avs = f"{past_txt}; +0x0 rd OKAY data=0x{first:08X}"
         if self.gated["AVS"]:
             avs = (
                 "gated: every access SLVERR 0xBADCAB1E "
@@ -1041,16 +1150,18 @@ class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
 
     async def _err_external(self) -> str:
         unit = "smc_external"
-        _, last = generated_window(unit)
-        assert last + 1 == EXTERNAL_PAST_OFF, f"external window ends at +0x{last:x}"
         past = LOCAL_BASE_RESET + EXTERNAL_PAST_OFF
+        assert generated_aperture_at(EXTERNAL_PAST_OFF) is None, (
+            f"bench-side: the generated memory map gives 0x{past:08x} to "
+            f"{generated_aperture_at(EXTERNAL_PAST_OFF)}"
+        )
         rd = await self._read_past("EXTERNAL_PAST", past)
         await self._wr_exact(None, "EXTERNAL_PAST", past, AXI_RESP_DECERR)
         addr = self._in_window(unit, EXTERNAL_UNCLAIMED_OFF)
         rresp, rdata = await self._observe_read("EXTERNAL_UNCLAIMED", addr)
         bresp = await self._write_past("EXTERNAL_UNCLAIMED", addr)
         return (
-            f"past-window rd DECERR 0x{rd:08X} wr DECERR; +0x6000 rd "
+            f"past-window +0x{EXTERNAL_PAST_OFF:x} rd DECERR 0x{rd:08X} wr DECERR; +0x6000 rd "
             f"{_RESP_NAMES.get(rresp, rresp)} 0x{rdata:08X} wr {_RESP_NAMES.get(bresp, bresp)} "
             f"(LINKED-ISSUE: the reference integration's answer to an unclaimed external offset)"
         )

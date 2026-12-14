@@ -69,8 +69,10 @@ from smc_base_test import smc_base_test
 from smc_efuse_jtag_lc_image import word_index, write_unlocked_image
 
 # JTAG-side eFuse (full SMC-local) addresses (PeakRDL smc_addr.h).
-EFUSE_MAP_NON_ID = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR")
+EFUSE_MAP_NON_ID = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR"
+)
 
 # Non-identity address class (RAND-REP): the seed draws, per lifecycle image, the register the
 # non-identity read probes from the map registers outside JTAG_PUBLIC_IDENTITY whose read lock
@@ -79,25 +81,35 @@ EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDE
 # the one I2C_I3C_ID read lock and every SPARE element under its own, so each element is a
 # candidate under its lock. The write probe stays on LOCKS with data 0 (write-set-only, so
 # the map is left as sensed).
-NUM_SPARE = smc_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_NUM")
-NUM_I2C_I3C_ID = smc_addr("SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_NUM")
+NUM_SPARE = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_NUM")
+NUM_I2C_I3C_ID = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_NUM")
 
 
 def _non_id_candidates(image: EfuseImage) -> list[tuple[str, int]]:
     rows = [("LOCKS", EFUSE_MAP_NON_ID)]
     for n in range(NUM_I2C_I3C_ID):
         rows.append(
-            (f"I2C_I3C_ID{n}", smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", n))
+            (
+                f"I2C_I3C_ID{n}",
+                smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", n),
+            )
         )
-    rows.append(("SMC_CONFIG", smc_addr("SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR")))
+    rows.append(
+        ("SMC_CONFIG", smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR"))
+    )
     rows.append(
         (
             "OCCP_TRANSPORT_TIMEOUT",
-            smc_addr("SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR"),
+            smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR"),
         )
     )
     for n in range(NUM_SPARE):
-        rows.append((f"SPARE{n}", smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", n)))
+        rows.append(
+            (
+                f"SPARE{n}",
+                smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", n),
+            )
+        )
     return [(name, addr) for name, addr in rows if not image.read_locked(word_index(addr))]
 
 
@@ -419,31 +431,37 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         # Settle the diff decode + the access-control demux spill registers.
         await ClockCycles(dut.clk_smc_i, 20)
 
-        # Expected decode: sigint forces raw 0 and prod 0; otherwise prod is set
-        # for the architecture.adoc:352-353 restricted set (LC_JTAG_RESTRICTED).
+        # Expected decode: prod is set for the architecture.adoc restricted set
+        # (LC_JTAG_RESTRICTED). On an integrity error the document states only that
+        # the wrapper "treats a decode integrity error as a restricted state" and
+        # gives the access outcome, so that row compares the error flag alone and
+        # the access checks grade the outcome; the raw and prod probes are logged.
         exp_sigint = 1 if sigint else 0
-        exp_prod = 0 if sigint else (1 if raw in LC_JTAG_RESTRICTED else 0)
-        exp_raw = 0 if sigint else raw
+        exp_prod = None if sigint else (1 if raw in LC_JTAG_RESTRICTED else 0)
+        exp_raw = None if sigint else raw
 
         efw = self._lc_probe
         got_raw = int(efw.lc_state_smc_raw.value)
         got_sigint = int(efw.lc_sigint_err.value)
         got_prod = int(efw.is_prod_or_rma_sip.value)
         cocotb.log.info(
-            "lc decode [%s] raw=0x%x sigint=%d prod_or_rma=%d (exp raw=0x%x sigint=%d prod=%d)",
+            "lc decode [%s] raw=0x%x sigint=%d prod_or_rma=%d (exp raw=%s sigint=%d prod=%s)",
             label,
             got_raw,
             got_sigint,
             got_prod,
-            exp_raw,
+            "not compared" if exp_raw is None else f"0x{exp_raw:x}",
             exp_sigint,
-            exp_prod,
+            "not compared" if exp_prod is None else exp_prod,
         )
-        if (got_raw, got_sigint, got_prod) != (exp_raw, exp_sigint, exp_prod):
+        mismatch = got_sigint != exp_sigint
+        if not sigint:
+            mismatch = mismatch or (got_raw, got_prod) != (exp_raw, exp_prod)
+        if mismatch:
             self.errors.append(
                 f"[{label}] lc decode mismatch for raw=0x{raw:x} sigint={sigint}: "
                 f"got (raw=0x{got_raw:x}, sigint={got_sigint}, prod={got_prod}) "
-                f"exp (raw=0x{exp_raw:x}, sigint={exp_sigint}, prod={exp_prod})"
+                f"exp (raw={exp_raw}, sigint={exp_sigint}, prod={exp_prod})"
             )
 
     # --- bounded JTAG accesses; expiry is a failure --------------------------

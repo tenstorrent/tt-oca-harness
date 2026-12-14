@@ -142,7 +142,7 @@ OCA code = `OCA_BOOT_ERR_BASE (0x00030000) | oca_result_t`; `0x000301xx` are the
 | Manifest field offsets | magic @0, length @16, selector @24, ID @40/72/104, LC @136, demotion @172, secure_boot_control @182, secver @2042, enc type @2058, sig type @2092, pubk select @2104, key @2120, revoke @2655, payload_hash @2775, chain @2847, hashed_len @2911, payload_len @2960 (`oca_layout.C`) |
 | cold scratch | 0x10802000 stride 8 (0 verdict, 1 status 0x10802008, 2 console 0x10802010, 7 warm 0x10802038; scratch 7 is cleared at dispatch) |
 | SMC scratch | 0x40039080 (8/9/10/11 = C0/C8/D0/D8); 13/14 not read; 7 read back after the write |
-| MBIST/DFX | 0x4000B800 (0x112 / 0x13) |
+| MBIST/DFX | 0x40017000 (0x112 / 0x13) |
 | straps | 0x40403000 / 0x40403004 (LO 13/19/20/21/25, HI 22/26) |
 | SMC SRAM | 0x40060000, 1 MiB |
 | BL1_JUMP | 0xC0000000; may also be in SRAM when `BL1_SRAM_EXEC_ENABLE=1` (default) |

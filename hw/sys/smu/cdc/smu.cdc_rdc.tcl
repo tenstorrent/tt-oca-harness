@@ -78,7 +78,7 @@ cdc_end_block
 # SEPCLK is SMU's SMUCLK, WDTCLK is SMU's SEP_WDT_CLK. Port resets map onto their
 # drivers: RST_NI <- rst_primary_smc_clk_no, DBG_RSTB_I <- powergood_stable,
 # WDT_RST_NI <- rst_wdt_n (SMC WDT_RESET_N_SMC_CLK), JTAG_TRST_N <- DTP SEP-STAP trst
-# (trst_n_combined; verify against the first flat report -- may need stap_sep_dbg_rst).
+# (trst_n_combined).
 # ---------------------------------------------------------------------------------
 if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
     cdc_begin_block gen_sep.u_sep/ \
@@ -99,5 +99,5 @@ source -echo [file join $ocah_smu_cdc_dir smu.pad_boundary.tcl]
 # generated clock registered by the files above (cdc_group_extra); domains whose clocks
 # do not exist in this configuration are dropped with an INFO.
 # ---------------------------------------------------------------------------------
-cdc_apply_async_groups {REFCLK SMUCLK PERIPHERALCLK SPICLK TELEMETRYCLK JTAG_TCK SEP_WDT_CLK ENTROPY_ROSC_CLK ck_feedthru} \
+cdc_apply_async_groups {REFCLK SMUCLK PERIPHERALCLK SPICLK_IN_GPIO TELEMETRYCLK JTAG_TCK SEP_WDT_CLK ENTROPY_ROSC_CLK ck_feedthru} \
     -exclude {{AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}}

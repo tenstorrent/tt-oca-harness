@@ -7,7 +7,7 @@
 package system_timer_octs_reg_pkg;
 
     localparam SYSTEM_TIMER_OCTS_REG_DATA_WIDTH = 32;
-    localparam SYSTEM_TIMER_OCTS_REG_MIN_ADDR_WIDTH = 6;
+    localparam SYSTEM_TIMER_OCTS_REG_MIN_ADDR_WIDTH = 12;
     localparam SYSTEM_TIMER_OCTS_REG_SIZE = 'h24;
 
     typedef struct {
@@ -19,8 +19,13 @@ package system_timer_octs_reg_pkg;
     } system_timer_octs__STATUS__RUNNING__in_t;
 
     typedef struct {
+        logic next;
+    } system_timer_octs__STATUS__SYNCED__in_t;
+
+    typedef struct {
         system_timer_octs__STATUS__MODE__in_t MODE;
         system_timer_octs__STATUS__RUNNING__in_t RUNNING;
+        system_timer_octs__STATUS__SYNCED__in_t SYNCED;
     } system_timer_octs__STATUS__in_t;
 
     typedef struct {
@@ -61,7 +66,12 @@ package system_timer_octs_reg_pkg;
     } system_timer_octs__TIMER_START__START__out_t;
 
     typedef struct {
+        logic value;
+    } system_timer_octs__TIMER_START__RESYNC__out_t;
+
+    typedef struct {
         system_timer_octs__TIMER_START__START__out_t START;
+        system_timer_octs__TIMER_START__RESYNC__out_t RESYNC;
     } system_timer_octs__TIMER_START__out_t;
 
     typedef struct {
@@ -77,9 +87,14 @@ package system_timer_octs_reg_pkg;
     } system_timer_octs__CTRL__STEP__out_t;
 
     typedef struct {
+        logic [7:0] value;
+    } system_timer_octs__CTRL__LOAD_GUARD__out_t;
+
+    typedef struct {
         system_timer_octs__CTRL__CREDIT_VAL__out_t CREDIT_VAL;
         system_timer_octs__CTRL__PULSE_WIDTH__out_t PULSE_WIDTH;
         system_timer_octs__CTRL__STEP__out_t STEP;
+        system_timer_octs__CTRL__LOAD_GUARD__out_t LOAD_GUARD;
     } system_timer_octs__CTRL__out_t;
 
     typedef struct {
@@ -92,6 +107,7 @@ package system_timer_octs_reg_pkg;
 
     typedef struct {
         logic [31:0] value;
+        logic swmod;
     } system_timer_octs__TIMER_PRESET_HI__PRESET_HI__out_t;
 
     typedef struct {

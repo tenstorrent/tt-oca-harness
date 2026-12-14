@@ -9,7 +9,10 @@ Spec: axil_mailbox.rdl (STATUS, ERROR_FLAGS, IRQS, IRQEN, IRQP, CTRL); axil_mail
 Outbound mailbox 0 over the SMC fabric JTAG2AXI bridge: STATUS live flags against FIFO occupancy,
 the empty-read and full-write SLVERR responses with their error flags, ERROR_FLAGS clear on read,
 the error interrupt enable and acknowledge on lane 0 of smc_ext_mailbox_interrupts_o, and SLVERR
-on writes to STATUS, READ_DATA, ERROR_FLAGS and IRQP. The lane-n = mailbox-n mapping is proven by
+on writes to STATUS, READ_DATA, ERROR_FLAGS and IRQP. Each SLVERR is graded on the bridge's port
+into the SMC, which the bench samples on ``dtp_smc_dbg_bresp_o`` and ``dtp_smc_dbg_rresp_o``; the
+bridge reports it as ``sbcs.sberror`` 2, which ``seq_lib.smu_jtag_helpers`` returns as
+J2A_STATUS_DECERR. The lane-n = mailbox-n mapping is proven by
 smu_smc_mailbox_int_test. The three push words are drawn from the seed; STATUS is read after
 each of the first two pushes, so both levels are read in every run. After the full-write
 error the two pushed words are read back through the pair-0 inbound aperture's READ_DATA
@@ -26,18 +29,21 @@ import random
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from ocah_axi_vip import RESP_SLVERR
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import mailbox_u32, smc_addr
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
-    J2A_STATUS_SLVERR,
+    J2A_STATUS_DECERR,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     jtag2axi_single_read,
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    sample_smc_dbg_responses,
+    smc_dbg_response,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset, tb_pin
 
@@ -62,7 +68,9 @@ FIFO_DEPTH = 2
 J2A_POLL = 128
 LANE_BOUND = 2000
 MASK32 = 0xFFFF_FFFF
-SC = {J2A_STATUS_SUCCESS: "SUCCESS", J2A_STATUS_SLVERR: "SLVERR"}
+SC = {J2A_STATUS_SUCCESS: "SUCCESS", J2A_STATUS_DECERR: "BUS_ERROR"}
+# The bridge status and port response code of a mailbox SLVERR.
+SLVERR_AT_BRIDGE = (J2A_STATUS_DECERR, RESP_SLVERR)
 
 
 class smu_smc_mailbox_status_error_test_seq:
@@ -75,6 +83,7 @@ class smu_smc_mailbox_status_error_test_seq:
         self.jtag = None
         self.j2a_count = 0
         self.j2a_last = "none"
+        self.j2a_resp = None
         self.j2a_expired = False
         self.sites: list[tuple[str, str, str, str]] = []
         self.seed = test.random_seed()
@@ -97,6 +106,7 @@ class smu_smc_mailbox_status_error_test_seq:
 
     async def _j2a(self, write: bool, addr: int, data: int = 0) -> tuple[int, int]:
         word = data & MASK32
+        port = sample_smc_dbg_responses(self.dut)
         try:
             if write:
                 status, raw = await jtag2axi_single_write(
@@ -121,6 +131,7 @@ class smu_smc_mailbox_status_error_test_seq:
             self.j2a_last = f"EXPIRED {exc}"
             raise
         require_jtag_tdo_resolved(f"MBX {'WR' if write else 'RD'} @0x{addr:08x}")
+        self.j2a_resp = smc_dbg_response(port, sample_smc_dbg_responses(self.dut), read=not write)
         self.j2a_count += 1
         self.j2a_last = f"status={status}"
         return status, int(raw) & MASK32
@@ -128,14 +139,16 @@ class smu_smc_mailbox_status_error_test_seq:
     async def _wr(self, cell: str, addr: int, value: int) -> int:
         status, _ = await self._j2a(True, addr, value)
         self._log(
-            f"CELL {cell} addr=0x{addr:08x} status={SC.get(status, status)} value=0x{value:08x}"
+            f"CELL {cell} addr=0x{addr:08x} status={SC.get(status, status)} "
+            f"resp={self.j2a_resp} value=0x{value:08x}"
         )
         return status
 
     async def _rd(self, cell: str, addr: int) -> tuple[int, int]:
         status, value = await self._j2a(False, addr)
         self._log(
-            f"CELL {cell} addr=0x{addr:08x} status={SC.get(status, status)} value=0x{value:08x}"
+            f"CELL {cell} addr=0x{addr:08x} status={SC.get(status, status)} "
+            f"resp={self.j2a_resp} value=0x{value:08x}"
         )
         return status, value
 
@@ -187,12 +200,13 @@ class smu_smc_mailbox_status_error_test_seq:
         # S2 empty read
         self._mark("S2", "read READ_DATA while empty, ERROR_FLAGS, IRQS")
         st_rd, rd_data = await self._rd("read_while_empty.READ_DATA", READ_DATA)
+        rd_resp = self.j2a_resp
         _, err = await self._rd("read_while_empty.ERROR_FLAGS", ERROR_FLAGS)
         _, irqs = await self._rd("read_while_empty.IRQS", IRQS)
         sb.expect_eq(
-            "CHK-MBX-ERR-READ-EMPTY (status, data, error_flags, irqs_eirq)",
-            (st_rd, rd_data, err, (irqs & IRQ_EIRQ) != 0),
-            (J2A_STATUS_SLVERR, EMPTY_READ_DATA, 0x1, True),
+            "CHK-MBX-ERR-READ-EMPTY (status, port RRESP, data, error_flags, irqs_eirq)",
+            (st_rd, rd_resp, rd_data, err, (irqs & IRQ_EIRQ) != 0),
+            (*SLVERR_AT_BRIDGE, EMPTY_READ_DATA, 0x1, True),
             evidence="MBX_ERR_READ_EMPTY",
         )
 
@@ -218,13 +232,15 @@ class smu_smc_mailbox_status_error_test_seq:
         # S5 write to full
         self._mark("S5", f"write WRITE_DATA = 0x{self.words[FIFO_DEPTH]:08x} to the full FIFO")
         st_w3 = await self._wr("write_while_full.WRITE_DATA", WRITE_DATA, self.words[FIFO_DEPTH])
+        w3_resp = self.j2a_resp
         _, err5 = await self._rd("write_while_full.ERROR_FLAGS", ERROR_FLAGS)
         _, irqs5 = await self._rd("write_while_full.IRQS", IRQS)
         _, status5 = await self._rd("write_while_full.STATUS", STATUS)
         sb.expect_eq(
-            f"CHK-MBX-ERR-WRITE-FULL (status, error_flags, irqs_eirq, STATUS) {self.drawn}",
-            (st_w3, err5, (irqs5 & IRQ_EIRQ) != 0, status5),
-            (J2A_STATUS_SLVERR, 0x2, True, ST_EMPTY | ST_FULL | ST_WTHRESH),
+            f"CHK-MBX-ERR-WRITE-FULL (status, port BRESP, error_flags, irqs_eirq, STATUS) "
+            f"{self.drawn}",
+            (st_w3, w3_resp, err5, (irqs5 & IRQ_EIRQ) != 0, status5),
+            (*SLVERR_AT_BRIDGE, 0x2, True, ST_EMPTY | ST_FULL | ST_WTHRESH),
             evidence="MBX_ERR_WRITE_FULL",
         )
 
@@ -235,21 +251,23 @@ class smu_smc_mailbox_status_error_test_seq:
             back.extend(await self._rd(f"inbound_readback.READ_DATA_{n}", INBOUND_READ_DATA))
         # The third read meets a drained FIFO; its answer is the empty-read result of
         # interface.adoc, Access Results.
+        back.append(self.j2a_resp)
         refill = []
         for n, word in enumerate(self.words[:FIFO_DEPTH], 1):
             refill.append(await self._wr(f"refill.WRITE_DATA_{n}", WRITE_DATA, word))
         _, status6 = await self._rd("refill.STATUS", STATUS)
         sb.expect_eq(
             f"CHK-MBX-STATUS-LEVELS (inbound READ_DATA status, word, status, word, status, "
-            f"data; refill status 1, 2; STATUS) {self.drawn}",
+            f"data, port RRESP; refill status 1, 2; STATUS) {self.drawn}",
             (*back, *refill, status6),
             (
                 J2A_STATUS_SUCCESS,
                 self.words[0],
                 J2A_STATUS_SUCCESS,
                 self.words[1],
-                J2A_STATUS_SLVERR,
+                J2A_STATUS_DECERR,
                 EMPTY_READ_DATA,
+                RESP_SLVERR,
                 J2A_STATUS_SUCCESS,
                 J2A_STATUS_SUCCESS,
                 ST_EMPTY | ST_FULL | ST_WTHRESH,
@@ -298,28 +316,26 @@ class smu_smc_mailbox_status_error_test_seq:
         # S10 write STATUS
         self._mark("S10", "write STATUS = 0xF, read STATUS")
         st9 = await self._wr("status_write_slverr.STATUS", STATUS, 0xF)
+        resp9 = self.j2a_resp
         _, status9 = await self._rd("status_write_slverr.STATUS_rb", STATUS)
 
         # S11 other read-only writes
         self._mark("S11", "write READ_DATA, ERROR_FLAGS, IRQP; read ERROR_FLAGS, IRQP")
-        st10a = await self._wr("ro_writes_slverr.READ_DATA", READ_DATA, 0x1)
-        st10b = await self._wr("ro_writes_slverr.ERROR_FLAGS", ERROR_FLAGS, 0x3)
-        st10c = await self._wr("ro_writes_slverr.IRQP", IRQP, 0x7)
+        ro_writes = []
+        for cell, addr, value in (
+            ("ro_writes_slverr.READ_DATA", READ_DATA, 0x1),
+            ("ro_writes_slverr.ERROR_FLAGS", ERROR_FLAGS, 0x3),
+            ("ro_writes_slverr.IRQP", IRQP, 0x7),
+        ):
+            status = await self._wr(cell, addr, value)
+            ro_writes.append((status, self.j2a_resp))
         _, err10 = await self._rd("no_flag_changed.ERROR_FLAGS", ERROR_FLAGS)
         _, irqp10 = await self._rd("no_flag_changed.IRQP", IRQP)
         sb.expect_eq(
-            "CHK-MBX-RO-WRITES (STATUS wr, STATUS, READ_DATA wr, ERROR_FLAGS wr, IRQP wr, "
-            "ERROR_FLAGS, IRQP)",
-            (st9, status9, st10a, st10b, st10c, err10, irqp10),
-            (
-                J2A_STATUS_SLVERR,
-                ST_EMPTY,
-                J2A_STATUS_SLVERR,
-                J2A_STATUS_SLVERR,
-                J2A_STATUS_SLVERR,
-                0,
-                0,
-            ),
+            "CHK-MBX-RO-WRITES ((status, port BRESP) of the STATUS wr, STATUS, (status, port BRESP) "
+            "of the READ_DATA, ERROR_FLAGS and IRQP wr, ERROR_FLAGS, IRQP)",
+            ((st9, resp9), status9, ro_writes, err10, irqp10),
+            (SLVERR_AT_BRIDGE, ST_EMPTY, [SLVERR_AT_BRIDGE] * 3, 0, 0),
             evidence="MBX_RO_WRITES",
         )
 

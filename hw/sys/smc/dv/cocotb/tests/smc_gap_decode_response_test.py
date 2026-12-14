@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Gap, SLVERR-window and debug-module aperture responses on the three inbound ports.
+"""Gap, dfx_ctrl past-extent and debug-module aperture responses on the three inbound ports.
 
 Spec sources: memmap.adoc Address Space Organization, smc.rdl ocah_gap_resp / ocah_hole_resp /
 ocah_past_extent_resp placements, smc_mailbox placement.
@@ -19,14 +19,14 @@ STIMULUS_FLOOR = 122
 
 @pyuvm.test()
 class smc_gap_decode_response_test(smc_base_test):
-    """DECERR gap reads and writes, observed SLVERR-window writes and debug-aperture DECERR."""
+    """DECERR gap reads and writes, SLVERR past the dfx_ctrl registers, debug-aperture DECERR."""
 
     required_evidence = (
         "CHK-DEBUG-APERTURE-DECERR",
+        "CHK-GAP-EFUSE-TELEMETRY-DECERR",
         "CHK-GAP-PORT-BASE-MATRIX",
         "CHK-GAP-READ-DECERR",
         "CHK-GAP-WRITE-DECERR",
-        "CHK-GAP-ZEROER-CPU-DECERR",
         "CHK-NONVAC",
         "CHK-SLVERR-WINDOW-NEIGHBOURS",
         "CHK-SLVERR-WINDOW-PORT-BASE",

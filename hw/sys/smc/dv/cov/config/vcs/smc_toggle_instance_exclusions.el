@@ -104,15 +104,15 @@
 // ATOP-ZERO (bench, whole signal): bench scope for the inbound ports: no AXI initiator in this
 // bench issues an atomic. hw/sys/smc/dv/tb/tb_top.sv ties AWATOP to zero on the SEP, system and
 // JTAG ports (:858, :911, :964), the CPU MMIO port ties it (smc_4core_cpu.sv:517), the iDMA
-// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:454) and the log engine's
+// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:420) and the log engine's
 // axi_lite_to_axi (axi_lite_to_axi.sv:40-47, default zero) issue none, and every SMC fabric is
-// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:179, smc_input_fabric.sv:317,
+// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:171, smc_input_fabric.sv:317,
 // smc_output_fabric.sv:233). Retired by an initiator that issues atomics, or a bench port that
 // drives AWATOP.
 //
 // EXT-IRQ-TIED (bench, bit window): bench scope: hw/sys/smc/dv/tb/tb_top.sv:1294 drives
 // smc_ext_interrupts_i[255:17] with {(NumExtInterrupts-17){1'b0}}, so external interrupt sources
-// 17 to 255 are zero; smc_base.sv:351-364 synchronizes them through u_ext_interrupts_sync3 into
+// 17 to 255 are zero; smc_base.sv:353-366 synchronizes them through u_ext_interrupts_sync3 into
 // cpu_interrupts_o[255:0], which reaches the CPU unchanged. Bits [255:17] of those nets and the
 // data nets of the synchronizer cells for those bits are left out; their clocks and resets, and
 // sources 2 to 16, which have a bench pin, stay graded. Retired by bench pins on external

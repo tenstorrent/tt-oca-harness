@@ -21,25 +21,32 @@ endif::backend-html5[]
 
 `system_timer_octs` has no parameters. Its AXI4-Lite request and response
 types, with 32-bit address and data, are defined in `system_timer_octs_pkg`.
+Every access to a register in the map completes with OKAY in either mode,
+including a write that has no effect, such as `TIMER_START.START` in
+SECONDARY mode.
 
 === OCTS Synchronization Interface
 
 When operating in PRIMARY mode, the timer generates synchronization
 pulses: `timer_sync_load_o` is asserted for `CTRL.PULSE_WIDTH` cycles when
-the START register is written, and `timer_cnt_credit_o` is asserted for
-`CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles. Any
+the START register is first written after reset and when the running count
+reaches a newly written preset, and `timer_cnt_credit_o` is asserted for
+`CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles. The two outputs
+can be high together. Any
 synchronization input signals are ignored in PRIMARY mode. In contrast,
 SECONDARY mode relies on input from the PRIMARY: `timer_sync_load_i`
-directs the timer to initialize using a preset value, and
+directs the timer to initialize using a preset value while `STATUS.SYNCED`
+is clear, and
 `timer_cnt_credit_i` delivers credit pulses that allow continuous
 synchronization. In this mode, the outputs remain inactive.
+<<octs-counting>> and <<octs-resync>> describe the conditions.
 
 === Timer Count
 
 `timer_count_o` is the live 64-bit count, also readable through
 `TIMER_COUNT_LO` and `TIMER_COUNT_HI`. A PRIMARY advances it by one each
 `clk_i` cycle. A SECONDARY advances it by `CTRL.STEP` each cycle while
-credits remain.
+credits remain, and by the credits left when they are fewer than STEP.
 
 [[octs-interface-timing]]
 === Timing

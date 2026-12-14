@@ -532,9 +532,10 @@ basenames, one class per file, on the shared framework bases of
   the SMC addresses from the generated address map), `smu_test_cfg`,
   `smu_env_cfg`, `smu_virtual_sequencer`, the items, `smu_reset_pin_monitor`,
   the three SMU-level reference models, `smu_scoreboard`, and `smu_env`.
-. `uvm/seq_lib/smu_seq_lib_pkg.sv` -- `smu_base_test_seq`, which starts the
-  DTP operation sequences of `dtp_seq_lib_pkg` (`dtp_jtag_<op>_seq`,
-  `dtp_jtag2axi_single_*_seq`), and one scenario sequence per bound test.
+. `uvm/seq_lib/smu_seq_lib_pkg.sv` -- one scenario sequence per bound test,
+  and `smu_base_test_seq`, which starts the DTP operation sequences of
+  `dtp_seq_lib_pkg` (`dtp_jtag_<op>_seq`) and packs the JTAG2AXI DMI scans
+  through the `dtp_env_pkg` codec.
 . `uvm/tests/smu_tests.sv` -- `smu_base_test` and one thin test class per
   scenario, `include`d by the top under `UVM`.
 
@@ -545,8 +546,8 @@ scenario sequence under `uvm/seq_lib/`:
   power-on reset returns to Test-Logic-Reset.
 * `smu_jtag_reset_override_test` -- the IC_RESET TDR overrides of the external
   and SMC cold-reset slices.
-* `smu_smc_dtp_jtag2axi_smoke_test` -- the SMC-fabric JTAG2AXI bridge: CAPS,
-  SINGLE_OP and series write and readback.
+* `smu_smc_dtp_jtag2axi_smoke_test` -- the SMC-fabric JTAG2AXI bridge: DTMCS
+  and a 32-bit and a 64-bit write and readback.
 * `smu_boot_stall_jtag_cold_reset_matrix_test` -- DEBUG_CONTROL boot stall
   across cold reset, TRST and the GPIO pad.
 * `smu_ext_boot_seq_gate_test` -- the external boot-sequence gate on the SMC

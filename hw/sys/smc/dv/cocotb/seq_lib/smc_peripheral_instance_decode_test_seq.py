@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Peripheral block and instance-stride decode over the SEP_IN AXI port.
 
-Every peripheral block the generated map declares is read at a register whose
+Every peripheral block of the ``periphs.adoc`` SMC Peripheral Summary is read at a register whose
 reset value is non-zero, and every multi-instance peripheral is proven at every
 probed instance: single-instance blocks by their generated reset,
 multi-instance ones additionally by distinct patterns written to all probed
@@ -60,6 +60,7 @@ from smc_reg import (  # noqa: E402
     I2C_STATUS_REG_DEFAULT,
     I2C_TARGET_ID_REG_DEFAULT,
     LOG_ENGINE_LOG_REGION_SIZE_REG_DEFAULT,
+    PWM_CFG_REG_DEFAULT,
     RESET_UNIT_SS_WARM_RESET_N_REG_DEFAULT,
     SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT,
     TELEMETRY_RECEIVER_INTR_ENABLE_REG_DEFAULT,
@@ -137,8 +138,10 @@ _TELEMETRY_INTR_ENABLE_RESET = TELEMETRY_RECEIVER_INTR_ENABLE_REG_DEFAULT
 AVS_CFG_0 = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_0_BASE_ADDR")
 I2C_NUM = smc_addr("SMC_TOP_SMC_I2C_WRAP_I2C_NUM")
 UART_NUM = smc_addr("SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_NUM")
-EFUSE_MAP_LOCKS = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-EFUSE_READ_REQ_TIMEOUT = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
+EFUSE_MAP_LOCKS = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+EFUSE_READ_REQ_TIMEOUT = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR"
+)
 TELEMETRY_NUM = smc_addr("SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_TELEMETRY_RECEIVER_NUM")
 OCTS_CTRL = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_CTRL_BASE_ADDR")
 DFX_STATUS_SMU = smc_addr("SMC_TOP_DFX_CTRL_STATUS_SMU_BASE_ADDR")
@@ -155,19 +158,20 @@ _CLA_PATTERNS = (0x3C3C_C3C3, 0xC3C3_3C3C)
 
 # One word past the middle of each aperture, well beyond the unit's decoded
 # extent (smc_addr.h *_SIZE) and inside its aperture (smc.rdl ocah_aperture_size).
-WDT0_BASE = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR")
-WDT_DECODED_EXTENT = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_SIZE")
+PWM_CFG = smc_addr("SMC_TOP_SMC_PWM_PWM_CFG_BASE_ADDR")
+WDT0_BASE = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR")
+WDT_DECODED_EXTENT = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE")
 WDT0_PAST_EXTENT = WDT0_BASE + 0x200
 assert WDT_DECODED_EXTENT < 0x200 < 0x400
-WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR")
+WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
 CPU_CTRL_BASE = smc_addr("SMC_TOP_SMC_CPU_CTRL_BASE_ADDR")
 CPU_CTRL_DECODED_EXTENT = smc_addr("SMC_TOP_SMC_CPU_CTRL_SIZE")
 CPU_CTRL_PAST_EXTENT = CPU_CTRL_BASE + 0x800
 assert CPU_CTRL_DECODED_EXTENT < 0x800 < 0x1000
 
 # Literal floors: exact-value compares and total accesses the body issues.
-EXPECTED_VALUE_CHECKS = 93
-EXPECTED_ACCESSES = 169
+EXPECTED_VALUE_CHECKS = 94
+EXPECTED_ACCESSES = 170
 
 
 class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
@@ -269,18 +273,19 @@ class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
         """One KEY write then one CMP write: the lock re-engages after every write."""
         await self.csr_write(
             f"WDT{core}_KEY_{label}",
-            smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_KEY_BASE_ADDR"),
+            smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_KEY_BASE_ADDR"),
             WDT_KEY_MAGIC,
         )
         await self.csr_write(
             f"WDT{core}_CMP_{label}",
-            smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_CMP_BASE_ADDR"),
+            smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_CMP_BASE_ADDR"),
             value,
         )
 
     async def _wdt_instances(self) -> None:
         cmp_addrs = [
-            smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_CMP_BASE_ADDR") for core in range(WDT_NUM)
+            smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_CMP_BASE_ADDR")
+            for core in range(WDT_NUM)
         ]
         for core, addr in enumerate(cmp_addrs):
             await self.read_reset(f"WDT{core}_CMP", addr, WDT_CMP_REG_DEFAULT)
@@ -330,6 +335,12 @@ class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
         self.close_cell(
             "avsbus-decode", f"AVS_CFG_0 == 0x{AVSBUS_CONTROLLER_AVS_CFG_0_REG_DEFAULT:x}"
         )
+        # periphs.adoc, SMC Peripheral Summary and PWM Registers: the PWM wrapper map
+        # places the OpenTitan PWM registers at offset 0x000. CFG is the one with a
+        # non-zero generated reset next to registers that reset to 0 or 1.
+        assert PWM_CFG_REG_DEFAULT not in (0, 1), "PWM CFG resets to a value an idle bus returns"
+        await self.read_reset("PWM_CFG", PWM_CFG, PWM_CFG_REG_DEFAULT)
+        self.close_cell("pwm-decode", f"PWM CFG == 0x{PWM_CFG_REG_DEFAULT:x}")
         for idx in range(I2C_NUM):
             await self.read_reset(
                 f"I2C{idx}_STATUS",

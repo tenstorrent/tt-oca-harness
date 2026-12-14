@@ -155,15 +155,21 @@ class ImageRuleTest(unittest.TestCase):
             for seed in SEEDS:
                 p = P.plan(test, seed)
                 img = p.image
+                rsvd = P.FIELD_LAYOUT_RSVD_ONES if test == P.T_FIELD_LAYOUT else {}
                 with self.subTest(test=test, seed=seed):
                     self.assertEqual(
-                        img.words[P.field_word("LC_STATE")], ((~p.lc_raw & 0xF) << 4) | p.lc_raw
+                        img.words[P.field_word("LC_STATE")],
+                        ((~p.lc_raw & 0xF) << 4) | p.lc_raw | rsvd.get("LC_STATE", 0),
                     )
                     for name, used in P.NARROW_USED.items():
+                        if test == P.T_FIELD_LAYOUT:
+                            used |= P.FIELD_LAYOUT_REACH.get(name, 0) | rsvd.get(name, 0)
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    self.assertEqual(img.field_int("LOCKS_SPARE") >> 18, 0)
+                    self.assertEqual(
+                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> 18, 0
+                    )
                     if test not in (P.T_FIELD_LAYOUT, P.T_IF_STATUS, P.T_LOCK_SLOT):
                         self.assertEqual(img.field_int("LOCKS"), 0)
                         self.assertEqual(img.field_int("LOCKS_SPARE"), 0)
@@ -205,8 +211,12 @@ class ImageRuleTest(unittest.TestCase):
                 self.assertFalse(forms & set(w))
                 self.assertNotEqual(jid, 0)
                 self.assertEqual(
-                    p.image.field_int("TRANSIENT_RMA_EN"), 1 - p.image.field_int("SBOOT_DIS")
+                    p.image.field_int("TRANSIENT_RMA_EN") & 1,
+                    1 - (p.image.field_int("SBOOT_DIS") & 1),
                 )
+                for name, marker in P.FIELD_LAYOUT_REACH.items():
+                    rsvd = P.FIELD_LAYOUT_REACH_FIELD[name]
+                    self.assertEqual(p.image.field_int(name) & rsvd, marker, name)
 
     def test_field_layout_has_no_setup_fail_over_4000_seeds(self) -> None:
         fails = [s for s in range(1, 4001) if P.plan(P.T_FIELD_LAYOUT, s).setup_fail]
@@ -298,7 +308,7 @@ class ImageRuleTest(unittest.TestCase):
 
     def test_field_layout_redraw_is_logged_with_its_class(self) -> None:
         seen = 0
-        for seed in range(1, 200):
+        for seed in range(1, 4001):
             p = P.plan(P.T_FIELD_LAYOUT, seed)
             lines = p.log_lines()
             for key in p.draws:
@@ -306,7 +316,9 @@ class ImageRuleTest(unittest.TestCase):
                     seen += 1
                     self.assertTrue(any(f"name={key} " in ln for ln in lines))
                     self.assertIn(key.replace(".class", ".value"), p.draws)
-        self.assertGreater(seen, 0, "no seed of 1..199 made a narrow redraw")
+            if seen:
+                break
+        self.assertGreater(seen, 0, "no seed of 1..4000 made a narrow redraw")
 
     def test_lock_slot_bits_follow_the_spec_layout(self) -> None:
         self.assertEqual(len(P.LOCK_SLOTS), 41)

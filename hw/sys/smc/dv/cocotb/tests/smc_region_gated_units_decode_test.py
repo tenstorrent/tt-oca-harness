@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""REGION_SIZE-gated decode of the M-mode / Xvisor regions and the PLIC, CLINT and BEU units.
+"""Inbound decode of the M-mode / Xvisor regions and the PLIC, CLINT and BEU units.
 
-Spec sources: memmap.adoc Address Space Organization and Memory Map, smc.rdl
-ocah_past_extent_resp, doc/integrator smu-smc.adoc Address Map and Aperture.
+Spec sources: memmap.adoc Address Space Organization and Memory Map, smc_base_config.rdl
+REGION_SIZE (read-only, 16 MiB), doc/integrator smu-smc.adoc Address Map and Aperture,
+cpu.adoc Debug (system bus access).
 """
 
 from __future__ import annotations
@@ -14,23 +15,23 @@ from seq_lib.smc_region_gated_units_decode_test_seq import (
 )
 from smc_base_test import smc_base_test
 
-# Accesses the sequence issues: setup 7, reset DECERR 24, remap regions 40, JTAG 4,
-# widened 14, last registers 12, past extent 48, restore 8.
-STIMULUS_FLOOR = 157
+# AXI accesses the sequence issues: setup 7, reset DECERR 24, remap regions 40, JTAG 4,
+# DECERR after the REGION_SIZE write 14, Debug Module reset release 3, past extent 48, restore 7.
+STIMULUS_FLOOR = 147
 
 
 @pyuvm.test()
 class smc_region_gated_units_decode_test(smc_base_test):
-    """DECERR until REGION_SIZE covers the PLIC, CLINT and BEU units and the remap regions."""
+    """Inbound DECERR above the fixed 16 MiB window; the units answer on the cluster side."""
 
     required_evidence = (
-        "CHK-CLUSTER-UNITS-DECODED-AFTER-WIDEN",
-        "CHK-CLUSTER-UNITS-LAST-REGISTER",
+        "CHK-CLUSTER-UNITS-CLUSTER-SIDE",
+        "CHK-CLUSTER-UNITS-DECERR-AFTER-WRITE",
         "CHK-CLUSTER-UNITS-PAST-EXTENT",
         "CHK-CLUSTER-UNITS-RESET-DECERR",
         "CHK-NONVAC",
+        "CHK-REMAP-REGION-DECERR",
         "CHK-REMAP-REGION-JTAG-OBSERVE",
-        "CHK-REMAP-REGION-WIDENED-DECERR",
         "CHK-TIMEOUT-PATHS",
     )
     min_evidence = 8

@@ -6,13 +6,26 @@ Run mode: no_cpu with +skip_fuse_sense. RANDCFG: block order and complement-vs-o
 order come from the run seed. The reset walk is the inventory after
 reasoned skips, not the raw OFFSET export.
 
+The walk is per 32-bit word. A 64-bit or 256-bit register is one row per word,
+each at its own address and graded under that word's reset and masks, so an
+upper-word field (the filter ``locked`` bit, the remap ``valid`` bit, the high
+address bits) is reset-compared like a low-word one. Upper-word bits that no
+field holds have no stated read value: an upper word is graded only on its
+field bits, and an upper word with no field is skipped. In word 0, bits that no
+field holds leave the reset compare and are logged as INFO-RESET-NOFIELD;
+CHK-RO and CHK-BLOCK-TOUCH still grade them as unchanged by a write. The skips
+below apply per word as well.
+
 Two of those skips are read off the RDL rather than named: a write-only
 register returns no storage on a read, and a read-only register the RDL gives
 no reset value is driven by hardware, so the generated DEFAULT is a field
 default and not a POR value. Both read back 0 against a DEFAULT of 0 in most
 cases, so keeping them would pass without the DUT having shown anything. The
-ABR identity registers in that second group are proven frontdoor by
-crypto/sep_abr_*_kat_test, and the entropy-pool pair by sep_entropy_pool_aperture_test.
+ABR identity registers in that second group have no value in any SEP document,
+so no leaf grades a value for them; sep_abr_access_size_test,
+sep_abr_pipelined_read_matrix_test and sep_abr_concurrent_rw_test check their
+access behaviour (CHK-ABR-ID-REF). The entropy-pool pair is graded by
+sep_entropy_pool_aperture_test.
 
 The same rule applies per field. A field the RDL gives no reset value has no
 POR value, and the generated DEFAULT holds a 0 placeholder for it. A word made
@@ -44,7 +57,8 @@ rows are the write coverage of the entropy complex CSRs. A write to
 ``RING_OSC_CTRL`` or ``GENERATOR_<n>_SAMPLE_CLK_CONFIG`` runs with every
 generator disabled (``RING_OSC_ENABLE`` = 0, restored after): software changes
 a lane's sample-clock source or divide only while that generator is disabled.
-CHK-RANDCFG counts those windows.
+CTRL-GEN-OFF reads ``RING_OSC_ENABLE`` back after the disable (0) and after the
+restore (its reset value) in every window. CTRL-RANDCFG counts those windows.
 HMAC, KMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt
 shim, so those rows are block decode/storage evidence, not evidence about
 the engine.
@@ -55,7 +69,7 @@ that the reset also clears these registers with pseudo-random data shortly
 afterwards, so no exact reset read value is stated. Each of the eight rows is
 read and logged as ``INFO-RESET-AES-SCRUB`` with its RDL reset; only its OKAY
 response is graded (CHK-RESET).
-CHK-RANDCFG counts them as their own walk.
+CTRL-RANDCFG counts them as their own walk.
 
 CHK-HMAC-STATUS-POR: after ``bring_up_no_cpu()`` and before any HMAC access or
 HMAC ``SW_RESET_N`` change, HMAC STATUS reads ``hmac_idle`` = 1 and
@@ -111,13 +125,13 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         n_scrub = 0
         for info in cfg.reset_regs:
             if info.addr in AES_SCRUB_ADDRS:
-                resp, got = await bash._rd(info.addr, name=f"{info.block}_{info.name}")
+                resp, got = await bash._rd(info.addr, name=f"{info.block}_{info.label}")
                 n_scrub += 1
                 self.logger.info(
                     "INFO-RESET-AES-SCRUB %s.%s @0x%08x resp=%d read=0x%08x rdl_reset=0x%08x "
                     "chk=CHK-RESET",
                     info.block,
-                    info.name,
+                    info.label,
                     info.addr,
                     resp,
                     got,
@@ -125,7 +139,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                 )
                 if resp != 0:
                     reset_fails.append(
-                        f"CHK-RESET FAIL: {info.block}.{info.name} @0x{info.addr:08x} "
+                        f"CHK-RESET FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
                         f"resp={resp}, expected OKAY"
                     )
                 continue
@@ -140,12 +154,13 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             for line in reset_fails:
                 self.logger.error(line)
             raise AssertionError(
-                f"CHK-RESET FAIL: {len(reset_fails)} register(s) missed the "
+                f"CHK-RESET FAIL: {len(reset_fails)} register word(s) missed the "
                 f"exported reset ({bash.reset_ok} matched)"
             )
         self.logger.info(
-            "CHK-RESET PASS: %d register(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset; %d AES IV/DATA_OUT "
+            "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
+            "under a mask that drops fields with no RDL reset or bits no field holds "
+            "(word-0 ones logged as INFO-RESET-NOFIELD); %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,
@@ -168,10 +183,14 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             )
         self.logger.info(
             "CHK-WRITE-LANDS PASS: %d complementary write(s) moved exactly "
-            "the software-usable mask, plus %d inbound START/END that moved "
-            "mask[31:3] and matched the same-beat wrap model",
+            "the software-usable mask, %d all-ones write(s) set every "
+            "software-usable bit, plus %d inbound START/END that moved "
+            "mask[31:3] and matched the same-beat wrap model; %d register(s) "
+            "already read the all-ones result and were cleared first",
             bash.lands_ok,
+            bash.lands_ones_ok,
             bash.lands_upper_ok,
+            bash.ones_cleared,
         )
         # Both counts are floors, not decorations: a regenerated export that
         # widened every mask, or dropped every reserved field, would take the
@@ -179,14 +198,15 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         # population is non-empty so the token cannot outlive the thing it
         # reports on.
         assert bash.ro_ok > 0, (
-            "CHK-RO FAIL: no write-bash register carried an out-of-mask bit, so "
-            "nothing exercised the read-only contract -- if every mask is now all "
-            "ones this check has no population and must be retired, not passed"
+            "CHK-RO FAIL: no write-bash register carried an out-of-mask bit that "
+            "is not reserved, so nothing exercised the read-only contract -- if "
+            "every such bit is now reserved or in the mask, this check has no "
+            "population and must be retired, not passed"
         )
         self.logger.info(
-            "CHK-RO PASS: %d write-bash register(s) with out-of-mask bits "
-            "left them unchanged (registers whose mask is all ones carry no "
-            "out-of-mask bits and are not counted)",
+            "CHK-RO PASS: %d write-bash register(s) with out-of-mask bits that "
+            "are not reserved left them unchanged (reserved bits are graded by "
+            "CHK-RESERVED; registers with no other out-of-mask bit are not counted)",
             bash.ro_ok,
         )
         assert bash.reserved_ok > 0, (
@@ -203,15 +223,18 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         for info, x in cfg.touch_regs:
             try:
                 async with bash.gen_off(info):
-                    await bash.touch_write(info, x)
+                    after = await bash.touch_write(info, x)
+                mask = write_mask(info)
                 self.logger.info(
-                    "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x "
-                    "readback matched wrote 0x%08x under mask 0x%08x",
+                    "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x wrote 0x%08x, "
+                    "readback 0x%08x & mask 0x%08x = 0x%08x",
                     info.block,
-                    info.name,
+                    info.label,
                     info.addr,
                     x,
-                    write_mask(info),
+                    after,
+                    mask,
+                    after & mask,
                 )
             except AssertionError as exc:
                 touch_fails.append(str(exc))
@@ -227,7 +250,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             bash.touch_ok,
         )
 
-        # Completeness (CHK-RANDCFG): the whole seed-built
+        # Completeness (CTRL-RANDCFG): the whole seed-built
         # configuration ran in this one invocation. The counts are cfg-computed,
         # so this is not evidence about the DUT -- it is evidence that no part of
         # the walk was skipped. The walk sizes are printed with it so a shrunken
@@ -245,20 +268,32 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             ),
         )
         short = [f"{what} {done}/{want}" for what, done, want in walked if done != want]
+        # Floor on the upper words: a walk that fell back to one row per
+        # register would still match every count above.
+        upper = (
+            sum(info.word > 0 for info in cfg.reset_regs),
+            sum(info.word > 0 for info in cfg.write_regs),
+            sum(info.word > 0 for info, _x in cfg.touch_regs),
+        )
+        if 0 in upper:
+            short.append(f"upper words reset/write/touch {upper}")
         if short:
             raise AssertionError(
-                f"CHK-RANDCFG FAIL: walk did not cover the configuration: {', '.join(short)}"
+                f"CTRL-MISSING RANDCFG: walk did not cover the configuration: {', '.join(short)}"
             )
         self.logger.info(
-            "CHK-RANDCFG PASS: export=%d inventory=%d nometa=%d "
-            "reset=%d reset_obs=%d write=%d touch=%d gen_off=%d ones_first=%d seed=%d",
+            "CTRL-RANDCFG PASS: export=%d inventory=%d nometa=%d words=%d "
+            "reset=%d reset_obs=%d write=%d touch=%d upper_reset=%d upper_write=%d "
+            "upper_touch=%d gen_off=%d ones_first=%d seed=%d",
             cfg.export,
             cfg.inventory,
             cfg.nometa,
+            cfg.words,
             len(cfg.reset_regs) - len(AES_SCRUB_ADDRS),
             n_scrub,
             len(cfg.write_regs),
             len(cfg.touch_regs),
+            *upper,
             bash.gen_off_windows,
             int(cfg.ones_first),
             cfg.seed,

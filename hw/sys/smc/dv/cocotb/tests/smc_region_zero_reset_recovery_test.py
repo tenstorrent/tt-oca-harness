@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""REGION_SIZE zero collapse, the power-of-two size sweep and the reset-based recovery."""
+"""Read-only REGION_SIZE under a write of 0 and of every power of two, and cold-reset recovery."""
 
 from __future__ import annotations
 
@@ -15,25 +15,21 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_region_zero_reset_recovery_test(smc_base_test):
-    """Write REGION_SIZE 0 and every power of two, recovering each through a cold reset."""
+    """Write REGION_SIZE 0 and every power of two, require 16 MiB, and reset with traffic open."""
 
     required_evidence = (
         "CHK-NONVAC",
-        "CHK-REGION-SIZE-BELOW",
-        "CHK-REGION-SIZE-BEYOND",
-        "CHK-REGION-SIZE-READBACK",
-        "CHK-REGION-SIZE-RECOVERY",
-        "CHK-REGION-SIZE-SELF-DECERR",
-        "CHK-REGION-SIZE-STRADDLE",
-        "CHK-REGION-ZERO-DECERR",
-        "CHK-REGION-ZERO-JTAG-OUTBOUND",
-        "CHK-REGION-ZERO-RESET-RECOVERY",
+        "CHK-REGION-SIZE-WALK-BELOW",
+        "CHK-REGION-SIZE-WALK-BEYOND",
+        "CHK-REGION-SIZE-WALK-IGNORED",
+        "CHK-REGION-ZERO-JTAG-LOCAL",
+        "CHK-REGION-ZERO-WRITE-IGNORED",
         "CHK-RESET-MID-INBOUND",
         "CHK-RESET-MID-OUTBOUND",
         "CHK-RESET-RESTORES-WINDOW",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 14
+    min_evidence = 10
 
     auto_protocol_vip = False
 
