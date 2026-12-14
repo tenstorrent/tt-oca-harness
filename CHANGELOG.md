@@ -38,6 +38,12 @@ minor release it updates.
   reports, is `8'h01`. This value identifies the PTAP instruction map with the
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00`.
+- In test mode (`test_en_i` = 1), `scan_rst_ni` now also resets the
+  synchronizer stages of each `prim_sync_reset` instance, the eFuse release
+  synchronizer, and the SMC CPU core and uncore resets. With `test_en_i` = 0
+  nothing changes. The integration must qualify test mode with the life-cycle
+  state; test mode must not be available in a life-cycle state in which the
+  SMC is held.
 
 ### Removed
 
