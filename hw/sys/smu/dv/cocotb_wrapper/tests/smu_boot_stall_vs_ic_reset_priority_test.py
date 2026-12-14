@@ -19,7 +19,11 @@ made sticky across cold (fuse gated), this corner checks:
      TAP reset clocks with TRST asserted) the override flags must still read
      1 and the stall must read 0. Only then is TRST pulsed, and the override
      flags must read 0. The stall is clear before the TRST, so this leaf does
-     not show a TRST clearing the stall
+     not show a TRST clearing the stall. The walk step and the TRST step
+     differ in TRST and also in the TCK cycles spent in Test-Logic-Reset: the
+     TRST step adds its ten to those of the walk. Only the override flags
+     (reset_enable) are sampled after the walk and the TRST; reset_control is
+     armed at 1, its reset value, so its hold across the walk is not graded
 
 The SMC eFuse sense runs for real on the wrapper: every gated fuse_reset is
 sampled only after smc_fuse_sense_done_o has risen for the primary reset it
@@ -342,7 +346,8 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
             name="fuse_reset high after the Test-Logic-Reset walk",
         )
         # Ten more TCK cycles with TMS high, all inside Test-Logic-Reset and as many as the
-        # TAP reset below clocks with TRST asserted: the two steps then differ in TRST only.
+        # TAP reset below clocks with TRST asserted. The two steps differ in TRST and in the
+        # TCK cycles spent in Test-Logic-Reset: the TRST step adds its ten to these.
         for _ in range(10):
             await jtag.step(1)
         # A bench settle bound: no document gives the latency from the TAP state to the
