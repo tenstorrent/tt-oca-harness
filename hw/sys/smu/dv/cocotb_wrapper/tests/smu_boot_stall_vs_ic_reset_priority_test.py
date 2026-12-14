@@ -12,8 +12,10 @@ made sticky across cold (fuse gated), this corner checks:
   3. TRST clears stall AND IC_RESET; fuse_reset releases. The warm and cold
      overrides are armed again before the TRST, each with reset_control 1 and
      with reset_hold at 0, so the override flags read 1 before the TRST and
-     their 0 after it is the TRST's doing. The stall half is not told apart
-     from a clear by Test-Logic-Reset: the TAP reset clocks TMS high too
+     their 0 after it is the TRST's doing. The arming word is read back from
+     the TDR, reset_hold 0 included, before the TRST. The stall half is not
+     told apart from a clear by Test-Logic-Reset: the TAP reset clocks TMS
+     high too, and Test-Logic-Reset resets the data registers as well
 
 The SMC eFuse sense runs for real on the wrapper: every gated fuse_reset is
 sampled only after smc_fuse_sense_done_o has risen for the primary reset it
@@ -175,7 +177,7 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
         )
         # The cold override drives the SMC primary reset; under it fuse_reset is
         # in reset, so the gate is judged again once that reset releases below.
-        await wait_level(
+        cold_assert_cycles = await wait_level(
             smc_primary_reset(dut),
             dut.clk_smu_i,
             expect=0,
@@ -241,6 +243,16 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
         )
         await jtag.write("IC_RESET", armed_pat)
         await ClockCycles(dut.clk_smu_i, 16)
+        # Stimulus guard, not a DUT check: the hold below watches, from the same point
+        # after its scan, the number of clk_smu edges the cold leg above gave the override
+        # to assert the primary reset. The wait of that leg already fails beyond the
+        # bound, so this guard can fail only at exactly the bound; it records the latency
+        # this run measured next to the window.
+        assert cold_assert_cycles < FUSE_GATE_RELEASE_BOUND_CYCLES, (
+            f"stimulus guard: the cold override asserted the primary reset {cold_assert_cycles} "
+            f"clk_smu after its 16-cycle settle, not inside the {FUSE_GATE_RELEASE_BOUND_CYCLES}"
+            "-cycle hold window (bench bound) that the armed overrides are watched for"
+        )
         await hold_level(
             smc_primary_reset(dut),
             dut.clk_smu_i,
@@ -252,6 +264,28 @@ class smu_boot_stall_vs_ic_reset_priority_test(smu_base_test):
                 "override leg; not a specification value)"
             ),
         )
+        log.info(
+            "IC-RESET-ARMED-HOLD: rst_primary read 1 on each of %d clk_smu from 16 clk_smu "
+            "after the arming scan (bench bound); the cold override leg asserted it after "
+            "%d clk_smu in this run",
+            FUSE_GATE_RELEASE_BOUND_CYCLES,
+            cold_assert_cycles,
+        )
+        # "PTAP IC_RESET fields" gives reset_hold, reset_enable and reset_control as RW:
+        # the scan below reads the word the arming write left and shifts the same word in,
+        # so its Update-DR writes the bits the TDR already holds. reset_hold is bit 0: a
+        # word that comes back with it at 1 fails here, and the clear after the TRST is
+        # then not the doing of a Test-Logic-Reset that reset_hold 1 would allow to reset
+        # the bits. The scan comes after the hold, so the hold keeps its window; the
+        # primary reset is not watched during this scan, and the override flags below are
+        # sampled 16 clk_smu after it (a bench settle bound).
+        armed_readback = int(await jtag.read("IC_RESET", shift_value=armed_pat))
+        sb.expect_eq(
+            "IC_RESET reads back the arming word, reset_hold 0 included, before TRST",
+            f"0x{armed_readback:x}",
+            f"0x{armed_pat:x}",
+        )
+        await ClockCycles(dut.clk_smu_i, 16)
         armed_leaves = (
             "warm_reset_n_ovrd",
             "cold_reset_n_ovrd",

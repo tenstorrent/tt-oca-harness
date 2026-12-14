@@ -2030,7 +2030,7 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
 
 * IC_RESET warm then cold while stall sticky: ovrd asserts; stall survives; the cold override asserts the SMC primary reset
 * IC_RESET DEFAULT: domain ovrd clears; the primary reset releases again and the still-sticky stall gates fuse_reset across that reset too
-* TRST clears stall AND IC_RESET; fuse_reset releases. Before the TRST the warm and cold overrides are armed again with `reset_control` 1 and `reset_hold` 0 and read `.ovrd` 1 and `.val` 1, and the SMC primary reset stays released for 256 `clk_smu`; after the TRST both `.ovrd` read 0. `reset_enable` resets to 1, "TRST/POR will always reset all bits", and with `reset_hold` 0 "TLR will not reset the reset_enable and reset_control bits" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), so the Test-Logic-Reset state the TAP also enters cannot be what clears them.
+* TRST clears stall AND IC_RESET; fuse_reset releases. Before the TRST the warm and cold overrides are armed again with `reset_control` 1 and `reset_hold` 0, the IC_RESET TDR reads back the arming word (`reset_hold` 0 included) and the two ports read `.ovrd` 1 and `.val` 1, and the SMC primary reset stays released for 256 `clk_smu`; after the TRST both `.ovrd` read 0. `reset_enable` resets to 1, "TRST/POR will always reset all bits", and with `reset_hold` 0 "TLR will not reset the reset_enable and reset_control bits" (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), so the Test-Logic-Reset state the TAP also enters cannot be what clears them.
 
 *Test Procedure*:
 
@@ -2047,7 +2047,7 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
   gate and not a sense still in progress. After the stall clears, with the sense already done, the
   release must arrive within 256 `clk_smu` (the `prim_sync3` + sticky flop + 16-stage pipe path,
   not the sense latency) and stay released for 64 `clk_smu`.
-. After the override release leg, write IC_RESET with `reset_hold` 0 and with the warm and cold ports at `reset_enable` 0 and `reset_control` 1 (per port only the select moves, `doc/programmer/src/dtp-programming.adoc`, IC_RESET Overrides; `reset_hold` moves in the same scan). From 16 `clk_smu` after the scan require the SMC primary reset at 1 on each of 256 `clk_smu` edges: no document gives the latency from an override to that reset, and 256 is the bench bound the cold override leg of this leaf gives the same path to assert it, a latency that leg measures in this bench. Then require both `.ovrd` and both `.val` at 1, the stall still set and `smc_fuse_reset_n_delayed_o` still 0; the sticky stall holds that output at 0 with or without the overrides, so the last term fails only on a release inside the window. Pulse TRST and, 16 `clk_smu` after it ends, require both `.ovrd` at 0. The 16-cycle waits are bench settle bounds; no document gives the latency from the TDR to the override outputs.
+. After the override release leg, write IC_RESET with `reset_hold` 0 and with the warm and cold ports at `reset_enable` 0 and `reset_control` 1 (per port only the select moves, `doc/programmer/src/dtp-programming.adoc`, IC_RESET Overrides; `reset_hold` moves in the same scan). From 16 `clk_smu` after the scan require the SMC primary reset at 1 on each of 256 `clk_smu` edges: no document gives the latency from an override to that reset, and 256 is the bench bound the cold override leg of this leaf gives the same path, from the same point after its scan, to assert it. A stimulus guard requires the latency that leg measured in this run to be below 256; the wait of that leg already fails beyond 256, so the guard can fail only at exactly 256, and the log carries both numbers (`IC-RESET-ARMED-HOLD`). After the hold, scan IC_RESET again with the same word shifted in and require the word read to equal the arming word: the three fields are RW (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), and bit 0 of that word is `reset_hold`. The Update-DR of that scan writes the bits the TDR already holds; the primary reset is not watched during it. Sixteen `clk_smu` after it require both `.ovrd` and both `.val` at 1, the stall still set and `smc_fuse_reset_n_delayed_o` still 0; the sticky stall holds that output at 0 with or without the overrides, so the last term fails only on a release before the sample. Pulse TRST and, 16 `clk_smu` after it ends, require both `.ovrd` at 0. The 16-cycle waits are bench settle bounds; no document gives the latency from the TDR to the override outputs.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
@@ -2056,13 +2056,13 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-IC-RESET-TRST-CLEAR` |Evidence token `IC_RESET_TRST_CLEAR`: the warm and cold IC_RESET overrides, armed with `reset_control` 1 and `reset_hold` 0 and read 1 before the TRST, read 0 sixteen `clk_smu` after it
+|`CHK-IC-RESET-TRST-CLEAR` |Evidence token `IC_RESET_TRST_CLEAR`: the warm and cold IC_RESET overrides, armed with `reset_control` 1 and `reset_hold` 0 (the arming word read back from the TDR) and read 1 before the TRST, read 0 sixteen `clk_smu` after it
 |`CHK-STALL-VS-IC` |Evidence token `STALL_VS_IC_RESET`: IC_RESET does not clear stall; the sensed `smc_fuse_reset_n_delayed_o` stays gated through the IC_RESET legs (sampled after `smc_fuse_sense_done_o`) and releases within the gate path after TRST
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: the `.val` outputs of the two armed ports are compared at 1 only, which is also their reset value, so they show nothing about the arming write; the ports are driven at their deasserted level, so the leg shows the TRST clearing the override select and not a reset driven through it. The primary reset is held released for 256 `clk_smu`, a bench bound; a reset that fell later is not seen. The stall half of "TRST clears both" is not told apart from a clear by Test-Logic-Reset: the TAP reset asserts TRST and clocks TMS high together, and the stall also reads cleared after TMS-high clocks with no TRST. The fuse, cool and subsystem ports and the SEP and external slices are not armed before the TRST. The override state is sampled 16 `clk_smu` after the TRST, and after the arming scan only once the 16 `clk_smu` wait and the 256 `clk_smu` hold of the primary reset have passed, bench bounds. The hold of the primary reset was made to fail for the cold port only: no compare of this leaf ties the warm port to the primary reset.
+*Scope limit*: the `.val` outputs of the two armed ports are compared at 1 only, which is also their reset value, so they show nothing about the arming write; the ports are driven at their deasserted level, so the leg shows the TRST clearing the override select and not a reset driven through it. The primary reset is held released for 256 `clk_smu`, a bench bound; a reset that fell later is not seen. The stall half of "TRST clears both" is not told apart from a clear by Test-Logic-Reset: the TAP reset asserts TRST and clocks TMS high together, a TRST alone also puts the TAP in Test-Logic-Reset, and that state "resets instruction and data registers" (`architecture.adoc`, PTAP reset hierarchy), DEBUG_CONTROL included; DEBUG_CONTROL has no hold bit that would separate the two. The read-back of the arming word shows the TDR's own bits, not what a consumer of `reset_hold` does with them. It does not tell a Capture-DR of the register from the residue of the shift stage: the arming write leaves the arming word in the shift stage and the read-back shifts it in again, and no document has a capture sentence for IC_RESET. The fuse, cool and subsystem ports and the SEP and external slices are not armed before the TRST. The override state is sampled 16 `clk_smu` after the TRST, and after the arming scan only once the 16 `clk_smu` wait, the 256 `clk_smu` hold of the primary reset and the read-back scan with its own 16 `clk_smu` wait have passed, bench bounds; the primary reset is not watched during the read-back scan. No compare of this leaf ties the warm port to the primary reset, so the hold of the primary reset grades the cold port only. The override flags are sampled after the second Update-DR of the same word, so they do not tie the armed state to the first Update-DR alone.
 
 '''''
 
@@ -7048,8 +7048,8 @@ Two things are worth reading before the entries:
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`+CHK-SEP_SEP_EFUSE-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
-|`+CHK-SEP_SEP_EFUSE-VERDICT+` |the pass loop was reached and no fail loop was entered
+|`+CHK-SEP_EFUSE-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
+|`+CHK-SEP_EFUSE-VERDICT+` |the pass loop was reached and no fail loop was entered
 |`CHK-NONVAC` |`boot_rom < iccm < pass_loop` ordering holds
 |===
 
@@ -7094,8 +7094,8 @@ Two things are worth reading before the entries:
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`+CHK-SEP_SEP_WDT-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
-|`+CHK-SEP_SEP_WDT-VERDICT+` |the pass loop was reached and no fail loop was entered
+|`+CHK-SEP_WDT-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
+|`+CHK-SEP_WDT-VERDICT+` |the pass loop was reached and no fail loop was entered
 |`CHK-NONVAC` |`boot_rom < iccm < pass_loop` ordering holds
 |===
 
@@ -7140,8 +7140,8 @@ Two things are worth reading before the entries:
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`+CHK-SEP_SEP_DMA-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
-|`+CHK-SEP_SEP_DMA-VERDICT+` |the pass loop was reached and no fail loop was entered
+|`+CHK-SEP_DMA-FRONTDOOR+` |first retired PC is the boot-ROM reset vector, and both boot-ROM and ICCM execution were seen
+|`+CHK-SEP_DMA-VERDICT+` |the pass loop was reached and no fail loop was entered
 |`CHK-NONVAC` |`boot_rom < iccm < pass_loop` ordering holds
 |===
 

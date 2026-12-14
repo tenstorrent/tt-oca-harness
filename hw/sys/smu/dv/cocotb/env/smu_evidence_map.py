@@ -1851,7 +1851,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-IC-RESET-TRST-CLEAR",
             "IC_RESET_TRST_CLEAR",
             "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
-            "and read 1 before the TRST, read 0 after it",
+            "(the arming word read back from the TDR) and read 1 before the TRST, read 0 "
+            "after it",
         ),
     ],
     "smu_clock_stop_coordination_test": [
