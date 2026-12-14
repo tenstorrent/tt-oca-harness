@@ -9,9 +9,10 @@
 // shim slave is muxed with JTAG shim accesses onto efuse_bank_ctrl_req_o through an axi_cut.
 // JTAG accesses go to the eFuse controller inside the eFuse register page and to the shim
 // inside the EFUSE_SHIM_SIZE bytes at the base of the sep_external window; every other JTAG
-// access receives SLVERR with read data 0xBADCAB1E. In a restricted state (PROD / RMA_SiP, or
-// an LC-state differential-decode integrity error), so does every JTAG access outside the
-// MMR / token register space, which stays accessible for RMA_SiP token programming.
+// access receives SLVERR with read data 0xBADCAB1E. In every LC state except TEST_DEV and
+// RMA_CHIPLET, and on an LC-state differential-decode integrity error, so does every JTAG
+// access outside the MMR / token register space, which stays accessible for RMA token
+// programming.
 // secure_tm_req_i is latched into secure_tm_o on the second clock edge after rst_ni
 // release when security is disabled, and otherwise on the rising edge of fuse sense done.
 
@@ -318,16 +319,17 @@ module sep_efuse_wrapper #(
     .sigint_o(lc_sigint_err)
   );
 
-  // Additional control shall be applied to the JTAG port, such that, in PROD and RMA_SIP states, it can only access the MMR registers.
   assign is_wr_access_token = (axil_sep_otp_jtag_req_i.aw.addr >= EfuseMmrBase) &&
                               (axil_sep_otp_jtag_req_i.aw.addr <= EfuseMmrLast);
   assign is_rd_access_token = (axil_sep_otp_jtag_req_i.ar.addr >= EfuseMmrBase) &&
                               (axil_sep_otp_jtag_req_i.ar.addr <= EfuseMmrLast);
 
-  // A differential-decode integrity error (lc_sigint_err) is treated as a restricted state, exactly like PROD / RMA_SiP.
+  // Only TEST_DEV and RMA_CHIPLET leave the JTAG port unrestricted. Every other state, the
+  // encodings outside the defined set and an integrity error confine it to the MMR registers,
+  // so a set-only LC_STATE write that leaves the defined set cannot widen access.
   assign lc_restricted_state = lc_sigint_err ||
-                                 (lc_state_local_raw == 4'b0001) ||                               // PROD STATE
-                                 (lc_state_local_raw[sep_pkg::LcStateBitWidth-1:1] == 3'b001);    // RMA_SIP STATE
+      !(lc_state_local_raw inside {efuse_pkg::LC_TEST_DEV, efuse_pkg::LC_RMA_CHIP_0,
+                                   efuse_pkg::LC_RMA_CHIP_1});
 
   always_comb begin
     jtag_aw_target = JTAG_TARGET_ERROR;
