@@ -237,7 +237,8 @@ compares, not the bus response, decide whether a register holds its value.
 
 The ``ndmreset`` leg runs after the last scope leg. The restarted core runs the
 ROM entry and the routine again, so the later legs start from a routine pass
-as the earlier legs do. The WDT store leg runs after the ``ndmreset`` leg. The
+as the earlier legs do. In the main entry the WDT store leg runs after the
+``ndmreset`` leg. The
 bench sets a flag word in
 the SRAM; the routine reads it after each spin and jumps to the store routine,
 which issues the (b) and (c) stores, reads each register back and stores the
@@ -266,12 +267,13 @@ the leaf fails unless ``sep_fuse_sense_done_o`` reads 1 before the second cold
 reset, and CHK-TRST-SCOPE grades the port. A run with ``+skip_fuse_sense``
 fails at set-up: the life-cycle decode then stays at its reset value, which
 disables SEP core debug. The staged image must permit SEP core debug as
-sensed, with no demotion write (CTRL-DBG-OPEN). The TAP reset reaches
+sensed, with no demotion write (CTRL-DBG-OPEN). These two controls run in the
+main entries. The TAP reset reaches
 only the VeeR debug TAP (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset
 Controller), and fuse-sense done is in the cold reset domain
 (``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture).
 
-Entries. Each fuse-sense mode has two entries. The main entry runs every leg
+Entries. Each fuse image has two entries. The main entry runs every leg
 except the CPU stores (b) and (c) and grades every checker but
 CHK-WDT-STORE-RESP; it parks the core in a store routine with no store and
 then runs the system-bus accesses (a) for CHK-DBG-AXBURST,
@@ -279,10 +281,12 @@ CHK-DBG-AXLOCK, CHK-DBG-AXQOS and CHK-DBG-AXCACHE and does not grade their
 data or response. The ``_wdt_store`` entry (``+sep_reset_entry_leg=wdt_store``)
 runs the first cold reset, releases ``jtag_trst_ni``, waits for a routine pass
 and then runs the WDT store leg, (b), (c) and (a), and grades only
-CHK-WDT-STORE-RESP.
+CHK-WDT-STORE-RESP. It writes no TDR value and grades neither
+``sep_fuse_sense_done_o`` nor the SEP core debug permission; it stages the
+image because the leaf requires real fuse sense.
 
-cpu run mode (real core); entries with ``+skip_fuse_sense`` and with real fuse
-sense of a PROD image; Verilator and VCS.
+cpu run mode (real core); entries with real fuse sense of a TEST_DEV image and
+of an RMA_SiP image; Verilator and VCS.
 """
 
 from __future__ import annotations

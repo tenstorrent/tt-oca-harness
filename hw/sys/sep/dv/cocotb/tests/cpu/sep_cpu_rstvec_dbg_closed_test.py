@@ -194,6 +194,8 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         self.tap_base = {}
         self._fuse_mode()
         self._draw()
+        # The staged store routine holds no store: this leaf runs no WDT store leg.
+        self.store_accesses = ()
         self.required_evidence = ("CHK-RSTVEC-DBG-CLOSED",)
         self.logger.info(
             "INFO-CFG DEMOTE_1=0x%08x DEMOTE_2=0x%08x mailbox=0x%08x", DEMOTE_1, DEMOTE_2, MBX
