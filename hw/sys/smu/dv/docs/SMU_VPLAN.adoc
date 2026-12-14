@@ -1270,18 +1270,20 @@ not checks; the eight-way AxPROT matrix is graded by `CHK-SMU-PROT-S9-MATRIX`.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `fabric`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed wide window, the fixed narrow window (VERSION_LO to CHIPLET_TYPE) and the clear, each probed at VERSION_LO and the WDT page; nothing is drawn.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed wide window, the fixed narrow window (VERSION_LO to CHIPLET_TYPE) and the clear; the wide and narrow windows are each probed at VERSION_LO, the WDT page and the ABOVE probe, and the cleared entry at VERSION_LO; nothing is drawn.
 
 *Objective*: Wide -> shrink -> clear restores selective / BLOCK_BY_DEFAULT deny.
 
 *Test Coverage*:
 
 * SYS_IN inbound0 wide then shrink then clear.
+* The narrow window is one 4 KB granule (`hw/ip/axi_filter/doc/index.adoc`, "Address Range Granule", `allow_burst` 1). The WDT page lies below its START bound and the ABOVE probe above its END bound: the ABOVE probe is the highest register of the first populated page above the window that `smu_sys_in_filter_window_edge_test` also reads, taken from the generated SMC address header. Both read OKAY under the wide window and DECERR under the narrow one, so the leaf shows each bound of the narrow window in force; an END bound left at the wide value keeps the ABOVE page admitted and fails the leaf.
+* The DECERR legs poll up to the leaf's bound of 64 reads, so they grade that the refusal is reached, not that the first read after the programming writes is refused. Any END bound from the narrow granule up to the page below the ABOVE probe gives the same responses; the exact END granule is graded by `smu_sys_in_filter_window_edge_test`.
 
 *Test Procedure*:
 
 [arabic]
-. Drive `smu_sys_in_filter_reprogram_shrink_test_seq` over the wrapper's product interfaces.
+. Drive `smu_sys_in_filter_reprogram_shrink_test_seq` over the wrapper's product interfaces: read VERSION_LO before any window is programmed; program the wide window and read VERSION_LO, the WDT page and the ABOVE probe; program the narrow window and read the same three addresses; clear the entry and read VERSION_LO.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
@@ -1293,8 +1295,10 @@ not checks; the eight-way AxPROT matrix is graded by `CHK-SMU-PROT-S9-MATRIX`.
 |`CHK-FILTER-SHRINK-PRE-DECERR` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-SHRINK-WIDE-VER` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-SHRINK-WIDE-WDT` |Evidence token, emitted only after the compares it names have held
+|`CHK-FILTER-SHRINK-WIDE-ABOVE` |the ABOVE probe, in the first populated page above the narrow window, reads OKAY under the wide window within the poll bound
 |`CHK-FILTER-SHRINK-NARROW-VER` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-SHRINK-NARROW-WDT` |Evidence token, emitted only after the compares it names have held
+|`CHK-FILTER-SHRINK-NARROW-ABOVE` |the ABOVE probe reads DECERR under the narrow window within the poll bound
 |`CHK-AXI-FILTER-OKAY` |Evidence token, emitted only after the compares it names have held
 |assertion |filter_shrink incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |===
@@ -1302,9 +1306,11 @@ not checks; the eight-way AxPROT matrix is graded by `CHK-SMU-PROT-S9-MATRIX`.
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
 The `CHK-FILTER-SHRINK-WIDE` and `CHK-FILTER-SHRINK-NARROW` lines are log output, not checks;
 the wide window is graded by `CHK-FILTER-SHRINK-WIDE-VER` and `CHK-FILTER-SHRINK-WIDE-WDT`,
-the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARROW-WDT`.
+the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARROW-WDT`,
+and the END bound of the narrow window by `CHK-FILTER-SHRINK-WIDE-ABOVE` and
+`CHK-FILTER-SHRINK-NARROW-ABOVE`.
 
-*Scope limit*: None stated.
+*Scope limit*: Every leg polls up to the leaf's bound of 64 reads, so the DECERR legs grade that the refusal is reached within that bound, not that the first read after the programming writes is refused. Any END bound from the narrow granule up to the page below the ABOVE probe gives the same responses; the exact END granule is graded by `smu_sys_in_filter_window_edge_test`.
 
 '''''
 
@@ -2049,7 +2055,7 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
   `clk_smu` of the end of those five cycles (a bench bound for the `prim_sync3` + sticky flop +
   16-stage pipe path, not the sense latency; a level already high at that point counts) and stay
   released for 64 `clk_smu`.
-. After the override release leg, write IC_RESET with `reset_hold` 0 and with the warm and cold ports at `reset_enable` 0 and `reset_control` 1 (per port only the select moves, `doc/programmer/src/dtp-programming.adoc`, IC_RESET Overrides; `reset_hold` moves in the same scan). From 16 `clk_smu` after the scan require the SMC primary reset at 1 on each of 256 `clk_smu` edges: no document gives the latency from an override to that reset, and 256 is the bench bound the cold override leg of this leaf gives the same path, from the same point after its scan, to assert it. The wait of that leg fails beyond 256, so the latency it measured is never above the window; the log carries both numbers (`IC-RESET-ARMED-HOLD`). In the time step the hold ends, before any second scan, require both `.ovrd` at 1. Then scan IC_RESET again with the same word shifted in and require the word read to equal the arming word: the three fields are RW (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), and bit 0 of that word is `reset_hold`. The Update-DR of that scan writes the bits the TDR already holds; the primary reset is not watched during it. Sixteen `clk_smu` after it require both `.ovrd` and both `.val` at 1, the stall still set and `smc_fuse_reset_n_delayed_o` still 0; the sticky stall holds that output at 0 with or without the overrides, so the last term fails only on a release before the sample. Read `smc_fuse_reset_n_delayed_o` at 0, then drive five TCK cycles with TMS high and TRST deasserted, which reach Test-Logic-Reset from any TAP state; `smc_fuse_reset_n_delayed_o` must be 1 within 256 `clk_smu` of the end of those cycles and stay 1 for 64 (step 3). Drive ten more TCK cycles with TMS high, all inside Test-Logic-Reset and as many as the TAP reset clocks with TRST asserted, so the two steps differ in TRST only; 16 `clk_smu` later require both `.ovrd` still at 1 and `jtag_boot_stall_ovrd` and `jtag_boot_stall` at 0. Then pulse TRST with TMS high for ten TCK cycles and, 16 `clk_smu` after it ends, require both `.ovrd` at 0 and the stall still 0. The 16-cycle waits are bench settle bounds; no document gives the latency from the TDR or the TAP state to the stall and override outputs.
+. After the override release leg, write IC_RESET with `reset_hold` 0 and with the warm and cold ports at `reset_enable` 0 and `reset_control` 1 (per port only the select moves, `doc/programmer/src/dtp-programming.adoc`, IC_RESET Overrides; `reset_hold` moves in the same scan). From 16 `clk_smu` after the scan require the SMC primary reset at 1 on each of 256 `clk_smu` edges: no document gives the latency from an override to that reset, and 256 is the bench bound the cold override leg of this leaf gives the same path, from the same point after its scan, to assert it. The wait of that leg fails beyond 256, so the latency it measured is never above the window; the log carries both numbers (`IC-RESET-ARMED-HOLD`). In the time step the hold ends, before any second scan, require both `.ovrd` at 1. Then scan IC_RESET again with the same word shifted in and require the word read to equal the arming word: the three fields are RW (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), and bit 0 of that word is `reset_hold`. The Update-DR of that scan writes the bits the TDR already holds; the primary reset is not watched during it. Sixteen `clk_smu` after it require both `.ovrd` and both `.val` at 1, the stall still set and `smc_fuse_reset_n_delayed_o` still 0; the sticky stall holds that output at 0 with or without the overrides, so the last term fails only on a release before the sample. Read `smc_fuse_reset_n_delayed_o` at 0, then drive five TCK cycles with TMS high and TRST deasserted, which reach Test-Logic-Reset from any TAP state; `smc_fuse_reset_n_delayed_o` must be 1 within 256 `clk_smu` of the end of those cycles and stay 1 for 64 (step 3). Drive ten more TCK cycles with TMS high, all inside Test-Logic-Reset and as many as the TAP reset clocks with TRST asserted; the two steps differ in TRST and in the TCK cycles spent in Test-Logic-Reset, since the TRST step adds its ten to those of the walk; 16 `clk_smu` later require both `.ovrd` still at 1 and `jtag_boot_stall_ovrd` and `jtag_boot_stall` at 0. Then pulse TRST with TMS high for ten TCK cycles and, 16 `clk_smu` after it ends, require both `.ovrd` at 0 and the stall still 0. The 16-cycle waits are bench settle bounds; no document gives the latency from the TDR or the TAP state to the stall and override outputs.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
@@ -2065,7 +2071,7 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: the `.val` outputs of the two armed ports are compared at 1 only, which is also their reset value, so they show nothing about the arming write; the ports are driven at their deasserted level, so the leg shows the TRST clearing the override select and not a reset driven through it. The primary reset is held released for 256 `clk_smu`, a bench bound; a reset that fell later is not seen. The stall is clear after the Test-Logic-Reset walk, before the TRST, so this leaf does not show a TRST clearing the stall; DEBUG_CONTROL has no hold bit that would keep it for the TRST. The TRST pulse clocks TMS high with TRST asserted, so the clear of the overrides is not told apart from a clear that needs TRST and the Test-Logic-Reset state together; the walk shows only that the Test-Logic-Reset state without TRST does not clear them. The overrides are sampled once, 16 `clk_smu` after the fifteenth TCK cycle of the walk; one that the walk cleared later is not seen as the walk's doing. The wait for the fuse gate release begins at the end of the first five TCK cycles, so the latency from the stall clear itself is not measured: a release at any point from the arm to 256 `clk_smu` after those cycles passes. `smc_fuse_reset_n_delayed_o` is not sampled after the TRST. The read-back of the arming word shows the TDR's own bits, not what a consumer of `reset_hold` does with them. It does not tell a Capture-DR of the register from the residue of the shift stage: the arming write leaves the arming word in the shift stage and the read-back shifts it in again, and no document has a capture sentence for IC_RESET. The fuse, cool and subsystem ports and the SEP and external slices are not armed before the TRST. The override state is sampled 16 `clk_smu` after the TRST, and after the arming scan first once the 16 `clk_smu` wait and the 256 `clk_smu` hold of the primary reset have passed (the two `.ovrd` only), then again 16 `clk_smu` after the read-back scan, bench bounds; the primary reset is not watched during the read-back scan, and the `.val` outputs are sampled only after it. No compare of this leaf ties the warm port to the primary reset, so the hold of the primary reset grades the cold port only.
+*Scope limit*: the `.val` outputs of the two armed ports are compared at 1 only, which is also their reset value, so they show nothing about the arming write, nor about the walk or the TRST: "TLR will not reset the reset_enable and reset_control bits" is graded for `reset_enable` (the `.ovrd` outputs) only; the ports are driven at their deasserted level, so the leg shows the TRST clearing the override select and not a reset driven through it. The primary reset is held released for 256 `clk_smu`, a bench bound; a reset that fell later is not seen. The stall is clear after the Test-Logic-Reset walk, before the TRST, so this leaf does not show a TRST clearing the stall; DEBUG_CONTROL has no hold bit that would keep it for the TRST. The TRST pulse clocks TMS high with TRST asserted, so the clear of the overrides is not told apart from a clear that needs TRST and the Test-Logic-Reset state together; the walk shows only that the Test-Logic-Reset state without TRST does not clear them. The overrides are sampled once, 16 `clk_smu` after the fifteenth TCK cycle of the walk; one that the walk cleared later, or after more TCK cycles in that state, is not seen as the walk's doing: the TRST step spends ten more TCK cycles in Test-Logic-Reset than the walk had spent when the overrides were sampled. The wait for the fuse gate release begins at the end of the first five TCK cycles, so the latency from the stall clear itself is not measured: a release at any point from the arm to 256 `clk_smu` after those cycles passes. `smc_fuse_reset_n_delayed_o` is not sampled after the TRST. The read-back of the arming word shows the TDR's own bits, not what a consumer of `reset_hold` does with them. It does not tell a Capture-DR of the register from the residue of the shift stage: the arming write leaves the arming word in the shift stage and the read-back shifts it in again, and no document has a capture sentence for IC_RESET. The fuse, cool and subsystem ports and the SEP and external slices are not armed before the TRST. The override state is sampled 16 `clk_smu` after the TRST, and after the arming scan first once the 16 `clk_smu` wait and the 256 `clk_smu` hold of the primary reset have passed (the two `.ovrd` only), then again 16 `clk_smu` after the read-back scan, bench bounds; the primary reset is not watched during the read-back scan, and the `.val` outputs are sampled only after it. No compare of this leaf ties the warm port to the primary reset, so the hold of the primary reset grades the cold port only.
 
 '''''
 
@@ -3806,7 +3812,7 @@ is in flight at a reset.
 * SS_CONFIG_LOCK reads 0 before the first write, a precondition the leaf requires so that every SS_CONFIG bit is writable; `hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl` gives the lock reset 0 and says that a set lock bit stops the matching SS_CONFIG bit from being written.
 * For i from 0 to 31, writing `1 << i` to SS_CONFIG makes `ss_config_o` equal `1 << i` within a bound of 64 polls of four `clk_smu_i` cycles; the polling bound is the value the leaf sets and the 32-bit `ss_config` field of the RDL and `hw/sys/smu/doc/port_table.adoc` (`ss_config_o [31:0]`, subsystem configuration output) give the one-to-one lane mapping.
 * Writing `0xFFFF_FFFF` makes `ss_config_o` equal `0xFFFF_FFFF`, and writing 0 makes it equal 0, within the same bound.
-* A read of SS_CONFIG after the zero write returns 0.
+* A read of SS_CONFIG returns `0xFFFF_FFFF` after the all-ones write and 0 after the zero write. Each of the two reads is taken with the response pins of the bridge's port into the SMC, and the compare requires exactly one R handshake with RRESP OKAY during the read beside the value: the bridge's data register may hold the written word before each read (no document says what it holds after a write), so the value alone is not taken to show that a read ran. The all-ones value differs from the RDL reset 0 of SS_CONFIG.
 * The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write.
 * The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
 
@@ -3815,7 +3821,7 @@ is in flight at a reset.
 [arabic]
 . Wait for reset done, reset the TAP, read the IDCODE, require the JTAG2AXI gate open and read SS_CONFIG_LOCK, requiring 0.
 . For each lane from 0 to 31, write `1 << lane` to SS_CONFIG, poll `ss_config_o` until it equals the value or the bound expires, and compare it.
-. Write all ones and compare `ss_config_o`, write 0 and compare `ss_config_o`, then read SS_CONFIG and compare it with 0.
+. Write all ones, compare `ss_config_o` and read SS_CONFIG back; write 0, compare `ss_config_o` and read SS_CONFIG back. Each read-back compares the port's RRESP of the one R handshake and the value.
 . Log the last state of the JTAG2AXI and pin waits, require none expired and the wait counts to match the declared accesses, and require positive simulated time between the starts of steps 1 to 4.
 
 *Checkers*:
@@ -3824,14 +3830,15 @@ is in flight at a reset.
 |===
 |Checker |Description
 |`CHK-COMP-SS-CONFIG-SINGLE-LANE` |writing `1 << i` to SS_CONFIG leaves `ss_config_o` equal to `1 << i` for each of the 32 lanes
-|`CHK-COMP-SS-CONFIG-ALL-ONES-ZERO` |writing all ones and then all zeros drives `ss_config_o` to the same value and SS_CONFIG then reads 0
+|`CHK-COMP-SS-CONFIG-ALL-ONES-ZERO` |writing all ones and then all zeros drives `ss_config_o` to the same value
+|`CHK-COMP-SS-CONFIG-READBACK` |SS_CONFIG reads `0xFFFF_FFFF` after the all-ones write and 0 after the zero write, each read with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC
 |`CHK-TIMEOUT-PATHS` |none of the bounded JTAG2AXI and `ss_config_o` waits expires
 |`CHK-NONVAC` |the setup, lane, and all-ones and zero steps each take positive simulated time before the wait-report step starts
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write. The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
+*Scope limit*: The reset value of SS_CONFIG and the value of `ss_config_o` at reset are not compared; the RDL gives 0 and the leaf's first compared sample follows its first write. The read-back is compared at the all-ones and zero words only, so it does not grade each bit of the read path apart from the others; the 32 single-lane words are compared on `ss_config_o` and are not read back. The use of each lane by a subsystem and the effect of a set SS_CONFIG_LOCK bit are out of scope here: the RDL says the use is integration-specific, and the leaf never writes SS_CONFIG_LOCK.
 
 '''''
 
@@ -3965,7 +3972,7 @@ is in flight at a reset.
 
 * With every cross-trigger and CTP pad input idle, CT_SRC[0], CTP[0].CONFIG and CTP[0].STRETCH_MULT are written with `0x10`, `0x3` and `0x55`, values the leaf chooses, and read back as written.
 * After the cold reset the three registers read their RDL resets: CT_DST_SELECT 0 in `hw/ip/cross_trigger/cross_trigger_matrix/regs/cross_trigger_matrix.rdl`, and MODE, INVERT, RESET and STRETCH_MULT 0 in `hw/ip/cross_trigger/cross_trigger_port/regs/cross_trigger_port.rdl`; `hw/sys/dtp/doc/clk_rst.adoc` ("Reset Architecture") says `rst_n_i` resets all CTN and CSR state.
-* With CTP 1 in point-to-point mode and CT_SRC[1] routing the DTP internal source lane that `xtrig_ctm_dst_req` drives, a trigger raises bit 1 of the request output within a bound of 64 `clk_smu_i` edges; the bound is the value the leaf sets, and a cold reset applied with the request out brings that bit low within 16 `clk_smu_i` edges of the DTP reset assertion and keeps it low through the release. `hw/sys/dtp/doc/clk_rst.adoc` ("Reset Architecture") says `rst_n_i` resets all CTN and CSR state; the 16-edge bound is the value the leaf sets.
+* With CTP 1 in point-to-point mode and CT_SRC[1] routing the DTP internal source lane that `xtrig_ctm_dst_req` drives, a trigger raises bit 1 of the request output within a bound of 64 `clk_smu_i` edges; the bound is the value the leaf sets. In this leg the bit reads 1 on every traced `clk_smu_i` edge from the assertion of `rst_cold_ni` up to the edge that first shows the DTP reset low, and at least one such edge is traced, so the request is still out when the reset arrives. A cold reset applied with the request out brings that bit low within 16 `clk_smu_i` edges of the DTP reset assertion and keeps it low through the release. `hw/sys/dtp/doc/clk_rst.adoc` ("Reset Architecture") says `rst_n_i` resets all CTN and CSR state; the 16-edge bound is the value the leaf sets.
 * The same cold reset applied in the state the sender reaches after the acknowledge input is held, where the sender drives the request low, ends with the request low, and CTP[1].STATUS reads its reset value 0 after the reset in both cases (`cross_trigger_port.rdl`, STATUS fields reset 0); in the held-acknowledge case the acknowledge is released and eight `clk_smu_i` cycles pass before that read.
 * The STATUS value read while the acknowledge is still held after the reset is logged and never compared.
 * With `xtrig_clk_stop_req` held and `dtp_stop_clks_o` observed high, a cold reset leaves `dtp_stop_clks_o` low on every `clk_smu_i` sample from the first with the DTP reset low through the first with it high again, as `clk_rst.adoc` says the clock-stop output resets to 0; the samples taken in the eight edges after that are logged and not compared.
@@ -3977,7 +3984,7 @@ is in flight at a reset.
 . Wait for reset done, require every cross-trigger and CTP pad input idle, reset the TAP, read the IDCODE and require the JTAG2AXI gate open.
 . Write CT_SRC[0], CTP[0].CONFIG and CTP[0].STRETCH_MULT and read each back.
 . Pulse `rst_cold_ni` low, wait for the DTP reset and the primary reset to release, rebuild the TAP, and read the three registers for their reset values.
-. For each of the request-out and held-acknowledge legs, set CTP[1] to point-to-point, route CT_SRC[1], pulse `xtrig_ctm_dst_req`, require bit 1 of the request output high, in the second leg hold the acknowledge and require the request low, pulse the cold reset while tracing the request output every `clk_smu_i` edge, rebuild the TAP, then read CTP[1].STATUS and sample the request output.
+. For each of the request-out and held-acknowledge legs, set CTP[1] to point-to-point, route CT_SRC[1], pulse `xtrig_ctm_dst_req`, require bit 1 of the request output high, in the second leg hold the acknowledge and require the request low, pulse the cold reset while tracing the request output every `clk_smu_i` edge, in the first leg require the request output at 1 on every traced edge before the one that first shows the DTP reset low (at least one such edge), rebuild the TAP, then read CTP[1].STATUS and sample the request output.
 . Hold `xtrig_clk_stop_req`, wait for `dtp_stop_clks_o` high, pulse the cold reset while tracing `dtp_stop_clks_o`, release the request and rebuild the TAP.
 . Log the last state of every bounded wait, require none expired and every declared wait kind exercised.
 
@@ -3987,14 +3994,14 @@ is in flight at a reset.
 |===
 |Checker |Description
 |`CHK-CTN-RESET-CLEARS-REGS` |CT_SRC[0], CTP[0].CONFIG and CTP[0].STRETCH_MULT read their programmed values before the cold reset and their RDL reset value 0 after it
-|`CHK-CTP-RESET-MID-REQUEST` |bit 1 of the request output is low within 16 `clk_smu_i` edges of the reset assertion and stays low, and CTP[1].STATUS reads 0 (only `ACK_IN` while the acknowledge is still held) and 0 after its release, from the request-out and held-acknowledge states
+|`CHK-CTP-RESET-MID-REQUEST` |bit 1 of the request output is 1 on every traced edge before the DTP reset asserts in the request-out leg, is low within 16 `clk_smu_i` edges of the reset assertion and stays low, and CTP[1].STATUS reads 0 (only `ACK_IN` while the acknowledge is still held) and 0 after its release, from the request-out and held-acknowledge states
 |`CHK-CLKSTOP-RESET-LOW` |`dtp_stop_clks_o` is 0 on every sample while the DTP reset is asserted with the clock-stop request held and at the release
 |`CHK-TIMEOUT-PATHS` |none of the bounded JTAG2AXI, reset, request and clock-stop waits expires
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: With `xtrig_clk_stop_req` held and `dtp_stop_clks_o` observed high, a cold reset leaves `dtp_stop_clks_o` low on every `clk_smu_i` sample from the first with the DTP reset low through the first with it high again, as `clk_rst.adoc` says the clock-stop output resets to 0; the samples taken in the eight edges after that are logged and not compared. The reset of the JTAG logic is out of scope here: the leaf rebuilds the TAP after each cold reset.
+*Scope limit*: With `xtrig_clk_stop_req` held and `dtp_stop_clks_o` observed high, a cold reset leaves `dtp_stop_clks_o` low on every `clk_smu_i` sample from the first with the DTP reset low through the first with it high again, as `clk_rst.adoc` says the clock-stop output resets to 0; the samples taken in the eight edges after that are logged and not compared. The reset of the JTAG logic is out of scope here: the leaf rebuilds the TAP after each cold reset. In the request-out leg a sender that dropped the request by itself inside the 16 `clk_smu_i` edges after the DTP reset asserts is not told apart from the reset clearing it; the every-edge requirement covers the edges before the reset is seen. The number of edges traced before it follows the reset timing the bench draws from the seed and is compared only as above 0.
 
 '''''
 
