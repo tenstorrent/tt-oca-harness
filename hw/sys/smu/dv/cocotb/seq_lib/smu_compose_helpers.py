@@ -41,6 +41,9 @@ XTRIG_SMC_INT_CT_LANES = 2
 # the 2-bit ctp_mode_e above a 16-bit stretch_mult.
 CTP_INT_CFG_BITS = 18
 CTP_STRETCH_MULT_BITS = 16
+# hw/ip/cross_trigger/cross_trigger_port/doc/interface.adoc, `mode_i`: a
+# cross_trigger_port_pkg::ctp_mode_e, MODE_WIRE_OR (2'b00), MODE_POINT_TO_POINT (2'b01) or
+# MODE_TOGGLE (2'b10); 2'b11 is not a mode.
 CTP_MODE_POINT_TO_POINT = 1
 XTRIG_SMC_CLK_STOP_LANES = 1
 DTP_NUM_INT_CT = XTRIG_NUM_INT_CT + XTRIG_SMC_INT_CT_LANES

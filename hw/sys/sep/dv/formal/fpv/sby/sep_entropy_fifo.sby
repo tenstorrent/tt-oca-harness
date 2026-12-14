@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# AXI-Lite handshake invariants of sep_entropy_fifo (../../props/sep_entropy_fifo_props.sv),
+# top sep_entropy_fifo at its default parameters, which is how sep instantiates it. Only
+# assumption: rst_ni low in the first cycle (sep_entropy_fifo_sby_env.sv). After flatten every
+# other assume is removed and the count of the reset assume is checked, so a vendored assume in the
+# AXI converter cannot constrain the AXI input.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_efifo_no_aw_during_b
+ast_efifo_b_ready_needs_b
+ast_efifo_r_ready_needs_r
+tw_efifo_aw_recv
+tw_efifo_b_valid
+tw_efifo_b_handshake
+tw_efifo_r_handshake
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_entropy_fifo --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_entropy_fifo_sby_env.sv sep_entropy_fifo_props.sv sep_entropy_fifo_bind.sv
+hierarchy -top sep_entropy_fifo
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_efifo_no_aw_during_b: select -set keep @asserts n:*ast_efifo_no_aw_during_b* %i
+ast_efifo_b_ready_needs_b: select -set keep @asserts n:*ast_efifo_b_ready_needs_b* %i
+ast_efifo_r_ready_needs_r: select -set keep @asserts n:*ast_efifo_r_ready_needs_r* %i
+tw_efifo_aw_recv: select -set keep @asserts n:*tw_efifo_aw_recv* %i
+tw_efifo_b_valid: select -set keep @asserts n:*tw_efifo_b_valid* %i
+tw_efifo_b_handshake: select -set keep @asserts n:*tw_efifo_b_handshake* %i
+tw_efifo_r_handshake: select -set keep @asserts n:*tw_efifo_r_handshake* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_entropy_fifo
+
+[files]
+../../build/sep_fv.f
+sep_entropy_fifo_sby_env.sv
+../../props/sep_entropy_fifo_props.sv
+../../props/sep_entropy_fifo_bind.sv

@@ -9,7 +9,8 @@ this order, over the CPU-LSU master on ``s_axi``:
 
 * Leg R. ``REFERENCE_COUNTER`` counts ``clk_ref_i`` edges at five clock ratios
   ``k`` of {2, 3, 5, 8, 13} in a drawn order; a 64-bit write reloads it with
-  and without a carry into the high word; a cold reset restarts it
+  and without a carry into the high word, and a third write, with bits 47:4
+  all ones and bit 55 set, carries into bits 63:48; a cold reset restarts it
   (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``, ``REFERENCE_COUNTER``;
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
@@ -547,6 +548,7 @@ SPACED_STAY_READS = 16  # reads after the first readback in the window that stay
 REARM_GAP_LO = 64
 REARM_GAP_HI = 128
 LEG_T_SALT = 0x7E_A12B  # salt of the leg T re-arm and INTR_TEST draw stream
+W_C48_SALT = 0x48_C0A1  # salt of the leg R high-chunk carry reload draw
 # Legs whose every clk_i edge CHK-WDT-NO-SPURIOUS grades for a wdt_timer_rst_req_o rise.
 # The other legs run bite requests on purpose.
 NO_BITE_LEGS = ("R", "W", "S", "L", "K", "C")
@@ -619,6 +621,17 @@ class _Cfg:
                 break
         self.reload_order = ["W_lo", "W_hi"]
         rng.shuffle(self.reload_order)
+        # Third reload, always last: bits 47:4 all ones, so the count carries into
+        # bits 63:48 within 16 clk_ref_i edges, with bit 55 set and bits 63:48 below
+        # 0xFFFF so the carry does not wrap the count. It draws from its own salted
+        # stream, so every draw above keeps its seed mapping.
+        rng_c = SepSeededRng(seed ^ W_C48_SALT)
+        while True:
+            w = (rng_c.randrange(0x80, 0xFFFF) << 48) | 0xFFFF_FFFF_FFF0 | rng_c.randrange(0, 16)
+            if (w >> 55) & 1 and far(w, (TWO40, self.w_lo, self.w_hi)):
+                self.w_c48 = w
+                break
+        self.reload_order.append("W_c48")
         self.b = rng.randrange(32, 65)
         self.d = rng.randrange(self.b + 32, self.b + 65)
         self.b2 = rng.randrange(self.b + 32, self.b + 65)
@@ -674,7 +687,7 @@ class _Cfg:
         # can never fall inside the window [V2, V2 + edges + a].
         self.spaced_d = [SPACED_MIN_REF, rng.randrange(SPACED_MIN_REF + 1, SPACED_MAX_REF + 1)]
         self.spaced = []
-        seen = [TWO40, self.w_lo, self.w_hi]
+        seen = [TWO40, self.w_lo, self.w_hi, self.w_c48]
         for _ in self.spaced_d:
             pair = []
             for _v in range(2):
@@ -1023,9 +1036,10 @@ class sep_timer_clock_contract_test(sep_base_test):
                 assert max(diffs) <= EDGE_ALLOW, f"CHK-REFCNT-PHASE FAIL: {line}"
                 self.logger.info("CHK-REFCNT-PHASE PASS: %s", line)
 
-        # Reload, twice, in the drawn order.
+        # Reload: W_lo and W_hi in the drawn order, then W_c48.
+        reload_value = {"W_lo": cfg.w_lo, "W_hi": cfg.w_hi, "W_c48": cfg.w_c48}
         for tag in cfg.reload_order:
-            w = cfg.w_lo if tag == "W_lo" else cfg.w_hi
+            w = reload_value[tag]
             tw = await self._refcnt_write(w)
             first, polls, e_w, stale = await self._reload_poll(tw, w, "CHK-REFCNT-WRITE")
             prev = first
@@ -3713,10 +3727,11 @@ class sep_timer_clock_contract_test(sep_base_test):
             P_W,
         )
         self.logger.info(
-            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x reload_order=%s",
+            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x W_c48=0x%016x reload_order=%s",
             cfg.walk_gaps,
             cfg.w_lo,
             cfg.w_hi,
+            cfg.w_c48,
             cfg.reload_order,
         )
         self.logger.info(

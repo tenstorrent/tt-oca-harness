@@ -117,6 +117,89 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    ``SW_RESET_N`` to read 0 during the hold, STATE to read
                    other than BOOT before the park, and a fresh BOOT marker
                    after the release, so the KM did reset and boot again
+  CHK-KM-UNMAP-DECERR  a KM load and a KM store at a drawn word address with
+                   bits [31:29] and [27:17] set and bit 28 clear each set
+                   IRQ_STATUS.AXI_DECERR and not AXI_SLVERR. No window of the
+                   KM CPU memory map covers that address
+                   (``hw/ip/key_manager/regs/gen/adoc/memory_map.adoc``, last
+                   window ends at 0x0001_CFFF), it is outside the VROM window
+                   (``architecture.adoc:681-685``), and an access no component
+                   owns is refused with DECERR (``doc/trm/src/memory_map.adoc:89-91``);
+                   the KM CPU sees the error only in IRQ_STATUS
+                   (``hw/ip/key_manager/doc/index.adoc:63``). Its control
+                   ``CTRL-KM-UNMAP-REACH`` requires the KM AXI-adapter write
+                   capture (``km_axi_wr_addr_o``) to hold the drawn address.
+                   The load data is logged (``INFO-KM-UNMAP-RDATA``): no text
+                   states it for an address past the map
+  CHK-KM-ISO-RD    inside each engine ``SW_RESET_N`` hold, a KM load from that
+                   engine's first KEY_CTRL returns read data 0x1501A7ED and
+                   sets IRQ_STATUS.AXI_SLVERR and not AXI_DECERR: the engine
+                   reset isolates its Key Manager key path
+                   (``hw/sys/sep/doc/reset_controller.adoc:154``), and a new
+                   transaction on an isolated path completes with SLVERR and
+                   read data 0x1501A7ED (``reset_controller.adoc:140-142``).
+                   Its control ``CTRL-KM-ISO-RD-HELD`` requires the key-path
+                   isolate-complete bit (``crypto_isolated_probe_o``,
+                   ``km_<engine>``) to read 1 before and after the load
+
+  CHK-KEYCSR-SK-WZC-ONE a write of 1 to the shared-key KEY_CTRL with key_valid
+                   1 leaves key_valid 1 and the 8 KEY words as they read before
+                   it: KEY_VALID is ``wzc``, "write 1 has no effect"
+                   (``abr_wrapper_key.rdl:121-123,128``), and the words clear only
+                   with KEY_VALID (``:89-104``). Its control
+                   ``CTRL-KEYCSR-SK-LIVE`` requires key_valid 1 and live words
+                   before the write
+  CHK-KEYCSR-SK-W1C-ZERO a write of 0 to the shared-key IRQ_STATUS made with
+                   the status 0 does not set it: the status reads 0 after
+                   (``woclr``, only a written 1 acts,
+                   ``abr_wrapper_key.rdl:154,159``). It fails only on a write of
+                   0 that sets the bit. The other half, a write of 0 with the
+                   status 1 keeps it 1, is graded by CHK-BANK-SK
+                   (``zero_write=kept``). Its control
+                   ``CTRL-KEYCSR-SK-IRQ-LIVE`` requires the status 1 before the
+                   leg and 0 after the write of 1
+  CHK-KEYCSR-RSVD  after each sub-word store below, the reserved bits [31:1] of
+                   the register read 0 (``sw = r``, ``reset = 31'h0``;
+                   ``<engine>_wrapper_key.rdl:78-84``,
+                   ``abr_wrapper_key.rdl:77-83,132-138,163-169,189-195``), 20
+                   reads, whatever the store response
+  CHK-KEYCSR-SUBWORD-KEEP after a sub-word store answered OKAY whose two
+                   AXI4-Lite outcomes give one field value, the field reads that
+                   value. The outcomes of an OKAY store are the strobed lanes
+                   merged or the whole bus word written (IHI0022, AXI4-Lite
+                   "Write strobes"; ``kp.stb_outcomes`` for the ``sw = rw``
+                   fields). With byte lane 0 off and data bit 0 = 1 on a field
+                   that reads 1, both give 1: the IRQ_ENABLE store with the
+                   enable 1 and the bank KEY_CTRL store with key_valid 1
+                   (``sw = rw``, ``<engine>_wrapper_key.rdl:71,76``,
+                   ``abr_wrapper_key.rdl:70,75,184,187``), 9 stores; the line
+                   gives the graded count. A store answered with an error is not
+                   graded: IHI0022 does not state the register value after it.
+                   With no such store answered OKAY the run logs
+                   ``INFO-KEYCSR-SUBWORD-KEEP`` and does not require the check.
+                   The other 11 stores have two allowed values and are logged
+                   only
+
+Key-CSR no-op leg (after the ML-KEM delivery that sets up the reset leg; own
+``SepSeededRng`` stream, the run seed XOR a leg salt). The POKE image makes one
+KM CPU ``sb`` or ``sh`` (drawn: byte at +1, +2 or +3, or half at +2, so byte
+lane 0 is never strobed) to the shared-key IRQ_STATUS with the status 1, to
+IRQ_ENABLE with the enable 0 and 1, to each bank KEY_CTRL with key_valid 1 and
+0, and to the shared-key KEY_CTRL with key_valid 1. The data bit 0 is 1, and 0
+for the shared-key KEY_CTRL. ``CTRL-KEYCSR-SUBWORD`` requires the KM
+AXI-adapter write capture to show exactly these 20 stores with their strobes;
+``CTRL-KEYCSR-FULLWORD`` requires the same capture to show the full-word
+writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf) in their order;
+``CTRL-KEYCSR-STATE`` requires the field state before each store and the
+restored state after the leg. ``OBS-KEYCSR-SUBWORD`` logs per store the field
+read before and after, the data bit 0 on byte lane 0, the two outcome values
+and the store response; the response is not graded. The KM key buses are
+AXI4-Lite (``hw/sys/sep/doc/crypto.adoc:28,37,92``,
+``hw/ip/key_manager/doc/architecture.adoc:29,284,309``), and the AXI4-Lite
+"Write strobes" text of AMBA AXI (IHI0022) lets a subordinate use the strobes,
+ignore them and write the full word, or answer an unsupported strobe pattern
+with an error. No register text chooses one, so the field value is graded only
+on an OKAY store where the two write outcomes agree (CHK-KEYCSR-SUBWORD-KEEP).
 
 Controls: the non-zero, accepted write of each share word before its read; the
 vector 0 after the share reads; the status and key_valid 0 before each delivery;
@@ -152,12 +235,16 @@ their seed mapping.
                    and ``hw/sys/sep/doc/fabric.adoc:24-27`` leaves the rule to
                    each register definition.
 
-Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
-``+sep_shard=1`` runs steps 2 to 7. ``+sep_shard=2`` runs every leg too; its
-step 6 grades CHK-BANK-SK-CONSUME and logs the KEY words after the consume and
-after the refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. Both the run
-without a shard and shard 2 grade CHK-BANK-RST, CHK-BANK-RST-OTHERS and
-CHK-KM-PARK.
+Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg
+and grades every check. ``+sep_shard=2`` (testlist entry
+``sep_km_key_bank_register_rand_test``) runs every leg too; its step 6 grades
+CHK-BANK-SK-CONSUME and logs the KEY words after the consume and after the
+refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
+(entry ``sep_km_key_bank_register_rand_test_sk_sw``) runs steps 2 to 7, the
+same steps in the same order as the full leaf, and is the entry that grades
+CHK-BANK-SK-SW. Both the run without a shard and shard 2 grade the key-CSR
+no-op leg, CHK-BANK-RST, CHK-BANK-RST-OTHERS, CHK-KM-PARK, CHK-KM-UNMAP-DECERR
+and CHK-KM-ISO-RD.
 
 Logged only: the share-read responses; the reserved KEY_CTRL bits of the eight
 banks at reset; the shared-key words before the consume (``OBS-SK-WORDS``,
@@ -187,6 +274,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_km_img_h import SRAM_REGION_BYTES
 from env.sep_reg_meta import SEP_CPU_CTRL, CHeaderRegBlock, ip_c_header
+from env.sep_reset_taps import ISO_BENCH
 from env.sep_rv32_asm import Asm, lw, store, sw
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
@@ -243,6 +331,19 @@ _KMCSR_SRAM_EXEC_MODE = pl.KM.KMCSR_SRAM_EXEC_MODE_REG_ADDR
 _KM_CSR = CHeaderRegBlock("KM_CSR", ip_c_header("key_manager").with_name("km_csr.h"))
 _SRAM_EXEC_ENABLE = _KM_CSR.fields("SRAM_EXEC_MODE_REG")["ENABLE"]["bm"]
 
+# Key-CSR no-op leg: leg salt and the (size, byte offset) of a sub-word store
+# whose strobes leave byte lane 0 off (sb at +1..+3, sh at +2).
+_KEYCSR_SALT = 0x4B43_5352
+_KEYCSR_LANES = ((1, 1), (1, 2), (1, 3), (2, 2))
+# Key-bus legs. Read data of a new transaction on an isolated path
+# (hw/sys/sep/doc/reset_controller.adoc:140-142).
+_ISO_DATA = 0x1501_A7ED
+# Bits [31:29] and [27:17] set and bit 28 clear: past the last KM window
+# (0x0001_CFFF) and outside the VROM window (0x1000_0000-0x1000_FFFF).
+_UNMAP_HI = 0xEFFE_0000
+_UNMAP_SPAN = 1 << 17
+_UNMAP_SALT = 0x4B42_554D
+
 _KM_WIPE_CTRL = SEP_CPU_CTRL.addr("KM_WIPE_CTRL")
 _KM_WIPE_BIT = SEP_CPU_CTRL.field_mask("KM_WIPE_CTRL", "wipe_state")
 
@@ -256,7 +357,19 @@ _STEPS_EVIDENCE = (
     "CHK-BANK-SK-SW",
     "CHK-BANK-SK-IRQ",
 )
-_RESET_EVIDENCE = ("CHK-BANK-RST", "CHK-BANK-RST-OTHERS", "CHK-KM-PARK")
+_RESET_EVIDENCE = (
+    "CHK-BANK-RST",
+    "CHK-BANK-RST-OTHERS",
+    "CHK-KM-PARK",
+    "CHK-KM-UNMAP-DECERR",
+    "CHK-KM-ISO-RD",
+)
+_KEYCSR_EVIDENCE = (
+    "CHK-KEYCSR-SK-WZC-ONE",
+    "CHK-KEYCSR-SK-W1C-ZERO",
+    "CHK-KEYCSR-RSVD",
+    "CHK-KEYCSR-SUBWORD-KEEP",
+)
 _SHARD_EVIDENCE = {
     1: _STEPS_EVIDENCE,
     2: (
@@ -271,6 +384,7 @@ _SHARD_EVIDENCE = {
         "CHK-SS-KEY-CTRL-RSVD",
         "CHK-BANK-WIPE",
         *_RESET_EVIDENCE,
+        *_KEYCSR_EVIDENCE,
     ),
 }
 
@@ -335,6 +449,43 @@ def _decode_state(res: list[kp.PokeResult]) -> dict:
     return out
 
 
+def _keycsr_store(rng: SepSeededRng, word: int, bit0: int) -> tuple[int, int, int]:
+    """(addr, data, size) of one KM CPU ``sb``/``sh`` into ``word`` whose strobes
+    leave byte lane 0 off. The CPU puts the low ``size`` bytes of ``data`` on
+    every lane group (``kp.stb_bus_word``), so byte lane 0 carries data bit 0
+    unstrobed; it is ``bit0``, and the strobed lanes carry non-zero data."""
+    size, off = rng.choice(_KEYCSR_LANES)
+    bits = 8 * size
+    data = rng.getrandbits(bits) | 1 if bit0 else rng.randrange(1, 1 << (bits - 1)) << 1
+    return word + off, data, size
+
+
+def _lanes(addr: int, size: int) -> int:
+    """The write strobes of a KM CPU ``sb`` (size 1) or ``sh`` (size 2) at ``addr``."""
+    return ((1 << size) - 1) << (addr & 3)
+
+
+def _keycsr_outcomes(
+    onwrite: str, before: int, addr: int, size: int, data: int, field: int
+) -> tuple[int, int]:
+    """(lanes merged, whole bus word written) of ``field`` after one store.
+
+    ``onwrite`` is the field's RDL write action: ``rw`` (plain), ``woclr`` (a 1
+    clears) or ``wzc`` (a 0 clears).
+    """
+    if onwrite == "rw":
+        return kp.stb_outcomes(before, addr, size, data, field)
+    word, lm = kp.stb_bus_word(data, size), kp.stb_lane_mask(addr, size)
+    if onwrite == "woclr":
+        return before & ~(word & lm) & field, before & ~word & field
+    return before & (word | ~lm) & field, before & word & field
+
+
+def _resp(r: kp.PokeResult) -> str:
+    f = r.flags[0] if r.flags else None
+    return "none" if f is None else f"slv={f.slv},dec={f.dec},clean={int(f.clean)}"
+
+
 def _stage_msg_ops(plan: pl.Plan) -> list[kp.PokeOp]:
     s0, s1 = plan.msg_stage()
     m = pl.MSG_BANK
@@ -359,7 +510,11 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         self.logger.info("SEED seed=%d", seed)
         shard = sep_shard(self, _SHARD_EVIDENCE)
         if shard is None:
-            self.required_evidence = (*self.required_evidence, *_RESET_EVIDENCE)
+            self.required_evidence = (
+                *self.required_evidence,
+                *_RESET_EVIDENCE,
+                *_KEYCSR_EVIDENCE,
+            )
         self.chk = SepChkLog(self, TEST, seed)
         self.failed = False
         self.plan = pl.draw_plan(seed)
@@ -401,7 +556,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         close_graded_window(self.logger)
 
         if shard != 1:
+            await self._unmapped()
             await self._all_set()
+            await self._keycsr_noop()
             await self._engine_resets()
             await self._park()
             await self._single_share()
@@ -1150,7 +1307,8 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         if st["vec"] != pl.ALL_BANKS or not st["sk_valid"] or not st["sk_irq"]:
             raise AssertionError(
                 f"engine-reset setup: vector={_v(st['vec'])} sk_valid={st['sk_valid']} "
-                f"sk_irq={st['sk_irq']}; the reset leg needs 0xff, 1 and 1"
+                f"sk_irq={st['sk_irq']}; the key-CSR leg needs the vector 0xff, the "
+                "shared-key key_valid 1 and IRQ_STATUS 1"
             )
         self.state = st
         self.logger.info(
@@ -1159,7 +1317,341 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             sum(1 for w in st["sk_words"] if w),
         )
 
+    # ------------------------------------------- key CSR no-op writes
+
+    async def _keycsr_noop(self) -> None:
+        """Writes to the key CSRs that leave the key field as it is.
+
+        Full word: a write of 1 to the shared-key KEY_CTRL with key_valid 1
+        (``wzc``) and a write of 0 to IRQ_STATUS with the status 0 (``woclr``).
+        Sub-word, byte lane 0 not strobed: IRQ_STATUS with the status 1,
+        IRQ_ENABLE with the enable 0 and 1, every bank KEY_CTRL with key_valid
+        1 and 0, and last the shared-key KEY_CTRL with key_valid 1. AXI4-Lite
+        (IHI0022, "Write strobes") lets a subordinate use, ignore or reject
+        strobes and no register text chooses, so bit 0 after each sub-word
+        store is logged (``OBS-KEYCSR-SUBWORD``); the read-only reserved bits
+        are graded on all 20 read-backs, whatever the store response.
+        """
+        rng = SepSeededRng(self.plan.seed ^ _KEYCSR_SALT)
+        n = len(pl.SK_KEY)
+        irq_st = _keycsr_store(rng, pl.SK_IRQ_STATUS, 1)
+        en_st = [_keycsr_store(rng, pl.SK_IRQ_ENABLE, 1) for _ in range(2)]
+        sk_st = _keycsr_store(rng, pl.SK_CTRL, 0)
+        bank_st = {b.bit: [_keycsr_store(rng, b.ctrl, 1) for _ in range(2)] for b in pl.BANKS}
+        issued = [irq_st, *en_st, sk_st, *(st for pair in bank_st.values() for st in pair)]
+        self.logger.info(
+            "DRAW keycsr stores=%s",
+            [(f"+{a & 3}", size, f"0x{d:x}") for a, d, size in issued],
+        )
+        words = {a & ~3 for a, _, _ in issued}
+        full_words = {pl.SK_CTRL, pl.SK_IRQ_STATUS}
+        seen: list[tuple[int, int]] = []
+        full_seen: list[int] = []
+
+        def capture() -> tuple[int, int, int]:
+            return (
+                self.rd(self.dut.km_axi_subword_wr_count_o),
+                self.rd(self.dut.km_axi_wr_addr_o),
+                self.rd(self.dut.km_axi_wr_strb_o),
+            )
+
+        # The POKE image writes KMCSR IRQ_STATUS before each reporting op
+        # (km_rom_poke.S ``pre``), and that write goes through the same adapter
+        # (picorv32_wrapper.sv:318,452), so two target writes in a row never
+        # leave the capture unchanged.
+        async def watch() -> None:
+            prev = capture()
+            while True:
+                await RisingEdge(self.dut.clk_i)
+                await ReadOnly()
+                cur = capture()
+                if cur == prev:
+                    continue
+                cnt, wa, strb = cur
+                if cnt != prev[0]:
+                    if wa in words:
+                        seen.append((wa, strb))
+                elif strb == 0xF and wa in full_words:
+                    full_seen.append(wa)
+                prev = cur
+
+        task = cocotb.start_soon(watch())
+        r = await self._run(
+            [
+                kp.rd(pl.SK_CTRL),  # 0 control: 1
+                kp.rdblk(pl.SK_KEY[0], n),  # 1 control: live words
+                kp.wr(pl.SK_CTRL, pl.SK_VALID),  # 2 write of 1, key_valid 1
+                kp.rd(pl.SK_CTRL),  # 3
+                kp.rdblk(pl.SK_KEY[0], n),  # 4
+                kp.rd(pl.SK_IRQ_STATUS),  # 5 control: 1
+                kp.stb(*irq_st),  # 6 sub-word, data bit 0 = 1, status 1
+                kp.rd(pl.SK_IRQ_STATUS),  # 7
+                kp.wr(pl.SK_IRQ_STATUS, pl.SK_IRQ),  # 8
+                kp.rd(pl.SK_IRQ_STATUS),  # 9 control: 0
+                kp.wr(pl.SK_IRQ_STATUS, 0),  # 10 write of 0, status 0
+                kp.rd(pl.SK_IRQ_STATUS),  # 11
+                kp.rd(pl.SK_IRQ_ENABLE),  # 12 control: 0
+                kp.stb(*en_st[0]),  # 13 sub-word, enable 0
+                kp.rd(pl.SK_IRQ_ENABLE),  # 14
+                kp.wr(pl.SK_IRQ_ENABLE, pl.SK_IRQ_EN),  # 15
+                kp.rd(pl.SK_IRQ_ENABLE),  # 16 control: 1
+                kp.stb(*en_st[1]),  # 17 sub-word, enable 1
+                kp.rd(pl.SK_IRQ_ENABLE),  # 18
+                kp.wr(pl.SK_IRQ_ENABLE, 0),  # 19
+                kp.rd(pl.SK_IRQ_ENABLE),  # 20 control: 0
+            ]
+        )
+        banks: dict[int, list[kp.PokeResult]] = {}
+
+        def on_bank(bit: int):
+            def fn(res):
+                banks[bit] = res
+
+            return fn
+
+        items = []
+        for b in pl.BANKS:
+            at1, at0 = bank_st[b.bit]
+            ops = [
+                kp.rd(b.ctrl),  # 0 control: 1
+                kp.stb(*at1),  # 1 key_valid 1
+                kp.rd(b.ctrl),  # 2
+                kp.wr(b.ctrl, 0),  # 3
+                kp.rd(b.ctrl),  # 4 control: 0
+                kp.stb(*at0),  # 5 key_valid 0
+                kp.rd(b.ctrl),  # 6
+                kp.wr(b.ctrl, b.valid_mask),  # 7
+                kp.rd(b.ctrl),  # 8 control: 1
+            ]
+            items.append((ops, on_bank(b.bit)))
+        await self._run_items(items)
+        # Last, as it may consume the shared key: data bit 0 = 0, key_valid 1.
+        sk = await self._run([kp.rd(pl.SK_CTRL), kp.stb(*sk_st), kp.rd(pl.SK_CTRL)])
+        await ClockCycles(self.dut.clk_i, 2)
+        task.cancel()
+
+        expect = sorted((a & ~3, _lanes(a, size)) for a, _, size in issued)
+        self._control(
+            "KEYCSR-SUBWORD",
+            sorted(seen) == expect and all(s & 1 == 0 for _, s in expect),
+            stores=len(expect),
+            captured=len(seen),
+            strobes=sorted({f"0x{s:x}" for _, s in seen}),
+        )
+        # Ops 2, 8 and 10: the write of 1 to KEY_CTRL, the W1C of IRQ_STATUS and
+        # the write of 0 to IRQ_STATUS, each with strobes 0xf.
+        expect_full = [pl.SK_CTRL, pl.SK_IRQ_STATUS, pl.SK_IRQ_STATUS]
+        self._control(
+            "KEYCSR-FULLWORD",
+            full_seen == expect_full,
+            captured=[_h(a) for a in full_seen],
+            expect=[_h(a) for a in expect_full],
+            strb="0xf",
+        )
+        pre_words = tuple(r[1].data)
+        self._control(
+            "KEYCSR-SK-LIVE",
+            bool(r[0].value & pl.SK_VALID) and any(pre_words) and _ok(r[0]) and _ok(r[1]),
+            key_ctrl=_h(r[0].value),
+            words_nonzero=sum(1 for w in pre_words if w),
+        )
+        # abr_wrapper_key.rdl:121-123,128: KEY_VALID is wzc, "write 1 has no
+        # effect"; the KEY words clear only with KEY_VALID (:89-104).
+        self._grade(
+            "KEYCSR-SK-WZC-ONE",
+            bool(r[3].value & pl.SK_VALID)
+            and tuple(r[4].data) == pre_words
+            and all(_ok(x) for x in r[2:5]),
+            contract="key_manager/regs/abr_wrapper_key.rdl:121-123,128",
+            key_ctrl=_h(r[3].value),
+            words_sha=word_digest(r[4].data),
+            expect_sha=word_digest(pre_words),
+            diff_at=diff_words(r[4].data, pre_words),
+            resp_ok=all(_ok(x) for x in r[2:5]),
+        )
+        self._control(
+            "KEYCSR-SK-IRQ-LIVE",
+            bool(r[5].value & pl.SK_IRQ)
+            and not r[9].value & pl.SK_IRQ
+            and all(_ok(x) for x in (r[5], r[8], r[9])),
+            status_before=_h(r[5].value),
+            status_after_w1c=_h(r[9].value),
+        )
+        # abr_wrapper_key.rdl:154,159: IRQ_STATUS.KEY_VALID is woclr, "write 1
+        # to clear"; a write of 0 leaves it 0.
+        self._grade(
+            "KEYCSR-SK-W1C-ZERO",
+            not r[11].value & pl.SK_IRQ and _ok(r[10]) and _ok(r[11]),
+            contract="key_manager/regs/abr_wrapper_key.rdl:154,159",
+            irq_status=_h(r[11].value),
+            expect=_h(0),
+            resp_ok=_ok(r[10]) and _ok(r[11]),
+        )
+        en = [r[i].value & pl.SK_IRQ_EN for i in (12, 16, 20)]
+        state_ok = not en[0] and bool(en[1]) and not en[2]
+        state_ok &= all(_ok(r[i]) for i in (12, 15, 16, 19, 20))
+        state_ok &= bool(sk[0].value & pl.SK_VALID) and _ok(sk[0])
+        for b in pl.BANKS:
+            x = banks[b.bit]
+            state_ok &= bool(x[0].value & b.valid_mask) and not x[4].value & b.valid_mask
+            state_ok &= bool(x[8].value & b.valid_mask)
+            state_ok &= all(_ok(x[i]) for i in (0, 3, 4, 7, 8))
+        self._control(
+            "KEYCSR-STATE",
+            state_ok,
+            irq_enable=[_h(v) for v in en],
+            sk_key_ctrl_before_store=_h(sk[0].value),
+            banks=["/".join(_v(banks[b.bit][i].value) for i in (0, 4, 8)) for b in pl.BANKS],
+        )
+
+        # (name, RDL write action, read before, store, store result, readback,
+        # field mask, reserved mask). Write actions: abr_wrapper_key.rdl:159
+        # (IRQ_STATUS woclr), :128 (KEY_CTRL wzc), :184 and
+        # <engine>_wrapper_key.rdl:71 (sw = rw).
+        sk_irq_en = (pl.SK_IRQ_EN, pl.SK_IRQ_EN_RSVD)
+        rows = [
+            ("sk_irq_status", "woclr", r[5], irq_st, r[6], r[7], pl.SK_IRQ, pl.SK_IRQ_RSVD),
+            ("sk_irq_enable", "rw", r[12], en_st[0], r[13], r[14], *sk_irq_en),
+            ("sk_irq_enable", "rw", r[16], en_st[1], r[17], r[18], *sk_irq_en),
+        ]
+        for b in pl.BANKS:
+            x, (at1, at0) = banks[b.bit], bank_st[b.bit]
+            masks = (b.valid_mask, pl.CTRL_RSVD[b.bit])
+            rows.append((b.name, "rw", x[0], at1, x[1], x[2], *masks))
+            rows.append((b.name, "rw", x[4], at0, x[5], x[6], *masks))
+        rows.append(
+            ("sk_key_ctrl", "wzc", sk[0], sk_st, sk[1], sk[2], pl.SK_VALID, pl.SK_CTRL_RSVD)
+        )
+        rsvd_bad, keep_bad, keep_n, keep_graded = [], [], 0, 0
+        for name, onwrite, pre, (a, d, size), st, rb, field, rsvd in rows:
+            before = pre.value & field
+            merged, whole = _keycsr_outcomes(onwrite, before, a, size, d, field)
+            got = rb.value & field
+            keep = "two_values"
+            if merged == whole:
+                keep_n += 1
+                keep = "graded" if _ok(st) else "not_graded_error_response"
+                if keep == "graded":
+                    keep_graded += 1
+                    if got != merged or not _ok(pre) or not _ok(rb):
+                        keep_bad.append(f"{name}:{int(bool(got))}")
+            self.chk.obs(
+                "KEYCSR-SUBWORD",
+                reg=name,
+                before=int(bool(before)),
+                after=int(bool(got)),
+                offset=a & 3,
+                size=size,
+                data=f"0x{d:x}",
+                lane0_bit0=kp.stb_bus_word(d, size) & 1,
+                lanes_merged=int(bool(merged)),
+                whole_word=int(bool(whole)),
+                store_resp=_resp(st),
+                keep=keep,
+            )
+            if rb.value & rsvd or not _ok(rb):
+                rsvd_bad.append(f"{name}:{_h(rb.value)}")
+        # Reserved bits are sw = r, reset 0 (sep_km_key_bank_register_rand_plan.py
+        # CTRL_RSVD and SK_*_RSVD cite the RDL lines).
+        self._grade(
+            "KEYCSR-RSVD",
+            len(rows) == 3 + 2 * pl.N_BANKS + 1 and not rsvd_bad,
+            contract="key_manager/regs/<engine>_wrapper_key.rdl:78-84;"
+            "abr_wrapper_key.rdl:77-83,132-138,163-169,189-195",
+            reads=len(rows),
+            expect_reads=3 + 2 * pl.N_BANKS + 1,
+            bad=rsvd_bad or "none",
+        )
+        # IHI0022 AXI4-Lite "Write strobes": an OKAY store used the strobes or
+        # wrote the whole word. Byte lane 0 carries data bit 0
+        # (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:459,468).
+        keep_fields = dict(
+            stores=keep_n,
+            expect_stores=1 + pl.N_BANKS,
+            graded=keep_graded,
+            not_graded_error=keep_n - keep_graded,
+        )
+        if keep_n == 1 + pl.N_BANKS and keep_graded == 0:
+            self.chk.info("KEYCSR-SUBWORD-KEEP", reason="no_okay_store", **keep_fields)
+            self.required_evidence = tuple(
+                e for e in self.required_evidence if e != "CHK-KEYCSR-SUBWORD-KEEP"
+            )
+        else:
+            self._grade(
+                "KEYCSR-SUBWORD-KEEP",
+                keep_n == 1 + pl.N_BANKS and not keep_bad,
+                contract="key_manager/regs/<engine>_wrapper_key.rdl:71,76;"
+                "abr_wrapper_key.rdl:70,75,184,187;IHI0022 AXI4-Lite Write strobes",
+                bad=keep_bad or "none",
+                **keep_fields,
+            )
+        self.state = _decode_state(await self._run(_state_ops(words=True)))
+
+    # ------------------------------------------------- unmapped KM address
+
+    async def _unmapped(self) -> None:
+        """CHK-KM-UNMAP-DECERR: a KM load and store where no KM window lies."""
+        rng = SepSeededRng(self.random_seed() ^ _UNMAP_SALT)
+        addr = _UNMAP_HI | rng.randrange(0, _UNMAP_SPAN, 4)
+        wdata = rng.getrandbits(32)
+        self.chk.info("KM-UNMAP-DRAW", addr=_h(addr), wdata=_h(wdata))
+        res = await self._run([kp.rd(addr), kp.wr(addr, wdata)])
+        wr_addr = self.rd(self.dut.km_axi_wr_addr_o)
+        self._control("KM-UNMAP-REACH", wr_addr == addr, km_axi_wr_addr=_h(wr_addr), addr=_h(addr))
+        exp_slv, exp_dec = 0, 1
+        for op, r in (("load", res[0]), ("store", res[1])):
+            f = r.flags[0]
+            self._grade(
+                "KM-UNMAP-DECERR",
+                r.flags_known
+                and f is not None
+                and f.clean
+                and (f.slv, f.dec) == (exp_slv, exp_dec),
+                contract="trm/src/memory_map.adoc:89-91;key_manager/doc/index.adoc:63;"
+                "key_manager/regs/gen/adoc/memory_map.adoc;key_manager/doc/architecture.adoc:681-685",
+                op=op,
+                addr=_h(addr),
+                pre_clean=int(f is not None and f.clean),
+                slv=f.slv if f else "none",
+                dec=f.dec if f else "none",
+                expect_slv=exp_slv,
+                expect_dec=exp_dec,
+            )
+        self.chk.info("KM-UNMAP-RDATA", addr=_h(addr), rdata=_h(res[0].value), known=res[0].known)
+
     # ------------------------------------------------- step 9: engine resets
+
+    async def _iso_read(self, eng: str) -> None:
+        """CHK-KM-ISO-RD: a KM load from the engine's key bank while its key path is isolated."""
+        path = f"km_{eng}"
+        bit = 1 << ISO_BENCH.index(path)
+        probe = self.dut.crypto_isolated_probe_o
+        for _ in range(_ISO_BOUND):
+            if self.rd(probe, bit, allow_unknown=True):
+                break
+            await RisingEdge(self.dut.clk_i)
+        else:
+            raise AssertionError(
+                f"{path} isolate-complete did not read 1 within {_ISO_BOUND} clocks"
+            )
+        addr = next(b.ctrl for b in pl.BANKS if b.engine == eng)
+        r = (await self._run([kp.rd(addr)]))[0]
+        held = int(bool(self.rd(probe, bit, allow_unknown=True)))
+        self._control("KM-ISO-RD-HELD", held == 1, eng=eng, path=path, isolated_after=held)
+        exp = _ISO_DATA
+        f = r.flags[0]
+        self._grade(
+            "KM-ISO-RD",
+            r.known and f is not None and f.clean and (f.slv, f.dec) == (1, 0) and r.value == exp,
+            contract="sep/doc/reset_controller.adoc:140-142,154;key_manager/doc/index.adoc:63",
+            eng=eng,
+            addr=_h(addr),
+            rdata=_h(r.value),
+            expect_rdata=_h(exp),
+            pre_clean=int(f is not None and f.clean),
+            slv=f.slv if f else "none",
+            dec=f.dec if f else "none",
+        )
 
     async def _hold_reset(self, eng: str) -> str:
         probe = pl.ISO_PROBE.get(eng)
@@ -1205,6 +1697,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             await self.poke.prepare_reset()
             await self.swrst.park(eng)
             how = await self._hold_reset(eng)
+            await self._iso_read(eng)
             await self.swrst.release(eng)
             await ClockCycles(self.dut.clk_i, _SETTLE_CLKS)
             after = _decode_state(await self._run(_state_ops(words=True)))

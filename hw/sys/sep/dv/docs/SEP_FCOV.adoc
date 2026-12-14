@@ -1027,7 +1027,7 @@ count values, not behaviour.
 |`sep_spi_ot_flash_cmd_rand_test` |PAGE PROGRAM length, sector, page, data |None: one length per seed, and the opcode sequence (`cp_opcode`) is fixed
 |`sep_axi_order_sweep_test`, `_m_axi_test` |AW/W skew 1-4, BREADY/RREADY delay 0-2 |None: the three orderings are in `cp_aw_w_order` on every seed; the skew depth is a timing value
 |`sep_abr_concurrent_rw_test` |Second-half depth 3-6 per bus (the first half of each stream runs at depth 1 on both buses), AWID, operation mix |`sep_crypto_bus_access_cg.x_abr_concurrent` (depth class {2, 3 to 6} of the ABR transactions in flight on both masters), seed-dependent. The AWID has no bin. The sampler counts only responses with at most 6 ABR transactions in flight on both masters. In the lockstep half of every seed (both masters at depth 1), every overlapping response has one transaction in flight on each master, so the depth-2 cells fill there. Which of the three depth-2 cells a seed fills also depends on the op mix and timing; a cell that no run fills stays on this note
-|`sep_otbn_cmd_status_rand_test` |Software-error kind of the kind leg (one of four per seed) |`sep_otbn_err_lock_cg.cp_sw_err_kind`, seed-dependent. One regression can miss a kind; the four kinds close across regressions. `CHK-OTBN-SWERR-KIND` in the full entry and in the `sep_otbn_cmd_status_rand_test_shard2` entry releases the cell, and `cp_rnd_clean` fills on every run of either entry. The other owned bins of the leaf have no seed dependence. The full entry executes the checks that release every owned bin of the leaf
+|`sep_otbn_cmd_status_rand_test` |Software-error kind of the kind leg (one of four per seed) |`sep_otbn_err_lock_cg.cp_sw_err_kind`, seed-dependent. One regression can miss a kind; the four kinds close across regressions. `CHK-OTBN-SWERR-KIND` in the full entry and in the `sep_otbn_cmd_status_rand_test_shard2` entry releases the cell, and `cp_rnd_clean` fills on every run of either entry. The other owned bins of the leaf have no seed dependence. The main entry `sep_otbn_cmd_status_rand_test` executes the checks that release every owned bin of the leaf
 |`sep_wdt_aon_timer_internals_test` |Thresholds, prescaler, the post-lock bite threshold; from a second salted stream the wrap preload and thresholds, the wakeup, bark and bite thresholds of the concurrent window, and whether `WDOG_REGWEN` is locked in that window (`reseed = 3`) |None: values inside a fixed divided-rate contract; the post-lock bite value differs from the pre-lock value by construction, so `cp_lock_scope` `bark_thold_ignored` and `bite_thold_ignored` fill on every seed. The lock state of the concurrent window selects a clause of CHK-WDT-COMBO, not a bin; the lock write there runs with the graded window closed
 |`sep_timer_clock_contract_test` |Leg T re-arm gap (64 to 128 counts) and the order of the three `INTR_TEST` masks |None: the gap is a value that CHK-WDT-BARK-REARM grades on every seed, and every seed writes all three masks
 |`sep_debug_master_target_matrix_test` (all four entries) |TCK period and the start phase of the first TAP operation |None: timing values; no check or bin depends on them
@@ -1038,7 +1038,7 @@ count values, not behaviour.
 |`sep_abr_command_matrix_rand_test` |Single-step cell, re-arm of each trial, predecessor of each trial, reason class and row of the ACVP ML-DSA reject case, the two ACVP ML-KEM modified-ciphertext rows |`sep_abr_completion_cg.x_op_protocol` (the re-arm cells of the combined operations and the single-step cells) and `cp_verify_outcome` (the reason-class bins other than `modified signature - hint`), seed-dependent. The held cells of `x_op_protocol`, `cp_combined_cmd` and `cp_parked_cmd` fill on every seed. The single-step cells kem_encaps, dsa_sign, kem_keygen, dsa_verify, dsa_keygen and kem_decaps, and the ZEROIZE and the ABR-reset re-arm of the ML-DSA and ML-KEM combined cells, are seed-dependent and fill over the reseeded runs. The `modified signature - hint` bin also fills on every run of `sep_abr_mldsa_hint_reject_kat_test`. The predecessor, the row inside a reason class and the ML-KEM rows have no bin
 |`sep_aes_cfb_ofb_gcm_rand_test` |Mode {CFB, OFB, GCM}, key size, direction; key, IV, input; GCM AAD and text lengths |`sep_aes_cfb_ofb_gcm_cg.x_mode_key_op`, seed-dependent (one cell per leaf). The key, IV, input bytes and the GCM lengths have no bin: the check reads back the result of each value
 |`sep_esrc_health_pattern_rand_test` |Lane and window of each pattern trial |`sep_esrc_fault_alert_cg.x_gen_latch` (the cleared lane bins) and `sep_esrc_startup_health_cg.cp_window_class` (above 2048), seed-dependent
-|`sep_esrc_persistent_alert_rand_test` |Trip thresholds (3 and one of 4, 5 or 7; in shard 3 both 5 and 7) and the order of the blocks |`sep_esrc_fault_alert_cg.cp_alert_threshold` is not seed-dependent: every run of the `sep_esrc_persistent_alert_rand_test_shard3` entry trips at 5 and at 7, and the reset leg of every run reads 4, so every shard-3 run drives bins 0, 4, 5 and 7. Bins 0 and 4 sample after their named checks pass. Bins 5 and 7 sample only after CHK-PF-TRIP-COUNT passes with the peak of `ANY_FAIL_COUNT` exactly T; an entry that does not grade the exact-T condition cannot prove those bins. Only the block order is drawn there. `sep_esrc_fault_alert_cg.cp_sm_err_target` is not seed-dependent either: every run of the `sep_esrc_persistent_alert_rand_test_shard2` entry runs all six target legs; the seed draws only their order and the lane, counter and bit of each
+|`sep_esrc_persistent_alert_rand_test` |Trip thresholds (3 and one of 4, 5 or 7; in shard 3 both 5 and 7) and the order of the blocks |`sep_esrc_fault_alert_cg.cp_alert_threshold` is not seed-dependent: every run of the `sep_esrc_persistent_alert_rand_test_shard3` entry trips at 5 and at 7, and the reset leg of every run reads 4, so every shard-3 run drives bins 0, 4, 5 and 7. Bins 0 and 4 sample after their named checks pass. Bins 5 and 7 sample only after CHK-PF-TRIP-COUNT passes with the peak of `ANY_FAIL_COUNT` exactly T; an entry that does not grade the exact-T condition cannot prove those bins. Only the block order is drawn there. `sep_esrc_fault_alert_cg.cp_sm_err_target` is not seed-dependent either: every run of the `sep_esrc_persistent_alert_rand_test_shard2` entry runs all seven targets, the three lane targets on each of the 12 lanes and `top_ht` on each of its three tests (42 target legs; `top_ht` has no `cp_sm_err_target` bin); the seed draws only their order and the counter and bit of each
 |`sep_esrc_autotune_detune_test` |Detuned lane; order of the in-range sample-clock divide values; out-of-range sample-clock divide value |`sep_esrc_noise_gen_cg.cp_detune_lane`, seed-dependent. `cp_div_ratio` is not seed-dependent: every shard-1 run (and every unsharded run) walks the values 0 to 5 and one out-of-range value, so all 7 bins fill on every such run
 |`sep_esrc_fips_lock_test` |The MIN_ENTROPY_H sweep points |None: the sweep walks every code 0x01 to 0xFF, so the three `cp_min_entropy_h` bins fill on every seed
 |`sep_drbg_cmd_sequence_rand_test` |`MAX_NUM_REQS_BETWEEN_RESEEDS` of the auto leg: one forced trial with 1, one drawn trial with 2 to 4, one drawn trial with 64 to 128; seven drawn invalid values per `CTRL` field |`sep_csrng_cmd_cg.x_ctrl_mubi` and `sep_edn_mode_cg.x_ctrl_mubi`, seed-dependent (each seed draws 7 of the 14 invalid values per field; the cells close over merged regressions). None for the reseed bins: the three reseed bins of `sep_edn_mode_cg.cp_auto_hw_cmd` fill on every seed
@@ -1254,7 +1254,7 @@ uncovered code-coverage point closes in one of these ways:
 |Cover |The point is reachable. A new or extended scenario reaches it |The test and its VPLAN entry
 |Fix design |A design defect blocks the point |The design change
 |Scope |The point is outside the graded ownership scope |`sep_cov_scope.hier` (<<sep-fcov-scope>>)
-|Exclude |An RTL tie, parameter, unconnected port or generate condition makes the point unreachable |One of the eight `-elfile` lists (<<sep-fcov-exclusion-lists>>)
+|Exclude |An RTL tie, parameter, unconnected port or generate condition, an input-independent constant (<<sep-fcov-const-tie>>) or an address decode bound (<<sep-fcov-decode-bound>>) makes the point unreachable |One of the eleven `-elfile` lists (<<sep-fcov-exclusion-lists>>)
 |===
 
 A stimulus gap stays in the denominator. It takes no exclusion.
@@ -1284,7 +1284,7 @@ class follows the kind of fact that the input rests on.
 |===
 |Input |Fact it rests on |Review
 |`sep_cov_scope.hier` |An ownership decision: which modules the number grades. The testbench, the VeeR EL2 core complex, library-class cells, DV models and complete third-party IP leave the scope |Coverage-flow review
-|The eight `-elfile` lists |A design fact: an RTL tie, an elaborated parameter, an unconnected port or a generate condition, which <<sep-fcov-exclusion-lists>> states for each list |Design review
+|The eleven `-elfile` lists |A design fact: an RTL tie, an elaborated parameter, an unconnected port, a generate condition, an input-independent constant or, for two lists, an address decode bound, which <<sep-fcov-exclusion-lists>> states for each list |Design review
 |A `pass:[[[native_files]]]` entry of the policy |Which file the report applies, with which arguments |Coverage-flow review
 |A Phase 1 bin or its owner |The cell that an `all` test walks (<<sep-fcov-owners>>) |DV review
 |===
@@ -1343,7 +1343,7 @@ denominator.
 [[sep-fcov-exclusion-lists]]
 ==== Unreachability exclusion lists
 
-The VCS code-coverage report applies eight `-elfile` lists, which
+The VCS code-coverage report applies eleven `-elfile` lists, which
 `cov/config/vcs/coverage_policy.toml` names, on top of the compile-time scope
 (<<sep-fcov-scope>>). Report-time lists apply only to objects that remain in
 the compile-time scope. The checksums in each list come from
@@ -1351,7 +1351,7 @@ the compile-time scope. The checksums in each list come from
 complete without a missing-object warning, and a report run with
 `-excl_strict` must show the same counts as a run without it.
 
-All eight lists obey the same rules:
+All eleven lists obey the same rules, except where <<sep-fcov-const-tie>> and <<sep-fcov-decode-bound>> state otherwise for their lists, and except for a same-cycle structural tie (<<sep-fcov-structural-tie>>):
 
 * An entry rests only on a literal RTL constant, an elaborated parameter, an
   unconnected DUT port or a generate-disabled path of SEP design logic. Its
@@ -1366,20 +1366,39 @@ All eight lists obey the same rules:
   a stimulus gap.
 * A logic argument without a constant signal (an implication, a complement, a
   case default, an FSM default arm, a value set or reset timing) is not an
-  exclusion reason.
+  exclusion reason by itself. An entry may rest on it only with a formal
+  proof: SymbiYosys properties proven unbounded on the SEP RTL that holds the
+  object, with every input free except the reset, and a reachability twin for
+  each property whose counterexample trace shows the source state reached. The
+  `ANNOTATION` names each property, the RTL lines it covers and the rows of
+  the object that stay graded. The proofs are in `hw/sys/sep/dv/formal/`, and
+  `hw/sys/sep/dv/formal/run_sep_fv.sh` runs them
+  (`hw/sys/sep/dv/formal/README.md`); the `ANNOTATION` names the `.sby` file
+  and its tasks.
 * No listed object toggles or is hit in the merged database.
+
+`sep_const_tie_exclusions.el` is the one list whose constants pass through
+sequential logic: flops, arbiters, FIFOs, spill registers and synchronizers.
+Its rules are in <<sep-fcov-const-tie>>.
+
+`sep_syscsr_decode_bound_exclusions.el` and `sep_decode_bound_exclusions.el`
+are the two lists that rest on a value set: the address set that the crossbar
+and block decode allow. Their rules are in <<sep-fcov-decode-bound>>.
 
 [cols="2,3",options="header"]
 |===
 |File (`cov/config/vcs/`) |Excludes
-|`sep_regblock_exclusions.el` |PeakRDL regblock literal ties: no-stall, no-error decode and response, `load_next`, reserved and width-cast bits, and the response ports that carry them
-|`sep_unreachable_exclusions.el` |Tied SEP DMA inputs: upper `lsio_trigger` bits, the CTN response and the alert ping
+|`sep_regblock_exclusions.el` |PeakRDL regblock literal ties: no-stall, no-error decode and response, `load_next`, reserved and width-cast bits, and the response ports that carry them; the Key Manager KPV block stall that a formal proof holds at 0
+|`sep_unreachable_exclusions.el` |Tied SEP DMA inputs: upper `lsio_trigger` bits, the CTN response and the alert ping; entropy FIFO handshake and pool-clear conditions that a formal proof rules out
 |`sep_master_tie_exclusions.el` |Request fields on ports that one internal master drives with a constant: VeeR IFU, LSU (pre-remap), debug, secure DMA and the KM picorv32 CPU
 |`sep_xbar_tie_exclusions.el` |Crossbar and interconnect bits that copy a listed master tie or that a target or bridge ties
 |`sep_system_tie_exclusions.el` |Ties in the CPU wrapper, reset, IO/SPI, watchdog, DMA, system peripherals, memory interfaces, entropy FIFO and the integration shims
-|`sep_crypto_tie_exclusions.el` |Ties in `sep_crypto`, the TRNG, the key manager and the eFuse command path
-|`sep_fsm_unreachable_exclusions.el` |`axi_lite_to_tlul` FSM transitions that `ACK_ZERO_STROBE_WRITE` disables
-|`sep_cond_branch_exclusions.el` |Condition and branch terms that literal ties and elaboration parameters hold constant
+|`sep_crypto_tie_exclusions.el` |Ties in `sep_crypto`, the TRNG, the key manager and the eFuse command path; Key Manager KPV, CRC engine and CPU fetch conditions that a formal proof rules out
+|`sep_fsm_unreachable_exclusions.el` |`axi_lite_to_tlul` FSM transitions that `ACK_ZERO_STROBE_WRITE` disables, the eFuse APB decode transitions into and out of `SUPPLEMENTARY_SHADOW_REG_MAP`, which `HAS_LC_STATE` and `SUPPLEMENTARY_FUSE_WORDS` disable, the Secure DMA transitions that need a bus response in the cycle of the request, and the KM DRBG sampler transition that its registered TREADY rules out; a formal proof holds the last two
+|`sep_cond_branch_exclusions.el` |Condition and branch terms that literal ties, elaboration parameters and same-cycle structural ties hold constant; register-block conditions that a formal proof rules out behind a one-transaction demultiplexer
+|`sep_const_tie_exclusions.el` |Toggle bits, line blocks and branch arms that hold an input-independent constant built from literals, parameters or reset values and carried through sequential logic; IFU write-channel ready bits and the boot ROM write response that a formal proof holds
+|`sep_syscsr_decode_bound_exclusions.el` |System CSR address bits that the crossbar and system CSR address decode hold at 0 for every initiator address
+|`sep_decode_bound_exclusions.el` |Address bits of the other SEP blocks that the crossbar and block address decode hold at 0 for every initiator address
 |===
 
 ===== PeakRDL register blocks
@@ -1391,7 +1410,11 @@ signals that a literal in the generated RTL holds constant:
   `cpuif_req_stall_wr` to `'0`, for example
   `hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv`. A block with external
   registers drives the stall from `external_pending` (`efuse_mmr_reg`,
-  `entropy_source_reg`, `km_kpv_reg`), so its stall stays graded.
+  `entropy_source_reg`, `km_kpv_reg`), so its stall stays graded. The one
+  exception is `km_kpv_reg`: `km_kpv` acknowledges every slot read and write
+  in the cycle of the request (`hw/ip/key_manager/rtl/km_kpv.sv`), so
+  `external_pending` and the stalls that copy it hold their reset value 0. A
+  formal proof holds this, and `SEP-KM-KPV-EXT-ACK` excludes those rows.
 * No-error: a register space whose decode has no error condition, or whose
   every SEP instance receives only offsets below the block end, never loads
   an error into its response buffer, so its AXI-Lite `bresp`/`rresp` hold
@@ -1422,6 +1445,15 @@ on `sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap`:
 * `hw/sys/sep/rtl/sep_dma_wrap.sv` drives the CTN TL-UL response
   (`ctn_tl_d2h`) to constants and ties the alert receiver `ping_req_i` low.
   The DMA host path and the alert request and acknowledge stay graded.
+
+The file also holds two formal-proof entries of
+`hw/sys/sep/rtl/sep_entropy_fifo.sv`. `SEP-EFIFO-LITE-HANDSHAKE` excludes the
+AXI-Lite handshake rows that three proven properties rule out: no AW during a
+held B, a B ready only with a B pending and an R ready only with a read
+pending. `SEP-EFIFO-POOL-NO-ACK-IN-CLEAR` excludes the pool fill row with an
+EDN acknowledge during the pool clear, which a proof on the EDN pool adapter
+rules out; its reachability twin fails with a replayed trace. Write data received ahead of its address is reachable under legal
+AXI, so its rows stay graded.
 
 ===== Single-master AXI ties
 
@@ -1458,12 +1490,16 @@ CSR (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl`). Bit 28 of those
 `sep_crypto_axi_interconnect` that take no second value in any legal system: a
 direct copy of an IFU, debug or DMA field that the master list excludes, a
 `cpu_tcm` target field that the DMA ties, the DMA AxPROT, the `cpu_tcm`
-response `rlast` and USER, the `reset_ctrl` read data bits [63:7], mailbox
+response `rlast` and USER, ID bit 5 of the `cpu_tcm` request, which the crossbar ID prefix of the DMA input holds at 0
+(`SEP-XBAR-TCM-REQ-ID5-ZERO`), the `reset_ctrl` read data bits [63:7], mailbox
 response bit 0, the external ID bit that `axi_id_remap` holds at 0 and the
 OTBN AxCACHE bit that the interconnect forces to 1.
 A field that the inbound SoC port, an integrator-driven target, the no_cpu
 bench force on the LSU port or a free CPU or DMA field can reach stays graded.
-An address bit that only a decode range bounds stays graded.
+The `cpu_tcm` response IDs, which VeeR EL2 returns from its stored request
+IDs, stay graded.
+An address bit that only a decode range bounds stays graded, except the
+bits of <<sep-fcov-decode-bound>>.
 
 ===== System logic ties
 
@@ -1487,7 +1523,10 @@ families are:
   alignment, memory-interface CSR and no-error ties, and the ROM, SRAM and
   eFuse interface shims of the reference integration.
 
-The response echo fields `d_source` and `d_size` stay graded. A net that a
+The response echo fields `d_source` and `d_size`, response integrity bit 3,
+which encodes `d_size[0]`, and the error-slave response IDs, which return the
+request ID through the error-slave FIFOs, stay graded. The IFU write address
+after the IFU alias remap stays graded in this list. A net that a
 master, the inbound SoC port, JTAG, an integrator port or a software-writable
 CSR can move stays graded.
 
@@ -1502,16 +1541,22 @@ fixes. Its main tie families are:
   `EfuseFieldMap` of `hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv`, the command
   literals, the security-disable token rails and the ID-converter pad bits.
 * Key manager ties: the scramblers, the mailbox depth
-  pad, the virtual-ROM decode, the unused key-bus read data and the response
-  codes that never return EXOKAY.
+  pad, the virtual-ROM decode, the unused key-bus read data, the response
+  codes that never return EXOKAY, the KPV violation rows that the fixed
+  shape of the `km_kpv` FIFO entries rules out (a read violation on a write
+  entry, a write violation on a read entry), the CRC engine start row with
+  the engine busy and the KM CPU fetch row with a write strobe set, each held
+  by a formal proof, and the KM CSR inputs that
+  `hw/ip/key_manager/rtl/key_manager.sv` ties to literals (virtual UART
+  receive and testbench command ports, `SEP-KM-CSR-PORT-TIE`).
 * TRNG ties: entropy-source FIFO inputs and no-error responses, DRBG strobe
   and FIFO ties, and the pool EDN cancel.
 * Wrapper ties: the key-vault shim defaults and write response, alert ping
   lines, AHB control, OTBN OTP key and memory error, ABR memory address pad,
   and the unused response bit 0 of bridges that return only OKAY or SLVERR.
 
-Key storage, key transfer, alert handshakes and every error response that a
-test can provoke stay graded.
+Key storage, key transfer, alert handshakes, every error response that a
+test can provoke and the error-slave response IDs stay graded.
 
 ===== Unreachable FSM transitions
 
@@ -1522,18 +1567,205 @@ except the SPI host wrapper (`hw/sys/sep/rtl/sep_ot_spi_wrap.sv`), whose
 transitions stay graded. Transitions on a reset with a transfer outstanding,
 error transitions and abort transitions stay graded.
 
+The file also excludes the KM DRBG sampler transition from `ST_BYTE_ASSEMBLY`
+to `ST_STREAM_ERR` (`hw/ip/key_manager/rtl/km_drbg_sampler.sv`). A stream
+error needs the registered TREADY at 0. The cycle before every
+`ST_BYTE_ASSEMBLY` cycle is in `ST_REQUEST` or `ST_BYTE_ASSEMBLY`, where
+TREADY is a literal 1, and the TREADY register and the state register share
+the clock and both resets. The transition from `ST_REQUEST` to
+`ST_STREAM_ERR` stays graded.
+
+`SEP-FSM-FORMAL-UNREACH` also excludes eight Secure DMA transitions
+(`vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv`) that need a
+read, write or interrupt-clear response in the cycle that the request is first
+presented. The SEP system port and control port are tied off
+(`hw/sys/sep/rtl/sep_dma_wrap.sv`), and the host port bridge answers no
+earlier than the cycle after it takes a request. A formal proof holds each
+transition, and the reset, error and abort transitions stay graded.
+
+[[sep-fcov-structural-tie]]
 ===== Condition and branch ties
 
 `cov/config/vcs/sep_cond_branch_exclusions.el` excludes condition and branch
-terms that a literal tie or an elaboration parameter holds constant: the stall
+terms that a literal tie, an elaboration parameter or a structural tie holds
+constant. A structural tie is a term that an assign or a state-arm literal of
+the same module forces in the same cycle, so that the excluded row contradicts
+itself; no input, CSR, fault or plusarg can reach it. A structural tie is not a
+logic argument: its `ANNOTATION` cites the assign or the state-arm literal as
+file and line, and it needs no formal proof. The entries are the stall
 terms of no-stall PeakRDL regblocks, the error operand and error branches of
 regblocks that decode no error, `load_next` arms that the generator assigns
 `'1`, the KM CPU virtual-ROM decode and the KM ROM base compare, branches
 inside elaboration-only constant functions, the else arms of the integrity
 generation, `ACK_ZERO_STROBE_WRITE` and `HAS_LC_STATE` parameters, literal
 input ties inside SEP (entropy-source FIFO, pool EDN cancel, outbound-filter
-skip, SPI `err_clr`, output-remap address bit 3, IFU write address) and the
-constant eFuse `sw_lock` bits.
+skip, SPI `err_clr`, output-remap address bit 3, IFU write address), the
+constant eFuse `sw_lock` bits, the KM DRBG sampler terms that a state-arm
+literal or an assign contradicts in the same cycle, and the entropy-source FIFO
+`parity_error_o` row with the FIFO empty, whose parity term already includes
+the not-empty term. The list also holds register-block conditions that need a
+second access while one is open (`SEP-SYSCSR-DEMUX-SERIAL`): the AR and W
+conditions of every filter register block, and the W condition of every
+alias-remap and output-remap register block. The only requester of each block
+is one master port of an `axi_lite_demux` with `MaxTrans` 1
+(`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv`), and a formal
+proof holds them. The AR condition of the alias-remap and output-remap
+register blocks stays graded.
+
+[[sep-fcov-const-tie]]
+===== Constant ties
+
+`cov/config/vcs/sep_const_tie_exclusions.el` excludes toggle bits, line blocks
+and branch arms that hold an input-independent constant. The value is built
+only from RTL literals, elaborated parameters or flop reset values, and it
+reaches the excluded object through flops, arbiters, FIFOs, spill registers or
+synchronizers. It does not depend on any DUT port, any software-writable CSR,
+any traffic (address, register selected, read or write, ID, length or timing)
+or any seed.
+
+Each entry obeys these rules:
+
+* Its `ANNOTATION` cites every hop of the chain as file and line, from the
+  literal, parameter or reset source to the excluded object, and names the
+  fields of the same signal that stay graded.
+* The object holds the constant from time 0. A bit that leaves its reset value
+  once, for example a literal 1 that a flop loads after the first transfer, is
+  not listed.
+* A reviewer who did not write the chain checks it against the RTL at the same
+  commit before the entry is added.
+
+These arguments are not constant ties, and their objects stay graded:
+
+* A value that follows from the legal range of a CSR field.
+* A value that follows from an address decode. The bits of
+  <<sep-fcov-decode-bound>> are the one exception, in their own two lists.
+* A value that follows from the shape of the traffic, or from the assumption
+  that one initiator drives a port.
+* A constant that the reference integration drives into a SEP port. The value
+  is an exclusion reason only when a literal inside the OCAH design hierarchy
+  ties it.
+
+`SEP-IFU-NOWRITE-NOB` excludes the write-channel ready bits (`aw_ready`,
+`w_ready`) of the IFU path, from the VeeR EL2 IFU port through the IFU remap
+and the IFU demultiplexer to its boot ROM and SRAM ports and the crossbar SRAM
+port copy, and the B channel of the boot ROM port. VeeR EL2 issues no IFU
+write (`vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv`),
+and a formal proof holds these objects. The B channel of every other IFU net
+stays graded.
+
+[[sep-fcov-decode-bound]]
+===== Address decode bounds
+
+Two lists exclude bits that are 0 in every value the net can hold, for any
+initiator address: `cov/config/vcs/sep_syscsr_decode_bound_exclusions.el` for
+the system CSR bank and `cov/config/vcs/sep_decode_bound_exclusions.el` for the
+other blocks. Each entry carries the tag of its area and cites every hop of its
+chain, from every initiator path that reaches the net, as file and line, or
+refers to the entry of the same tag that cites it.
+
+The proof treats every initiator as unconstrained: any address, ID, length,
+burst and size, at any time, also an address that changes while the request
+waits. A bit that one initiator path can set stays graded. A bit that only an
+AXI-illegal burst reaches (a burst that crosses a 4 KiB boundary or is longer
+than the AXI rules allow) stays graded, unless the entry shows that the split
+beat of such a burst also keeps it at 0. Every register on a decode path
+resets to 0 and loads only on a valid handshake, so the reset value is one of
+the values in the set; a base-subtracted net holds the reset value minus the
+base, and an entry lists a bit there only when that value has it at 0. An entry lists a bit only when the bit is 0 in the
+reset value and in every address of its set. The address bits that the decode
+allows, and every request field other than the address, stay graded.
+
+Except for the eFuse, the initiator paths are the ports of the SEP local crossbar
+(`hw/sys/sep/rtl/crossbars/sep_local_axi_xbar.sv`): the IFU SRAM port, the LSU
+and the debug system bus after the local-master alias remap, the secure DMA,
+and the external port, which carries the inbound SoC port with or without the
+inbound filter skip after the global-to-local remap. The connectivity matrix
+(`hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv`) sets which ports reach
+each target. The mailbox and the system CSR bank sit behind the system
+peripherals crossbar (`hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar.sv`),
+which the local masters reach after the alias remap and the inbound SoC port
+reaches directly. The eFuse has two more initiators: the Key Manager, whose
+eFuse address the key manager forces into the eFuse register page, and the OTP
+JTAG AXI-Lite path. The eFuse entries state the bound of each.
+
+[cols="3,3,4,3,1,1",options="header"]
+|===
+|Tag |Nets |Bound |Initiator paths |Entries |Bits
+|`SEP-XBAR-DECODE-BOUND` |Local crossbar target ports |0 or an address in the AddrMap window of the port |All local crossbar ports |3 |1234
+|`SEP-CPU-TCM-DECODE-BOUND` |CPU TCM slave input |0 or an address in the ICCM and DCCM windows, 0xC000_0000-0xC005_FFFF |Secure DMA |1 |22
+|`SEP-XBAR-TCM-ADDR-LSB-DECODE-BOUND` |CPU TCM target address bits 1:0 at the crossbar, its wrapper and the CPU TCM slave input |0 or a word-aligned Secure DMA address in the ICCM and DCCM windows |Secure DMA |3 |20
+|`SEP-SRAM-DECODE-BOUND` |SRAM memory interface input, base-subtracted and memory-side address |0 or an address in 0x1000_0000-0x1003_FFFF at the input; the base-subtracted address is the reset value minus the base or an offset at or below 0x3FFFF; the memory-side address (`bank_addr_o`, driven from the output FIFO, `axi_to_detailed_mem.sv:880-898`) stays at or below 0x47F7F |IFU, LSU, debug, secure DMA, external |1 |59
+|`SEP-CRYPTO-IC-DECODE-BOUND` |Crypto interconnect host path |0 or an address in the crypto window, 0x1090_0000-0x1094_FFFF |LSU, debug, secure DMA, external |14 |1450
+|`SEP-CRYPTO-IC-TARGET-DECODE-BOUND` |Crypto interconnect target ports |0 or an address in the window of the target (`sep_crypto_pkg`) |LSU, debug, secure DMA, external |13 |346
+|`SEP-OTBN-DECODE-BOUND` |OTBN host CSR path |0 or an address in 0x1090_0000-0x1090_BFFF |LSU, debug, secure DMA, external |2 |117
+|`SEP-AES-DECODE-BOUND` |AES page and TL-UL register address |0 or an address in 0x1091_0000-0x1091_0FFF |LSU, debug, secure DMA, external |10 |452
+|`SEP-HMAC-DECODE-BOUND` |HMAC host CSR address |0 or an address in 0x1091_1000-0x1091_2FFF |LSU, debug, secure DMA, external |1 |28
+|`SEP-KMAC-DECODE-BOUND` |KMAC host CSR address |0 or an address in 0x1091_3000-0x1091_3FFF |LSU, debug, secure DMA, external |1 |28
+|`SEP-TRNG-DECODE-BOUND` |Entropy source, CSRNG and EDN host addresses, lane adapters and TL-UL bridges |0 or an address in the page of the block, 0x1091_4000-0x1091_6FFF |LSU, debug, secure DMA, external |15 |819
+|`SEP-KM-MBOX-DECODE-BOUND` |Key manager mailbox SEP-side address |0 or an address in 0x1092_0000-0x1092_0FFF |LSU, debug, secure DMA, external |2 |64
+|`SEP-EFUSE-DECODE-BOUND` |eFuse register path, functional slave and shim path |0 or an address in the eFuse register page 0x1093_0000-0x1093_0FFF or the crypto window; on the shim path every beat stays below 0x2000_0800 |LSU, debug, secure DMA, external, Key Manager, OTP JTAG |7 |539
+|`SEP-LCC-DECODE-BOUND` |Lifecycle controller AXI and AXI-Lite address |0 or an address in the crypto window at the AXI input; 0 or an address in 0x1091_8000-0x1091_8FFF at the AXI-Lite request |LSU, debug, secure DMA, external |2 |50
+|`SEP-EFIFO-DECODE-BOUND` |Entropy FIFO AXI and AXI-Lite address |0 or an address in 0x1095_0000-0x1095_0FFF; the AXI-Lite address stays at or below 0x1095_8F00 |LSU, debug, external |2 |52
+|`SEP-DMA-DECODE-BOUND` |Secure DMA register port, demux and TL-UL address |0 or a start address in 0x1080_0000-0x1080_0FFF; the 32-bit slave address stays at or below 0x1080_17FF; the base-subtracted address is the reset value minus the base or an offset at or below 0x17FF; the TL-UL address stays below 0x200 |LSU, debug, external |13 |648
+|`SEP-WDT-DECODE-BOUND` |Watchdog AXI input, downsizer, demux and TL-UL address |0 or an address in 0x1080_1000-0x1080_1FFF at the input; the downsizer output stays at or below 0x1080_23F8; the base-subtracted address is the reset value minus the base or an offset, and every valid AXI-Lite offset is at or below 0x17F4 |LSU, debug, secure DMA, external |21 |624
+|`SEP-RSTCTRL-DECODE-BOUND` |Reset controller AXI and AXI-Lite address |0 or an address in 0x1080_3000-0x1080_3FFF; the AXI-Lite address stays at or below 0x1080_BF80 |LSU, debug, secure DMA |1 |60
+|`SEP-IO-DECODE-BOUND` |SEP IO page, demux and register address |0 or an address in 0x10B0_0000-0x10B0_0FFF; a split beat of an illegal burst stays below 0x10B0_1800 |LSU, debug, secure DMA, external |8 |320
+|`SEP-SYSPERIPH-DECODE-BOUND` |System peripherals crossbar ports to the mailbox, the system CSR bank and the local crossbar |0 or an address in the window of the port; a split beat of an illegal burst stays below the next 64 KiB boundary |Local masters after the alias remap, inbound SoC port |13 |1394
+|`SEP-MBX-DECODE-BOUND` |Mailbox unit address and base-subtracted address |0 or an address in 0x10A0_0000-0x10A0_7FFF; a split beat of an illegal burst stays at or below 0x10A0_FF00; the base-subtracted address is the reset value minus the base or its offset |Local masters after the alias remap, inbound SoC port |2 |898
+|`SEP-SYSCSR-DECODE-BOUND` |System CSR bank, its demux levels and per-filter slots (own list) |See <<sep-fcov-decode-bound-syscsr>> |Local masters after the alias remap, inbound SoC port |58 |27386
+|===
+
+Entries counts the `INSTANCE` blocks of the tag and Bits the excluded toggle
+bits. Where a Bound cell names a split-beat limit, the entries cover the
+split beats of an AXI-illegal burst as well: each states, from the elaborated
+parameters of the data width converter and burst splitter on its path, the
+highest address such a beat reaches, and lists only bits above it.
+
+[[sep-fcov-decode-bound-syscsr]]
+====== System CSR bank
+
+`cov/config/vcs/sep_syscsr_decode_bound_exclusions.el` excludes AW and AR
+address bits inside `sep_system_csr`
+(`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv`) that are 0 in
+every value the net can hold, for any initiator address. Each entry carries the
+tag `SEP-SYSCSR-DECODE-BOUND` and cites every hop of its chain as file and line.
+
+Initiators. Two paths reach the system CSR bank, and the bound holds for any
+address and any ID, length or burst on either:
+
+* The local masters, after the local-master alias remap, which adds a
+  software-written offset to address bits [55:12].
+* The inbound SoC port, with or without the inbound filter skip, after the
+  global-to-local window remap.
+
+Both enter the system peripherals crossbar
+(`hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar.sv`). No other driver
+reaches the system CSR request.
+
+Bound. The crossbar raises valid on the system CSR port only for an address
+inside one of its five windows (the remap, outbound filter, inbound filter, CPU
+control and scratch windows of `sep_addrmap_pkg` and `sep_window_pkg`), and
+sends an address outside every window to its decode-error slave. Every
+register on the path loads only on a valid handshake and resets to 0, and the
+burst splitter in the AXI-to-AXI-Lite converter drives its address to 0 when
+no transfer is valid. Inside the bank, each demux stage stores the address
+together with the port select it decoded, so a port carries 0 or an address
+inside that port's range. The list has four levels:
+
+* The system CSR input, the top demux and its error slave: 0 or an address in
+  the five crossbar windows.
+* The alias, AP and STEE remap register ports: 0 or an address in the remap
+  window of that block.
+* The outbound and inbound filter page ports: 0 or an address in that filter
+  page.
+* The per-filter register and lock ports and their error slaves: 0 or an
+  address in the 32-byte slot of that filter.
+
+Bits 15:14 of the system CSR input level stay graded. An AXI burst that is
+longer than the AXI rules allow, or that crosses a 4 KiB boundary, can step
+past the end of a crossbar window inside the burst splitter, and the step can
+reach bits 15:14. The lower levels are decoded again on every beat, so they do
+not depend on burst legality.
 
 [[sep-fcov-waiver-list]]
 ==== Waiver list
@@ -2051,7 +2283,7 @@ this group belong to the fabric response matrix.
 |`cp_bystander_read` |`CSR rd` of an HMAC `DIGEST` word with response OKAY while a peer is busy. Peer class: aes, kmac, otbn. 3 bins |`csr_lsu` (`HMAC_DIGEST_0_`), `eng_idle` |executable. Stimulus: Partial: concurrent coroutines can break the one-outstanding gate on some reads, so a sample is missed and never invented
 |`x_drbg_lane` |Lane {csrng, edn} x {rd_lane0_hi_zero: OKAY read at address bit 2 = 0 with RDATA[63:32] 0; rd_lane1_lo_zero: OKAY read at bit 2 = 1 with RDATA[31:0] 0; misaligned_rd_slverr_zero: read at an address that is not 4-byte aligned answered SLVERR with RDATA 0; wrong_lane_strobe_slverr: write at an aligned address whose strobe is the full lane that address bit 2 does not select and empty in the selected lane, answered SLVERR}. 6 bins: the two wrong_lane_strobe_slverr cells are `ignore_bins`, because no DUT port presents them (the VIP derives the write strobe from the address, `hw/common/dv/vip/ocah_axi_vip/MANUAL.md:146-148`) and the owner grades that rule on the TB-owned adapter `u_tbadp_vehicle` (CHK-REFUSE-VEH), which has no bins (see Bins not graded). A read cell is held as seen at the R beat of one single-beat transaction in flight and samples when the owner sets its `crypto_bus_pass` bit after CHK-REFUSE-DUT-LANE (the two lane reads) or CHK-REFUSE-DUT-READ (the misaligned read) passes. Golden: `hw/ip/drbg/doc/architecture.adoc:81-87` |`csr_lsu` (CSRNG and EDN blocks, full R beat, B response) |executable. Owner: `sep_drbg_axil_adapter_refusal_test` (code 740). Stimulus: Defined
 |`cp_lane_refuse` |Lane {csrng_narrow_wr, edn_narrow_wr}: a write whose strobe is partial in the selected lane and empty in the other lane, answered SLVERR, with the write bit of the lane adapter forward probe low from the AW handshake to the B response. 2 bins. The cell samples when the owner sets its `crypto_bus_pass` bit after CHK-REFUSE-DUT-WRITE and CHK-REFUSE-DUT-CONTROL pass. Golden: `hw/ip/drbg/doc/architecture.adoc:87` |`csr_lsu`, `drbg_csrng_fwd_o`, `drbg_edn_fwd_o` |executable. Owner: `sep_drbg_axil_adapter_refusal_test` (code 740). Stimulus: Defined
-|`x_abr_access` |Held as seen at the R or B beat of one single-beat LSU transaction in the ABR aperture, and sampled on the rise of its `crypto_bus_pass` bit after the owner check that grades the cell passes: rd32 (AxSIZE 2 OKAY at a register word; its bit rises only after CHK-ABR-SIZE-RD32, which grades the reads of the two event counters against the distinct values written to them), wr32 (AxSIZE 2 full-strobe OKAY at a register word), rd64_aligned (AxSIZE 3 at an 8-byte-aligned address, OKAY), rd64_bit2 (AxSIZE 3 at address bit 2 = 1, OKAY, RDATA[31:0] 0), rd_narrow_b and rd_narrow_h (AxSIZE 0 and 1, OKAY, every byte lane outside the access 0), wr64_full (both words full, OKAY), wr64_one_word (one word full, the other empty, OKAY), wr_partial_slverr (a partial word and the other word empty, SLVERR), wr64_mixed (one word full, the other partial, SLVERR), past_extent_rd, past_extent_wr and past_extent_partial_wr (from the end of the register map to the end of the ABR row, 0x1094_C018 to 0x1094_CFFF, SLVERR; a read returns 0xBADCAB1E in the addressed word), inmap_hole_rd and inmap_hole_wr (AxSIZE 2 inside the extent at a word that no register or memory window owns, OKAY, graded by CHK-ABR-INMAP-HOLE). 15 bins. The extent end is the size of the generated ABR register map. Golden: `hw/sys/sep/doc/adams_bridge.adoc:64-113`; the response class in a hole: `hw/sys/sep/doc/adams_bridge.adoc:112-113`; the codes and the data past the extent and in a hole: `hw/sys/sep/regs/include/sep_memory_map.rdl:52` (`abr->ocah_past_extent_resp`) and `:8,13` (`ocah_hole_resp`), and `hw/sys/sep/doc/adams_bridge.adoc:85-88` |`csr_lsu` (ABR aperture, R data, responses), `fcov_crypto_reg_addr` |executable. Owner: `sep_abr_access_size_test` (code 742). Stimulus: Walk (every bin on every seed; the hole word that the seed draws does not select a bin)
+|`x_abr_access` |Held as seen at the R or B beat of one single-beat LSU transaction in the ABR aperture, and sampled on the rise of its `crypto_bus_pass` bit after the owner check that grades the cell passes: rd32 (AxSIZE 2 OKAY at a register word; its bit rises only after CHK-ABR-SIZE-RD32, which grades the reads of the two event counters against the distinct values written to them), wr32 (AxSIZE 2 full-strobe OKAY at a register word), rd64_aligned (AxSIZE 3 at an 8-byte-aligned address, OKAY), rd64_bit2 (AxSIZE 3 at address bit 2 = 1, OKAY, RDATA[31:0] 0), rd_narrow_b and rd_narrow_h (AxSIZE 0 and 1, OKAY, every byte lane outside the access 0), wr64_full (both words full, OKAY), wr64_one_word (one word full, the other empty, OKAY), wr_partial_slverr (a partial word and the other word empty, SLVERR), wr64_mixed (one word full, the other partial, SLVERR), past_extent_rd, past_extent_wr and past_extent_partial_wr (from the end of the register map to the end of the ABR row, 0x1094_C018 to 0x1094_CFFF, SLVERR; a read returns 0xBADCAB1E in the addressed word), inmap_hole_rd and inmap_hole_wr (AxSIZE 2 inside the extent at a word that no register or memory window owns, OKAY, graded by CHK-ABR-INMAP-HOLE). 15 bins. The extent end is the size of the generated ABR register map. Golden: `hw/sys/sep/doc/adams_bridge.adoc:64-113`; the response class in a hole: `hw/sys/sep/doc/adams_bridge.adoc:112-113`; the codes and the data past the extent and in a hole: `hw/sys/sep/regs/include/sep_memory_map.rdl:38` (`abr->ocah_past_extent_resp`) and `:11,16` (`ocah_hole_resp`), and `hw/sys/sep/doc/adams_bridge.adoc:85-88` |`csr_lsu` (ABR aperture, R data, responses), `fcov_crypto_reg_addr` |executable. Owner: `sep_abr_access_size_test` (code 742). Stimulus: Walk (every bin on every seed; the hole word that the seed draws does not select a bin)
 |`cp_wide_split` |Block {otbn, hmac, aes, kmac, esrc}: an AxSIZE 3 OKAY read at an 8-byte-aligned address whose 64-bit R data equals the last two 32-bit OKAY reads of its two words. 5 bins. Golden: `hw/sys/sep/doc/crypto.adoc:86-89` (data-width conversion) |`csr_lsu` |executable. Owner: `sep_crypto_csr_wide_access_test` (code 748), whose window opens per aperture around its one 64-bit read and closes after the check of that aperture passes. Stimulus: Defined (every bin on every seed)
 |`cp_wide_lane` |Lane {csrng, edn}: an AxSIZE 3 OKAY read at an 8-byte-aligned address whose bits [31:0] equal the last 32-bit OKAY read of that address, a non-zero value, and bits [63:32] zero. 2 bins. Golden: `hw/ip/drbg/doc/architecture.adoc:83` |`csr_lsu` |executable. Owner: `sep_crypto_csr_wide_access_test` (code 748), with the window of `cp_wide_split`. Stimulus: Defined (every bin on every seed)
 |`x_abr_concurrent` |{two_masters_rd: an OKAY ABR R beat while the other master has an ABR read in flight; two_masters_wr: an OKAY ABR B beat while the other master has an ABR write in flight; mixed: the other master has only the other direction in flight} x ABR transactions in flight on both masters, this one included {2, 3_to_6}. 6 bins. Masters: the CPU-LSU bus and the SMN-inbound port. A response counts only while every transaction of its master and direction in flight is an ABR transaction. A cell is held as seen and sampled on the rise of its `crypto_bus_pass` bit, which the owner writes after CHK-ABR-CRW-WRITE-RESP, CHK-ABR-CRW-READ and CHK-ABR-CRW-STRESS pass; the owner window (750) opens before the two streams start. Golden: `hw/sys/sep/doc/adams_bridge.adoc:81-83` |`csr_lsu`, `m_axi` |executable. Owner: `sep_abr_concurrent_rw_test` (code 750). Stimulus: every seed runs the first half of each stream with one access outstanding per master (lockstep), which fills the depth-2 cells, and the second half with a depth drawn per seed from 3 to 6 per master
@@ -2347,7 +2579,7 @@ counter and automatic reseed. `OT` kmac (`CFG_SHADOWED`, `CMD`, `ENTROPY_PERIOD`
 (`CTRL`, `CMD`, `STATUS`, `ERR_BITS`, `FATAL_ALERT_CAUSE`); `SPEC` `otbn.adoc`,
 `BLK` `sep_reset_ctrl.adoc`.
 
-*Owning tests*: `sep_otbn_cmd_status_rand_test`; its full entry executes the checks that release every bin, and its `sep_otbn_cmd_status_rand_test_shard2` entry also executes the checks that release `cp_sw_err_kind` and `cp_rnd_clean` (<<sep-fcov-rand>>). *Tool*: VCS. *Class*: executable.
+*Owning tests*: `sep_otbn_cmd_status_rand_test`; its main entry executes the checks that release every bin, and its `sep_otbn_cmd_status_rand_test_shard2` entry also executes the checks that release `cp_sw_err_kind` and `cp_rnd_clean` (<<sep-fcov-rand>>). *Tool*: VCS. *Class*: executable.
 
 [cols="1,4,2,1",options="header"]
 |===
@@ -2357,7 +2589,7 @@ counter and automatic reseed. `OT` kmac (`CFG_SHADOWED`, `CMD`, `ENTROPY_PERIOD`
 |`cp_locked_hold_exit` |{a recognised `CMD` write at LOCKED leaves `STATUS` at LOCKED 4 clocks after its OKAY response (the owner logs the response of this refused write and does not grade it, so another code leaves the bin empty), an OTBN reset taken at LOCKED (`STATUS` one clock before the reset edge, because `STATUS` resets asynchronously to the wipe state) ends at IDLE}. 2 bins. Each is held as pending at its end and samples on the rise of `otbn_cmd_pass` bit 7 (CHK-OTBN-LOCKED-HOLD) |`csr_lsu` (`OTBN_CMD`), `otbn_status`, `ip_rst` |executable. Stimulus: Defined
 |`cp_err_bits_clear` |A write to `ERR_BITS` at IDLE with `ERR_BITS` non-zero, followed by an OKAY read of 0. 1 bin. Held as pending at the read; samples on the rise of `otbn_cmd_pass` bit 9 (CHK-OTBN-ERRCLR) |`csr_lsu` (`OTBN_ERR_BITS`), `otbn_err`, `otbn_status` |executable. Stimulus: Defined
 |`cp_intg_violation_end` |An EXECUTE ends at LOCKED with exactly one of `ERR_BITS.imem_intg_violation` and `ERR_BITS.dmem_intg_violation` set and the matching `FATAL_ALERT_CAUSE` bit written since the OTBN reset: {`imem_intg`, `dmem_intg`}. 2 bins. Held as pending at the clock `STATUS` reaches LOCKED; `imem_intg` samples on the rise of `otbn_cmd_pass` bit 10 (CHK-OTBN-IMEM-INTG), `dmem_intg` on bit 11 (CHK-OTBN-DMEM-INTG). The cause bits are the integrity causes only: the other fatal causes are not bins (see Bins not graded) |`otbn_status`, `otbn_err` |executable. Stimulus: Defined. The owner runs the IMEM leg and the DMEM leg on every seed; the drawn bit of the inverted word does not select a bin
-|`cp_sw_err_kind` |An EXECUTE ends at IDLE with `software_errs_fatal` 0; the next OKAY read of `ERR_BITS` at IDLE has the named bit set, and the owner check of that kind (CHK-OTBN-SWERR-KIND) passed: bad_data_addr, bad_insn_addr, call_stack, loop. 4 bins. The sampler holds the kind bits of the first `ERR_BITS` read after an IDLE end and samples only the kind to which the label `otbn_sw_err_pass` rises. Golden: `vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md:211-236` |`otbn_status`, `otbn_ctrl`, `csr_lsu` (`OTBN_ERR_BITS`) |executable. Owner leg: the software-error-kind leg of `sep_otbn_cmd_status_rand_test`; released by `CHK-OTBN-SWERR-KIND` in its full entry and its `_shard2` entry. Stimulus: Seed-dependent: the leaf draws one program per seed (one regression can miss a kind; the four kinds close across regressions)
+|`cp_sw_err_kind` |An EXECUTE ends at IDLE with `software_errs_fatal` 0; the next OKAY read of `ERR_BITS` at IDLE has the named bit set, and the owner check of that kind (CHK-OTBN-SWERR-KIND) passed: bad_data_addr, bad_insn_addr, call_stack, loop. 4 bins. The sampler holds the kind bits of the first `ERR_BITS` read after an IDLE end and samples only the kind to which the label `otbn_sw_err_pass` rises. Golden: `vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md:211-236` |`otbn_status`, `otbn_ctrl`, `csr_lsu` (`OTBN_ERR_BITS`) |executable. Owner leg: the software-error-kind leg of `sep_otbn_cmd_status_rand_test`; released by `CHK-OTBN-SWERR-KIND` in its main entry and its `_shard2` entry. Stimulus: Seed-dependent: the leaf draws one program per seed (one regression can miss a kind; the four kinds close across regressions)
 |`cp_fatal_cause` |illegal_bus_access: a host IMEM or DMEM read whose AR handshake comes while `STATUS` is BUSY_EXECUTE returns 0, then OKAY reads of `ERR_BITS` and `FATAL_ALERT_CAUSE` at LOCKED both show `illegal_bus_access`. 1 bin. Held as pending from the `FATAL_ALERT_CAUSE` read; samples on the rise of `otbn_cmd_pass` bit 12, which the owner writes after CHK-OTBN-ILLEGAL-BUS (phase lock) passes; the window close drops it. Golden: `vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md:30-31` |`otbn_status`, `csr_lsu` (OTBN memories, `OTBN_ERR_BITS`, `OTBN_FATAL_ALERT_CAUSE`) |executable. Owner leg: the bus-access leg of `sep_otbn_cmd_status_rand_test`, filled by the full entry only, because the leg locks OTBN and the `_shard2` entry has no LOCKED state. Stimulus: Defined
 |`cp_rnd_clean` |rnd_read_err0: an EXECUTE that saw an RND acknowledge (EDN client 2) ends at IDLE, and the next OKAY read of `ERR_BITS` is 0 without the `rnd_rep_chk_fail` bit. 1 bin. The failing cell has no stimulus: the FIPS tag is tied high. Golden: `SPEC` `otbn.adoc:66-69` |`otbn_status`, `edn_ack`, `csr_lsu` (`OTBN_ERR_BITS`) |executable. Owner leg: the RND-clean leg of `sep_otbn_cmd_status_rand_test`; released by the RND-clean check in its `_shard2` entry and in the full entry. Stimulus: Defined
 |===
@@ -2519,8 +2751,8 @@ the underflow set of `cp_fifo_flags`).
 |`cp_alert_hang` |{entry: `MAIN_SM_STATUS.ALERT` and `PERSISTENT_FAILURE` set and `LEVEL` stops rising, no entry below the threshold, no entry with a clean window between bursts, no entry with threshold 0, a write of 1 clears both bits and the output stays halted, exit by `MODULE_ENABLE` 0 then 1, exit by TRNG reset (`BOOT_PHASE_DONE` rises after the reset with no `MODULE_ENABLE` fall and `PERSISTENT_FAILURE` 0)}. 7 bins |`esrc_reg_in`, `esrc_sm`, `esrc_fail`, `esrc_fifo`, `esrc_compress` |`sep_esrc_persistent_alert_rand_test` |executable. Owner `sep_esrc_persistent_alert_rand_test` (code 142): each cell is held at its event inside the window of its leg and released by the `esrc_pa_pass` bit of the check that grades that leg. entry is released by CHK-PF-HALT and CHK-PF-RECOVER (exit by `MODULE_ENABLE`); no entry below the threshold by CHK-PF-NOTRIP and CHK-PF-CONSEC; no entry with a clean gap by CHK-PF-CONSEC; no entry with threshold 0 by CHK-PF-DISABLE; write-one-clear stays halted and the exit by `MODULE_ENABLE` by CHK-PF-RECOVER (exit by `MODULE_ENABLE`); the exit by TRNG reset by CHK-PF-RECOVER (exit by TRNG reset). The shard-3 entry executes all named release checks for these 7 bins. Stimulus: Walk (the exit by TRNG reset is a leg of the owner)
 |`cp_autotune` |{`AUTOTUNE_ENABLE` 0 and a lane fails: `AUTOTUNE_FAIL` 0, detune unchanged; `AUTOTUNE_ENABLE` 1 and a lane fails: `AUTOTUNE_FAIL` 1 and the lane detune toggles}, and burst number {1, 2, 3} (the probe bit changes at least once, each change holds at least two `clk_i` cycles and the bit does not change outside a burst; the toggle count is not graded). 5 bins. A lane detune toggles only on a rise of that lane's health-test status (illegal if it toggles with no such rise); the status is a failure pulse, so it can be 0 again at the toggle |`esrc_detune`, `esrc_fail`, `esrc_reg_in`, `esrc_reg_out` |`sep_esrc_autotune_detune_test` |executable. Graded by CHK-TUNE-OFF and CHK-TUNE-MANUAL (autotune_off), CHK-TUNE-TOGGLE and CHK-TUNE-AUTO (autotune_on and the bursts). Each cell is held and sampled on the rise of `esrc_tune_pass`. The leaf runs in two shards: shard 1 runs the manual, off and ignored legs, the first burst and the sample-clock divide leg (autotune_off, autotune_on, burst_1, `cp_detune_mode`); shard 2 runs bursts 1, 2 and 3 after the same set-up (autotune_on, burst_1 to burst_3, on every seed). Stimulus: Defined
 |`cp_fifo_flags` |`FIFO_OVERFLOW` set by a push while full; a write of 1 to a proper subset of the set `INTR_STATUS` bits that holds both `FIFO_OVERFLOW` and `FIFO_UNDERFLOW` clears only that subset and leaves the other set bits; `FIFO_UNDERFLOW` set by an empty pop with `FIFO_CTRL.ENABLE` 0: an OKAY `INTR_STATUS` read with the bit 0, a `FIFO_RDATA` read issued at FIFO level 0 with no `INTR_TEST` write of the bit, then the CHK-FIFO-CLOSED read with `FIFO_UNDERFLOW` 1 and `FIFO_OVERFLOW` 0 (`hw/ip/entropy_source/regs/entropy_source.rdl:305`). 3 bins |`esrc_fifo`, `esrc_reg_in`, `csr_lsu` (`ENTROPY_SOURCE_INTR_STATUS`, `ENTROPY_SOURCE_FIFO_RDATA`) |`sep_esrc_fifo_flow_rand_test` (overflow set), `sep_esrc_csr_rw_walk_rand_test` (subset clear that holds bits 8 and 12), `sep_esrc_e2e_smoke_test` (underflow set, only in the `+esrc_fifo_closed` entry; `underflow_set` is held and sampled on the rise of `esrc_e2e_pass`, graded by CHK-FIFO-CLOSED) |executable. Stimulus: Defined
-|`cp_sm_err` |`MAIN_SM_STATUS.ERR` between two OKAY `MAIN_SM_STATUS` reads: {set (0, then 1 after a counter-copy inject; `INTR_STATUS.PERSISTENT_FAILURE` 1 with the enable set, `hw/ip/entropy_source/regs/entropy_source.rdl:143`), cleared by the TRNG reset (1, TRNG reset window, 0), cleared by a write of 1 (1, a write of 1, 0, with `esrc_sm_err_i`, the state machine error output, 0 from the first read to the second and no inject or TRNG reset between)}. 3 bins: set, reset_clears, w1c_clears. The cell w0_keeps (1, write of 0, 1) is an `ignore_bins` cell (see Bins not graded). (`hw/ip/entropy_source/doc/architecture.adoc:137`; `hw/ip/entropy_source/regs/entropy_source.rdl:650` "Latches an illegal state or health-test counter integrity error. Write one or reset the block to clear.") |`csr_lsu` (`ENTROPY_SOURCE_MAIN_SM_STATUS`), `esrc_cntr_inj`, `trng_rst` |`sep_esrc_persistent_alert_rand_test` |executable. Owner window 142, one window per sub-leg of CHK-SM-ERR (legs `set`, `reset_clears`, `sticky`). Each cell is held as pending at its second `MAIN_SM_STATUS` read and released by `esrc_pa_pass` bit 8 after the CHK-SM-ERR line of that leg passes (`set`, `reset_clears`) or after the CHK-SM-ERR-W1C line passes (`w1c_clears`), so `set` samples only after that line has also graded `PERSISTENT_FAILURE` 1; a window open or `rst_ni` drops a pending cell. The writes of 0 and of 1 while the counter-copy cause persists run with the window closed (`INFO-SM-ERR-CAUSE-W0`, `INFO-SM-ERR-CAUSE-W1C`). The write of 0 with no cause left (CHK-SM-ERR-W0) falls in the ignored cell. The `sep_esrc_persistent_alert_rand_test_shard2` entry (`+sep_shard=2`: the reset leg and the `MAIN_SM_STATUS.ERR` leg) executes CHK-SM-ERR, CHK-SM-ERR-W0 and CHK-SM-ERR-W1C for the three bins. Each of the six target legs of CHK-SM-ERR (`leg=set target=<t>`) also releases the set cell, with its `cp_sm_err_target` bin. Stimulus: Defined. The error comes from the ESRC health-test counter-copy inject (an added hook) for set and reset_clears, and from the main state machine error-output inject (an added hook) for w1c_clears
-|`cp_sm_err_target` |The counter whose secondary copy the counter-copy inject of a `cp_sm_err` set cell forced (`esrc_cntr_tgt`, taken at the inject rise): {window (the window counter of the generator complex), lane_rep, lane_apt, lane_markov (counter `gen_cntrs[slot]` of the repetition-count, adaptive-proportion or Markov test of one lane), total (`apt_hi`, `apt_lo`, `markov_hi`, `markov_lo` or `any_alert_fails` total-fails counter), alert (`repcnt_alert`, `apt_hi_alert`, `apt_lo_alert`, `markov_hi_alert` or `markov_lo_alert` alert-fails counter)}. 6 bins. Target 0, the `REPCNT_TOTAL_FAILS` counter, is an `ignore_bins` cell: its inject is the `cp_sm_err` set cell (see Bins not graded). Each copy mismatch is a health-test counter integrity error (`hw/ip/entropy_source/regs/entropy_source.rdl:650` "Latches an illegal state or health-test counter integrity error"; `hw/ip/entropy_source/doc/architecture.adoc:125`, the window counter is a `prim_count`) |`csr_lsu` (`ENTROPY_SOURCE_MAIN_SM_STATUS`), `esrc_cntr_inj`, `esrc_cntr_tgt`, `trng_rst` |`sep_esrc_persistent_alert_rand_test` |executable. Owner window 142. The bin of the target goes pending with the `cp_sm_err` set cell (ERR 0 read, inject rise, ERR 1 read, no TRNG reset between) and samples with it on `esrc_pa_pass` bit 8 (`ESRC_PA_SM_ERR`) after the `CHK-SM-ERR leg=set target=<t>` line passes, so each target leg also releases the `cp_sm_err` set cell; a window open or `rst_ni` drops the pending bin. No `esrc_pa_pass` bit of its own. A target leg whose CTRL-SM-ERR-TARGET is logged absent releases nothing. The `sep_esrc_persistent_alert_rand_test_shard2` entry and the entry without a shard run the six target legs on every seed. Stimulus: Defined (the ESRC health-test counter-copy inject with the target select, an added hook)
+|`cp_sm_err` |`MAIN_SM_STATUS.ERR` between two OKAY `MAIN_SM_STATUS` reads: {set (0, then 1 after a counter-copy inject; `INTR_STATUS.PERSISTENT_FAILURE` 1 with the enable set, `hw/ip/entropy_source/regs/entropy_source.rdl:143`), cleared by the TRNG reset (1, TRNG reset window, 0), cleared by a write of 1 (1, a write of 1, 0, with `esrc_sm_err_i`, the state machine error output, 0 from the first read to the second and no inject or TRNG reset between)}. 3 bins: set, reset_clears, w1c_clears. The cell w0_keeps (1, write of 0, 1) is an `ignore_bins` cell (see Bins not graded). (`hw/ip/entropy_source/doc/architecture.adoc:137`; `hw/ip/entropy_source/regs/entropy_source.rdl:650` "Latches an illegal state or health-test counter integrity error. Write one or reset the block to clear.") |`csr_lsu` (`ENTROPY_SOURCE_MAIN_SM_STATUS`), `esrc_cntr_inj`, `trng_rst` |`sep_esrc_persistent_alert_rand_test` |executable. Owner window 142, one window per sub-leg of CHK-SM-ERR (legs `set`, `reset_clears`, `sticky`). Each cell is held as pending at its second `MAIN_SM_STATUS` read and released by `esrc_pa_pass` bit 8 after the CHK-SM-ERR line of that leg passes (`set`, `reset_clears`) or after the CHK-SM-ERR-W1C line passes (`w1c_clears`), so `set` samples only after that line has also graded `PERSISTENT_FAILURE` 1; a window open or `rst_ni` drops a pending cell. The writes of 0 and of 1 while the counter-copy cause persists run with the window closed (`INFO-SM-ERR-CAUSE-W0`, `INFO-SM-ERR-CAUSE-W1C`). The write of 0 with no cause left (CHK-SM-ERR-W0) falls in the ignored cell. The `sep_esrc_persistent_alert_rand_test_shard2` entry (`+sep_shard=2`: the reset leg and the `MAIN_SM_STATUS.ERR` leg) executes CHK-SM-ERR, CHK-SM-ERR-W0 and CHK-SM-ERR-W1C for the three bins. Each of the 42 target legs of CHK-SM-ERR (`leg=set target=<t>`) also releases the set cell, with its `cp_sm_err_target` bin (none for `top_ht`). Stimulus: Defined. The error comes from the ESRC health-test counter-copy inject (an added hook) for set and reset_clears, and from the main state machine error-output inject (an added hook) for w1c_clears
+|`cp_sm_err_target` |The counter whose secondary copy the counter-copy inject of a `cp_sm_err` set cell forced (`esrc_cntr_tgt`, taken at the inject rise): {window (the window counter of the generator complex), lane_rep, lane_apt, lane_markov (counter `gen_cntrs[slot]` of the repetition-count, adaptive-proportion or Markov test of one lane), total (`apt_hi`, `apt_lo`, `markov_hi`, `markov_lo` or `any_alert_fails` total-fails counter), alert (`repcnt_alert`, `apt_hi_alert`, `apt_lo_alert`, `markov_hi_alert` or `markov_lo_alert` alert-fails counter)}. 6 bins. Target 0, the `REPCNT_TOTAL_FAILS` counter, is an `ignore_bins` cell: its inject is the `cp_sm_err` set cell (see Bins not graded). Each copy mismatch is a health-test counter integrity error (`hw/ip/entropy_source/regs/entropy_source.rdl:650` "Latches an illegal state or health-test counter integrity error"; `hw/ip/entropy_source/doc/architecture.adoc:125`, the window counter is a `prim_count`) |`csr_lsu` (`ENTROPY_SOURCE_MAIN_SM_STATUS`), `esrc_cntr_inj`, `esrc_cntr_tgt`, `trng_rst` |`sep_esrc_persistent_alert_rand_test` |executable. Owner window 142. The bin of the target goes pending with the `cp_sm_err` set cell (ERR 0 read, inject rise, ERR 1 read, no TRNG reset between) and samples with it on `esrc_pa_pass` bit 8 (`ESRC_PA_SM_ERR`) after the `CHK-SM-ERR leg=set target=<t>` line passes, so each target leg also releases the `cp_sm_err` set cell; a window open or `rst_ni` drops the pending bin. No `esrc_pa_pass` bit of its own. A target leg whose CTRL-SM-ERR-TARGET is logged absent releases nothing. The `sep_esrc_persistent_alert_rand_test_shard2` entry and the entry without a shard run the 42 target legs (all seven targets, the lane targets on every lane, `top_ht` on every test) on every seed; target 7 (`top_ht`, the 32-bit health test counters) falls in no bin. Stimulus: Defined (the ESRC health-test counter-copy inject with the target select, an added hook)
 |`cp_fifo_integrity` |Main FIFO integrity: {a one-bit parity error in the first stored word with `FIFO_ERROR` 0 when the error is forced, then a pop of that word with `FIFO_ERROR` 1 (the bin does not show which event set the bit); a one-bit error in one pointer copy: `FIFO_ERROR` rises; a write of 1 clears `FIFO_ERROR`}. 3 bins. Illegal: `FIFO_ERROR` rises with no inject and no `INTR_TEST` write, outside the interval from a pointer-copy inject to the next TRNG reset (a released pointer force can leave the mismatch in place). The errors come from the ESRC FIFO integrity inject (an added hook); CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PTR and CHK-FIFO-INTEG-W1C (parity trial) fill the three bins. The write of 1 under a held pointer-copy inject is not a bin: no text states when a pointer-copy mismatch sets `FIFO_ERROR`, so CHK-FIFO-PTR-W1C grades it only when the bit sets before any pop or push, and the owner logs `INFO-FIFO-PTR-W1C` otherwise |`esrc_fifo` (`fifo_error`), `esrc_fifo_inj`, `esrc_reg_in` (`INTR_STATUS.FIFO_ERROR.next`), `csr_lsu` (`ENTROPY_SOURCE_INTR_STATUS`) |`sep_esrc_fifo_flow_rand_test` |executable. Stimulus: Walk
 |===
 
@@ -2818,7 +3050,7 @@ A reach entry of the form "when the owner satisfies X" names one condition below
 |Condition |Owner |Contract
 |`corner_dir_group` |`sep_fabric_filter_match_priority_rand_test` |Each corner cell, the no-match cell included, runs once as a read and once as a write on each instance it applies to. The seed changes values, not which cell runs.
 |`src_id_all_classes` |`sep_fabric_filter_match_priority_rand_test` |Each seed runs, on each instance, a source-ID exact, mismatch and wildcard cell, each as a read and as a write. The inbound fall-through on a source-ID mismatch also runs as a read and as a write. The seed picks the source ID values. The outbound fall-through on a source-ID mismatch comes from `sep_fabric_outbound_route_attr_test`, which runs the AP and STEE stack as a read and as a write on every seed.
-|`valid_clear_cacheable_f` |`sep_fabric_alias_remap_attr_rand_test` |The valid-clear run repeats the corner with `cacheable` 0xF.
+|`valid_clear_cacheable_f` |`sep_fabric_alias_remap_attr_rand_test` |The valid-clear run repeats the corner with `cacheable` 0xF on every alias region.
 |`row_matrix_every_seed` |`sep_fabric_row_response_matrix_test` |Every seed walks every (row, cell kind, direction, initiator) cell of the model inventory, the burst cells included. The seed picks the offset, AxID, the start and AxLEN of the crypto-window INCR bursts and the row order; every graded access is AxSIZE 2 except the fixed AxSIZE loops. Each OTBN leg runs from the LSU with the fixed loop over AxCACHE 0x0, 0x2, 0x3 and 0xF on each channel, so AxCACHE[1] = 0 and 1 both occur.
 |`alias_all_classes` |`sep_cpu_lsu_alias_window_twin_test` |Every seed covers all five unit classes and the SRAM start and last words. The seed picks the static word values.
 |`dest_class_both_dirs` |`sep_fabric_filter_match_priority_rand_test` |Each destination class is probed in both directions, in the reset-state leg and in the match legs. The seed picks the address.
@@ -6343,8 +6575,9 @@ approved `lc_sigint_inject_i` acts at the lifecycle decoder, and `lc_sigint_i` s
 low under the filter-side injection, so it is not the sample of this state.
 `cp_state`, `x_state_class_op` and `cp_gate_independent_of_feat` are
 seed-dependent: each leaf of `sep_efuse_jtag_access_rand_test` draws one state,
-PROD or RMA_SIP, and leg C runs only in a leaf of
-`sep_lcc_state_codeword_rand_test` that draws the nibble `0000`. Each leaf of `sep_efuse_secure_tm_matrix_rand_test` draws one of five states with equal weight and fills `prod_end` or `rma_chiplet` when it draws that state; the bins close over merged regressions. `cp_class` and
+PROD or RMA_SIP, and the integrity-error cells sample only in TEST_DEV, so they fill
+only in a leaf of `sep_lcc_state_codeword_rand_test` that draws the nibble `0000`
+(the read part of leg C in a leaf of another nibble samples no cell). Each leaf of `sep_efuse_secure_tm_matrix_rand_test` draws one of five states with equal weight and fills `prod_end` or `rma_chiplet` when it draws that state; the bins close over merged regressions. `cp_class` and
 `cp_resp` fill in every leaf.
 
 ===== `sep_lc_port_gate_cg`
@@ -6921,7 +7154,7 @@ The owner has an empty checker set (<<sep-fcov-km-checker-gate>>).
 |`cp_otp_read_through` |Life-cycle state TEST_DEV and PROD; demotion state before and after a DEMOTE write. Each read equals the OTP port. 4 bins. The two demotion bins run on every seed. The owner stages one drawn life-cycle state for each leaf, so the TEST_DEV and PROD bins fill on a merge of regressions. |`km_otp_input`, `km_cpu_axi` |`sep_km_otp_interface_rand_test` |executable; seed-dependent
 |`cp_otp_change` |Per field (9): the value changes with both rails consistent and the OTP_CHANGE_STATUS bit and IRQ_STATUS.otp_change rise. A stable value sets nothing. The demotion state that persists after a KM warm reset sets nothing. Several fields change together. W1C per bit. 13 bins. |`km_otp_change_status`, `km_irq_status`, `km_otp_input` |`sep_km_otp_interface_rand_test` |executable
 |`cp_otp_lock_matrix` |9 fields by lock state {neither, warm only, cold only, both}. 36 cells. In a locked cell the value and complement words read 0. |`km_otp_read_lock`, `km_cpu_axi` |`sep_km_otp_interface_rand_test` |executable
-|`cp_otp_lock_reg` |Write 1 sets, write 0 has no effect, on both registers. Warm reset clears OTP_READ_LOCK only. Cold reset clears both. Three identical writes. 6 bins. The bin `write0_no_effect` covers both registers in one bin: a write of 0 to a set bit of either register fills it. |`km_otp_read_lock`, `km_cpu_axi`, `km_reset_nets` |`sep_km_otp_interface_rand_test`, `sep_km_boot_reset_rand_test`, `sep_km_handover_rand_test`, `sep_km_kmcsr_reset_rand_test` (the warm and cold reset bins, CHK-RST-WARM and CHK-RST-COLD) |executable; `sep_km_boot_reset_rand_test` opens no gate here: its checks of the point, CHK-OTP-ACC, CHK-OTP-WARM and CHK-OTP-COLD, are non-claimed (<<sep-fcov-km-checker-gate>>)
+|`cp_otp_lock_reg` |Write 1 sets, write 0 has no effect, on both registers. Warm reset clears OTP_READ_LOCK only. Cold reset clears both. Three identical writes. 6 bins. The bin `write0_no_effect` covers both registers in one bin: a write of 0 to a set bit of either register fills it. |`km_otp_read_lock`, `km_cpu_axi`, `km_reset_nets` |`sep_km_otp_interface_rand_test`, `sep_km_boot_reset_rand_test`, `sep_km_handover_rand_test`, `sep_km_kmcsr_reset_rand_test` (the warm and cold reset bins, CHK-RST-WARM and CHK-RST-COLD, entry `sep_km_kmcsr_reset_rand_test_reset_rounds`) |executable; `sep_km_boot_reset_rand_test` opens no gate here: its checks of the point, CHK-OTP-ACC, CHK-OTP-WARM and CHK-OTP-COLD, are non-claimed (<<sep-fcov-km-checker-gate>>)
 |`cp_otp_secure_tm` |Strap 0 from before the cold reset: secret fields staged. Strap 1 from before the cold reset: the four secret fields read value 0 and complement all ones with OTP_SIGINT quiet; the three public identities keep their values. The strap never changes while the KM runs. 3 bins. |`secure_tm`, `test_en_strap`, `km_cpu_axi`, `km_irq_status` |`sep_km_otp_interface_rand_test` |executable
 |`cp_efw_read_class` |KM read class {shadow map, interface control, token register, gap 0x11024 to 0x113FF, gap 0x11474 to 0x117FF, gap 0x11C00 to 0x11FFF} by response {OKAY, SLVERR with 0xBADCAB1E for the shadow map and the third gap, or with 0x0 in the first two gaps}. 12 cells. `ignore_bins`: cells with no such response (<<sep-fcov-km-unreachable,Bins not graded>>). A cell is seen when a KM read completes with that response, and samples only when the owner writes `km_xbar_pass` after the decode checks, CHK-EFW-RD and CHK-REMAP-BUS pass, with the bit of that cell set: the owner sets it for the read class of each eFuse-window read that the decode walk grades, of each OKAY read of CHK-EFW-RD, and of each read of the read-locked field that CHK-EFW-RD grades as SLVERR with 0xBADCAB1E (`hw/sys/sep/doc/otp_fuse_controller.adoc:117-120`). So the reads of the second boot and of the program checks fill no cell. |`km_cpu_axi`, `km_efuse_master` |`sep_km_crossbar_efuse_window_rand_test` |executable
 |`cp_efw_program` |A program request from the KM and from the host, each against {unlocked spare field, write-locked field, secure test strap set}. Result: allowed or efuse_req_error for the first two; for the strap cell, equal KM and host results, no read or program command request and no fuse command after a go, done set and busy clear, a done rise on each go, each path after a cold reset of its own, the efuse_addr of each go written back, `program_status` = 1 after each program go, no fuse change and a zero read word. Every cell is held as pending and samples only on its pass label, written by the owner inside its window: a strap cell is held from its go write under the strap and samples when the owner writes `km_efw_tm_pass` (setter `set_km_efw_tm_pass` of `env/sep_fcov_gate.py`) after CHK-EFW-TM passes (it grades the done and busy levels of each go, the done rise of each go, the efuse_addr echo and `program_status`); the KM unlocked spare cell samples when the owner writes bit 0 of `km_efw_prog_pass` (setter `set_km_efw_prog_pass`) after CHK-EFW-PROG passes, and the KM write-locked cell when it writes bit 1 after CHK-EFW-DENY passes, so a leaf that fails the check of a cell fills no cell. 4 cells: the KM path against the three classes, and the host path in the strap cell. The host program of an unlocked spare field and the host program of a write-locked field are graded by `sep_efuse_program_lock_matrix_test`, are controls of the owner and are not cells. The class of a non-strap program is its target: the field that holds the `efuse_addr` bit of the go write, and the write-lock bit of that field in the sensed `LOCKS` or `LOCKS_SPARE` shadow at the go. `LC_STATE` and the lock words are no class. The cell is held only when the program interface is idle again with the result that the class states (`program_busy` seen and then 0 with `efuse_req_err` clear for an unlocked spare field, `efuse_req_err` set for a write-locked field), so a wrong result fills no cell; the end of the program window with no such result holds no cell. A program of a write-locked field is blocked (`efuse_interface_ctrl.adoc`, `EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error`) and shows no `program_busy`, so the KM cell of that class is held when `efuse_req_err` rises with no busy seen, and only when `efuse_req_err` is clear at the start of the go write. |`km_efuse_master`, `efuse_locks`, `efuse_req_err`, `test_en_strap`, `host_mbx_bus` |`sep_km_crossbar_efuse_window_rand_test` |executable
@@ -7073,7 +7306,7 @@ The owner has an empty checker set (<<sep-fcov-km-checker-gate>>).
 |`cp_km_size_vs_width` |Engine {AES, HMAC, KMAC, OTBN, ABR seed} by key size against the share width {equal, above}. Width 8 words, 12 for OTBN. 10 bins. The four AES and HMAC cells run on every seed (key sizes 8, 9, 16, 17 and 128 words). The owner draws one class (below, equal or above) for each of KMAC, OTBN and the ABR seed in each leaf and runs no round for a `below` draw, so those six cells fill on a merge of regressions. The five `below` cells (`hmac_00`, `kmac_04`, `aes_08`, `otbn_0c`, `mldsa_seed_10`) are not declared (<<sep-fcov-km-checker-gate>>) |`host_mbx_bus`, `rsp_decode`, `handle_table`, `engine_key_valid` |`sep_km_key_transfer_rand_test` |executable in part. Blocked: the five `below` cells need the non-claimed check CHK-PAD; seed-dependent
 |`cp_sd_write_order` |One transfer to one bank: key_valid is the last write. Every (share, word) address is written once. 2 bins. |`engine_key_bus` |`sep_km_key_transfer_rand_test` |parked: the owner fills it with the non-claimed checks CHK-DELIV and CHK-ORDER (<<sep-fcov-km-checker-gate>>)
 |`cp_sd_shred_order` |A shred writes key_valid 0 first. Then at least 2 x width share words. Shred of a bank that holds no key. 3 bins. The handover shred of `sep_km_handover_rand_test` (CHK-HO-SIDELOAD-BUS) fills every bin: the first key-path write to the bank is its KEY_CTRL address and key_valid reads 0 at the jump. |`engine_key_bus`, `engine_key_valid` |`sep_km_key_transfer_rand_test`, `sep_km_handover_rand_test` |executable; `sep_km_key_transfer_rand_test` opens no gate here: its check of the point, CHK-SHRED-ORDER, is non-claimed (<<sep-fcov-km-checker-gate>>)
-|`cp_sd_single_share` |After a KM wipe of the AES bank with both shares non-zero at the wipe, only share 0 or only share 1 is written on the key path (8 words), and at the key_valid rise the written share is non-zero and the other share is zero (`hw/sys/sep/doc/crypto.adoc:192-196`: a wipe clears both shares and `KEY_VALID`, and a single written share delivers the value because the other share reads zero; `hw/ip/key_manager/doc/architecture.adoc:512-514`). 2 bins. Each cell is held at the `KEY_VALID` rise and sampled on the rise of `km_ss_pass`, which the owner writes after CHK-SINGLE-SHARE passes (the whole 128-bit AES ciphertext against the golden of the written key, and `KEY_VALID` 1 before the wipe, 0 after it and 1 after the share write). Both shares run on every seed in a drawn order, in the last leg of the owner. |`engine_key_bus`, `engine_key_valid`, `aes_sideload_key`, `km_wipe` |`sep_km_key_bank_register_rand_test` |executable. Owner window 736 (`sep_km_key_bank_register_rand_test`, code 736). The `sep_km_key_bank_register_rand_test_shard2` entry (`+sep_shard=2`) executes CHK-SINGLE-SHARE for both bins. Both entries carry `+esrc_noise_force`
+|`cp_sd_single_share` |After a KM wipe of the AES bank with both shares non-zero at the wipe, only share 0 or only share 1 is written on the key path (8 words), and at the key_valid rise the written share is non-zero and the other share is zero (`hw/sys/sep/doc/crypto.adoc:192-196`: a wipe clears both shares and `KEY_VALID`, and a single written share delivers the value because the other share reads zero; `hw/ip/key_manager/doc/architecture.adoc:512-514`). 2 bins. Each cell is held at the `KEY_VALID` rise and sampled on the rise of `km_ss_pass`, which the owner writes after CHK-SINGLE-SHARE passes (the whole 128-bit AES ciphertext against the golden of the written key, and `KEY_VALID` 1 before the wipe, 0 after it and 1 after the share write). Both shares run on every seed in a drawn order, in the last leg of the owner. |`engine_key_bus`, `engine_key_valid`, `aes_sideload_key`, `km_wipe` |`sep_km_key_bank_register_rand_test` |executable. Owner window 736 (`sep_km_key_bank_register_rand_test`, code 736). The `sep_km_key_bank_register_rand_test` entry (`+sep_shard=2`) executes CHK-SINGLE-SHARE for both bins; `sep_km_key_bank_register_rand_test_sk_sw` (`+sep_shard=1`) does not run the single-share leg. Both entries carry `+esrc_noise_force`
 |===
 
 [[sep-fcov-km-abr-shared-key]]
@@ -7088,9 +7321,9 @@ The owner has an empty checker set (<<sep-fcov-km-checker-gate>>).
 [cols="2,6,2,3,2",options="header"]
 |===
 |Coverpoint |Bins, crosses, illegal and ignore bins |Sampled signals |Owning tests |Class
-|`cp_sk_delivery_state` |No key pending. ABR delivers (key_valid 1). Firmware consumes (key_valid 0, words 0). A second delivery re-loads. 4 bins. |`abr_shared_key` |`sep_km_abr_shared_key_flow_rand_test`, `sep_km_key_bank_register_rand_test` |executable; `sep_km_abr_shared_key_flow_rand_test` has an empty checker set and opens no gate (<<sep-fcov-km-checker-gate>>). Under owner 736: no_key_pending, abr_delivers and second_delivery_reloads are graded by CTRL-SK-PRE1, CTRL-SK-PRE2, CHK-BANK-SK and CHK-BANK-SK-SW, and sample at the compare of the check; firmware_consumes is graded by CHK-BANK-SK-SW: it is held at a consume that leaves the key words 0 and samples on the rise of bit 1 of `km_sk_pass`, which the owner writes after CHK-BANK-SK-SW passes, and second_delivery_reloads only at a delivery after that release. Only the full entry runs CHK-BANK-SK-SW, so only that entry can prove firmware_consumes and second_delivery_reloads. The shard-2 entry executes the checks for no_key_pending and abr_delivers
+|`cp_sk_delivery_state` |No key pending. ABR delivers (key_valid 1). Firmware consumes (key_valid 0, words 0). A second delivery re-loads. 4 bins. |`abr_shared_key` |`sep_km_abr_shared_key_flow_rand_test`, `sep_km_key_bank_register_rand_test` |executable; `sep_km_abr_shared_key_flow_rand_test` has an empty checker set and opens no gate (<<sep-fcov-km-checker-gate>>). Under owner 736: no_key_pending, abr_delivers and second_delivery_reloads are graded by CTRL-SK-PRE1, CTRL-SK-PRE2, CHK-BANK-SK and CHK-BANK-SK-SW, and sample at the compare of the check; firmware_consumes is graded by CHK-BANK-SK-SW: it is held at a consume that leaves the key words 0 and samples on the rise of bit 1 of `km_sk_pass`, which the owner writes after CHK-BANK-SK-SW passes, and second_delivery_reloads only at a delivery after that release. Only the `sep_km_key_bank_register_rand_test_sk_sw` entry (`+sep_shard=1`) runs CHK-BANK-SK-SW, so only that entry can prove firmware_consumes and second_delivery_reloads. The `sep_km_key_bank_register_rand_test` entry (`+sep_shard=2`) executes the checks for no_key_pending and abr_delivers
 |`cp_sk_write_dir` |Firmware write of KEY_CTRL 0 is accepted. A write that sets key_valid is refused. 2 bins. |`abr_shared_key`, `km_cpu_axi` |`sep_km_key_bank_register_rand_test` |executable. Graded by CHK-BANK-SK-CONSUME (key_valid 0 after the write of 0, key_valid 0 after the software write of 1, both writes accepted). Each cell is held at its KEY_CTRL write in step 6 and samples on the rise of bit 0 of `km_sk_pass`, which the owner writes after CHK-BANK-SK-CONSUME passes. Both entries run that check and can prove both bins. The KEY_CTRL write of 0 that ends step 7 runs after the window closes in both entries
-|`cp_sk_interrupt` |IRQ_STATUS.key_valid set by hardware. Enable 0 keeps the CPU line low. Enable 1 raises it. W1C clears. Write 0 keeps. A second delivery after W1C sets it again. 6 bins. |`abr_shared_key`, `km_cpu_irq_lines` |`sep_km_key_bank_register_rand_test` |executable. Graded by CHK-BANK-SK (the status cells) and CHK-BANK-SK-IRQ (the CPU line through the handler count, and the W1C). The two line cells `enable0_line_low` and `enable1_line_high` are held and sample on the rise of bit 2 of `km_sk_pass`, which the leaf writes after CHK-BANK-SK-IRQ passes; the leaf writes the label 0 at the start of that step, and that change drops a line cell held from an earlier step. The shard-2 entry executes both named checks for the 6 bins
+|`cp_sk_interrupt` |IRQ_STATUS.key_valid set by hardware. Enable 0 keeps the CPU line low. Enable 1 raises it. W1C clears. Write 0 keeps. A second delivery after W1C sets it again. 6 bins. |`abr_shared_key`, `km_cpu_irq_lines` |`sep_km_key_bank_register_rand_test` |executable. Graded by CHK-BANK-SK (the status cells) and CHK-BANK-SK-IRQ (the CPU line through the handler count, and the W1C). The two line cells `enable0_line_low` and `enable1_line_high` are held and sample on the rise of bit 2 of `km_sk_pass`, which the leaf writes after CHK-BANK-SK-IRQ passes; the leaf writes the label 0 at the start of that step, and that change drops a line cell held from an earlier step. Both entries execute both named checks for the 6 bins
 |`cp_sk_notify` |One delivery gives one RESP_ABR_SHARED_KEY_READY (0x56). Two deliveries give two. 2 bins. |`host_mbx_bus`, `rsp_decode` |`sep_km_abr_shared_key_flow_rand_test` |parked: the owner has an empty checker set (<<sep-fcov-km-checker-gate>>)
 |`cp_km_sk_consume` |A successful transfer clears the source key_valid. A second transfer fails. A transfer after an allocation failure fails and the source key_valid is clear. 3 bins. The source words after a transfer are logged by the owner and are not part of a bin, because no step of the owner makes them hold a stated non-zero value. |`abr_shared_key`, `host_mbx_bus`, `rsp_decode` |`sep_km_abr_shared_key_flow_rand_test` |parked: the owner has an empty checker set (<<sep-fcov-km-checker-gate>>)
 |===
@@ -7237,7 +7470,7 @@ These cells are not bins of any point. No stimulus of an owning test drives them
 
 ===== Points per owning test
 
-Each Key Manager test owns at least one point of a Phase 2 group. The Phase 1 groups of <<sep-fcov-km-phase1-hits>> are not repeated. `sep_km_command_protocol_rand_test` and `sep_km_handover_rand_test` each run as two `+sep_shard` entries (`_shard1`, `_shard2`) and `sep_km_key_transfer_rand_test` as four (`_shard1` to `_shard4`; shards 1 and 4 run one seed, shards 2 and 3 three seeds). Each entry runs the legs of its shard from its own seed, so the points of a test are filled by the union of its entries.
+Each Key Manager test owns at least one point of a Phase 2 group. The Phase 1 groups of <<sep-fcov-km-phase1-hits>> are not repeated. `sep_km_command_protocol_rand_test` runs as two `+sep_shard` entries (`_shard1`, `_shard2`), `sep_km_handover_rand_test` as three (`_shard1`, `_shard2` and `_sk_words`, which keeps the graded window closed and fills no point) and `sep_km_key_transfer_rand_test` as four (`_shard1` to `_shard4`; shards 1 and 4 run one seed, shards 2 and 3 three seeds). Each entry runs the legs of its shard from its own seed, so the points of a test are filled by the union of its entries.
 
 [cols="3,6",options="header"]
 |===
@@ -7257,7 +7490,7 @@ Each Key Manager test owns at least one point of a Phase 2 group. The Phase 1 gr
 |`sep_km_mailbox_km_side_rand_test` |`cp_mbf_cond`, `cp_mbf_resp_cfg`, `cp_mbf_sticky_clear`, `cp_mbf_flush`, `cp_mbt_access`, `cp_mbt_occupancy`, `cp_mbt_separator`, `cp_mbt_irq_src_x_en`, `cp_mbt_irq_aggregate`, `cp_mbf_sticky_x_resp`
 |`sep_km_drbg_sampler_rand_test` |`cp_smp_read_service`, `cp_smp_tvalid_arrival`, `cp_smp_strb`, `cp_smp_freshness`, `cp_smp_prefetch_mode`, `cp_smp_prefetch_mirror`, `cp_smp_count_good`, `cp_smp_count_bad`, `cp_smp_reset_defaults`, `cp_smp_ready`, `cp_df_timeout_value`, `cp_df_entry_state`, `cp_df_timeout_outcome`, `cp_df_stream_violation`, `cp_df_offset_race`, `cp_df_status_clear`, `cp_df_trng_reset`, `cp_smp_prefetch_active_read`, `cp_smp_write_refused`
 |`sep_km_otp_interface_rand_test` |`cp_nx_epoch_secret`, `cp_otp_field`, `cp_otp_word_index`, `cp_otp_read_through`, `cp_otp_change`, `cp_otp_lock_matrix`, `cp_otp_lock_reg`, `cp_otp_secure_tm`, `cp_if_otp_dual_rail`, `cp_otp_notkm_class`
-|`sep_km_key_bank_register_rand_test` |`cp_nx_share_read`, `cp_sd_key_valid_semantics`, `cp_sk_delivery_state`, `cp_sk_write_dir`, `cp_sk_interrupt`, `cp_sd_single_share`; the full entry executes CHK-BANK-SK-SW, while `sep_km_key_bank_register_rand_test_shard2` does not
+|`sep_km_key_bank_register_rand_test` |`cp_nx_share_read`, `cp_sd_key_valid_semantics`, `cp_sk_delivery_state`, `cp_sk_write_dir`, `cp_sk_interrupt`, `cp_sd_single_share`; `sep_km_key_bank_register_rand_test_sk_sw` executes CHK-BANK-SK-SW, while `sep_km_key_bank_register_rand_test` does not
 |`sep_km_sram_scrambler_key_rand_test` |`cp_mem_iface_req`, `cp_mem_scr_key_access`, `cp_mem_scr_ctrl`, `cp_km_scr_key`, `cp_data_lane0` to `cp_data_lane7`, `cp_addr_lane0` to `cp_addr_lane3`
 |`sep_km_drbg_sampler_timeout_reset_test` |`cp_df_warm_cancel`, `cp_df_exact_budget`
 |`sep_km_handover_test` |`cp_ho_inhibit`

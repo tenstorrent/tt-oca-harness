@@ -217,7 +217,7 @@
 <tr><td>14:8</td><td>config_rsvd_mid</td><td>RW</td><td>0x0</td><td>Reserved for future configuration bits.</td></tr>
 <tr><td>7</td><td>sram_auto_zero_disable</td><td>RW</td><td>0x0</td><td>When set, boot skips the SRAM auto-zero initialisation pass.</td></tr>
 <tr><td>6:1</td><td>config_rsvd_low</td><td>RW</td><td>0x0</td><td>Reserved for future configuration bits.</td></tr>
-<tr><td>0</td><td>rom_flip_endianness</td><td>RW</td><td>0x0</td><td>When set, the ROM interface swaps byte order on instruction fetch.</td></tr>
+<tr><td>0</td><td>rom_flip_endianness</td><td>RW</td><td>0x0</td><td>When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.</td></tr>
 </table>
 <h3 id="OCCP_TRANSPORT_TIMEOUT">OCCP_TRANSPORT_TIMEOUT</h3>
 <table>

@@ -114,10 +114,24 @@ GPIO_PAST_LAST = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", 
 )
 MISC_PAST_LAST = MISC_WRAP_BASE + MISC_WRAP_SIZE + 4
 DMA_DESC_FIRST = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
-DMA_DESC_WORDS = 12
 DMA_PAST_LAST = smc_addr("SMC_TOP_DMA_CTRL_BASE_ADDR") + smc_addr("SMC_TOP_DMA_CTRL_SIZE")
+# Every 32-bit register from DST_ADDRESS_LO up to the end of the decoded extent, so the
+# count follows the generated map: the last one is SCALE_STRIDE_HI, the register next to
+# the past-registers word.
+DMA_DESC_WORDS = (DMA_PAST_LAST - DMA_DESC_FIRST) // 4
+assert DMA_DESC_FIRST + 4 * (DMA_DESC_WORDS - 1) == smc_addr(
+    "SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR"
+), "the DMA descriptor registers do not end at SCALE_STRIDE_HI"
 ZEROER_BASE = smc_addr("SMC_TOP_ZEROER_CTRL_BASE_ADDR")
 ZEROER_PAST_LAST = ZEROER_BASE + smc_addr("SMC_TOP_ZEROER_CTRL_SIZE")
+# The three 64-bit zeroer registers, which fill the block's decoded extent.
+ZEROER_REGS = tuple(
+    (name, smc_addr(f"SMC_TOP_ZEROER_CTRL_{name}_BASE_ADDR"))
+    for name in ("DEST_ADDR", "SIZE", "CTRL_STATUS")
+)
+assert [addr for _, addr in ZEROER_REGS] == list(range(ZEROER_BASE, ZEROER_PAST_LAST, 8)), (
+    "DEST_ADDR, SIZE and CTRL_STATUS do not fill the zeroer decoded extent"
+)
 assert generated_decoded_extent("dma_ctrl") == smc_addr("SMC_TOP_DMA_CTRL_SIZE")
 assert generated_decoded_extent("zeroer_ctrl") == smc_addr("SMC_TOP_ZEROER_CTRL_SIZE")
 assert generated_unit_at(DMA_PAST_LAST - LOCAL_BASE_RESET) is None
@@ -239,8 +253,13 @@ _SPM_PATTERN_HI = 0x5A5A_A5A5_FFFF_FFF8
 
 # Exact-value compares this body issues (reads carrying ``expected=``). A
 # literal, so a table edit that silently dropped an expectation fails here
-# rather than shrinking the floor with it.
-EXPECTED_VALUE_CHECKS = 64
+# rather than shrinking the floor with it. The body issues exactly this many:
+# 24 generated-reset reads, 22 co-resident readbacks (11 entries, the pattern
+# and the restored value of each), 1 all-ones PWM readback, 2 neighbour reads
+# after the past-extent probes, 3 zeroer reads before and 3 after the write past
+# the zeroer registers, 18 DMA reads after the write past the DMA registers and
+# 2 reads after the external-window accesses.
+EXPECTED_VALUE_CHECKS = 75
 EXPECTED_DECERR_CHECKS = 4
 # The first word past the DMA registers and past the zeroer registers, each
 # read and written.
@@ -492,14 +511,16 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
             await self.csr_write_expect_error(f"{label}_WR", addr, 0xFFFF_FFFF)
             await self.csr_read(f"{label}_NEIGHBOUR_AFTER", neighbour, expected=before)
         # Both data-accelerator probes take an all-ones write: every DMA
-        # descriptor register and the zeroer DEST_ADDR hold 0, so a write that
-        # reached either block at any offset shows in the readback.
+        # descriptor register and every zeroer register hold 0, so a write that
+        # reached one of them shows in the readback. The zeroer registers are
+        # 64 bits wide and are read whole.
         snapshot = [
             await self.csr_read(f"DMA_DESC_BEFORE_{i}", DMA_DESC_FIRST + 4 * i)
             for i in range(DMA_DESC_WORDS)
         ]
         assert not any(snapshot), f"DMA descriptor registers not idle: {snapshot}"
-        await self.csr_read("ZEROER_DEST_BEFORE", ZEROER_DEST_ADDR, expected=0)
+        for name, addr in ZEROER_REGS:
+            await self.csr_read(f"ZEROER_{name}_BEFORE", addr, expected=0, length=8)
         slverr_checks = 0
         for label, addr, past_rdata in (
             ("DMA_PAST_LAST", DMA_PAST_LAST, DMA_PAST_RDATA),
@@ -519,7 +540,8 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         assert slverr_checks == EXPECTED_SLVERR_CHECKS
         for i in range(DMA_DESC_WORDS):
             await self.csr_read(f"DMA_DESC_AFTER_{i}", DMA_DESC_FIRST + 4 * i, expected=0)
-        await self.csr_read("ZEROER_DEST_AFTER", ZEROER_DEST_ADDR, expected=0)
+        for name, addr in ZEROER_REGS:
+            await self.csr_read(f"ZEROER_{name}_AFTER", addr, expected=0, length=8)
         self.close_cell(
             "past-last-block-refused",
             f"0x{GPIO_PAST_LAST:08x} (past GPIO_INTF[{GPIO_NUM - 1}], read and write) and "
@@ -527,7 +549,9 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
             f"the last register before each unchanged; 0x{DMA_PAST_LAST:08x} (past dma_ctrl) and "
             f"0x{ZEROER_PAST_LAST:08x} (past zeroer_ctrl) answered SLVERR to a read (data "
             f"0x{DMA_PAST_RDATA:08x} and 0x{ZEROER_PAST_RDATA:08x}) and to an all-ones write, "
-            f"the DMA descriptor and zeroer registers still 0",
+            f"the {DMA_DESC_WORDS} DMA descriptor registers (DST_ADDRESS_LO to "
+            f"SCALE_STRIDE_HI) and the zeroer DEST_ADDR, SIZE and CTRL_STATUS, read at 64 "
+            f"bits, still 0",
         )
 
     async def _region_external(self) -> None:
