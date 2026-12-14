@@ -324,9 +324,7 @@ module sep_efuse_wrapper #(
   assign is_rd_access_token = (axil_sep_otp_jtag_req_i.ar.addr >= EfuseMmrBase) &&
                               (axil_sep_otp_jtag_req_i.ar.addr <= EfuseMmrLast);
 
-  // Only TEST_DEV and RMA_CHIPLET leave the JTAG port unrestricted. Every other state, the
-  // encodings outside the defined set and an integrity error confine it to the MMR registers,
-  // so a set-only LC_STATE write that leaves the defined set cannot widen access.
+  // An allow-list, so a set-only LC_STATE write to an undefined encoding cannot widen access.
   assign lc_restricted_state = lc_sigint_err ||
       !(lc_state_local_raw inside {efuse_pkg::LC_TEST_DEV, efuse_pkg::LC_RMA_CHIP_0,
                                    efuse_pkg::LC_RMA_CHIP_1});

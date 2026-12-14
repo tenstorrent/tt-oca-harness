@@ -159,11 +159,8 @@ space, is accessible through both a JTAG interface and an AXI interface, as
 shown in the figure, and each interface has its own access control. In addition
 to the shadow-register access control defined by <<sep-fuse-fields-table>>, the
 JTAG port shall be further restricted: in every LC_STATE except TEST_DEV and
-RMA_CHIPLET it may reach only the eFuse MMR token block. The restriction
-therefore covers PROD, RMA_SIP, PROD_END, every encoding outside the defined
-LC_STATE values, and an LC_STATE integrity error. Because LC_STATE bits are
-set-only, a write that moves a restricted state outside the defined values
-leaves the port restricted. The token block is the three token-input arrays
+RMA_CHIPLET, and on an LC_STATE integrity error, it may reach only the eFuse MMR
+token block. The token block is the three token-input arrays
 (RMA_SIP_TOKEN_I, RMA_CHIPLET_TOKEN_I and SEC_DISABLE_TOKEN_I), the TOKEN_EOP
 register that triggers a match, and the three match-status registers. Every
 other JTAG access to the fuse block — the shadow registers, the interface

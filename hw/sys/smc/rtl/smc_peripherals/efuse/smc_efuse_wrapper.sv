@@ -59,9 +59,10 @@ module smc_efuse_wrapper #(
 
   input  logic [2*smc_pkg::LcStateWidth-1:0]       lc_state_i,    // LC state from SEP
                                                                   // (differentially
-                                                                  // encoded); PROD and
-                                                                  // RMA_SiP restrict JTAG
-                                                                  // access.
+                                                                  // encoded); states other
+                                                                  // than TEST_DEV and
+                                                                  // RMA_CHIPLET restrict
+                                                                  // JTAG access.
   output logic                                       lc_sigint_err_o,  // Integrity error from
                                                                        // the differential
                                                                        // decode of lc_state_i,
@@ -139,7 +140,7 @@ module smc_efuse_wrapper #(
   /////////////////////////////////////////////////////////////////////////
 
   // SMC variant: no local LC state input. Restrict JTAG access when SMC's
-  // LC state (from SEP) is PROD or RMA_SiP, except for reads of the
+  // LC state (from SEP) is not TEST_DEV or RMA_CHIPLET, except for reads of the
   // JTAG_PUBLIC_IDENTITY register which remains accessible.
   //
   // JTAG_PUBLIC_IDENTITY is 256 bits (8 x 32-bit words = 32 bytes), so its
@@ -193,8 +194,7 @@ module smc_efuse_wrapper #(
     .sigint_o(lc_sigint_err)
   );
 
-  // Only TEST_DEV and RMA_CHIPLET leave JTAG unrestricted; every other encoding, defined or
-  // not, restricts it. An integrity error closes JTAG separately, below.
+  // An allow-list, so a set-only LC_STATE write to an undefined encoding cannot widen access.
   assign lc_restricted_state =
       !(lc_state_smc_raw inside {efuse_pkg::LC_TEST_DEV, efuse_pkg::LC_RMA_CHIP_0,
                                  efuse_pkg::LC_RMA_CHIP_1});

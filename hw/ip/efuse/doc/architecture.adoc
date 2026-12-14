@@ -352,8 +352,7 @@ controller.
 
 JTAG access policies differ between SMC and SEP variants. The table below describes
 the SMC variant policy. Both variants restrict JTAG in every lifecycle state except
-TEST_DEV and RMA_CHIPLET: PROD, RMA_SIP, PROD_END and every INVALID encoding are
-restricted states. SEP applies a different restriction: in a restricted state,
+TEST_DEV and RMA_CHIPLET. SEP applies a different restriction: in a restricted state,
 JTAG accesses to the MMR (token register) space remain allowed for token
 programming; accesses outside the MMR space are blocked with an SLVERR response.
 
@@ -369,7 +368,7 @@ blocked, JTAG_PUBLIC_IDENTITY included
 [width="100%",cols="28%,30%,24%,18%",options="header",]
 .eFuse JTAG permissions (SMC)
 |=====================================================================================
-|Access Type |PROD, RMA_SIP, PROD_END, INVALID |LC_STATE Integrity Error |TEST_DEV, RMA_CHIPLET
+|Access Type |Other States |LC_STATE Integrity Error |TEST_DEV, RMA_CHIPLET
 |JTAG Write |*Blocked* (SLVERR response) |*Blocked* (SLVERR response) |Allowed
 |JTAG Read |*Blocked* except JTAG_PUBLIC_IDENTITY |*Blocked* |Allowed
 |JTAG Read JTAG_PUBLIC_IDENTITY |Allowed |*Blocked* |Allowed
