@@ -85,6 +85,10 @@ ISOLATE_REG_RESET = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_REG__ISOLATE_REQ_REG
 FLR_COUNTER_RESET = reset_unit_u32(
     "RESET_UNIT__ISOLATE_REQ_FLR_COUNTER_VALUE__ISOLATE_REQ_FLR_COUNTER_VALUE_reset"
 )
+# hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl instantiates SS_WARM_RESET_N without
+# ``external`` (SS_COLD_RESET_N next to it is ``external``), so its storage is in the generated
+# block u_reset_unit_reg, which clk_rst.adoc ("Reset Architecture") resets by
+# rst_primary_smc_clk_no.
 SS_WARM_RESET = reset_unit_u32("RESET_UNIT__SS_WARM_RESET_N__RESET_N_N0_SCAN_reset")
 
 # Non-zero patterns, each different from its reset value.

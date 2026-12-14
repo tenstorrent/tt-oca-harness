@@ -69,6 +69,16 @@ class SepEfuseSetOnlyField:
         return (used_payload & self.used_mask) & WORD_MASK
 
 
+def _row_words(name: str) -> list[tuple[str, int]]:
+    """(register, word) of every word of the specification row held by ``name``.
+
+    A row longer than its register continues in ``<name>_HI``: spare7 is 192 bits,
+    ``SPARE7`` then ``SPARE7_HI`` (otp_fuse_controller.adoc, sep_efuse_map.rdl).
+    """
+    regs = [name] + [f.name for f in SepEfuseImage.fields if f.name == f"{name}_HI"]
+    return [(r, k) for r in regs for k in range(SepEfuseImage.field(r).n_words)]
+
+
 def _used_bits(mask: int) -> list[int]:
     return [i for i in range(WORD_BITS) if mask & (1 << i)]
 
@@ -155,14 +165,15 @@ class SepEfuseSetOnlyCfg:
         assert 0 <= word_idx < fld.n_words, (
             f"{name} pinned to word {word_idx}, which is outside its {fld.n_words}-word extent"
         )
-        sensed, set_bits = _draw_masks(rng, used_mask)
+        word_mask = (used_mask >> (WORD_BITS * word_idx)) & WORD_MASK
+        sensed, set_bits = _draw_masks(rng, word_mask)
         assert sensed and set_bits
         assert (sensed & set_bits) == 0
-        assert (sensed | set_bits) == ((sensed | set_bits) & used_mask)
+        assert (sensed | set_bits) == ((sensed | set_bits) & word_mask)
         return SepEfuseSetOnlyField(
             name=name,
             word_idx=word_idx,
-            used_mask=used_mask,
+            used_mask=word_mask,
             sensed=sensed,
             set_bits=set_bits,
         )
@@ -195,8 +206,10 @@ class SepEfuseSetOnlyCfg:
 
     @staticmethod
     def _draw_writable(rng: SepSeededRng, name: str, used_mask: int) -> SepEfuseWritableField:
-        fld = SepEfuseImage.field(name)
-        word_idx = rng.randrange(fld.n_words)
+        words = _row_words(name)
+        k = rng.randrange(len(words))
+        name, word_idx = words[k]
+        used_mask = (used_mask >> (WORD_BITS * k)) & WORD_MASK
         bits = _used_bits(used_mask)
         if not bits:
             raise ValueError(f"{name} used_mask 0x{used_mask:x} has no bits")
@@ -292,6 +305,18 @@ def _selftest() -> None:
     for field in cfg.writable:
         assert field.pattern
         assert field.pattern == (field.pattern & field.used_mask)
+
+    # The spare7 row walks all 192 bits: SPARE7 words 0-3, then SPARE7_HI words 0-1.
+    assert _row_words("SPARE7") == [("SPARE7", k) for k in range(4)] + [
+        ("SPARE7_HI", k) for k in range(2)
+    ]
+    assert _row_words("SPARE6") == [("SPARE6", k) for k in range(8)]
+    hi = next(
+        s
+        for s in range(1, 200)
+        if any(w.name == "SPARE7_HI" for w in SepEfuseSetOnlyCfg(s).writable)
+    )
+    assert SepEfuseSetOnlyCfg(hi).image_fixed()["SPARE7_HI"] == 0
 
 
 _selftest()

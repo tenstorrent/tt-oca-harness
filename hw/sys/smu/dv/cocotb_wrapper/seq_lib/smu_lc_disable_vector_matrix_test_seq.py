@@ -124,6 +124,7 @@ DBG_1 = (
     | CHIPLET_DBG
     | _lcd("SEP_FUSE_DBG")
     | _lcd("SMC_FUSE_DBG")
+    | _lcd("ENTROPY_DBG")
     | _lcd("DEBUG_RESERVED_DBG1")
 )
 DBG_2 = SIP_DBG | _lcd("DEBUG_RESERVED_DBG2")

@@ -28,7 +28,7 @@ OTP_READ_LOCK holds the field's bit.
                         the KM-side lock.
   CHK-KM-ID-EFUSE-LOCK  a shadow read of the eFuse-read-locked field completes
                         with RRESP SLVERR and read data ``0xBADCAB1E``
-                        (``otp_fuse_controller.adoc:110-112``) and does not
+                        (``otp_fuse_controller.adoc:117-118``) and does not
                         return its staged word; the same read of an unlocked
                         ID returns it, judged by the scoreboard.
   CHK-KM-ID-CSR         the 48 KMCSR words KM firmware read, the eFuse-locked

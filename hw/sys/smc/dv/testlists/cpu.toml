@@ -761,3 +761,11 @@ seed = 1
 timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
+
+[[tests]]
+name = "smc_dfd_cla_clock_halt_hold_test"
+module = "smc_dfd_cla_clock_halt_hold_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]

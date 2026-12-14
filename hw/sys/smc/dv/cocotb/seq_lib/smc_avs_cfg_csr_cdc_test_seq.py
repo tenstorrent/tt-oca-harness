@@ -83,7 +83,10 @@ def _field(word: int, mask: int, pos: int) -> int:
 
 
 class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
-    """AVS_CFG_1 and AVS_CONFIG fields, strobes, pulse and ordering through the CDC bridge."""
+    """AVS_CFG_1 and AVS_CONFIG through the CDC bridge.
+
+    Fields, strobes, the force bit reading 0 and ordering.
+    """
 
     def __init__(self, name: str = "smc_avs_cfg_csr_cdc_test_seq") -> None:
         super().__init__(name)
@@ -311,7 +314,8 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
             "CHK-AVS-CSR-FORCE-PULSE",
             f"after write of bit 9: immediate read 0x{first:08x} bit9={_field(first, FORCE_BM, 9)}"
             f", read after {FORCE_WAIT_PERIPH_CYCLES} clk_periph_i periods 0x{second:08x} "
-            f"bit9={_field(second, FORCE_BM, 9)}",
+            f"bit9={_field(second, FORCE_BM, 9)}; bit 9 resets to 0, so this shows it does not "
+            f"hold a written 1 and the resync request is not observed",
         )
 
         # S6: bits that carry no field.

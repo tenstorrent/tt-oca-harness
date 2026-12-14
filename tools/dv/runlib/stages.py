@@ -4936,6 +4936,7 @@ def run_stage(
     if stage_name in {"flist", "hdl_compile", "elaborate", "sim", "regress"}:
         metadata["target"] = target_name
     observed_failures: list[str] = []
+    failure_diagnostic: tuple[str, list[str]] | None = None
     try:
         if stage_name in {"sim", "regress"} and item is not None and not args.dry_run:
             discard_generated_junit(results_xml_path(stage_dir))
@@ -5481,7 +5482,9 @@ def run_stage(
                         examples.append(rel_log)
             parser = decision.parser
             entry = catalog.tests.get(item) if item is not None else None
-            if status == "FAIL" and entry is not None and entry.expect_fail:
+            expected_failure = entry is not None and bool(entry.expect_fail)
+            failed = status == "FAIL" if expected_failure else status != "PASS"
+            if failed:
                 observed_failures = observed_failure_messages(
                     flow=flow,
                     tool=tool,
@@ -5490,6 +5493,14 @@ def run_stage(
                     log_path=log_path,
                     results_dir=framework_results_dir(stage_dir, args),
                 )
+            # An exit code alone says nothing the log tail does not; the xfail event already
+            # names an expected failure.
+            if (
+                failed
+                and not expected_failure
+                and (parser["status_source"] != "return_code" or observed_failures)
+            ):
+                failure_diagnostic = (reason, observed_failures)
     except StageTimeoutError as exc:
         rc = 124
         status = "TIMEOUT"
@@ -5660,6 +5671,8 @@ def run_stage(
         else:
             target_build.setdefault("status", "PASS")
     if status in {"FAIL", "ERROR", "TIMEOUT", "UNKNOWN"} and not args.verbose:
+        if failure_diagnostic is not None:
+            console.failure_diagnostic(*failure_diagnostic)
         console.failure_tail(log_path)
     console.stage_result(
         stage=stage_name,

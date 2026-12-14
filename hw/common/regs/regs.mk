@@ -38,7 +38,6 @@ OCAH_REG_UV_PREREQ = $(if $(filter 1,$(OCAH_REG_SKIP_UV_SYNC)),,uv-sync)
 OCAH_REG_CPU_IF_NAME_avsbus_controller ?= apb4-flat
 OCAH_REG_CPU_IF_NAME_efuse_interface_ctrl ?= apb4-flat
 OCAH_REG_CPU_IF_NAME_efuse_mmr ?= apb4-flat
-OCAH_REG_CPU_IF_NAME_entropy_source ?= axi4-lite
 
 # Regen is parallel across blocks; default these goals to -j unless -j was passed.
 ocah_reg_make_goals := $(filter regen-regs% ocah-regen-regs%,$(MAKECMDGOALS))

@@ -63,7 +63,9 @@ RESET_CTRL_FIELDS = (
 PULSE_COUNT_FIELDS = ("PRE_RESET_COUNT", "POST_RESET_COUNT", "CORE_RESETS_DONE")
 DUMMY_ROM_WORDS = [cpu_ctrl_bm(f"{_C}DUMMY_ROM_{i}__DUMMY_ROM_WORD_{i}_reset") for i in range(4)]
 
-# Scenario sources: cpu.adoc:9 (four cores), cpu.adoc:10 and :88 (1 MiB = 2^20), periphs.adoc
+# Scenario sources: cpu.adoc:9 (four cores), cpu.adoc:10 and :88 (1 MiB = 2^20; cpu_ctrl.rdl
+# SMC_ATTRIBUTES sram_size "Total SRAM size is 2 ^ value bytes" and
+# doc/programmer/src/smc-programming.adoc, "the SRAM is 2^sram_size bytes"), periphs.adoc
 # SMC Peripheral Parameter Overrides table (NumMailboxes 32, MailboxDepth 2), port_table.adoc:67
 # (width 256), cpu_ctrl.rdl SMC_ATTRIBUTES chiplet_is_primary ("Driven by strap") and the
 # port_table.adoc chiplet_is_primary_i row: the test drives the strap to primary.

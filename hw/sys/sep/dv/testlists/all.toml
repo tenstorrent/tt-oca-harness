@@ -30,14 +30,17 @@ tests = ["sep_axi_smoke_test"]
 
 [[groups]]
 # Every test this VPLAN grades. `cpu_stub` (CPU-stub target) and `cpu`
-# (full-CPU target) are disjoint and together hold every member except the seven
-# no_cpu entries on the full-CPU target (sep_cpu_reset_retention_test_dbg,
-# sep_timer_clock_contract_test_dbg, sep_secure_tm_strap_sampling_test_dbg,
-# sep_debug_master_target_matrix_test_sba,
+# (full-CPU target) are disjoint and together hold every member except nine
+# entries. Seven are no_cpu entries on the full-CPU target
+# (sep_cpu_reset_retention_test_dbg, sep_timer_clock_contract_test_dbg,
+# sep_secure_tm_strap_sampling_test_dbg, sep_debug_master_target_matrix_test_sba,
 # sep_debug_master_target_matrix_test_sba_sepdbg_open,
 # sep_debug_master_target_matrix_test_sba_sepdbg_closed and
 # sep_tcm_dma_aperture_ecc_test), which are in `all` and
-# `phase3_memory_boot_reset` only; `expected_count` pins
+# `phase3_memory_boot_reset` only. Two are long CPU-stub entries
+# (sep_km_drbg_sampler_rand_test_sat and sep_esrc_health_pattern_rand_test_shard4,
+# each well over an hour on VCS with coverage), which are in `all` and their
+# phase3 group only, so a `cpu_stub` run stays short; `expected_count` pins
 # the size. `rom_fw` is not a member: it runs a third RTL target and states
 # firmware rather than hardware contracts. `all` is the coverage set.
 #
@@ -80,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 305
+expected_count = 330
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -95,7 +98,9 @@ tests = [
     "sep_km_boot_reset_rand_test",
     "sep_km_fault_inject_rand_test_unrec_shard2",
     "sep_km_handover_rand_test_shard2",
+    "sep_km_handover_rand_test_sk_words",
     "sep_km_drbg_sampler_rand_test",
+    "sep_km_drbg_sampler_rand_test_sat",
     "sep_km_fault_inject_rand_test_unrec_shard5",
     "sep_esrc_persistent_alert_rand_test",
     "sep_km_fault_inject_rand_test_unrec_shard14",
@@ -122,27 +127,32 @@ tests = [
     "sep_km_command_set_rand_test",
     "sep_km_kmcsr_reset_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_km_cpu_protect_rand_test",
     "sep_spi_pad_speed_dir_matrix_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
+    "sep_km_kmcsr_reset_rand_test_reset_rounds",
     "sep_esrc_health_pattern_rand_test_shard3",
     "sep_nmi_vector_bark_rand_test",
     "sep_esrc_conditioning_matrix_rand_test",
     "sep_pic_priority_gate_rand_test",
     "sep_esrc_autotune_detune_test_shard1",
     "sep_cpu_reset_entry_test",
+    "sep_cpu_reset_entry_test_wdt_store",
     "sep_abr_command_matrix_rand_test",
     "sep_km_fault_inject_rand_test",
     "sep_cpu_reset_entry_test_real_sense",
+    "sep_cpu_reset_entry_test_real_sense_wdt_store",
     "sep_timer_clock_contract_test",
     "sep_esrc_health_pattern_rand_test_shard2",
     "sep_timer_clock_contract_test_dbg",
     "sep_km_key_bank_register_rand_test",
     "sep_km_handover_rand_test_shard1",
-    "sep_km_key_bank_register_rand_test_shard2",
+    "sep_km_key_bank_register_rand_test_sk_sw",
     "sep_pic_pending_map_walk_rand_test",
     "sep_fabric_dma_endpoint_matrix_test",
     "sep_fabric_dma_endpoint_matrix_test_slverr",
+    "sep_esrc_health_pattern_rand_test_shard4",
     "sep_fabric_outbound_remap_filter_walk_test",
     "sep_km_abr_mlkem_sideload_test",
     "sep_cpu_isa_pmp_csr_test",
@@ -165,12 +175,19 @@ tests = [
     "sep_pic_reg_rand_test",
     "sep_drbg_sink_mix_rand_test",
     "sep_esrc_csr_rw_walk_rand_test",
-    "sep_dma_irq_error_lock_rand_test",
+    "sep_dma_irq_error_lock_rand_test_shard1",
+    "sep_dma_irq_error_lock_rand_test_shard2",
+    "sep_dma_irq_error_lock_rand_test_shard3",
+    "sep_dma_irq_error_lock_rand_test_shard4",
+    "sep_dma_irq_error_lock_rand_test_err_w0",
     "sep_test_en_pin_reach_test",
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_scan_reset_override_test",
     "sep_mailbox_plic_test",
-    "sep_reset_mid_transfer_recovery_test",
+    "sep_reset_mid_transfer_recovery_test_shard1",
+    "sep_reset_mid_transfer_recovery_test_shard2",
+    "sep_reset_mid_transfer_recovery_test_shard3",
+    "sep_reset_mid_transfer_recovery_test_shard4",
     "sep_fabric_filter_match_priority_rand_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
@@ -234,12 +251,15 @@ tests = [
     "sep_efuse_lock_slot_matrix_rand_test_single",
     "sep_efuse_lock_slot_matrix_rand_test_exempt",
     "sep_efuse_lock_slot_matrix_rand_test_uid_rdlock",
+    "sep_efuse_policy_lock_test",
     "sep_cpu_reset_retention_test",
     "sep_aes_mode_keysize_rand_test",
     "sep_axi_order_sweep_test",
     "sep_dma_cpu_contention_test",
     "sep_km_drbg_sampler_timeout_reset_test",
     "sep_otbn_cmd_status_rand_test_shard2",
+    "sep_otbn_cmd_status_rand_test_locked_read",
+    "sep_otbn_cmd_status_rand_test_locked_dmem_read",
     "sep_fabric_local_alias_offset_walk_test",
     "sep_otbn_compute_rand_test",
     "sep_efuse_program_lock_matrix_test",
@@ -260,6 +280,7 @@ tests = [
     "sep_cpu_ctrl_reg_shape_test",
     "sep_reg_bit_bash_rand_test",
     "sep_fabric_alias_remap_attr_rand_test",
+    "sep_fabric_alias_remap_attr_rand_test_local_base",
     "sep_spi_ot_dma_rx_test",
     "sep_secure_tm_strap_sampling_test_dbg",
     "sep_hmac_sha_variant_rand_test",
@@ -288,6 +309,7 @@ tests = [
     "sep_cpu_ctrl_timeout_inert_rand_test",
     "sep_fabric_inbound_filter_rule_matrix_test",
     "sep_fabric_inbound_rebase_test",
+    "sep_fabric_inbound_rebase_test_wide",
     "sep_efuse_jtag_access_rand_test",
     "sep_abr_access_size_test",
     "sep_lcc_feat_ctrl_state_matrix_rand_test",
@@ -329,12 +351,14 @@ tests = [
     "sep_cpu_dbg_reset_independence_test",
     "sep_esrc_persistent_alert_rand_test_shard2",
     "sep_axi_id_routing_test",
+    "sep_fabric_csr_attr_walk_test",
     "sep_axi_map_refuse_test",
     "sep_fabric_output_remap_datapath_proxy_test",
     "sep_cpu_lsu_alias_window_twin_test",
     "sep_aes_cfb_ofb_gcm_rand_test",
     "sep_sec_dis_timing_rand_test",
     "sep_sram_axi_shape_matrix_test",
+    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_km_sram_scrambler_key_rand_test",
     "sep_scan_mode_state_hold_test",
     "sep_esrc_e2e_fifo_closed_test",
@@ -347,7 +371,9 @@ tests = [
     "sep_secure_tm_strap_sampling_test",
     "sep_outbound_stall_saturation_test",
     "sep_cpu_ifu_lsu_alias_remap_matrix_test",
+    "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma",
     "sep_efuse_image_test",
+    "sep_efuse_shadow_preload_test",
     "sep_efuse_window_decode_reset_test",
     "sep_locked_field_access_irq_path_test",
     "sep_km_key_policy_vault_test",
@@ -355,6 +381,7 @@ tests = [
     "sep_fabric_extension_port_window_test",
     "sep_efuse_secure_tm_write_lock_test",
     "sep_mailbox_debug_bypass_test",
+    "sep_fabric_slot_csr_strobe_rand_test_lockrace",
     "sep_fabric_remap_filter_csr_bank_test",
     "sep_km_otp_shim_unreachable_test",
     "sep_km_rom_write_err_test",
@@ -364,7 +391,8 @@ tests = [
     "sep_crypto_csr_wide_access_test",
     "sep_lcc_uvm_inbound_filter_gating_test",
     "sep_lcc_lc_state_w1s_rma_chiplet_test",
-    "sep_km_mailbox_protocol_rand_test",
+    "sep_km_mailbox_protocol_rand_test_shard1",
+    "sep_km_mailbox_protocol_rand_test_shard2",
     "sep_efuse_digest_latch_fault_test",
     "sep_periph_bus_err_misaligned_test",
     "sep_spi_flash_jedec_smoke_test",
@@ -420,6 +448,7 @@ tests = [
     "sep_efuse_jtag_axil_el2_cpu_mux_test",
     "sep_efuse_el2_fw_mmio_test",
     "sep_cpu_ifu_lsu_alias_remap_matrix_test",
+    "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma",
     "sep_boot_rom_lsu_read_test",
     "sep_spi_ot_flash_cmd_rand_test",
     "sep_spi_ot_dma_tx_test",
@@ -432,7 +461,9 @@ tests = [
     "sep_pic_pending_map_walk_rand_test",
     "sep_nmi_vector_bark_rand_test",
     "sep_cpu_reset_entry_test",
+    "sep_cpu_reset_entry_test_wdt_store",
     "sep_cpu_reset_entry_test_real_sense",
+    "sep_cpu_reset_entry_test_real_sense_wdt_store",
     "sep_debug_master_target_matrix_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
@@ -456,6 +487,7 @@ tests = [
     "sep_otbn_mem_smoke_test",
     "sep_efuse_sense_test",
     "sep_efuse_image_test",
+    "sep_efuse_shadow_preload_test",
     "sep_spi_flash_jedec_smoke_test",
     "sep_efuse_lcc_lc_state_stitch_test",
     "sep_efuse_jtag_window_allow_test",
@@ -484,13 +516,17 @@ tests = [
     "sep_irq_simultaneous_fanin_no_alias_test",
     "sep_fabric_remap_filter_csr_bank_test",
     "sep_fabric_slot_csr_strobe_rand_test",
+    "sep_fabric_slot_csr_strobe_rand_test_lockrace",
     "sep_wdt_aon_timer_internals_test",
     "sep_axil_mailbox_iface_rand_test",
     "sep_mailbox_peer_rx_rirqt_test",
     "sep_mailbox_datapath_walk_test",
     "sep_crypto_per_ip_reset_isolation_test",
     "sep_trng_reset_recovery_test",
-    "sep_reset_mid_transfer_recovery_test",
+    "sep_reset_mid_transfer_recovery_test_shard1",
+    "sep_reset_mid_transfer_recovery_test_shard2",
+    "sep_reset_mid_transfer_recovery_test_shard3",
+    "sep_reset_mid_transfer_recovery_test_shard4",
     "sep_fabric_inbound_filter_rule_matrix_test",
     "sep_sram_datapath_breadth_test",
     "sep_spi_ot_host_csr_irq_rand_test",
@@ -536,6 +572,7 @@ tests = [
     "sep_efuse_jtag_access_rand_test",
     "sep_sec_dis_timing_rand_test",
     "sep_efuse_shim_response_fault_test",
+    "sep_efuse_policy_lock_test",
     "sep_fabric_output_remap_datapath_proxy_test",
     "sep_fabric_local_alias_datapath_test",
     "sep_fabric_outbound_remap_filter_walk_test",
@@ -550,13 +587,15 @@ tests = [
     "sep_km_abr_mlkem_sideload_test",
     "sep_km_abr_mldsa_kat_test",
     "sep_km_sideload_share_walk_test",
-    "sep_km_mailbox_protocol_rand_test",
+    "sep_km_mailbox_protocol_rand_test_shard1",
+    "sep_km_mailbox_protocol_rand_test_shard2",
     "sep_km_crc_pcpi_kat_test",
     "sep_km_kpv_scrambler_test",
     "sep_reg_bit_bash_rand_test",
     "sep_fabric_deadspace_decode_test",
     "sep_axi_map_refuse_test",
     "sep_axi_id_routing_test",
+    "sep_fabric_csr_attr_walk_test",
     "sep_axi_strobe_window_test",
     "sep_axi_partial_lane_read_test",
     "sep_axi_order_sweep_test",
@@ -587,6 +626,7 @@ tests = [
     "sep_km_drbg_sampler_timeout_reset_test",
     "sep_km_kmcsr_reset_rand_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
+    "sep_km_kmcsr_reset_rand_test_reset_rounds",
     "sep_km_kpv_rand_test",
     "sep_km_cpu_protect_rand_test",
     "sep_km_crossbar_efuse_window_rand_test",
@@ -594,7 +634,7 @@ tests = [
     "sep_km_drbg_sampler_rand_test",
     "sep_km_otp_interface_rand_test",
     "sep_km_key_bank_register_rand_test",
-    "sep_km_key_bank_register_rand_test_shard2",
+    "sep_km_key_bank_register_rand_test_sk_sw",
     "sep_km_sram_scrambler_key_rand_test",
     "sep_km_command_protocol_rand_test_shard1",
     "sep_km_command_protocol_rand_test_shard2",
@@ -604,6 +644,7 @@ tests = [
     "sep_km_key_transfer_rand_test_shard4",
     "sep_km_handover_rand_test_shard1",
     "sep_km_handover_rand_test_shard2",
+    "sep_km_handover_rand_test_sk_words",
     "sep_km_boot_reset_rand_test",
     "sep_km_fault_inject_rand_test",
     "sep_km_otp_change_irq_test",
@@ -625,9 +666,11 @@ tests = [
     "sep_km_ic_reset_release_test",
     "sep_abr_absent_decerr_test",
     "sep_fabric_inbound_rebase_test",
+    "sep_fabric_inbound_rebase_test_wide",
     "sep_fabric_filter_match_priority_rand_test",
     "sep_fabric_outbound_route_attr_test",
     "sep_fabric_alias_remap_attr_rand_test",
+    "sep_fabric_alias_remap_attr_rand_test_local_base",
     "sep_fabric_smc_route_test",
     "sep_fabric_extension_port_window_test",
     "sep_fabric_row_response_matrix_test",
@@ -637,7 +680,11 @@ tests = [
     "sep_spi_fifo_stall_watermark_rand_test",
     "sep_spi_cold_reset_values_rand_test",
     "sep_dma_transfer_matrix_rand_test",
-    "sep_dma_irq_error_lock_rand_test",
+    "sep_dma_irq_error_lock_rand_test_shard1",
+    "sep_dma_irq_error_lock_rand_test_shard2",
+    "sep_dma_irq_error_lock_rand_test_shard3",
+    "sep_dma_irq_error_lock_rand_test_shard4",
+    "sep_dma_irq_error_lock_rand_test_err_w0",
     "sep_dma_abort_recovery_rand_test",
     "sep_dma_zero_fill_rand_test",
     "sep_dma_zero_fill_continuation_test",
@@ -665,6 +712,7 @@ tests = [
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",
     "sep_sram_axi_shape_matrix_test",
+    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_hmac_illegal_cfg_start_test",
     "sep_hmac_fifo_stream_rand_test",
     "sep_hmac_swap_context_rand_test",
@@ -679,6 +727,8 @@ tests = [
     "sep_kmac_entropy_mode_rand_test",
     "sep_otbn_cmd_status_rand_test",
     "sep_otbn_cmd_status_rand_test_shard2",
+    "sep_otbn_cmd_status_rand_test_locked_read",
+    "sep_otbn_cmd_status_rand_test_locked_dmem_read",
     "sep_otbn_load_checksum_read_test",
     "sep_abr_command_matrix_rand_test",
     "sep_abr_combined_cmd_kat_test",
@@ -695,6 +745,7 @@ tests = [
     "sep_esrc_conditioning_matrix_rand_test",
     "sep_esrc_fifo_flow_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_drbg_regwen_lock_rand_test",
     "sep_drbg_cmd_sequence_rand_test",
@@ -1021,25 +1072,28 @@ tests = [
 # Convenience group of the fabric and remap tests.
 # The `all`, `cpu_stub` and `cpu` groups hold the same tests.
 name = "fabric_remap"
-expected_count = 10
+expected_count = 13
 tests = [
     "sep_fabric_inbound_rebase_test",
+    "sep_fabric_inbound_rebase_test_wide",
     "sep_fabric_filter_match_priority_rand_test",
     "sep_fabric_outbound_route_attr_test",
     "sep_fabric_alias_remap_attr_rand_test",
+    "sep_fabric_alias_remap_attr_rand_test_local_base",
     "sep_fabric_smc_route_test",
     "sep_fabric_extension_port_window_test",
     "sep_fabric_row_response_matrix_test",
     "sep_cpu_lsu_alias_window_twin_test",
     "sep_fabric_dma_endpoint_matrix_test",
     "sep_fabric_dma_endpoint_matrix_test_slverr",
+    "sep_fabric_csr_attr_walk_test",
 ]
 
 [[groups]]
 # Convenience group of the SPI and DMA Phase 3 tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_spi_dma"
-expected_count = 11
+expected_count = 15
 tests = [
     "sep_spi_pad_speed_dir_matrix_test",
     "sep_spi_pad_timing_cfg_rand_test",
@@ -1047,7 +1101,11 @@ tests = [
     "sep_spi_ot_host_csr_irq_rand_test",
     "sep_spi_cold_reset_values_rand_test",
     "sep_dma_transfer_matrix_rand_test",
-    "sep_dma_irq_error_lock_rand_test",
+    "sep_dma_irq_error_lock_rand_test_shard1",
+    "sep_dma_irq_error_lock_rand_test_shard2",
+    "sep_dma_irq_error_lock_rand_test_shard3",
+    "sep_dma_irq_error_lock_rand_test_shard4",
+    "sep_dma_irq_error_lock_rand_test_err_w0",
     "sep_dma_abort_recovery_rand_test",
     "sep_spi_dma_handshake_rand_test",
     "sep_dma_zero_fill_rand_test",
@@ -1081,7 +1139,7 @@ tests = [
 # entries, sep_tcm_dma_aperture_ecc_test and the
 # sep_debug_master_target_matrix_test_sba entries).
 name = "phase3_memory_boot_reset"
-expected_count = 31
+expected_count = 34
 tests = [
     "sep_boot_release_terms_test",
     "sep_boot_release_terms_test_smc_hold",
@@ -1095,7 +1153,9 @@ tests = [
     "sep_scan_mode_state_hold_test",
     "sep_test_en_pin_reach_test",
     "sep_cpu_reset_entry_test",
+    "sep_cpu_reset_entry_test_wdt_store",
     "sep_cpu_reset_entry_test_real_sense",
+    "sep_cpu_reset_entry_test_real_sense_wdt_store",
     "sep_secure_tm_strap_sampling_test",
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",
@@ -1106,6 +1166,7 @@ tests = [
     "sep_debug_master_target_matrix_test_sba_sepdbg_open",
     "sep_debug_master_target_matrix_test_sba_sepdbg_closed",
     "sep_sram_axi_shape_matrix_test",
+    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_sram_ecc_test",
     "sep_tcm_dma_aperture_ecc_test",
     "sep_boot_rom_aperture_sweep_test",
@@ -1135,9 +1196,10 @@ tests = [
 
 [[groups]]
 # Convenience group of the crypto and entropy tests.
-# It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
+# It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` holds all
+# of them except sep_esrc_health_pattern_rand_test_shard4.
 name = "phase3_crypto_entropy"
-expected_count = 38
+expected_count = 42
 tests = [
     "sep_irq_ip_to_aggregator_test",
     "sep_crypto_edn_multisink_arbitration_test",
@@ -1155,6 +1217,8 @@ tests = [
     "sep_kmac_entropy_mode_rand_test",
     "sep_otbn_cmd_status_rand_test",
     "sep_otbn_cmd_status_rand_test_shard2",
+    "sep_otbn_cmd_status_rand_test_locked_read",
+    "sep_otbn_cmd_status_rand_test_locked_dmem_read",
     "sep_otbn_load_checksum_read_test",
     "sep_abr_command_matrix_rand_test",
     "sep_abr_combined_cmd_kat_test",
@@ -1162,6 +1226,7 @@ tests = [
     "sep_esrc_health_pattern_rand_test_shard1",
     "sep_esrc_health_pattern_rand_test_shard2",
     "sep_esrc_health_pattern_rand_test_shard3",
+    "sep_esrc_health_pattern_rand_test_shard4",
     "sep_esrc_persistent_alert_rand_test",
     "sep_esrc_persistent_alert_rand_test_shard2",
     "sep_esrc_persistent_alert_rand_test_shard3",
@@ -1171,6 +1236,7 @@ tests = [
     "sep_esrc_conditioning_matrix_rand_test",
     "sep_esrc_fifo_flow_rand_test",
     "sep_esrc_observe_fifo_rand_test",
+    "sep_esrc_fifo_access_gate_test",
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_drbg_regwen_lock_rand_test",
     "sep_drbg_cmd_sequence_rand_test",
@@ -1183,7 +1249,7 @@ tests = [
 # Convenience group of the eFuse, lifecycle and SEC_DIS tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_efuse_lifecycle"
-expected_count = 24
+expected_count = 25
 tests = [
     "sep_efuse_window_decode_reset_test",
     "sep_efuse_field_layout_rand_test",
@@ -1209,24 +1275,28 @@ tests = [
     "sep_efuse_jtag_access_rand_test",
     "sep_sec_dis_timing_rand_test",
     "sep_efuse_shim_response_fault_test",
+    "sep_efuse_policy_lock_test",
 ]
 
 [[groups]]
 # Convenience group of the Key Manager hardware tests.
-# It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
+# It is not a VPLAN group: `all` holds the same tests, and `cpu_stub` holds all
+# of them except sep_km_drbg_sampler_rand_test_sat.
 name = "phase3_key_manager"
-expected_count = 36
+expected_count = 39
 tests = [
     "sep_km_kmcsr_reset_rand_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
+    "sep_km_kmcsr_reset_rand_test_reset_rounds",
     "sep_km_kpv_rand_test",
     "sep_km_cpu_protect_rand_test",
     "sep_km_crossbar_efuse_window_rand_test",
     "sep_km_mailbox_km_side_rand_test",
     "sep_km_drbg_sampler_rand_test",
+    "sep_km_drbg_sampler_rand_test_sat",
     "sep_km_otp_interface_rand_test",
     "sep_km_key_bank_register_rand_test",
-    "sep_km_key_bank_register_rand_test_shard2",
+    "sep_km_key_bank_register_rand_test_sk_sw",
     "sep_km_sram_scrambler_key_rand_test",
     "sep_km_command_protocol_rand_test_shard1",
     "sep_km_command_protocol_rand_test_shard2",
@@ -1236,6 +1306,7 @@ tests = [
     "sep_km_key_transfer_rand_test_shard4",
     "sep_km_handover_rand_test_shard1",
     "sep_km_handover_rand_test_shard2",
+    "sep_km_handover_rand_test_sk_words",
     "sep_km_boot_reset_rand_test",
     "sep_km_fault_inject_rand_test",
     "sep_km_otp_change_irq_test",

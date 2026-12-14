@@ -22,10 +22,11 @@ from dataclasses import dataclass
 from sep_reg_meta import RegBlock
 
 # Walk pins that are not write-policy. DIS word 0 carries sep_debug,
-# chiplet_dbg, the fuse-dbg bits and sip_debug. Assigned LOCK slots lock a
+# chiplet_dbg, the fuse-dbg bits and sip_debug, so the walk stays on the
+# Function group, DIS bits [63:48] in word 1. Assigned LOCK slots lock a
 # field this sweep still writes, so those bits stay 0 until the lock walk.
 # LC_STATE used bits are the lifecycle nibble; the LC W1S leaves own them.
-_DIS_FUNCTION_GROUP = (0xFFFF_0000, 1)
+_DIS_FUNCTION_GROUP = (0xFFFF << 48, 1)
 # LOCKS_SPARE: slots 32-42 in [21:0], slots 43-47 unassigned in [31:22].
 _LOCK_UNASSIGNED = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP").field_mask(
     "LOCKS_SPARE", "spare_lock_rsvd"
@@ -46,9 +47,9 @@ class SpecField:
     set_only: bool
 
     @property
-    def word_used_mask(self) -> int:
-        n = min(self.used_bits, 32)
-        return (1 << n) - 1
+    def used_mask(self) -> int:
+        """Used bits over the whole field: the low ``used_bits`` bits."""
+        return (1 << self.used_bits) - 1
 
 
 # From hw/sys/sep/doc/otp_fuse_controller.adoc [[fuse-fields]].
@@ -138,7 +139,8 @@ def spec_secret_regs() -> tuple[str, ...]:
 
 
 def spec_set_only_walk() -> tuple[tuple[str, int, int | None], ...]:
-    """Set-only rows other than ``LOCK`` and ``LC_STATE``.
+    """Set-only rows other than ``LOCK`` and ``LC_STATE``: (name, used mask over the
+    whole field, pinned word or ``None``). Word k of the walk uses bits [32k+31:32k].
 
     ``LOCK`` is ``spec_lock_walk``: both RDL windows, after the other rows.
     """
@@ -150,7 +152,7 @@ def spec_set_only_walk() -> tuple[tuple[str, int, int | None], ...]:
             mask, pin = _DIS_FUNCTION_GROUP
             out.append((field.reg_name, mask, pin))
         else:
-            out.append((field.reg_name, field.word_used_mask, None))
+            out.append((field.reg_name, field.used_mask, None))
     return tuple(out)
 
 
@@ -177,10 +179,9 @@ def spec_lock_walk() -> tuple[tuple[str, int, int, int, int], ...]:
 
 
 def spec_writable_shadow_walk() -> tuple[tuple[str, int], ...]:
-    """Every ``otp_fuse_controller.adoc`` SW-writable ``true`` row (not set-only)."""
-    return tuple(
-        (field.reg_name, field.word_used_mask) for field in spec_fields() if not field.set_only
-    )
+    """Every ``otp_fuse_controller.adoc`` SW-writable ``true`` row (not set-only), with its
+    used mask over the whole field."""
+    return tuple((field.reg_name, field.used_mask) for field in spec_fields() if not field.set_only)
 
 
 def spec_walked_rows() -> frozenset[str]:
@@ -233,9 +234,13 @@ def _selftest() -> None:
     ]
     writable = spec_writable_shadow_walk()
     assert len(writable) == 33
-    assert dict(writable)["REQUIRED_SIGNERS"] == 0xFFFF_FFFF
+    assert dict(writable)["REQUIRED_SIGNERS"] == (1 << 44) - 1
     assert dict(writable)["SYSCLK_FREQ_MHZ"] == 0x7FF
-    assert dict(writable)["SPARE7"] == 0xFFFF_FFFF
+    assert dict(writable)["SPARE7"] == (1 << 192) - 1
+    set_only = {n: m for n, m, _pin in walk}
+    assert set_only["REQUIRED_ALGS"] == (1 << 40) - 1
+    assert set_only["SIGNATURE_REVOKE"] == (1 << 40) - 1
+    assert set_only["SIP_DIS"] == 0xFFFF << 48
     assert POLICY_LOCK_MASK == (0b11 << 16) | (0b1111 << 42) | (0b11 << 64) | (0b1111 << 82)
     assert spec_walked_rows() == {f.spec_name for f in fields} - {"LC_STATE"}
 

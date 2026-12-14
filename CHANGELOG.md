@@ -61,6 +61,13 @@ minor release it updates.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off.
+- CSRNG decoded only bits [2:0] of the application command, so the reserved
+  `acmd` values 0x9 to 0xD ran as Instantiate, Reseed, Generate, Update and
+  Uninstantiate. Every `acmd` with bit 3 set now acknowledges with
+  `INVALID_ACMD` and sets `RECOV_ALERT_STS.CMD_STAGE_INVALID_ACMD_ALERT`.
+- A command error on the CSRNG software instance set its bit in `HW_EXC_STS`
+  (bit 2 in SEP) and raised `INTR_STATE.cs_hw_inst_exc`. Both now report the
+  hardware instances only; `SW_CMD_STS` reports the software instance.
 
 ## [0.7.0] - 2026-12-01 (Beta)
 

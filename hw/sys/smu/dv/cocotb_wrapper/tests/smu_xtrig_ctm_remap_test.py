@@ -23,7 +23,9 @@ from seq_lib.smu_tb_pins import smu_scope
 from smu_base_test import smu_base_test
 
 DEST_PATS = (0x01, 0x80, 0xA5, 0x5A)
-SRC_ACK_PATS = (0x01, 0x80, 0x3C)
+# One pattern per pin, so each of the eight DTP lanes [9:2] is seen high on its own pin and low
+# on every other pin, then a multi-bit pattern.
+SRC_ACK_PATS = (*(1 << lane for lane in range(8)), 0x3C)
 
 # Lane 7 is the only lane the TB configures for req/ack handshaking (both TB
 # tops set XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). The SMU port

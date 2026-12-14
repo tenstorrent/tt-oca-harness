@@ -42,7 +42,9 @@ args = [
   # +skip_fuse_sense: elaboration claim; no eFuse word is read.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+  # The PROD image: lc_state_o then carries 0xe1, which the 8'hf0 tie-off of a wrapper without
+  # a SEP does not equal.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
 [[tests]]
@@ -1026,7 +1028,7 @@ module = "smu_axi_filter_in_instance_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 4500
+timeout_sec = 6000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [

@@ -100,6 +100,12 @@ module sep_uvm_top
     import sep_crypto_pkg::*;
     import sep_io_pkg::*;
 
+    // A TB input bit other than 1 reads 0, so an undriven responder-control pin
+    // (X or Z on a 4-state simulator) keeps the responder at its default.
+    function automatic logic [63:0] tb_pin_ones(input logic [63:0] v);
+        for (int i = 0; i < 64; i++) tb_pin_ones[i] = (v[i] === 1'b1);
+    endfunction
+
     // ------------------------------------------------------------------
     // DUT-flavor XMR roots. The DUT is `sep_wrapper`, so sep-internal state lives
     // under u_dut.u_sep and the OSS IP integration (memory macros, generic efuse
@@ -340,6 +346,27 @@ module sep_uvm_top
             $display("%0t: [tb] LSU demux assertions on at rst_ni (+sep_lsu_demux_underflow_waive)",
                      $time);
             $asserton(0, `SEP_CORE.u_sep_cpu.u_lsu_axi_demux);
+        end
+    end
+
+    // The secure DMA alias remap moves AW.addr by the SEP_LOCAL_BASE_ADDR offset
+    // and passes W unchanged, so with a base that is not a multiple of 8 a
+    // remapped write keeps its strobes on the lanes of the alias address while
+    // the address names other lanes. With +sep_dma_alias_strb_waive the DMA
+    // master W_STRB_IN_LANES assertion is off while SEP_LOCAL_BASE_ADDR[2:0]
+    // is not 0 and on while it is 0; every other u_dma_axi_sva rule stays on.
+    bit dma_alias_strb_waive_plusarg;
+    initial dma_alias_strb_waive_plusarg = $test$plusargs("sep_dma_alias_strb_waive");
+    always @(`SEP_CORE.sep_local_base_addr[2:0]) begin
+        if (dma_alias_strb_waive_plusarg) begin
+            if (`SEP_CORE.sep_local_base_addr[2:0] != 3'b0) begin
+                $display("%0t: [tb] DMA W_STRB_IN_LANES off (+sep_dma_alias_strb_waive, base[2:0]=%0d)",
+                         $time, `SEP_CORE.sep_local_base_addr[2:0]);
+                $assertoff(0, u_dma_axi_sva.gen_axi4_rules.OCAH_AXI_W_STRB_IN_LANES);
+            end else begin
+                $display("%0t: [tb] DMA W_STRB_IN_LANES on (+sep_dma_alias_strb_waive)", $time);
+                $asserton(0, u_dma_axi_sva.gen_axi4_rules.OCAH_AXI_W_STRB_IN_LANES);
+            end
         end
     end
 `endif
@@ -597,11 +624,12 @@ module sep_uvm_top
 `endif
         .axil_sep_otp_jtag_resp_o     (j_axil_resp_w),
 
-        // MPC halt/run + CPU run (CPU held off; LSU master driven by the stub)
-        .mpc_debug_halt_req_i         (1'b0),
-        .mpc_debug_run_req_i          (1'b0),
+        // MPC halt/run + CPU halt/run. A halt/run request pin other than 1
+        // drives 0.
+        .mpc_debug_halt_req_i         (tb_mpc_debug_halt_req === 1'b1),
+        .mpc_debug_run_req_i          (tb_mpc_debug_run_req === 1'b1),
         .mpc_reset_run_req_i          (mpc_reset_run_req),
-        .cpu_halt_req_i               (1'b0),
+        .cpu_halt_req_i               (tb_cpu_halt_req === 1'b1),
         .cpu_run_req_i                (i_cpu_run_req_i),
 
         // DFT pins: functional mode (0 and 1) unless a leaf drives them.
@@ -609,14 +637,15 @@ module sep_uvm_top
         .scan_rst_ni                  (scan_rst_ni_i !== 1'b0),
         .ext_boot_seq_done_i          (ext_boot_seq_done_i),
 
-        // DMI enables: 0 unless a leaf drives them. Uncore read data held at 0.
+        // DMI enables: 0 unless a leaf drives them. A bit of the uncore read
+        // data other than 1 drives 0.
         .dmi_core_enable              (dmi_core_enable_i === 1'b1),
         .dmi_uncore_enable            (dmi_uncore_enable_i === 1'b1),
         .dmi_uncore_en                (dmi_uncore_en_o),
         .dmi_uncore_wr_en             (dmi_uncore_wr_en_o),
         .dmi_uncore_addr              (),
         .dmi_uncore_wdata             (),
-        .dmi_uncore_rdata             ('0),
+        .dmi_uncore_rdata             (32'(tb_pin_ones(64'(tb_dmi_uncore_rdata)))),
         .dmi_active                   (dmi_active_probe_o),
 
         .sep_cpu_trace                (cpu_trace_w),
@@ -835,11 +864,14 @@ module sep_uvm_top
         .axi_req_t  (sep_pkg::sep_system_peripherals_internal_axi_req_t),
         .axi_resp_t (sep_pkg::sep_system_peripherals_internal_axi_resp_t)
     ) u_smc_route_mem (
-        .clk_i  (clk_i),
-        .rst_ni (rst_n_int),
-        .en_i   (bh_smc_en),
-        .req_i  (ext_to_smc_req_w),
-        .resp_o (ext_to_smc_resp_w)
+        .clk_i      (clk_i),
+        .rst_ni     (rst_n_int),
+        .en_i       (bh_smc_en),
+        .bresp_i    (2'(tb_pin_ones(64'(bh_smc_bresp_i)))),
+        .rresp_i    (2'(tb_pin_ones(64'(bh_smc_rresp_i)))),
+        .rsp_user_i (12'(tb_pin_ones(64'(bh_smc_rsp_user_i)))),
+        .req_i      (ext_to_smc_req_w),
+        .resp_o     (ext_to_smc_resp_w)
     );
     // No SMC model, so no SEP->SMC traffic to decode. 0 rather than X: a test
     // asserting "no address violations" must not pass on an undriven port, and
@@ -1524,10 +1556,14 @@ module sep_uvm_top
     // applies WSTRB). A beat counts as fill when a byte lane whose WSTRB bit is
     // 0 carries non-zero data. Slot order as in the signal list. Explicit
     // per-index assigns avoid a genvar-indexed XMR. Observation-only: reads
-    // the regblock ports and drives no DUT signal.
+    // the regblock ports and drives no DUT signal. The same ports also give,
+    // per slot, the clocks in which ARREADY or WREADY is low: the regblock
+    // holds an accepted AR, or W, that it has not yet issued.
     localparam int unsigned FabricSlots = $bits(fabric_slot_w_fill_seen_o);
     logic [FabricSlots-1:0] fabric_slot_w_hs;
     logic [FabricSlots-1:0] fabric_slot_w_fill;
+    logic [FabricSlots-1:0] fabric_slot_ar_stall;
+    logic [FabricSlots-1:0] fabric_slot_w_stall;
 
     function automatic logic fabric_w_inactive_data(input logic [63:0] data,
                                                     input logic [7:0] strb);
@@ -1544,7 +1580,11 @@ module sep_uvm_top
         (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wready === 1'b1); \
     assign fabric_slot_w_fill[k] = fabric_slot_w_hs[k] && fabric_w_inactive_data( \
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wdata, \
-        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wstrb)
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wstrb); \
+    assign fabric_slot_ar_stall[k] = \
+        (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_arready === 1'b0); \
+    assign fabric_slot_w_stall[k] = \
+        (`SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.blk.s_axil_wready === 1'b0)
     `FABRIC_SLOT_W(0, gen_local_master_alias_remap_reg[0].u_local_masters_alias_remap_reg);
     `FABRIC_SLOT_W(1, gen_local_master_alias_remap_reg[1].u_local_masters_alias_remap_reg);
     `FABRIC_SLOT_W(2, gen_local_master_alias_remap_reg[2].u_local_masters_alias_remap_reg);
@@ -1648,6 +1688,8 @@ module sep_uvm_top
             fabric_slot_w_beats_o      <= '0;
             fabric_slot_w_fill_beats_o <= '0;
             fabric_slot_w_fill_seen_o  <= '0;
+            fabric_slot_ar_stall_seen_o <= '0;
+            fabric_slot_w_stall_seen_o  <= '0;
         end else begin
             if (|fabric_slot_w_hs && !(&fabric_slot_w_beats_o)) begin
                 fabric_slot_w_beats_o <= fabric_slot_w_beats_o + 1'b1;
@@ -1656,6 +1698,8 @@ module sep_uvm_top
                 fabric_slot_w_fill_beats_o <= fabric_slot_w_fill_beats_o + 1'b1;
             end
             fabric_slot_w_fill_seen_o <= fabric_slot_w_fill_seen_o | fabric_slot_w_fill;
+            fabric_slot_ar_stall_seen_o <= fabric_slot_ar_stall_seen_o | fabric_slot_ar_stall;
+            fabric_slot_w_stall_seen_o  <= fabric_slot_w_stall_seen_o | fabric_slot_w_stall;
         end
     end
 
@@ -1910,6 +1954,14 @@ module sep_uvm_top
         `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.aw_ready;
     assign sys_csr_axil_awaddr_o =
         `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.aw.addr[31:0];
+    assign sys_csr_axil_rvalid_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.r_valid;
+    assign sys_csr_axil_rready_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.r_ready;
+    assign sys_csr_axil_bvalid_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_resp.b_valid;
+    assign sys_csr_axil_bready_o =
+        `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.b_ready;
 
     // Warm scratch bank AXI-Lite port and reset. See port comment.
     assign scratch_warm_arst_n_o        = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.arst_n;
@@ -1931,6 +1983,18 @@ module sep_uvm_top
     assign xbar_ext_in_awvalid_o = `SEP_CORE.smn_inbound_to_sep_axi_req.aw_valid;
     assign xbar_ext_in_awready_o = `SEP_CORE.smn_inbound_to_sep_axi_resp.aw_ready;
     assign xbar_ext_in_awaddr_o  = `SEP_CORE.smn_inbound_to_sep_axi_req.aw.addr[31:0];
+
+    // Local crossbar `sep_external` target port (sep.sv sep_external_axi_*).
+    assign xbar_sepext_awvalid_o = `SEP_CORE.sep_external_axi_req.aw_valid;
+    assign xbar_sepext_awready_o = `SEP_CORE.sep_external_axi_resp.aw_ready;
+    assign xbar_sepext_wvalid_o  = `SEP_CORE.sep_external_axi_req.w_valid;
+    assign xbar_sepext_wready_o  = `SEP_CORE.sep_external_axi_resp.w_ready;
+    assign xbar_sepext_arvalid_o = `SEP_CORE.sep_external_axi_req.ar_valid;
+    assign xbar_sepext_arready_o = `SEP_CORE.sep_external_axi_resp.ar_ready;
+    assign xbar_sepext_rvalid_o  = `SEP_CORE.sep_external_axi_resp.r_valid;
+    assign xbar_sepext_rready_o  = `SEP_CORE.sep_external_axi_req.r_ready;
+    assign xbar_sepext_bvalid_o  = `SEP_CORE.sep_external_axi_resp.b_valid;
+    assign xbar_sepext_bready_o  = `SEP_CORE.sep_external_axi_req.b_ready;
 
     // Fabric observation taps. See the port comments in sep_tb_signal_list.svh.
     // PR-OUT: smn_outbound_axi_req_o (the net smn_outbound_req_w).
@@ -3725,12 +3789,15 @@ module sep_uvm_top
 `undef ESRC_NOISE_BIT_TAP
 
     // ------------------------------------------------------------------
-    // ESRC main-FIFO integrity inject.
+    // ESRC FIFO integrity inject.
     // ------------------------------------------------------------------
     // Software cannot store a word with a wrong parity nor move one copy of a
     // hardened pointer, so the FIFO integrity check has no frontdoor stimulus.
-    // Both injects target the main FIFO (u_entropy_fifo) only; INTR_STATUS
-    // and the stream taps the checkers read are not forced.
+    // The bench variable esrc_fifo_inj_fifo selects the FIFO that both injects
+    // target: 0 the main FIFO (u_entropy_fifo), 1 the BIW observe FIFO
+    // (u_biw_obs_fifo), 2 the raw-noise observe FIFO (u_noise_obs_fifo); any
+    // other value forces nothing. cocotb writes it before the rise of an
+    // inject. INTR_STATUS and the stream taps the checkers read are not forced.
     //
     // Parity: while esrc_fifo_parity_inject_i is 1, stored_parity (the parity
     // nibble of the entry at the read pointer, as the read check sees it) is
@@ -3745,61 +3812,58 @@ module sep_uvm_top
     // esrc_fifo_ptr_bit_i are sampled at the rise.
     //
     // Re-issued on every falling edge for Verilator (the counters and the read
-    // pointer change on the rising edge), released when the input drops.
-    // Default 0: no force.
-`define ESRC_FIFO `SEP_ESRC.u_entropy_fifo
-`define ESRC_PTR_W0 `ESRC_FIFO.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[0].cnt_unforced_q
-`define ESRC_PTR_W1 `ESRC_FIFO.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].cnt_unforced_q
-`define ESRC_PTR_R0 `ESRC_FIFO.u_fifo_cnt.gen_secure_ptrs.u_rptr.gen_cnts[0].cnt_unforced_q
-`define ESRC_PTR_R1 `ESRC_FIFO.u_fifo_cnt.gen_secure_ptrs.u_rptr.gen_cnts[1].cnt_unforced_q
-    logic       esrc_ptr_inj_on;
-    logic [1:0] esrc_ptr_inj_sel;
-    logic [6:0] esrc_ptr_inj_val;
-    initial begin
-        esrc_ptr_inj_on  = 1'b0;
-        esrc_ptr_inj_sel = '0;
-        esrc_ptr_inj_val = '0;
+    // pointer change on the rising edge), released when the input drops or
+    // esrc_fifo_inj_fifo names another FIFO. Default 0: no force.
+    int unsigned esrc_fifo_inj_fifo = 0;
+`define ESRC_FIFO_PTR(FIFO, P, C) FIFO.u_fifo_cnt.gen_secure_ptrs.u_``P``ptr.gen_cnts[C].cnt_unforced_q
+`define ESRC_FIFO_INJ(F, KIND, FIFO) \
+    if (1) begin : g_esrc_fifo_inj_``KIND \
+        logic       ptr_on  = 1'b0; \
+        logic [1:0] ptr_sel = '0; \
+        logic [6:0] ptr_val = '0; \
+        wire par_sel = (esrc_fifo_parity_inject_i === 1'b1) && (esrc_fifo_inj_fifo == F); \
+        wire ptr_sel_on = (esrc_fifo_ptr_inject_i === 1'b1) && (esrc_fifo_inj_fifo == F); \
+        always @(negedge clk_i) begin \
+            if (par_sel) begin \
+                force FIFO.stored_parity = \
+                    FIFO.read_entry[35:32] ^ (4'b0001 << esrc_fifo_parity_bit_i); \
+            end else begin \
+                release FIFO.stored_parity; \
+            end \
+            if (ptr_sel_on) begin \
+                if (!ptr_on) begin \
+                    ptr_on  = 1'b1; \
+                    ptr_sel = esrc_fifo_ptr_sel_i; \
+                    unique case (esrc_fifo_ptr_sel_i) \
+                        2'b00:   ptr_val = `ESRC_FIFO_PTR(FIFO, w, 0); \
+                        2'b01:   ptr_val = `ESRC_FIFO_PTR(FIFO, w, 1); \
+                        2'b10:   ptr_val = `ESRC_FIFO_PTR(FIFO, r, 0); \
+                        default: ptr_val = `ESRC_FIFO_PTR(FIFO, r, 1); \
+                    endcase \
+                    ptr_val = ptr_val ^ (7'b000_0001 << esrc_fifo_ptr_bit_i); \
+                    $display("[tb] ESRC FIFO pointer inject: fifo=%0d sel=%0d bit=%0d value=0x%02x", \
+                             F, esrc_fifo_ptr_sel_i, esrc_fifo_ptr_bit_i, ptr_val); \
+                end \
+                unique case (ptr_sel) \
+                    2'b00:   force `ESRC_FIFO_PTR(FIFO, w, 0) = ptr_val; \
+                    2'b01:   force `ESRC_FIFO_PTR(FIFO, w, 1) = ptr_val; \
+                    2'b10:   force `ESRC_FIFO_PTR(FIFO, r, 0) = ptr_val; \
+                    default: force `ESRC_FIFO_PTR(FIFO, r, 1) = ptr_val; \
+                endcase \
+            end else begin \
+                ptr_on = 1'b0; \
+                release `ESRC_FIFO_PTR(FIFO, w, 0); \
+                release `ESRC_FIFO_PTR(FIFO, w, 1); \
+                release `ESRC_FIFO_PTR(FIFO, r, 0); \
+                release `ESRC_FIFO_PTR(FIFO, r, 1); \
+            end \
+        end \
     end
-    always @(negedge clk_i) begin
-        if (esrc_fifo_parity_inject_i === 1'b1) begin
-            force `ESRC_FIFO.stored_parity =
-                `ESRC_FIFO.read_entry[35:32] ^ (4'b0001 << esrc_fifo_parity_bit_i);
-        end else begin
-            release `ESRC_FIFO.stored_parity;
-        end
-        if (esrc_fifo_ptr_inject_i === 1'b1) begin
-            if (!esrc_ptr_inj_on) begin
-                esrc_ptr_inj_on  = 1'b1;
-                esrc_ptr_inj_sel = esrc_fifo_ptr_sel_i;
-                unique case (esrc_fifo_ptr_sel_i)
-                    2'b00:   esrc_ptr_inj_val = `ESRC_PTR_W0;
-                    2'b01:   esrc_ptr_inj_val = `ESRC_PTR_W1;
-                    2'b10:   esrc_ptr_inj_val = `ESRC_PTR_R0;
-                    default: esrc_ptr_inj_val = `ESRC_PTR_R1;
-                endcase
-                esrc_ptr_inj_val = esrc_ptr_inj_val ^ (7'b000_0001 << esrc_fifo_ptr_bit_i);
-                $display("[tb] ESRC FIFO pointer inject: sel=%0d bit=%0d value=0x%02x",
-                         esrc_fifo_ptr_sel_i, esrc_fifo_ptr_bit_i, esrc_ptr_inj_val);
-            end
-            unique case (esrc_ptr_inj_sel)
-                2'b00:   force `ESRC_PTR_W0 = esrc_ptr_inj_val;
-                2'b01:   force `ESRC_PTR_W1 = esrc_ptr_inj_val;
-                2'b10:   force `ESRC_PTR_R0 = esrc_ptr_inj_val;
-                default: force `ESRC_PTR_R1 = esrc_ptr_inj_val;
-            endcase
-        end else begin
-            esrc_ptr_inj_on = 1'b0;
-            release `ESRC_PTR_W0;
-            release `ESRC_PTR_W1;
-            release `ESRC_PTR_R0;
-            release `ESRC_PTR_R1;
-        end
-    end
-`undef ESRC_PTR_W0
-`undef ESRC_PTR_W1
-`undef ESRC_PTR_R0
-`undef ESRC_PTR_R1
-`undef ESRC_FIFO
+    `ESRC_FIFO_INJ(0, main, `SEP_ESRC.u_entropy_fifo)
+    `ESRC_FIFO_INJ(1, biw_obs, `SEP_ESRC.u_biw_obs_fifo)
+    `ESRC_FIFO_INJ(2, noise_obs, `SEP_ESRC.u_noise_obs_fifo)
+`undef ESRC_FIFO_INJ
+`undef ESRC_FIFO_PTR
 
     // ------------------------------------------------------------------
     // ESRC health-test counter-copy inject.
@@ -3822,7 +3886,10 @@ module sep_uvm_top
     // one per bit of the 8-bit lane stream). For the total target
     // esrc_cntr_inj_slot selects 0 APT high, 1 APT low, 2 Markov high,
     // 3 Markov low, 4 any-alert fails; for the alert target 0 repetition count,
-    // 1 APT high, 2 APT low, 3 Markov high, 4 Markov low. The other targets
+    // 1 APT high, 2 APT low, 3 Markov high, 4 Markov low. For the top target
+    // esrc_cntr_inj_lane is the test of the 32-bit health test u_health_test
+    // (0 repetition count, 1 APT, 2 Markov) and esrc_cntr_inj_slot the counter
+    // of bit streams 0 to 7 of that test (gen_cntrs). The other targets
     // ignore both variables. cocotb writes them before the rise of
     // esrc_cntr_inject_i. A selection that names no counter forces nothing,
     // and a bit index at or above the counter width flips no bit.
@@ -3833,17 +3900,21 @@ module sep_uvm_top
     localparam logic [2:0] EsrcCcLaneMarkov = 3'd4;  // lane Markov test
     localparam logic [2:0] EsrcCcTotal      = 3'd5;  // total-fails counters
     localparam logic [2:0] EsrcCcAlert      = 3'd6;  // alert-fails counters
+    localparam logic [2:0] EsrcCcTop        = 3'd7;  // u_health_test (32-bit stream) tests
     int unsigned esrc_cntr_inj_lane = 0;
     int unsigned esrc_cntr_inj_slot = 0;
     wire [2:0] esrc_cc_tgt = esrc_cntr_inject_bit_i[7:5];
     wire esrc_cc_lane_tgt = esrc_cc_tgt inside {EsrcCcLaneRep, EsrcCcLaneApt, EsrcCcLaneMarkov};
-    wire esrc_cc_slot_tgt = esrc_cc_lane_tgt || (esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert});
-    wire [31:0] esrc_cc_lane = esrc_cc_lane_tgt ? esrc_cntr_inj_lane : 32'd0;
+    wire esrc_cc_top_tgt = esrc_cc_tgt == EsrcCcTop;
+    wire esrc_cc_slot_tgt = esrc_cc_lane_tgt || esrc_cc_top_tgt ||
+                            (esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert});
+    wire [31:0] esrc_cc_lane = (esrc_cc_lane_tgt || esrc_cc_top_tgt) ? esrc_cntr_inj_lane : 32'd0;
     wire [31:0] esrc_cc_slot = esrc_cc_slot_tgt ? esrc_cntr_inj_slot : 32'd0;
     wire esrc_cc_named =
         (esrc_cc_tgt inside {EsrcCcRepcnt, EsrcCcWindow}) ||
         (esrc_cc_lane_tgt && (esrc_cc_lane < 32'(entropy_source_pkg::NRings)) && (esrc_cc_slot < 32'd8)) ||
-        ((esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert}) && (esrc_cc_slot < 32'd5));
+        ((esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert}) && (esrc_cc_slot < 32'd5)) ||
+        (esrc_cc_top_tgt && (esrc_cc_lane < 32'd3) && (esrc_cc_slot < 32'd8));
     wire [31:0] esrc_cc_pri [8][entropy_source_pkg::NRings][8];
     wire [31:0] esrc_cc_sec [8][entropy_source_pkg::NRings][8];
     wire        esrc_cc_err [8][entropy_source_pkg::NRings][8];
@@ -3901,6 +3972,13 @@ module sep_uvm_top
 `define ESRC_CC_LANE(L) \
     `ESRC_CC_LANE_SLOT(L, 0) `ESRC_CC_LANE_SLOT(L, 1) `ESRC_CC_LANE_SLOT(L, 2) `ESRC_CC_LANE_SLOT(L, 3) \
     `ESRC_CC_LANE_SLOT(L, 4) `ESRC_CC_LANE_SLOT(L, 5) `ESRC_CC_LANE_SLOT(L, 6) `ESRC_CC_LANE_SLOT(L, 7)
+`define ESRC_CC_TOP_SLOT(S) \
+    `ESRC_CC_HOOK(top_rep, EsrcCcTop, 0, S, 16, \
+        `SEP_ESRC.u_health_test.u_repcnt_ht.gen_cntrs[S].u_prim_count_rep_cntr) \
+    `ESRC_CC_HOOK(top_apt, EsrcCcTop, 1, S, 16, \
+        `SEP_ESRC.u_health_test.u_adaptp_ht.gen_cntrs[S].u_prim_count_test_cnt) \
+    `ESRC_CC_HOOK(top_markov, EsrcCcTop, 2, S, 16, \
+        `SEP_ESRC.u_health_test.u_markov_ht.gen_cntrs[S].u_prim_count_pair_cntr)
 `define ESRC_CC_REG(KIND, TGT, S, W, REG) \
     `ESRC_CC_HOOK(KIND, TGT, 0, S, W, `SEP_ESRC.u_entropy_src_cntr_reg_``REG.u_prim_count_cntr_reg)
     `ESRC_CC_REG(repcnt, EsrcCcRepcnt, 0, 32, repcnt)
@@ -3927,6 +4005,9 @@ module sep_uvm_top
     `ESRC_CC_REG(alert, EsrcCcAlert, 2, 4, apt_lo_alert)
     `ESRC_CC_REG(alert, EsrcCcAlert, 3, 4, markov_hi_alert)
     `ESRC_CC_REG(alert, EsrcCcAlert, 4, 4, markov_lo_alert)
+    `ESRC_CC_TOP_SLOT(0) `ESRC_CC_TOP_SLOT(1) `ESRC_CC_TOP_SLOT(2) `ESRC_CC_TOP_SLOT(3)
+    `ESRC_CC_TOP_SLOT(4) `ESRC_CC_TOP_SLOT(5) `ESRC_CC_TOP_SLOT(6) `ESRC_CC_TOP_SLOT(7)
+`undef ESRC_CC_TOP_SLOT
 `undef ESRC_CC_REG
 `undef ESRC_CC_LANE
 `undef ESRC_CC_LANE_SLOT
@@ -4310,12 +4391,14 @@ module sep_uvm_top
         tbadp_req          = '0;
         tbadp_req.aw_valid = tbadp_aw_valid_i;
         tbadp_req.aw.addr  = tbadp_aw_addr_i;
+        tbadp_req.aw.prot  = 3'(tb_pin_ones(64'(tbadp_aw_prot_i)));
         tbadp_req.w_valid  = tbadp_w_valid_i;
         tbadp_req.w.data   = tbadp_w_data_i;
         tbadp_req.w.strb   = tbadp_w_strb_i;
         tbadp_req.b_ready  = tbadp_b_ready_i;
         tbadp_req.ar_valid = tbadp_ar_valid_i;
         tbadp_req.ar.addr  = tbadp_ar_addr_i;
+        tbadp_req.ar.prot  = 3'(tb_pin_ones(64'(tbadp_ar_prot_i)));
         tbadp_req.r_ready  = tbadp_r_ready_i;
     end
 
@@ -4341,34 +4424,47 @@ module sep_uvm_top
     // A refused access must not drive it; a forwarded one must.
     assign tbadp_fwd_o     = {tbadp_req32.ar_valid,
                               tbadp_req32.aw_valid | tbadp_req32.w_valid};
+    assign tbadp_fwd_prot_o = {tbadp_req32.ar.prot, tbadp_req32.aw.prot};
 
-    // Always-ready axil32 responder: every ready is an unconditional 1'b1.
-    // Not gated on the peer channel's valid: cross-gating the
+    // Axil32 responder. With its control pins at 0 every ready is 1: a ready
+    // is not gated on the peer channel's valid, because cross-gating the
     // readys is the exact shape this vehicle exists to catch, and putting it
     // one hop downstream would make a stall ambiguous about which side
-    // produced it.
+    // produced it. tbadp32_ready_stall_i holds a ready low only while a leaf
+    // drives it. A write is taken when AW and W handshake in the same cycle,
+    // as the adapter presents them; a read when AR handshakes.
+    logic [2:0]  tbadp32_stall;
+    logic [1:0]  tbadp32_bresp, tbadp32_rresp;
+    logic        tbadp32_rdata_en;
+    logic [31:0] tbadp32_rdata;
+    assign tbadp32_stall    = 3'(tb_pin_ones(64'(tbadp32_ready_stall_i)));
+    assign tbadp32_bresp    = 2'(tb_pin_ones(64'(tbadp32_bresp_i)));
+    assign tbadp32_rresp    = 2'(tb_pin_ones(64'(tbadp32_rresp_i)));
+    assign tbadp32_rdata_en = (tbadp32_rdata_en_i === 1'b1);
+    assign tbadp32_rdata    = 32'(tb_pin_ones(64'(tbadp32_rdata_i)));
     logic tbadp32_b_pending_q, tbadp32_r_pending_q;
     always_ff @(posedge clk_i or negedge tbadp_rst_ni_i) begin
         if (!tbadp_rst_ni_i) begin
             tbadp32_b_pending_q <= 1'b0;
             tbadp32_r_pending_q <= 1'b0;
         end else begin
-            tbadp32_b_pending_q <= (tbadp_req32.aw_valid && tbadp_req32.w_valid)
+            tbadp32_b_pending_q <= (tbadp_req32.aw_valid && tbadp_rsp32.aw_ready
+                                    && tbadp_req32.w_valid && tbadp_rsp32.w_ready)
                                    || (tbadp32_b_pending_q && !tbadp_req32.b_ready);
-            tbadp32_r_pending_q <= tbadp_req32.ar_valid
+            tbadp32_r_pending_q <= (tbadp_req32.ar_valid && tbadp_rsp32.ar_ready)
                                    || (tbadp32_r_pending_q && !tbadp_req32.r_ready);
         end
     end
     always_comb begin
         tbadp_rsp32           = '0;
-        tbadp_rsp32.aw_ready  = 1'b1;
-        tbadp_rsp32.w_ready   = 1'b1;
-        tbadp_rsp32.ar_ready  = 1'b1;
+        tbadp_rsp32.aw_ready  = !tbadp32_stall[0];
+        tbadp_rsp32.w_ready   = !tbadp32_stall[1];
+        tbadp_rsp32.ar_ready  = !tbadp32_stall[2];
         tbadp_rsp32.b_valid   = tbadp32_b_pending_q;
-        tbadp_rsp32.b.resp    = axi_pkg::RESP_OKAY;
+        tbadp_rsp32.b.resp    = tbadp32_bresp;
         tbadp_rsp32.r_valid   = tbadp32_r_pending_q;
-        tbadp_rsp32.r.data    = 32'hA5A5_1234;
-        tbadp_rsp32.r.resp    = axi_pkg::RESP_OKAY;
+        tbadp_rsp32.r.data    = tbadp32_rdata_en ? tbadp32_rdata : 32'hA5A5_1234;
+        tbadp_rsp32.r.resp    = tbadp32_rresp;
     end
 
     drbg_axil64_lane_adapter #(
@@ -5279,16 +5375,24 @@ module sep_uvm_top
             endcase
         end
     end
-    // The withdrawal breaks the AXI-Stream rule that the sampler assertion
+    // A withdrawal breaks the AXI-Stream rule that the sampler assertion
     // KmDrbgTvalidStability_A states, so that assertion is off while the arm of
-    // HK-STRM or of HK-STRM-PAT is 1 and on otherwise. Every other assertion
-    // stays on. Verilator applies $assertoff to the whole design, so its builds
-    // keep the assertion on.
+    // HK-STRM or of HK-STRM-PAT is 1 or km_drbg_wd_waive_i is 1, and on
+    // otherwise. km_drbg_wd_waive_i covers a withdrawal by the external TRNG
+    // stream source. Every other assertion stays on. Verilator applies
+    // $assertoff to the whole design, so its builds keep the assertion on.
 `ifndef VERILATOR
-    always @(km_strm_wd_arm_i or km_strm_pat_arm_i) begin
-        if ((km_strm_wd_arm_i === 1'b1) || (km_strm_pat_arm_i === 1'b1))
+    bit km_drbg_wd_waive_q;
+    always @(km_strm_wd_arm_i or km_strm_pat_arm_i or km_drbg_wd_waive_i) begin
+        if ((km_strm_wd_arm_i === 1'b1) || (km_strm_pat_arm_i === 1'b1) ||
+            (km_drbg_wd_waive_i === 1'b1))
             $assertoff(0, `KM_SMP.KmDrbgTvalidStability_A);
         else $asserton(0, `KM_SMP.KmDrbgTvalidStability_A);
+        if ((km_drbg_wd_waive_i === 1'b1) != km_drbg_wd_waive_q) begin
+            km_drbg_wd_waive_q = (km_drbg_wd_waive_i === 1'b1);
+            $display("[tb] KmDrbgTvalidStability_A %s (km_drbg_wd_waive_i)",
+                     km_drbg_wd_waive_q ? "off" : "on");
+        end
     end
 `endif
     assign km_strm_wd_fired_o    = km_strm_fired_q;
@@ -5783,6 +5887,10 @@ module sep_uvm_top
         .rd_slverr_i     (smn_outbound_rd_slverr_i),
         .ready_stall_i   (smn_outbound_ready_stall_i),
         .rd_addr_data_i  (smn_outbound_rd_addr_data_i),
+        .bresp_i         (2'(tb_pin_ones(64'(smn_outbound_bresp_i)))),
+        .rresp_i         (2'(tb_pin_ones(64'(smn_outbound_rresp_i)))),
+        .rsp_user_i      (12'(tb_pin_ones(64'(smn_outbound_rsp_user_i)))),
+        .rdata_xor_i     (tb_pin_ones(smn_outbound_rdata_xor_i)),
         .fw_done_o       (fw_done_o),
         .fw_pass_o       (fw_pass_o),
         .fw_char_o       (fw_char_o),
@@ -5844,7 +5952,9 @@ module sep_uvm_top
         .IS_LITE    (1'b0),
         .ADDR_WIDTH (56),
         .DATA_WIDTH (64),
-        .ID_WIDTH   (6)
+        .ID_WIDTH   (6),
+        // Room for every write the inbound chain holds while BREADY is low.
+        .MAX_OUTSTANDING (32)
     ) u_m_axi_sva (                       // external SMN inbound master
         .aclk    (clk_i),
         .aresetn (rst_ni),
@@ -6589,6 +6699,7 @@ module sep_uvm_top
     assign km_strm_wd_mode_i        = 1'b0;
     assign km_strm_pat_arm_i        = 1'b0;
     assign km_strm_pat_data_i       = '0;
+    assign km_drbg_wd_waive_i       = 1'b0;
     assign km_sram_peek_addr_i      = '0;
     assign km_irqset_arm_i          = 1'b0;
     assign km_irqset_mask_i         = '0;
@@ -6626,6 +6737,24 @@ module sep_uvm_top
     assign smn_outbound_rd_slverr_i = 1'b0;
     assign smn_outbound_ready_stall_i = '0;
     assign smn_outbound_rd_addr_data_i = 1'b0;
+    assign smn_outbound_bresp_i     = '0;
+    assign smn_outbound_rresp_i     = '0;
+    assign smn_outbound_rsp_user_i  = '0;
+    assign smn_outbound_rdata_xor_i = '0;
+    assign bh_smc_bresp_i           = '0;
+    assign bh_smc_rresp_i           = '0;
+    assign bh_smc_rsp_user_i        = '0;
+    assign tbadp_aw_prot_i          = '0;
+    assign tbadp_ar_prot_i          = '0;
+    assign tbadp32_ready_stall_i    = '0;
+    assign tbadp32_bresp_i          = '0;
+    assign tbadp32_rresp_i          = '0;
+    assign tbadp32_rdata_en_i       = 1'b0;
+    assign tbadp32_rdata_i          = '0;
+    assign tb_mpc_debug_halt_req    = 1'b0;
+    assign tb_mpc_debug_run_req     = 1'b0;
+    assign tb_cpu_halt_req          = 1'b0;
+    assign tb_dmi_uncore_rdata      = '0;
     assign rst_vec_i                = '0;
     assign jtag_id_i                = '0;
     assign i_cpu_run_req_i          = 1'b0;

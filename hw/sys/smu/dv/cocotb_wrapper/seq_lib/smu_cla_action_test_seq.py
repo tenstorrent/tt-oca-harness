@@ -8,27 +8,41 @@ fire. The pair is LogicalOp NOR over those two event types, as the SMC CLA
 boot firmware programs it (``smc_cla_boot.h``), which holds its actions for
 as long as it is programmed. The action codes 1, 7 and 8, for clock halt and the two
 cross-trigger outputs, are the codes of ``hw/sys/smc/doc/dfd.adoc`` (Action
-Codes). No compare depends on what those codes mean: the nets they drive are
-recorded, and the compares are the ones the register descriptions state.
+Codes), and the nets they reach in the SMU are those of its table "SMC CLA
+signals in the SMU".
 
 S1: CUSTOMACTION0/1 "select the bit position of custom action bus to be set
     when EAP trigger is met" (``dfd_cla.rdl``), so each custom action k in
     0..15, programmed alone with both custom enables, drives exactly bit k of
     the custom action bus, and a pair with neither custom enable clears it.
-S2: DEBUG_CTRL.XTRIG_CLK_HALT_MASK is "Mask==0 (default) -> disabled"
+    ``dfd.adoc`` (table "SMC CLA signals in the SMU") wires bits 0 to 4 to the
+    SEP CPU debug controls: "0 `mpc_debug_halt_req`, 1 `mpc_debug_run_req`,
+    2 inverted onto `mpc_reset_run_req` so that 1 starts the SEP CPU in debug
+    mode out of reset, 3 `cpu_halt_req`, 4 `cpu_run_req`. Bits 5 to 15 are
+    unconnected." With each k raised alone the five SEP inputs are sampled at
+    the SEP boundary and compared with that row: only the input of bit k
+    moves, and bits 5 to 15 move none.
+S2: for DEBUG_CTRL.XTRIG_CLK_HALT_MASK bit 0, "0 holds them all inactive"
     (``dfx_ctrl_status.rdl``): with every mask bit clear, the pair programmed
     with the two cross-trigger action codes leaves both SMC cross-trigger
-    lanes into the DTP low. With mask bit 0 set and a pulse width programmed,
-    the lanes the same pair raises, and their level once it is cleared, are
-    recorded.
+    lanes into the DTP low. Bit 0 of that mask "enables every CLA
+    cross-trigger output lane together with the CLA halt-clock request", and
+    ``dfd.adoc`` connects cross-trigger outputs 0 and 1 to DTP internal lanes
+    0 and 1: with mask bit 0 set and a pulse width programmed, the same pair
+    raises both SMC outputs and both DTP lanes, action code 7 alone raises
+    only output 0 and DTP lane 0, and action code 8 alone raises only output
+    1 and DTP lane 1. Their level once the pair is cleared is recorded.
 S3: DEBUG_CONTROL.cla_clock_stop_en gates the CLA clock stop: "the clocks
     will actually have been stopped only when cla_clock_stop_en is set"
     (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``). With local clock halt
     disabled and the enable set, a pair with no action leaves
-    clocks_stopped_by_cla and DTP clock-stop request lane 0 low; the clock
-    halt action code is then programmed and both are recorded; clearing the
-    enable with the action still programmed drops the request, and the
-    report left after the enable, then the action, is cleared is recorded.
+    clocks_stopped_by_cla and DTP clock-stop request lane 0 low. The report
+    is "the held clock-halt request ANDed with xtrig_clk_halt_mask bit 0 and
+    with tdr_dbg_ctrl_clock_stop_en_i" and drives DTP clock-stop lane 0
+    (``dfd.adoc``), so with mask bit 0 still set the clock halt action code
+    raises both; clearing the enable with the action still programmed drops
+    the request, and the report left after the enable, then the action, is
+    cleared is recorded.
 """
 
 from __future__ import annotations
@@ -45,7 +59,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     pack_debug_control,
 )
-from seq_lib.smu_tb_pins import smu_scope
+from seq_lib.smu_tb_pins import smu_scope, tb_pin
 
 CTRLSTATUS = smc_indexed_addr("SMC_TOP_SMC_CLA_CLA_CDBGCLACTRLSTATUS_BASE_ADDR", 0)
 EAP0 = smc_indexed_addr("SMC_TOP_SMC_CLA_CLA_CDBGNODE0EAP0_BASE_ADDR", 0)
@@ -90,6 +104,25 @@ STRETCH_BOTH = _field(
 ) | _field("DFD_CLA__CDBGCLAXTRIGGERTIMESTRETCH__", "XTRIGGER1STRETCH", XTRIGGER_STRETCH)
 PULSE_DRAIN_CYCLES = 2000
 
+# hw/sys/smc/doc/dfd.adoc, table "SMC CLA signals in the SMU": "Custom action bits 0 to 4
+# (`cla_ext_action_custom_o`) | SEP CPU debug controls: 0 `mpc_debug_halt_req`, 1
+# `mpc_debug_run_req`, 2 inverted onto `mpc_reset_run_req` so that 1 starts the SEP CPU in debug
+# mode out of reset, 3 `cpu_halt_req`, 4 `cpu_run_req`. Bits 5 to 15 are unconnected."
+# Each row: the bench probe of the SEP boundary input, its custom action bit, and whether the
+# bit reaches the input inverted.
+SEP_DEBUG_CONTROLS = (
+    ("mpc_debug_halt_req", "sep_mpc_debug_halt_o", 0, False),
+    ("mpc_debug_run_req", "sep_mpc_debug_run_o", 1, False),
+    ("mpc_reset_run_req", "sep_mpc_reset_run_o", 2, True),
+    ("cpu_halt_req", "sep_cpu_halt_req_o", 3, False),
+    ("cpu_run_req", "sep_cpu_run_req_o", 4, False),
+)
+
+
+def sep_controls_want(bus: int) -> tuple[int, ...]:
+    """The five SEP CPU debug control inputs dfd.adoc gives for a custom action bus value."""
+    return tuple(((bus >> bit) & 1) ^ int(inverted) for _, _, bit, inverted in SEP_DEBUG_CONTROLS)
+
 
 def eap_custom(k: int) -> int:
     """Node 0 pair firing custom action k on both custom slots."""
@@ -133,17 +166,37 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         await self._wr(jtag, EAP1, 0, "EAP1")
         await ClockCycles(self.dut.clk_smu_i, SETTLE_CYCLES)
 
+    def _sep_controls(self) -> tuple[int, ...]:
+        """The five SEP CPU debug control inputs at the SEP boundary, X-strict."""
+        return tuple(
+            sample(tb_pin(self.dut, probe), probe) for _, probe, _, _ in SEP_DEBUG_CONTROLS
+        )
+
     async def _custom(self, jtag, sb) -> None:
         observed, want = {}, {}
+        sep_observed, sep_want = {}, {}
         for k in range(NUM_CUSTOM):
             await self._program(jtag, CTRL_ENABLE, eap_custom(k))
             observed[k] = self._smu("cla_ext_action_custom")
             want[k] = 1 << k
+            sep_observed[k] = self._sep_controls()
+            sep_want[k] = sep_controls_want(1 << k)
         await self._program(jtag, CTRL_ENABLE, EAP_ALWAYS)
         observed["cleared"] = self._smu("cla_ext_action_custom")
         want["cleared"] = 0
+        sep_observed["cleared"] = self._sep_controls()
+        sep_want["cleared"] = sep_controls_want(0)
         self._log(f"CHK-CLA-CUSTOM-ACTION {observed}")
+        names = tuple(name for name, _, _, _ in SEP_DEBUG_CONTROLS)
+        self._log(f"CHK-CLA-CUSTOM-ACTION SEP controls {names} per custom action {sep_observed}")
         sb.expect_eq("CHK-CLA-CUSTOM-ACTION", observed, want, evidence="CHK-CLA-CUSTOM-ACTION")
+        sb.expect_eq(
+            f"CHK-CLA-CUSTOM-ACTION SEP CPU debug controls {names}: bits 0 to 4 each move only "
+            "their own input (bit 2 inverted), bits 5 to 15 move none",
+            sep_observed,
+            sep_want,
+            evidence="CHK-CLA-CUSTOM-ACTION",
+        )
         self.steps["S1"] = True
 
     async def _watch_lanes(self, seen: list[int], stop: list[bool]) -> None:
@@ -152,12 +205,12 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
             seen[0] |= self._smu("smc_xtrigger_ss_o")
             seen[1] |= self._smu("dtp_xtrig_ctm_dst_req") & 0x3
 
-    async def _xtrigger_pass(self) -> list[int]:
+    async def _xtrigger_pass(
+        self, action0: int = ACTION_XTRIGGER0_OUT, action1: int = ACTION_XTRIGGER1_OUT
+    ) -> list[int]:
         seen, stop = [0, 0], [False]
         watcher = cocotb.start_soon(self._watch_lanes(seen, stop))
-        await self._program(
-            self._jtag, CTRL_ENABLE, eap_actions(ACTION_XTRIGGER0_OUT, ACTION_XTRIGGER1_OUT)
-        )
+        await self._program(self._jtag, CTRL_ENABLE, eap_actions(action0, action1))
         stop[0] = True
         await watcher
         await self._program(self._jtag, CTRL_ENABLE, EAP_ALWAYS)
@@ -172,13 +225,20 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         masked = tuple(await self._xtrigger_pass())
         await self._wr(jtag, DEBUG_CTRL, (debug_ctrl & ~XTRIG_MASK_ALL) | XTRIG_MASK0, "DEBUG_CTRL")
         raised = tuple(await self._xtrigger_pass())
+        only0 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER0_OUT, 0))
+        only1 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER1_OUT, 0))
         dropped = (self._smu("smc_xtrigger_ss_o"), self._smu("dtp_xtrig_ctm_dst_req") & 0x3)
-        self._log(f"CHK-CLA-XTRIGGER masked={masked}")
-        self._log(f"OBSERVATION CHK-CLA-XTRIGGER mask0 raised={raised} after clear={dropped}")
+        self._log(
+            f"CHK-CLA-XTRIGGER masked={masked} mask0 raised={raised} "
+            f"output 0 action alone={only0} output 1 action alone={only1}"
+        )
+        self._log(f"OBSERVATION CHK-CLA-XTRIGGER after clear={dropped}")
         sb.expect_eq(
-            "CHK-CLA-XTRIGGER every mask bit clear holds both cross-trigger lanes low",
-            masked,
-            (0, 0),
+            "CHK-CLA-XTRIGGER every mask bit clear holds both cross-trigger lanes low, "
+            "mask bit 0 lets the pair raise both SMC outputs and DTP lanes 0 and 1, "
+            "and each cross-trigger action code alone raises only its own output and lane",
+            (masked, raised, only0, only1),
+            ((0, 0), (0b11, 0b11), (0b01, 0b01), (0b10, 0b10)),
             evidence="CHK-CLA-XTRIGGER",
         )
         self.steps["S2"] = True
@@ -202,15 +262,18 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         await self._program(jtag, CTRL_NO_LOCAL_HALT, EAP_ALWAYS)
         cleared = self._halt_state()
         await self._wr(jtag, DEBUG_CTRL, debug_ctrl, "DEBUG_CTRL")
-        self._log(f"CHK-CLA-CLOCK-HALT idle={idle} request_with_enable_clear={disabled[1]}")
         self._log(
-            f"OBSERVATION CHK-CLA-CLOCK-HALT (report, request) action={raised} "
+            f"CHK-CLA-CLOCK-HALT (report, request) idle={idle} action={raised} "
+            f"request_with_enable_clear={disabled[1]}"
+        )
+        self._log(
+            f"OBSERVATION CHK-CLA-CLOCK-HALT (report, request) "
             f"enable_cleared={disabled} action_cleared={cleared}"
         )
         sb.expect_eq(
             "CHK-CLA-CLOCK-HALT",
-            (idle, disabled[1]),
-            ((0, 0), 0),
+            (idle, raised, disabled[1]),
+            ((0, 0), (1, 1), 0),
             evidence="CHK-CLA-CLOCK-HALT",
         )
         self.steps["S3"] = True

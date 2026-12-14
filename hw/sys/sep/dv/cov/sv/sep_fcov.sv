@@ -34864,6 +34864,9 @@ module sep_fcov (
   wire ef_own_tf = (graded_owner == FcovOwnSepEfuseTokenFaultMatrixTest);
   wire ef_own_ifs = (graded_owner == FcovOwnSepEfuseInterfaceStatusRandTest);
   wire ef_own_lock = (graded_owner == FcovOwnSepEfuseLockSlotMatrixRandTest);
+  // Owns only the JTAG REQUIRED_SIGNERS and REQUIRED_ALGS cells of
+  // x_shadow_write_lock.
+  wire ef_own_plk = (graded_owner == FcovOwnSepEfusePolicyLockTest);
   wire ef_own_stm = (graded_owner == FcovOwnSepEfuseSecureTmMatrixRandTest);
   wire ef_own_jtag = (graded_owner == FcovOwnSepEfuseJtagAccessRandTest);
   wire ef_own_sdt = (graded_owner == FcovOwnSepSecDisTimingRandTest);
@@ -35582,14 +35585,24 @@ module sep_fcov (
   covergroup sep_efuse_lock_policy_cg with function sample (ef_lock_t s);
     option.per_instance = 1;
     option.name = "sep_efuse_lock_policy_cg";
-    // Lock clear: the program lands; lock set: it is refused.
+    // Slots 1 to 42. Lock clear: the program lands; lock set: it is refused.
+    // policy_wlock: the write-lock of a policy slot (8, 21, 22, 32, 41, 42) is
+    // set only at run time, and the owner programs no policy field under it;
+    // sep_efuse_policy_lock_test grades that refusal (CHK-POLICY-WLOCK-PROG).
     x_slot_prog: coverpoint s.sp iff (s.sp_v) {
-      bins cells[] = {[8'd0 : 8'd79]}; illegal_bins wrong_outcome = {[8'd128 : 8'd207]};
+      bins cells[] = {[8'd0 : 8'd83]};
+      ignore_bins policy_wlock = {8'd15, 8'd41, 8'd43, 8'd63, 8'd81, 8'd83};
+      illegal_bins wrong_outcome = {[8'd128 : 8'd211]};
     }
-    // Lock clear: the frontdoor read returns the sensed word; lock set: the
-    // read-interface request sets efuse_req_error.
+    // Slots 1 to 42. Lock clear: the frontdoor read returns the sensed word;
+    // lock set: the read-interface request sets efuse_req_error.
+    // policy_rlock: the read-lock bit of a policy slot always reads 0;
+    // sep_efuse_policy_lock_test grades it (CHK-POLICY-RLOCK-TIED,
+    // CHK-POLICY-RLOCK-NOEFFECT).
     x_slot_read: coverpoint s.sr iff (s.sr_v) {
-      bins cells[] = {[8'd0 : 8'd79]}; illegal_bins wrong_outcome = {[8'd128 : 8'd207]};
+      bins cells[] = {[8'd0 : 8'd83]};
+      ignore_bins policy_rlock = {8'd15, 8'd41, 8'd43, 8'd63, 8'd81, 8'd83};
+      illegal_bins wrong_outcome = {[8'd128 : 8'd211]};
     }
     // Kind 0 none, 1 write, 2 read, 3 write and read; op 0 program, 1 read;
     // source 0 frontdoor, 1 JTAG. The JTAG cells are the programs of the
@@ -35615,8 +35628,11 @@ module sep_fcov (
       bins secret_field = {1'b0}; bins other_field = {1'b1};
     }
     // Field 0 SIP_DIS, 1 SYS_DIS, 2 REQUIRED_SIGNERS, 3 REQUIRED_ALGS: lock
-    // clear changes the shadow (OR), lock set leaves it unchanged. Source 0
-    // frontdoor (cells), 1 JTAG (jtag_cells).
+    // clear writes the shadow (OR, REQUIRED_SIGNERS takes the write data). Lock
+    // set leaves SIP_DIS and SYS_DIS unchanged and writes REQUIRED_SIGNERS and
+    // REQUIRED_ALGS. Source 0 frontdoor (cells), 1 JTAG (jtag_cells).
+    // JTAG cells 13 and 15 (REQUIRED_SIGNERS and REQUIRED_ALGS, write-lock set)
+    // come from sep_efuse_policy_lock_test.
     x_shadow_write_lock: coverpoint s.sw iff (s.sw_v) {
       bins cells[] = {[5'd0 : 5'd7]};
       bins jtag_cells[] = {[5'd8 : 5'd15]};
@@ -36201,8 +36217,14 @@ module sep_fcov (
   wire [63:0] ef_sip_dis = efuse_shadow_i[32*EfWSipDis+:64];
   wire [63:0] ef_sys_dis = efuse_shadow_i[32*EfWSysDis+:64];
   wire ef_trans_en = efuse_shadow_i[32*EfWTrans];
-  // Assigned lock bits: LOCKS [63:0] and LOCKS_SPARE [21:0] (sep_efuse_map.adoc).
-  wire ef_all_locked = (ef_locks == '1) && (ef_locks_sp[21:0] == '1);
+  // Every assigned lock bit (LOCKS [63:0], LOCKS_SPARE [21:0]) that a fuse can
+  // set. Sensing loads the lock pairs of the policy slots 8, 21, 22, 32, 41 and
+  // 42 as 0, and their read-locks always read 0 (otp_fuse_controller.adoc,
+  // Shadow Register and JTAG Access Control), so those bits are don't-care.
+  localparam logic [63:0] EfPolicyLocks = (64'h3 << 16) | (64'hF << 42);
+  localparam logic [21:0] EfPolicyLocksSp = 22'h3 | (22'hF << 18);
+  wire ef_all_locked = ((ef_locks | EfPolicyLocks) == '1) &&
+      ((ef_locks_sp[21:0] | EfPolicyLocksSp) == '1);
 
   function automatic logic ef_wlock(input logic [5:0] s);
     if (s < 6'd32) return ef_locks[2*s];
@@ -36400,8 +36422,8 @@ module sep_fcov (
     end
   end
 
-  // Held samples of the interface status, lock slot, token channel, secure test
-  // mode and shim response leaves. While the window of one of those leaves is
+  // Held samples of the interface status, lock slot, policy lock, token channel,
+  // secure test mode and shim response leaves. While the window of one of those leaves is
   // open, a sample of sep_efuse_if_status_cg, sep_efuse_lock_policy_cg,
   // sep_token_channel_cg, sep_efuse_secure_tm_cg, sep_efuse_jtag_policy_cg,
   // sep_efuse_field_value_cg, sep_efuse_map_geometry_cg or
@@ -36423,7 +36445,7 @@ module sep_fcov (
   int unsigned ef_hold_tag = 0;
   int unsigned ef_hold_pass = 0;
   int unsigned ef_hold_pass_q = 0;
-  wire ef_hold_own = ef_own_ifs || ef_own_lock || ef_own_tch || ef_own_stm || ef_own_shim;
+  wire ef_hold_own = ef_own_ifs || ef_own_lock || ef_own_plk || ef_own_tch || ef_own_stm || ef_own_shim;
   wire ef_hold_tf = ef_own_tf;
   ef_ifs_t ef_hq_ifs[$];
   int unsigned ef_ht_ifs[$];
@@ -36498,13 +36520,13 @@ module sep_fcov (
     ill = '0;
     // x_slot_prog, x_slot_read, x_kind_op, x_shadow_write_lock, x_lc_prog_gate,
     // x_exempt_write and cp_locked_field_irq illegal_bins.
-    if (e.sp_v && (e.sp inside {[8'd128 : 8'd207]})) begin
+    if (e.sp_v && (e.sp inside {[8'd128 : 8'd211]})) begin
       ill.sp = e.sp;
       ill.sp_v = 1'b1;
       e.sp_v = 1'b0;
       e.sp = '0;
     end
-    if (e.sr_v && (e.sr inside {[8'd128 : 8'd207]})) begin
+    if (e.sr_v && (e.sr inside {[8'd128 : 8'd211]})) begin
       ill.sr = e.sr;
       ill.sr_v = 1'b1;
       e.sr_v = 1'b0;
@@ -36522,7 +36544,7 @@ module sep_fcov (
       e.sw_v = 1'b0;
       e.sw = '0;
     end
-    if (e.lp_v && (e.lp inside {3'b0_0_0, 3'b0_1_1, 3'b1_0_0})) begin
+    if (e.lp_v && (e.lp inside {4'b0_0_0_0, 4'b0_1_0_1, 4'b1_0_0_0, 4'b1_0_1_1})) begin
       ill.lp = e.lp;
       ill.lp_v = 1'b1;
       e.lp_v = 1'b0;
@@ -38142,11 +38164,11 @@ module sep_fcov (
     end else if (j_b) begin
       ef_jg_v <= 1'b0;
       ef_jsw_v <= 1'b0;
-      if (ef_own_lock && ef_ja_ok) begin
+      if ((ef_own_lock || ef_own_plk) && ef_ja_ok) begin
         pa = 16'(ef_sw_jw & EfPgAddrMask);
         s = ef_slot_of({1'b0, pa[12:3]});
         // Program go with program_enable and data 1 to a fuse bit of a field.
-        if (!ef_ja_rqe && (ef_sw_jaw == EfPgCtrl) && !$isunknown(
+        if (ef_own_lock && !ef_ja_rqe && (ef_sw_jaw == EfPgCtrl) && !$isunknown(
                 jtag_resp_i.b.resp
             ) && !$isunknown(
                 ef_sw_jw
@@ -38161,13 +38183,14 @@ module sep_fcov (
           ef_jg_cnt <= 0;
         end
         // Shadow write of a new bit to SIP_DIS, SYS_DIS, REQUIRED_SIGNERS or
-        // REQUIRED_ALGS.
+        // REQUIRED_ALGS; the policy-lock owner samples the last two only.
         off = 11'(ef_sw_jaw - EfMapBase);
         s = ef_slot_of(off);
         if ((ef_win(
                 ef_sw_jaw
-            ) == EfWShadow) && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
-                !$isunknown(
+            ) == EfWShadow) &&
+                (ef_own_lock ? (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) :
+                 (s inside {EfSlotSigners, EfSlotAlgs})) && !$isunknown(
                 {ef_sw_jw, ef_sw_jpre}
             ) && ((ef_sw_jw & ~ef_sw_jpre) != 32'h0)) begin
           ef_jsw_v <= 1'b1;
@@ -38196,7 +38219,11 @@ module sep_fcov (
         now = ef_word(ef_jsw_off);
         wl = ef_jsw_wl;
         ef_lk(6, 8'({
-              wl ? (now !== ef_jsw_pre) : (now !== (ef_jsw_pre | ef_jsw_data)), 1'b1, ef_jsw_f, wl
+              (wl && !ef_jsw_f[1]) ? (now !== ef_jsw_pre) :
+              (now !== ((ef_jsw_f == 2'd2) ? ef_jsw_data : (ef_jsw_pre | ef_jsw_data))),
+              1'b1,
+              ef_jsw_f,
+              wl
               }));
       end
     end
@@ -38290,19 +38317,22 @@ module sep_fcov (
         wl = (s < 6'd32) ? ef_pw_shadow[32*EfWLocks+2*s] :
             (s < 6'(EfSlots)) ? ef_pw_shadow[32*EfWLocksSp+2*(s-6'd32)] : 1'b0;
         f = (s == EfSlotSipDis) ? 2'd0 : (s == EfSlotSysDis) ? 2'd1 : (s == EfSlotSigners) ? 2'd2 : 2'd3;
-        // An open write lands as the OR of the shadow and the write data; a locked
-        // write leaves the shadow unchanged. Any other value, or an X or Z bit
-        // after the write, is a wrong outcome for either lock value.
+        // An open write lands as the OR of the shadow and the write data (the
+        // write data for the plain read-write REQUIRED_SIGNERS); a locked write
+        // leaves the SIP_DIS or SYS_DIS shadow unchanged and lands on
+        // REQUIRED_SIGNERS or REQUIRED_ALGS (f[1]). Any other value, or an X or Z
+        // bit after the write, is a wrong outcome for either lock value.
         if (ef_own_lock && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
             !$isunknown(
                 pre
             ) && !$isunknown(
                 ef_pw_data
             ) && ((ef_pw_data & ~pre) != 32'h0)) begin
-          wr_ok = wl ? (now === pre) : (now === (pre | ef_pw_data));
+          wr_ok = (wl && !f[1]) ? (now === pre) :
+              (now === ((f == 2'd2) ? ef_pw_data : (pre | ef_pw_data)));
           ef_lk(6, 8'({!wr_ok, 1'b0, f, wl}));
           if (!wl && wr_ok) ef_lk(7, 8'd0);
-          if (wl && wr_ok) ef_lk(7, 8'd1);
+          if (wl && !f[1] && wr_ok) ef_lk(7, 8'd1);
         end
         // A write that clears a set lock bit leaves every set bit set.
         if (ef_own_lock && (s == EfNoSlot) && (pre != 32'h0) && ((ef_pw_data & pre) != pre) &&
