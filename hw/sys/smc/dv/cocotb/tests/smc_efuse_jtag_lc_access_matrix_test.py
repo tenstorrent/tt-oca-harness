@@ -194,11 +194,11 @@ READ_CLASSES = (
 OPERATIONS = ("READ_NON_ID", "READ_IDENTITY", "WRITE")
 
 # Hierarchical decode probe. `hw/sys/smc/dv/tb/smc_public_scope.vlt` publishes
-# `lc_state_smc_raw` / `lc_sigint_err` / `is_prod_or_rma_sip` READ-ONLY
+# `lc_state_smc_raw` / `lc_sigint_err` / `lc_restricted_state` READ-ONLY
 # (`public_flat_rd -module "smc_efuse_wrapper"`), which is what makes this path
 # resolvable under Verilator.
 _LC_PROBE_PATH = ("u_dut", "u_smc", "u_smc_peripherals", "u_smc_efuse_wrapper")
-_LC_PROBE_VARS = ("lc_state_smc_raw", "lc_sigint_err", "is_prod_or_rma_sip")
+_LC_PROBE_VARS = ("lc_state_smc_raw", "lc_sigint_err", "lc_restricted_state")
 
 
 @pyuvm.test()
@@ -412,7 +412,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
                 f"lc-decode cross-check handle {'.'.join(_LC_PROBE_PATH)} does "
                 f"not resolve (stopped at '{part}'). "
                 "hw/sys/smc/dv/tb/smc_public_scope.vlt must keep publishing "
-                "lc_state_smc_raw / lc_sigint_err / is_prod_or_rma_sip on "
+                "lc_state_smc_raw / lc_sigint_err / lc_restricted_state on "
                 "smc_efuse_wrapper for this leg to run; without them the "
                 "decode comparison in _set_lc_state would never execute."
             )
@@ -443,7 +443,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         efw = self._lc_probe
         got_raw = int(efw.lc_state_smc_raw.value)
         got_sigint = int(efw.lc_sigint_err.value)
-        got_prod = int(efw.is_prod_or_rma_sip.value)
+        got_prod = int(efw.lc_restricted_state.value)
         cocotb.log.info(
             "lc decode [%s] raw=0x%x sigint=%d prod_or_rma=%d (exp raw=%s sigint=%d prod=%s)",
             label,

@@ -32046,7 +32046,7 @@ specification table row: it is the `INVALID ... (error fallback)` class
 (`:339`) applied as `:354-356` states, with no identity exception.
 `smc_efuse_wrapper` gates JTAG-to-eFuse access on `lc_state_i`; a blocked
 transaction returns SLVERR with data `0xBADCAB1E`. After each drive of `tb_lc_state` the
-wrapper's decode probes `lc_state_smc_raw`, `lc_sigint_err` and `is_prod_or_rma_sip` are read:
+wrapper's decode probes `lc_state_smc_raw`, `lc_sigint_err` and `lc_restricted_state` are read:
 for the six encodings all three are compared with the driven state, and on the integrity-error
 row `lc_sigint_err` alone is compared and the other two are logged: for that row
 `architecture.adoc` states that the wrapper "treats a decode integrity error as a restricted
