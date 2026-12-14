@@ -1766,7 +1766,7 @@ the stall ends, a zero threshold never raising it and a cleared `enable` droppin
 |`smc_i2c_target_acq_stretch_test` |3 |The I2C0 target holds SCL low once its acquisition FIFO has no room, and releases it when software drains ACQDATA.
 |`smc_i2c_protocol_interruption_test` |3 |Transactions cut short by a STOP, a repeated START or a cleared enable at every phase, on all three instances.
 |`smc_i2c2_controller_rdwr_test` |2 |I2C2 driving the shared bus as controller for a write and a two-byte read against I2C1.
-|`smc_i2c_target_bus_timeout_test` |3 |The programmable bus timeout expiring at every slot of an addressed target transaction, and against the target's own stretch, on all three instances.
+|`smc_i2c_target_bus_timeout_test` |3 |The programmable bus timeout expiring at every slot of an addressed target transaction, read before the bus is released, and against the target's own stretch measured on the SCL pad, on all three instances.
 |`smc_i2c_target_multi_instance_stretch_test` |3 |I2C1 and I2C2 as targets: the transmit path, an unmatched address, and both the transmit-FIFO and acquisition-FIFO stretches.
 |`smc_i2c_target_smbus_test` |2 |VIP ARA + external SMBSUS# into DUT I2C0 SMBus target.
 |`smc_smbus_alert_ara_test` |2 |DUT SMBALERT# pad39 + VIP ARA @0x0C (TB CSR stands in for FW).
@@ -2065,7 +2065,7 @@ buses.
 |`smc_jtag_axi_shape_test` |3 |The third inbound manager of the input fabric carries the same burst and error-response shapes the
 SEP_IN and SYS_IN shape leaves establish.
 |`smc_jtag_axi_addr_bits_test` |3 |JTAG AXI address bits above the map leave on the output port intact; bit 27 falls after a CLINT-address read sets it.
-|`smc_i2c_window_landing_test` |3 |Place I2C0 `CTRL` writes, and a second timeout, on I2C clocks where a bus-monitor or target decision
+|`smc_i2c_window_landing_test` |3 |Aim I2C0 `CTRL` writes, and a second timeout, at I2C clocks where a bus-monitor or target decision
 rests on a one- or two-clock condition. No other leaf times a register write to the I2C clock.
 |`smc_uart_window_landing_test` |3 |Place UART0 register writes on the clock the transmit FIFO empties and on the clock the receive
 timeout fires. No other leaf times a register write to the UART clock.
@@ -10469,7 +10469,7 @@ and read 0x00AB_C006_5800 with the output monitor allowing DECERR and SLVERR. Af
 0x0000_C006_5800, read 0x00AB_C006_5800 with each address bit from 55 down to 32 inverted alone,
 then program the entry over 0xFF_FF54_C006_5000..0xFF_FF54_C006_5FFF, read 0xFF_FF54_C006_5800
 (hit bit 2, monitor allowances as before) and read it with each of the same bits inverted alone: 24
-reads; expected response of each: DECERR with a zero hit vector.
+reads at each base; expected response of each: DECERR with a zero hit vector.
 . Error injection. Point: inbound entry 2, programmed over P0+0x8000..P0+0xAFFF. Kind: SYS_IN
 reads at P0+0x7FF8 and P0+0xB000, outside the three-granule span. Expected response: DECERR with a
 zero hit vector. Also read P0+0x8000, P0+0x9FF8 and P0+0xAFF8 inside the span.
@@ -42569,13 +42569,14 @@ answers SLVERR, and the NACK handler enable decides whether an unhandled NACK en
 . Error injection. Point: `CTRL` of the three instances and the `I2C_CTRL[0]` wrapper register with
   `CLOCK_GATE_CONTROL.i2c_cg_en` set. Kind: reads and writes of a clock-gated window. Expected
   response: every read completes with SLVERR and 0xBADCAB1E and every write with SLVERR. First
-  program instance 0 as a target and `TARGET_TIMEOUT_CTRL`, read the programmed words, set
-  `i2c_cg_en` and poll `tb_i2c_cg_en` to 1.
+  program instance 0 as a target and `TARGET_TIMEOUT_CTRL`, read the programmed words and require
+  each to equal the word written, set `i2c_cg_en` and poll `tb_i2c_cg_en` to 1.
 . Clear `i2c_cg_en`, poll `tb_i2c_cg_en` to 0, read `TARGET_ID`, `CTRL`, `TARGET_TIMEOUT_CTRL`,
   require none to be the error signature and each to equal its programmed word, write 0x41 to 0x23 and print the ACKs and entries.
 . Error injection. Point: `CLOCK_GATE_CONTROL.i2c_cg_en`, set while a write to 0x23 is parked after
-  the address ACK. Kind: the clock gate applied mid-transaction. Expected response: the pads are
-  printed, the bus released and the pads sampled for 64 x 200 cycles; after the gate is cleared and
+  the address ACK, which is compared (0). Kind: the clock gate applied mid-transaction. Expected
+  response: the pads are printed, the bus released and the pads sampled for 64 x 200 cycles; after
+  the gate is cleared and
   instance 0 disabled and reprogrammed, a write of 0x44 to 0x23 from a new master is ACKed with
   entries (START, 0x46), (none, 0x44), STOP.
 . Error injection. Point: instance 1 as controller on the shared bus, with instance 0 a target at
@@ -42609,10 +42610,12 @@ count, are measured and printed without comparing; each leg must complete within
 |`CHK-I2C-TGT-CG-GATED` |With `i2c_cg_en` set every read of the four I2C windows completes with
 SLVERR and 0xBADCAB1E and every write completes with SLVERR.
 |`CHK-I2C-TGT-CG-UNGATE` |After the clear the reads of `TARGET_ID`, `CTRL` and `TARGET_TIMEOUT_CTRL`
-complete OKAY, are not the error signature and equal the programmed words; the ACK bits and
-entries of the following write are measured and printed without comparing.
-|`CHK-I2C-TGT-CG-MIDXFER` |The bus levels while the gate is set mid-transaction and after release
-are measured and printed without comparing; after ungating and reprogramming the write START, 0x46,
+complete OKAY, are not the error signature and equal the programmed words, which equal the words
+written before the gate; the ACK bits and entries of the following write are measured and printed
+without comparing.
+|`CHK-I2C-TGT-CG-MIDXFER` |The parked write's address is acknowledged before the gate is set; the
+bus levels while the gate is set mid-transaction and after release are measured and printed without
+comparing; after ungating and reprogramming the write START, 0x46,
 0x44, STOP is ACKed and pops (START, 0x46), (none, 0x44), STOP.
 |`CHK-I2C-TGT-NACKH-STOP` |With the enable set the NACKed controller reports `NACK`, a STOP appears
 within the window, `UNHANDLED_NACK_TIMEOUT` reads 1 and clears with a written 1; with the enable
@@ -51478,7 +51481,8 @@ Drive `smc_i2c2_controller_rdwr_test_seq`. Each checker below is a named compare
 
 *Source Module*: `smc_i2c_target_bus_timeout_test`
 
-*BFM / Model*: ocah_axi_vip (AXI); `SmcI2cMasterVip` bit-banging the shared open-drain I2C bus
+*BFM / Model*: ocah_axi_vip (AXI); `SmcI2cMasterVip` bit-banging the shared open-drain I2C bus; a
+timer-sampled meter on `tb_i2c0_scl` that counts the time SCL is low with no bench device pulling it
 
 *Run mode*: one testlist entry in `testlists/i2c.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 3600; tags `ci`, `i2c`; seed 1; args `+smc_i2c_shared_bus`; tool Verilator (cocotb).
@@ -51486,16 +51490,16 @@ Drive `smc_i2c2_controller_rdwr_test_seq`. Each checker below is a named compare
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The programmable bus timeout expiring at every slot of an addressed target transaction, and against the target's own stretch, on all three instances.
+*Objective*: The programmable bus timeout expiring at every slot of an addressed target transaction, read before the bus is released, and against the target's own stretch measured on the SCL pad, on all three instances.
 
 *Test Coverage*:
 
-* `hw/ip/i2c/regs/i2c.rdl` describes `TIMEOUT_CTRL.MODE` 1 as a bus timeout that fires "if SCL is LOW for more time than `TIMEOUT_CTRL.VAL`", and `doc/architecture.adoc` adds that the count "accumulates across all sources" and that "the counter resets when SCL goes high, so this count only accumulates during a single bit transfer". Parking SCL low is therefore what makes it expire.
+* `hw/ip/i2c/regs/i2c.rdl` describes `TIMEOUT_CTRL.MODE` 1 as a bus timeout that fires "if SCL is LOW for more time than `TIMEOUT_CTRL.VAL`", and defines `ACQDATA.SIGNAL` 6 for a transaction that "ended abnormally, for example, due to an unexpected STOP condition, a Bus or Stretch Timeout, a software NACK, or a lost arbitration". No design document under `hw/ip/i2c/doc/` adds to that for the target. That the count runs over low time from every source, that it starts again when SCL goes high, that the `SIGNAL` 6 entry is written when the timeout expires, with no further bus event (the RDL does not say when the entry is written), and that the target returns to idle when it expires are bench premises, each one checked by a compare of this leaf.
 * Unlike a STOP or a repeated START, the timeout is a counter rather than a bus event, so it lands in states where no control symbol can be driven -- the acknowledge slots, and the states the target reaches while stretching.
 * The timeout value sits well above the VIP's per-bit SCL low time and the deliberate park sits well above the value, so the timeout fires only where this leaf puts it and never on ordinary bit timing.
-* The stretch leg drives nothing on the bus at all: the target is holding SCL low itself because its acquisition FIFO is full, and the timeout counts that hold.
-* The address-stretch leg then starts a transaction while the acquisition FIFO is still full, so the address cannot be deposited. The filling write is abandoned first: it and the new transaction share one VIP and cannot be in flight together.
-* `doc/architecture.adoc` states that a bus timeout while the target was addressed adds an entry to the ACQ FIFO, and the RDL defines `SIGNAL` 6 for a transaction that "ended abnormally, for example, due to ... a Bus or Stretch Timeout". That entry is the observable.
+* Slot sweep. The address acknowledge of each transaction is compared (0), so each park is in an addressed transaction. The `SIGNAL` 6 entry is read after the park and before the bus is released: releasing SDA with SCL high is a STOP on the slots where the last bit sent was 0, and the RDL lists an unexpected STOP under the same `SIGNAL`.
+* The stretch leg drives nothing on the bus at all once the acquisition FIFO is full: the target holds SCL low itself. The hold is measured on the pad as the longest time SCL is low with no bench device pulling it, and has to reach half the timeout (2000 ns of 4000 ns); a target that does not stretch measures at most one sample (50 ns). The instance then has to report `STATUS.TARGETIDLE`.
+* The address-stretch leg reads `STATUS.ACQFULL` set first (`INTR_STATE.ACQ_STRETCH`: asserted "while the target is stretching the clock because 1) the Target RX FIFO is full"), then sends a whole address byte, releases SCL and measures the same pad hold over two timeouts; it has to reach half the timeout. A seven-bit address park with the FIFO still full follows. The filling write is abandoned first: it and the new transaction share one VIP and cannot be in flight together.
 
 *Test Procedure*:
 
@@ -51506,9 +51510,9 @@ Drive `smc_i2c_target_bus_timeout_test_seq`. Each checker below is a named compa
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C0-BUSTO-SLOT-SWEEP` |The bus timeout expired at each of nine slots of an addressed transaction on I2C0, every one recorded as an abnormal ending in the acquisition FIFO, with a clean write before and after
-|`CHK-I2C0-BUSTO-STRETCH` |With its acquisition FIFO full, I2C0 held SCL low itself and the timeout counted that hold and returned the instance to idle, with nothing driven on the bus
-|`CHK-I2C0-BUSTO-ADDR-STRETCH` |A transaction started while I2C0's acquisition FIFO was still full drove the address phase against a target with nowhere to deposit it, and the instance ran a clean write afterwards
+|`CHK-I2C0-BUSTO-SLOT-SWEEP` |At each of nine slots of a transaction whose address I2C0 acknowledged, SCL parked low past the bus timeout leaves a `SIGNAL` 6 entry in the acquisition FIFO that is read before the bus is released, with a clean write before and after; an address NACK, or no such entry before the release, fails it
+|`CHK-I2C0-BUSTO-STRETCH` |With its acquisition FIFO read full, the longest time SCL is low with no bench device pulling it reaches half the bus timeout, and I2C0 then reports `TARGETIDLE`; a FIFO that does not fill, a hold under 2000 ns or an instance that stays busy fails it
+|`CHK-I2C0-BUSTO-ADDR-STRETCH` |With `ACQFULL` read set before it, a whole address byte to I2C0 is followed by a pad hold of half the bus timeout or more with no bench device pulling SCL, and by `TARGETIDLE`; a seven-bit address park with the FIFO still full returns to `TARGETIDLE` too, and the instance runs a clean write afterwards
 |`CHK-I2C1-BUSTO-SLOT-SWEEP` |The slot sweep on I2C1
 |`CHK-I2C1-BUSTO-STRETCH` |The stretch timeout on I2C1
 |`CHK-I2C1-BUSTO-ADDR-STRETCH` |The address-phase stretch on I2C1
@@ -51519,7 +51523,15 @@ Drive `smc_i2c_target_bus_timeout_test_seq`. Each checker below is a named compa
 
 *Pass Criteria*: all nine checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The pad hold is compared with a lower bound only: the leaf does not show that the
+hold ends at the timeout and not later, and the return to idle is credited to the timeout by the
+bench premise above, not by a compare of its own. The acknowledge bit of the address sent against a
+full FIFO is logged, not compared. The `SIGNAL` 6 entry does not tell a bus timeout from the other
+abnormal endings the RDL lists; the sweep excludes the STOP by reading before the release, and
+drives no software NACK and no second controller. Reading before the release rests on the bench
+premise that the entry is written when the timeout expires: a target that wrote it at the next bus
+event would meet the RDL text and fail the sweep. The entries left after the release are drained
+and not compared.
 
 '''''
 
@@ -54825,32 +54837,32 @@ logs the access counts and the two reported response codes.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Place I2C0 `CTRL` writes, and a second timeout, on I2C clocks where a bus-monitor or target decision rests on a one- or two-clock condition. No other leaf times a register write to the I2C clock.
+*Objective*: Aim I2C0 `CTRL` writes, and a second timeout, at I2C clocks where a bus-monitor or target decision rests on a one- or two-clock condition. No other leaf times a register write to the I2C clock.
 
 *Test Coverage*:
 
 * The register path from SEP_IN to I2C0 crosses into the peripheral clock, so its length depends on the run's clock periods. It is measured first: `OVRD` with `TXOVRDEN` set and `SCLVAL` clear, in the same register block as `CTRL`, drives the SCL pad low on the clock it takes effect.
 * The bench changes the bus from a clock edge it picks. A START or STOP is recognised `TIMING3.THD_DAT` clocks after that, plus the two-clock input synchroniser, so a `CTRL` write called that many clocks after the bus edge, less the measured path, takes effect on the recognising clock. Each placement is swept over two clocks either side.
-* Monitor disabled as a START or STOP is recognised (`THD_DAT` 12). `CTRL` is cleared at each sweep point. After each point the target, enabled again, must acknowledge a write and deliver its byte.
-* Target disabled as a read ends with a STOP. `CTRL` is written with `MULTI_CONTROLLER_MONITOR_EN` only, so the bus monitor keeps running while `ENABLETARGET` falls, at each point around the STOP in a read byte's acknowledge slot. `i2c.rdl` raises `UNEXP_STOP` "when the controller sends this target a STOP before this target NACKs". With the target disabled two clocks or more before the STOP it must stay clear, and with it disabled two clocks or more after, the target was enabled for the STOP and it must be raised. The two points between are recorded.
-* A NACK timeout and a bus timeout on the same clock. With ACK Control Mode on, `TARGET_ACK_CTRL.NBYTES` 0 and `CTRL.ACQ_START_STOP_EN` set, the target stretches after the first data byte until `TARGET_TIMEOUT_CTRL` (100 clocks) expires and then NACKs it. The bus monitor times the same low SCL from the controller's fall, eight clocks earlier, so the bus timeout is swept over 108 plus or minus two. At every point the address must be acknowledged, the data byte NACKed, and the ACQ FIFO must start with the START entry for the address. The rest of the ACQ FIFO is recorded per point.
+* Monitor disabled as a START or STOP is recognised (`THD_DAT` 12). `CTRL` is cleared at each sweep point and must read back 0. After each point the target, enabled again, must acknowledge a write and deliver its byte.
+* Target disabled as a read ends with a STOP. `CTRL` is written with `MULTI_CONTROLLER_MONITOR_EN` only, so the bus monitor keeps running while `ENABLETARGET` falls, at each point around the STOP in a read byte's acknowledge slot. `i2c.rdl` raises `UNEXP_STOP` "when the controller sends this target a STOP before this target NACKs". At each point `CTRL` must read back with only `MULTI_CONTROLLER_MONITOR_EN` set. With the target disabled one clock or more before the STOP `UNEXP_STOP` must stay clear, and with it disabled two clocks or more after, the target was enabled for the STOP and it must be raised. The two points between (0 and +1) are recorded.
+* A NACK timeout and a bus timeout on the same clock. With ACK Control Mode on, `TARGET_ACK_CTRL.NBYTES` 0 and `CTRL.ACQ_START_STOP_EN` set, the target stretches after the first data byte until `TARGET_TIMEOUT_CTRL` (100 clocks) expires and then NACKs it. The bus monitor times the same low SCL from the controller's fall, eight clocks earlier, so the bus timeout is swept over 108 plus or minus two. `TARGET_TIMEOUT_CTRL` and `TIMEOUT_CTRL` must read back the values written at every point. At every point the address must be acknowledged, the data byte NACKed, and the ACQ FIFO must start with the START entry for the address. The rest of the ACQ FIFO is recorded per point.
 
 *Test Procedure*:
 
 [arabic]
 . Enable I2C0 as a target and measure the register path through `OVRD`.
-. For each offset, pull SDA low, or release it after a START, from a chosen clock with `CTRL` cleared at the offset; then write to the target again.
-. Error injection. Point: the acknowledge slot of a read byte, with `ENABLETARGET` cleared at a swept offset around the clock the STOP is recognised. Kind: SDA released in the acknowledge slot by the external controller, a STOP where a NACK belongs. Expected response: `UNEXP_STOP` clear when the target was disabled two clocks or more before the STOP, and raised when it was disabled two clocks or more after. For each offset, read a byte from the target and then read `INTR_STATE`.
-. Error injection. Point: the target's ACK Control hold after the first data byte, with `TARGET_TIMEOUT_CTRL` at 100 clocks and the bus timeout swept over 108 plus or minus two. Kind: a stretch nobody releases; the NACK timeout and the bus timeout expire on or about the same clock. Expected response: at every point the address acknowledged, the data byte NACKed, and the START entry first in the ACQ FIFO. For each bus-timeout value, write an address and a data byte with ACK Control Mode on, then read the ACQ FIFO.
+. For each offset, pull SDA low, or release it after a START, from a chosen clock with `CTRL` cleared at the offset; read `CTRL` (expected 0); then write to the target again.
+. Error injection. Point: the acknowledge slot of a read byte, with `ENABLETARGET` cleared at a swept offset around the clock the STOP is recognised. Kind: SDA released in the acknowledge slot by the external controller, a STOP where a NACK belongs. Expected response: `CTRL` reads back with only `MULTI_CONTROLLER_MONITOR_EN` set; `UNEXP_STOP` clear when the target was disabled one clock or more before the STOP, and raised when it was disabled two clocks or more after. For each offset, read a byte from the target and then read `INTR_STATE`.
+. Error injection. Point: the target's ACK Control hold after the first data byte, with `TARGET_TIMEOUT_CTRL` at 100 clocks and the bus timeout swept over 108 plus or minus two. Kind: a stretch nobody releases; the NACK timeout and the bus timeout expire on or about the same clock. Expected response: at every point the address acknowledged, the data byte NACKed, and the START entry first in the ACQ FIFO. For each bus-timeout value, program and read back both timeout registers, write an address and a data byte with ACK Control Mode on, then read the ACQ FIFO.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-MONITOR-DISABLE-AT-DETECT` |`CTRL` cleared around the clock a START or STOP is recognised left the target, enabled again, delivering a write at every point
-|`CHK-I2C-TARGET-DISABLE-AT-STOP` |`ENABLETARGET` cleared around the clock a read's STOP is recognised left `UNEXP_STOP` clear when the target was disabled before the STOP and raised when it was disabled after
-|`CHK-I2C-NACK-AND-BUS-TIMEOUT` |With a NACK timeout and bus timeouts around it, the address was acknowledged, the data byte NACKed and the START entry first in the ACQ FIFO at every point
+|`CHK-I2C-MONITOR-DISABLE-AT-DETECT` |`CTRL` cleared around the clock a START or STOP is recognised reads back 0 and leaves the target, enabled again, delivering a write at every point
+|`CHK-I2C-TARGET-DISABLE-AT-STOP` |`ENABLETARGET` cleared around the clock a read's STOP is recognised, `CTRL` reading back with only `MULTI_CONTROLLER_MONITOR_EN` set, leaves `UNEXP_STOP` clear when the target is disabled one clock or more before the STOP and raised when it is disabled two clocks or more after
+|`CHK-I2C-NACK-AND-BUS-TIMEOUT` |With a NACK timeout and bus timeouts around it, both registers reading back the values written, the address is acknowledged, the data byte NACKed and the START entry first in the ACQ FIFO at every point
 |===
 
 *Pass Criteria*: every checker holds after its compares and every sequence assert holds.
@@ -54858,7 +54870,14 @@ Enrolled in: `all`, `hosted`.
 
 *Scope limit*: In the target-disable sweep the two points between the clear-before and raised-after
 regions are recorded, not compared. In the timeout sweep the rest of the ACQ FIFO after the START
-entry is recorded per point.
+entry is recorded per point. The leaf does not show that a landed write takes effect on the clock
+the placement aims at: the placement is computed from the measured register path, `THD_DAT` and the
+synchroniser, and no flag reports the clock. It does not show whether the bus monitor recognised
+the START or STOP of a monitor point, nor that the bus timeout of the timeout sweep expired
+(`i2c.rdl` defines `TARGET_EVENTS.BUS_TIMEOUT` for a READ transaction only). The `SIGNAL` value 1 of
+the first ACQ entry of the timeout sweep is the value compared; `i2c.rdl` also defines `0x5` for an
+address whose data bytes were NACKed, and which of the two applies here is an open question to the
+I2C owner (#4314).
 
 '''''
 
