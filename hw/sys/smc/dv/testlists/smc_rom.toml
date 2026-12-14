@@ -132,6 +132,96 @@ args = [
 ]
 
 [[tests]]
+name = "smc_occp_i3c_addr_sel_static_addr_test"
+# smc_occp_sanity_test's exchange with the target at its strap fallback address: no
+# identifier slot is programmed, +occp_addr_sel pins the ADDR_SEL straps (strap pins
+# CHIP_ID[3:0]) at 0x9, +occp_i3c_strap_static_addr publishes {CHIPLET_TYPE[1:0], 0, ADDR_SEL}
+# in controller scratch 4 byte 2, and the controller assigns it with SETDASA.
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+smc_rom_image=prod_rom.bin64",
+    "+smc_bfm_rom_image=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_addr_sel_static_addr_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+occp_addr_sel=0x9",
+    "+occp_i3c_strap_static_addr",
+]
+
+[[tests]]
+name = "smc_occp_i3c_addr_sel_static_addr_e_test"
+# smc_occp_i3c_addr_sel_static_addr_test at ADDR_SEL 0xE: bits 0, 1 and 2 differ from 0x9;
+# bit 3 is 1 in every enrolled value, which keeps the address out of the reserved 0x00 to 0x07.
+module = "smc_occp_i3c_addr_sel_static_addr_test"
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+smc_rom_image=prod_rom.bin64",
+    "+smc_bfm_rom_image=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_addr_sel_static_addr_e_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+occp_addr_sel=0xE",
+    "+occp_i3c_strap_static_addr",
+]
+
+[[tests]]
+name = "smc_occp_i3c_addr_sel_static_addr_a_test"
+# smc_occp_i3c_addr_sel_static_addr_test at ADDR_SEL 0xA: bit 1 differs from bit 2, which are
+# equal in 0x9 and in 0xE, so the three values give bits 0, 1 and 2 three different columns.
+module = "smc_occp_i3c_addr_sel_static_addr_test"
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+smc_rom_image=prod_rom.bin64",
+    "+smc_bfm_rom_image=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_addr_sel_static_addr_a_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+occp_addr_sel=0xA",
+    "+occp_i3c_strap_static_addr",
+]
+
+[[tests]]
+name = "smc_occp_i3c_addr_sel_other_die_nack_test"
+# The target is strapped ADDR_SEL 0xE; +occp_i3c_other_addr_sel publishes the fallback address
+# of ADDR_SEL 0x9, the one smc_occp_i3c_addr_sel_static_addr_test is answered at: the SETDASA
+# is not acknowledged and the controller must end in TEST_FAIL without ENTDAA.
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+smc_rom_image=prod_rom.bin64",
+    "+smc_bfm_rom_image=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_addr_sel_other_die_nack_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+occp_addr_sel=0xE",
+    "+occp_i3c_strap_static_addr",
+    "+occp_i3c_other_addr_sel=0x9",
+]
+
+[[tests]]
 name = "smc_occp_random_command_test"
 module = "smc_occp_rom_only_test"
 target = "dual"
@@ -1046,11 +1136,15 @@ tests = [
 
 [[groups]]
 name = "occp_rom"
-expected_count = 49
+expected_count = 53
 tests = [
     "smc_occp_sanity_test",
     "smc_occp_i3c_setdasa_test",
     "smc_occp_i3c_setdasa_wrong_addr_test",
+    "smc_occp_i3c_addr_sel_static_addr_test",
+    "smc_occp_i3c_addr_sel_static_addr_e_test",
+    "smc_occp_i3c_addr_sel_static_addr_a_test",
+    "smc_occp_i3c_addr_sel_other_die_nack_test",
     "smc_occp_random_command_test",
     "smc_occp_mem_boundary_access_test",
     "smc_occp_invalid_cmd_test",

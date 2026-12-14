@@ -401,7 +401,7 @@ Executable membership is resolved from the testlists; the groups and their
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
 |`hosted` |Nightly and weekly (`regress.yml`): `all` minus 24 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`sanity` |The three dual-target leaves, held out of `all`
-|`occp_rom` |49 of the 50 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
+|`occp_rom` |53 of the 54 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -44662,7 +44662,7 @@ specification states.
 
 *Source Module*: `smc_i3c_six_controller_test`
 
-*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus; nothing on the I3C1 to I3C5 buses; every instance's open-drain pull at the pad boundary (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`) sampled on every `clk_periph_i` rise; observation on the six PIO response queues and the I3C0 DCT
+*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus; nothing on the I3C1 to I3C5 buses; every instance's open-drain pull at the wrapper outputs, in front of the pad ring (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`), and the harness GPIO bus bits of the twelve I3C pads (`tb_lsio_interface_select`, `tb_core2pad_en_o`, `tb_core2pad_o`), both sampled on every `clk_periph_i` rise; observation on the six PIO response queues and the I3C0 DCT
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
@@ -44679,6 +44679,7 @@ specification states.
 * While those five headers are on the wire, I3C0 runs the complete two-target ENTDAA of `smc_i3c_entdaa_multi_target_test`, with the same compares on the response, the targets, the rounds and the DCT.
 * Per instance the leaf takes the span from the first to the last peripheral clock with SCL pulled low. The six spans must have a common part, and the span of I3C0, its whole ENTDAA, must lie inside the span of each of the other five.
 * The first header each of I3C1 to I3C5 puts on its own bus, decoded from that instance's own pad pulls, must be its own address with RnW = 0. That header must be the only one on the bus, the bus must carry exactly ten SCL low phases (one before each of the nine header bits and one in which SDA is taken low for the STOP), and each response must be an address NACK (0x5) with that instance's own TID. All six controllers must pull SCL low on the same clock at least once.
+* The harness GPIO bus bits of the I3C pads. `doc/integrator/meta/ocah_gpio_table.csv` gives `I3C[0]` pads 27 (SCL) and 28 (SDA), `I3C[2]` 29 and 30, `I3C[3]` 31 and 32, `I3C[4]` 33 and 34, `I3C[5]` 35 and 36, and `I3C[1]` 65 and 66; the leaf reads the twelve numbers from that table. `hw/ip/gpio/doc/architecture.adoc`, "SMC Pad Ring", states that the LSIO pad map assigns the I3C functions to fixed pads and drives the LSIO plane of each controller, and its ownership table gives a pad with a hardware LSIO request the LSIO data and direction. The same header decode runs on bits `tb_core2pad_en_o[p]` and `tb_core2pad_o[p]` of each pair, a pad pulling low with its enable 1 and its data 0. Bit `tb_lsio_interface_select[p]` of the twelve pads must read 1 on every sample; the pad bus bits of each of I3C1 to I3C5 must carry that instance's own header and no other, with ten SCL low phases; the pad bus bits of I3C0 must open with the broadcast header (0x7E, RnW = 0) and carry the header list and the SCL low phase count that the wrapper outputs of I3C0 carry. The five addresses differ, so a pad pair wired to another instance, or SCL and SDA exchanged inside a pair, changes a decoded header.
 
 *Test Procedure*:
 
@@ -44687,7 +44688,7 @@ specification states.
 . Write the two command words of I3C1 to I3C5 without waiting for a response.
 . Run the ENTDAA on I3C0 and its compares.
 . Poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT` on I3C1 to I3C5.
-. Stop the sampler, compare the spans, the headers, the SCL low phase counts and the responses, clear the DAT entries and restore the six instances.
+. Stop the two samplers, compare the spans, the headers, the SCL low phase counts and the responses, then the select bits, headers and SCL low phase counts of the pad bus bits, clear the DAT entries and restore the six instances.
 
 *Checkers*:
 
@@ -44696,11 +44697,12 @@ specification states.
 |Checker |Description
 |`CHK-I3C-SIX-OVERLAP` |The spans in which each of the six controllers pulled SCL low have a common part, the span of I3C0, its whole two-target ENTDAA, lies inside the span of each of I3C1 to I3C5, and all six pulled SCL low on the same clock at least once
 |`CHK-I3C-SIX-NO-INTERFERENCE` |With all six controllers busy, I3C0 assigned both targets their addresses and filled DCT entries 0 and 1 correctly, and each of I3C1 to I3C5 put its own address header, and no other, on its own bus, pulled SCL low exactly ten times and answered NACK with its own TID
+|`CHK-I3C-SIX-PADBUS-BITS` |On every sample the `lsio_interface_select` bit of the twelve I3C pads of the pad table read 1; the `core2pad_en` and `core2pad` bits of the pad pair of each of I3C1 to I3C5 carried that instance's own address header, and no other, with ten SCL low phases; those of pads 27 and 28 opened with the broadcast header and carried the header list and SCL low phase count of the I3C0 wrapper outputs
 |===
 
-*Pass Criteria*: both checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: the three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Only I3C0 has a target; the other five transfers end at the address header. The six controllers run one command each; queues with several commands, In-Band Interrupts and the six interrupt lines under concurrent traffic are not driven here (`smc_i3c_irq_route_test` grades the interrupt routing one instance at a time).
+*Scope limit*: Only I3C0 has a target; the other five transfers end at the address header. The pad bus compare covers the output side of the twelve bits (select, driver enable, data) in controller mode with open-drain headers; the input bits (`pad2core`) of I3C1 to I3C5 have no target to drive them here, and the push-pull drive of SDA is compared on I3C0 by `smc_i3c_entdaa_multi_target_test` (`CHK-I3C-SDA-PP-DRIVE`) at the wrapper outputs, not at the pad bus bits. The compare of I3C0's pad bus bits with its wrapper outputs is a compare of two observation points of this bench, not a document value; the document values are the pad numbers, the select bits, the five own headers and the broadcast header. The six controllers run one command each; queues with several commands, In-Band Interrupts and the six interrupt lines under concurrent traffic are not driven here (`smc_i3c_irq_route_test` grades the interrupt routing one instance at a time).
 
 '''''
 
@@ -57643,7 +57645,7 @@ counts as evidence.
 |`fw` |Firmware class of `all`: the seventeen CPU-boot leaves whose image the `c_compile` stage builds with a picolibc-enabled RISC-V GCC or the toolchain container
 |`sanity` |SMC_DUAL class, outside `all`: the three `target = "dual"` leaves, each loading a ROM or firmware image
 |`axil`, `clock`, `combined`, `cpu`, `gpio`, `i2c`, `irq`, `reset`, `uart` |Feature subsets of `all` for a local run of one area; each lives in its feature testlist
-|`occp_rom` |49 of the 50 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
+|`occp_rom` |53 of the 54 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
 |`occp_boot` |Runtime hold-out run on demand: the production ROM to its OCCP loop. Not in `all`
 |`held_out` |Leaves waiting on an RTL fix or ruling, run on demand to re-measure. Not in `all`
 |===
@@ -61172,7 +61174,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 
 `smc_rom.toml` is in the toolchain bucket: every leaf in it declares
 `firmware`. `sanity` holds the three dual-target
-leaves and is outside `all`; `--items occp_rom` selects 49 of the 50 ROM cases,
+leaves and is outside `all`; `--items occp_rom` selects 53 of the 54 ROM cases,
 including the hours-long unsecure-boot leaf.
 
 `rtl_issue` reproducers are not hold-outs. Such an entry carries
