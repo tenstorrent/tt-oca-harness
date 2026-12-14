@@ -5,8 +5,8 @@
 At each writable register: read what it holds, write two bytes over the upper
 half and then the lower half, each answered OKAY and read back with only the
 writable bits of the enabled lanes replaced, then restore the held word full
-width and read it back. Then read and write DST_ADDRESS_LO/HI as one 64-bit
-AxCACHE 0 access.
+width and read it back. Then read and write DST_ADDRESS_LO/HI, each as one
+64-bit AxCACHE 0 access.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from smc_base_test import smc_base_test
 #   19 writable registers x (read, upper write, read, lower write, read,
 #     restore write, read)                                                  133
 #   DST_ADDRESS_LO/HI: 2 reads, 2 loads, the 64-bit read and write, 2 reads,
-#     2 restores                                                             10
-DMA_REG_BYTE_LANE_MERGE_MIN_CSR_ACCESSES = 19 * 7 + 10
+#     2 restores and their readbacks                                         12
+DMA_REG_BYTE_LANE_MERGE_MIN_CSR_ACCESSES = 19 * 7 + 12
 
 
 @pyuvm.test()

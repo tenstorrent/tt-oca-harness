@@ -974,7 +974,7 @@ extent and its declared error response past it.
 |`smc_avsbus_retry_exhaust_test` |2 |Two unanswered AVS_CMD words walk the AVSBus retry states and exhaust the programmed retry budget.
 |`smc_avsbus_sanity_test` |1 |Run the AVSBus sideband CSR precheck (alias of `smc_sideband_protocol_smoke_test_seq`).
 |`smc_avsbus_status_depth_test` |3 |Run AVSBus status-side decode checks.
-|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced.
+|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced, and DST_ADDRESS_LO/HI take a 64-bit AxCACHE 0 read and write.
 |`smc_dma_reserved_stream_banks_test` |3 |All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`; reserved banks read their `dma.adoc` value and launch nothing.
 |`smc_dma_sanity_test` |1 |Run DMA copy over output-fabric payload bytes and check the model.
 |`smc_octs_dual_sync_test` |2 |SECONDARY pad inject + PRIMARY sync/credit pad edges.
@@ -1558,7 +1558,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_trace_packet_decode_test` |3 |A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
 |`smc_dfd_sink_mmr_sweep_test` |3 |Every register of the DST, sink and funnel MMR sub-blocks written against its generated RDL contract and restored.
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
-|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
 |`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
@@ -29618,7 +29618,7 @@ Drive `smc_dfd_ro_mmr_write_test_seq`. Each checker below is a named compare the
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -29626,7 +29626,7 @@ draws nothing from the seed.
 * Offsets inside each block's register hole are read and written: offset 0x40 of the DST block, which is also the sink's RAM data port offset in its own block, so the read has to be decoded as an ordinary register access; offset 0x8 of the sink block; and offsets 0x10, 0x14, 0x18 and 0x1C of the funnel block, the offsets the sink block gives its window start and limit registers. Each access has to complete, a read that completes without error has to return 0 in every bit, as any bit no field occupies does, and the registers on either side of the hole have to hold their values across an all-ones write.
 
 * The SMC local crossbar decodes the DFD port to the SMC_CLA window, the base and size the generated header gives it (16 KiB, cross-checked against the decoded extent of the generated memory map), and sends every address above it to the error slave. A read and an all-ones write go to the first word past the window and to the last word of the unmapped gap above it, which ends where the next generated window starts (`0xC03FFFFC`). Each access has to answer DECERR, and none of the swept registers may move across them.
-* The sink's ScratchLo/ScratchHi pair is loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, then read and written as one 64-bit access with AxCACHE 0, and restored. The 32-bit DFD port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
+* The sink's ScratchLo/ScratchHi pair is loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, then read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit DFD port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -50380,7 +50380,7 @@ second, weaker observation that does not catch a pulse that began and ended betw
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Merge a sub-word write into every writable DMA register, and restore each register to the word it held.
+*Objective*: Merge a sub-word write into every writable DMA register, restore each register to the word it held, and read and write DST_ADDRESS_LO/HI as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -50388,7 +50388,7 @@ draws nothing from the seed.
 * Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
 * Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
-* The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written as one 64-bit access with AxCACHE 0, and restored. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
+* The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -60774,7 +60774,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |The build has `NUM_CTRL_STREAMS = 1`; the other stream banks are reserved and launch nothing (`smc_dma_reserved_stream_banks_test`). Reintroduce when a second stream bank is built.
 |smc_dma_setup_reject_test
 |adopter-pending OUT
-|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word register writes only.
+|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word and full-width register accesses, no descriptor refusal.
 |===
 
 [[smc-bench-standins]]

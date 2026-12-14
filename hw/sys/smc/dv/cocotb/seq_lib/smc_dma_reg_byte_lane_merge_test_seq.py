@@ -40,7 +40,7 @@ _HALF_BYTES = 2
 _HALF_MASK = 0xFFFF
 
 _ACCESSES_PER_REGISTER = 7
-_PAIR_ACCESSES = 10
+_PAIR_ACCESSES = 12
 
 
 def _merged(word: int, rw_mask: int, offset: int, pattern: int) -> int:

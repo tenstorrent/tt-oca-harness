@@ -7,7 +7,7 @@ comes from the generated register map through :mod:`seq_lib.smc_rdl_regmap`.
 The vendored RTL is not a source for any value this sequence programs or
 compares against.
 
-The other DFD MMR leaves write whole registers. This sequence covers two parts
+The other DFD MMR leaves write whole registers. This sequence covers four parts
 of the write and read decode of the DST, DST-sink and funnel blocks:
 
 * **Byte writes.** A one-byte store covers only part of a register's 4-byte

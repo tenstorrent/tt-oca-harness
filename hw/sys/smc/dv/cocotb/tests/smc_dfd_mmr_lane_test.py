@@ -6,7 +6,7 @@ Writes the low byte of every register of the `dst`, `dst_sink` and `funnel`
 sub-blocks but the sink's RAM data port one byte at a time and requires no
 other byte to move, then reads and writes offsets inside each block's register
 hole and requires the neighbouring registers to hold. Then reads and writes
-the sink's ScratchLo/ScratchHi pair as one 64-bit AxCACHE 0 access.
+the sink's ScratchLo/ScratchHi pair, each as one 64-bit AxCACHE 0 access.
 """
 
 from __future__ import annotations
@@ -28,10 +28,10 @@ from smc_base_test import smc_base_test
 #   past the window: 23 register reads, 2 addresses x (read and write), 23
 #     register reads                                                         50
 #   sink ScratchLo/ScratchHi: 2 reads, 2 loads, the 64-bit read and write,
-#     2 reads, 2 restores                                                    10
+#     2 reads, 2 restores and their readbacks                                12
 #                                                                         ------
-#                                                                            211
-MMR_LANE_MIN_CSR_ACCESSES = 211
+#                                                                            213
+MMR_LANE_MIN_CSR_ACCESSES = 213
 
 
 @pyuvm.test()

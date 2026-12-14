@@ -307,13 +307,14 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.csr_read(name, addr, expected=data)
 
     async def csr_pair_non_modifiable(self, lo_path: str, hi_path: str) -> int:
-        """Read and write the register pair `lo_path`/`hi_path` as one 64-bit AxCACHE 0 access.
+        """Read, then write, the pair `lo_path`/`hi_path`, each as one 64-bit AxCACHE 0 access.
 
         The pair must be two adjacent registers, read-write in all 32 bits,
         the first 8-byte aligned. 32-bit writes load PAIR_LO_WORD and
         PAIR_HI_WORD; the 64-bit read must return them in their halves, and a
         64-bit write of the two words swapped must land each in its register.
-        The pair is then restored. Ten accesses; returns the pair's address.
+        Both 64-bit accesses must answer OKAY. The pair is then restored and
+        read back. Twelve accesses; returns the pair's address.
         """
         lo, hi = rdl_register(lo_path), rdl_register(hi_path)
         assert lo.addr % 8 == 0 and hi.addr == lo.addr + 4, f"{lo_path}/{hi_path}: not a pair"
@@ -327,6 +328,7 @@ class SmcCsrSeq(smc_base_test_seq):
             item.addr = lo.addr
             item.length = 8
             item.axi_cache = 0
+            item.expected_resp = 0
             if op is SmcSysAxiOp.READ:
                 item.expected = (PAIR_HI_WORD << 32) | PAIR_LO_WORD
             else:
@@ -338,6 +340,7 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.csr_read(f"{hi_path}:swapped", hi.addr, expected=PAIR_LO_WORD)
         for reg, word in zip((lo, hi), held):
             await self.csr_write(f"{reg.path}:restore", reg.addr, word)
+            await self.csr_read(f"{reg.path}:restored", reg.addr, expected=word)
         return lo.addr
 
     async def csr_restore(self, name: str, addr: int, data: int = 0) -> None:
