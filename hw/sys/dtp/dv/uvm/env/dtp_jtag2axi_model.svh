@@ -621,6 +621,11 @@ class dtp_jtag2axi_model;
       DTP_DM_SBDATA0, DTP_DM_SBDATA1: begin
         int unsigned shift = (address == DTP_DM_SBDATA0) ? 0 : 32;
         if (sba_blocked(t, address, held, rsp)) return rsp;
+        // sbdata1 exists only with 64-bit data, and an absent register reads 0.
+        if (address == DTP_DM_SBDATA1 && t.data_width < 64) begin
+          rsp.data_mask = '1;
+          return rsp;
+        end
         rsp.data      = 32'(m_bridge[n].sbdata >> shift);
         rsp.data_mask = 32'(m_bridge[n].sbdata_mask >> shift);
         if (address == DTP_DM_SBDATA0 && m_bridge[n].ctrl.sbreadondata &&
@@ -677,7 +682,8 @@ class dtp_jtag2axi_model;
         shift = (address == DTP_DM_SBDATA0) ? 0 : 32;
         if (m_bridge[n].dmactive) begin
           m_bridge[n].sbdata =
-              (m_bridge[n].sbdata & ~(64'hFFFF_FFFF << shift)) | (64'(data) << shift);
+              ((m_bridge[n].sbdata & ~(64'hFFFF_FFFF << shift)) | (64'(data) << shift)) &
+              ocah_rng::bit_mask((t.data_width > 32) ? t.data_width : 32);
           m_bridge[n].sbdata_mask |= 64'hFFFF_FFFF << shift;
           if (address == DTP_DM_SBDATA0 && m_bridge[n].ctrl.sberror == 0)
             launched = launch(t, 1'b0, gated, race);

@@ -288,16 +288,41 @@ typedef enum bit [1:0] {
   DTP_DMI_BUSY    = 2'd3
 } dtp_dmi_status_e;
 
-// Debug Module register addresses ("PTAP JTAG2AXI Debug Module registers").
+// Debug Module register addresses of debug specification 0.13. "PTAP
+// JTAG2AXI Debug Module registers" lists the registers that have a function
+// in a bridge.
 typedef enum bit [6:0] {
-  DTP_DM_DMCONTROL  = 7'h10,
-  DTP_DM_DMSTATUS   = 7'h11,
-  DTP_DM_SBCS       = 7'h38,
-  DTP_DM_SBADDRESS0 = 7'h39,
-  DTP_DM_SBADDRESS1 = 7'h3A,
-  DTP_DM_SBDATA0    = 7'h3C,
-  DTP_DM_SBDATA1    = 7'h3D
+  DTP_DM_DATA0        = 7'h04,
+  DTP_DM_DMCONTROL    = 7'h10,
+  DTP_DM_DMSTATUS     = 7'h11,
+  DTP_DM_HARTINFO     = 7'h12,
+  DTP_DM_HALTSUM1     = 7'h13,
+  DTP_DM_ABSTRACTCS   = 7'h16,
+  DTP_DM_COMMAND      = 7'h17,
+  DTP_DM_ABSTRACTAUTO = 7'h18,
+  DTP_DM_NEXTDM       = 7'h1D,
+  DTP_DM_PROGBUF0     = 7'h20,
+  DTP_DM_HALTSUM2     = 7'h34,
+  DTP_DM_HALTSUM3     = 7'h35,
+  DTP_DM_SBCS         = 7'h38,
+  DTP_DM_SBADDRESS0   = 7'h39,
+  DTP_DM_SBADDRESS1   = 7'h3A,
+  DTP_DM_SBDATA0      = 7'h3C,
+  DTP_DM_SBDATA1      = 7'h3D,
+  DTP_DM_HALTSUM0     = 7'h40
 } dtp_dm_reg_e;
+
+// abstractcs of the RISC-V debug specification 0.13.
+typedef struct packed {
+  bit [2:0]  reserved31;
+  bit [4:0]  progbufsize;
+  bit [10:0] reserved13;
+  bit        busy;
+  bit        reserved11;
+  bit [2:0]  cmderr;
+  bit [3:0]  reserved4;
+  bit [3:0]  datacount;
+} dtp_abstractcs_t;
 
 // sbcs of the RISC-V debug specification 0.13.
 typedef struct packed {
@@ -358,6 +383,21 @@ localparam string DtpJ2aDtmCaptureCheckId = "CHK-J2A-DTM-CAPTURE";
 // The dmcontrol, sbcs, sbaddress and sbdata values a Debug Module register
 // read returns around a change of dmactive.
 localparam string DtpJ2aDmActiveCheckId = "CHK-J2A-DM-ACTIVE";
+// The words an active Debug Module reads back: data and progbuf, also while
+// cmderr is 2; abstractauto, which keeps no bit a write cleared and reads 0
+// in bits 15:12; and the sbaddress1 and sbdata1 bits that the bridge's
+// address and data widths give.
+localparam string DtpJ2aDmRwCheckId = "CHK-J2A-DM-RW";
+// abstractcs: datacount and progbufsize in their valid ranges, and the busy
+// and cmderr that each abstract command, cmderr write and autoexec access
+// leaves.
+localparam string DtpJ2aDmCmdCheckId = "CHK-J2A-DM-CMD";
+// The values an active Debug Module fixes: 0 from the data and progbuf words
+// above the reported counts, haltsum0 to haltsum3, nextdm, command and sbcs
+// bits 28:23, and from sbaddress1 and sbdata1 where the bridge's widths leave
+// them out; the dmstatus fields of the one unavailable hart; and dmstatus and
+// hartinfo, which a write leaves unchanged.
+localparam string DtpJ2aDmRoCheckId = "CHK-J2A-DM-RO";
 // The sbaddress value after accesses with sbautoincrement.
 localparam string DtpJ2aAutoincCheckId = "CHK-J2A-AUTOINC";
 // The sberror an error access leaves, keeps while the bridge refuses

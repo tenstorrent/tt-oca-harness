@@ -607,6 +607,9 @@ class DtpJtag2AxiModel:
             busy = self._sba_register(target, bridge, address, held)
             if busy is not None:
                 return busy, None
+            if address == DtpDmReg.SBDATA1 and target.data_width < 64:
+                # sbdata1 exists only with 64-bit data, and an absent register reads 0.
+                return _DmResponse(0, _WORD), None
             shift = 0 if address == DtpDmReg.SBDATA0 else 32
             response = _DmResponse(
                 (bridge.sbdata >> shift) & _WORD, (bridge.sbdata_mask >> shift) & _WORD
@@ -672,7 +675,8 @@ class DtpJtag2AxiModel:
             return _DmResponse(), launched
         shift = 0 if address == DtpDmReg.SBDATA0 else 32
         if bridge.dmactive:
-            bridge.sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            bridge.sbdata = sbdata & _mask(max(target.data_width, 32))
             bridge.sbdata_mask |= _WORD << shift
             if address == DtpDmReg.SBDATA0 and not bridge.sberror:
                 launched = self._launch(target, bridge, is_read=False, path=path)
