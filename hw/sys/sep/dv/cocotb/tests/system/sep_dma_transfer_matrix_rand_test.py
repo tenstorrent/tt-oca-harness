@@ -113,9 +113,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       the local-alias form of a drawn 8-byte-aligned
                       SEP_LOCAL_BASE_ADDR V1 (top nibble D, bits [27:25] not
                       all 0) and V2 (top nibble E, bits [27:3] the complement
-                      of V1): the register reads back each value and then the
-                      reset value after the restore (``sep_cpu_ctrl.rdl``,
-                      sw = rw), and image, AR/AW addresses and WSTRB equal the
+                      of V1): the register reads back each value with bits
+                      [11:0] cleared, the base being a multiple of 4 KiB, and
+                      then the reset value after the restore
+                      (``sep_cpu_ctrl.rdl``, sw = rw); the copies use the held
+                      base, and image, AR/AW addresses and WSTRB equal the
                       direct-form golden (``cpu.adoc:59-66``,
                       ``fabric.adoc:161-162``).
   CHK-DMA-FIXED-CHUNK a copy of two chunks of a drawn 4 to 64 bytes at width 4,
@@ -560,6 +562,9 @@ BLOCKSTOP_SPLIT = 2
 REBASE_TOPS = (0xD, 0xE)
 # Bits [27:3]; bits [2:0] stay 0 so each 64-bit beat keeps its lanes.
 REBASE_MID = 0x0FFF_FFF8
+# SEP_LOCAL_BASE_ADDR is a multiple of 4 KiB (sep_cpu_ctrl.rdl description): bits
+# [11:0] read as zero and ignore writes. Taken from the text, not the field mask.
+LOCAL_BASE_GRANULE = 0x1000
 # Copy sizes of the narrow-width and large copies. Graded totals stay at or
 # below NARROW_TOTAL_MAX; no text states a maximum TOTAL_DATA_SIZE, so the
 # large copy (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX) is logged only.
@@ -3232,13 +3237,14 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             base = (top << 28) | bits
             await self._local_base(SepAxiOp.WRITE, base)
             got = await self._local_base(SepAxiOp.READ) & M32
-            src = base + (x.src_base - SRAM_BASE)
-            dst = base + (x.dst_base - SRAM_BASE)
+            held = base & ~(LOCAL_BASE_GRANULE - 1)
+            src = held + (x.src_base - SRAM_BASE)
+            dst = held + (x.dst_base - SRAM_BASE)
             meas = await self._cell_measure(cd, src=src, dst=dst, tag_extra=" form=rebase")
             ev = meas["rec"].ev
             addr_mm, strb_mm, _ = self._beat_mm(x, ev)
             ok = (
-                got == base
+                got == held
                 and meas["mism"] == 0
                 and meas["guard_ok"]
                 and meas["src_ok"]
@@ -3250,7 +3256,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._pass(
                 "CHK-DMA-ALIAS-REBASE",
                 ok,
-                f"base=0x{base:08x} readback=0x{got:08x} cell={cell_name(cd.cell)} "
+                f"base=0x{base:08x} readback=0x{got:08x} expect_readback=0x{held:08x} cell={cell_name(cd.cell)} "
                 f"enc={cd.enc} n={cd.n} chunk={cd.chunk} prog_src=0x{src:08x} "
                 f"prog_dst=0x{dst:08x} mem_mismatch={meas['mism']} "
                 f"guard_ok={meas['guard_ok']} addr_mismatch={addr_mm} strb_mismatch={strb_mm} "

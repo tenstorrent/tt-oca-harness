@@ -36,8 +36,9 @@ Contract:
   data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
   Window Reference Model), so they are logged only.
 * A 4-byte write of bits 31:0 of ``SEP_LOCAL_BASE_ADDR`` stores each legal value
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, sw=rw, legal
-  values 0xD000_0000 to 0xFFFF_FFFF; ``hw/sys/sep/doc/cpu.adoc``: firmware
+  rounded down to 4 KiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
+  sw=rw, legal values 0xD000_0000 to 0xFFFF_FFFF, bits [11:0] read as zero and
+  ignore writes; ``hw/sys/sep/doc/cpu.adoc``: firmware
   moves the window by writing the register, and the remaps use bits 31:0).
 * With the base at 0xE000_0000 and at 0xF000_0000, the attribute write and read
   of ``SW_RESET_N`` are repeated with AxREGION 0xE and 0xF: the CPU reaches the
@@ -85,7 +86,8 @@ Checkers:
                       ID and then the second ID, once each.
   CHK-CSRATTR-BASE    for each legal base value of a walk, the write of
                       ``SEP_LOCAL_BASE_ADDR`` bits 31:0 answers OKAY and the
-                      read of bits 31:0 returns the value; the reset value
+                      read of bits 31:0 returns the value on the RDL field
+                      bits [31:12], with bits [11:0] at 0; the reset value
                       0xD000_0000 is written back and read back after each
                       value. The walk sets each base bit 0
                       to 27 alone over 0xD000_0000, then 0xE000_0000 and
@@ -548,7 +550,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
     async def _base_set(self, value: int) -> tuple[int, int, int, int]:
         wr = await self._write(BASE_ADDR, value, 0)
         rr, got = await self._read(BASE_ADDR, 0)
-        return value, wr, rr, got & BASE_MASK
+        return value, wr, rr, got & 0xFFFF_FFFF
 
     async def _base_walk(self) -> list[str]:
         """CHK-CSRATTR-BASE per walk value; at an alias base, the reset controller

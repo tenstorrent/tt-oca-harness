@@ -1852,7 +1852,7 @@ This statement lists what the tests grade. It does not claim that every combinat
 
 [arabic]
 . After the alias-form runs of the open test, write V1 to SEP_LOCAL_BASE_ADDR with one 64-bit LSU access and read it back.
-. Run the first alias cell with the source at `V1 + (src - 0x1000_0000)` and the destination at `V1 + (dst - 0x1000_0000)`; grade it as a Leg A cell (CHK-DMA-ALIAS-REBASE).
+. Run the first alias cell with the source at `H1 + (src - 0x1000_0000)` and the destination at `H1 + (dst - 0x1000_0000)`, where H1 is V1 with bits [11:0] cleared; grade it as a Leg A cell (CHK-DMA-ALIAS-REBASE).
 . Repeat with V2.
 . Write the reset value back and read it (CHK-DMA-ALIAS-REBASE).
 
@@ -1862,8 +1862,8 @@ This statement lists what the tests grade. It does not claim that every combinat
 |===
 |Checker |Contract |Source
 |CHK-DMA-ALIAS-REBASE
-|SEP_LOCAL_BASE_ADDR bits [31:0] read back each written base and the reset value after the restore. For each base the copy ends DONE=1, ERROR=0 and ERROR_CODE 0; the destination image, the guard words, the AR and AW addresses (the tap is after the remap, so the direct addresses) and the write strobes equal the direct-form golden, and the source is unchanged. Evidence: `CHK-DMA-ALIAS-REBASE PASS seed=<s> base=0x<V> readback=0x<V> ... mem_mismatch=0 ... addr_mismatch=0 strb_mismatch=0 ...` per base and `CHK-DMA-ALIAS-REBASE PASS seed=<s> restore readback=0xd0000000 expect=0xd0000000`.
-|`sep_cpu_ctrl.rdl` SEP_LOCAL_BASE_ADDR (sw = rw, reset, legal range); `cpu.adoc:59-66`; `fabric.adoc:161-162`; `env/sep_dma_model.DmaXfer`
+|SEP_LOCAL_BASE_ADDR bits [31:0] read back each written base with bits [11:0] cleared (the base is a multiple of 4 KiB, so a written value is rounded down) and the reset value after the restore. For each base the copy ends DONE=1, ERROR=0 and ERROR_CODE 0; the destination image, the guard words, the AR and AW addresses (the tap is after the remap, so the direct addresses) and the write strobes equal the direct-form golden, and the source is unchanged. Evidence: `CHK-DMA-ALIAS-REBASE PASS seed=<s> base=0x<V> readback=0x<H> expect_readback=0x<H> ... mem_mismatch=0 ... addr_mismatch=0 strb_mismatch=0 ...` per base and `CHK-DMA-ALIAS-REBASE PASS seed=<s> restore readback=0xd0000000 expect=0xd0000000`.
+|`sep_cpu_ctrl.rdl` SEP_LOCAL_BASE_ADDR (sw = rw, reset, legal range, 4 KiB multiple); `cpu.adoc:59-66`; `fabric.adoc:161-162`; `env/sep_dma_model.DmaXfer`
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
