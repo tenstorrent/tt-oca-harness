@@ -146,10 +146,12 @@ class smc_i2c_p0_fifo_test_seq(SmcCsrSeq):
             I2C_FIFO_CTRL_RXRST_FMTRST | I2C_FIFO_CTRL_ACQRST,
         )
         # ACQ_THRESH in [27:16]
-        await self.csr_write(
-            "I2C0_TGT_FIFO_CFG",
-            self._idx_addr("SMC_TOP_SMC_I2C_WRAP_I2C_TARGET_FIFO_CONFIG_BASE_ADDR", 0),
-            (_ACQ_THRESH & 0xFFF) << I2C_TARGET_FIFO_CONFIG_ACQ_THRESH_BP,
+        fifo_cfg_addr = self._idx_addr("SMC_TOP_SMC_I2C_WRAP_I2C_TARGET_FIFO_CONFIG_BASE_ADDR", 0)
+        fifo_cfg = (_ACQ_THRESH & 0xFFF) << I2C_TARGET_FIFO_CONFIG_ACQ_THRESH_BP
+        await self.csr_write("I2C0_TGT_FIFO_CFG", fifo_cfg_addr, fifo_cfg)
+        fifo_cfg_back = await self.csr_read("I2C0_TGT_FIFO_CFG_RB", fifo_cfg_addr)
+        assert fifo_cfg_back == fifo_cfg, (
+            f"TARGET_FIFO_CONFIG reads 0x{fifo_cfg_back:08x} after 0x{fifo_cfg:08x} was written"
         )
         await self.csr_write(
             "I2C0_INTR_ENABLE_ACQ",

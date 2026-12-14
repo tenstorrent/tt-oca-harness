@@ -11,7 +11,9 @@ SepOtbnCapPlan holds the five capability programs (loop, branch, call and
 return, ``bn.addc`` carry, ``bn.addm`` reduction) and their goldens. The
 goldens follow the ISA text of
 ``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/base-insns.yml`` and
-``bignum-insns.yml``; they never read a DUT value. The OTBN-only encoders
+``bignum-insns.yml``; they never read a DUT value. SepOtbnFwdPlan holds a
+store-to-load program whose loads follow stores in the next instruction, with
+its golden from the LW and SW entries of ``base-insns.yml``. The OTBN-only encoders
 (``loopi``, ``bn.add``, ``bn.addc``, ``bn.addm``, ``bn.lid``, ``bn.sid``)
 follow the schemes of ``.../otbn/data/enc-schemes.yml``; the RV32I words come
 from ``env/sep_rv32_asm.py``.
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 
 import cocotb
 from cocotb.triggers import ClockCycles
-from env.sep_rv32_asm import ECALL, ZERO, addi, branch, csrr, csrw, jal, jalr, lw, sw
+from env.sep_rv32_asm import ECALL, ZERO, add, addi, branch, csrr, csrw, jal, jalr, li, lui, lw, sw
 from env.sep_seeded_rng import SepSeededRng
 
 from seq_lib.sep_otbn_seq import (
@@ -475,6 +477,187 @@ def cap_golden(plan: SepOtbnCapPlan, kind: str) -> dict[int, int]:
         r = (s - plan.mod if s > plan.mod else s) & _WMASK
         return {CAP_DMEM_ADDM + 4 * i: w for i, w in enumerate(wide_words(r))}
     raise ValueError(f"unknown OTBN capability {kind!r}")
+
+
+# Store-to-load program: three 256-bit DMEM words, P and Q (the stored words)
+# and R (the two source words and the three result words).
+FWD_DMEM_P = 0x140
+FWD_DMEM_Q = 0x160
+FWD_DMEM_R = 0x180
+_FWD_V = FWD_DMEM_R + 0x10
+_FWD_W = FWD_DMEM_R + 0x14
+_FWD_LANES = WLEN // 32
+# DMEM is 32 KiB and the bus sees only 0x0-0x3FFF; the upper 16 KiB is scratch
+# that only OTBN code reaches (vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/
+# theory_of_operation.md:12, :40-41). The program reaches it through x5 =
+# 0x4000; a drawn word stays within the signed 12-bit load/store offset.
+FWD_SCRATCH = 0x4000
+_FWD_SCRATCH_WORDS = 0x800 // (WLEN // 8)
+# Fixed store-to-load chain after the drawn pattern: word n of 0x1A0 up takes
+# d(n) and is loaded in the next instruction; d(n + 1) is that loaded value plus
+# _FWD_CHAIN_STEP, and the word after the chain takes d(_FWD_CHAIN). The step is
+# odd, so the _FWD_CHAIN + 1 values differ. Each pair is a store whose load
+# is the next instruction, at a new address with a new value.
+FWD_DMEM_T = 0x1A0
+_FWD_CHAIN = 32
+_FWD_CHAIN_D0 = 0x6A09_E667
+_FWD_CHAIN_STEP = 0x9E37_79B9
+# The 256-bit words the bus-visible part of the program stages or grades (P, Q,
+# R and the chain). The scratch word is drawn outside them, and its bus-visible
+# alias (the scratch offset with bit 14 clear) holds two sentinels, so a DMEM
+# that drops address bit 14 overwrites a sentinel.
+_FWD_BUS_WORDS = range(FWD_DMEM_P // (WLEN // 8), (FWD_DMEM_T + 4 * _FWD_CHAIN) // (WLEN // 8) + 1)
+
+
+@dataclass(frozen=True)
+class SepOtbnFwdPlan:
+    """Seeded words and lanes of the store-to-load program.
+
+    Each load right after a store reaches DMEM while the store is still in
+    flight: a load of the stored word in the next instruction, a load of
+    another lane of that word, and a load of another word. The same pattern
+    then runs on a drawn word of the scratch half of DMEM, which the bus does
+    not see, and the loaded values go to word R. The bus-visible alias of the
+    two scratch lanes holds sentinels that must survive. A fixed chain of store
+    and load pairs follows, from word 0x1A0 up.
+    """
+
+    seed: int
+    v: int
+    w: int
+    p: tuple[int, ...]
+    q: tuple[int, ...]
+    lane_i: int
+    lane_j: int
+    lane_k: int
+    s_word: int
+    s_i: int
+    s_j: int
+    sent_i: int
+    sent_j: int
+
+    @classmethod
+    def from_seed(cls, seed: int) -> "SepOtbnFwdPlan":
+        rng = SepSeededRng(seed)
+        # All staged and stored words differ, so a load that returns the old
+        # word, another lane or the other stored value cannot match its golden.
+        words: list[int] = []
+        while len(words) < 2 + 2 * _FWD_LANES:
+            x = rng.getrandbits(32)
+            if x not in words:
+                words.append(x)
+        v, w = words[0], words[1]
+        p = tuple(words[2 : 2 + _FWD_LANES])
+        q = tuple(words[2 + _FWD_LANES :])
+        lane_i = rng.randrange(_FWD_LANES)
+        lane_j = (lane_i + rng.randrange(1, _FWD_LANES)) % _FWD_LANES
+        lane_k = rng.randrange(_FWD_LANES)
+        s_word = rng.choice([n for n in range(_FWD_SCRATCH_WORDS) if n not in _FWD_BUS_WORDS])
+        s_i = rng.randrange(_FWD_LANES)
+        s_j = (s_i + rng.randrange(1, _FWD_LANES)) % _FWD_LANES
+        while len(words) < 4 + 2 * _FWD_LANES:
+            x = rng.getrandbits(32)
+            if x not in words:
+                words.append(x)
+        sent_i, sent_j = words[-2:]
+        return cls(seed, v, w, p, q, lane_i, lane_j, lane_k, s_word, s_i, s_j, sent_i, sent_j)
+
+    def prog(self) -> tuple[int, ...]:
+        """lw/sw over DMEM, each load issued in the instruction after a store."""
+        pi = FWD_DMEM_P + 4 * self.lane_i
+        pj = FWD_DMEM_P + 4 * self.lane_j
+        qk = FWD_DMEM_Q + 4 * self.lane_k
+        si = (WLEN // 8) * self.s_word + 4 * self.s_i
+        sj = (WLEN // 8) * self.s_word + 4 * self.s_j
+        return (
+            lw(10, ZERO, _FWD_V),
+            lw(13, ZERO, _FWD_W),
+            sw(10, ZERO, pi),
+            lw(11, ZERO, pi),  # the lane just stored
+            sw(13, ZERO, pi),
+            lw(12, ZERO, pj),  # another lane of the word just stored
+            sw(10, ZERO, qk),
+            lw(14, ZERO, pi),  # another word than the one just stored
+            lui(5, FWD_SCRATCH >> 12),
+            sw(10, 5, si),
+            lw(15, 5, si),  # the scratch lane just stored
+            sw(13, 5, sj),
+            lw(16, 5, si),  # another lane of the scratch word just stored
+            lw(17, 5, sj),
+            sw(11, ZERO, FWD_DMEM_R),
+            sw(12, ZERO, FWD_DMEM_R + 4),
+            sw(14, ZERO, FWD_DMEM_R + 8),
+            sw(15, ZERO, FWD_DMEM_R + 0xC),
+            sw(16, ZERO, FWD_DMEM_R + 0x18),
+            sw(17, ZERO, FWD_DMEM_R + 0x1C),
+            *self._chain_prog(),
+            ECALL,
+        )
+
+    @staticmethod
+    def _chain_prog() -> list[int]:
+        """sw then lw of each chain word; x18 holds d(n), x20 the step."""
+        out = [*li(18, _FWD_CHAIN_D0), *li(20, _FWD_CHAIN_STEP)]
+        for n in range(_FWD_CHAIN):
+            off = FWD_DMEM_T + 4 * n
+            out += [sw(18, ZERO, off), lw(19, ZERO, off), add(18, 19, 20)]
+        out.append(sw(18, ZERO, FWD_DMEM_T + 4 * _FWD_CHAIN))
+        return out
+
+    @staticmethod
+    def _chain_golden() -> dict[int, int]:
+        """d(n) at chain word n (base-insns.yml LW, SW, ADD)."""
+        return {
+            FWD_DMEM_T + 4 * n: (_FWD_CHAIN_D0 + n * _FWD_CHAIN_STEP) & 0xFFFF_FFFF
+            for n in range(_FWD_CHAIN + 1)
+        }
+
+    @property
+    def scratch_addr(self) -> int:
+        return FWD_SCRATCH + (WLEN // 8) * self.s_word
+
+    def _sentinels(self) -> dict[int, int]:
+        """The bus-visible alias of the two scratch lanes, each holding a sentinel."""
+        alias = (WLEN // 8) * self.s_word
+        return {alias + 4 * self.s_i: self.sent_i, alias + 4 * self.s_j: self.sent_j}
+
+    def stage(self) -> dict[int, int]:
+        out = {FWD_DMEM_P + 4 * n: x for n, x in enumerate(self.p)}
+        out.update({FWD_DMEM_Q + 4 * n: x for n, x in enumerate(self.q)})
+        out.update({_FWD_V: self.v, _FWD_W: self.w})
+        out.update(self._sentinels())
+        return out
+
+    def golden(self) -> dict[int, int]:
+        """Each load returns the last value stored at its address (base-insns.yml LW, SW)."""
+        p = list(self.p)
+        p[self.lane_i] = self.w
+        q = list(self.q)
+        q[self.lane_k] = self.v
+        out = {FWD_DMEM_P + 4 * n: x for n, x in enumerate(p)}
+        out.update({FWD_DMEM_Q + 4 * n: x for n, x in enumerate(q)})
+        out.update(
+            {
+                FWD_DMEM_R: self.v,
+                FWD_DMEM_R + 4: self.p[self.lane_j],
+                FWD_DMEM_R + 8: self.w,
+                FWD_DMEM_R + 0xC: self.v,
+                FWD_DMEM_R + 0x18: self.v,
+                FWD_DMEM_R + 0x1C: self.w,
+            }
+        )
+        out.update(self._chain_golden())
+        # The scratch stores never reach the bus-visible half.
+        out.update(self._sentinels())
+        return out
+
+    def summary(self) -> str:
+        return (
+            f"seed={self.seed} v=0x{self.v:08x} w=0x{self.w:08x} lane_i={self.lane_i} "
+            f"lane_j={self.lane_j} lane_k={self.lane_k} scratch=0x{self.scratch_addr:04x} "
+            f"s_i={self.s_i} s_j={self.s_j} sentinels=0x{self.sent_i:08x}/0x{self.sent_j:08x} "
+            f"chain={_FWD_CHAIN}@0x{FWD_DMEM_T:03x}"
+        )
 
 
 # STATUS polls after EXECUTE before the end wait FAILs (same bound as SepOtbn.wait_idle).

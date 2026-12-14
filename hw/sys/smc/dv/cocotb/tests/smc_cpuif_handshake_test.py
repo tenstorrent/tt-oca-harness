@@ -29,10 +29,10 @@ from smc_base_test import smc_base_test
 # read against a held BREADY (9) and eight reads and a write against a held
 # RREADY (9). On top of those:
 # the AW-first write on cpu_ctrl and zeroer_ctrl (2), the LCR read, DLAB write,
-# restore write and restore read around uart_16550_dl (4), and
+# DLAB readback, restore write and restore read around uart_16550_dl (5), and
 # uart_16550_main_wo's three pipelined writes, W-first write and sixteen
 # BREADY-held writes with the IIR read after them (21).
-CPUIF_HANDSHAKE_MIN_CSR_ACCESSES = 23 * (41 + 78) + 2 + 4 + 21
+CPUIF_HANDSHAKE_MIN_CSR_ACCESSES = 23 * (41 + 78) + 2 + 5 + 21
 
 
 @pyuvm.test()

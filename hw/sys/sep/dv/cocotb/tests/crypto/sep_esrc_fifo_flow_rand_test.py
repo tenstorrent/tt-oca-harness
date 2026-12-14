@@ -26,14 +26,23 @@ Output FIFO):
   * ``FIFO_ERROR`` is a ``level intr`` field (entropy_source.rdl:117-123): while a
     pointer-copy mismatch holds and FIFO_ERROR has set before any pop or push, a
     write-one clear does not leave it at 0.
+  * The BIW and raw-noise observe FIFOs use the same FIFO as the main FIFO, with
+    the same byte parity and pointer-pair checks, and a parity or pointer error
+    in any of the three sets ``INTR_STATUS.FIFO_ERROR`` (architecture.adoc:190-192).
+  * The TRNG reset is a full-IP reset (architecture.adoc:225-228), and
+    ``INTR_STATUS`` resets to 0 (entropy_source.rdl:117-123).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. The exact-pattern noise
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. The exact-pattern noise
 driver (``env/sep_esrc_pattern_noise.py``) drives ``balanced`` from before the
 first TRNG reset release. The ESRC FIFO integrity inject
 (``esrc_fifo_parity_*``, ``esrc_fifo_ptr_*``, docs/SEP_TB_ARCH.adoc) forces one
 stored parity bit of the entry at the read pointer, or holds one bit of one
-pointer copy.
+pointer copy, of the FIFO that the bench variable ``esrc_fifo_inj_fifo`` selects
+(0 main, 1 BIW observe, 2 raw-noise observe). The raw-noise observe leg selects
+the external sample clock on every lane (RING_OSC_CTRL.SAMPLE_CLK_SELECT = 0,
+written with the generators off), so the lane samples reach that FIFO on both
+simulators.
 
 Randomization (``SepSeededRng`` from the run seed, drawn before the first
 stimulus): the pop count k, the churn mask M, the idle reads between fill
@@ -119,7 +128,39 @@ Checkers:
                          word from the end of the reset wait to the graded read,
                          BOOT_PHASE_DONE = 0 and FIFO_CTRL.ENABLE = 1 (its reset value)
                          after it.
-Logged only: ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
+  CHK-FIFO-PTR-RESET     after a pointer-copy error whose inject has dropped (the copies
+                         stay apart, so FIFO_ERROR reads 1 after its write-one clear), a
+                         TRNG reset gives FIFO_ERROR = 0 at the first INTR_STATUS read
+                         after release (architecture.adoc:225-228, entropy_source.rdl
+                         FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
+                         pointer trial, and ``fifo=biw`` / ``fifo=noise`` after
+                         CHK-FIFO-OBS-PTR. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR
+                         reads 1 after the write-one clear just before the reset.
+  CHK-FIFO-OBS-PARITY    one line per observe FIFO (``fifo=biw``, ``fifo=noise``). With
+                         the observe FIFO filled to 64 words, its capture off, the main
+                         FIFO drained with FIFO_CTRL.ENABLE = 0 and FIFO_ERROR = 0, the
+                         parity inject on that FIFO, then one pop of it (BIW_OBS_RDATA or
+                         NOISE_OBS_RDATA): FIFO_ERROR reads 1 and the pop lowers its
+                         LEVEL by 1; after the release and a write-one clear FIFO_ERROR
+                         reads 0 (architecture.adoc:147, :190-192; the stored array is not
+                         written). The value before the pop is logged
+                         (OBS-FIFO-OBS-PARITY-PRE-POP). Control: CTRL-FIFO-OBS-PARITY,
+                         ``esrc_fifo_inj_fifo`` reads back the selected FIFO, the fill
+                         reached 64, the main FIFO LEVEL reads 0 and FIFO_ERROR reads 0
+                         before the inject.
+  CHK-FIFO-OBS-PTR       one line per observe FIFO: with 1 to 63 words in it and capture
+                         off, the pointer inject holds the secondary copy of the drawn
+                         pointer (so the FIFO's pointers keep their values), capture is
+                         on for 4 x the mean fill time per word and off again, and one pop
+                         of that FIFO follows: FIFO_ERROR reads 1 within 16 x the clean pop
+                         time (architecture.adoc:190-192). Control: CTRL-FIFO-OBS-PTR,
+                         the select reads back, 1 <= LEVEL <= 63 and FIFO_ERROR reads 0
+                         before the inject.
+Logged only: ``OBS-FIFO-PARITY-EMPTY`` (``fifo=main``, ``biw``, ``noise``: FIFO_ERROR
+with the parity inject held over the FIFO drained after 64 pushes and 64 pops, so the
+read pointer is back at a written entry; the text states parity verification on reads
+and nothing for an empty FIFO; control CTRL-FIFO-PARITY-EMPTY, LEVEL, WPTR and RPTR read
+0 after the drain), ``OBS-FIFO-OBS-PARITY-PRE-POP``, ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
 names no partner for them), ``OBS-FIFO-INTEG-PARITY-PRE-POP`` (FIFO_ERROR with the parity
 error forced and before the pop of that entry: the text states parity verification on
 reads and no check before the read), ``OBS-FIFO-ERR-ALERT`` (after the parity and the pointer
@@ -152,11 +193,12 @@ from env.sep_esrc_pattern_noise import (
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_esrc_fifo_pass
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import ENTROPY_SOURCE
+from sep_reg_meta import ENTROPY_SOURCE, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_alert_seq import IRQ_AGG_IDX
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_ALERT_THRESHOLD,
+    ESRC_BIW_OBS_CTRL,
     ESRC_CTRL,
     ESRC_DECORRELATOR_CTRL,
     ESRC_DECORRELATOR_MASK,
@@ -167,6 +209,8 @@ from seq_lib.sep_esrc_bringup_seq import (
     ESRC_INTR_STATUS,
     ESRC_INTR_TEST,
     ESRC_MAIN_SM_STATUS,
+    ESRC_RING_OSC_CTRL,
+    ESRC_RING_OSC_ENABLE,
 )
 from seq_lib.sep_esrc_clean_start_seq import (
     BYPASS_ALL,
@@ -186,6 +230,28 @@ ORDER_MAX_OFFSET = 8
 CHURN_DISTANCE = 32  # entropy_source.adoc:219
 CHURN_SETTLE_WORDS = 6
 POINTERS = ("wptr", "rptr")
+# esrc_fifo_inj_fifo of the ESRC FIFO integrity inject (docs/SEP_TB_ARCH.adoc).
+INJ_FIFO = {"main": 0, "biw": 1, "noise": 2}
+# The observe-FIFO pointer inject holds the secondary copy of prim_count, so the
+# pointers that set the FIFO's level keep their values (bench choice).
+OBS_PTR_COPY = 1
+# Clocks the parity inject is held over an empty FIFO before FIFO_ERROR is read.
+PARITY_EMPTY_HOLD_CLK = 4
+# Mean fill times per word that capture stays on under the pointer inject (reach only).
+OBS_PUSH_WORDS = 4
+# Outer cap of a raw-noise observe word wait: 32 samples at a sample clock period of
+# at most 128 clk_i. A cap only, never a contract.
+OBS_WORD_CAP = 32 * 128
+ESRC_NOISE_OBS_CTRL = sym("ENTROPY_SOURCE_NOISE_OBS_CTRL_REG_ADDR")
+ESRC_NOISE_OBS_STATUS = sym("ENTROPY_SOURCE_NOISE_OBS_STATUS_REG_ADDR")
+ESRC_NOISE_OBS_RDATA = sym("ENTROPY_SOURCE_NOISE_OBS_RDATA_REG_ADDR")
+ESRC_BIW_OBS_STATUS = sym("ENTROPY_SOURCE_BIW_OBS_STATUS_REG_ADDR")
+ESRC_BIW_OBS_RDATA = sym("ENTROPY_SOURCE_BIW_OBS_RDATA_REG_ADDR")
+# Observe FIFO -> (control register, status register, its RDL name, read register).
+OBS_FIFOS = {
+    "biw": (ESRC_BIW_OBS_CTRL, ESRC_BIW_OBS_STATUS, "BIW_OBS_STATUS", ESRC_BIW_OBS_RDATA),
+    "noise": (ESRC_NOISE_OBS_CTRL, ESRC_NOISE_OBS_STATUS, "NOISE_OBS_STATUS", ESRC_NOISE_OBS_RDATA),
+}
 
 LAT_FACTOR = LATENCY_FACTOR
 # Cap of the first fill (no clean fill time yet): 2W + 64 strobes; a healthy fill
@@ -368,9 +434,13 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-ESRC-LIVE-MASKED",
         "CHK-ESRC-LIVE-PIC16",
         "CHK-FIFO-TRNG-RESET",
+        "CHK-FIFO-PTR-RESET",
+        "CHK-FIFO-OBS-PARITY",
+        "CHK-FIFO-OBS-PTR",
     )
 
     async def run_scenario(self) -> None:
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=PARK)
         seed = self.random_seed()
         plan = draw_plan(seed)
@@ -402,6 +472,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._trng_reset_leg()
         await self._parity_trial()
         await self._pointer_trial()
+        await self._ptr_reset("main")
+        await self._parity_empty_main()
+        for fifo in OBS_FIFOS:
+            await self._obs_integrity_leg(fifo)
         close_graded_window(self.logger)
         self._release_injects()
         await self.tap.stop()
@@ -437,6 +511,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         dut = cocotb.top
         dut.esrc_fifo_parity_inject_i.value = 0
         dut.esrc_fifo_ptr_inject_i.value = 0
+        dut.esrc_fifo_inj_fifo.value = INJ_FIFO["main"]
 
     async def _poll(self, addr: int, getter, pred, bound: int):
         """Reads until pred(getter(value)) holds or bound clocks pass: (ok, value, clocks)."""
@@ -494,9 +569,15 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             balanced=self.plan.balanced, before_release=self._release_injects
         )
 
-    async def _setup(self) -> None:
+    async def _setup(self, *, ext_sclk: bool = False) -> None:
         close_graded_window(self.logger)
         mark = await self._trng_reset()
+        if ext_sclk:
+            # entropy_source.adoc RING_OSC_CTRL: a clear bit selects the external sample
+            # clock; the source of a lane changes only while its generator is disabled.
+            await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=0))
+            await self._wr(ESRC_RING_OSC_CTRL, _val("RING_OSC_CTRL", SAMPLE_CLK_SELECT=0))
+            await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
         await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
         await self._wr(ESRC_ALERT_THRESHOLD, _val("ALERT_THRESHOLD", THRESHOLD=0))
         await SepEsrcCleanStart(self, self.noise, self.plan.balanced, window=WINDOW).run(
@@ -1231,3 +1312,204 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._err_alert_obs("pointer")
         await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
         close_graded_window(self.logger)
+
+    # --- pointer reset, empty parity and observe-FIFO integrity legs ----------------------
+    async def _ptr_reset(self, fifo: str) -> None:
+        """CHK-FIFO-PTR-RESET: a TRNG reset ends a pointer-copy error that outlived its inject."""
+        close_graded_window(self.logger)
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+        pre = await self._fifo_error()
+        await self._trng_reset()
+        post = await self._fifo_error()
+        self.chk.ctrl("FIFO-PTR-RESET", pre == 1, fifo=fifo, pre_reset_error=pre)
+        self.chk.ok(
+            "FIFO-PTR-RESET",
+            pre == 1 and post == 0,
+            fifo=fifo,
+            pre_reset_error=pre,
+            fifo_error=post,
+        )
+
+    async def _parity_empty(self, fifo: str, status: tuple[int, int, int], pops: int) -> None:
+        """OBS-FIFO-PARITY-EMPTY: the parity inject held over a FIFO drained after a wrap."""
+        dut = cocotb.top
+        self.chk.ctrl(
+            "FIFO-PARITY-EMPTY",
+            status == (0, 0, 0) and pops >= DEPTH,
+            fifo=fifo,
+            level=status[0],
+            wptr=status[1],
+            rptr=status[2],
+            pops=pops,
+        )
+        dut.esrc_fifo_inj_fifo.value = INJ_FIFO[fifo]
+        dut.esrc_fifo_parity_bit_i.value = self.plan.parity_bit
+        dut.esrc_fifo_parity_inject_i.value = 1
+        await ClockCycles(dut.clk_i, PARITY_EMPTY_HOLD_CLK)
+        err = await self._fifo_error()
+        dut.esrc_fifo_parity_inject_i.value = 0
+        await ClockCycles(dut.clk_i, 2)
+        self.chk.obs(
+            "FIFO-PARITY-EMPTY",
+            fifo=fifo,
+            parity_bit=self.plan.parity_bit,
+            fifo_error=err,
+            reason="parity_check_of_empty_fifo_not_stated",
+        )
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+
+    async def _parity_empty_main(self) -> None:
+        """The main FIFO takes 64 words and is drained, then OBS-FIFO-PARITY-EMPTY."""
+        ok, _ = await self._hold(fill_all=True)
+        pops = DEPTH - self.plan.held + await self._pop_to_empty()
+        status = _status(await self._rd(ESRC_FIFO_STATUS))
+        await self._parity_empty("main", status if ok else (-1, -1, -1), pops)
+
+    async def _obs_status(self, fifo: str) -> tuple[int, int, int]:
+        _, st_addr, st_reg, _ = OBS_FIFOS[fifo]
+        value = await self._rd(st_addr)
+        return tuple(_get(value, st_reg, f) for f in ("LEVEL", "WPTR", "RPTR"))
+
+    async def _obs_capture(self, fifo: str, raw: int) -> None:
+        ctrl_addr = OBS_FIFOS[fifo][0]
+        if fifo == "noise":
+            await self._wr(ctrl_addr, _val("NOISE_OBS_CTRL", RAW_ENABLE=raw, LANE_SEL=0, FLUSH=0))
+        else:
+            await self._wr(ctrl_addr, _val("BIW_OBS_CTRL", RAW_ENABLE=raw))
+
+    async def _obs_fill(self, fifo: str, target: int, bound: int) -> tuple[bool, int]:
+        """Capture on until LEVEL >= target or bound clocks, then off: (ok, clocks)."""
+        _, st_addr, st_reg, _ = OBS_FIFOS[fifo]
+        await self._obs_capture(fifo, 1)
+        ok, _, clocks = await self._poll(
+            st_addr, lambda v: _get(v, st_reg, "LEVEL"), lambda x: x >= target, bound
+        )
+        await self._obs_capture(fifo, 0)
+        return ok, clocks
+
+    async def _obs_integrity_leg(self, fifo: str) -> None:
+        """CHK-FIFO-OBS-PARITY, OBS-FIFO-PARITY-EMPTY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET.
+
+        Golden: architecture.adoc:190-192 (the observe FIFOs have the parity and
+        pointer-pair checks of the main FIFO, and an error in any of the three sets
+        INTR_STATUS.FIFO_ERROR), :147 (parity verification on reads) and
+        entropy_source.rdl FIFO_ERROR (level intr, write one to clear). The main FIFO
+        is drained with its writes off first, so no main FIFO read meets a word.
+        """
+        plan = self.plan
+        dut = cocotb.top
+        rd_addr = OBS_FIFOS[fifo][3]
+        sel = INJ_FIFO[fifo]
+        await self._setup(ext_sclk=fifo == "noise")
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        await self._pop_to_empty()
+        main_level = await self._level()
+        cap = self._fill_bound() if fifo == "biw" else DEPTH * OBS_WORD_CAP
+        full_ok, fill_clk = await self._obs_fill(fifo, DEPTH, cap)
+        word_clk = max(1, fill_clk // DEPTH)
+        # Parity: one pop of the corrupted head entry.
+        e0 = await self._fifo_error()
+        dut.esrc_fifo_inj_fifo.value = sel
+        dut.esrc_fifo_parity_bit_i.value = plan.parity_bit
+        await RisingEdge(dut.clk_i)
+        sel_rb = int(dut.esrc_fifo_inj_fifo.value)
+        dut.esrc_fifo_parity_inject_i.value = 1
+        await ClockCycles(dut.clk_i, 2)
+        self.chk.obs(
+            "FIFO-OBS-PARITY-PRE-POP",
+            fifo=fifo,
+            fifo_error=await self._fifo_error(),
+            reason="time_of_parity_check_before_read_not_stated",
+        )
+        level_before = (await self._obs_status(fifo))[0]
+        await self._rd(rd_addr)
+        e2 = await self._fifo_error()
+        level_after = (await self._obs_status(fifo))[0]
+        dut.esrc_fifo_parity_inject_i.value = 0
+        await ClockCycles(dut.clk_i, 2)
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+        e3 = await self._fifo_error()
+        self.chk.ctrl(
+            "FIFO-OBS-PARITY",
+            full_ok and sel_rb == sel and main_level == 0 and e0 == 0,
+            fifo=fifo,
+            sel_rb=sel_rb,
+            fill_ok=int(full_ok),
+            fill_clk=fill_clk,
+            main_level=main_level,
+            pre_error=e0,
+        )
+        self.chk.ok(
+            "FIFO-OBS-PARITY",
+            e0 == 0 and e2 == 1 and level_after == level_before - 1 and e3 == 0,
+            fifo=fifo,
+            parity_bit=plan.parity_bit,
+            pre_error=e0,
+            parity_pop_error=e2,
+            level_before_pop=level_before,
+            level_after_pop=level_after,
+            after_w1c=e3,
+        )
+        # Drained after 64 pushes and 64 pops: the read pointer is back at entry 0.
+        pops = 1 + await self._obs_pop_to_empty(fifo)
+        await self._parity_empty(fifo, await self._obs_status(fifo), pops)
+        # Pointer: a FIFO that is neither empty nor full, one push window and one pop.
+        dut.esrc_fifo_inj_fifo.value = sel
+        part_ok, _ = await self._obs_fill(fifo, 2, LAT_FACTOR * OBS_PUSH_WORDS * word_clk)
+        t0 = self._now()
+        await self._rd(rd_addr)
+        clean_pop = max(1, self._now() - t0)
+        level = (await self._obs_status(fifo))[0]
+        e4 = await self._fifo_error()
+        dut.esrc_fifo_ptr_sel_i.value = (POINTERS.index(plan.pointer) << 1) | OBS_PTR_COPY
+        dut.esrc_fifo_ptr_bit_i.value = plan.ptr_bit
+        dut.esrc_fifo_ptr_inject_i.value = 1
+        await ClockCycles(dut.clk_i, 2)
+        push_clk = OBS_PUSH_WORDS * word_clk
+        await self._obs_capture(fifo, 1)
+        await ClockCycles(dut.clk_i, push_clk)
+        await self._obs_capture(fifo, 0)
+        await self._rd(rd_addr)
+        bound = LAT_FACTOR * clean_pop
+        detect, _, clocks = await self._poll(
+            ESRC_INTR_STATUS, lambda v: _get(v, "INTR_STATUS", "FIFO_ERROR"), bool, bound
+        )
+        dut.esrc_fifo_ptr_inject_i.value = 0
+        await ClockCycles(dut.clk_i, 2)
+        self.chk.ctrl(
+            "FIFO-OBS-PTR",
+            part_ok
+            and int(dut.esrc_fifo_inj_fifo.value) == sel
+            and 1 <= level <= DEPTH - 1
+            and e4 == 0,
+            fifo=fifo,
+            level_before_inject=level,
+            pre_error=e4,
+        )
+        fields = {
+            "fifo": fifo,
+            "pointer": plan.pointer,
+            "copy": OBS_PTR_COPY,
+            "bit": plan.ptr_bit,
+            "push_clk": push_clk,
+            "detect_clk": clocks if detect else "none",
+            "clean_pop_clk": clean_pop,
+            "bound": bound,
+            "fifo_error": int(detect),
+        }
+        if not detect:
+            fields["reason"] = "timeout"
+        self.chk.ok("FIFO-OBS-PTR", detect and e4 == 0, **fields)
+        await self._ptr_reset(fifo)
+
+    async def _obs_pop_to_empty(self, fifo: str) -> int:
+        rd_addr = OBS_FIFOS[fifo][3]
+        pops = 0
+        for _ in range(DEPTH + 2):
+            level = (await self._obs_status(fifo))[0]
+            if level == 0:
+                return pops
+            for _ in range(level):
+                await self._rd(rd_addr)
+                pops += 1
+        raise AssertionError(f"{fifo} observe LEVEL did not reach 0 after {pops} pops")

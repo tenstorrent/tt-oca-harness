@@ -662,8 +662,15 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = rw;
-            desc = "Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:4).";
-        } debug_reserved_dbg1[23:4] = 0x0;
+            desc = "ENTROPY_DBG (bit 4): access to the entropy source's readable FIFOs (FIFO_RDATA, BIW_OBS_RDATA, NOISE_OBS_RDATA). 1'b1: disabled for every initiator, the SEP CPU included; the FIFOs read as zero without popping and capture nothing. 1'b0: enabled. Does not gate the entropy pool.";
+        } entropy_dbg[4:4] = 0x0;
+
+        field {
+            sw = rw;
+            onwrite = woset;
+            hw = rw;
+            desc = "Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:5).";
+        } debug_reserved_dbg1[23:5] = 0x0;
 
         // --- DBG_2 group [47:24] - gated by DEMOTE_2 ---
 

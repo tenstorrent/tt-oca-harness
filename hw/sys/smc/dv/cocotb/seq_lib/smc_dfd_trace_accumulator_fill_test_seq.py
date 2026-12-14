@@ -18,6 +18,12 @@ The contract this sequence drives, all of it from the RDL:
   once per value of the 6-bit id field and every mux of the array ends up
   passing its lanes. ``Muxselseg0..7`` stay 0, which the RDL description
   gives each output lane its own static segment.
+* ``CDbgMuxSelLo``, the CLA's own mux and the last stage in front of the CLA
+  and the trace, is put in normal mode. One ``DEBUG_BUS_MUX`` identifier is
+  then found, by measurement, whose identifier output mode (``Dbmmode`` 2) and
+  normal mode put two different values on the node 0 pair 0 debug-signal
+  snapshot, so the mux array feeds the bus that is traced. Every identifier is
+  then written back to normal mode.
 * ``DST.Trdstcontrol`` -- ``Trdstactive`` / ``Trdstenable``, and ``Trdstformat``
   at the uncompressed value its own RDL description names.
 * ``FUNNEL.Trfunnelcontrol`` and the ``DST_SINK`` window and enables, so the
@@ -254,6 +260,8 @@ class smc_dfd_trace_accumulator_fill_test_seq(SmcCsrSeq):
         self.value_checks = 0
         self.sink_pointer = 0
         self.disabled_pointer = 0
+        self.sampled_mux = -1
+        self.bus_states = (0, 0)
 
     # -- register helpers -------------------------------------------------
 
@@ -325,6 +333,48 @@ class smc_dfd_trace_accumulator_fill_test_seq(SmcCsrSeq):
         assert self.dbmids_programmed == (1 << dbmid.width), (
             f"the debug-bus mux sweep wrote {self.dbmids_programmed} of the "
             f"{1 << dbmid.width} values of the {dbmid.width}-bit Dbmid field"
+        )
+
+    async def _live_bus(self) -> None:
+        """Show that a DEBUG_BUS_MUX mode change reaches the bus the trace samples.
+
+        ``find_sampled_mux`` raises unless the node 0 pair 0 snapshot differs
+        between the identifier and the normal mode of one mux. Every mux is
+        written back to normal mode afterwards, as ``_open_debug_bus`` left them.
+        """
+        await cla_mux_normal(self, "clamux")
+        try:
+            self.sampled_mux, identifier_state, normal_state = await find_sampled_mux(
+                self, _SETTLE_CYCLES, "bus"
+            )
+        except AssertionError as exc:
+            # Only the helper's own "no identifier moved the snapshot" failure takes the
+            # premise; any other assert out of it (a CSR access) is passed on as it is.
+            if "debug-signal snapshot stayed" not in str(exc):
+                raise
+            raise AssertionError(
+                f"{exc}. Premise (bench bound): each snapshot is read more than {_SETTLE_CYCLES} "
+                f"clk_smc_i after its mode write, and no document gives that latency. Either "
+                f"a mode change takes longer than that to reach the snapshot, or the mux "
+                f"array does not feed the traced bus"
+            ) from exc
+        self.bus_states = (identifier_state, normal_state)
+        dbmid = reg_field(dfd_register("dfx_ctrl/DEBUG_BUS_MUX"), "Dbmid")
+        for identity in range(1 << dbmid.width):
+            await set_dbm(
+                self, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": identity}, f"reopen{identity}"
+            )
+        self.value_checks += 1
+        cocotb.log.info(
+            "CHK-DST-TRACE-BUS-LIVE: with the CLA mux in normal mode, DEBUG_BUS_MUX identifier "
+            "%d moved the node 0 pair 0 debug-signal snapshot from 0x%016x in identifier mode "
+            "to 0x%016x in normal mode, each read more than %d clk_smc_i after the mode write "
+            "(a bench bound), so the mux array feeds the bus the CLA and the trace sample; "
+            "every identifier was then written back to normal mode",
+            self.sampled_mux,
+            identifier_state,
+            normal_state,
+            _SETTLE_CYCLES,
         )
 
     async def _open_sink(self) -> None:
@@ -440,8 +490,8 @@ class smc_dfd_trace_accumulator_fill_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-DST-TRACE-ACCUMULATE: %d of the %d values of the 6-bit Action0 field made "
             "the DUT clear DST Trdstcontrol.Trdstempty while node 0 EAP 0 was activating, "
-            "so the debug bus reached the packetizer and its accumulator bank left the "
-            "empty state; no action code is named by this sequence",
+            "so the packetizer accumulator bank left the empty state; the packets are not "
+            "decoded here and no action code is named by this sequence",
             self.actions_accumulating,
             self.actions_swept,
         )
@@ -518,6 +568,9 @@ class smc_dfd_trace_accumulator_fill_test_seq(SmcCsrSeq):
         for reg in (
             cla_register("CDbgNode0Eap0"),
             cla_register("CDbgClaCtrlStatus"),
+            # Clean-up, not a check: one write of the reset word. The mux takes a mode
+            # only under its own identifier, so this is not shown to put it back to off.
+            cla_register("CDbgMuxSelLo"),
             dst_register("Trdstcontrol"),
             funnel_register("Trfunnelcontrol"),
             sink_register("Trdstramcontrol"),
@@ -543,6 +596,7 @@ class smc_dfd_trace_accumulator_fill_test_seq(SmcCsrSeq):
         await self._open_funnel()
         await self._enable_dst()
         logical_op = await self._arm_cla()
+        await self._live_bus()
         await self._sweep_actions(logical_op)
         await self._bank_handoff()
         await self._disabled_sink(logical_op)

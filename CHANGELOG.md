@@ -71,6 +71,10 @@ minor release it updates.
   fuse-secret locks again, and halts with `ROM_ERR_HANDOFF_SELFCHECK_FAILED`
   (`0xF004`) on a mismatch. The self-check token enters the BL1 jump address,
   so a skipped check faults on the first BL1 fetch (#4067).
+- `entropy_source` input `fifo_access_en_i`, the access gate of its three
+  readable FIFOs, and the SEP eFuse map field `LC_DISABLE.entropy_dbg` (bit 4,
+  `ENTROPY_DBG`), which drives it through the SEP feature-control vector.
+  `LC_DISABLE.debug_reserved_dbg1` narrows to bits [23:5] (#4355).
 
 ### Changed
 
@@ -118,6 +122,18 @@ minor release it updates.
   `HW_EXC_STS` or raises `INTR_STATE.cs_hw_inst_exc`. Only bits 0 and 1, one
   for each hardware instance, can set; `SW_CMD_STS` reports the software
   instance (#4240).
+- While `ENTROPY_DBG` disables the SEP entropy source FIFOs, a read of
+  `FIFO_RDATA`, `BIW_OBS_RDATA` or `NOISE_OBS_RDATA` returns 0 and removes no
+  word, and none of the three FIFOs captures. This applies to every initiator,
+  the SEP CPU included, and to every lifecycle state where bit 4 of
+  `FEAT_CTRL` is 0, such as PROD without DEMOTE_1. The levels, pointers and
+  held words do not change, and the DRBG seed stream is not gated (#4355).
+- The entropy source register block `entropy_source_reg` has flat AXI4-Lite
+  ports `s_axil_*`, where it had the interface port
+  `axi4lite_intf.slave s_axil`. The register map, the bus protocol and the
+  ports of `entropy_source` do not change. The `entropy_source` Bender target
+  no longer lists `hw/common/axi/axi_cg_snoop.sv`, and the SMC and SMU
+  integration filelists are regenerated (#4358).
 - `sep_ras_t` is three bits wider: `sram_ecc_ce`, `sram_ecc_ue` and
   `boot_rom_parity_err` follow `dccm_ecc_ue`, so logic that slices `sep_ras_o`
   by bit position instead of by field name must follow (#4101).
@@ -344,7 +360,12 @@ minor release it updates.
   three leave the SMC. The Programmer's Guide adds the PWM `CTRL.PAD_EN` to the
   controls that change the owner of a pad. The SMC scan protection chapter
   gives the reset value and the set condition of the `state_change_completed`
-  scan flags, where it said that the SMC drives them to 1 (#4325).
+  scan flags, where it said that the SMC drives them to 1 (#4325). The SMC
+  `SMC_CONFIG.rom_flip_endianness` description states that the fuse
+  byte-reverses every 64-bit word that the boot ROM returns, data loads
+  included, where it named instruction fetches only. The eFuse architecture
+  chapter names lifecycle encodings 0x2 and 0x3 and their token RMA_SIP, where
+  it said RMA_SOP (#4374).
 
 ### Removed
 
@@ -361,6 +382,8 @@ minor release it updates.
 - `hw/common/sync.sv` and its module `sync`. `hw/common/tc_sync.sv` provides
   `tc_sync`, the synchronizer the common_cells v2 CDC cells instantiate
   (#4123).
+- `hw/common/axi/axi4lite_intf.sv` and its interface `axi4lite_intf`, which
+  no design uses (#4358).
 - `SMU_BL1_SEP_REGION_SIZE` in `smu_bl1_contract.h`. The SMU BL1 contract no
   longer gives a `SEP_REGION_SIZE`, which it set to `0x2000_0000` (#3916).
 - PTAP instructions `0x1B` to `0x2C` of the previous JTAG2AXI bridge: the
@@ -496,6 +519,10 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
 - A command error on the CSRNG software instance set its bit in `HW_EXC_STS`
   (bit 2 in SEP) and raised `INTR_STATE.cs_hw_inst_exc`. Both report the
   hardware instances only; `SW_CMD_STS` reports the software instance (#4240).
+- The SEP entropy source FIFOs `FIFO_RDATA`, `BIW_OBS_RDATA` and
+  `NOISE_OBS_RDATA` captured and could be read in every lifecycle state. No
+  hardware implemented the `ENTROPY_DBG` access gate that the TRNG and
+  lifecycle controller chapters specify (#4355).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 

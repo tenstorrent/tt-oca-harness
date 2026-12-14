@@ -39,6 +39,11 @@ _DISABLED_B1 = 0x0000_0000_0100_0003
 _NO_WRITE_B1 = 0x0000_0000_0100_0011
 _FILTER_H = _REPO / "hw" / "ip" / "axi_filter" / "regs" / "gen" / "c" / "filter_ctrl.h"
 _ENTRY_ENABLED = _field_mask(_FILTER_H, "FILTER_CTRL__FILTER_CONFIG__ENTRY_ENABLED_bm")
+_ALLOW_BURST = _field_mask(_FILTER_H, "FILTER_CTRL__FILTER_CONFIG__ALLOW_BURST_bm")
+# Address range granule (filter_ctrl.rdl, START_ADDR): 4 KiB with allow_burst set, else
+# 2^data_bus_width bytes, which is 8 here.
+_GRANULE_BURST = 0x1000
+_GRANULE_WORD = 8
 _RESET_CFG = reg_reset_word(_FILTER_H, "FILTER_CTRL", "FILTER_CONFIG")
 _RESET_START = reg_reset_word(_FILTER_H, "FILTER_CTRL", "START_ADDR")
 _RESET_END = reg_reset_word(_FILTER_H, "FILTER_CTRL", "END_ADDR")
@@ -338,8 +343,28 @@ class smc_infilt_default_liveness_test_seq(SmcCsrSeq):
             length=8,
         )
         if start is not None:
+            # filter_ctrl.rdl (START_ADDR): while START_ADDR and END_ADDR lie in one granule
+            # the hardware writes the granule-rounded range back; otherwise the programmed
+            # values read back. That holds between the two writes below as well, where the
+            # new start meets the end the entry still holds. A start on a granule base and
+            # an end on a granule top are their own rounded forms in every such state, so
+            # the exact read-back below applies to them; any other range is refused here,
+            # before it is written.
+            granule = _GRANULE_BURST if word & _ALLOW_BURST else _GRANULE_WORD
+            assert end is not None and start <= end, f"inbound filter entry {entry}: bad range"
+            assert start % granule == 0 and end % granule == granule - 1, (
+                f"inbound filter entry {entry}: 0x{start:x}..0x{end:x} is not aligned to the "
+                f"0x{granule:x}-byte granule, so the hardware may write a rounded range back "
+                "and the exact read-back below does not apply"
+            )
             await self.csr_write(f"IB{entry}_START", _reg("START_ADDR", entry), start, length=8)
             await self.csr_write(f"IB{entry}_END", _reg("END_ADDR", entry), end, length=8)
+            for name, want in (("START_ADDR", start), ("END_ADDR", end)):
+                got = await self.csr_read(f"IB{entry}_{name}_RB", _reg(name, entry), length=8)
+                assert got == want, (
+                    f"inbound filter entry {entry} {name} reads 0x{got:x} after 0x{want:x} "
+                    "was written"
+                )
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()

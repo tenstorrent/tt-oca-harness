@@ -19,18 +19,26 @@ S4: the SMU aperture. A SEP address in ``[SMU_GLOBAL_BASE_ADDR,
     space, since the SMU path sends an address with bit 55 set secure and
     every other address non-secure, every access size at
     every aligned offset of one doubleword, and a write and read at every
-    address bit the aperture leaves free, are held by the bench responder and
-    read back.
+    address bit the aperture leaves free, the bit inverted from its value in
+    the probe address, are held by the bench responder and read back.
 S5: the alias remap. A local-master alias region adds its offset to address
     bits [55:12] of a request inside ``[region_start, region_end)``
     (``alias_remap`` register description), and a remapped address at or above
     4 GiB leaves on the outbound path. One page at a SEP address the local
     crossbar sends to the peripheral fabric is remapped by each power of two
     from 2^32 to 2^55 in turn; each write and read reaches the responder at
-    the remapped address. With ``cacheable`` set the write and the read leave
-    with the top two AxCACHE bits high. An offset that wraps the page field
+    the remapped address. On a hit the region's ``cacheable`` field replaces
+    the whole AxCACHE (``alias_remap.rdl``, ``cacheable``: "This field will
+    override all existing axcache bits"; ``hw/sys/sep/doc/cpu.adoc``: debug
+    system-bus writes carry ``0b1111`` and reads ``0b0000``, and a hit in an
+    outbound alias-remap region replaces AxCACHE with the region's
+    ``REGION_ATTRS.cacheable`` field), so with the field at 0x0, 0xF, 0x3,
+    0x5, 0xA and 0xC the write and the read each leave with that value. The wait for the two
+    address handshakes of a leg is a bench bound, not a specification value, and its expiry
+    fails the leaf. An offset that wraps the page field
     moves the page into the SEP view of the SMC SPM, where a write through the
-    remap reads back both through it and directly. The AP and STEE output
+    remap reads back both through it and directly and no address handshake
+    leaves on the outbound interface meanwhile. The AP and STEE output
     remaps put region 0 of their windows at a programmed 512 KiB target, and a
     write and read there reach the responder at the target.
 S6: responder errors. A one-shot SLVERR and DECERR from the responder on an
@@ -40,7 +48,10 @@ S7: the SMC aperture. A SEP address in the SMC window goes straight to the
     SMC's resources (``hw/sys/sep/doc/fabric.adoc``: "Neighboring SMC
     resources are accessed through the SMC global aperture"). Every access
     size at every aligned offset of one SPM doubleword and a write and read at
-    every SPM address bit read back through the SEP view of the SMC window.
+    every SPM address bit read back through the SEP view of the SMC window, and
+    the outbound interface, which is the default subordinate of an address no
+    aperture claims (``hw/sys/smu/doc/index.adoc``) and is backed by a responder
+    that stores any address, sees no address handshake during the step.
 S8: the external aperture. No adopter peripheral is attached to the SEP
     extension port, whose response the SMU port table ties to DECERR when
     unused (``hw/sys/smu/doc/port_table.adoc``, ``sep_external_resp_i``); the
@@ -52,7 +63,11 @@ S8: the external aperture. No adopter peripheral is attached to the SEP
     Every access size, offset and free address bit of the external aperture,
     an access back below the walk's base, and every address bit and byte
     offset of the TRNG window, returns a non-zero ``sberror`` for both reads
-    and writes.
+    and writes. One read of the eFuse SHIM control word at the window base
+    completes without an error first: the system bus is live and the base
+    decodes to the eFuse SHIM target (``hw/sys/sep/doc/memory_map.adoc``,
+    "External Window Reference Model"), so the non-zero ``sberror`` of the
+    refused accesses is not that of a dead bus.
 
 The order in which the free address bits of the SMU aperture (S4), the SMC SPM
 window (S7) and the external aperture and TRNG window (S8) are walked, and the
@@ -140,6 +155,44 @@ REMAP_VALID = c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_AT
 REMAP_CACHEABLE = c_header_u32(
     _ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__CACHEABLE_bm"
 )
+REMAP_CACHEABLE_BP = c_header_u32(
+    _ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__CACHEABLE_bp"
+)
+# alias_remap.rdl cacheable[59:56]: "This field will override all existing axcache bits."
+# hw/sys/sep/doc/cpu.adoc: debug system-bus writes carry 0b1111 and reads 0b0000, and a hit in an
+# outbound alias-remap region replaces AxCACHE with the region's cacheable field. 0x0 clears the
+# bits the write issues and 0xF sets the bits the read leaves clear, so every bit is seen at 0
+# and at 1 on both channels and an OR with the write value or an AND with the read value fails.
+# 0x3 and 0x5 tell the bit positions apart: over the two legs bit 0 reads (1, 1), bit 1 (1, 0),
+# bit 2 (0, 1) and bit 3 (0, 0), four different pairs, so of the 24 ways to wire four field bits
+# to four AxCACHE bits only the identity returns both values (0x3 alone passes the swaps 0/1 and
+# 2/3, 0x5 alone the swaps 0/2 and 1/3; a leg equal to its own bit reversal, such as 0x6, passes
+# the swaps 0/3 and 1/2 and the full reversal).
+# 0xA and 0xC are the complements of 0x5 and 0x3. Over the four legs every ordered pair of bit
+# positions (i, j) has a leg with bit i at 0 and bit j at 1, so a bit that reads the OR or the AND
+# of its field bit with another field bit differs from the field in one leg; 0x3 and 0x5 alone
+# leave ten such faults undetected (for example bit 0 reading f0 | f1, since bit 0 is 1 in both).
+# Enumerated fault model, single faults on the identity wiring: the 23 other permutations, each
+# bit stuck at 0 or 1, inverted, taken from the issued value, ORed or ANDed with the issued value,
+# copied from, XORed, ORed or ANDed with another field bit, each pair of bits shorted as OR or as
+# AND, and the four whole-word forms (all inverted, issued, ORed or ANDed with the issued value):
+# 111 faults, of which the six legs pass none. Not modelled: two or more of these faults at once
+# other than a permutation, a bit that reads three or more field bits (for example bit 0 reading
+# f0 | (f1 & ~f3), which the six legs pass), and a fault that depends on the address, the ID or
+# time.
+# Bench-port premise: the compare is made at smu_axi_out, behind the SMU crossbar. cpu.adoc covers
+# the path to the SEP boundary ("SEP forwards AxCACHE unchanged, except that a hit in an outbound
+# alias-remap region replaces it"); hw/sys/smu/doc/index.adoc and
+# doc/integrator/src/smu-composition.adoc have no AxCACHE sentence, so the compare also rests on
+# the SMU crossbar carrying AxCACHE to ext_out unchanged, and its failure message names that.
+REMAP_CACHEABLE_LEGS = (
+    ("plain", 0x0),
+    ("cacheable", 0xF),
+    ("low_pair", 0x3),
+    ("alternate", 0x5),
+    ("alternate_high", 0xA),
+    ("high_pair", 0xC),
+)
 REMAP_OFFSET_BM = c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bm")
 REMAP_PAGE = 1 << c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bp")
 
@@ -186,7 +239,13 @@ TRNG_WALK_BITS = range(2, TRNG_SIZE.bit_length() - 1)
 # LSU fabric sequence grades for an access to a bad address.
 SB_NO_ERROR = 0
 SB_BUS_ERROR = 0b010
-POLL_CYCLES = 4000
+# Bench bound, not a specification value: clk_smu_i cycles the cacheable legs wait for the AW and
+# the AR handshake of one system-bus write and read at smu_axi_out. No document gives a latency
+# from the debug system bus to smu_axi_out; the expiry of the bound fails the leaf.
+CACHEABLE_TAP_BOUND_CYCLES = 4000
+# clk_smu_i cycles after the last system-bus access of a step before the outbound tap is read,
+# so an address handshake that access caused is counted.
+TAP_SETTLE_CYCLES = 64
 
 
 def _pattern(tag: int, nbytes: int) -> int:
@@ -328,11 +387,21 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         await self._sb_ok(jtag, SECURE_END_ADDR, 3, ADDR_MASK)
         await self._sb_ok(jtag, SECURE_FILTER_CONFIG, 2, OUTBOUND_CFG_SECURE)
         cells = self._size_cells(SMU_PROBE, 0)
+        # The size cells start and end on the same 64-bit access, which is one key.
+        n_size_cells = len({(addr, size) for addr, size, _tag, _where in cells})
         for bit in self.order["smu_bits"]:
-            addr = SMU_PROBE | (1 << bit)
-            if addr != SMU_PROBE:
-                cells.append((addr, 2, 100 + bit, addr))
+            # The bit inverted from its value in SMU_PROBE: bits 8 and 28 are set there and
+            # are walked cleared, every other bit is walked set.
+            addr = SMU_PROBE ^ (1 << bit)
+            if not SMU_BASE <= addr < SMU_BASE + SMU_SIZE:
+                raise AssertionError(f"walk address 0x{addr:x} left the SMU aperture")
+            cells.append((addr, 2, 100 + bit, addr))
         observed, want = await self._round_trips(jtag, cells, backdoor=True)
+        if len(observed) != n_size_cells + len(SMU_WALK_BITS):
+            raise AssertionError(
+                f"SMU aperture walk: {len(observed)} cells, want {n_size_cells} size cells and "
+                f"one per walked bit ({len(SMU_WALK_BITS)})"
+            )
         self._log(f"CHK-SEP-SBA-OUT-SWEEP {len(observed)} cells {observed}")
         sb.expect_eq(
             f"CHK-SEP-SBA-OUT-SWEEP drawn smu_bits={self.order['smu_bits']}",
@@ -366,34 +435,38 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         offset = (1 << REMAP_BITS.start) & REMAP_OFFSET_BM
         remapped = REMAP_LOCAL + offset
         caches = {}
-        for label, attrs in (
-            ("plain", REMAP_VALID | offset),
-            ("cacheable", REMAP_VALID | REMAP_CACHEABLE | offset),
-        ):
-            await self._sb_ok(jtag, REMAP_ATTRS, 3, attrs)
+        for label, cacheable in REMAP_CACHEABLE_LEGS:
+            field = (cacheable << REMAP_CACHEABLE_BP) & REMAP_CACHEABLE
+            await self._sb_ok(jtag, REMAP_ATTRS, 3, REMAP_VALID | field | offset)
             aw0, ar0 = len(tap.aw), len(tap.ar)
             await self._sb(jtag, REMAP_LOCAL, 3, _pattern(300, 8))
             await self._sb(jtag, REMAP_LOCAL, 3)
-            for _ in range(POLL_CYCLES):
+            for _ in range(CACHEABLE_TAP_BOUND_CYCLES):
                 if len(tap.aw) > aw0 and len(tap.ar) > ar0:
                     break
                 await ClockCycles(self.dut.clk_smu_i, 1)
+            else:
+                raise AssertionError(
+                    f"bench bound expired: cacheable leg {label} saw {len(tap.aw) - aw0} AW and "
+                    f"{len(tap.ar) - ar0} AR handshakes at smu_axi_out within "
+                    f"{CACHEABLE_TAP_BOUND_CYCLES} clk_smu_i cycles (a bench bound, not a "
+                    "specification value)"
+                )
             caches[label] = (tap.aw[aw0:], tap.ar[ar0:])
         self._log(f"CHK-SEP-SBA-REMAP-CACHEABLE {caches}")
-        cacheable_top = {
-            label: (
-                [a for a, _ in aw],
-                [a for a, _ in ar],
-                sorted({c >> 2 for _, c in aw + ar}) if label == "cacheable" else None,
-            )
+        # (AWADDR, ARADDR, AWCACHE, ARCACHE) of the write and the read of each leg, as captured
+        # when the wait ends: each crossed at least once; the compare requires exactly one entry each.
+        cache_observed = {
+            label: ([a for a, _ in aw], [a for a, _ in ar], [c for _, c in aw], [c for _, c in ar])
             for label, (aw, ar) in caches.items()
         }
         sb.expect_eq(
-            "CHK-SEP-SBA-REMAP-CACHEABLE",
-            cacheable_top,
+            "CHK-SEP-SBA-REMAP-CACHEABLE AWCACHE and ARCACHE at smu_axi_out equal the region's "
+            "cacheable field (bench-port premise: the SMU crossbar carries AxCACHE unchanged)",
+            cache_observed,
             {
-                "plain": ([remapped], [remapped], None),
-                "cacheable": ([remapped], [remapped], [0b11]),
+                label: ([remapped], [remapped], [cacheable], [cacheable])
+                for label, cacheable in REMAP_CACHEABLE_LEGS
             },
             evidence="CHK-SEP-SBA-REMAP-CACHEABLE",
         )
@@ -405,18 +478,20 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         wrap = (target - REMAP_LOCAL) & REMAP_OFFSET_BM
         await self._sb_ok(jtag, REMAP_ATTRS, 3, REMAP_VALID | REMAP_CACHEABLE | wrap)
         value = _pattern(310, 8)
+        aw0, ar0 = len(tap.aw), len(tap.ar)
         werr, _ = await self._sb(jtag, REMAP_LOCAL + 8, 3, value)
         rerr, via_remap = await self._sb(jtag, REMAP_LOCAL + 8, 3)
         await self._sb_ok(jtag, REMAP_ATTRS, 3, 0)
         derr, direct = await self._sb(jtag, target + 8, 3)
+        outbound = await self._outbound_since(tap, aw0, ar0)
         self._log(
             f"CHK-SEP-SBA-REMAP-SMC target=0x{target:x} errs=({werr},{rerr},{derr}) "
-            f"remap=0x{via_remap:x} direct=0x{direct:x}"
+            f"remap=0x{via_remap:x} direct=0x{direct:x} outbound_aw_ar={outbound}"
         )
         sb.expect_eq(
             "CHK-SEP-SBA-REMAP-SMC",
-            (werr, rerr, derr, via_remap, direct),
-            (0, 0, 0, value, value),
+            (werr, rerr, derr, via_remap, direct, outbound),
+            (0, 0, 0, value, value, ([], [])),
             evidence="CHK-SEP-SBA-REMAP-SMC",
         )
 
@@ -459,11 +534,22 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         sb.expect_eq("CHK-SEP-SBA-OUT-ERROR", verdict, want, evidence="CHK-SEP-SBA-OUT-ERROR")
         self.steps["s6"] = True
 
+    async def _outbound_since(self, tap: _CacheTap, aw0: int, ar0: int) -> tuple[list, list]:
+        """AW and AR addresses the outbound interface took since the given tap counts.
+
+        The outbound responder stores and returns any address, and ``ext_out`` is the default
+        subordinate of a ``sep_out`` request no aperture claims (``hw/sys/smu/doc/index.adoc``),
+        so a readback alone cannot tell the SMC window from a mis-decode that leaves there.
+        """
+        await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
+        return [hex(a) for a, _ in tap.aw[aw0:]], [hex(a) for a, _ in tap.ar[ar0:]]
+
     def _smc_view(self, local: int) -> int:
         base = self.smc_base
         return base + (local - SMC_LOCAL_BASE)
 
-    async def _smc_window(self, jtag, sb) -> None:
+    async def _smc_window(self, jtag, sb, tap: _CacheTap) -> None:
+        aw0, ar0 = len(tap.aw), len(tap.ar)
         self.smc_base = int(self.dut.smc_global_base_o.value)
         spm = self._smc_view(SMC_SPM_BASE)
         cells = self._size_cells(spm + 0x100, 500)
@@ -475,6 +561,8 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             if spm < addr < spm + SMC_SPM_SIZE:
                 cells.append((addr, 2, 600 + bit, addr))
         observed, want = await self._round_trips(jtag, cells, backdoor=False)
+        observed["outbound aw/ar"] = await self._outbound_since(tap, aw0, ar0)
+        want["outbound aw/ar"] = ([], [])
         self._log(f"CHK-SEP-SBA-SMC-WINDOW {observed}")
         sb.expect_eq(
             f"CHK-SEP-SBA-SMC-WINDOW drawn smc_bits={self.order['smc_bits']}",
@@ -485,6 +573,16 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         self.steps["s7"] = True
 
     async def _external_decerr(self, jtag, sb) -> None:
+        # Live control: the eFuse SHIM control word at the base of the external window answers
+        # (hw/sys/sep/dv/models/regs/sep_external.rdl; hw/sys/sep/doc/memory_map.adoc routes it
+        # to the eFuse wrapper). A read of it with sberror 0 shows the system bus is live and
+        # the window base decodes to the eFuse SHIM target, so the non-zero sberror of the
+        # accesses below is not that of a dead bus.
+        shim_err, shim = await self._sb(jtag, EFUSE_SHIM_BASE, 2)
+        self._log(
+            f"OBSERVATION eFuse SHIM control word 0x{EFUSE_SHIM_BASE:08x} read sberror={shim_err} "
+            f"value=0x{shim:08x} (value logged only)"
+        )
         probe = SEP_EXTERNAL_BASE + 0x100
         cells = [(a, s) for a, s, _, _ in self._size_cells(probe, 0)]
         for bit in self.order["ext_bits"]:
@@ -504,6 +602,9 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             observed[key] = (werr, rerr)
             verdict[key] = (werr != SB_NO_ERROR, rerr != SB_NO_ERROR)
             want[key] = (True, True)
+        observed["eFuse SHIM control read"] = shim_err
+        verdict["eFuse SHIM control read"] = shim_err
+        want["eFuse SHIM control read"] = SB_NO_ERROR
         self._log(f"CHK-SEP-SBA-EXTERNAL-DECERR {observed}")
         self._log(f"OBSERVATION sberror code for the external aperture {observed}")
         sb.expect_eq(
@@ -527,7 +628,7 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             # AXI monitor decode rule: the injected DECERR read and write are two DECERR beats.
             with expected_decerr("ext_out", 2):
                 await self._responder_errors(jtag, sb)
-            await self._smc_window(jtag, sb)
+            await self._smc_window(jtag, sb, tap)
             await self._external_decerr(jtag, sb)
         finally:
             tap.stop()
