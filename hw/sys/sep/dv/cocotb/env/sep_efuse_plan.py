@@ -1345,7 +1345,7 @@ FIELD_LAYOUT_REACH: dict[str, int] = {
 }
 assert all(m & ~FIELD_LAYOUT_REACH_FIELD[r] == 0 for r, m in FIELD_LAYOUT_REACH.items())
 # Reserved fields that the field-layout image sets to all ones: the RDL reserved field
-# of LC_STATE and the unassigned lock slots 41-47 of LOCKS_SPARE. The sense loads them
+# of LC_STATE and the unassigned lock slots 43-47 of LOCKS_SPARE. The sense loads them
 # as fuse data; hardware ignores them (sep_efuse_map.rdl field descriptions).
 FIELD_LAYOUT_RSVD_ONES: dict[str, int] = {
     "LC_STATE": _rdl_mask("LC_STATE", "rsvd"),

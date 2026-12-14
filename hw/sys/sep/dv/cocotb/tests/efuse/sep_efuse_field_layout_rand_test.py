@@ -19,7 +19,7 @@ pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The 
 of ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``, ``STATUS_RPT``, ``REQUIRED_SIGNERS`` and
 ``REQUIRED_ALGS`` hold a reach marker in the RDL reserved field, distinct per
 register (``FIELD_LAYOUT_REACH``), so their used value 0 is read from that word. The RDL
-reserved field of ``LC_STATE`` and the unassigned lock slots 41-47 of ``LOCKS_SPARE``
+reserved field of ``LC_STATE`` and the unassigned lock slots 43-47 of ``LOCKS_SPARE``
 are all ones (``FIELD_LAYOUT_RSVD_ONES``). The leaf makes no program, no shadow write and
 no lock write; it makes one cold reset, which senses the unchanged bank again.
 
