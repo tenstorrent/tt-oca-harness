@@ -2126,7 +2126,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CPU-REG-GATE-OPEN",
             "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-JTAG2AXI-RW", "JTAG2AXI_RW_OK", "SCRATCH_15 two-pattern R/W"),
+        (
+            "CHK-JTAG2AXI-RW",
+            "JTAG2AXI_RW_OK",
+            "per pattern, SCRATCH_15 reads the pattern and SCRATCH_14 its complement, each "
+            "with one R handshake and RRESP OKAY at the bridge's port into the SMC",
+        ),
         ("CHK-CPU-REG-STALL", "CPU_REG_STALL", "DEBUG_CONTROL boot_stall hold"),
     ],
     "smu_dtp_jtag_smoke_test": [
@@ -2174,11 +2179,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-SMC-MAP-DTMCS",
             "SMC_OTP_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-OTP-SMC-MAP-RW", "CHK-OTP-SMC-MAP-RW", "SMC OTP MAP SPARE[0] R/W"),
+        (
+            "CHK-OTP-SMC-MAP-RW",
+            "CHK-OTP-SMC-MAP-RW",
+            "SPARE[0] reads PATTERN_A and SPARE[1] its complement after both are written",
+        ),
         (
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
-            "the allowed-path readback equals the written pattern",
+            "SPARE[0] reads PATTERN_C and SPARE[1] its complement after both are rewritten",
         ),
     ],
     "smu_dtp_smc_stap_smoke_test": [

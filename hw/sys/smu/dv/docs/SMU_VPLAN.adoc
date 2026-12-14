@@ -613,10 +613,10 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dtp_io_stap_smoke_test` |dtp |1 |DTP-IO-STAP host TCK observe
 |`smu_dtp_jtag2axi_back_to_back_error_ok_test` |dtp |3 |unmapped bus error then immediate OK
 |`smu_dtp_jtag2axi_smc_rw_matrix_test` |dtp |3 |access-size widths + byte-lane merge on SPM
-|`smu_dtp_jtag_smc_cpu_register_test` |dtp |2 |CPU_CTRL SCRATCH_15 via J2A
+|`smu_dtp_jtag_smc_cpu_register_test` |dtp |2 |CPU_CTRL SCRATCH_15 and SCRATCH_14 via J2A
 |`smu_dtp_jtag_smoke_test` |dtp |1 |SMU_ALL_005 PTAP IDCODE/BYPASS/TRST
 |`smu_dtp_otp_smc_complete_rw_test` |dtp |3 |OTP MAP RESERVED walk (SEP=1, no Force)
-|`smu_dtp_otp_smc_map_rw_test` |dtp |2 |SMC OTP J2A MAP SPARE[0] R/W (SEP=1, no Force)
+|`smu_dtp_otp_smc_map_rw_test` |dtp |2 |SMC OTP J2A MAP SPARE[0] and SPARE[1] R/W (SEP=1, no Force)
 |`smu_dtp_smc_stap_smoke_test` |dtp |1 |DTP-SMC-STAP TRST + TAP_3DCR select
 |`smu_dtp_sep_dm_dmi_test` |dtp |2 |DTP TAP → SEP debug-module `dmstatus` over the SEP TAP's `dmi` register
 |`smu_dtp_sep_dm_sba_test` |dtp |2 |DTP TAP → SEP debug-module system-bus writes of the SEP aperture base and DEMOTE_2, and a SEP read and write through the crossbar, observed at the SMU boundary
@@ -4482,20 +4482,23 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 
 *Source Module*: `smu_dtp_jtag_smc_cpu_register_test`
 
-*BFM / Model*: `ocah_jtag_vip`
+*BFM / Model*: `ocah_jtag_vip`; the response pins of the bridge's port into the SMC (`dtp_smc_dbg_r_count_o`, `dtp_smc_dbg_rresp_o`)
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `dtp`, `jtag2axi`, `no_sep`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed two-pattern write/readback (0xDEAD_BEEF, 0x1234_5678) of SCRATCH_15 behind the fixed DEBUG_CONTROL stall; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed two-pattern write/readback (0xDEAD_BEEF, 0x1234_5678) of SCRATCH_15, with the complement of each pattern written to and read from SCRATCH_14, behind the fixed DEBUG_CONTROL stall; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 
-*Objective*: CPU_CTRL SCRATCH_15 two-pattern R/W; gate open on the SEP=1 wrapper.
+*Objective*: CPU_CTRL SCRATCH_15 two-pattern R/W with SCRATCH_14 holding the complement; gate open on the SEP=1 wrapper.
 
 *Test Coverage*:
 
-* SMC CPU_CTRL SCRATCH_15 via fabric JTAG2AXI (SEP=1, no Force).
+* SMC CPU_CTRL SCRATCH_15 and SCRATCH_14 via fabric JTAG2AXI (SEP=1, no Force).
 * S1: After TCK sync, `tb_smc_jtag2axi_security_disable` is 0 and the SMC fabric DTMCS reads its constant value.
 * S2: DEBUG_CONTROL boot_stall=1 / ovrd=1 so ROM cannot race the mailbox.
-* S3: 32-bit System Bus Access write/readback of SCRATCH_15 with two distinct patterns.
+* S3: for each of two distinct patterns, a 32-bit System Bus Access write of the pattern to SCRATCH_15, a write of its complement to SCRATCH_14, then a read of SCRATCH_15 and a read of SCRATCH_14. `hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl` gives each of the sixteen SCRATCH registers a software read/write `data` field in bits 31:0.
+* The bridge's data register may hold the last word written or read (no document says what it holds after a write). The SCRATCH_15 read follows the SCRATCH_14 write and the SCRATCH_14 read follows the SCRATCH_15 read, so each read asks for a word that differs from the word the bridge handled just before it: a bridge that returns that word for a read fails the compare, and so does a decode that lands both writes in one register.
+* Each of the four reads is taken with the response pins of the bridge's port into the SMC, and the compare requires exactly one R handshake with RRESP OKAY during the read beside the value: `hw/ip/jtag/jtag_ptap/doc/architecture.adoc` ("AXI Transfers") gives a bridge one AXI transfer in progress at a time, each with one beat. The per-pattern `J2A RD pair` lines of the log are log output, not checks.
+* Bench premise: with the boot stalled in S2 nothing but this leaf writes SCRATCH_14 or SCRATCH_15 in the run.
 * SCRATCH_0 is the live boot ROM PASS mailbox; do not use it.
 * Addresses from `smc_addr.h`.
 * Not claimed: SPM; Force-closed gate; OTP J2A.
@@ -4503,9 +4506,13 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 *Test Procedure*:
 
 [arabic]
-. Drive `smu_dtp_jtag_smc_cpu_register_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and compare it with the default DTP IDCODE (`CHK-CPU-REG-JTAG-READY`).
+. Sample `tb_smc_jtag2axi_security_disable` and read `SMC_DTMCS`; compare the pair with 0 and the constant DTMCS value (`CHK-CPU-REG-GATE-OPEN`).
+. Write DEBUG_CONTROL with boot_stall 1 and boot_stall_ovrd 1, read it back and compare (`CHK-CPU-REG-STALL`).
+. Write 0xDEAD_BEEF to SCRATCH_15, then 0x2152_4110 to SCRATCH_14 (4-byte bridge writes, each with access status SUCCESS).
+. Read SCRATCH_15, then SCRATCH_14 (4-byte bridge reads, each with access status SUCCESS), sampling the port's R handshake count and RRESP before and after each read.
+. Repeat the two writes and the two reads with 0x1234_5678 and 0xEDCB_A987.
+. Compare the four reads, each as the pair of port RRESP and data, with OKAY and the word written to that register (`CHK-JTAG2AXI-RW`, one compare).
 
 *Checkers*:
 
@@ -4515,13 +4522,13 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 |`CHK-CPU-REG-JTAG-READY` |Evidence token, emitted only after the compares it names have held
 |`CHK-CPU-REG-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-CPU-REG-STALL` |Evidence token, emitted only after the compares it names have held
-|`CHK-JTAG2AXI-RW` |Evidence token, emitted only after the compares it names have held
+|`CHK-JTAG2AXI-RW` |One compare of the four reads: for each pattern SCRATCH_15 reads the pattern and SCRATCH_14 reads its complement, each read with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC. The mapped evidence token `JTAG2AXI_RW_OK` is logged by this compare only
 |assertion |jtag_smc_cpu_register incomplete s1=<value> s2=<value> s3=<value>
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: Not claimed: SPM; Force-closed gate; OTP J2A.
+*Scope limit*: Not claimed: SPM; Force-closed gate; OTP J2A. The R handshake is counted at the port and is not tied to the read address, and RDATA at the port is not sampled: a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Bits 63:32 of the SCRATCH registers are not accessed. Only SCRATCH_14 and SCRATCH_15 are written; the other fourteen are not read, so a write that also changes one of them passes.
 
 '''''
 
@@ -4648,27 +4655,33 @@ against a vacuous pass.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `dtp`, `no_sep`, `otp`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed write/readback of PATTERN_A 0xA5A5_5A5A then PATTERN_C 0x3C3C_C3C3 to MAP SPARE[0]; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed write/readback of PATTERN_A 0xA5A5_5A5A then PATTERN_C 0x3C3C_C3C3 to MAP SPARE[0], with the complement of each pattern written to and read from MAP SPARE[1]; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 
-*Objective*: OTP J2A MAP SPARE[0] allow-path; gate open on the SEP=1 wrapper.
+*Objective*: OTP J2A MAP SPARE[0] and SPARE[1] allow-path; gate open on the SEP=1 wrapper.
 
 *Test Coverage*:
 
-* SMC OTP JTAG2AXI write/readback of eFuse MAP SPARE[0] (SEP=1, no Force).
+* SMC OTP JTAG2AXI write/readback of eFuse MAP SPARE[0] and SPARE[1] (SEP=1, no Force).
 * S1: After TCK sync, `tb_otp_jtag2axi_security_disable` reads 0 -- the OTP JTAG2AXI gate is open in this configuration.
 * `lc_state_o` equals the no-LCC word of `seq_lib/smu_lifecycle_table.py` (not PROD), so the eFuse JTAG demux stays off err_slv.
 * S2: `SMC_OTP_DTMCS` reads the constant DTMCS value with `dmistat` 0 (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "DTMCS Register").
-* S3: Write PATTERN_A to MAP SPARE[0], readback OKAY + data match.
-* S4: Write PATTERN_C (distinct) and readback — proves the write path is live.
-* Address from `smc_addr.h` `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)`.
-* The target is `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)`; the OTP shim register at +0x80 is a different register and is not the target.
+* S3: Write PATTERN_A to MAP SPARE[0] and its complement to MAP SPARE[1], then read SPARE[0] and SPARE[1]: each access status is SUCCESS and each word is the one written to that register.
+* S4: The same with PATTERN_C, which differs from PATTERN_A and from both complements: the second write to each register replaces the first.
+* The bridge's data register may hold the last word written or read (no document says what it holds after a write). The SPARE[0] read follows the SPARE[1] write and the SPARE[1] read follows the SPARE[0] read, so each read asks for a word that differs from the word the bridge handled just before it: a bridge that returns that word for a read fails the compare, and so does a decode that lands both writes in one register.
+* `hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl` makes a SPARE shadow word writable and readable while its HARNESS_LOCKS write and read locks are 0. Bench premise: the preloaded shadow image of the testlist entry leaves the SPARE[0] and SPARE[1] locks at 0, and nothing but this leaf writes the two words in the run.
+* Addresses from `smc_addr.h` `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)` and `(1)`.
+* The targets are the MAP SPARE words; the OTP shim register at +0x80 is a different register and is not a target.
 
 *Test Procedure*:
 
 [arabic]
-. Drive `smu_dtp_otp_smc_map_rw_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and compare it with the default DTP IDCODE (`CHK-OTP-SMC-MAP-JTAG-READY`).
+. Sample `tb_otp_jtag2axi_security_disable`, `lc_state_o` and `lc_sigint_err_o`; require the no-LCC word and no integrity error, and compare the gate with 0 (`CHK-OTP-SMC-MAP-GATE-OPEN`).
+. Read `SMC_OTP_DTMCS` and compare it with the constant DTMCS value (`CHK-OTP-SMC-MAP-DTMCS`).
+. Write 0xA5A5_5A5A to SPARE[0], then 0x5A5A_A5A5 to SPARE[1] (4-byte OTP bridge writes, each with access status SUCCESS).
+. Read SPARE[0], then SPARE[1] (4-byte OTP bridge reads, each with access status SUCCESS) and compare the pair with the two written words (`CHK-OTP-SMC-MAP-RW`).
+. Write 0x3C3C_C3C3 to SPARE[0], then 0xC3C3_3C3C to SPARE[1].
+. Read SPARE[0], then SPARE[1] and compare the pair with the two written words (`CHK-OTP-SMC-MAP-ALLOW-PATH`).
 
 *Checkers*:
 
@@ -4678,14 +4691,14 @@ against a vacuous pass.
 |`CHK-OTP-SMC-MAP-JTAG-READY` |Evidence token, emitted only after the compares it names have held
 |`CHK-OTP-SMC-MAP-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-OTP-SMC-MAP-DTMCS` |Evidence token, emitted only after the compares it names have held
-|`CHK-OTP-SMC-MAP-RW` |Evidence token, emitted only after the compares it names have held
-|`CHK-OTP-SMC-MAP-ALLOW-PATH` |Evidence token, emitted only after the compares it names have held
+|`CHK-OTP-SMC-MAP-RW` |One compare of two reads: SPARE[0] reads PATTERN_A and SPARE[1] reads its complement, after both are written. The mapped evidence token is logged by this compare only
+|`CHK-OTP-SMC-MAP-ALLOW-PATH` |One compare of two reads: SPARE[0] reads PATTERN_C and SPARE[1] reads its complement, after both are rewritten. The mapped evidence token is logged by this compare only
 |assertion |otp_smc_map incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: Not claimed: the Force-closed OTP gate; the SEP OTP bridge. The bench has no response pins on the OTP bridge's port, so the AXI read is not counted at the port: the read is shown by the data alone, and a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Only the low 4 bytes of SPARE[0] and SPARE[1] are accessed; the other words of the map are not read, so a write that also changes one of them passes. No leaf grades the side effects of a SPARE[0] write; `smu_dtp_otp_smc_complete_rw_test` shows only that a rewrite of SPARE[1] leaves SPARE[2] and SPARE_TAIL[0] unchanged.
 
 '''''
 
@@ -5624,10 +5637,17 @@ sticky DMI status the bridge presents.
 
 *Test Procedure*:
 
+The cocotb view (the SV-UVM view is described below the list):
+
 [arabic]
-. Drive `smu_smc_mailbox_sanity_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and sample `tb_smc_jtag2axi_security_disable`; compare the pair with the default DTP IDCODE and 0 (`CHK-MBX-JTAG-READY`).
+. Read STATUS and ERROR_FLAGS of outbound mailbox 0 (4-byte bridge reads); compare STATUS with its idle value `0x1` (`CHK-MBX-STATUS`) and ERROR_FLAGS with 0 (`CHK-MBX-ERR-FLAGS`).
+. Write `0x7` to IRQEN.
+. Read STATUS with the port's response pins sampled before and after the read; compare the pair of port RRESP and data with OKAY and `0x1`. This is the first interposed read; its compare has no mapped evidence token.
+. Read IRQEN the same way; compare the pair with OKAY and `0x7` (`CHK-MBX-IRQEN`, mapped token `SMC_MBX_CSR_OK`).
+. Write 0 to IRQEN.
+. Read STATUS the same way; compare the pair with OKAY and `0x1`. This is the second interposed read; its compare has no mapped evidence token.
+. Read IRQEN the same way and read STATUS once more; require the idle STATUS, then compare the IRQEN pair with OKAY and 0 (`CHK-MBX-IRQEN-CLR`).
 
 The scenario has two implementations that share this claim: the cocotb
 `smu_smc_mailbox_sanity_test_seq.py` and the SV-UVM
