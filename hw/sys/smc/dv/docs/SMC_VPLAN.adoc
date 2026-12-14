@@ -5016,9 +5016,15 @@ level reset is released; the reads taken while that reset is held are measured.
   reads bit 31 as 0 and bits 30:0 between 0x10 and 0x10 plus that increase (`wdt.rdl`,
   `COUNT.wdogcount` is 31 bits).
 * `COUNT_HI` reads 0 (`wdt.rdl`) while `COUNT` reads nonzero after a keyed write of 0x1234_5678.
-* Rollover: eight consecutive `COUNT` reads from 0x7FFF_FFF0 never have bit 31 set; the first read
-  below 0x7FFF_FFF0 is printed with its value (the value after 0x7FFF_FFFF is not stated by the
-  specification).
+* Rollover: with both enables clear a keyed write of 0x7FFF_FFF0 reads back equal to 0x7FFF_FFF0
+  (`wdt.rdl`, `COUNT`: "On write, the counter will be set to the written value";
+  `CTRL.wdogenalways`: with both enables clear `COUNT` holds its value), so the count is known to
+  start there. With `wdogenalways` then set, eight consecutive `COUNT` reads never have bit 31 set.
+  A stimulus guard requires that one of the eight reads is below 0x7FFF_FFF0, which shows the reads
+  went past 0x7FFF_FFFF; it is a bench premise, not a DUT compare, and it fails when the count does
+  not run, when eight reads no longer span more than sixteen counts, or when the counter does not
+  wrap past 0x7FFF_FFFF (the documents leave the value after 0x7FFF_FFFF open). The first read below 0x7FFF_FFF0 is printed with its value (the value after
+  0x7FFF_FFFF is not stated by the specification).
 * Feed (`wdt.rdl`, `FEED`): after a keyed `COUNT` write of 0x0010_0000 and a keyed `FEED` write of
   0x0D09F00D the first `COUNT` read is below 0x0010_0000 and at most four times the largest
   per-read increase measured earlier, and the second is larger. A keyed `FEED`
@@ -5048,8 +5054,9 @@ level reset is released; the reads taken while that reset is held are measured.
 . With `CTRL` 0x1000 read `COUNT`, write `COUNT` 0x100 and read three times, then compare as above;
   clear `CTRL`, write `COUNT` 0x8000_0010, read `COUNT` and compare bit 31 and bits 30:0.
 . Write `COUNT` 0x1234_5678 and read `COUNT_HI` and `COUNT`.
-. With `CTRL` 0x1000 write `COUNT` 0x7FFF_FFF0 and take eight `COUNT` reads, requiring bit 31 clear
-  in each.
+. With `CTRL` still 0 write `COUNT` 0x7FFF_FFF0, read it and require it equal to the written
+  value; then write `CTRL` 0x1000 and take eight `COUNT` reads, requiring bit 31 clear in each and
+  (stimulus guard) one of them below 0x7FFF_FFF0.
 . Write `COUNT` 0x0010_0000, then `FEED` 0x0D09F00D, and read `COUNT` twice.
 . Error injection. Point: the core 0 `FEED` register. Kind: a keyed `FEED` write of the non-feed
   word 0x0D09F00C, then a `FEED` write of 0x0D09F00D with the watchdog locked. Expected response:
@@ -5078,8 +5085,10 @@ level reset is released; the reads taken while that reset is held are measured.
   measured increase; the written-value offset is printed
 |`CHK-WDT-COUNTHI-ZERO` |`COUNT_HI` reads 0 while `COUNT` reads nonzero after a `COUNT` write of
   0x1234_5678
-|`CHK-WDT-COUNT-ROLLOVER` |No bit 31 is set in eight `COUNT` reads from 0x7FFF_FFF0; the first read
-  below the start is printed and not compared
+|`CHK-WDT-COUNT-ROLLOVER` |With both enables clear `COUNT` reads back equal to 0x7FFF_FFF0 after
+  the write; then with `wdogenalways` no bit 31 is set in eight `COUNT` reads; a stimulus guard
+  requires one read below the start, and the value of the first such read is printed and not
+  compared
 |`CHK-WDT-FEED-RESET` |After `KEY` and `FEED` 0x0D09F00D the `COUNT` read is below 0x0010_0000 and
   the next read is larger
 |`CHK-WDT-FEED-NONMAGIC` |A keyed `FEED` write of 0x0D09F00C and a locked `FEED` write of 0x0D09F00D
@@ -11353,9 +11362,14 @@ not compared. A control read outside the range at 0x0200_3000 is OKAY, returns
 0x0123_4567_89AB_CDEF, raises the read count by one and raises `arvalid`.
 * The three denial classes (`fabric.adoc` Outbound Filtering, `index.adoc` Match Then Permit): a
 write at 0x0200_2400 refused by a clear permission, a non-secure write at 0x0200_4100 (bit 55 clear,
-driven AxPROT 0, NS 1 from the direct path) refused by an `allow_ns` 1 entry 2, and a 4-beat write at 0x0200_6000 not selected by the `allow_burst` 0 entry 3
-and refused by the `allow_burst` 1 entry 4. Each is DECERR, keeps its sentinels, holds the SYS_OUT
-write count for 64 cycles and raises no SYS_OUT AW or W valid.
+driven AxPROT 0, NS 1 from the direct path) refused by an `allow_ns` 1 entry 2, and a 4-beat write at
+0x0200_6000 not selected by the `allow_burst` 0 entry 3 and refused by the `allow_burst` 1 entry 4.
+Each is DECERR, keeps its sentinels, holds the SYS_OUT write count for 64 cycles and raises no
+SYS_OUT AW or W valid. Entry 3 is a permit entry (`index.adoc`, Match Then Permit: an entry hits when
+"`allow_burst` is 1, or the transaction is a single beat"; the lowest-numbered entry that hits
+applies), so a burst that entry 3 wrongly selected would answer OKAY. A single-beat write at the
+same address is then OKAY, lands its word and raises the write count by one: entry 3 hits it and
+wins over the deny entry 4, which shows entry 3 is live.
 * `fabric.adoc` (Outbound Filtering; transaction-limit table): the outbound filter permits unmatched
 traffic, so every denial needs a matching entry, and each error subordinate holds 32 outstanding
 transactions. Forty denied 8-byte writes over 0x0200_8000..0x0200_8FFF are issued as one outstanding
@@ -11367,7 +11381,8 @@ repetition, a denied JTAG write at 0x0200_8800 is issued meanwhile, and `DONE_0`
 baseline within 50 polls of 20 cycles. The DMA payload lands at the destination, which no deny entry
 covers, and the denied word keeps its sentinel.
 * Reconfiguration under load: with permit entry 1 over 0x0200_C000..0x0200_CFFF and twelve JTAG
-writes outstanding, a SEP_IN write turns entry 1 into a deny entry. The documents do not say from
+writes issued, at least one of them without its B response, a SEP_IN write turns entry 1 into a
+deny entry. The documents do not say from
 which point the new entry governs transactions already in flight, so the leaf
 requires only consistency: the responses in issue order are OKAY then DECERR with at most one
 transition, the SYS_OUT write count rises by the number of OKAY responses, each OKAY landed its word
@@ -11388,11 +11403,14 @@ the control word at 0x0200_3000, and read the sentinels back.
 count and `arvalid` unchanged for 64 cycles. Then JTAG-read 0x0200_3000 outside the range and
 compare it with the control word.
 . Error injection. Point: outbound deny entry 1, the `allow_ns` 1 deny entry 2 over
-0x0200_4000..0x0200_4FFF, and the `allow_burst` 0 deny entry 3 over 0x0200_6000..0x0200_6007 below
-the `allow_burst` 1 deny entry 4 over 0x0200_6000..0x0200_6FFF. Kind: a JTAG write at 0x0200_2400
-refused by a clear permission, a non-secure write at 0x0200_4100 (driven AxPROT 0) refused by
-`allow_ns`, and a 4-beat write at 0x0200_6000 that entry 3 does not select and entry 4 refuses.
-Expected response: each DECERR with sentinels kept. Then reprogram entry 2 over the same range as a
+0x0200_4000..0x0200_4FFF, and the `allow_burst` 0 permit entry 3 over 0x0200_6000..0x0200_6007
+below the `allow_burst` 1 deny entry 4 over 0x0200_6000..0x0200_6FFF. Kind: a JTAG write at
+0x0200_2400 refused by a clear permission, a non-secure write at 0x0200_4100 (driven AxPROT 0)
+refused by `allow_ns`, and a 4-beat write at 0x0200_6000 that entry 3 does not select and entry 4
+refuses. Expected response: each DECERR with sentinels kept. The entry 2 step that follows is made
+before entries 3 and 4 are programmed; after the 4-beat write, a single-beat JTAG write of
+0xC0DE_0000_0000_6001 at 0x0200_6000 is OKAY, lands and raises the write count by one.
+Then reprogram entry 2 over the same range as a
 secure-only deny (`allow_ns` 0) and JTAG-write 0x0200_4108: OKAY, the word lands and the write count
 rises by one, since non-secure traffic misses the entry and unmatched traffic is Permitted.
 . Error injection. Point: outbound deny entry 1 over 0x0200_8000..0x0200_8FFF. Kind: forty denied
@@ -11405,10 +11423,12 @@ DECERR with the sentinel kept, while the DMA payload lands at 0x0200_A000. Befor
 `NEXT_ID_0` to launch the copy; poll `DONE_0` for the completion.
 . Program entry 1 as the permit word 0x0000_0000_0100_0113 over 0x0200_C000..0x0200_CFFF, start
 twelve JTAG writes, wait for the first AW handshake (200-cycle bound), write the deny word to entry
-1 over SEP_IN, wait for the group, and require the response order, the write count delta, the
-per-word outcome and the entry read-back.
+1 over SEP_IN, require fewer JTAG B handshakes of the group at the return of that write than AW
+handshakes before it (a stimulus guard on the bench premise that the 64-cycle `bready` delay
+outlasts one SEP_IN write, not a DUT compare), wait for the group, and require the response order, the write count delta, the per-word
+outcome and the entry read-back.
 . Write the reset words back to entries 1 to 4 and the saved `CONFIG` back to the DMA, read each
-back, require at least 71 SEP_IN accesses and exactly 60 JTAG accesses, then print the wait record
+back, require at least 71 SEP_IN accesses and exactly 61 JTAG accesses, then print the wait record
 and the ordered-fence line.
 
 *Checkers*:
@@ -11421,8 +11441,11 @@ beats, DECERR on every one, leave the SYS_OUT read count unchanged and `arvalid`
 outside the range is OKAY with 0x0123_4567_89AB_CDEF, raises the read count by one and raises
 `arvalid`; the denied read data is printed and not compared
 |`CHK-OUT-DENY-CLASSES` |The write refused by a clear permission, the non-secure write (bit 55
-clear, driven AxPROT 0) refused by an `allow_ns` 1 entry and the 4-beat write refused after the `allow_burst` 0 entry does not select it
+clear, driven AxPROT 0) refused by an `allow_ns` 1 entry and the 4-beat write that the
+`allow_burst` 0 permit entry 3 does not select and the deny entry 4 refuses
 are each DECERR with their sentinels kept, the write count held and no SYS_OUT AW or W valid; the
+single-beat write at the 4-beat write's address is OKAY through entry 3, lands and raises the write
+count by one; the
 same range reprogrammed as a secure-only (`allow_ns` 0) deny entry lets the non-secure write at
 0x0200_4108 land, OKAY, and raises the write count by one
 |`CHK-OUT-DENY-FLOOD` |All forty denied writes are answered DECERR with their forty sentinels kept
@@ -11434,10 +11457,12 @@ kept while the DMA job completes (`DONE_0` rises above its baseline within the p
 |`CHK-OUT-RECONFIG-OUTSTANDING` |The twelve writes complete OKAY then DECERR in issue order with at
 most one transition, the write count rises by the number of OKAY responses, each OKAY landed its
 word, each DECERR kept its sentinel and entry 1 reads back as the deny word; which writes the new
-entry governs is not required
+entry governs is not required. A stimulus guard requires fewer B handshakes of the group at the
+return of the SEP_IN write than AW handshakes before it, so at least one write was accepted before
+the change and answered after it
 |`CHK-NONVAC` |The step stamps S1 to S7 and the fence terms SEEDED to CLEANED are recorded in order
 with strictly increasing time, each checker line is printed after its step, and the access counts
-reach at least 71 SEP_IN and exactly 60 JTAG; a control-flow invariant, not a DUT compare
+reach at least 71 SEP_IN and exactly 61 JTAG; a control-flow invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, JTAG and SEP_IN access
 bounds, the 64-cycle read and write holds, the 200-cycle in-flight poll and responder poll and the
 DMA `DONE_0` poll; the compares are the bounded waits themselves, so an expired bound raises before
@@ -32110,7 +32135,7 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_negative_test.py`; it holds the 
 |`CHK-CPU-JTAG-DTMCS` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-IDCODE` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-SCAN-ACTIVITY` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
-|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word, high `SUPPLEMENTARY_LOCKS` word (the word just below the identity window) and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS`, the word just below the identity window (sensed word 0 in this image) and the first identity word read OKAY with the sensed words, and the `LOCKS` write was not answered with SLVERR and read back OKAY in the compared bits `0x5A5A_FFFF` (`smc_efuse_jtag_lc_negative_test.py`)
+|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word, high `SUPPLEMENTARY_LOCKS` word (the word just below the identity window) and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS` and the first identity word read OKAY with the sensed words, the word just below the identity window read OKAY without `0xBADCAB1E` (its sensed word is 0 in this image, so only the response is graded there), and the `LOCKS` write was not answered with SLVERR and read back OKAY in the compared bits `0x5A5A_FFFF` (`smc_efuse_jtag_lc_negative_test.py`)
 |===
 
 

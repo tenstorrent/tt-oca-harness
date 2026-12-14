@@ -9,8 +9,9 @@ Outbound entries 1..4 are programmed over SEP_IN. JTAG reads and writes that a d
 matches answer DECERR on every returned beat, raise no AR, AW or W beat at SYS_OUT and leave
 the SYS_OUT words at their sentinel. Forty denied writes stay outstanding together, a DMA job
 completes while a denied JTAG write is answered, and an entry reprogrammed from permit to deny
-while twelve JTAG writes are in flight yields OKAY responses that landed and then DECERR
-responses that did not. Every entry and the DMA configuration are restored at the end.
+after twelve JTAG writes are issued, at least one of them without its B response, yields OKAY
+responses that landed and then DECERR responses that did not. Every entry and the DMA
+configuration are restored at the end.
 
 An entry matches only a transaction whose AxPROT[1] equals its `allow_ns` (index.adoc, Match
 Then Permit: "an entry with `allow_ns = 0` matches secure transactions only"). The input fabric
@@ -65,7 +66,7 @@ _FLOOD = 40
 _RECONFIG = 12
 _ENTRIES = (1, 2, 3, 4)
 _SEP_FLOOR = 71
-_JTAG_COUNT = 3 + 4 + _FLOOD + 1 + _RECONFIG
+_JTAG_COUNT = 3 + 5 + _FLOOD + 1 + _RECONFIG
 
 
 def _config(**fields: int) -> int:
@@ -76,7 +77,10 @@ ENABLED = _config(entry_enabled=1)
 # Deny entries that match the non-secure direct-path traffic (allow_ns 1).
 DENY_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
 DENY_NS1_B1 = DENY_B1
-DENY_B0 = _config(entry_enabled=1, allow_ns=1)
+# Permit entry that a burst does not hit (allow_burst 0): index.adoc, Match Then Permit, "
+# `allow_burst` is 1, or the transaction is a single beat". Below the deny entry 4 over the
+# same address it turns a burst wrongly selected by entry 3 into an OKAY response.
+PERMIT_B0 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_ns=1)
 # Secure-only deny entry (allow_ns 0): the non-secure direct-path traffic misses it.
 DENY_SECURE_B1 = _config(entry_enabled=1, allow_burst=1)
 PERMIT_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
@@ -101,6 +105,7 @@ _CLASS1 = 0x0200_2400
 _CLASS2 = 0x0200_4100
 _CLASS2_MISS = 0x0200_4108
 _CLASS3 = 0x0200_6000
+_CLASS3_SINGLE_WORD = 0xC0DE_0000_0000_6001
 _BURST_BEATS = 4
 _SEEDS = (
     [_BURST_READ + 8 * i for i in range(_BURST_BEATS)]
@@ -421,14 +426,40 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         landed2 = responder.read_int(_CLASS2_MISS, _WORD)
         assert landed2 == miss_word, f"0x{_CLASS2_MISS:x} holds 0x{landed2:x}, want 0x{miss_word:x}"
         c2m = f"secure-only 0x{DENY_SECURE_B1:x}: 0x{_CLASS2_MISS:x}=OKAY landed write_count+1"
-        await self._program("S3B0", 3, _B0_RANGE, DENY_B0)
+        await self._program("S3B0", 3, _B0_RANGE, PERMIT_B0)
         await self._program("S3B1", 4, _B1_RANGE, DENY_B1)
         c3 = await self._deny_write("class3-burst", _CLASS3, 0, _BURST_BEATS)
+        # The same address as a single beat: entry 3 hits and, being the lower-numbered
+        # hit, permits it over the deny entry 4. This shows entry 3 is live, so the burst
+        # above missed it on the burst condition alone.
+        writes0, _r = output_responder_counts()
+        single = self._write_item(
+            "jtag_class3_single_permit", _CLASS3, _CLASS3_SINGLE_WORD, deny=False
+        )
+        await self._jtag(single)
+        assert single.resp_code == RESP_OKAY, (
+            f"single-beat JTAG write at 0x{_CLASS3:x} under the allow_burst 0 permit entry 3 "
+            f"and the deny entry 4 answered resp {single.resp_code}, want {RESP_OKAY}: the "
+            f"lowest-numbered entry that hits applies"
+        )
+        await check_output_responder_delta(
+            start_writes=writes0,
+            start_reads=0,
+            write_delta=1,
+            read_delta=0,
+            last_addr=_CLASS3,
+            last_wdata=_CLASS3_SINGLE_WORD,
+        )
+        landed3 = responder.read_int(_CLASS3, _WORD)
+        assert landed3 == _CLASS3_SINGLE_WORD, (
+            f"0x{_CLASS3:x} holds 0x{landed3:x}, want 0x{_CLASS3_SINGLE_WORD:x}"
+        )
+        c3 += f"; single beat 0x{_CLASS3:x}=OKAY landed write_count+1 (entry 3 selected)"
         self._mark_step("S3")
         self._log_chk(
             "CHK-OUT-DENY-CLASSES",
-            f"{c1}; entry 2 deny 0x{DENY_NS1_B1:x}: {c2}; entry 2 {c2m}; entry 3 deny "
-            f"0x{DENY_B0:x} and entry 4 deny 0x{DENY_B1:x}: {c3}",
+            f"{c1}; entry 2 deny 0x{DENY_NS1_B1:x}: {c2}; entry 2 {c2m}; entry 3 permit "
+            f"0x{PERMIT_B0:x} and entry 4 deny 0x{DENY_B1:x}: {c3}",
         )
 
         # S4
@@ -479,7 +510,7 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
             self._write_item(f"jtag_reconfig_{k}", _RECONFIG_BASE + 8 * k, words[k], deny=False)
             for k in range(_RECONFIG)
         ]
-        aw0 = self._aw_hs
+        aw0, b0 = self._aw_hs, self._b_hs
         group = cocotb.start_soon(self._jtag_group("jtag_reconfig", items))
         waited = 0
         while self._aw_hs == aw0 and waited < _INFLIGHT_BOUND:
@@ -488,7 +519,19 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         self._wait("group_inflight_poll", f"{_INFLIGHT_BOUND} clk_smc_i", f"aw+{self._aw_hs - aw0}")
         assert self._aw_hs > aw0, f"no JTAG AW handshake within {_INFLIGHT_BOUND} cycles"
         b_at_write = self._b_hs
+        aw_before = self._aw_hs - aw0
         await self.csr_write("S6_RECONFIG_CFG", _outbound("FILTER_CONFIG", 1), DENY_B1, _WORD)
+        # Stimulus guard, a bench premise and not a DUT compare: fewer B handshakes at the
+        # return of the SEP_IN write than AW handshakes before it means at least one write
+        # was accepted before the entry changed and answered after it. It rests on the
+        # 64-cycle bready delay of the group outlasting one SEP_IN write.
+        b_done = self._b_hs - b0
+        assert b_done < aw_before, (
+            f"stimulus guard: {b_done} JTAG B handshakes at the return of the SEP_IN write of "
+            f"the deny word against {aw_before} AW handshakes before it, so no write of the "
+            f"group was in flight across the whole reconfiguration; the bench premise "
+            f"(b_ready_delay {_B_HOLD_CYCLES} outlasts one SEP_IN write) no longer holds"
+        )
         await group
         codes = [i.resp_code for i in items]
         assert all(c in (RESP_OKAY, RESP_DECERR) for c in codes), f"reconfig responses {codes}"
@@ -512,8 +555,10 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         self._mark_step("S6")
         self._log_chk(
             "CHK-OUT-RECONFIG-OUTSTANDING",
-            f"entry 1 permit 0x{PERMIT_B1:x} -> deny 0x{DENY_B1:x} with {_RECONFIG} writes in "
-            f"flight (B handshakes before the SEP_IN write {b_at_write}); responses "
+            f"entry 1 permit 0x{PERMIT_B1:x} -> deny 0x{DENY_B1:x} with {_RECONFIG} writes "
+            f"issued; of this group {aw_before} AW and {b_at_write - b0} B handshakes before "
+            f"the SEP_IN write and {b_done} B handshakes at its return (stimulus guard, fewer "
+            f"B at the return than AW before: a write spans the change); responses "
             f"{''.join('O' if c == RESP_OKAY else 'D' for c in codes)}: {n_ok} OKAY landed, "
             f"{_RECONFIG - n_ok} DECERR kept sentinel, one transition at most "
             f"(observe-only, the point of change is not stated: transition index {n_ok})",

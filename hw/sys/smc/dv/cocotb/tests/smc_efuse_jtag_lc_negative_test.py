@@ -15,10 +15,11 @@ Under PROD (raw 0x1):
     0xBADCAB1E); write to LOCKS and write to JTAG_PUBLIC_IDENTITY → BLOCK (SLVERR)
   * JTAG_PUBLIC_IDENTITY read, first and last word → ALLOW (resp=OKAY with the
     word the sensed image holds there; timeout fails)
-  * TEST_DEV control: LOCKS, the word just below the identity window and the
-    first identity word read OKAY as the sensed words, so neither refused write
-    landed and the PROD block of the word below the window is the lifecycle
-    gate's; then the same LOCKS write that PROD
+  * TEST_DEV control: LOCKS and the first identity word read OKAY as the sensed
+    words, so neither refused write landed; the word just below the identity
+    window reads OKAY without 0xBADCAB1E, so its PROD block is the lifecycle
+    gate's (that word is 0 in this image, so only the response and the absent
+    block signature are graded there); then the same LOCKS write that PROD
     refused completes OKAY and reads back, so a JTAG write to LOCKS does land
     when the state allows it
 
@@ -207,9 +208,10 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
                 dev_rdata,
             )
         # Positive control for the word just below the window: with only the
-        # lifecycle state changed it reads OKAY with the sensed word, so its PROD
-        # block is the lifecycle gate's and not a refusal the address gets in
-        # every state.
+        # lifecycle state changed it reads OKAY without the block signature, so its
+        # PROD block is the lifecycle gate's and not a refusal the address gets in
+        # every state. Its sensed word is 0 in this image: the data compare is 0
+        # with 0 and only the response is graded.
         await self._check_read(
             "TEST_DEV",
             "BELOW_IDENTITY",
@@ -253,15 +255,19 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
             "SUPPLEMENTARY_LOCKS word) "
             "completed SLVERR with 0x%08x, the writes to LOCKS and to JTAG_PUBLIC_IDENTITY "
             "completed SLVERR, and the first and the last JTAG_PUBLIC_IDENTITY word read "
-            "OKAY with the sensed words 0x%08x and 0x%08x; under TEST_DEV LOCKS, the word "
-            "just below the window and the "
-            "first identity word read OKAY with the sensed words, and the LOCKS write of "
+            "OKAY with the sensed words 0x%08x and 0x%08x; under TEST_DEV LOCKS and the "
+            "first identity word read OKAY with the sensed words, the word just below the "
+            "window read OKAY without 0x%08x (its sensed word is 0x%08x in this image, so "
+            "only the response and the absent block signature are graded there, not the "
+            "data), and the LOCKS write of "
             "0x%08x completed OKAY and read back in the compared bits 0x%08x (the "
             "declared LOCKS fields and every bit written 0)",
             SMC_EFUSE_MAP_BELOW_IDENTITY,
             BLOCK_SIGNATURE,
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY),
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_LAST),
+            BLOCK_SIGNATURE,
+            self._sensed(SMC_EFUSE_MAP_BELOW_IDENTITY),
             WRITE_PATTERN,
             LOCKS_LO_COMPARED,
         )
@@ -281,8 +287,9 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
                 "I2C_I3C_ID0 reads BLOCK "
                 "(SLVERR+0xBADCAB1E), LOCKS and JTAG_PUBLIC_IDENTITY writes BLOCK (SLVERR); "
                 "JTAG_PUBLIC_IDENTITY first and last word ALLOW via resp=OKAY with the sensed "
-                "words after fuse sense, on an image with every lock clear; TEST_DEV LOCKS, "
-                "the word below the window and identity read OKAY with the sensed words, "
+                "words after fuse sense, on an image with every lock clear; TEST_DEV LOCKS "
+                "and identity read OKAY with the sensed words, the word below the window "
+                "read OKAY without the block signature (response only, its sensed word is 0), "
                 "LOCKS write OKAY and read "
                 "back; "
                 "CHIP_CONFIG_LC_STATE exact; CPU JTAG pins checked"
