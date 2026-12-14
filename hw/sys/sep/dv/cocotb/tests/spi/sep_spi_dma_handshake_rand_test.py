@@ -169,8 +169,11 @@ Checkers:
   CHK-HS-DATA     handshake run: the n chunks the DMA moved, read from the
                   destination over the frontdoor, carry the flash bytes at
                   address 0 in the ByteOrder = 1 order, word for word and
-                  in order. Control: the reference words are distinct
-                  (``ref_distinct``), so a chunk in the wrong place fails.
+                  in order. Controls: the reference words are distinct
+                  (``ref_distinct``), so a chunk in the wrong place fails; and
+                  HANDSHAKE_INTR_ENABLE.MASK, drawn off its reset value, reads
+                  back as written after the fill (``mask_rb``), so a lost mask
+                  write fails.
   CHK-HS-TRIG-EQ  trigger cell: with RXQD = W_eq-1 the trigger probe is low and
                   did not rise; the next word makes RXQD = W_eq, and the probe
                   rises once, after the last sample edge of that word, and reads
@@ -572,6 +575,7 @@ HS_ENABLE_MASK = SECURE_DMA.field_mask("CONTROL", "hardware_handshake_enable")
 INTR_EN_CHUNK = SECURE_DMA.field_mask("INTR_ENABLE", "dma_chunk_done")
 INTR_EN_DONE = SECURE_DMA.field_mask("INTR_ENABLE", "dma_done")
 HS_MASK_FIELD = SECURE_DMA.field_mask("HANDSHAKE_INTR_ENABLE", "mask")
+HS_MASK_RESET = SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE") & HS_MASK_FIELD
 
 # OcahSpiFlash READ: opcode 0x03 then a 24-bit address, sent low byte of the
 # TXDATA word first. Address 0.
@@ -651,6 +655,9 @@ class _Cfg:
         self.chunk = 4 * r.randrange(1, 5)  # C: 4..16, multiple of 4
         self.n = r.randrange(2, 9)  # chunk count 2..8
         self.mask_hi = r.getrandbits(10)  # HANDSHAKE_INTR_ENABLE.MASK bits 10:1
+        # A mask equal to the RDL reset cannot show by readback that its write landed.
+        while self.mask_on & HS_MASK_FIELD == HS_MASK_RESET:
+            self.mask_hi = r.getrandbits(10)
         self.n_stop = r.randrange(1, self.n)  # 1..n-1
         self.clkdiv = r.randrange(0, 8)
         self.wm = r.randrange(self.chunk // 4, 8)  # W: C/4..7
@@ -1710,10 +1717,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
                 rb_bad.append(f"{name}=0x{got:x}/0x{v:x}")
         # HANDSHAKE_INTR_ENABLE holds a value off its reset value before GO, so
         # its reset read after the rst_ni pulse shows a value that the reset cleared.
-        hs_reset = SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE") & HS_MASK_FIELD
+        hs_reset = HS_MASK_RESET
         walk_mask = cfg.mask_on & HS_MASK_FIELD
-        while walk_mask == hs_reset:
-            walk_mask = (0x001 | rng.getrandbits(10) << 1) & HS_MASK_FIELD
         await dma.wr(HANDSHAKE_INTR_ENABLE, walk_mask)
         hs_rb = await dma.rd(HANDSHAKE_INTR_ENABLE) & HS_MASK_FIELD
         bound = cfg.seg_clks(rx_bytes)
@@ -2271,16 +2276,21 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             if (await self.mem.read(last_addr, 1))[0] != self.sentinel:
                 break
         t_fill = self.tw.clk - t_go
+        # The MASK write of this run differs from its reset value (draw), so this
+        # read-back after the fill shows the write landed; it does not move the
+        # GO-to-poll timing.
+        mask_rb = await self.dma.rd(HANDSHAKE_INTR_ENABLE) & HS_MASK_FIELD
+        mask_exp = cfg.mask_on & HS_MASK_FIELD
         dest = await self.mem.read(HS_DST, nw)
         got = self._rx_bytes(dest, golden, "handshake")
         mismatch = [i for i in range(nw) if got[4 * i : 4 * i + 4] != golden[4 * i : 4 * i + 4]]
         line = (
             f"width=x1 bytes={4 * nw} words={nw} chunks={cfg.n} chunk={cfg.chunk} wm={cfg.wm} "
-            f"mask=0x{cfg.mask_on:03x} mismatch={len(mismatch)} "
+            f"mask_rb=0x{mask_rb:03x} mask_exp=0x{mask_exp:03x} mismatch={len(mismatch)} "
             f"first_mismatch_word={mismatch[0] if mismatch else '-'} ref_distinct={ref_distinct} "
             f"dest={','.join(f'{w:08x}' for w in dest)}"
         )
-        if not ref_distinct:
+        if not ref_distinct or mask_rb != mask_exp:
             self._ctrl_missing("CHK-HS-DATA", line)
         if mismatch:
             self._fail("CHK-HS-DATA", line)

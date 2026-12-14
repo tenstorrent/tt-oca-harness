@@ -224,7 +224,15 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         good = SepRmaTokenMatchSeq(kind, token)
         await self.start_seq(good)
-        assert good.matched is True, f"{name} legal token did not match"
+        assert good.matched is True, (
+            f"CTRL-MISSING TOKEN-REHASH-PRIOR-MATCH: {name} legal token code "
+            f"0x{good.match_code:02x} before the re-hash, want 0x{TOKEN_MATCH:02x}"
+        )
+        self.logger.info(
+            "CTRL-TOKEN-REHASH-PRIOR-MATCH seen: %s legal token code=0x%02x before the re-hash",
+            name,
+            good.match_code,
+        )
         # token_processing.adoc:52, :127: a new start clears validity, so a wrong-token
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
@@ -237,9 +245,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             f"{bit} program saw_err={int(revoked.saw_err)} (want 1)"
         )
         self.logger.info(
-            "CHK-TOKEN-REHASH-REVOKE PASS: %s match, wrong-token hash code=0x%02x, "
-            "program saw_err=1",
+            "CHK-TOKEN-REHASH-REVOKE PASS: %s match prior_code=0x%02x, wrong-token hash "
+            "code=0x%02x, program saw_err=1",
             name,
+            good.match_code,
             rehash.match_code,
         )
         good = SepRmaTokenMatchSeq(kind, token)
@@ -347,8 +356,11 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         # register equally unchanged -- so without checking the response, a
         # broken decode passes the same sticky check as a correct sw=r field.
         assert seq.resp_ok, (
-            "TOKEN_MATCH_FAULT write did not complete on the bus, so the sticky "
-            "check below cannot tell a read-only field from a rejected write"
+            "CTRL-MISSING STICKY-WR-OKAY: TOKEN_MATCH_FAULT write did not complete on "
+            "the bus, so CHK-STICKY cannot tell a read-only field from a rejected write"
+        )
+        self.logger.info(
+            "CTRL-STICKY-WR-OKAY seen: TOKEN_MATCH_FAULT write data=0x%08x resp_ok=1", data
         )
 
     async def _present_sip(self, token: int) -> int:
@@ -456,7 +468,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         assert irq_after == 1, "irq39 dropped after the write-0 to TOKEN_MATCH_FAULT"
         self.logger.info(
             "CHK-STICKY PASS: valid retry code=0x%02x, FAULT=0x%08x irq39=%d after "
-            "the write-0, so the fault and the interrupt stayed set",
+            "the write-0 (wr_resp_ok=1), so the fault and the interrupt stayed set",
             code,
             still,
             irq_after,
@@ -527,6 +539,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             image.words[word] |= mask
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_lc(image, LC_RMA_CHIP_1, "cold-resense")
 
     async def _disagree_from_reset(self, cfg: SepRmaTokenCfg) -> None:
         """A two-instance disagreement sets the SIP fault bit and raises irq39.

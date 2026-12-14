@@ -10,10 +10,10 @@
 # Used by sep_efuse_lock_slot_matrix_rand_test_uid_rdlock.
 
 [LOCKS]
-value = 0x19bfe232540cf80
+value = 0x66ff948cd501cf80
 
 [LOCKS_SPARE]
-value = 0x1ee7b
+value = 0x27b01
 
 [LC_STATE]
 value = 0xf0

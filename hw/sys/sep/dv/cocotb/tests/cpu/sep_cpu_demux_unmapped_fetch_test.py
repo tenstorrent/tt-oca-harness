@@ -72,10 +72,12 @@ Checks:
   CHK-EXT-READ-NMI   : the LSU read at 0x2000_0100 raises exactly one NMI
                        between the EXT_B and EXT_E markers, with mcause
                        0xF000_0001 (load bus error) and mdseac 0x2000_0100
-                       (the extension port answers DECERR, SEP_TB_ARCH.adoc
-                       "AXI Extension port responder"; NMI mcause values, VeeR
-                       EL2 PRM linked from cpu.adoc). Control: the read is on
-                       PR-EXT.
+                       (the extension port answers DECERR: an unused port is
+                       tied to DECERR, hw/sys/sep/doc/port_table.adoc
+                       axi_extension_axi_resp_i, and the bench does so,
+                       SEP_TB_ARCH.adoc "AXI Extension port responder"; NMI
+                       mcause values, VeeR EL2 PRM linked from cpu.adoc).
+                       Control: the read is on PR-EXT.
   CHK-LSU-ICCM-WE    : no ICCM write enable on PR-TCM during the LSU store.
                        Control: the DMA copy of an SRAM word to another ICCM
                        word shows the ICCM write enable.

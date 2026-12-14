@@ -32,6 +32,7 @@ sep_address_map_test (CLOCK_GATE_CTRL storage poke in sep_address_map_seq).
 from __future__ import annotations
 
 import pyuvm
+from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from sep_base_test import sep_base_test
 from seq_lib.sep_clock_gate_seq import (
@@ -120,7 +121,12 @@ class sep_clock_gate_control_test(sep_base_test):
         # pka_cg_enable field must read 1. The Reserved bits 63:1 have no stated
         # access or read value, so their readback is not graded.
         # No document states the response of these writes, so this leaf logs it;
-        # the pka_cg_enable readback below grades the lower-half write.
+        # the pka_cg_enable readback below grades the field after both writes.
+        # CTRL-CG-ALLONES-WR-LANDED requires each write to reach the register
+        # block: one AW handshake on the system-CSR AXI-Lite port (PR-CSR) at
+        # the lower-half address, then one at the upper-half address.
+        csr_tap = SepFabricTap("PR-CSR").start()
+        m_csr = csr_tap.mark()
         resp = {}
         for half, addr in (("lower", CLOCK_GATE_CTRL), ("upper", CLOCK_GATE_CTRL_HI)):
             try:
@@ -135,6 +141,19 @@ class sep_clock_gate_control_test(sep_base_test):
             CLOCK_GATE_CTRL_HI,
             resp["upper"],
         )
+        aw = csr_tap.addrs(m_csr, "aw")
+        want = [CLOCK_GATE_CTRL & 0xFFFF, CLOCK_GATE_CTRL_HI & 0xFFFF]
+        got = [a & 0xFFFF if a is not None else None for a in aw]
+        aw_txt = ",".join(f"0x{a:04x}" if a is not None else "x" for a in got)
+        self._grade(
+            got == want,
+            f"CTRL-MISSING CG-ALLONES-WR-LANDED: PR-CSR AW offsets [{aw_txt}], expected "
+            f"[0x{want[0]:04x},0x{want[1]:04x}] (lower then upper half)",
+        )
+        self.logger.info(
+            "CTRL-CG-ALLONES-WR-LANDED seen: PR-CSR AW offsets [%s] (lower then upper half)",
+            aw_txt,
+        )
         hi = await gate.read_raw(CLOCK_GATE_CTRL_HI)
         lo = await gate.read_raw(CLOCK_GATE_CTRL)
         self._grade(
@@ -144,7 +163,8 @@ class sep_clock_gate_control_test(sep_base_test):
             f"(raw 0x{lo:08x} / 0x{hi:08x})",
         )
         self.logger.info(
-            "CHK-STORAGE PASS: all-ones write to both halves, pka_cg_enable read 0x%x "
+            "CHK-STORAGE PASS: all-ones write to both halves (upper-half response "
+            "logged, field graded after both writes), pka_cg_enable read 0x%x "
             "(raw 0x%08x / 0x%08x)",
             lo & CLOCK_GATE_MASK,
             lo,

@@ -497,6 +497,8 @@ class _ReadXTap:
 class sep_crypto_shadow_update_err_rand_test(sep_base_test):
     """Shadow update errors, AUX lock and reset, and malformed alert pairs reach bit 32."""
 
+    _aux_wr_okay = 0
+
     required_evidence = (
         "CHK-SHADOW-ERR",
         "CHK-SHADOW-CTRL",
@@ -1184,8 +1186,9 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
 
     # --- AUX lock and AES reset --------------------------------------------------------
     async def _aux_write(self, value: int) -> int:
-        await self.aes._wr(AES_AUX, value)
-        await self.aes._wr(AES_AUX, value)
+        for _ in range(2):
+            await self.aes._wr(AES_AUX, value)
+            self._aux_wr_okay += 1
         return await self.aes._rd(AES_AUX) & AES_AUX_MASK
 
     async def _aux_lock_leg(self) -> None:
@@ -1195,18 +1198,28 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
         pre = await self._aux_write(A_AUX)
         await self.aes._wr(AES_REGWEN, 0)
         r0 = await self.aes._rd(AES_REGWEN) & AES_REGWEN_MASK
+        okay0 = self._aux_wr_okay
         after = await self._aux_write(B_AUX)
+        locked_aux_wr_okay = self._aux_wr_okay - okay0
+        regwen1_wr_okay = 0
         await self.aes._wr(AES_REGWEN, AES_REGWEN_MASK)
+        regwen1_wr_okay += 1
         r1 = await self.aes._rd(AES_REGWEN) & AES_REGWEN_MASK
         ctrl_ok = self._control("AUX-REGWEN", pre == A_AUX, ctrl_pre_lock_lands=int(pre == A_AUX))
         if (
             self._grade(
                 "AUX-REGWEN",
-                r0 == 0 and after == pre and r1 == 0,
+                r0 == 0
+                and after == pre
+                and r1 == 0
+                and locked_aux_wr_okay == 2
+                and regwen1_wr_okay == 1,
                 regwen_after0=r0,
                 aux_before=f"0x{pre:x}",
                 aux_after=f"0x{after:x}",
                 regwen_after1=r1,
+                locked_aux_wr_okay=locked_aux_wr_okay,
+                regwen1_wr_okay=regwen1_wr_okay,
                 ctrl_pre_lock_lands=int(pre == A_AUX),
             )
             and ctrl_ok

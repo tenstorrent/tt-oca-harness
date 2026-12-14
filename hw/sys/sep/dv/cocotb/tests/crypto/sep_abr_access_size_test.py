@@ -200,7 +200,7 @@ from typing import Any
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import Expected, expected_unbacked, sep_map_row
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
@@ -593,6 +593,19 @@ class SepAbrAccessSizeCfg:
         )
 
 
+async def _capture_axsize(channel: str) -> int:
+    """AxSIZE on the ``s_axi`` DUT port at the next AR or AW handshake (``"ar"`` or ``"aw"``)."""
+    dut = cocotb.top
+    size = getattr(dut, f"{BUS}_{channel}size")
+    valid = getattr(dut, f"{BUS}_{channel}valid")
+    ready = getattr(dut, f"{BUS}_{channel}ready")
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1:
+            return int(size.value)
+
+
 @pyuvm.test()
 class sep_abr_access_size_test(sep_base_test):
     """ABR 64-bit, narrow and partial-strobe accesses follow [[abr-access-size]]."""
@@ -740,16 +753,38 @@ class sep_abr_access_size_test(sep_base_test):
     async def _rd(
         self, addr: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("ar")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "rd", addr, nbytes, size), expect)
+        self._check_axsize(ax, "ar", size, acc)
         self.logger.info("INFO-ABR-SIZE %s", acc.describe())
         return acc
 
     async def _wr(
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("aw")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
+        self._check_axsize(ax, "aw", size, acc)
         self.logger.info("INFO-ABR-SIZE %s strb=0x%02x", acc.describe(), _strobe(addr, nbytes))
         return acc
+
+    def _check_axsize(self, task, channel: str, size: int, acc: AbrAccess) -> None:
+        """CTRL-ABR-SIZE-AX: the AxSIZE the DUT port carried equals the issued ``size``."""
+        if task is None:
+            return
+        seen = take_handshake(task)
+        self.logger.info(
+            "CTRL-ABR-SIZE-AX seen: %s %s issued_size=%d port_size=%s",
+            channel,
+            acc.describe(),
+            size,
+            seen,
+        )
+        if seen != size:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIZE-AX: {channel} {acc.describe()} issued AxSIZE={size}, "
+                f"s_axi_{channel}size at the handshake was {seen}"
+            )
 
     async def _rd_beat(
         self, addr: int, nbytes: int, size: int, *, expect: int = RESP_OKAY

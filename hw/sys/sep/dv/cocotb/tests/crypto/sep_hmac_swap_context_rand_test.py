@@ -110,7 +110,7 @@ from seq_lib.sep_hmac_seq import (
     SepHmac,
     build_cfg,
 )
-from seq_lib.sep_sw_reset_seq import SepSwReset
+from seq_lib.sep_sw_reset_seq import SW_RESET_N_RESET_DEFAULT, SepSwReset
 
 TEST = "sep_hmac_swap_context_rand_test"
 
@@ -127,7 +127,7 @@ assert len(HMAC_DIGEST) == CTX_DIGEST_WORDS, "register map does not declare DIGE
 
 # SW_RESET_N baseline: every crypto engine and the TRNG released, Key Manager held
 # (hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc).
-SW_RESET_N_BASELINE = 0x7E
+SW_RESET_N_BASELINE = SW_RESET_N_RESET_DEFAULT
 # Vector bit 17 carries PIC source 18, HMAC done (hw/sys/sep/doc/interrupts.adoc:23, :125-127).
 VEC_HMAC_DONE_BIT = 17
 

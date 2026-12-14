@@ -100,7 +100,7 @@ from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_decode_resp import RESP_CODE, expected_unbacked, sep_map_row
-from env.sep_fabric_tap import SepFabricTap, TapBeat
+from env.sep_fabric_tap import SepFabricTap, TapBeat, write_pairs
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from sep_base_test import sep_base_test
@@ -593,24 +593,6 @@ class sep_reset_wdt_sanity_test(sep_base_test):
         )
 
     @staticmethod
-    def _write_pairs(tap: SepFabricTap) -> list[tuple[TapBeat, TapBeat | None]]:
-        """Every AW of the tap with its B (None when no B came), paired by AXI ID in order."""
-        open_aw: dict[int | None, list[int]] = {}
-        pairs: list[list] = []
-        for beat in tap.since(0):
-            if beat.ch == "aw":
-                open_aw.setdefault(beat.id, []).append(len(pairs))
-                pairs.append([beat, None])
-            elif beat.ch == "b":
-                queue = open_aw.get(beat.id)
-                if not queue:
-                    raise AssertionError(
-                        f"PR-LSU-XBAR B with id={beat.id} at {beat.t_ps} ps has no open AW"
-                    )
-                pairs[queue.pop(0)][1] = beat
-        return [(aw, b) for aw, b in pairs]
-
-    @staticmethod
     def _to(pairs: list[tuple[TapBeat, TapBeat | None]], addr: int) -> list:
         """The pairs whose AW is in the 64-bit word of ``addr``.
 
@@ -655,7 +637,7 @@ class sep_reset_wdt_sanity_test(sep_base_test):
 
     def _grade_store_responses(self, console: str, tap: SepFabricTap) -> None:
         """Grade the firmware store-response records and the bus B responses."""
-        pairs = self._write_pairs(tap)
+        pairs = write_pairs(tap)
         recs = [m.groups() for m in _STORE_ERR_RE.finditer(console)]
         kinds = sorted(r[0] for r in recs)
         assert kinds == sorted(_STORE_ERR_ADDR), (

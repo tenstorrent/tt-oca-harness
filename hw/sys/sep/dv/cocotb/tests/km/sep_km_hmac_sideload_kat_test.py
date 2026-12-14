@@ -8,7 +8,9 @@ then CMD_KEY_TRANSFERs it to the OpenTitan HMAC engine. The host runs a keyed
 HMAC-SHA256 over a fixed message with the sideloaded key and proves HMAC consumed
 exactly that key: the engine digest equals an independent HMAC-SHA256 golden
 (env/sep_hmac_golden.py, Python stdlib hmac/hashlib, RFC 4231 self-tested) of the
-known key.
+known key. Key word order: index 0 is the least-significant word
+(hw/sys/sep/doc/crypto.adoc, "Key Manager Key Delivery"), and the delivered key
+is most-significant-bit justified (hw/sys/sep/doc/hmac.adoc).
 
 HMAC has NO CFG sideload bit and KEY_VALID is set on the KM's private key bus
 (the host cannot clear it), so the AES-style run of the same operation once with

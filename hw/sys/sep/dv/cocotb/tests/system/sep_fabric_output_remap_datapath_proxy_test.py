@@ -8,8 +8,9 @@ only that remapped address in the outbound filter. A CPU-LSU access of the
 programmed window returns OKAY (translated beat). A second region, left
 invalid so its beat passes through untranslated, returns DECERR (forbidden
 beat). Disabling the allow entry turns the same translated access DECERR
-(CHK-FILTER-DISABLE), and a same-region neighbour outside the one-beat allow
-answers DECERR. CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
+(CHK-FILTER-DISABLE). After the entry is enabled again the translated access
+answers OKAY (CTRL-FILTER-REENABLE), and then a same-region neighbour outside
+the one-beat allow answers DECERR. CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
 
 Run mode: no_cpu with +skip_fuse_sense: remap and the outbound filter do not depend on
 sense. Outbound filter skip is tied off in RTL.
@@ -74,6 +75,18 @@ class sep_fabric_output_remap_datapath_proxy_test(sep_base_test):
             cfg.access_addr,
         )
         await remap.set_filter_enable(cfg, True)
+        # The DROP probes expect DECERR, which a lost re-enable also gives, so the
+        # allow-listed access must answer OKAY again before them.
+        reopen = remap_probe_seq(cfg.access_addr, expect_error=False)
+        await self.start_seq(reopen)
+        reopen_line = (
+            f"{cfg.bank} r{cfg.region} access 0x{cfg.access_addr:08x} resp={reopen.resp_code} "
+            f"after the allow entry was enabled again"
+        )
+        if reopen.resp_code != RESP_OKAY:
+            self.logger.error("CTRL-MISSING FILTER-REENABLE: %s", reopen_line)
+            raise AssertionError(f"CTRL-MISSING FILTER-REENABLE: {reopen_line}")
+        self.logger.info("CTRL-FILTER-REENABLE seen: %s", reopen_line)
 
         self.env.axi_monitor.arm_expected_decerr(1)
         bad = remap_probe_seq(cfg.forbidden_addr, expect_error=True)

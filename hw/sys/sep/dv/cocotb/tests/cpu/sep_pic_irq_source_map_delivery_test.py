@@ -57,6 +57,8 @@ _PARAM_MAGIC = 0x91C0A11C
 # Matches PIC_SRC_MAX in pic_irq_source_map_test.c: the required trio plus every
 # extra.
 _SRC_MAX = 11
+# PIC source numbers in _MUST and _EXTRAS are those of hw/sys/sep/doc/interrupts.adoc,
+# sep-pic-source-assignments-table.
 # Required first, in this order, every seed: mailbox, OTBN done, HMAC done.
 _MUST = (1, 30, 18)
 # The rest of the firmware catalog. HMAC-err shares HMAC's INTR_ENABLE with the

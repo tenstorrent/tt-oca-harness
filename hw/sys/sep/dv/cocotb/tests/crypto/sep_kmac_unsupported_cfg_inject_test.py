@@ -50,7 +50,7 @@ Checkers:
                      and en bit. INTR_ENABLE.kmac_err reads its reset value 0
                      (kmac.adoc line 67) before the start, and vector bit 22 (KMAC
                      error, source 23, ``hw/sys/sep/doc/interrupts.adoc`` lines
-                     138-139) is high on no clock from the ``CMD.start`` write to
+                     145-147) is high on no clock from the ``CMD.start`` write to
                      the end of the hold: the enable is 0, so the raised kmac_err
                      raises no interrupt (kmac.adoc line 67: "Enable interrupt
                      when INTR_STATE.kmac_err is set"). The kmac_err read of 1 in
@@ -230,7 +230,7 @@ _DONE = KMAC.field_mask("INTR_STATE", "kmac_done")
 _ERR = KMAC.field_mask("INTR_STATE", "kmac_err")
 _KMAC_INTR_ENABLE = KMAC.addr("INTR_ENABLE")
 _ERR_EN = KMAC.field_mask("INTR_ENABLE", "kmac_err")
-# hw/sys/sep/doc/interrupts.adoc lines 138-139: KMAC error is source 23, vector bit 22.
+# hw/sys/sep/doc/interrupts.adoc lines 145-147: KMAC error is source 23, vector bit 22.
 _VEC_KMAC_ERR = 22
 _INTR_MASK = KMAC.mask32("INTR_STATE")
 _ERR_CODE_MASK = KMAC.field_mask("ERR_CODE", "err_code")
@@ -746,7 +746,7 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
         digest = await self.kmac.read_digest(_RECOVER_DIGEST_WORDS)
         await self._wr(KMAC_CMD, KMAC_CMD_DONE)
         err_after = _bits(await self._rd(KMAC_INTR_STATE), _ERR)
-        # FIPS 202 SHA3-256 (kmac.hjson line 264), little-endian STATE words.
+        # FIPS 202 SHA3-256 (kmac.hjson lines 257-258), little-endian STATE words.
         gold = sha3(msg, _RECOVER_STRENGTH)
         golden = [int.from_bytes(gold[i : i + 4], "little") for i in range(0, len(gold), 4)]
         match = digest == golden

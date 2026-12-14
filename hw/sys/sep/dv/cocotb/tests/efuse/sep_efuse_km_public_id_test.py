@@ -11,6 +11,13 @@ a read-locked field next to two unlocked ones. A staged word of the locked
 field equal to ``0xBADCAB1E`` fails the leaf as a test bug. The four secret
 fields carry their fixed named vectors. Every expected value comes from the staged image.
 
+Before its copies the image stores a sentinel to the KM SRAM words that hold the
+public-ID dump, the locked OR, the lock readback and the four secret rail words.
+KM SRAM keeps its content over ``rst_ni``, so without it a strap-1 copy that does not
+land would leave the strap-0 values, which equal the strap-1 goldens.
+``CTRL-KM-SENTINEL`` requires the sentinel to differ from every golden of those
+words (the seeded IDs and their complements, 0, the lock mask and all ones).
+
 Two legs, in this order: strap 0 (``secure_tm_req_i`` = 0, the bring-up) and
 strap 1 (a cold reset with ``secure_tm_req_i`` = 1 from before the release and
 a second real sense). Each leg releases the KM and waits for the image to
@@ -28,7 +35,8 @@ OTP_READ_LOCK holds the field's bit.
                         the KM-side lock.
   CHK-KM-ID-EFUSE-LOCK  a shadow read of the eFuse-read-locked field completes
                         with RRESP SLVERR and read data ``0xBADCAB1E``
-                        (``otp_fuse_controller.adoc:110-112``) and does not
+                        (``otp_fuse_controller.adoc``, section Shadow Register and JTAG
+                        Access Control) and does not
                         return its staged word; the same read of an unlocked
                         ID returns it, judged by the scoreboard.
   CHK-KM-ID-CSR         the 48 KMCSR words KM firmware read, the eFuse-locked
@@ -120,6 +128,9 @@ from seq_lib.sep_locked_field_irq_seq import SepLockedFieldIrq
 _MAX_SENSE_CYCLES = 20_000
 _MAX_KM_CYCLES = 50_000
 _STM_BOUND = 16
+# SENTINEL of km_rom_otp_id.S: the image stores it to KM SRAM words 1..50 and
+# 83..86 before it copies, so a copy store that does not land leaves it there.
+_SENTINEL = 0xC0DE5E17
 
 TEST = "sep_efuse_km_public_id_test"
 
@@ -264,9 +275,23 @@ class sep_efuse_km_public_id_test(sep_base_test):
         )
         return not bad, line + ("" if not bad else ": " + "; ".join(bad[:8]))
 
+    def _check_sentinel(self, cfg: SepKmOtpIdCfg) -> None:
+        """CTRL-KM-SENTINEL: the image's sentinel differs from every golden it pre-fills."""
+        goldens = {
+            "public_id": expected_window(cfg.ids),
+            "locked_or": [0],
+            "lock_readback": [km_id_lock_mask()],
+            "rail": [RAIL_ALL_ONES],
+        }
+        hits = [name for name, words in goldens.items() if _SENTINEL in words]
+        line = f"sentinel=0x{_SENTINEL:08x} goldens={','.join(goldens)} equal={','.join(hits)}"
+        assert not hits, f"CTRL-MISSING KM-SENTINEL: {line}"
+        self.logger.info("CTRL-KM-SENTINEL seen: %s", line)
+
     async def run_scenario(self) -> None:
         cfg = SepKmOtpIdCfg(self.random_seed())
         self.logger.info("KM public-ID readout: %s", cfg.summary())
+        self._check_sentinel(cfg)
 
         img = self.select_efuse_image(lc_raw=LC_PROD, fixed=cfg.image_fixed())
         assert img.lc_raw() == LC_PROD, "test bug: image LC_STATE is not PROD"

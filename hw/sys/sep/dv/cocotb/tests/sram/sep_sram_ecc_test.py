@@ -125,10 +125,14 @@ RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 WORD_BITS = 72
 DATA_BITS = 64
 RAS_FIELDS = ("sram_ecc_ce", "sram_ecc_ue")
-# Environment choice: clocks after the last access of a leg before the macro word and
-# the RAS record are read; the write-back and the pulse follow the read data within
-# three clocks.
-SETTLE_CLOCKS = 8
+# Clocks after the last access of a leg before the macro word and the RAS record are
+# read. A read-modify-write takes READ_FLOP_STAGES + 2 clocks and the corrected-word
+# write-back follows the read data (hw/ip/memory_interface/README.adoc, ECC). The SEP
+# build leaves SRAM_READ_FLOP_STAGES at its default of 0 (hw/sys/sep/rtl/sep.sv). The
+# margin is an environment choice that also covers the RAS pulse to sep_ras_probe_o.
+SRAM_READ_FLOP_STAGES = 0
+SETTLE_MARGIN_CLOCKS = 6
+SETTLE_CLOCKS = SRAM_READ_FLOP_STAGES + 2 + SETTLE_MARGIN_CLOCKS
 
 LEGS = ("CE-DATA", "CE-CHECK", "UE-READ", "UE-RMW", "RMW", "RMW-CE")
 INIT_CHECKS = ("TIME", "ZERO", "STALL", "NARROW", "CLEAR", "KEEP")
@@ -307,7 +311,10 @@ class _InitWatch:
                 epoch = {
                     "release": edge,
                     "memif_rst_n": rd(dut.pr_sram_memif_rst_n_o, allow_unknown=True),
-                    "done_at_release": done,
+                    # init_done_o is ~init_active_q, which the memif reset sets
+                    # (hw/ip/memory_interface/rtl/memory_interface.sv), so it is
+                    # known at the release edge and an X here fails.
+                    "done_at_release": rd(dut.pr_sram_init_done_o),
                     "done": None,
                     "cpu_low_clocks": 0,
                     "t_done_ps": None,
@@ -535,7 +542,7 @@ class sep_sram_ecc_test(sep_base_test):
 
         sweep = cocotb.start_soon(_sweep())
         await FallingEdge(dut.clk_i)
-        done_at_issue = self.rd(dut.pr_sram_init_done_o, allow_unknown=True)
+        done_at_issue = self.rd_known(dut.pr_sram_init_done_o)
         lsu_write = cocotb.start_soon(self._inbound("W", p["lsu_addr"], p["lsu_value"], lsu=True))
         wcode, _, t_wresp = await self._inbound("W", p["addr"], p["value"])
         lsu_wcode, _, t_lsu_wresp = await lsu_write
@@ -608,7 +615,7 @@ class sep_sram_ecc_test(sep_base_test):
                 dut.wdt_rst_ni_i.value = 1
             await RisingEdge(dut.clk_i)
             await FallingEdge(dut.clk_i)
-            cpu_low += self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True) == 0
+            cpu_low += self.rd_known(dut.sep_cpu_reset_n_o) == 0
             done = self.rd(dut.pr_sram_init_done_o, allow_unknown=True)
             memif = self.rd(dut.pr_sram_memif_rst_n_o, allow_unknown=True)
             if done != 1 or memif != 1:

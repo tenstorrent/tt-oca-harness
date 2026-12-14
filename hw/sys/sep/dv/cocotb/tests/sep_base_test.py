@@ -15,7 +15,6 @@ import inspect
 import json
 import logging
 import os
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -62,6 +61,7 @@ for _path in (_COCOTB_ROOT, _OSS_HW_ROOT / "common" / "dv" / "vip"):
         sys.path.insert(0, _path_str)
 
 from dv_sim_prestage import BOOT_ROM_RECORD_FILE
+from env.sep_chk_log import CHK_PASS_RE
 from env.sep_cpu_trace_monitor import SepCpuTraceMonitor
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_env import SepEnv
@@ -105,7 +105,7 @@ class _EvidenceFilter(logging.Filter):
     Never filters: every record is returned unchanged.
     """
 
-    _CHK = re.compile(r"\b(CHK-[A-Z0-9_-]+)\b\s*(?:\([^)]*\)\s*)?(PASS|OK)\b")
+    _CHK = CHK_PASS_RE
 
     # IDs excluded from `own`, which is what a floor grades; `observed` counts
     # them. These are the records the base class emits for every firmware boot

@@ -38,7 +38,7 @@ class SepLockedFieldIrq(SepAxiRegDriver):
         """One 32-bit shadow access.
 
         ``locked`` marks an access the lock refuses. Such an access completes
-        with SLVERR (otp_fuse_controller.adoc:110-112), so the scoreboard does
+        with SLVERR (otp_fuse_controller.adoc, section Shadow Register and JTAG Access Control), so the scoreboard does
         not grade a locked access's response code; the caller grades it. The
         caller grades a locked write by its response, readback and the
         locked-field interrupt, and a locked read by its response, returned

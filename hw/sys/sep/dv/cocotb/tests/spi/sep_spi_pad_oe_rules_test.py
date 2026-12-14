@@ -16,8 +16,8 @@ the output-enable rules; ``spi_controller.adoc``, CONTROL.OUTPUT_EN, reset 0):
   (CONTROL.OUTPUT_EN) "Enable the SPI host output buffers for the sck, csb, and
   sd lines." The pin-assignment text narrows only the data lanes.
 
-A per-clock sampler reads ``rst_ni``, ``dbg_sep_reset_n_o``, ``spi_cs_n_o``
-and the output-enable taps ``spi_cs_oe_o``, ``spi_sck_oe_o`` and
+A per-clock sampler reads ``rst_ni``, ``dbg_sep_reset_n_o``, ``spi_cs_n_o``,
+``spi_sck_o`` and the output-enable taps ``spi_cs_oe_o``, ``spi_sck_oe_o`` and
 ``spi_sd_oe_o`` of ``tb_top`` (docs/SEP_TB_ARCH.adoc) on every rising edge of
 ``clk_i``, in the read-only phase. It drives nothing. The leaf names the window
 each sample belongs to; a sample outside every window is not graded.
@@ -107,8 +107,7 @@ from seq_lib.sep_spi_host_ops import (
 
 TEST = "sep_spi_pad_oe_rules_test"
 
-# Expected output-enable levels of each rule; the step-14 MUTATION hooks edit
-# one of these:
+# Expected output-enable levels of each rule. A negative control edits one of these:
 #   OUTPUT_EN = 0 window: EXP_OFF = (1, 1, 0xF)   -> CHK-SPI-OE-OFF fails
 #   cold-reset window:    EXP_RESET = (1, 1, 0xF) -> CHK-SPI-OE-RESET fails (VCS)
 #   chip select high:     EXP_CS_HIGH_SD = 0x1    -> CHK-SPI-OE-CS-HIGH fails

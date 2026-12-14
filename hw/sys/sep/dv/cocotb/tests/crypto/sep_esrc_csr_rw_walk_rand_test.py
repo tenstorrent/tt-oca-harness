@@ -21,8 +21,9 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
     write to ``INTR_TEST`` leaves ``INTR_ENABLE`` unchanged (:128-148, :152-172,
     :176-196).
   * PIC source 16 (bit 15 of ``sep_internal_interrupts``, ``hw/sys/sep/doc/interrupts.adoc``
-    :22-24, :109-111) carries the persistent-failure interrupt
-    (``hw/ip/entropy_source/regs/entropy_source.rdl``:193): with every enable set it rises
+    :22-24, :109-111) carries the entropy source interrupt, the OR over the eight causes of
+    ``INTR_STATUS`` AND ``INTR_ENABLE`` (``hw/ip/entropy_source/regs/entropy_source.rdl``
+    :173-208): with every enable set it rises
     from 0 when ``INTR_TEST`` sets every defined bit, ``PERSISTENT_FAILURE`` included, and
     falls to 0 when a write of one clears every bit (entropy_source.rdl:108-166, :212-262).
     For any enable mask it reads 1 exactly when ``INTR_TEST & INTR_ENABLE`` has a defined

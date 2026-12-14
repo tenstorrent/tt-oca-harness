@@ -15,7 +15,12 @@ could only be checked by verifying it, which is a weaker claim.
 VERIFY is walked twice, with the ACVP case that must verify and the one that
 must not. The RDL pass condition is ``MLDSA_VERIFY_RES`` equal to the first
 part of the submitted signature (c~). An engine that copies each submitted c~
-into the result register fails the rejecting case.
+into the result register fails the rejecting case. After VALID on each verify
+leg the leaf reads back ``MLDSA_PUBKEY`` and ``MLDSA_SIGNATURE`` (``sw = rw``,
+abr_reg.rdl), as the driver does after VALID
+(``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83``), and requires the
+vector (``CTRL-VERIFY-INPUT-LOADED``), so a reject is not caused by lost input
+writes after the zeroize.
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
 is preceded by one. ML-KEM, the key-vault seed path and KEYGEN_SIGN (0x4) are
@@ -256,6 +261,23 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
                 f"shorter than c~ ({VERIFY_RES_WORDS})"
             )
             results[tag] = res
+            for name, addr, exp in (
+                ("MLDSA_PUBKEY", ABR_PUBKEY, list(pk)),
+                ("MLDSA_SIGNATURE", ABR_SIGNATURE, list(vsig)),
+            ):
+                rb = await abr.read_words(addr, len(exp))
+                diff = [i for i, (a, b) in enumerate(zip(rb, exp)) if a != b]
+                assert len(rb) == len(exp) and not diff, (
+                    f"CTRL-VERIFY-INPUT-LOADED FAIL: verify-{tag}: {name} read back "
+                    f"{len(rb)} word(s), {len(diff)} different from the written "
+                    f"{len(exp)} word(s){f', first at word {diff[0]}' if diff else ''}"
+                )
+                self.logger.info(
+                    "CTRL-VERIFY-INPUT-LOADED: verify-%s: %s words 0..%d read back as written",
+                    tag,
+                    name,
+                    len(exp) - 1,
+                )
             mismatch = next(
                 (i for i, (got, exp) in enumerate(zip(res, c_tilde)) if got != exp),
                 None,
@@ -286,10 +308,18 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
                     res[mismatch],
                     c_tilde[mismatch],
                 )
-            await self._zeroize(abr, what=f"after verify-{tag}")
+            st_vz = await self._zeroize(abr, what=f"after verify-{tag}")
+            self.logger.info(
+                "CHK-ZEROIZE PASS: leg=verify-%s status=0x%08x (VALID=0, then READY=1)",
+                tag,
+                st_vz,
+            )
 
         assert results["accept"] != results["reject"], (
             "CHK-VERIFY-REJECT FAIL: accept and reject returned the same "
             f"{VERIFY_RES_WORDS}-word MLDSA_VERIFY_RES, so the result register "
             "is not updated per command"
+        )
+        self.logger.info(
+            "CHK-VERIFY-REJECT PASS: results_differ=1 (accept and reject MLDSA_VERIFY_RES differ)"
         )

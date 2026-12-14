@@ -620,6 +620,9 @@ static void pic_src2_pending(void) {
 
 // ---- NMI ----
 extern void _exit(int) __attribute__((noreturn));
+// Claims of interrupts with no registered handler (fw/startup/crt0.s). _exit skips the
+// crt0 check of this count, so the NMI handler checks it before the verdict.
+extern volatile uint32_t sep_dummy_int_count;
 
 void nmi_h(void) {
     uint32_t mc = CSR_READ(mcause);
@@ -634,6 +637,15 @@ void nmi_h(void) {
     mark("E", "nmi", 0u);
     put_traps();
     rec_mark(0, "end");
+    CSR_CLEAR(mstatus, 1u << 3); // mstatus.MIE = 0, so the count read below is final
+    uint32_t unhandled = sep_dummy_int_count;
+    if (unhandled != 0u) {
+        sep_mbx_puts("FAIL: UNHANDLED IRQ n=");
+        sep_mbx_puthex(unhandled);
+        sep_mbx_putc('\n');
+        _exit(1);
+    }
+    sep_mbx_puts("CHK-UNHANDLED-IRQ PASS: unhandled interrupt claims=0\n");
     sep_mbx_puts("PASS: TCM ECC CPU trap\n");
     _exit(0);
 }

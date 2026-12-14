@@ -271,7 +271,7 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, KMAC, OTBN, SEP_RESET_CTRL, register_fields, sym, word_reset
 from seq_lib.sep_abr_keygen_seq import ABR_INTR
 from seq_lib.sep_abr_mlkem_seq import MLKEM_STATUS as ABR_MLKEM_STATUS
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_km_mailbox_seq import KM_MBOX_BASE, KM_MBOX_STATUS
 from seq_lib.sep_reset_mid_transfer_seq import (
     PROBES,
@@ -280,6 +280,7 @@ from seq_lib.sep_reset_mid_transfer_seq import (
     other_value,
 )
 from seq_lib.sep_scratch_reset_seq import SCRATCH_COLD_0, SCRATCH_WARM_0
+from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 from seq_lib.sep_sw_reset_seq import SEP_RESET_CTRL_SW_RESET_N, SW_RESET_N_BIT
 
 TEST = "sep_sw_reset_isolation_matrix_test"
@@ -917,6 +918,28 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             raise AssertionError(f"{ctl} control not met: {values}")
         self.logger.info("%s: %s", ctl, values)
 
+    def _ar_shape_ctl(
+        self,
+        ctl: str,
+        reads: list[tuple[int, int, dict | None]],
+        attrs: dict | None = None,
+        what: str = "",
+    ) -> None:
+        """Each read reached the s_axi pins as one beat of its own size at its address,
+        with the ``attrs`` fields it was issued with."""
+        parts, ok = [], True
+        for size, addr, pins in reads:
+            want = {"addr": addr, "size": _SIZE_CODE[size], "len": 0, **(attrs or {})}
+            got = None if pins is None else {k: pins[k] for k in want}
+            ok = ok and got == want
+            parts.append(
+                f"{size}B@0x{addr:08x}:pins="
+                + ("none" if got is None else ",".join(f"{k}=0x{v:x}" for k, v in got.items()))
+                + "/exp="
+                + ",".join(f"{k}=0x{v:x}" for k, v in want.items())
+            )
+        self._ctl(ctl, ok, f"{what}reads={len(reads)} " + " ".join(parts))
+
     async def _cycles(self, n: int) -> None:
         for _ in range(n):
             await RisingEdge(cocotb.top.clk_i)
@@ -1052,7 +1075,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
+        ar_task = cocotb.start_soon(capture_ax("ar", "s_axi"))
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
+        self._ar_shape_ctl(
+            "CTRL-SWRST-WORD-AR",
+            [(4, SW, take_handshake(ar_task))],
+            {"cache": lsu_attrs(SW, 2)["cache"], "prot": AXPROT_LSU},
+        )
         expect = self.sw
         fields = int(rd.rdata) & SW_FIELDS
         self._chk(
@@ -1734,8 +1763,11 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
 
     async def _window(self, pd: PassDraw) -> dict:
         res = {"rd4": [], "slverr": 0, "n": 0, "other": [], "writes": 0, "lanes": [], "wr": []}
+        ar_pins = []
         for size, addr in pd.reads:
+            ar_task = cocotb.start_soon(capture_ax("ar", "s_axi"))
             seq = await self._acc(SepAxiOp.READ, addr, size)
+            ar_pins.append((size, addr, take_handshake(ar_task)))
             res["n"] += 1
             res["slverr"] += int(seq.resp_code == RESP_SLVERR)
             res["lanes"] += iso_lanes(size, addr, int(seq.rdata), seq.resp_code)
@@ -1745,6 +1777,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 res["other"].append(
                     f"{size}B@0x{addr:08x}={int(seq.rdata):#x}/{RESP_NAME[seq.resp_code]}"
                 )
+        self._ar_shape_ctl("CTRL-ISO-READ-AR", ar_pins, what=f"pass={pd.name} ")
         for size, addr, data in pd.writes:
             seq = await self._acc(SepAxiOp.WRITE, addr, size, data)
             res["n"] += 1

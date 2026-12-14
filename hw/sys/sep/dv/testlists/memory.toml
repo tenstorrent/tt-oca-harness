@@ -88,7 +88,8 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense", "+sep_boot_rom_image=rom_sanity_rom.hex"]
 
 [[tests]]
-# LSU reads of the boot ROM match the preloaded image; a store is ignored, NOT DECERR.
+# LSU reads of the boot ROM match the preloaded image; a word store reaches the ROM
+# port, completes and leaves the content unchanged.
 # cpu mode is required: the no_cpu splice cannot reach the ROM.
 name = "sep_boot_rom_lsu_read_test"
 module = "cpu.sep_boot_rom_lsu_read_test"

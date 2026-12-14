@@ -71,6 +71,7 @@ from sep_efuse_image import (  # noqa: E402
     LC_RMA_SIP_0,
     LC_TEST_DEV,
     NUM_FUSE_WORDS,
+    POLICY_LOCK_SLOTS,
     SHADOW_BASE,
     WORD_BITS,
     WORD_MASK,
@@ -1812,6 +1813,9 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
 
 LOCK_KINDS = (("lock_leg", 6), ("single_bit", 1), ("exempt", 1), ("order", 2), ("chain", 2))
 _LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR = "none", "write", "read", "write_read"
+_KINDS_LOCKED = (_LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
+# Signing-policy slots that have lock bits in the fuse image.
+_POLICY_FUSE_SLOTS = tuple(s for s in POLICY_LOCK_SLOTS if s < len(LOCK_SLOTS))
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 
 
@@ -1831,14 +1835,18 @@ def _all_words_nonzero(sip: int, sys_: int) -> bool:
 def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     """Leaf kind (lock leg 6, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
 
-    Lock leg: target slot (3..40); lock kind per other data slot of 3..40 (the
-    target's neighbours unlocked; read alone never on 11, 13, 15); three program
+    Lock leg: target slot (3..40, not a signing-policy slot); lock kind per other data
+    slot of 3..40 (the target's neighbours and the signing-policy slots 8, 21, 22 and
+    32 unlocked; read alone never on 11, 13, 15); three program
     slots; slot order 1..40; the zero bit of each program slot; the read bit of
     each read-locked field and unlocked neighbour; the shadow-write bit of each
     shadow-write field. Single bit: slot, kind, twin neighbour. Exempt: the
     ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot, permutation, bits a,
     b, c, control slot and bit. Chain: round count, version field, index class and
-    index, then per round field, bit and read-back flag.
+    index, then per round field, bit and read-back flag. Every kind but exempt, last:
+    the fuse lock kind of each signing-policy slot 8, 21, 22 and 32, with at least one
+    lock bit burned. The sense loads those bits as 0, so the slots stay unlocked in the
+    lock-leg layout.
     """
     d = SepEfuseDraws(seed)
     kind = d.weighted("leaf_kind", LOCK_KINDS)
@@ -1849,11 +1857,16 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     narrow: dict[str, int] = {}
     pins: dict[str, int] = {}
     if kind == "lock_leg":
-        target = d.randrange("target_slot", 3, 41)
+        # The sense ignores the fuse lock bits of the signing-policy slots, so the
+        # leg stages no lock there.
+        target = d.choice("target_slot", [s for s in range(3, 41) if s not in POLICY_LOCK_SLOTS])
         neighbours = {target - 1, target + 1}
         layout: dict[int, str] = {target: _LOCK_KIND_WR}
         for s in range(3, 41):
             if s == target or s in neighbours:
+                continue
+            if s in POLICY_LOCK_SLOTS:
+                layout[s] = _LOCK_KIND_NONE
                 continue
             kinds = (
                 (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_WR)
@@ -1956,6 +1969,19 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             "bit": index % 32,
             "addr": bit_address(version, index // 32, index % 32),
         }
+    if kind != "exempt":
+        # The exempt cell burns every lock bit already.
+        policy = {
+            s: d.choice(f"policy_lock_kind.{s}", (_LOCK_KIND_NONE, *_KINDS_LOCKED))
+            for s in _POLICY_FUSE_SLOTS
+        }
+        if all(k == _LOCK_KIND_NONE for k in policy.values()):
+            s = d.choice("policy_lock_burn_slot", _POLICY_FUSE_SLOTS)
+            policy[s] = d.choice(f"redraw.policy_lock_kind.{s}", _KINDS_LOCKED)
+        leg["policy_fuse_locks"] = policy
+        bits = sum(_lock_bits_of(s, k) for s, k in policy.items())
+        img.set_int("LOCKS", img.field_int("LOCKS") | bits & _MASK64)
+        img.set_int("LOCKS_SPARE", img.field_int("LOCKS_SPARE") | bits >> 64)
     return _make_plan(T_LOCK_SLOT, seed, d, LC_TEST_DEV, sip, sys_, img, leg)
 
 

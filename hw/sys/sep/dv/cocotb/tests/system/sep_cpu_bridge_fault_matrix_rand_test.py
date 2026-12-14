@@ -353,9 +353,6 @@ from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 
 TEST = "sep_cpu_bridge_fault_matrix_rand_test"
 RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
-# HMAC hole response: SLVERR, read data 0xFFFFFFFF
-# (hw/sys/sep/regs/include/sep_memory_map.rdl:33).
-SI_HOLE_RDATA = 0xFFFF_FFFF
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 # Blocks with a fault/clear pulse pair on sep_cpu_ctrl_err_pulse_probe_o that
@@ -1394,11 +1391,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             return seq.resp_code, seq.rdata & 0xFFFF_FFFF
 
         resp, rdata = await self._info_hole("si", "hmac", self.c.si_hole, _si)
+        exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect=SLVERR/0x{SI_HOLE_RDATA:08x}"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x} "
+            f"({exp.cell})"
         )
-        if (resp, rdata) != (RESP_SLVERR, SI_HOLE_RDATA):
+        if (resp, rdata) != (exp.resp, exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)
         self._pass("CHK-BRIDGE-HOLE-SI", line)
         await ibank.restore_reset(0)

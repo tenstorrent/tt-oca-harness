@@ -270,6 +270,18 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         """4-byte write of ``pattern`` to SEP_SW_DEBUG (all four strobes)."""
         await self.lane.write(SW_DEBUG_ADDR, pattern, 4)
 
+    async def _held(self, channel: str, access, addr: int, size: int, ctrl: str):
+        """Run ``access`` with its s_axi ``channel`` handshake held against ``addr``
+        and ``size``; return the access result and the presented handshake."""
+        task = cocotb.start_soon(capture_addr_handshake(channel))
+        result = await access
+        hs = take_handshake(task)
+        if hs is None or hs["addr"] != addr or hs["size"] != size:
+            raise AssertionError(
+                f"CTRL-MISSING {ctrl}: expected addr=0x{addr:08x} size={size}, presented {hs}"
+            )
+        return result, hs
+
     async def _window_write(self, pattern: int) -> None:
         """One AxSIZE-2 write of ``pattern`` to SEP_SW_DEBUG (all four strobes)."""
         seq = SepAxiAccessSeq(
@@ -280,7 +292,14 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             length=4,
             size=_WINDOW_AXSIZE,
         )
-        await self.start_seq(seq)
+        _, aw = await self._held(
+            "aw", self.start_seq(seq), SW_DEBUG_ADDR, _WINDOW_AXSIZE, "CSR-LANE-AW"
+        )
+        self.logger.info(
+            "CTRL-CSR-LANE-AW PASS: window write AW addr=0x%08x size=%d",
+            aw["addr"],
+            aw["size"],
+        )
         if not seq.resp_ok:
             raise AssertionError(f"CHK-CSR-LANE FAIL: window write @0x{SW_DEBUG_ADDR:08x} not OKAY")
 
@@ -306,7 +325,18 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         try:
             await self._window_write(_WINDOW_PATTERN)
-            got = await self.lane.read(SW_DEBUG_ADDR, 4, size=_WINDOW_AXSIZE)
+            got, ar = await self._held(
+                "ar",
+                self.lane.read(SW_DEBUG_ADDR, 4, size=_WINDOW_AXSIZE),
+                SW_DEBUG_ADDR,
+                _WINDOW_AXSIZE,
+                "ARSIZE-AR",
+            )
+            self.logger.info(
+                "CTRL-ARSIZE-AR PASS: window read AR addr=0x%08x size=%d",
+                ar["addr"],
+                ar["size"],
+            )
         except BaseException:
             close_graded_window(self.logger)
             raise
@@ -356,9 +386,14 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         for size, offset in cfg.arsize_specs:
             length = 1 << size
             exp = cfg.slice_golden(offset, length)
-            first = await self.lane.read(cfg.sram_addr + offset, length, size=size)
+            addr = cfg.sram_addr + offset
+            first, _ = await self._held(
+                "ar", self.lane.read(addr, length, size=size), addr, size, "ARSIZE-AR"
+            )
             await self._disturb_sram()
-            second = await self.lane.read(cfg.sram_addr + offset, length, size=size)
+            second, _ = await self._held(
+                "ar", self.lane.read(addr, length, size=size), addr, size, "ARSIZE-AR"
+            )
             assert first == exp, (
                 f"CHK-ARSIZE size {size} off {offset}: 0x{first:x} != golden "
                 f"0x{exp:x} (word 0x{cfg.word:016x})"
@@ -367,6 +402,11 @@ class sep_axi_partial_lane_read_test(sep_base_test):
                 f"CHK-ARSIZE size {size} off {offset}: repeat 0x{second:x} "
                 f"!= first 0x{first:x} (read depends on leftover bus state)"
             )
+        self.logger.info(
+            "CTRL-ARSIZE-AR PASS: every read of the %d cells presented its drawn "
+            "address and AxSIZE at the s_axi AR handshake",
+            len(cfg.arsize_specs),
+        )
         self.logger.info(
             "CHK-ARSIZE PASS: all %d aligned AxSIZE-0/1/2 cells extracted the "
             "addressed lanes exactly and repeatably @0x%08x",

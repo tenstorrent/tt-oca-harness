@@ -48,7 +48,9 @@ Checkers:
                     ``esrc_compress_vld_o``, HEALTH_TEST_STATUS bit 0 = 1.
                     Control: the clean start shows levels and tap strobes, and
                     ``BIW_OBS_CTRL.RAW_ENABLE`` reads 1 before the stuck0 enable
-                    (CTRL-BOOT-BAD; its reset value 0 also keeps the BIW level 0).
+                    (CTRL-BOOT-BAD; its reset value 0 also keeps the BIW level 0);
+                    after the enable ``CTRL.MODULE_ENABLE`` reads 1 and
+                    MAIN_SM_STATUS.IDLE reads 0 (CTRL-BOOT-BAD-EN).
   CHK-BOOT-IDLE     after MODULE_ENABLE = 0: IDLE = 1, and after BUSY = 0 and a
                     drain the FIFO stays empty and the stream tap silent for
                     3 t_fill. Control: IDLE 0 and a level above 0 before.
@@ -65,7 +67,12 @@ Checkers:
                     after the fall; after the rise every counter that read
                     non-zero before the fall reads 0 at once, the first
                     MAIN_SM_STATUS read reads BOOT_PHASE_DONE 0, and
-                    BOOT_PHASE_DONE returns to 1. Failures after the rise count
+                    BOOT_PHASE_DONE returns to 1. At the boot moment the fall
+                    comes 10% to 50% into the clean boot time, and BOOT_PHASE_DONE
+                    returns no sooner than W - 64 strobes after the rise (a new
+                    whole window, not the old one resumed). Only the bad_pattern
+                    moment has non-zero counters before the fall, so the counter
+                    clear is graded there (and in CHK-BOOT-RESTART). Failures after the rise count
                     again by contract (stuck samples still in the pipeline at
                     the bad_pattern moment), so the counters at BOOT_PHASE_DONE
                     are logged as INFO-BOOT-COUNTERS only. At the bad_pattern
@@ -159,6 +166,11 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_startup_gate_rand_test"
 
 WINDOW = 2048
+# Strobes between the rise and the first poll of a passing window that a whole
+# window may lose to the enable write and the gate pipeline (test parameter, the
+# same slack as the 2W + 64 bound of the clean leg).
+BOOT_RISE_SLACK = 64
+BOOT_FALL_MIN_PM = 100
 NUM_LANES = 12
 MOMENTS = ("boot", "after_boot", "bad_pattern")
 BASELINE_PARK = ("otbn", "aes", "hmac", "kmac", "abr")
@@ -232,7 +244,10 @@ def draw_plan(seed: int) -> Plan:
     order = list(MOMENTS)
     rng.shuffle(order)
     # Fractions in per mille of the clean t_boot of the same seed; scaled at run time.
-    boot_pm = rng.randrange(0, 500)
+    # The boot fall comes at least BOOT_FALL_MIN_PM into the clean boot time, so an
+    # old window resumed after the rise ends more than BOOT_RISE_SLACK strobes short
+    # of a whole window and fails the one-window floor of CHK-BOOT-TOGGLE.
+    boot_pm = rng.randrange(BOOT_FALL_MIN_PM, 500)
     after_boot_pm = rng.randrange(0, 1001)
     bad_pattern_pm = rng.randrange(0, 1001)
     raw = (rng.getrandbits(1), rng.getrandbits(1), rng.getrandbits(1))
@@ -635,6 +650,19 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
     async def _bad_leg(self) -> None:
         """Stuck0 start: for 3 t_boot no gate, no level, no tap strobe; HT status bit 0 set."""
         t0, wm, vm = await self._bad_start()
+        # Every CHK-BOOT-BAD term is also the value of a disabled module, so the enable
+        # must be shown to land: MODULE_ENABLE reads 1 and the state machine has left
+        # idle (entropy_source.adoc:112, MAIN_SM_STATUS.IDLE at :412).
+        en_rb = _fld("CTRL", "MODULE_ENABLE", await self._rd(ESRC_CTRL))
+        sm_en = await self._sm()
+        idle_en = _fld("MAIN_SM_STATUS", "IDLE", sm_en)
+        self.chk.ctrl(
+            "BOOT-BAD-EN",
+            en_rb == 1 and idle_en == 0,
+            module_enable_rb=en_rb,
+            idle=idle_en,
+            sm=f"0x{sm_en:08x}",
+        )
         base = self._bytes_begin()
         window = HOLD_FACTOR * self.t_boot
         done_seen = biw_seen = fifo_seen = 0
@@ -830,6 +858,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         if moment == "bad_pattern":
             before = await self._clear_tester_runs(moment, before)
         await self._enable(1)
+        rise_mark = self.noise.mark()
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()
@@ -839,8 +868,13 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         # startup window, reads BOOT_PHASE_DONE = 0.
         done_at_rise = _fld("MAIN_SM_STATUS", "BOOT_PHASE_DONE", await self._sm())
         done_ok, _ = await self._wait_done(done_bound)
+        done_words = self.noise.words_since(rise_mark)
         if not done_ok and not reason:
             reason = f"timeout:boot_done_again bound={done_bound}"
+        # The rise restarts startup testing (architecture.adoc:230-231), so after a fall
+        # inside the boot window the gate waits a whole new window: an old window
+        # resumed after the rise opens it sooner.
+        one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
         at_done = await self._totals()
         self.chk.info(
             "BOOT-COUNTERS", leg=f"toggle_{moment}", at_boot_done=self._fmt_totals(at_done)
@@ -854,6 +888,8 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             "idle_clk": idle_clk,
             "done_at_rise": done_at_rise,
             "boot_done_again": int(done_ok),
+            "done_strobes_after_rise": done_words,
+            "one_window_floor": WINDOW - BOOT_RISE_SLACK if moment == "boot" else "na",
             "rep_before": before["rep"] if before else "na",
             "total_fails_before": self._fmt_totals(before),
             "total_fails_after_rise": self._fmt_totals(after),
@@ -863,7 +899,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             fields["reason"] = reason
         self.chk.ok(
             "BOOT-TOGGLE",
-            not reason and idle_ok and done_at_rise == 0 and done_ok and not nonzero,
+            not reason and idle_ok and done_at_rise == 0 and done_ok and one_window and not nonzero,
             **fields,
         )
 

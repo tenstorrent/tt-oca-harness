@@ -230,7 +230,9 @@ simulator.
 Checkers:
   CHK-DMA-IRQ       per L1 trial: the three lines against the gate model, with
                     the twin of the same event in the same seed; the copy ended
-                    with DONE=1 (the zero-size trial with ERROR=1).
+                    with DONE=1 (the zero-size trial with ERROR=1). Control
+                    (CTRL-DMA-IRQ-EN, else CTRL-MISSING): INTR_ENABLE reads
+                    back the value written, masked to its fields, before GO.
   CHK-DMA-IRQ-SINGLE per single-chunk L1 trial: no STATUS read shows
                     CHUNK_DONE, INTR_STATE.DMA_CHUNK_DONE reads 0 and source 10
                     stays low. Control: the multi-chunk trial with
@@ -1003,11 +1005,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
     # ---- L1 ------------------------------------------------------------------
     async def _l1_trial(
         self, event: str, en: int
-    ) -> tuple[tuple[int, int, int], int, tuple[int, str], int, DmaStatus]:
+    ) -> tuple[tuple[int, int, int], int, tuple[int, str], int, DmaStatus, int]:
         """One L1 trial.
 
         Returns (lines, INTR_STATE at the end, (INTR_STATE of the event, where
-        it was read), STATUS reads with CHUNK_DONE, last STATUS). The event read
+        it was read), STATUS reads with CHUNK_DONE, last STATUS, INTR_ENABLE
+        read after its write). The event read
         of the multi-chunk copy is taken at its first CHUNK_DONE stop, before
         the CHUNK_DONE W1C (``first_chunk_done``); when the copy ends without
         that stop, and for the other events, it is the read at the end (``end``).
@@ -1024,6 +1027,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await self._base_config(max(total, 4) // 4)
         open_graded_window(TEST, self.logger)
         await ops.wr(INTR_ENABLE, en)
+        en_rd = await ops.rd(INTR_ENABLE)
+        en_line = f"event={event} intr_en_written=0x{en:x} intr_en_read=0x{en_rd:x}"
+        if en_rd != en & INTR_EN_ALL:
+            self._ctrl_missing("CTRL-DMA-IRQ-EN", en_line)
+        self.logger.info("CTRL-DMA-IRQ-EN seen seed=%d %s", c.seed, en_line)
         await ops.program_transfer(src=c.src, dst=c.dst, total=total, chunk=chunk)
         m = self.irq.mark()
         await ops.go(opcode=OP_COPY, initial=1)
@@ -1087,7 +1095,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             st.fmt(),
         )
         ev = (istate, "end") if first_chunk is None else (first_chunk, "first_chunk_done")
-        return lines, istate, ev, chunk_reads, st
+        return lines, istate, ev, chunk_reads, st, en_rd
 
     async def _leg_l1(self) -> None:
         c = self.cfg_t
@@ -1095,6 +1103,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         ends: dict[tuple[str, int], DmaStatus] = {}
         single: dict[int, tuple[int, int]] = {}
         ev_state: dict[tuple[str, int], tuple[int, str]] = {}
+        en_read: dict[tuple[str, int], int] = {}
         for event, en in c.trials:
             (
                 got[(event, en)],
@@ -1102,6 +1111,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 ev_state[(event, en)],
                 chunk_reads,
                 ends[(event, en)],
+                en_read[(event, en)],
             ) = await self._l1_trial(event, en)
             if event == "done":
                 single[en] = (istate, chunk_reads)
@@ -1113,7 +1123,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             st = ends[(event, en)]
             end_ok = st.error if event == "error" else st.done
             line = (
-                f"intr_en=0x{en:x} event={event} src9={a} src10={b} src11={z} "
+                f"intr_en=0x{en:x} intr_en_read=0x{en_read[(event, en)]:x} "
+                f"event={event} src9={a} src10={b} src11={z} "
                 f"expect={'/'.join(_bits(x) for x in exp)} twin={'/'.join(map(str, twin))} "
                 f"done={st.done} error={st.error}"
             )

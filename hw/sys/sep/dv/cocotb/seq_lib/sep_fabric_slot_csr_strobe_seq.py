@@ -981,7 +981,7 @@ class SepFabricSlotCsrStrobe:
             code = await self._write(cfg, Access(lane, 1), 0, locked=True)
             self._grade_locked_resp(cfg, code)
             slot.lock_resp[RESP_NAME.get(code, str(code))] += 1
-            self.stats["locked_writes"] += 1
+            self.stats["locked_clear_writes"] += 1
             for reg in slot.regs.values():
                 await self._read(reg, Access(0, 8), "CHK-SLOT-LOCK")
             await self._slot_hole(slot)
@@ -1131,13 +1131,16 @@ class SepFabricSlotCsrStrobe:
         entries still admit.
         """
         cfg, start = slot.regs["FILTER_CONFIG"], slot.regs["START_ADDR"]
-        lock_acc = Access(4, 4)
-        lock_data = (cfg.value | cfg.field("locked").mask) >> 32
+        lock = cfg.field("locked")
+        lock_acc = Access(4 * (lock.lsb // 32), 4)
+        lock_data = ((cfg.value | lock.mask) >> (8 * lock_acc.offset)) & 0xFFFF_FFFF
         grp = cfg.field("group_id")
         cur = cfg.field_value("group_id")
         new = (cur + 1 + self.race_rng.randrange((grp.mask >> grp.lsb) - 1)) & (grp.mask >> grp.lsb)
-        cfg_acc = Access(0, 4)
-        cfg_data = ((cfg.value & ~grp.mask) | (new << grp.lsb)) & 0xFFFF_FFFF
+        cfg_acc = Access(4 * (grp.lsb // 32), 4)
+        cfg_data = (
+            ((cfg.value & ~grp.mask) | (new << grp.lsb)) >> (8 * cfg_acc.offset)
+        ) & 0xFFFF_FFFF
         acc, data = self._refused_access(slot, start, self.race_rng)
         queued = ((cfg, cfg_acc, cfg_data), (start, acc, data))
         hold = self.race_rng.randrange(RACE_W_HOLD[0], RACE_W_HOLD[1] + 1)

@@ -8,7 +8,7 @@ then accesses the *shadow* aperture. Source 34 (vector bit [33]) is the eFuse
 locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:199-204;
 :22-23, bit i is PIC source i + 1): a one-cycle pulse for each shadow read or
 write that a field lock blocks, also stated in
-hw/sys/sep/doc/otp_fuse_controller.adoc:112-115. The probe is sampled on every
+hw/sys/sep/doc/otp_fuse_controller.adoc#sep-efuse-shadow-access-control. The probe is sampled on every
 clock of each access. CHK-LF-IRQ-DEASSERT grades the pulse of each locked
 access: exactly one high clock edge from the edge before the access through the
 first edge after its response, low at the edge after that, and, after the
@@ -37,7 +37,7 @@ before the access. No specification sentence states that no other bit moves in
 the clock of that rise, so INFO-SRC34-COINCIDENT logs the other bits that moved,
 and ``cp_src_exclusive_other[s34]`` compares them in the sampler only.
 
-The specification (hw/sys/sep/doc/otp_fuse_controller.adoc:112-115, Shadow
+The specification (hw/sys/sep/doc/otp_fuse_controller.adoc, section Shadow
 Register and JTAG Access Control) states that a shadow write or read that a
 lock blocks completes with SLVERR and read data ``0xBADCAB1E``, leaves the
 shadow unchanged, and pulses the locked-field access interrupt for one clock. So
@@ -47,7 +47,7 @@ CHK-READ-LOCK grades that a read-locked read completes with RRESP SLVERR and
 read data ``0xBADCAB1E``, and does not return the stored field value. The stored
 value is read from the sensed shadow (``efuse_shadow_probe_o``) before each
 locked read: the sensing FSM reads a read-locked fuse into its shadow
-(otp_fuse_controller.adoc:111-112), so CTRL-READ-STAGED requires that shadow
+(otp_fuse_controller.adoc#sep-efuse-shadow-access-control), so CTRL-READ-STAGED requires that shadow
 word to equal the staged pattern, and CHK-READ-LOCK compares the read data
 with that probed word. The pattern is staged in the OTP image at time 0, and
 every sense of the leaf senses that image.
@@ -67,7 +67,8 @@ CTRL-SECTM-LATCH logs ``secure_tm_o`` after each sense and requires 0 before
 the control half and 1 before the deny half. A refused write is a write that a
 lock blocks: secure test mode adds a shadow write lock
 (hw/ip/efuse/doc/architecture.adoc:411-412) on the fields that
-otp_fuse_controller.adoc:181-183 lists. So otp_fuse_controller.adoc:112-115
+otp_fuse_controller.adoc (section Shadow Register Updates and Test-Mode
+Protection) lists. So otp_fuse_controller.adoc#sep-efuse-shadow-access-control
 applies: CHK-LOCK-WR-RESP (``case=sectm``) grades its BRESP as SLVERR, and
 CHK-SECTM-IRQ grades the one-clock pulse of [33]: low at the clock edge before
 each refused write, high at exactly one clock edge of its watched window, and low at every
@@ -186,7 +187,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         refused write that landed in the shadow.
 
         CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:199-204;
-        otp_fuse_controller.adoc:112-115): low at the clock edge before the
+        otp_fuse_controller.adoc#sep-efuse-shadow-access-control): low at the clock edge before the
         refused write, high at exactly one clock edge of its watched window
         (``_access_watching``), and low at every clock edge of the readback
         window after it.
@@ -223,7 +224,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
                 staged,
                 payload,
             )
-            # otp_fuse_controller.adoc:112-115: a write that a lock blocks
+            # otp_fuse_controller.adoc#sep-efuse-shadow-access-control: a write that a lock blocks
             # completes with SLVERR and pulses the locked-field access interrupt.
             assert wr.resp_code == RESP_SLVERR, (
                 f"CHK-LOCK-WR-RESP FAIL: case=sectm {name}[{word}] "
@@ -425,7 +426,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-LF-IRQ-DEASSERT: a blocked access pulses [33] for one clock.
 
-        interrupts.adoc:199-204 and otp_fuse_controller.adoc:112-115: one
+        interrupts.adoc:199-204 and otp_fuse_controller.adoc#sep-efuse-shadow-access-control: one
         high clock edge in the watched window of the access
         (``_access_watching``), low at the clock edge after that window, and no
         high clock edge in the window of the read that follows a locked write.
@@ -445,7 +446,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         """CTRL-READ-STAGED: the sensed shadow of the read-locked spare holds the pattern.
 
         The sensing FSM reads a read-locked fuse into its shadow
-        (otp_fuse_controller.adoc:111-112), and the pattern is in the OTP image
+        (otp_fuse_controller.adoc#sep-efuse-shadow-access-control), and the pattern is in the OTP image
         before every sense of the leaf. A shadow word that differs means the
         read-lock check below would compare against a value the field never
         held, so the leaf fails here. Returns the probed word.
@@ -523,7 +524,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         CHK-LF-IRQ-DEASSERT grades the pulse of the locked write: one high
         clock edge in its watched window, low at the edge after the window,
         and no high clock edge during the read after it. CHK-LOCK-WR-RESP grades the BRESP of the locked
-        write as SLVERR (otp_fuse_controller.adoc:112-115).
+        write as SLVERR (otp_fuse_controller.adoc#sep-efuse-shadow-access-control).
         """
         tag = self._tag(run, 2)
         set_ef_hold_tag(tag, self.logger)
@@ -584,7 +585,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-READ-LOCK: [33] during the locked read, RRESP SLVERR and data ``0xBADCAB1E``.
 
-        otp_fuse_controller.adoc:112-115 states the response and the data. The
+        otp_fuse_controller.adoc#sep-efuse-shadow-access-control states the response and the data. The
         data also differs from the stored value, the sensed shadow word of the
         read-locked spare (CTRL-READ-STAGED). The staged pattern never equals
         ``DENY_DATA_MARKER`` (env/sep_locked_field_irq.py), so both data

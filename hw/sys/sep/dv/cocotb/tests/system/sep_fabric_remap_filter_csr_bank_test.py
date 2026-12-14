@@ -83,6 +83,8 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     DBW_LSB,
     DBW_MASK,
     DBW_RO_VAL,
+    F_GROUP_ID_LSB,
+    F_GROUP_ID_WIDTH,
     F_SRC_ID_LSB,
     FILTER_CFG_LO_FIELDS,
     FILTER_CONFIG,
@@ -461,13 +463,25 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                 f"CHK-RO FAIL: {name} e{entry} pass={tag} data_bus_width read {orig} "
                 f"before the write, expected {DBW_RO_VAL} (FILTER_CONFIG 0x{before:08x})"
             )
-        wrote = before ^ (DBW_MASK << DBW_LSB)
+        # group_id is read-write with no effect in SEP (filter_ctrl.rdl group_id),
+        # so the same write inverts it to show that the write landed.
+        grp_mask = ((1 << F_GROUP_ID_WIDTH) - 1) << F_GROUP_ID_LSB
+        wrote = before ^ (DBW_MASK << DBW_LSB) ^ grp_mask
         if graded:
             open_graded_window(TEST, self.logger)
         try:
             await self.fab._wr(cfg_lo, wrote)
             word = await self.fab.read32(cfg_lo)
             after = (word >> DBW_LSB) & DBW_MASK
+            landed = (
+                f"{name} e{entry} pass={tag} group_id wrote "
+                f"{(wrote & grp_mask) >> F_GROUP_ID_LSB} read {(word & grp_mask) >> F_GROUP_ID_LSB} "
+                f"(wrote 0x{wrote:08x}, read 0x{word:08x})"
+            )
+            if (word ^ wrote) & grp_mask:
+                self.logger.error("CTRL-MISSING RO-WRITE-LANDED: %s", landed)
+                raise AssertionError(f"CTRL-MISSING RO-WRITE-LANDED: {landed}")
+            self.logger.info("CTRL-RO-WRITE-LANDED seen: %s", landed)
             if after != DBW_RO_VAL:
                 raise AssertionError(
                     f"CHK-RO FAIL: {name} e{entry} pass={tag} data_bus_width read {after} "
@@ -477,6 +491,13 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         finally:
             if graded:
                 close_graded_window(self.logger)
+        await self.fab._wr(cfg_lo, before)
+        restored = await self.fab.read32(cfg_lo)
+        if restored != before:
+            raise AssertionError(
+                f"CHK-RO FAIL: {name} e{entry} pass={tag} FILTER_CONFIG restore wrote "
+                f"0x{before:08x} read 0x{restored:08x}"
+            )
         self.logger.info(
             "CHK-RO PASS: %s e%d pass=%s data_bus_width %d before, wrote %d (FILTER_CONFIG "
             "0x%08x), read %d (FILTER_CONFIG 0x%08x)",

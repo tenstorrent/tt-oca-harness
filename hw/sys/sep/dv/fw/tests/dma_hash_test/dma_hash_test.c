@@ -33,7 +33,8 @@
 #include "sha256.h"
 #include "sep_pic.h"
 
-// PIC sources of the secure DMA done and error interrupts.
+// PIC sources of the secure DMA done and error interrupts
+// (hw/sys/sep/doc/interrupts.adoc, sep-pic-source-assignments-table).
 #define EXT_INT_DMA_DONE 9
 #define EXT_INT_DMA_ERROR 11
 

@@ -24,7 +24,8 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:130-132):
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
   CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run.
+                   tests run. Control: HEALTH_TEST_CTRL.ENABLE reads back as written
+                   after the enable write (CTRL-LOW-FALL-ENABLE).
   CHK-RANDCFG      every encoding of enum WATERMARK_TEST (rdl:790-796) armed to its value.
   INFO-HT-WM-SOURCE for each of the five selectors and the unsupported value: the
                    selector readback, the arm value, the noise pattern, the word
@@ -216,6 +217,23 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         )
         await ht.enable_sample_path()
         await ht.enable_health_tests()
+        # The leg runs from ENABLE = 0 (hold_health_tests_off), so a lost enable write is
+        # shown here and not left to the watermark.
+        meta = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]
+        want_en = (ENTROPY_SOURCE.value("HEALTH_TEST_CTRL") & meta["bm"]) >> meta["bp"]
+        got_en = (await ht.read_health_test_ctrl() & meta["bm"]) >> meta["bp"]
+        if not self.chk.ctrl(
+            "LOW-FALL-ENABLE",
+            got_en == want_en and want_en != 0,
+            sel=sel_name(sel),
+            enable_rb=f"0x{got_en:x}",
+            enable_written=f"0x{want_en:x}",
+        ):
+            close_graded_window(self.logger)
+            raise AssertionError(
+                f"CTRL-MISSING LOW-FALL-ENABLE: HEALTH_TEST_CTRL.ENABLE reads 0x{got_en:x}, "
+                f"written 0x{want_en:x}"
+            )
         dut = cocotb.top
         got = armed
         fell = False

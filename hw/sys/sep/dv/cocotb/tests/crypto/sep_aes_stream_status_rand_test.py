@@ -720,7 +720,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
                     await ClockCycles(cocotb.top.clk_i, g)
                     st = await self.aes._rd(AES_STATUS)
                     outs[i] = await self._read_out()
-                    await self._wait(
+                    released = await self._wait(
                         ST_STALL | ST_OV, ST_OV, self._ov_bound(), f"stall_release.b{i}"
                     )
                     outs[i + 1] = await self._read_out()
@@ -730,7 +730,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
                             "gap_clk": g,
                             "stall": int(bool(st & ST_STALL)),
                             "idle": int(bool(st & ST_IDLE)),
-                            "then_stall": 0,
+                            "then_stall": int(bool(released[-1][1] & ST_STALL)),
                             "ct==golden": int(outs[i + 1] == golden[4 * (i + 1) : 4 * (i + 2)]),
                         }
                     )
@@ -775,7 +775,9 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         if len(ctrl_res) != len(s.ctrl):
             self.chk.ctrl("AES-STALL", False, mode=s.mode, reason="control_pair_not_reached")
         for r in stall_res:
-            ok = r["stall"] == 1 and r["idle"] == 0 and r["ct==golden"] == 1
+            ok = (
+                r["stall"] == 1 and r["idle"] == 0 and r["then_stall"] == 0 and r["ct==golden"] == 1
+            )
             self._grade("AES-STALL", ok, mode=s.mode, **r, ctrl_stall=ctrl_stall)
         if len(stall_res) != len(s.stall):
             self._grade("AES-STALL", False, mode=s.mode, reason=reason or "stall_pair_not_reached")

@@ -343,7 +343,8 @@ static int run_case(uint32_t case_idx, uint32_t addr, uint32_t opcode, volatile 
     }
 
     // --- CHK-SPI-IDLE: SPI drains and reports no error ---
-    if (spi_wait_idle(TIMEOUT)) {
+    int idle_ok = spi_wait_idle(TIMEOUT) == 0;
+    if (!idle_ok) {
         sep_mbx_puts("FAIL: SPI not idle\n");
         errors++;
     }
@@ -353,7 +354,7 @@ static int run_case(uint32_t case_idx, uint32_t addr, uint32_t opcode, volatile 
         sep_mbx_puthex(serr);
         sep_mbx_putc('\n');
         errors++;
-    } else {
+    } else if (idle_ok) {
         sep_mbx_puts("CHK-SPI-IDLE PASS: OT SPI idle + ERROR_STATUS==0\n");
     }
 
@@ -546,7 +547,6 @@ int main(void) {
     errors += chk_err_overflow();
 
     if (errors == 0) {
-        sep_mbx_puts("CHK-RAND-REP PASS: walked deterministic DMA length/trigger cells\n");
         sep_mbx_puts("PASS: OT SPI DMA-TX program/readback all OK\n");
     }
     return errors;

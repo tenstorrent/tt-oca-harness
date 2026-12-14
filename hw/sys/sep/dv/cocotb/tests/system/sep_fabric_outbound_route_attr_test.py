@@ -94,7 +94,8 @@ Checkers:
                     pass with offset 0 predicts ``{0, a[18:0]}``. At the end of
                     the run the AW and AR beats that PR-OUT recorded from its
                     start, less those of the two logged legs (INFO-OUT-LOWADDR,
-                    INFO-SMU-MOVED), equal the admitted requests, so a PR-OUT
+                    INFO-SMU-MOVED) and of the responder-reply leg
+                    (CTRL-OUT-RESP-REACH), equal the admitted requests, so a PR-OUT
                     beat outside every graded access fails.
   CHK-OUT-SRC-ID    AxUSER[3:0] of every SMU-path capture equals SEP's ID,
                     0xF, and AxUSER[11:4] is 0 (reserved, "the harness drives

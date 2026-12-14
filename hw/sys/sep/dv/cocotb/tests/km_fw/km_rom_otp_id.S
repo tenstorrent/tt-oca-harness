@@ -12,7 +12,10 @@
 # from the staged eFuse image.
 #
 #   1. Store 0 to KM SRAM word 0, so a host that waits for the marker after a
-#      second release does not read the marker of the first run.
+#      second release does not read the marker of the first run. Store
+#      SENTINEL to KM SRAM words 1..50 and 83..86. KM SRAM keeps its content
+#      over rst_ni, so a store of a later step that does not land leaves
+#      SENTINEL, which differs from every value the host grades there.
 #   2. Copy the 48 KMCSR words OTP_SEP_CHIPLET_ID_VAL_0 .. OTP_SEP_SYS_ID_CPL_7,
 #      in address order, to KM SRAM words 1..48.
 #   3. For each secret field (OTP_CHIPLET_UID, OTP_SIP_UID, OTP_SYS_UID,
@@ -85,6 +88,7 @@
     .equ SECRET_RAIL,   KEY_MANAGER_SRAM_BASE_ADDR + 4 * 83
     .equ LIFE_CYCLE,    KEY_MANAGER_SRAM_BASE_ADDR + 4 * 87
     .equ DONE_MARKER,   0x1D1D1D1D
+    .equ SENTINEL,      0xC0DE5E17
 
     .section .text
     .globl _start
@@ -93,14 +97,32 @@ _start:
     # x2  KM SRAM store pointer
     # x3  OTP_READ_LOCK, then the rail store pointer
     # x4  lock mask, then its readback; rail accumulator
-    # x5  copy count
-    # x6  copied word
+    # x5  copy or store count
+    # x6  SENTINEL, then the copied word
     # x7  load pointer of copy_ids; complement word
     # x8  field count
     # x9  OR accumulator
     # x13 return address
     li    x2, KEY_MANAGER_SRAM_BASE_ADDR
     sw    x0, 0(x2)
+
+    # Words 1..48 (the dump), 49 (LOCKED_OR) and 50 (LOCK_READBACK).
+    .if LOCK_READBACK != DUMP_OPEN + 4 * (ID_WORDS + 1)
+    .error "LOCKED_OR and LOCK_READBACK do not follow the public-ID dump"
+    .endif
+    li    x6, SENTINEL
+    li    x2, DUMP_OPEN
+    li    x5, ID_WORDS + 2
+6:  sw    x6, 0(x2)
+    addi  x2, x2, 4
+    addi  x5, x5, -1
+    bnez  x5, 6b
+    li    x2, SECRET_RAIL
+    li    x5, SECRET_FIELDS
+7:  sw    x6, 0(x2)
+    addi  x2, x2, 4
+    addi  x5, x5, -1
+    bnez  x5, 7b
 
     li    x1, ID_BASE
     li    x2, DUMP_OPEN

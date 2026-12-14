@@ -79,9 +79,10 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # pulsing the TRNG bit, and that default keeps KM held.
         await self.start_seq(sep_km_release_seq("km_release"))
 
-        # Concurrent FIFO_RDATA drain after the last bring-up write, where CHK2 is
-        # scored on FIFO_RDATA. Starting it earlier would contend the AXI sequencer
-        # with the bring-up writes.
+        # Under +skip_fuse_sense ENTROPY_DBG is off, so CHK2 is graded from the
+        # FIFO-input tap (esrc_chk2_source() is "backdoor") and the drain is a no-op.
+        # A FIFO_RDATA source starts its drain here, after the last bring-up write,
+        # so it does not contend the AXI sequencer with the bring-up writes.
         self.start_fifo_drain()
 
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"

@@ -408,6 +408,11 @@ class ResponderDelay:
     VALID while it is up. ``hold_for`` keeps the hold up for a bounded run of
     clocks regardless of the draw, so requests issued in that run are
     outstanding at the port together.
+
+    ``hold_met_clocks`` counts the clocks with the hold up while at least one
+    request accepted at the PR-OUT tap (AW or AR handshake) has no response
+    there yet (B handshake, or R handshake with RLAST). An X or Z on a tap
+    VALID, READY or RLAST counts no handshake on that clock.
     """
 
     def __init__(
@@ -423,6 +428,7 @@ class ResponderDelay:
         self.p_hold = p_hold
         self.hold_max = hold_max
         self.hold_clocks = 0
+        self.hold_met_clocks = 0
         self.stall_clocks = [0, 0, 0]
         self.prime = prime
         self.primed = [not (prime and p) for p in p_stall]
@@ -461,9 +467,21 @@ class ResponderDelay:
     async def _run(self) -> None:
         dut = cocotb.top
         valid = (dut.pr_out_awvalid_o, dut.pr_out_wvalid_o, dut.pr_out_arvalid_o)
+        hs = {
+            ch: (getattr(dut, f"pr_out_{ch}valid_o"), getattr(dut, f"pr_out_{ch}ready_o"))
+            for ch in ("aw", "ar", "b", "r")
+        }
         left = 0
+        hold = 0
+        pending = 0
         while True:
             await RisingEdge(dut.clk_i)
+            if hold and pending > 0:
+                self.hold_met_clocks += 1
+            fire = {ch: _ctl(v) == 1 and _ctl(r) == 1 for ch, (v, r) in hs.items()}
+            pending += fire["aw"] + fire["ar"] - fire["b"]
+            pending -= fire["r"] and _ctl(dut.pr_out_rlast_o) == 1
+            pending = max(pending, 0)
             for bit in range(3):
                 if not self.primed[bit] and (self._mask >> bit) & 1 and _ctl(valid[bit]) == 1:
                     self.primed[bit] = True

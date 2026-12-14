@@ -5,6 +5,8 @@
 [[sep-vplan-area-0]]
 ==== 0. Smoke
 
+Every graded "unchanged" or "cleared" cell of this area names the CTRL line that shows the pre-state differs from the graded value or that the stimulus write landed. A value that was already in its graded state before the stimulus is not evidence of the stimulus.
+
 [[sep_axi_smoke_test]]
 ===== 0.1 `sep_axi_smoke_test`
 
@@ -20,14 +22,14 @@
 
 *Objective*: Proves the SEP register fabric decodes and responds on the CPU LSU bus with no CPU booted.
 
-*Test Coverage*: LSU-splice reset-value decode of `SEP_LOCAL_BASE_ADDR` plus masked write/readback of four CSRs.
+*Test Coverage*: LSU-splice reset-value decode of `SEP_LOCAL_BASE_ADDR` plus masked write/readback of three CSRs.
 
 *Test Procedure*:
 
 [arabic]
 . Bring up in `no_cpu` mode; the cocotb AXI driver owns the CPU LSU splice.
 . Read `SEP_LOCAL_BASE_ADDR` and require its reset value.
-. For each of four read/write registers, write a distinct pattern and read it back, masking the comparison to the implemented field bits.
+. For each of three read/write registers, write a distinct pattern and read it back, masking the comparison to the implemented field bits.
 
 *Checkers*:
 
@@ -39,14 +41,14 @@
 |CHK-WR-RB
 |Each read/write register returns exactly the pattern written, masked to its implemented bits. Note the `SEP_NMI_VEC` pattern already has bit 0 clear, so the reserved-bit mask is a no-op here and this test does not exercise reserved-bit behaviour; `sep_reg_bit_bash_rand_test` CHK-RESERVED does.
 |CHK-NONVAC
-|The shared scoreboard judges the value of every read the sequence issues, the reset read and the four readbacks, and rejects no access while the sequence runs. The scoreboard judges only the value of a read that answers `OKAY`.
+|The shared scoreboard judges the value of every read the sequence issues, the reset read and the three readbacks, and rejects no access while the sequence runs. The scoreboard judges only the value of a read that answers `OKAY`.
 |INFO-RESP
 |Logged, not graded: the response code of every access of the sequence. The shared scoreboard (`cocotb/env/sep_scoreboard.py`) rejects a non-OKAY response of any access that does not opt out, and no access of this sequence opts out, so CHK-NONVAC grades every code as OKAY. The line carries `chk=CHK-NONVAC`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Evidence*: `cocotb/seq_lib/sep_axi_smoke_seq.py` logs `CHK-DECODE PASS` (the reset read) and one `CHK-WR-RB PASS` line per register (pattern, readback and mask). `cocotb/tests/system/sep_axi_smoke_test.py` logs `INFO-RESP accesses=9 <op>@0x<a>=<resp> ... chk=CHK-NONVAC` and `CHK-NONVAC PASS: scoreboard judged 5/5 read values, 0 rejections`, from the scoreboard (`cocotb/env/sep_scoreboard.py`) counts taken before and after the sequence. The leaf names the three `CHK-` records in `required_evidence`, so a missing record fails it.
+*Evidence*: `cocotb/seq_lib/sep_axi_smoke_seq.py` logs `CHK-DECODE PASS` (the reset read) and one `CHK-WR-RB PASS` line per register (pattern, readback and mask). `cocotb/tests/system/sep_axi_smoke_test.py` logs `INFO-RESP accesses=7 <op>@0x<a>=<resp> ... chk=CHK-NONVAC` and `CHK-NONVAC PASS: scoreboard judged 4/4 read values, 0 rejections`, from the scoreboard (`cocotb/env/sep_scoreboard.py`) counts taken before and after the sequence. The leaf names the three `CHK-` records in `required_evidence`, so a missing record fails it.
 
 '''''
 
@@ -295,6 +297,7 @@ The `KM-SRAM-RD` log line is a measurement, not a checker: the count of KM SRAM 
 . Read OTBN `STATUS` once. Require its status field to be BUSY_SEC_WIPE_INT (`CTRL-OTBN-MEM-PRECOND`); otherwise the leaf logs `CTRL-MISSING` and fails.
 . Write a known word to the OTBN instruction memory base; read it back.
 . Write a known word to the OTBN data memory base; read it back.
+. Require that none of the four responses is DECERR (`CTRL-OTBN-MEM-DECODE`); a DECERR or a missing response logs `CTRL-MISSING` and fails the leaf.
 . Read the instruction and data memory request and write counters, and log them with the responses and readbacks (`INFO-OTBN-MEM-BUSY-ACCESS`).
 
 *Checkers*:
@@ -304,11 +307,13 @@ The `KM-SRAM-RD` log line is a measurement, not a checker: the count of KM SRAM 
 |Checker |Contract
 |CTRL-OTBN-MEM-PRECOND
 |Bench-state control, not a DUT check. The `STATUS` read before the memory accesses reports BUSY_SEC_WIPE_INT, the state that `INFO-OTBN-MEM-BUSY-ACCESS` describes. Any other value logs `CTRL-MISSING` and fails the leaf, so a configuration that leaves the internal wipe is not logged as this state. The `STATUS` read response is graded OKAY by the shared scoreboard.
+|CTRL-OTBN-MEM-DECODE
+|Bench-state control. Each of the four IMEM and DMEM accesses answers with a response other than DECERR (`hw/sys/sep/regs/include/sep_memory_map.rdl`: an address outside every unit answers `ocah_gap_resp` = DECERR), so each access decodes to the otbn IMEM or DMEM window. A DECERR or a missing response logs `CTRL-MISSING` and fails the leaf. The response codes and the data stay ungraded under the OTBN wipe-state memory access exception.
 |===
 
-*Pass Criteria*: `CTRL-OTBN-MEM-PRECOND` is seen, no access times out, and the shared scoreboard rejects no graded access. UVM_ERROR == 0. The leaf has no CHK record of its own and is listed in `_EvidenceFilter.NO_OWN_EVIDENCE` (`cocotb/tests/sep_base_test.py`).
+*Pass Criteria*: `CTRL-OTBN-MEM-PRECOND` and `CTRL-OTBN-MEM-DECODE` are seen, no access times out, and the shared scoreboard rejects no graded access. UVM_ERROR == 0. The leaf has no CHK record of its own and is listed in `_EvidenceFilter.NO_OWN_EVIDENCE` (`cocotb/tests/sep_base_test.py`).
 
-*Evidence*: `CTRL-OTBN-MEM-PRECOND seen: status=0x<raw word> status_code=0x04 expect=0x04` (`cocotb/seq_lib/sep_otbn_mem_smoke_seq.py`), or `CTRL-MISSING OTBN-MEM-PRECOND: ...` and a failed leaf. One `INFO-OTBN-MEM-BUSY-ACCESS status=0x<raw word> imem_wr_resp=<code> imem_rd_resp=<code> imem_written=0x<word> imem_readback=0x<word> imem_reqs=<n> imem_writes=<n>` line with the same fields for `dmem` (`cocotb/tests/otbn/sep_otbn_mem_smoke_test.py`). The memory accesses carry no expected value, and their responses are not graded.
+*Evidence*: `CTRL-OTBN-MEM-PRECOND seen: status=0x<raw word> status_code=0x04 expect=0x04` (`cocotb/seq_lib/sep_otbn_mem_smoke_seq.py`), or `CTRL-MISSING OTBN-MEM-PRECOND: ...` and a failed leaf. `CTRL-OTBN-MEM-DECODE seen: imem_wr_resp=<c> imem_rd_resp=<c> dmem_wr_resp=<c> dmem_rd_resp=<c> (none DECERR)` (`cocotb/seq_lib/sep_otbn_mem_smoke_seq.py`). One `INFO-OTBN-MEM-BUSY-ACCESS status=0x<raw word> imem_wr_resp=<code> imem_rd_resp=<code> imem_written=0x<word> imem_readback=0x<word> imem_reqs=<n> imem_writes=<n>` line with the same fields for `dmem` (`cocotb/tests/otbn/sep_otbn_mem_smoke_test.py`). The memory accesses carry no expected value, and their response codes are not graded beyond the DECERR control.
 
 *Scope limit*: OTBN sits in BUSY_SEC_WIPE_INT (`0x04`) for the whole of this
 test -- leaving that state needs EDN entropy to reseed URND, and the `no_cpu`

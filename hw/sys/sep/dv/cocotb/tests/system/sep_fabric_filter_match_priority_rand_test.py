@@ -130,7 +130,7 @@ from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
-from seq_lib.sep_fabric_csr_bank_seq import AP_BASE, INFILT_BASE, STEE_BASE
+from seq_lib.sep_fabric_csr_bank_seq import AP_BASE, DBW_RO_VAL, INFILT_BASE, STEE_BASE
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_outbound_remap_seq import (
     AP_REGION_BASE,
@@ -200,7 +200,8 @@ REMAP_FIELDS = REMAP_OFFSET_MASK | REMAP_VALID
 
 ARMED_END = (1 << 48) - 1
 G4K = 0x1000
-G8 = 0x8
+# allow_burst 0 granule: 2^data_bus_width bytes (filter_ctrl.rdl FILTER_CONFIG).
+G8 = 1 << DBW_RO_VAL
 
 # Leg 5 draws from its own stream, so the draws of the other legs do not
 # depend on it.

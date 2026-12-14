@@ -514,13 +514,22 @@ class sep_kmac_entropy_mode_rand_test(sep_base_test):
         await self.kmac.program(entropy_mode="sw", keyed=False)
         await self._ctrl_cfg("KMAC-SWSEED", "sw")
         seed_words = SEED_ROW
+        seeds_okay = 0
         for word in seed_words[:6]:
             await self.kmac.seed(word)
+            seeds_okay += 1
         t0 = self._clk()
         await self.kmac.cmd(KMAC_CMD_START)
         absorb = await self._poll(ST_ABSORB, BOUND_CLK)
         if absorb is None:
-            self.chk.ok("KMAC-SWSEED", False, seeds=6, absorb=0, reason="timeout", bound=BOUND_CLK)
+            self.chk.ok(
+                "KMAC-SWSEED",
+                False,
+                seeds=seeds_okay,
+                absorb=0,
+                reason="timeout",
+                bound=BOUND_CLK,
+            )
             self._close()
             await self._reset_kmac()
             return
@@ -529,8 +538,8 @@ class sep_kmac_entropy_mode_rand_test(sep_base_test):
         golden = _le_words(sha3(self.msg, 256))
         self.chk.ok(
             "KMAC-SWSEED",
-            status == "ok" and digest == golden,
-            seeds=6,
+            status == "ok" and digest == golden and seeds_okay == 6,
+            seeds=seeds_okay,
             absorb=1,
             t_ctrl_clk=self.t_ctrl,
             stage=status,

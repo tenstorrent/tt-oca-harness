@@ -183,6 +183,7 @@ from env.sep_dma_tap import DmaTapEvents, SepDmaTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_dma_zero_pass
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, SPI_CONTROLLER, sym
 from seq_lib.sep_dma_ops import (
@@ -210,6 +211,8 @@ from seq_lib.sep_dma_ops import (
     SepMemWords,
     addr_cfg,
     asid_word,
+    dma_asid_codes,
+    dma_width_codes,
     transfer_width_word,
 )
 from seq_lib.sep_spi_host_csr_seq import CONTROL as SPI_CONTROL
@@ -224,11 +227,13 @@ SEP_MAP_BASE = sym("SEP_TOP_REG_MAP_BASE_ADDR")
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_MASK = SEP_CPU_CTRL.mask32("SEP_LOCAL_BASE_ADDR")
 LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
-ASID = 0x7
+_ASID_CODES = dma_asid_codes()
+_WIDTH_CODES = dma_width_codes()
+ASID = _ASID_CODES["OT_ADDR"]
 # The first OPCODE above ZERO.
 OP_INVALID = 0x5
 
-WIDTH = {0: 1, 1: 2, 2: 4}
+WIDTH = {_WIDTH_CODES[n]: b for n, b in (("ONE_BYTE", 1), ("TWO_BYTE", 2), ("FOUR_BYTE", 4))}
 # Destination mode -> (DST_CONFIG.INCREMENT, DST_CONFIG.WRAP).
 MODES = {"inc": (True, False), "wrap": (True, True), "fixed": (False, False)}
 
@@ -238,9 +243,9 @@ ASID_ERR = _D.field_mask("ERROR_CODE", "asid_error")
 ASID_FIELDS = _D.mask32("ADDR_SPACE_ID")
 _SRC_ASID_MASK = _D.field_mask("ADDR_SPACE_ID", "src_asid")
 _SRC_ASID_LSB = _D.field_lsb("ADDR_SPACE_ID", "src_asid")
-# ADDR_SPACE_ID encodings OT_ADDR 0x7, SOC_ADDR 0xa, SYS_ADDR 0x9
-# (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:249-259).
-ASID_ENCODINGS = (0x7, 0xA, 0x9)
+# ADDR_SPACE_ID encodings OT_ADDR, SOC_ADDR and SYS_ADDR, parsed from
+# vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson by dma_asid_codes().
+ASID_ENCODINGS = tuple(_ASID_CODES[n] for n in ("OT_ADDR", "SOC_ADDR", "SYS_ADDR"))
 SRC_ASID_INVALID = tuple(
     a for a in range((_SRC_ASID_MASK >> _SRC_ASID_LSB) + 1) if a not in ASID_ENCODINGS
 )
@@ -256,9 +261,10 @@ REGWEN_LSB = _D.field_lsb("RANGE_REGWEN", "regwen")
 REGWEN_TRUE = (_D.reset32("RANGE_REGWEN") & REGWEN_MASK) >> REGWEN_LSB
 REGWEN_FALSE = ~REGWEN_TRUE & (REGWEN_MASK >> REGWEN_LSB)
 
-# PIC source n is bit n-1 of sep_internal_interrupts_probe_o.
-PIC_DONE_BIT = 8
-PIC_ERROR_BIT = 10
+# PIC source n (hw/sys/sep/doc/interrupts.adoc) is bit n-1 of
+# sep_internal_interrupts_probe_o.
+PIC_DONE_BIT = pic("DMA transfer done") - 1
+PIC_ERROR_BIT = pic("DMA error") - 1
 
 GUARD = 8  # bytes kept on each side of a destination
 COPY_BYTES = 32  # the 4-byte-wide copy before each Leg Z fill: eight AR beats

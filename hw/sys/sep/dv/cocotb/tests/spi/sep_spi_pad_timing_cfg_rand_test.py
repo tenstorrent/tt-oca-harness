@@ -589,11 +589,11 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.logger.info("CHK-SPI-CTRL-OE PASS %s", line_oe)
         self.ran.add("CHK-SPI-CTRL-OE")
         self.logger.info(
-            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%d windows=%d control_toggles=%d "
+            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%s windows=%d control_toggles=%d "
             "mode=%s width=x%d",
             seed,
             c.cpol,
-            c.cpol,
+            sorted(levels),
             len(highs),
             min(toggles),
             c.mode,
@@ -610,12 +610,12 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         if not periods or bad:
             raise AssertionError(f"CHK-SPI-PERIOD FAIL {line}")
         self.logger.info(
-            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%d expect=%d mode=%s "
+            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%s expect=%d mode=%s "
             "width=x%d",
             seed,
             c.a,
             len(periods),
-            exp_p,
+            sorted(set(periods)),
             exp_p,
             c.mode,
             w,

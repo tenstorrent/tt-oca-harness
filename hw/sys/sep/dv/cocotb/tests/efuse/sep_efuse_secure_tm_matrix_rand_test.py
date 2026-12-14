@@ -33,16 +33,19 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
   CHK-STM-BLOCK-RESP  each strap-1 frontdoor target write completes with SLVERR:
                     secure test mode adds a shadow write lock on the four targets
                     (``hw/ip/efuse/doc/architecture.adoc:411-412``;
-                    ``otp_fuse_controller.adoc:182-184``), and a shadow write that a
+                    ``otp_fuse_controller.adoc``, section Shadow Register Updates and
+                    Test-Mode Protection), and a shadow write that a
                     lock blocks completes with SLVERR
-                    (``otp_fuse_controller.adoc:112-114``).
+                    (``otp_fuse_controller.adoc``, section Shadow Register and JTAG Access
+                    Control).
   CHK-STM-LC-WR-BLOCK  a strap-1 frontdoor write of one ``LC_STATE`` lifecycle bit
                     that no token gates leaves the ``LC_STATE`` word unchanged on the
                     frontdoor and at ``efuse_shadow_probe_o``: with SECURE_TM 1 the
                     ``LC_STATE`` shadow is blocked from any update, software included
-                    (``otp_fuse_controller.adoc:182-184``). The bit is bit 0 when the
+                    (``otp_fuse_controller.adoc``, section Shadow Register Updates and
+                    Test-Mode Protection). The bit is bit 0 when the
                     staged state has it clear, else bit 3; with no token, the write
-                    rules set it (``otp_fuse_controller.adoc:226-230``;
+                    rules set it (``otp_fuse_controller.adoc``, fuse fields table, row ``LC_STATE``;
                     ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:584-589``,
                     ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-ISSUED``):
                     each of the two writes completes with a B response. Control

@@ -449,7 +449,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         self.chk.ctrl(
             "SDIS-STAGED-NONZERO",
             ctl_fields_ok,
-            fields=len(p.leg["staged_fields"]),
+            fields=m,
             t_sense=t_sense,
             t_first=t_first,
             t_last=tl,
@@ -483,7 +483,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             self.chk.ctrl(
                 "SDIS-PRE-COLD-STAGED",
                 await self._staged_readback(staged_val),
-                fields=len(p.leg["staged_fields"]),
+                fields=m,
             )
 
         if cls == "B":

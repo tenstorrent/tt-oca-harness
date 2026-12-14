@@ -1786,7 +1786,8 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         interrupt. Fields [4:0] of SEP_IRQ_ENABLE are ``sw = rw``
         (hw/ip/key_manager/regs/km_mailbox_sep.rdl:279-332): the write leg reads
         back the written value and the restore gives the value before; the read
-        leg copies the CPU value into a destination staged at its complement;
+        leg copies the CPU value into a destination staged at its complement,
+        read back before GO (CTRL-DMA-KM-MBOX-RD-STAGE);
         the firmware first changes the word, so that value differs from the
         reset value 0.
         The DMA master tap shows the leg's AW (write) or AR (read) at the
@@ -1818,6 +1819,15 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 self.logger.error(msg)
                 raise AssertionError(msg)
             self.logger.info("CTRL-DMA-KM-MBOX-RD-LIVE seen: %s", vals)
+            # The destination held the complement before GO, so a DMA read that
+            # writes nothing cannot leave the compared value there.
+            staged = ~r["src_v"] & 0xFFFF_FFFF
+            stage_line = f"leg={leg} stage=0x{r['stage']:08x} expect=0x{staged:08x}"
+            if r["stage"] != staged:
+                msg = f"CTRL-MISSING DMA-KM-MBOX-RD-STAGE: {stage_line}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-DMA-KM-MBOX-RD-STAGE PASS: %s", stage_line)
             data_ok = r["dst"] == r["src_v"]
             expect = "the destination equal to the CPU read of SEP_IRQ_ENABLE"
         line = (

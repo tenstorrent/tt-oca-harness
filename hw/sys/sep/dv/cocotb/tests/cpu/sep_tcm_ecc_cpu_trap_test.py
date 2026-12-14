@@ -388,6 +388,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         "CHK-TCM-DBG366",
         "CHK-TCM-NO-PIC",
         "CHK-TCM-INCR",
+        "CHK-UNHANDLED-IRQ",
         *(
             f"CHK-RAS-{fld.upper()}-{half}"
             for fld in ("iccm_ecc_ce", "iccm_ecc_ue", "dccm_ecc_ce", "dccm_ecc_ue")
@@ -613,7 +614,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
             raise AssertionError(f"CHK-TCM-CE FAIL: {body}")
         self.logger.info("CHK-TCM-CE PASS: %s", body)
         n += 1
-        iccm_trap_ok = True
+        iccm_arm_traps = len(itraps)
 
         # ICCM silent: the block runs with mstatus.MIE set and mie clear.
         bwin = self._window("iccm_block")
@@ -623,7 +624,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         body = (
             f"{csr_text} mem=ICCM accesses={cfg.n} counter={qcnt} "
             f"traps={int(qui['traps']) - int(bef['traps'])} trace_irq_events={len(bev)} "
-            f"mceip={(int(qui['mip']) & MIP_MCEIP) >> 30} control_trap_at_arming={int(iccm_trap_ok)}"
+            f"mceip={(int(qui['mip']) & MIP_MCEIP) >> 30} control_trap_at_arming={iccm_arm_traps}"
         )
         if int(qui["traps"]) != int(bef["traps"]) or bev or qcnt < thr or csr_bad:
             raise AssertionError(f"CHK-TCM-SILENT FAIL: {body} {csr_bad}")

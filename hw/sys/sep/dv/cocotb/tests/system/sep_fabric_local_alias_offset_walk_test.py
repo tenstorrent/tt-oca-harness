@@ -41,12 +41,13 @@ start <= addr < end (end is non-inclusive).
 Carry. One region's offset sends the source page to the cold scratch page, a
 page below it, so the page sum carries out of bit 55. With the carry discarded
 the beat goes to the cold scratch page plus the source's low 12 bits, an
-unbacked word of the scratch page past the two banks (0x10802100-0x10802FFF); every
+unbacked word of the Reserved row of the scratch page past the two banks
+(0x108020C0-0x10802FFF); every
 address below 0x1_0000_0000 returns to the peripheral crossbar
 (``hw/sys/sep/doc/fabric.adoc:188-189``), whose ``SEP_LOCAL`` initiator uses the same
 decode as inbound traffic (``fabric.adoc:143-145``). The memory map gives that span
-DECERR, 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,24-25``, the
-past-extent response of the scratch wrapper page; the response is the inbound
+DECERR, 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:13,17``,
+``OCAH_SEP_DECERR`` as the gap response; the response is the inbound
 answer, ``hw/sys/sep/doc/memory_map.adoc:69-72``). The expected row and cell come
 from the generated memory map (``env/sep_decode_resp.py``).
 

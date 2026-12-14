@@ -930,10 +930,18 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         post = post_xfers(rows, i)
         ctrl = self.xfer_seen.get(i, 0)
         self._ctrl("EXT-DROP", ctrl >= 1, stream=i, ctrl_xfers=ctrl)
-        reason = {} if settled else {"reason": "timeout:settle"}
+        post_unknown = any(r.pv[i] is None for r in rows)
+        reason = (
+            {"reason": "timeout:settle"}
+            if not settled
+            else {"reason": "unknown:post_mux_tvalid"}
+            if post_unknown
+            else {}
+        )
         self._grade(
             "EXT-DROP",
             settled
+            and not post_unknown
             and got == sel
             and done is not None
             and tready_low == 0

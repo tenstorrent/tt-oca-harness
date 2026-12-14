@@ -2217,9 +2217,9 @@ class sep_cpu_reset_retention_test(sep_base_test):
         }
 
     async def _after_cold(self, c: dict) -> None:
-        # STATUS is read inside the SRAM zeroing window (clk_rst.adoc:58), where the
-        # next SRAM access of a copy that survived the reset still waits, so such a
-        # copy reads BUSY = 1 here.
+        # STATUS is read after the SRAM zeroing is done. BUSY and DONE reset to 0 and
+        # DONE was cleared before GO, so a copy that survived the reset reads BUSY = 1
+        # (still running) or DONE = 1 (finished after the reset).
         st_r = DMA_REG_BY_NAME["STATUS"]
         st_cold = await self.dma.rd(st_r.addr)
         st_ok = field_compare(st_cold, st_r.reset, st_r.mask).ok

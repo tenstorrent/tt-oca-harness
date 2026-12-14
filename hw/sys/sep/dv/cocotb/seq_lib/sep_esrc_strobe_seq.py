@@ -87,9 +87,11 @@ that never reaches the block would also leave RPTR in place. No specification
 line states whether that response is OKAY or SLVERR, so it is logged only, as is
 the response of a read of INTR_TEST.
 
-DEBUG_CTRL takes every SELECT_SIGNAL value 0..255, each with SELECT_FREQ_DIV
-set to the value modulo 8, and each write reads back as written (read-write
-fields in ``entropy_source.rdl``). The selected and divided monitor signal has
+DEBUG_CTRL takes every SELECT_SIGNAL value from 255 down to 0, each with
+SELECT_FREQ_DIV set to the value modulo 8, and each write reads back as written
+(read-write fields in ``entropy_source.rdl``). The walk goes down from the
+all-ones value, so every write changes a graded bit, each SELECT_SIGNAL bit is
+cleared at least once, and the value 0 is written over a nonzero value. The selected and divided monitor signal has
 no observer: ``hw/sys/sep/rtl/sep_trng.sv`` leaves ``signal_monitor_o`` open,
 so only the register readback is graded.
 
@@ -834,7 +836,7 @@ class SepEsrcStrobe:
         count = (sel_m >> sel_lsb) + 1
         div_count = (div_m >> div_lsb) + 1
         ok = 0
-        for sel in range(count):
+        for sel in range(count - 1, -1, -1):
             want = (sel << sel_lsb) | ((sel % div_count) << div_lsb)
             await self._wr(addr, want)
             got = await self._rd(addr)

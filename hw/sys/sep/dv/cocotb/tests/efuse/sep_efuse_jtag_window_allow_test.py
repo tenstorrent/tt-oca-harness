@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""At TEST_DEV, JTAG reaches the three eFuse windows and the shim window, and nothing else.
+"""At TEST_DEV, JTAG reaches the three eFuse windows and the shim window; no JTAG write
+outside the page and the shim window lands on the shim register.
 
 ``sep_efuse_jtag_axil_el2_cpu_mux_test`` senses PROD, where the JTAG port
 may reach the MMR token block and must be refused (SLVERR) on

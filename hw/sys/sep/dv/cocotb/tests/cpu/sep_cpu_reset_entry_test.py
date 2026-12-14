@@ -1436,7 +1436,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if via == "TLR":
             await self.dmi.tap.step_tms(0)
             await self.dmi.tap.shift_ir(IR_RSTVEC, IR_WIDTH, back_to_rti=False)
-            cap = int(await self.dmi.tap.shift_dr(DEFAULT_RESET_PC, RSTVEC_BITS, back_to_rti=True))
+            cap = await self.dmi.shift_dr_known(DEFAULT_RESET_PC, RSTVEC_BITS, "rstvec TLR scan")
             ir_ok = cap == DEFAULT_RESET_PC
             line = (
                 f"ir=0x{IR_RSTVEC:02x} dr_in=0x{DEFAULT_RESET_PC:08x} capture=0x{cap:08x} "
@@ -1455,8 +1455,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
             async def _stage() -> None:
                 self._stage_sram()
                 self.tapw = _TapWatch()
-                scan["cap"] = int(
-                    await self.dmi.tap.shift_dr(self.a1, RSTVEC_BITS, back_to_rti=True)
+                scan["cap"] = await self.dmi.shift_dr_known(
+                    self.a1, RSTVEC_BITS, "rstvec staging scan"
                 )
                 await RisingEdge(cocotb.top.clk_i)
                 scan["tck"] = self.tapw.tck_rises
@@ -1514,7 +1514,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         head = ~vector & 0xFFFF_FFFF
         scan = (vector << RSTVEC_BITS) | head
         await self.dmi.tap.shift_ir(IR_RSTVEC, IR_WIDTH, back_to_rti=False)
-        cap = int(await self.dmi.tap.shift_dr(scan, bits, back_to_rti=True))
+        cap = await self.dmi.shift_dr_known(scan, bits, "rstvec length scan")
         tail = cap >> RSTVEC_BITS
         # A TDR of length n returns TDI bit k - n on TDO bit k, for k >= n.
         fit = next(

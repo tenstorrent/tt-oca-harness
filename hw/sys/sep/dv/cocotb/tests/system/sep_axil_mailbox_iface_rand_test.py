@@ -293,8 +293,25 @@ class sep_axil_mailbox_iface_rand_test(sep_base_test):
             f"CHK-WIRQT FAIL: IRQS.wtirq dropped when IRQEN is cleared (0x{irqs_held:08x})"
         )
         await self.mb.wr_csr(IRQEN, IRQ_WTIRQ)
-        await self.mb.wr_csr(IRQS, IRQ_WTIRQ)  # W1C while still above
+        # A read-empty pop sets eirq, so the same W1C that targets the level-held
+        # wtirq has a W1C bit whose clear is visible. eirq reading 0 afterwards
+        # proves the W1C reached IRQS; wtirq reading 1 is then the re-assert.
+        await self.mb.pop64(expect_error=True)
+        await self.mb.rd_csr(ERROR_FLAGS)  # read-clear the read_error the pop set
+        w1c_pre = await self.mb.rd_csr(IRQS)
+        await self.mb.wr_csr(IRQS, IRQ_WTIRQ | IRQ_EIRQ)  # W1C while still above
         reassert = await self.mb.rd_csr(IRQS)
+        assert (w1c_pre & IRQ_EIRQ) and (reassert & IRQ_EIRQ) == 0, (
+            f"CTRL-MISSING WIRQT-W1C-LANDED: IRQS=0x{w1c_pre:08x} before the W1C, "
+            f"0x{reassert:08x} after; eirq must read 1 then 0 to prove the W1C reached "
+            f"IRQS ({self._ctx()})"
+        )
+        self.logger.info(
+            "CTRL-WIRQT-W1C-LANDED seen: IRQS=0x%08x before the wtirq|eirq W1C, "
+            "0x%08x after (eirq cleared)",
+            w1c_pre,
+            reassert,
+        )
         assert reassert & IRQ_WTIRQ, (
             f"CHK-WIRQT FAIL: IRQS=0x{reassert:08x}: wtirq did not re-assert after W1C "
             f"while still above threshold ({self._ctx()})"
@@ -304,7 +321,8 @@ class sep_axil_mailbox_iface_rand_test(sep_base_test):
             "IRQS.wtirq matched the golden at every first-batch push from IRQS=0x%08x "
             "at tx=0; "
             "IRQS=0x%08x IRQP=0x%08x with IRQEN set, IRQP=0x%08x IRQS=0x%08x with "
-            "IRQEN clear, IRQS=0x%08x after W1C while above (level-held re-assert)",
+            "IRQEN clear, IRQS=0x%08x after a wtirq|eirq W1C while above (eirq cleared, "
+            "wtirq level-held re-assert)",
             self.gold.tx,
             self.gold.wirqt,
             self.cfg_mb.half,

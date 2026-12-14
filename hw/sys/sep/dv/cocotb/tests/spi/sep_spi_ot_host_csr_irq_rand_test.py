@@ -4,9 +4,10 @@
 
 A combined-per-group `[RAND-REP]` for the OT SPI host control plane: register R/W,
 TX FIFO, command queue, interrupts, error handling, watermark and enable/disable.
-Not covered, because nothing here checks them: the clock configuration (CFG.CLKDIV
-is R/W-walked but no transfer runs at a programmed divider) and the RX FIFO (the
-only RX touch is the empty-FIFO read that triggers UNDERFLOW). Drives the upstream
+The legs below run segments at CONFIGOPTS CLKDIV 1 and at a drawn CLKDIV of 1 to 3,
+and read RXDATA to move the RX FIFO levels (RXWM, RXFULL, UNDERFLOW). The SCK period
+at a programmed divider is graded by ``sep_spi_pad_timing_cfg_rand_test``, not
+here. Drives the upstream
 OpenTitan spi_host CSRs (@0x10B0_0000, NUM_CS=1) directly over the CPU-LSU AXI splice
 (no_cpu, no firmware, no flash BFM).
 This is the host control plane, distinct from `sep_spi_ot_flash_cmd_rand_test`
@@ -127,9 +128,6 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   lands that write, and leaves ERROR_STATUS clear. The empty
                   STATUS half is the neighbour the 64-to-32 downsizer would
                   present as WSTRB==0; the wrapper acks that beat locally.
-
-RXWM is covered by the RX-path tests (`sep_spi_ot_flash_cmd_rand_test` /
-`sep_spi_ot_dma_rx_test`).
 
 The checks above run first, with the graded FCOV window closed except around the
 ALERT_TEST write of CHK-SPI-ALERT-TEST (open from the write to the end of its

@@ -23,7 +23,9 @@ reconfigure ESRC, CSRNG, and EDN before using entropy.
 
 CHK-TRNG-DRAIN requires at least one drain read that its isolate stage
 accepted before the stage isolate request rose and answered after that rise,
-and each such read completes OKAY.
+and each such read completes OKAY. A read the stage accepted strictly after its
+isolate request rose completes SLVERR with data 0x1501A7ED; a read accepted in
+the cycle the request rises is logged as OBS-TRNG-DRAIN-SAME-CYCLE only.
 
 FCOV: the graded window of this leaf opens right before the drain reads and
 closes after CHK-TRNG-FRESH; a FAIL closes it first. The cp_trng_drain answers
@@ -516,6 +518,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # (reset_controller.adoc:143).
         stage_states = []
         stage_text = []
+        stage_ar_req = []
         for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
             assert log["req"] is not None and len(log["ar"]) == 1 and len(log["r"]) == 1, (
                 f"{name} isolate stage: request cycle {log['req']}, AR handshakes {log['ar']}, "
@@ -529,6 +532,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             else:
                 state = "new"
             stage_states.append(state)
+            stage_ar_req.append((ar, req))
             stage_text.append(f"{name}:req@{req} ar@{ar} r@{r} {state}")
         drain_codes = [worst_resp(getattr(response, "resp", None)) for response in drain_responses]
         drained_codes = [
@@ -548,6 +552,34 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # returns the RDL reset of that read-only register (entropy_source.rdl
         # COMPONENT_ID). The INTR_STATE reads return live interrupt state that
         # no text fixes at this point, so their OKAY data is logged only.
+        # A read the stage accepted strictly after its isolate request rose is a
+        # new transaction: SLVERR with the isolated read data
+        # (reset_controller.adoc:140-142). An AR in the cycle the request rises
+        # is logged only: no text states which side of the request it falls on.
+        new_bad = []
+        for name, state, (ar, req), code, data in zip(
+            ("esrc", "csrng", "edn"),
+            stage_states,
+            stage_ar_req,
+            drain_codes,
+            drain_data,
+            strict=True,
+        ):
+            if state != "new":
+                continue
+            if ar == req:
+                self.logger.info(
+                    "OBS-TRNG-DRAIN-SAME-CYCLE: %s ar@%d req@%d resp=%d data=0x%08x; open spec "
+                    "question: whether an AR accepted in the cycle the isolate request rises "
+                    "is a new transaction (reset_controller.adoc:140-143)",
+                    name,
+                    ar,
+                    req,
+                    code,
+                    data,
+                )
+            elif code != RESP_SLVERR or data != ISO_DATA:
+                new_bad.append(f"{name}:resp={code} data=0x{data:08x}")
         cid_golden = ENTROPY_SOURCE.reset("COMPONENT_ID")
         cid_bad = [
             data
@@ -561,14 +593,17 @@ class sep_trng_reset_recovery_test(sep_base_test):
             and len(drained_codes) > 0
             and all(code == RESP_OKAY for code in drained_codes)
             and all(data == ISO_DATA for data in refused_data)
+            and not new_bad
             and not cid_bad,
             f"slots={list(slots)} reads={len(drain_codes)} codes={drain_codes} "
             f"data=[{','.join(f'0x{data:08x}' for data in drain_data)}] "
             f"okay={drain_codes.count(RESP_OKAY)} slverr={len(refused_data)} "
             f"stages=[{', '.join(stage_text)}] "
-            f"drained={len(drained_codes)} "
+            f"drained={len(drained_codes)} new_bad=[{', '.join(new_bad)}] "
             f"expected: 3 reads, each OKAY or SLVERR, at least one read drained "
             f"(stage AR before its isolate request rose, R after it), each drained read OKAY, "
+            f"each new read (stage AR after its isolate request rose) SLVERR with data "
+            f"0x{ISO_DATA:08x}, "
             f"each SLVERR with data 0x{ISO_DATA:08x}, "
             f"an OKAY ESRC COMPONENT_ID read with data 0x{cid_golden:08x}",
         )

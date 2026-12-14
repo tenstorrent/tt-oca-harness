@@ -116,7 +116,7 @@ Every graded cell grades ``CHK-LC-STATE-PORT``: the ``lc_state_o`` port (tap
 ``lc_state_probe_o``) equals LC_STATE[7:0] at ``efuse_shadow_probe_o`` and
 ``{~raw, raw}`` of the cell's golden state. ``doc/integrator/src/smu-sep.adoc:278``
 gives ``lc_state_o`` as the differentially encoded LC_STATE shadow, and
-``hw/sys/sep/doc/otp_fuse_controller.adoc:223-224`` gives that encoding as
+``hw/sys/sep/doc/otp_fuse_controller.adoc`` (fuse fields table, row ``LC_STATE``) gives that encoding as
 ``{~raw[3:0], raw[3:0]}`` in bits [7:0].
 Every write cell also carries, in LC_STATE[31:8], one bit that no earlier write
 or the sensed word set; ``CTRL-LC-WR-LANDED`` requires that bit in the readback,
@@ -545,7 +545,8 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         assert observed is not None, "sequence did not publish an observed LC code"
         assert seq.observed_feat is not None, "sequence did not publish a FEAT_CTRL value"
         dut = cocotb.top
-        shadow = self.rd(dut.efuse_shadow_probe_o, allow_unknown=True) >> (32 * LC_WORD_IDX)
+        lc_shift = 32 * LC_WORD_IDX
+        shadow = self.rd(dut.efuse_shadow_probe_o, 0xFFFF_FFFF << lc_shift) >> lc_shift
         lanes = int.from_bytes(bytes(0xFF * (wstrb >> i & 1) for i in range(4)), "little")
         written = full_wdata & lanes
         if do_write and seq.observed_word is not None:

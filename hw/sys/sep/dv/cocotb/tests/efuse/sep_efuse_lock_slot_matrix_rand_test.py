@@ -9,6 +9,14 @@ a read-interface request on the field, which sets ``efuse_req_error``. The sense
 fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable with
 every assigned lock bit burned. A programmed bit reaches the shadow only at the next
 sense, a burned bit never clears, and a burned version flag stays set.
+
+The sense loads the lock bits of the six signing-policy slots (8, 21, 22, 32, 41
+and 42) as 0, whatever the fuse holds; their read-lock bits never block a read, and a
+write-lock on ``REQUIRED_SIGNERS`` or ``REQUIRED_ALGS`` blocks fuse programming only
+(``otp_fuse_controller.adoc``, Shadow Register and JTAG Access Control). Every leaf
+image burns at least one of these lock bits in the fuses (the exempt cell burns all of
+them), the lock leg never targets a policy slot and treats the policy slots as
+unlocked, and CHK-LOCK-POLICY-ZERO grades the sensed bits after every sense.
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (sections Shadow Register and
 JTAG Access Control, Fuse Programming and RMA Authorization, Shadow Register Updates
 and Test-Mode Protection, Fuse Fields, Anti-Rollback Security-Version Flags);
@@ -133,7 +141,8 @@ Checkers:
                     states them.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
                     staged values through the frontdoor with every assigned lock bit
-                    burned, and a read-interface request on ``LC_STATE`` bit 0
+                    burned, except the signing-policy lock bits, which read 0, and a
+                    read-interface request on ``LC_STATE`` bit 0
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
@@ -150,7 +159,7 @@ Checkers:
                     ``{~r, r}`` with r = PROD (4'b0001, bit 0) or PROD_END
                     (4'b1000, bit 3), and ``FEAT_CTRL`` and its probe equal the
                     profile row of r (``otp_fuse_controller.adoc:9-11, 117-118,
-                    219-220``; ``lifecycle_controller.adoc:118-131``;
+                    215-216``; ``lifecycle_controller.adoc:118-131``;
                     ``sep_efuse_map.adoc`` ``LC_STATE``).
   CHK-LOCK-EXEMPT-WR exempt cell, before the program of CHK-LOCK-EXEMPT-PROG: a
                     frontdoor write of ``LC_STATE`` bit 0 or bit 3 (drawn), with no
@@ -171,7 +180,11 @@ Checkers:
                     survives a write of 0 to ``LOCKS``, a later write of a third bit
                     leaves the shadow unchanged. ``CHK-LOCK-ORDER-RESP`` grades the
                     response of every field write after the lock as SLVERR
-                    (``otp_fuse_controller.adoc:117-120``). No TT text states the
+                    (``otp_fuse_controller.adoc:117-120``). On ``REQUIRED_ALGS`` the
+                    write-lock blocks fuse programming only and the shadow stays
+                    writable (``otp_fuse_controller.adoc:132-138``): every write lands,
+                    the third bit included, and CHK-LOCK-ORDER-RESP grades each field
+                    write after the lock as OKAY. No TT text states the
                     response code of the legal writes (the field writes before the
                     lock, the lock write and the zero writes to ``LOCKS``), so
                     ``OBS-LOCK-ORDER-RESP`` logs them.
@@ -182,6 +195,12 @@ Checkers:
                     of the runtime-written bits on ``LC_STATE`` is not graded; the
                     exempt cell grades the burned bits (CHK-LOCK-EXEMPT).
                     Control: both bits read 0 before.
+  CHK-LOCK-POLICY-ZERO every leaf, after every sense: the lock bits of the six
+                    signing-policy slots (``LOCKS`` bits [17:16] and [45:42],
+                    ``LOCKS_SPARE`` bits [1:0] and [21:18]) read 0 at the sensed-shadow
+                    output, whatever the fuse holds (``otp_fuse_controller.adoc:128-131,
+                    277-280``). ``CTRL-LOCK-POLICY-STAGED``: the golden fuse content
+                    burns at least one of them, so a sense that copies the fuse fails.
   CHK-PROG-ROUND    chain leg, per round: the frontdoor word is unchanged after the
                     program, the program reads ``program_busy`` 0, ``program_done``
                     1 and ``efuse_req_error`` 0, and the bank gains exactly the bit; after the resense all
@@ -201,8 +220,8 @@ Checkers:
                     the bank gains exactly that bit, ``efuse_req_error`` 0,
                     ``program_done`` 1 and ``program_status`` 0 (No Error). A
                     read-lock blocks reads and a write-lock blocks programming; the
-                    two locks act independently (``otp_fuse_controller.adoc:115-116,
-                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:245-247``;
+                    two locks act independently (``otp_fuse_controller.adoc:115-116``
+                    and the fuse fields table rows ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID``; ``hw/ip/efuse/doc/architecture.adoc:245-247``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -295,7 +314,7 @@ from env.sep_efuse_bank_watch import (
     diff_is_exactly,
     diff_log,
 )
-from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
+from env.sep_efuse_image import LC_FIELD_MASK, lc_encode, policy_lock_mask
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
     LOCK_SLOT_FIELD,
@@ -383,6 +402,8 @@ _READ_DONE_CONTRACT = (
 _KIND_W = ("write", "write_read")
 _KIND_R = ("read", "write_read")
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
+# Policy fields whose shadow stays writable under a write-lock.
+_POLICY_SHADOW_WRITABLE = ("REQUIRED_SIGNERS", "REQUIRED_ALGS")
 # Lock slots of CHIPLET_UID, SIP_UID and SYS_UID (otp_fuse_controller.adoc, Fuse Fields).
 _UID_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
 # Fields a landed JTAG twin program never targets: feature control, the token digests,
@@ -403,6 +424,7 @@ _EVIDENCE = {
     "order": ("CHK-LOCK-ORDER", "CHK-LOCK-ORDER-RESP", "CHK-LOCK-SLOT0-STORE"),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
+_EVIDENCE = {k: (*v, "CHK-LOCK-POLICY-ZERO") for k, v in _EVIDENCE.items()}
 _KIND_CHECK = {k: v[0] for k, v in _EVIDENCE.items()}
 # Pinned cells: plan seed, the leaf kind the cell needs and the leg values it pins.
 _PIN = {
@@ -607,7 +629,28 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             clock.stop()
             self._grade(check, False, step="sense", first=first, reason=str(exc)[:240])
             raise
+        self._policy_zero(check, first)
         return clock.clocks
+
+    def _policy_zero(self, check: str, first: bool) -> None:
+        """CHK-LOCK-POLICY-ZERO and CTRL-LOCK-POLICY-STAGED after one sense."""
+        golden = self._efuse_compare_image
+        masks, staged, sensed = [], [], []
+        for name in ("LOCKS", "LOCKS_SPARE"):
+            w0 = field_word(name)
+            for k, got in enumerate(self._probe(name)):
+                m = policy_lock_mask(name, k)
+                masks.append(m)
+                staged.append(golden.words[w0 + k] & m)
+                sensed.append(got & m)
+        fields = {
+            "step": check,
+            "first": first,
+            "mask": f"0x{_hexw(masks)}",
+            "staged": f"0x{_hexw(staged)}",
+        }
+        self._control("LOCK-POLICY-STAGED", any(staged), **fields)
+        self._grade("LOCK-POLICY-ZERO", not any(sensed), sensed=f"0x{_hexw(sensed)}", **fields)
 
     # --- read and program interface (entry step 1) -------------------------------
     async def _req_err_now(self) -> int:
@@ -1537,18 +1580,30 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             req_err=lk["req_err"],
         )
         self._open_window()
-        locks_all = all(w == _WORD for w in got["LOCKS"][0])
-        ok = self._control("LOCK-EXEMPT-ALL-BURNED", locks_all, locks=_hexw(got["LOCKS"][0]))
+        # The sense loads the signing-policy lock bits as 0 whatever the fuse holds.
+        policy = {
+            name: [policy_lock_mask(name, k) for k in range(field_n_words(name))]
+            for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE")
+        }
+        locks_all = all((w | m) == _WORD for w, m in zip(got["LOCKS"][0], policy["LOCKS"]))
+        ok = self._control(
+            "LOCK-EXEMPT-ALL-BURNED",
+            locks_all,
+            locks=_hexw(got["LOCKS"][0]),
+            policy_mask=_hexw(policy["LOCKS"]),
+        )
         for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE"):
             w0 = field_word(name)
             exp = [img.words[w0 + k] & _WORD for k in range(field_n_words(name))]
             words, bad = got[name]
+            exp = [e & ~m & _WORD for e, m in zip(exp, policy[name])]
             ok &= self._grade(
                 "LOCK-EXEMPT",
                 words == exp and bad == 0,
                 target=name,
                 exp=f"0x{_hexw(exp)}",
                 got=f"0x{_hexw(words)}",
+                policy_mask=f"0x{_hexw(policy[name])}",
                 resp=bad,
                 ctl_field="CLASS_KEY",
                 ctl_req_err=ck["req_err"],
@@ -1714,12 +1769,15 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
         # Step 10: the three actions in the drawn permutation.
         lock_bit = write_lock_bit(slot)
+        # A write-lock on REQUIRED_ALGS blocks fuse programming only; its shadow stays
+        # writable (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control).
+        shadow_locks = name not in _POLICY_SHADOW_WRITABLE
         gold = list(staged)
         locked = False
         ok = True
         trace = []
 
-        blocked_resps: list[int] = []
+        locked_resps: list[int] = []
         legal_resps: list[int] = []
         zero_resps: list[int] = []
 
@@ -1728,7 +1786,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             value[word] |= 1 << bit
             for k in range(n):
                 resp = await self._wr(shadow_addr(name, k), value[k], shadow=True)
-                (blocked_resps if locked else legal_resps).append(resp)
+                (locked_resps if locked else legal_resps).append(resp)
+            if not (locked and shadow_locks):
+                gold[word] |= 1 << bit
 
         for action in perm:
             if action == "lock":
@@ -1739,8 +1799,6 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             else:
                 word, bit = (wa, ba) if action == "write_a" else (wb, bb)
                 await _write_field(word, bit)
-                if not locked:
-                    gold[word] |= 1 << bit
             shadow = self._probe(name)
             locks = await self._locks()
             locks_exp = (1 << lock_bit) if locked else 0
@@ -1782,13 +1840,14 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),
         )
+        exp_resp = RESP_SLVERR if shadow_locks else 0
         self._grade(
             "LOCK-ORDER-RESP",
-            bool(blocked_resps) and all(r == RESP_SLVERR for r in blocked_resps),
+            bool(locked_resps) and all(r == exp_resp for r in locked_resps),
             field=name,
-            blocked_wr_resp="/".join(resp_name(r) for r in blocked_resps) or "none",
-            exp_resp="SLVERR",
-            n_blocked=len(blocked_resps),
+            locked_wr_resp="/".join(resp_name(r) for r in locked_resps) or "none",
+            exp_resp=resp_name(exp_resp),
+            n_locked=len(locked_resps),
         )
         ok = self._grade(
             "LOCK-ORDER",

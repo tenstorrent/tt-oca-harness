@@ -2299,6 +2299,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self._ctrl("SM-ERR-W0", err0 == 0 and err2 == 1, err_before_force=err0, err_before=err2)
         await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
+        wr_resp = "OKAY"
         err_w0, w_w0 = await self._err_read()
         await self._grade(
             "SM-ERR-W0",
@@ -2307,6 +2308,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err_before=err2,
             expect_err_before=1,
             wr=f"0x{SM_W0:08x}",
+            wr_resp=wr_resp,
             err=err_w0,
             expect_err=1,
             word=f"0x{w_w0:08x}",

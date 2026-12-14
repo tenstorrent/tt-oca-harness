@@ -1091,7 +1091,7 @@ class sep_sec_dis_override_test(sep_base_test):
           lifecycle text leaves that word unchanged: "LC_STATE bits can only be set" and an
           INVALID encoding is "permanent" (lifecycle_controller.adoc:87, :90),
           and raw 4'b1111 has no bit left to set; "Invalid lifecycle encodings
-          are terminal" (otp_fuse_controller.adoc:229-230). CHK-SECDIS-LC-WR
+          are terminal" (otp_fuse_controller.adoc, fuse fields table, row LC_STATE). CHK-SECDIS-LC-WR
           grades the JTAG readback after the write as the RDL reset word
           0x0000000f. No text states the JTAG write response, so
           OBS-SECDIS-LC-WR logs it without a verdict.
@@ -1456,7 +1456,7 @@ class sep_sec_dis_override_test(sep_base_test):
         """Run ``access``; return its result and the rises of the locked-field
         interrupt (PIC source 34) from the clock before it to ``_WR_SETTLE`` clocks after.
 
-        otp_fuse_controller.adoc:112-115: a lock-refused access pulses source 34; the
+        otp_fuse_controller.adoc, section Shadow Register and JTAG Access Control: a lock-refused access pulses source 34; the
         APB decode-error answer, which has the same SLVERR and ``0xBADCAB1E``, does not.
         """
         watch = SepBitWatch(

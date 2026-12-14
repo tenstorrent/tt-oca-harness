@@ -367,12 +367,14 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         )
         self.logger.info(
             "CHK-SLOT-LOCK PASS: %d filter entries locked; %d writes to locked entries, "
-            "each one that would move the entry, left every entry unchanged; refused "
+            "each one that would move the entry, and %d writes of 0 to the lock bit "
+            "left every entry unchanged; refused "
             "register writes whose written lanes read back unchanged: FILTER_CONFIG=%d "
             "START_ADDR=%d END_ADDR=%d (one START_ADDR and one END_ADDR per entry "
             "forced: %d, %d); %d reads matched the RDL model",
             locked,
             st["locked_writes"],
+            st["locked_clear_writes"],
             st["locked_kept_FILTER_CONFIG"],
             st["locked_kept_START_ADDR"],
             st["locked_kept_END_ADDR"],

@@ -1341,10 +1341,13 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
     def _case_ops(self, c) -> list[kp.PokeOp]:
         line = kp.IRQ_LINE_KMCSR
         head = [kp.reseth(0)]
+        # The count read last, after the enable and status clears, shows that no
+        # entry came after the graded count read.
         tail = [
             kp.wr(pl.A_IRQ_ENABLE, 0, raw=True),
             self._raw_clear_irq(),
             kp.rd(pl.A_IRQ_STATUS, raw=True),
+            kp.cnt(line),
         ]
         if c.kind == "d":
             body = [
@@ -1361,6 +1364,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         else:
             body = [
                 kp.wr(pl.A_IRQ_ENABLE, c.e, raw=True),
+                kp.rd(pl.A_IRQ_ENABLE, raw=True),
                 kp.wr(pl.A_IRQ_SET, c.s, raw=True),
                 kp.delay(_DELAY_OPS),
                 kp.cnt(line),
@@ -1373,7 +1377,8 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         if c.kind == "d":
             n0, st0, n1, st1 = vals[0], vals[1], vals[2], vals[3]
             want = c.s & ~c.e
-            ok = n0 == 0 and st0 == c.s and n1 == 1 and st1 == want
+            final = vals[-1]
+            ok = n0 == 0 and st0 == c.s and n1 == 1 and st1 == want and final == n1
             self.chk.ok(
                 "CSR-ENABLE",
                 ok,
@@ -1386,17 +1391,21 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 status=_h(st1),
                 golden_status=_h(want),
                 masked_set=int(st0 == c.s),
+                entries_final=final,
             )
             self.cell_entries["d"] = n1
             return
-        n, st = vals[0], vals[1]
+        en, n, st = vals[0], vals[1], vals[2]
+        # The E write is shown to land before the case is graded.
+        self.chk.ctrl("CSR-ENABLE-E", en == c.e, case=c.kind, e=_h(c.e), readback=_h(en))
         if c.kind == "c":
             want_n, want_st = 1, c.s & ~c.e
         else:
             want_n, want_st = 0, c.s
+        final = vals[-1]
         self.chk.ok(
             "CSR-ENABLE",
-            n == want_n and st == want_st,
+            n == want_n and st == want_st and final == want_n,
             case=c.kind,
             src=c.src if c.kind == "c" else "-",
             e=_h(c.e),
@@ -1405,6 +1414,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             status=_h(st),
             golden_status=_h(want_st),
             masked_set=int((st & c.s & ~c.e) == (c.s & ~c.e)),
+            entries_final=final,
         )
         if c.kind == "c":
             self.cell_entries.setdefault("c", {})[c.src] = n

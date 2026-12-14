@@ -32,13 +32,13 @@ from cocotb.triggers import ClockCycles
 from env import sep_km_poke as kp
 
 from seq_lib.sep_km_mailbox_seq import (
+    KM_MBOX_DEPTH,
     KM_STATUS_INBOUND_DEPTH_LSB,
     KM_STATUS_INBOUND_DEPTH_MASK,
     SepKmMailbox,
 )
 from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
 
-MBOX_FIFO_WORDS = 16
 WORD_BITS = 32
 
 # Bounds of the waits, in clk_i cycles. A list of reporting ops costs about
@@ -183,7 +183,7 @@ class SepKmPoke:
         while pos < len(words):
             status = await self.mbox.read_status()
             depth = (status >> KM_STATUS_INBOUND_DEPTH_LSB) & KM_STATUS_INBOUND_DEPTH_MASK
-            free = MBOX_FIFO_WORDS - depth
+            free = KM_MBOX_DEPTH - depth
             if free <= 0:
                 if full_cycles >= POST_TIMEOUT_CYCLES:
                     raise AssertionError(

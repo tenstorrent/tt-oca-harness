@@ -353,6 +353,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         def pin(f: str):
             return self.rd(getattr(top, f"s_axi_{ch}{f}"), allow_unknown=True)
 
+        # An X or Z on an attribute pin at the handshake raises.
+        def attr(f: str):
+            return self.rd(getattr(top, f"s_axi_{ch}{f}"))
+
         for _ in range(FOLLOW_BOUND):
             await RisingEdge(top.clk_i)
             await ReadOnly()
@@ -369,7 +373,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                     "size",
                     "id",
                 ):
-                    seen[f] = pin(f)
+                    seen[f] = attr(f)
                 return
 
     async def _w_seen(self, seen: dict) -> None:
@@ -382,8 +386,8 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 self.rd(top.s_axi_wvalid, allow_unknown=True) == 1
                 and self.rd(top.s_axi_wready, allow_unknown=True) == 1
             ):
-                seen["wuser"] = self.rd(top.s_axi_wuser, allow_unknown=True)
-                seen["wstrb"] = self.rd(top.s_axi_wstrb, allow_unknown=True)
+                seen["wuser"] = self.rd(top.s_axi_wuser)
+                seen["wstrb"] = self.rd(top.s_axi_wstrb)
                 return
 
     # ---- single-beat attribute passes -----------------------------------------

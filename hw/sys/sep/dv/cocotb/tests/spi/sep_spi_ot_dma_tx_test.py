@@ -39,7 +39,7 @@ Checks:
                     second read, then STATUS RW1C clears.
                     Handshake mode does not raise STATUS.chunk_done (RTL: only when
                     hardware handshake is off); sep_dma_basic_test covers that status.
-    CHK-SPI-IDLE  : OT SPI reaches idle, ERROR_STATUS==0.
+    CHK-SPI-IDLE  : OT SPI reaches idle, ERROR_STATUS==0 (PASS only when both hold).
     CHK-DMA-TX    : flash read-back == the DMA-fed data (SRAM->DMA->TXFIFO->flash),
                     and the device accepted each program (its frame ended on a
                     byte boundary). One PASS line per case names its opcode,
@@ -57,6 +57,8 @@ Checks:
                       with the case's opcode at each random addr, and its data
                       and the BFM memory equal the SRAM source words read in
                       the ByteOrder = 1 order.
+    CHK-RAND-REP    : after every case passes the BFM golden, the walked
+                      length cells are logged with the seed.
     CHK-SPI-SB-TX   : per case, the SRAM source words read in the ByteOrder = 1
                       order equal the monitor's wire decode at the case's
                       lane width and the flash record's ``data_in``.
@@ -484,7 +486,7 @@ class sep_spi_ot_dma_tx_test(sep_base_test):
                 case.chunks,
             )
         self.logger.info(
-            "SPI DMA-TX breadth RAND-REP GOLDEN PASS: walked length_cells=%s with seed=%d",
+            "CHK-RAND-REP PASS: walked length_cells=%s with seed=%d",
             [case.nwords for case in cases],
             cfg.seed,
         )

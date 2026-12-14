@@ -62,7 +62,8 @@ host grades the printed values against the seeded values and the RDL:
   and loads from the alias of the same word, then sets region ``0xD`` neither
   cacheable nor side-effect, stores to and loads from the alias of a second
   SRAM word, and restores the crt0 ``mrac``. Each ``mrac`` read-back equals the
-  value written. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
+  value written; CTRL-LSU-MRAC logs the four read-backs with their written
+  values before the beats are graded. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
   ``0b0000`` when the ``mrac`` side-effect bit of its region is set and
   ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:120-122``); the cacheable
   bit takes no part in the golden. The ``mrac`` of a beat is the leg value for
@@ -208,7 +209,8 @@ _CODE_OFF = 0x80
 _BUSERR_CTL_MARK = 0xC7A1_1E55
 _CODE_RET_VAL = 42
 # hw/sys/sep/doc/cpu.adoc:68-74: bus-error NMI causes; an instruction access
-# fault is exception code 1 (RISC-V privileged specification, mcause).
+# fault is mcause 0x0000_0001 (VeeR EL2 PRM, adaptations.md, table "Machine
+# Cause Register", at the veer_el2 rev in Bender.yml).
 _MCAUSE_NMI_LOAD = 0xF000_0001
 _MCAUSE_NMI_STORE = 0xF000_0000
 _MCAUSE_IFETCH_ACCESS = 0x1
@@ -527,6 +529,20 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             assert got == exp, (
                 f"CHK-LSU-AXCACHE-MRAC FAIL: mrac {kind} read back 0x{got:08x}, written 0x{exp:08x}"
             )
+        # The beat grading below takes the mrac of each leg from the written
+        # value; these read-backs show each write landed before its leg.
+        self.logger.info(
+            "CTRL-LSU-MRAC PASS: side_effect rb=0x%08x wr=0x%08x cacheable rb=0x%08x wr=0x%08x "
+            "neutral rb=0x%08x wr=0x%08x restored rb=0x%08x wr=0x%08x",
+            mrac_se,
+            _MRAC_BOOT,
+            mrac_c,
+            _MRAC_CACHEABLE,
+            mrac_n,
+            _MRAC_NEUTRAL,
+            mrac_rst,
+            _MRAC_BOOT,
+        )
         legs = {
             word: ("side_effect", _MRAC_BOOT),
             alias: ("cacheable", _MRAC_CACHEABLE),

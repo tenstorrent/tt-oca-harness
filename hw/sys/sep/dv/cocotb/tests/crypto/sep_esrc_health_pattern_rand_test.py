@@ -1079,7 +1079,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _wait_wrap(self, window: int) -> int:
         """The noise word index at the next clock where ``esrc_window_wrap_o`` reads 1.
 
-        Sampled only while the ESRC and its APT tester are enabled. Bound: one window
+        Sampled only while the ESRC is enabled. Bound: one window
         of strobes plus two.
         """
         dut = cocotb.top

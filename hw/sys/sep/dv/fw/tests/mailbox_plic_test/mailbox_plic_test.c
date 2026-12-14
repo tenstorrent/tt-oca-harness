@@ -257,10 +257,33 @@ static int run_outbound_no_cpu_delivery(void) {
         pic_enable_source(src);
     }
 
+    // Only the write threshold is enabled: FIFO B of this mailbox still holds the
+    // word of the inbound channel-0 leg, so an enabled read threshold would raise
+    // smc_mailbox_interrupt_o[0] whether or not this push lands. IRQS reads the
+    // status regardless of IRQEN (axil_mailbox.rdl, IRQS), so WTIRQ going 0 -> 1
+    // across the push shows the push reached FIFO A (WIRQT = 0).
     sep_axil_mbox_wr(SEP_AXIL_MBOX0_OUT_IRQS, SEP_AXIL_MBOX_IRQ_ALL);
     sep_axil_mbox_wr(SEP_AXIL_MBOX0_OUT_WIRQT, 0u);
-    sep_axil_mbox_wr(SEP_AXIL_MBOX0_OUT_IRQEN, SEP_AXIL_MBOX_IRQ_ALL);
+    sep_axil_mbox_wr(SEP_AXIL_MBOX0_OUT_IRQEN, SEP_AXIL_MBOX_IRQ_WRITE);
+    uint32_t irqs_before = sep_axil_mbox_rd(SEP_AXIL_MBOX0_OUT_IRQS);
     sep_axil_mbox_wr(SEP_AXIL_MBOX0_OUT_WRITE_DATA, MBOX_TRIGGER_WORD);
+    uint32_t irqs_after = sep_axil_mbox_rd(SEP_AXIL_MBOX0_OUT_IRQS);
+    if ((irqs_before & SEP_AXIL_MBOX_IRQ_WRITE) != 0u ||
+        (irqs_after & SEP_AXIL_MBOX_IRQ_WRITE) == 0u) {
+        sep_mbx_puts("CTRL-MISSING DIRECTION-PUSH: outbound IRQS.WTIRQ did not go 0 -> 1 "
+                     "across the push: irqs_before=");
+        sep_mbx_puthex(irqs_before);
+        sep_mbx_puts(" irqs_after=");
+        sep_mbx_puthex(irqs_after);
+        sep_mbx_putc('\n');
+        return 1;
+    }
+    sep_mbx_puts("CTRL-DIRECTION-PUSH PASS: outbound IRQS.WTIRQ 0 -> 1 across the push: "
+                 "irqs_before=");
+    sep_mbx_puthex(irqs_before);
+    sep_mbx_puts(" irqs_after=");
+    sep_mbx_puthex(irqs_after);
+    sep_mbx_putc('\n');
 
     // Spin, not WFI: nothing should wake us, and WFI with no pending interrupt
     // would stall the core instead of letting the window expire.
@@ -337,10 +360,6 @@ int main(void) {
     sep_outbound_filter_init(); // open the mailbox window
     sep_mbx_puts("SEP mailbox PLIC test\n");
     sep_mbx_puts("STEP filter init done\n");
-
-    // CLOCK_GATE_CTRL bit 2 is not a defined field; the write has no hardware
-    // effect.
-    sep_axil_mbox_clock_enable();
 
     pic_enable_interrupts();
     sep_mbx_puts("STEP PIC external interrupts enabled\n");

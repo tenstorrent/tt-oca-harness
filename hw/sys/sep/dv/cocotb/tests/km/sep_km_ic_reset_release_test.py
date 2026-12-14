@@ -36,6 +36,11 @@ The cocotb checks prove the path each window exercises:
                      both updates.
 * CHK-KM-ROM-WINDOW  the KM fetches through a bounded window after that
                      first request. ``noXOnCsI`` grades every cycle of it.
+
+Readback controls (CTRL-TDR-STAGED, -APPLIED, -RELEASED, -DISABLED): the
+Capture-DR of each following scan returns the word of the previous Update-DR,
+so every stage, apply, release and disable write is shown to have taken. These
+are readback controls, not goldens.
 """
 
 from __future__ import annotations
@@ -77,6 +82,14 @@ class sep_km_ic_reset_release_test(sep_base_test):
     async def _cycles(self, n: int) -> None:
         for _ in range(n):
             await RisingEdge(cocotb.top.clk_i)
+
+    def _check_captured(self, captured: int, want: int, what: str) -> None:
+        """Readback control: Capture-DR of the next scan returns the last updated word."""
+        assert captured == want, (
+            f"CTRL-TDR-{what} FAIL: the next scan captured 0x{captured:x}, want the "
+            f"word of the previous Update-DR 0x{want:x}; that update did not take"
+        )
+        self.logger.info("CTRL-TDR-%s PASS: next scan captured 0x%x", what, captured)
 
     def _stamp(self, label: str) -> None:
         self.logger.info("STEP %s at %.3f ns", label, get_sim_time("ns"))
@@ -129,7 +142,10 @@ class sep_km_ic_reset_release_test(sep_base_test):
 
         # Stage: reset_control=0 with reset_enable still 1.
         self._stamp("stage km_jtag_rst_n")
-        await tdr.capture_shift_update(tdr_word(hold=(_PORT,)))
+        staged = tdr_word(hold=(_PORT,))
+        await tdr.capture_shift_update(staged)
+        # Let the staged value cross into clk_i before the count starts.
+        await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)
         after = self._count()
@@ -148,7 +164,8 @@ class sep_km_ic_reset_release_test(sep_base_test):
 
         # Apply: reset_enable=0, reset_control=0.
         self._stamp("apply km_jtag_rst_n")
-        await tdr.capture_shift_update(tdr_word(apply=(_PORT,), hold=(_PORT,)))
+        applied = tdr_word(apply=(_PORT,), hold=(_PORT,))
+        self._check_captured(await tdr.capture_shift_update(applied), staged, "STAGED")
         await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)
@@ -171,7 +188,8 @@ class sep_km_ic_reset_release_test(sep_base_test):
         # downstream reset mux never changes its value and select together.
         self._stamp("release km_jtag_rst_n control")
         held = self._count()
-        await tdr.capture_shift_update(tdr_word(apply=(_PORT,)))
+        released = tdr_word(apply=(_PORT,))
+        self._check_captured(await tdr.capture_shift_update(released), applied, "APPLIED")
         first = None
         for cycle in range(1, _SETTLE_CYCLES + 1):
             await RisingEdge(dut.clk_i)
@@ -184,7 +202,7 @@ class sep_km_ic_reset_release_test(sep_base_test):
         )
         before_disable = self._count()
         self._stamp("disable km_jtag_rst_n override")
-        await tdr.capture_shift_update(IC_RESET_IDLE)
+        self._check_captured(await tdr.capture_shift_update(IC_RESET_IDLE), released, "RELEASED")
         await self._cycles(_SETTLE_CYCLES)
         after_disable = self._count()
         assert after_disable > before_disable, (
@@ -198,6 +216,12 @@ class sep_km_ic_reset_release_test(sep_base_test):
             first,
             before_disable,
             after_disable,
+        )
+
+        # One more scan, shifting the same idle word: its capture shows the disable
+        # Update-DR took.
+        self._check_captured(
+            await tdr.capture_shift_update(IC_RESET_IDLE), IC_RESET_IDLE, "DISABLED"
         )
 
         self._stamp("ROM request window start")

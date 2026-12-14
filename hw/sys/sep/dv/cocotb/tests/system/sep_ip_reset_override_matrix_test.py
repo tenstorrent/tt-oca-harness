@@ -63,7 +63,8 @@ an armed value equal to the reset, fails the leaf.
 Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-OVR-IP        each pass, pair and domain: after the settle the tap is 0
                     for E=1 V=0, 1 for E=1 V=1, and the software bit for E=0;
-                    the tap holds that value to the end of the hold. The
+                    the tap reads that value after the settle and at the end
+                    of the hold. The
                     E=1 V=0 cells of Adams Bridge and TRNG log ``CTRL-OVR-IP``.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software

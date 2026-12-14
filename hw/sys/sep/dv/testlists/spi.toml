@@ -21,7 +21,7 @@ name = "sep_spi_ot_flash_cmd_rand_test"
 module = "spi.sep_spi_ot_flash_cmd_rand_test"
 firmware = "spi_ot_flash_cmd_test"
 seed = 1
-# No reseed: the seed selects only address, word count and data inside one page.
+# No reseed: the seed selects the PAGE PROGRAM address, word count and data inside one page, and the lane-leg opcode order, sectors, pages and words.
 timeout_sec = 1500
 tags = ["boot", "cpu", "spi", "flash", "subsystem"]
 run_modes = ["cpu"]

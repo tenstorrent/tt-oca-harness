@@ -63,6 +63,11 @@ from typing import Any
 
 _NAME = re.compile(r"^[A-Z0-9][A-Z0-9_-]*$")
 
+# The evidence record ``_EvidenceFilter`` in ``tests/sep_base_test.py`` counts. The
+# lookahead ends an ID only where no ID character follows, so a FAIL of
+# ``CHK-HT-PASS`` records nothing rather than a passing ``CHK-HT-``.
+CHK_PASS_RE = re.compile(r"\b(CHK-[A-Z0-9_-]+)(?![A-Z0-9_-])\s*(?:\([^)]*\)\s*)?(PASS|OK)\b")
+
 
 def _name(name: str) -> str:
     base = name[4:] if name.startswith("CHK-") else name
@@ -223,3 +228,20 @@ class SepChkLog:
                 "a leaf that grades nothing cannot pass"
             )
         self._test.result_pass(self._entry, self._seed, self.checks(), extra)
+
+
+if __name__ == "__main__":
+    _CASES = (
+        ("CHK-FOO PASS: seed=1", ["CHK-FOO"]),
+        ("CHK-FOO (leg a) OK", ["CHK-FOO"]),
+        ("CHK-HT-PASS PASS: x=1", ["CHK-HT-PASS"]),
+        ("CHK-HT-PASS FAIL: x=1", []),
+        ("CHK-STORE-OK-QUIET FAIL: x=1", []),
+        ("CHK-STORE-OK-QUIET PASS", ["CHK-STORE-OK-QUIET"]),
+        ("CHK-FOO FAIL: CHK-BAR PASS", ["CHK-BAR"]),
+        ("CTRL-FOO PASS", []),
+    )
+    for _line, _want in _CASES:
+        _got = [m[0] for m in CHK_PASS_RE.findall(_line)]
+        assert _got == _want, f"{_line!r}: got {_got}, want {_want}"
+    print(f"sep_chk_log self-test PASS ({len(_CASES)} cases)")

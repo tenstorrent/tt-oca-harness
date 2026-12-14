@@ -458,6 +458,26 @@ class sep_km_kpv_rand_test(sep_base_test):
             n["aw"] += self.rd(top.km_cpu_axi_port_aw_hs_o, _KPV_PORT)
             n["w"] += self.rd(top.km_cpu_axi_port_w_hs_o, _KPV_PORT)
 
+    async def _count_landed(self, name: str, groups: list[list[kp.PokeOp]], run, **tag):
+        """Await ``run`` while counting KPV-port write handshakes; every write of
+        ``groups`` must reach the port (CTRL-<name>)."""
+        n_wr = sum(_WRITES_PER_OP.get(op.code, 0) for g in groups for op in g)
+        hs = {"aw": 0, "w": 0}
+        counter = cocotb.start_soon(self._count_kpv_writes(hs))
+        try:
+            out = await run
+        finally:
+            counter.cancel()
+        self.chk.ctrl(
+            name,
+            hs["aw"] == n_wr and hs["w"] == n_wr,
+            writes=n_wr,
+            aw_hs=hs["aw"],
+            w_hs=hs["w"],
+            **tag,
+        )
+        return out
+
     async def _run_groups(self, groups: list[list[kp.PokeOp]]) -> list[list[kp.PokeResult]]:
         """Run op groups packed into as few lists as fit; a group never splits."""
         out: list[list[kp.PokeResult]] = []
@@ -811,7 +831,13 @@ class sep_km_kpv_rand_test(sep_base_test):
                 [kp.wr(a, f | rsvd)],
                 [kp.rd(a)],
             ]
-            res = await self._watched(_Watch(s), groups)
+            res = await self._count_landed(
+                "KPV-RSVD-WR-LANDED",
+                groups,
+                self._watched(_Watch(s), groups),
+                slot=s,
+                field=m.FIELD_NAME[f],
+            )
             self._erase_done(res[0], s)
             start, rd_rsvd, rd_f = (res[k][0].value for k in (1, 3, 5))
             for v in (start, rd_rsvd, rd_f):
@@ -855,7 +881,13 @@ class sep_km_kpv_rand_test(sep_base_test):
             if lock:
                 groups += [[kp.wr(a, 0)], [kp.rd(a)]]
             groups += [wf, [kp.rd(a)], wf, [kp.rd(a)], wf, [kp.rd(a)], [kp.wr(a, g)], [kp.rd(a)]]
-            res, rises = await self._erase_rises(s, self._watched(_Watch(s), groups))
+            res, rises = await self._count_landed(
+                "KPV-CTRLW-LANDED",
+                groups,
+                self._erase_rises(s, self._watched(_Watch(s), groups)),
+                slot=s,
+                field=m.FIELD_NAME[f],
+            )
             self._erase_done(res[0], s)
             vals = []
             wr_n = wr_ok = 0

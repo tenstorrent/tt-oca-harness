@@ -560,9 +560,11 @@ BLOCKSTOP_SPLIT = 2
 REBASE_TOPS = (0xD, 0xE)
 # Bits [27:3]; bits [2:0] stay 0 so each 64-bit beat keeps its lanes.
 REBASE_MID = 0x0FFF_FFF8
-# Copy sizes of the narrow-width and large copies. Graded totals stay at or
-# below NARROW_TOTAL_MAX; no text states a maximum TOTAL_DATA_SIZE, so the
-# large copy (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX) is logged only.
+# Copy sizes of the narrow-width and large copies. The narrow-width totals
+# stay at or below NARROW_TOTAL_MAX. CHK-DMA-SIZE-LARGE grades the large copy
+# (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX); no text states a maximum
+# TOTAL_DATA_SIZE, so only its size, chunking and GO writes are logged
+# (OBS-DMA-SIZE-LARGE).
 NARROW_TOTAL_MIN = 1028
 NARROW_TOTAL_MAX = 16384
 LARGE_TOTAL_MAX = 65536
@@ -3106,13 +3108,26 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
 
         SHA2_DIGEST_0[16] is ``sw = r`` (``secure_dma.adoc`` SHA2_DIGEST_0). No
         text states the response of a write to it, so the response is logged.
+        CTRL-DMA-RO-HOLD-WR requires each write to reach the DMA CSR port: one
+        AW handshake on PR-DMACSR at each of the DIGEST_WORDS word offsets.
         """
         ops = self.ops
         before = await ops.read_digest(DIGEST_WORDS)
         resps = []
+        m_csr = self.csr_tap.mark()
         for i, v in enumerate(before):
             seq = await ops.access(SepAxiOp.WRITE, DIGEST_BASE + 4 * i, ~v & M32, ungraded=True)
             resps.append(str(seq.resp_code))
+        aw = [b.addr for b in self.csr_tap.since(m_csr, "aw")]
+        want = [(DIGEST_BASE + 4 * i) & 0xFFF for i in range(DIGEST_WORDS)]
+        got = [a & 0xFFF if a is not None else None for a in aw]
+        ctrl = (
+            f"aw_count={len(aw)} expect={DIGEST_WORDS} "
+            f"aw_offsets={','.join(f'0x{a:03x}' if a is not None else 'x' for a in got)} {tag}"
+        )
+        if got != want:
+            self._ctrl_missing("CTRL-DMA-RO-HOLD-WR", ctrl)
+        self.logger.info("CTRL-DMA-RO-HOLD-WR PASS seed=%d %s", self.seed, ctrl)
         after = await ops.read_digest(DIGEST_WORDS)
         changed = [
             f"{i}:0x{a:08x}/0x{b:08x}" for i, (a, b) in enumerate(zip(after, before)) if a != b

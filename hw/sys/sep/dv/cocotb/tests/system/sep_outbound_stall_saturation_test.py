@@ -78,6 +78,10 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     in the all-channel leg every AW, W and AR READY stall the
                     leaf draws meets a request at the port (PR-OUT VALID
                     without READY on at least one clock per channel).
+                    Control (CTRL-DELAYS-HOLD-MET, else CTRL-MISSING): in
+                    the all-channel leg at least one clock of the drawn B/R
+                    hold has a request accepted at PR-OUT with no response
+                    there yet.
   CHK-HOLD-DRAIN    requests accepted in a hold, no response in it, drain.
   CHK-OUT-DRAIN     every limit session at the stop of CTRL-OUT-STOP drains:
                     each issued request completes after the release and
@@ -519,12 +523,19 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         )
         self.logger.info(
             "DELAYS %s port_stall_aw=%d port_stall_w=%d port_stall_ar=%d "
-            "(PR-OUT VALID without READY) hold_drive_clocks=%d",
+            "(PR-OUT VALID without READY) hold_drive_clocks=%d hold_met_clocks=%d",
             delay.describe(),
             measured["aw"],
             measured["w"],
             measured["ar"],
             delay.hold_clocks,
+            delay.hold_met_clocks,
+        )
+        self._ctrl(
+            "DELAYS-HOLD-MET",
+            delay.hold_met_clocks > 0,
+            f"n={delay.hold_met_clocks} hold_drive_clocks={delay.hold_clocks} "
+            f"resp_hold_percent={c.p_hold} (hold clocks with a PR-OUT request outstanding)",
         )
         self._pass(chk)
         self._fence("ALL_DELAYED")

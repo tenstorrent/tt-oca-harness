@@ -37,8 +37,8 @@ CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
 raising the ERROR_CODE bit of its misaligned side and no non-address bit, then a
 recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
 (DMA-issued command under dma_host_intg_inject_i -> exclusive host_path_err
-+ aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (fabric DECERR dest
--> exclusive host_path_err with the pin low, CLEAR, recovery), CHK-ERR-ASID (unencoded
++ aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (past-extent dest,
+SLVERR -> exclusive host_path_err with the pin low, CLEAR, recovery), CHK-ERR-ASID (unencoded
 ASID), CHK-ERR-SIZE (unencoded width), CHK-ICCM (SRAM->ICCM->SRAM round trip). The
 scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare grades the
 named fields. CHK-RESET grades the named fields of each register.
@@ -54,7 +54,7 @@ clear pulse of the host-path latch, across the pin release) and -CLEAR (a fall w
 ``_PIC_POLL`` clocks of that pulse). Each logs PASS or FAIL; the leaf raises once after
 all four are logged. INFO-RAS-DMA_HOST_INTG_ERR-DELAY logs the rise delay: not graded; no open
 specification question. INFO-RAS-DMA_HOST_INTG_ERR-FALL logs the fall delay: graded by
-CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the fabric-DECERR
+CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the past-extent
 leg is logged only (INFO-RAS-DMA_HOST_INTG_ERR-FABRIC): no document states it.
 
 CTRL-HOSTINTG-ARM-PIN requires ``dma_host_intg_inject_i`` = 1 on the clock of the
@@ -373,7 +373,7 @@ class sep_dma_basic_test(sep_base_test):
         )
 
     async def _check_host_fabric_pin(self) -> None:
-        """Require the integrity inject pin low at the fabric-DECERR arm."""
+        """Require the integrity inject pin low at the past-extent arm."""
         dut = cocotb.top
         for _ in range(_MAX_RUN_CYCLES):
             if "CHK-HOSTFABRIC-ARM" in self.sb.console_text():

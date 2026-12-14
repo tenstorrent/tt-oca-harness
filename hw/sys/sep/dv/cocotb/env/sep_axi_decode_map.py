@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sep_decode_resp import sep_map_row
+from sep_decode_resp import sep_map_row, sep_map_rows
 from sep_reg_meta import indexed_block_count, sep_reg, sym
 
 # A row at least this wide is a container the detailed rows carve up, not an
@@ -59,6 +59,20 @@ def _block_span(stem: str) -> tuple[int, int]:
         if sym(f"{stem}_{k}__REG_MAP_BASE_ADDR") != base + k * stride:
             raise RuntimeError(f"{stem}: array element {k} is not at the array stride")
     return base, base + count * stride - 1
+
+
+def _mem_span(stem: str) -> tuple[int, int]:
+    """(base, end_inclusive) of a generated memory, ``<stem>_MEM_BASE_ADDR`` / ``_SIZE``."""
+    base = sym(f"{stem}_MEM_BASE_ADDR")
+    return base, base + sym(f"{stem}_MEM_SIZE") - 1
+
+
+def _map_label_span(label: str) -> tuple[int, int]:
+    """(base, end_inclusive) of the generated memory-map row named ``label``."""
+    rows = [r for r in sep_map_rows() if r.unit == label]
+    if len(rows) != 1:
+        raise RuntimeError(f"sep_memory_map.py: {len(rows)} rows named {label}")
+    return rows[0].base, rows[0].end
 
 
 def _rdl_window_rows(
@@ -164,8 +178,8 @@ _MAP_ROWS = (
     (0xC000_0000, 0xCFFF_FFFF, "SEP CPU Resources", "EL2 Veer Resources (DCCM, ICCM, PIC)"),
     (0xD000_0000, 0xFFFF_FFFF, "SEP Local Alias", "Corresponds to 0x1000_0000 - 0x4000_0000"),
     # CPU TCM detail.
-    (0xC000_0000, 0xC003_FFFF, "ICCM", "Tightly Coupled Instruction SRAM"),
-    (0xC004_0000, 0xC005_FFFF, "DCCM", "Tightly Coupled Data SRAM"),
+    (*_mem_span("SEP_ICCM"), "ICCM", "Tightly Coupled Instruction SRAM"),
+    (*_mem_span("SEP_DCCM"), "DCCM", "Tightly Coupled Data SRAM"),
     (0xC006_0000, 0xC007_FFFF, _RSV, "Reserved"),
     (0xC008_0000, 0xC008_7FFF, "PIC", "Interrupt controller for El2 CPU"),
     (0xC008_8000, 0xCFFF_FFFF, _RSV, "Reserved"),
@@ -177,8 +191,7 @@ _MAP_ROWS = (
     (0x1080_1000, 0x1080_1FFF, "WDT", "Watchdog Timer"),
     *_SRB_ROWS,
     (
-        0x1080_3000,
-        0x1080_3007,
+        *_block_span("SEP_RESET_CTRL"),
         "RST_CTRL",
         "SEP Reset Controller (software reset for KM, the crypto accelerators and the TRNG)",
     ),
@@ -215,14 +228,12 @@ _MAP_ROWS = (
     (0x10A4_0000, 0x10AF_FFFF, _RSV, "Reserved"),
     *_page_rows("SPI_CONTROLLER", "SPI", "SPI Host"),
     (
-        0x1100_0000,
-        0x117F_FFFF,
+        *_map_label_span("ap_region"),
         "AP Remap Region",
         "Write to this region to be routed to the AP remapper",
     ),
     (
-        0x1180_0000,
-        0x11FF_FFFF,
+        *_map_label_span("stee_region"),
         "STEE Remap Region",
         "Write to this region to be routed to the STEE remapper",
     ),

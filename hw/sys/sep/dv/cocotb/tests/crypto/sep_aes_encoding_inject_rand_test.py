@@ -90,6 +90,7 @@ from seq_lib.sep_aes_seq import (
     AES_TRIGGER,
     AES_TRIGGER_DATA_OUT_CLEAR,
     SepAes,
+    aes_hjson_enum,
     build_aes_ctrl,
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -102,7 +103,7 @@ KEY_ROWS = AES_KEY_ROWS[256] + (KMAC_SAMPLE_KEY_ROW,)
 
 KEYLEN_MULTI = (0b011, 0b101, 0b110, 0b111)
 OP_MULTI = 0b11
-MODE_NONE = 0b11_1111
+MODE_NONE = aes_hjson_enum("CTRL_SHADOWED", "MODE")["AES_NONE"]
 CELLS = tuple((f, k) for f in ("keylen", "op", "mode") for k in ("zero", "multi"))
 
 ST_IDLE = AES.field_mask("STATUS", "idle")

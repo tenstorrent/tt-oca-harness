@@ -251,6 +251,11 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"PERSISTENT_FAILURE 0x{PF_MASK:08x}"
         )
         self.logger.info("CTRL-PF-ENABLE PASS: INTR_ENABLE reads 0x%08x", en)
+        # <lane>_TOTAL_FAILS clears only on a MODULE_ENABLE rising edge
+        # (entropy_source.rdl), and nothing from CTRL-HT-CLEAR to the trip pulses
+        # it, so the trip is attributed by the growth from this snapshot.
+        totals_before = await esrc.read_total_fails()
+        self.logger.info("CTRL-FAIL-ATTRIB-SNAPSHOT: totals before the arm %s", totals_before)
         await esrc.arm_failing_windows()
         await self._check_arm(esrc)
 
@@ -329,9 +334,11 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         # hold: an accepted passing window ends the alert sequence, so a lane's
         # alert counter can return to zero while its total keeps the history.
         totals = await esrc.read_total_fails()
-        assert totals["REPCNT"] > 0, (
-            f"CHK-FAIL-ATTRIB FAIL: REPCNT_TOTAL_FAILS={totals['REPCNT']} with stuck "
-            f"noise and REPETITION_LIMIT=5; the trip was not attributed to the "
+        rep_growth = totals["REPCNT"] - totals_before["REPCNT"]
+        assert rep_growth > 0, (
+            f"CHK-FAIL-ATTRIB FAIL: REPCNT_TOTAL_FAILS grew by {rep_growth} "
+            f"({totals_before['REPCNT']} -> {totals['REPCNT']}) from the arm to the trip "
+            f"with stuck noise and REPETITION_LIMIT=5; the trip was not attributed to the "
             f"repetition test (totals={totals})"
         )
         for lane, alert_count in alert_counts.items():
@@ -341,7 +348,11 @@ class sep_esrc_alert_delivery_test(sep_base_test):
                 f"take the same fail pulse"
             )
         self.logger.info(
-            "CHK-FAIL-ATTRIB PASS: totals %s cover alert counters %s", totals, alert_counts
+            "CHK-FAIL-ATTRIB PASS: REPCNT_TOTAL_FAILS grew by %d from the arm; "
+            "totals %s cover alert counters %s",
+            rep_growth,
+            totals,
+            alert_counts,
         )
 
         # HEALTH_TEST_STATUS latches which tests failed and is W1C. The RDL

@@ -115,7 +115,8 @@ big-endian read (``env/sep_hmac_golden.py`` ``SepDigestOrder``). The wipe writes
 digest word, so the all-w DIGEST read of CHK-HMAC-WIPE expects the big-endian read of the
 bytes of w (``digest_words``).
 
-Controls: ``CTRL-HMAC-STALL-FULL`` (a stalled leg reads ``fifo_full`` = 1),
+Controls: ``CTRL-HMAC-POSTED`` (each posted burst group has at least two AW handshakes on
+``s_axi`` before its first B handshake), ``CTRL-HMAC-STALL-FULL`` (a stalled leg reads ``fifo_full`` = 1),
 ``CTRL-HMAC-BP-CLEAN`` (a beat into a FIFO that is not full completes), ``CTRL-HMAC-LENGTHS``
 (every length cell ran), ``CTRL-HMAC-FE-DEPTH`` (the not-full leg writes fewer words than the
 depth at full), ``CTRL-HMAC-WIPE-PRE`` (DIGEST before the wipe equals the golden and differs
@@ -144,7 +145,7 @@ from dataclasses import dataclass
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
@@ -444,6 +445,7 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
         plan = draw_plan(seed)
         self.chk = SepChkLog(self, TEST, seed)
         self._fcov_dead = False
+        self._post_group = 0
         self.digest_order = SepDigestOrder()
         self.logger.info(
             "INFO-PLAN seed=%d cells=[%s] stalled=[%s] fe_full=%s fe_notfull=%s wipe=%s/w=0x%08x/"
@@ -781,8 +783,13 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
 
         The sequencer runs one access at a time, so the beats go on the CPU-LSU master
         directly. Every beat must complete OKAY within CLEAN_BOUND clocks per beat.
+        ``CTRL-HMAC-POSTED`` requires at least two AW handshakes on ``s_axi`` before the
+        first B handshake of the group, so a group the DUT takes one write at a time
+        fails the leaf.
         """
         axi = self.env.axi_agent.driver.axi
+        self._post_group += 1
+        overlap = cocotb.start_soon(self._aw_before_first_b())
         evs = [
             axi.init_write(address=HMAC_MSG_FIFO, data=v.to_bytes(n, "little"), size=2)
             for n, v in group
@@ -800,6 +807,30 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
             code = worst_resp(getattr(ev.data, "resp", None))
             if code != RESP_OKAY:
                 raise AssertionError(f"posted MSG_FIFO beat {k} of {len(evs)} resp={code}")
+        issued = take_handshake(overlap)
+        self._ctrl(
+            "HMAC-POSTED",
+            issued is not None and issued >= 2,
+            mode="burst",
+            group=self._post_group,
+            beats=len(evs),
+            issued_before_first_b=issued,
+        )
+
+    async def _aw_before_first_b(self) -> int:
+        """AW handshakes on ``s_axi`` up to and including the edge of the first B handshake.
+
+        Sampled in ReadOnly after each clock edge, as ``capture_resp_handshake`` does.
+        """
+        dut = self.dut
+        count = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if dut.s_axi_awvalid.value == 1 and dut.s_axi_awready.value == 1:
+                count += 1
+            if dut.s_axi_bvalid.value == 1 and dut.s_axi_bready.value == 1:
+                return count
 
     async def _post_run(self, ch: list[tuple[int, int]], size: int, phase: str | None) -> int:
         """Post the 32-bit beats at the head of ``ch`` in groups of ``size``; read STATUS

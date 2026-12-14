@@ -91,8 +91,9 @@ target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
 
 [[tests]]
-# KM -> KMAC sideload consume-proof KAT. No KMAC golden model; the cross-check is
-# sideload versus software key.
+# KM -> KMAC sideload consume-proof KAT. The cross-check is sideload versus software
+# key; the software-key digests are graded against the NIST SP 800-185 KMAC256 golden
+# (env/sep_kmac_golden.py).
 name = "sep_km_kmac_sideload_kat_test"
 module = "km.sep_km_kmac_sideload_kat_test"
 firmware = { name = "rom_main", mode = "km_rom_main" }

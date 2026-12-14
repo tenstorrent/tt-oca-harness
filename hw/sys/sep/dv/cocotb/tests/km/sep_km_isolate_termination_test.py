@@ -80,7 +80,7 @@ from env.sep_km_img_h import AXI_DECERR, AXI_SLVERR
 from env.sep_reset_taps import ISO_BENCH
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import ip_c_header
+from sep_reg_meta import CHeaderRegBlock, ip_c_header
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_crypto_reset_iso_seq import (
     RESP_OKAY,
@@ -150,6 +150,15 @@ class KmDest:
     stage: int
     gated_rst_port: str
     km_iso_port: str
+    load_reset: int
+
+
+def _key_ctrl_reset(name: str, ctrl: str) -> int:
+    """RDL reset of the KEY_CTRL register at ``load_addr`` (generated C header)."""
+    block = f"{name.upper()}_WRAPPER_KEY"
+    header = ip_c_header("key_manager").with_name(f"{name}_wrapper_key.h")
+    reg = "SEED_CTRL_REG" if ctrl == "MLDSA_SEED_" else "KEY_CTRL_REG"
+    return CHeaderRegBlock(block, header).reset(reg)
 
 
 def _dest(name: str, rst_bit: int, ctrl: str = "") -> KmDest:
@@ -161,6 +170,7 @@ def _dest(name: str, rst_bit: int, ctrl: str = "") -> KmDest:
         stage=ISO_BENCH.index(f"km_{name}"),
         gated_rst_port=f"{name}_gated_rst_n_probe_o",
         km_iso_port=f"{name}_km_isolated_probe_o",
+        load_reset=_key_ctrl_reset(name, ctrl),
     )
 
 
@@ -384,7 +394,7 @@ class sep_km_isolate_termination_test(sep_base_test):
         hs = "b_hs" if data is None else "r_hs"
         resp = [(_resp_name(r), i) for _, _, r, i in events]
         ok = (
-            (data is None or data == 0)
+            (data is None or data == dest.load_reset)
             and pre == 0
             and post == 0
             and xz == 0
@@ -399,7 +409,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"pre=0x{pre:02x} post=0x{post:02x} "
             f"(want 0x00, 0x00) {hs}={len(events)} (want 1) resp,iso={resp} "
             f"(want [('OKAY', 0)]) unknown_clocks={xz}"
-            + ("" if data is None else f" data=0x{data:08x} (want 0x00000000)"),
+            + ("" if data is None else f" data=0x{data:08x} (want 0x{dest.load_reset:08x})"),
         )
 
     def _grade_iso(

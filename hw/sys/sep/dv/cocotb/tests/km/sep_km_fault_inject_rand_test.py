@@ -377,7 +377,9 @@ W_FACTOR = 8  # AES window = 8 x the duration of the first AES output of the lea
 AES_FIRST_BOUND = 80_000
 AES_POLL_GAP = 20
 DRBG_REQ_WORDS = 128  # CMD_KEY_GENERATE size of the DRBG stall point
-EXT_KM = 0  # external stream and EXT_TRNG_SRC_SEL bit of the KM path
+EXT_KM = 0  # external TRNG stream index of the KM path
+# EXT_TRNG_SRC_SEL bit of the KM stream: sel bit N selects stream N (sep_cpu_ctrl.rdl).
+EXT_KM_SEL_BIT = SEP_CPU_CTRL.field_lsb("EXT_TRNG_SRC_SEL", "sel") + EXT_KM
 EXT_DRAIN_BOUND = 20_000  # clocks for the last offered external beat to transfer
 
 # Fixed witness stimulus. The second message differs from the first, so a
@@ -2360,7 +2362,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         and no reset follows it before the fault."""
         top = cocotb.top
         sel = await self._cpu_ctrl_rd("EXT_TRNG_SRC_SEL")
-        stop = sel | (1 << EXT_KM)  # the KM stream takes the external input
+        stop = sel | (1 << EXT_KM_SEL_BIT)  # the KM stream takes the external input
         ext = SepExtTrngStream(top, logger=self.logger).start(streams=(EXT_KM,))
         feed = _ExtFeed(ext, lambda: self.rd_known(top.km_cpu_rst_n_o))
 

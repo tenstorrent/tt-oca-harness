@@ -245,6 +245,8 @@ SRC31_SAME_CLOCK = vec_mask([pic("Crypto alert")])
 
 # --- test parameters ----------------------------------------------------------
 WINDOW_CLKS = 5000  # observation window (contract test parameter)
+# Loads of the handler count before the normal-interrupt control gives up.
+_CNT_POLL_LOADS = 256
 SETTLE_CLKS = 4  # clocks after the PIC bit 30 rise before the fetch-count baseline
 TRAP_RISE_BOUND = 400_000  # bounded wait for the trap after the trap list starts
 JUMP_BOUND = 400_000  # bounded wait for the image to reach its jump
@@ -957,8 +959,14 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             seen[0],
             seen[1],
         )
+        for s, c in zip(w.slots, ctrl, strict=True):
+            assert c & KPV_LOCKS[w.locks[s]], (
+                f"CHK-TRAP-WIPE FAIL: witness slot {s} CTRL=0x{c:x} after the {w.locks[s]} "
+                "write; the lock did not set, so the wipe is not shown on a locked slot"
+            )
         return {
             "kpv_nonzero_before": int(all(v == KPV_SLOT_WORDS for v in nonzero)),
+            "witness_locked": 1,
             "control_w0": seen[0],
             "control_w1": seen[1],
         }
@@ -1178,14 +1186,17 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             f"CHK-TRAP-WIPE FAIL: kind={kind}: a witness slot read back fewer than "
             f"{KPV_SLOT_WORDS} non-zero words before the trap; the control is not met"
         )
+        assert ctl["witness_locked"] == 1, (
+            f"CHK-TRAP-WIPE FAIL: kind={kind}: the witness slot locks were not read back set"
+        )
         assert kpv_nonzero == 0, (
             f"CHK-TRAP-WIPE FAIL: kind={kind} reset={reset}: {kpv_nonzero} of {KPV_WORDS} KPV "
             f"words read non-zero after the reset (OR 0x{kpv_or:08x}); the trap did not wipe "
             "the KPV"
         )
         self.logger.info(
-            "CHK-TRAP-WIPE PASS: kind=%s reset=%s kpv_nonzero_before=1 kpv_nonzero_after_reset=0 "
-            "slv=0 dec=0 plain_reset_kept=1",
+            "CHK-TRAP-WIPE PASS: kind=%s reset=%s kpv_nonzero_before=1 witness_locked=1 "
+            "kpv_nonzero_after_reset=0 slv=0 dec=0 plain_reset_kept=1",
             kind,
             reset,
         )
@@ -1293,7 +1304,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.arm([kp.IRQ_LINE_KMCSR], kp.ACT_CLEAR),
             kp.wr(IRQ_ENABLE_A, EN_OTP_CHANGE),
             kp.wr(IRQ_SET_A, SET_OTP_CHANGE),
-            kp.delay(4),
+            # Wait, bounded, for the handler count of the KMCSR line to leave 0.
+            kp.poll(kp.sram_addr(kp.W_CNT3), 0xFFFF_FFFF, 0, _CNT_POLL_LOADS, ne=True),
             kp.cnt(kp.IRQ_LINE_KMCSR),
             kp.rd(IRQ_STATUS_A),
             kp.disarm(),
@@ -1303,6 +1315,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.exec_(kp.EX_CRC8_ROHC, a0, a1),
         ]
         res = await self.poke.run(ops)
+        cnt_poll_loads = res[4].data[1]
         entries = res[5].value
         status = self._field(res[6].value, IRQ_DEFINED, "IRQ_STATUS after the handler", self.logger)
         crc = [r.value for r in res[9:12]]
@@ -1328,7 +1341,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             "image waits for a list; the KM CPU stopped"
         )
         self.logger.info(
-            "CHK-TRAP-CTRL PASS: control=1 irq_entries=1 legal_crc=3 err_o=0 rom_req_delta=%d",
+            "CHK-TRAP-CTRL PASS: control=1 irq_entries=1 cnt_poll_loads=%d legal_crc=3 err_o=0 "
+            "rom_req_delta=%d",
+            cnt_poll_loads,
             rom1 - rom0,
         )
 
@@ -1732,7 +1747,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             leg,
             en_pre,
             en_lane,
-            kp.stb_lane_mask(1, 1),
+            # WSTRB of the store: one bit per byte lane of stb_lane_mask.
+            sum(1 << b for b in range(4) if (kp.stb_lane_mask(1, 1) >> (8 * b)) & 0xFF),
             kp.stb_bus_word(0x01, 1),
             lane_st.slv,
             lane_st.dec,

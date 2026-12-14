@@ -108,6 +108,14 @@ LOCK_FIELD_BITS = 96
 LOCK_SLOTS = 41
 LOCK_BITS_PER_SLOT = 2
 LOCK_SENTINEL_IDX = 0x3F
+# Lock slots of the six signing-policy fields (otp_fuse_controller.adoc, section Shadow
+# Register and JTAG Access Control, and the LOCK row of the fuse fields table). The sense
+# loads their lock shadow bits as 0 whatever the fuse holds.
+POLICY_LOCK_SLOTS = (8, 21, 22, 32, 41, 42)
+# The same slots as bits of the 96-bit lock vector (LOCKS bits 0-63, LOCKS_SPARE 64-95).
+POLICY_LOCK_BITS = sum(
+    ((1 << LOCK_BITS_PER_SLOT) - 1) << (LOCK_BITS_PER_SLOT * s) for s in POLICY_LOCK_SLOTS
+)
 
 # Resolution of the per-slot lock probability draw in randomize(). 32 bits puts the
 # quantisation error at 2^-32, far below any probability a test would ask for.
@@ -443,6 +451,14 @@ class SepEfuseImage:
     def check_fields(self) -> List[str]:
         """Field names the shadow checker should read back (all readable)."""
         return [f.name for f in self.fields]
+
+
+def policy_lock_mask(name: str, k: int) -> int:
+    """Policy-slot lock bits in word ``k`` of field ``name``; 0 outside the lock field."""
+    if name not in _LOCK_REGS:
+        return 0
+    lock_word = SepEfuseImage.field(name).word + k - SepEfuseImage.field(_LOCK_REGS[0]).word
+    return (POLICY_LOCK_BITS >> (WORD_BITS * lock_word)) & WORD_MASK
 
 
 def _selftest_lock_pack() -> None:

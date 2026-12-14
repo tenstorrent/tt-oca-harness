@@ -64,7 +64,8 @@ struct pic_src_desc {
     const char *name;
 };
 
-// Legal INTR_TEST / mailbox rows this firmware can deliver. PIC id = agg idx + 1.
+// Legal INTR_TEST / mailbox rows this firmware can deliver. Each PIC id is the
+// source number of hw/sys/sep/doc/interrupts.adoc, sep-pic-source-assignments-table.
 static const struct pic_src_desc k_catalog[] = {
     {1u, PIC_KIND_MBOX, 0, 0, 0, 0, "mailbox"},
     {9u, PIC_KIND_INTR_STATUS, SEP_TOP_SECURE_DMA_INTR_STATE_BASE_ADDR,

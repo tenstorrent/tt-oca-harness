@@ -166,7 +166,11 @@ Checkers:
                    B stalled
   CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
                    past-extent write code (SLVERR), and AES CTRL_SHADOWED,
-                   CTRL_AUX_SHADOWED and STATUS read the same before and after
+                   CTRL_AUX_SHADOWED, STATUS and IV_0..IV_3 read the same
+                   before and after
+  CTRL-AES-ERRSLV-SEED  IV_0..IV_3 read back the seed values written before
+                   the held writes, each differing from every data word of
+                   those writes (also -SEED64 for the 64-bit phase)
   CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes,
                    counted on the m_axi pins
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
@@ -286,10 +290,14 @@ AES_AUX_FIELD = "KEY_TOUCH_FORCES_RESEED"
 # depth.
 AES_PIPE_DEPTH = 3
 TRNG_PIPE_DEPTH = 8
+# IV_0..IV_3 are read-write while AES is idle (aes.hjson IV), so one stray
+# write changes them; the leg seeds them before each phase.
+AES_IV_SNAPSHOT = tuple(f"AES_IV_{i}__REG_ADDR" for i in range(4))
 AES_SNAPSHOT = (
     "AES_CTRL_SHADOWED_REG_ADDR",
     "AES_CTRL_AUX_SHADOWED_REG_ADDR",
     "AES_STATUS_REG_ADDR",
+    *AES_IV_SNAPSHOT,
 )
 BUS = "s_axi"
 EXT_BUS = "m_axi"
@@ -851,7 +859,25 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             exp = [
                 [expected_unbacked(w, "w") for w in range(a, a + step, 4)] for a, _i, _d in writes
             ]
+            data_words = {
+                (d >> (32 * k)) & WORD_MASK for _a, _i, d in writes for k in range(step // 4)
+            }
+            seeds = []
+            for name in AES_IV_SNAPSHOT:
+                seed = rng.getrandbits(32)
+                while seed in data_words or seed in seeds:
+                    seed = rng.getrandbits(32)
+                seeds.append(seed)
+                await self._wr(sym(name), seed)
             before = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
+            seed_got = before[-len(AES_IV_SNAPSHOT) :]
+            seed_line = " ".join(
+                f"IV_{i}=0x{g:08x}/0x{w:08x}" for i, (g, w) in enumerate(zip(seed_got, seeds))
+            )
+            if seed_got != seeds:
+                self.logger.error("CTRL-MISSING AES-ERRSLV-SEED%s: %s", tag, seed_line)
+                raise AssertionError(f"CTRL-MISSING AES-ERRSLV-SEED{tag}: {seed_line}")
+            self.logger.info("CTRL-AES-ERRSLV-SEED%s seen: read/written %s", tag, seed_line)
             self.logger.info(
                 "AES held %d-bit writes from %s: %s",
                 8 * step,
@@ -886,7 +912,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             self.logger.info(
                 "CHK-AES-ERRSLV-PIPE-WR%s PASS: %d %d-bit writes from %s past the AES map, at least two "
                 "outstanding with W then B held, each answered %s (Past Extent); CTRL_SHADOWED, "
-                "CTRL_AUX_SHADOWED and STATUS unchanged (%s)",
+                "CTRL_AUX_SHADOWED, STATUS and the seeded IV_0..IV_3 unchanged (%s)",
                 tag,
                 len(writes),
                 8 * step,

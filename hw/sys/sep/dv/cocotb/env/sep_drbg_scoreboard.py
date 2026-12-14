@@ -162,6 +162,12 @@ class SepDrbgScoreboard:
         # so N live golden sinks cannot steal words from each other. A same-cycle
         # dual grant is a fail (prim_arbiter_ppc is one-hot). Single-sink golden
         # is the N=1 case of the same rule.
+        # No TT text states which 32-bit slice of a genbits block the KM stream
+        # carries first (vendored edn/README.md: "move the first 32 bits from the
+        # returned genbits bus"), so a golden KM sink is graded by membership and
+        # report() logs the observed order (OBS-KM-BEAT-ORDER, spec question).
+        if self.sink_mode["km"] == "golden":
+            self.sink_mode["km"] = "membership"
         # Aliases read by callers and report().
         self.km_score_mode = self.sink_mode["km"]
         self.score_km = self.km_score_mode == "golden"
@@ -251,6 +257,8 @@ class SepDrbgScoreboard:
         # by sink_beats() / sink_beat_times() and by membership tally in report().
         self._sink_words = {n: [] for n in ("aes", "kmac", "otbn_rnd", "otbn_urnd")}
         self._genbits_words = Counter()
+        # Every CHK4-verified 128-bit genbits block, for OBS-KM-BEAT-ORDER.
+        self._genbits_blocks = set()
         self._axis1_member_hits = 0
         self._axis1_member_misses = 0
         self._axis2_member_hits = 0
@@ -370,21 +378,7 @@ class SepDrbgScoreboard:
         if self._axis2_needed:
             self._tasks.append(cocotb.start_soon(self._mon_axis2_tap()))
         # KM sink: AXIS endpoint, tvalid&&tready handshake.
-        if self.km_score_mode == "golden":
-            # CHK5_km golden-match -- only when the KM entropy consumption is
-            # golden-predictable (controlled KM firmware); disabled for rom_main.
-            self._tasks.append(
-                cocotb.start_soon(
-                    self._mon_handshake(
-                        "CHK5_km",
-                        d.km_entropy_tvalid_o,
-                        d.km_entropy_tready_o,
-                        d.km_entropy_tdata_o,
-                        mask=0xFFFFFFFF,
-                    )
-                )
-            )
-        elif self.km_score_mode == "observe":
+        if self.km_score_mode == "observe":
             # CHK5_km alive mode: positive proof that KM consumed real post-mux
             # EDN words, without pretending rom_main's pull order is bit-exact
             # golden-predictable.
@@ -484,8 +478,13 @@ class SepDrbgScoreboard:
         prev_probe = None
         while True:
             dut_decor = _safe_int(d.esrc_decor_bytes_o)
-            decor_valid = _safe_int(d.esrc_decor_valid_o) or 0
-            whiten_push = _safe_int(d.esrc_whiten_push_o) or 0
+            # From the TRNG release on, an X/Z strobe would drop a sample unseen.
+            if state in ("wait_fill", "locked"):
+                decor_valid = self._hs(d.esrc_decor_valid_o, "esrc_decor_valid_o")
+                whiten_push = self._hs(d.esrc_whiten_push_o, "esrc_whiten_push_o")
+            else:
+                decor_valid = _safe_int(d.esrc_decor_valid_o) or 0
+                whiten_push = _safe_int(d.esrc_whiten_push_o) or 0
             gsr = self.golden.decor_sr_word()
             changed = dut_decor is not None and prev_decor is not None and dut_decor != prev_decor
 
@@ -529,7 +528,9 @@ class SepDrbgScoreboard:
             # With the compressor bypassed there is no whitener: the chain takes
             # the sample on each esrc_stream_valid_gated_o strobe from the TRNG
             # reset, and the golden selects every (N+1)th of them.
-            if self._compressor_bypass:
+            if self._compressor_bypass and state in ("wait_fill", "locked"):
+                feed = self._hs(d.esrc_stream_valid_gated_o, "esrc_stream_valid_gated_o")
+            elif self._compressor_bypass:
                 feed = _safe_int(d.esrc_stream_valid_gated_o) or 0
             else:
                 feed = whiten_push
@@ -587,6 +588,7 @@ class SepDrbgScoreboard:
         for times in self._sink_beat_times.values():
             times.clear()
         self._genbits_words.clear()
+        self._genbits_blocks.clear()
         self._axis1_member_hits = 0
         self._axis1_member_misses = 0
         self._axis2_member_hits = 0
@@ -676,6 +678,19 @@ class SepDrbgScoreboard:
             where,
         )
 
+    def _note_xz_handshake(self, where: str) -> None:
+        """A VALID, READY, REQ or ACK bit read X/Z while scored. Fail in report()."""
+        self._xz_routed_beats += 1
+        self.log.error("CHK5 ROUTING FAIL: %s read X/Z (a beat may be lost unseen)", where)
+
+    def _hs(self, sig, where: str) -> int:
+        """A handshake bit; X/Z counts as 0 and is recorded as a failure."""
+        v = _safe_int(sig)
+        if v is None:
+            self._note_xz_handshake(where)
+            return 0
+        return v
+
     def _note_xz_scored(self, key: str) -> None:
         """A valid beat on a scored stream whose data is X/Z. Fail in report()."""
         self._xz_scored_beats[key] = self._xz_scored_beats.get(key, 0) + 1
@@ -687,7 +702,7 @@ class SepDrbgScoreboard:
         while True:
             await RisingEdge(self.dut.clk_i)
             await ReadOnly()
-            if _safe_int(vld):
+            if self._hs(vld, f"{key} valid"):
                 v = _safe_int(sig)
                 if v is None:
                     self._note_xz_scored(key)
@@ -701,13 +716,11 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            if (_safe_int(vld) or 0) and (_safe_int(rdy) or 0):
+            if self._hs(vld, f"{key} valid") & self._hs(rdy, f"{key} ready"):
                 v = _safe_int(sig)
                 if v is None:
                     self._note_xz_routed(key)
                     continue
-                if key == "CHK5_km":
-                    self._km_words.append(v & 0xFFFFFFFF)
                 self._record(key, v & mask)
 
     async def _mon_handshake_observed(self, key, vld, rdy, sig, *, mask, fips_check=None):
@@ -717,7 +730,7 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            if (_safe_int(vld) or 0) and (_safe_int(rdy) or 0):
+            if self._hs(vld, f"{key} valid") & self._hs(rdy, f"{key} ready"):
                 if fips_check is not None:
                     fips_check()
                 v = _safe_int(sig)
@@ -753,8 +766,8 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            req = ((_safe_int(d.crypto_edn_req_o) or 0) >> idx) & 1
-            ack = ((_safe_int(d.crypto_edn_ack_o) or 0) >> idx) & 1
+            req = (self._hs(d.crypto_edn_req_o, "crypto_edn_req_o") >> idx) & 1
+            ack = (self._hs(d.crypto_edn_ack_o, "crypto_edn_ack_o") >> idx) & 1
             if req and ack:
                 self._note_crypto_fips(idx)
                 bus = _safe_int(d.crypto_edn_bus_o)
@@ -779,7 +792,9 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            if (_safe_int(d.axis1_tvalid_o) or 0) and (_safe_int(d.axis1_tready_o) or 0):
+            if self._hs(d.axis1_tvalid_o, "axis1_tvalid_o") & self._hs(
+                d.axis1_tready_o, "axis1_tready_o"
+            ):
                 w = _safe_int(d.axis1_tdata_o)
                 if w is None:
                     self._note_xz_routed("AXIS1")
@@ -798,7 +813,9 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            if (_safe_int(d.axis2_tvalid_o) or 0) and (_safe_int(d.axis2_tready_o) or 0):
+            if self._hs(d.axis2_tvalid_o, "axis2_tvalid_o") & self._hs(
+                d.axis2_tready_o, "axis2_tready_o"
+            ):
                 w = _safe_int(d.axis2_tdata_o)
                 if w is None:
                     self._note_xz_routed("AXIS2")
@@ -816,8 +833,8 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            req = _safe_int(d.pool_edn_req_o) or 0
-            ack = _safe_int(d.pool_edn_ack_o) or 0
+            req = self._hs(d.pool_edn_req_o, "pool_edn_req_o")
+            ack = self._hs(d.pool_edn_ack_o, "pool_edn_ack_o")
             if req and ack:
                 self._note_pool_fips()
                 bus = _safe_int(d.pool_edn_bus_o)
@@ -838,8 +855,8 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            req = _safe_int(d.pool_edn_req_o) or 0
-            ack = _safe_int(d.pool_edn_ack_o) or 0
+            req = self._hs(d.pool_edn_req_o, "pool_edn_req_o")
+            ack = self._hs(d.pool_edn_ack_o, "pool_edn_ack_o")
             if req and ack:
                 self._note_pool_fips()
                 bus = _safe_int(d.pool_edn_bus_o)
@@ -873,8 +890,8 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            reqs = _safe_int(d.crypto_edn_req_o) or 0
-            acks = _safe_int(d.crypto_edn_ack_o) or 0
+            reqs = self._hs(d.crypto_edn_req_o, "crypto_edn_req_o")
+            acks = self._hs(d.crypto_edn_ack_o, "crypto_edn_ack_o")
             granted = [idx for idx in range(4) if ((reqs >> idx) & 1) and ((acks >> idx) & 1)]
             if not granted:
                 continue
@@ -928,6 +945,30 @@ class SepDrbgScoreboard:
                     idx_name[idx],
                 )
 
+    def _obs_km_beat_order(self) -> None:
+        """Log which slice order the KM stream used, per aligned 4-beat group."""
+        lsw = msw = other = 0
+        words = self._km_words
+        for i in range(0, len(words) - len(words) % 4, 4):
+            g = words[i : i + 4]
+            as_lsw = sum(w << (32 * s) for s, w in enumerate(g))
+            as_msw = sum(w << (32 * s) for s, w in enumerate(reversed(g)))
+            if as_lsw in self._genbits_blocks:
+                lsw += 1
+            elif as_msw in self._genbits_blocks:
+                msw += 1
+            else:
+                other += 1
+        self.log.info(
+            "OBS-KM-BEAT-ORDER lsw_first_groups=%d msw_first_groups=%d unaligned_groups=%d "
+            "tail_words=%d (spec question: no TT text states the KM beat order of a "
+            'genbits block; edn/README.md says only "the first 32 bits")',
+            lsw,
+            msw,
+            other,
+            len(words) % 4,
+        )
+
     async def _mon_km_membership(self):
         """Stash every KM AXIS beat word; report() checks genbits-golden membership."""
         d = self.dut
@@ -936,7 +977,9 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            if (_safe_int(d.km_entropy_tvalid_o) or 0) and (_safe_int(d.km_entropy_tready_o) or 0):
+            if self._hs(d.km_entropy_tvalid_o, "km_entropy_tvalid_o") & self._hs(
+                d.km_entropy_tready_o, "km_entropy_tready_o"
+            ):
                 w = _safe_int(d.km_entropy_tdata_o)
                 if w is None:
                     self._note_xz_routed("CHK5_km membership")
@@ -954,8 +997,8 @@ class SepDrbgScoreboard:
             if not self.chk5_enable:
                 continue
             await ReadOnly()
-            req = ((_safe_int(d.crypto_edn_req_o) or 0) >> idx) & 1
-            ack = ((_safe_int(d.crypto_edn_ack_o) or 0) >> idx) & 1
+            req = (self._hs(d.crypto_edn_req_o, "crypto_edn_req_o") >> idx) & 1
+            ack = (self._hs(d.crypto_edn_ack_o, "crypto_edn_ack_o") >> idx) & 1
             if req and ack:
                 self._note_crypto_fips(idx)
                 bus = _safe_int(d.crypto_edn_bus_o)
@@ -972,7 +1015,7 @@ class SepDrbgScoreboard:
         while True:
             await RisingEdge(self.dut.clk_i)
             await ReadOnly()
-            hs = (_safe_int(a) or 0) and (_safe_int(b) or 0)
+            hs = self._hs(a, f"{key} valid") & self._hs(b, f"{key} ack")
             if hs and not prev:
                 v = _safe_int(sig)
                 if v is None:
@@ -1008,7 +1051,7 @@ class SepDrbgScoreboard:
         while True:
             await RisingEdge(d.clk_i)
             await ReadOnly()
-            if not (_safe_int(d.drbg_genbits_vld_o) or 0):
+            if not self._hs(d.drbg_genbits_vld_o, "drbg_genbits_vld_o"):
                 continue
             v = _safe_int(d.drbg_genbits_data_o)
             if v is None:
@@ -1023,10 +1066,11 @@ class SepDrbgScoreboard:
                 # word multiset both sinks (KM + crypto AXIS1) must draw from.
                 for s in range(4):
                     self._genbits_words[(block >> (32 * s)) & 0xFFFFFFFF] += 1
+                self._genbits_blocks.add(block)
             if (_safe_int(d.drbg_genbits_fips_o) or 0) != 1:
                 self._fips_violations += 1
             self._genbits_in_gen += 1
-            if _safe_int(d.drbg_gen_last_o) or 0:
+            if self._hs(d.drbg_gen_last_o, "drbg_gen_last_o"):
                 # Trailing Update, then any reseed deferred across this command.
                 self.chain.genbits_gen_last()
                 self._gen_lengths[self._genbits_in_gen] += 1
@@ -1194,6 +1238,7 @@ class SepDrbgScoreboard:
                     rkm.matches,
                     rkm.dut_items,
                 )
+                self._obs_km_beat_order()
             # Per-sink crypto membership. Those words are slices of the crypto-leg
             # AXIS1 stream. When a golden crypto sink is also live the AXIS1 tally
             # below removes every AXIS1 beat from `pool`; scoring membership against
@@ -1354,7 +1399,8 @@ class SepDrbgScoreboard:
                 any_fail = True
         if self._xz_routed_beats:
             self.log.error(
-                "CHK5 ROUTING FAIL: %d accepted beat(s) had X/Z packed data", self._xz_routed_beats
+                "CHK5 ROUTING FAIL: %d X/Z read(s) of packed data or a handshake bit",
+                self._xz_routed_beats,
             )
             any_fail = True
         for key, n in sorted(self._xz_scored_beats.items()):

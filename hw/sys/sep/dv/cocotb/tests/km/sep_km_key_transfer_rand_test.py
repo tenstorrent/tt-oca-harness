@@ -64,7 +64,9 @@ Checks:
                     gives no output within W. Controls: CTRL-ALL-BANK-XFER, the
                     AES output equals the golden of K3 before that shred, and
                     CTRL-AES-NOKEY-INPUT, every STATUS sample of the read shows
-                    INPUT_READY = 0 (the block reached DATA_IN, not loaded).
+                    INPUT_READY = 0 (the block reached DATA_IN, not loaded),
+                    and CTRL_SHADOWED reads back SIDELOAD 1, MODE ECB and
+                    KEY_LEN 256 (the reset value also gives no output).
   CHK-DELIV-COUNT   in the transfer of K3 to 0xFF, ``KM-BUS`` shows 2 x width
                     share writes plus one KEY_CTRL write on each bank (17, 25
                     for OTBN) and no write outside the mask
@@ -115,7 +117,11 @@ from env.sep_hmac_golden import hmac_sha256_words
 from env.sep_shard import sep_shard
 from km import sep_km_key_transfer_rand_plan as pl
 from sep_base_test import sep_base_test
+from sep_reg_meta import AES
 from seq_lib.sep_aes_seq import (
+    AES_CTRL_SHADOWED,
+    AES_KEY_LEN_256,
+    AES_MODE_ECB,
     AES_STATUS,
     AES_STATUS_INPUT_READY,
     AES_STATUS_OUTPUT_VALID,
@@ -453,6 +459,7 @@ class sep_km_key_transfer_rand_test(sep_base_test):
         """
         golden = aes256_ecb_encrypt_words(list(key[:WITNESS_WORDS]), list(AES_PT)) if key else None
         await self.aes.configure_ecb_enc_256(sideload=True)
+        ctrl = await self.aes._rd(AES_CTRL_SHADOWED) if not expect_key else 0
         await self.aes.trigger_prng_reseed()
         await self.aes.start_block_no_wait(list(AES_PT))
         t0 = self._cyc()
@@ -493,12 +500,26 @@ class sep_km_key_transfer_rand_test(sep_base_test):
             "w_clk": self.w_clk,
         }
         if not expect_key:
+            # CTRL_SHADOWED resets to MODE=NONE and SIDELOAD=0, which also gives
+            # ``none``; the readback shows the sideload configuration took.
+            sideload, mode, key_len = (
+                (ctrl & AES.field_mask("CTRL_SHADOWED", f)) >> AES.field_lsb("CTRL_SHADOWED", f)
+                for f in ("sideload", "mode", "key_len")
+            )
             self.chk.ctrl(
                 "AES-NOKEY-INPUT",
-                samples > 0 and in_ready == 0,
+                samples > 0
+                and in_ready == 0
+                and sideload == 1
+                and mode == AES_MODE_ECB
+                and key_len == AES_KEY_LEN_256,
                 step=step,
                 samples=samples,
                 input_ready_samples=in_ready,
+                ctrl=f"0x{ctrl:08x}",
+                sideload=sideload,
+                mode=f"0x{mode:x}",
+                key_len=f"0x{key_len:x}",
             )
             self.chk.ok("AES-NOKEY", state == "none", **fields)
         elif state != "key":

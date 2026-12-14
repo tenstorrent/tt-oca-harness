@@ -818,8 +818,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
 
         Three program bits, pairwise different and 0 in the staged image, in spare
         fields that no lock slot of this image burns and that no other case
-        programs: the bit of the graded leg, the bit of the window leg and the bit
-        of the program twin. One shadow word whose staged value is not 0, in a
+        programs (the out-of-range twin field included): the bit of the graded leg,
+        the bit of the window leg and the bit of the program twin. One shadow word whose staged value is not 0, in a
         field that is not read-locked, not write-locked, not ``LC_STATE`` and that
         no case programs, so the shadow holds the staged word at every sense.
         """
@@ -830,7 +830,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             LOCK_SLOT_FIELD[p.leg["write_lock_slot"]],
             LOCK_SLOT_FIELD[p.leg["read_lock_slot"]],
         }
-        used = {r["field"] for r in self.progs.values()}
+        used = {r["field"] for r in self.progs.values()} | {self.oor_twin["field"]}
         free = [f for f in SPARE_FIELDS if f not in locked and f not in used]
         bits = [(f, w, b) for f in free for (w, b) in zero_bits(p.image, f)]
         picks = d.sample("jtag_presense.program_bits", bits, 3)

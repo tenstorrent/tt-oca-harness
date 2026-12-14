@@ -107,7 +107,7 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # Peer RX half of the mailbox: the external SMN master fills the receive FIFO, and a
-# 4-byte READ_DATA at either half pops one whole entry (fabric.adoc).
+# 4-byte READ_DATA at either half pops one whole entry (hw/sys/sep/doc/mailbox.adoc).
 name = "sep_mailbox_peer_rx_rirqt_test"
 module = "system.sep_mailbox_peer_rx_rirqt_test"
 seed = 1

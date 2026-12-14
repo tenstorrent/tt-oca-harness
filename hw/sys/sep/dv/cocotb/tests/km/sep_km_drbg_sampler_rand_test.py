@@ -234,12 +234,15 @@ Checkers:
                   software reset while the beats flow, the source drops its
                   beats while the KM is held, and the KM is released. Then CFG
                   reads its reset value, STATUS reads COUNT_GOOD, COUNT_BAD,
-                  TIMEOUT_ERR, STREAM_ERR and PREFETCHED 0, IRQ_STATUS.DRBG_ERR
-                  0, and the next DATA read of one full beat answers OKAY with
+                  TIMEOUT_ERR and STREAM_ERR 0, IRQ_STATUS.DRBG_ERR 0
+                  (PREFETCHED and TIMEOUT_ERR are 0 before the reset, so
+                  their restore is not shown here; the PRE line logs both, and
+                  sep_km_drbg_sampler_timeout_reset_test grades TIMEOUT_ERR
+                  across the same reset in CHK-SMP-WARM-RESET), and the next DATA read of one full beat answers OKAY with
                   that beat's word, with no byte of the partial beat, COUNT_GOOD
                   1, COUNT_BAD 0 and no error (architecture.adoc:871-872, 823-824).
                   Controls: ``CTRL-SMP-ASM-RST-PRE``, before the reset CFG reads
-                  timeout 0, STREAM_ERR 1, COUNT_BAD non-zero and
+                  timeout 0, STREAM_ERR 1, COUNT_GOOD and COUNT_BAD non-zero and
                   IRQ_STATUS.DRBG_ERR 1 (left set by CHK-SMP-PRE-HELD-WD);
                   ``CTRL-SMP-ASM-RST-LIVE``, the clock before the sampler
                   TREADY falls shows TVALID 1 and TREADY 1 (a beat was
@@ -1893,11 +1896,14 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             and pre_cfg != pl.CFG_RESET
             and pl.st(pre, "STREAM_ERR") == 1
             and pl.st(pre, "COUNT_BAD") != 0
+            and pl.st(pre, "COUNT_GOOD") != 0
             and irq_pre & pl.IRQ_DRBG_ERR,
             cfg=_h(pre_cfg),
             count_good=pl.st(pre, "COUNT_GOOD"),
             count_bad=pl.st(pre, "COUNT_BAD"),
             stream_err=pl.st(pre, "STREAM_ERR"),
+            timeout_err=pl.st(pre, "TIMEOUT_ERR"),
+            prefetched=pl.st(pre, "PREFETCHED"),
             drbg_err=int(bool(irq_pre & pl.IRQ_DRBG_ERR)),
         )
         L2 = _Ops()

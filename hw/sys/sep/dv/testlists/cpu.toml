@@ -258,7 +258,7 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# An external access through the inbound port to any PIC address answers DECERR and changes no PIC register, in the default-block and the open-window regimes. The host patches the seeded registers, addresses and orders into the firmware parameter block.
+# An external access through the inbound port to each sampled PIC address answers DECERR and changes no PIC register, in the default-block and the open-window regimes. The host patches the seeded registers, addresses and orders into the firmware parameter block.
 name = "sep_pic_external_access_refuse_test"
 module = "cpu.sep_pic_external_access_refuse_test"
 firmware = "pic_external_access_refuse_test"
@@ -293,7 +293,7 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_edn_ack_sm_inject", "+sep_edn_ack_sm_assert_waive"]
 
 [[tests]]
-# WDT bark NMI at the reset vector, through a locked trampoline copy with the PIC in four gate states, and at a free handler address after a cold reset. The host patches the seeded copy, address and cases into the firmware parameter block.
+# WDT bark NMI at the reset vector, through a locked trampoline copy with the PIC in gate state (a) and one drawn state of (b) to (d), and at a free handler address after a cold reset. The host patches the seeded copy, address and cases into the firmware parameter block.
 name = "sep_nmi_vector_bark_rand_test"
 module = "cpu.sep_nmi_vector_bark_rand_test"
 firmware = "nmi_vector_bark_rand_test"
