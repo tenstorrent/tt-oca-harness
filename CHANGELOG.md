@@ -75,6 +75,12 @@ minor release it updates.
   readable FIFOs, and the SEP eFuse map field `LC_DISABLE.entropy_dbg` (bit 4,
   `ENTROPY_DBG`), which drives it through the SEP feature-control vector.
   `LC_DISABLE.debug_reserved_dbg1` narrows to bits [23:5] (#4355).
+- `smu_cfg_t` fields `JTAG_TEST_RST_BYPASS_ENABLE` and
+  `SMC_DM_TEST_RST_BYPASS_ENABLE`, 0 in both presets. With 1 and
+  `test_en_i` = 1, the combined TRST replaces the PTAP scan-control resets, and
+  `scan_rst_ni` replaces the SMC CPU debug-module reset. A full `smu_cfg_t`
+  struct literal that has no `default:` needs a value for both fields; 0 keeps
+  the behaviour of earlier releases (#4296).
 
 ### Changed
 
@@ -381,7 +387,17 @@ minor release it updates.
   response. Firmware runs no code from a register region, sets no
   `allow_burst` on an inbound entry that covers one, limits the DMA to single
   beats on a side in one with `CONFIG.*_REDUCE_LEN` 1 and `CONFIG.*_MAX_LLEN`
-  0, and does not point the zeroer at one (#4291).
+  0, and does not point the zeroer at one (#4291). The Integrator Guide requires
+  a cold reset on `rst_cold_ni` after every SMC or SEP watchdog reset, which the
+  platform asserts and the SMU does not request. The SMC CPU chapter states that
+  a warm reset, from a watchdog timeout or the JTAG IC_RESET fuse or warm
+  override, skips the drain of the AXI boundary, so an access in flight can
+  block its port and its late response can complete a later access of the
+  restarted cluster, where it said the crossing had no functional consequence.
+  The Programmer's Guide says to stop the SMC CPU accesses, for example with the
+  uncore reset of `CPU_CTRL.RESET_CTRL`, before asserting the fuse or warm
+  IC_RESET override, or to assert the cool or cold override before releasing it
+  (#4406).
 
 ### Removed
 
