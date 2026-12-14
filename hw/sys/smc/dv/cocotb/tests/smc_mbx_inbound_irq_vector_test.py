@@ -27,4 +27,7 @@ class smc_mbx_inbound_irq_vector_test(smc_base_test):
     async def run_scenario(self) -> None:
         seq = smc_mbx_inbound_irq_vector_test_seq("mbx_inbound_irq_vector_seq")
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
-        assert seq.accesses >= 200, f"only {seq.accesses} SEP_IN accesses issued, want >= 200"
+        # Mailbox accesses alone: 42 arms of 2; 10 group members cleared with 6 and disabled
+        # with 2; in S4 one IRQEN write, 32 clears of 5, 31 IRQEN reads and 31 disables of 2.
+        floor = 42 * 2 + 10 * 8 + 1 + 32 * 5 + 31 + 31 * 2
+        assert seq.accesses >= floor, f"only {seq.accesses} SEP_IN accesses issued, want >= {floor}"

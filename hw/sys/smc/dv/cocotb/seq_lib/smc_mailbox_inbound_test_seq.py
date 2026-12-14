@@ -34,13 +34,18 @@ class smc_mailbox_inbound_test_seq(SmcCsrSeq):
         value_checks_before = sb.sys_axi_value_checks_seen
         cg = await self.csr_read("CLOCK_GATE_CONTROL", CLOCK_GATE_CONTROL)
         await self.csr_write("CLOCK_GATE_CONTROL_EN", CLOCK_GATE_CONTROL, cg | MAILBOX_CG_EN)
+        cg_back = await self.csr_read("CLOCK_GATE_CONTROL_EN_RB", CLOCK_GATE_CONTROL)
+        assert cg_back == cg | MAILBOX_CG_EN, (
+            f"CLOCK_GATE_CONTROL reads 0x{cg_back:08x} after 0x{cg | MAILBOX_CG_EN:08x} was "
+            "written, so the mailbox reads below are not taken with its clock gate enabled"
+        )
         # Inbound mailbox 0 surface — strict reads asserting reset content,
         # identical on Verilator and VCS. STATUS, ERROR_FLAGS and IRQEN are RDL
         # reset constants (axil_mailbox.rdl) -> spec-anchored.
         for name, addr, expected in _INBOUND_EXPECTED:
             await self.csr_read(name, addr, expected=expected)
         await self.csr_write("CLOCK_GATE_CONTROL_RESTORE", CLOCK_GATE_CONTROL, cg)
-        self.assert_all_reachable(6, "MAILBOX_INBOUND")
+        self.assert_all_reachable(7, "MAILBOX_INBOUND")
         value_checks = sb.sys_axi_value_checks_seen - value_checks_before
         assert value_checks == len(_INBOUND_EXPECTED), (
             f"MAILBOX_INBOUND: the scoreboard booked {value_checks} exact-value compares "

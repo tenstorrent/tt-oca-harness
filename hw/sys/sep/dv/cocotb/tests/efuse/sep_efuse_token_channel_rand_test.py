@@ -40,7 +40,7 @@ channel: each go bit starts its own lane (``hw/ip/efuse/regs/efuse_mmr.rdl``,
 comparator per lane). ``OBS-TOKEN-MULTI-GO`` logs the clocks from the write to each
 verdict.
 
-Partial refill, last: a drawn channel takes its right token with k drawn words
+Partial refill: a drawn channel takes its right token with k drawn words
 (1 <= k < 8) replaced by ``TOKEN_OTHER`` words and settles to Mismatch
 (CTRL-TOKEN-REFILL requires the settle go to end at ``0x2a``). The k words
 then take their right-token words with no go between, and one go follows.
@@ -55,6 +55,20 @@ second go of the go-while-busy leg, which is written to a busy channel, and the
 re-go after sense of the pre-sense cell, which must read ``0x00`` before its
 ``0x15`` (a go clears the retained digest validity, ``token_processing.adoc``,
 Token Submission).
+
+SEC_DIS digest bits, last: a token is redrawn until its SHA-256 digest (the
+big-endian 256-bit value) differs from the bench SEC_DIS digest at every bit of
+``_SDIS_DIGEST_BITS``: bits at which the digests of ``TOKEN_T1``, ``TOKEN_OTHER``
+and ``TOKEN_ONES`` equal the bench SEC_DIS digest. ``INFO-TOKEN-SDIS-BITS`` logs
+a digest of the token (``word_digest``, the token itself is not logged) and those
+digest bits. From a held Match (CTRL-TOKEN-SDIS-BITS-HELD) it goes, and CHK-TOKEN
+(shape ``digest_bits``) expects Mismatch; the right token then goes, and CHK-TOKEN
+(shape ``right_after_drawn``) expects Match. No wrong-token
+attempt count or lockout exists (``token_processing.adoc``, Token Matching
+Mechanism and Attack Countermeasures, Token Submission), so a wrong token does not
+block the right one. CHK-TOKEN-CODES then grades again, over every match-register
+read of the leaf (``scope=leaf``); its first grade, at the end of the FCOV window,
+logs ``scope=window``.
 
 After the SEC_DIS Mismatch of the walk, ``security_disable_o`` reads 0, and it
 read 1 before that go (CHK-SDIS-AFTER-FOREIGN; ``token_processing.adoc``, Post
@@ -167,6 +181,7 @@ from env.sep_fcov_gate import (
     set_tch_overlap_pass,
 )
 from env.sep_hmac_golden import DSWAP_ORDER, digest_order, hmac_sha2_bytes
+from env.sep_rma_token import token_digest
 from sep_base_test import sep_base_test
 from seq_lib.sep_hmac_seq import (
     HMAC_CMD,
@@ -195,6 +210,7 @@ _WORD_TAP = {
     CH_SEC_DIS: "token_sdis_words_o",
 }
 _ALLOWED = (CODE_IDLE, CODE_MATCH, CODE_MISMATCH)
+_SDIS_DIGEST_BITS = (59, 158, 163, 208, 236)
 # Comparator rail copy k of channel c is bit 3c+k of token_cmp_match_{p,n}_o
 # (tb/sep_tb_signal_list.svh, token comparator rails).
 _RAIL_IDX = {CH_SIP: 0, CH_CHIPLET: 1, CH_SEC_DIS: 2}
@@ -1191,18 +1207,25 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             if ch != ch_g:
                 await self._gwb_leg(ch, f"gwb.{_CH_NAME[ch]}")
 
+        self._grade_codes("window")
         close_graded_window(self.logger)
         await self._multi_go()
         await self._refill_cell()
+        await self._sdis_digest_bits()
+        self._grade_codes("leaf")
+        self.chk.finish()
+
+    def _grade_codes(self, scope: str) -> bool:
+        """CHK-TOKEN-CODES over every match-register read of the leaf so far."""
         seen = sorted(set(self.codes_seen))
-        self._grade(
+        return self._grade(
             "TOKEN-CODES",
             all(c in _ALLOWED for c in self.codes_seen) and len(self.codes_seen) > 0,
             allowed="00,15,2a",
             seen=",".join(f"{c:02x}" for c in seen),
             reads=len(self.codes_seen),
+            scope=scope,
         )
-        self.chk.finish()
 
     async def _refill_cell(self) -> None:
         """Rewrite k < 8 words of a settled array, then one graded go on the whole array."""
@@ -1234,6 +1257,44 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             k=k,
             words=",".join(str(i) for i in sorted(words)),
             settled="none" if settled is None else f"0x{settled:02x}",
+        )
+
+    async def _sdis_digest_bits(self) -> None:
+        """A SEC_DIS go with a token whose digest differs from the bound one at each
+        bit of ``_SDIS_DIGEST_BITS``, then a go with the right token."""
+        p = self.plan
+        right = RIGHT_TOKEN[CH_SEC_DIS]
+        bound = expected_digest(CH_SEC_DIS, p.image)
+        want = [(bound >> b & 1) ^ 1 for b in _SDIS_DIGEST_BITS]
+
+        def bits(token: int) -> list[int]:
+            return [token_digest(token) >> b & 1 for b in _SDIS_DIGEST_BITS]
+
+        tok = p.draw.until(
+            "sdis_bits.token", lambda: p.draw.rng.getrandbits(256), lambda t: bits(t) == want
+        )
+        self.chk.info(
+            "TOKEN-SDIS-BITS",
+            token_sha=word_digest(tok),
+            bits=",".join(str(b) for b in _SDIS_DIGEST_BITS),
+            token_digest_bits="".join(str(v) for v in bits(tok)),
+            right_digest_bits="".join(str(v) for v in bits(right)),
+        )
+        held = await self._settle(CH_SEC_DIS, right, CODE_MATCH, "sdis_bits.set")
+        self._ctrl(
+            "TOKEN-SDIS-BITS-HELD",
+            held == CODE_MATCH,
+            settled="none" if held is None else f"0x{held:02x}",
+        )
+        await self._graded_go(
+            CH_SEC_DIS, tok, match_code(CH_SEC_DIS, tok, p.image), "digest_bits", "sdis_bits.drawn"
+        )
+        await self._graded_go(
+            CH_SEC_DIS,
+            right,
+            match_code(CH_SEC_DIS, right, p.image),
+            "right_after_drawn",
+            "sdis_bits.right",
         )
 
     async def _multi_go(self) -> None:

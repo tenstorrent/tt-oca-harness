@@ -2,9 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """An alias-remap region marked valid, and its attributes held across a write.
 
-`REGION_ATTRS` retains a field a write does not select. This leaf sets both
-attribute bits on one region and then writes the other half of the register,
-which is what puts that contract to the test.
+This leaf sets both attribute bits on one region, writes the other half of
+the register with a four-byte write, and requires both bits to still be set.
+This compare does not decide how a narrow write is treated: it holds for a
+block that ignores a write narrower than its access width and for one that
+applies it per byte lane, and fails only if a lane the write does not strobe
+changes. No document states which of the first two `REGION_ATTRS` does.
 
 **The region cannot match an address, by its own reset.** `alias_remap.rdl`
 makes `REGION_END` "End of remap region (non-inclusive)", and the generated map
@@ -13,10 +16,11 @@ is non-inclusive and equal to its start contains no address at all, so this
 leaf **never writes either of them**: it leaves the window empty and touches
 only `REGION_ATTRS`.
 
-**`valid` is an identity remap even so.** `REGION_ATTRS.offset` is "added to
-bits [55:12] of the input address when it falls within the remap region", and
-this leaf leaves it at its reset of zero. So even if the empty window could
-match, the remap would add nothing.
+**The offset is zero at the moment `valid` is set.** `REGION_ATTRS.offset` is
+"added to bits [55:12] of the input address when it falls within the remap
+region", and the guard read requires it at its reset of zero. A later 64-bit
+write stores a non-zero offset; the empty window is what keeps that offset from
+applying to any address.
 
 **Nothing else is remapping.** All eight regions are read first and every one
 must have `valid` clear, so the region this leaf marks valid is the only one in
@@ -25,10 +29,23 @@ report.
 
 The sequence then sets `cacheable` and `valid` together, reads the register
 back as a guard before depending on it, writes **only the low half** of the
-register -- the half `offset` occupies, with the byte lanes over bits 62 and 63
-deasserted -- and requires both attribute bits to still be set, which is the
-retain behaviour of a field the write did not select. `REGION_ATTRS` is then
-restored to its reset and read back.
+register with 0 -- the half bits [31:12] of `offset` occupy, with the byte
+lanes of `cacheable` and `valid` deasserted -- and requires both attribute bits
+to still be set and the offset to remain zero.
+
+**A write shown to land is a 64-bit write.** `alias_remap.rdl` declares
+`REGION_ATTRS` with `regwidth = 64; accesswidth = 64` and makes `offset` [55:12]
+`sw = rw`. The sequence writes the whole register once, with both attribute
+bits and a non-zero offset, and requires the offset to read back as written
+with both attribute bits set. A dropped write would leave the offset at zero.
+
+**What a four-byte write does to `offset` is logged, not graded.** A second
+low-half write carries a non-zero word, and the register read after it is
+printed without a compare. The RDL declares a 64-bit access width and no
+document states what a write narrower than that does to a field of
+`REGION_ATTRS`: for the remap tables `hw/sys/smc/doc/memmap.adoc` (Generated
+Register Blocks) speaks of byte strobes only for bits that belong to no field.
+`REGION_ATTRS` is then restored to its reset and read back.
 """
 
 from __future__ import annotations
@@ -57,7 +74,17 @@ _REGION = 7
 _ATTR_BITS = ALIAS_REMAP_ATTRS_CACHEABLE | ALIAS_REMAP_ATTRS_VALID
 _LOW_HALF = 0xFFFF_FFFF
 
-_ACCESSES = 8 + 2 + 4 + 2 + 2 + 2
+# The offset of the 64-bit write. `alias_remap.rdl` makes `offset` [55:12]
+# `sw = rw` in a register of `accesswidth = 64`, so the field has to read this
+# value back; bits [11:0] carry no field and are written 0.
+_FULL_OFFSET = 0x00A5_C3C3_3C3C_3000
+
+# The word of the four-byte write whose effect is logged and not graded. Its
+# bits [31:12] differ from those of `_FULL_OFFSET`, so the logged readback tells
+# a low half that took the word from one that kept its value.
+_LOW_PATTERN = 0x5A5A_5000
+
+_ACCESSES = 8 + 2 + 4 + 2 + 2 + 2 + 2 + 2
 
 
 class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
@@ -68,6 +95,7 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
         self.regions_checked = 0
         self.attrs_held = 0
         self.attrs_at_reset = 0
+        self.offset_landed = 0
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()
@@ -77,6 +105,15 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
         assert ALIAS_REMAP_ATTRS_OFFSET & _LOW_HALF, (
             "the offset field does not reach the low half of the register, so a write of "
             "that half would not be the write this leaf needs"
+        )
+        assert _FULL_OFFSET and _FULL_OFFSET & ~ALIAS_REMAP_ATTRS_OFFSET == 0, (
+            f"the offset 0x{_FULL_OFFSET:016x} of the 64-bit write has bits outside the "
+            f"offset field (0x{ALIAS_REMAP_ATTRS_OFFSET:x}), so its readback would not be "
+            f"the written value"
+        )
+        assert (_FULL_OFFSET ^ _LOW_PATTERN) & ALIAS_REMAP_ATTRS_OFFSET & _LOW_HALF, (
+            "the four-byte word equals the low half of the 64-bit offset, so the logged "
+            "readback could not tell whether the low half took it"
         )
         assert _ATTR_BITS & _LOW_HALF == 0, (
             f"the attribute bits 0x{_ATTR_BITS:x} reach the low half of the register, so "
@@ -129,8 +166,10 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
             f"it at its reset so the remap adds nothing"
         )
 
-        # The low half only: the byte lanes over bits 62 and 63 are deasserted,
-        # so a field that retains has to keep its value across this write.
+        # The low half only: the byte lanes of cacheable and valid are
+        # deasserted. The compare below holds for a block that ignores this
+        # write and for one that applies it per byte lane; it fails only if a
+        # lane the write does not strobe changes.
         await self.csr_write("ATTRS_LOW_HALF", attrs, 0, length=4)
         held = await self.csr_read("ATTRS_HELD", attrs, length=8)
         assert held & _ATTR_BITS == _ATTR_BITS, (
@@ -143,6 +182,42 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
             f"offset has to remain zero"
         )
         self.attrs_held = 2
+
+        # A write shown to land. alias_remap.rdl declares REGION_ATTRS with
+        # `regwidth = 64; accesswidth = 64` and `offset` [55:12] `sw = rw`, so one
+        # 64-bit write of both attribute bits and a non-zero offset has to read
+        # back whole. A dropped write would leave the offset at the zero the read
+        # above required. The window is empty, so the offset applies to no address.
+        await self.csr_write("ATTRS_FULL", attrs, _ATTR_BITS | _FULL_OFFSET, length=8)
+        full = await self.csr_read("ATTRS_FULL_RB", attrs, length=8)
+        assert full & ALIAS_REMAP_ATTRS_OFFSET == _FULL_OFFSET, (
+            f"REGION_ATTRS reads 0x{full:016x} after a 64-bit write of "
+            f"0x{_ATTR_BITS | _FULL_OFFSET:016x}; offset [55:12] is sw = rw in a register of "
+            f"accesswidth 64 (alias_remap.rdl), so the field has to read 0x{_FULL_OFFSET:x}"
+        )
+        assert full & _ATTR_BITS == _ATTR_BITS, (
+            f"REGION_ATTRS reads 0x{full:016x} after a 64-bit write of "
+            f"0x{_ATTR_BITS | _FULL_OFFSET:016x}; cacheable and valid were written set in the "
+            f"same word, so both have to read set"
+        )
+        self.offset_landed = 1
+
+        # Observation, not graded. alias_remap.rdl declares a 64-bit access width
+        # and no document states what a narrower write does to a field of
+        # REGION_ATTRS (for the remap tables hw/sys/smc/doc/memmap.adoc, Generated
+        # Register Blocks, speaks of byte strobes only for bits that belong to no
+        # field), so the register read after this four-byte write is printed and
+        # nothing is required of it.
+        await self.csr_write("ATTRS_NARROW_OBS", attrs, _LOW_PATTERN, length=4)
+        seen = await self.csr_read("ATTRS_NARROW_OBS_RB", attrs, length=8)
+        cocotb.log.info(
+            "REGION_ATTRS narrow-write observation, not graded (no document defines a write "
+            "narrower than accesswidth 64): held 0x%016x, a four-byte write of 0x%08x to the "
+            "low half, then read 0x%016x",
+            full,
+            _LOW_PATTERN,
+            seen,
+        )
 
         await self.csr_write("ATTRS_RESTORE", attrs, 0, length=8)
         restored = await self.csr_read("ATTRS_RESTORE_RB", attrs, length=8, expected=0)
@@ -164,8 +239,10 @@ class smc_alias_remap_region_attrs_test_seq(SmcCsrSeq):
             "clear; on region %d cacheable and valid first held their reset of 0 across "
             "four-byte writes at each half of the register, and were then marked set over "
             "a window its own reset leaves empty, with the remap offset at zero, and "
-            "survived a four-byte write of the half they do not occupy before the register "
+            "survived a four-byte write of the half they do not occupy; a 64-bit write of "
+            "both bits with offset field value 0x%x then read back whole, before the register "
             "was restored to its reset and read back",
             self.regions_checked,
             _REGION,
+            _FULL_OFFSET,
         )

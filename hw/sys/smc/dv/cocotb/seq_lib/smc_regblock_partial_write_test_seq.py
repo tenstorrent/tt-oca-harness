@@ -20,9 +20,12 @@ block's generated header.
   `INTR_TEST`, OCTS `TIMER_START` (`singlepulse`) and telemetry-receiver
   `INTR_STATUS` changes nothing that reads back.
 * **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an
-  external register that `system_timer_octs.rdl` resets on any write, so a
-  write must leave it reading 0. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0
-  at idle, so a read returns 0.
+  external register that `system_timer_octs.rdl` resets on any write. This
+  leaf leaves the timer strapped PRIMARY, where the same description says "If
+  PRIMARY, this field is always 0.", so it is read 0 before the write and 0
+  after a write of 0; the leaf does not show the reset on write, and
+  `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and
+  holds 0 at idle, so a read returns 0.
 * **A flush held across a partial write.** Telemetry-receiver
   `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake,
   AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush
@@ -167,6 +170,8 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         self.zero_writes += 1
 
     async def _documented_writes(self) -> None:
+        # system_timer_octs.rdl: "If PRIMARY, this field is always 0."
+        await self.csr_read("OCTS_CREDIT_EXPIRED_PRE", CREDIT_EXPIRED, expected=0)
         await self.csr_write("OCTS_CREDIT_EXPIRED_WRITE", CREDIT_EXPIRED, 0)
         await self.csr_read("OCTS_CREDIT_EXPIRED_RB", CREDIT_EXPIRED, expected=0)
         await self.csr_read("I2C0_TARGET_NACK_COUNT", i2c("TARGET_NACK_COUNT"), expected=0)
@@ -241,8 +246,9 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         await self._flush_held()
         await self._fcr_plus_one()
         cocotb.log.info(
-            "CHK-REGBLOCK-DOCUMENTED-WRITE: a write reset OCTS CREDIT_EXPIRED to 0, I2C0 "
+            "CHK-REGBLOCK-DOCUMENTED-WRITE: OCTS CREDIT_EXPIRED read 0 before and after a write "
+            "of 0 (the timer is left strapped PRIMARY, so the reset on write is not shown), I2C0 "
             "TARGET_NACK_COUNT read 0 at idle, telemetry TX_FLUSH held across a lane-0 byte "
-            "write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose, and a byte write at UART0 "
-            "FCR+1 left IIR unchanged with the FIFOs off"
+            "write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose, "
+            "and a byte write at UART0 FCR+1 left IIR unchanged with the FIFOs off"
         )

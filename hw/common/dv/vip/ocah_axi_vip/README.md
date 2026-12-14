@@ -537,17 +537,18 @@ python3 tools/dv/run_dv.py --dut ocah_axi_vip --framework cocotb --tool vcs \
     --items sva_dependencies --regress --sim-jobs 2
 ```
 
-Each fault leaf uses `expect_fail`: an observed failure grades PASS, and an
-observed pass grades FAIL. This does not establish which assertion fired.
-The runner takes cocotb match evidence from the framework XML, which
-does not carry simulator assertion failures when the Python test passes.
-The negative leaves therefore omit `expect_fail_match`. An unrelated
-failure, including a Python error graded FAIL, can satisfy `expect_fail`.
+Each fault leaf uses `expect_fail` with an `expect_fail_match` that names
+the assertion it must fire. The runner matches the name against the
+simulator's error lines, where VCS and Verilator both name the failing
+assertion. A fault leaf grades PASS only when that assertion reports a
+failure. A pass, or a failure without that report, such as a Python error,
+grades FAIL.
 
-For each fault run, inspect the actual `[ASSERT FAILED]` reports against
-the tool-specific rule set below. Rule names in the table have the prefix
-`OCAH_AXI_`. VCS can report both failing checks on the same edge; Verilator
-stops at the first assertion failure, so later checks are not reported.
+The table below lists the reports per simulator. Rule names in the table
+have the prefix `OCAH_AXI_`. VCS can report both failing checks on the
+same edge; Verilator stops at the first assertion failure, so later checks
+are not reported. Each leaf's match names the check that both simulators
+report.
 
 | Fault cases | VCS reports | Verilator reports |
 |---|---|---|
@@ -559,10 +560,10 @@ stops at the first assertion failure, so later checks are not reported.
 | AXI4-Lite read faults | `R_NOT_BEFORE_AR` | `R_NOT_BEFORE_AR` |
 
 ID-specific cases do not apply to AXI4-Lite. Legal controls must report no
-assertion failure. For another simulator, establish its failure-reporting
-behavior before applying an allowlist.
-Other assertion reports or Python/build failures require investigation;
-manual log review validates that run, not future regressions.
+assertion failure. For another simulator, check that a fault leaf's
+`observed_failures` name the assertion before relying on the match.
+The match does not reject further assertion reports in the same run, so
+compare any report outside the table with the rule set.
 These tests validate checker behavior; they do not report defects in a DUT.
 
 `+OCAH_AXI_SVA_CASE=<case>` selects the selftest mode. Unknown case names are

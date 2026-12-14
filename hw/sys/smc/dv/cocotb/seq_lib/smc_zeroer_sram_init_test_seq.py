@@ -4,8 +4,10 @@
 
 Sources doc/programmer/src/smc-programming.adoc, hw/sys/smc/doc/{zeroer,fabric}.adoc.
 
-The 128 KiB SRAM aperture is filled with a non-zero pattern over SEP_IN and cleared with the
-programmer's sequence, then read back whole. Partial ranges, an egress region with INT_EN, an
+The first 128 KiB of the 1 MiB SRAM (smc-programming.adoc: "size of SRAM (1 MiB =
+`0x0010_0000`)") are filled with a non-zero pattern over SEP_IN and cleared with the
+programmer's sequence, then read back; the SRAM above that prefix is not written or
+read. Partial ranges, an egress region with INT_EN, an
 unmapped local destination, a destination covered by an outbound-filter write block entry and
 two DMA copies follow. Values the documents leave open are measured and printed.
 
@@ -82,6 +84,8 @@ STATUS_BM = reg_field_encode(_ZEROER_CTRL_H, "ZEROER_CTRL", "CTRL_STATUS", statu
 
 _SRAM_FIRST, _SRAM_LAST = generated_window("spm_memory")
 _SRAM_BASE = LOCAL_BASE_RESET + _SRAM_FIRST
+# The cleared and compared prefix of the SRAM, not its size: the generated map and
+# smc-programming.adoc give the SRAM 1 MiB.
 _SRAM_BYTES = 0x2_0000
 _UNMAPPED_LOCAL = 0xC080_0000
 assert _SRAM_BYTES <= _SRAM_LAST - _SRAM_FIRST + 1
@@ -378,10 +382,12 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
         self._chk(
             "S2",
             "CHK-ZEROER-SRAM-FULL",
-            "DEST 0x%08x SIZE 0x%x, CTRL_STATUS written 0: STATUS 0 after %d polls (then %d), "
+            "DEST 0x%08x SIZE 0x%x (a prefix of the 0x%x-byte SRAM), CTRL_STATUS written 0: "
+            "STATUS 0 after %d polls (then %d), "
             "SEP_IN read-back of %d bytes: %d non-zero words of %d",
             _SRAM_BASE,
             _SRAM_BYTES,
+            _SRAM_LAST - _SRAM_FIRST + 1,
             obs["polls"],
             obs["status2"],
             _SRAM_BYTES,
