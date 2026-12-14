@@ -829,8 +829,8 @@ tags = ["ci", "fabric"]
 run_modes = ["smoke"]
 
 [[tests]]
-# The merged BRESP of a split two-beat write follows the stated rule; every declared
-# past-extent and gap write is recorded beside its declaration.
+# Every declared past-extent, hole and gap address the port reaches answers a single-beat read
+# and write with its declared codes.
 name = "smc_bresp_evidence_test"
 module = "smc_bresp_evidence_test"
 seed = 1
@@ -840,8 +840,8 @@ run_modes = ["smoke"]
 
 [[tests]]
 # A burst starting in a gap answers DECERR on every beat; exclusive accesses answer OKAY;
-# in-block holes and array padding answer OKAY with 0; the beat past the last register of
-# smc_cpu_ctrl answers SLVERR.
+# in-block holes and array padding answer OKAY with 0; a 64-bit read whose upper word is past
+# the last register of a block answers SLVERR.
 name = "smc_memmap_access_rules_test"
 module = "smc_memmap_access_rules_test"
 seed = 1
