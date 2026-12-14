@@ -215,7 +215,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-ATTR-QUAL",
             "CHK-AXIIN-ATTR-QUAL",
             "AxREGION, AxQOS and AxCACHE at 0x0 and 0xF and AxLOCK at 0 and 1 leave the "
-            "response and the data unchanged, on AR and AW",
+            "response and the data unchanged, on AR and AW, and an 8-byte AxCACHE 0x0 read "
+            "is OKAY with the VERSION_LO reset value",
         ),
         (
             "CHK-AXIIN-ATTR-SIZE",
@@ -2309,7 +2310,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-SEP-EXTERNAL",
             "per R beat tapped on ext_in and paired with its AR, every TRNG-window read beat "
             "is DECERR, every TRNG-window write response is DECERR, the 8-byte "
-            "non-modifiable single beat is refused with its code recorded and not graded, "
+            "non-modifiable single beat is DECERR on its write response and its R beat, "
             "and a system-bus read and write of a closed window of the SEP external "
             "aperture return sberror",
         ),
