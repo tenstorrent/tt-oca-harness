@@ -108,7 +108,7 @@ if {[cdc_is_block_top]} {
     create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
         -master_clock PERIPHERALCLK \
         -divide_by 4 \
-        -source [get_pins "u_smc_peripherals/u_avsbus_controller/clk_reg_i"] \
+        -source [get_ports "clk_periph_i"] \
         [get_ports {core2pad_o[49]}]
 }
 

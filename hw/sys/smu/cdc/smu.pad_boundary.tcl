@@ -27,7 +27,7 @@ if { [sizeof_collection $avs_clk_pin] > 0 } {
     create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
         -master_clock PERIPHERALCLK \
         -divide_by 4 \
-        -source $avs_clk_pin \
+        -source [get_ports "clk_periph_i"] \
         [get_ports {core2pad_o[49]}]
     cdc_group_extra PERIPHERALCLK {AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 }
