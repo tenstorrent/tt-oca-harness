@@ -1851,8 +1851,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-IC-RESET-TRST-CLEAR",
             "IC_RESET_TRST_CLEAR",
             "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
-            "(the arming word read back from the TDR) and read 1 before the TRST, read 0 "
-            "after it",
+            "(the arming word read back from the TDR) and read 1 after the Test-Logic-Reset "
+            "walk, read 0 after the TRST",
+        ),
+        (
+            "CHK-IC-RESET-TLR-HOLD",
+            "IC_RESET_TLR_HOLD",
+            "the warm and cold IC_RESET overrides, armed with reset_hold 0, still read 1 after "
+            "fifteen TCK cycles with TMS high and TRST deasserted (Test-Logic-Reset without "
+            "TRST)",
         ),
     ],
     "smu_clock_stop_coordination_test": [
