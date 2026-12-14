@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define BL0_STATE_MAGIC 0x53304C42u // "BL0S"
@@ -43,8 +44,13 @@ struct __attribute__((packed)) boot_state_record {
     uint8_t secure_boot;       // secure-boot decision (0/1)
     uint8_t sboot_dis;         // chicken-bit fuse value (0/1)
     uint8_t demotion;          // MEAS_DEMOTION_* bits (measurement.h)
-    uint8_t reserved;          // 0
+    uint8_t sig_classes;       // OCA_SIG_CLASS_* verified, 0 without secure boot
 };                             // 40 bytes
+
+// BL1 and the measurement goldens read the record by these offsets.
+_Static_assert(sizeof(struct boot_state_record) == 40u, "boot_state_record is 40 bytes");
+_Static_assert(offsetof(struct boot_state_record, sig_classes) == 39u,
+               "sig_classes is the last byte of boot_state_record");
 
 struct bl0_state {
     uint32_t start_magic;

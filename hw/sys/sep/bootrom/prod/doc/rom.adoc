@@ -2745,11 +2745,13 @@ reflects what BL0 applied rather than what the manifest requested.
 |37 |1 |`sboot_dis` — the chicken-bit fuse value (0/1).
 |38 |1 |`demotion` — bit 0: `DEMOTE_1` state applied by BL0; bit 1: `DEMOTE_1` locked by
 BL0; bit 2: recorded BL2 demotion decision.
-|39 |1 |reserved (0).
+|39 |1 |`sig_classes` — the signature classes verified for this boot: bit 0 classical, bit 1
+PQC (0x03 hybrid). 0 when secure boot was not in force.
 |===
 
 Each enrollment emits `SEP_MSG_RECORD_MEASUREMENT` followed by an `INFO_EXT` word carrying
-the slot index.
+the slot index. A boot with a non-zero `sig_classes` first emits `SEP_MSG_SIGNATURE_VALIDATED`
+followed by an `INFO_EXT` word carrying `sig_classes`.
 
 [[fig:measurement_compose]]
 .Measurement enrollment and PCRV hand-over

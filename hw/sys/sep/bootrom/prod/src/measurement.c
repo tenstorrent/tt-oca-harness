@@ -112,7 +112,8 @@ uint32_t measurement_enroll_rom_hash(void) {
     return measurement_enroll(MEAS_SLOT_ROM, embedded, sizeof(embedded));
 }
 
-uint32_t measurement_enroll_boot_state(const uint8_t manifest_hash[32], uint8_t demotion_bits) {
+uint32_t measurement_enroll_boot_state(const uint8_t manifest_hash[32], uint8_t demotion_bits,
+                                       uint8_t sig_classes) {
     struct bl0_state *s = get_bl0_state();
     struct boot_state_record *r = &s->meas_boot_record;
 
@@ -123,7 +124,13 @@ uint32_t measurement_enroll_boot_state(const uint8_t manifest_hash[32], uint8_t 
     r->secure_boot = s->secure_boot ? 1u : 0u;
     r->sboot_dis = s->sboot_dis ? 1u : 0u;
     r->demotion = demotion_bits;
-    r->reserved = 0u;
+    r->sig_classes = sig_classes;
+
+    if (sig_classes != 0u) {
+        // The status word has no value field, so the classes follow in INFO_EXT.
+        report_status(STATUS_TYPE_INFO, SEP_MSG_SIGNATURE_VALIDATED);
+        report_status(STATUS_TYPE_INFO_EXT, sig_classes);
+    }
 
     return measurement_enroll(MEAS_SLOT_BOOT_STATE, (const uint8_t *)r, sizeof(*r));
 }

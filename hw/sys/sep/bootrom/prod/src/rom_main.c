@@ -516,7 +516,7 @@ static void rom_manifest_validate_lock(const struct boot_straps *straps, uint32_
             demotion_bits |= MEAS_DEMOTION_BL2_DECISION;
         }
 
-        if (measurement_enroll_boot_state(mhash, demotion_bits) != 0u) {
+        if (measurement_enroll_boot_state(mhash, demotion_bits, rom_oca_sig_classes()) != 0u) {
             rom_err_fail(ROM_ERR_MEASUREMENT_FAILED);
         }
         simputs("MEAS_BOOT_STATE_OK\n");

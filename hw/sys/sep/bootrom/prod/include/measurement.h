@@ -49,7 +49,11 @@ uint32_t measurement_enroll_rom_hash(void);
 
 // Compose the boot-state record from the validated manifest hash, the device
 // state already captured in bl0_state (lc_state / secure_boot / sboot_dis),
-// and the demotion bits (MEAS_DEMOTION_*); enroll it in MEAS_SLOT_BOOT_STATE
-// and store the raw record in bl0_state.meas_boot_record for BL1.
+// the demotion bits (MEAS_DEMOTION_*) and the verified signature classes
+// (OCA_SIG_CLASS_*, 0 without secure boot); enroll it in MEAS_SLOT_BOOT_STATE
+// and store the raw record in bl0_state.meas_boot_record for BL1. A non-zero
+// sig_classes is reported first as INFO SIGNATURE_VALIDATED followed by an
+// INFO_EXT carrying it.
 // Returns 0 on success, non-zero on hash-engine error.
-uint32_t measurement_enroll_boot_state(const uint8_t manifest_hash[32], uint8_t demotion_bits);
+uint32_t measurement_enroll_boot_state(const uint8_t manifest_hash[32], uint8_t demotion_bits,
+                                       uint8_t sig_classes);
