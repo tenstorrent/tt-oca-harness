@@ -1140,7 +1140,7 @@ cannot be written.
 words, a cold reset returns programmed non-reset values to those words, and it clears a filter lock
 so the entry can be written again.
 |`smc_infilt_addr_burst_match_test` |3 |Inbound filter entries admit only the addresses inside their
-widened range, none when disabled, whole 56-bit addresses, and bursts only when allow_burst is set,
+widened range, none when disabled, whole 56-bit addresses at both range bounds, and bursts only when allow_burst is set,
 with a refused burst falling through to the next entry.
 |`smc_infilt_attr_match_test` |3 |Inbound filter entries match on AxPROT[1] equality in both
 polarities, fall through on a mismatch, decide each channel by its own AxPROT, match source ID 0
@@ -10393,7 +10393,7 @@ the output AXI monitor's DECERR and SLVERR allowances for the 56-bit leg; `tb_fu
 draws nothing from the seed.
 
 *Objective*: Inbound filter entries admit only the addresses inside their
-widened range, none when disabled, whole 56-bit addresses, and bursts only when allow_burst is set,
+widened range, none when disabled, whole 56-bit addresses at both range bounds, and bursts only when allow_burst is set,
 with a refused burst falling through to the next entry.
 
 *Test Coverage*:
@@ -10417,8 +10417,15 @@ a 4-byte read of `CHIP_CONFIG.VERSION_LO` at 0x4000_D100 returning its reset 0x0
 (`chip_config.rdl`) with hit bit 2. An entry over 0x00AB_C006_5000..0x00AB_C006_5FFF has hit bit 2
 at 0x00AB_C006_5800 and a zero hit vector with DECERR at 0x0000_C006_5800, whose address bits
 [55:32] differ, and at each of the 24 addresses that differ from 0x00AB_C006_5800 in one address
-bit from 32 to 55 alone, so a range compare that leaves out any one of those bits admits a read
-and fails. No document sentence names each bit; the claim is derived from `index.adoc` (Match Then
+bit from 32 to 55 alone. One inverted bit moves the address to one side of the range only:
+clearing bit 32, 33, 35, 37 or 39 lowers it, so only the START compare can refuse that read, and
+setting one of the other 19 bits raises it, so only the END compare can. The entry is therefore
+programmed a second time over 0xFF_FF54_C006_5000..0xFF_FF54_C006_5FFF, whose bits [55:32] are the
+complement: the read at 0xFF_FF54_C006_5800 has hit bit 2, and each of the 24 single-bit reads
+there has a zero hit vector with DECERR, each bit now graded by the other bound. Between the two
+bases every bit from 32 to 55 has one read against the START compare and one against the END
+compare, so a START or an END compare that leaves out any one of those bits admits a read and
+fails. No document sentence names each bit; the claim is derived from `index.adoc` (Match Then
 Permit: an entry matches only when the address falls inside its range after the granule widening;
 Address Range Granule: only address bits [11:0] or [2:0] are ignored), the 56-bit `start_addr` and
 `end_addr` fields of `filter_ctrl.rdl` and `fabric.adoc` (both SMC filters carry 56-bit addresses); the downstream response of
@@ -10459,7 +10466,9 @@ Kind: a SYS_IN read at 0x0000_C006_5800, whose address bits [55:32] differ from 
 range. Expected response: DECERR with a zero hit vector. Before it, program entry 2 over
 0x4000_D000..0x4000_DFFF and read `VERSION_LO` at 0x4000_D100, then program it over the 56-bit range
 and read 0x00AB_C006_5800 with the output monitor allowing DECERR and SLVERR. After the read at
-0x0000_C006_5800, read 0x00AB_C006_5800 with each address bit from 32 to 55 inverted alone, 24
+0x0000_C006_5800, read 0x00AB_C006_5800 with each address bit from 55 down to 32 inverted alone,
+then program the entry over 0xFF_FF54_C006_5000..0xFF_FF54_C006_5FFF, read 0xFF_FF54_C006_5800
+(hit bit 2, monitor allowances as before) and read it with each of the same bits inverted alone: 24
 reads; expected response of each: DECERR with a zero hit vector.
 . Error injection. Point: inbound entry 2, programmed over P0+0x8000..P0+0xAFFF. Kind: SYS_IN
 reads at P0+0x7FF8 and P0+0xB000, outside the three-granule span. Expected response: DECERR with a
@@ -10473,7 +10482,7 @@ with a zero hit vector. Also issue the single-beat read at P0+0xE000.
 . Program entry 3 with `allow_burst` 1 over P0+0xE000..P0+0xEFFF and repeat the 2-beat read,
 comparing the 16 bytes and the hit vector.
 . Restore `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` of entries 2 and 3 to 0x3000, 0x0 and 0x7,
-read `FILTER_CONFIG` back, stop the watcher, require exactly 154 SEP_IN and SYS_IN accesses and
+read `FILTER_CONFIG` back, stop the watcher, require exactly 185 SEP_IN and SYS_IN accesses and
 print the ordered-fence line and the wait record.
 
 *Checkers*:
@@ -10489,7 +10498,10 @@ with a zero hit vector
 |`CHK-INB-ADDR-HIGH-BITS-GLOBAL` |`VERSION_LO` through the global alias 0x4000_D100 returns
 0x000100A0 with hit bit 2, the 56-bit entry has hit bit 2 at 0x00AB_C006_5800 (response printed, not
 compared), the read with differing bits [55:32] is DECERR with a zero hit vector, and so is each of
-the 24 reads with one address bit from 32 to 55 inverted alone
+the 24 reads with one address bit from 32 to 55 inverted alone; the entry reprogrammed over the
+page of 0xFF_FF54_C006_5800 (bits [55:32] complemented) has hit bit 2 there (response printed, not
+compared) and each of the 24 single-bit reads at that base is DECERR with a zero hit vector, so
+each bit is read once against the START compare and once against the END compare
 |`CHK-INB-SPAN-WHOLE` |The three reads inside the three-granule span are OKAY with the seeded words
 and hit bit 2, and the two reads outside are DECERR with a zero hit vector
 |`CHK-INB-START-EQ-END` |`START_ADDR` equal to `END_ADDR` admits the reads at both edges of the 4 KB
@@ -10500,7 +10512,7 @@ the 2-beat INCR read is DECERR with a zero hit vector
 through entry 3, with hit bit 3 set and bit 2 clear
 |`CHK-NONVAC` |The step stamps S1 to S9 are recorded in order with strictly increasing time, each
 checker line is printed after its step in the fixed order, and the SEP_IN plus SYS_IN access count
-is exactly 154 (the leaf is directed, so the count is the same in every run); a control-flow
+is exactly 185 (the leaf is directed, so the count is the same in every run); a control-flow
 invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |Records the fuse-sense bounds and the 50 us per-access bound of the SEP_IN and
 SYS_IN accesses as a line; the compares are the bounded accesses themselves, so an expired bound
@@ -10514,11 +10526,11 @@ its seeded word and the programmed entry's hit bit, every refused read is DECERR
 vector, and the fall-through read sets bit 3 and not bit 2. Every programmed `START_ADDR` and
 `END_ADDR` pair reads back as `filter_ctrl.rdl` gives it. The isolate probes are printed with each
 read and not compared. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access count of
-exactly 154. Enrolled in: `all`, `hosted`.
+exactly 185. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: At the 56-bit probe addresses the DECERR does not show a refusal by itself (the
-admitted read at 0x00AB_C006_5800 is answered DECERR downstream as well); the zero hit vector is the
-leg a wrong filter fails. The downstream response of the read at 0x00AB_C006_5800 is printed, not compared. The
+admitted reads at 0x00AB_C006_5800 and 0xFF_FF54_C006_5800 are answered DECERR downstream as well); the zero hit vector is the
+leg a wrong filter fails. The downstream responses of those two reads are printed, not compared. The single-bit walk covers address bits 32 to 55 on the read channel of one entry at two bases; a compare that leaves a bit out only for some values of the other bits, bits 12 to 31 one by one and the write channel are not probed here. The
 isolate probes are printed with each read and not compared.
 
 '''''
@@ -11396,8 +11408,9 @@ baseline within 50 polls of 20 cycles. The DMA payload lands at the destination,
 covers, and the denied word keeps its sentinel.
 * Reconfiguration under load: entry 1, a deny entry in the two steps before, becomes a permit entry
 over 0x0200_C000..0x0200_CFFF, and one JTAG write at 0x0200_C068 is OKAY, lands its word and raises
-the write count by one (`index.adoc`, Match Then Permit: the permission bit of the matching entry
-is consulted, and it is set), so the range is shown admitted before the change. With twelve JTAG
+the write count by one. This shows that no entry denies the range before the change; it does not
+show that the permit word of entry 1 matched, because unmatched outbound traffic is permitted as
+well (`index.adoc`, Traffic filter instances) and both give OKAY. With twelve JTAG
 writes issued, at least one of them without its B response, a SEP_IN write turns entry 1 into a
 deny entry. The documents do not say from
 which point the new entry governs transactions already in flight, so the leaf
@@ -11409,7 +11422,9 @@ SEP_IN write of the deny word has returned: `index.adoc` (Match Then Permit: "If
 the transaction is blocked"; Blocked Transactions) gives DECERR, and the write keeps its sentinel,
 holds the write count for 64 cycles and raises no SYS_OUT AW or W valid. This is the compare that
 an entry still applied as the old permit word fails; with the write before the group, the DECERR is
-tied to the reprogramming.
+tied to the reprogramming. A last JTAG write at 0x0200_C068, the address of the write before the
+group, is DECERR as well and leaves the word 0xE000_0000_0000_0B4F in place: one address is
+admitted before the change and refused after it.
 * Entries 1 to 4 and the DMA `CONFIG` return to the values they had at the start.
 
 *Test Procedure*:
@@ -11456,10 +11471,11 @@ twelve JTAG writes, wait for the first AW handshake (200-cycle bound), write the
 handshakes before it (a stimulus guard on the bench premise that the 64-cycle `bready` delay
 outlasts one SEP_IN write, not a DUT compare), wait for the group, and require the response order, the write count delta, the per-word
 outcome and the entry read-back. Error injection. Point: entry 1, now the deny word. Kind: one
-JTAG write at 0x0200_C060 issued after the group has returned. Expected response: DECERR with the
-sentinel kept.
+JTAG write at 0x0200_C060 and one at 0x0200_C068 issued after the group has returned. Expected
+response: DECERR, with the sentinel kept at the first and the word of the earlier write kept at the
+second.
 . Write the reset words back to entries 1 to 4 and the saved `CONFIG` back to the DMA, read each
-back, require at least 71 SEP_IN accesses and exactly 63 JTAG accesses, then print the wait record
+back, require at least 71 SEP_IN accesses and exactly 64 JTAG accesses, then print the wait record
 and the ordered-fence line.
 
 *Checkers*:
@@ -11485,18 +11501,20 @@ at least 2
 |`CHK-OUT-DENY-ADMIT-SIMULTANEOUS` |The denied JTAG write at 0x0200_8800 is DECERR with its sentinel
 kept while the DMA job completes (`DONE_0` rises above its baseline within the poll bound) and the
 8-byte payload lands at 0x0200_A000
-|`CHK-OUT-RECONFIG-OUTSTANDING` |The write at 0x0200_C068 under the permit word, before the group,
-is OKAY, lands and raises the write count by one. The twelve writes complete OKAY up to one point
+|`CHK-OUT-RECONFIG-OUTSTANDING` |The write at 0x0200_C068 before the group, with entry 1 holding the
+permit word, is OKAY, lands and raises the write count by one (no entry denies the range before the
+change; whether entry 1 matched is not shown). The twelve writes complete OKAY up to one point
 and DECERR after it in issue order, with at most one transition (any split is accepted, all OKAY
 and all DECERR included), the write count rises by the number of OKAY responses, each OKAY landed its
 word, each DECERR kept its sentinel and entry 1 reads back as the deny word; which writes the new
-entry governs is not required. The write at 0x0200_C060 issued after the group has returned is
-DECERR with its sentinel kept, the write count held and no SYS_OUT AW or W valid. A stimulus guard requires fewer B handshakes of the group at the
+entry governs is not required. The writes at 0x0200_C060 and 0x0200_C068 issued after the group has
+returned are DECERR with the write count held and no SYS_OUT AW or W valid; the first keeps its
+sentinel and the second keeps the word the write before the group landed. A stimulus guard requires fewer B handshakes of the group at the
 return of the SEP_IN write than AW handshakes before it, so at least one write was accepted before
 the change and answered after it
 |`CHK-NONVAC` |The step stamps S1 to S7 and the fence terms SEEDED to CLEANED are recorded in order
 with strictly increasing time, each checker line is printed after its step, and the access counts
-reach at least 71 SEP_IN and exactly 63 JTAG; a control-flow invariant, not a DUT compare
+reach at least 71 SEP_IN and exactly 64 JTAG; a control-flow invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, JTAG and SEP_IN access
 bounds, the 64-cycle read and write holds, the 200-cycle in-flight poll and responder poll and the
 DMA `DONE_0` poll; the compares are the bounded waits themselves, so an expired bound raises before
@@ -11507,8 +11525,8 @@ this line
 `CHK-OUT-DENY-ADMIT-SIMULTANEOUS` and `CHK-OUT-RECONFIG-OUTSTANDING` hold: every denied access is
 DECERR on every response beat with no SYS_OUT beat and its sentinels kept, the DMA payload lands
 while a denial is answered, the write before the reconfiguration is OKAY and lands, the twelve
-reconfigured writes never go from DECERR back to OKAY, and the write issued after the group has
-returned is DECERR.
+reconfigured writes never go from DECERR back to OKAY, and the two writes issued after the group
+has returned are DECERR.
 `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after both access counts are met. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The read data of the denied reads and the peak of outstanding JTAG writes (AW minus

@@ -9,11 +9,14 @@ Outbound entries 1..4 are programmed over SEP_IN. JTAG reads and writes that a d
 matches answer DECERR on every returned beat, raise no AR, AW or W beat at SYS_OUT and leave
 the SYS_OUT words at their sentinel. Forty denied writes stay outstanding together, a DMA job
 completes while a denied JTAG write is answered. Entry 1 is then a permit entry: one JTAG write
-into its range answers OKAY and lands. It is reprogrammed to deny after twelve JTAG writes are
+into its range answers OKAY and lands, which shows that no entry denies the range before the
+change (unmatched outbound traffic is permitted too, so it does not show that entry 1's permit
+word matched). It is reprogrammed to deny after twelve JTAG writes are
 issued, at least one of them without its B response: the twelve responses are OKAY up to one
 point and DECERR after it (any split is accepted, all OKAY and all DECERR included), each OKAY
-landed and each DECERR did not. One more JTAG write into the range, issued after the group has
-returned, answers DECERR and does not land. Every entry and the DMA configuration are restored
+landed and each DECERR did not. Two more JTAG writes into the range, issued after the group has
+returned, answer DECERR and do not land; the second is at the address of the write before the
+group and leaves that write's word in place. Every entry and the DMA configuration are restored
 at the end.
 
 An entry matches only a transaction whose AxPROT[1] equals its `allow_ns` (index.adoc, Match
@@ -69,7 +72,7 @@ _FLOOD = 40
 _RECONFIG = 12
 _ENTRIES = (1, 2, 3, 4)
 _SEP_FLOOR = 71
-_JTAG_COUNT = 3 + 5 + _FLOOD + 1 + 1 + _RECONFIG + 1
+_JTAG_COUNT = 3 + 5 + _FLOOD + 1 + 1 + _RECONFIG + 2
 
 
 def _config(**fields: int) -> int:
@@ -276,8 +279,10 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
             f"rdata0x{item.rdata:x}(printed,not graded) ar0 read_count+0"
         )
 
-    async def _deny_write(self, label: str, addr: int, prot: int, beats: int) -> str:
-        """A denied JTAG write: DECERR, no SYS_OUT write beat, sentinels kept."""
+    async def _deny_write(
+        self, label: str, addr: int, prot: int, beats: int, keep: int = _SENTINEL
+    ) -> str:
+        """A denied JTAG write: DECERR, no SYS_OUT write beat, the words kept (`keep`)."""
         writes0, _r = output_responder_counts()
         beats0 = dict(self._beats)
         data = 0
@@ -293,10 +298,11 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         await hold_output_responder_writes(expected_writes=writes0, label=f"{label} 0x{addr:x}")
         for beat in range(beats):
             held = self.cfg.sys_out_mem.read_int(addr + 8 * beat, _WORD)
-            assert held == _SENTINEL, f"{label}: 0x{addr + 8 * beat:x} holds 0x{held:x}"
+            assert held == keep, f"{label}: 0x{addr + 8 * beat:x} holds 0x{held:x}, want 0x{keep:x}"
         seen = {n: self._beats[n] - beats0[n] for n in self._beats}
         assert seen["awvalid"] == 0 and seen["wvalid"] == 0, f"{label}: SYS_OUT valids {seen}"
-        return f"{label} 0x{addr:x} prot{prot} b{beats}=DECERR sentinel kept aw0 w0"
+        kept = "sentinel" if keep == _SENTINEL else f"word 0x{keep:x}"
+        return f"{label} 0x{addr:x} prot{prot} b{beats}=DECERR {kept} kept aw0 w0"
 
     async def _dma_with_denied_write(self) -> tuple[str, int]:
         """Submit one DMA descriptor and issue a denied JTAG write before polling DONE."""
@@ -516,19 +522,21 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
 
         # S6
         await self._program("S6", 1, _RECONFIG_RANGE, PERMIT_B1)
-        # index.adoc (Match Then Permit): the lowest-numbered matching entry wins and its
-        # `write_allowed` bit is consulted; the bit is set here, so the write is admitted.
-        # Entry 1 was a deny entry in S4 and S5: this write, made wholly before the change
-        # below, shows the range is admitted under the permit word, so the DECERR of the
-        # write after the group comes from the reprogramming and not from an older word.
+        # Entry 1 was a deny entry in S4 and S5. This write, made wholly before the change
+        # below, must be OKAY and land: it shows that no entry denies the range before the
+        # change, so the DECERR of the writes after the group comes from the reprogramming
+        # and not from an older deny word. It does not show that entry 1's permit word
+        # matched: unmatched outbound traffic is permitted as well (index.adoc, Traffic
+        # filter instances), and both give OKAY.
         writes0, _r = output_responder_counts()
         before = self._write_item(
             "jtag_reconfig_before", _RECONFIG_BEFORE, _RECONFIG_BEFORE_WORD, deny=False
         )
         await self._jtag(before)
         assert before.resp_code == RESP_OKAY, (
-            f"JTAG write at 0x{_RECONFIG_BEFORE:x} under the permit word of entry 1 answered "
-            f"resp {before.resp_code}, want {RESP_OKAY}"
+            f"JTAG write at 0x{_RECONFIG_BEFORE:x} before the reconfiguration, with entry 1 "
+            f"holding the permit word, answered resp {before.resp_code}, want {RESP_OKAY}: "
+            f"an entry denies the range before the change"
         )
         await check_output_responder_delta(
             start_writes=writes0,
@@ -591,6 +599,11 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         # and so after the SEP_IN write of the deny word has returned. A filter that still
         # applied the old permit word would answer OKAY here and land the word.
         after = await self._deny_write("post-reconfig", _RECONFIG_AFTER, 0, 1)
+        # The address the write before the group landed at: OKAY before the change and
+        # DECERR after it at one address, with the earlier word still there.
+        after += "; " + await self._deny_write(
+            "post-reconfig-same", _RECONFIG_BEFORE, 0, 1, keep=_RECONFIG_BEFORE_WORD
+        )
         await self.csr_read(
             "S6_RECONFIG_CFG_RB",
             _outbound("FILTER_CONFIG", 1),
@@ -600,8 +613,9 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         self._mark_step("S6")
         self._log_chk(
             "CHK-OUT-RECONFIG-OUTSTANDING",
-            f"entry 1 permit 0x{PERMIT_B1:x}: a write before the group at "
-            f"0x{_RECONFIG_BEFORE:x}=OKAY landed write_count+1; "
+            f"entry 1 holding permit 0x{PERMIT_B1:x}: a write before the group at "
+            f"0x{_RECONFIG_BEFORE:x}=OKAY landed write_count+1 (no entry denies the range "
+            f"before the change); "
             f"entry 1 permit 0x{PERMIT_B1:x} -> deny 0x{DENY_B1:x} with {_RECONFIG} writes "
             f"issued; of this group {aw_before} AW and {b_at_write - b0} B handshakes before "
             f"the SEP_IN write and {b_done} B handshakes at its return (stimulus guard, fewer "
@@ -609,7 +623,7 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
             f"{''.join('O' if c == RESP_OKAY else 'D' for c in codes)}: {n_ok} OKAY landed, "
             f"{_RECONFIG - n_ok} DECERR kept sentinel, one transition at most "
             f"(observe-only, the point of change is not stated: transition index {n_ok}); "
-            f"a write issued after the group returned: {after}",
+            f"writes issued after the group returned: {after}",
         )
 
         # S7
