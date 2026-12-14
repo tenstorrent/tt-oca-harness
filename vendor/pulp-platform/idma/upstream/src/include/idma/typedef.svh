@@ -123,23 +123,23 @@
 // Usage Example:
 // `IDMA_TYPEDEF_FULL_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t)
 // `IDMA_TYPEDEF_FULL_RSP_T(idma_rsp_t, axi_addr_t)
-`define IDMA_TYPEDEF_FULL_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t)                              \
-    `IDMA_TYPEDEF_OPTIONS_T(options_t, axi_id_t)                                                         \
+`define IDMA_TYPEDEF_FULL_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t)                        \
+    `IDMA_TYPEDEF_OPTIONS_T(options_t, axi_id_t)                                                   \
     `IDMA_TYPEDEF_REQ_T(idma_req_t, tf_len_t, axi_addr_t, options_t)
-`define IDMA_TYPEDEF_FULL_ACCUM_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t)                        \
-    `IDMA_TYPEDEF_OPTIONS_T(options_t, axi_id_t)                                                         \
+`define IDMA_TYPEDEF_FULL_ACCUM_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t)                  \
+    `IDMA_TYPEDEF_OPTIONS_T(options_t, axi_id_t)                                                   \
     `IDMA_TYPEDEF_ACCUM_REQ_T(idma_req_t, tf_len_t, axi_addr_t, options_t)
 `define IDMA_TYPEDEF_FULL_ACCUM_DATA_CONV_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t, data_fmt_t) \
-    `IDMA_TYPEDEF_DATA_CONV_OPTIONS_T(options_t, axi_id_t, data_fmt_t) \
+    `IDMA_TYPEDEF_DATA_CONV_OPTIONS_T(options_t, axi_id_t, data_fmt_t)                             \
     `IDMA_TYPEDEF_ACCUM_REQ_T(idma_req_t, tf_len_t, axi_addr_t, options_t)
 `define IDMA_TYPEDEF_FULL_ACCUM_EXT_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t, dvm_t, cmd_user_t) \
-    `IDMA_TYPEDEF_EXT_OPTIONS_T(options_t, axi_id_t, dvm_t, cmd_user_t)                                  \
+    `IDMA_TYPEDEF_EXT_OPTIONS_T(options_t, axi_id_t, dvm_t, cmd_user_t)                            \
     `IDMA_TYPEDEF_ACCUM_REQ_T(idma_req_t, tf_len_t, axi_addr_t, options_t)
 `define IDMA_TYPEDEF_FULL_ACCUM_EXT_DATA_CONV_REQ_T(idma_req_t, axi_id_t, axi_addr_t, tf_len_t, dvm_t, cmd_user_t, data_fmt_t) \
-    `IDMA_TYPEDEF_EXT_DATA_CONV_OPTIONS_T(options_t, axi_id_t, dvm_t, cmd_user_t, data_fmt_t) \
+    `IDMA_TYPEDEF_EXT_DATA_CONV_OPTIONS_T(options_t, axi_id_t, dvm_t, cmd_user_t, data_fmt_t)      \
     `IDMA_TYPEDEF_ACCUM_REQ_T(idma_req_t, tf_len_t, axi_addr_t, options_t)
-`define IDMA_TYPEDEF_FULL_RSP_T(idma_rsp_t, axi_addr_t)                                                  \
-    `IDMA_TYPEDEF_ERR_PAYLOAD_T(err_payload_t, axi_addr_t)                                               \
+`define IDMA_TYPEDEF_FULL_RSP_T(idma_rsp_t, axi_addr_t)                                            \
+    `IDMA_TYPEDEF_ERR_PAYLOAD_T(err_payload_t, axi_addr_t)                                         \
     `IDMA_TYPEDEF_RSP_T(idma_rsp_t, err_payload_t)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
