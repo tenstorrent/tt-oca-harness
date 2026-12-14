@@ -9,8 +9,9 @@ Scenarios:
 2. Enable gating — a forced status bit with its enable clear leaves irq low
    until the enable is set.
 3. Fetch error — a SLVERR injected on the slot's first fetch beat sets
-   LOG_FETCH_ERR and irq; disabling and re-enabling the engine recovers it
-   and a clean transfer follows.
+   LOG_FETCH_ERR and irq; the engine still advances through the errored
+   message until its length reads zero, after which disabling and
+   re-enabling the engine recovers it and a clean transfer follows.
 4. Write error — a SLVERR injected on the UART sink write sets
    LOG_WRITE_ERR and irq, with the same recovery.
 """
@@ -54,9 +55,14 @@ async def wait_status(tb: LogEngineTb, source: str, budget_cycles: int, what: st
         waited += 20
 
 
-async def recover(tb: LogEngineTb, source: str, what: str) -> None:
-    """Disable the engine (resets its FSMs), clear the status, re-enable, and prove a transfer."""
+async def recover(tb: LogEngineTb, errored: int, length: int, source: str, what: str) -> None:
+    """Let the errored slot drain, disable the engine, clear the status, re-enable, prove a transfer.
+
+    Disabling the engine leaves LOG_CTRL as it is, so a message still in flight would restart from
+    its first byte on re-enable.
+    """
     dut = tb.dut
+    await tb.wait_done(errored, CYCLES_PER_BYTE * length + 400, f"{what} drain")
     await tb.write(REG.CTRL_REG_ADDR, 0)
     await tb.write(REG.INTR_STATUS_REG_ADDR, status_word(**{source: 1}))
     await ClockCycles(dut.clk, 4)
@@ -65,7 +71,10 @@ async def recover(tb: LogEngineTb, source: str, what: str) -> None:
     index = random.randrange(NUM_LOG_ENTRIES)
     payload = random.randbytes(random.randint(1, 24))
     stream = await tb.transfer(index, payload, f"{what} recovery")
-    assert stream == list(payload), f"{what}: transfer after recovery lost data"
+    assert stream == list(payload), (
+        f"{what}: recovery transfer on slot {index} expected {len(payload)} bytes,"
+        f" captured {len(stream)}"
+    )
     status = await tb.read_u(REG.LOG_ENGINE_INTR_STATUS_reg_u, REG.INTR_STATUS_REG_ADDR)
     assert status.val == 0, f"{what}: INTR_STATUS 0x{status.val:x} after a clean recovery transfer"
     tb.log.info("%s: recovered; slot %d moved %d bytes cleanly", what, index, len(payload))
@@ -137,7 +146,7 @@ async def log_engine_interrupt_test(dut) -> None:
     assert int(dut.irq.value) == 1, "fetch error: irq not raised"
     tb.log.info("SLVERR on the slot %d fetch at 0x%x reported LOG_FETCH_ERR and irq", index, base)
     tb.fetch_ram.clear_errors()
-    await recover(tb, "log_fetch_err", "fetch error")
+    await recover(tb, index, len(payload), "log_fetch_err", "fetch error")
 
     # ------------------------------------------------------------------
     tb.log.info("=" * 70)
@@ -153,6 +162,6 @@ async def log_engine_interrupt_test(dut) -> None:
     assert int(dut.irq.value) == 1, "write error: irq not raised"
     tb.log.info("SLVERR on the UART sink write reported LOG_WRITE_ERR and irq")
     tb.write_ram.clear_errors()
-    await recover(tb, "log_write_err", "write error")
+    await recover(tb, index, len(payload), "log_write_err", "write error")
 
     tb.log.info("log_engine_interrupt_test PASSED (seed=%d)", seed)
