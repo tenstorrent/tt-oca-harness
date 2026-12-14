@@ -344,6 +344,12 @@ minor release it updates.
 - Vendored iDMA pins tt-iDMA `b7c2efd0`, which carries the six OCAH patches as
   commits. Its `patches/` directory is empty, and the vendored sources change
   in whitespace only (#4151).
+- In test mode (`test_en_i` = 1), `scan_rst_ni` now also resets the
+  synchronizer stages of each `prim_sync_reset` instance, the eFuse release
+  synchronizer, and the SMC CPU core and uncore resets. With `test_en_i` = 0
+  nothing changes. The integration must qualify test mode with the life-cycle
+  state; test mode must not be available in a life-cycle state in which the
+  SMC is held (#4295).
 - Documentation: the SEP releases its own reset once its fuse sensing completes
   and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
   releases it; the SEP ROM boot flow orders the canary check and the fuse lock
