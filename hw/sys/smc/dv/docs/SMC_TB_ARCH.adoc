@@ -1044,3 +1044,21 @@ How to build and run is the Quick start of link:../README.md[`README.md`] in
 this DV tree, which also owns the prerequisites and the environment variables
 the runner reads. `--framework uvm` selects the SystemVerilog UVM shape in
 <<sv-uvm-realization>>.
+
+
+=== UART log stream observation
+
+The required-only `uart_log_stream` feature compares one declared source
+payload with the bytes returned by SEP_IN RBR reads. The declaration is an
+immutable stimulus contract published before launch. The observer tracks
+LCR.DLAB to distinguish RBR reads from divisor accesses and retains failed
+read responses. The active read helper checks data X/Z; the passive stream
+alone does not establish four-state data validity.
+
+A separate sampling loop on the public SYS_OUT AXI interface records
+accepted AR and R handshakes in that interface's clock domain. Requests
+outside the declared source window are reported as background traffic.
+The phase check uses accepted source reads with responses held by the TB,
+not a UART FSM state or clock-stop implementation signal. The
+SYS_OUT hold affects both R and B and requires an otherwise idle port.
+The test injects model and observer handles through `plumb_scenario_seq`.
