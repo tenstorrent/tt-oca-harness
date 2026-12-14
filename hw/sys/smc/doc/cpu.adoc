@@ -418,17 +418,32 @@ endif::backend-pdf[]
 ). The
 uncore/core reset is driven from two sources:
 
-* a Warm Reset from a watchdog timeout, which is *asynchronous* to the isolate
-  logic, and
+* a Warm Reset from a watchdog timeout or from the JTAG IC_RESET fuse or warm
+  override, which is *asynchronous* to the isolate logic, and
 * a CPU CSR write (the reset-control register in `smc_cpu_ctrl_wrap`), which is
   *synchronous*.
 
 Because the two sets of flops sit in different reset domains, the asynchronous
-warm-reset path is a reset-domain crossing into `axi_isolate`. This is
-acceptable: only the watchdog asserts the warm reset asynchronously, and a
-watchdog timeout is followed by a cold reset, so the
-brief crossing window has no functional consequence. The CSR path is
-synchronous and crosses no domains.
+warm-reset path is a reset-domain crossing into `axi_isolate`. The warm reset
+does not wait for the drain handshake. An access in flight can leave its port
+blocked. Its late response can also complete a later access of the restarted
+cluster with the wrong data. A cold reset clears this state, and the platform
+must follow every watchdog timeout with one (see
+ifdef::backend-html5[]
+xref:ocah-docs:ROOT:reset.adoc[Platform Reset]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<ocah-reset,Platform Reset>>
+endif::backend-pdf[]
+). The IC_RESET overrides are debug controls, and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-pdf[]
+gives the order that avoids this. The CSR path is synchronous and crosses no
+domains.
 
 [[interrupt-and-control-integration]]
 == Interrupt Integration
