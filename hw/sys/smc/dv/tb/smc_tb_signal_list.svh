@@ -735,6 +735,9 @@
 // ANDed with tdr_dbg_ctrl_clock_stop_en_i, which this tb ties low.
 `SMC_TB_OUT(logic, tb_cla_clock_stop)
 `SMC_TB_OUT(logic, tb_cla_halt_clock_global)
+// The CLA cross-trigger lanes at the DFD wrapper output, after the
+// xtrig_clk_halt_mask gate. The tb leaves the SMC xtrigger_ss_o port open.
+`SMC_TB_OUT(logic [1:0], tb_cla_xtrigger_ss)
 `SMC_TB_OUT(logic, tb_dma_intp)
 
 // PLIC state. Context 2N is hart N machine-mode, 2N+1 supervisor-mode.

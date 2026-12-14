@@ -91,7 +91,10 @@ def _field(word: int, mask: int, pos: int) -> int:
 
 
 class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
-    """AVS_CFG_1 and AVS_CONFIG fields, strobes, pulse and ordering through the CDC bridge."""
+    """AVS_CFG_1 and AVS_CONFIG through the CDC bridge.
+
+    Fields, strobes, the force bit reading 0 and ordering.
+    """
 
     def __init__(self, name: str = "smc_avs_cfg_csr_cdc_test_seq") -> None:
         super().__init__(name)

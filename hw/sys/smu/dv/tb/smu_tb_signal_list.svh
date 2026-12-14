@@ -344,6 +344,8 @@
 `SMU_TB_OUT(logic [15:0], sep_cla_custom_o)
 `SMU_TB_OUT(logic, sep_mpc_reset_run_o)
 `SMU_TB_OUT(logic, sep_mpc_debug_run_o)
+`SMU_TB_OUT(logic, sep_mpc_debug_halt_o)
+`SMU_TB_OUT(logic, sep_cpu_halt_req_o)
 `SMU_TB_OUT(logic, sep_cpu_run_req_o)
 `SMU_TB_OUT(logic, sep_halt_status_o)
 `SMU_TB_OUT(logic, sep_debug_mode_o)

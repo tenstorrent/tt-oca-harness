@@ -16,9 +16,10 @@ Then Permit: "an entry with `allow_ns = 0` matches secure transactions only"), a
 output path sets NS to the inverse of address bit 55 (fabric.adoc, Privilege-Controlled
 Remapping: "Direct path: NS is the inverse of address bit 55"). Every probe here, C4's high
 address bits included, has bit 55 clear and leaves non-secure, so the deny entries set
-`allow_ns`. C8 programs the C1 range with `allow_ns` clear: the non-secure probe misses it and
-passes, because unmatched traffic on the SMC outbound filter is Permitted (index.adoc, Traffic
-filter instances).
+`allow_ns`. C3 programs the C1 word with only `entry_enabled` cleared, so `allow_ns` is still set
+and `entry_enabled` is the one field that keeps the entry from matching its probe. C8 programs
+the C1 range with `allow_ns` clear: the non-secure probe misses it and passes, because unmatched
+traffic on the SMC outbound filter is Permitted (index.adoc, Traffic filter instances).
 """
 
 from __future__ import annotations
@@ -61,6 +62,8 @@ DENY_B0 = _config(entry_enabled=1)
 DENY_NS_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
 DENY_NS_B0 = _config(entry_enabled=1, allow_ns=1)
 DISABLED_B1 = _config(allow_burst=1)
+# DENY_NS_B1 with entry_enabled cleared and nothing else changed.
+DISABLED_NS_B1 = _config(allow_ns=1, allow_burst=1)
 DISABLED = 0
 
 _C1 = (0x0200_4000, 0x0200_4FFF, DENY_NS_B1)
@@ -68,7 +71,7 @@ _C2 = (0x0200_6040, 0x0200_6047, DENY_NS_B0)
 # (address, denied)
 _C1_PROBES = ((0x0200_4800, True), (0x0200_3FF8, False), (0x0200_5000, False))
 _C2_PROBES = ((0x0200_6040, True), (0x0200_6038, False), (0x0200_6048, False))
-_C3 = (0x0200_4000, 0x0200_4FFF, DISABLED_B1)
+_C3 = (0x0200_4000, 0x0200_4FFF, DISABLED_NS_B1)
 _C3_PROBES = ((0x0200_4800, False),)
 _C4 = (0x00AB_0200_4000, 0x00AB_0200_4FFF, DENY_NS_B1)
 _C4_PROBES = ((0x00AB_0200_4800, True), (0x0000_0200_4800, False), (0x00CD_0200_4800, False))
@@ -284,11 +287,23 @@ class smc_outfilt_addr_match_test_seq(SmcCsrSeq):
             f"0x{_C2[0]:x}..0x{_C2[1]:x}: {' '.join(c2)}",
         )
 
-        c3 = await self._case("C3", _C3, _C3_PROBES)
+        # C3 is the C1 entry with entry_enabled cleared: same range, allow_ns and allow_burst
+        # still set. C1 showed that word with entry_enabled set denies this probe, so the
+        # probe lands here only because entry_enabled is clear; with allow_ns clear as well
+        # the non-secure probe would miss the entry whatever entry_enabled did.
+        # C3 reads its range back before the probe, as C8 does: C2 left
+        # 0x0200_6040..0x0200_6047 in the entry, which also misses 0x0200_4800, so a range
+        # write that did not take would let the probe land for the wrong reason.
+        await self._program("C3", _C3[0], _C3[1], _C3[2])
+        await self.csr_read("C3_START_RB", _outbound("START_ADDR"), expected=_C3[0], length=_WORD)
+        await self.csr_read("C3_END_RB", _outbound("END_ADDR"), expected=_C3[1], length=_WORD)
+        c3 = [await self._probe(addr, denied) for addr, denied in _C3_PROBES]
+        await self.csr_write("C3_OFF_END", _outbound("FILTER_CONFIG"), DISABLED, length=_WORD)
         self._stamp("C3")
         self._chk(
             "CHK-OUT-DISABLED-NO-MATCH",
-            f"entry_enabled clear over 0x{_C3[0]:x}..0x{_C3[1]:x}: {' '.join(c3)}",
+            f"entry_enabled clear, allow_ns and allow_burst set (FILTER_CONFIG 0x{_C3[2]:x} "
+            f"written and read back) over 0x{_C3[0]:x}..0x{_C3[1]:x}: {' '.join(c3)}",
         )
 
         c4 = await self._case("C4", _C4, _C4_PROBES)

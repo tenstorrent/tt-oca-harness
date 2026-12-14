@@ -77,7 +77,11 @@ Reply shapes and what each leg requires:
   with every source masked and high with each of the three unmasked on its
   own. Every reply then drains intact, and the refused command is dropped:
   one master subframe per accepted command and an empty readback FIFO once
-  the bus is idle.
+  the bus is idle. The write more carries a command that differs from the
+  queued ones in every field, so neither a late launch of it nor its word
+  stored over a queued one can pass; the subframes are compared as a multiset,
+  since no document sentence fixes the order the command FIFO gives its words
+  out in.
 
 A forced resync is told from a periodic one by its timing. `RESYNC_INTERVAL`
 is held at its largest value for the whole leaf, and `architecture.adoc` counts
@@ -109,12 +113,17 @@ from .smc_avsbus_protocol_utils import (
     AVS_INTERRUPT_CLEAR,
     AVS_INTERRUPT_MASK,
     AVS_NORMAL_STATUS,
+    CMD_CODE_BM,
+    CMD_DATA_BM,
     CMD_FIFO_EMPTY_BM,
+    CMD_GRP_BM,
     CMD_TYPE_READ,
     MASTER_IS_RETRYING_BM,
     MAX_RETRIES_ATTEMPTED_BM,
     MAX_RETRIES_BM,
     MAX_RETRIES_BP,
+    R_OR_W_BM,
+    RAIL_SEL_BM,
     RB_FIFO_DEPTH,
     RB_FIFO_OCCUPIED_BM,
     RB_FIFO_OCCUPIED_BP,
@@ -133,6 +142,8 @@ from .smc_avsbus_protocol_utils import AVS_READBACK as AVS_READBACK_REG
 from .smc_avsbus_resync_force_test_seq import RESYNC
 from .smc_avsbus_resync_force_test_seq import _Probes as AvsResyncProbes
 from .smc_csr_seq_utils import SmcCsrSeq
+
+AXI_RESP_OKAY = 0
 
 AVS_LATEST = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_LATEST_SLAVE_SUBFRAME_BASE_ADDR")
 AVS_SLAVE_STATUS = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_SLAVE_STATUS_BASE_ADDR")
@@ -271,6 +282,16 @@ NOT_VALID = reply(ACK_GOOD, 0x00, 0x0000, invalid=True)
 
 CMD_A = build_avs_cmd(CMD_TYPE_READ, 0, 0x0, 0x3, READ_CMD_DATA)
 CMD_B = build_avs_cmd(CMD_TYPE_READ, 0, 0xE, 0x5, READ_CMD_DATA)
+# interface.adoc "Command Type": 1 = hold write.
+CMD_TYPE_HOLD_WRITE = 1
+#: The command written into a full command FIFO. Every field of it differs from
+#: CMD_A and CMD_B, so its subframe cannot be taken for one of theirs.
+CMD_C = build_avs_cmd(CMD_TYPE_HOLD_WRITE, 1, 0x5, 0xA, 0x1234)
+assert all(
+    (CMD_C ^ other) & field
+    for other in (CMD_A, CMD_B)
+    for field in (R_OR_W_BM, CMD_GRP_BM, CMD_CODE_BM, RAIL_SEL_BM, CMD_DATA_BM)
+), "CMD_C must differ from CMD_A and CMD_B in every AVS_CMD field"
 
 POLL_CYCLES = 50
 POP_SETTLE_CYCLES = 40
@@ -808,7 +829,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             "its reply read back intact"
         )
 
-    async def _avs_cmd_refused(self, label: str, word: int) -> int:
+    async def _avs_cmd_when_full(self, label: str, word: int) -> int:
         item = SmcSysAxiItem(f"wr_{label}")
         item.op = SmcSysAxiOp.WRITE
         item.addr = AVS_CMD
@@ -844,7 +865,14 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         assert status & CMD_FIFO_FULL_BM and status & READBACK_FIFO_FULL_BM, (
             f"{label}: AVS_NORMAL_STATUS=0x{status:08x}; both FIFOs must be full"
         )
-        resp = await self._avs_cmd_refused(f"{label}_OVERFLOW", CMD_A)
+        resp = await self._avs_cmd_when_full(f"{label}_OVERFLOW", CMD_C)
+        # Document-stated (architecture.adoc, Command Path): a write to AVS_CMD with
+        # the command FIFO full "is dropped and completes with an error response".
+        # The document names no response code, so any code but OKAY is accepted.
+        assert resp != AXI_RESP_OKAY, (
+            f"{label}: the AVS_CMD write with the command FIFO full was answered OKAY; "
+            f"architecture.adoc states it completes with an error response"
+        )
         intr = await self.csr_read(f"{label}_INTR", AVS_INTERRUPT)
         wanted = INT_RB_FULL | INT_CMD_FULL | INT_CMD_OVERFLOW
         assert intr & wanted == wanted, (
@@ -876,15 +904,45 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
                 f"{label}: reply {index} read back 0x{got:08x}"
             )
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        # The write more is dropped (architecture.adoc), so the master subframes of
+        # the leg are those of the commands queued before it and no other. They are
+        # sampled after STALL_WAIT_CYCLES, the bench's bound for a queued command to
+        # show in the status, once the bus is idle with the command FIFO empty. No
+        # document sentence fixes the order the command FIFO gives its words out in,
+        # so they are compared as a multiset, with the CRC-3 bits cleared.
+        await ClockCycles(cocotb.top.clk_smc_i, STALL_WAIT_CYCLES)
         await self._await_settled(label, masters, total)
+        sent = [m & ~0x7 for m in self.driver.masters[masters:]]
+        launched = len(sent)
+        sampled = (
+            f"sampled after the drain, {STALL_WAIT_CYCLES} clk_smc_i cycles and the poll "
+            f"for CMD_FIFO_EMPTY with AVS_BUS_IS_IDLE"
+        )
+        assert launched == total, (
+            f"{label}: {launched} master subframes for {total} commands queued before the "
+            f"AVS_CMD write that met a full command FIFO ({sampled}); architecture.adoc "
+            f"states that write is dropped"
+        )
+        queued = [expected_master_subframe(CMD_A)] * RB_FIFO_DEPTH
+        queued += [expected_master_subframe(CMD_B)] * CMD_FIFO_DEPTH
+        assert sorted(sent) == sorted(queued), (
+            f"{label}: the master subframes were {[hex(s) for s in sent]} ({sampled}); they "
+            f"must be {RB_FIFO_DEPTH} of 0x{expected_master_subframe(CMD_A):08x} and "
+            f"{CMD_FIFO_DEPTH} of 0x{expected_master_subframe(CMD_B):08x} in any order, the "
+            f"commands queued before the write that met a full command FIFO, and none may "
+            f"carry that write's word 0x{expected_master_subframe(CMD_C):08x}"
+        )
         cocotb.log.info(
             "CHK-AVS-SLAVE-MASKS: with both FIFOs full one AVS_CMD write more completed with "
-            "error response %d, and READBACK_FIFO_FULL, CMD_FIFO_FULL and CMD_FIFO_OVERFLOW "
-            "were all set; the interrupt line was low with every source masked and high with "
-            "each of the three unmasked on its own; all %d replies then drained intact, and "
-            "with the bus idle %d master subframes had gone out and the readback FIFO was "
-            "empty, the refused command dropped",
+            "an error response (code %d, not OKAY) and launched no master subframe (the %d "
+            "subframes of the leg were those of the %d commands queued before it, compared "
+            "as a multiset, none carrying the word of that write); READBACK_FIFO_FULL, "
+            "CMD_FIFO_FULL and CMD_FIFO_OVERFLOW were all set; the interrupt line was low "
+            "with every source masked and high with each of the three unmasked on its own; "
+            "all %d replies then drained intact and the readback FIFO was empty with the "
+            "bus idle",
             resp,
+            launched,
             total,
             total,
         )

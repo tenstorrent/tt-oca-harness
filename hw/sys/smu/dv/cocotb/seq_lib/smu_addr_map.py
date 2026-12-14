@@ -305,18 +305,48 @@ SMC_CHIP_CONFIG_VERSION_LO_RESET = c_header_u32(
 SMC_CHIP_CONFIG_CHIPLET_TYPE = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR")
 
 
+_UNIT_PAGE = 0x1000
+
+
+def _smc_mapped_pages() -> set[int]:
+    """Every 4 KiB page that a ``SMC_TOP_*`` address or aperture of smc_addr.h touches.
+
+    The pages of a unit run from its base address over its decoded extent (the
+    ``_SIZE`` of the same name); a base address with no extent is assumed to
+    occupy one page.
+    ``SMC_TOP_BASE_ADDR`` and ``SMC_TOP_SIZE`` span the whole map, not a unit,
+    and are left out.
+    """
+    table = _smc_addr_table()
+    pages: set[int] = set()
+    for name, base in table.items():
+        if not name.endswith("_BASE_ADDR") or name == "SMC_TOP_BASE_ADDR":
+            continue
+        size = table.get(name[: -len("_BASE_ADDR")] + "_SIZE", 1)
+        pages.update(range(base & ~(_UNIT_PAGE - 1), base + max(size, 1), _UNIT_PAGE))
+    for base, _stride in _smc_indexed_table().values():
+        pages.add(base & ~(_UNIT_PAGE - 1))
+    return pages
+
+
 def smc_local_xbar_unmapped_gap() -> int:
-    """Page-aligned hole between CORE3 WDT bank end and RESET_UNIT."""
-    wdt_end = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR") + smc_addr(
-        "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_SIZE"
+    """Lowest 4 KiB page above the cluster watchdog page that no SMC unit claims.
+
+    The SMC component address map gives each unit one 4 KiB page, and "An
+    address between unit apertures reaches no unit" (``hw/sys/smc/doc/memmap.adoc``).
+    The page returned (``0xC0008000``) sits between the eFuse page and the
+    telemetry page and is touched by no base address or aperture of the
+    generated map.
+    """
+    pages = _smc_mapped_pages()
+    first = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_BASE_ADDR")
+    last = smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR")
+    for gap in range(first + _UNIT_PAGE, last, _UNIT_PAGE):
+        if gap not in pages:
+            return gap
+    raise RuntimeError(
+        f"no unclaimed 4 KiB page between 0x{first:08x} and 0x{last:08x} in {_SMC_ADDR_H}"
     )
-    reset = smc_addr("SMC_TOP_SMC_RESET_UNIT_BASE_ADDR")
-    gap = ((wdt_end + reset) // 2) & ~0xFFF
-    if not (wdt_end <= gap < reset):
-        raise RuntimeError(
-            f"unmapped gap 0x{gap:08x} not in [WDT end 0x{wdt_end:08x}, RESET_UNIT 0x{reset:08x})"
-        )
-    return gap
 
 
 SMC_LOCAL_XBAR_UNMAPPED_GAP = smc_local_xbar_unmapped_gap()

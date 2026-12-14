@@ -861,16 +861,23 @@ class _CpuMmioWedgeSeq(_CpuIsolateFlushSeq):
                 STABLE_WINDOW_CYCLES,
                 "flushed MMIO pending count",
             )
+            # The counter adds one per response, so the first value above the baseline is
+            # always baseline + 1. "Exactly one" is graded here, after the stable window.
+            phase2_before = self._value(
+                getattr(dut, self.output_count_name),
+                self.output_count_name,
+            )
+            assert phase2_before == output_before + 1, (
+                f"stale SYS_OUT {self.flavor} count is {phase2_before} "
+                f"{STABLE_WINDOW_CYCLES} cycles after the release, expected exactly one "
+                f"response above {output_before}"
+            )
             self._record(
                 "stale_response_absorbed",
                 "CHK-CPU-ISO-FLUSH-STALE-RESP-ABSORBED",
                 "released SYS_OUT response absorbed; MMIO isolate still held",
             )
 
-            phase2_before = self._value(
-                getattr(dut, self.output_count_name),
-                self.output_count_name,
-            )
             await self._release_to_phase2(reset_ctrl)
             await self._wait_scratch(SCRATCH_1, STATUS_PHASE2_DONE, "PHASE2_DONE")
             await self._wait_scratch(SCRATCH_0, FW_PASS, "PHASE2_PASS")

@@ -531,8 +531,7 @@ hw/sys/smc/rtl/smc_misc/rtl/smc_misc_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/efuse/smc_efuse_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/pkg/smc_padring_pkg.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit_pkg.sv
-// Package(tt-oca-harness) Target(any(entropy_source, sep, smc))
-hw/common/axi/axi4lite_intf.sv
+// Package(tt-oca-harness) Target(any(sep, smc))
 hw/common/axi/axi_cg_snoop.sv
 // Package(tt-oca-harness) Target(any(drbg, sep, smc))
 hw/common/axi/axi_lite_to_tlul.sv

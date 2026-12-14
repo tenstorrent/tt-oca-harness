@@ -27,6 +27,9 @@ Checkers:
   CHK-WALK-ALLOW     a random 56-bit window that holds X answers OKAY.
   CHK-WALK-EXACT     the one granule that holds X answers OKAY, and the
                      neighbour beat (next granule, same region) answers DECERR.
+                     In phase 1 a write of 0 follows each of these reads at the
+                     same address and must answer the same way, so every entry
+                     also admits and refuses a write.
   CHK-WALK-ABOVE     START = ~start of the ALLOW window (> X) answers DECERR.
   CHK-WALK-BELOW     END = ~end of the ALLOW window (< X) answers DECERR.
   CHK-WALK-BIT       for every address bit k above the granule and for each
@@ -141,29 +144,39 @@ class _Pair:
 class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
     """All remap regions x their outbound entries, offsets and bounds at full width."""
 
-    async def _read(self, addr: int, *, deny: bool) -> int:
+    async def _access(self, addr: int, *, deny: bool, write: bool) -> int:
         if deny:
             self.env.axi_monitor.arm_expected_decerr(1)
-        seq = remap_probe_seq(addr, expect_error=deny)
+        seq = remap_probe_seq(addr, expect_error=deny, write=write)
         await self.start_seq(seq)
         return seq.resp_code
 
     async def _expect(
-        self, chk: str, pair: _Pair, addr: int, x: int, win, *, deny: bool, graded: bool = False
+        self,
+        chk: str,
+        pair: _Pair,
+        addr: int,
+        x: int,
+        win,
+        *,
+        deny: bool,
+        graded: bool = False,
+        write: bool = False,
     ) -> None:
-        """Read ``addr`` and grade its response.
+        """Read ``addr``, or write 0 to it, and grade its response.
 
         ``graded`` opens the owner window right before the read; it closes
         after a pass, or before the FAIL raises.
         """
         if graded:
             open_graded_window(TEST, self.logger)
-        resp = await self._read(addr, deny=deny)
+        resp = await self._access(addr, deny=deny, write=write)
         want = RESP_DECERR if deny else RESP_OKAY
         if resp != want:
             close_graded_window(self.logger)
             raise AssertionError(
-                f"{chk} FAIL: {pair.tag()} read 0x{addr:08x} (target 0x{x:014x}) with window "
+                f"{chk} FAIL: {pair.tag()} {'write' if write else 'read'} 0x{addr:08x} "
+                f"(target 0x{x:014x}) with window "
                 f"0x{win[0]:014x}..0x{win[1]:014x} resp={resp}, want {want}"
             )
         if graded:
@@ -203,14 +216,17 @@ class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
             win = await filt.check_window(e, "allow-1")
             await filt.set_enabled(e, True, ns=outbound_ns(p.bank.lower(), x1))
             await self._expect("CHK-WALK-ALLOW", p, p.access, x1, win, deny=False)
+            await self._expect("CHK-WALK-ALLOW", p, p.access, x1, win, deny=False, write=True)
 
             ex = exact_window(x1)
             await filt.program_window(e, *ex)
             win = await filt.check_window(e, "exact-1")
             await self._expect("CHK-WALK-EXACT", p, p.access, x1, win, deny=False)
+            await self._expect("CHK-WALK-EXACT", p, p.access, x1, win, deny=False, write=True)
             nx = p.target(p.o1) + GRANULE_BYTES
             assert granule(nx) != granule(x1)
             await self._expect("CHK-WALK-EXACT", p, p.neighbour, nx, win, deny=True)
+            await self._expect("CHK-WALK-EXACT", p, p.neighbour, nx, win, deny=True, write=True)
 
             above_start = ~allow[0] & ADDR_MASK
             above = (above_start, p.rng.randrange(above_start, ADDR_MASK + 1))
@@ -268,8 +284,8 @@ class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
 
             await filt.restore(e)
             await remap.program(p.csr_base, p.region, 0, False)
-            counts["ALLOW"] += 2
-            counts["EXACT"] += 3
+            counts["ALLOW"] += 3
+            counts["EXACT"] += 5
             counts["ABOVE"] += 1
             counts["BELOW"] += 1
             counts["PASSTHRU"] += 2
@@ -297,10 +313,11 @@ class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
             n,
         )
         self.logger.info(
-            "CHK-WALK-ALLOW PASS: %d wide windows holding X answered OKAY", counts["ALLOW"]
+            "CHK-WALK-ALLOW PASS: %d accesses in wide windows holding X answered OKAY",
+            counts["ALLOW"],
         )
         self.logger.info(
-            "CHK-WALK-EXACT PASS: %d exact-granule reads (OKAY at X, DECERR at the neighbour)",
+            "CHK-WALK-EXACT PASS: %d exact-granule accesses (OKAY at X, DECERR at the neighbour)",
             counts["EXACT"],
         )
         self.logger.info(

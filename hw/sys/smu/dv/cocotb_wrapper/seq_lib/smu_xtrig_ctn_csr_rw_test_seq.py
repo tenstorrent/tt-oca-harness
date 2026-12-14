@@ -12,12 +12,13 @@ window base). Addresses and masks come from the generated headers.
 The seed draws three distinct ports (the storage port and the two end ports), the CONFIG values
 (the three 1-bit fields MODE, INVERT and RESET; the storage port writes 0x7, every bit set, then a
 drawn value 1 to 6 and 0x0; the two end ports get distinct values), the STRETCH_MULT values
-(16-bit; the storage port writes 0, 0xFFFF and a drawn value between them, the serial value differs
+(16-bit; the storage port writes 0xFFFF, then 0 over it (the field resets to 0, so the 0 follows
+a non-zero value), then a drawn value between them; the serial value differs
 from both end ports' walk values) and two distinct CT_SRC indices with a nonzero 26-bit
 CT_DST_SELECT mask written to the first of them.
 
 S1  Idle inputs, TAP in Run-Test/Idle, IDCODE, J2A gate open.
-S2  Storage port CONFIG 0x7, drawn and 0x0, STRETCH_MULT 0, 0xFFFF and a drawn value between
+S2  Storage port CONFIG 0x7, drawn and 0x0, STRETCH_MULT 0xFFFF, 0 and a drawn value between
     them, each written and read back.
 S3  Storage port STATUS read, written 0xFFFF_FFFF, read again.
 S4  Sixteen distinct drawn STRETCH_MULT values written to ports 0..15 and read back; drawn CONFIG
@@ -72,7 +73,9 @@ CT_DST_SELECT_BM = cross_trigger_u32("CROSS_TRIGGER_MATRIX__CT_SRC__CONFIG_0__CT
 
 CONFIG_ALL = MODE_BM | INVERT_BM | RESET_BM
 STORAGE_CONFIG_PINNED = CONFIG_ALL
-STORAGE_STRETCH_PINNED = (0, STRETCH_BM)
+# STRETCH_MULT resets to 0 (cross_trigger_port.rdl), so a first write of 0 could not show that
+# the write landed: 0xFFFF goes first and 0 is written over it.
+STORAGE_STRETCH_PINNED = (STRETCH_BM, 0)
 
 J2A_POLL_LIMIT = 128
 # Bounded waits: a JTAG2AXI access.

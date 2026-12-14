@@ -11,8 +11,11 @@ the load registers, ``dpc`` and the trap vector through abstract register
 writes, and resumes it; with ``dcsr.ebreakm`` set either ``ebreak`` returns
 the hart to debug mode, where the registers are read back.
 
-No specification in the tree states the AxCACHE the VeeR EL2 load/store unit
-drives, or whether it merges posted stores, so both are recorded, not
+``hw/sys/sep/doc/cpu.adoc`` gives the AxCACHE of a load or store: ``0b0000`` to a
+region whose ``mrac`` side-effect bit is set and ``0b1111`` otherwise, so S5 and
+S6 compare the AxCACHE of every address phase in the probe window, and each
+``mrac`` write is read back. No specification in the tree says whether the
+load/store unit merges posted stores, so the write addresses are recorded, not
 compared.
 
 S0..S3 are ``smu_dtp_sep_dm_dmi_test``.
@@ -20,10 +23,11 @@ S4: a halt request halts the hart, and ``dcsr.ebreakm``, ``mtvec`` and the
     outbound filter are set.
 S5: the SMU aperture with the bench responder stalling every AW, W and AR
     handshake: the probe completes, each load returns the store word, the
-    responder holds every byte stored, and the AxCACHE of each address phase
-    is recorded.
-S6: the same with the region's side-effect bit set; the AxCACHE and the
-    address of each write phase are recorded.
+    responder holds every byte stored, and every address phase in the window
+    carries AxCACHE ``0b1111``.
+S6: the same with the region's side-effect bit set: every address phase in
+    the window carries AxCACHE ``0b0000``; the address of each write phase is
+    recorded.
 S7: the SEP view of the SMC SPM: the probe completes and each load returns
     the store word.
 S8: the external aperture at offset 0x1000, which lies between the eFuse SHIM
@@ -126,6 +130,16 @@ BACKPRESSURE_STALL = 12
 STORE_WORD = 0x5A0F_C3E1
 
 
+# hw/sys/sep/doc/cpu.adoc: "The LSU drives AxCACHE `0b0000` on loads and stores to a region whose
+# `mrac` side-effect bit is set and `0b1111` otherwise", and the SEP forwards it unchanged outside
+# an outbound alias-remap region; the leaf programs no alias region. The tap is the SMU outbound
+# interface, one hop behind the SMU crossbar. No SMU document states AxCACHE forwarding for the
+# SEP outbound path (hw/sys/smc/doc/fabric.adoc states it for the SMC), so the compare holds the
+# crossbar to forwarding the value unchanged.
+AXCACHE_PLAIN = 0b1111
+AXCACHE_SIDE_EFFECT = 0b0000
+
+
 def _side_effect(addr: int) -> int:
     return 1 << (2 * (addr >> 28) + 1)
 
@@ -181,6 +195,13 @@ class smu_sep_lsu_fabric_test_seq(smu_sep_sba_fabric_sweep_test_seq):
     async def _run_probe(self, jtag, base: int, mrac: int, entry: int = ICCM_BASE) -> dict:
         """Resume at the probe with a0=base; return what the hart reports on halting."""
         await self._reg_write(jtag, CSR_MRAC, mrac)
+        # The abstract write reports only cmderr: read mrac back, so a write that did not land
+        # cannot pass as the attribute the run was meant to have.
+        self.test.env.scoreboard.expect_eq(
+            f"mrac reads back 0x{mrac:08x} before the probe run at 0x{base:x}",
+            await self._reg_read(jtag, CSR_MRAC),
+            mrac,
+        )
         await self._reg_write(jtag, A0, base)
         await self._reg_write(jtag, A1, STORE_WORD)
         await self._reg_write(jtag, A2, 0)
@@ -225,13 +246,14 @@ class smu_sep_lsu_fabric_test_seq(smu_sep_sba_fabric_sweep_test_seq):
 
     async def _smu_aperture(self, jtag, sb, tap: _CacheTap) -> None:
         sum6 = (PROBE_LOADS * STORE_WORD) & 0xFFFF_FFFF
-        for step, label, base, mrac in (
-            ("s5", "CHK-SEP-LSU-OUT", SMU_BASE + 0x1000_2000, 0),
+        for step, label, base, mrac, want_cache in (
+            ("s5", "CHK-SEP-LSU-OUT", SMU_BASE + 0x1000_2000, 0, AXCACHE_PLAIN),
             (
                 "s6",
                 "CHK-SEP-LSU-OUT-SIDE-EFFECT",
                 SMU_BASE + 0x1000_3000,
                 _side_effect(SMU_BASE + 0x1000_3000),
+                AXCACHE_SIDE_EFFECT,
             ),
         ):
             aw0, ar0 = len(tap.aw), len(tap.ar)
@@ -245,13 +267,15 @@ class smu_sep_lsu_fabric_test_seq(smu_sep_sba_fabric_sweep_test_seq):
             held, want_held = self._held(base)
             phases = [p for p in tap.aw[aw0:] + tap.ar[ar0:] if base <= p[0] < base + 0x80]
             caches = sorted({c for _, c in phases})
+            aw_caches = sorted({c for a, c in tap.aw[aw0:] if base <= a < base + 0x80})
+            ar_caches = sorted({c for a, c in tap.ar[ar0:] if base <= a < base + 0x80})
             writes = sorted(a - base for a, _ in tap.aw[aw0:] if base <= a < base + 0x80)
             self._log(f"{label} report={report} held={held} phases={phases}")
             self._log(f"OBSERVATION {label} axcache={caches} write_offsets={writes}")
             sb.expect_eq(
                 label,
-                (report, held),
-                (self._completed(sum6), want_held),
+                (report, held, aw_caches, ar_caches),
+                (self._completed(sum6), want_held, [want_cache], [want_cache]),
                 evidence=label,
             )
             self.steps[step] = True

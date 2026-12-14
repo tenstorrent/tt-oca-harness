@@ -262,9 +262,11 @@ class smc_alias_remap_attr_test_seq(SmcCsrSeq):
         mem = self.cfg.sys_out_mem
         assert mem is not None, "SYS_OUT responder not bound"
 
-        # S1: every region reads valid clear.
+        # S1: every region reads valid clear, and its bounds read 0.
         for region in _REGIONS:
             await self.csr_read(f"R{region}_ATTRS_RESET", _reg("ATTRS", region), 0, _WORD)
+            await self.csr_read(f"R{region}_START_RESET", _reg("START", region), 0, _WORD)
+            await self.csr_read(f"R{region}_END_RESET", _reg("END", region), 0, _WORD)
         self._mark_step("S1")
 
         # S2: region 2 replaces AxCACHE with 0xF, 0xB, 0x2.

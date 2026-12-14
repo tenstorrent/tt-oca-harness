@@ -12,15 +12,17 @@ what that state is expected to do. The eFuse image is the one LCC input firmware
 cannot drive -- it is sampled before the CPU runs -- so it has to come from the
 testbench side; everything downstream of it is still driven by the firmware.
 
-Per the per-LC-state feature control profile
-(``hw/sys/sep/doc/lifecycle_controller.adoc``) the demotes gate feat_ctrl[15:0]
-and feat_ctrl[31:16] in TEST_DEV and PROD but have no entry in PROD_END. The check that can fail is a delta
-against the reset baseline: PROD starts closed and must open; PROD_END must
-stay closed. TEST_DEV's baseline is already ~(sip_dis | sys_dis), and
-RMA_CHIPLET's feat_ctrl is all-ones by state, so those two cannot show a
-closed-to-open demote -- a post-run open low-32 does not prove the write did
-anything. Debug follows from the same bits, so PROD_END is also where
-dbg_disable is expected to assert.
+The expected ``feat_ctrl_o`` comes from the per-LC-state feature control
+profile (``hw/sys/sep/doc/lifecycle_controller.adoc``), one row per state,
+evaluated for the SIP_DIS and SYS_DIS vectors of the preload image: DBG_1 is
+bits [23:0], DBG_2 bits [47:24] and the function group bits [63:48]. Two
+64-bit words are compared in full, the undemoted row once the lifecycle state
+has settled and before the firmware sets a demote, and the row with both
+demotes set after the firmware has parked. For blank disable vectors PROD
+starts with both debug groups closed and opens them, PROD_END keeps them
+closed, TEST_DEV and RMA_SiP hold the same open word before and after, and
+RMA_CHIPLET is all-ones in both samples. Debug follows from the same bits, so
+PROD_END is also where dbg_disable is expected to assert.
 
 The lifecycle state under test is read out of the +sep_shadow_reg_preload
 image itself (seq_lib/smu_lifecycle_table.py, the spec-cited table), and the
@@ -30,9 +32,9 @@ its contract as plusargs, and each one is reconciled against the derivation so
 an entry that contradicts the specification fails before the run starts:
   +lcc_expect_lc_state=<hex>       lc_state as the SMC receives it; must equal
                                    the table's word for the image's state
-  +lcc_expect_demote_effective=0|1 post-run feat_ctrl[31:0] closed or open.
-                                   When the reset baseline is already open
-                                   this is not a demote delta.
+  +lcc_expect_demote_effective=0|1 post-run feat_ctrl[31:0] closed or open;
+                                   must equal what the table's demoted row
+                                   gives for the image
   +lcc_expect_dbg_disabled=0|1     whether the DTP-facing dbg_disable asserts;
                                    must equal the table's demoted posture
 """
@@ -51,7 +53,13 @@ from seq_lib.sep_fw_common import (
     load_syms,
     sep_boot_order_from_hw,
 )
-from seq_lib.smu_lifecycle_table import lc_raw_from_shadow_preload, lc_state_name, posture
+from seq_lib.smu_lifecycle_table import (
+    dis_vectors_from_shadow_preload,
+    feat_ctrl_word,
+    lc_raw_from_shadow_preload,
+    lc_state_name,
+    posture,
+)
 
 SEP_BOOT_ROM_BASE = 0x1004_0000
 SEP_BOOT_ROM_END = 0x1005_0000
@@ -67,6 +75,15 @@ FAIL_SYMS = {
 }
 
 SETTLE_CYCLES = 2000
+# lcc_demote_state_N_o is the DEMOTE_N.demote register bit behind a differential
+# encoder (sep_lifecycle_ctrl port list; DEMOTE.demote is bit 0 in
+# sep_lifecycle_ctrl.rdl). No specification sentence gives the 2-bit code of the
+# pair (open question: #4348). The codes below are the implementation's
+# (prim_diff_encode_multi packs {diff_n, diff_p}): 0b01 set, 0b10 clear; the two
+# other codes are not a valid pair. The undemoted guard uses the clear code as a
+# precondition of the documented feat_ctrl compare, not as a cited check.
+DEMOTE_SET = 0b01
+DEMOTE_CLEAR = 0b10
 
 
 def _plusarg_int(name: str) -> int:
@@ -114,7 +131,15 @@ class SmuSepLccStateMatrixSeq:
             f"+lcc_expect_dbg_disabled={int(declared_dbg_dis)} contradicts the demoted "
             f"{state} posture the specification gives (all_open={want_posture.all_open})"
         )
-        want_demote_eff = bool(_plusarg_int("lcc_expect_demote_effective"))
+        sip_dis, sys_dis = dis_vectors_from_shadow_preload(str(preload))
+        want_before = feat_ctrl_word(state, demoted=False, sip_dis=sip_dis, sys_dis=sys_dis)
+        want_after = feat_ctrl_word(state, demoted=True, sip_dis=sip_dis, sys_dis=sys_dis)
+        want_demote_eff = (want_after & 0xFFFF_FFFF) != 0
+        declared_demote_eff = bool(_plusarg_int("lcc_expect_demote_effective"))
+        assert declared_demote_eff == want_demote_eff, (
+            f"+lcc_expect_demote_effective={int(declared_demote_eff)} contradicts the demoted "
+            f"{state} feature-control word 0x{want_after:016x} the table gives for the image"
+        )
 
         sym_path = str(cocotb.plusargs.get("sep_sym", "sep_smu_lcc_flow.tcm.sym"))
         syms = load_syms(sym_path)
@@ -135,14 +160,27 @@ class SmuSepLccStateMatrixSeq:
             want_dbg_dis,
         )
 
-        # Baseline before the firmware DEMOTE writes. A post-run open bit is
-        # not a demote proof when this is already open (TEST_DEV / RMA).
+        # Undemoted sample: taken once the SMC sees the lifecycle word of the
+        # image, with neither demote set at the boundary.
+        for _ in range(SETTLE_CYCLES):
+            if self._rd(self.dut.smc_lc_state_in_o, "smc_lc_state_in_o") == want_lc:
+                break
+            await RisingEdge(self.dut.clk_smu_i)
+        lc_state_before = self._rd_boundary(self.dut.smc_lc_state_in_o, "smc_lc_state_in_o")
         feat_ctrl_before = self._rd_boundary(self.dut.lcc_feat_ctrl_o, "lcc_feat_ctrl_o")
+        demote1_before = self._rd_boundary(self.dut.lcc_demote_state_1_o, "lcc_demote_state_1_o")
+        demote2_before = self._rd_boundary(self.dut.lcc_demote_state_2_o, "lcc_demote_state_2_o")
         baseline_open = (feat_ctrl_before & 0xFFFF_FFFF) != 0
         self.log.info(
-            "feat_ctrl at reset: 0x%016x (low32 %s)",
+            "feat_ctrl before any demote: 0x%016x (low32 %s), lc_state=0x%02x "
+            "demote1=%s demote2=%s; the %s row without demotes gives 0x%016x",
             feat_ctrl_before,
             "open" if baseline_open else "closed",
+            lc_state_before,
+            format(demote1_before, "#04b"),
+            format(demote2_before, "#04b"),
+            state,
+            want_before,
         )
 
         verdict = None
@@ -175,10 +213,7 @@ class SmuSepLccStateMatrixSeq:
         demote1 = self._rd_boundary(self.dut.lcc_demote_state_1_o, "lcc_demote_state_1_o")
         demote2 = self._rd_boundary(self.dut.lcc_demote_state_2_o, "lcc_demote_state_2_o")
 
-        low32_before = feat_ctrl_before & 0xFFFF_FFFF
-        low32_after = feat_ctrl & 0xFFFF_FFFF
-        post_open = low32_after != 0
-        demote_opened = low32_before == 0 and low32_after != 0
+        post_open = (feat_ctrl & 0xFFFF_FFFF) != 0
         dbg_disabled = dbg_disable != 0
 
         for line in format_pc_profile(syms, pc_hist, traces):
@@ -215,41 +250,31 @@ class SmuSepLccStateMatrixSeq:
             )
         # The firmware always sets both demotes, so the register side is
         # state-independent; only the effect may differ.
-        if demote1 != 0b01 or demote2 != 0b01:
+        if demote1 != DEMOTE_SET or demote2 != DEMOTE_SET:
             errors.append(
                 f"demote not asserted at the SMU boundary "
                 f"(demote1={demote1:#04b} demote2={demote2:#04b})"
             )
-        if want_demote_eff and baseline_open:
-            # TEST_DEV / RMA_CHIPLET: baseline is already open, so a post-run
-            # open bit is not a demote delta. Stay-open and demote asserted
-            # are still required; PROD and PROD_END are the discriminating
-            # feat_ctrl cases.
-            if not post_open:
-                errors.append(
-                    f"feat_ctrl[31:0] closed after the run "
-                    f"(0x{feat_ctrl_before:016x}->0x{feat_ctrl:016x}) -- "
-                    "this state's baseline is already open, so the post "
-                    "value must stay open"
-                )
-            self.log.info(
-                "feat_ctrl[31:0] baseline already open at reset "
-                "(0x%016x); demote effect is not a delta on this state. "
-                "PROD must open from closed; PROD_END must stay closed.",
-                feat_ctrl_before,
-            )
-        elif want_demote_eff:
-            if not demote_opened:
-                errors.append(
-                    f"demote did not open feat_ctrl[31:0] "
-                    f"(0x{feat_ctrl_before:016x}->0x{feat_ctrl:016x}) -- "
-                    "expected a closed-to-open delta for this state"
-                )
-        elif post_open:
+        if lc_state_before != want_lc:
             errors.append(
-                f"demote effect on feat_ctrl[31:0] is open, expected closed "
-                f"for this state "
-                f"(0x{feat_ctrl_before:016x}->0x{feat_ctrl:016x})"
+                f"SMC lc_state was 0x{lc_state_before:02x}, not 0x{want_lc:02x}, "
+                f"{SETTLE_CYCLES} cycles into the run, so no undemoted sample was taken "
+                "in this state"
+            )
+        if (demote1_before, demote2_before) != (DEMOTE_CLEAR, DEMOTE_CLEAR):
+            errors.append(
+                f"a demote did not read the clear code {DEMOTE_CLEAR:#04b} at the undemoted sample "
+                f"(demote1={demote1_before:#04b} demote2={demote2_before:#04b})"
+            )
+        if feat_ctrl_before != want_before:
+            errors.append(
+                f"feat_ctrl before any demote is 0x{feat_ctrl_before:016x}, the {state} "
+                f"row without demotes gives 0x{want_before:016x}"
+            )
+        if feat_ctrl != want_after:
+            errors.append(
+                f"feat_ctrl with both demotes set is 0x{feat_ctrl:016x}, the {state} "
+                f"row with both demotes gives 0x{want_after:016x}"
             )
         if dbg_disabled != want_dbg_dis:
             errors.append(
@@ -265,25 +290,18 @@ class SmuSepLccStateMatrixSeq:
             state,
             lc_state,
         )
-        if want_demote_eff and baseline_open:
-            self.log.info(
-                "CHK-SEP-LCC-STATE-PROFILE: PASS (baseline feat_ctrl[31:0] "
-                "already open; demote asserted at the boundary; dbg_disable "
-                "0x%04x matches the contract. Demote-open is not a delta here "
-                "-- PROD and PROD_END are the discriminating cases)",
-                dbg_disable,
-            )
-        else:
-            self.log.info(
-                "CHK-SEP-LCC-STATE-PROFILE: PASS (feat_ctrl[31:0] "
-                "0x%016x->0x%016x %s and dbg_disable 0x%04x match Table 50 "
-                "for this state, with the demote asserted at the boundary "
-                "either way)",
-                feat_ctrl_before,
-                feat_ctrl,
-                "opened" if demote_opened else "stayed closed",
-                dbg_disable,
-            )
+        self.log.info(
+            "CHK-SEP-LCC-STATE-PROFILE: PASS (feat_ctrl 0x%016x before any demote and "
+            "0x%016x with both demotes set equal the %s rows of the feature control "
+            "profile for SIP_DIS 0x%016x and SYS_DIS 0x%016x; dbg_disable 0x%04x; both "
+            "demotes asserted at the boundary)",
+            feat_ctrl_before,
+            feat_ctrl,
+            state,
+            sip_dis,
+            sys_dis,
+            dbg_disable,
+        )
         for token in ("SEP_LCC_STATE_DECODE_OK", "SEP_LCC_STATE_PROFILE_OK"):
             self.log.info("EVIDENCE: %s", token)
             self.log.info("EVIDENCE:%s", token)

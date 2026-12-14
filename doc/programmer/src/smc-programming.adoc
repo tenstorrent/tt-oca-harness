@@ -234,7 +234,9 @@ either the `SRAM_AUTO_ZERO_DISABLE` strap or the eFuse
 Memory Zeroer is used by the production ROM.
 
 [[smc-zeroer-general-use]]
-The same sequence clears any other region the zeroer can reach. Before
+The same sequence clears any other memory the zeroer can reach. Do not point
+the zeroer at a register region: it issues bursts, and register regions accept
+single-beat accesses only. Before
 starting, validate the destination address, the length, the access permissions
 of the target and the address arithmetic: the zeroer performs no such checks.
 Program `DEST_ADDR[63:56]` as zero: the zeroer truncates the address to its
@@ -1644,8 +1646,8 @@ inputs, and low for every other input.
 Software must not change a pad's owner while the current owner is active, or
 the pad output can glitch. This applies to `interface_enable`, `lsio_select`, `lsio_disable`,
 the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE`,
-`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN` and
-`I2C_CTRL.I2C_EN`.
+`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN`,
+`I2C_CTRL.I2C_EN` and the PWM `CTRL.PAD_EN`.
 
 [[smc-gpio-access-filter]]
 ===== Configuring Access Filtering
@@ -1966,6 +1968,12 @@ any data, so a retirement alone does not prove the copy happened. A command
 that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
 `COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
 0; SMC implements no compute operation.
+
+Register regions accept single-beat accesses only. For a source in a register
+region, set `CONFIG.SRC_REDUCE_LEN` to 1 and `CONFIG.SRC_MAX_LLEN` to 0; for a
+destination in one, set `CONFIG.DST_REDUCE_LEN` to 1 and `CONFIG.DST_MAX_LLEN`
+to 0. Each DMA read takes a whole aligned 8-byte slot, so a read from a register
+region also reads any other register in that slot.
 
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
 command retires once, except that a command with `ENABLED_ND` non-zero, a
@@ -2699,3 +2707,18 @@ synchronisation, controller state steps and output register. To meet the bus's
 `t_BUF` on queued transfers, program `TSU_STA` so that this sum is at least the
 required bus free time. The longer `TSU_STA` also lengthens every repeated
 START setup time.
+
+[IMPORTANT]
+====
+A controller read longer than the RX FIFO does not need to be split. While the
+RX FIFO is full, the controller holds SCL low before the ACK or NACK of the
+next read byte until software reads `RDATA`, so no byte is lost (see
+`CTRL.RX_FULL_DROP_EN`). The hold has no time limit of its own. An SMBus or
+PMBus target may reset its interface when SCL stays low longer than its
+tTIMEOUT, 25 ms at the least, and a target that resets mid-read is then read as
+all ones with no error reported. On a bus with such targets, either enable
+`TIMEOUT_CTRL` in bus mode with a `VAL` shorter than 25 ms of the I2C clock, so
+the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
+the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
+is dropped with `INTR_STATE.RX_OVERFLOW` instead.
+====

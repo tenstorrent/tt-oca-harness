@@ -486,6 +486,9 @@ class smc_hang_sys_timeout_window_test_seq(SmcCsrSeq):
             f"{name}: HANG_DET_SYS_AXI_CTRL=0x{clear_rd:x} with CTRL=0x{keep:x} and the "
             "stall held, irq bit reads 1"
         )
+        assert clear_rd & HANG_DET_FIRE == keep, (
+            f"{name}: HANG_DET_SYS_AXI_CTRL reads 0x{clear_rd:x} after 0x{keep:x} was written"
+        )
         held = await self._window_low(f"{name} held window", HELD_WINDOW_RISES)
         watch.stop = True
         await watch_task
@@ -519,6 +522,10 @@ class smc_hang_sys_timeout_window_test_seq(SmcCsrSeq):
         rd = await self.csr_read(f"HANG_SYS_CTRL_{tag}_RB", HANG_DET_SYS_AXI_CTRL)
         assert not rd & HANG_DET_IRQ, (
             f"{name}: HANG_DET_SYS_AXI_CTRL=0x{rd:x} with CTRL=0x{value:x}, irq bit reads 1"
+        )
+        assert rd & HANG_DET_FIRE == value, (
+            f"{name}: HANG_DET_SYS_AXI_CTRL reads 0x{rd:x} after 0x{value:x} was written, so the "
+            "gated combination was not in the register during the window"
         )
         await self.csr_write(f"HANG_SYS_CTRL_{tag}_OFF", HANG_DET_SYS_AXI_CTRL, 0)
         sys_irq, raw, _, _ = self._sample(f"{name} after off")

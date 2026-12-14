@@ -65,7 +65,9 @@ bit-by-bit responder of ``smc_avsbus_slave_reply_test``, with
 * a StatusResponse-0 reply is swept over the codes until one is accepted, which
   must be the model's code and must clear ``AVS_SLAVE_STATUS`` bit 1,
 * with ``MAX_RETRIES`` at 1 a rejected code is answered by one retry of the
-  same subframe, and only the accepted retry reply updates the status latch.
+  same subframe, and the status latch reads the accepted retry reply
+  afterwards; the latch is compared only once it equals that reply, so this
+  leg does not show the rejected first reply stayed out of it.
 """
 
 from __future__ import annotations

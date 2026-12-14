@@ -4,8 +4,8 @@
 
 The DTP cross-trigger network owns all four CTP pad groups of smu_wrapper.
 This leaf programs it through the SMC peripheral window: it checks every pad
-control against the CTP signal interface table at its wire-OR reset level and
-the five pad-ring controls that table defines no driver for, swaps one lane to
+control against the DV-owned per-mode table at its wire-OR reset level and
+the five pad-ring controls the CTP defines no driver for, swaps one lane to
 point-to-point and checks the controls move on that lane alone, runs the
 four-phase handshake in both directions, and routes a trigger through the
 cross trigger matrix to a second port and to an internal cross-trigger lane at

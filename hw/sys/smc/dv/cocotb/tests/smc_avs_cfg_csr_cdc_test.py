@@ -14,7 +14,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_avs_cfg_csr_cdc_test(smc_base_test):
-    """AVS_CFG_1 and AVS_CONFIG resets, fields, strobes, pulse and ordering."""
+    """AVS_CFG_1 and AVS_CONFIG resets, fields, strobes, force bit reading 0 and ordering."""
 
     required_evidence = (
         "CHK-AVS-CSR-BYTE-LANE-2",

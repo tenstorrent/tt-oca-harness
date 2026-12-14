@@ -347,7 +347,7 @@ class smc_inbound_window_port_matrix_test_seq(SmcCsrSeq):
         )
         task = cocotb.start_soon(watch.run())
         parts = []
-        for base_name, base in BASES:
+        for index, (base_name, base) in enumerate(BASES):
             await self._rd_eq(
                 "JTAG",
                 f"{base_name}_REGION_SIZE",
@@ -355,8 +355,11 @@ class smc_inbound_window_port_matrix_test_seq(SmcCsrSeq):
                 REGION_SIZE_WORD,
             )
             addr = base + SCRATCH_OFFSETS[3]
-            await self._wr("JTAG", f"{base_name}_SCRATCH3_WR", addr, SCRATCH_PATTERNS[3], 4)
-            await self._rd_eq("JTAG", f"{base_name}_SCRATCH3_RB", addr, SCRATCH_PATTERNS[3], 4)
+            # One pattern per base: both bases reach the same register, so a shared
+            # pattern would let the first base's write satisfy the second base's read.
+            pattern = SCRATCH_PATTERNS[3] ^ (index * 0x0101_0101)
+            await self._wr("JTAG", f"{base_name}_SCRATCH3_WR", addr, pattern, 4)
+            await self._rd_eq("JTAG", f"{base_name}_SCRATCH3_RB", addr, pattern, 4)
             parts.append(f"{base_name} REGION_SIZE=0x{REGION_SIZE_WORD:X} SCRATCH_COLD[3] ok")
         watch.stop = True
         await task

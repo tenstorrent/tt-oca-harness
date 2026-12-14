@@ -12,7 +12,8 @@ SMC iDMA, JTAG2AXI and the ext_in master run against an ext_out responder that
 withholds READY and delays B and R. Then interleaved IDs on every permitted
 cell with one error response per link, the sep_out forwarding and SEP-aperture
 DECERR cells, the ext_in DECERR bursts, the aperture edges from each initiator
-with both apertures inside the SEP's SMU window, and the zero-size apertures.
+with both apertures inside the SEP's SMU window, and a 0 written to each
+read-only aperture size, which must disable neither aperture.
 Observation is passive. VCS is the run of record; the bench checkers print
 their CHK-AXI-SVA lines at final, and on another simulator the leaf prints
 INFO-RUN-MODE.

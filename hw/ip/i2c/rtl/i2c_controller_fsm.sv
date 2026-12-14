@@ -5,7 +5,9 @@
 // Drive the I2C controller FSM from the FMT FIFO onto SCL and SDA.
 //
 // Issues START and STOP around fmt_byte_i per FMT flags, waits while the target stretches
-// SCL, and reports NAK, arbitration-loss, and stretch-timeout events.
+// SCL, and reports NAK, arbitration-loss, and stretch-timeout events. Holds SCL low before the
+// ACK/NACK of a read byte while the RX FIFO has no space for it, unless rx_fifo_full_drop_en_i
+// is set.
 
 module i2c_controller_fsm
   import i2c_pkg::*;
@@ -41,6 +43,8 @@ module i2c_controller_fsm
 
   output logic                                      rx_fifo_wvalid_o, // Push a read byte into the RX FIFO.
   output logic [CONTROLLER_RX_FIFO_WIDTH-1:0]       rx_fifo_wdata_o, // Byte read from the target for the RX FIFO.
+  input  logic                                      rx_fifo_wready_i, // RX FIFO can take a read byte.
+  input  logic                                      rx_fifo_full_drop_en_i, // Drop a read byte that finds the RX FIFO full.
 
   output logic                                      host_idle_o, // Host is idle.
 
@@ -116,6 +120,9 @@ module i2c_controller_fsm
   logic        log_stop;                 // Indicates stop is been issued
   logic auto_stop_d, auto_stop_q;  // Tracks whether a Stop symbol was autonomously generated.
   logic ctrl_symbol_failed;  // If SCL pulls low before the controller can issue Start/Stop
+  logic rx_fifo_full_hold;
+
+  assign rx_fifo_full_hold = host_enable_i && !rx_fifo_wready_i && !rx_fifo_full_drop_en_i;
 
   // Clock counter implementation
   typedef enum logic [3:0] {
@@ -527,7 +534,7 @@ module i2c_controller_fsm
       READ_HOLD_BIT: begin
         host_idle_o = 1'b0;
         scl_d = 1'b0;
-        if (bit_index == '0 && tcount_q == 20'd1) begin
+        if (bit_index == '0 && tcount_q == 20'd1 && !rx_fifo_full_hold) begin
           rx_fifo_wvalid_o = 1'b1;     // assert that rx_fifo has valid data
           rx_fifo_wdata_o = read_byte; // transfer read data to rx_fifo
         end
@@ -859,15 +866,20 @@ module i2c_controller_fsm
       // READ_HOLD_BIT: SCL is pulled low
       READ_HOLD_BIT: begin
         if (tcount_q == 20'd1) begin
-          load_tcount = 1'b1;
-          tcount_sel = T_CLOCK_LOW;
-          if (bit_index == '0) begin
-            state_d = HOST_CLOCK_LOW_ACK;
-            bit_clr = 1'b1;
-            read_byte_clr = 1'b1;
+          if (bit_index == '0 && rx_fifo_full_hold) begin
+            load_tcount = 1'b1;
+            tcount_sel = T_NO_DELAY;
           end else begin
-            state_d = READ_CLOCK_LOW;
-            bit_decr = 1'b1;
+            load_tcount = 1'b1;
+            tcount_sel = T_CLOCK_LOW;
+            if (bit_index == '0) begin
+              state_d = HOST_CLOCK_LOW_ACK;
+              bit_clr = 1'b1;
+              read_byte_clr = 1'b1;
+            end else begin
+              state_d = READ_CLOCK_LOW;
+              bit_decr = 1'b1;
+            end
           end
         end
       end

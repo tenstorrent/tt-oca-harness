@@ -14,7 +14,8 @@ S1: EFUSE_SHIM_CTRL.EFUSE_BANK_INIT_TIME reads its RDL reset value, takes a
     new value, and takes the reset value back -- the shim port carries both a
     request and a response.
 S2: the straps pair answers, and the first word past it, which no block claims,
-    returns DECERR. The pair is what separates "the window is
+    returns DECERR, compared as the bridge status and as the RRESP the bridge's
+    port into the SMC receives. The pair is what separates "the window is
     decoded" from "nothing is behind it": a default slave returning zeros
     would answer the straps read too.
 S3: the SMC aperture keeps the window local. BASE_CONFIG.REGION_SIZE is
@@ -38,6 +39,7 @@ from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ClockCycles
+from ocah_axi_vip import RESP_DECERR, resp_name
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -55,6 +57,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    smc_dbg_probe,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[6]
@@ -87,7 +90,11 @@ EXT_STRAPS_HI = smc_addr("SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_HI_BASE_A
 # The first word past the straps pair: inside the mandatory region, below the
 # supplementary region, and claimed by no block. memmap.adoc passes what no block
 # claims through to the adopter external port, and hw/sys/smu/doc/port_table.adoc ties that port's
-# response to DECERR when nothing is attached.
+# response to DECERR when nothing is attached. On this bench the reference integration answers
+# it: memmap.adoc ("AXI-Lite External Window"), "The reference integration
+# (`hw/top/smc_ip_integration.sv`) terminates unclaimed accesses in the window with a DECERR
+# response via the `prim_axi_lite_err_slv` helper; this is one integration choice, not a
+# requirement."
 EXT_UNMAPPED = EXT_STRAPS_HI + 4
 
 REGION_SIZE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
@@ -283,16 +290,21 @@ class smu_periph_ext_window_test_seq:
             evidence="CHK-PERIPH-EXT-STRAPS",
         )
 
-        st_un, data_un = await self._j2a_rd32(jtag, EXT_UNMAPPED, "unmapped macro offset")
+        # The bridge status reduces SLVERR and DECERR to one value, so the RRESP the bridge's
+        # SMC port received for the read is compared with DECERR as well.
+        (st_un, data_un), rresp_un = await smc_dbg_probe(
+            self.dut, self._j2a_rd32(jtag, EXT_UNMAPPED, "unmapped macro offset"), read=True
+        )
         sb.expect_eq(
-            "CHK-PERIPH-EXT-UNMAPPED decode-errors",
-            st_un,
-            J2A_STATUS_DECERR,
+            "CHK-PERIPH-EXT-UNMAPPED decode-errors: (bridge status, RRESP at the bridge port)",
+            (st_un, rresp_un),
+            (J2A_STATUS_DECERR, RESP_DECERR),
             evidence="CHK-PERIPH-EXT-UNMAPPED",
         )
+        rresp_text = "none" if rresp_un is None else resp_name(rresp_un)
         self._log(
             f"CHK-PERIPH-EXT-WINDOW: straps_lo=0x{data_lo:08x} straps_hi=0x{data_hi:08x} "
-            f"unmapped_status={st_un} unmapped_data=0x{data_un:08x}"
+            f"unmapped_status={st_un} unmapped_rresp={rresp_text} unmapped_data=0x{data_un:08x}"
         )
         self.s2_ok = True
 

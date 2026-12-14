@@ -701,7 +701,9 @@ class smc_reg_island_boundary_sweep_test_seq(SmcDecodeProbeSeq):
         words = 0
         for isl in ISLANDS:
             for word in ("past", "end"):
-                bresp = await self._write(isl, word, self.rec[isl.name].reads[word][1])
+                # The complement of the word read there, so a write that lands changes it.
+                data = ~self.rec[isl.name].reads[word][1] & 0xFFFF_FFFF
+                bresp = await self._write(isl, word, data)
                 assert bresp == isl.write_resp, (
                     f"S7 {isl.name} {word} @ 0x{self.addr[isl.name][word]:08x}: write answered "
                     f"{_name(bresp)}, the RDL declares {_name(isl.write_resp)}"

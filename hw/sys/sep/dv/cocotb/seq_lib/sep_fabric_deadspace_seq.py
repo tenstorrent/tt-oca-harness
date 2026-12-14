@@ -64,16 +64,26 @@ that drops address bit 12 reaches.
 Known wrap offsets that alias onto live registers stay in the probe set
 every seed. The seed adds further dead offsets. Do not shrink the set to
 the addresses that already pass.
+
+``SepCryptoIcBus`` drives the SMN-inbound master (``m_axi``) directly for the
+crypto-interconnect accesses that only that master may issue: several
+outstanding accesses with RREADY or BREADY held low, narrow transfers, and a
+write whose W leads its AW.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cocotb
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_decode_resp import expected_unbacked, sep_map_row, sep_map_rows
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import AxiTimingProfile
 from sep_reg_meta import (
+    AES,
     block_size,
     iter_addrs,
     ot_reg_map_size,
@@ -93,6 +103,9 @@ RESP_DECERR = 3
 
 # Specification of record for the response of every non-adopter dead word.
 RDL_REF = "hw/sys/sep/regs/include/sep_memory_map.rdl (generated sep_memory_map.py)"
+
+# Beats of every read and write burst.
+BURST_BEATS = 4
 
 # Data of the two issues of every write probe and write burst. The words are
 # complementary, so a stored write differs from the snapshot of any read-write
@@ -164,19 +177,82 @@ class DeadWindow:
         A 32-bit word qualifies when the generated register header gives it at least one
         ``read-write`` bit. A ``read-only`` field has no bus write path and a
         ``write-only`` field reads back nothing, so a word made only of those is
-        compared but cannot show a store.
+        compared but cannot show a store. A ``_SHADOWED`` register needs two
+        subsequent writes to change its content (aes.hjson, ``CTRL_SHADOWED``),
+        so one stored write cannot show there either.
         """
         return _store_visible(self.watch)
 
+    def write_ignored(self, snap: dict[int, int]) -> frozenset[int]:
+        """Watched registers whose writes the block ignores in the state the
+        snapshot read shows.
+
+        AES ignores writes to ``AES_IDLE_ONLY`` while ``STATUS.IDLE`` is 0. A
+        ``STATUS`` left out of the snapshot does not show the unit idle.
+        """
+        if AES_STATUS_ADDR not in self.watch:
+            return frozenset()
+        status = snap.get(AES_STATUS_ADDR)
+        if status is not None and (status >> AES_STATUS_IDLE) & 1:
+            return frozenset()
+        return AES_IDLE_ONLY
+
     def armed(self, snap: dict[int, int]) -> int:
         """Snapshot registers the change compare reads that can show a store."""
-        return sum(1 for a in snap if a not in self.hw_updating and a in self.store_visible)
+        ignored = self.write_ignored(snap)
+        return sum(
+            1
+            for a in snap
+            if a not in self.hw_updating and a in self.store_visible and a not in ignored
+        )
+
+    def burst_armed(
+        self, start: int, snap: dict[int, int], alias_base: int | None = None
+    ) -> list[tuple[int, int, str]]:
+        """Beats of a ``BURST_BEATS`` burst at ``start`` that land on an armed
+        single-write read-write register: ``(beat address, register address,
+        name)``.
+
+        The register is in the snapshot, not hardware-updating, has a read-write
+        bit that a stored all-ones or all-zeros word moves from its snapshot
+        value (``_word_store_mask``), and is not shadowed: a ``_SHADOWED``
+        register needs two subsequent writes to change its content
+        (``vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson``,
+        ``CTRL_SHADOWED`` and ``CTRL_GCM_SHADOWED``). In
+        a window with its own registers only a beat inside the extent counts. In
+        the adopter window a beat counts at the register of the ``watch_from``
+        window at ``alias_base`` with the same offset.
+        """
+        names = _reg_names()
+        ignored = self.write_ignored(snap)
+        out = []
+        for i in range(BURST_BEATS):
+            beat = start + 4 * i
+            if self.adopter:
+                if alias_base is None:
+                    raise ValueError(f"{self.name}: adopter window needs alias_base")
+                reg = alias_base + (beat - self.base)
+            elif beat < self.dead_lo:
+                reg = beat
+            else:
+                continue
+            name = names.get(reg, "")
+            if (
+                reg in snap
+                and reg not in self.hw_updating
+                and reg not in ignored
+                and not name.endswith("_SHADOWED")
+                and _word_store_mask(reg, snap[reg])
+            ):
+                out.append((beat, reg, name))
+        return out
 
     def rw_pattern(self, snap: dict[int, int]) -> tuple[int, int]:
         """Armed registers whose snapshot is all ones / all zeros on their RW bits."""
         ones = zeros = 0
+        ignored = self.write_ignored(snap)
         for addr, val in snap.items():
-            if addr in self.hw_updating or addr not in self.store_visible:
+            if addr in self.hw_updating or addr not in self.store_visible or addr in ignored:
                 continue
             mask = _word_rw_mask(addr)
             ones += val & mask == mask
@@ -193,14 +269,49 @@ class DeadWindow:
 
 
 def _store_visible(watch: tuple[int, ...]) -> frozenset[int]:
-    return frozenset(addr for addr in watch if _word_rw_mask(addr))
+    names = _reg_names()
+    return frozenset(
+        addr
+        for addr in watch
+        if _word_rw_mask(addr) and not names.get(addr, "").endswith("_SHADOWED")
+    )
 
 
-def _word_rw_mask(addr: int, write_modifier: str | None = None) -> int:
+AES_STATUS_ADDR = AES.addr("STATUS")
+AES_STATUS_IDLE = AES.field_lsb("STATUS", "idle")
+# While STATUS.IDLE is 0 the AES unit ignores writes to these registers
+# (vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson, IV,
+# CTRL_SHADOWED and CTRL_GCM_SHADOWED).
+AES_IDLE_ONLY: frozenset[int] = frozenset(
+    [sym(f"AES_IV_{i}__REG_ADDR") for i in range(4)]
+    + [AES.addr("CTRL_SHADOWED"), AES.addr("CTRL_GCM_SHADOWED")]
+)
+
+
+def _word_store_mask(addr: int, val: int) -> int:
+    """Read-write bits of the word at ``addr``, holding ``val``, that a stored
+    write of all ones or of all zeros changes.
+
+    A bit with no write side effect, or a toggle bit, changes on one of the
+    two words. A set bit (``oneToSet``, ``zeroToSet``) changes only from 0 and
+    a clear bit (``oneToClear``, ``zeroToClear``) only from 1.
+    """
+    always = (
+        _word_rw_mask(addr, plain=True)
+        | _word_rw_mask(addr, "oneToToggle")
+        | _word_rw_mask(addr, "zeroToToggle")
+    )
+    sets = _word_rw_mask(addr, "oneToSet") | _word_rw_mask(addr, "zeroToSet")
+    clears = _word_rw_mask(addr, "oneToClear") | _word_rw_mask(addr, "zeroToClear")
+    return always | (sets & ~val) | (clears & val)
+
+
+def _word_rw_mask(addr: int, write_modifier: str | None = None, *, plain: bool = False) -> int:
     """Read-write bits of the watched 32-bit word at ``addr``.
 
     With ``write_modifier``, only the read-write bits whose write
-    side effect is that value (``oneToClear`` for an RDL ``woclr``).
+    side effect is that value (``oneToClear`` for an RDL ``woclr``). With
+    ``plain``, only the read-write bits with no write side effect.
     Word ``k`` of a register wider than 32 bits sits ``4 * k`` above the
     register address and holds its bits ``[32k+31:32k]``.
     """
@@ -216,9 +327,21 @@ def _word_rw_mask(addr: int, write_modifier: str | None = None) -> int:
             for f in fields
             if f.access == "read-write"
             and (write_modifier is None or f.write_modifier == write_modifier)
+            and not (plain and f.write_modifier is not None)
         )
         return (rw >> (32 * word)) & 0xFFFF_FFFF
     raise KeyError(f"0x{addr:08x} is not a word of a register in the generated header")
+
+
+_REG_NAMES: dict[int, str] = {}
+
+
+def _reg_names() -> dict[int, str]:
+    """Generated register name of every register address."""
+    if not _REG_NAMES:
+        for _block, name, addr in iter_addrs():
+            _REG_NAMES.setdefault(addr, name)
+    return _REG_NAMES
 
 
 def _watch_skip(name: str) -> bool:
@@ -469,6 +592,20 @@ TRNG_ALIAS_OFFSET = dict(ot_reg_offsets("entropy_source"))[TRNG_ALIAS_REG]
 # (hw/ip/entropy_source/regs/entropy_source.rdl, HEALTH_TEST_WINDOW_SIZE.SIZE).
 TRNG_ALIAS_LOCK_OFFSET = dict(ot_reg_offsets("entropy_source"))["FIPS_LOCK"]
 
+# Write-burst start of the windows whose extent-crossing burst lands on no armed
+# single-write read-write register. AES: the last words of the extent are
+# STATUS (read-only) and CTRL_GCM_SHADOWED (shadowed), so the burst covers
+# IV_0..IV_3 (read-write, aes.hjson IV), which store only while STATUS.IDLE
+# is 1 (DeadWindow.write_ignored). entropy_src: NOISE_OBS_STATUS and
+# NOISE_OBS_RDATA are read-only, so the burst starts one word lower at
+# NOISE_OBS_CTRL (read-write, hw/ip/entropy_source/regs/entropy_source.rdl) and
+# still crosses the extent. Both starts lie in the crypto region.
+BURST_WRITE_START: dict[str, int] = {
+    "aes": sym("AES_IV_0__REG_ADDR"),
+    "entropy_src": sym("ENTROPY_SOURCE_REG_MAP_BASE_ADDR")
+    + dict(ot_reg_offsets("entropy_source"))["NOISE_OBS_CTRL"],
+}
+
 # (window name, addr, "r"|"w") — directed dead-space anchors. Every seed probes all of them.
 DEADSPACE_ANCHORS: tuple[tuple[str, int, str], ...] = (
     ("km_mailbox", _KM_MBOX + 0x414, "w"),
@@ -586,6 +723,9 @@ class SepDeadspace:
         self.log = test.logger
         # Response of the last probe(); -1 when it timed out.
         self.last_resp: int = -1
+        # Codes of the last write probe(), one per WRITE_PATTERNS word in issue
+        # order (-1 for a timed-out issue); empty after a read probe().
+        self.last_write_resps: list[int] = []
         # Read word of the last probe(), or None for a write or a timeout.
         self.last_rdata: int | None = None
         # sep.rdl response the last probe() was graded against, as
@@ -644,7 +784,7 @@ class SepDeadspace:
         monitor records every R beat separately and publishes the whole vector
         at RLAST, so the per-beat contract is read from there instead.
         """
-        beats = 4  # by default two live beats, then two past the extent
+        beats = BURST_BEATS  # by default two live beats, then two past the extent
         if start is None:
             start = win.dead_lo - 4 * (beats // 2)
         mon = self.test.env.axi_monitor
@@ -709,16 +849,37 @@ class SepDeadspace:
         return (start, list(seq.resp_list), seq.timed_out, words, singles, mon_resps)
 
     async def burst_write(
-        self, win, start: int, snap: dict[int, int], word: int
-    ) -> tuple[int, bool, list[str]]:
-        """Write a four-beat INCR burst at ``start``; return BRESP, timeout and changes.
+        self, win, start: int, snap: dict[int, int], word: int, arm: tuple[int, ...] = ()
+    ) -> tuple[int, bool, list[str], list[str]]:
+        """Write a four-beat INCR burst at ``start``.
+
+        Returns BRESP, the timeout flag, the change-compare failures and the
+        failures of the arm and restore of the ``arm`` registers.
 
         Every beat carries ``word``. The caller issues the burst once with each
         ``WRITE_PATTERNS`` word, so a beat that reached a read-write bit moves
         it in one of the two. One BRESP covers the burst, and the change
         compare is what shows whether any beat landed.
+
+        Before the burst each ``arm`` register is written with the complement
+        of ``word`` on its read-write bits and read back: the read-write bits
+        must hold the written value (field access of the generated register
+        header), and that read-back becomes the snapshot value the change
+        compare holds the register to, so a beat that stores there moves it on
+        either issue. After the compare the snapshot value is written back and
+        read back the same way.
         """
-        beats = 4
+        beats = BURST_BEATS
+        arm_fails: list[str] = []
+        orig = {addr: snap[addr] for addr in arm}
+        for addr in arm:
+            fail = await self._store_check(win, addr, ~word & _word_rw_mask(addr), "arm", snap)
+            if fail:
+                arm_fails.append(fail)
+        if arm_fails:
+            for addr, val in orig.items():
+                await self._store_check(win, addr, val, "restore", snap)
+            return -1, False, [], arm_fails
         mon = self.test.env.axi_monitor
         mon.arm_expected_decerr(1)
         seq = SepAxiAccessSeq(
@@ -736,9 +897,40 @@ class SepDeadspace:
         if resp != RESP_DECERR:
             mon.release_expected_decerr(1)
         if seq.timed_out:
-            return resp, True, []
+            return resp, True, [], arm_fails
         label = f"write burst 0x{start:08x} wdata=0x{word:08x}"
-        return resp, False, await self.changed_registers(win, snap, label)
+        moved = await self.changed_registers(win, snap, label)
+        for addr, val in orig.items():
+            fail = await self._store_check(win, addr, val, "restore", snap)
+            if fail:
+                arm_fails.append(fail)
+        return resp, False, moved, arm_fails
+
+    async def _store_check(self, win, addr: int, val: int, what: str, snap: dict[int, int]) -> str:
+        """Write ``val`` to ``addr``, read it back and make the read-back the
+        snapshot value; return a failure line when the read-write bits differ."""
+        mask = _word_rw_mask(addr)
+        await self._access(SepAxiOp.WRITE, addr, wdata=val)
+        resp, got, timed_out = await self._access(SepAxiOp.READ, addr)
+        self.log.info(
+            "deadspace burst %s: %s %s 0x%08x wrote 0x%08x read 0x%08x rw_mask=0x%08x resp=%d",
+            what,
+            win.name,
+            _reg_names().get(addr, "?"),
+            addr,
+            val,
+            got,
+            mask,
+            -1 if timed_out else resp,
+        )
+        if timed_out or resp != RESP_OKAY or (got ^ val) & mask:
+            return (
+                f"{win.name} {what} of {_reg_names().get(addr, '?')} 0x{addr:08x}: wrote "
+                f"0x{val:08x}, read 0x{got:08x} resp={-1 if timed_out else resp} on "
+                f"read-write bits 0x{mask:08x}"
+            )
+        snap[addr] = got
+        return ""
 
     async def snapshot(self, win) -> dict[int, int]:
         """Read every watched address twice; return the stable values.
@@ -889,12 +1081,14 @@ class SepDeadspace:
         A write is issued once with each ``WRITE_PATTERNS`` word, all ones then
         all zeros. Each issue gets its own response grade and its own change
         compare, and the two issues must answer the same code. ``last_resp``
-        holds the code of the second issue.
+        holds the code of the second issue and ``last_write_resps`` the code
+        of each issue.
         """
+        self.last_write_resps = []
         if item.op != "w":
             return await self._probe_once(win, item, snap, None)
         fails: list[str] = []
-        codes = []
+        codes = self.last_write_resps
         for word in WRITE_PATTERNS:
             fails.extend(await self._probe_once(win, item, snap, word))
             codes.append(self.last_resp)
@@ -1009,3 +1203,300 @@ class SepDeadspace:
         # still caught -- at that control register, where it lands.
         fails.extend(await self.changed_registers(win, snap, what))
         return fails
+
+
+# Crypto-interconnect leg on the SMN-inbound master (m_axi). AXI lets a master
+# hold BREADY and RREADY low (IHI 0022 A3.2.1), issue narrow transfers (A3.4.1)
+# and present W before AW (A3.3). The CPU-LSU splice does none of the first and
+# third, so these accesses use m_axi only.
+# Requests issued together on a held response channel: more than the m_axi
+# path to the CSRNG, EDN and TRNG windows takes in while its responses are
+# held, so the request channel back-pressures.
+CI_HELD_REQUESTS = 48
+# Requests the fabric must accept while the response channel is held. The
+# CSRNG and EDN page converters and their miss responders track four
+# transactions (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv, MAX_TRANS).
+CI_HELD_FLOOR = 4
+CI_HELD_HOLD_RANGE = (48, 97)
+# Clocks to wait for the first response to be presented and not taken.
+CI_HELD_WAIT_BOUND = 400
+# Each AW leads its W by this many clocks on the held writes.
+CI_W_LEAD_RANGE = (24, 49)
+# W leads AW by this many clocks on the W-first write.
+CI_AW_LAG_RANGE = (4, 17)
+# Distinct AXI IDs the leg draws from (three bits fit every TB master).
+CI_ID_SPACE = 8
+# Clocks an access may take after its response channel is released.
+CI_DRAIN_CYCLES = 4000
+
+
+def lane(word: int, addr: int, nbytes: int) -> int:
+    """The ``nbytes`` bytes of the 32-bit ``word`` at byte offset ``addr & 3``."""
+    return (word >> (8 * (addr & 3))) & ((1 << (8 * nbytes)) - 1)
+
+
+def word_rw_mask(addr: int) -> int:
+    """Read-write bits of the 32-bit register word at ``addr`` (generated header)."""
+    return _word_rw_mask(addr)
+
+
+def miss_lo(win: DeadWindow) -> int:
+    """First word of a window's dead span that answers the plain past-extent cell.
+
+    A Past Extent note can give a span below that word its own read data (the
+    CSRNG and EDN notes: up to offset 0x7F, read data 0xFFFFFFFF); the words
+    from the end of that span to the window end answer the cell itself.
+    """
+    past = sep_map_row(win.base).past
+    near = past.near_end if past is not None else 0
+    return max(win.dead_lo, win.base + near)
+
+
+@dataclass(frozen=True)
+class CiReq:
+    """One m_axi access and its expected answer."""
+
+    op: str  # "r" or "w"
+    addr: int
+    size: int
+    wdata: int = 0
+    axi_id: int = 0
+    # Expected response code, or None when the code is logged and not graded.
+    want_resp: int | None = None
+    # Expected read data of the ``1 << size`` bytes, or None when not graded.
+    want_data: int | None = None
+    label: str = ""
+    # AxPROT, and the lock/cache/qos/region attributes; None keeps the VIP default.
+    prot: int | None = None
+    attrs: dict[str, int] | None = None
+
+    @property
+    def nbytes(self) -> int:
+        return 1 << self.size
+
+    def fmt(self) -> str:
+        attr = "" if self.prot is None else f" prot=0b{self.prot:03b}"
+        attr += "".join(f" {k}=0x{v:x}" for k, v in sorted((self.attrs or {}).items()))
+        return (
+            f"{self.label} {self.op} 0x{self.addr:08x} size={self.size} id={self.axi_id}{attr}"
+            + (f" wdata=0x{self.wdata:0{2 * self.nbytes}x}" if self.op == "w" else "")
+        )
+
+
+# Request-channel fields sampled at each m_axi AW and AR handshake.
+CI_AX_FIELDS = ("id", "addr", "size", "lock", "cache", "prot", "qos", "region")
+
+
+@dataclass(frozen=True)
+class CiResult:
+    req: CiReq
+    resp: int
+    data: int | None
+    timed_out: bool
+    # Request-channel fields of the request's handshake on the m_axi pins, or
+    # None when no handshake on its ID and word was seen.
+    issued: dict[str, int | None] | None = None
+
+    def issue_fail(self) -> str:
+        """Empty when the handshake on the pins carries the requested size,
+        AxPROT and lock/cache/qos/region attributes; a field the request
+        leaves to the VIP default is logged, not graded."""
+        r = self.req
+        if self.issued is None:
+            return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
+        want = {"size": r.size, **(r.attrs or {})}
+        if r.prot is not None:
+            want["prot"] = r.prot
+        bad = [
+            f"{k}={self.issued.get(k)} expected {v}"
+            for k, v in want.items()
+            if self.issued.get(k) != v
+        ]
+        return f"{r.fmt()} pins {self.issue_fmt()}: {' '.join(bad)}" if bad else ""
+
+    def issue_fmt(self) -> str:
+        if self.issued is None:
+            return "none"
+        return " ".join(f"{k}={'X' if v is None else hex(v)}" for k, v in self.issued.items())
+
+    def fail(self) -> str:
+        """Empty when the answer matches the request's graded fields."""
+        r = self.req
+        want = r.want_resp
+        if self.timed_out:
+            return f"{r.fmt()} timed out"
+        bad = []
+        if want is not None and self.resp != want:
+            bad.append(f"resp={self.resp} expected {want}")
+        if r.want_data is not None and self.data != r.want_data:
+            got = "X" if self.data is None else f"0x{self.data:0{2 * r.nbytes}x}"
+            bad.append(f"rdata={got} expected 0x{r.want_data:0{2 * r.nbytes}x}")
+        return f"{r.fmt()} {' '.join(bad)}" if bad else ""
+
+    def fmt(self) -> str:
+        d = "" if self.data is None else f" rdata=0x{self.data:0{2 * self.req.nbytes}x}"
+        return f"{self.req.fmt()} resp={'TIMEOUT' if self.timed_out else self.resp}{d}"
+
+
+class SepCryptoIcBus:
+    """Direct m_axi accesses with a channel monitor and a response-ready hold.
+
+    Accesses go to the VIP master behind ``env.ext_axi_agent``, so several can
+    be outstanding at once on distinct IDs.
+    """
+
+    def __init__(self, test) -> None:
+        self.test = test
+        self.master = test.env.ext_axi_agent.driver.axi
+        self.drv = self.master.driver
+        self.period = test.cfg.sys_clk_period_ns
+        self.mon = SepAxiChanMon("m_axi")
+        self.hold = SepAxiReadyHold(test, "m_axi")
+        self.ax: dict[str, list[dict[str, int | None]]] = {"aw": [], "ar": []}
+        self._ax_task = None
+
+    def start(self) -> "SepCryptoIcBus":
+        self.mon.start()
+        self._ax_task = cocotb.start_soon(self._ax_watch())
+        return self
+
+    async def stop(self) -> None:
+        self.hold.release_all()
+        self.drv.set_timing(AxiTimingProfile())
+        if self._ax_task is not None:
+            self._ax_task.kill()
+            self._ax_task = None
+        await self.mon.stop()
+
+    async def _ax_watch(self) -> None:
+        """Record the request-channel fields of every AW and AR handshake."""
+        top = cocotb.top
+        pins = {
+            ch: (
+                getattr(top, f"m_axi_{ch}valid"),
+                getattr(top, f"m_axi_{ch}ready"),
+                {f: getattr(top, f"m_axi_{ch}{f}") for f in CI_AX_FIELDS},
+            )
+            for ch in self.ax
+        }
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            for ch, (valid, ready, fields) in pins.items():
+                v, r = valid.value, ready.value
+                if v.is_resolvable and r.is_resolvable and int(v) and int(r):
+                    self.ax[ch].append(
+                        {
+                            f: (int(s.value) if s.value.is_resolvable else None)
+                            for f, s in fields.items()
+                        }
+                    )
+
+    def _issued(self, ch: str, mark: int, req: CiReq) -> dict[str, int | None] | None:
+        for hs in self.ax[ch][mark:]:
+            if (
+                hs["id"] == req.axi_id
+                and hs["addr"] is not None
+                and hs["addr"] & ~3 == req.addr & ~3
+            ):
+                return hs
+        return None
+
+    async def issue(self, req: CiReq, timeout_cycles: int = CI_DRAIN_CYCLES) -> CiResult:
+        kw = dict(
+            size=req.size,
+            id=req.axi_id,
+            check_response=False,
+            timeout_ns=max(1, int(timeout_cycles * self.period)),
+            allow_timeout=True,
+            prot=req.prot,
+            attrs=req.attrs,
+        )
+        ch = "ar" if req.op == "r" else "aw"
+        mark = len(self.ax[ch])
+        if req.op == "r":
+            res = await self.master.read_bytes_result(req.addr, req.nbytes, **kw)
+            data = None if res.timed_out else int.from_bytes(res.data_bytes, "little")
+            return CiResult(req, res.resp, data, res.timed_out, self._issued(ch, mark, req))
+        res = await self.master.write_bytes_result(
+            req.addr, req.wdata.to_bytes(req.nbytes, "little"), **kw
+        )
+        return CiResult(req, res.resp, None, res.timed_out, self._issued(ch, mark, req))
+
+    async def held(
+        self, reqs: list[CiReq], hold: int, w_lead: int = 0
+    ) -> tuple[list[CiResult], dict]:
+        """Issue ``reqs`` (all reads or all writes) together with RREADY or
+        BREADY held low; release after the first response waits plus ``hold``
+        clocks.
+
+        ``w_lead`` arms ``AxiTimingProfile.w_delay``: each W is held that many
+        clocks behind its AW, so write addresses reach the fabric ahead of
+        their write data. Returns the
+        results and the reach record: requests accepted before the release,
+        clocks a response waited on the master, and responses taken during
+        the hold.
+        """
+        op = reqs[0].op
+        resp_ch, req_ch = ("r", "ar") if op == "r" else ("b", "aw")
+        if w_lead:
+            self.drv.set_timing(AxiTimingProfile(w_delay=w_lead))
+        self.hold.hold(resp_ch)
+        mark = self.mon.mark()
+        wait0 = self.mon.waiting_clocks(resp_ch)
+        budget = CI_HELD_WAIT_BOUND + hold + w_lead + CI_DRAIN_CYCLES
+        tasks = [cocotb.start_soon(self.issue(r, budget)) for r in reqs]
+        reached = True
+        try:
+            try:
+                await self.mon.wait_valid_waiting(resp_ch, CI_HELD_WAIT_BOUND)
+            except AssertionError:
+                reached = False
+            await ClockCycles(cocotb.top.clk_i, hold)
+            await ReadOnly()
+            reach = {
+                "reached": reached,
+                "accepted": self.mon.count(mark, req_ch),
+                "waited": self.mon.waiting_clocks(resp_ch) - wait0,
+                "early": self.mon.count(mark, resp_ch),
+                "n": len(reqs),
+                "hold": hold,
+                "w_lead": w_lead,
+            }
+            await RisingEdge(cocotb.top.clk_i)
+        finally:
+            self.hold.release(resp_ch)
+            if w_lead:
+                self.drv.set_timing(AxiTimingProfile())
+        results = [await t for t in tasks]
+        return results, reach
+
+    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
+        """Write with W presented ``aw_lag`` clocks before AW.
+
+        Returns the result and the first clock on which WVALID and AWVALID
+        were seen high on the m_axi pins.
+        """
+        top = cocotb.top
+        first: dict[str, int | None] = {"w": None, "aw": None}
+        sig = {"w": top.m_axi_wvalid, "aw": top.m_axi_awvalid}
+
+        async def watch() -> None:
+            clk = 0
+            while None in first.values():
+                await RisingEdge(top.clk_i)
+                await ReadOnly()
+                clk += 1
+                for ch, s in sig.items():
+                    v = s.value
+                    if first[ch] is None and v.is_resolvable and int(v) == 1:
+                        first[ch] = clk
+
+        task = cocotb.start_soon(watch())
+        self.drv.set_timing(AxiTimingProfile(aw_delay=aw_lag))
+        try:
+            res = await self.issue(req, CI_DRAIN_CYCLES + aw_lag)
+        finally:
+            self.drv.set_timing(AxiTimingProfile())
+            task.kill()
+        return res, first["w"], first["aw"]

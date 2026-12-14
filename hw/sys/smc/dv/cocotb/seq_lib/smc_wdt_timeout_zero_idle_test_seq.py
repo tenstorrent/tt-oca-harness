@@ -8,7 +8,8 @@ and a 0 raises the second stage as soon as the first stage does. The second
 stage therefore follows a first-stage timeout: with none raised, a write of 0
 leaves `smc_ras_o.wdt_second_timeout` low and the warm reset released.
 
-The sequence samples the timeout pin and the warm reset after the write, then
+The sequence samples the timeout pin and the warm reset after the write, reads
+`WDT_TIMEOUT` back as 0 (the field is `sw=rw` with reset 0x4000), then
 writes the reset value back and confirms the warm domain is up before it
 grades the samples, so the bench is recovered whichever way the leaf ends.
 """
@@ -61,6 +62,12 @@ class smc_wdt_timeout_zero_idle_test_seq(SmcCsrSeq):
         first_after = int(dut.tb_wdt_first_timeout.value)
         second_after = int(dut.tb_wdt_second_timeout.value)
         warm_after = int(dut.tb_rst_warm_smc_clk_n.value)
+        # WDT_TIMEOUT.data is sw=rw with reset 0x4000 (cpu_ctrl.rdl), so the 0
+        # has to read back before the restore; a write that never landed leaves
+        # the reset value, with which the samples above read the same. The read
+        # is made only with the warm domain up: with the warm reset asserted
+        # the leaf fails below and the restore still runs first.
+        zero_rb = await self.csr_read("WDT_TIMEOUT_ZERO_RB", wdt) if warm_after else None
 
         await self.csr_write("WDT_TIMEOUT_RESTORE", wdt, wdt_reset)
         released = await self._first_level(dut.tb_rst_warm_smc_clk_n, 1, RELEASE_BOUND_CYCLES)
@@ -75,9 +82,14 @@ class smc_wdt_timeout_zero_idle_test_seq(SmcCsrSeq):
         assert first_after == 0, (
             f"first-stage timeout 0x{first_after:x} raised during the write under test"
         )
+        assert zero_rb in (0, None), (
+            f"WDT_TIMEOUT read 0x{zero_rb:x} after the write of 0; the field is sw=rw, so the "
+            f"samples below were not taken with a zero timeout"
+        )
         samples = (
             f"second_timeout_o rose after {rise} cycles, rst_warm_smc_clk_n fell after {fall} "
             f"more cycles; {SETTLE_CYCLES} cycles after the write second_timeout_o={second_after} "
+            f"and WDT_TIMEOUT read back {zero_rb} (written 0, reset 0x{wdt_reset:x}); "
             f"rst_warm_smc_clk_n={warm_after}; released {released} cycles after the restore"
         )
         if rise is not None or fall is not None or second_after or not warm_after:

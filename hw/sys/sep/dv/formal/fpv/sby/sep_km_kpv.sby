@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# km_kpv external-ack and violation-shape claims (../../props/sep_km_kpv_props.sv), top
+# sep_km_kpv_sby_top: km_kpv at its default parameters with every input free. No assumption: every
+# assume is removed after flatten and the count of what is left is checked to be 0.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_kpv_ext_acked
+ast_kpv_extpend_zero
+ast_kpv_stall_rd_zero
+ast_kpv_stall_wr_zero
+tw_kpv_warm_seen
+tw_kpv_ext_req
+tw_kpv_ext_rdack
+tw_kpv_ext_wrack
+tw_kpv_rd_arm1
+tw_kpv_wr_arm
+tw_kpv_rd_arm3
+ast_kpv_fifo_shape
+ast_kpv_cond28
+ast_kpv_cond30
+tw_kpv_fifo_rst_seen
+tw_kpv_fifo_push
+tw_kpv_fifo_nonempty
+tw_kpv_fifo1_viol
+tw_kpv_ovr_is_wr
+tw_kpv_ovr_wr_viol
+tw_kpv_ovr_rd_viol
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_km_kpv_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_kpv_props.sv sep_km_kpv_sby_top.sv
+hierarchy -top sep_km_kpv_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_kpv_ext_acked: select -set keep @asserts n:*ast_kpv_ext_acked* %i
+ast_kpv_extpend_zero: select -set keep @asserts n:*ast_kpv_extpend_zero* %i
+ast_kpv_stall_rd_zero: select -set keep @asserts n:*ast_kpv_stall_rd_zero* %i
+ast_kpv_stall_wr_zero: select -set keep @asserts n:*ast_kpv_stall_wr_zero* %i
+tw_kpv_warm_seen: select -set keep @asserts n:*tw_kpv_warm_seen* %i
+tw_kpv_ext_req: select -set keep @asserts n:*tw_kpv_ext_req* %i
+tw_kpv_ext_rdack: select -set keep @asserts n:*tw_kpv_ext_rdack* %i
+tw_kpv_ext_wrack: select -set keep @asserts n:*tw_kpv_ext_wrack* %i
+tw_kpv_rd_arm1: select -set keep @asserts n:*tw_kpv_rd_arm1* %i
+tw_kpv_wr_arm: select -set keep @asserts n:*tw_kpv_wr_arm* %i
+tw_kpv_rd_arm3: select -set keep @asserts n:*tw_kpv_rd_arm3* %i
+ast_kpv_fifo_shape: select -set keep @asserts n:*ast_kpv_fifo_shape* %i
+ast_kpv_cond28: select -set keep @asserts n:*ast_kpv_cond28* %i
+ast_kpv_cond30: select -set keep @asserts n:*ast_kpv_cond30* %i
+tw_kpv_fifo_rst_seen: select -set keep @asserts n:*tw_kpv_fifo_rst_seen* %i
+tw_kpv_fifo_push: select -set keep @asserts n:*tw_kpv_fifo_push* %i
+tw_kpv_fifo_nonempty: select -set keep @asserts n:*tw_kpv_fifo_nonempty* %i
+tw_kpv_fifo1_viol: select -set keep @asserts n:*tw_kpv_fifo1_viol* %i
+tw_kpv_ovr_is_wr: select -set keep @asserts n:*tw_kpv_ovr_is_wr* %i
+tw_kpv_ovr_wr_viol: select -set keep @asserts n:*tw_kpv_ovr_wr_viol* %i
+tw_kpv_ovr_rd_viol: select -set keep @asserts n:*tw_kpv_ovr_rd_viol* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_km_kpv_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_km_kpv_props.sv
+sep_km_kpv_sby_top.sv

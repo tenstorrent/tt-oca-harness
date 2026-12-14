@@ -25,6 +25,12 @@ minor release it updates.
   boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
   SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
   `smu_wrapper`. Each defaults to `""`, which loads nothing (#2748).
+- `smu_cfg_t` fields `JTAG_TEST_RST_BYPASS_ENABLE` and
+  `SMC_DM_TEST_RST_BYPASS_ENABLE`, 0 in both presets. With 1 and
+  `test_en_i` = 1, the combined TRST replaces the PTAP scan-control resets, and
+  `scan_rst_ni` replaces the SMC CPU debug-module reset. A full `smu_cfg_t`
+  struct literal that has no `default:` needs a value for both fields; 0 keeps
+  the behaviour of earlier releases.
 
 ### Changed
 
@@ -38,6 +44,12 @@ minor release it updates.
   reports, is `8'h01`. This value identifies the PTAP instruction map with the
   DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
   before it has `8'h00`.
+- In test mode (`test_en_i` = 1), `scan_rst_ni` now also resets the
+  synchronizer stages of each `prim_sync_reset` instance, the eFuse release
+  synchronizer, and the SMC CPU core and uncore resets. With `test_en_i` = 0
+  nothing changes. The integration must qualify test mode with the life-cycle
+  state; test mode must not be available in a life-cycle state in which the
+  SMC is held.
 
 ### Removed
 
@@ -61,6 +73,13 @@ minor release it updates.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off.
+- CSRNG decoded only bits [2:0] of the application command, so the reserved
+  `acmd` values 0x9 to 0xD ran as Instantiate, Reseed, Generate, Update and
+  Uninstantiate. Every `acmd` with bit 3 set now acknowledges with
+  `INVALID_ACMD` and sets `RECOV_ALERT_STS.CMD_STAGE_INVALID_ACMD_ALERT`.
+- A command error on the CSRNG software instance set its bit in `HW_EXC_STS`
+  (bit 2 in SEP) and raised `INTR_STATE.cs_hw_inst_exc`. Both now report the
+  hardware instances only; `SW_CMD_STS` reports the software instance.
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
