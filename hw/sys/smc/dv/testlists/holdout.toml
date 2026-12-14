@@ -348,3 +348,12 @@ tags = ["uvm", "zeroer", "reset"]
 name = "zeroer_uvm_extended"
 expected_count = 1
 tests = ["smc_zeroer_reset_during_operation_test"]
+
+# UART gate-crossing contract awaits owner clarification; no issue enrollment.
+[[tests]]
+name = "smc_uart_log_engine_clock_gate_test"
+module = { uvm = "smc_uart_log_engine_clock_gate_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+args = ["+SMC_UART_LOG_ENGINE_CLOCK_GATE_TEST_LOOPS=2"]
