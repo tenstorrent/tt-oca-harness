@@ -104,12 +104,6 @@ directly used by OCA Harness
 |https://github.com/tenstorrent/tt-iDMA[tenstorrent/tt-iDMA]
 |Intelligent direct memory access engine
 
-|UNBENT
-|PULP Platform
-|https://github.com/tenstorrent-forks/unbent[tenstorrent-forks/unbent]
-|AXI bus-error-unit wrapper for chiplet integrators; not instantiated in
-OCA Harness's own RTL
-
 |AXI Stream
 |PULP Platform
 |https://github.com/tenstorrent/tt-axi_stream[tenstorrent/tt-axi_stream]
