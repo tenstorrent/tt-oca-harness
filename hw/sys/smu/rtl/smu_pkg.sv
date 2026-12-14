@@ -93,7 +93,7 @@ package smu_pkg;
     int unsigned SMC_EFUSE_SHIM_SIZE;  // Size in bytes of the vendor eFuse shim CSR block
                                        // carved off the base of the smc_external window,
                                        // greater than 0 and smaller than
-                                       // smc_pkg::SmcExternalWindowSize; forwarded to the
+                                       // the smc_external window; forwarded to the
                                        // SMC EFUSE_SHIM_SIZE.
     int unsigned SMC_CHIPLET_TYPE;     // Chiplet type the SMC reports in
                                        // CHIP_CONFIG.CHIPLET_TYPE: 0 memory, 1 CPU, 2 AI

@@ -306,12 +306,12 @@ assert (_past["rresp"], _past["rdata"], _past["bresp"]) == ("SLVERR", 0xBADC_AB1
     f"dma_ctrl declares {_past['text']} past its registers"
 )
 # An unimplemented offset inside the external window, and the first word past the window the
-# generated map allocates (the mandatory and supplementary blocks of smc_external.rdl).
+# generated map gives the adopter, which no unit owns.
 EXTERNAL_UNCLAIMED_OFF = 0x40_6000
 EXTERNAL_PAST_OFF = generated_window("smc_external")[1] + 1
-assert LOCAL_BASE_RESET + EXTERNAL_PAST_OFF == smc_addr(
+assert LOCAL_BASE_RESET + EXTERNAL_PAST_OFF >= smc_addr(
     "SMC_TOP_SMC_EXTERNAL_BASE_ADDR"
-) + smc_addr("SMC_TOP_SMC_EXTERNAL_SIZE"), "external window end differs from the generated header"
+) + smc_addr("SMC_TOP_SMC_EXTERNAL_SIZE"), "external window ends inside its registers"
 assert EXTERNAL_PAST_OFF % 0x1000 == 0, "external window does not end on a 4 KiB page"
 # Probes whose documented answer is DECERR, or adopter-defined.
 _ERROR_PROBE_OFFSETS = (

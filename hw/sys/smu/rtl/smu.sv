@@ -1409,7 +1409,7 @@ module smu #(
   `OCAH_ASSERT_STATIC(
       SmcEfuseShimSize_A,
       CFG.SMC_EFUSE_SHIM_SIZE != 0 &&
-      CFG.SMC_EFUSE_SHIM_SIZE < smc_pkg::SmcExternalWindowSize,
+      CFG.SMC_EFUSE_SHIM_SIZE < 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "CFG.SMC_EFUSE_SHIM_SIZE must be non-zero and smaller than the smc_external window")
 
   `OCAH_ASSERT_STATIC(

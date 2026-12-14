@@ -107,6 +107,29 @@ class WindowSizerTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(self.sizes(sized), {"top.alone": 0x1000})
 
+    def test_an_adopter_window_is_the_one_its_line_states(self) -> None:
+        body = "addrmap top {{ small alone @0x0; vendored theirs @0x4000; {} }};"
+        adopter = f"theirs->ocah_hole_resp = {ADOPTER_RDL};"
+        _, sized, errors = _size(
+            body.format(_stated(f"{adopter}\ntheirs->ocah_aperture_size = 0x4000;"))
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(self.sizes(sized), {"top.alone": 0x1000, "top.theirs": 0x4000})
+        self.assertIn(
+            "localparam longint unsigned TOP_THEIRS_WINDOW_SIZE = 64'h4000;",
+            render_window_pkg("top", sized),
+        )
+        _, _, errors = _size(
+            body.format(_stated(f"{adopter}\ntheirs->ocah_aperture_size = 0x1000;"))
+        )
+        self.assertEqual(
+            errors,
+            [
+                "top.theirs: ocah_aperture_size 0x1000 does not widen the 0x1000 its pages "
+                "reach; remove the assignment"
+            ],
+        )
+
     def test_wrapper_children_own_the_space_to_the_next_child(self) -> None:
         _, sized, errors = _size(
             "addrmap wrap { small low @0x0; vendored mid @0x100; wide high @0x400;"

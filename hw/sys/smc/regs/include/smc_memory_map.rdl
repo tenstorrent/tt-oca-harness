@@ -37,7 +37,9 @@
     dtp_ctrl_reg->ocah_hole_resp = `OCAH_SMC_FORWARD;
     smc_cla->desc = "Core Logic Analyzer debug and trace aperture.";
     smc_external->desc = "Adopter-owned external peripheral aperture.";
+    smc_external->ocah_aperture_size = 0x400000;
     smc_external->ocah_hole_resp = ocah_resp'{rresp: ocah_resp_e::ADOPTER, rdata: 0x0, bresp: ocah_resp_e::ADOPTER};
+    smc_external->ocah_past_extent_resp = ocah_resp'{rresp: ocah_resp_e::ADOPTER, rdata: 0x0, bresp: ocah_resp_e::ADOPTER};
 
 `ifndef EXCLUDE_CORE_LOCAL_RESOURCES
     smc_cluster_plic->ocah_aperture_size = 0x4000000;
