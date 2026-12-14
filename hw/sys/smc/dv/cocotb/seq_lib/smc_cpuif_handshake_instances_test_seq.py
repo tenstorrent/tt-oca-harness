@@ -1224,6 +1224,19 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             await self._write(
                 x, "lcr_dlab", saved_lcr | LCR_DLAB, addr=lcr, width=_lcr_width(x.dlab_wrap)
             )
+            # LCR.DLAB is sw=rw (uart_16550_main.rdl) and uart_16550_dl.rdl holds
+            # "the registers accessible only when `LCR.DLAB = 1`": without the bit
+            # every leg of this instance runs on RBR/THR at the same offset.
+            dlab_rb = await self._read(
+                x,
+                "lcr_dlab_rb",
+                addr=lcr,
+                width=_lcr_width(x.dlab_wrap),
+                expected=saved_lcr | LCR_DLAB,
+            )
+            assert dlab_rb == saved_lcr | LCR_DLAB, (
+                f"{x.name}: LCR read 0x{dlab_rb:x} after DLAB was set over 0x{saved_lcr:x}"
+            )
         values = None
 
         cocotb.log.info("STEP S1: %s reference read of 0x%x", x.name, x.addr)

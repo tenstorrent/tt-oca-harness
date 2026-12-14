@@ -9,7 +9,11 @@
 // Behaviour:
 //   * One write and one read in flight. AW, W and AR are accepted one burst at
 //     a time; a burst may be INCR or FIXED of any AxLEN.
-//   * Every response is OKAY with the request ID.
+//   * Every response carries the request ID. A write answers bresp_i,
+//     sampled at its AW handshake; every beat of a read answers rresp_i,
+//     sampled at its AR handshake. Both are OKAY by default; EXOKAY is not a
+//     legal code here. The store takes the write whatever its code.
+//   * BUSER and RUSER are rsp_user_i while the response is VALID, else 0.
 //   * A write beat merges its strobed bytes into a sparse 64-bit word store
 //     keyed by address bits [55:3], so a later read returns the written data.
 //   * The read data of a beat is taken from the store when the beat is loaded:
@@ -27,11 +31,15 @@
 
 module sep_smc_route_mem #(
   parameter type axi_req_t  = logic,
-  parameter type axi_resp_t = logic
+  parameter type axi_resp_t = logic,
+  parameter int unsigned USER_WIDTH = 12
 ) (
   input  logic      clk_i,
   input  logic      rst_ni,
   input  logic      en_i,
+  input  logic [1:0] bresp_i,
+  input  logic [1:0] rresp_i,
+  input  logic [USER_WIDTH-1:0] rsp_user_i,
   input  axi_req_t  req_i,
   output axi_resp_t resp_o
 );
@@ -65,6 +73,7 @@ module sep_smc_route_mem #(
   logic [2:0]  w_size_q;
   logic [1:0]  w_burst_q;
   logic [$bits(req_i.aw.id)-1:0] w_id_q;
+  logic [1:0]  w_code_q;
 
   // Read channel.
   typedef enum logic [0:0] {
@@ -78,6 +87,7 @@ module sep_smc_route_mem #(
   logic [7:0]  r_left_q;
   logic [63:0] r_data_q;
   logic [$bits(req_i.ar.id)-1:0] r_id_q;
+  logic [1:0]  r_code_q;
 
   always_comb begin
     resp_o          = '0;
@@ -85,11 +95,13 @@ module sep_smc_route_mem #(
     resp_o.w_ready  = en_i && (w_state_q == W_DATA);
     resp_o.b_valid  = en_i && (w_state_q == W_RESP);
     resp_o.b.id     = w_id_q;
-    resp_o.b.resp   = axi_pkg::RESP_OKAY;
+    resp_o.b.resp   = w_code_q;
+    resp_o.b.user   = resp_o.b_valid ? rsp_user_i : '0;
     resp_o.ar_ready = en_i && (r_state_q == R_IDLE);
     resp_o.r_valid  = en_i && (r_state_q == R_DATA);
     resp_o.r.id     = r_id_q;
-    resp_o.r.resp   = axi_pkg::RESP_OKAY;
+    resp_o.r.resp   = r_code_q;
+    resp_o.r.user   = resp_o.r_valid ? rsp_user_i : '0;
     resp_o.r.data   = r_data_q;
     resp_o.r.last   = (r_left_q == 8'd0);
   end
@@ -103,6 +115,7 @@ module sep_smc_route_mem #(
       w_size_q  <= '0;
       w_burst_q <= '0;
       w_id_q    <= '0;
+      w_code_q  <= axi_pkg::RESP_OKAY;
       r_state_q <= R_IDLE;
       r_addr_q  <= '0;
       r_size_q  <= '0;
@@ -110,6 +123,7 @@ module sep_smc_route_mem #(
       r_left_q  <= '0;
       r_data_q  <= '0;
       r_id_q    <= '0;
+      r_code_q  <= axi_pkg::RESP_OKAY;
     end else if (en_i) begin
       unique case (w_state_q)
         W_IDLE:
@@ -118,6 +132,7 @@ module sep_smc_route_mem #(
           w_size_q  <= req_i.aw.size;
           w_burst_q <= req_i.aw.burst;
           w_id_q    <= req_i.aw.id;
+          w_code_q  <= bresp_i;
           w_state_q <= W_DATA;
         end
         W_DATA:
@@ -143,6 +158,7 @@ module sep_smc_route_mem #(
           r_left_q  <= req_i.ar.len;
           r_data_q  <= rd_word(req_i.ar.addr);
           r_id_q    <= req_i.ar.id;
+          r_code_q  <= rresp_i;
           r_state_q <= R_DATA;
         end
         R_DATA:

@@ -14,6 +14,12 @@ claims and completes, and the PLIC is programmed, through the Debug Module's sys
 level source the bench pulses while a claim is open; inbound mailbox 0 (raw bit 288, PLIC source
 289) is the peripheral whose `IRQS.wtirq` is the sticky status read back after the claim and the
 completion.
+
+A completion the leaf depends on is required at the PLIC itself: the bench probe
+`tb_plic_complete0` (the PLIC's context 0 completion strobe) has to pulse, and the probe
+`tb_plic_completer_dev` (the source ID the PLIC takes with that completion) has to equal the
+source written, since the strobe pulses for any source enabled on context 0. Both probes observe
+signals inside the PLIC; they are observation points of the implementation, not documented ports.
 """
 
 from __future__ import annotations
@@ -138,13 +144,26 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"(raw bit 0 = {self._raw0()})"
         )
 
-    async def _await_strobe(self, strobe: str, label: str) -> int:
-        """Rises until the PLIC strobe ``strobe`` (claim or completion of context 0) pulses."""
+    async def _await_strobe(self, strobe: str, label: str, source: int | None = None) -> int:
+        """Rises until the PLIC strobe ``strobe`` (claim or completion of context 0) pulses.
+
+        With ``source`` given the strobe is a completion, and the source ID the PLIC takes with
+        it (``tb_plic_completer_dev``) has to equal ``source``: the strobe pulses for the
+        completion of any source enabled on context 0.
+        """
         clk = cocotb.top.clk_smc_i
         for n in range(1, STROBE_BOUND + 1):
             await RisingEdge(clk)
             if self._probe(strobe) & 1:
-                self._waits.append(f"{label}: bound={STROBE_BOUND} rises {strobe} at {n}")
+                tail = ""
+                if source is not None:
+                    dev = self._probe("tb_plic_completer_dev")
+                    assert dev == source, (
+                        f"{label}: {strobe} pulsed with tb_plic_completer_dev = {dev}, expected "
+                        f"the completion of source {source}"
+                    )
+                    tail = f" for source {dev}"
+                self._waits.append(f"{label}: bound={STROBE_BOUND} rises {strobe} at {n}{tail}")
                 return n
         raise AssertionError(f"{label}: {strobe} did not pulse within {STROBE_BOUND} rises")
 
@@ -159,7 +178,7 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
 
     async def _repend_after_complete(self, label: str) -> tuple[int, int]:
         """Rises from the PLIC's completion strobe until pending bit 0, then MEIP, read 1."""
-        await self._await_strobe("tb_plic_complete0", f"{label}_complete_strobe")
+        await self._await_strobe("tb_plic_complete0", f"{label}_complete_strobe", EXT_SOURCE)
         repend = await self._wait_pending1(f"{label}_repend_after_complete", 1)
         return repend, await self._wait_meip0(f"{label}_meip_repend", 1)
 
@@ -304,8 +323,9 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"input 0 held high: source {EXT_SOURCE} pended at rise {rise} and context 0 MEIP rose "
             f"at rise {meip_rise}, claim read {EXT_SOURCE} and MEIP fell at rise {meip_fall} after "
             f"the PLIC's claim strobe, pending stayed 0 through {PULSES} pulses and {RISE_BOUND} "
-            f"held rises, and after the completion strobe it pended again at rise {repend}, MEIP "
-            f"rose at rise {meip_again} and the claim read {EXT_SOURCE} again",
+            f"held rises, and after the completion strobe for source {EXT_SOURCE} it pended again "
+            f"at rise {repend}, MEIP rose at rise {meip_again} and the claim read {EXT_SOURCE} "
+            "again",
         )
 
         # S4
@@ -314,7 +334,14 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"CHK-PLIC-GATEWAY-ONE-IN-FLIGHT: raw bit 0 rose {edges_b} times during the second "
             f"{PULSES} pulses"
         )
+        # A dropped completion leaves the gateway closed, which also gives pending 0
+        # and claim 0, so the completion is required at the PLIC's completion strobe,
+        # with the source ID the PLIC takes equal to the source written.
+        second_done = cocotb.start_soon(
+            self._await_strobe("tb_plic_complete0", "second_complete_strobe", EXT_SOURCE)
+        )
         await self._complete("SECOND", EXT_SOURCE)
+        await second_done
         quiet = await self._hold_pending1_zero("after completion with input 0 low", QUIET_RISES)
         assert quiet == 0, f"raw bit 0 rose {quiet} times with input 0 held low"
         await self._claim("AFTER_PULSES", 0)
@@ -323,8 +350,9 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             "CHK-PLIC-GATEWAY-ONE-IN-FLIGHT",
             f"with a claim of source {EXT_SOURCE} open, {edges_a} then {edges_b} rising edges of "
             f"raw bit 0 left tb_plic_pending_low bit 0 at 0 at every rise; after the second "
-            f"completion with input 0 low the pending bit stayed 0 for {QUIET_RISES} rises and "
-            "the claim read 0: the pulses were not counted",
+            f"completion, seen at the PLIC's completion strobe with source ID {EXT_SOURCE}, with "
+            f"input 0 low the pending bit stayed 0 for {QUIET_RISES} rises and the claim read 0: "
+            "the pulses were not counted",
         )
 
         # S5
@@ -356,7 +384,13 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         await self._mbx("FLUSH", "CTRL", WFLUSH | RFLUSH)
         await self._mbx("ACK", "IRQS", IRQ_ALL)
         await self._wait_raw("mbx0_raw288_clear", MBX_RAW_BIT, 0)
+        # Sources 1 and 289 are both enabled here and the strobe pulses for either, so
+        # the source ID the PLIC takes with the completion has to be the mailbox source.
+        mbx_done = cocotb.start_soon(
+            self._await_strobe("tb_plic_complete0", "mbx_again_complete_strobe", MBX_SOURCE)
+        )
         await self._complete("MBX_AGAIN", MBX_SOURCE)
+        await mbx_done
         irqs_cleared = await self._mbx("IRQS_CLEARED", "IRQS")
         pend_clear = await self._plic_read("PENDING_MBX_CLEAR", _pending_addr(mbx_word))
         assert (pend_clear >> mbx_bit) & 1 == 0 and irqs_cleared & WTIRQ == 0, (
@@ -371,7 +405,8 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"mailbox 0 push: IRQS 0x{irqs_before:x}, PENDING[{mbx_word}] bit {mbx_bit} set, claim "
             f"read {MBX_SOURCE}; after the completion IRQS read 0x{irqs_after:x} (wtirq still set), "
             f"raw bit {MBX_RAW_BIT} = {raw288}, PENDING[{mbx_word}] 0x{pend_again:x} pending again "
-            f"and the claim read {MBX_SOURCE} again; after the write-one-to-clear IRQS "
+            f"and the claim read {MBX_SOURCE} again; after the write-one-to-clear and the "
+            f"completion seen at the PLIC's completion strobe with source ID {MBX_SOURCE} IRQS "
             f"0x{irqs_cleared:x}, PENDING 0x{pend_clear:x}, claim 0",
         )
 

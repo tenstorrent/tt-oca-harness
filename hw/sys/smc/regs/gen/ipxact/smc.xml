@@ -7722,7 +7722,7 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
             <ipxact:size>64</ipxact:size>
             <ipxact:field>
               <ipxact:name>rom_flip_endianness</ipxact:name>
-              <ipxact:description>When set, the ROM interface swaps byte order on instruction fetch.</ipxact:description>
+              <ipxact:description>When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>

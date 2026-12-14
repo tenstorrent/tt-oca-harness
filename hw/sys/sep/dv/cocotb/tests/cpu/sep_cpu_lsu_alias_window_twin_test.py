@@ -82,6 +82,19 @@ host grades the printed values against the seeded values and the RDL:
   fault) and ``mepc`` at the fetch address. The scratch word still holds the
   control marker after the store, so the store did not reach it. No NMI
   arrives while no access is armed.
+* CHK-TWIN-UNMAPPED: with the window back at its reset base, the firmware
+  loads from and stores to the alias ``0xDF00_0000``, each armed. The window
+  rewrites it to ``0x1F00_0000`` (``hw/sys/sep/doc/cpu.adoc:50-51, 59-66``), a
+  Reserved row that answers DECERR on reads and writes
+  (``hw/sys/sep/regs/include/sep_memory_map.rdl``, ``OCAH_SEP_DECERR`` gap
+  response; generated map, row ``0x1200_0000``-``0x1FFF_FFFF``). The load takes
+  exactly one NMI with ``mcause`` ``0xF000_0001``, the store exactly one with
+  ``mcause`` ``0xF000_0000``, and ``mdseac`` holds ``0xDF00_0000``
+  (``hw/sys/sep/doc/cpu.adoc:70-73``; VeeR EL2 PRM, ``memory-map.md``). On
+  PR-LSU-XBAR the request leaves the LSU demux as one AR and one AW at
+  ``0x1F00_0000``, and the R and B beat with the ID of each answers DECERR.
+* CTRL-TWIN-UNMAPPED: the raw LSU port (PR-CPU-LSU-ATTR) shows one AR and one
+  AW at ``0xDF00_0000``, so the accesses reach the alias remap.
 * CTRL-TWIN-MOVED-BUSERR: in the same leg, before the faulting accesses, a
   store and a load through the moved alias of the scratch word and a call of a
   two-word SRAM routine through its moved alias complete with no NMI and no
@@ -200,6 +213,13 @@ _MCAUSE_NMI_LOAD = 0xF000_0001
 _MCAUSE_NMI_STORE = 0xF000_0000
 _MCAUSE_IFETCH_ACCESS = 0x1
 _WINDOW_TOP = 0xFFFF_FFFF
+# Unmapped-alias leg. Must equal UNMAPPED_OFF of the firmware. At the reset base
+# the alias rewrites to a Reserved row of the SEP Local region, which answers
+# DECERR (hw/sys/sep/regs/include/sep_memory_map.rdl, OCAH_SEP_DECERR).
+_UNMAPPED_OFF = 0x0F00_0000
+_UNMAPPED_ALIAS = _WINDOW_BASE + _UNMAPPED_OFF
+_UNMAPPED_DIRECT = _LOCAL_BASE + _UNMAPPED_OFF
+_RESP_DECERR = 0b11
 
 # Unit class -> (direct address, writable). The firmware reads the same words.
 _UNITS: dict[str, tuple[int, bool]] = {
@@ -239,6 +259,9 @@ _RE_BUSERR = re.compile(
     rf" mepc={_HEX} scratch={_HEX}"
 )
 _RE_BUSERR_RESTORE = re.compile(rf"TWIN-BUSERR-RESTORE readback={_HEX}")
+_RE_UNMAPPED = re.compile(
+    rf"TWIN-UNMAPPED kind=(ld|st) addr={_HEX} n={_HEX} mcause={_HEX} addr_csr={_HEX}"
+)
 _RE_NMI_STRAY = re.compile(rf"TWIN-NMI-STRAY n={_HEX} mcause={_HEX}")
 
 # Moved window base B: 16 MiB aligned in [_MOVED_LO, _MOVED_HI]. The range keeps
@@ -344,6 +367,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
         "CHK-LSU-AXCACHE-MRAC",
         "CHK-LSU-AXREGION",
         "CHK-TWIN-MOVED-BUSERR",
+        "CHK-TWIN-UNMAPPED",
     )
 
     def build_phase(self) -> None:
@@ -445,6 +469,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             self._check_params(console)
             self._check_attr(console, cpu_attr)
             self._check_buserr(console)
+            self._check_unmapped(console, cpu_attr)
             self._check_twin(console, sram)
             self._check_twin_wr(console)
             self._check_twin_moved(console)
@@ -637,6 +662,54 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             f"last mcause=0x{stray_mc:08x}"
         )
         self.logger.info("CHK-TWIN-MOVED-BUSERR PASS: restored=0x%08x stray_nmi=0", restored)
+
+    def _check_unmapped(self, console: str, cpu_attr: SepFabricTap) -> None:
+        """CTRL-TWIN-UNMAPPED, then CHK-TWIN-UNMAPPED."""
+        raw = {
+            ch: [b for b in cpu_attr.since(0, ch) if b.addr == _UNMAPPED_ALIAS]
+            for ch in ("ar", "aw")
+        }
+        line = (
+            f"alias=0x{_UNMAPPED_ALIAS:08x} raw_ar={len(raw['ar'])} raw_aw={len(raw['aw'])} "
+            "expect=1,1"
+        )
+        assert len(raw["ar"]) == 1 and len(raw["aw"]) == 1, f"CTRL-MISSING TWIN-UNMAPPED: {line}"
+        self.logger.info("CTRL-TWIN-UNMAPPED PASS: %s", line)
+
+        xbar = self._lsu_split["PR-LSU-XBAR"]
+        port = {}
+        for ch, rsp in (("ar", "r"), ("aw", "b")):
+            reqs = [b for b in xbar.since(0, ch) if b.addr == _UNMAPPED_DIRECT]
+            resp = None
+            if len(reqs) == 1:
+                later = [
+                    b for b in xbar.since(0, rsp) if b.seq > reqs[0].seq and b.id == reqs[0].id
+                ]
+                resp = later[0].resp if later else None
+            port[ch] = (len(reqs), resp)
+
+        recs = {
+            r.group(1): [int(x, 16) for x in r.groups()[1:]] for r in _RE_UNMAPPED.finditer(console)
+        }
+        for kind, cause, ch in (("ld", _MCAUSE_NMI_LOAD, "ar"), ("st", _MCAUSE_NMI_STORE, "aw")):
+            assert kind in recs, f"CHK-TWIN-UNMAPPED FAIL: no TWIN-UNMAPPED kind={kind} line"
+            addr, n, mcause, mdseac = recs[kind]
+            n_req, resp = port[ch]
+            line = (
+                f"kind={kind} addr=0x{addr:08x} expect_addr=0x{_UNMAPPED_ALIAS:08x} n={n} "
+                f"mcause=0x{mcause:08x} expect_mcause=0x{cause:08x} mdseac=0x{mdseac:08x} "
+                f"xbar_{ch}@0x{_UNMAPPED_DIRECT:08x}={n_req} xbar_resp={resp} "
+                f"expect_resp={_RESP_DECERR} (cpu.adoc:59-66,70-73; sep_memory_map.rdl gap DECERR)"
+            )
+            ok = (
+                addr == mdseac == _UNMAPPED_ALIAS
+                and n == 1
+                and mcause == cause
+                and n_req == 1
+                and resp == _RESP_DECERR
+            )
+            assert ok, f"CHK-TWIN-UNMAPPED FAIL: {line}"
+            self.logger.info("CHK-TWIN-UNMAPPED PASS: %s", line)
 
     def _check_single_beat(self) -> None:
         """CHK-CPU-SINGLE-BEAT: AxLEN 0 on every LSU AR and AW after the split."""

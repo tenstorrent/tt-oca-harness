@@ -57,6 +57,10 @@ Checkers:
                            back as programmed (56 bits).
   CHK-ALIAS-WALK-HIT       the translated beat answers OKAY in the one
                            granule at T, and DECERR one granule up.
+  CHK-ALIAS-WALK-HIT-WR    a write to the source address in a live region
+                           answers OKAY, leaves on PR-OUT with AWADDR = T and
+                           leaves the staged word unchanged; the write one
+                           granule up answers DECERR with no PR-OUT AW.
   CHK-ALIAS-WALK-MISS      a region above the source page, or one whose END
                            is the source page, leaves the beat untranslated:
                            OKAY with the staged value.
@@ -220,6 +224,7 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
     required_evidence = (
         "CHK-ALIAS-WALK-READBACK",
         "CHK-ALIAS-WALK-HIT",
+        "CHK-ALIAS-WALK-HIT-WR",
         "CHK-ALIAS-WALK-MISS",
         "CHK-ALIAS-WALK-VALID",
         "CHK-ALIAS-WALK-INVERTED",
@@ -264,6 +269,41 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
             f"-> 0x{target + GRANULE_BYTES:014x} resp={resp}, want DECERR"
         )
 
+    async def _write(self, addr: int, wdata: int, *, deny: bool) -> tuple[int, list]:
+        """One LSU write: (resp, PR-OUT AW addresses since the write began)."""
+        mark = self.tap_out.mark()
+        if deny:
+            self.env.axi_monitor.arm_expected_decerr(1)
+        seq = SepAxiAccessSeq(
+            "aliaswalk_wr",
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=wdata,
+            length=4,
+            size=2,
+            expect_error=deny,
+        )
+        await self.start_seq(seq)
+        return seq.resp_code, self.tap_out.addrs(mark, "aw")
+
+    async def _hit_write(self, p: _Plan, target: int, staged: int) -> None:
+        # AWADDR on PR-OUT is the rewrite {offset[55:12] + addr[55:12], addr[11:0]}
+        # (hw/ip/axi_alias_remap/regs/alias_remap.rdl:42), the address the outbound
+        # filter checks (hw/sys/sep/doc/fabric.adoc, Address Remapping).
+        want = target
+        resp, addrs = await self._write(SRC_ADDR, ~staged & 0xFFFF_FFFF, deny=False)
+        shown = [hex(a) if a is not None else "X" for a in addrs]
+        assert resp == RESP_OKAY and addrs == [want], (
+            f"CHK-ALIAS-WALK-HIT-WR FAIL: r{p.region} write 0x{SRC_ADDR:08x} resp={resp} "
+            f"PR-OUT aw={shown}, want OKAY and one AW at 0x{want:014x}"
+        )
+        resp, addrs = await self._write(SRC_ADDR + GRANULE_BYTES, staged, deny=True)
+        assert resp == RESP_DECERR and not addrs, (
+            f"CHK-ALIAS-WALK-HIT-WR FAIL: r{p.region} neighbour write "
+            f"0x{SRC_ADDR + GRANULE_BYTES:08x} -> 0x{target + GRANULE_BYTES:014x} resp={resp} "
+            f"PR-OUT aw={len(addrs)}, want DECERR and none"
+        )
+
     async def _untranslated(self, chk: str, p: _Plan, staged: int) -> None:
         resp, data = await self._read(SRC_ADDR, deny=False)
         assert resp == RESP_OKAY and data == staged, (
@@ -290,7 +330,9 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
         await alias._wr(SRC_ADDR, staged)
         got = await alias._rd(SRC_ADDR)
         assert got == staged, f"staged 0x{SRC_ADDR:08x}=0x{got:08x} != 0x{staged:08x}"
-        counts = dict.fromkeys(("HIT", "MISS", "END_MISS", "VALID", "INV_LOW", "INV_HIGH"), 0)
+        counts = dict.fromkeys(
+            ("HIT", "HIT_WR", "MISS", "END_MISS", "VALID", "INV_LOW", "INV_HIGH"), 0
+        )
         self.tap_out = SepFabricTap("PR-OUT").start()
 
         for p in plans:
@@ -306,6 +348,8 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
                 await alias.program(r, p.hit_start, end, offset, True)
                 await self._hit(p, target, win)
                 counts["HIT"] += 1
+                await self._hit_write(p, target, staged)
+                counts["HIT_WR"] += 1
 
             await alias.program(r, p.hit_start, ~p.hit_end & ADDR_MASK, p.o2, False)
             await self._untranslated("CHK-ALIAS-WALK-VALID", p, staged)
@@ -387,6 +431,13 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
             "CHK-ALIAS-WALK-HIT PASS: %d translated beats landed in the one granule at T "
             "(OKAY) and missed it one granule up (DECERR)",
             counts["HIT"],
+        )
+        self.logger.info(
+            "CHK-ALIAS-WALK-HIT-WR PASS: %d writes in live regions answered OKAY with one "
+            "PR-OUT AW at T and kept the staged word (0x%08x); the writes one granule up "
+            "answered DECERR with no PR-OUT AW",
+            counts["HIT_WR"],
+            staged,
         )
         self.logger.info(
             "CHK-ALIAS-WALK-MISS PASS: %d regions above the source page and %d regions "

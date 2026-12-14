@@ -2,19 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Past-extent and last-aperture-word response of the DECERR write units.
 
-Spec sources: smc.rdl ocah_past_extent_resp placements, memmap.adoc Address Space Organization.
+Spec sources: smc.rdl ocah_past_extent_resp placements, memmap.adoc Address Space Organization,
+wdt.rdl (KEY unlock: the watchdog is unlocked while its CMP is compared across the writes).
 """
 
 from __future__ import annotations
 
 import pyuvm
 from seq_lib.smc_past_extent_decerr_units_test_seq import (
+    ACCESSES_PER_UNIT,
+    WDT_UNITS,
     smc_past_extent_decerr_units_test_seq,
 )
 from smc_base_test import smc_base_test
 
-# Accesses the sequence issues: 4 watchdog units x 7.
-STIMULUS_FLOOR = 28
+# Accesses the sequence issues: 4 watchdog units x 14.
+STIMULUS_FLOOR = 56
+assert STIMULUS_FLOOR == len(WDT_UNITS) * ACCESSES_PER_UNIT
 
 
 @pyuvm.test()

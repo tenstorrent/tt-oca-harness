@@ -47,12 +47,23 @@ Legs:
   mismatch cells then take that ID as stimulus, so they grade that the
   outbound filter matches ``src_id`` against the replaced AxUSER[3:0];
 * leg 4, granule: seven (granule, shape, instance) cells probed at the widened
-  edges.
+  edges;
+* leg 5, one-page burst windows: every entry of both banks holds an enabled
+  ``allow_burst`` 1 window whose START_ADDR and END_ADDR lie inside one 4 KiB
+  page and miss its base and top, each entry on its own page of a run of
+  contiguous pages, with ``src_id`` nonzero and equal to the probe source ID
+  (a drawn value inbound, SEP's ID outbound). Two probes per entry at the page
+  base and top admit only through the 4 KiB widening, and a read and a write
+  on the page below and the page above every window match no entry and
+  reach no PR-XEXT, PR-CSR or PR-OUT tap (CHK-FILT-PAGE). Each entry reads back the page base and top
+  (CHK-FILT-PAGE-RB, ``filter_ctrl.rdl:94-102``). Outbound probes carry the
+  VeeR LSU attributes. The leg runs with the FCOV graded window closed and
+  draws from its own salted stream of the run seed.
 
 Checkers: CHK-FILTER-CELL, CHK-FILTER-SRC, CHK-FILT-SRC-ID, CTRL-FILTER-RAND (stimulus
 completeness, no DUT claim), CHK-RESET-DENY, CHK-RESET-DENY-IN,
 CHK-RESET-DENY-ARMED, CHK-RESET-DENY-CONTROL, CHK-RESET-DENY-SI, CHK-GRANULE,
-CHK-FILT-GROUP. CHK-RESET-DENY-IN: in the reset state, every inbound probe of
+CHK-FILT-GROUP, CHK-FILT-PAGE, CHK-FILT-PAGE-RB. CHK-RESET-DENY-IN: in the reset state, every inbound probe of
 the fixed reset-round list answers DECERR, no probe reaches a target, and the
 staged words keep their staged value, because every ``entry_enabled`` resets
 to 0 (``hw/ip/axi_filter/regs/filter_ctrl.rdl:31-35``), a disabled entry never
@@ -88,7 +99,7 @@ responder on ``axi_extension_axi`` gives (INFO-WIDE-CTRL).
 
 Run mode: no_cpu, real PROD fuse sense with SEC_DIS 0 and fixed SIP_DIS and
 SYS_DIS whose DBG_1 bit 0 is clear, so the inbound filter is active.
-RANDCFG (legs 1, 2, 4) and RAND-REP (leg 3); every draw comes from
+RANDCFG (legs 1, 2, 4, 5) and RAND-REP (leg 3); every draw comes from
 ``SepSeededRng`` and the run seed.
 """
 
@@ -103,12 +114,14 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_fabric_common import (
     RESP_DECERR,
     RESP_OKAY,
+    SEP_SOURCE_ID,
     SepSrcIdGrade,
     draw_src_users,
+    lsu_attrs,
     outbound_ns,
 )
 from env.sep_fabric_common import RESP_NAME as _RESP
-from env.sep_fabric_tap import start_taps, stop_taps
+from env.sep_fabric_tap import AXPROT_LSU, start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_filter_model import TERM_SRC, FilterEntry, FilterModel, FilterVerdict
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
@@ -189,6 +202,13 @@ ARMED_END = (1 << 48) - 1
 G4K = 0x1000
 G8 = 0x8
 
+# Leg 5 draws from its own stream, so the draws of the other legs do not
+# depend on it.
+PAGE_SALT = 0x9A6E_F11D
+# AxPROT[1] of an LSU access, the only master the s_axi path stands in for
+# (hw/sys/sep/doc/cpu.adoc, sep-cpu-axprot-table).
+LSU_PROT1 = (AXPROT_LSU >> 1) & 1
+
 
 def remap_target(offset: int, local: int, region_base: int) -> int:
     """Outbound address of an AP or STEE region-0 access (output_remap.adoc)."""
@@ -210,6 +230,7 @@ class Probe:
     fuser: int = 0  # AxUSER[3:0] at the filter
     axlen: int = 0
     nbytes: int = 8
+    lsu: bool = False  # outbound: drive the VeeR LSU AxPROT/AxCACHE/AxREGION/AxID
 
     @property
     def fns(self) -> int:
@@ -248,6 +269,8 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
         "CHK-FILT-GROUP",
         "CHK-RESET-DENY-SI",
         "CHK-FILT-SRC-ID",
+        "CHK-FILT-PAGE",
+        "CHK-FILT-PAGE-RB",
     )
 
     # ------------------------------------------------------------------
@@ -263,7 +286,18 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
     # Bus access
     # ------------------------------------------------------------------
     async def _lsu(
-        self, op, addr, *, wdata=0, length=4, size=2, prot=None, user=0, expect_error=False
+        self,
+        op,
+        addr,
+        *,
+        wdata=0,
+        length=4,
+        size=2,
+        prot=None,
+        user=0,
+        expect_error=False,
+        axi_id=0,
+        attrs=None,
     ):
         seq = SepAxiAccessSeq(
             "fmp_lsu",
@@ -274,6 +308,8 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             size=size,
             prot=prot,
             user=user,
+            axi_id=axi_id,
+            attrs=attrs,
             expect_error=expect_error,
             allow_unverified_write_resp=(op is SepAxiOp.WRITE and expect_error),
         )
@@ -477,13 +513,20 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             mon = self.env.axi_monitor
             if deny:
                 mon.arm_expected_decerr(1)
+            wdata = self.rng.getrandbits(32) if p.write else 0
+            prot, axi_id, attrs = p.prot1 << 1, 0, None
+            if p.lsu:
+                prot, axi_id = AXPROT_LSU, self.rng.randrange(4)
+                attrs = lsu_attrs(p.addr, write=p.write)
             seq = await self._lsu(
                 SepAxiOp.WRITE if p.write else SepAxiOp.READ,
                 p.addr,
-                wdata=self.rng.getrandbits(32) if p.write else 0,
-                prot=p.prot1 << 1,
+                wdata=wdata,
+                prot=prot,
                 user=p.user,
                 expect_error=deny,
+                axi_id=axi_id,
+                attrs=attrs,
             )
             resp = seq.resp_code
             if deny and resp != RESP_DECERR:
@@ -491,6 +534,8 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             target_seen, out_seen = self._seen(mark, p)
             data = None if p.write else seq.rdata
             tag = f"inst=out cls={p.cls} dir={p.dir} addr=0x{p.addr:08x} faddr=0x{p.faddr:x} prot1={p.prot1} ns={p.fns} user=0x{p.user:x}"
+            if p.lsu:
+                tag += f" axprot={prot} id={axi_id} attrs={attrs}"
             assert resp == (RESP_OKAY if v.allowed else RESP_DECERR), (
                 f"{self._chk} FAIL: probe {tag}: resp={_RESP.get(resp)} model={v.summary()}"
             )
@@ -1521,6 +1566,183 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
         await self._clear("out")
 
     # ------------------------------------------------------------------
+    # Leg 5: one-page burst windows on every entry
+    # ------------------------------------------------------------------
+    async def _page_legs(self) -> None:
+        """Leg 5 on both banks. It runs after the graded window closes, so the
+        FCOV sampler takes no sample from it.
+
+        Every draw of the leg, the staging and probe draws included, comes from
+        a salted stream of the run seed; ``self.rng`` is back in place after it.
+        """
+        main_rng, self.rng = self.rng, SepSeededRng(self.random_seed() ^ PAGE_SALT)
+        try:
+            await self._page_leg("in")
+            await self._page_leg("out")
+        finally:
+            self.rng = main_rng
+
+    async def _page_leg(self, inst: str) -> None:
+        """Every entry holds an ``allow_burst`` window inside its own 4 KiB page.
+
+        The pages are a run of ``n + 2`` contiguous pages; the first and the last
+        hold no window. START_ADDR sits at least 8 bytes above the page base and
+        END_ADDR at least 16 bytes below the page top, so a probe at the base or
+        the top is admitted only by the 4 KiB widening (``filter_ctrl.rdl:94-102``,
+        ``hw/ip/axi_filter/doc/index.adoc`` "Address Range Granule"), and a probe
+        on the first or the last page matches no entry.
+        """
+        bank = self._bank(inst)
+        n = bank.n
+        if inst == "in":
+            lo_r, hi_r, step = SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1, 8
+            src = self.rng.randrange(1, 16)
+        else:
+            lo_r, hi_r, step = SMU_SAFE_LO, SMU_END, 4
+            assert self.sep_id, "leg 5 runs after leg 2 reads SEP's source ID"
+            src = self.sep_id
+        first = -(-lo_r // G4K)
+        last = (hi_r + 1) // G4K - (n + 2)
+        assert first <= last, f"{inst}: no run of {n + 2} pages in [0x{lo_r:x},0x{hi_r:x}]"
+        p0 = G4K * self.rng.randrange(first, min(last, first + 0x1000) + 1)
+        order = list(range(n))
+        self.rng.shuffle(order)
+        page = {k: p0 + G4K * (1 + j) for j, k in enumerate(order)}
+        outside = (("below", p0), ("above", p0 + G4K * (n + 1)))
+        if inst == "in":
+            ns_set = set(self.rng.sample(list(range(n)), n // 2))
+            ns_of = {k: int(k in ns_set) for k in range(n)}
+        else:
+            ns_of = {k: outbound_ns("smu", page[k]) for k in range(n)}
+        entries: dict[int, FilterEntry] = {}
+        for k in range(n):
+            s_off = 4 * self.rng.randrange(2, 0x200)
+            e_off = 4 * self.rng.randrange(s_off // 4, (G4K - 16) // 4 + 1)
+            entries[k] = FilterEntry(
+                start=page[k] + s_off,
+                end=page[k] + e_off,
+                enabled=True,
+                read_allowed=True,
+                write_allowed=True,
+                allow_ns=bool(ns_of[k]),
+                allow_burst=True,
+                src_id=src,
+                group_id=self.rng.randrange(16),
+            )
+
+        # Probes: the page base and top of every entry, then a read and a write on
+        # the page below and the page above every window.
+        probes: list[tuple[str, int | None, Probe]] = []
+        for k in range(n):
+            for edge in ("base", "top"):
+                w = bool(self.rng.getrandbits(1))
+                if inst == "in":
+                    axlen = self.rng.randrange(2) if edge == "base" else 0
+                    a = page[k] if edge == "base" else page[k] + G4K - 8
+                    p = self._p_in("sram", w, ns_of[k], user=src, axlen=axlen, addr=a)
+                else:
+                    a = page[k] if edge == "base" else page[k] + G4K - 4
+                    p = self._p_out("smu", w, LSU_PROT1, user=SEP_SOURCE_ID, addr=a)
+                    p = replace(p, lsu=True)
+                probes.append((edge, k, p))
+        for edge, pg in outside:
+            for w in (False, True):
+                a = pg + step * self.rng.randrange(G4K // step)
+                p = (
+                    self._p_in("sram", w, self.rng.getrandbits(1), user=src, addr=a)
+                    if inst == "in"
+                    else replace(
+                        self._p_out("smu", w, LSU_PROT1, user=SEP_SOURCE_ID, addr=a), lsu=True
+                    )
+                )
+                probes.append((edge, None, p))
+        # Stimulus self-check on the programmed entries, not on the bank model:
+        # an edge probe is admitted by its own entry and lies outside the 8-byte
+        # granule range, an outside probe is covered by no entry.
+        for edge, k, p in probes:
+            v = self._verdict_of(inst, entries, p)
+            if k is None:
+                ok = v.reason == "no_match" and v.lowest_cover is None
+            else:
+                ok = (
+                    v.allowed
+                    and v.winner == k
+                    and not replace(entries[k], allow_burst=False).covers(p.faddr)
+                )
+            assert ok, f"CTRL-FILT-PAGE FAIL: {inst} {edge} entry={k} 0x{p.faddr:x} {v.summary()}"
+
+        if inst == "in":
+            for _edge, _k, p in probes:
+                await self._stage(p.addr, p.nbytes * (p.axlen + 1))
+        for k, e in entries.items():
+            await bank.program(k, e, check=False)
+            _cfg, rb_s, rb_e = await bank.check_entry(k, "page")
+            bank.model.set(k, replace(e))
+            # filter_ctrl.rdl:94-102: allow_burst 1 selects the 4 KiB granule, and
+            # with START_ADDR and END_ADDR in one granule the hardware writes the
+            # rounded values back: the page base and the page top.
+            want_s, want_e = e.widened
+            line = (
+                f"inst={inst} entry={k} start=0x{e.start:x} end=0x{e.end:x} "
+                f"rb_start=0x{rb_s:x} rb_end=0x{rb_e:x} expect=0x{want_s:x},0x{want_e:x} "
+                f"src_id={e.src_id} allow_ns={int(e.allow_ns)}"
+            )
+            assert (rb_s, rb_e) == (want_s, want_e), f"CHK-FILT-PAGE-RB FAIL: {line}"
+            self.logger.info("CHK-FILT-PAGE-RB PASS: %s", line)
+        self.used[inst] = set(range(n))
+
+        self._chk = "CHK-FILT-PAGE"
+        okay = decerr = 0
+        for edge, k, p in probes:
+            r = await self._run(p)
+            self._count(inst, r.verdict)
+            if k is None:
+                assert r.target_seen == 0 and r.out_seen == 0, (
+                    f"CHK-FILT-PAGE FAIL: inst={inst} edge={edge} dir={p.dir} addr=0x{p.faddr:x} "
+                    f"outside probe reached PR-XEXT/PR-CSR={r.target_seen} PR-OUT={r.out_seen}"
+                )
+                decerr += int(r.resp == RESP_DECERR)
+                win = "none"
+            else:
+                okay += int(r.resp == RESP_OKAY)
+                win = f"0x{entries[k].start:x}-0x{entries[k].end:x}"
+            seen = r.target_seen if inst == "in" else r.out_seen
+            self.logger.info(
+                "CHK-FILT-PAGE PASS: inst=%s edge=%s entry=%s window=%s dir=%s addr=0x%x len=%d "
+                "src_cfg=%d fuser=%d expect=%s got=%s seen=%d target_seen=%d out_seen=%d",
+                inst,
+                edge,
+                "none" if k is None else k,
+                win,
+                p.dir,
+                p.faddr,
+                p.axlen,
+                src,
+                p.fuser,
+                r.verdict.resp,
+                _RESP.get(r.resp),
+                seen,
+                r.target_seen,
+                r.out_seen,
+            )
+        assert okay == 2 * n and decerr == 2 * len(outside), (
+            f"CHK-FILT-PAGE FAIL: inst={inst} edge_okay={okay}/{2 * n} "
+            f"outside_decerr={decerr}/{2 * len(outside)}"
+        )
+        self.logger.info(
+            "CHK-FILT-PAGE PASS: inst=%s entries=%d edge_okay=%d outside_decerr=%d src_cfg=%d "
+            "pages=0x%x-0x%x",
+            inst,
+            n,
+            okay,
+            decerr,
+            src,
+            p0,
+            p0 + G4K * (n + 2) - 1,
+        )
+        await self._clear(inst)
+
+    # ------------------------------------------------------------------
     # Legs after the graded window: group_id against AxUSER[11:4], first probe
     # after the entry write
     # ------------------------------------------------------------------
@@ -1674,6 +1896,7 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
         await self._leg2()
         await self._leg4()
         close_graded_window(self.logger)
+        await self._page_legs()
         await self._group_leg()
         await self._info_write_to_use()
 

@@ -481,6 +481,10 @@ class sep_base_test(uvm_test):
         # plusarg inside the generic efuse model.
         self._set_if_exists(dut, "i_cpu_run_req_i", 0)
         self._set_if_exists(dut, "tcm_load_i", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_halt_req", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_run_req", 0)
+        self._set_if_exists(dut, "tb_cpu_halt_req", 0)
+        self._set_if_exists(dut, "tb_dmi_uncore_rdata", 0)
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
@@ -556,6 +560,7 @@ class sep_base_test(uvm_test):
             "km_strm_wd_mode_i",
             "km_strm_pat_arm_i",
             "km_strm_pat_data_i",
+            "km_drbg_wd_waive_i",
             "km_sram_peek_addr_i",
             "km_irqset_arm_i",
             "km_irqset_mask_i",
@@ -579,7 +584,11 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "smn_outbound_ready_stall_i", 0)
         self._set_if_exists(dut, "smn_outbound_rd_addr_data_i", 0)
         # Mailbox lane inject off (docs/SEP_TB_ARCH.adoc).
-        for pin in ("mbox_lane_inject_arm_i", "mbox_lane_inject_mbx_i", "mbox_lane_inject_data_i"):
+        for pin in (
+            "mbox_lane_inject_arm_i",
+            "mbox_lane_inject_mbx_i",
+            "mbox_lane_inject_data_i",
+        ):
             self._set_if_exists(dut, pin, 0)
         # DFT pins in functional mode, DMI enables off, the core TAP pins on the
         # tb_top registers, and the TCM and ROM bit-flip injects and the runtime
@@ -770,7 +779,11 @@ class sep_base_test(uvm_test):
         term that another coroutine releases within ``hold_bound`` cycles passes.
         """
         dut = cocotb.top
-        done, memif_rst_n, clk = dut.pr_sram_init_done_o, dut.pr_sram_memif_rst_n_o, dut.clk_i
+        done, memif_rst_n, clk = (
+            dut.pr_sram_init_done_o,
+            dut.pr_sram_memif_rst_n_o,
+            dut.clk_i,
+        )
         while str(done.value) != "1":
             in_reset = str(memif_rst_n.value) != "1"
             bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
@@ -1190,7 +1203,8 @@ class sep_base_test(uvm_test):
                 )
             if cycle >= no_boot_cycles and mon.trace_count == 0:
                 self.logger.error(
-                    "core retired no instructions in %d cycles; aborting", no_boot_cycles
+                    "core retired no instructions in %d cycles; aborting",
+                    no_boot_cycles,
                 )
                 break
         if sb.console:
@@ -1401,6 +1415,44 @@ class sep_base_test(uvm_test):
         DEMOTE_1).
         """
         await seq.start(self.env.ext_axi_agent.sequencer)
+
+    async def run_held_response_set(
+        self,
+        mon,
+        hold,
+        ch: str,
+        issue: Callable[[], list],
+        *,
+        fill_cap: int,
+        queue_clocks: int,
+        drain_cap: int,
+        guard: str,
+    ) -> list:
+        """Issue requests with response channel ``ch`` READY held, then release it.
+
+        ``hold`` is a ``SepAxiReadyHold`` and ``mon`` a running ``SepAxiChanMon`` of
+        the same master. ``issue()`` starts the requests and returns their events.
+        READY stays low until a response waits on it (bounded by ``fill_cap``
+        clocks), then ``queue_clocks`` more so later requests queue behind it. The
+        set must complete within ``drain_cap`` clocks of the release, or the test
+        fails with ``guard``. Returns the events.
+        """
+        hold.hold(ch)
+        try:
+            evs = issue()
+            await mon.wait_valid_waiting(ch, fill_cap)
+            await ClockCycles(cocotb.top.clk_i, queue_clocks)
+        finally:
+            hold.release(ch)
+        for _ in range(drain_cap):
+            if all(ev.is_set() for ev in evs):
+                return evs
+            await RisingEdge(cocotb.top.clk_i)
+        done = sum(1 for ev in evs if ev.is_set())
+        raise AssertionError(
+            f"{guard} FAIL: {ch}-hold set: {done}/{len(evs)} completed within "
+            f"{drain_cap} clocks of the release"
+        )
 
     # --- SEP-OTP JTAG AXI-Lite master (j_axi) ---------------------------------
     # The DUT's real axil_sep_otp_jtag port, brought out flat as j_axi_* in
@@ -1705,7 +1757,8 @@ class sep_base_test(uvm_test):
         scoreboard (also ``self.drbg_sb``), which drives deterministic ESRC noise.
 
         The caller does the consumer-specific steps afterwards: FIFO drain, ``wait_genbits``,
-        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()``.
+        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()`` with CHK2 on
+        ``esrc_chk2_source()``.
 
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True for
@@ -1734,7 +1787,7 @@ class sep_base_test(uvm_test):
         )
 
         if cfg is None:
-            cfg = SepEntropyCfg()
+            cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             cocotb.top,
@@ -1757,6 +1810,34 @@ class sep_base_test(uvm_test):
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))
         return self.drbg_sb
+
+    def esrc_chk2_source(self) -> str:
+        """CHK2 source for this run: ``"fifo"`` (the ``FIFO_RDATA`` drain) where the
+        undemoted lifecycle golden enables ENTROPY_DBG, and so the ESRC FIFO reads
+        (``hw/sys/sep/doc/trng.adoc``, sep-entropy-fifo-access), else ``"backdoor"``.
+
+        A run that stages no eFuse image uses ``+skip_fuse_sense``: its LC_STATE
+        decodes INVALID, so ``FEAT_CTRL`` is 0 and the bit is disabled.
+        """
+        from env.sep_lcc_golden import ENTROPY_DBG_BIT, feat_ctrl_expected
+
+        image = self._efuse_compare_image
+        if image is None:
+            return "backdoor"
+        feat = feat_ctrl_expected(
+            image.lc_raw(), image.field_int("SIP_DIS"), image.field_int("SYS_DIS")
+        )
+        return "fifo" if (feat >> ENTROPY_DBG_BIT) & 1 else "backdoor"
+
+    def write_esrc_fifo_access_image(self) -> None:
+        """Write a TEST_DEV eFuse image with both disable vectors 0, whose lifecycle
+        golden enables ENTROPY_DBG, for a leaf that captures or reads the ESRC FIFOs.
+        """
+        from env.sep_lcc_golden import LC_TEST_DEV
+
+        self.write_efuse_image(
+            self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed={"SIP_DIS": 0, "SYS_DIS": 0})
+        )
 
     # --- CHK2 frontdoor: concurrent ESRC FIFO_RDATA drain ---------------------
     # Shared by entropy tests so the FIFO never overflows during a long genbits
@@ -1998,7 +2079,10 @@ class sep_base_test(uvm_test):
             if os.path.isfile(km_path):
                 digest, nbytes = self._sha256_file(km_path)
                 self.logger.info(
-                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d", km_path, digest, nbytes
+                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d",
+                    km_path,
+                    digest,
+                    nbytes,
                 )
             else:
                 self.logger.info("RUN-IDENTITY-FW: km_rom=%s missing -- bytes not hashed", km_path)

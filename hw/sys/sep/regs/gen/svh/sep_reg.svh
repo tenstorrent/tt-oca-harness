@@ -8738,8 +8738,11 @@ localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_FUSE_DBG_SHIFT         
 localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_MASK                                            = 64'h8;
 localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_SHIFT                                           = 3;
 
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_MASK                                     = 64'hFFFFF0;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_SHIFT                                    = 4;
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_ENTROPY_DBG_MASK                                             = 64'h10;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_ENTROPY_DBG_SHIFT                                            = 4;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_MASK                                     = 64'hFFFFE0;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_SHIFT                                    = 5;
 
 localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_MASK                                               = 64'h1000000;
 localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_SHIFT                                              = 24;
@@ -11818,7 +11821,8 @@ typedef struct packed {
     logic [15:0]   func_reserved ;
     logic [22:0]   debug_reserved_dbg2 ;
     logic [0:0]   sip_debug ;
-    logic [19:0]   debug_reserved_dbg1 ;
+    logic [18:0]   debug_reserved_dbg1 ;
+    logic [0:0]   entropy_dbg ;
     logic [0:0]   smc_fuse_dbg ;
     logic [0:0]   sep_fuse_dbg ;
     logic [0:0]   chiplet_dbg ;

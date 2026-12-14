@@ -30,6 +30,9 @@ module smc #(
   parameter smc_efuse_pkg::supplementary_fuse_cfg_t SUPPLEMENTARY_FUSE = '0,  // Supplementary fuse region, its
                                                                               // window at or above
                                                                               // EFUSE_SHIM_SIZE; '0 omits it.
+  parameter bit DM_TEST_RST_BYPASS_ENABLE = 1'b0,  // 1 lets test_en_i select scan_rst_ni for the
+                                                   // CPU debug-module reset; passed to
+                                                   // smc_cpu_wrapper.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS),
 
@@ -716,6 +719,7 @@ module smc #(
 
   smc_cpu_wrapper #(
     .NO_ADDR_REMAP                      (smc_config_pkg::NoAddrRemap),
+    .DM_TEST_RST_BYPASS_ENABLE          (DM_TEST_RST_BYPASS_ENABLE),
     .rom_req_t                          (rom_req_t),
     .rom_rsp_t                          (rom_rsp_t),
     .scratch_ram_req_t                  (scratch_ram_req_t),

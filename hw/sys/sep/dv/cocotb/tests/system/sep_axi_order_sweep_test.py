@@ -61,6 +61,49 @@ response on the pins, and three accepted at the system-CSR AXI-Lite port behind
 the bridge by the first response on that port. The leg raises on its first
 miss, and the walk does not run.
 
+Before the walk, the s_axi leaf also makes responses queue inside the fabric,
+from the two masters that may legally do so (hw/sys/sep/doc/fabric.adoc,
+Interconnect: the SMN inbound master reaches the system CSRs and, through the
+loopback, every local-crossbar target except CPU TCM, the reset controller and
+System Periph):
+
+The CPU-LSU master programs seven allow windows, inbound-filter entries 0 to
+6: the six m_axi walk windows, the last of them the whole SEP SRAM, and one
+4 KB SRAM page drawn by the seed. It closes them again after the held legs,
+also when a held leg fails. This set-up CSR traffic uses the bench
+default attributes; only the graded LSU accesses of CHK-LSU-COLLIDE carry the
+LSU request shape.
+
+CTRL-HELD-RSP-PRIME, CTRL-HELD-RSP-PIN-HOLD, CHK-HELD-RSP: through
+inbound-filter allow windows, the SMN inbound master primes words in the DMA
+registers, the crypto block, the SPI host and SRAM, then reads them on
+distinct IDs with RREADY held low and writes new values on distinct IDs with
+BREADY held low. The pin-hold control requires R (B) VALID seen with READY low
+at the m_axi pins, and logs how many requests the path accepted by the first
+response. It does not show that a ready behind the crossbar spill registers
+dropped. Every response is OKAY on its own ID, every held read returns the
+primed word, and every word then reads back the value written to it.
+
+CTRL-SYSCSR-PRIME, CTRL-SYSCSR-PIN-HOLD, OBS-SYSCSR-AR-STALL,
+CHK-SYSCSR-HELD-B: with BREADY held low, six writes on two IDs go to five
+SEP_SCRATCH_COLD registers, one of them written twice on one ID, and once two
+writes are accepted three reads on distinct IDs go to the other three
+registers of the bank. The pin-hold control requires B VALID seen with BREADY
+low at the m_axi pins. Every B and R is OKAY on its ID, the reads return the
+primed words, and each written register holds its last write in issue order
+(AXI orders same-ID writes, IHI 0022 A6). The OBS line records how many AW
+and AR the path accepted and how many R it returned before the first B, and
+the AR stall cycles at the master.
+
+CTRL-LSU-COLLIDE-PRIME, CTRL-LSU-PIN-DEPTH, CHK-LSU-COLLIDE: the CPU-LSU
+master, with RREADY and BREADY held high and only the LSU request shape (one
+beat, AxPROT 0b001, AxCACHE 0b0000, AxREGION address bits [31:28], SEP source
+ID, tags 0..3), sends four tags per round to SW_RESET_N and to scratch,
+DMA-register and SRAM words at once. SW_RESET_N reads its RDL reset value and
+is written only with it. Every response is OKAY on its tag, every read
+returns the modelled word, and the pin-depth control requires at least two
+accesses in flight at the s_axi pins.
+
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
 never reads as a full sweep.
@@ -71,11 +114,14 @@ from __future__ import annotations
 import pyuvm
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_order_sweep_seq import (
+    READY_PRESSURE_SALT,
     S_AXI_CELL_FLOOR,
     SIZE_BYTES,
     WRITE_ORDERS,
     SepAxiOrderSweep,
     SepAxiOrderSweepCfg,
+    SepReadyPressure,
+    SepReadyPressureCfg,
 )
 
 
@@ -93,6 +139,20 @@ class sep_axi_order_sweep_test(sep_base_test):
         gate here.
         """
 
+    async def run_ready_pressure(self) -> None:
+        """Queue responses in the fabric from the inbound master and the LSU tags."""
+        cfg = SepReadyPressureCfg(self.random_seed() ^ READY_PRESSURE_SALT)
+        self.logger.info("ready pressure config: %s", cfg.summary())
+        legs = SepReadyPressure(self, cfg)
+        try:
+            await legs.open_inbound()
+            for target in cfg.held:
+                await legs.run_held_target(target)
+            await legs.run_syscsr_held_b()
+        finally:
+            await legs.close_inbound()
+        await legs.run_lsu_collide()
+
     async def run_scenario(self) -> None:
         cfg = SepAxiOrderSweepCfg(self.random_seed(), bus=self.SWEEP_BUS)
         self.logger.info("order sweep config: %s", cfg.summary())
@@ -100,6 +160,8 @@ class sep_axi_order_sweep_test(sep_base_test):
         await self.open_sweep_path(cfg)
         sweep = SepAxiOrderSweep(self, bus=self.SWEEP_BUS)
         await sweep.run_same_id_leg(cfg.id_leg)
+        if self.SWEEP_BUS == "s_axi":
+            await self.run_ready_pressure()
 
         fails: dict[str, int] = {}
         for cell in cfg.cells:

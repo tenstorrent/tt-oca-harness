@@ -16,6 +16,5 @@
 
 # --- One-off exceptions ---
 !self-test-*.png
-!bus_err_unit.png
 !TT_Cover_Image.png
 !oca-banner.png

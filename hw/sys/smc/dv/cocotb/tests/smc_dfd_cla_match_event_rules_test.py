@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Grade the CLA match-event sense, the dead time match, the idle mux selects and the GPIO action.
+"""Grade the CLA match-event sense, time match, idle mux selects, actions and timestamp rate.
 
 On a debug bus measured in two states, each positive match code sets node 0
 pair 1 only in the state its mask and match describe, with the match taken from
@@ -9,6 +9,13 @@ either state in turn, and its negative code only in the other; `Muxselseg4` to `
 `EventType0` sweep sees the same live indices whatever `CDbgClaTimeMatch`
 holds; and the full `Action0` sweep moves no GPIO pad output or enable bit that
 was not already moving on its own, while it raises `tb_cla_interrupt`.
+`CDbgClaTimestamp` advances by the number of `clk_ref_i` rises counted between
+two reads of it, and again after the DFD clock is stopped and restarted; and
+with `xtrig_clk_halt_mask` bit 0 at 0 the cross-trigger codes raise no lane of
+`xtrigger_ss_o` and the clock-halt code leaves `halt_clock_global_or_o` at 0,
+while with the bit at 1 both lanes read 1 held, read 0 once a nonzero stretch
+is written, each cross-trigger code then raises its own lane alone, and the
+held halt request shows.
 """
 
 from __future__ import annotations
@@ -40,11 +47,20 @@ from smc_base_test import smc_base_test
 #   time match: mux write, 3 values x (write + readback, 64 x (pair write,
 #     2 status writes, status read, quiesce, 2 status writes), timestamp
 #     read), the final write + readback                                    1356
-#   restore: 2 pairs, 8 mask/match registers, CLA control, CLA mux,
-#     DEBUG_BUS_MUX, DEBUG_CTRL                                              14
+#   timestamp rate: 2 windows x 2 timestamp reads, the DEBUG_CTRL stop and
+#     restart writes + readbacks                                              8
+#   mask gating: one quiet-relation try (pair write, 2 status writes,
+#     status read), DEBUG_CTRL write + readback, 2 codes x one fire (pair
+#     write, 2 status writes, status read, pair write, status read), pair
+#     quiesce; DEBUG_CTRL write + readback, stretch write + readback, 2
+#     codes x (one fire, pair quiesce); then the halt leg: DEBUG_CTRL write
+#     + readback, CLA control write, one fire, pair quiesce, 2 x
+#     (DEBUG_CTRL write + readback)                                          51
+#   restore: 2 pairs, 8 mask/match registers, CLA control, the stretch,
+#     CLA mux, DEBUG_BUS_MUX, DEBUG_CTRL                                     15
 #                                                                         ------
-#                                                                          3988
-MATCH_EVENT_RULES_MIN_CSR_ACCESSES = 3988
+#                                                                          4048
+MATCH_EVENT_RULES_MIN_CSR_ACCESSES = 4048
 
 
 @pyuvm.test()
@@ -55,9 +71,11 @@ class smc_dfd_cla_match_event_rules_test(smc_base_test):
         "CHK-CLA-GPIO-ACTION-NO-PAD",
         "CHK-CLA-MATCH-NEGATE",
         "CHK-CLA-TIME-MATCH-DEAD",
+        "CHK-CLA-TIMESTAMP-REF-RATE",
+        "CHK-CLA-XTRIG-HALT-MASK",
         "CHK-DFX-MUXSEL47-NO-EFFECT",
     )
-    min_evidence = 4
+    min_evidence = 6
 
     auto_protocol_vip = False
 
