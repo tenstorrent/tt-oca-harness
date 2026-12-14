@@ -645,7 +645,9 @@ void nmi_h(void) {
         sep_mbx_putc('\n');
         _exit(1);
     }
-    sep_mbx_puts("CHK-UNHANDLED-IRQ PASS: unhandled interrupt claims=0\n");
+    sep_mbx_puts("UNHANDLED");
+    rec_hex("claims", unhandled);
+    rec_end();
     sep_mbx_puts("PASS: TCM ECC CPU trap\n");
     _exit(0);
 }

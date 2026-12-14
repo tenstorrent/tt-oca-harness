@@ -115,8 +115,10 @@ big-endian read (``env/sep_hmac_golden.py`` ``SepDigestOrder``). The wipe writes
 digest word, so the all-w DIGEST read of CHK-HMAC-WIPE expects the big-endian read of the
 bytes of w (``digest_words``).
 
-Controls: ``CTRL-HMAC-POSTED`` (each posted burst group has at least two AW handshakes on
-``s_axi`` before its first B handshake), ``CTRL-HMAC-STALL-FULL`` (a stalled leg reads ``fifo_full`` = 1),
+Controls: ``CTRL-HMAC-POSTED`` (each posted burst group of two or more beats has at least
+two AW handshakes on ``s_axi`` before its first B handshake; a one-beat group, the tail of a
+32-bit run, logs ``INFO-HMAC-POSTED-SINGLE``), ``CTRL-HMAC-POSTED-GROUPS`` (at least one
+group was graded), ``CTRL-HMAC-STALL-FULL`` (a stalled leg reads ``fifo_full`` = 1),
 ``CTRL-HMAC-BP-CLEAN`` (a beat into a FIFO that is not full completes), ``CTRL-HMAC-LENGTHS``
 (every length cell ran), ``CTRL-HMAC-FE-DEPTH`` (the not-full leg writes fewer words than the
 depth at full), ``CTRL-HMAC-WIPE-PRE`` (DIGEST before the wipe equals the golden and differs
@@ -446,6 +448,7 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
         self.chk = SepChkLog(self, TEST, seed)
         self._fcov_dead = False
         self._post_group = 0
+        self._post_graded = 0
         self.digest_order = SepDigestOrder()
         self.logger.info(
             "INFO-PLAN seed=%d cells=[%s] stalled=[%s] fe_full=%s fe_notfull=%s wipe=%s/w=0x%08x/"
@@ -516,6 +519,12 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
             self.ran_lengths == set(LEN_CELLS),
             ran=len(self.ran_lengths),
             cells=len(LEN_CELLS),
+        )
+        self._ctrl(
+            "HMAC-POSTED-GROUPS",
+            self._post_graded > 0,
+            graded=self._post_graded,
+            groups=self._post_group,
         )
 
         await self._reset_hmac()
@@ -784,8 +793,9 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
         The sequencer runs one access at a time, so the beats go on the CPU-LSU master
         directly. Every beat must complete OKAY within CLEAN_BOUND clocks per beat.
         ``CTRL-HMAC-POSTED`` requires at least two AW handshakes on ``s_axi`` before the
-        first B handshake of the group, so a group the DUT takes one write at a time
-        fails the leaf.
+        first B handshake of a group of two or more beats, so a group the DUT takes one
+        write at a time fails the leaf. A one-beat group has no second write to overlap
+        and is logged only.
         """
         axi = self.env.axi_agent.driver.axi
         self._post_group += 1
@@ -808,6 +818,15 @@ class sep_hmac_fifo_stream_rand_test(sep_base_test):
             if code != RESP_OKAY:
                 raise AssertionError(f"posted MSG_FIFO beat {k} of {len(evs)} resp={code}")
         issued = take_handshake(overlap)
+        if len(evs) < 2:
+            self.chk.info(
+                "HMAC-POSTED-SINGLE",
+                group=self._post_group,
+                beats=len(evs),
+                issued_before_first_b=issued,
+            )
+            return
+        self._post_graded += 1
         self._ctrl(
             "HMAC-POSTED",
             issued is not None and issued >= 2,

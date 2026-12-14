@@ -81,7 +81,9 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     Control (CTRL-DELAYS-HOLD-MET, else CTRL-MISSING): in
                     the all-channel leg at least one clock of the drawn B/R
                     hold has a request accepted at PR-OUT with no response
-                    there yet.
+                    there yet. The leg primes the hold: until that clock is
+                    seen, a clock that ends with a request pending raises the
+                    hold for the next clock.
   CHK-HOLD-DRAIN    requests accepted in a hold, no response in it, drain.
   CHK-OUT-DRAIN     every limit session at the stop of CTRL-OUT-STOP drains:
                     each issued request completes after the release and
@@ -456,7 +458,12 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         chk = "CHK-DELAYS"
         self._wait_bound("txn", f"axi_timeout_ns={self.tr.timeout_ns}")
         delay = ResponderDelay(
-            SepSeededRng(c.seed ^ 0x5EED5), c.p_stall, c.p_hold, c.hold_max, prime=True
+            SepSeededRng(c.seed ^ 0x5EED5),
+            c.p_stall,
+            c.p_hold,
+            c.hold_max,
+            prime=True,
+            prime_hold=True,
         )
         lsu = [self._txn("lsu", op, 1 + k) for k, op in enumerate(("wr", "wr", "rd", "rd"))]
         sysif = [self._txn("sysif", op, 1 + k) for k, op in enumerate(("wr", "wr", "rd", "rd"))]

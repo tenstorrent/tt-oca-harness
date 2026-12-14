@@ -1001,6 +1001,19 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         self.logger.info("CHK-TCM-NMI PASS: %s", body)
         return 1
 
+    def _chk_unhandled_irq(self) -> int:
+        """The NMI handler reports the crt0 default-handler claim count, and it is 0."""
+        recs = self._recs("UNHANDLED")
+        end = self._line_idx("M C end")
+        body = (
+            f"records={len(recs)} claims={[r.kv.get('claims') for r in recs]} "
+            f"lines={[r.clk for r in recs]} end_marker_line={end}"
+        )
+        if len(recs) != 1 or recs[0].kv.get("claims") != 0 or recs[0].clk <= end:
+            raise AssertionError(f"CHK-UNHANDLED-IRQ FAIL: {body}")
+        self.logger.info("CHK-UNHANDLED-IRQ PASS: unhandled interrupt claims=0 %s", body)
+        return 1
+
     def _chk_dbg(self) -> int:
         cfg = self.tcfg
         bad = []
@@ -1351,6 +1364,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         n += self._chk_ue()
         n += self._chk_iue()
         n += self._chk_nmi(sy)
+        n += self._chk_unhandled_irq()
         n += self._chk_dbg()
         n += self._chk_dbg366()
         n += self._chk_no_pic()

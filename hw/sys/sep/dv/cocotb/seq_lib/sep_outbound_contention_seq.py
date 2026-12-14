@@ -412,7 +412,11 @@ class ResponderDelay:
     ``hold_met_clocks`` counts the clocks with the hold up while at least one
     request accepted at the PR-OUT tap (AW or AR handshake) has no response
     there yet (B handshake, or R handshake with RLAST). An X or Z on a tap
-    VALID, READY or RLAST counts no handshake on that clock.
+    VALID, READY or RLAST counts no handshake on that clock. With
+    ``prime_hold``, until ``hold_met_clocks`` is not 0, a clock that ends with
+    such a request pending raises the hold for the next clock, so the hold
+    meets a pending response by construction; the per-clock draws are the same
+    with or without it.
     """
 
     def __init__(
@@ -422,6 +426,7 @@ class ResponderDelay:
         p_hold: int,
         hold_max: int,
         prime: bool = False,
+        prime_hold: bool = False,
     ):
         self.rng = rng
         self.p_stall = p_stall
@@ -431,6 +436,7 @@ class ResponderDelay:
         self.hold_met_clocks = 0
         self.stall_clocks = [0, 0, 0]
         self.prime = prime
+        self.prime_hold = prime_hold
         self.primed = [not (prime and p) for p in p_stall]
         self._mask = 0
         self.forced_left = 0
@@ -502,6 +508,8 @@ class ResponderDelay:
                 hold = 1
             else:
                 hold = 0
+            if self.prime_hold and not self.hold_met_clocks and pending > 0:
+                hold = 1
             self.hold_clocks += hold
             self._mask = mask
             dut.smn_outbound_ready_stall_i.value = mask

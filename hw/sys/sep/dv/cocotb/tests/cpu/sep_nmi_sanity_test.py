@@ -33,7 +33,7 @@ import pyuvm
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_fabric_tap import SepFabricTap, write_pairs
 from sep_base_test import sep_base_test
-from sep_reg_meta import sym
+from sep_reg_meta import RegBlock, sym
 
 _DV_ROOT = str(Path(__file__).resolve().parents[3])
 _FW_DIR = os.path.join(_DV_ROOT, "fw", "build", "tests", "nmi_sanity_test")
@@ -47,8 +47,9 @@ _MAX_RUN_CYCLES = 2_000_000
 _NO_BOOT_CYCLES = 80_000
 _PROGRESS_EVERY = 5_000
 _BANNER = "SEP NMI sanity test"
-_NMI_VEC = sym("SEP_TOP_SEP_CPU_CTRL_SEP_NMI_VEC_BASE_ADDR")
-_NMI_VEC_LOCK = sym("SEP_TOP_SEP_CPU_CTRL_SEP_NMI_VEC_LOCK_BASE_ADDR")
+_CPU_CTRL = RegBlock("SEP_CPU_CTRL")
+_NMI_VEC = _CPU_CTRL.addr("SEP_NMI_VEC")
+_NMI_VEC_LOCK = _CPU_CTRL.addr("SEP_NMI_VEC_LOCK")
 # The LSU port is 64 bits wide: a 32-bit store to the low word of a doubleword
 # carries WSTRB 0x0F.
 _LOW_WORD_STRB = 0x0F

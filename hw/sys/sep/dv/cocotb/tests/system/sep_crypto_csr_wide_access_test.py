@@ -166,11 +166,12 @@ Checkers:
                    B stalled
   CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
                    past-extent write code (SLVERR), and AES CTRL_SHADOWED,
-                   CTRL_AUX_SHADOWED, STATUS and IV_0..IV_3 read the same
-                   before and after
-  CTRL-AES-ERRSLV-SEED  IV_0..IV_3 read back the seed values written before
-                   the held writes, each differing from every data word of
-                   those writes (also -SEED64 for the 64-bit phase)
+                   CTRL_AUX_SHADOWED, STATUS and CTRL_AUX_REGWEN read the
+                   same before and after
+  CTRL-AES-ERRSLV-SEED  CTRL_AUX_REGWEN reads its reset value 1 before the
+                   held writes, and bit 0 of every data word of those writes
+                   is 0, so one stray write clears it (also -SEED64 for the
+                   64-bit phase)
   CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes,
                    counted on the m_axi pins
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
@@ -290,14 +291,18 @@ AES_AUX_FIELD = "KEY_TOUCH_FORCES_RESEED"
 # depth.
 AES_PIPE_DEPTH = 3
 TRNG_PIPE_DEPTH = 8
-# IV_0..IV_3 are read-write while AES is idle (aes.hjson IV), so one stray
-# write changes them; the leg seeds them before each phase.
-AES_IV_SNAPSHOT = tuple(f"AES_IV_{i}__REG_ADDR" for i in range(4))
+# CTRL_AUX_REGWEN is rw0c with reset 1 and no hardware access (aes.hjson
+# CTRL_AUX_REGWEN), so one write with bit 0 clear changes it whether or not AES
+# is idle. The leg clears bit 0 of every held-write data word. IV_n and the
+# CTRL registers ignore writes while AES is not idle (aes.hjson IV), and with
+# EDN disabled AES stays in its reset PRNG reseed (TRIGGER.PRNG_RESEED resval 1).
+AES_LOCK = "AES_CTRL_AUX_REGWEN_REG_ADDR"
+AES_LOCK_RESET = sym("AES_CTRL_AUX_REGWEN_REG_DEFAULT") & WORD_MASK
 AES_SNAPSHOT = (
     "AES_CTRL_SHADOWED_REG_ADDR",
     "AES_CTRL_AUX_SHADOWED_REG_ADDR",
     "AES_STATUS_REG_ADDR",
-    *AES_IV_SNAPSHOT,
+    AES_LOCK,
 )
 BUS = "s_axi"
 EXT_BUS = "m_axi"
@@ -852,32 +857,31 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             step = 1 << wsize
             first = -(-row.past_from // step) * step
             slots = (row.end + 1 - first) // step
+            bit0 = sum(1 << (32 * k) for k in range(step // 4))
             writes = [
-                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step))
+                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step) & ~bit0)
                 for i in range(AES_PIPE_DEPTH)
             ]
             exp = [
                 [expected_unbacked(w, "w") for w in range(a, a + step, 4)] for a, _i, _d in writes
             ]
-            data_words = {
+            data_words = [
                 (d >> (32 * k)) & WORD_MASK for _a, _i, d in writes for k in range(step // 4)
-            }
-            seeds = []
-            for name in AES_IV_SNAPSHOT:
-                seed = rng.getrandbits(32)
-                while seed in data_words or seed in seeds:
-                    seed = rng.getrandbits(32)
-                seeds.append(seed)
-                await self._wr(sym(name), seed)
+            ]
             before = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
-            seed_got = before[-len(AES_IV_SNAPSHOT) :]
-            seed_line = " ".join(
-                f"IV_{i}=0x{g:08x}/0x{w:08x}" for i, (g, w) in enumerate(zip(seed_got, seeds))
+            lock_got = before[AES_SNAPSHOT.index(AES_LOCK)]
+            seed_line = (
+                f"CTRL_AUX_REGWEN=0x{lock_got:08x}/0x{AES_LOCK_RESET:08x} "
+                f"data_bit0={sorted({w & 1 for w in data_words})}"
             )
-            if seed_got != seeds:
+            if (
+                lock_got != AES_LOCK_RESET
+                or AES_LOCK_RESET & 1 == 0
+                or any(w & 1 for w in data_words)
+            ):
                 self.logger.error("CTRL-MISSING AES-ERRSLV-SEED%s: %s", tag, seed_line)
                 raise AssertionError(f"CTRL-MISSING AES-ERRSLV-SEED{tag}: {seed_line}")
-            self.logger.info("CTRL-AES-ERRSLV-SEED%s seen: read/written %s", tag, seed_line)
+            self.logger.info("CTRL-AES-ERRSLV-SEED%s seen: read/reset %s", tag, seed_line)
             self.logger.info(
                 "AES held %d-bit writes from %s: %s",
                 8 * step,
@@ -912,7 +916,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             self.logger.info(
                 "CHK-AES-ERRSLV-PIPE-WR%s PASS: %d %d-bit writes from %s past the AES map, at least two "
                 "outstanding with W then B held, each answered %s (Past Extent); CTRL_SHADOWED, "
-                "CTRL_AUX_SHADOWED, STATUS and the seeded IV_0..IV_3 unchanged (%s)",
+                "CTRL_AUX_SHADOWED, STATUS and CTRL_AUX_REGWEN unchanged (%s)",
                 tag,
                 len(writes),
                 8 * step,
