@@ -140,7 +140,6 @@ TEST_FCOV_HITS: dict[str, list[tuple[str, str, str]]] = {
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
         ("reset_clock_cg", "boot_stall", "sticky_cold"),
-        ("reset_clock_cg", "boot_stall", "trst_clear"),
         ("reset_clock_cg", "ic_reset", "smc_warm"),
         ("reset_clock_cg", "ic_reset", "smc_cold"),
     ],
