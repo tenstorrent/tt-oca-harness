@@ -59,10 +59,21 @@ _VERSION_ALIAS = GLOBAL_BASE_RESET + (
 )
 _HIGH_LOW_ADDR = 0x0000_C006_5800
 _HIGH_ADDR = 0x00AB_C006_5800
+# index.adoc (Match Then Permit): an entry matches only when the transaction address falls
+# inside its range after the granule widening; (Address Range Granule): only address bits
+# [11:0] or [2:0] are ignored. filter_ctrl.rdl: `start_addr` and `end_addr` are 56-bit fields;
+# fabric.adoc (Filtering and Protection): both SMC filters "carry 56-bit addresses". No
+# sentence names each bit: that bits 32 to 55 each take part in the compare is derived from
+# those three. The S4 entry lies below bit 40, so each read at _HIGH_ADDR with one of the
+# address bits 32 to 55 inverted alone is outside it whatever the low 32 bits are.
+_HIGH_FLIP_BITS = tuple(range(32, 56))
 _DECERR = 3
 _AXI_BOUND_NS = 50_000
 _FUSE_BOUND = 200_000
-_FLOOR = 96
+# Directed leaf: the access count is the same in every run (108 SEP_IN + 46 SYS_IN).
+# SEP_IN 108 = S1 6 + 34 (17 seeds written and read back) + 54 (9 _program calls of 6) + S9 14.
+# SYS_IN 46 = S2 6 + S3 1 + S4 27 (3 + the 24 single-bit reads) + S5 5 + S6 4 + S7 2 + S8 1.
+_ACCESSES = 154
 _PROBE_OFFSETS = (
     0x0FF8, 0x1800, 0x2000, 0x3038, 0x3040, 0x3048, 0x7FF8, 0x8000, 0x9FF8, 0xAFF8,
     0xB000, 0xBFF8, 0xC000, 0xCFF8, 0xD000, 0xE000, 0xE008,
@@ -333,13 +344,22 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
         mon.allow_slverr = False
         mon.allow_decerr = False
         low = await self._read("C4_HIGH_DIFF", _HIGH_LOW_ADDR, _DECERR, 0)
+        # One read per address bit 32 to 55, with that bit alone inverted against the address
+        # the entry has just admitted. A filter that leaves any one of those 24 bits out of
+        # its range compare admits that read (hit bit 2), and the zero hit vector fails.
+        flips = [
+            await self._read(f"C4_HIGH_BIT{bit}", _HIGH_ADDR ^ (1 << bit), _DECERR, 0)
+            for bit in _HIGH_FLIP_BITS
+        ]
         self._mark_step("S4")
         self._log_chk(
             "CHK-INB-ADDR-HIGH-BITS-GLOBAL",
             f"VERSION_LO through alias 0x{_VERSION_ALIAS:x} reads 0x"
             f"{CHIP_CONFIG_VERSION_LO_REG_DEFAULT:x}: {ver}; 56-bit entry hits bit 2 at "
             f"0x{_HIGH_ADDR:x} (downstream response printed, not graded): {high}; bits [55:32] "
-            f"differing give hit 0 and DECERR: {low}",
+            f"differing give hit 0 and DECERR: {low}; each of the {len(flips)} reads with one "
+            f"address bit from {_HIGH_FLIP_BITS[0]} to {_HIGH_FLIP_BITS[-1]} inverted alone "
+            f"gives hit 0 and DECERR (first and last: {flips[0]}; {flips[-1]})",
         )
 
         # S5: a three-granule span.
@@ -430,16 +450,16 @@ class smc_infilt_addr_burst_match_test_seq(SmcCsrSeq):
         for (chk_id, when), (_, step) in zip(self._chk_marks, _CHECKERS):
             assert when >= stamp_of[step], f"{chk_id} printed before step {step}"
         total = self.accesses + self.sys_accesses
-        assert total >= _FLOOR, f"{total} accesses, floor {_FLOOR}"
+        assert total == _ACCESSES, f"{total} accesses, want exactly {_ACCESSES}"
         cocotb.log.info(
             "CHK-NONVAC: ordered fence %s; checker lines %s; accesses %d (%d SEP_IN + %d SYS_IN) "
-            "vs floor %d; stamps %s",
+            "vs the exact count %d; stamps %s",
             _TERMS,
             ",".join(c for c, _ in self._chk_marks),
             total,
             self.accesses,
             self.sys_accesses,
-            _FLOOR,
+            _ACCESSES,
             ",".join(f"{s}={t}" for s, t in self._stamps),
         )
         cocotb.log.info("CHK-TIMEOUT-PATHS: %s", " | ".join(self._waits))

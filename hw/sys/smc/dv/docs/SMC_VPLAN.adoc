@@ -1159,7 +1159,8 @@ length, fall through on a mismatch, match source ID 0 on every output path, and 
 taken from address bit 55 on the direct path and the input fabric forces the JTAG AxPROT to 0x1.
 |`smc_outfilt_deny_concurrency_test` |3 |Denied outbound reads and writes answer DECERR on every
 response beat without reaching SYS_OUT, many denials stay outstanding together, an admitted DMA job
-completes alongside a denial, and an entry reprogrammed under load never reverses.
+completes alongside a denial, and an entry reprogrammed under load admits before the change,
+never reverses and refuses after it.
 |`smc_outfilt_priority_perm_test` |3 |The outbound filter passes unmatched traffic, an allow entry is
 not an allowlist, the lowest-numbered matching entry decides, and each channel follows its own
 permission bit and entry.
@@ -1665,7 +1666,7 @@ completes without waiting for sense completion.
 [cols="2,1,3",options="header",]
 |===
 |Testcase |Phase |Objective
-|`smc_external_window_pad_ctrl_decode_test` |3 |The five mandatory external-window control blocks and the first, second and last per-pad block decode in the adopter AXI-Lite window.
+|`smc_external_window_pad_ctrl_decode_test` |3 |Three control blocks of the supplementary region and the first, second and last per-pad block decode in the adopter AXI-Lite window.
 |`smc_gpio_ctrl_full_sweep_test` |3 |GPIO_CTRL full sweep over every external GPIO_CTRL entry (67).
 |`smc_gpio_filter_access_sep_test` |2 |GPIO0/1 ACCESS_FILTER: AxPROT=1 allowed, AxPROT=0 refused (read + write).
 |`smc_gpio_intf_data_ctrl_write_sweep_test` |3 |Every software-writable DATA_CTRL field written on all 67 GPIO_INTF instances, with the pad driven both ways through all four interrupt types and the instance's own interrupt bit and `pad2core` checked.
@@ -9104,7 +9105,7 @@ draws nothing from the seed.
 * SYS_OUT error responses through the slave agent's one-shot faults.
 * The outbound fabric is a conduit: an error the subordinate raises is the subordinate's verdict, and the fabric's obligation is to hand the requesting manager the same encoding, neither downgraded nor swallowed. Each injected code is observed on the SYS_OUT wire by the passive monitor and required of the manager, so a fabric that rewrote it fails.
 * The response code is an exact expectation on each access, so a DECERR is not satisfied by a SLVERR.
-* The errored accesses leave the stored word untouched, and the OKAY write/read pair that follows on the same address shows no error state was latched.
+* After the read that answers SLVERR the word in the bench responder's memory equals the word written before it (a read of the bench model, not of the DUT); the three other errored accesses are not followed by such a read. The OKAY write/read pair that follows on the same address shows no error state was latched.
 
 *Test Procedure*:
 
@@ -9120,9 +9121,9 @@ Run the body of `cocotb/tests/smc_output_fabric_slverr_inject_test.py`; it start
 |===
 
 
-*Pass Criteria*: the OKAY path completes and is booked against the memory model, each injected error reaches the manager with the encoding it had on the SYS_OUT wire, the stored word is untouched by the errored accesses, and the following OKAY write/read pair completes normally. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: the OKAY path completes and is booked against the memory model, each injected error reaches the manager with the encoding it had on the SYS_OUT wire, the responder's stored word is unchanged after the read SLVERR, and the following OKAY write/read pair completes normally. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: Whether an errored write changes the word behind it is a property of the bench responder, not of the DUT, and is not compared: the write SLVERR and the write DECERR carry the same payload as the OKAY write that follows them, and no read of the responder's memory comes between.
 '''''
 
 [[sec-033-smc_output_fabric_wr_rd_responder_test]]
@@ -10415,7 +10416,13 @@ SMC window is reached at the local or the global base. An entry over 0x4000_D000
 a 4-byte read of `CHIP_CONFIG.VERSION_LO` at 0x4000_D100 returning its reset 0x000100A0
 (`chip_config.rdl`) with hit bit 2. An entry over 0x00AB_C006_5000..0x00AB_C006_5FFF has hit bit 2
 at 0x00AB_C006_5800 and a zero hit vector with DECERR at 0x0000_C006_5800, whose address bits
-[55:32] differ; the downstream response of the first read is printed, not compared.
+[55:32] differ, and at each of the 24 addresses that differ from 0x00AB_C006_5800 in one address
+bit from 32 to 55 alone, so a range compare that leaves out any one of those bits admits a read
+and fails. No document sentence names each bit; the claim is derived from `index.adoc` (Match Then
+Permit: an entry matches only when the address falls inside its range after the granule widening;
+Address Range Granule: only address bits [11:0] or [2:0] are ignored), the 56-bit `start_addr` and
+`end_addr` fields of `filter_ctrl.rdl` and `fabric.adoc` (both SMC filters carry 56-bit addresses); the downstream response of
+the first read is printed, not compared.
 * `index.adoc`: a range spanning three granules (P0+0x8000..P0+0xAFFF) admits reads at P0+0x8000,
 P0+0x9FF8 and P0+0xAFF8 and refuses P0+0x7FF8 and P0+0xB000; `START_ADDR` equal to `END_ADDR`
 (P0+0xC123) admits the whole 4 KB granule (P0+0xC000 and P0+0xCFF8) and refuses P0+0xBFF8 and
@@ -10451,7 +10458,9 @@ response: DECERR with a zero hit vector.
 Kind: a SYS_IN read at 0x0000_C006_5800, whose address bits [55:32] differ from the programmed
 range. Expected response: DECERR with a zero hit vector. Before it, program entry 2 over
 0x4000_D000..0x4000_DFFF and read `VERSION_LO` at 0x4000_D100, then program it over the 56-bit range
-and read 0x00AB_C006_5800 with the output monitor allowing DECERR and SLVERR.
+and read 0x00AB_C006_5800 with the output monitor allowing DECERR and SLVERR. After the read at
+0x0000_C006_5800, read 0x00AB_C006_5800 with each address bit from 32 to 55 inverted alone, 24
+reads; expected response of each: DECERR with a zero hit vector.
 . Error injection. Point: inbound entry 2, programmed over P0+0x8000..P0+0xAFFF. Kind: SYS_IN
 reads at P0+0x7FF8 and P0+0xB000, outside the three-granule span. Expected response: DECERR with a
 zero hit vector. Also read P0+0x8000, P0+0x9FF8 and P0+0xAFF8 inside the span.
@@ -10464,7 +10473,7 @@ with a zero hit vector. Also issue the single-beat read at P0+0xE000.
 . Program entry 3 with `allow_burst` 1 over P0+0xE000..P0+0xEFFF and repeat the 2-beat read,
 comparing the 16 bytes and the hit vector.
 . Restore `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` of entries 2 and 3 to 0x3000, 0x0 and 0x7,
-read `FILTER_CONFIG` back, stop the watcher, require at least 96 SEP_IN and SYS_IN accesses and
+read `FILTER_CONFIG` back, stop the watcher, require exactly 154 SEP_IN and SYS_IN accesses and
 print the ordered-fence line and the wait record.
 
 *Checkers*:
@@ -10479,7 +10488,8 @@ and the same holds for the 8-byte granule with `allow_burst` 0
 with a zero hit vector
 |`CHK-INB-ADDR-HIGH-BITS-GLOBAL` |`VERSION_LO` through the global alias 0x4000_D100 returns
 0x000100A0 with hit bit 2, the 56-bit entry has hit bit 2 at 0x00AB_C006_5800 (response printed, not
-compared), and the read with differing bits [55:32] is DECERR with a zero hit vector
+compared), the read with differing bits [55:32] is DECERR with a zero hit vector, and so is each of
+the 24 reads with one address bit from 32 to 55 inverted alone
 |`CHK-INB-SPAN-WHOLE` |The three reads inside the three-granule span are OKAY with the seeded words
 and hit bit 2, and the two reads outside are DECERR with a zero hit vector
 |`CHK-INB-START-EQ-END` |`START_ADDR` equal to `END_ADDR` admits the reads at both edges of the 4 KB
@@ -10490,7 +10500,8 @@ the 2-beat INCR read is DECERR with a zero hit vector
 through entry 3, with hit bit 3 set and bit 2 clear
 |`CHK-NONVAC` |The step stamps S1 to S9 are recorded in order with strictly increasing time, each
 checker line is printed after its step in the fixed order, and the SEP_IN plus SYS_IN access count
-reaches the floor of 96; a control-flow invariant, not a DUT compare
+is exactly 154 (the leaf is directed, so the count is the same in every run); a control-flow
+invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |Records the fuse-sense bounds and the 50 us per-access bound of the SEP_IN and
 SYS_IN accesses as a line; the compares are the bounded accesses themselves, so an expired bound
 raises before this line, and the hit watcher is a passive sampler with no wait
@@ -10502,10 +10513,12 @@ raises before this line, and the hit watcher is a passive sampler with no wait
 its seeded word and the programmed entry's hit bit, every refused read is DECERR with a zero hit
 vector, and the fall-through read sets bit 3 and not bit 2. Every programmed `START_ADDR` and
 `END_ADDR` pair reads back as `filter_ctrl.rdl` gives it. The isolate probes are printed with each
-read and not compared. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of
-96. Enrolled in: `all`, `hosted`.
+read and not compared. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access count of
+exactly 154. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The downstream response of the read at 0x00AB_C006_5800 is printed, not compared. The
+*Scope limit*: At the 56-bit probe addresses the DECERR does not show a refusal by itself (the
+admitted read at 0x00AB_C006_5800 is answered DECERR downstream as well); the zero hit vector is the
+leg a wrong filter fails. The downstream response of the read at 0x00AB_C006_5800 is printed, not compared. The
 isolate probes are printed with each read and not compared.
 
 '''''
@@ -11350,7 +11363,8 @@ draws nothing from the seed.
 
 *Objective*: Denied outbound reads and writes answer DECERR on every
 response beat without reaching SYS_OUT, many denials stay outstanding together, an admitted DMA job
-completes alongside a denial, and an entry reprogrammed under load never reverses.
+completes alongside a denial, and an entry reprogrammed under load admits before the change,
+never reverses and refuses after it.
 
 *Test Coverage*:
 
@@ -11380,13 +11394,22 @@ count does not move. The peak of AW minus B handshakes on the JTAG channel is pr
 repetition, a denied JTAG write at 0x0200_8800 is issued meanwhile, and `DONE_0` must rise above its
 baseline within 50 polls of 20 cycles. The DMA payload lands at the destination, which no deny entry
 covers, and the denied word keeps its sentinel.
-* Reconfiguration under load: with permit entry 1 over 0x0200_C000..0x0200_CFFF and twelve JTAG
+* Reconfiguration under load: entry 1, a deny entry in the two steps before, becomes a permit entry
+over 0x0200_C000..0x0200_CFFF, and one JTAG write at 0x0200_C068 is OKAY, lands its word and raises
+the write count by one (`index.adoc`, Match Then Permit: the permission bit of the matching entry
+is consulted, and it is set), so the range is shown admitted before the change. With twelve JTAG
 writes issued, at least one of them without its B response, a SEP_IN write turns entry 1 into a
 deny entry. The documents do not say from
 which point the new entry governs transactions already in flight, so the leaf
-requires only consistency: the responses in issue order are OKAY then DECERR with at most one
-transition, the SYS_OUT write count rises by the number of OKAY responses, each OKAY landed its word
-and each DECERR kept its sentinel, and the entry reads back as the deny word.
+requires only consistency: the responses in issue order are OKAY up to one point and DECERR after
+it, with at most one transition (any split is accepted, all OKAY and all DECERR included), the SYS_OUT write count rises by the number of OKAY responses, each OKAY landed its word
+and each DECERR kept its sentinel, and the entry reads back as the deny word. One more JTAG
+write at 0x0200_C060, inside the range, is issued after the group has returned, so after the
+SEP_IN write of the deny word has returned: `index.adoc` (Match Then Permit: "If the bit is clear,
+the transaction is blocked"; Blocked Transactions) gives DECERR, and the write keeps its sentinel,
+holds the write count for 64 cycles and raises no SYS_OUT AW or W valid. This is the compare that
+an entry still applied as the old permit word fails; with the write before the group, the DECERR is
+tied to the reprogramming.
 * Entries 1 to 4 and the DMA `CONFIG` return to the values they had at the start.
 
 *Test Procedure*:
@@ -11403,7 +11426,11 @@ the control word at 0x0200_3000, and read the sentinels back.
 count and `arvalid` unchanged for 64 cycles. Then JTAG-read 0x0200_3000 outside the range and
 compare it with the control word.
 . Error injection. Point: outbound deny entry 1, the `allow_ns` 1 deny entry 2 over
-0x0200_4000..0x0200_4FFF, and the `allow_burst` 0 permit entry 3 over 0x0200_6000..0x0200_6007
+0x0200_4000..0x0200_4FFF, and the `allow_burst` 0 permit entry 3 over 0x0200_6000..0x0200_601F
+(`index.adoc`, Address Range Granule: "The filter decides a burst by its start address alone", so
+the burst misses entry 3 on `allow_burst` alone; the range covers the whole 4-beat write so that a
+filter which tested the whole burst span and ignored `allow_burst` selects entry 3, answers OKAY
+and fails)
 below the `allow_burst` 1 deny entry 4 over 0x0200_6000..0x0200_6FFF. Kind: a JTAG write at
 0x0200_2400 refused by a clear permission, a non-secure write at 0x0200_4100 (driven AxPROT 0)
 refused by `allow_ns`, and a 4-beat write at 0x0200_6000 that entry 3 does not select and entry 4
@@ -11421,14 +11448,18 @@ Kind: a denied JTAG write at 0x0200_8800 started after the DMA copy is launched.
 DECERR with the sentinel kept, while the DMA payload lands at 0x0200_A000. Before it, write the DMA
 `CONFIG` and the source, destination, length 8, zero stride and one-repetition registers and read
 `NEXT_ID_0` to launch the copy; poll `DONE_0` for the completion.
-. Program entry 1 as the permit word 0x0000_0000_0100_0113 over 0x0200_C000..0x0200_CFFF, start
+. Program entry 1 as the permit word 0x0000_0000_0100_0113 over 0x0200_C000..0x0200_CFFF,
+JTAG-write 0xE000_0000_0000_0B4F at 0x0200_C068 and require OKAY, the word landed and the write
+count raised by one, start
 twelve JTAG writes, wait for the first AW handshake (200-cycle bound), write the deny word to entry
 1 over SEP_IN, require fewer JTAG B handshakes of the group at the return of that write than AW
 handshakes before it (a stimulus guard on the bench premise that the 64-cycle `bready` delay
 outlasts one SEP_IN write, not a DUT compare), wait for the group, and require the response order, the write count delta, the per-word
-outcome and the entry read-back.
+outcome and the entry read-back. Error injection. Point: entry 1, now the deny word. Kind: one
+JTAG write at 0x0200_C060 issued after the group has returned. Expected response: DECERR with the
+sentinel kept.
 . Write the reset words back to entries 1 to 4 and the saved `CONFIG` back to the DMA, read each
-back, require at least 71 SEP_IN accesses and exactly 61 JTAG accesses, then print the wait record
+back, require at least 71 SEP_IN accesses and exactly 63 JTAG accesses, then print the wait record
 and the ordered-fence line.
 
 *Checkers*:
@@ -11454,15 +11485,18 @@ at least 2
 |`CHK-OUT-DENY-ADMIT-SIMULTANEOUS` |The denied JTAG write at 0x0200_8800 is DECERR with its sentinel
 kept while the DMA job completes (`DONE_0` rises above its baseline within the poll bound) and the
 8-byte payload lands at 0x0200_A000
-|`CHK-OUT-RECONFIG-OUTSTANDING` |The twelve writes complete OKAY then DECERR in issue order with at
-most one transition, the write count rises by the number of OKAY responses, each OKAY landed its
+|`CHK-OUT-RECONFIG-OUTSTANDING` |The write at 0x0200_C068 under the permit word, before the group,
+is OKAY, lands and raises the write count by one. The twelve writes complete OKAY up to one point
+and DECERR after it in issue order, with at most one transition (any split is accepted, all OKAY
+and all DECERR included), the write count rises by the number of OKAY responses, each OKAY landed its
 word, each DECERR kept its sentinel and entry 1 reads back as the deny word; which writes the new
-entry governs is not required. A stimulus guard requires fewer B handshakes of the group at the
+entry governs is not required. The write at 0x0200_C060 issued after the group has returned is
+DECERR with its sentinel kept, the write count held and no SYS_OUT AW or W valid. A stimulus guard requires fewer B handshakes of the group at the
 return of the SEP_IN write than AW handshakes before it, so at least one write was accepted before
 the change and answered after it
 |`CHK-NONVAC` |The step stamps S1 to S7 and the fence terms SEEDED to CLEANED are recorded in order
 with strictly increasing time, each checker line is printed after its step, and the access counts
-reach at least 71 SEP_IN and exactly 61 JTAG; a control-flow invariant, not a DUT compare
+reach at least 71 SEP_IN and exactly 63 JTAG; a control-flow invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, JTAG and SEP_IN access
 bounds, the 64-cycle read and write holds, the 200-cycle in-flight poll and responder poll and the
 DMA `DONE_0` poll; the compares are the bounded waits themselves, so an expired bound raises before
@@ -11472,7 +11506,9 @@ this line
 *Pass Criteria*: `CHK-OUT-DENY-READ-RRESP`, `CHK-OUT-DENY-CLASSES`, `CHK-OUT-DENY-FLOOD`,
 `CHK-OUT-DENY-ADMIT-SIMULTANEOUS` and `CHK-OUT-RECONFIG-OUTSTANDING` hold: every denied access is
 DECERR on every response beat with no SYS_OUT beat and its sentinels kept, the DMA payload lands
-while a denial is answered, and the twelve reconfigured writes never go from DECERR back to OKAY.
+while a denial is answered, the write before the reconfiguration is OKAY and lands, the twelve
+reconfigured writes never go from DECERR back to OKAY, and the write issued after the group has
+returned is DECERR.
 `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after both access counts are met. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The read data of the denied reads and the peak of outstanding JTAG writes (AW minus
@@ -29781,7 +29817,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * `smc_dfd_trace_sink_readout_test` stops the trace before reading the sink back, so the sink's read and write sides never move together. This leaf keeps the trace running and drives the read pointer and the RAM data port underneath it, so the write pointer and the read pointer are in motion at the same time and the data port is taken while frames are still arriving. The write-pointer field, with the wrap flag in the same register masked out (field layout from the generated register map), is read at each of the eight read-side steps and has to change between at least one pair of consecutive steps.
-* The sink's destination mode is changed between two live phases, so the mode selection is exercised with traffic in flight rather than on an idle sink.
+* The sink's destination mode is changed between two phases of the same action walk and read-side stimulus, with the DST enabled and the sink active. Only the first phase is graded for a moving write pointer and non-zero data; in the second the compare is the read-back of the mode field.
 * A third phase enables the DST in the compressed format and walks the frame shape: every combination of the frame-closure mode and the frame length. Where a packet lands inside the accumulator is the write byte boundary, and no register addresses it; the frame geometry is the only software lever that moves it, because it sets where a frame closes and whether a packet crossing that point is pushed back or the frame is closed early. The CLA mux is still off in this phase, so the traced bus holds still and the walk is a register-contract walk; whether packets arrive during it is not measured.
 * Before the read side is driven, the trace runs until the sink's wrap flag reports one pass of the window, so every read-pointer position holds a word the trace wrote. The sink's pointer fields sit above two reserved bits and hardware writes them too, so they are programmed through each field's own mask; the register's plain read-write mask leaves them out.
 * The compressed phase then puts the CLA's own debug-bus mux (`CDbgMuxSelLo`, off at reset, so the trace sampled a constant bus in every other leaf) in normal mode, puts every DEBUG_BUS_MUX identifier in the identifier output mode, and returns each to normal mode until the `Node0Eap0` debug-signal snapshot changes. The two bus states of that mux, read through the snapshot, must differ in an odd number of bytes. After an emptying stop the action field is walked until `Trdstempty` reads 0 with the bus switching, which restarts the compressed trace, and the bus is switched 160 times at the longest frame length. A run of equal odd-sized compressed packets walks the accumulator write offset through every position, including the odd ones above 32 that an uncompressed stream never reaches; the accumulator offset has no register view, so the next coverage measurement is its witness.
@@ -29815,8 +29851,8 @@ Drive `smc_dfd_trace_sink_concurrent_test_seq`. Each checker below is a named co
 |`CHK-DST-CONCURRENT-HIGHSTART` |With `Trdstramstartlow` at 0x4000 bytes and the limit 0x400 past it, the held trace moves the write pointer above the start and not past the limit within 32 polls; a pointer that stays at or below the start, or passes the limit, fails it
 |`CHK-DST-CONCURRENT-IDLE` |With the sink armed and no trace captured, the RAM data port reads 0 and the write-pointer register reads 0: the pointer field the arm wrote and the wrap flag clear. Either one non-zero fails it
 |`CHK-DST-CONCURRENT-DRAIN` |Inside one live trace the read pointer was driven to eight positions across the window, the data port returned at least one non-zero word against that baseline, and the write-pointer field, wrap flag masked, read at those eight steps, changed between at least one pair of consecutive steps; any of the three missing fails it
-|`CHK-DST-CONCURRENT-MODE` |The sink was armed and driven through a live trace in both values of its destination-mode field, each read back exactly; a value the register does not accept fails it
-|`CHK-DST-CONCURRENT-EDGES` |`Trdstramlimitlow` reads back the one-line limit 0x40 it was written, with the trace then held on into that window; a limit that does not read back fails it
+|`CHK-DST-CONCURRENT-MODE` |The sink's destination-mode field was written with the sink active and enabled and read back exactly at both of its values, and the action walk and read-side stimulus were repeated after the second write; a value the register does not accept fails it. Whether the trace wrote under the second value is not compared
+|`CHK-DST-CONCURRENT-EDGES` |`Trdstramlimitlow` reads back the one-line limit 0x40 it was written; a limit that does not read back fails it. The hold action is then written into that window as stimulus, and the write pointer is not read after those writes
 |`CHK-DST-CONCURRENT-FRAMEWALK` |With the DST enabled in the compressed format the frame shape was walked through all 32 combinations of the closure mode and the frame length, each written and read back exactly; a combination the registers do not accept fails it
 |`CHK-DST-CONCURRENT-ODDBYTES` |With the CLA mux in normal mode, a DEBUG_BUS_MUX identifier whose mode change moves the debug-signal snapshot is found, its two bus states differ in an odd number of bytes, an action restarts the compressed trace after an emptying stop, the sink write pointer moves across the 160 switches, and the snapshot ends on the normal-mode state; no mux that moves the snapshot, an even byte difference, no restarting action, a pointer that stays put or a wrong final state fails it
 |`CHK-DST-CONCURRENT-MEMORY` |With the sink in memory mode and the uncompressed trace held on for 100 action writes, `Trdstempty` reads 0; the sink and trace stop writes that follow read back exactly; re-armed in RAM mode, the write pointer moves within 32 polls. `Trdstempty` at 1 after the hold writes, or a stream that does not resume, fails it; the flag does not distinguish a refusing sink from a draining one, so backpressure itself is not claimed
@@ -29975,7 +30011,7 @@ draws nothing from the seed.
 * `Trdstvendorstreamlength` is written in every encoding. The sink is armed twice in memory mode at one start, the second time with the limit one 64-byte line above it, then in RAM mode with that window. With the sink stopped on wrap and disabled, `Trfunneldisinput` takes bits 15:8, which its description gives the DST sources.
 * Compressed with the bus still, start/stop pairs run under every `Trdstsyncmode` value until the write pointer has advanced 64 frames of 64 bytes, the stream that stream-length encoding 0 describes. Uncompressed at the reset stream length, the trace runs 128 frames inside a 16 KB window, and the stream length drops to encoding 0 under the running trace.
 * Node 0 pair 0 starts the trace and names node 1, whose pair 0 stops it and names node 0, so the trace starts and stops on consecutive cycles.
-* With `Trdstsyncmode` 2 and `Trdstsyncmax` 0, a timestamp is due every 16 cycles; a stop action and a `Trdstenable` clear each land 32 different delays after the start.
+* With `Trdstsyncmode` 2 and `Trdstsyncmax` 0, a timestamp is due every 16 cycles; a stop action and a `Trdstenable` clear are each driven at 32 different delays after the start. This walk is stimulus: no read of the write pointer or of a timestamp follows a delay.
 * With `FrameClosureMode` 1 the frame length toggles between 128 and 64 bytes 64 times under the running trace.
 * The sink is armed in memory mode with the trace running on the neutral action, then four times under each of six loops of the start, stop and neutral actions over two to four nodes, so the flush it causes reaches the DST while it traces, stops and is stopped; it is re-armed in RAM mode after each.
 
@@ -36018,19 +36054,19 @@ Drive `smc_gpio_p0_mux_test_seq`. Each checker below is a named compare the DUT 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The five mandatory external-window control blocks and the first, second and last of the 67 per-pad control blocks decode into the adopter external AXI-Lite window.
+*Objective*: Three control blocks of the supplementary region (`CONTROLLER_WRAP`, `GPIO_EXTRA_INTF`, `GPIO_EXTRA_CTRL`) and the first, second and last of the 67 per-pad control blocks of the mandatory region decode into the adopter external AXI-Lite window.
 
 *Test Coverage*:
 
 * Addresses come from the generated bootrom register header, the same map the boot ROM is built against.
-* The adopter's implementation of these blocks is outside this repository, so nothing behind the window is specified or credited here. What the SMC side owns, and what is measured here, is the decode into the window: every access must drive the external port while it is in flight and must complete with a decode error (DECERR, the AMBA code for an address nobody decodes) carrying the error-slave word 0xBADCAB1E that every error slave in the design returns, so another word means a live block answered in the window's place. An access that wedges or is answered by another block fails.
+* The adopter's implementation of these blocks is outside this repository, so nothing behind the window is specified or credited here. What the SMC side owns, and what is measured here, is the decode into the window: every access must drive the external port while it is in flight; every read must complete with a decode error (DECERR, the AMBA code for an address nobody decodes) carrying the error-slave word 0xBADCAB1E that every error slave in the design returns, so another word means a live block answered in the window's place; the one write must be refused with an error response. An access that wedges or is answered by another block fails.
 * The activity sampler keeps running for a few cycles after the access completes, so a request still being drained is not missed; a zero active-cycle count fails.
 * The per-pad instance list and stride are checked against the chapter's 67 instances and 0x20 stride, and the last instance's address is checked to equal base plus index times stride, before the first, second and last instance are probed.
 * Every probe is credited only for cycles on which the external port presents a request on the matching channel carrying the probed address, so activity from another master or at another address in the same window does not count. A write into the first per-pad block must likewise reach the port as a write request for that address and be refused, so the terminator's write channel is shown as its read channel is. The error code is reported, not asserted.
 
 *Test Procedure*:
 
-Drive `smc_external_window_pad_ctrl_decode_test_seq` on the SEP_IN AXI sequencer: probe the five control blocks, check the generated per-pad geometry against the chapter, probe per-pad instances 0, 1 and 66, require the access count to have reached its floor and print the cell ledger. The leaf then requires an external-port activity record for every probe with a non-zero active-cycle count, and books a protocol-VIP record.
+Drive `smc_external_window_pad_ctrl_decode_test_seq` on the SEP_IN AXI sequencer: probe the three supplementary control blocks, check the generated per-pad geometry against the chapter, probe per-pad instances 0, 1 and 66, require the access count to have reached its floor and print the cell ledger. The leaf then requires an external-port activity record for every probe with a non-zero active-cycle count, and books a protocol-VIP record.
 
 *Checkers*:
 
@@ -36042,11 +36078,11 @@ Drive `smc_external_window_pad_ctrl_decode_test_seq` on the SEP_IN AXI sequencer
 |`CHK-EXTWIN-PAD-CTRL-FLOOR` |The leaf requires one external-port activity record per expected probe and a non-zero active-cycle count on every one of them before this token is logged, so a run that stopped probing part-way fails
 |===
 
-*Pass Criteria*: all nine probes drive the adopter external AXI-Lite port for at least one cycle while in flight and complete DECERR with 0xBADCAB1E, the generated per-pad geometry matches the chapter, and the leaf's per-probe activity check holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all six read probes complete DECERR with 0xBADCAB1E; the one write is refused with an error response (code reported, not asserted); all seven drive the adopter external AXI-Lite port for at least one cycle while in flight, the generated per-pad geometry matches the chapter, and the leaf's per-probe activity check holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Nothing behind the external window is specified or credited here, the adopter's
 implementation of these blocks being outside this repository; only the decode into the window is
-measured. The error code of the refused per-pad write is reported, not asserted.
+measured. The error code of the refused per-pad write is reported, not asserted. The eFuse SHIM, PLL wrapper and strap blocks of the mandatory region are not probed (`memmap.adoc`: the eFuse SHIM range never appears on the external port). `memmap.adoc` gives DECERR as the reference integration's answer for an unclaimed access in the window, "one integration choice, not a requirement", and gives no read data for it: the 0xBADCAB1E compare is a bench golden for the reference terminator, not a document value.
 
 '''''
 
