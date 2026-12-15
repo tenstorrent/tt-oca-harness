@@ -14,6 +14,7 @@
 // Checks (main() returns the error count; startup/crt0.s emits the PASS/FAIL
 // magic):
 //   CHK-CSR       The window base CSR takes a non-reset value, then is restored.
+//                 Both writes set bits [11:0], which read back as zero.
 //   CHK-LSU-WR    An LSU write through the alias lands at the SRAM target.
 //   CHK-LSU-RD    An LSU read through the alias returns the SRAM target.
 //   CHK-BASE-LIVE With a non-reset base programmed, a write through that window
@@ -32,40 +33,45 @@
 // The image fails unless mcause is 8 (ecall from U-mode), the trapped MPP is
 // 0, one trap was taken, load equals pre and rb equals st.
 //
-// Unaligned-base legs: any base from 0xD000_0000 to 0xFFFF_FFFF is legal and
-// needs no alignment (hw/sys/sep/doc/cpu.adoc:59-63); an address X in the
-// window reaches X - (base - 0x1000_0000). Each leg prints one record that the
-// host grades; the image fails only when a DMA poll expires.
+// Moved-base legs: any base from 0xD000_0000 to 0xFFFF_FFFF is legal, and the
+// base is a multiple of 4 KiB: bits [11:0] read as zero and ignore writes
+// (sep_cpu_ctrl.rdl SEP_LOCAL_BASE_ADDR). An address X in the window reaches
+// X - (base - 0x1000_0000), with base the value the register holds. Each leg
+// writes a base with low bits set and prints the written value; the host
+// grades against that value with bits [11:0] cleared. Each leg prints one
+// record that the host grades; the image fails only when a DMA poll expires.
 //   UBASE-IFU bp= brb= b0= x0= s0= r0= b1= x1= s1= r1=
 //     bp is a legal base with bits 23:0 set, written to the base register and
 //     read back as brb before the calls.
 //     The CPU calls the alias address x0 with base b0 (the reset value) and x1
-//     with base b1 = b0 + 1. Every 32-bit word around s0 and s1 holds the
-//     compressed pair "c.li a0, 10; c.jr ra", so the call returns 10 from
-//     whichever word the fetch returns. s1 - s0 = x1 - x0, so the two fetches
-//     differ only by the base.
+//     with b1 = b0 + 4 KiB + 1 written. Every 32-bit word around s0 and s1
+//     holds the compressed pair "c.li a0, 10; c.jr ra", so the call returns 10
+//     from whichever word the fetch returns. x1 - x0 = (s1 - s0) + 4 KiB, so
+//     the call at b1 fetches at s1 only when the register holds b1 rounded
+//     down to 4 KiB.
 //   UBASE-IFU-B1 n1= c1= b1pre= b1post=
 //     The call at b1 runs under the trap handler. n1 counts the traps it took
 //     and c1 is the mcause of the last one (0 when n1 is 0); a trap returns
-//     from the call with r1 = 0xFA017ED0. The remapped fetch starts 7 bytes
-//     into an 8-byte word, and no text states the response to it. b1pre is
-//     the base register read after the write of b1 and a fence, before the
-//     call; b1post is the base register read after the call returns.
+//     from the call with r1 = 0xFA017ED0. b1pre is the base register read
+//     after the write of b1 and a fence, before the call; b1post is the base
+//     register read after the call returns.
 //   UBASE-DMA dir= base= x= phys= st= stc= w0= e0= w1= e1= w2= e2= w3= e3=
-//     With base b0 + 4 the secure DMA copies 16 bytes from the alias of phys to
-//     an SRAM buffer (dir=rd), and from phys to the alias of an SRAM buffer
-//     (dir=wr). The destination holds the complement of e before the copy; w is
-//     the destination after it. st is STATUS at the end of the run; stc is
-//     STATUS read right after the write of 1 to DONE, ERROR and CHUNK_DONE.
+//     With b0 + 4 KiB + 4 written, the secure DMA copies 16 bytes from the
+//     alias of phys to an SRAM buffer (dir=rd), and from phys to the alias of an
+//     SRAM buffer (dir=wr). base is the written value. The destination holds
+//     the complement of e before the copy; w is the destination after it. st is
+//     STATUS at the end of the run; stc is STATUS read right after the write of
+//     1 to DONE, ERROR and CHUNK_DONE.
 //   UBASE-DMA1 dir= base= brb= x= phys= st= stc= w0= e0= w1= e1= w2= e2= w3= e3=
-//     With base b0 + 1 the DMA copies 16 bytes from the aligned alias address
-//     x to an SRAM buffer (dir=rd) and from an SRAM buffer to x (dir=wr); x
-//     reaches the unaligned address phys = x - (base - 0x1000_0000). brb is
-//     the base register read right after the write of base; st and stc are as
-//     in UBASE-DMA. w are the 16 destination bytes, read back with byte loads
-//     as four little-endian words (dir=rd: at the SRAM buffer; dir=wr: at
-//     phys). e are the 16 source bytes as staged by the firmware (dir=rd: at
-//     phys; dir=wr: at the SRAM buffer). The destination is 0 before the copy.
+//     With b0 + 8 KiB + 1 written, the DMA copies 16 bytes from the alias
+//     address x to an SRAM buffer (dir=rd) and from an SRAM buffer to x
+//     (dir=wr); x reaches phys = x - (b0 + 8 KiB - 0x1000_0000). base is the
+//     written value and brb the base register read right after the write; st
+//     and stc are as in UBASE-DMA. w are the 16 destination bytes, read back
+//     with byte loads as four little-endian words (dir=rd: at the SRAM buffer;
+//     dir=wr: at phys). e are the 16 source bytes as staged by the firmware
+//     (dir=rd: at phys; dir=wr: at the SRAM buffer). The destination is 0
+//     before the copy.
 //
 // Leg select: the host patches g_leg (located by LEG_MAGIC) in the DTCM image.
 // LEG_MAIN, the built value, runs every leg except UBASE-DMA and UBASE-DMA1;
@@ -97,6 +103,9 @@ volatile uint32_t g_leg[2] = {LEG_MAGIC, LEG_MAIN};
 #define WINDOW_BASE SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR_reset
 // Distinct probe value, used only to prove the base CSR is writable at all.
 #define ALT_WINDOW_BASE 0xE0000000u
+// Set in every base write: the base is a multiple of 4 KiB, so these bits read
+// as zero and the window stays at the aligned base.
+#define BASE_WRITE_LOW_BITS 0xFFFu
 #define TARGET_BASE SEP_TOP_SEP_SRAM_BASE_ADDR
 #define ADJUST (WINDOW_BASE - TARGET_BASE)
 #define ADJUST_ALT (ALT_WINDOW_BASE - TARGET_BASE)
@@ -300,9 +309,14 @@ static int umode_leg(void) {
     return 0;
 }
 
-// ---- Unaligned-base legs ----
-#define BASE_U1 (WINDOW_BASE + 1u)
-#define BASE_U4 (WINDOW_BASE + 4u)
+// ---- Moved-base legs ----
+#define BASE_GRANULE 0x1000u
+// The base register value after a write of b.
+#define BASE_HELD(b) ((b) & ~(BASE_GRANULE - 1u))
+// Written bases; each has bits [11:0] set, which the register drops.
+#define BASE_IFU1 (WINDOW_BASE + BASE_GRANULE + 1u)
+#define BASE_U4 (WINDOW_BASE + BASE_GRANULE + 4u)
+#define BASE_U1 (WINDOW_BASE + 2u * BASE_GRANULE + 1u)
 #define BASE_LOW_ONES (WINDOW_BASE | 0x00FFFFFFu)
 // The address of phys in the window at base b.
 #define ALIAS_AT(b, phys) ((phys) + ((b)-TARGET_BASE))
@@ -369,7 +383,7 @@ static void ubase_ifu_leg(void) {
     __asm__ volatile("fence rw, rw" ::: "memory");
     __asm__ volatile(".word 0x0000100f" ::: "memory"); // fence.i
     uint32_t x0 = ALIAS_AT(WINDOW_BASE, SLED0_PHYS);
-    uint32_t x1 = ALIAS_AT(WINDOW_BASE, SLED1_PHYS);
+    uint32_t x1 = ALIAS_AT(BASE_HELD(BASE_IFU1), SLED1_PHYS);
     wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_LOW_ONES);
     uint32_t brb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
@@ -378,7 +392,7 @@ static void ubase_ifu_leg(void) {
     CSR_WRITE(mtvec, (uint32_t)(uintptr_t)&trap_entry);
     g_ntrap = 0u;
     g_mcause = 0u;
-    wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_U1);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, BASE_IFU1);
     __asm__ volatile("fence rw, rw" ::: "memory");
     uint32_t b1pre = rd32(SEP_LOCAL_BASE_ADDR_REG);
     uint32_t r1 = guarded_call((fn_t)x1);
@@ -392,7 +406,7 @@ static void ubase_ifu_leg(void) {
     put_field("x0", x0);
     put_field("s0", SLED0_PHYS);
     put_field("r0", (uint32_t)r0);
-    put_field("b1", BASE_U1);
+    put_field("b1", BASE_IFU1);
     put_field("x1", x1);
     put_field("s1", SLED1_PHYS);
     put_field("r1", r1);
@@ -459,7 +473,7 @@ static uint32_t staged8x4(const uint32_t *stage, uint32_t stage_phys, uint32_t a
     return v;
 }
 
-// One 16-byte DMA copy with base b0 + 1. e_phys is the source address the
+// One 16-byte DMA copy with base BASE_U1 written. e_phys is the source address the
 // staged words give e for, dst_phys the destination address w is read at.
 static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t dst,
                             uint32_t e_phys, uint32_t dst_phys, const uint32_t *stage,
@@ -474,7 +488,7 @@ static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t 
     put_field("base", BASE_U1);
     put_field("brb", brb);
     put_field("x", x);
-    put_field("phys", ALIAS_PHYS(BASE_U1, x));
+    put_field("phys", ALIAS_PHYS(BASE_HELD(BASE_U1), x));
     put_field("st", st);
     put_field("stc", stc);
     for (uint32_t i = 0; i < UB_WORDS; i++) {
@@ -488,13 +502,12 @@ static void ubase1_dma_copy(const char *dir, uint32_t x, uint32_t src, uint32_t 
 
 static int ubase_dma_legs(void) {
     int errors = 0;
-    uint32_t xr = ALIAS_AT(BASE_U4, UB_SRC_PHYS);
+    uint32_t xr = ALIAS_AT(BASE_HELD(BASE_U4), UB_SRC_PHYS);
     ubase_dma_copy("rd", BASE_U4, xr, UB_SRC_PHYS, xr, UB_SRC_PHYS, UB_DST_PHYS, UB_DST_PHYS,
                    &errors);
-    uint32_t xw = ALIAS_AT(BASE_U4, UB_WDST_PHYS);
+    uint32_t xw = ALIAS_AT(BASE_HELD(BASE_U4), UB_WDST_PHYS);
     ubase_dma_copy("wr", BASE_U4, xw, UB_WDST_PHYS, UB_WSRC_PHYS, UB_WSRC_PHYS, xw, UB_WDST_PHYS,
                    &errors);
-    // Base b0 + 1: an aligned alias address reaches phys - 1 after the remap.
     uint32_t stage[2u * UB_WORDS];
     uint32_t seed = UB_SEED;
     for (uint32_t i = 0; i < 2u * UB_WORDS; i++) {
@@ -504,12 +517,10 @@ static int ubase_dma_legs(void) {
         wr32(UB1_WDST_PHYS - 8u + 4u * i, 0u);
     }
     __asm__ volatile("fence rw, rw" ::: "memory");
-    uint32_t x1r = ALIAS_AT(WINDOW_BASE, UB1_SRC_PHYS);
-    ubase1_dma_copy("rd", x1r, x1r, UB1_DST_PHYS, ALIAS_PHYS(BASE_U1, x1r), UB1_DST_PHYS, stage,
-                    &errors);
-    uint32_t x1w = ALIAS_AT(WINDOW_BASE, UB1_WDST_PHYS);
-    ubase1_dma_copy("wr", x1w, UB1_SRC_PHYS, x1w, UB1_SRC_PHYS, ALIAS_PHYS(BASE_U1, x1w), stage,
-                    &errors);
+    uint32_t x1r = ALIAS_AT(BASE_HELD(BASE_U1), UB1_SRC_PHYS);
+    ubase1_dma_copy("rd", x1r, x1r, UB1_DST_PHYS, UB1_SRC_PHYS, UB1_DST_PHYS, stage, &errors);
+    uint32_t x1w = ALIAS_AT(BASE_HELD(BASE_U1), UB1_WDST_PHYS);
+    ubase1_dma_copy("wr", x1w, UB1_SRC_PHYS, x1w, UB1_SRC_PHYS, UB1_WDST_PHYS, stage, &errors);
     return errors;
 }
 
@@ -595,7 +606,7 @@ int main(void) {
     if (leg == LEG_UBASE_DMA) {
         errors = ubase_dma_legs();
         if (errors == 0) {
-            sep_mbx_puts("PASS: CPU alias-remap DMA legs at unaligned bases ran\n");
+            sep_mbx_puts("PASS: CPU alias-remap DMA legs at moved bases ran\n");
         }
         return errors;
     }
@@ -604,9 +615,9 @@ int main(void) {
     // the operating base for the alias accesses below. The operating base is
     // the reset value, so writing only that would read back the same from a
     // read-only or disconnected CSR.
-    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE | BASE_WRITE_LOW_BITS);
     uint32_t alt_rb = rd32(SEP_LOCAL_BASE_ADDR_REG);
-    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE | BASE_WRITE_LOW_BITS);
     uint32_t base_rb = rd32(SEP_LOCAL_BASE_ADDR_REG);
     if (alt_rb != ALT_WINDOW_BASE) {
         sep_mbx_puts("FAIL: alias CSR is not writable, alt readback=");
@@ -619,8 +630,9 @@ int main(void) {
         sep_mbx_putc('\n');
         errors++;
     } else {
-        sep_mbx_puts("CHK-CSR PASS: SEP_LOCAL_BASE writable (probed 0xe0000000), restored to "
-                     "0xd0000000 (768MiB window -> 0x10000000)\n");
+        sep_mbx_puts("CHK-CSR PASS: SEP_LOCAL_BASE writable (wrote 0xe0000fff, read 0xe0000000), "
+                     "restored (wrote 0xd0000fff, read 0xd0000000) (768MiB window -> "
+                     "0x10000000)\n");
     }
 
     // CHK-LSU-WR: write THROUGH the alias, read back at the physical target.
@@ -650,17 +662,17 @@ int main(void) {
     // CHK-BASE-LIVE: with the alternate base programmed, a write through that
     // window must land in SRAM. A remapper hardwired at the operating base would
     // send it elsewhere.
-    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, ALT_WINDOW_BASE | BASE_WRITE_LOW_BITS);
     wr32(ALIAS_ALT(LSU_BASE_PHYS), MARK_BASE_LIVE);
     uint32_t base_seen = rd32(LSU_BASE_PHYS);
-    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE);
+    wr32(SEP_LOCAL_BASE_ADDR_REG, WINDOW_BASE | BASE_WRITE_LOW_BITS);
     if (base_seen != MARK_BASE_LIVE) {
         sep_mbx_puts("FAIL: alias remapper ignored programmed base, phys got ");
         sep_mbx_puthex(base_seen);
         sep_mbx_putc('\n');
         errors++;
     } else {
-        sep_mbx_puts("CHK-BASE-LIVE PASS: write@0xe0000318 with base 0xe0000000 -> "
+        sep_mbx_puts("CHK-BASE-LIVE PASS: write@0xe0000318 with base written 0xe0000fff -> "
                      "phys 0x10000318 == marker (remapper consumes SEP_LOCAL_BASE)\n");
     }
 
