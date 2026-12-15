@@ -69,7 +69,7 @@ Checkers:
                     interface control read: a filter that lets the held INVALID
                     state through answers it OKAY and fails here. The shadow-map
                     probes alone cannot tell the filter from the sense gate,
-                    which answers with the same response and data.
+                    which also answers SLVERR.
                     Control in the same window (CTRL-PRESENSE-TOKEN-PATH): a
                     JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token block,
                     right after the interface control read, answers OKAY with

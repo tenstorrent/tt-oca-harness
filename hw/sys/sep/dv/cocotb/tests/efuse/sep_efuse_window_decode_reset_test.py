@@ -73,8 +73,8 @@ Checkers:
                   Each completes while ``sep_fuse_sense_done_o`` reads 0, and the
                   shadow APB response tap (``efuse_shadow_apb_pready_o``) reads 0 on
                   every rising-clock sample from the issue to the response, so the
-                  access stopped at the filter. The MAP-window sense gate answers
-                  with the same response and data, so the tap is what fails when
+                  access stopped at the filter. The MAP-window sense gate also
+                  answers SLVERR, so the tap is what fails when
                   the filter lets the access through to the shadow file; the tap is
                   live in this leaf (``CTRL-WIN-RESET-LIVE``).
   CHK-WIN-PRESENSE-RESET  after the step 21 cold reset that cut a shadow-map read

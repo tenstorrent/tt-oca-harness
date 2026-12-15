@@ -149,7 +149,7 @@ Checkers:
                    ``lifecycle_controller.adoc:92-93`` and
                    ``architecture.adoc:353-357``. The map read alone cannot tell the
                    filter from the MAP-window sense gate (``otp_fuse_controller.adoc:109``),
-                   which answers with the same response and data; the SLVERR of the
+                   which also answers SLVERR; the SLVERR of the
                    two writes and the reset-value readback can.
   CTRL-IF-PRESENSE-TOKEN-PATH  in the pre-sense case and in each JTAG leg, right after
                    the JTAG go, a JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token
