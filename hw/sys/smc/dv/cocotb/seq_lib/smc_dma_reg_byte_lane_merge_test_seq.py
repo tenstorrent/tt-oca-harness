@@ -35,6 +35,10 @@ _HALF_BYTES = 2
 _HALF_MASK = 0xFFFF
 
 _ACCESSES_PER_REGISTER = 7
+# Writable dma_ctrl registers the generated map gives today. The list below is built from the map,
+# so a map that lost one would shorten the sweep and every count derived from it alike; this floor
+# is the one number here the map does not supply. A larger map passes.
+_MIN_WRITABLE_REGISTERS = 19
 
 
 def _merged(word: int, rw_mask: int, offset: int, pattern: int) -> int:
@@ -84,7 +88,11 @@ class smc_dma_reg_byte_lane_merge_test_seq(SmcCsrSeq):
         registers = [
             rdl_register(reg.path) for reg in rdl_registers_under("dma_ctrl") if reg.rw_mask
         ]
-        assert registers, "the generated map gives no dma_ctrl register a writable field"
+        assert len(registers) >= _MIN_WRITABLE_REGISTERS, (
+            f"the generated map gives {len(registers)} dma_ctrl registers a writable field, "
+            f"fewer than the {_MIN_WRITABLE_REGISTERS} this sweep was written against; a "
+            f"register the map lost would otherwise leave the sweep shorter and still passing"
+        )
         assert all(reg.width_bytes == 2 * _HALF_BYTES for reg in registers), (
             "a writable DMA register is not 32 bits wide, so its halves are not two bytes"
         )
@@ -108,12 +116,13 @@ class smc_dma_reg_byte_lane_merge_test_seq(SmcCsrSeq):
         )
         self.assert_all_reachable(len(registers) * _ACCESSES_PER_REGISTER, "DMA_REG_BYTE_LANE")
         cocotb.log.info(
-            "CHK-DMA-REG-BYTE-LANE-MERGE: at each of %d writable DMA registers a two-byte "
+            "CHK-DMA-REG-BYTE-LANE-MERGE: at each of %d writable DMA registers (min=%d) a two-byte "
             "write over the upper half and then the lower half was answered OKAY and read "
             "back with exactly the writable bits of its enabled lanes replaced and every "
             "other bit as it was (%d register(s) changed under the upper write, %d under "
             "the lower)",
             self.registers_checked,
+            _MIN_WRITABLE_REGISTERS,
             self.upper_lanes_changed,
             self.lower_lanes_changed,
         )

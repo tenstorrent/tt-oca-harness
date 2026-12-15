@@ -54,6 +54,12 @@ from .smc_dfd_trace_accumulator_fill_test_seq import pack_fields
 from .smc_rdl_regmap import RdlReg
 
 _BLOCK = "smc_cla/cla"
+# CLA MMR registers with and without a software-writable field the generated map gives today. The
+# list below is built from the map, so a map that lost one would shorten the sweep and every count
+# derived from it alike; this floor is the one number here the map does not supply. A larger map
+# passes.
+_MIN_WRITABLE = 78
+_MIN_HW_STATUS = 35
 
 # Registers of the block with at least one software-writable field that this
 # sequence does not drive, and why.
@@ -294,6 +300,12 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
             f"the sweep drove {self.registers_swept} CLA MMR registers, the list "
             f"built from the generated map has {len(SWEPT)}"
         )
+        writable = len(SWEPT) + len(_EXCLUDED)
+        assert writable >= _MIN_WRITABLE and HW_STATUS_COUNT >= _MIN_HW_STATUS, (
+            f"the generated map gives {_BLOCK} {writable} registers with a software-writable "
+            f"field and {HW_STATUS_COUNT} without, fewer than the {_MIN_WRITABLE} and "
+            f"{_MIN_HW_STATUS} this sweep was written against"
+        )
         assert len(SWEPT_WIDE) >= 40, (
             f"only {len(SWEPT_WIDE)} of the swept registers have a software-writable "
             f"bit above bit 31, so the high-half write of the rest carries no pattern "
@@ -301,8 +313,8 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-CLA-MMR-WRITE-SWEEP: %d CLA MMR registers (every register of the block "
-            "with a software-writable field in the generated map, less %d excluded; %d "
-            "more have none and are left to the reset sweep) each read their generated "
+            "with a software-writable field in the generated map, min=%d, less %d excluded; "
+            "%d more, min=%d, have none and are left to the reset sweep) each read their generated "
             "RDL reset, took the ones pattern their software-access type allows "
             "through two half-register writes whose byte lanes over the other half "
             "were deasserted, read back exactly after each half (%d of them with a "
@@ -310,8 +322,10 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
             "restore writes; %d value compares, %d half-register writes. %d reads held "
             "the fields in _LEGAL_VALUE_PINNED at their specified legal value",
             self.registers_swept,
+            _MIN_WRITABLE,
             len(_EXCLUDED),
             HW_STATUS_COUNT,
+            _MIN_HW_STATUS,
             len(SWEPT_WIDE),
             self.value_checks,
             self.write_groups,
