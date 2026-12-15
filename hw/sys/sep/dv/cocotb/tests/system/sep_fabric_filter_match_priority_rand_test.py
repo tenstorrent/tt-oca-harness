@@ -72,9 +72,9 @@ is blocked (``index.adoc:31``, ``:67-69``) and a blocked transaction ends in
 DECERR (``index.adoc:149-153``). It rests on CTRL-FILTER-ACTIVE, because the
 SEP inbound filter is bypassed while SEP-scope debug is open.
 CHK-RESET-DENY-SI: in the reset and the armed state, the System Interface
-reads of the extension window and of ``0x4000_0100`` answer DECERR, because
-no enabled entry matches and a blocked transaction ends in DECERR
-(``hw/ip/axi_filter/doc/index.adoc``, Blocked Transactions). CHK-GRANULE
+reads of the extension window and of ``0x4000_0100`` answer DECERR with no AR
+on PR-INFLT, because no enabled entry matches and a blocked transaction ends in
+DECERR (``hw/ip/axi_filter/doc/index.adoc``, Blocked Transactions). CHK-GRANULE
 also grades the START_ADDR / END_ADDR read-back after the entry write: the
 rounded values when both ends land in one granule, otherwise the programmed
 values (``filter_ctrl.rdl``, ``START_ADDR``). CHK-FILT-GROUP: one
@@ -836,16 +836,21 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             for cls in ("ext", "xlim"):
                 p = self._p_in(cls, False, prot1)
                 m = self.taps["PR-EXT"].mark()
+                mf = self.taps["PR-INFLT"].mark()
                 seq = await self._si(p, allow_timeout=True)
                 ext = self.taps["PR-EXT"].count(m, "ar")
+                inflt = self.taps["PR-INFLT"].count(mf, "ar")
                 # No entry is enabled, so the inbound filter blocks the read: DECERR
-                # (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions).
+                # (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions), and no AR
+                # leaves the filter on PR-INFLT. The crossbar limit answers DECERR to an
+                # admitted read of the xlim word too, so the response alone does not
+                # show the block.
                 line = (
                     f"round={label} si_read cls={cls} addr=0x{p.addr:08x} prot1={prot1} "
                     f"resp={_RESP.get(seq.resp_code)} timed_out={seq.timed_out} pr_ext={ext} "
-                    "expect=DECERR"
+                    f"pr_inflt={inflt} expect=DECERR/pr_inflt=0"
                 )
-                assert not seq.timed_out and seq.resp_code == RESP_DECERR, (
+                assert not seq.timed_out and seq.resp_code == RESP_DECERR and inflt == 0, (
                     f"CHK-RESET-DENY-SI FAIL: {line}"
                 )
                 self.logger.info("CHK-RESET-DENY-SI PASS: %s", line)

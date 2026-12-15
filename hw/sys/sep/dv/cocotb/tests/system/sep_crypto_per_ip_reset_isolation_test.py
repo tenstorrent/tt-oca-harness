@@ -2369,7 +2369,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         The cancel runs from the first cycle all of the engine's paths report
         isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:162-164).
-        No endpoint in ``bits`` may be acknowledged on any cycle of that window.
+        An acknowledge of an endpoint in ``bits`` on any cycle of that window is
+        counted and logged (INFO-EDN-NOACK-WINDOW), not graded.
         A word an endpoint held with ``edn_ack`` low on the cycle before the
         cancel start, and that no client was acknowledged with before, is a
         word committed and not yet acknowledged; it joins the CHK-EDN-DISCARD

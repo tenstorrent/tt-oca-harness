@@ -9,10 +9,14 @@ last fall, with the graded window closed, one source leg per selector drives a
 fixed noise pattern.
 
 Contract (hw/ip/entropy_source/regs/entropy_source.rdl HT_WATERMARK_NUM :799-807,
-HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:130-132):
+HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
   CHK-NO-REARM     a selector write alone does not move the watermark (rdl:800); the
                    selector reads back as written (rdl:802, sw = rw), which proves the
                    write reached the DUT.
+  CHK-NO-ARM-FALL  in each arm leg and the unsupported leg, the MODULE_ENABLE = 0 write
+                   leaves HT_WATERMARK at the entry value, which differs from the arm
+                   value by construction: the rising edge arms (rdl:811), the fall
+                   does not.
   CHK-ARM-MEN      a MODULE_ENABLE pulse arms 0x0000 for a high-watermark mode and
                    0xFFFF for a low-watermark mode (rdl:811). The entry arm of each leg
                    (the opposite polarity) is graded the same way.
@@ -48,7 +52,7 @@ statistic of the selected test moves away from the arm value:
 The decorrelator (architecture.adoc:107) and the BIW mix (:115) sit between the
 forced bit and the 32-bit health test, so the pattern sets the input statistic,
 not the counted value. The APT and Markov tests compare at window boundaries
-(architecture.adoc:124; rdl:330, HEALTH_TEST_WINDOW_SIZE counts valid entropy
+(architecture.adoc:125; rdl:330, HEALTH_TEST_WINDOW_SIZE counts valid entropy
 words per APT and Markov window), so their legs run the reset window (the leaf
 never writes HEALTH_TEST_WINDOW_SIZE) plus one eighth, which holds at least one
 window boundary with the tests on. The repetition count is continuous, so its
@@ -122,6 +126,19 @@ _SOURCE_CYCLES_PER_WORD_BOUND = 64
 class sep_esrc_ht_watermark_arming_test(sep_base_test):
     """HT_WATERMARK arms per mode on MODULE_ENABLE, not on a selector write."""
 
+    async def _rise_arms(self, ht: SepHtWatermark, entry: int, what: str) -> None:
+        """MODULE_ENABLE 1 -> 0 -> 1. The fall leaves the watermark at ``entry``; only
+        the rising edge arms (rdl:811), so the caller grades the arm after this."""
+        await ht.module_enable_fall()
+        at_fall = await ht.read_watermark()
+        self._grade(
+            "CHK-NO-ARM-FALL",
+            at_fall == entry,
+            f"{what} after MODULE_ENABLE=0 HT_WATERMARK 0x{entry:04x} -> 0x{at_fall:04x} "
+            f"want 0x{entry:04x}",
+        )
+        await ht.module_enable_rise()
+
     def _grade(self, chk: str, ok: bool, text: str) -> None:
         """One PASS or FAIL line; a FAIL is logged, closes the graded window, then raises."""
         if self.chk.ok(chk, ok, detail=text):
@@ -172,7 +189,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             f"HT_WATERMARK 0x{entry:04x} -> 0x{still:04x} want 0x{entry:04x} "
             f"(arm value 0x{want:04x} differs from the entry) before {path}",
         )
-        await ht.pulse_module_enable()
+        await self._rise_arms(ht, entry, f"{sel_name(sel)}/{path}")
         got = await ht.read_watermark()
         self._grade(
             "CHK-ARM-MEN",
@@ -197,7 +214,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             f"unsupported 0x{sel:x} write: HT_WATERMARK 0x{entry:04x} -> 0x{still:04x} "
             f"want 0x{entry:04x}",
         )
-        await ht.pulse_module_enable()
+        await self._rise_arms(ht, entry, f"unsupported 0x{sel:x}")
         got = await ht.read_watermark()
         self._grade(
             "CHK-UNSUPPORTED",

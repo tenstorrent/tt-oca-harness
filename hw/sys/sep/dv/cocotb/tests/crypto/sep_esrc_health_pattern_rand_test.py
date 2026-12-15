@@ -28,14 +28,14 @@ Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
     ``APT_HI_TOTAL_FAILS`` non-zero (entropy_source.adoc:67, :326); which tester
     instances that counter counts is not stated.
   * The BIW stage computes y = a*b + c in GF(2^8) on the 12 lane bytes
-    (architecture.adoc:115), so constant-zero lanes give a zero 32-bit word: its
+    (architecture.adoc:116), so constant-zero lanes give a zero 32-bit word: its
     one count and alternation count are 0, below the maximum one count
     (``APT_PROPORTION_1BIT``, entropy_source.rdl:394) and the maximum alternation
     count (``PROB_01_THRESHOLD``, entropy_source.rdl:340). No high-side test fails:
     ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:126), ``APT_HI_TOTAL_FAILS`` and
     ``MARKOV_HI_TOTAL_FAILS`` (entropy_source.rdl:831, :851) stay 0.
   * With whitening on, 16 input words give 8 digest words
-    (architecture.adoc:142; entropy_source.adoc:104).
+    (architecture.adoc:143; entropy_source.adoc:104).
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
@@ -249,7 +249,8 @@ Checkers:
                    APT_HI in window b) after each full window: architecture.adoc:116
                    groups the 12 bytes into three sets of four but does not state
                    which lanes form a, b and c, and entropy_source.rdl:792-794 does
-                   not state which tester instance the watermark tracks.
+                   not state which tester instance the watermark tracks. The open
+                   specification question is the BIW byte-to-input map.
 Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
 each full window (not graded: entropy_source.rdl:820-867 do not state which tester
 instances the totals count; no open specification question).
@@ -265,10 +266,9 @@ INTR_STATUS.HEALTH_TEST_FAILED before and after the constant-zero windows of
 CHK-ESRC-HT-BYPASS (not graded: entropy_source.rdl:840-847, :860-867 do not state
 which testers feed the totals, and the per-generator testers still see the stuck
 lanes in bypass; no open specification question).
-OBS-ESRC-HT-STICKY-ANY, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT before the bypass
-write and after the wrap of CHK-ESRC-HT-STICKY: no text states whether a window
-whose failure latched before the bypass counts as a failing window. No
-specification question: the count is diagnostic only.
+INFO-ESRC-HT-STICKY-ANY, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT before the bypass
+write and after the wrap of CHK-ESRC-HT-STICKY (diagnostic, not graded; no open
+specification question).
 """
 
 from __future__ import annotations
@@ -1784,7 +1784,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _presha(self, status: int, repcnt_total: int, window: int) -> None:
         """Whitener input words against digest words over a span between quiet clocks.
 
-        architecture.adoc:142: 16 input words give 8 digest words. The tap
+        architecture.adoc:143: 16 input words give 8 digest words. The tap
         (``env/sep_esrc_sha_tap.py``) traces every clock from the drained FIFO until
         PRESHA_PUSHES + PRESHA_TAIL input words; between its first and last quiet clock
         2 x output words == INPUT_COUNT(first) + input words - INPUT_COUNT(last).
@@ -1920,7 +1920,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         HEALTH_TEST_STATUS latches its failure bits until a write of one
         (entropy_source.rdl:352), so bit 0 still reads 1 after that wrap, and reads 0
         after a write of one to it (CHK-ESRC-HT-STICKY). ANY_FAIL_COUNT across the
-        wrap is OBS-ESRC-HT-STICKY-ANY.
+        wrap is INFO-ESRC-HT-STICKY-ANY.
         """
         w = RESET_WINDOW
         try:
@@ -1972,7 +1972,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             expect_bit0_after_w1c=0,
             window=w,
         )
-        self.chk.obs("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
+        self.chk.info("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
 
     async def _ones_leg(self, apt_hi_zero: int | None) -> None:
         """Constant ones with the compressor in use and whitening off."""

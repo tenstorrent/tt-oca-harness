@@ -66,6 +66,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     the tap reads that value after the settle and at the end
                     of the hold. The
                     E=1 V=0 cells of Adams Bridge and TRNG log ``CTRL-OVR-IP``.
+                    Control ``CTRL-OVR-APPLIED``: the Capture-DR of the shift
+                    that removes a pair returns the word that pair applied, so
+                    the cells whose expected tap equals the no-override value
+                    (E=1 V=1 in pass 1, E=1 V=0 in pass 2) had the word in the
+                    TDR update stage for the whole hold.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software
                     assert of the same domain raises them.
@@ -387,9 +392,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     def _host_iso_any(self, d: str) -> int:
         return max(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
 
-    async def _shift(self, word: int, what: str) -> None:
+    async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
-        await self.tdr.capture_shift_update(word)
+        return await self.tdr.capture_shift_update(word)
 
     # ---- register access ----------------------------------------------------
     async def _sw_write(self, value: int) -> None:
@@ -589,7 +594,12 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                     self._ctl("CTRL-OVR-IP", ok, vals)
                 else:
                     self._chk("CHK-OVR-IP", ok, vals)
-            await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            captured = await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            self._ctl(
+                "CTRL-OVR-APPLIED",
+                captured == pair.word(),
+                f"pass={n} pair={pair.idx} captured=0x{captured:05x} applied=0x{pair.word():05x}",
+            )
             await self._cycles(SETTLE)
             if n == 1:
                 cyc = self.taps.iso_ack.clk - marks["iso_ack"].clk

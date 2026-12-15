@@ -113,7 +113,7 @@ Checkers:
                     pattern driver keeps the ``balanced`` lanes through the pulse.
 t_ref is the clocks from the end of a drain to the 24th word of the entropy stream
 (``esrc_compress_vld_o``); with whitening on a digest gives 8 stream words
-(architecture.adoc:142), so 24 words span two whole digest periods.
+(architecture.adoc:143), so 24 words span two whole digest periods.
 """
 
 from __future__ import annotations

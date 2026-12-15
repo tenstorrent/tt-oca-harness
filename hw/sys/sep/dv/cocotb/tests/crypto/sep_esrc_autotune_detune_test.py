@@ -75,7 +75,7 @@ Checkers:
                     cycles apart. The hold after the last change is counted
                     to the end of the gap. The stimulus of a burst is one
                     whole window of stuck1, so the APT and Markov failures of
-                    the lane rise at one window boundary (architecture.adoc:124).
+                    the lane rise at one window boundary (architecture.adoc:125).
   CHK-TUNE-OFF      after the autotune-off burst status k bit 0 = 1 and
                     AUTOTUNE_FAIL = 0. Control: CHK-TUNE-AUTO sets it.
   CHK-TUNE-IRQ      with INTR_ENABLE = AUTOTUNE_FAIL only, after each autotune

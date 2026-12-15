@@ -16,7 +16,10 @@ public-ID dump, the locked OR, the lock readback and the four secret rail words.
 KM SRAM keeps its content over ``rst_ni``, so without it a strap-1 copy that does not
 land would leave the strap-0 values, which equal the strap-1 goldens.
 ``CTRL-KM-SENTINEL`` requires the sentinel to differ from every golden of those
-words (the seeded IDs and their complements, 0, the lock mask and all ones).
+words (the seeded IDs and their complements, 0, the lock mask and all ones), and
+in each leg requires the lock-readback word of KM SRAM to hold the sentinel at some
+clock between the clear of word 0 and the done marker, so the executed image has
+the pre-fill.
 
 Two legs, in this order: strap 0 (``secure_tm_req_i`` = 0, the bring-up) and
 strap 1 (a cold reset with ``secure_tm_req_i`` = 1 from before the release and
@@ -223,9 +226,13 @@ class sep_efuse_km_public_id_test(sep_base_test):
         return [(value >> (WORD_BITS * i)) & WORD_MASK for i in range(count)]
 
     async def _wait_km_done(self, leg: str) -> None:
-        """Wait for word 0 to leave the marker (the image clears it first), then for it."""
+        """Wait for word 0 to leave the marker (the image clears it first), then for it.
+
+        CTRL-KM-SENTINEL: between those two points KM SRAM word ``LOCK_READBACK_WORD``
+        holds the sentinel, which only the pre-fill of the executed image stores there."""
         dut: Any = cocotb.top
         cleared = None
+        prefill = None
         for cycle in range(1, _MAX_KM_CYCLES + 1):
             await RisingEdge(dut.clk_i)
             word0 = self.rd(dut.km_sram_word0_o, allow_unknown=True)
@@ -233,6 +240,8 @@ class sep_efuse_km_public_id_test(sep_base_test):
                 if word0 != DONE_MARKER:
                     cleared = cycle
                 continue
+            if prefill is None and self._km_sram_words()[LOCK_READBACK_WORD] == _SENTINEL:
+                prefill = cycle
             if word0 == DONE_MARKER:
                 self.logger.info(
                     "STEP KM firmware done (%s) after %d cycles, word 0 left the marker at %d",
@@ -240,6 +249,13 @@ class sep_efuse_km_public_id_test(sep_base_test):
                     cycle,
                     cleared,
                 )
+                line = (
+                    f"leg={leg} word={LOCK_READBACK_WORD} sentinel=0x{_SENTINEL:08x} "
+                    f"prefill_cycle={prefill} "
+                    f"final=0x{self._km_sram_words()[LOCK_READBACK_WORD]:08x}"
+                )
+                assert prefill is not None, f"CTRL-MISSING KM-SENTINEL: {line}"
+                self.logger.info("CTRL-KM-SENTINEL seen: %s", line)
                 return
         word0 = self.rd(dut.km_sram_word0_o, allow_unknown=True)
         raise AssertionError(

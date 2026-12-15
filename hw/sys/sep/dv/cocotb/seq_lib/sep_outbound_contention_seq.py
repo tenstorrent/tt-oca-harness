@@ -931,6 +931,9 @@ class OutboundLeaf:
         self._line(chk, line)
         self._pass(chk)
 
+    def _guard_seen(self, guard: str, line: str) -> None:
+        self.logger.info("%s seen: %s seed=%d", guard, line, self.c.seed)
+
     def _info_row(self, tag: str, line: str) -> None:
         self.logger.info("INFO-%s: %s", tag, line)
 
@@ -945,7 +948,7 @@ class OutboundLeaf:
     def _fence(self, term: str) -> None:
         self.fence_seen.append(term)
         self.logger.info(
-            "CHK-NONVAC: fence=%s index=%d seed=%d", term, len(self.fence_seen), self.c.seed
+            "GUARD-NONVAC: fence=%s index=%d seed=%d", term, len(self.fence_seen), self.c.seed
         )
 
     def _port_state(self) -> str:
@@ -963,7 +966,7 @@ class OutboundLeaf:
             return
         self.waits_logged[kind] = bound
         self.logger.info(
-            "CHK-TIMEOUT-PATHS: wait=%s kind=bounded bound=%s "
+            "GUARD-TIMEOUT-PATHS: wait=%s kind=bounded bound=%s "
             "on_expiry=raises_with_initiator_txn_and_last_port_state last_port_state=%s",
             kind,
             bound,
@@ -988,14 +991,14 @@ class OutboundLeaf:
             self.wait_use[kind] = (used, limit)
 
     def _emit_timeout_paths(self, extra: str) -> None:
-        """CHK-TIMEOUT-PATHS over the bounded waits of the run.
+        """GUARD-TIMEOUT-PATHS over the bounded waits of the run.
 
         Every bounded wait logged has at least one measured use, and its use
         closest to its limit is within that limit (the wait ended on its
         condition, not on expiry). A run with no bounded wait logs
-        ``INFO-BLOCKED CHK-TIMEOUT-PATHS reason=no_bounded_wait`` and no PASS.
+        ``INFO-BLOCKED GUARD-TIMEOUT-PATHS reason=no_bounded_wait`` and no seen line.
         """
-        chk = "CHK-TIMEOUT-PATHS"
+        chk = "GUARD-TIMEOUT-PATHS"
         windows = ",".join(f"{k}:{v}" for k, v in sorted(self.windows_logged.items()))
         if not self.waits_logged:
             self._blocked_row(
@@ -1012,7 +1015,7 @@ class OutboundLeaf:
                 self._fail(chk, f"wait={kind} used={used} limit={limit}: past its bound")
             fmt = f"{used:.1f}" if isinstance(used, float) else str(used)
             rows.append(f"{kind}:closest_use={fmt}/limit={limit}")
-        self._emit(
+        self._guard_seen(
             chk,
             f"bounded={{{','.join(rows)}}} on_expiry=raises windows={{{windows}}} {extra}",
         )
@@ -1025,5 +1028,7 @@ class OutboundLeaf:
 
     def _check_fence(self, fence: tuple) -> None:
         if self.fence_seen != list(fence):
-            self._fail("CHK-NONVAC", f"fence order {self.fence_seen}")
-        self._emit("CHK-NONVAC", "fence=" + "<".join(self.fence_seen) + f" terms={len(fence)}")
+            self._fail("GUARD-NONVAC", f"fence order {self.fence_seen}")
+        self._guard_seen(
+            "GUARD-NONVAC", "fence=" + "<".join(self.fence_seen) + f" terms={len(fence)}"
+        )

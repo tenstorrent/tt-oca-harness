@@ -33,7 +33,11 @@ writes of the unit).
 
 CHK-SI-ID-ECHO: every SI access, OKAY and error rows alike and the logged burst
 leg too, answers with the drawn non-zero AxID on BID or RID, sampled from the
-m_axi response handshake; an access with no response fails it.
+m_axi response handshake; an access with no response fails it. For the batches
+issued together (SRAM WRAP, watchdog pipe, shim, extension port and eFuse
+READY holds) every B handshake and R beat of the batch carries an issued AxID,
+and the completing handshakes (B, or R with RLAST) carry each issued AxID once
+per request.
 Golden: a response carries the ID of its request (AMBA AXI IHI 0022), and the
 SEP fabric "retains the AXI IDs needed for responses" across the AXI4-Lite
 bridge (``hw/sys/sep/doc/fabric.adoc:22-23``).
@@ -390,9 +394,12 @@ order, IHI 0022 A6) (``EFUSE_BANK_INIT_TIME`` is one 32-bit RW field,
 then answers OKAY and the LSU reads it back.
 CHK-ROW-EXT-HOLD: four SI writes and then four SI reads of the extension port
 word, each batch issued together with one AxID while BREADY or RREADY is held,
-each leave on PR-EXT once at the issued address, and the initiator receives
-the codes the port returns (``hw/sys/sep/doc/fabric.adoc:168-171``). The codes are adopter-defined and
-logged (OBS-ROW-EXT-HOLD-RESP).
+each leave on PR-EXT once at the issued address. The bench extension port
+responder (``+sep_ext_port_responder``) answers the k-th port write and the k-th
+port read with a seeded code, OKAY or SLVERR with both present; the port
+returns those codes and the initiator receives them in issue order
+(``hw/sys/sep/doc/fabric.adoc:168-171``; one AxID keeps the responses in order,
+IHI 0022 A6).
 CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
 accesses of each batch were outstanding together and a response waited on
 READY. INFO-ROW-HOLD logs the outstanding depth and the READY wait cycles.
@@ -441,7 +448,7 @@ from dataclasses import replace
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import logical_region
 from env.sep_fabric_common import (
@@ -468,7 +475,7 @@ from env.sep_mbox_golden import WIRQT as MBOX_WIRQT
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
-from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, sep_reg
+from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, WDT_TIMER, sep_reg
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -659,7 +666,8 @@ WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
 WDT_INTR_TEST = sep_reg.WDT_TIMER_INTR_TEST_REG_ADDR
 # INTR_STATE and INTR_TEST field wdog_timer_bark
 # (vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:109-129).
-WDT_BARK = 1 << 1
+WDT_BARK = WDT_TIMER.field_mask("INTR_STATE", "wdog_timer_bark")
+assert WDT_TIMER.field_mask("INTR_TEST", "wdog_timer_bark") == WDT_BARK
 TRNG_BASE = sep_reg.TRNG_REG_MAP_BASE_ADDR
 TRNG_SIZE = sep_reg.TRNG_REG_MAP_SIZE
 # With no adopter TRNG fitted the TRNG window answers DECERR with 0xBADCAB1E
@@ -887,6 +895,54 @@ async def _watch_si_depth(obs: dict[str, int]) -> None:
                 obs["b_wait"] += 1
 
 
+async def _watch_si_resp_ids(log: list[tuple[str, int | None, bool]]) -> None:
+    """Append ``("b", BID, True)`` for every B handshake and ``("r", RID, RLAST)``
+    for every R beat handshake on the SI pins; an ID with an X or Z bit is None.
+
+    Entries land in the ReadOnly phase of the handshake edge, so a caller that
+    resumes on that edge waits one more rising edge before it reads the log."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        for ch, id_sig, last in (
+            ("b", dut.m_axi_bid, None),
+            ("r", dut.m_axi_rid, dut.m_axi_rlast),
+        ):
+            if getattr(dut, f"m_axi_{ch}valid").value != 1:
+                continue
+            if getattr(dut, f"m_axi_{ch}ready").value != 1:
+                continue
+            try:
+                rid = int(id_sig.value)
+            except ValueError:
+                rid = None
+            log.append((ch, rid, last is None or last.value == 1))
+
+
+async def _feed_ext_reply(channel: str, codes: list[int]) -> None:
+    """Set the reply of the bench extension port responder for each port
+    ``channel`` handshake (``aw`` or ``ar``) in turn: ``codes[k]`` answers the k-th.
+
+    The responder samples ``ext_port_rsp_bresp_i`` or ``ext_port_rsp_rresp_i`` at
+    the port handshake (SEP_TB_ARCH, AXI Extension port responder), so the next
+    code goes in on the rising edge that completes the handshake. After the last
+    handshake the reply returns to OKAY."""
+    top = cocotb.top
+    valid = getattr(top, f"pr_ext_{channel}valid_o")
+    ready = getattr(top, f"pr_ext_{channel}ready_o")
+    reply = top.ext_port_rsp_bresp_i if channel == "aw" else top.ext_port_rsp_rresp_i
+    for code in codes:
+        reply.value = code
+        while True:
+            await FallingEdge(top.clk_i)
+            await ReadOnly()
+            if valid.value == 1 and ready.value == 1:
+                break
+        await RisingEdge(top.clk_i)
+    reply.value = OKAY
+
+
 def _attr_txt(attrs: dict[str, int | None] | None) -> str:
     if attrs is None:
         return "none"
@@ -1062,6 +1118,38 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"{'RID' if op is SepAxiOp.READ else 'BID'}={seq.resp_id} expected {axi_id}",
             )
         return seq
+
+    def _batch_start(self) -> tuple[list[tuple[str, int | None, bool]], object]:
+        """Open a BID/RID log of the SI pins for one batch of VIP accesses."""
+        log: list[tuple[str, int | None, bool]] = []
+        return log, cocotb.start_soon(_watch_si_resp_ids(log))
+
+    async def _batch_ids(self, tag: str, op: SepAxiOp, issued: list[int], log: list, watch) -> None:
+        """CHK-SI-ID-ECHO for a batch of SI accesses issued together.
+
+        Every B handshake (writes) or R beat (reads) of the batch carries an
+        issued AxID, and the completing handshakes (B, or R with RLAST) carry the
+        issued AxIDs once per request. The VIP pairs each response with a request
+        by its ID, so this multiset match is the ID of each request's response."""
+        await RisingEdge(cocotb.top.clk_i)
+        watch.kill()
+        ch = "r" if op is SepAxiOp.READ else "b"
+        beats = [rid for c, rid, _l in log if c == ch]
+        done = [rid for c, rid, last in log if c == ch and last]
+        want = Counter(issued)
+        got = Counter(done)
+        matched = sum((want & got).values())
+        stray = [rid for rid in beats if rid not in want]
+        line = (
+            f"{tag} dir={'R' if ch == 'r' else 'W'} issued={issued} "
+            f"{'RID' if ch == 'r' else 'BID'}={done} beats={len(beats)} stray={stray}"
+        )
+        if got == want and not stray:
+            self.si_id_ok += len(issued)
+            self.si_id_batch += len(issued)
+        else:
+            self.si_id_bad += max(1, len(issued) - matched)
+            self._fail("CHK-SI-ID-ECHO", line)
 
     # ------------------------------------------------------------- bookkeeping
     def _walk(self, row: str, kind: str, d: str, init: str) -> None:
@@ -4106,8 +4194,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         together with distinct AxIDs to four SRAM windows, are refused: each write
         answers BRESP=SLVERR and leaves SRAM unchanged, and every read beat answers
         RRESP=SLVERR (hw/sys/sep/doc/fabric.adoc:62-65). The writes run first. The
-        bursts bypass the sequencer so that they are in flight together; the
-        response IDs they observe are logged."""
+        bursts bypass the sequencer so that they are in flight together;
+        CHK-SI-ID-ECHO grades their response IDs from the SI pins."""
         axi = self.env.ext_axi_agent.driver.axi
         mon = self.env.ext_axi_monitor
         r = self.tgt_rng
@@ -4133,6 +4221,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             if rd:
                 mon.open_error_rdata_window()
                 mon.start_beat_capture()
+            id_log, id_watch = self._batch_start()
             try:
                 tasks = []
                 for w, i in zip(wins, ids):
@@ -4151,6 +4240,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 if rd:
                     beats = list(mon.take_beat_capture())
                     mon.close_error_rdata_window()
+            await self._batch_ids("sram_wrap", op, ids, id_log, id_watch)
             changed = []
             if not rd:
                 for a in words:
@@ -4163,7 +4253,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 ok = ok and len(beats) == nbeats and all(b == SLVERR for b in beats)
             line = (
                 f"init=SI dir={'R' if rd else 'W'} windows={[f'0x{w:08x}' for w in wins]} "
-                f"axid={ids} observed_id={[x.observed_id for x in res]} "
+                f"axid={ids} "
                 f"resp={[_RN.get(x.resp) for x in res]} "
                 f"beats={len(beats) if rd else 'na'} words_compared={len(words)} "
                 f"changed={changed[:4]} expect=SLVERR"
@@ -4211,6 +4301,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ):
             obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
             watch = cocotb.start_soon(_watch_si_depth(obs))
+            id_log, id_watch = self._batch_start()
             drv.set_timing(profile)
             try:
                 if name == "W":
@@ -4226,6 +4317,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             finally:
                 drv.set_timing(AxiTimingProfile())
                 watch.kill()
+            op = SepAxiOp.WRITE if name == "W" else SepAxiOp.READ
+            await self._batch_ids("wdt_pipe", op, [aid] * WDT_PIPE_DEPTH, id_log, id_watch)
             batches[name] = (res, obs)
         _r, after = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         await self._lsu(SepAxiOp.WRITE, WDT_INTR_STATE, wdata=WDT_BARK, lsu_shape=True)
@@ -4282,20 +4375,24 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self._fail("CHK-ROW-WDT-EXCL", line)
 
     async def _pipe_batch(
-        self, profile: AxiTimingProfile, coro_of, n: int
+        self, profile: AxiTimingProfile, coro_of, ids: list[int], tag: str, op: SepAxiOp
     ) -> tuple[list, dict[str, int]]:
-        """``n`` accesses ``coro_of(k)`` of the m_axi VIP master issued together
-        under ``profile``; returns the results and the SI depth and wait counts."""
+        """``len(ids)`` accesses ``coro_of(k)`` of the m_axi VIP master, access k
+        with AxID ``ids[k]``, issued together under ``profile``; grades their
+        response IDs (CHK-SI-ID-ECHO) and returns the results and the SI depth and
+        wait counts."""
         drv = self.env.ext_axi_agent.driver.axi.driver
         obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
         watch = cocotb.start_soon(_watch_si_depth(obs))
+        id_log, id_watch = self._batch_start()
         drv.set_timing(profile)
         try:
-            tasks = [cocotb.start_soon(coro_of(k)) for k in range(n)]
+            tasks = [cocotb.start_soon(coro_of(k)) for k in range(len(ids))]
             res = [await t for t in tasks]
         finally:
             drv.set_timing(AxiTimingProfile())
             watch.kill()
+        await self._batch_ids(tag, op, ids, id_log, id_watch)
         return res, obs
 
     async def _hold_batches(self, key: str, addr: int, wdata: list[int], rng: SepSeededRng):
@@ -4309,15 +4406,20 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             "check_response": False,
             "timeout_ns": self.cfg.axi_timeout_ns,
         }
+        ids = [common["id"]] * WDT_PIPE_DEPTH
         wres, wobs = await self._pipe_batch(
             AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD),
             lambda k: master.write_bytes_result(addr, wdata[k].to_bytes(4, "little"), **common),
-            WDT_PIPE_DEPTH,
+            ids,
+            f"{key}_hold",
+            SepAxiOp.WRITE,
         )
         rres, robs = await self._pipe_batch(
             AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD),
             lambda _k: master.read_bytes_result(addr, 4, **common),
-            WDT_PIPE_DEPTH,
+            ids,
+            f"{key}_hold",
+            SepAxiOp.READ,
         )
         line = (
             f"target={key} addr=0x{addr:08x} axid={common['id']} "
@@ -4455,40 +4557,71 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         else:
             self._fail("CHK-ROW-SHIM-HOLD", line)
 
+    def _ext_hold_codes(self, rng: SepSeededRng) -> list[int]:
+        """WDT_PIPE_DEPTH seeded replies, OKAY or SLVERR, with both codes present."""
+        while True:
+            codes = [(OKAY, SLVERR)[rng.getrandbits(1)] for _ in range(WDT_PIPE_DEPTH)]
+            if len(set(codes)) == 2:
+                return codes
+
     async def _hold_ext(self, rng: SepSeededRng) -> None:
-        """CHK-ROW-EXT-HOLD: extension port writes and reads under READY holds."""
+        """CHK-ROW-EXT-HOLD: extension port writes and reads under READY holds.
+
+        The bench responder answers the k-th port write and the k-th port read
+        with seeded codes, OKAY or SLVERR, and the initiator receives them in
+        issue order: one AxID keeps the responses in order (IHI 0022 A6)."""
+        try:
+            on = int(cocotb.top.ext_port_rsp_on_o.value)
+        except ValueError:
+            on = None
+        if on != 1:
+            raise AssertionError(
+                f"CTRL-MISSING EXT-RSP: ext_port_rsp_on_o={on}; "
+                "the entry needs +sep_ext_port_responder"
+            )
+        wdata = [rng.getrandbits(32) for _ in range(WDT_PIPE_DEPTH)]
+        b_want = self._ext_hold_codes(rng)
+        r_want = self._ext_hold_codes(rng)
         taps = start_taps("PR-EXT", "PR-EXT-RSP")
         req, rsp = taps["PR-EXT"], taps["PR-EXT-RSP"]
         m_req, m_rsp = req.mark(), rsp.mark()
+        feeds = [
+            cocotb.start_soon(_feed_ext_reply("aw", b_want)),
+            cocotb.start_soon(_feed_ext_reply("ar", r_want)),
+        ]
         try:
-            wres, rres, _rd, ctrl = await self._hold_batches(
-                "ext", EXT_PORT_ADDR, [rng.getrandbits(32) for _ in range(WDT_PIPE_DEPTH)], rng
-            )
+            wres, rres, _rd, ctrl = await self._hold_batches("ext", EXT_PORT_ADDR, wdata, rng)
             await ClockCycles(cocotb.top.clk_i, 2)
             aws = req.since(m_req, "aw")
             ars = req.since(m_req, "ar")
             b_port = [b.resp for b in rsp.since(m_rsp, "b")]
             r_port = [b.resp for b in rsp.since(m_rsp, "r")]
         finally:
+            for f in feeds:
+                f.kill()
+            cocotb.top.ext_port_rsp_bresp_i.value = OKAY
+            cocotb.top.ext_port_rsp_rresp_i.value = OKAY
             await stop_taps(taps)
         b_init = [x.resp for x in wres]
         r_init = [x.resp for x in rres]
-        self.logger.info(
-            "OBS-ROW-EXT-HOLD-RESP LOG: bresp=%s rresp=%s",
-            ",".join(_RN.get(b, "X") for b in b_init),
-            ",".join(_RN.get(b, "X") for b in r_init),
-        )
         ok = (
             len(aws) == WDT_PIPE_DEPTH
             and len(ars) == WDT_PIPE_DEPTH
             and all(b.addr == EXT_PORT_ADDR for b in aws + ars)
-            and sorted(b_port) == sorted(b_init)
-            and sorted(r_port) == sorted(r_init)
+            and b_port == b_want
+            and b_init == b_want
+            and r_port == r_want
+            and r_init == r_want
         )
         line = (
             f"addr=0x{EXT_PORT_ADDR:08x} port_aw={len(aws)} port_ar={len(ars)} "
-            f"expect={WDT_PIPE_DEPTH} each port_b={b_port} init_b={b_init} "
-            f"port_r={r_port} init_r={r_init}"
+            f"expect={WDT_PIPE_DEPTH} each "
+            f"reply_b={[_RN.get(b, 'X') for b in b_want]} "
+            f"port_b={[_RN.get(b, 'X') for b in b_port]} "
+            f"init_b={[_RN.get(b, 'X') for b in b_init]} "
+            f"reply_r={[_RN.get(b, 'X') for b in r_want]} "
+            f"port_r={[_RN.get(b, 'X') for b in r_port]} "
+            f"init_r={[_RN.get(b, 'X') for b in r_init]}"
         )
         if ok and ctrl:
             self.logger.info("CHK-ROW-EXT-HOLD PASS: %s", line)
@@ -4587,7 +4720,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             )
 
         wres, obs = await self._pipe_batch(
-            AxiTimingProfile(b_ready_delay=EFUSE_B_HOLD), write, len(seq)
+            AxiTimingProfile(b_ready_delay=EFUSE_B_HOLD),
+            write,
+            [ids[k] for k, _v in seq],
+            "efuse_hold",
+            SepAxiOp.WRITE,
         )
         lsu = []
         for a, m in zip(EFUSE_HOLD_REGS, masks):
@@ -4754,6 +4891,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         self.released = 0
         self.si_id_ok = 0
         self.si_id_bad = 0
+        self.si_id_batch = 0
         self.regval: dict[int, int] = {}
         self.noalias_draws: Counter = Counter()
         self.noalias_ctl: set[str] = set()
@@ -4796,8 +4934,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self._fail("CHK-SI-ID-ECHO", "no SI access answered, nothing graded")
         elif not self.si_id_bad:
             self.logger.info(
-                "CHK-SI-ID-ECHO PASS: %d SI accesses answered BID/RID equal to the drawn AxID",
+                "CHK-SI-ID-ECHO PASS: %d SI accesses answered BID/RID equal to the drawn AxID "
+                "(%d of them in batches issued together)",
                 self.si_id_ok,
+                self.si_id_batch,
             )
 
         # The no-alias control must have changed each reference.

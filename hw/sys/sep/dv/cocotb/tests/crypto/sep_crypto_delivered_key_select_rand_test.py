@@ -77,7 +77,10 @@ Checkers:
                             K_a in t_side clocks; STATUS before the block reads
                             OUTPUT_VALID = 0, IDLE = 1 and INPUT_READY = 1, and
                             every STATUS read after the DATA_IN writes reads
-                            INPUT_READY = 0 (``aes.hjson`` STATUS.INPUT_READY).
+                            INPUT_READY = 0 (``aes.hjson`` STATUS.INPUT_READY);
+                            CTRL_SHADOWED reads back KEY_LEN = AES_256 and
+                            SIDELOAD = 1 after the pair, where the key-size leg
+                            left 128 or 192 (CTRL-KEYSEL-AES-NOKEY-CTRL).
 The digest of a mismatched length above 128 bits has no stated value:
 ``hmac.adoc`` (OCAH Modifications) calls it "wrong but repeatable" but does not
 state the padding below the delivered key. Its compare with the matching-length
@@ -290,6 +293,10 @@ def draw_plan(seed: int) -> Plan:
         seed, kh, ka, kd, ks, tuple(decoy), bytes(msg), aes_bits, aes_mode, tuple(order),
         none_sha, alert_field, side_bits,
     )  # fmt: skip
+
+
+def _aes_ctrl_field(word: int, field: str) -> int:
+    return (word & AES.field_mask("CTRL_SHADOWED", field)) >> AES.field_lsb("CTRL_SHADOWED", field)
 
 
 @pyuvm.test()
@@ -803,6 +810,16 @@ class sep_crypto_delivered_key_select_rand_test(sep_base_test):
             await self.aes._wr(AES_CTRL_SHADOWED, ctrl)
             await self.aes._wr(AES_CTRL_SHADOWED, ctrl)
             await self._aes_wait(ST_IDLE, ST_IDLE, WAIT_LIMIT, "nokey_idle_after_ctrl")
+            # The key-size leg left KEY_LEN at 128 or 192, so a lost pair keeps a
+            # configuration this readback rejects.
+            ctrl_rb = await self.aes._rd(AES_CTRL_SHADOWED)
+            self.chk.ctrl(
+                "KEYSEL-AES-NOKEY-CTRL",
+                _aes_ctrl_field(ctrl_rb, "key_len") == AES_KEY_LEN_256
+                and _aes_ctrl_field(ctrl_rb, "sideload") == 1,
+                ctrl_rb=f"0x{ctrl_rb:x}",
+                ctrl_written=f"0x{ctrl:x}",
+            )
             await self.aes._wr(AES_TRIGGER, AES_TRIGGER_DATA_OUT_CLEAR)
             await self._aes_wait(ST_IDLE, ST_IDLE, WAIT_LIMIT, "nokey_idle_after_clear")
             base = await self.aes._rd(AES_STATUS)

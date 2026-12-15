@@ -82,8 +82,10 @@ exact address and size, as the LSU issues it to a side-effect region.
                    read; a write of ``PERIPH_BUS_ERR_CLEAR.kmac`` follows.
 
 System CSR narrow-read leg. The warm scratch bank and the AP and STEE output
-remap banks are 64-bit register blocks behind an AXI4-Lite port, so a narrow
-read returns the addressed bytes of the register (IHI 0022 A3.4.3).
+remap banks are 64-bit register blocks behind an AXI4-Lite port of the SEP
+AXI4 fabric (hw/sys/sep/doc/fabric.adoc:20-25: the axi_to_axi_lite bridge
+serves register regions with single beats), so a narrow read returns the
+addressed bytes of the register (IHI 0022 A3.4.3).
 
   CHK-SYSCSR-NARROW-RD : warm scratch ``SCRATCH_0_`` holds a seeded word with
                    four distinct non-zero bytes; a byte read at +1, a halfword

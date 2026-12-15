@@ -25,10 +25,15 @@ from dataclasses import dataclass
 
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_decode_map import (
+    _SYS_ROWS,
+    _aperture,
+    _block_span,
+    _map_label_span,
     may_complete,
     region_of,
     spec_regions,
 )
+from env.sep_decode_resp import sep_map_row
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import SEP_CPU_CTRL, SEP_RESET_CTRL, sym
 
@@ -111,20 +116,28 @@ SHORT_ROW_LIMIT = 5
 ANCHOR_KEPT = 10
 
 # Reserved gaps walked on every seed: one address just past the end of a live
-# block. One sits in the excluded system-bus span and is dropped, so ten
-# survive.
+# block, from the generated register and memory-map exports. One sits in the
+# excluded system-bus span and is dropped, so ten survive.
+_RESET_CTRL_PAST = _block_span("SEP_RESET_CTRL")[1] + 1
+# The EDN row's Past Extent note gives a span the EDN answers itself; the first
+# address past it is the refused one.
+_EDN_PAST = sep_map_row(_block_span("EDN")[0]).past_from
+# Bench picks inside the span that no detailed SEP-local row describes; the map
+# gives that span no symbol.
+_SEP_LOCAL_HOLE_RD = 0x10FF_0000
+_SEP_LOCAL_HOLE_WR = 0x10FF_1000
 _ANCHORS: tuple[tuple[int, str], ...] = (
     (ROM_ONE_PAST, "r"),
-    (0x1080_3008, "r"),  # first byte above the reset controller
-    (0x1080_3008, "w"),
-    (0x1091_4080, "r"),  # past the span the EDN answers itself (no latch)
-    (0x1092_1000, "r"),  # above the Key Manager window
+    (_RESET_CTRL_PAST, "r"),  # first byte above the reset controller
+    (_RESET_CTRL_PAST, "w"),
+    (_EDN_PAST, "r"),  # past the span the EDN answers itself (no latch)
+    (_aperture("KM_MAILBOX_SEP_REG_MAP_BASE_ADDR")[1] + 1, "r"),  # above the Key Manager window
     (OTP_ONE_PAST, "r"),  # past the eFuse token register block
-    (0x1095_1000, "r"),  # above the entropy pool
-    (0x10A4_0000, "r"),  # above the system-bus window
-    (0x1200_0000, "r"),  # above the STEE remap region
-    (0x10FF_0000, "r"),  # inside the span no detailed SEP-local row describes
-    (0x10FF_1000, "w"),
+    (_aperture("ENTROPY_POOL_REG_MAP_BASE_ADDR")[1] + 1, "r"),  # above the entropy pool
+    (_SYS_ROWS[-1][1] + 1, "r"),  # above the system-bus window
+    (_map_label_span("stee_region")[1] + 1, "r"),  # above the STEE remap region
+    (_SEP_LOCAL_HOLE_RD, "r"),
+    (_SEP_LOCAL_HOLE_WR, "w"),
 )
 
 

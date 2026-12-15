@@ -167,7 +167,9 @@ Checks:
                   ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``:
                   one increment per AON clock tick). Controls: CTRL-WDT-HALT-CTRL
                   (``WDOG_CTRL`` reads back enable and ``pause_in_sleep``, every
-                  ``sberror`` 0), CTRL-WDT-HALT (``dmstatus.allhalted`` reads 1
+                  ``sberror`` 0; before each read, a debug-master write to SRAM
+                  word 0 leaves ``sbdata0`` at a sentinel that differs from the
+                  written fields), CTRL-WDT-HALT (``dmstatus.allhalted`` reads 1
                   before and after the samples and no retirement shows on the
                   trace port between them) and CTRL-WDT-HALT-RESUME
                   (``dmstatus.allresumeack`` reads 1 after ``resumereq`` and a
@@ -320,8 +322,11 @@ Checks:
   CHK-DBG-ABR-RD: (entry S, ABR leg) a debug-master 32-bit read of the register
                   shows one AR at the register and one R beat OKAY on
                   PR-DBG-SB, ``sberror`` reads 0, and the R-beat lane and
-                  ``sbdata`` both carry the drawn word on the field mask.
-                  CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
+                  ``sbdata`` both carry the drawn word on the field mask. Before
+                  the read, a debug-master write to SRAM word 0 leaves
+                  ``sbdata0`` at a sentinel that differs from the drawn word on
+                  the field mask, so read data that never reaches ``sbdata``
+                  fails the check. CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
                   AR, and PR-LSU-XBAR shows no AR or AW in the ABR aperture over
                   the two debug-master windows, so the debug master issued both
                   accesses. The leg writes the reset value back after the
@@ -1074,6 +1079,18 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         else:
             self.logger.error("CTRL-MISSING %s: %s", name, line)
             self.failures.append(f"CTRL-MISSING {name}: {line}")
+
+    async def _sbdata_sentinel(self, want: int, mask: int) -> tuple[int, int]:
+        """Leave ``sbdata0`` at ``want ^ mask``; returns (sentinel, ``sberror``).
+
+        A later read whose data never reaches ``sbdata0`` then reads the sentinel,
+        which differs from ``want`` on every bit of ``mask``. A write of
+        ``sbdata0`` starts a bus write to ``sbaddress`` (RISC-V Debug
+        Specification 0.13, ``sbdata0``), so the sentinel goes to SRAM word 0,
+        which every leg writes or samples before it grades the word.
+        """
+        sentinel = (want ^ mask) & WORD32
+        return sentinel, await self.dmi.sba_write(SRAM_WORD, sentinel)
 
     async def _inst_open(
         self, *, axprot: bool = True, reads: bool = True, writes: bool = True
@@ -2412,6 +2429,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"resp={_h(bresp, 1)} sberror={werr} lsu_rb=0x{lsu_rb:08x} "
                 f"expect=0x{want:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
+            sentinel, serr = await self._sbdata_sentinel(want, ABR_GIE_MASK)
             sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
             rd, rerr = await self.dmi.sba_read(ABR_GIE, size=4)
             await ClockCycles(clk, SETTLE)
@@ -2431,11 +2449,13 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 and rerr == 0
                 and rdata is not None
                 and (rdata ^ want) & ABR_GIE_MASK == 0
-                and (sbdata ^ want) & ABR_GIE_MASK == 0,
+                and (sbdata ^ want) & ABR_GIE_MASK == 0
+                and serr == 0,
                 f"dbg read addr=0x{ABR_GIE:08x} ar_beats={len(ar)} "
                 f"ar_addr={_h(ar[0].addr if ar else None, 8)} r_beats={len(rr)} "
                 f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
-                f"sbdata=0x{sbdata:08x} lsu_before=0x{lsu_rb:08x} expect=0x{want:08x} "
+                f"sbdata=0x{sbdata:08x} sentinel=0x{sentinel:08x} sentinel_sberror={serr} "
+                f"lsu_before=0x{lsu_rb:08x} expect=0x{want:08x} "
                 f"field_mask=0x{ABR_GIE_MASK:x}",
             )
             lx_ar = self._abr_hits(w_lx + r_lx, "ar")
@@ -3289,7 +3309,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         at the pin; the count advance equals those edges, with no allowance: the
         count flop takes one step per rising edge and both samples fall between
         rising edges. Controls: CTRL-WDT-HALT-CTRL (``WDOG_CTRL`` reads back the
-        written fields, every ``sberror`` 0); CTRL-WDT-HALT (``dmstatus.allhalted``
+        written fields over a ``sbdata0`` sentinel that differs on those fields,
+        every ``sberror`` 0); CTRL-WDT-HALT (``dmstatus.allhalted``
         reads 1 before the first and after the second sample, and the trace port
         shows no retirement between them); CTRL-WDT-HALT-RESUME (after a
         ``resumereq``, ``dmstatus.allresumeack`` reads 1 and a retirement follows).
@@ -3301,17 +3322,21 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             await self.dmi.sba_write(WDT_BITE, WDOG_FAR),
             await self.dmi.sba_write(WDT_CTRL, want),
         ]
+        serr = []
         for _ in range(WDOG_CTRL_POLLS):
+            sentinel, e = await self._sbdata_sentinel(want, WDOG_CTRL_FIELDS)
+            serr.append(e)
             ctrl, rerr = await self.dmi.sba_read(WDT_CTRL)
             if ctrl & WDOG_CTRL_FIELDS == want:
                 break
         ctrl &= WDOG_CTRL_FIELDS
-        ctrl_ok = ctrl == want and not any(werr) and rerr == 0
+        ctrl_ok = ctrl == want and not any(werr) and not any(serr) and rerr == 0
         self._ctrl(
             "WDT-HALT-CTRL",
             ctrl_ok,
             f"wdog_ctrl=0x{ctrl:x} expect=0x{want:x} bark_thold=0x{WDOG_FAR:x} "
-            f"bite_thold=0x{WDOG_FAR:x} sberror_wr={werr} sberror_rd={rerr}",
+            f"bite_thold=0x{WDOG_FAR:x} sentinel=0x{sentinel:x} sberror_sentinel={serr} "
+            f"sberror_wr={werr} sberror_rd={rerr}",
         )
         await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_HALTREQ)
         st0 = await self._poll_dmstatus(DMSTATUS_ALLHALTED)

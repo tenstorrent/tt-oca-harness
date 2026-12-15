@@ -180,7 +180,10 @@ drawn non-zero ADDR_HI with A and its complement with the complement of A; CTN
 is a 32-bit space, so its ADDR_HI is 0. The tied-side address is aligned to
 the 4-byte width, as SRC_ADDR_LO and DST_ADDR_LO require
 (``secure_dma.rdl:73-74``, ``:90-92``), and the SRAM side stays inside the
-enabled range.
+enabled range. Before GO each tied-side address trial reads back
+ADDR_SPACE_ID and the tied side's ADDR_LO and ADDR_HI under their RDL field
+masks; a value other than the one written is CTRL-MISSING
+CTRL-DMA-L5-TIED-ADDR.
 These trials skip the CFG_REGWEN writes. No STATUS read of the window shows
 DONE. The window is ``done_bound`` STATUS reads of the copy size; its control
 is the same copy with both ASID 0x7 from a cold reset, which must show DONE
@@ -2327,7 +2330,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         )
         self.l5_written = {"ADDR_SPACE_ID": asid, **written}
         self.l5_rb = {
-            r: (written[r] & _D.mask32(r), (await ops.rd(_D.addr(r))) & _D.mask32(r))
+            r: (self.l5_written[r] & _D.mask32(r), (await ops.rd(_D.addr(r))) & _D.mask32(r))
             for r in readback
         }
         await ops.go(opcode=OP_COPY, initial=1)
@@ -2435,7 +2438,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if flip:
             await self.mem.fill(c.src, [~c.words[0] & ALL_ONES])
         open_graded_window(TEST, self.logger)
-        rb_regs = (f"{side.upper()}_ADDR_LO", f"{side.upper()}_ADDR_HI") if addrs else ()
+        rb_regs = (
+            ("ADDR_SPACE_ID", f"{side.upper()}_ADDR_LO", f"{side.upper()}_ADDR_HI") if addrs else ()
+        )
         if flip:
             w0 = (await self.mem.read(c.src, 1))[0]
         st, tie_done_at, err_reads, window = await self._l5_copy(word, addrs, rb_regs)

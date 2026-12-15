@@ -123,7 +123,8 @@ args = ["+skip_fuse_sense"]
 name = "sep_mailbox_datapath_walk_test"
 module = "system.sep_mailbox_datapath_walk_test"
 seed = 1
-# No reseed: every run walks every mailbox, bit and direction; the seed selects only strobe runs.
+# No reseed: every run walks every mailbox, bit and direction; the seed selects the mailbox
+# order, the walk start bit, the strobe runs and data, and the inbound request attributes.
 timeout_sec = 1800
 tags = ["mailbox", "axil_mailbox", "fifo", "fabric", "inbound", "system", "subsystem"]
 run_modes = ["no_cpu"]
@@ -270,7 +271,9 @@ args = ["+skip_fuse_sense"]
 name = "sep_irq_ip_to_aggregator_test"
 module = { cocotb = "system.sep_irq_ip_to_aggregator_test", uvm = "sep_irq_ip_to_aggregator_test" }
 seed = 1
-# No reseed: every run walks every source and enable cell; the seed selects only two mixed masks.
+# No reseed: every run walks every source and enable cell; the seed selects the block, source
+# and cell order, the mixed and corner mask trials with their clear masks, and the ESRC
+# disable, probe and pair draws.
 timeout_sec = 900
 tags = ["interrupt", "aggregator", "csrng", "edn", "system", "subsystem"]
 run_modes = ["no_cpu"]
@@ -674,6 +677,7 @@ timeout_sec = 1200
 tags = ["fabric", "decode", "memory_map", "system", "subsystem", "sep_spec_log", "logs_open_spec_value", "grades_spec_rst_timer"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
+args = ["+sep_ext_port_responder"]
 
 [[tests]]
 # Secure DMA copy and hash matrix: widths, address modes, chunks, beat shape on the DMA master and the destination image. The seed draws the transfer.

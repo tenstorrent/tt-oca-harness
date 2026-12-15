@@ -52,7 +52,7 @@ Checkers:
   CHK-MAC   engine keyed digest == HMAC-SHA256(known_key, msg) golden (consume-proof)
   CHK-RW1C  HMAC done event W1C-clears (INTR_STATE.hmac_done -> 0)
   CHK-ERR   HMAC ERR_CODE == 0 and INTR_STATE.hmac_err == 0
-  CHK1..CHK4 strict DRBG golden + CHK5_km observed (the KM boot/load consumer);
+  CHK1..CHK4 strict DRBG scoreboard stage checks + CHK5_km observed (the KM boot/load consumer);
             HMAC is not an EDN consumer, so no crypto EDN sink is scored.
   CHK5      the KM draws real entropy beats while the key is staged: the
             CHK5_km beat count taken just before CMD_KEY_LOAD is lower than
@@ -129,7 +129,7 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         # consumer; it stays parked through boot/load and is released only
         # before the transfer.
 
-        # Strict entropy bring-up: CHK1..CHK4 bit-exact golden; CHK5_km observed
+        # Strict entropy bring-up: CHK1..CHK4 stage checks; CHK5_km observed
         # (rom_main pull order is firmware-driven). No crypto EDN sink scored --
         # HMAC requests no entropy.
         await self.bring_up_entropy(strict=True, score_km="observe")

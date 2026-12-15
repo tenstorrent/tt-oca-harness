@@ -25,7 +25,8 @@ Checkers:
              DMEM; host asserts share0/share1 are non-trivial, differ, neither equals
              the key, and share0^share1 == K -- 2-share masking proven NOT defeated,
              frontdoor
-  CHK1..CHK4 strict golden proof via the DRBG scoreboard;
+  CHK1..CHK4 strict DRBG scoreboard stage checks (CHK1 decorrelator golden;
+             each later stage from the DUT output of the stage before it);
              CHK5 is alive/observed (not bit-exact, since the pull order is firmware/
              secure-wipe-driven, not golden-predictable). Two real EDN consumers are
              witnessed off one DRBG:
@@ -96,8 +97,9 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         # through fuse sense. HMAC is parked too for key-bus isolation. KM owns
         # CSRNG/EDN once entropy is up; OTBN is released later for the transfer.
 
-        # Shared entropy bring-up with the STRICT golden scoreboard so this test
-        # proves CHK1..CHK4 itself (decorrelator/compressor/seed/genbits), not just
+        # Shared entropy bring-up with the STRICT DRBG scoreboard so this test
+        # proves CHK1..CHK4 itself (decorrelator, SHA conditioning and FIFO
+        # transport, seed, CTR_DRBG genbits), not just
         # "entropy alive". score_km="observe": CHK5_km golden-match needs a
         # predictable KM consumption sequence, which real rom_main does not provide;
         # this mode still requires real post-mux KM tvalid&&tready beats. The FIFO
@@ -206,7 +208,7 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
 
         # CHK1..CHK4 + entropy health: the whole flow ran on real DRBG entropy.
         # Stop the FIFO drain, then the strict scoreboard's report() raises on any
-        # golden mismatch or under-evidence stream (CHK1..CHK4 bit-exact; CHK5_km
+        # stage mismatch or under-evidence stream (CHK1..CHK4; CHK5_km
         # observed alive per score_km="observe" above). Also assert the CSRNG/EDN
         # error + recoverable-alert regs stayed zero across the run.
         await self.stop_fifo_drain()

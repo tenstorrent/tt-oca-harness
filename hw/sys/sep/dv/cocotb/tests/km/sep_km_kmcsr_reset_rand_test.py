@@ -27,10 +27,10 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     of 0 keep it; its own W1C clears only it; bits [31:12] read 0
   CHK-CSR-SET       IRQ_SET sets exactly the mask bits
   CHK-CSR-SET-READ  a read of the write-only IRQ_SET returns 0
-  CHK-KMCSR-MBOX-LANE  a byte store to lane 3 of the KM-side KM_STATUS (data 0xF0
-                    on every lane, WSTRB 0x8) with every sticky bit clear leaves
-                    them 0 and never answers DECERR (unstrobed lane 2, or a
-                    write of 1 to a clear write-1-to-clear bit)
+  CHK-KMCSR-MBOX-LANE  a byte store to lane 3 of the KM-side KM_STATUS (data 0xF0,
+                    WSTRB 0x8) with every sticky bit clear leaves them 0 and
+                    never answers DECERR, whatever the unstrobed lanes carry (a
+                    write of 0 or 1 to a clear write-1-to-clear bit keeps it 0)
   CHK-KMCSR-MBOX-STICKY  each KM_STATUS overflow and underflow bit, set by its real
                     cause, reads 1, keeps 1 after a write of 0 and reads 0
                     after a write of 1 (km_mailbox_km.rdl STATUS: sticky,
@@ -55,7 +55,7 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     while the field reads 0 answers OKAY and the field stays 0
                     (``km_csr.rdl``, ``woset``: writing 0 has no effect). Control
                     CTRL-CSR-W1S-ZERO-PRE: the field reads 0 before the write
-  CHK-CSR-W1S-LANE  a byte store to lane 1 (data 0x01 on every lane, WSTRB 0x2) of
+  CHK-CSR-W1S-LANE  a byte store to lane 1 (data 0x01, WSTRB 0x2) of
                     BOOT_STATUS and IRQ_ENTRY_LOCK with the field set leaves it at 1
                     and never answers DECERR: lanes merged, whole word written and
                     SLVERR with no change (IHI 0022 Issue H.c, B1.1, "Write
@@ -77,11 +77,13 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     (DATA_VALID "cleared by hardware after one cycle", RSVD sw = r,
                     ``km_csr.rdl``). Control CTRL-KMCSR-TB-WR: every write op
                     completed and each value differs from the RDL reset
-  CHK-KMCSR-SUBWORD  a byte or halfword store (WSTRB a subset of the lanes, the
-                    data replicated on every lane) to IRQ_ENABLE, SCRAMBLER_CTRL
-                    and RECOVERABLE_ERR ends in an outcome AXI allows (IHI 0022
-                    Issue H.c, B1.1, "Write strobes"): OKAY with the strobed
-                    lanes merged or the whole word written; on SLVERR either of
+  CHK-KMCSR-SUBWORD  a byte or halfword store (WSTRB a subset of the lanes) to
+                    IRQ_ENABLE, SCRAMBLER_CTRL and RECOVERABLE_ERR ends in an
+                    outcome AXI allows (IHI 0022 Issue H.c, B1.1, "Write
+                    strobes"): OKAY with the strobed lanes merged or the whole
+                    word written, the word being the W data the tb write capture
+                    (``km_axi_wr_data_o``) observed for the store, which must be
+                    observed; on SLVERR either of
                     those or the register unchanged; never DECERR. A store to
                     IRQ_SET (data with AXI_SLVERR and AXI_DECERR at 0) leaves
                     IRQ_STATUS at one of the same outcomes from 0, so an OKAY
@@ -95,11 +97,15 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     the set field read 1 (km_csr.rdl RECOVERABLE_ERR ``sw = rw``;
                     RSVD ``sw = r``). Control CTRL-KMCSR-SUBWORD-SET: the field
                     reads 1 before each of them
-  CHK-KMCSR-SUBWORD-STICKY  a sub-word store with data 1 on its unstrobed lanes
-                    to a sticky, write-1-to-clear or write-1-to-set register
-                    gives one value in every outcome AXI allows (lanes merged,
-                    whole word written, SLVERR with no change) and never answers
-                    DECERR, from the stated value before it:
+  CHK-KMCSR-SUBWORD-STICKY  a sub-word store to a sticky, write-1-to-clear
+                    or write-1-to-set register gives an outcome AXI allows and
+                    never answers DECERR, from the stated value before it. The
+                    lanes-merged value below is the golden; SLVERR with no
+                    change gives it too. Where the whole-word value depends on
+                    the non-strobed lanes (IRQ_STATUS, IRQ_SET), it is computed
+                    from the observed W data under the field's RDL action and
+                    also allowed; W data not observed, or without the store
+                    data on its strobed lanes, fails the check:
                     IRQ_STATUS (km_csr.rdl IRQ_STATUS, "Sticky, write 1 to
                     clear"): two halfword stores to lanes 2 and 3, data 0x0F0F
                     and 0xF0F0, each preset through IRQ_SET with the bits whose
@@ -115,7 +121,8 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     set; writing 0 has no effect"), set in full first: a byte
                     store of 0xFF to lane 0, then to lane 1, reads every field
                     set. The OTP stores run after the last PARK of the main
-                    legs; the reset rounds run in ``_reset_rounds``.
+                    legs; the reset rounds run in ``_reset_rounds``. Control
+                    CTRL-KMCSR-STORE-WDATA (below)
   CHK-KMCSR-MBOX-REG  KM-side mailbox writes and lane-1 byte stores
                     (km_mailbox_km.rdl): WRITE_SEPARATOR.SET reads 0 after a
                     write of 0 and a store of 0x00, 1 after two writes of 1 and
@@ -128,10 +135,25 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     set bit after a store with data 0 on it; IRQ_ENABLE reads 0
                     and 0x1F after stores of 0x00 over 0 and 0x1F over 0x1F;
                     CTRL reads 0 and 0x03 after stores of 0x00 over 0 and 0x03
-                    over 0x03 (FLUSH stays 0 in the data). Full-word writes
-                    answer OKAY, stores never DECERR. Control
+                    over 0x03 (FLUSH stays 0 in the data). These are the
+                    lanes-merged goldens; except the ones-over-clear IRQ_STATUS
+                    store, each store also allows the whole-word value of the
+                    observed W data under the field's RDL action (FLUSH, which
+                    self-clears, either way), and fails when that W data is not
+                    observed or lacks the store data on its strobed lane.
+                    Full-word writes answer OKAY, stores never DECERR. Control
                     CTRL-KMCSR-MBOX-REG-WR: the IRQ_ENABLE and CTRL writes
-                    answer OKAY
+                    answer OKAY. Control CTRL-KMCSR-MBOX-REG-RESET-SEP: a
+                    full-word write of SET after the store answers OKAY and
+                    reads SET back, so the KM_WRITE_DATA step starts from SET
+                    whatever the store outcome. The IRQ_ENABLE and CTRL writes before each store
+                    are read back and graded. Control CTRL-KMCSR-STORE-WDATA
+  CTRL-KMCSR-STORE-WDATA  for each store of CHK-KMCSR-SUBWORD-STICKY and
+                    CHK-KMCSR-MBOX-REG the tb write capture
+                    (``km_axi_wr_data_o``) shows the stored unit on every
+                    strobed lane (AXI write strobes, RISC-V SB/SH); other or
+                    unobserved strobed-lane data fails the control. The
+                    non-strobed lanes are logged on OBS-KMCSR-STORE-WDATA-LANES
   CHK-KMCSR-TB-TOGGLE  after CHK-KMCSR-TB-WR, a write of the complement of each
                     drawn word, then of the word, to TB_RESULT, TB_SIGNATURE,
                     TB_ERRCODE, TB_SUBTEST and TB_CMD_ARG reads back each value
@@ -161,8 +183,8 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
   CHK-RST-COLD      a cold reset clears both domains and the mailbox word
   CHK-RST-WRONG     a wrong SOFT_RST_CODE (0 after all ones, so each readback
                     differs from the value before) takes no reset: the witnesses keep their
-                    values and the KM warm reset (``km_cpu_rst_n_o``) never reads 0
-                    from the first wrong write to the end of the list. Controls:
+                    values and the KM warm reset (``km_cpu_rst_n_o``) never reads 0 or
+                    an unknown value from the first wrong write to the end of the list. Controls:
                     CTRL-RST-WRONG-WR (SOFT_RST_CODE, RW, reads back each wrong code)
                     and CTRL-RST-SOFT-WRST (the same probe reads 0 in the SOFT round)
   CHK-REAL-CAUSE    each real cause raises exactly its IRQ_STATUS bits: a read past
@@ -323,6 +345,17 @@ RESET_ROUNDS_EVIDENCE = (
 
 def _h(v: int | None) -> str:
     return "X" if v is None else f"0x{v:08x}"
+
+
+def _whole_value(action: str, before: int, w: int) -> int:
+    """A register value after a whole-word write of ``w`` over ``before``."""
+    if action == "rw":
+        return w
+    if action == "woclr":
+        return before & ~w
+    if action == "set":
+        return before | w
+    raise ValueError(f"unknown whole-word action {action}")
 
 
 @dataclass(frozen=True)
@@ -921,7 +954,9 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         No KM register text states how a sub-word store lands. AXI lets the
         slave merge the strobed lanes, write the whole bus word, or answer an
-        error (``kp.stb_outcomes``). The exact value is an OBS line.
+        error (``kp.stb_outcomes``); the whole word is the W data the tb write
+        capture observed for the store, and a store whose write was not observed
+        fails. The exact value is an OBS line.
         """
         cases = [("IRQ_ENABLE", pl.A_IRQ_ENABLE, pl.IRQ_EN_FIELDS, c) for c in pl.SUBWORD_ALL]
         cases += [
@@ -976,11 +1011,13 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         IRQ_STATUS (``km_csr.rdl`` IRQ_STATUS, every field "Sticky, write 1 to
         clear"): each store is preset through IRQ_SET with the bits whose data is
-        0 and has the data-1 bits clear, so every outcome AXI allows leaves the
+        0 and has the data-1 bits clear, so the lanes-merged outcome leaves the
         preset. IRQ_SET (``km_csr.rdl`` IRQ_SET, RSVD [31:12] ``sw = w, hw = na``):
-        a lane-1 store carries only RSVD bits on its strobed lane, so no graded
-        IRQ_STATUS bit sets. AXI_SLVERR and AXI_DECERR are the POKE report bits
-        and are not graded.
+        a lane-1 store carries only RSVD bits on its strobed lane, so the
+        lanes-merged outcome sets no graded IRQ_STATUS bit. The whole-word
+        outcome of each store is computed from the observed W data (``woclr``,
+        ``set``) and also allowed. AXI_SLVERR and AXI_DECERR are the POKE report
+        bits and are not graded.
         """
         f = pl.IRQ_GRADED
         for off, size, val, preset in pl.SUBWORD_IRQ_STATUS:
@@ -1004,6 +1041,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 store=True,
                 before=before,
                 expect_before=preset,
+                whole="woclr",
             )
         off, size, val = pl.SUBWORD_IRQ_SET_ERR
         _clr, before, st, after = await self._run(
@@ -1026,6 +1064,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             resp=False,
             before=before,
             expect_before=0,
+            whole="set",
         )
         self.chk.obs(
             "KMCSR-SUBWORD-STICKY",
@@ -1108,23 +1147,78 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         resp: bool = True,
         before=None,
         expect_before: int | None = None,
+        whole: str | None = None,
+        self_clear: int = 0,
     ) -> None:
-        """One access whose every AXI-allowed outcome gives ``expect``.
+        """One access graded against ``expect`` and, for a store, its whole-word outcome.
 
         A full-word write answers OKAY. A sub-word store never answers DECERR;
         SLVERR with no change gives ``expect`` too. ``resp`` False leaves the
         response ungraded. ``before`` is the read before the access and must
         give ``expect_before``.
+
+        ``expect`` is the lanes-merged value. AMBA AXI (IHI 0022 Issue H.c, Part
+        B, B1.1, "Write strobes") also lets the slave write the whole bus word.
+        A store whose whole-word value depends on the non-strobed lanes names
+        the RDL action of its fields in ``whole`` (``rw``, ``woclr``, or ``set``
+        for a write-one-to-set register graded on its target), and that value is
+        computed from the observed W data and also allowed. The W data must be
+        observed, with the store data on its strobed lanes, or the grade fails.
+        ``self_clear`` names field bits the hardware clears after a write of 1,
+        so both values of those bits are allowed in the whole-word outcome.
+
+        On each strobed lane the W data of a sub-word store carries the stored
+        unit (AXI write strobes; RISC-V SB/SH store the low bytes of rs2), so
+        CTRL-KMCSR-STORE-WDATA requires the strobed lanes of the W data the tb
+        write capture observed to equal it. No spec text states the
+        non-strobed lanes, so they are logged on OBS-KMCSR-STORE-WDATA-LANES,
+        not graded.
         """
+        if store:
+            addr, data = acc.op.words[1], acc.op.words[2]
+            size = (acc.op.words[0] >> 16) & 0xFFFF
+            unit = data & ((1 << (8 * size)) - 1)
+            shift = 8 * (addr & 3)
+            lanes = ((1 << (8 * size)) - 1) << shift
+            bus = self.poke.bus_word(acc)
+            self.chk.ctrl(
+                "KMCSR-STORE-WDATA",
+                bus is not None and bus & lanes == unit << shift,
+                reg=reg,
+                step=step,
+                offset=addr & 3,
+                size=size,
+                w_strobed=_h(None if bus is None else bus & lanes),
+                unit=_h(unit << shift),
+            )
+            self.chk.obs(
+                "KMCSR-STORE-WDATA-LANES",
+                reg=reg,
+                step=step,
+                offset=addr & 3,
+                size=size,
+                w_data=_h(bus),
+                other_lanes=_h(None if bus is None else bus & ~lanes & pl.WORD_MASK),
+            )
         known = after.known and acc.flags_known and (before is None or before.known)
         slv, dec = (acc.slv, acc.dec) if acc.flags_known else (None, None)
         resp_ok = not resp or (dec == 0 and (store or slv == 0))
         pre_ok = before is None or before.value & fields == expect_before
         got = after.value & fields
+        allowed = {expect}
         extra = {} if before is None else {"before": _h(before.value & fields)}
+        if store and whole is not None:
+            b = before.value
+            w = kp.stb_outcomes(b, addr, size, data, pl.WORD_MASK, bus)[1]
+            wv = None if w is None else _whole_value(whole, b, w) & fields
+            if wv is None:
+                known = False
+            else:
+                allowed |= {wv, wv & ~self_clear}
+            extra["whole_word"] = _h(wv)
         self.chk.ok(
             chk,
-            known and resp_ok and pre_ok and got == expect,
+            known and resp_ok and pre_ok and got in allowed,
             reg=reg,
             step=step,
             **extra,
@@ -1141,17 +1235,19 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         Returns 1 when the allowed set excludes the unchanged value.
         """
         b = 0 if before is None else before.value & fields
-        merged, full = kp.stb_outcomes(b, off, size, val, fields)
+        bus = self.poke.bus_word(st)
+        merged, full = kp.stb_outcomes(b, off, size, val, fields, bus)
         got = after.value & fields
         known = after.known and (before is None or before.known) and st.flags_known
         slv, dec = (st.slv, st.dec) if known else (None, None)
-        allowed = (b, merged, full) if slv else (merged, full)
+        allowed = tuple(v for v in ((b, merged, full) if slv else (merged, full)) if v is not None)
         self.chk.ok(
             "KMCSR-SUBWORD",
-            known and not dec and got in allowed,
+            known and full is not None and not dec and got in allowed,
             reg=reg,
             offset=off,
             size=size,
+            w_data=_h(bus),
             slverr=slv,
             decerr=dec,
             allowed=",".join(_h(v) for v in allowed),
@@ -1524,7 +1620,8 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         """A byte store to lane 1 of a set write-one-to-set field: lane 0 is not strobed.
 
         Every outcome AXI allows (lanes merged, whole word written, or SLVERR with
-        the register unchanged) keeps the bit at 1, because the bus word has bit 0 set.
+        the register unchanged) keeps the bit at 1: a write of 0 to a write-one-to-set
+        bit has no effect. The observed W data of the store is logged.
         """
         r = await self._run(
             [
@@ -1549,7 +1646,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 st.flags_known and st.dec == 0 and post.known and bool(post.value & bit),
                 reg=name,
                 lane_mask=_h(kp.stb_lane_mask(1, 1)),
-                bus_word=_h(kp.stb_bus_word(0x01, 1)),
+                w_data=_h(self.poke.bus_word(st)),
                 after=_h(post.value & bit),
                 st_slv=st.slv if st.flags_known else "X",
                 st_dec=st.dec if st.flags_known else "X",
@@ -1585,8 +1682,9 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         Each bit is set by its real cause, kept by a write of 0 and cleared by a
         write of 1 (``km_mailbox_km.rdl`` STATUS: sticky, write 1 to clear). A
-        byte store to lane 3 with every sticky bit clear drives data 1 on the
-        unstrobed lane 2; every outcome AXI allows keeps them 0. The host side
+        byte store to lane 3 with every sticky bit clear keeps them 0 in every
+        outcome AXI allows, whatever W data the unstrobed lanes carry; the
+        observed W data is logged. The host side
         uses ``s_axi`` only.
         """
         a = pl.A_MBOX_KM_STATUS
@@ -1600,7 +1698,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             and not (r[0].value | r[2].value) & pl.MBOX_KM_STICKY,
             before=_h(r[0].value & pl.MBOX_KM_STICKY),
             after=_h(r[2].value & pl.MBOX_KM_STICKY),
-            bus_word=_h(kp.stb_bus_word(0xF0, 1)),
+            w_data=_h(self.poke.bus_word(r[1])),
             st_slv=r[1].slv if r[1].flags_known else "X",
         )
 
@@ -1704,14 +1802,17 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         Both FIFOs are empty and CTRL reads 0 (``_mbox_sticky`` drains them).
         Every byte store goes to lane 1, where each register holds RSVD
-        (``sw = r``) only, with the data byte on the unstrobed lane 0 too, and
-        each is built so every outcome AXI allows gives one value
+        (``sw = r``) only. The values below are the lanes-merged goldens; a
+        store whose whole-word value depends on lane 0 also allows that value,
+        computed from the observed W data under the field's RDL action
         (``km_mailbox_km.rdl``):
 
         * WRITE_SEPARATOR.SET (``sw = rw``, "Write 1 to set ... Cleared by
           hardware when that write completes"): 0 after a write of 0 and after
           a store of 0x00 over 0; 1 after two writes of 1 and after a store of
-          0x01 over 1; 0 after the next KM_WRITE_DATA write. The host reads that
+          0x01 over 1; 0 after the next KM_WRITE_DATA write, which follows a
+          full-word write of SET read back as reach
+          (CTRL-KMCSR-MBOX-REG-RESET-SEP), whatever the store left. The host reads that
           word with OKAY and SEP STATUS.OUTBOUND_SEPARATOR reads 1
           (``km_mailbox_sep.rdl``: "1 if the last word read from outbound FIFO
           had the separator bit set").
@@ -1721,10 +1822,12 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
           ("read attempted when empty") INBOUND_UNDERFLOW reads 1 and a store
           with data 0 on it and 1 on the other two keeps exactly it.
         * IRQ_ENABLE (``sw = rw``): a store of 0x00 over 0 reads 0; a store of
-          0x1F over 0x1F reads 0x1F.
+          0x1F over 0x1F reads 0x1F. Each full-word write before a store is read
+          back and graded, so a dropped write fails.
         * CTRL response fields (``sw = rw``): a store of 0x00 over 0 reads 0; a
-          store of 0x03 over 0x03 reads 0x03. FLUSH stays 0 in the data, so no
-          outcome flushes the FIFOs.
+          store of 0x03 over 0x03 reads 0x03, each over a read-back full-word
+          write. FLUSH stays 0 in the store data; a whole-word write that sets
+          it from lane 0 may read FLUSH either way (it self-clears).
         """
         ws, ist = pl.A_MBOX_KM_WSEP, pl.A_MBOX_KM_IRQ_STATUS
         ie, ct = pl.A_MBOX_KM_IRQ_ENABLE, pl.A_MBOX_KM_CTRL
@@ -1741,6 +1844,8 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             kp.rd(ws, raw=True),
             kp.stb(ws + 1, s, 1),
             kp.rd(ws, raw=True),
+            kp.wr(ws, s),
+            kp.rd(ws, raw=True),
             kp.wr(pl.A_MBOX_KM_WDATA, pl.MBOX_SEP_WORD),
             kp.rd(ws, raw=True),
             kp.wr(ist, sticky, raw=True),
@@ -1754,16 +1859,20 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             kp.wr(ist, sticky, raw=True),
             kp.wr(pl.A_MBOX_KM_STATUS, pl.MBOX_KM_IN_UFL, raw=True),
             kp.wr(ie, 0),
+            kp.rd(ie, raw=True),
             kp.stb(ie + 1, 0x00, 1),
             kp.rd(ie, raw=True),
             kp.wr(ie, en),
+            kp.rd(ie, raw=True),
             kp.stb(ie + 1, en, 1),
             kp.rd(ie, raw=True),
             kp.wr(ie, 0, raw=True),
             kp.wr(ct, 0),
+            kp.rd(ct, raw=True),
             kp.stb(ct + 1, 0x00, 1),
             kp.rd(ct, raw=True),
             kp.wr(ct, resp),
+            kp.rd(ct, raw=True),
             kp.stb(ct + 1, resp, 1),
             kp.rd(ct, raw=True),
             kp.wr(ct, 0, raw=True),
@@ -1777,11 +1886,44 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         chk = "KMCSR-MBOX-REG"
         reg = "WRITE_SEPARATOR"
         g(chk, reg, "wr0", r[0], r[1], 0, wf, store=False)
-        g(chk, reg, "stb1/1/0x00", r[2], r[3], 0, wf, store=True, before=r[1], expect_before=0)
+        g(
+            chk,
+            reg,
+            "stb1/1/0x00",
+            r[2],
+            r[3],
+            0,
+            wf,
+            store=True,
+            before=r[1],
+            expect_before=0,
+            whole="rw",
+        )
         g(chk, reg, "wr1", r[4], r[6], s, wf, store=False)
         g(chk, reg, "wr1-again", r[5], r[6], s, wf, store=False)
-        g(chk, reg, f"stb1/1/{_h(s)}", r[7], r[8], s, wf, store=True, before=r[6], expect_before=s)
-        g(chk, reg, "write-data", r[9], r[10], 0, wf, store=False, before=r[8], expect_before=s)
+        g(
+            chk,
+            reg,
+            f"stb1/1/{_h(s)}",
+            r[7],
+            r[8],
+            s,
+            wf,
+            store=True,
+            before=r[6],
+            expect_before=s,
+            whole="rw",
+        )
+        self.chk.ctrl(
+            "KMCSR-MBOX-REG-RESET-SEP",
+            r[9].flags_known
+            and (r[9].slv, r[9].dec) == (0, 0)
+            and r[10].known
+            and r[10].value & wf == s,
+            reg=reg,
+            rdata=_h(r[10].value & wf),
+        )
+        g(chk, reg, "write-data", r[11], r[12], 0, wf, store=False, before=r[10], expect_before=s)
         sep = sep_status & pl.MBOX_SEP_OUT_SEPARATOR
         self.chk.ok(
             chk,
@@ -1798,36 +1940,87 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             chk,
             reg,
             f"stb1/1/{_h(sticky)}",
-            r[13],
-            r[14],
+            r[15],
+            r[16],
             0,
             sticky,
             store=True,
-            before=r[12],
+            before=r[14],
             expect_before=0,
         )
         g(
             chk,
             reg,
             f"stb1/1/{_h(sticky & ~ufl)}",
-            r[17],
-            r[18],
+            r[19],
+            r[20],
             ufl,
             sticky,
             store=True,
-            before=r[16],
+            before=r[18],
             expect_before=ufl,
+            whole="woclr",
         )
         reg = "IRQ_ENABLE"
-        g(chk, reg, "stb1/1/0x00", r[22], r[23], 0, en, store=True)
-        g(chk, reg, f"stb1/1/{_h(en)}", r[25], r[26], en, en, store=True)
+        g(
+            chk,
+            reg,
+            "stb1/1/0x00",
+            r[25],
+            r[26],
+            0,
+            en,
+            store=True,
+            before=r[24],
+            expect_before=0,
+            whole="rw",
+        )
+        g(
+            chk,
+            reg,
+            f"stb1/1/{_h(en)}",
+            r[29],
+            r[30],
+            en,
+            en,
+            store=True,
+            before=r[28],
+            expect_before=en,
+            whole="rw",
+        )
         reg = "CTRL"
         cf = pl.MBOX_KM_CTRL_FIELDS
-        g(chk, reg, "stb1/1/0x00", r[29], r[30], 0, cf, store=True)
-        g(chk, reg, f"stb1/1/{_h(resp)}", r[32], r[33], resp, cf, store=True)
+        g(
+            chk,
+            reg,
+            "stb1/1/0x00",
+            r[34],
+            r[35],
+            0,
+            cf,
+            store=True,
+            before=r[33],
+            expect_before=0,
+            whole="rw",
+            self_clear=pl.MBOX_KM_CTRL_FLUSH,
+        )
+        g(
+            chk,
+            reg,
+            f"stb1/1/{_h(resp)}",
+            r[38],
+            r[39],
+            resp,
+            cf,
+            store=True,
+            before=r[37],
+            expect_before=resp,
+            whole="rw",
+            self_clear=pl.MBOX_KM_CTRL_FLUSH,
+        )
         self.chk.ctrl(
             "KMCSR-MBOX-REG-WR",
-            all(r[k].flags_known and (r[k].slv, r[k].dec) == (0, 0) for k in (21, 24, 28, 31)),
+            all(r[k].flags_known and (r[k].slv, r[k].dec) == (0, 0) for k in (23, 27, 32, 36)),
             regs="IRQ_ENABLE,CTRL",
         )
 
@@ -2428,6 +2621,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         await self.poke.wait(h, (kp.ST_DONE,))
         await self.watch.stop()
         wrst_low = sum(1 for s in self.watch.rec if s.wrst == 0)
+        wrst_unknown = sum(1 for s in self.watch.rec if s.wrst is None)
         samples = len(self.watch.rec)
         res = self.poke.results(h)
         saw_word = (res[0].data[0] & pl.MBOX_KM_INBOUND_EMPTY) == 0
@@ -2450,7 +2644,11 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         kept = {n: post[n] == pre[n] for n in pre}
         self.chk.ok(
             "RST-WRONG",
-            all(kept.values()) and mbox_rd == w.mbox_word and samples > 0 and wrst_low == 0,
+            all(kept.values())
+            and mbox_rd == w.mbox_word
+            and samples > 0
+            and wrst_low == 0
+            and wrst_unknown == 0,
             val="all",
             round=k,
             witnesses_kept=int(all(kept.values())),
@@ -2458,6 +2656,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             mbox_word=_h(w.mbox_word),
             mbox_read=_h(mbox_rd),
             km_cpu_rst_low_clocks=wrst_low,
+            km_cpu_rst_unknown=wrst_unknown,
             samples=samples,
             rsvd={n: _h(v) for n, v in rsvd.items() if v} or "none",
         )

@@ -65,17 +65,12 @@ def pool_flag(status: int, mask: int) -> int:
 IRQ_POOL_LOW = agg_from_pic("Entropy pool low")
 IRQ_FILL_STALL = agg_from_pic("Entropy pool fill stall")
 
-# Offsets that alias a live register if the decode drops high address bits
-# (the defect the 16-bit unique-case exists to catch). A seed that only
-# probes 0x18 never sees that class: 0x18 is the unused [4:3]=11 code.
-_ALIAS_UNMAPPED = (
-    0x20,  # -> status  0x00 if [4:0] only
-    0x28,  # -> irq     0x08 if [4:0] only
-    0x30,  # -> pop     0x10 if [4:0] only
-    0x100,  # -> status  0x00 if [7:0] only
-    0x400,  # -> status  0x00 if [9:0] only
-    0x800,  # -> status  0x00 if [10:0] only
-)
+# Every high-bit mirror of the three live registers: register offset with one
+# of address bits [11:5] set. Each aliases a live register under a decode that
+# drops that bit, and each lies inside the 4 KiB EPOOL window.
+_LIVE_OFFS = (0x00, 0x08, 0x10)
+_MIRROR_BITS = range(5, 12)
+_ALIAS_UNMAPPED = tuple(reg | (1 << k) for reg in _LIVE_OFFS for k in _MIRROR_BITS)
 # Upper 32-bit word of each live register.
 # hw/sys/sep/regs/blocks/sep_entropy_pool/sep_entropy_pool.rdl declares every register
 # `regwidth = 64; accesswidth = 64;`, so a 32-bit beat at +4 is not a legal
@@ -196,6 +191,7 @@ def _selftest() -> None:
     assert STALL_THRESH == 4096
     cfg = SepEntropyPoolCfg(1)
     assert cfg.alias_offs == _ALIAS_UNMAPPED
+    assert len(_ALIAS_UNMAPPED) == 21 and max(_ALIAS_UNMAPPED) < window("EPOOL").size
     assert cfg.unmapped_offs == (0x18, 0x40, 0x80)
     assert 1 <= cfg.extra_pops <= 4
     # Every seed walks the full alias set.

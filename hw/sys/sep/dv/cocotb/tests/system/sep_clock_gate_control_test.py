@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""CLOCK_GATE_CTRL stores its one implemented bit, and that bit gates no IP.
+"""CLOCK_GATE_CTRL stores its one implemented bit; four witness CSRs do not move with it.
 
-sep_cpu_ctrl.rdl implements one bit (pka_cg_enable[0:0]); RTL sinks it into an
-unused net. This test proves that the implemented bit stores in both directions, also
-under an all-ones write to both halves, and that AES / HMAC / OTBN / SW_DEBUG
-CSRs read the same value with the bit set and clear. That is decode /
-stub-const, not a live per-IP gate -- no bit in this map clocks an IP off.
+sep_cpu_ctrl.rdl implements one bit, pka_cg_enable[0:0], whose description reads
+"Reserved - PKA clock-gate enable, not yet implemented."
+(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:33). This test proves
+that the bit stores in both directions, also under an all-ones write to both
+halves, and that AES / HMAC / OTBN / SW_DEBUG CSRs read the same value with the
+bit set and clear. That is decode / stub-const, not a live per-IP gate. The
+witness compare does not by itself prove that the bit gates no clock: it shows
+only that these four witnesses read unchanged across pka_cg_enable.
 Completing OKAY on both polarities is not the contract: a witness that moved
 with the enable would still answer.
 
@@ -213,7 +216,7 @@ class sep_clock_gate_control_test(sep_base_test):
         # this test does not override.
         self.logger.info(
             "CHK-STUB-CONST PASS: %d witness(es) read the same value with "
-            "pka_cg_enable set and clear (%s) -- the bit gates none of them",
+            "pka_cg_enable set and clear (%s) -- witnesses unchanged across pka_cg_enable",
             len(seen),
             ", ".join(f"{n}=0x{v:08x}" for n, v in sorted(seen.items())),
         )

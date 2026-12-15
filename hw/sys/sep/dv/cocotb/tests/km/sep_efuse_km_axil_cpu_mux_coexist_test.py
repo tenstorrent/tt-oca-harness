@@ -14,12 +14,15 @@ Two CPUs contend at the SEP eFuse AXI-lite mux ``u_km_efuse_axi_lite_mux``:
   * the KM PicoRV32 boots ``km_rom_coexist`` (``+km_rom_hex``) and free-runs
     eFuse MMR writes through the same mux.
 
-Two independent verdicts are required:
+Two gates are required:
   1. the EL2 firmware self-check (PASS/FAIL magic + banner, gated by
      ``SepBootScoreboard``); and
   2. a read-only observer of the summary the EL2 publishes in the SEP scratch-cold
      registers, read through the tb_top ``scratch_cold_probe_o`` because cocotb
      runs no AXI master while the EL2 owns the LSU bus.
+The gates are not independent for a lost publish: the firmware clears the
+``bad_*`` words before it publishes, so gate 2 still passes when a publish is
+lost, and only the gate 1 console magic catches it.
 The base test's post-sense shadow compare also proves the sensed CHIPLET_UID
 equals the staged image.
 

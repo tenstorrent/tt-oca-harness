@@ -243,7 +243,7 @@ class sep_spi_ot_dma_tx_test(sep_base_test):
     """Each DMA-fed PAGE PROGRAM lands in the flash BFM, paced by the TX watermark."""
 
     build_env = False
-    required_evidence = ("CHK-FW-CONSOLE", "CHK-SPI-BYTEORDER")
+    required_evidence = ("CHK-FW-MBX-PASS", "CHK-SPI-BYTEORDER")
 
     def build_phase(self) -> None:
         super().build_phase()

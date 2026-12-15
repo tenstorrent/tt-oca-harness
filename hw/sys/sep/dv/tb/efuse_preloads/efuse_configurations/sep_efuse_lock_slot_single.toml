@@ -12,9 +12,6 @@
 [LOCKS]
 value = 0x80000020004
 
-[LOCKS_SPARE]
-value = 0x1
-
 [LC_STATE]
 value = 0xf0
 

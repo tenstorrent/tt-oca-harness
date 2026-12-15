@@ -19,8 +19,12 @@ into the result register fails the rejecting case. After VALID on each verify
 leg the leaf reads back ``MLDSA_PUBKEY`` and ``MLDSA_SIGNATURE`` (``sw = rw``,
 abr_reg.rdl), as the driver does after VALID
 (``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83``), and requires the
-vector (``CTRL-VERIFY-INPUT-LOADED``), so a reject is not caused by lost input
-writes after the zeroize.
+vector (``CTRL-VERIFY-INPUT-LOADED``), so a reject is not caused by a lost
+``MLDSA_PUBKEY`` or ``MLDSA_SIGNATURE`` write after the zeroize.
+``MLDSA_EXTERNAL_MU`` is write-only and not read back; the reject case does not
+depend on it (ACVP tcId 151, "modified signature - z",
+``fw/tests/common/abr_nist_vectors.h:1322-1324``), and the accept leg proves
+the mu write path.
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
 is preceded by one. ML-KEM, the key-vault seed path and KEYGEN_SIGN (0x4) are
@@ -79,6 +83,14 @@ from seq_lib.sep_abr_keygen_seq import (
 # rather than the simulation timeout.
 _POLL_ITERS = 40000
 _POLL_GAP = 200
+# Zeroize wait: a bench reach bound, not a specification time. The ABR register
+# text gives no zeroize duration (vendor/chipsalliance/adams-bridge/upstream/src/
+# abr_top/rtl/abr_reg.rdl:78-80, CTRL.ZEROIZE). On this bench VALID reads 0 at the
+# first poll and READY returns about 1.6k clk_i cycles after the write, the same
+# on every leg. 100 polls of _POLL_GAP clocks (20k cycles) is over 12 times that,
+# so a legal zeroize passes and one that never completes fails on its own
+# CHK-ZEROIZE line inside the leaf timeout.
+_ZEROIZE_POLL_ITERS = 100
 
 
 @pyuvm.test()
@@ -106,24 +118,33 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
             "defect from a bit that is genuinely low."
         )
 
-    async def _wait_status(self, abr: SepAbr, mask: int, expect: int, *, what: str) -> int:
-        for _ in range(_POLL_ITERS):
+    async def _wait_status(
+        self, abr: SepAbr, mask: int, expect: int, *, what: str, iters: int = _POLL_ITERS
+    ) -> int:
+        for _ in range(iters):
             st = await abr.rd32(ABR_STATUS)
             if (st & mask) == expect:
                 return st
             if st & ST_ERROR:
                 raise AssertionError(f"{what}: STATUS.ERROR set (0x{st:08x})")
             await ClockCycles(cocotb.top.clk_i, _POLL_GAP)
-        raise AssertionError(
-            f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {_POLL_ITERS} polls"
-        )
+        raise AssertionError(f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {iters} polls")
 
     async def _zeroize(self, abr: SepAbr, *, what: str) -> int:
         """VALID is sticky and READY stays low until a zeroize, so commands cannot
         be issued back to back. Returns the first STATUS read with VALID clear."""
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)
-        st_z = await self._wait_status(abr, ST_VALID, 0, what=f"{what} post-zeroize VALID clear")
-        await self._wait_status(abr, ST_READY, ST_READY, what=f"{what} post-zeroize READY")
+        tag = f"CHK-ZEROIZE FAIL leg={what}"
+        st_z = await self._wait_status(
+            abr,
+            ST_VALID,
+            0,
+            what=f"{tag}: post-zeroize VALID clear",
+            iters=_ZEROIZE_POLL_ITERS,
+        )
+        await self._wait_status(
+            abr, ST_READY, ST_READY, what=f"{tag}: post-zeroize READY", iters=_ZEROIZE_POLL_ITERS
+        )
         return st_z
 
     async def run_scenario(self) -> None:
@@ -204,7 +225,7 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
         # gated on the valid register and ZEROIZE also clears the signature
         # storage, so a zero window shows the signature is not readable,
         # NOT which of the two mechanisms closed it.
-        st_z = await self._zeroize(abr, what="after sign")
+        st_z = await self._zeroize(abr, what="sign")
         sig_z = await abr.read_words(ABR_SIGNATURE, SIG_WORDS)
         assert len(sig_z) == SIG_WORDS, (
             f"CHK-ZEROIZE FAIL: read {len(sig_z)} signature words after zeroize, "
@@ -308,7 +329,7 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
                     res[mismatch],
                     c_tilde[mismatch],
                 )
-            st_vz = await self._zeroize(abr, what=f"after verify-{tag}")
+            st_vz = await self._zeroize(abr, what=f"verify-{tag}")
             self.logger.info(
                 "CHK-ZEROIZE PASS: leg=verify-%s status=0x%08x (VALID=0, then READY=1)",
                 tag,

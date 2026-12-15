@@ -241,7 +241,12 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         # The shift register now holds a word other than the written one, so only a
         # Capture-DR that loads the updated TDR returns the written word.
         decoy = IC_RESET_IDLE
-        await tdr.shift_only(decoy)
+        shifted_out = await tdr.shift_only(decoy)
+        # The shift stage held the written word, so a full shift of the decoy moves
+        # that word out and leaves the decoy in its place.
+        line = f"shifted_out=0x{shifted_out:x} want 0x{ctrl_word:x} decoy=0x{decoy:x}"
+        assert shifted_out == ctrl_word, f"CTRL-MISSING TDR-DECOY-SHIFT: {line}"
+        self.logger.info("CTRL-TDR-DECOY-SHIFT seen: %s", line)
         readback = await tdr.capture_shift_update(tdr_word(apply=_SEP_RESET_N))
         self._require_sense_open("CHK-TDR-CTRL")
         assert decoy != ctrl_word and readback == ctrl_word, (

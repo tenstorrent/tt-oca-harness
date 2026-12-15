@@ -47,9 +47,10 @@
 // Quiet window for the direction leg. Long enough that a live outbound->PIC
 // path would have delivered: the inbound legs above wake on the first WFI.
 #define OUTBOUND_QUIET_ITERS 20000
-// Quiet window to confirm a clean deassert (no re-fire). A storm from a failed
-// clear re-traps within a few cycles of mret, so a few hundred iterations is
-// ample; kept small so the Verilator sim fits the regression timeout.
+// Quiet window after the ISR claims and masks the source (IRQEN=0 before mret):
+// it catches a PIC re-fire, which re-traps within a few cycles of mret, so a few
+// hundred iterations is ample. CHK-RW1C grades the clear itself. Kept small so
+// the Verilator sim fits the regression timeout.
 #define STORM_CHECK_ITERS 256
 
 // Half-zero legs. sep_mailbox_plic_test patches g_hz: the mailbox and the word

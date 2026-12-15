@@ -11,7 +11,9 @@ boot scoreboard gates on with the banner and ICCM-execution checks.
 Before GO the firmware fills the destination with a sentinel that no source word can hold and
 prints the readback counts of both regions; the host requires every source word filled and every
 destination word at the sentinel (CTRL-SRC-FILL), so a copy that does not run cannot match the
-source. The host also gates on CHK-SHA384, CHK-MULTICHUNK, CHK-DIGEST-SWAP, CHK-CFG, CHK-COMPLETE
+source. The ISR saves STATUS and ERROR_CODE before it clears STATUS.ERROR, which also clears
+ERROR_CODE; the firmware grades those saved values. The host also gates on CHK-SHA384,
+CHK-MULTICHUNK, CHK-DIGEST-SWAP, CHK-CFG, CHK-COMPLETE
 (the SHA-256 pass line, which no other pass prints), CHK-COPY and CHK-SHA384-COPY, and compares the
 printed hardware and software digests itself (CHK-DIGEST).
 
@@ -27,10 +29,12 @@ prints:
   readback buffer holds the sentinel. CTRL-ICCM-HASH-CLEAR: the code image, which the loader places
   from the ICCM base (``dma_hash_test.itcm.hex`` byte offsets), ends at or below the ICCM
   destination.
-* CHK-ICCM-HASH: the SHA-256 pass from SRAM into ICCM ends with the DONE interrupt and ERROR_CODE
-  0, and its hardware digest equals the software SHA-256 of the source.
+* CHK-ICCM-HASH: the SHA-256 pass from SRAM into ICCM ends with the DMA interrupt, the STATUS the
+  ISR saved before its clear has DONE=1 and ERROR=0, the saved ERROR_CODE is 0, and the hardware
+  digest equals the software SHA-256 of the source.
 * CHK-ICCM-HASH-COPY: a DMA copy of the ICCM destination back to the SRAM buffer ends with the
-  DONE interrupt and ERROR_CODE 0, and every buffer word equals its source word. The CPU load/store
+  DMA interrupt, saved STATUS DONE=1 and ERROR=0, saved ERROR_CODE 0, and every buffer word
+  equals its source word. The CPU load/store
   unit cannot read ICCM (``hw/sys/sep/doc/rom.adoc``), so the firmware witnesses the ICCM write
   with this copy. On Verilator the host also reads the ICCM array at the destination address
   (``env/sep_mem_backdoor.py``) and requires every word to equal the source word in the SRAM array;
@@ -68,7 +72,10 @@ _ICCM_LEN = 0x100
 _ICCM_WORDS = _ICCM_LEN // 4
 # CFG_REGWEN reads its RDL reset (MUBI4 TRUE, unlocked) before any DMA
 # configuration; the value comes from the generated secure_dma C header.
-_CFG_REGWEN_RESET = CHeaderRegBlock("SECURE_DMA", ot_c_header("secure_dma")).reset("CFG_REGWEN")
+_DMA_REGS = CHeaderRegBlock("SECURE_DMA", ot_c_header("secure_dma"))
+_CFG_REGWEN_RESET = _DMA_REGS.reset("CFG_REGWEN")
+_STATUS_DONE = _DMA_REGS.fields("STATUS")["DONE"]["bm"]
+_STATUS_ERROR = _DMA_REGS.fields("STATUS")["ERROR"]["bm"]
 # DMA copy + inline SHA-256 + a software SHA-256 over 256 bytes; the run loop
 # early-exits on fw_done, so this is just an upper bound.
 _MAX_RUN_CYCLES = 3_000_000
@@ -82,11 +89,12 @@ _MC_SENTINEL = re.compile(r"MULTICHUNK-SENTINEL dst_sentinel=(\d+)/(\d+)")
 _MC_COPY = re.compile(r"MULTICHUNK-COPY match=(\d+)/(\d+)")
 _ICCM_FILL = re.compile(r"ICCM-FILL src_live=(\d+)/(\d+) buf_sentinel=(\d+)/(\d+)")
 _ICCM_DST = re.compile(r"ICCM-HASH-DST iccm_base=0x([0-9a-f]+) dst=0x([0-9a-f]+) len=(\d+)")
-_ICCM_HASH = re.compile(r"ICCM-HASH done=(\d+) error_code=0x([0-9a-f]+)")
+_ICCM_HASH = re.compile(r"ICCM-HASH done=(\d+) error_code=0x([0-9a-f]+) status=0x([0-9a-f]+)")
 _ICCM_HW = re.compile(r"ICCM-HASH HW = ([0-9a-f]{64})")
 _ICCM_SW = re.compile(r"ICCM-HASH SW = ([0-9a-f]{64})")
 _ICCM_COPY = re.compile(
-    r"ICCM-HASH-COPY done=(\d+) error_code=0x([0-9a-f]+) match=(\d+)/(\d+) sentinel_left=(\d+)"
+    r"ICCM-HASH-COPY done=(\d+) error_code=0x([0-9a-f]+) status=0x([0-9a-f]+) "
+    r"match=(\d+)/(\d+) sentinel_left=(\d+)"
 )
 
 
@@ -99,6 +107,11 @@ def _grab(rx: re.Pattern, console: str, rec: str) -> tuple[str, ...]:
             f"Console was:\n{console}"
         )
     return m.groups()
+
+
+def _status_clean(status: int) -> bool:
+    """The saved DMA STATUS has DONE=1 and ERROR=0."""
+    return bool(status & _STATUS_DONE) and not status & _STATUS_ERROR
 
 
 def _itcm_image_bytes(path: str) -> int:
@@ -183,7 +196,7 @@ class sep_dma_hash_test(sep_base_test):
             (
                 "SHA-256 pass DMA_DONE seen, ERROR_CODE = 0x0",
                 "CHK-COMPLETE",
-                "the SHA-256 pass DMA_DONE interrupt with ERROR_CODE = 0",
+                "the SHA-256 pass interrupt with saved STATUS DONE=1 ERROR=0 and ERROR_CODE = 0",
             ),
             (
                 "PASS: SRAM and DCCM data matches",
@@ -267,22 +280,24 @@ class sep_dma_hash_test(sep_base_test):
             f"image_end=0x{image_end:08x} iccm_dst=0x{iccm_dst:08x} len={length}",
         )
 
-        done_s, err_s = _grab(_ICCM_HASH, console, "CHK-ICCM-HASH")
+        done_s, err_s, st_s = _grab(_ICCM_HASH, console, "CHK-ICCM-HASH")
         (hw,) = _grab(_ICCM_HW, console, "CHK-ICCM-HASH")
         (sw,) = _grab(_ICCM_SW, console, "CHK-ICCM-HASH")
-        done, err = int(done_s), int(err_s, 16)
+        done, err, st = int(done_s), int(err_s, 16), int(st_s, 16)
         self._grade(
             "CHK-ICCM-HASH",
-            done == 1 and err == 0 and hw == sw,
-            f"done={done} error_code=0x{err:x} hw=0x{hw} sw=0x{sw}",
+            done == 1 and _status_clean(st) and err == 0 and hw == sw,
+            f"done={done} status=0x{st:x} error_code=0x{err:x} hw=0x{hw} sw=0x{sw}",
         )
 
-        done, err, match, n, left = _grab(_ICCM_COPY, console, "CHK-ICCM-HASH-COPY")
-        done, err, match, n, left = int(done), int(err, 16), int(match), int(n), int(left)
+        done, err, st, match, n, left = _grab(_ICCM_COPY, console, "CHK-ICCM-HASH-COPY")
+        done, err, st = int(done), int(err, 16), int(st, 16)
+        match, n, left = int(match), int(n), int(left)
         self._grade(
             "CHK-ICCM-HASH-COPY",
-            done == 1 and err == 0 and n == _ICCM_WORDS and match == n,
-            f"done={done} error_code=0x{err:x} words_equal_source={match}/{n} sentinel_left={left}",
+            done == 1 and _status_clean(st) and err == 0 and n == _ICCM_WORDS and match == n,
+            f"done={done} status=0x{st:x} error_code=0x{err:x} words_equal_source={match}/{n} "
+            f"sentinel_left={left}",
         )
         self._grade_iccm_array(iccm_dst)
 

@@ -96,8 +96,11 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     at least one LSU request and one DMA request outstanding
                     at the port at once (the reach of the concurrent phases);
                     whether such a pair shares an AxID is logged only.
-  CHK-NONVAC        the ordered fence of the phases.
-  CHK-TIMEOUT-PATHS each bounded wait (a transaction, a DMA DONE wait) logs
+
+Bench guards, not counted as checks (a failed guard fails the leaf):
+  GUARD-NONVAC      the ordered fence of the phases.
+  GUARD-TIMEOUT-PATHS
+                    each bounded wait (a transaction, a DMA DONE wait) logs
                     its bound and raises on expiry; every one has a measured
                     use and each use is within its bound. Fixed windows
                     cannot expire and are logged as INFO-WAIT only.
@@ -252,8 +255,6 @@ CHECKS = (
     "CHK-ATTR-USER",
     "CHK-ATTR-PROT",
     "CHK-LSU-DMA-OVERLAP",
-    "CHK-NONVAC",
-    "CHK-TIMEOUT-PATHS",
 )
 
 

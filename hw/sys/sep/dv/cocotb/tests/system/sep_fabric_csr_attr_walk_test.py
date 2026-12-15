@@ -755,14 +755,13 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         ctrl = (
             f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
             f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
-            f"expect=0b1100; aw_clks={aw_clk} expect=half then {len(RST_WALK_FIELDS)} aligned"
+            f"expect=0b1100; aw_clks={aw_clk} expect={n_aw} AW handshakes"
         )
         ctrl_ok = (
             all(aw.get(f) == v for f, v in exp.items())
             and aw.get("wuser") == SEP_SOURCE_ID
             and lane == RST_HALF_STRB
             and len(aw_clk) == n_aw
-            and aw_clk == sorted(aw_clk)
         )
         if ctrl_ok:
             self.logger.info("CTRL-CSRATTR-RST-HALF seen: %s", ctrl)

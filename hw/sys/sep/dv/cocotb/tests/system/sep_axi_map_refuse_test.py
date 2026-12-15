@@ -23,10 +23,12 @@ CHK-OKAY is the live-bus control: a known-mapped CSR on the same bus returns
 OKAY and its generated reset value. Without it a wedged or dead bus would
 refuse every probe and read as a clean pass.
 
-Scope: this walks the gaps BETWEEN block windows.
-``sep_fabric_deadspace_decode_test`` walks the dead tail INSIDE a window, and
-owns the write-alias check that a refused write left no live register changed.
-Neither subsumes the other.
+Scope: this walks the reserved rows of the decode table, the gaps between
+block windows and the reserved space just above each live block. Some probes
+answer DECERR and some SLVERR (a past-extent access); the check grades refusal
+only. ``sep_fabric_deadspace_decode_test`` walks the dead tail inside a window
+and owns the write-alias check that a refused write left no live register
+changed. Neither subsumes the other.
 """
 
 from __future__ import annotations

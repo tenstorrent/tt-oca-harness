@@ -68,7 +68,7 @@ class sep_boot_rom_lsu_read_test(sep_base_test):
     build_env = False
     # The firmware runs every graded check and reports the result as its
     # completion verdict, so that verdict is this leaf's own evidence.
-    required_evidence = ("CHK-FW-CONSOLE",)
+    required_evidence = ("CHK-FW-MBX-PASS",)
 
     def build_phase(self) -> None:
         super().build_phase()

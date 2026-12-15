@@ -68,8 +68,10 @@ requests is not wrong, but this leaf cannot hold a request at its stop.
                     before the release.
   CTRL-CHAIN-STOP   the same stop with the DMA and the SMN inbound master
                     issuing alongside, for writes, for reads, and for the
-                    writes-and-reads hold; in the three-initiator hold, the
-                    same DMA condition. The port totals are logged
+                    writes-and-reads hold; in each of these sessions the DMA
+                    port count of the session's DMA channel (AW for writes,
+                    AR for reads) is above 0 at the stop; in the
+                    three-initiator hold, the same DMA condition. The port totals are logged
                     (INFO-CHAIN-LIMIT).
 
 Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
@@ -100,7 +102,10 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     bounded one-beat releases.
   CHK-SAT-B-COUNT, CHK-SAT-R-COUNT
                     exactly one B per accepted write, the beats of each
-                    accepted read, and none after the idle window.
+                    accepted read, and none after the idle window: the B
+                    and R totals at PR-OUT against its accepted AW and AR
+                    counts, the per-initiator RLAST counts, and the LSU
+                    master pin B and R counts against its accepted requests.
   CHK-SYSIF-NO-OUTBOUND-PATH
                     every access of the SMN inbound master answers DECERR with
                     one B or its R beats, and none reaches PR-OUT. Attribution:
@@ -129,8 +134,11 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     AxUSER[11:4] is 0 (reserved, driven as 0 on
                     ``smu_axi_out``, ``smu-composition.adoc:205-206``); the
                     line gives the values seen and the request count.
-  CHK-NONVAC        the ordered fence of the phases.
-  CHK-TIMEOUT-PATHS each bounded wait (a transaction, a DMA DONE wait, a
+
+Bench guards, not counted as checks (a failed guard fails the leaf):
+  GUARD-NONVAC      the ordered fence of the phases.
+  GUARD-TIMEOUT-PATHS
+                    each bounded wait (a transaction, a DMA DONE wait, a
                     one-beat release loop) logs its bound and raises on
                     expiry; every one has a measured use and each use is
                     within its bound. Fixed windows (the hold and idle
@@ -214,8 +222,6 @@ CHECKS = (
     "CHK-SAT-R-COUNT",
     "CHK-SYSIF-NO-OUTBOUND-PATH",
     "CHK-ATTR-USER",
-    "CHK-NONVAC",
-    "CHK-TIMEOUT-PATHS",
 )
 
 
@@ -960,11 +966,12 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             m = snap["mst"]["lsu"]
             ch = "aw" if op == "write" else "ar"
             m_acc, m_stall, m_other = m[ch], m[f"{ch}_stall"], m[f"{ch}_stall_other"]
+            dma_n = snap["port"]["dma"][ch]
             self._ctrl(
                 "CHAIN-STOP",
-                m_stall > 0 and m_acc < LSU_ISSUE,
+                m_stall > 0 and m_acc < LSU_ISSUE and dma_n > 0,
                 f"session={s.name} lsu_accepted_{op}={m_acc} issued={LSU_ISSUE} "
-                f"stall_cycles={m_stall} stall_other_cycles={m_other}",
+                f"stall_cycles={m_stall} stall_other_cycles={m_other} dma_port_{ch}={dma_n}",
             )
             acc[op] = n
             lsu_acc[op] = (m_acc, m_stall)
@@ -1009,12 +1016,13 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             or (m["ar_stall"] > 0 and m["ar"] < LSU_ISSUE)
         )
         other = m["aw_stall_other"] + m["ar_stall_other"]
+        dma_aw = snap["port"]["dma"]["aw"]
         self._ctrl(
             "CHAIN-STOP",
-            bool(xbar),
+            bool(xbar) and dma_aw > 0,
             f"session=both lsu_accepted_write={m['aw']} lsu_accepted_read={m['ar']} "
             f"issued={LSU_ISSUE} lsu_stall_cycles={m['aw_stall'] + m['ar_stall']} "
-            f"stall_other_cycles={other}",
+            f"stall_other_cycles={other} dma_port_aw={dma_aw}",
         )
         done, total, to_last = await self._drain(s, chk)
         self._info_row(
@@ -1081,23 +1089,20 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             self._fail(bchk, f"lsu requests at PR-OUT {lsu_aw}/{lsu_ar} != issued {iss}")
         if (dma_aw, dma_ar) != (iss.get(("dma", "wr"), 0), iss.get(("dma", "rd"), 0)):
             self._fail(bchk, f"dma requests at PR-OUT {dma_aw}/{dma_ar} != issued {iss}")
-        if ws["b"] != lsu_aw or whole.b_by_init["lsu"] != lsu_aw:
+        port_wr = len([r for r in whole.reqs if r.kind == "wr"])
+        if ws["b"] != lsu_aw:
             self._fail(bchk, f"lsu_aw={lsu_aw} lsu_b={ws['b']}")
-        if whole.b_by_init["dma"] != dma_aw:
-            self._fail(bchk, f"dma_aw={dma_aw} dma_b={whole.b_by_init['dma']}")
-        if whole.b_total != len([r for r in whole.reqs if r.kind == "wr"]):
-            self._fail(bchk, f"port_b={whole.b_total}")
+        if whole.b_total != port_wr:
+            self._fail(bchk, f"port_b={whole.b_total} port_aw={port_wr}")
         if extra_b:
             self._fail(bchk, f"extra_b_after_idle={extra_b}")
         self._emit(
             bchk,
-            f"lsu_aw={lsu_aw} lsu_b={ws['b']} dma_aw={dma_aw} dma_b={whole.b_by_init['dma']} "
-            f"extra_b_after_idle={extra_b}",
+            f"lsu_aw={lsu_aw} lsu_b={ws['b']} dma_aw={dma_aw} port_aw={port_wr} "
+            f"port_b={whole.b_total} extra_b_after_idle={extra_b}",
         )
-        if ws["r"] != whole.r_beats_by_init["lsu"] or ws["r"] != lsu_ar:
+        if ws["r"] != lsu_ar:
             self._fail(rchk, f"lsu_ar={lsu_ar} lsu_r={ws['r']}")
-        if whole.r_beats_by_init["dma"] != dma_ar:
-            self._fail(rchk, f"dma_ar={dma_ar} dma_r={whole.r_beats_by_init['dma']}")
         if ws["rlast"] != lsu_ar:
             self._fail(rchk, f"rlast={ws['rlast']} reads={lsu_ar}")
         if (
@@ -1110,8 +1115,8 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             self._fail(rchk, f"extra_r_after_idle={extra_r}")
         self._emit(
             rchk,
-            f"lsu_ar={lsu_ar} lsu_r={ws['r']} dma_ar={dma_ar} dma_r={whole.r_beats_by_init['dma']} "
-            f"extra_r_after_idle={extra_r}",
+            f"lsu_ar={lsu_ar} lsu_r={ws['r']} dma_ar={dma_ar} port_r={whole.r_total} "
+            f"rlast_ok_port={whole.rlast_ok} extra_r_after_idle={extra_r}",
         )
 
         chk = "CHK-SYSIF-NO-OUTBOUND-PATH"

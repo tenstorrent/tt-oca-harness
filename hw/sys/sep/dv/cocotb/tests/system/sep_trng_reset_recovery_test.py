@@ -102,6 +102,10 @@ _SRC_SEL_FILL = 0x0
 _SRC_SEL_PARKED = (_SRC_SEL_RESET | _POOL_STREAM_BIT) & ~0x1
 _FIPS_LOCK_BIT = ENTROPY_SOURCE.fields("FIPS_LOCK")["LOCK"]["bm"]
 _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
+# Writable neighbour carried in the same CTRL write as RSVD0, so the write is
+# shown to land. DOWNSAMPLE_RATE acts only while BIW extraction is bypassed
+# (entropy_source.rdl CTRL).
+_ESRC_CTRL_DS_LSB = 1 << ENTROPY_SOURCE.fields("CTRL")["DOWNSAMPLE_RATE"]["bp"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
 # each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142). No generated
 # constant holds it.
@@ -672,7 +676,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
 
         # From here to the generator enable the reset domain is held or
         # released but not reinitialized, so ESRC presents no seed
-        # (hw/sys/sep/doc/trng.adoc:201-203).
+        # (hw/sys/sep/doc/trng.adoc:198-199).
         self._seed_clocks = 0
         self._seed_high = 0
         seed_watch = cocotb.start_soon(self._watch_seed())
@@ -756,23 +760,48 @@ class sep_trng_reset_recovery_test(sep_base_test):
         )
 
         # CTRL[0] is reserved RAZ/WI: it reads 0, a write of 1 is ignored,
-        # and neighboring fields do not move.
+        # and the other fields take only what the same write carries. The write
+        # also flips DOWNSAMPLE_RATE bit 0 (FIPS_LOCK is clear here), so the
+        # read-back shows that this write landed (CTRL-TRNG-RSVD0-LANDED).
         esrc_ctrl = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
         assert (esrc_ctrl & _ESRC_CTRL_RSVD0) == 0, (
             f"reserved ESRC CTRL[0] is not RAZ before the write: 0x{esrc_ctrl:x}"
         )
-        await self._write(ESRC_CTRL, esrc_ctrl | _ESRC_CTRL_RSVD0)
+        esrc_ctrl_want = esrc_ctrl ^ _ESRC_CTRL_DS_LSB
+        await self._write(ESRC_CTRL, esrc_ctrl_want | _ESRC_CTRL_RSVD0)
         esrc_ctrl_after = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
+        landed = (esrc_ctrl_after & _ESRC_CTRL_DS_LSB) == (esrc_ctrl_want & _ESRC_CTRL_DS_LSB)
+        if not landed:
+            msg = (
+                f"CTRL-MISSING TRNG-RSVD0-LANDED: CTRL 0x{esrc_ctrl:x}, wrote "
+                f"0x{esrc_ctrl_want | _ESRC_CTRL_RSVD0:x}, read 0x{esrc_ctrl_after:x}: the "
+                "DOWNSAMPLE_RATE bit 0 carried in the RSVD0 write did not land"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info(
+            "CTRL-TRNG-RSVD0-LANDED seen: CTRL 0x%x -> wrote 0x%x -> read 0x%x "
+            "(DOWNSAMPLE_RATE bit 0 landed)",
+            esrc_ctrl,
+            esrc_ctrl_want | _ESRC_CTRL_RSVD0,
+            esrc_ctrl_after,
+        )
         assert (esrc_ctrl_after & _ESRC_CTRL_RSVD0) == 0, (
             f"reserved ESRC CTRL[0] took a write of 1: 0x{esrc_ctrl_after:x}"
         )
-        assert esrc_ctrl_after == esrc_ctrl, (
-            f"writing reserved ESRC CTRL[0] changed neighboring fields: "
-            f"0x{esrc_ctrl:x} -> 0x{esrc_ctrl_after:x}"
+        assert esrc_ctrl_after == esrc_ctrl_want, (
+            f"writing reserved ESRC CTRL[0] changed other fields: wrote "
+            f"0x{esrc_ctrl_want | _ESRC_CTRL_RSVD0:x} over 0x{esrc_ctrl:x}, read "
+            f"0x{esrc_ctrl_after:x}, expected 0x{esrc_ctrl_want:x}"
+        )
+        await self._write(ESRC_CTRL, esrc_ctrl)
+        esrc_ctrl_restored = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
+        assert esrc_ctrl_restored == esrc_ctrl, (
+            f"ESRC CTRL did not restore to 0x{esrc_ctrl:x}: read 0x{esrc_ctrl_restored:x}"
         )
         self.logger.info(
             "CHK-TRNG-CSR-RESET PASS: ESRC FIPS_LOCK cleared, CSRNG INTR_ENABLE "
-            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI",
+            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI on a landed write",
             csrng_ie_set,
             csrng_ie_after,
             edn_ie_set,

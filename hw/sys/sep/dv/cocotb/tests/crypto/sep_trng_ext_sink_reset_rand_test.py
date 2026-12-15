@@ -56,7 +56,8 @@ read started together with the TRNG reset write, with one word in the pool.
 stays responsive (``reset_controller.adoc``), so the read completes; a DATA read pops
 the word or, on an empty pool, returns SLVERR (``entropy_pool.adoc``), so the response
 is SLVERR or OKAY with the sent pair. Control: one word in the pool, the read address
-handshake at or before the reset rise and the response not before it.
+handshake at or before the reset rise and the R handshake of the read on the DUT
+``s_axi`` port not before it.
 ``INFO-XRST-POOL-DATA-INFLIGHT`` logs which of the two outcomes occurs, the data and the
 clocks from the read address handshake to the reset rise and from the rise to the
 response (no text states which outcome wins the race).
@@ -1052,7 +1053,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         ar: dict[str, int] = {}
 
         async def watch_ar() -> None:
-            while True:
+            """Clock of the pool AR handshake, then of the R handshake of its ID."""
+            while "clk" not in ar:
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 if (
@@ -1061,7 +1063,17 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     and self.rd(dut.s_axi_araddr, allow_unknown=True) == POOL_POP
                 ):
                     ar["clk"] = self.trace.clk
+                    ar["id"] = self.rd(dut.s_axi_arid, allow_unknown=True)
+            while True:
+                if (
+                    self.rd(dut.s_axi_rvalid, allow_unknown=True) == 1
+                    and self.rd(dut.s_axi_rready, allow_unknown=True) == 1
+                    and self.rd(dut.s_axi_rid, allow_unknown=True) == ar["id"]
+                ):
+                    ar["r_clk"] = self.trace.clk
                     return
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
 
         watcher = cocotb.start_soon(watch_ar())
         pop = cocotb.start_soon(self.pool.access(POOL_POP, allow_timeout=True))
@@ -1070,7 +1082,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await rise
         t_rise = self.trace.clk
         await self._until(lambda: pop.done(), SETTLE_CAP)
-        t_resp = self.trace.clk if pop.done() else None
         await RisingEdge(dut.clk_i)
         await self.swrst.release("trng")
         await self._wait_probe(0, "trng reset fall")
@@ -1078,11 +1089,13 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         seq = await pop
         _kill(watcher)
         t_ar = ar.get("clk")
+        t_resp = ar.get("r_clk")
         self.chk.ctrl(
             "XRST-POOL-INFLIGHT",
             level == 1 and t_ar is not None and t_ar <= t_rise
-            and (t_resp is None or t_resp >= t_rise),
+            and (t_resp >= t_rise if t_resp is not None else bool(seq.timed_out)),
             level_before=level, ar_to_rise_clk=t_rise - t_ar if t_ar is not None else "na",
+            rise_to_r_clk=t_resp - t_rise if t_resp is not None else "na",
         )  # fmt: skip
         pair = (w << 32) | w
         data = (seq.rdata or 0) & 0xFFFF_FFFF_FFFF_FFFF

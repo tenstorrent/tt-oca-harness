@@ -90,7 +90,8 @@ each access answered in the bounded wait, and each write to an unlocked slot mad
 one W beat at the slot register-block ports. INFO-SLOT-SIPROT: each response and
 read datum. CHK-SLOT-SILOCK (graded): each locked entry reads back its model value
 after the two m_axi writes of its model value with the lowest writable bit
-inverted (hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84 locked).
+inverted, and each of those writes answers SLVERR
+(hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84 locked).
 
 FCOV: owner window of this leaf (sep_filter_match_cg.cp_locked_range_write)
 opens for one refused START_ADDR, END_ADDR or unused-word write and the reads
@@ -138,6 +139,7 @@ from seq_lib.sep_fabric_slot_csr_strobe_seq import (
     RESP_DECERR,
     RESP_NAME,
     RESP_OKAY,
+    RESP_SLVERR,
     Access,
     SepFabricSlotCsrStrobe,
 )
@@ -600,6 +602,7 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         made one W beat at the slot register-block ports. CHK-SLOT-SILOCK: a
         write to a locked filter entry leaves it unchanged. INFO-SLOT-SIPROT:
         each response and read datum.
+        Each locked write must also answer SLVERR.
         """
         chk = "CTRL-SLOT-SIPROT"
         lo = min(r.addr for r in sweep.regs)
@@ -612,6 +615,7 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         bad = []
         obs = []
         locks = []
+        n_lock_slverr = 0
         for locked in (False, True):
             if locked:
                 for slot in order:
@@ -644,6 +648,14 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
                             )
                     if not locked and w_delta != 1:
                         bad.append(f"{reg.tag} W prot=0b{prot:03b} slot_w_beats_delta={w_delta}")
+                    if locked:
+                        if wr.resp == RESP_SLVERR:
+                            n_lock_slverr += 1
+                        else:
+                            sweep.mismatches.append(
+                                f"CHK-SLOT-SILOCK {reg.tag} prot=0b{prot:03b} locked write "
+                                f"resp={RESP_NAME.get(wr.resp, wr.resp)}, expected SLVERR"
+                            )
                     obs.append(
                         f"reg={reg.tag} locked={int(locked)} prot=0b{prot:03b} "
                         f"rd_resp={RESP_NAME.get(rd.resp, rd.resp)} rdata=0x{data:016x} "
@@ -659,8 +671,10 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         self._verdict(sweep, "CHK-SLOT-SILOCK")
         self.logger.info(
             "CHK-SLOT-SILOCK PASS: %d locked filter entries kept their model value after "
-            "two m_axi writes each",
+            "two m_axi writes each; slverr=%d of %d locked writes",
             len(locks),
+            n_lock_slverr,
+            len(locks) * len(SI_PROTS),
         )
         for text in obs:
             self.logger.info("INFO-SLOT-SIPROT %s", text)

@@ -16,10 +16,11 @@ OpenTitan crypto engines over the real CPU->fabric path on bare ``sep``:
     digest (share0 ^ share1) is non-zero. The KMAC side is smoke-only (no
     bare-metal Keccak model); the HMAC side carries exact digests.
   * AES (128-ECB): an SRAM round trip. Firmware stages the FIPS-197 C.1
-    plaintext in SRAM, reads it back into the engine, encrypts, and stores the
-    ciphertext to SRAM where it is compared against the published vector; then
-    it feeds that ciphertext back under DECRYPT and compares the recovered block
-    against the plaintext re-read from SRAM. SRAM is on the path in both
+    plaintext in SRAM, reads it back into the engine, encrypts, compares the
+    engine output ciphertext with the published vector and stores it to SRAM;
+    then it feeds the stored ciphertext back under DECRYPT and compares the recovered block
+    against the plaintext re-read from SRAM, so the decrypt of the stored copy
+    proves the store. SRAM is on the path in both
     directions, which is what ``sep_aes_mode_keysize_rand_test`` cannot claim -- there the block
     never leaves the registers.
 

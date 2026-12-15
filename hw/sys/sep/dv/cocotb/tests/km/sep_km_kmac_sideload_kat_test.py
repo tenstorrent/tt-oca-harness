@@ -35,7 +35,7 @@ Checkers:
             proven by the CHK5_kmac sink (>=1 post-adapter crypto-EDN beat to KMAC),
             measured frontdoor rather than by counting EDN acks internally
   CHK-ERR   KMAC ERR_CODE == 0
-  CHK1..CHK4 strict DRBG golden + CHK5_km observed (KM boot/load consumer)
+  CHK1..CHK4 strict DRBG scoreboard stage checks + CHK5_km observed (KM boot/load consumer)
 
 Scope:
   * The consume-proof is the sideload-vs-SW cross-check. The SW-key digest is
@@ -140,7 +140,7 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
         # across rst_ni release, then parked in SW_RESET_N. KMAC is released only
         # before the transfer so its keyed ops pull EDN masking entropy.
 
-        # Strict bring-up: CHK1..CHK4 golden; CHK5_km observed. CHK5_kmac (CHK-ENT)
+        # Strict bring-up: CHK1..CHK4 stage checks; CHK5_km observed. CHK5_kmac (CHK-ENT)
         # proves KMAC pulls real crypto-EDN masking beats during its keyed ops. The
         # drain keeps the ESRC FIFO from overflowing during the long entropy phase.
         await self.bring_up_entropy(

@@ -1042,8 +1042,10 @@ static int chk_host_fabric(void) {
     const uint32_t status_addr = SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_BASE_ADDR;
     const uint32_t clear_addr = SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_CLEAR_BASE_ADDR;
     // First word past the DMA CSR window. The locked range covers every address,
-    // so the engine issues the command, and the DMA page answers it with SLVERR
-    // (secure_dma past-extent response, hw/sys/sep/regs/include/sep_memory_map.rdl).
+    // so the engine issues the command. The check grades a non-OKAY response
+    // through host_path_err (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl),
+    // not a response code: no source states the code a past-extent cell returns
+    // to the DMA master. The host logs it (OBS-DMA-PAST-EXTENT-RESP).
     const uint32_t dead = SEP_TOP_SECURE_DMA_BASE_ADDR + SEP_TOP_SECURE_DMA_SIZE;
 
     uint32_t bus = rd(status_addr);

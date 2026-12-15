@@ -115,8 +115,10 @@ Checkers:
                   halfword store to lanes 2 and 3, a byte store of 0 to lane 0
                   and a byte store of 0xFF to lane 1 each end in an outcome AXI
                   allows (IHI 0022 Issue H.c, B1.1, "Write strobes"): OKAY with
-                  the strobed lanes merged or the whole bus word written; on
-                  SLVERR either of those or CFG unchanged; never DECERR. The
+                  the strobed lanes merged or the whole bus word written (the W
+                  data ``km_axi_wr_data_o`` observed for the store; an
+                  unobserved store fails); on SLVERR either of those or CFG
+                  unchanged; never DECERR. The
                   exact value is OBS-SMP-CFG-SUBWORD. Controls:
                   CTRL-SMP-CFG-SUBWORD-SEED, the word write reads back;
                   CTRL-SMP-CFG-SUBWORD-RESTORE, a word write restores CFG and
@@ -136,7 +138,7 @@ Checkers:
                   TIMEOUT_ERR, STREAM_ERR, COUNT_BAD and COUNT_GOOD
                   end in an outcome AXI allows (IHI 0022 Issue H.c, B1.1, "Write
                   strobes"): OKAY with the strobed lane written (COUNT_BAD 0) or
-                  the whole bus word written (all four 0); on SLVERR either of
+                  the observed W data written as a whole word; on SLVERR either of
                   those or STATUS unchanged; never DECERR. DRBG_READY and
                   PREFETCHED (sw = r) are not graded. Control
                   CTRL-SMP-STATUS-SUBWORD-SEED: the clears answer OKAY and
@@ -461,19 +463,20 @@ class _Ops:
 
 
 # Sub-word CFG stores (byte offset, size, data), all fields sw = rw
-# (km_drbg_sampler.rdl): lanes 1 to 3 first, with data whose bit 0 is 0 so a
-# whole-word write would clear PREFETCH, then lane 0 with 0, then lane 1 with
-# all ones while PREFETCH reads 0, so a whole-word write would set it.
+# (km_drbg_sampler.rdl): lanes 1 to 3 first, with data whose bit 0 is 0, then
+# lane 0 with 0, then lane 1 with all ones while PREFETCH reads 0. When the W
+# data repeats the store data on every lane, a whole-word write of the first
+# stores clears PREFETCH and one of the last sets it.
 _CFG_SUBWORD = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFEFE), (0, 1, 0x00), (1, 1, 0xFF))
-# Byte store (byte offset, size, data) to the STATUS lane of COUNT_BAD. The bus word
-# carries the data on every lane, so a whole-word write also writes 1 to
+# Byte store (byte offset, size, data) to the STATUS lane of COUNT_BAD. When the W
+# data repeats it on every lane, a whole-word write also writes 1 to
 # TIMEOUT_ERR and STREAM_ERR and a non-zero value to COUNT_GOOD.
 _STATUS_SUBWORD = (pl.ST_COUNT_BAD_LANE, 1, 0x0C)
 _STATUS_GRADED = pl.ST_STICKY | pl.ST_COUNT_BAD | pl.ST_COUNT_GOOD
 
 
-def _h(v: int) -> str:
-    return f"0x{v:08x}"
+def _h(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:08x}"
 
 
 def _bytes(seq: list[int]) -> str:
@@ -658,16 +661,19 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         dut.km_strm_pat_data_i.value = data & pl.WORD_MASK
         dut.km_strm_pat_arm_i.value = arm
 
-    async def _pat_wait_beat(self) -> None:
-        """Wait (bounded) for ``km_strm_pat_beat_o`` = 1: the partial beat was driven."""
+    async def _pat_wait_beat(self) -> int:
+        """Wait (bounded) for ``km_strm_pat_beat_o`` = 1, the partial beat that
+        the sink takes. Returns 1 when it rose within ``_FIRE_BOUND`` clocks,
+        else 0; the caller's named check grades it."""
         dut = cocotb.top
         for _ in range(_FIRE_BOUND):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             if self.rd(dut.km_strm_pat_beat_o, allow_unknown=True):
                 await RisingEdge(dut.clk_i)
-                return
-        raise AssertionError(f"HK-STRM-PAT drove no partial beat within {_FIRE_BOUND} clocks")
+                return 1
+        await RisingEdge(dut.clk_i)
+        return 0
 
     async def _pat_drop(self) -> dict[str, int]:
         """Drop the arm. The hook ends its force by forcing the live values and
@@ -959,7 +965,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
         A word write first sets PREFETCH and RSVD, so lane 0 holds ones the
         lane 1 to 3 stores must keep when the slave merges the strobed lanes.
-        AXI also lets it write the whole bus word, or answer an error
+        AXI also lets it write the whole bus word (the W data the tb write
+        capture observed for the store), or answer an error
         (``kp.stb_outcomes``). The exact value is OBS-SMP-CFG-SUBWORD. A word
         write restores CFG.
         """
@@ -977,17 +984,21 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         live = 0
         for off, size, data in _CFG_SUBWORD:
             st, r = await self._run([kp.stb(pl.A_CFG + off, data, size), kp.rd(pl.A_CFG)])
-            merged, full = kp.stb_outcomes(cur, pl.A_CFG + off, size, data, 0xFFFF_FFFF)
+            bus = self.poke.bus_word(st)
+            merged, full = kp.stb_outcomes(cur, pl.A_CFG + off, size, data, 0xFFFF_FFFF, bus)
             known = r.known and st.flags_known
             slv, dec = (st.slv, st.dec) if known else (None, None)
-            allowed = (cur, merged, full) if slv else (merged, full)
+            allowed = tuple(
+                v for v in ((cur, merged, full) if slv else (merged, full)) if v is not None
+            )
             live += cur not in allowed
             self.chk.ok(
                 "SMP-CFG-SUBWORD",
-                known and not dec and r.value in allowed,
+                known and full is not None and not dec and r.value in allowed,
                 offset=off,
                 size=size,
                 data=_h(data),
+                w_data=_h(bus),
                 slverr=slv,
                 decerr=dec,
                 allowed=",".join(_h(v) for v in allowed),
@@ -1022,7 +1033,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         stream is stalled and no withdrawal has run, so STREAM_ERR and
         COUNT_GOOD read 0 before the clears (logged). The byte store then ends
         in an outcome AXI allows; an OKAY store must change STATUS, because
-        both the merged lane and the whole word clear COUNT_BAD. No DATA read
+        the strobed COUNT_BAD lane carries non-zero data in both the merged and
+        the whole-word outcome. The whole word is the W data the tb write
+        capture observed for the store; W data not observed, or without the
+        store data on its strobed lane, fails the grade. No DATA read
         runs between the clears and the store.
         """
         off, size, data = _STATUS_SUBWORD
@@ -1070,22 +1084,32 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             clear_slv=[res[3].slv, res[4].slv],
         )
         lanes = kp.stb_lane_mask(a + off, size)
-        word = kp.stb_bus_word(data, size)
-        merged = pl.status_after_write(cur, word, lanes)
-        full = pl.status_after_write(cur, word, pl.WORD_MASK)
+        bus = self.poke.bus_word(st)
+        lane_data = kp.stb_lane_data(a + off, size, data)
+        merged = pl.status_after_write(cur, lane_data, lanes)
+        w = None if bus is None or bus & lanes != lane_data else bus
+        full = None if w is None else pl.status_after_write(cur, w, pl.WORD_MASK)
+        got = self._status(r.value) & _STATUS_GRADED
+        changed = got != cur & _STATUS_GRADED
         known = before.known and r.known and st.flags_known
         slv, dec = (st.slv, st.dec) if known else (None, None)
-        allowed = {v & _STATUS_GRADED for v in ((cur, merged, full) if slv else (merged, full))}
+        allowed = {
+            v & _STATUS_GRADED
+            for v in ((cur, merged, full) if slv else (merged, full))
+            if v is not None
+        }
         self.chk.ok(
             "SMP-STATUS-SUBWORD",
-            known and not dec and (self._status(r.value) & _STATUS_GRADED) in allowed,
+            known and full is not None and not dec and got in allowed and (slv or changed),
             before=_h(before.value),
             rdata=_h(r.value),
             offset=off,
             size=size,
             data=_h(data),
+            w_data=_h(bus),
             slverr=slv,
             decerr=dec,
+            changed=int(changed),
             allowed=",".join(_h(v) for v in sorted(allowed)),
         )
 
@@ -2016,13 +2040,12 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         async def on_sync(k: int) -> None:
             if k == 0:
                 self._pat(1, self.pat_word)
-                await self._pat_wait_beat()
+                hook["twin_beat"] = await self._pat_wait_beat()
                 hook["twin_fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
                 hook["twin_drop"] = await self._pat_drop()
             elif k == 1:
                 self._pat(1, self.pat_word)
-                await self._pat_wait_beat()
-                hook["beat"] = 1
+                hook["beat"] = await self._pat_wait_beat()
             elif k == 2:
                 hook["fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
                 hook["drop"] = await self._pat_drop()
@@ -2057,7 +2080,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         )
         tw_irq = self._irq(res[at["tw_irq"]].value)
         twin_ok = (
-            hook.get("twin_fired") == 0
+            hook.get("twin_beat") == 1
+            and hook.get("twin_fired") == 0
             and self._pat_dropped(hook["twin_drop"])
             and pl.st(tw0, "STREAM_ERR") == 0
             and pl.st(tw1, "STREAM_ERR") == 0
@@ -2068,6 +2092,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.chk.ctrl(
             "SMP-PRE-WITHDRAW-TWIN",
             twin_ok,
+            pattern_beat=hook.get("twin_beat", 0),
             pattern_fired=hook.get("twin_fired"),
             stream_err=pl.st(tw1, "STREAM_ERR"),
             count_bad=[pl.st(tw0, "COUNT_BAD"), pl.st(tw1, "COUNT_BAD")],

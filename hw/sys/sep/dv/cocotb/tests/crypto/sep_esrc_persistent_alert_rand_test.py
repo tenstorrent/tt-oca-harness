@@ -50,9 +50,9 @@ Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
 the threshold blocks 0, 5 and 7, with no no-trip leg, and it does not grade
 CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD``
-at each trip, with the reason, and releases no cell by them. Shard 1 and the entry
-without ``+sep_shard`` grade both. The entry without
-``+sep_shard`` runs every leg, the ERR leg last.
+at each trip, with the reason, and releases no cell by them. The entry without
+``+sep_shard`` grades both; it runs every leg, the ERR leg last. No testlist entry
+runs shard 1.
 
 Checkers:
   CHK-PF-RESET    ALERT_THRESHOLD reads 0x4 after a TRNG reset that follows a
@@ -252,7 +252,7 @@ and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
 REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:124``). The window that holds
+the test fails above the limit; ``architecture.adoc:125``). The window that holds
 word 201 fails and ends at or before word 200 + W; each later stuck window fails
 too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
 limit W/4). So the wrap that ends failing window n - 1 comes at or before word
@@ -371,7 +371,7 @@ T_SHARD3 = (5, 7)
 WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
-STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:143)
 HANG_WRAPS = 2  # clean window wraps the leaf waits for in AlertHang
 
 
@@ -533,7 +533,7 @@ CTRL_GATED = ("PF-RESET", "PF-TRIP-COUNT", "PF-NOTRIP", "PF-CONSEC", "PF-DISABLE
 STUCK0 = [Stuck(0)] * NUM_LANES
 STUCK1 = [Stuck(1)] * NUM_LANES
 # The break words that end a stuck0 burst. The BIW stage computes y = a*b + c in
-# GF(2^8) over three sets of four lanes (architecture.adoc:115). All lanes at 1
+# GF(2^8) over three sets of four lanes (architecture.adoc:116). All lanes at 1
 # give 0xFF*0xFF + 0xFF, which leaves some stream bits at 0, so one break word
 # does not end every stream-bit run. Then one word per set with that set at 1
 # and the other two at 0: in the word of the addend set every stream byte reads
@@ -1404,9 +1404,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """In shard 3, log an ungraded check as INFO-BLOCKED and return True."""
         if name not in self.ungraded:
             return False
-        self.chk.blocked(
-            name, "shard 3 does not grade it; shard 1 and the entry without +sep_shard grade it"
-        )
+        self.chk.blocked(name, "shard 3 does not grade it; the entry without +sep_shard grades it")
         return True
 
     def _flush_trip_hold(self) -> None:

@@ -1056,8 +1056,13 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         await self._pbe_clear()
         pre = await self._pbe()
         ist_pre = await self.spi.rd(INTR_STATE)
-        steps = [self._pbe_text("pre", pre), f"intr_state_pre=0x{ist_pre:x}"]
-        ok = pre == (0, 0, 0) and ist_pre == 0
+        ien = await self.spi.rd(INTR_ENABLE)
+        steps = [
+            self._pbe_text("pre", pre),
+            f"intr_state_pre=0x{ist_pre:x}",
+            f"intr_enable_rb=0x{ien:x}",
+        ]
+        ok = pre == (0, 0, 0) and ist_pre == 0 and ien == INTR_STATE_MASK
         resp: list[int] = []
 
         async def inject() -> None:

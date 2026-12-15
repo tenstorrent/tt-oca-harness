@@ -37,7 +37,9 @@ busy bits must read 0.
 Checkers:
   CHK-IF-STATUS    the error flags and ``read_status`` of each refusal case, of the
                    data-0 program and of the program go with ``program_enable`` 0
-                   equal the case golden; each clear bit clears its flag only. Each out-of-range program also ends with ``program_done`` 1
+                   equal the case golden; each clear bit clears its flag only, graded
+                   with all three flags set (``case=clear_isolation``). Each out-of-range
+                   program also ends with ``program_done`` 1
                    and ``program_status`` 1, and each out-of-range read with
                    ``read_done`` 1 (``efuse_interface_ctrl.rdl``: an out-of-range
                    address is an error, done reports completion, status 1 is an
@@ -1367,6 +1369,39 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             ok = await self._refused_again("prog_go_no_enable", bit, f, enable=0)
         await self._pass(tag, ok)
 
+    async def _set_three_flags(self, oob: int) -> dict[str, int]:
+        """Out-of-range program, out-of-range read, write-locked program, in that order."""
+        await self._clean_ctrl()
+        await self._run_program(oob)
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        await self._run_read(oob)
+        await self._wr(READ_CTRL_ADDR, 0)
+        await self._run_program(self.lock_prog["addr"])
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        return await self._flags()
+
+    async def _clear_isolation(self, oob: int) -> None:
+        """CHK-IF-STATUS ``case=clear_isolation``: with all three flags set, each clear
+        bit clears its own flag and leaves the other set flags at 1."""
+        f = await self._set_three_flags(oob)
+        armed = f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1
+        c1 = await self._clear(_M_CLR_RAE)
+        c2 = await self._clear(_M_CLR_PAE)
+        c3 = await self._clear(_M_CLR_RE)
+        self._grade(
+            "IF-STATUS",
+            armed
+            and (c1["rae"], c1["pae"], c1["re"]) == (0, 1, 1)
+            and (c2["rae"], c2["pae"], c2["re"]) == (0, 0, 1)
+            and (c3["rae"], c3["pae"], c3["re"]) == (0, 0, 0),
+            case="clear_isolation",
+            set=self._s4(f),
+            after_rae_clear=self._s4(c1),
+            after_pae_clear=self._s4(c2),
+            after_re_clear=self._s4(c3),
+            exp="0bx111,0bx011,0bx001,0bx000",
+        )
+
     async def _reset_flags(self) -> None:
         """The three error flags set, a cold reset with no clear write, then a program.
 
@@ -1376,15 +1411,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """
         dut = cocotb.top
         close_graded_window(self.logger)
-        await self._clean_ctrl()
         oob = self.oor[0]
-        await self._run_program(oob)
-        await self._wr(PROGRAM_CTRL_ADDR, 0)
-        await self._run_read(oob)
-        await self._wr(READ_CTRL_ADDR, 0)
-        await self._run_program(self.lock_prog["addr"])
-        await self._wr(PROGRAM_CTRL_ADDR, 0)
-        before = await self._flags()
+        await self._clear_isolation(oob)
+        before = await self._set_three_flags(oob)
         self._ctrl(
             "IF-RESET-FLAGS-SET",
             before["re"] == 1 and before["pae"] == 1 and before["rae"] == 1,

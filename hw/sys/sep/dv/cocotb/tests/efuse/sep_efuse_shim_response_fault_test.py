@@ -207,7 +207,8 @@ Checkers:
                     before the go), ``CTRL-TMO-OFF-HOOK`` (busy rose and the program
                     command to bit g reached ``efuse_shim_command_req_o``).
   CHK-SHIM-INIT-TIME  ``EFUSE_BANK_INIT_TIME`` reads back the written value (bits 31 to
-                    6 set, bits 5 to 0 drawn). Controls: ``CTRL-TMO-RESTORE``
+                    6 set, bits 5 to 0 the complement of the drawn value). Controls:
+                    ``CTRL-TMO-RESTORE``
                     (``EFUSE_PROGRAM_REQ_TIMEOUT`` reads its RDL reset value before the
                     leg), ``CTRL-SHIM-INIT-CMDS`` (the program shows done 1 and busy 0, a
                     program command to bit h and a READ command reach the command tap,
@@ -310,9 +311,10 @@ write of the SHIM register, and the register value after them; the reference SHI
 answers these, and no document states how its register takes a halfword access).
 
 Draws after the ones above: spare bits g and h (distinct from a to f and s),
-``init_time_low`` (bits 5 to 0 of the init time), ``conc_ext_reads`` (which master
-reads in the sweep), a register-value stream ``SepSeededRng(seed ^ 0x53524652)``,
-and the halfword stream ``SepSeededRng(seed ^ 0x53484846)`` (the written halfword).
+``init_time_low`` (a 6-bit value whose complement is written to bits 5 to 0 of the
+init time), ``conc_ext_reads`` (which master reads in the sweep), a register-value
+stream ``SepSeededRng(seed ^ 0x53524652)``, and the halfword stream
+``SepSeededRng(seed ^ 0x53484846)`` (the written halfword).
 
 FCOV: the graded window is open over the second injected sense and the held program,
 each to its own grade. The control sense and the first injected sense are graded
@@ -2491,7 +2493,12 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         h = self._draw_spare("spare_bit_h", d_cands, taken | {g["addr"]})
         init_low = p.draw.randrange("init_time_low", 0, 64)
         ext_reads = bool(p.draw.choice("conc_ext_reads", (0, 1)))
-        self.chk.info("DRAW", draw="init_time_low", value=init_low)
+        self.chk.info(
+            "DRAW",
+            draw="init_time_low",
+            value=init_low,
+            written_low=(_SHIM_MASK ^ init_low) & 0x3F,
+        )
         self.chk.info("DRAW", draw="conc_ext_reads", value=int(ext_reads))
         reg_rng = SepSeededRng(seed ^ _REG_SALT)
         half_rng = SepSeededRng(seed ^ _HALF_SALT)

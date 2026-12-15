@@ -60,7 +60,8 @@ Checkers:
                    258 words and the segment ends. Control: sck toggles before
                    RXFULL.
   CHK-SPI-WM       TXWM reads 0 at TX_WATERMARK 0 and 1 at the TX depth plus 1,
-                   at each occupancy up to the full FIFO. RXWM equals
+                   at each graded occupancy q (0, 1, Wt-1, Wt and the TX
+                   depth). RXWM equals
                    (RXQD >= RX_WATERMARK) one below and one above RX_WATERMARK
                    0, 1 and a drawn mid value, and reads 0 when a drain takes
                    RXQD to RX_WATERMARK minus 1. Control: TX_WATERMARK 1 with

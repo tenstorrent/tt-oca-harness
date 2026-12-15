@@ -1814,8 +1814,6 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
 LOCK_KINDS = (("lock_leg", 6), ("single_bit", 1), ("exempt", 1), ("order", 2), ("chain", 2))
 _LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR = "none", "write", "read", "write_read"
 _KINDS_LOCKED = (_LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
-# Signing-policy slots that have lock bits in the fuse image.
-_POLICY_FUSE_SLOTS = tuple(s for s in POLICY_LOCK_SLOTS if s < len(LOCK_SLOTS))
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 
 
@@ -1836,15 +1834,15 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     """Leaf kind (lock leg 6, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
 
     Lock leg: target slot (3..40, not a signing-policy slot); lock kind per other data
-    slot of 3..40 (the target's neighbours and the signing-policy slots 8, 21, 22 and
-    32 unlocked; read alone never on 11, 13, 15); three program
+    slot of 3..40 (the target's neighbours and the signing-policy slots 8, 21 and 22
+    unlocked; read alone never on 11, 13, 15); three program
     slots; slot order 1..40; the zero bit of each program slot; the read bit of
     each read-locked field and unlocked neighbour; the shadow-write bit of each
     shadow-write field. Single bit: slot, kind, twin neighbour. Exempt: the
     ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot, permutation, bits a,
     b, c, control slot and bit. Chain: round count, version field, index class and
     index, then per round field, bit and read-back flag. Every kind but exempt, last:
-    the fuse lock kind of each signing-policy slot 8, 21, 22 and 32, with at least one
+    the fuse lock kind of each signing-policy slot 8, 21 and 22, with at least one
     lock bit burned. The sense loads those bits as 0, so the slots stay unlocked in the
     lock-leg layout.
     """
@@ -1973,10 +1971,10 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
         # The exempt cell burns every lock bit already.
         policy = {
             s: d.choice(f"policy_lock_kind.{s}", (_LOCK_KIND_NONE, *_KINDS_LOCKED))
-            for s in _POLICY_FUSE_SLOTS
+            for s in POLICY_LOCK_SLOTS
         }
         if all(k == _LOCK_KIND_NONE for k in policy.values()):
-            s = d.choice("policy_lock_burn_slot", _POLICY_FUSE_SLOTS)
+            s = d.choice("policy_lock_burn_slot", POLICY_LOCK_SLOTS)
             policy[s] = d.choice(f"redraw.policy_lock_kind.{s}", _KINDS_LOCKED)
         leg["policy_fuse_locks"] = policy
         bits = sum(_lock_bits_of(s, k) for s, k in policy.items())

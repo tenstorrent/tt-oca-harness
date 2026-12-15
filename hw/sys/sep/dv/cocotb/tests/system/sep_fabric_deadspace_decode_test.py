@@ -197,7 +197,9 @@ sub-word access to a crypto register, so code and data are logged.
 CHK-CI-COMPLETE: every one of them completes.
 
 CTRL-CI-WSTRB / CHK-CI-WSTRB: with every read-write bit of the CSRNG and EDN
-``INTR_ENABLE`` set (CTRL), a byte write to lanes 1, 2 and 3 and a halfword
+``INTR_ENABLE`` set (CTRL), a byte write of 0 to lane 0, which holds the
+read-write bits, clears only those bits (CTRL-CI-WSTRB-REACH: a strobed write
+reaches the register; its response code is logged, OBS-CI-WSTRB-REACH-RESP); after the register is set again, a byte write to lanes 1, 2 and 3 and a halfword
 write to lanes 2-3, each with all data bits set, leaves the read-write bits of
 the unstrobed lanes set (``hw/sys/sep/doc/fabric.adoc:24-26``: write strobes
 reach the register). OBS-CI-WSTRB logs the strobed lanes and the write code.
@@ -1424,6 +1426,44 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             if pto or presp != RESP_OKAY or primed & mask != mask:
                 msg = (
                     f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE wrote 0x{mask:08x}, "
+                    f"read 0x{primed:08x} resp={presp}"
+                )
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            # Reach: a byte write of 0 to lane 0, which holds the read-write
+            # bits, answers OKAY and clears them, so a strobed write is shown
+            # to reach INTR_ENABLE before the unstrobed-lane grades.
+            lane0 = mask & 0xFF
+            reach = await bus.issue(
+                CiReq("w", addr, 0, 0, 0, None, None, f"{name}-intr-enable-lane0")
+            )
+            rresp, cleared, rto = await dead._access(SepAxiOp.READ, addr)
+            reach_line = (
+                f"{reach.fmt()} read-back 0x{cleared:08x} resp={rresp}: lane-0 read-write "
+                f"bits 0x{cleared & lane0:02x} expected 0x00, other bits 0x{cleared & mask & ~lane0:08x} "
+                f"expected 0x{mask & ~lane0:08x}"
+            )
+            if (
+                not lane0
+                or reach.timed_out
+                or rto
+                or rresp != RESP_OKAY
+                or cleared & mask != mask & ~lane0
+            ):
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING WSTRB-REACH {name} {reach_line}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB-REACH seen: %s %s", name, reach_line)
+            # No specification states the response to a sub-word write to a crypto
+            # register, so the code of the lane-0 write is logged, not graded.
+            self.logger.info(
+                "OBS-CI-WSTRB-REACH-RESP: %s lane-0 byte write resp=%d", name, reach.resp
+            )
+            await dead._access(SepAxiOp.WRITE, addr, wdata=mask)
+            presp, primed, pto = await dead._access(SepAxiOp.READ, addr)
+            if pto or presp != RESP_OKAY or primed & mask != mask:
+                msg = (
+                    f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE re-primed 0x{mask:08x}, "
                     f"read 0x{primed:08x} resp={presp}"
                 )
                 self.logger.error(msg)

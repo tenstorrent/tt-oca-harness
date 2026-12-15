@@ -58,7 +58,7 @@ Checkers:
            KAT_KEY and from the dummy key in every word: the engine takes the
            software key and not the sideloaded one (aes.hjson:764 SIDELOAD,
            hw/sys/sep/doc/aes.adoc:54-55)
-  CHK1..CHK4 strict golden proof via the DRBG scoreboard; CHK5_km alive/observed
+  CHK1..CHK4 strict DRBG scoreboard stage checks; CHK5_km alive/observed
            (rom_main pull order not golden-predictable) + CHK5_aes alive/observed:
            the released AES masking PRNG reseeds from the crypto EDN leg, so a
            second real EDN consumer (besides KM) is witnessed off one DRBG.
@@ -301,7 +301,7 @@ class sep_km_aes_sideload_kat_test(sep_base_test):
         # through fuse sense and cannot take the key. AES stays released so its
         # masking-PRNG reseed is served when EDN starts.
 
-        # Strict entropy bring-up: CHK1..CHK4 bit-exact golden; CHK5_km observed
+        # Strict entropy bring-up: CHK1..CHK4 stage checks; CHK5_km observed
         # (rom_main pull order is firmware-driven); CHK5_aes observed proves the
         # crypto EDN leg delivers real beats to the released AES masking PRNG, not
         # only the KM leg. The FIFO drain is forked where CHK2 is scored on

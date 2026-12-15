@@ -32,7 +32,10 @@ a spare field with no write lock in the image is programmed through
 accepts that program, so it is logged, not graded (``OBS-PROG-RMA LOG``: the bit
 at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
-the later senses compare every other shadow word against the image.
+the later senses compare every other shadow word against the image. A resense
+follows, as after every other program of the leaf, so the CHIPLET walk starts with
+``program_done`` and ``program_status`` at 0 (``CTRL-MISMATCH-PRE`` reads both
+before each wrong-token program).
 
 Last, a cold reset cuts a hash in progress on each of the three token
 channels (RMA_SIP, RMA_CHIPLET, SEC_DISABLE). Each cut starts from a completed
@@ -127,6 +130,9 @@ _REQ_ERROR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efu
 _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
     "EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error_clear"
 )
+_PROG_CTRL = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
+_PROG_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
+_PROG_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 # Bits of the lock vector held in LOCKS; the rest are in LOCKS_SPARE.
 _LOCKS_BITS = 64
 # The hash-cut offset draws use their own salted stream, so they do not shift the
@@ -203,6 +209,19 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         bad = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(bad)
+        # A done and status left from an earlier program would satisfy saw_err
+        # for a go that the DUT drops.
+        pre = SepAxiAccessSeq(f"{name}_prog_ctrl_pre", op=SepAxiOp.READ, addr=_PROG_CTRL)
+        await self.start_seq(pre)
+        pre_done = int(bool(pre.rdata & _PROG_DONE))
+        pre_status = int(bool(pre.rdata & _PROG_STATUS))
+        line = (
+            f"{name} program_done={pre_done} program_status={pre_status} resp_ok={int(pre.resp_ok)}"
+        )
+        assert pre.resp_ok and pre_done == 0 and pre_status == 0, (
+            f"CTRL-MISSING MISMATCH-PRE: {line}"
+        )
+        self.logger.info("CTRL-MISMATCH-PRE seen: %s", line)
         locked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(locked)
         # The exact mismatch code, not "not a match": the redundancy-fault code
@@ -896,6 +915,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         await self._mismatch_then_match(image, TOKEN_RMA_SIP, cfg.sip_token)
         await self._rma_spare_program(image, cfg.seed)
+        await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_lc(image, image.lc_raw(), "post-spare")
         await self._mismatch_then_match(image, TOKEN_RMA_CHIPLET, cfg.chiplet_token)
 
         self.logger.info(

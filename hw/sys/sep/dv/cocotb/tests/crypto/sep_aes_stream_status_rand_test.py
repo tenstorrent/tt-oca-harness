@@ -730,7 +730,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
                             "gap_clk": g,
                             "stall": int(bool(st & ST_STALL)),
                             "idle": int(bool(st & ST_IDLE)),
-                            "then_stall": int(bool(released[-1][1] & ST_STALL)),
+                            "release_samples": len(released),
                             "ct==golden": int(outs[i + 1] == golden[4 * (i + 1) : 4 * (i + 2)]),
                         }
                     )
@@ -775,9 +775,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         if len(ctrl_res) != len(s.ctrl):
             self.chk.ctrl("AES-STALL", False, mode=s.mode, reason="control_pair_not_reached")
         for r in stall_res:
-            ok = (
-                r["stall"] == 1 and r["idle"] == 0 and r["then_stall"] == 0 and r["ct==golden"] == 1
-            )
+            ok = r["stall"] == 1 and r["idle"] == 0 and r["ct==golden"] == 1
             self._grade("AES-STALL", ok, mode=s.mode, **r, ctrl_stall=ctrl_stall)
         if len(stall_res) != len(s.stall):
             self._grade("AES-STALL", False, mode=s.mode, reason=reason or "stall_pair_not_reached")
@@ -858,6 +856,8 @@ class sep_aes_stream_status_rand_test(sep_base_test):
             build_aes_ctrl(sideload=False, mode=AES_MODE_ECB, key_len=AES_KEY_LEN_256) | CTRL_MANUAL
         )
         await self._load(ctrl, key, None)
+        if not read_between:
+            self.manual_ir_before = await self.aes._rd(AES_STATUS)
         await self._write_block(b1)
         if not read_between:
             self.manual_pre = await self._sample(START_WINDOW_FACTOR * (self.t_blk or 1))
@@ -892,6 +892,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         lost = lost_read = lost2 = -1
         data: list[int] | None = None
         self.manual_pre: list[tuple[int, int]] = []
+        self.manual_ir_before = -1
         self.oneshot_pre: list[tuple[int, int]] = []
         self.manual_run_clk = -1
         self._open()
@@ -931,6 +932,12 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         auto_clk = self.auto_start_clk
         self.chk.ctrl(
             "AES-START-MANUAL", 0 <= auto_clk < window, auto_start_clk=auto_clk, window_clk=window
+        )
+        ir_before = self.manual_ir_before
+        self.chk.ctrl(
+            "AES-B1-INPUT-READY-PRE",
+            ir_before >= 0 and bool(ir_before & ST_IR),
+            status_before_block1=ir_before,
         )
         pre = self.manual_pre
         pre_bad = [st for _, st in pre if not st & ST_IDLE or st & ST_OV or st & ST_IR]

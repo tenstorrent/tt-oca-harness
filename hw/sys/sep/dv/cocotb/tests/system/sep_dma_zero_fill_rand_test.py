@@ -12,8 +12,9 @@ beats come from ``env/sep_dma_model.DmaZeroFill``.
 
 * Leg Z: one fill per destination mode {INCREMENT, INCREMENT and WRAP, fixed}
   and TRANSFER_WIDTH encoding {0, 1, 2}: a drawn chunk size and chunk count
-  (two to four chunks for INCREMENT and for WRAP; one chunk of at least two
-  beats for the fixed destination), a drawn start offset inside the 64-bit
+  (two to four chunks in every mode; the fixed destination is INCREMENT=0 and
+  WRAP=1, the peripheral FIFO setting of ``hw/sys/sep/doc/dma.adoc``), a drawn
+  start offset inside the 64-bit
   beat, and a drawn total whose last beat can be narrower than the width. So
   the beat addresses of each mode differ from those of the other two modes.
   A copy of non-zero words runs just before each fill, so the data register
@@ -235,7 +236,7 @@ OP_INVALID = 0x5
 
 WIDTH = {_WIDTH_CODES[n]: b for n, b in (("ONE_BYTE", 1), ("TWO_BYTE", 2), ("FOUR_BYTE", 4))}
 # Destination mode -> (DST_CONFIG.INCREMENT, DST_CONFIG.WRAP).
-MODES = {"inc": (True, False), "wrap": (True, True), "fixed": (False, False)}
+MODES = {"inc": (True, False), "wrap": (True, True), "fixed": (False, True)}
 
 DST_ERR = _D.field_mask("ERROR_CODE", "dst_addr_error")
 OPC_ERR = _D.field_mask("ERROR_CODE", "opcode_error")
@@ -379,13 +380,9 @@ def draw_zero_fill(
     """A fill of a drawn shape in ``mode`` and width ``enc``, inside a guarded region."""
     w = WIDTH[enc]
     inc, wrap = MODES[mode]
-    if mode == "fixed":
-        chunk = w * rng.randrange(2, 9)
-        total = rng.randrange(w + 1, chunk + 1)
-    else:
-        n = rng.randrange(2, 5)
-        chunk = w * rng.randrange(4, 33)
-        total = (n - 1) * chunk + rng.randrange(1, chunk + 1)
+    n = rng.randrange(2, 5)
+    chunk = w * (rng.randrange(2, 9) if mode == "fixed" else rng.randrange(4, 33))
+    total = (n - 1) * chunk + rng.randrange(1, chunk + 1)
     off = w * rng.randrange(0, 8 // w)
     probe = DmaZeroFill(off, total, chunk, enc, inc, wrap)
     reach = max(b.addr + b.nbytes for b in probe.beats())
@@ -827,7 +824,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         line = (
             f"mode_rule={mode} distinct_addrs={len(set(obs))} addr0={fmt(obs[0] if obs else None)}"
         )
-        if mode != "fixed" and len(exp) > k:
+        if len(exp) > k:
             line += f" beat{k}={fmt(obs[k] if len(obs) > k else None)} expect={fmt(exp[k])}"
         if bad is None:
             return True, f"{line} addrs=rule"

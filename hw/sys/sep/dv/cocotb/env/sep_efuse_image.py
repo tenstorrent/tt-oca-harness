@@ -108,10 +108,18 @@ LOCK_FIELD_BITS = 96
 LOCK_SLOTS = 41
 LOCK_BITS_PER_SLOT = 2
 LOCK_SENTINEL_IDX = 0x3F
-# Lock slots of the six signing-policy fields (otp_fuse_controller.adoc, section Shadow
-# Register and JTAG Access Control, and the LOCK row of the fuse fields table). The sense
-# loads their lock shadow bits as 0 whatever the fuse holds.
-POLICY_LOCK_SLOTS = (8, 21, 22, 32, 41, 42)
+# Lock slots of the signing-policy fields that the 0.5 map implements:
+# CHIPLET_PUBK_REVOKE, REQUIRED_SIGNERS and REQUIRED_ALGS, taken from their
+# *_WRITE_LOCK fields in hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl
+# (:156, :338, :352). The other signing-policy fields have no field in the 0.5 map
+# (otp_fuse_controller.adoc, the NOTE on the 0.5 map, :244-254). At fuse sensing the
+# lock shadow bits of these slots are loaded as 0, whatever the fuse holds
+# (otp_fuse_controller.adoc:128-131, Shadow Register and JTAG Access Control).
+POLICY_LOCK_SLOTS = tuple(
+    RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP").field_lsb("LOCKS", f"{name}_write_lock")
+    // LOCK_BITS_PER_SLOT
+    for name in ("chiplet_pubk_revoke", "required_signers", "required_algs")
+)
 # The same slots as bits of the 96-bit lock vector (LOCKS bits 0-63, LOCKS_SPARE 64-95).
 POLICY_LOCK_BITS = sum(
     ((1 << LOCK_BITS_PER_SLOT) - 1) << (LOCK_BITS_PER_SLOT * s) for s in POLICY_LOCK_SLOTS

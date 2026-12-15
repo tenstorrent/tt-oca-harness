@@ -128,8 +128,9 @@ RAS_FIELDS = ("sram_ecc_ce", "sram_ecc_ue")
 # Clocks after the last access of a leg before the macro word and the RAS record are
 # read. A read-modify-write takes READ_FLOP_STAGES + 2 clocks and the corrected-word
 # write-back follows the read data (hw/ip/memory_interface/README.adoc, ECC). The SEP
-# build leaves SRAM_READ_FLOP_STAGES at its default of 0 (hw/sys/sep/rtl/sep.sv). The
-# margin is an environment choice that also covers the RAS pulse to sep_ras_probe_o.
+# SRAM read flop stage count CFG.SEP_SRAM_READ_FLOP_STAGES is 0 by default
+# (doc/integrator/src/smu-composition.adoc). The margin is an environment choice that
+# also covers the RAS pulse to sep_ras_probe_o.
 SRAM_READ_FLOP_STAGES = 0
 SETTLE_MARGIN_CLOCKS = 6
 SETTLE_CLOCKS = SRAM_READ_FLOP_STAGES + 2 + SETTLE_MARGIN_CLOCKS

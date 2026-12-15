@@ -11,8 +11,9 @@ its preload check with ``ABR_DRV_ERR_STATE`` before it streams any word, and the
 firmware must complete with FAIL. A PASS line would mean the driver trusted a verify
 that never ran.
 
-The driver stops before it reads the command-done counter, so the ``done=`` field of
-its case line is the driver's initial value and is logged only, never graded.
+``stage=6`` proves that nothing streamed. The driver stops before it reads the
+command-done counter, so ``written``, ``early``, ``inv``, ``nz`` and ``done`` in its
+case line are the driver's initial values; ``done`` is logged only, never graded.
 
 The case runs from the same image as sep_abr_mldsa87_verify_test, with its case
 mask patched to the genuine case alone.
@@ -45,8 +46,10 @@ _MAX_RUN_CYCLES = 10_000_000
 _NO_BOOT_CYCLES = 80_000
 _PROGRESS_EVERY = 500_000
 
-# The driver's status, stage and diagnostics when the preload never appears:
-# ABR_DRV_ERR_STATE (-7) at ABR_DRV_STAGE_PRELOAD (6), nothing streamed. The line
+# The driver's status and stage when the preload never appears: ABR_DRV_ERR_STATE
+# (-7) at ABR_DRV_STAGE_PRELOAD (6). ``stage=6`` proves nothing streamed;
+# ``written/early/inv/nz`` are the driver's initial values on this return path
+# (hw/sys/sep/bootrom/prod/src/abr_driver.c:78-86, return at :188). The line
 # continues with ``done=``, which this test does not grade (see the module docstring).
 _REFUSED_LINE = "case 1 genuine: FAIL status=-7 stage=6 written=0 early=0 inv=0 nz=0"
 _ACCEPTED_LINE = "case 1 genuine: PASS"

@@ -114,6 +114,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_kmac_golden import right_encode, sha3
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC
 from seq_lib.sep_kmac_seq import (
@@ -137,6 +138,7 @@ from seq_lib.sep_kmac_seq import (
     KMAC_STATUS,
     KMAC_STRENGTH,
     SepKmac,
+    kmac_entropy_modes,
 )
 
 TEST = "sep_kmac_entropy_mode_rand_test"
@@ -171,13 +173,11 @@ ERR_CODE_DEBUG_MASK = 0x00FF_FFFF
 # theory_of_operation.md:724 WaitTimerExpired.
 EXP_ERR_WAIT_TIMER_EXPIRED = 0x04
 
-# CFG_SHADOWED.entropy_mode enum (kmac.hjson:511 idle_mode, :522 edn_mode, :544 sw_mode).
-ENTROPY_MODE = {"idle": 0, "edn": 1, "sw": 2}
+ENTROPY_MODE = {k.removesuffix("_mode"): v for k, v in kmac_entropy_modes().items()}
 
-# Vector bit of the KMAC error line: PIC source 23 (interrupts.adoc, KMAC error
-# row) at vector index 22 (interrupts.adoc, Sources and Routing: bit i is
-# source i + 1).
-VEC_KMAC_ERR = 22
+# Vector bit of the KMAC error line: bit i is PIC source i + 1 (interrupts.adoc,
+# Sources and Routing).
+VEC_KMAC_ERR = agg_from_pic("KMAC error")
 # Native crypto EDN client 1 is KMAC (trng.adoc, SEP entropy sink paths).
 EDN_CLIENT_KMAC = 1
 

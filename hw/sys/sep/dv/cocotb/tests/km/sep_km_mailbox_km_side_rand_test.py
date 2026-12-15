@@ -67,8 +67,9 @@ Checkers:
   CHK-KMBOX-FLUSH  per flush cell (KM or SEP flush, FIFOs both empty, one
                    non-empty, both non-empty): KM flush: both FIFOs read empty
                    on both sides and KM_CTRL.flush reads 0; SEP flush: the
-                   outbound FIFO reads empty on both sides (inbound depth and
-                   SEP_CTRL.flush logged, control=1). The peer flushed-by-other
+                   outbound FIFO reads empty on both sides and SEP_CTRL.flush
+                   reads 0 (``sep_flush_cleared``); the inbound depth is logged
+                   (control=1). The peer flushed-by-other
                    bit sets, a write of 0 keeps it and a write of 1 clears it.
   CHK-KMBOX-IRQ    per enable run (S and its complement): in every check cycle
                    the CPU IRQ 4 handler count rises exactly when the OR of
@@ -1098,7 +1099,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                     sep_out_depth=sep_post_d[0],
                     control_km_in_depth=km_post[1],
                     control_sep_in_depth=sep_post_d[1],
-                    control_sep_flush_bit=int(bool(sep_ctrl_last & m.S_CTRL_FLUSH)),
+                    sep_flush_cleared=int(poll_ok),
                     flushed_seen=r[11],
                 )
                 self.chk.info("KMBOX-FLUSH-TIME", init=init, cell=cell, sep_ctrl_polls=polls)

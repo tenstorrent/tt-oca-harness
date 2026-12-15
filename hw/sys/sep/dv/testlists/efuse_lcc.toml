@@ -166,7 +166,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# SEP reset reached through the IC_RESET TDR before sense finishes. RAND-NONE.
+# SEP reset reached through the IC_RESET TDR before sense finishes. RANDCFG.
 # The TDR re-hold resets the crypto engines without isolation, so
 # +sep_edn_jtag_reset_waive turns the crypto EDN request-hold checks off.
 name = "sep_sec_dis_reset_reach_test"

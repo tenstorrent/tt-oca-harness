@@ -300,7 +300,7 @@ U_DMA_CSR = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 # bits 27:25 set. Both are outside the boot ROM and the SRAM, so the IFU demux
 # answers them with DECERR.
 U_HI = (0x1008_0000, 0x1E00_0000)
-EXT_ADDR = 0x2000_0100  # extension port read of step 6
+EXT_ADDR = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR") + 0x100  # extension port read of step 6
 NMI_LOAD_BUS_ERROR = 0xF000_0001
 OUT_ADDR = MBX  # outbound port store of step 6 (the console address)
 OUT_VAL = 0x5EC0_0006

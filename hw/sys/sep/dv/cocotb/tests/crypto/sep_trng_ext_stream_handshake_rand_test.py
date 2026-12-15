@@ -931,17 +931,22 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         ctrl = self.xfer_seen.get(i, 0)
         self._ctrl("EXT-DROP", ctrl >= 1, stream=i, ctrl_xfers=ctrl)
         post_unknown = any(r.pv[i] is None for r in rows)
+        # An X or Z post-mux tready with tvalid 1 is unknown, not a refused beat.
+        ready_unknown = any(r.pv[i] == 1 and r.pr[i] is None for r in rows)
         reason = (
             {"reason": "timeout:settle"}
             if not settled
             else {"reason": "unknown:post_mux_tvalid"}
             if post_unknown
+            else {"reason": "unknown:post_mux_tready"}
+            if ready_unknown
             else {}
         )
         self._grade(
             "EXT-DROP",
             settled
             and not post_unknown
+            and not ready_unknown
             and got == sel
             and done is not None
             and tready_low == 0
@@ -1205,6 +1210,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         # Reselect the internal source for the stream; a consumer is active.
         resel = SEL_MASK & ~sp.bit
         self.trace.begin()
+        self.trace.gap_reset(i)
         got = await self._sel(resel)
         reseeds = await self._drain(i)
         rows = self.trace.end()
@@ -1273,7 +1279,6 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         t = self.trace
         got = await self._sel(SEL_MASK)
         pops0 = t.pops[i]
-        t.gap_reset(i)
         n = await self._until(lambda: t.quiet[i] >= ADAPTER_QUIET, SETTLE_CAP)
         await self._clocks(2)
         expect = ENDPOINT_FIFO_DEPTH

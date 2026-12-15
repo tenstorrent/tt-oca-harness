@@ -117,7 +117,7 @@ class _EvidenceFilter(logging.Filter):
     BASE_IDS: frozenset[str] = frozenset(
         {
             "CHK-FW-IDENTITY",
-            "CHK-FW-CONSOLE",
+            "CHK-FW-MBX-PASS",
             "CHK-VERDICT",
             "CHK-ALERTS-ZERO",
             "CHK-KM-SRAM",
@@ -1213,13 +1213,15 @@ class sep_base_test(uvm_test):
             if gate_on_scratch:
                 self.logger.info("CHK-VERDICT PASS: firmware completed through cold_scratch[0]")
             else:
-                self.logger.info("CHK-FW-CONSOLE PASS: firmware mailbox completion with PASS magic")
+                self.logger.info(
+                    "CHK-FW-MBX-PASS PASS: firmware mailbox completion with PASS magic"
+                )
         if not (sb.fw_done and sb.fw_pass):
             # Hang, no-boot, run-cycle exhaustion, or firmware FAIL: put the
             # symbolized backtrace in the log, then fail here, so no later step
             # of the leaf runs against firmware that did not pass. A leaf that
             # expects a refusal clears sb.expect_fw_pass and grades it itself.
-            mon.dump_diagnostics(logging.ERROR)
+            mon.dump_diagnostics(logging.ERROR if sb.expect_fw_pass else logging.INFO)
             if sb.expect_fw_pass:
                 raise AssertionError(
                     f"boot poll ended without firmware PASS: done={int(sb.fw_done)} "
@@ -1761,8 +1763,10 @@ class sep_base_test(uvm_test):
         ``esrc_chk2_source()``.
 
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
-        mismatch or under-evidence stream. ``score_km`` defaults to True for
-        bit-exact CHK5_km golden-match. Set ``score_km="observe"`` for a consumer
+        mismatch or under-evidence stream. ``score_km`` defaults to True:
+        CHK5_km grades every Key Manager word as a member of the CHK4-verified
+        genbits words and logs the beat order as OBS-KM-BEAT-ORDER (open
+        specification question). Set ``score_km="observe"`` for a consumer
         whose pull order is not golden-predictable (e.g. real ``rom_main``): CHK1..CHK4
         stay strict, and CHK5 requires real KM tvalid&&tready beats without a
         bit-exact value compare.

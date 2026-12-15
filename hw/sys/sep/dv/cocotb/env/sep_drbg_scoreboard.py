@@ -3,9 +3,26 @@
 """Cocotb scoreboard for the SEP entropy datapath CHK1..CHK5 golden-vs-probe comparison.
 
 The scoreboard drives deterministic per-lane noise into esrc_noise_ext_i and feeds the
-same sequence into a golden chain (sep_entropy_golden), so the decorrelator golden is
-aligned by construction. Each CHKn expected value is the golden output of CHKn-1, and
-the golden decorrelator shifts a lane only on cycles esrc_ro_enable_o enables it.
+same sequence into the decorrelator golden (sep_entropy_golden), so it is aligned by
+construction; the golden decorrelator shifts a lane only on cycles esrc_ro_enable_o
+enables it. Every later stage takes its golden input from the DUT output of the stage
+before it, never from a model of an earlier stage:
+  CHK2_sha       each DUT conditioned word (entropy_stream_data_o on
+        entropy_stream_vld_o) against the SHA-256 (FIPS 180-4) of each 16 DUT
+        whitener input words (esrc_whiten_data_o on esrc_whiten_push_o), the
+        digest words H0..H7 in order (hw/ip/entropy_source/doc/architecture.adoc,
+        SHA-256 Whitening). Compressor bypassed: the bypass packing of the
+        CHK1-verified DUT decor samples.
+  CHK2_compress  each FIFO_RDATA word against the DUT conditioned word of the
+        same index: the stream carries each word as it is written into the FIFO
+        (architecture.adoc, Output FIFO). With chk2_backdoor the actual is the
+        stream tap itself, so the check is not run and an INFO line says so.
+  CHK2 BIW-obs   (grade_biw_obs, callers that pop BIW_OBS_RDATA) the SHA-256 of
+        16 DUT BIW words against the FIFO_RDATA words of that block.
+  CHK3  the seed packed from the DUT conditioned words (entropy_stream_data_o on
+        entropy_stream_vld_o, the words that seed the DRBG).
+  CHK4  CTR_DRBG run from the DUT seed taken at the CSRNG seed handshake.
+  CHK5  the DUT genbits words.
 
 Each stage compares its Nth DUT item to the golden's Nth item, after a short CHK1 warmup
 for the decorrelator SR-fill / enable-edge transient.
@@ -31,6 +48,7 @@ from collections import Counter, deque
 import cocotb
 from cocotb.triggers import NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
+from models.entropy_conditioning_model import EntropySha256Model
 from models.entropy_noise_model import EntropyNoiseModel
 from sep_entropy_golden import SepEntropyGolden
 from sep_spec_tables import CRYPTO_EDN_SINKS
@@ -73,6 +91,7 @@ class SepDrbgScoreboard:
     # own golden queue for the controlled-firmware case.
     _STREAMS = {
         "CHK1_decor": ("expected_decor_bytes", 96),
+        "CHK2_sha": ("expected_compress_words", 32),
         "CHK2_compress": ("expected_compress_words", 32),
         "CHK3_seed": ("expected_seed", 384),
         "CHK4_genbits": ("expected_genbits", 128),
@@ -171,14 +190,16 @@ class SepDrbgScoreboard:
         # Aliases read by callers and report().
         self.km_score_mode = self.sink_mode["km"]
         self.score_km = self.km_score_mode == "golden"
-        # CHK2 source: default is the AXI frontdoor FIFO_RDATA drain (fed via
-        # check_fifo_frontdoor); set chk2_backdoor=True to instead score CHK2 from
-        # the live entropy_stream_data_o wire-tap monitor.
+        # CHK2_compress source: the AXI frontdoor FIFO_RDATA drain (fed via
+        # check_fifo_frontdoor). chk2_backdoor=True marks a caller that reads the
+        # entropy_stream_data_o tap instead, the net CHK2_sha already grades, so
+        # CHK2_compress is not run.
         self.chk2_backdoor = chk2_backdoor
         # Minimum matches per enabled stream; a strict run fails a checkpoint below it,
         # because a stream that never fired is a hole, not a pass. See set_min_matches().
         self._min_matches = {
             "CHK1_decor": 8,
+            "CHK2_sha": 4,
             "CHK2_compress": 4,
             "CHK3_seed": 1,
             "CHK4_genbits": 1,
@@ -190,8 +211,8 @@ class SepDrbgScoreboard:
             "CHK5_pool": 1,
         }
         # Per-stream warmup: only CHK1 needs it (the decorrelator SR seed lands
-        # mid-stream). CHK2..CHK5 are exact-chained from the CHK1-verified decor
-        # samples off the whitener-accept strobe, so they match from item 0.
+        # mid-stream). CHK2..CHK5 take their input from the TRNG reset on, so they
+        # match from item 0.
         self._warmup = {k: 0 for k in self._STREAMS}
         self._warmup["CHK1_decor"] = warmup
 
@@ -202,15 +223,30 @@ class SepDrbgScoreboard:
         # Scoreboard-only knob: consumed here, never forwarded to SepEntropyGolden.
         _legal = self._gk.pop("legal_gen_lengths", None)
         self.legal_gen_lengths = None if _legal is None else {int(v) for v in _legal}
-        # Two golden instances, decoupled at the decorrelator boundary:
-        #   golden -- the feedback SR, fed noise + seeded from live ff_stage (CHK1).
-        #   chain  -- BIW/SHA/seed/DRBG/KM, fed one CHK1-verified decor sample per
-        #             DUT decor-valid strobe (CHK2..CHK5). Driving the chain off the
-        #             RTL's per-sample strobe (not the model's divider) keeps the
-        #             SHA 16:1 block boundary aligned with the RTL by construction.
+        # Golden instances:
+        #   golden   -- the feedback SR, fed noise + seeded from live ff_stage (CHK1).
+        #   chain    -- seed packer and CTR_DRBG, fed each DUT conditioned word
+        #               (CHK3) and run from each DUT seed at the CSRNG handshake (CHK4).
+        #   compress -- compressor bypassed only: the bypass packing of each
+        #               CHK1-verified decor sample (CHK2_sha).
+        #   _sha_in  -- whitening: SHA-256 of each 16 DUT whitener input words;
+        #               _sha_exp holds the digest words (CHK2_sha).
         self.golden = SepEntropyGolden(**self._gk)
         self.chain = SepEntropyGolden(**self._gk)
+        self.compress = SepEntropyGolden(**self._gk)
+        self._sha_in = EntropySha256Model(self.SHA_BLOCK_WORDS)
+        self._sha_exp = deque()
+        self._sha_in_words = 0
+        self._chk2_sha_pending = deque()
         self._compressor_bypass = bool(self._gk.get("compressor_bypass"))
+        if not self._compressor_bypass and not self._gk.get("sha_whitening", True):
+            raise ValueError(
+                "sha_whitening=False needs compressor_bypass=True: CHK2_sha grades the "
+                "conditioned words against the SHA-256 of the whitener input"
+            )
+        self._chain_live = False
+        self._cond_words = 0
+        self._dut_seeds = 0
 
         # CHK4 protocol-check state (genbits FIPS flag + Generate segmentation).
         # glen is the length the SEQUENCE commands; it is not a global invariant,
@@ -286,6 +322,15 @@ class SepDrbgScoreboard:
 
         self.results = {k: _StreamResult(k, w) for k, (_, w) in self._STREAMS.items()}
         self._skip = dict(self._warmup)
+        # Whitener framing from the TRNG reset (see _frame_biw), and every
+        # CHK2_compress item as (index, expected, actual) for grade_biw_obs().
+        self._biw_accepts = []
+        self._biw_stream_words = 0
+        self._biw_frame_errors = 0
+        self._biw_frame_xz = 0
+        self._chk2_items = []
+        self._biw_obs_fail = False
+        self.biw_result = None
         # Per-stream count of graded items (see set_graded_items()); none by default.
         self._graded_items = {}
         # Items past that count: (index, expected, actual), logged, never graded.
@@ -335,9 +380,8 @@ class SepDrbgScoreboard:
         self._noise_run = True
         self._noise_before_write = True
         self._noise_task = cocotb.start_soon(self._drive_noise())  # CHK1 runs inline here
-        # CHK2 default = AXI frontdoor FIFO_RDATA drain (check_fifo_frontdoor),
-        # the overflow-robust observation point. Only fork the live backdoor
-        # wire-tap monitor (entropy_stream_data_o) when explicitly selected.
+        # CHK2_compress = AXI frontdoor FIFO_RDATA drain (check_fifo_frontdoor).
+        # With chk2_backdoor it is not run (see report()).
         self._tasks = [
             # CHK3: capture the seed on the REAL CSRNG seed handshake
             # (seed_valid && es_ack), not merely seed_valid -- the value the CSRNG
@@ -354,11 +398,13 @@ class SepDrbgScoreboard:
                     d.drbg_es_ack_o,
                     d.drbg_es_bits_o,
                     mask=(1 << 384) - 1,
-                    on_rise=lambda: self.chain.seed_accepted(),
+                    on_rise=self._seed_accepted,
                 )
             ),
             # CHK4: golden genbits compare + protocol (FIPS flag, gen_last/glen).
             cocotb.start_soon(self._mon_genbits()),
+            # CHK3 input: the DUT conditioned words into the seed packer golden.
+            cocotb.start_soon(self._mon_conditioned_words()),
             # CHK5: EDN->sink beats, per sink. CHK5_km is the Key Manager AXIS
             # endpoint (entropy_muxed_req[0]). The SEP EDN also drives
             # entropy_muxed_req[1] -> drbg_axis_edn_adapter -> native crypto EDN
@@ -434,17 +480,6 @@ class SepDrbgScoreboard:
             self._tasks.append(cocotb.start_soon(self._mon_pool_edn_golden()))
         elif self.sink_mode["pool"] == "membership":
             self._tasks.append(cocotb.start_soon(self._mon_pool_edn_membership()))
-        if self.chk2_backdoor:
-            self._tasks.append(
-                cocotb.start_soon(
-                    self._mon_level(
-                        "CHK2_compress",
-                        d.esrc_compress_vld_o,
-                        d.esrc_compress_data_o,
-                        mask=0xFFFFFFFF,
-                    )
-                )
-            )
 
     def enable_chk5(self) -> None:
         """Arm CHK5 monitors. Call after the seed, before EDN enable."""
@@ -469,8 +504,9 @@ class SepDrbgScoreboard:
 
         So: drive noise from the start, wait for the TRNG reset, then seed from
         the pre-edge 12x29 ff_stage snapshot on the first valid decor sample
-        whose bytes prove that snapshot's phase. From there the golden free-runs
-        the whole CHK1..CHK5 chain on the read-back esrc_noise_o."""
+        whose bytes prove that snapshot's phase. From there the CHK1 golden
+        free-runs on the read-back esrc_noise_o. The same TRNG reset restarts the
+        seed and DRBG goldens, which take only DUT outputs."""
         d = self.dut
         d.esrc_noise_ext_i.value = 0
         state = "wait_release"
@@ -481,7 +517,7 @@ class SepDrbgScoreboard:
             # From the TRNG release on, an X/Z strobe would drop a sample unseen.
             if state in ("wait_fill", "locked"):
                 decor_valid = self._hs(d.esrc_decor_valid_o, "esrc_decor_valid_o")
-                whiten_push = self._hs(d.esrc_whiten_push_o, "esrc_whiten_push_o")
+                whiten_push = _safe_int(d.esrc_whiten_push_o)
             else:
                 decor_valid = _safe_int(d.esrc_decor_valid_o) or 0
                 whiten_push = _safe_int(d.esrc_whiten_push_o) or 0
@@ -495,10 +531,13 @@ class SepDrbgScoreboard:
             elif state == "wait_reset":
                 # The coordinated TRNG reset resets the complete entropy_source:
                 # decorrelator SR, SHA, FIFO, and CSRs.
-                # Restart the decor-sample chain so its SHA starts at sample 0.
+                # Restart the later-stage goldens with it.
                 if trng_rst_n == 0:
                     state = "wait_deassert"
                     self.chain = SepEntropyGolden(**self._gk)
+                    self.compress = SepEntropyGolden(**self._gk)
+                    self._sha_in = EntropySha256Model(self.SHA_BLOCK_WORDS)
+                    self._sha_exp = deque()
                     self._reset_results()
             elif state == "wait_deassert":
                 if trng_rst_n == 1:
@@ -519,23 +558,18 @@ class SepDrbgScoreboard:
                 # registered decor sample on every decor-change cycle.
                 self._record_pair("CHK1_decor", gsr, dut_decor & ((1 << 96) - 1))
 
-            # CHK2..CHK5: feed each CHK1-verified decor sample into the chain ONLY
-            # on the SHA-whitener accept strobe -- the exact words the RTL hashes.
-            # The whitener drops samples during its SHA-compute/output phase (no
-            # upstream backpressure), so feeding every decor-valid would misframe
-            # the SHA 16:1 blocks after block 0. The held decor byte word at the
-            # accept cycle is BIW-compressed into the word the whitener consumes.
-            # With the compressor bypassed there is no whitener: the chain takes
-            # the sample on each esrc_stream_valid_gated_o strobe from the TRNG
-            # reset, and the golden selects every (N+1)th of them.
-            if self._compressor_bypass and state in ("wait_fill", "locked"):
+            # From the TRNG reset: with the compressor bypassed the CHK2 golden
+            # takes the CHK1-verified sample on each esrc_stream_valid_gated_o
+            # strobe and selects every (N+1)th of them; otherwise the whitener
+            # framing is recorded for grade_biw_obs(). X/Z on the framing strobes
+            # fails only a caller that grades BIW words.
+            self._chain_live = state in ("wait_fill", "locked")
+            if self._compressor_bypass and self._chain_live:
                 feed = self._hs(d.esrc_stream_valid_gated_o, "esrc_stream_valid_gated_o")
-            elif self._compressor_bypass:
-                feed = _safe_int(d.esrc_stream_valid_gated_o) or 0
-            else:
-                feed = whiten_push
-            if state in ("wait_fill", "locked") and feed and dut_decor is not None:
-                self.chain.feed_decor_sample(dut_decor)
+                if feed and dut_decor is not None:
+                    self.compress.feed_decor_sample(dut_decor)
+            elif self._chain_live:
+                self._frame_biw(_safe_int(d.esrc_stream_valid_gated_o), whiten_push)
 
             prev_decor = dut_decor
             prev_probe = _safe_int(d.esrc_decor_sr_o)
@@ -575,6 +609,17 @@ class SepDrbgScoreboard:
         self.results = {k: _StreamResult(k, w) for k, (_, w) in self._STREAMS.items()}
         self._skip = dict(self._warmup)
         self.observed = {k: [] for k in self._STREAMS}
+        self._biw_accepts = []
+        self._biw_stream_words = 0
+        self._biw_frame_errors = 0
+        self._biw_frame_xz = 0
+        self._chk2_items = []
+        self._biw_obs_fail = False
+        self.biw_result = None
+        self._sha_in_words = 0
+        self._chk2_sha_pending = deque()
+        self._cond_words = 0
+        self._dut_seeds = 0
         # Drop any pre-reset genbits/sink words so the CHK5 membership pool only
         # holds the real post-reset run (pre-reset genbits are X/garbage).
         self.axis1_q.clear()
@@ -608,8 +653,61 @@ class SepDrbgScoreboard:
 
     # --------------------------------------------------------------- recording
     def _expected_q(self, key):
-        # CHK2..CHK5 expected items come from the decor-sample-driven chain.
+        # CHK2_sha: the bypass packing (compressor bypassed) or the SHA-256 of the
+        # DUT whitener input. CHK2_compress: the DUT conditioned words.
+        # CHK3/CHK4: the chain.
+        if key == "CHK2_sha":
+            return (
+                self.compress.expected_compress_words if self._compressor_bypass else self._sha_exp
+            )
         return getattr(self.chain, self._STREAMS[key][0])
+
+    def _seed_accepted(self, seed) -> None:
+        """CHK4 input: run the DRBG golden from the seed the DUT presented at the
+        CSRNG seed handshake (None when that seed was X/Z, already a failure)."""
+        if seed is not None:
+            self._dut_seeds += 1
+        self.chain.seed_accepted(seed)
+
+    async def _mon_conditioned_words(self):
+        """From the TRNG reset on, in order: each DUT whitener input word
+        (``esrc_whiten_data_o`` on ``esrc_whiten_push_o``) into the SHA-256 golden,
+        and each DUT conditioned word (``entropy_stream_data_o`` on
+        ``entropy_stream_vld_o``) into CHK2_sha and the seed packer golden (CHK3)."""
+        d = self.dut
+        while True:
+            await RisingEdge(d.clk_i)
+            await ReadOnly()
+            self._drain_chk2_sha()
+            if not self._chain_live:
+                continue
+            if not self._compressor_bypass and self._hs(d.esrc_whiten_push_o, "esrc_whiten_push_o"):
+                w = _safe_int(d.esrc_whiten_data_o)
+                if w is None:
+                    self._note_xz_scored("CHK2_sha")
+                    w = 0
+                self._sha_in_words += 1
+                if self._sha_in.push_word(w):
+                    self._sha_exp.extend(self._sha_in.get_digest_words())
+            if not self._hs(d.esrc_compress_vld_o, "esrc_compress_vld_o"):
+                continue
+            v = _safe_int(d.esrc_compress_data_o)
+            if v is None:
+                self._note_xz_scored("CHK2_sha")
+                self._note_xz_scored("CHK3_seed")
+                continue
+            self._chk2_sha_pending.append(v)
+            self.chain.feed_conditioned_word(v)
+            self._cond_words += 1
+
+    def _drain_chk2_sha(self, *, final: bool = False) -> None:
+        """Grade each pending conditioned word once its golden exists. A bypass
+        word is pushed in the cycle its decor sample is taken, so the golden of
+        that cycle may arrive one monitor step later; ``final`` grades what is
+        left, a word with no golden as a mismatch."""
+        q = self._expected_q("CHK2_sha")
+        while self._chk2_sha_pending and (q or final):
+            self._record("CHK2_sha", self._chk2_sha_pending.popleft())
 
     def _record_pair(self, key, expected, actual):
         """Record a directly-supplied (expected, actual) pair (used by inline CHK1,
@@ -643,11 +741,15 @@ class SepDrbgScoreboard:
             self.observed[key].append((r.dut_items - 1, exp, actual))
             return
         if not q:
+            if key == "CHK2_compress":
+                self._chk2_items.append((r.dut_items - 1, None, actual))
             if r.first_mismatch is None:
                 r.first_mismatch = (r.dut_items - 1, None, actual)
             r.mismatches += 1
             return
         exp = q.popleft()
+        if key == "CHK2_compress" and self._skip[key] == 0:
+            self._chk2_items.append((r.dut_items - 1, exp, actual))
         if self._skip[key] > 0:  # warmup: drain but don't score
             self._skip[key] -= 1
             return
@@ -1021,9 +1123,10 @@ class SepDrbgScoreboard:
                 if v is None:
                     self._note_xz_scored(key)
                 else:
-                    self._record(key, v & mask)
+                    v &= mask
+                    self._record(key, v)
                 if on_rise is not None:
-                    on_rise()
+                    on_rise(v)
             prev = hs
 
     async def _mon_genbits(self):
@@ -1153,14 +1256,126 @@ class SepDrbgScoreboard:
     # ------------------------------------------------------------- frontdoor
     def check_fifo_frontdoor(self, words, *, log_batch=True):
         """Compare AXI-frontdoor-drained FIFO_RDATA words (in pop = push order) to
-        the golden compressor/whitener stream (CHK2). Call for each batch from
+        the DUT conditioned word of the same index (CHK2_compress). Call for each batch from
         SepEsrcFifoDrainSeq. The FIFO retains every pushed word until read, and
         the DRBG taps the pre-FIFO stream, so draining does not disturb
         CHK3..CHK5."""
         for w in words:
             self._record("CHK2_compress", w & 0xFFFFFFFF)
         if log_batch:
-            self.log.info("CHK2 frontdoor: drained %d FIFO_RDATA words", len(words))
+            self.log.info("CHK2_compress frontdoor: drained %d FIFO_RDATA words", len(words))
+
+    BIW_OBS_WORDS = 64
+    SHA_BLOCK_WORDS = 16
+
+    def _frame_biw(self, stream_valid: int, accept: int) -> None:
+        """Record, for each post-boot BIW word (``entropy_stream_valid_gated``)
+        from the TRNG reset, whether the SHA whitener took it.
+
+        The whitener has no input FIFO: its ``sha_fifo_valid`` is the gated
+        stream valid of the same cycle (``entropy_sha256_whitener.sv``, input
+        phase), so an accept marks the stream word of that cycle. An accept with
+        no stream word is a framing error."""
+        if stream_valid is None or accept is None:
+            self._biw_frame_xz += 1
+            return
+        if accept and not stream_valid:
+            self._biw_frame_errors += 1
+        if not stream_valid or self._biw_stream_words >= self.BIW_OBS_WORDS:
+            return
+        if accept:
+            self._biw_accepts.append(self._biw_stream_words)
+        self._biw_stream_words += 1
+
+    def grade_biw_obs(self, words) -> None:
+        """CHK2 BIW-obs: grade FIFO_RDATA words against SHA-256 digests of DUT BIW words.
+
+        ``words`` are the first post-boot BIW words popped through
+        ``BIW_OBS_RDATA``; word i is stream word i of the framing record. The
+        accepted words form SHA blocks of 16 consecutive stream words
+        (``hw/ip/entropy_source/doc/architecture.adoc``: 16 consecutive 32-bit
+        words). For each complete block b inside the record, the expected value
+        of FIFO_RDATA words 8b..8b+7 is the SHA-256 of its 16 DUT words. This
+        check grades only those items and keeps its own result (``biw_result``);
+        CHK2_sha and CHK2_compress grade every word. The FIFO words after the
+        last block are counted in INFO-CHK2-PAST-BIW. A block whose words are not
+        consecutive stream words grades its 8 items as mismatches. A mismatch, no
+        graded block, a whitener accept with no stream word or an X/Z framing
+        strobe fails the leaf."""
+        words = [w & 0xFFFFFFFF for w in words]
+        acc = self._biw_accepts
+        n_blocks = len(acc) // self.SHA_BLOCK_WORDS
+        expected = []
+        for b in range(n_blocks):
+            idx = acc[b * self.SHA_BLOCK_WORDS : (b + 1) * self.SHA_BLOCK_WORDS]
+            consecutive = idx == list(range(idx[0], idx[0] + self.SHA_BLOCK_WORDS))
+            if not consecutive or idx[-1] >= len(words):
+                self.log.error(
+                    "CHK2 BIW-obs block %d: stream words %s are not 16 consecutive "
+                    "observed words (%d popped)",
+                    b,
+                    idx,
+                    len(words),
+                )
+                expected.extend([None] * 8)
+                continue
+            sha = EntropySha256Model(self.SHA_BLOCK_WORDS)
+            for i in idx:
+                sha.push_word(words[i])
+            expected.extend(sha.get_digest_words())
+        r = _StreamResult("CHK2_biw_obs", 32)
+        actual = {i: act for i, _exp, act in self._chk2_items}
+        for i, exp in enumerate(expected):
+            act = actual.get(i)
+            r.dut_items += 1
+            ok = exp is not None and act is not None and exp == act
+            if ok:
+                r.matches += 1
+            else:
+                r.mismatches += 1
+                if r.first_mismatch is None:
+                    r.first_mismatch = (i, exp, act)
+            if len(r.pairs) < self.CAPTURE_N:
+                r.pairs.append((i, exp, act, ok))
+        self.biw_result = r
+        if r.mismatches:
+            self.log.error("CHK2 BIW-obs FAIL: mismatch=%d of %d", r.mismatches, r.dut_items)
+            self._biw_obs_fail = True
+        past = [act for i, act in sorted(actual.items()) if i >= len(expected)]
+        self.log.info(
+            "INFO-CHK2-PAST-BIW: %d FIFO_RDATA words after the last BIW-observed block "
+            "(graded by CHK2_compress, not by CHK2 BIW-obs)",
+            len(past),
+        )
+        if self._biw_frame_xz:
+            self.log.error(
+                "CHK2 BIW-obs framing: %d cycles with X/Z on esrc_stream_valid_gated_o "
+                "or esrc_whiten_push_o",
+                self._biw_frame_xz,
+            )
+            self._biw_obs_fail = True
+        if self._biw_frame_errors:
+            self.log.error(
+                "CHK2 BIW-obs framing: %d whitener accepts with no stream word",
+                self._biw_frame_errors,
+            )
+            self._biw_obs_fail = True
+        if n_blocks == 0:
+            self.log.error(
+                "CHK2 BIW-obs golden: no complete SHA block among %d accepted words",
+                len(acc),
+            )
+            self._biw_obs_fail = True
+        self.log.info(
+            "CHK2 BIW-obs golden: blocks=%d words=%d match=%d mismatch=%d "
+            "(input: DUT BIW words from BIW_OBS_RDATA; stream words framed=%d accepted=%d)",
+            n_blocks,
+            len(expected),
+            r.matches,
+            r.mismatches,
+            self._biw_stream_words,
+            len(acc),
+        )
 
     # ----------------------------------------------------------------- report
     async def grade_ro_enable(self, test, expect: int) -> None:
@@ -1324,7 +1539,46 @@ class SepDrbgScoreboard:
                     )
                     any_fail = True
 
-        keys = ["CHK1_decor", "CHK2_compress", "CHK3_seed", "CHK4_genbits"]
+        if self._biw_obs_fail:
+            self.log.error("CHK2 BIW-obs FAIL: see the CHK2 BIW-obs lines above")
+            any_fail = True
+        self._drain_chk2_sha(final=True)
+        keys = ["CHK1_decor", "CHK2_sha", "CHK2_compress", "CHK3_seed", "CHK4_genbits"]
+        if self._compressor_bypass:
+            self.log.info("CHK2_sha input: CHK1-verified DUT decor samples, bypass packing")
+        else:
+            self.log.info(
+                "CHK2_sha input: SHA-256 (FIPS 180-4) of %d DUT whitener input words "
+                "(esrc_whiten_data_o on esrc_whiten_push_o), %d blocks",
+                self._sha_in_words,
+                self._sha_in.total_blocks,
+            )
+        if self.chk2_backdoor:
+            self.log.info(
+                "INFO-CHK2-FIFO-TRANSPORT: the caller reads entropy_stream_data_o, the "
+                "net CHK2_sha grades; FIFO_RDATA transport is not run"
+            )
+            keys.remove("CHK2_compress")
+        else:
+            self.log.info(
+                "CHK2_compress input: %d FIFO_RDATA words against the DUT conditioned "
+                "word of the same index (entropy_stream_data_o)",
+                self.results["CHK2_compress"].dut_items,
+            )
+        self.log.info(
+            "CHK3_seed input: %d DUT conditioned words (entropy_stream_data_o on "
+            "entropy_stream_vld_o) packed 12 to a seed",
+            self._cond_words,
+        )
+        self.log.info(
+            "CHK4_genbits input: CTR_DRBG run from %d DUT seeds taken at the CSRNG seed "
+            "handshake (drbg_es_bits_o)",
+            self._dut_seeds,
+        )
+        self.log.info(
+            "CHK5 input: %d DUT genbits blocks (drbg_genbits_data_o)",
+            len(self._genbits_blocks),
+        )
         # Append every enabled CHK5 sink (km + the crypto sinks), in a stable order.
         for name, key in self._SINK_KEYS.items():
             mode = self.sink_mode[name]
@@ -1384,6 +1638,9 @@ class SepDrbgScoreboard:
                     "    first mismatch [%d] exp=%s act=%s", idx, es, _fmt_word(act, hexw)
                 )
             if r.mismatches > 0:
+                self.log.error(
+                    "%s FAIL: mismatch=%d of dut_items=%d", r.name, r.mismatches, r.dut_items
+                )
                 any_fail = True
             # Minimum-evidence: a checkpoint that never scored (or scored too few)
             # is a silent hole -- fail it, don't pass vacuously.

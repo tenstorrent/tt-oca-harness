@@ -25,12 +25,17 @@ from env.sep_axi_agent import SepAxiItem, SepAxiOp
 from env.sep_axi_decode_map import spec_regions
 from env.sep_lcc_golden import LCC_DEMOTE_1, LCC_DEMOTE_2, LCC_FEAT_CTRL
 from pyuvm import uvm_sequence
-from sep_reg_meta import SEP_LIFECYCLE_CTRL, sym
+from sep_reg_meta import SEP_LIFECYCLE_CTRL, RegBlock, sym
 
 # DEMOTE field masks from the generated export; LCC offsets come from env.sep_lcc_golden.
 DEMOTE_BIT = SEP_LIFECYCLE_CTRL.field_mask("DEMOTE_1", "demote")
 DEMOTE_LOCK_BIT = SEP_LIFECYCLE_CTRL.field_mask("DEMOTE_1", "lock")
 DEMOTE_FIELD_MASK = DEMOTE_BIT | DEMOTE_LOCK_BIT
+# FEAT_CTRL carries the LC_DISABLE field layout (lifecycle_controller.adoc,
+# feature-control-vector-definition).
+_EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
+SEP_DEBUG_MASK = _EFUSE_MAP.field_mask("LC_DISABLE", "sep_debug")
+SEP_DEBUG_LSB = _EFUSE_MAP.field_lsb("LC_DISABLE", "sep_debug")
 
 
 class SepLccFeatCtrlCheckSeq(uvm_sequence):
@@ -64,7 +69,7 @@ class SepLccFeatCtrlCheckSeq(uvm_sequence):
             LCC_FEAT_CTRL + 4, (self.expected >> 32) & 0xFFFF_FFFF, "feat_hi"
         )
         self.feat_ctrl = lo | (hi << 32)
-        self.sep_debug = lo & 0x1
+        self.sep_debug = (self.feat_ctrl & SEP_DEBUG_MASK) >> SEP_DEBUG_LSB
 
 
 class SepLccDemoteSeq(uvm_sequence):

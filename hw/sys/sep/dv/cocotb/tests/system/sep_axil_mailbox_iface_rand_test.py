@@ -173,10 +173,12 @@ class sep_axil_mailbox_iface_rand_test(sep_base_test):
         st = await self._check_status("after-wdata-read", "CHK-WDATA-RD")
         self.logger.info(
             "CHK-WDATA-RD PASS: WRITE_DATA read returned data=0x%016x resp=%d "
-            "(expected 0x%08x, OKAY); STATUS=0x%08x after it equals the golden (%s)",
+            "(expected low word 0x%08x, OKAY; upper word 0x%08x logged, no stated "
+            "value); STATUS=0x%08x after it equals the golden (%s)",
             data,
             resp,
             WRITE_DATA_RD_SENTINEL,
+            data >> 32,
             st,
             self._ctx(),
         )
@@ -200,9 +202,11 @@ class sep_axil_mailbox_iface_rand_test(sep_base_test):
         )
         resp, data = await self.mb.pop64(expect_error=True)
         assert resp == RESP_SLVERR, f"CHK-ERR-RD FAIL: read-from-empty resp={resp}, expected SLVERR"
-        assert (data & 0xFFFF_FFFF) == READ_EMPTY_SENTINEL, (
+        # All 64 bits: the mailbox interface table gives data 0x0000_0000_FEED_DEAD
+        # (hw/ip/axi_lite_mailbox_unit/doc/interface.adoc:50).
+        assert data == READ_EMPTY_SENTINEL, (
             f"CHK-ERR-RD FAIL: read-from-empty data=0x{data:016x}, expected sentinel "
-            f"0x{READ_EMPTY_SENTINEL:08x}"
+            f"0x{READ_EMPTY_SENTINEL:016x}"
         )
         err = await self.mb.rd_csr(ERROR_FLAGS)  # read-clear
         assert err & ERR_READ, (
@@ -218,7 +222,7 @@ class sep_axil_mailbox_iface_rand_test(sep_base_test):
         )
         self.logger.info(
             "CHK-ERR-RD PASS: ERROR_FLAGS=0x%08x before; read-empty answered resp=%d "
-            "data=0x%016x (expected SLVERR, 0x%08x); ERROR_FLAGS=0x%08x after, "
+            "data=0x%016x (expected SLVERR, 0x%016x); ERROR_FLAGS=0x%08x after, "
             "0x%08x on the second read (read-clear)",
             pre_err,
             resp,

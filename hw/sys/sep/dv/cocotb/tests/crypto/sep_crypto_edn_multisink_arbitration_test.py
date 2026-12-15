@@ -20,9 +20,9 @@ CHK5 ROUTING: each AES and each KMAC post-adapter beat equals the AXIS1 word
 the adapter granted that cycle. Membership of those words in the CHK4 genbits
 set follows because AXIS1 is chained to genbits in report().
 
-Budget: total genbits consumption is kept < cfg.glen=32 blocks so the CHK4
-one-Generate-per-seed golden stays bit-exact (do not overrun glen). No KM boot
-here, so the full 32-block budget is available for AES+KMAC; a few ops each is far
+Budget: total genbits consumption is kept below _EDN_BUDGET_WORDS (half of the
+boot Generate) so the CHK4 one-Generate-per-seed golden stays bit-exact. No KM
+boot here, so the whole budget is available for AES+KMAC; a few ops each is far
 under it.
 
 Checkers:
@@ -203,9 +203,8 @@ KMAC_KEY = (
 KMAC_S = b"crypto EDN arbiter"
 
 # Concurrent-window op counts. Kept small so AES+KMAC consumption stays well under
-# one CSRNG Generate (cfg.glen=32 genbits blocks) -- else the bit-exact CHK4 golden
-# (one Generate per seed) desyncs. No KM boot here, so the whole 32-block budget is
-# for these ops.
+# _EDN_BUDGET_WORDS -- else the bit-exact CHK4 golden (one Generate per seed)
+# desyncs. No KM boot here, so the whole budget is for these ops.
 AES_BLOCKS_FORK = 2
 KMAC_OPS_FORK = 2
 

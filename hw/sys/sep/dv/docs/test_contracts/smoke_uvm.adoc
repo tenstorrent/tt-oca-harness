@@ -525,8 +525,8 @@ not grade that rejection.
 . HMAC: configure for SHA-256; start; feed the message with queue backpressure; process; poll done; read done again and require it still set; write-one-to-clear it and require it read clear; read and byte-swap the digest. Repeat for three messages.
 . KMAC: poll idle; configure for the customisable mode with software-supplied entropy; set the entropy-ready bit (it is set, never read back); load the seed and prefix; start; feed the message with its length encoding; process; poll done; read done again and require it still set; write-one-to-clear it and require it read clear; read the unmasked digest.
 . Entropy first: AES masking reseeds its PRNG from the crypto-EDN leg, and `STATUS.IDLE`, `INPUT_READY` and `OUTPUT_VALID` all stay low until that reseed completes, so the firmware programs the ESRC/CSRNG/EDN stack before touching AES. The HMAC and KMAC legs above do not need it -- KMAC is driven with software entropy -- so a failure here is reported as a missing prerequisite rather than as an AES defect. Under Verilator the ring oscillators do not self-oscillate, so the testbench supplies the raw noise (`+esrc_noise_force`).
-. AES: release the engine's software reset; stage the FIPS-197 C.1 plaintext block into SRAM; read it back out of SRAM into the engine; configure AES-128-ECB encrypt; run; store the ciphertext to SRAM; compare it against the published vector.
-. Reconfigure the same engine for decrypt, feed the ciphertext back from SRAM, run, store the recovered block to SRAM, and compare it against the original plaintext read from SRAM.
+. AES: release the engine's software reset; stage the FIPS-197 C.1 plaintext block into SRAM; read it back out of SRAM into the engine; configure AES-128-ECB encrypt; run; compare the engine output ciphertext against the published vector, and store it to SRAM.
+. Reconfigure the same engine for decrypt, feed the stored ciphertext back from SRAM (this load proves the ciphertext store), run, and compare the engine output against the original plaintext re-read from SRAM. The recovered block is also stored to SRAM and is not read back.
 
 *Checkers*:
 
@@ -544,7 +544,7 @@ not grade that rejection.
 |CHK-KMAC-LIVE
 |KMAC completes with clean error status and a non-zero digest. Golden-checked KMAC is `sep_kmac_mode_strength_rand_test`.
 |CHK-CPU-AES-ENC
-|The ciphertext the engine produced from the SRAM-staged plaintext equals the published FIPS-197 C.1 AES-128 vector, word for word. An absolute value, so this leg cannot be satisfied by a round trip that is self-consistent but wrong -- an engine that encrypted with the wrong key or the wrong number of rounds fails here even though its own decrypt would undo it.
+|The ciphertext the engine output from the SRAM-staged plaintext (the engine output register, not an SRAM readback) equals the published FIPS-197 C.1 AES-128 vector, word for word. An absolute value, so this leg cannot be satisfied by a round trip that is self-consistent but wrong -- an engine that encrypted with the wrong key or the wrong number of rounds fails here even though its own decrypt would undo it.
 |CHK-CPU-AES-RT
 |Feeding that ciphertext back from SRAM under `operation=DECRYPT` recovers the original plaintext, compared against the block re-read from SRAM rather than against the firmware's own constant. This is the direction the AXI leaf cannot claim: the data crosses CPU stores and loads to SRAM on both sides of the engine, so a broken CPU-to-SRAM path fails it while the register-resident AXI walk would still pass.
 |===

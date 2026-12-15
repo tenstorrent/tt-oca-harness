@@ -67,6 +67,20 @@ def _mem_span(stem: str) -> tuple[int, int]:
     return base, base + sym(f"{stem}_MEM_SIZE") - 1
 
 
+def _aperture(base_sym: str) -> tuple[int, int]:
+    """(base, end_inclusive) of the memory-map row that starts at register symbol ``base_sym``.
+
+    The base is the generated register export's value; the end is that row's
+    aperture end in the generated memory map, which may lie past the decoded
+    registers.
+    """
+    base = sym(base_sym)
+    row = sep_map_row(base)
+    if row.base != base:
+        raise RuntimeError(f"{base_sym} 0x{base:08x} is not the start of map row {row.unit}")
+    return row.base, row.end
+
+
 def _map_label_span(label: str) -> tuple[int, int]:
     """(base, end_inclusive) of the generated memory-map row named ``label``."""
     rows = [r for r in sep_map_rows() if r.unit == label]
@@ -181,14 +195,14 @@ _MAP_ROWS = (
     (*_mem_span("SEP_ICCM"), "ICCM", "Tightly Coupled Instruction SRAM"),
     (*_mem_span("SEP_DCCM"), "DCCM", "Tightly Coupled Data SRAM"),
     (0xC006_0000, 0xC007_FFFF, _RSV, "Reserved"),
-    (0xC008_0000, 0xC008_7FFF, "PIC", "Interrupt controller for El2 CPU"),
+    (*_aperture("PIC_REG_MAP_BASE_ADDR"), "PIC", "Interrupt controller for El2 CPU"),
     (0xC008_8000, 0xCFFF_FFFF, _RSV, "Reserved"),
     # SEP-local detail.
-    (0x1000_0000, 0x1003_FFFF, "SRAM", "Scratch SRAM"),
-    (0x1004_0000, 0x1004_FFFF, "ROM", "BL0 immutable instruction memory"),
+    (*_mem_span("SEP_SRAM"), "SRAM", "Scratch SRAM"),
+    (*_mem_span("SEP_BOOT_ROM"), "ROM", "BL0 immutable instruction memory"),
     (0x1005_0000, 0x107F_FFFF, _RSV, "reserved"),
-    (0x1080_0000, 0x1080_0FFF, "DMA", "DMA CSR"),
-    (0x1080_1000, 0x1080_1FFF, "WDT", "Watchdog Timer"),
+    (*_aperture("SECURE_DMA_REG_MAP_BASE_ADDR"), "DMA", "DMA CSR"),
+    (*_aperture("WDT_TIMER_REG_MAP_BASE_ADDR"), "WDT", "Watchdog Timer"),
     *_SRB_ROWS,
     (
         *_block_span("SEP_RESET_CTRL"),
@@ -196,30 +210,28 @@ _MAP_ROWS = (
         "SEP Reset Controller (software reset for KM, the crypto accelerators and the TRNG)",
     ),
     (0x1080_3008, 0x108F_FFFF, _RSV, "reserved"),
-    (0x1090_0000, 0x1090_BFFF, "OTBN", "Public Key processor memory and CSR"),
+    (*_aperture("OTBN_REG_MAP_BASE_ADDR"), "OTBN", "Public Key processor memory and CSR"),
     (0x1090_C000, 0x1090_FFFF, _RSV, "Reserved"),
-    (0x1091_0000, 0x1091_0FFF, "AES", "Block Cipher"),
-    (0x1091_1000, 0x1091_2FFF, "HMAC-SHA2", "Hash / MAC"),
-    (0x1091_3000, 0x1091_3FFF, "KMAC-SHA3", "Hash / MAC"),
+    (*_aperture("AES_REG_MAP_BASE_ADDR"), "AES", "Block Cipher"),
+    (*_aperture("HMAC_REG_MAP_BASE_ADDR"), "HMAC-SHA2", "Hash / MAC"),
+    (*_aperture("KMAC_REG_MAP_BASE_ADDR"), "KMAC-SHA3", "Hash / MAC"),
     *_page_rows("EDN", "EDN", "Entropy Distribution Network"),
     *_page_rows("CSRNG", "CSRNG", "Deterministic Random Bit Generator"),
-    (0x1091_6000, 0x1091_6FFF, "ESRC", "Entropy Source"),
-    (0x1091_7000, 0x1091_7FFF, "TRNG", "External TRNG CSR passthrough"),
-    (0x1091_8000, 0x1091_8FFF, "LC", "Life Cycle Controller"),
+    (*_aperture("ENTROPY_SOURCE_REG_MAP_BASE_ADDR"), "ESRC", "Entropy Source"),
+    (*_aperture("TRNG_REG_MAP_BASE_ADDR"), "TRNG", "External TRNG CSR passthrough"),
+    (*_aperture("SEP_LIFECYCLE_CTRL_REG_MAP_BASE_ADDR"), "LC", "Life Cycle Controller"),
     (0x1091_9000, 0x1091_FFFF, _RSV, "Reserved"),
-    (0x1092_0000, 0x1092_0FFF, "KM", "Key Manager"),
+    (*_aperture("KM_MAILBOX_SEP_REG_MAP_BASE_ADDR"), "KM", "Key Manager"),
     (0x1092_1000, 0x1092_FFFF, _RSV, "Reserved"),
     *_OTP_ROWS,
     (
-        0x1094_0000,
-        0x1094_CFFF,
+        *_aperture("ABR_REG_MAP_BASE_ADDR"),
         "ABR",
         "Adams Bridge post-quantum accelerator (ML-DSA-87 / ML-KEM-1024) CSR aperture",
     ),
     (0x1094_D000, 0x1094_FFFF, _RSV, "Reserved"),
     (
-        0x1095_0000,
-        0x1095_0FFF,
+        *_aperture("ENTROPY_POOL_REG_MAP_BASE_ADDR"),
         "EPOOL",
         "Entropy Pool FIFO (read-only drain; writes return SLVERR). Filled by native EDN.",
     ),

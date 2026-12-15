@@ -216,6 +216,8 @@ class SepEntropyCfg:
     # RAW_ENABLE of BIW_OBS_CTRL and NOISE_OBS_CTRL. FIPS_LOCK at the end of the
     # bring-up locks both, so a leaf that needs observe capture sets them here.
     obs_raw_enable: int = 0
+    # BIW_OBS_CTRL.RAW_ENABLE alone, with the noise observe FIFO left off.
+    biw_obs_enable: int = 0
     # RING_OSC_CTRL.SAMPLE_CLK_SELECT; None keeps the reset value. A clear bit puts
     # the lane on the external sample clock: the ring oscillators do not toggle in
     # simulation, so a lane on the internal clock gives the noise observe FIFO no
@@ -348,8 +350,9 @@ class SepEsrcConfigSeq(uvm_sequence):
             )
         await _wr(self, ESRC_DECORRELATOR_CTRL, cfg.decor_ctrl)
         await _wr(self, ESRC_FIFO_CTRL, cfg.fifo_ctrl)
-        if cfg.obs_raw_enable:
+        if cfg.obs_raw_enable or cfg.biw_obs_enable:
             await _wr(self, ESRC_BIW_OBS_CTRL, ENTROPY_SOURCE.value("BIW_OBS_CTRL", RAW_ENABLE=1))
+        if cfg.obs_raw_enable:
             await _wr(
                 self, ESRC_NOISE_OBS_CTRL, ENTROPY_SOURCE.value("NOISE_OBS_CTRL", RAW_ENABLE=1)
             )

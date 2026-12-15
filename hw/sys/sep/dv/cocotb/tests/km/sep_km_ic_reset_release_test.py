@@ -36,6 +36,10 @@ The cocotb checks prove the path each window exercises:
                      both updates.
 * CHK-KM-ROM-WINDOW  the KM fetches through a bounded window after that
                      first request. ``noXOnCsI`` grades every cycle of it.
+* CHK-KM-ROM-KNOWN   the tb count of clocks with an unknown KM ROM request
+                     (``km_rom_req_x_count_o``) does not move across that
+                     window, which holds at least one ROM request. Verilator is
+                     2-state, so the count is graded on the VCS run.
 
 Readback controls (CTRL-TDR-STAGED, -APPLIED, -RELEASED, -DISABLED): the
 Capture-DR of each following scan returns the word of the previous Update-DR,
@@ -55,8 +59,9 @@ from seq_lib.sep_km_mem_smoke_seq import KM_SMOKE_SRAM_WORD0, sep_km_release_seq
 
 _PORT = "km_jtag_rst_n"
 _MAX_KM_CYCLES = 20_000
-# Cycles the counter is watched after each TDR update. The override crosses a
-# two-flop synchronizer into clk_i, so 64 cycles covers the crossing with room.
+# Cycles the counter is watched after each TDR update. CHK-TDR-RELEASE bounds
+# the crossing of a reset_control change into clk_i: the first ROM request
+# after the release must come within this many cycles of its Update-DR.
 _SETTLE_CYCLES = 64
 # Fetch window after the release that noXOnCsI grades.
 _WINDOW_CYCLES = 4_000
@@ -74,10 +79,14 @@ class sep_km_ic_reset_release_test(sep_base_test):
         "CHK-TDR-APPLY",
         "CHK-TDR-RELEASE",
         "CHK-KM-ROM-WINDOW",
+        "CHK-KM-ROM-KNOWN",
     )
 
     def _count(self) -> int:
         return self.rd_known(cocotb.top.km_rom_req_count_o)
+
+    def _x_count(self) -> int:
+        return self.rd_known(cocotb.top.km_rom_req_x_count_o)
 
     async def _cycles(self, n: int) -> None:
         for _ in range(n):
@@ -144,7 +153,8 @@ class sep_km_ic_reset_release_test(sep_base_test):
         self._stamp("stage km_jtag_rst_n")
         staged = tdr_word(hold=(_PORT,))
         await tdr.capture_shift_update(staged)
-        # Let the staged value cross into clk_i before the count starts.
+        # Let the staged value cross into clk_i before the count starts; the
+        # crossing is bounded by CHK-TDR-RELEASE below.
         await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)
@@ -225,9 +235,9 @@ class sep_km_ic_reset_release_test(sep_base_test):
         )
 
         self._stamp("ROM request window start")
-        start = self._count()
+        start, x_start = self._count(), self._x_count()
         await self._cycles(_WINDOW_CYCLES)
-        end = self._count()
+        end, x_end = self._count(), self._x_count()
         self._stamp("ROM request window end")
         assert end - start >= _MIN_WINDOW_FETCHES, (
             f"CHK-KM-ROM-WINDOW FAIL: {end - start} ROM requests in {_WINDOW_CYCLES} "
@@ -238,4 +248,14 @@ class sep_km_ic_reset_release_test(sep_base_test):
             "prim_rom noXOnCsI grades the request on every one of those cycles",
             end - start,
             _WINDOW_CYCLES,
+        )
+        assert end - start > 0 and x_end == x_start, (
+            f"CHK-KM-ROM-KNOWN FAIL: {x_end - x_start} clocks with an unknown KM ROM request "
+            f"in {_WINDOW_CYCLES} cycles holding {end - start} ROM requests"
+        )
+        self.logger.info(
+            "CHK-KM-ROM-KNOWN PASS: unknown_req_clocks=0 requests=%d window=%d x_count=%d",
+            end - start,
+            _WINDOW_CYCLES,
+            x_end,
         )

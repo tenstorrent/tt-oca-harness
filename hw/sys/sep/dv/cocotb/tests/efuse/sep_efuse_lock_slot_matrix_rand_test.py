@@ -10,13 +10,16 @@ fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable
 every assigned lock bit burned. A programmed bit reaches the shadow only at the next
 sense, a burned bit never clears, and a burned version flag stays set.
 
-The sense loads the lock bits of the six signing-policy slots (8, 21, 22, 32, 41
-and 42) as 0, whatever the fuse holds; their read-lock bits never block a read, and a
-write-lock on ``REQUIRED_SIGNERS`` or ``REQUIRED_ALGS`` blocks fuse programming only
-(``otp_fuse_controller.adoc``, Shadow Register and JTAG Access Control). Every leaf
-image burns at least one of these lock bits in the fuses (the exempt cell burns all of
-them), the lock leg never targets a policy slot and treats the policy slots as
-unlocked, and CHK-LOCK-POLICY-ZERO grades the sensed bits after every sense.
+The sense loads the lock bits of the signing-policy slots as 0, whatever the fuse
+holds; their read-lock bits never block a read, and a write-lock on
+``REQUIRED_SIGNERS`` or ``REQUIRED_ALGS`` blocks fuse programming only
+(``otp_fuse_controller.adoc:128-131``). The 0.5 map has three of these slots: 8, 21
+and 22 (``CHIPLET_PUBK_REVOKE``, ``REQUIRED_SIGNERS``, ``REQUIRED_ALGS``;
+``otp_fuse_controller.adoc:244-254``, ``sep_efuse_map.rdl:156,338,352``); slot 32 is
+spare0, an ordinary lock slot. Every leaf image burns at least one of these lock
+bits in the fuses (the exempt cell burns all of them), the lock leg never targets a
+policy slot and treats the policy slots as unlocked, and CHK-LOCK-POLICY-ZERO grades
+the sensed bits after every sense.
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (sections Shadow Register and
 JTAG Access Control, Fuse Programming and RMA Authorization, Shadow Register Updates
 and Test-Mode Protection, Fuse Fields, Anti-Rollback Security-Version Flags);
@@ -195,12 +198,12 @@ Checkers:
                     of the runtime-written bits on ``LC_STATE`` is not graded; the
                     exempt cell grades the burned bits (CHK-LOCK-EXEMPT).
                     Control: both bits read 0 before.
-  CHK-LOCK-POLICY-ZERO every leaf, after every sense: the lock bits of the six
-                    signing-policy slots (``LOCKS`` bits [17:16] and [45:42],
-                    ``LOCKS_SPARE`` bits [1:0] and [21:18]) read 0 at the sensed-shadow
-                    output, whatever the fuse holds (``otp_fuse_controller.adoc:128-131,
-                    277-280``). ``CTRL-LOCK-POLICY-STAGED``: the golden fuse content
-                    burns at least one of them, so a sense that copies the fuse fails.
+  CHK-LOCK-POLICY-ZERO every leaf, after every sense: the lock bits of the three
+                    signing-policy slots 8, 21 and 22 (``LOCKS`` bits [17:16] and
+                    [45:42]) read 0 at the sensed-shadow output, whatever the fuse
+                    holds (``otp_fuse_controller.adoc:128-131,244-254``).
+                    ``CTRL-LOCK-POLICY-STAGED``: the golden fuse content burns at least
+                    one of them, so a sense that copies the fuse fails.
   CHK-PROG-ROUND    chain leg, per round: the frontdoor word is unchanged after the
                     program, the program reads ``program_busy`` 0, ``program_done``
                     1 and ``efuse_req_error`` 0, and the bank gains exactly the bit; after the resense all
@@ -470,6 +473,16 @@ def _bit(v: int, m: int) -> int:
 
 def _hexw(words: list[int]) -> str:
     return ":".join(f"{w:08x}" for w in words)
+
+
+def _mismatched_words(got: list[int], ref: list[int]) -> list[int]:
+    """Indexes of the 256 shadow words that differ from ``ref``, outside the
+    signing-policy lock bits: CHK-LOCK-POLICY-ZERO grades those bits."""
+    keep = [_WORD] * 256
+    for name in ("LOCKS", "LOCKS_SPARE"):
+        for k in range(field_n_words(name)):
+            keep[field_word(name) + k] &= ~policy_lock_mask(name, k)
+    return [i for i in range(256) if (got[i] ^ ref[i]) & keep[i]]
 
 
 def _hexf(name: str, words: list[int], prefix: str = "") -> str:
@@ -1912,7 +1925,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         ref = [w & _WORD for w in p.image.words]
         # Step 12: the first compare of all 256 sensed words with the staged image.
         first = self._probe_all()
-        mism = [i for i in range(256) if first[i] != ref[i]]
+        mism = _mismatched_words(first, ref)
         self.first_mismatch = len(mism)
         if mism:
             self._grade(
@@ -1985,7 +1998,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         set_shadow_golden(self, self.plan.image, words=ref)
         await self._sense("CHK-PROG-ROUND")
         sensed = self._probe_all()
-        mism = [i for i in range(256) if sensed[i] != ref[i]]
+        mism = _mismatched_words(sensed, ref)
         fd = await self._rd32(shadow_addr(name, rnd["word"]))
         sip = ref[field_word("SIP_DIS")] | (ref[field_word("SIP_DIS") + 1] << 32)
         sys_ = ref[field_word("SYS_DIS")] | (ref[field_word("SYS_DIS") + 1] << 32)

@@ -80,8 +80,8 @@ Checks:
   CHK-REGION         region r locked runs (C2); region r + 1 is refused (C3).
   CHK-EXEC-RST       after a warm and a cold reset following C2 the enable reads
                      0 and the ROM word reads back.
-  CHK-EXEC-W1S-LANE  C2: a byte store to lane 1 of SRAM_EXEC_MODE (data 0x01 on
-                     every lane, WSTRB 0x2) with ENABLE set leaves it at 1 and
+  CHK-EXEC-W1S-LANE  C2: a byte store to lane 1 of SRAM_EXEC_MODE (data 0x01,
+                     WSTRB 0x2) with ENABLE set leaves it at 1 and
                      never answers DECERR: lanes merged, whole word written and
                      SLVERR with no change (IHI 0022 Issue H.c, B1.1, "Write
                      strobes") all keep the woset bit (km_csr.rdl SRAM_EXEC_MODE)
@@ -1736,20 +1736,19 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         en_post = self._field(pw[5], EXEC_ENABLE, "P SRAM_EXEC_MODE", self.logger)
 
         # CHK-EXEC-W1S-LANE: lanes merged, whole word written and SLVERR with no
-        # change all keep a set woset bit, because the bus word has bit 0 set.
+        # change all keep a set woset bit: a write of 0 to it has no effect.
         assert en_pre and lane_st.flags_known and lane_st.dec == 0 and en_lane, (
             f"CHK-EXEC-W1S-LANE FAIL: C2: SRAM_EXEC_MODE.enable before={en_pre} "
             f"after={en_lane} after a lane-1 store of 0x01 (dec={lane_st.dec})"
         )
         self.logger.info(
             "CHK-EXEC-W1S-LANE PASS: case=C2 leg=%s before=%d after=%d lane_mask=0x%x "
-            "bus_word=0x%08x st_slv=%d st_dec=%d",
+            "st_slv=%d st_dec=%d",
             leg,
             en_pre,
             en_lane,
             # WSTRB of the store: one bit per byte lane of stb_lane_mask.
             sum(1 << b for b in range(4) if (kp.stb_lane_mask(1, 1) >> (8 * b)) & 0xFF),
-            kp.stb_bus_word(0x01, 1),
             lane_st.slv,
             lane_st.dec,
         )
@@ -1796,6 +1795,12 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_rd:03x} ({irq_text(irq_rd)}) after a ROM "
             "read after the lockout; ROM_ACCESS_VIOLATION is clear"
         )
+        # P clears IRQ_STATUS before the ROM read, so ROM_WRITE_ERR in P word 3
+        # is a bit carried from an earlier store.
+        assert not irq_rd & IRQ_ROM_WRITE_ERR, (
+            f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_rd:03x} ({irq_text(irq_rd)}) after the "
+            "ROM read and before the ROM store; ROM_WRITE_ERR is already set"
+        )
         assert irq_wr & IRQ_ROM_WRITE_ERR and not irq_wr & IRQ_ROM_ACC_VIOL, (
             f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_wr:03x} ({irq_text(irq_wr)}) after a ROM "
             "store after the lockout; expected ROM_WRITE_ERR and no ROM_ACCESS_VIOLATION"
@@ -1809,7 +1814,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             "after the lockout"
         )
         self.logger.info(
-            "CHK-LOCKOUT PASS: rom_rd=0 rom_acc_viol=1 rom_wr_err=1 slv=0 dec=0 enable=1 leg=%s",
+            "CHK-LOCKOUT PASS: rom_rd=0 rom_acc_viol=1 rom_wr_err_pre=0 rom_wr_err=1 slv=0 "
+            "dec=0 enable=1 leg=%s",
             leg,
         )
         self.c2_rom_pre = rom_pre

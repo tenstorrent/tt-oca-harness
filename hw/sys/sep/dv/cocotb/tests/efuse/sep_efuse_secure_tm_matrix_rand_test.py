@@ -25,7 +25,8 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
 
   CTRL-BIND         (control) the SHA-256 of 32 zero bytes equals the bench SEC_DIS digest.
   CHK-STM-CTL       controls: ``secure_tm_o`` is 0 from reset release until sense
-                    done and equals the strap after it; at strap 1 each frontdoor
+                    done and equals the strap after it (at strap 0 also at the end of
+                    the epoch, ``target=epoch_end``); at strap 1 each frontdoor
                     target write leaves the shadow unchanged and ``FEAT_CTRL`` equals
                     the profile row and the strap-0 baseline; at strap 0 each
                     frontdoor write lands; the SEC_DIS match gives
@@ -1068,6 +1069,17 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             probe=f"0x{lc1['probe']:08x}",
             secure_tm_after_sense=e1["after"],
             ctl_after=f"0x{lc0['after']:08x}",
+        )
+        # The strap-0 sample after sense is 4 clocks in; the end of the epoch shows
+        # that secure_tm_o did not rise later in it.
+        end0 = bit(self, "secure_tm_o")
+        self.chk.ok(
+            "STM-CTL",
+            end0 == 0,
+            strap=0,
+            target="epoch_end",
+            secure_tm_after_sense=e0["after"],
+            secure_tm_epoch_end=end0,
         )
         await self._strap1_demote_leg(state)
         await self._secdis_strap1_leg(state, jtag_leg)

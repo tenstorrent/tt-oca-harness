@@ -62,7 +62,7 @@ class sep_nmi_sanity_test(sep_base_test):
     build_env = False
     # The firmware runs every graded check and reports the result as its
     # completion verdict, so that verdict is this leaf's own evidence.
-    required_evidence = ("CHK-FW-CONSOLE",)
+    required_evidence = ("CHK-FW-MBX-PASS",)
 
     def build_phase(self) -> None:
         super().build_phase()
@@ -127,9 +127,9 @@ class sep_nmi_sanity_test(sep_base_test):
             )
         self.logger.info(
             "CTRL-LOCK-WRITE PASS: awaddr=0x%08x after lock awaddr=0x%08x wstrb=0x%02x "
-            "bresp=0b%02b (the store that CHK-LOCK grades as ignored)",
+            "bresp=0b%s (the store that CHK-LOCK grades as ignored)",
             aw.addr,
             pairs[lock_idx[0]][0].addr,
             strb,
-            b.resp,
+            format(b.resp, "02b"),
         )

@@ -20,11 +20,13 @@ The reset_wdt_sanity firmware:
 fw/startup/crt0.s emits PASS/FAIL magic from main()'s return code. After PASS the test also
 observes the BITE reset request on the ``sep`` output ``wdt_timer_rst_req_o``.
 
-Store-response contract. The CPU LSU passes the AXI B response of a store to the core. The
-VeeR EL2 Programmer's Reference Manual (linked from ``hw/sys/sep/doc/cpu.adoc``) states that a
-store that ends with a bus error is reported as an imprecise non-maskable interrupt with
-``mcause`` = 0xF000_0000 (store bus error), that ``mdseac`` captures the address of the store
-and stays locked until software writes ``mdeau``. The B response of each store is read on the
+Store-response contract. The CPU LSU passes the AXI B response of a store to the core. A
+store that ends with a bus error is reported as a bus-error NMI with ``mcause`` = 0xF000_0000
+(``hw/sys/sep/doc/cpu.adoc:72-73``). ``mdseac`` captures the address of the store and stays
+locked until software writes ``mdeau`` (VeeR EL2 Programmer's Reference Manual, chapter
+"Memory Map": section "Imprecise Bus Error Non-Maskable Interrupt" and the register
+sections "D-Bus First Error Address Capture Register (mdseac)" and "D-Bus Error Address
+Unlock Register (mdeau)"). The B response of each store is read on the
 PR-LSU-XBAR tap (``env/sep_fabric_tap.py``, the LSU demux port to the local crossbar): the
 tap runs from the CPU release to the firmware verdict, and each B is paired with its AW by
 AXI ID in issue order. A store is found by the 64-bit word of its address (the LSU aligns
@@ -133,9 +135,8 @@ _WIRE_LINE_RE = re.compile(
 _WRITABLE_SUFFIX = " reset wire OK, writable after release"
 _BANNER = "SEP reset+WDT sanity test"
 
-# Store-response legs. VeeR EL2 Programmer's Reference Manual (linked from
-# hw/sys/sep/doc/cpu.adoc), non-maskable interrupt mcause values: 0xF000_0000 is
-# a store bus error and 0xF000_0001 a load bus error.
+# Store-response legs. Bus-error NMI mcause values (hw/sys/sep/doc/cpu.adoc:72-73):
+# 0xF000_0000 is a store bus error and 0xF000_0001 a load bus error.
 _MCAUSE_STORE_BUS_ERR = 0xF000_0000
 _MCAUSE_LOAD_BUS_ERR = 0xF000_0001
 # Store address of each error-response leg, from the memory map: the first word

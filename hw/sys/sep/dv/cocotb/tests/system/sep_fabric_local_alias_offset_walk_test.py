@@ -70,7 +70,9 @@ Checkers:
   CHK-ALIAS-WALK-INVERTED  a valid region with END below START, in both forms,
                            leaves the beat untranslated: OKAY with the staged
                            value.
-  CHK-ALIAS-CARRY          the carry read answers DECERR with 0xBADCAB1E and no
+  CHK-ALIAS-CARRY          the carry read leaves the alias remap (PR-ALIAS-OUT)
+                           with ARADDR equal to the target with the carry
+                           discarded, answers DECERR with 0xBADCAB1E, and no
                            AR leaves on PR-OUT.
 """
 
@@ -409,13 +411,21 @@ class sep_fabric_local_alias_offset_walk_test(sep_base_test):
         if exp.row != "Reserved":
             raise RuntimeError(f"carry target 0x{tgt:x} is in row {exp.row}, not Reserved")
         await alias.program(p.region, p.hit_start, p.hit_end, carry_off, True)
+        tap_alias = SepFabricTap("PR-ALIAS-OUT").start()
+        amark = tap_alias.mark()
         resp, data, n_out = await self._carry_read(SRC_ADDR)
+        alias_ar = tap_alias.addrs(amark, "ar")
+        await tap_alias.stop()
+        shown = [hex(a) if a is not None else "X" for a in alias_ar]
         line = (
             f"region={p.region} offset=0x{carry_off:014x} src=0x{SRC_ADDR:08x} "
-            f"target=0x{tgt:014x} row={exp.row} resp={resp} rdata=0x{data:08x} "
-            f"pr_out_ar={n_out} expect={exp.resp}/0x{exp.rdata:08x}/pr_out_ar=0"
+            f"target=0x{tgt:014x} row={exp.row} alias_out_ar={shown} resp={resp} "
+            f"rdata=0x{data:08x} pr_out_ar={n_out} "
+            f"expect=[0x{tgt:x}]/{exp.resp}/0x{exp.rdata:08x}/pr_out_ar=0"
         )
-        assert (resp, data, n_out) == (exp.resp, exp.rdata, 0), f"CHK-ALIAS-CARRY FAIL: {line}"
+        assert (alias_ar, resp, data, n_out) == ([tgt], exp.resp, exp.rdata, 0), (
+            f"CHK-ALIAS-CARRY FAIL: {line}"
+        )
         self.logger.info("CHK-ALIAS-CARRY PASS: %s", line)
         await alias.program(p.region, 0, ALIAS_END_RESET, 0, False)
         await self.tap_out.stop()

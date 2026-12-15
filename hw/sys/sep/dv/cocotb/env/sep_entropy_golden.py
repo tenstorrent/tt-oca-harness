@@ -252,6 +252,14 @@ class SepEntropyGolden:
         else:
             self._consume_compress_word(biw_word)
 
+    def feed_conditioned_word(self, word):
+        """Drive the seed and DRBG stages with ONE conditioned word as the DUT
+        offers it to the FIFO and the DRBG seed path (``entropy_stream_data_o``
+        on ``entropy_stream_vld_o``; entropy_source architecture.adoc:149-151:
+        the FIFO holds the same words that seed the DRBG). The decor, BIW and
+        SHA stages are not run."""
+        self._consume_compress_word(word)
+
     # --------------------------------------------------------- internal chain
     def _consume_compress_word(self, word):
         """One compressor-output 32b word: enqueue, honor ingress skip, seed-acc."""
@@ -277,19 +285,23 @@ class SepEntropyGolden:
         self.n_seeds += 1
         self._drbg_seeds.append(seed)
 
-    def seed_accepted(self):
+    def seed_accepted(self, seed=None):
         """CSRNG accepted the next assembled seed (seed_valid && es_ack): apply it.
 
         An assembled seed changes no DRBG state until CSRNG takes it with an
-        Instantiate or Reseed command.
+        Instantiate or Reseed command. ``seed`` is the value the DUT presented at
+        that handshake; when given, the DRBG runs from it and the assembled seed
+        is only dequeued (CHK3 grades the assembled seed against it).
 
         MODELLING DEPENDENCY: the caller drives this from the DUT's own seed
         handshake, so the golden follows the DUT on when a seed takes effect. The
         seed value is graded by CHK3 and each block value by CHK4; the timing of
         the handshake is not graded.
         """
-        if self._drbg_seeds:
-            self._run_drbg(self._drbg_seeds.popleft())
+        packed = self._drbg_seeds.popleft() if self._drbg_seeds else None
+        use = seed if seed is not None else packed
+        if use is not None:
+            self._run_drbg(use)
 
     def unconsumed_seed_words(self):
         """Conditioner words in the seed packer golden that no graded seed took yet.

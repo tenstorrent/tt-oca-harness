@@ -82,6 +82,12 @@ contract), after the AES leg, with the owner window closed:
                    lane of its W beat.
   CTRL-ESRC-STORE-SHAPE : every byte store showed the store address and AWSIZE
                    0 on its s_axi AW beat; the line logs each AWSIZE seen.
+  CTRL-ESRC-STORE-WSTRB : every byte store's s_axi W beat strobes exactly the
+                   addressed byte lanes.
+  CTRL-ESRC-KEEP-SENTINEL : each byte store to a lane with no graded bit
+                   (lane 1 of FIFO_CTRL, BIW_OBS_CTRL, NOISE_OBS_CTRL) is
+                   followed by a lane-0 byte store to the same register that
+                   flips its lowest graded bit and reads back flipped.
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
@@ -99,8 +105,8 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-SM-ALERT-SET : MAIN_SM_STATUS.ALERT reads 1 after the
                    failing-window trip and CTRL.MODULE_ENABLE=0, before the
                    lane-0 store.
-  CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a full-word
-                   write of one, with CTRL.MODULE_ENABLE at 0; the
+  CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a lane-1 byte
+                   store of one, with CTRL.MODULE_ENABLE at 0; the
                    MAIN_SM_STATUS lane-0 grade of CHK-ESRC-W1C-LANE follows it.
   CTRL-ESRC-FIPS-LOCK-SET : the last access of the leg, a byte store of 0x01
                    to lane 0 of FIPS_LOCK, reads LOCK back as 1.

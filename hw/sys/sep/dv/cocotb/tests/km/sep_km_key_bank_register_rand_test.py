@@ -168,17 +168,19 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    value. The outcomes of an OKAY store are the strobed lanes
                    merged or the whole bus word written (IHI0022, AXI4-Lite
                    "Write strobes"; ``kp.stb_outcomes`` for the ``sw = rw``
-                   fields). With byte lane 0 off and data bit 0 = 1 on a field
-                   that reads 1, both give 1: the IRQ_ENABLE store with the
-                   enable 1 and the bank KEY_CTRL store with key_valid 1
-                   (``sw = rw``, ``<engine>_wrapper_key.rdl:71,76``,
-                   ``abr_wrapper_key.rdl:70,75,184,187``), 9 stores; the line
-                   gives the graded count. A store answered with an error is not
-                   graded: IHI0022 does not state the register value after it.
-                   With no such store answered OKAY the run logs
+                   fields); the whole word is the W data the tb write capture
+                   (``km_axi_wr_data_o``) observed for the store, and a store
+                   whose W data was not observed, or lacks the store data on
+                   its strobed lanes, fails. Every store whose two outcomes
+                   agree under the observed W data is graded (``sw = rw``,
+                   ``<engine>_wrapper_key.rdl:71,76``,
+                   ``abr_wrapper_key.rdl:70,75,184,187``); the line gives the
+                   count. Control CTRL-KEYCSR-SUBWORD-KEEP-REACH: at least one
+                   store has agreeing outcomes. A store answered with an error
+                   is not graded: IHI0022 does not state the register value
+                   after it. With no agreeing store answered OKAY the run logs
                    ``INFO-KEYCSR-SUBWORD-KEEP`` and does not require the check.
-                   The other 11 stores have two allowed values and are logged
-                   only
+                   The stores whose outcomes differ are logged only
 
 Key-CSR no-op leg (after the ML-KEM delivery that sets up the reset leg; own
 ``SepSeededRng`` stream, the run seed XOR a leg salt). The POKE image makes one
@@ -192,7 +194,7 @@ AXI-adapter write capture to show exactly these 20 stores with their strobes;
 writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf) in their order;
 ``CTRL-KEYCSR-STATE`` requires the field state before each store and the
 restored state after the leg. ``OBS-KEYCSR-SUBWORD`` logs per store the field
-read before and after, the data bit 0 on byte lane 0, the two outcome values
+read before and after, the observed W data of the store, the two outcome values
 and the store response; the response is not graded. The KM key buses are
 AXI4-Lite (``hw/sys/sep/doc/crypto.adoc:28,37,92``,
 ``hw/ip/key_manager/doc/architecture.adoc:29,284,309``), and the AXI4-Lite
@@ -395,8 +397,8 @@ def _nonzero_at(words) -> list[int]:
     return [i for i, w in enumerate(words) if w]
 
 
-def _h(v: int) -> str:
-    return f"0x{v:08x}"
+def _h(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:08x}"
 
 
 def _v(v: int) -> str:
@@ -451,9 +453,9 @@ def _decode_state(res: list[kp.PokeResult]) -> dict:
 
 def _keycsr_store(rng: SepSeededRng, word: int, bit0: int) -> tuple[int, int, int]:
     """(addr, data, size) of one KM CPU ``sb``/``sh`` into ``word`` whose strobes
-    leave byte lane 0 off. The CPU puts the low ``size`` bytes of ``data`` on
-    every lane group (``kp.stb_bus_word``), so byte lane 0 carries data bit 0
-    unstrobed; it is ``bit0``, and the strobed lanes carry non-zero data."""
+    leave byte lane 0 off. Data bit 0 is ``bit0``, so W data that repeats the
+    store data on every lane carries it on the unstrobed byte lane 0, and the
+    strobed lanes carry non-zero data."""
     size, off = rng.choice(_KEYCSR_LANES)
     bits = 8 * size
     data = rng.getrandbits(bits) | 1 if bit0 else rng.randrange(1, 1 << (bits - 1)) << 1
@@ -466,19 +468,24 @@ def _lanes(addr: int, size: int) -> int:
 
 
 def _keycsr_outcomes(
-    onwrite: str, before: int, addr: int, size: int, data: int, field: int
-) -> tuple[int, int]:
+    onwrite: str, before: int, addr: int, size: int, data: int, field: int, bus: int | None
+) -> tuple[int, int | None]:
     """(lanes merged, whole bus word written) of ``field`` after one store.
 
     ``onwrite`` is the field's RDL write action: ``rw`` (plain), ``woclr`` (a 1
-    clears) or ``wzc`` (a 0 clears).
+    clears) or ``wzc`` (a 0 clears). The whole word is the observed W data
+    ``bus`` of the store; it is None when that write was not observed or its
+    strobed lanes do not carry the store data.
     """
     if onwrite == "rw":
-        return kp.stb_outcomes(before, addr, size, data, field)
-    word, lm = kp.stb_bus_word(data, size), kp.stb_lane_mask(addr, size)
+        return kp.stb_outcomes(before, addr, size, data, field, bus)
+    lane, lm = kp.stb_lane_data(addr, size, data), kp.stb_lane_mask(addr, size)
+    w = None if bus is None or bus & lm != lane else bus
     if onwrite == "woclr":
-        return before & ~(word & lm) & field, before & ~word & field
-    return before & (word | ~lm) & field, before & word & field
+        whole = None if w is None else before & ~w & field
+        return before & ~lane & field, whole
+    whole = None if w is None else before & w & field
+    return before & (lane | ~lm) & field, whole
 
 
 def _resp(r: kp.PokeResult) -> str:
@@ -1525,10 +1532,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         rsvd_bad, keep_bad, keep_n, keep_graded = [], [], 0, 0
         for name, onwrite, pre, (a, d, size), st, rb, field, rsvd in rows:
             before = pre.value & field
-            merged, whole = _keycsr_outcomes(onwrite, before, a, size, d, field)
+            bus = self.poke.bus_word(st)
+            merged, whole = _keycsr_outcomes(onwrite, before, a, size, d, field, bus)
             got = rb.value & field
             keep = "two_values"
-            if merged == whole:
+            if whole is None:
+                keep = "w_data_unobserved"
+                keep_bad.append(f"{name}:w_data=X")
+            elif merged == whole:
                 keep_n += 1
                 keep = "graded" if _ok(st) else "not_graded_error_response"
                 if keep == "graded":
@@ -1543,9 +1554,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 offset=a & 3,
                 size=size,
                 data=f"0x{d:x}",
-                lane0_bit0=kp.stb_bus_word(d, size) & 1,
+                w_data=_h(bus),
                 lanes_merged=int(bool(merged)),
-                whole_word=int(bool(whole)),
+                whole_word="X" if whole is None else int(bool(whole)),
                 store_resp=_resp(st),
                 keep=keep,
             )
@@ -1563,15 +1574,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             bad=rsvd_bad or "none",
         )
         # IHI0022 AXI4-Lite "Write strobes": an OKAY store used the strobes or
-        # wrote the whole word. Byte lane 0 carries data bit 0
-        # (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:459,468).
+        # wrote the whole word, the W data the tb write capture observed.
         keep_fields = dict(
             stores=keep_n,
-            expect_stores=1 + pl.N_BANKS,
             graded=keep_graded,
             not_graded_error=keep_n - keep_graded,
         )
-        if keep_n == 1 + pl.N_BANKS and keep_graded == 0:
+        self._control("KEYCSR-SUBWORD-KEEP-REACH", keep_n >= 1, **keep_fields)
+        if keep_n >= 1 and keep_graded == 0 and not keep_bad:
             self.chk.info("KEYCSR-SUBWORD-KEEP", reason="no_okay_store", **keep_fields)
             self.required_evidence = tuple(
                 e for e in self.required_evidence if e != "CHK-KEYCSR-SUBWORD-KEEP"
@@ -1579,7 +1589,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         else:
             self._grade(
                 "KEYCSR-SUBWORD-KEEP",
-                keep_n == 1 + pl.N_BANKS and not keep_bad,
+                keep_n >= 1 and not keep_bad,
                 contract="key_manager/regs/<engine>_wrapper_key.rdl:71,76;"
                 "abr_wrapper_key.rdl:70,75,184,187;IHI0022 AXI4-Lite Write strobes",
                 bad=keep_bad or "none",

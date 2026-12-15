@@ -53,12 +53,13 @@ args = ["+skip_fuse_sense", "+sep_spi_four_lane"]
 [[tests]]
 # SRAM -> Secure DMA (TX-watermark handshake) -> SPI TXFIFO -> flash page program, read back
 # against the BFM golden. The TX complement of `sep_spi_ot_dma_rx_test`. RAND-REP seeds the
-# flash address and data.
+# flash pages, the data, the third case's program opcode and the case order.
 name = "sep_spi_ot_dma_tx_test"
 module = "spi.sep_spi_ot_dma_tx_test"
 firmware = "spi_ot_dma_tx_test"
 seed = 1
-# No reseed: the word counts are fixed; the seed selects only the flash page and data.
+# No reseed: the word counts are fixed; the seed selects the flash pages, the data, the third
+# case's program opcode and the case order.
 timeout_sec = 1200
 tags = ["boot", "cpu", "spi", "dma", "subsystem"]
 run_modes = ["cpu"]

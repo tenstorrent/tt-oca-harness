@@ -70,13 +70,17 @@ Checkers:
                     and at least one clock of vector bit 32.
   CHK-DRBG-RESUME   at every set-up, after the TRNG reset (one domain: ESRC, CSRNG,
                     EDN, endpoint queues; ``hw/sys/sep/doc/trng.adoc``, reset), a
-                    strict DRBG scoreboard (CHK2 from the conditioner output tap)
-                    grades the data the chain makes again: the EDN Instantiate gets
-                    ``CMD_ACK``, and the report has no mismatch with at least 8
-                    decorrelator words, 4 conditioner words and one CSRNG seed equal
-                    to its golden of 12 conditioner words (``hw/sys/sep/doc/trng.adoc``,
-                    seed packer). Count line: the set-ups that follow the reset leg
-                    of a source-bit cell and pass equal the cell count (12).
+                    strict DRBG scoreboard grades the data the chain makes again:
+                    the EDN Instantiate gets ``CMD_ACK``, and the report has no
+                    mismatch with at least 8 decorrelator words and one CSRNG seed
+                    equal to 12 DUT conditioned words from the conditioner output
+                    tap, packed in order (``hw/sys/sep/doc/trng.adoc``, seed
+                    packer). CHK2_sha grades each conditioned word against the
+                    SHA-256 (FIPS 180-4) of the whitener input tap; the FIFO
+                    transport is not run (INFO-CHK2-FIFO-TRANSPORT). Count line:
+                    the set-ups that follow
+                    the reset leg of a source-bit cell and pass equal the cell
+                    count (12).
                     Control ``CTRL-DRBG-RESUME``: a write-one clear of EDN
                     ``edn_cmd_req_done`` and of the CSRNG non-fatal ``INTR_STATE``
                     bits reads them 0, so CHK-EDN-FIFO13 reads ``INTR_STATE`` 0 from
@@ -211,8 +215,8 @@ SW_CMD_POLLS = 400
 # Non-fatal interrupt state bits that the resume Instantiate can set.
 EDN_NONFATAL = EDN.fields("INTR_STATE")["EDN_CMD_REQ_DONE"]["bm"]
 CSRNG_NONFATAL = CSRNG.mask("INTR_STATE") & ~CSRNG.fields("INTR_STATE")["CS_FATAL_ERR"]["bm"]
-# Strict resume report: CHK2 scores the conditioner output tap, because no
-# FIFO drain runs in this leaf.
+# Strict resume report: the conditioned words come from the conditioner output
+# tap, because no FIFO drain runs in this leaf.
 RESUME_CFG = SepEntropyCfg(chk2_source="backdoor")
 
 
@@ -593,7 +597,7 @@ class sep_drbg_fatal_err_inject_rand_test(sep_base_test):
             "cmd_sts": (sts & ED_STS_STS["bm"]) >> ED_STS_STS["bp"],
             "report_clean": int(clean),
             "chk1_match": res["CHK1_decor"].matches,
-            "chk2_match": res["CHK2_compress"].matches,
+            "chk2_sha_match": res["CHK2_sha"].matches,
             "chk3_match": chk3,
             "chk3_mismatch": res["CHK3_seed"].mismatches,
         }
