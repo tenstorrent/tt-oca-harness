@@ -76,6 +76,14 @@ those accesses, and the peripheral's clocks stop only once none is
 outstanding, so a clock never stops partway through an access. Clearing the
 enable restarts the clocks at once.
 
+A write that completes with `SLVERR` under the gate is discarded: the
+peripheral's registers and FIFOs are unchanged. The gate answers before the
+peripheral's own address decode, so while the enable is set every address
+in the peripheral's window answers `SLVERR` with `0xBADCAB1E`, including an
+address that answers `DECERR` while the clock runs. The peripheral's
+interrupt outputs hold their level while its clock is stopped and follow its
+state again once the clock restarts.
+
 `u_avs_clk_periph_gater` drives the `clk_reg_i` port of
 `u_avsbus_controller`, the only clock it takes. The controller divides that
 clock by a programmable value, 8 after reset, into strobes that set and clear
