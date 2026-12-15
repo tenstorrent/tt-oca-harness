@@ -51027,7 +51027,9 @@ draws nothing from the seed.
 * A reply with slave acknowledgment 0, StatusResponse 0b00010 and data 0xFFFF is sent once with each of the eight CRC-3 codes against a broadcast commit write; `architecture.adoc` "CRC Verification Engine" lets exactly one pass the check and update `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS`. `AVS_SLAVE_ISSUED_INTERRUPT` is logged after that reply and after `AVS_INTERRUPT_CLEAR` = 0x1, not compared.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
 * With `MAX_RETRIES` at 1 a rejected code followed by the accepted one costs one retry of the same subframe, and the status latch reads the retry reply afterwards. This leg does not show that the rejected first reply stayed out of the latch: `AVS_LATEST_SLAVE_SUBFRAME` is compared only once it equals the retry reply. The `MAX_RETRIES` 0 legs are the ones that show a rejected code leaves the latch at its prior value.
-* Every wait is a bounded poll of `AVS_FIFOS_STATUS` or `AVS_LATEST_SLAVE_SUBFRAME` that fails with its last observed value.
+* With `MAX_RETRIES` still at 1, two replies with StatusResponse 0 and a rejected CRC-3 code each answer one broadcast commit write. `interface.adoc` (`MAX_RETRIES_ATTEMPTED_INT`) gives "`MAX_RETRIES` + 1 attempts in all" and `architecture.adoc` "Error Handling and Diagnostics" delivers the failing response and raises the interrupt, so two identical master subframes go out, `TOTAL_RETRIES` rises by 1, `MAX_RETRIES_ATTEMPTED_INT` reads 1 after reading 0 behind its clear, one readback entry arrives, and `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS` keep the StatusResponse-bit-1 values they held. The rejected replies differ from the latched one, so this leg is the retry-path counterpart of the `MAX_RETRIES` 0 legs; the latch is read once the bus is idle, not during the retry.
+* With `MAX_RETRIES` at 2 the same two rejected replies and then the accepted StatusResponse-0 reply cost two retries: three identical master subframes, `TOTAL_RETRIES` up by 2, `MAX_RETRIES_ATTEMPTED_INT` still 0 behind its clear, and the latch reads the accepted reply. The two budget legs together show the number of attempts follows `MAX_RETRIES` and the number of rejected replies, which one rejected reply at budget 1 does not.
+* Every wait is a bounded poll of `AVS_FIFOS_STATUS`, `AVS_NORMAL_STATUS` or `AVS_LATEST_SLAVE_SUBFRAME` that fails with its last observed value.
 
 *Test Procedure*:
 
@@ -51053,12 +51055,14 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-READBACK-NARROW-POPS` |A 1-byte read of AVS_READBACK pops one entry, occupancy 3 to 2 (`memmap.adoc`: the FIFO pops on any read, whatever the access width)
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code of the MAX_RETRIES = 0 legs leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
+|`CHK-AVS-BAD-CRC-EXHAUST` |With MAX_RETRIES = 1, two rejected replies in a row: exactly two identical master subframes, TOTAL_RETRIES + 1, MAX_RETRIES_ATTEMPTED_INT 0 before the command and 1 after it, one readback entry (its content is logged, not compared), AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS unchanged
+|`CHK-AVS-BAD-CRC-TWO-RETRIES` |With MAX_RETRIES = 2, the same two rejected replies and then an accepted one: exactly three identical master subframes, TOTAL_RETRIES + 2, MAX_RETRIES_ATTEMPTED_INT 0 before and after, one readback entry, AVS_LATEST_SLAVE_SUBFRAME equal to the accepted reply and AVS_SLAVE_STATUS as after the accepted StatusResponse-0 reply of the sweep
 |`CHK-AVS-SLAVE-INT-OBS` |AVS_INTERRUPT.AVS_SLAVE_ISSUED_INTERRUPT after the accepted StatusResponse-bit-1 reply and after AVS_INTERRUPT_CLEAR = 0x1 is logged, not compared
 |`CHK-TIMEOUT-PATHS` |Every bounded wait of the subframe and status legs is listed with its bound in `clk_smc_i` cycles and its last observed state; each fails the test on expiry
-|`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
+|`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC < AVS_BAD_CRC_EXHAUST < AVS_BAD_CRC_TWO_RETRIES follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
 |===
 
-*Pass Criteria*: all eighteen checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all twenty checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The single-cycle end-of-subframe and post-resync launch states are not directly
 observable, because the debug state reaches the bench through two handshake data synchronizers;
@@ -51066,6 +51070,10 @@ their effect is checked instead. The slave response word is not compared, becaus
 register reads 0 both for the all-zero subframe and for an empty FIFO. The hardware CRC-3 of the
 master subframe is excluded from the frame compare and graded on its own against the x^3 + x + 1
 model. The restart of a gated clock through a slave resync is graded by the main-path checker.
+The two retry-budget legs use a rejected CRC-3 code as the only failure cause and budgets 1 and 2;
+the readback entry of the exhausted command is counted and its content is not compared; the
+interrupt line is not sampled (`smc_avsbus_retry_exhaust_test` grades the line and the slave
+acknowledgment causes).
 
 '''''
 
