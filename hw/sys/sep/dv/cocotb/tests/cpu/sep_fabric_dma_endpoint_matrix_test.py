@@ -623,18 +623,17 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         line = []
         gate = None
         feed = False
-        guard = None
+        guards = []
         while True:
             await RisingEdge(dut.clk_i)
-            if guard is not None:
-                g_leg, g_dma, g_sram, left = guard
+            pending = []
+            for g_leg, g_dma, g_sram, left in guards:
                 if left:
-                    guard = (g_leg, g_dma, g_sram, left - 1)
-                else:
-                    dma = [a - b for a, b in zip(self.dma_tap.mark().n[:4], g_dma)]
-                    sram = len(self.sram_wr) - g_sram
-                    self.mark_guard.append((g_leg.name, dma, sram))
-                    guard = None
+                    pending.append((g_leg, g_dma, g_sram, left - 1))
+                    continue
+                dma = [a - b for a, b in zip(self.dma_tap.mark().n[:4], g_dma)]
+                self.mark_guard.append((g_leg.name, dma, len(self.sram_wr) - g_sram))
+            guards = pending
             if gate is not None:
                 if gate:
                     open_graded_window(_TEST, self.logger)
@@ -664,7 +663,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 leg.resp_mark = len(self.dma_resp)
                 self.legs.append(leg)
                 gate = leg.kind == "G"
-                guard = (leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES - 1)
+                guards.append((leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES - 1))
                 feed = text == "M C pool_pre" and self.pool_task is None
             elif text.startswith("R "):
                 self.recs.append((len(self.legs) - 1, text))
