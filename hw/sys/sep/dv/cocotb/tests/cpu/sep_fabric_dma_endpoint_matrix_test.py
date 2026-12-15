@@ -876,7 +876,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
 
     # ---- checks ----
     def _guard_marks(self) -> None:
-        """GUARD-DMA-EP-MARK: no DMA beat and no SRAM write between a mark and its gate write."""
+        """GUARD-DMA-EP-MARK: no DMA beat or SRAM write in the gate-write edge or the next."""
         bad = [g for g in self.mark_guard if any(g[1]) or g[2]]
         if bad or len(self.mark_guard) != len(self.legs):
             msg = (
