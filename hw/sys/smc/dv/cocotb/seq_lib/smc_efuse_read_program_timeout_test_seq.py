@@ -43,14 +43,20 @@ from .smc_addr_map import efuse_ifc_u32, smc_addr, smc_efuse_map_u32, smc_indexe
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_efuse_vip_utils import efuse_preload_word_at
 
-STATUS = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR")
-PROGRAM_CTRL = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_BASE_ADDR")
-READ_CTRL = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR")
-PROGRAM_ADDR = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_BASE_ADDR")
-READ_ADDR = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR")
-READ_DATA = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_BASE_ADDR")
-PROG_TMO = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_BASE_ADDR")
-READ_TMO = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
+STATUS = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR"
+)
+PROGRAM_CTRL = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_BASE_ADDR")
+READ_CTRL = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR")
+PROGRAM_ADDR = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_BASE_ADDR")
+READ_ADDR = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR")
+READ_DATA = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_BASE_ADDR"
+)
+PROG_TMO = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_BASE_ADDR"
+)
+READ_TMO = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
 
 PROG_DATA = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_bm")
 PROG_GO = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_bm")
@@ -86,7 +92,9 @@ READ_ADDR_ERR = efuse_ifc_u32(
 # Word 0 of the eFuse bank MODEL after fuse sense, i.e. word 0 of the preload
 # asset the model $readmemh'd at time 0 -- derived from the asset at run time,
 # never a hand literal. Model-backed observation, not a silicon claim.
-OTP_WORD0_MARKER = efuse_preload_word_at(smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR"))
+OTP_WORD0_MARKER = efuse_preload_word_at(
+    smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+)
 _BIT = 0
 _POLL = 10_000
 
@@ -118,11 +126,11 @@ STATUS_ERRORS = REQ_ERR | PROG_ADDR_ERR | READ_ADDR_ERR
 
 # Fuse bit address of a SMC_EFUSE_MAP byte: map word n is preload word n, which
 # holds fuse bits 32n..32n+31 (smc_efuse_vip_utils preload layout).
-EFUSE_MAP_BASE = smc_addr("SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR")
-LOCKS_ADDR = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-SPARE1_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 1)
-SPARE2_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 2)
-SPARE0_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 0)
+EFUSE_MAP_BASE = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+LOCKS_ADDR = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+SPARE1_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 1)
+SPARE2_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 2)
+SPARE0_ADDR = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 0)
 SPARE1_WLOCK = smc_efuse_map_u32("SMC_EFUSE_MAP__HARNESS_LOCKS__SPARE1_WRITE_LOCK_bm")
 SPARE1_RLOCK = smc_efuse_map_u32("SMC_EFUSE_MAP__HARNESS_LOCKS__SPARE1_READ_LOCK_bm")
 SPARE2_WLOCK = smc_efuse_map_u32("SMC_EFUSE_MAP__HARNESS_LOCKS__SPARE2_WRITE_LOCK_bm")
@@ -645,7 +653,7 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         stat_pre = await self.csr_read("RD_NOEN_STATUS_PRE", STATUS)
         assert (stat_pre & REQ_ERR) == 0, (
             f"STATUS.EFUSE_REQ_ERROR already set (STATUS=0x{stat_pre:x}) before "
-            f"the no-enable read: efuse_interface_controller.sv:612 would route "
+            f"the no-enable read: efuse_interface_controller.sv:556 would route "
             f"that down the same !read_enable branch, so a READ_STATUS=1 below "
             f"could not be attributed to read_enable=0"
         )
@@ -822,14 +830,34 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         )
         self.chk_seen.add("CHK-EFUSE-OOR-PROG")
 
-        # S4: out-of-range read at 0xFFFF.
+        # S4: out-of-range read at 0xFFFF. A refused read earlier in the leaf, such as the
+        # no-enable read, sets `read_status`, so an in-range read runs first and both bits
+        # must read 0 after it (efuse_interface_ctrl.rdl, `read_status`: "0: No Error"); the
+        # 1 required below is then set by the 0xFFFF read.
+        await self._read_cmd("S4_PRE_READ", _BIT, complete=True)
+        pre_ctrl = await self.csr_read("S4_PRE_READ_CTRL", READ_CTRL)
+        pre_st = await self._status("S4_PRE_READ_STATUS")
+        assert pre_ctrl & READ_ERR == 0 and pre_st & READ_ADDR_ERR == 0, (
+            f"S4: before the read at 0x{OOR_ADDR:x}, READ_CTRL=0x{pre_ctrl:x} "
+            f"STATUS=0x{pre_st:x} after an in-range read of bit {_BIT}; read_status and "
+            f"efuse_read_addr_error must both read 0 so the out-of-range read is what sets them"
+        )
+        await self.csr_write("S4_PRE_READ_IDLE", READ_CTRL, 0)
         ctrl, st = await self._read_cmd("S4_OOR_READ", OOR_ADDR, complete=False)
         rctrl = await self.csr_read("S4_OOR_READ_CTRL", READ_CTRL)
         assert st & READ_ADDR_ERR and rctrl & READ_ERR, (
             f"S4: read at 0x{OOR_ADDR:x} gave STATUS=0x{st:x} READ_CTRL=0x{rctrl:x}; "
             f"efuse_read_addr_error and read_status must both read 1"
         )
-        cocotb.log.info("STEP S4: read 0x%x -> STATUS=0x%x READ_CTRL=0x%x", OOR_ADDR, st, rctrl)
+        cocotb.log.info(
+            "STEP S4: in-range read first READ_CTRL=0x%x STATUS=0x%x; read 0x%x -> STATUS=0x%x "
+            "READ_CTRL=0x%x",
+            pre_ctrl,
+            pre_st,
+            OOR_ADDR,
+            st,
+            rctrl,
+        )
         self._stamp("OOR-READ")
 
         # S5: W1P clear, then an in-range read of bit 0.
@@ -861,7 +889,8 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
             await self.csr_write(f"S4_READ_{addr:x}_CLR", STATUS, READ_ADDR_ERR_CLR)
             await self.csr_write(f"S4_READ_{addr:x}_IDLE", READ_CTRL, 0)
         cocotb.log.info(
-            "CHK-EFUSE-OOR-READ: addr 0x%04X err=1 read_status=1; clear -> 0; in-range -> 0; "
+            "CHK-EFUSE-OOR-READ: addr 0x%04X err=1 read_status=1, both read 0 after the "
+            "in-range read before it; clear -> 0; in-range -> 0; "
             "%s logged (measured, LINKED-ISSUE: which bit addresses the bank accepts as in "
             "range)",
             OOR_ADDR,

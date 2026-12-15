@@ -258,7 +258,7 @@ class _Xfer:
 
 
 class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
-    """Twelve seeded copies, an ENABLED_ND-clear launch and a zero-length launch."""
+    """Twelve seeded copies, an ENABLED_ND-0 single-row launch and a zero-length launch."""
 
     def __init__(
         self,
@@ -324,12 +324,12 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             raise AssertionError(f"no draw held a binding reduce-set row per side in {DRAW_TRIES}")
         for x in self.xfers:
             x.check_filters()
-        self.nd_src = self.rng.randrange(N_TRANSFERS)
         multi_row = [i for i, x in enumerate(self.xfers) if x.reps >= 2]
         assert multi_row, f"no copy of two or more rows: {[x.cells() for x in self.xfers]}"
+        self.nd_src = self.rng.choice(multi_row)
         self.zero_src = self.rng.choice(multi_row)
         cocotb.log.info(
-            "RAND-SEED: %d; RAND-DRAW (attempt %d): %s; ENABLED_ND-clear launch on the geometry "
+            "RAND-SEED: %d; RAND-DRAW (attempt %d): %s; ENABLED_ND-0 launch on the geometry "
             "and CONFIG of T%d; zero-length launch on the geometry and CONFIG of T%d",
             self.seed,
             attempt,
@@ -344,18 +344,18 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         span = x.span(x.dst_stride)
         self._responder.write(x.dst - GUARD, bytes([SENTINEL]) * (span + 2 * GUARD))
 
-    def _golden(self, x: _Xfer, tag: int, copied: bool) -> bytes:
+    def _golden(self, x: _Xfer, tag: int, rows: int) -> bytes:
+        """The destination span with its first `rows` rows copied and sentinel elsewhere."""
         span = x.span(x.dst_stride)
         image = bytearray([SENTINEL]) * (span + 2 * GUARD)
-        if copied:
-            for n, src in enumerate(x.src_rows()):
-                off = GUARD + n * x.dst_stride
-                image[off : off + x.length] = bytes(_pattern(tag, src + i) for i in range(x.length))
+        for n, src in enumerate(x.src_rows()[:rows]):
+            off = GUARD + n * x.dst_stride
+            image[off : off + x.length] = bytes(_pattern(tag, src + i) for i in range(x.length))
         return bytes(image)
 
-    def _compare(self, x: _Xfer, tag: int, copied: bool, label: str) -> None:
+    def _compare(self, x: _Xfer, tag: int, rows: int, label: str) -> None:
         span = x.span(x.dst_stride) + 2 * GUARD
-        want = self._golden(x, tag, copied)
+        want = self._golden(x, tag, rows)
         got = bytes(self._responder.read(x.dst - GUARD, span))
         if got != want:
             idx = next(i for i, (a, b) in enumerate(zip(got, want)) if a != b)
@@ -520,7 +520,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             )
             self._collect(x, ar0, aw0)
             self._check_id(x, x.name)
-            self._compare(x, x.idx, True, x.name)
+            self._compare(x, x.idx, x.reps, x.name)
             cocotb.log.info(
                 "%s retired: id %d DONE_0 %d->%d in %d polls, STATUS_0 0x%x (printed), AR %d AW %d",
                 x.cells(),
@@ -536,7 +536,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
 
     async def _s3(self) -> list[tuple[str, str]]:
         for x in self.xfers:
-            self._compare(x, x.idx, True, f"{x.name} after all twelve")
+            self._compare(x, x.idx, x.reps, f"{x.name} after all twelve")
         bounds = []
         for x in self.xfers:
             ar = self._bound(x, "AR", x.ar, x.src_reduce, x.src_llen)
@@ -576,7 +576,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             ),
         ]
 
-    async def _no_data_leg(self, label: str, src: _Xfer, config: int, length: int) -> str:
+    async def _reuse_leg(self, label: str, src: _Xfer, config: int, length: int) -> str:
+        """Launches the geometry of `src` at a fresh base with `config` and `length`."""
         slot = N_TRANSFERS + (1 if label == "ND_CLEAR" else 2)
         x = src.clone(label, REGION + slot * CASE_SPAN)
         x.check_filters()
@@ -598,7 +599,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             want = _retired(x.done_before, x.reps)
             await self._await_settle(x, want)
             self._check_id(x, label, done_compared=False)
-            self._compare(x, tag, False, label)
+            self._compare(x, tag, 0, label)
             cocotb.log.info(
                 "ZERO_LENGTH DONE_0: returned id %d, DONE_0 before the launch %d, after %d "
                 "(delta %d), want %d, reads %s, drawn reps %d",
@@ -628,26 +629,28 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             )
         await self._await_done(x)
         self._check_id(x, label)
-        self._compare(x, tag, False, label)
+        self._compare(x, tag, 1, label)
         return (
             f"launch read returned id {x.id} (DONE_0 before {x.done_before}), DONE_0 reached it "
-            f"in {x.polls} polls, all {x.span(x.dst_stride) + 2 * GUARD} destination bytes kept "
-            f"the sentinel and the source rows are unchanged; printed: NEXT_ID_0 {x.id}, launch "
-            f"read response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} LENGTH "
-            f"{length}; drawn={src.cells()}"
+            f"in {x.polls} polls (one retirement), the first {x.length}-byte destination row "
+            f"equals the first source row and the other {x.reps - 1} rows and every gap of the "
+            f"{x.span(x.dst_stride) + 2 * GUARD}-byte destination span kept the sentinel, the "
+            f"source rows are unchanged; NUM_REPETITIONS {x.reps}; printed: launch read "
+            f"response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} LENGTH {length}; "
+            f"drawn={src.cells()}"
         )
 
     async def _s4(self) -> list[tuple[str, str]]:
         src = self.xfers[self.nd_src]
-        text = await self._no_data_leg(
+        text = await self._reuse_leg(
             "ND_CLEAR", src, src.config & ~DMA_CONFIG_ENABLED_ND, src.length
         )
         self._mark("S4")
-        return [("CHK-DXM-ND-CLEAR", f"ENABLED_ND clear: {text}")]
+        return [("CHK-DXM-ND-CLEAR", f"ENABLED_ND 0 copies one row: {text}")]
 
     async def _s5(self) -> list[tuple[str, str]]:
         src = self.xfers[self.zero_src]
-        text = await self._no_data_leg("ZERO_LENGTH", src, src.config, 0)
+        text = await self._reuse_leg("ZERO_LENGTH", src, src.config, 0)
         x = self.zero_leg
         assert x is not None, "zero-length leg did not run"
         self._mark("S5")

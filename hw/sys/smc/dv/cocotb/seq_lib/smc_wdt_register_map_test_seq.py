@@ -48,7 +48,7 @@ WDT_CTRL_IP_BIT = 1 << 28
 WDT_CTRL_ALL_WRITABLE = 0x0000_330F
 WDT_CMP_WIDE = 0xDEAD_A5A5
 WDT_CMP_WIDE_READ = 0x0000_A5A5
-WDT_REGISTER_MAP_ACCESSES = 287
+WDT_REGISTER_MAP_ACCESSES = 293
 
 # S10, the drawn strobed walk (watchdog.adoc, Register Access): a write acts
 # only when its byte enables cover the width the register requires, and a
@@ -161,7 +161,7 @@ class smc_wdt_register_map_test_seq(SmcCsrSeq):
         self.t_smc_ns = 0.0
 
     def _reg(self, core: int, reg: str) -> int:
-        return smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_{reg}_BASE_ADDR")
+        return smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_{reg}_BASE_ADDR")
 
     def _step(self, step_id: str) -> None:
         self.stamps.append((step_id, int(get_sim_time("ps"))))
@@ -345,13 +345,26 @@ class smc_wdt_register_map_test_seq(SmcCsrSeq):
     async def _s7(self) -> None:
         await self._keyed_write("S7_CTRL_WR", 0, "CTRL", WDT_CTRL_RESERVED_ALL)
         await self.csr_read("S7_CTRL_RB", self._reg(0, "CTRL"), expected=0)
+        # S6 leaves CTRL at 0, so the read above is also what a dropped write
+        # gives. The same reserved bits written together with wdogscale 2
+        # (wdt.rdl: wdogscale [3:0], rsvd0 [7:4], rsvd1 [11:10], rsvd2 [27:14],
+        # rsvd3 [31:29]) have to read back the scale alone: the write landed
+        # and the reserved bits stored nothing.
+        mixed = WDT_CTRL_RESERVED_ALL | WDT_CTRL_SCALE2
+        await self._keyed_write("S7_CTRL_MIXED_WR", 0, "CTRL", mixed)
+        await self.csr_read("S7_CTRL_MIXED_RB", self._reg(0, "CTRL"), expected=WDT_CTRL_SCALE2)
+        await self._keyed_write("S7_CTRL_MIXED_CLEAR", 0, "CTRL", 0)
+        await self.csr_read("S7_CTRL_MIXED_CLEAR_RB", self._reg(0, "CTRL"), expected=0)
         self._step("S7")
         self._chk(
             "CHK-WDT-CTRL-RESERVED",
             "S7",
-            "CTRL write of 0x%08x (reserved bits only) read back 0x%08x",
+            "CTRL write of 0x%08x (reserved bits only) read back 0x%08x; the same reserved "
+            "bits written with wdogscale 2 (0x%08x) read back 0x%08x",
             WDT_CTRL_RESERVED_ALL,
             0,
+            mixed,
+            WDT_CTRL_SCALE2,
         )
 
     async def _s8(self) -> None:

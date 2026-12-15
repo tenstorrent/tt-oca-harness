@@ -11,7 +11,7 @@ the input fabric's response channels.
 
 S0..S3 are ``smu_dtp_sep_dm_dmi_test``; the SEP debug module's system bus
 carries the set-up.
-S4: the system bus opens the SEP aperture at 0x0400_0000 (SEP SRAM at global
+S4: the system bus opens the SEP aperture at 0x1400_0000 (SEP SRAM at global
     0x1400_0000), sets SMC outbound filter entry 0 to pass all through the SEP
     view of the SMC window, and writes GO.
 S5: each hart stores four doublewords tagged with its hart id into SEP SRAM
@@ -40,6 +40,7 @@ from seq_lib.smu_addr_map import (
     c_header_u32,
 )
 from seq_lib.smu_axi_in_sep_aperture_test_seq import (
+    SEP_INBOUND_LOCAL_BASE,
     WIN_BASE,
     WIN_SIZE,
     smu_axi_in_sep_aperture_test_seq,
@@ -172,7 +173,7 @@ class smu_smc_fabric_test_seq(smu_axi_in_sep_aperture_test_seq):
             for w in range(WORDS)
             if mem.read_int(EXT_TARGET + h * STRIDE + 8 * w, 8) != hart_word(h, w, True)
         ]
-        sep_local = SEP_TARGET - WIN_BASE
+        sep_local = SEP_TARGET - WIN_BASE + SEP_INBOUND_LOCAL_BASE
         sep_bad = []
         for h in range(NUM_HARTS):
             for w in range(WORDS):

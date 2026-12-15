@@ -16,6 +16,9 @@
 // - The AXI-Lite slave carries register-based configuration and data access.
 // - signal_monitor_o observes intermediate signals.
 // - irq_o aggregates sticky fault and health status for the SEP host.
+// - fifo_access_en_i gates the three software-readable FIFOs: while it is low, FIFO_RDATA,
+//   BIW_OBS_RDATA and NOISE_OBS_RDATA read as zero without a pop and no FIFO captures.
+//   Levels, pointers and held words are kept, and entropy_stream_data_o is not gated.
 //
 // Boot-time validation uses the main_sm gate: entropy reaches the whitener, the main FIFO
 // and the extracted-stream observe FIFO only after CTRL.MODULE_ENABLE is set and a boot
@@ -33,11 +36,13 @@ module entropy_source
     input       logic        rst_ni,    // Active-low asynchronous reset.
     input       logic        test_en_i, // DFT test mode; forces the health-test clock gate open
                                            // and holds the rings off.
+    input       logic        fifo_access_en_i,  // FIFO access gate; low refuses reads and
+                                                // capture of the three readable FIFOs.
 
     input       logic        s_axil_awvalid_i,  // AXI-Lite write-address valid.
     output      logic        s_axil_awready_o,  // AXI-Lite write-address ready.
-    input       logic [8:0]  s_axil_awaddr_i,  // AXI-Lite write byte address within the register
-                                               // map.
+    input       entropy_source_pkg::reg_addr_t s_axil_awaddr_i,  // AXI-Lite write byte address
+                                                                 // within the register map.
     input       logic [2:0]  s_axil_awprot_i,  // AXI-Lite write protection attributes.
 
     input       logic        s_axil_wvalid_i,  // AXI-Lite write-data valid.
@@ -51,8 +56,8 @@ module entropy_source
 
     input       logic        s_axil_arvalid_i,  // AXI-Lite read-address valid.
     output      logic        s_axil_arready_o,  // AXI-Lite read-address ready.
-    input       logic [8:0]  s_axil_araddr_i,  // AXI-Lite read byte address within the register
-                                               // map.
+    input       entropy_source_pkg::reg_addr_t s_axil_araddr_i,  // AXI-Lite read byte address
+                                                                 // within the register map.
     input       logic [2:0]  s_axil_arprot_i,  // AXI-Lite read protection attributes.
 
     output      logic        s_axil_rvalid_o,  // AXI-Lite read-data valid.
@@ -76,7 +81,7 @@ module entropy_source
                                                      // or packed lane bytes when the compressor is
                                                      // bypassed.
     output      logic        entropy_stream_vld_o,  // Qualifies entropy_stream_data_o; independent
-                                                    // of FIFO_CTRL.ENABLE.
+                                                    // of FIFO_CTRL.ENABLE and fifo_access_en_i.
     output      logic        irq_o      // Level interrupt: OR of the INTR_STATUS sticky bits masked
                                         // by INTR_ENABLE.
 );
@@ -396,7 +401,10 @@ module entropy_source
         .rst_ni                       (rst_ni),
         .entropy_i                    (entropy_stream),
         .entropy_valid_i              (health_test_valid_gated),
-        .enable_i                     (reg_out.HEALTH_TEST_CTRL.ENABLE.value),
+        // The testers form their failure pulses combinationally from the held counts,
+        // so the stopped clock alone does not silence them.
+        .enable_i                     (reg_out.HEALTH_TEST_CTRL.ENABLE.value &
+                                       {3{health_test_enable}}),
         .repetition_limit_i           (reg_out.HEALTH_TEST_CTRL.REPETITION_LIMIT.value),
         .proportion_limit_1bit_i      (reg_out.APT_PROPORTION_1BIT.LIMIT.value),
         .proportion_limit_lo_i        (reg_out.APT_PROPORTION_LO.LIMIT.value),
@@ -435,8 +443,9 @@ module entropy_source
     ) u_entropy_fifo (
         .clk_i,
         .rst_ni                 (rst_ni),
-        .push_i                 (reg_out.FIFO_CTRL.ENABLE.value && fifo_push),
-        .pop_i                  (reg_out.FIFO_RDATA.req && !reg_out.FIFO_RDATA.req_is_wr),
+        .push_i                 (fifo_access_en_i && reg_out.FIFO_CTRL.ENABLE.value && fifo_push),
+        .pop_i                  (fifo_access_en_i && reg_out.FIFO_RDATA.req &&
+                                 !reg_out.FIFO_RDATA.req_is_wr),
         .clr_i                  (1'b0),  // Main datapath FIFO is never flushed.
         .wdata_i                (fifo_wdata),
         .entropy_churn_enable_i (reg_out.FIFO_CTRL.ENTROPY_CHURN_ENABLE.value),
@@ -471,10 +480,12 @@ module entropy_source
     // the FIFO is full the sample is simply not pushed — a dropped observe
     // sample never stalls the main datapath.
     // ----------------------------------------------------------------------
-    assign biw_obs_push = reg_out.BIW_OBS_CTRL.RAW_ENABLE.value
+    assign biw_obs_push = fifo_access_en_i
+                          && reg_out.BIW_OBS_CTRL.RAW_ENABLE.value
                           && boot_phase_done
                           && entropy_stream_valid;
-    assign biw_obs_pop  = reg_out.BIW_OBS_RDATA.req && !reg_out.BIW_OBS_RDATA.req_is_wr;
+    assign biw_obs_pop  = fifo_access_en_i
+                          && reg_out.BIW_OBS_RDATA.req && !reg_out.BIW_OBS_RDATA.req_is_wr;
 
     entropy_fifo #(
         .DEPTH (64)
@@ -505,7 +516,7 @@ module entropy_source
     // External auto-advancing read port (mirror of the FIFO_RDATA pattern):
     // reading BIW_OBS_RDATA pops one word. rd_ack is guarded with rst_ni so a
     // spurious ack cannot fire before the reg block initialises its out struct.
-    assign reg_in.BIW_OBS_RDATA.rd_data.RDATA = biw_obs_rdata;
+    assign reg_in.BIW_OBS_RDATA.rd_data.RDATA = fifo_access_en_i ? biw_obs_rdata : '0;
     assign reg_in.BIW_OBS_RDATA.rd_ack        =
         rst_ni && reg_out.BIW_OBS_RDATA.req && !reg_out.BIW_OBS_RDATA.req_is_wr;
 
@@ -592,8 +603,9 @@ module entropy_source
         end
     end
 
-    assign noise_obs_push = noise_obs_word_push;
-    assign noise_obs_pop  = reg_out.NOISE_OBS_RDATA.req && !reg_out.NOISE_OBS_RDATA.req_is_wr;
+    assign noise_obs_push = fifo_access_en_i && noise_obs_word_push;
+    assign noise_obs_pop  = fifo_access_en_i
+                            && reg_out.NOISE_OBS_RDATA.req && !reg_out.NOISE_OBS_RDATA.req_is_wr;
 
     // Flush the raw observe FIFO whenever the selected lane changes, so every
     // buffered word is guaranteed to belong to the current lane and LEVEL is
@@ -634,7 +646,7 @@ module entropy_source
     // External auto-advancing read port (mirror of the FIFO_RDATA pattern):
     // reading NOISE_OBS_RDATA pops one word. rd_ack is guarded with rst_ni so a
     // spurious ack cannot fire before the reg block initialises its out struct.
-    assign reg_in.NOISE_OBS_RDATA.rd_data.RDATA = noise_obs_rdata;
+    assign reg_in.NOISE_OBS_RDATA.rd_data.RDATA = fifo_access_en_i ? noise_obs_rdata : '0;
     assign reg_in.NOISE_OBS_RDATA.rd_ack        =
         rst_ni && reg_out.NOISE_OBS_RDATA.req && !reg_out.NOISE_OBS_RDATA.req_is_wr;
 
@@ -727,7 +739,7 @@ module entropy_source
 
     // Guard rd_ack with rst_ni: prevents a spurious ack before reg-block initialises
     // its output struct (which would fire assert_bad_ext_rd_ack).
-    assign reg_in.FIFO_RDATA.rd_data = fifo_rdata;
+    assign reg_in.FIFO_RDATA.rd_data = fifo_access_en_i ? fifo_rdata : '0;
     assign reg_in.FIFO_RDATA.rd_ack  =
         rst_ni && reg_out.FIFO_RDATA.req && !reg_out.FIFO_RDATA.req_is_wr;
 
@@ -735,42 +747,32 @@ module entropy_source
     // Register block
     ////////////////////
 
-    axi4lite_intf #(
-        .ADDR_WIDTH (9),
-        .DATA_WIDTH (32)
-    ) s_axil ();
-
-    // Connect module ports to interface
-    assign s_axil.AWVALID  = s_axil_awvalid_i;
-    assign s_axil_awready_o = s_axil.AWREADY;
-    assign s_axil.AWADDR   = s_axil_awaddr_i;
-    assign s_axil.AWPROT   = s_axil_awprot_i;
-
-    assign s_axil.WVALID   = s_axil_wvalid_i;
-    assign s_axil_wready_o = s_axil.WREADY;
-    assign s_axil.WDATA    = s_axil_wdata_i;
-    assign s_axil.WSTRB    = s_axil_wstrb_i;
-
-    assign s_axil_bvalid_o = s_axil.BVALID;
-    assign s_axil.BREADY   = s_axil_bready_i;
-    assign s_axil_bresp_o  = s_axil.BRESP;
-
-    assign s_axil.ARVALID   = s_axil_arvalid_i;
-    assign s_axil_arready_o = s_axil.ARREADY;
-    assign s_axil.ARADDR    = s_axil_araddr_i;
-    assign s_axil.ARPROT    = s_axil_arprot_i;
-
-    assign s_axil_rvalid_o = s_axil.RVALID;
-    assign s_axil.RREADY   = s_axil_rready_i;
-    assign s_axil_rdata_o  = s_axil.RDATA;
-    assign s_axil_rresp_o  = s_axil.RRESP;
-
     entropy_source_reg u_entropy_source_reg (
-        .clk      (clk_i),
-        .arst_n   (rst_ni),
-        .s_axil   (s_axil.slave),
-        .hwif_in  (reg_in),
-        .hwif_out (reg_out)
+        .clk            (clk_i),
+        .arst_n         (rst_ni),
+
+        .s_axil_awready (s_axil_awready_o),
+        .s_axil_awvalid (s_axil_awvalid_i),
+        .s_axil_awaddr  (s_axil_awaddr_i),
+        .s_axil_awprot  (s_axil_awprot_i),
+        .s_axil_wready  (s_axil_wready_o),
+        .s_axil_wvalid  (s_axil_wvalid_i),
+        .s_axil_wdata   (s_axil_wdata_i),
+        .s_axil_wstrb   (s_axil_wstrb_i),
+        .s_axil_bready  (s_axil_bready_i),
+        .s_axil_bvalid  (s_axil_bvalid_o),
+        .s_axil_bresp   (s_axil_bresp_o),
+        .s_axil_arready (s_axil_arready_o),
+        .s_axil_arvalid (s_axil_arvalid_i),
+        .s_axil_araddr  (s_axil_araddr_i),
+        .s_axil_arprot  (s_axil_arprot_i),
+        .s_axil_rready  (s_axil_rready_i),
+        .s_axil_rvalid  (s_axil_rvalid_o),
+        .s_axil_rdata   (s_axil_rdata_o),
+        .s_axil_rresp   (s_axil_rresp_o),
+
+        .hwif_in        (reg_in),
+        .hwif_out       (reg_out)
     );
 
     ///////////////////
@@ -1022,9 +1024,9 @@ module entropy_source
         end
     end
 
-    // Qualify with health_test_enable: compressor-bypass mode freezes HT counters,
-    // causing spurious low-side failures at every window wrap. Also trip on a
-    // sticky mid-window failure, not just a failure present at the wrap cycle.
+    // Qualify with health_test_enable so a failure latched before compressor-bypass
+    // mode is not counted at a wrap in that mode. Also trip on a sticky mid-window
+    // failure, not just a failure present at the wrap cycle.
     assign ht_fail_pulse = window_wrap_pulse && health_test_enable &&
                            ((|health_status) || ht_fail_sticky_q);
 

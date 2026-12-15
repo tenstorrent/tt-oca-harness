@@ -14,7 +14,9 @@ failing windows, ALERT_FAIL_COUNTS attributes the trip to the repetition lane,
 HEALTH_TEST_STATUS and every per-generator status byte latch bit 0
 (repetition; every lane is held at 0), and MAIN_SM_STATUS.ERR must stay 0
 so PERSISTENT_FAILURE is attributable to AlertHang rather than to a counter or
-state fault. ``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of
+state fault. The health tests run from reset on the stuck noise, so before the
+sweep ``CTRL-HT-CLEAR`` disables them and W1C-clears every status latch they set
+since reset; the trip re-enables them. ``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of
 HEALTH_TEST_STATUS and of the per-generator status bytes: the RDL allocates them
 and states no value. An opening INTR_TEST sweep, before the trip, drives each interrupt
 source the RDL defines on its own, from ``INTR_STATUS`` = 0 and PIC source 16 at 0.
@@ -58,6 +60,7 @@ from seq_lib.sep_esrc_alert_seq import (
     ALERT_MASK,
     ANY_FAIL_SLACK,
     ERR_MASK,
+    GENERATOR_HEALTH_ADDR,
     HEALTH_RSVD_MASK,
     INTR_SOURCES,
     IRQ_AGG_IDX,
@@ -113,6 +116,46 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         assert got == want, f"{tag} FAIL: {reg}.{field} reads 0x{got:x}, expected 0x{want:x}"
         self.logger.info("%s PASS: %s.%s reads 0x%x", tag, reg, field, got)
 
+    async def _clear_reset_latches(self, esrc: SepEsrcAlert) -> None:
+        """CTRL-HT-CLEAR: start the sweep and the trip from clear status latches.
+
+        HEALTH_TEST_CTRL.ENABLE resets to 0x7 (entropy_source.rdl), so the health
+        tests run on the stuck forced noise from reset and can latch
+        INTR_STATUS.HEALTH_TEST_FAILED, HEALTH_TEST_STATUS and the per-generator
+        status bytes before bring-up ends. "Disabling a test clears its state", so
+        with ENABLE = 0 no fail signal re-drives a latch and W1C clears it. The
+        trip re-enables the tests, so its bit-0 latch grades start from 0.
+        """
+        await esrc.disable_health_tests()
+        await self._check_field(
+            esrc, "CTRL-HT-OFF", ESRC_HEALTH_TEST_CTRL, "HEALTH_TEST_CTRL", "ENABLE", 0
+        )
+        st = await esrc.read_intr()
+        ht = await esrc.read_health_status()
+        gen = await esrc.read_generator_health()
+        self.logger.info(
+            "INFO-HT-RESET-LATCH INTR_STATUS=0x%08x HEALTH_TEST_STATUS=0x%02x generators=%s",
+            st,
+            ht,
+            [f"0x{v:02x}" for v in gen],
+        )
+        await esrc.w1c_intr_status(st)
+        await esrc.w1c_health_status(ht)
+        for addr, value in zip(GENERATOR_HEALTH_ADDR, gen):
+            await esrc._wr(addr, value)
+        st = await esrc.read_intr()
+        ht = await esrc.read_health_status()
+        gen = await esrc.read_generator_health()
+        irq = self._irq_bit()
+        text = (
+            f"INTR_STATUS=0x{st:08x} HEALTH_TEST_STATUS=0x{ht:02x} "
+            f"generators={[f'0x{v:02x}' for v in gen]} sep_internal_interrupts[{IRQ_AGG_IDX}]={irq}"
+        )
+        assert st == 0 and ht == 0 and not any(gen) and irq == 0, (
+            f"CTRL-HT-CLEAR FAIL: after ENABLE=0 and W1C {text}, expected all 0"
+        )
+        self.logger.info("CTRL-HT-CLEAR PASS: after ENABLE=0 and W1C %s", text)
+
     def _irq_bit(self) -> int:
         vec = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << IRQ_AGG_IDX)
         return (vec >> IRQ_AGG_IDX) & 1
@@ -136,6 +179,8 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             "sep_internal_interrupts[%d]=0 before the trip",
             IRQ_AGG_IDX,
         )
+
+        await self._clear_reset_latches(esrc)
 
         # INTR_TEST drives each source independently of the block's functional
         # state. Sweep before the trip: INTR_STATUS bits are re-driven every cycle

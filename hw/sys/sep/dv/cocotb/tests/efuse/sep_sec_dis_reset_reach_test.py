@@ -123,6 +123,30 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
                 f"at cycle {cycle} of {_RESET_SYNC_CYCLES}, want {want}/{want} throughout"
             )
 
+    async def _wait_sense_release(self, label: str) -> tuple[int, int]:
+        """Started while sensing is open: both probes read 0 on every edge before
+        sense-done and 1 within the release bound after it. Returns the edges watched
+        before sense-done and the edges from sense-done to the release."""
+        dut = cocotb.top
+        held = 0
+        while not self.rd_known(dut.sep_fuse_sense_done_o):
+            assert self._probes() == (0, 0), (
+                f"{label} FAIL: sep_cpu_reset_n_o/dbg_sep_reset_n_o="
+                f"{self._probes()} before sense-done with the TDR override off, want 0/0"
+            )
+            held += 1
+            await RisingEdge(dut.clk_i)
+        assert held, f"{label} WINDOW-CLOSED: sense finished before the watch started"
+        for cycles in range(1, _RESET_SYNC_CYCLES + 1):
+            await RisingEdge(dut.clk_i)
+            if self._probes() == (1, 1):
+                return held, cycles
+        cpu_rst, fabric_rst = self._probes()
+        raise AssertionError(
+            f"{label} FAIL: after sense-done sep_cpu_reset_n_o={cpu_rst} "
+            f"dbg_sep_reset_n_o={fabric_rst} for {_RESET_SYNC_CYCLES} edges, want 1/1"
+        )
+
     def _pins_stay_clear(self, label: str) -> None:
         dut = cocotb.top
         ovrd = self.rd_known(dut.jtag_sep_reset_n_ovrd_i)
@@ -374,21 +398,14 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0"
         )
 
-        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
-        dut = cocotb.top
-        for _ in range(_RESET_SYNC_CYCLES):
-            await RisingEdge(dut.clk_i)
-            if self._probes() == (1, 1):
-                break
-        else:
-            cpu_rst, fabric_rst = self._probes()
-            raise AssertionError(
-                f"CHK-SENSE-RELEASE FAIL: after sense-done "
-                f"sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}, want 1/1"
-            )
+        release = cocotb.start_soon(self._wait_sense_release("CHK-SENSE-RELEASE"))
+        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
+        held, cycles = await release
         self.logger.info(
-            "CHK-SENSE-RELEASE PASS: after sense-done, with the TDR override off, "
-            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1"
+            "CHK-SENSE-RELEASE PASS: with the TDR override off, sep_cpu_reset_n_o=0 "
+            "dbg_sep_reset_n_o=0 on %d edges before sense-done, both 1 %d edges after it",
+            held,
+            cycles,
         )
 
         got = await self._read_sw_reset("CHK-SENSE-REACH")

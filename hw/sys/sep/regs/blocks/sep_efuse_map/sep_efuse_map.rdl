@@ -662,8 +662,15 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = rw;
-            desc = "Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:4).";
-        } debug_reserved_dbg1[23:4] = 0x0;
+            desc = "ENTROPY_DBG (bit 4): access to the entropy source's readable FIFOs (FIFO_RDATA, BIW_OBS_RDATA, NOISE_OBS_RDATA). 1'b1: disabled for every initiator, the SEP CPU included; the FIFOs read as zero without popping and capture nothing. 1'b0: enabled. Does not gate the entropy pool.";
+        } entropy_dbg[4:4] = 0x0;
+
+        field {
+            sw = rw;
+            onwrite = woset;
+            hw = rw;
+            desc = "Reserved for adopter-defined local (DBG_1) debug scan chains (bits 23:5).";
+        } debug_reserved_dbg1[23:5] = 0x0;
 
         // --- DBG_2 group [47:24] - gated by DEMOTE_2 ---
 
@@ -811,24 +818,14 @@ addrmap sep_efuse_map {
     };
 
     reg ROM_CTL{
+        desc = "Reserved.";
         regwidth = 32;
         accesswidth = 32;
         field{
             sw = rw;
             hw = rw;
-            desc = "controls the endianness of the rom data out. 0->little endian; 1->big endian";
-        } rom_endianness_ctrl[0:0] = 0x0;
-
-        field{
-            sw = rw;
-            hw = rw;
-            desc = "controls how the rom slices are swapped";
-        } rom_swap_ctrl[5:1] = 0x0;
-        field{
-            sw = rw;
-            hw = rw;
             desc = "reserved";
-        } reserved[31:6] = 0x0;
+        } reserved[31:0] = 0x0;
     };
 
     reg SYSCLK_FREQ_MHZ {

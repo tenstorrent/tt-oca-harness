@@ -3,11 +3,11 @@
 """ESRC read-only registers, the TRNG-reset restore, the MODULE_ENABLE lock and INTR_STATUS.
 
 Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, golden lines cited
-per check; ``hw/ip/entropy_source/doc/architecture.adoc:220-223``, Reset):
+per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
   * A write of the complement of the value read to a read-only ESRC register leaves its
     field bits unchanged (access R, for example ``COMPONENT_ID``, :91-95) and answers
     OKAY or SLVERR; a DECERR means the write reached no block
-    (``hw/sys/sep/doc/crypto.adoc:174-176``).
+    (``hw/sys/sep/doc/crypto.adoc:177-179``).
   * A TRNG reset is a full-IP reset: every unlocked read-write field outside ``CTRL``
     reads its RDL reset value after it (architecture.adoc:220-223).
   * The same reset returns the read-write status and alert latches to their RDL reset
@@ -35,7 +35,8 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:220-223``, Reset):
     ``INTR_STATUS`` (:108-166), every ``GENERATOR_k_HEALTH_STATUS`` (:426-556) and ``CTRL``
     (:34-76).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, ``+esrc_noise_force``.
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image with
+``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``.
 ``SW_RESET_N`` baseline 0x20: the TRNG is released, the Key Manager and every engine
 are held. The noise model drives ``balanced`` on all 12 lanes from before the first
 TRNG reset release to the end of the leaf.
@@ -394,6 +395,7 @@ class sep_esrc_csr_rw_walk_rand_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         self.logger.info("BASELINE sw_reset_n=0x%02x", self.swrst.value)
         seed = self.random_seed()
@@ -582,7 +584,7 @@ class sep_esrc_csr_rw_walk_rand_test(sep_base_test):
         )
         # The register text states no response code for the write, so OKAY and SLVERR
         # both pass. DECERR is the crypto demux answer for an access that reaches no
-        # block (hw/sys/sep/doc/crypto.adoc:174-176), and an unchanged readback after
+        # block (hw/sys/sep/doc/crypto.adoc:177-179), and an unchanged readback after
         # it proves nothing; any code other than OKAY or SLVERR fails.
         for r in rows:
             resp_ok = r["resp"] in RESP_ACCEPTED

@@ -141,7 +141,6 @@ module sep_reset_ctrl (
   ) u_axi_to_axi_lite (
     .clk_i      (clk_i),
     .rst_ni     (sep_reset_n),
-    .test_i     (test_en_i),
     .slv_req_i  (sep_reset_ctrl_axi_req_i),
     .slv_resp_o (sep_reset_ctrl_axi_resp_o),
     .mst_req_o  (axil_req),

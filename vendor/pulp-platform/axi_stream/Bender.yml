@@ -2,9 +2,10 @@
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 # SPDX-License-Identifier: SHL-0.51
 
-# Sources are vendored from upstream pulp-platform/axi_stream into upstream/ via
-# the `vendor_package` entry in the root Bender.yml (bender vendor init), pinned
-# at v0.1.1. No TT patch is carried; do not hand-edit upstream/ files.
+# Sources are vendored from tenstorrent/tt-axi_stream into upstream/ via the
+# `vendor_package` entry in the root Bender.yml (bender vendor init). The pinned
+# rev carries no TT delta and no local patch is applied; do not hand-edit
+# upstream/ files.
 
 package:
   name: axi_stream

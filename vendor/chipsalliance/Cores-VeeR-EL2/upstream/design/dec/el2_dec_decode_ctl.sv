@@ -50,7 +50,7 @@ import el2_pkg::*;
 
    input logic [3:0]  lsu_trigger_match_m,            // lsu trigger matches
 
-   input logic lsu_pmu_misaligned_m,                  // perf mon: load/store misalign
+   input logic lsu_pmu_misaligned_m,                  // perf mon: load/store misalignment
    input logic dec_tlu_debug_stall,                   // debug stall decode
    input logic dec_tlu_flush_leak_one_r,              // leak1 instruction
 
@@ -68,7 +68,7 @@ import el2_pkg::*;
    input logic [pt.BTB_ADDR_HI:pt.BTB_ADDR_LO] dec_i0_bp_index,   // i0 branch index
    input logic [pt.BHT_GHR_SIZE-1:0] dec_i0_bp_fghr,  // BP FGHR
    input logic [pt.BTB_BTAG_SIZE-1:0] dec_i0_bp_btag, // BP tag
-   input logic [$clog2(pt.BTB_SIZE)-1:0] dec_i0_bp_fa_index,          // Fully associt btb index
+   input logic [$clog2(pt.BTB_SIZE)-1:0] dec_i0_bp_fa_index,          // Fully associative btb index
 
    input logic lsu_idle_any,                          // lsu idle: if fence instr & ~lsu_idle then stall decode
 
@@ -179,7 +179,7 @@ import el2_pkg::*;
    output logic [pt.BTB_ADDR_HI:pt.BTB_ADDR_LO] i0_predict_index_d, // i0 predict index
    output logic [pt.BTB_BTAG_SIZE-1:0] i0_predict_btag_d, // i0_predict branch tag
 
-   output logic [$clog2(pt.BTB_SIZE)-1:0] dec_fa_error_index, // Fully associt btb error index
+   output logic [$clog2(pt.BTB_SIZE)-1:0] dec_fa_error_index, // Fully associative btb error index
 
    output logic [1:0] dec_data_en,                    // clock-gating logic
    output logic [1:0] dec_ctl_en,
@@ -195,6 +195,20 @@ import el2_pkg::*;
    output logic       dec_pause_state_cg,             // pause state for clock-gating
 
    output logic       dec_div_active,                 // non-block divide is active
+
+   input  logic       take_halt,                      // core enters halt state
+   input  logic       resume_halt,                    // core exits PMU/FW halt
+   input  logic       resume_debug_halt,              // core exits debug halt
+   input  logic       debug_mode_status,              // core in the debug halt state
+   input  logic       cpu_halt_status,                // core in the PMU/FW halt state
+
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+   output logic [31:0] recovery_pause_rddata,
+   output logic        recovery_pause_state_rddata,
+   input  logic        recovery_pause_write,
+   input  logic [31:0] recovery_pause_wrdata,
+   input  logic        recovery_pause_state_wrdata,
+`endif
 
    // Excluding scan_mode from coverage as its usage is determined by the integrator of the VeeR core.
    /*pragma coverage off*/
@@ -251,9 +265,6 @@ import el2_pkg::*;
    logic               nonblock_div_cancel;
 
    logic               i0_legal;
-   logic               shift_illegal;
-   logic               illegal_inst_en;
-   logic               illegal_lockout_in, illegal_lockout;
    logic               i0_legal_decode_d;
    logic               i0_exulegal_decode_d, i0_exudecode_d, i0_exublock_d;
 
@@ -433,10 +444,10 @@ import el2_pkg::*;
    el2_reg_pkt_t i0r;
 
 
-   rvdffie  #(8) misc1ff (.*,
+   rvdffie  #(.WIDTH(7), .OVERRIDE(1)) misc1ff (.*,
                           .clk(free_l2clk),
-                          .din( {leak1_i1_stall_in,leak1_i0_stall_in,dec_tlu_flush_extint,pause_state_in ,dec_tlu_wr_pause_r, tlu_wr_pause_r1,illegal_lockout_in,ps_stall_in}),
-                          .dout({leak1_i1_stall,   leak1_i0_stall,   dec_extint_stall,    pause_state,       tlu_wr_pause_r1,tlu_wr_pause_r2,illegal_lockout,   ps_stall   })
+                          .din( {leak1_i1_stall_in,leak1_i0_stall_in,dec_tlu_flush_extint,pause_state_in ,dec_tlu_wr_pause_r, tlu_wr_pause_r1,ps_stall_in}),
+                          .dout({leak1_i1_stall,   leak1_i0_stall,   dec_extint_stall,    pause_state,       tlu_wr_pause_r1,tlu_wr_pause_r2, ps_stall   })
                           );
 
    rvdffie  #(8) misc2ff (.*,
@@ -962,10 +973,14 @@ end : cam_array
 
 
 
-   assign clear_pause = (dec_tlu_flush_lower_r & ~dec_tlu_flush_pause_r) |
+   assign clear_pause = (dec_tlu_flush_lower_r & ~dec_tlu_flush_pause_r & ~take_halt & ~resume_halt & ~resume_debug_halt) |
                         (pause_state & (write_csr_data[31:1] == 31'b0));        // if 0 or 1 then exit pause state - 1 cycle pause
 
-   assign pause_state_in = (dec_tlu_wr_pause_r | pause_state) & ~clear_pause;
+   assign pause_state_in = (dec_tlu_wr_pause_r | pause_state) & ~clear_pause
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+          | (recovery_pause_state_wrdata & recovery_pause_write)
+`endif
+  ;
 
 
 
@@ -978,13 +993,26 @@ end : cam_array
 // end pause
 
 
-   assign csr_data_wen = ((csr_clr_x | csr_set_x | csr_write_x) & csr_read_x) | dec_tlu_wr_pause_r | pause_state;
+   assign csr_data_wen = (((csr_clr_x | csr_set_x | csr_write_x) & csr_read_x) | dec_tlu_wr_pause_r | pause_state) & ~(debug_mode_status | cpu_halt_status)
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+          | recovery_pause_write
+`endif
+   ;
 
-   assign write_csr_data_in[31:0] = (pause_state)         ? (write_csr_data[31:0] - 32'b1) :
-                                    (dec_tlu_wr_pause_r) ? dec_csr_wrdata_r[31:0] : write_csr_data_x[31:0];
+   assign write_csr_data_in[31:0] =
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+                                    (recovery_pause_write) ? recovery_pause_wrdata :
+`endif
+                                    (pause_state)         ? (write_csr_data[31:0] - 32'b1) :
+                                    (dec_tlu_wr_pause_r) ? dec_csr_wrdata_r[31:0] :
+                                    write_csr_data_x[31:0];
 
    // will hold until write-back at which time the CSR will be updated while GPR is possibly written with prior CSR
    rvdffe #(32) write_csr_ff (.*, .clk(free_l2clk), .en(csr_data_wen), .din(write_csr_data_in[31:0]), .dout(write_csr_data[31:0]));
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+   assign recovery_pause_rddata = write_csr_data;
+   assign recovery_pause_state_rddata = pause_state;
+`endif
 
    assign pause_stall = pause_state;
 
@@ -1133,18 +1161,8 @@ end : cam_array
 
 
 
-   // illegal inst handling
-
-
-   assign shift_illegal      = dec_i0_decode_d & ~i0_legal;
-
-   assign illegal_inst_en    = shift_illegal & ~illegal_lockout;
-
-   rvdffe #(32) illegal_any_ff (.*, .en(illegal_inst_en), .din(i0_inst_d[31:0]), .dout(dec_illegal_inst[31:0]));
-
-   assign illegal_lockout_in = (shift_illegal | illegal_lockout) & ~flush_final_r;
-
-
+   // illegal/trap inst handling
+   rvdffe #(32) trap_inst_x_ff (.*, .en(dec_i0_decode_d & (~i0_legal | i0_dp.mret)), .din(i0_inst_d[31:0]), .dout(dec_illegal_inst[31:0]));
 
    // allow illegals to flow down the pipe
    assign dec_i0_decode_d = i0_valid_d & ~i0_block_d    & ~dec_tlu_flush_lower_r & ~flush_final_r;
@@ -1816,13 +1834,11 @@ module el2_dec_dec_ctl
     i[14]&i[6]&i[5]&!i[4]&!i[3]&!i[2]&i[1]&i[0]) | (!i[14]&!i[13]&i[5]
     &!i[4]&!i[3]&!i[2]&i[1]&i[0]) | (!i[12]&!i[6]&!i[5]&i[4]&!i[3]&i[1]
     &i[0]) | (!i[13]&i[12]&i[6]&i[5]&!i[3]&!i[2]&i[1]&i[0]) | (i[13]&i[6]
-    &i[5]&i[4]&!i[3]&!i[2]&i[1]&i[0]) | (!i[30]&!i[29]&!i[28]&!i[14]
-    &!i[13]&!i[6]&!i[5]&!i[4]&i[3]&i[2]&i[1]&i[0]) | (!i[31]&!i[30]&!i[28]
-    &!i[26]&!i[25]&i[14]&!i[12]&!i[6]&i[4]&!i[3]&i[1]&i[0]) | (!i[14]
-    &!i[13]&i[12]&!i[6]&!i[5]&!i[4]&i[3]&i[2]&i[1]&i[0]) | (i[6]&i[5]
-    &!i[4]&i[3]&i[2]&i[1]&i[0]) | (!i[14]&!i[12]&!i[6]&!i[4]&!i[3]&!i[2]
-    &i[1]&i[0]) | (!i[13]&!i[6]&!i[5]&!i[4]&!i[3]&!i[2]&i[1]&i[0]) | (
-    i[13]&!i[6]&!i[5]&i[4]&!i[3]&i[1]&i[0]) | (!i[6]&i[4]&!i[3]&i[2]&i[1]
-    &i[0]);
+    &i[5]&i[4]&!i[3]&!i[2]&i[1]&i[0]) | (!i[14]&!i[13]&!i[6]&!i[5]&!i[4]
+    &i[3]&i[2]&i[1]&i[0]) | (!i[31]&!i[30]&!i[28]&!i[26]&!i[25]&i[14]
+    &!i[12]&!i[6]&i[4]&!i[3]&i[1]&i[0]) | (i[6]&i[5]&!i[4]&i[3]&i[2]&i[1]
+    &i[0]) | (!i[14]&!i[12]&!i[6]&!i[4]&!i[3]&!i[2]&i[1]&i[0]) | (!i[13]
+    &!i[6]&!i[5]&!i[4]&!i[3]&!i[2]&i[1]&i[0]) | (i[13]&!i[6]&!i[5]&i[4]
+    &!i[3]&i[1]&i[0]) | (!i[6]&i[4]&!i[3]&i[2]&i[1]&i[0]);
 
 endmodule  // el2_dec_dec_ctl

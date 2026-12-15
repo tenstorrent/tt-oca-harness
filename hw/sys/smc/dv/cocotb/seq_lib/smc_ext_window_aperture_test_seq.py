@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_ext_window_aperture_test: external window pass-through and aperture.
+"""smc_ext_window_aperture_test: external window pass-through under REGION_SIZE writes.
 
 Sources: hw/sys/smc/doc/memmap.adoc, hw/sys/smc/doc/fabric.adoc.
 """
@@ -16,7 +16,6 @@ from .smc_addr_map import LOCAL_BASE_RESET, REGION_SIZE_RESET, smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 
 FUSE_SENSE_MAX_CYCLES = 200_000
-AXI_RESP_DECERR = 3
 RESP_NAMES = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
@@ -41,16 +40,16 @@ FENCE = (
     "EXT_WRITE_ONE_AW_EACH",
     "SHIM_NO_EXTERNAL_REQUEST",
     "SHIM_BANK_ACTIVE",
-    "DECERR_0x400000",
-    "DECERR_0x200000",
-    "RESTORED_REACHES_EXTERNAL",
+    "IGNORED_0x400000",
+    "IGNORED_0x200000",
+    "WINDOW_STILL_EXTERNAL",
     "INFLIGHT_OVERLAP_MEASURED",
 )
 CHK_AFTER = {
     "CHK-EXT-READ-REQ": "EXT_READ_ONE_AR",
     "CHK-EXT-WRITE-REQ": "EXT_WRITE_ONE_AW_EACH",
     "CHK-EXT-SHIM-ISOLATION": "SHIM_BANK_ACTIVE",
-    "CHK-EXT-REGION-DECERR": "RESTORED_REACHES_EXTERNAL",
+    "CHK-EXT-REGION-SIZE-IGNORED": "WINDOW_STILL_EXTERNAL",
     "CHK-EXT-INFLIGHT": "INFLIGHT_OVERLAP_MEASURED",
 }
 CHK_ORDER = tuple(CHK_AFTER)
@@ -186,7 +185,6 @@ class smc_ext_window_aperture_test_seq(SmcCsrSeq):
         addr: int,
         data: int = 0,
         wstrb: int | None = None,
-        expect_decerr: bool = False,
         expected: int | None = None,
     ) -> tuple[int, int, dict, dict]:
         """One SEP_IN access; returns ``(resp, rdata, before, after)`` sampler snapshots."""
@@ -198,9 +196,6 @@ class smc_ext_window_aperture_test_seq(SmcCsrSeq):
         item.wstrb = wstrb
         item.expected = expected
         item.allow_error = True
-        if expect_decerr:
-            item.expect_error = True
-            item.expected_resp = AXI_RESP_DECERR
         before = self.sampler.snapshot()
         await self.start_item(item)
         await self.finish_item(item)
@@ -213,24 +208,23 @@ class smc_ext_window_aperture_test_seq(SmcCsrSeq):
         assert not item.timed_out, f"access timed out: {self._last_access}"
         assert item.resp_code is not None, f"no response: {self._last_access}"
         self._probes_clean()
-        if expect_decerr:
-            assert item.resp_code == AXI_RESP_DECERR, f"expected DECERR: {self._last_access}"
         return item.resp_code, item.rdata, before, after
 
     @staticmethod
     def _delta(before: dict, after: dict, key: str) -> int:
         return after[key] - before[key]
 
-    async def _read_region_size(self, label: str) -> None:
-        await self.csr_read(label, REGION_SIZE, expected=REGION_SIZE_RESET)
+    async def _read_region_size(self, label: str) -> int:
+        got = await self.csr_read(label, REGION_SIZE, expected=REGION_SIZE_RESET)
+        assert got == REGION_SIZE_RESET, (
+            f"{label}: REGION_SIZE read 0x{got:x}, want 0x{REGION_SIZE_RESET:x}"
+        )
+        return got
 
-    async def _set_region_size(self, label: str, size: int) -> None:
+    async def _write_region_size(self, label: str, size: int) -> int:
+        """REGION_SIZE is read-only: the write answers OKAY and the register keeps its reset."""
         await self.csr_write(label, REGION_SIZE, size)
-        await self.csr_read(f"{label}_RB", REGION_SIZE, expected=size)
-
-    async def _restore_region_size(self, label: str) -> None:
-        await self.csr_write(label, REGION_SIZE, REGION_SIZE_RESET)
-        await self._read_region_size(f"{label}_RB")
+        return await self._read_region_size(f"{label}_RB")
 
     async def _read_leg(self) -> int:
         resp, rdata, before, after = await self._acc(SmcSysAxiOp.READ, "EXT_WINDOW", WINDOW)
@@ -304,34 +298,37 @@ class smc_ext_window_aperture_test_seq(SmcCsrSeq):
 
     async def _aperture_leg(self, ar_addr: int) -> None:
         rows = []
-        for size, term in ((SIZE_4M, "DECERR_0x400000"), (SIZE_2M, "DECERR_0x200000")):
-            await self._set_region_size(f"REGION_SIZE_{size:#x}", size)
-            _, _, b_r, a_r = await self._acc(
-                SmcSysAxiOp.READ, f"WINDOW_{size:#x}", WINDOW, expect_decerr=True
+        for size, term in ((SIZE_4M, "IGNORED_0x400000"), (SIZE_2M, "IGNORED_0x200000")):
+            size_rd = await self._write_region_size(f"REGION_SIZE_{size:#x}", size)
+            _, _, b_r, a_r = await self._acc(SmcSysAxiOp.READ, f"WINDOW_{size:#x}", WINDOW)
+            ars = self._delta(b_r, a_r, "ar_rise")
+            assert ars == 1, (
+                f"after the REGION_SIZE write of {size:#x} the window read drove {ars} external "
+                f"AR requests, expected exactly 1"
+            )
+            assert self.sampler.last_ar_addr == ar_addr, (
+                f"window read AR address 0x{self.sampler.last_ar_addr:x} != 0x{ar_addr:x} after "
+                f"the REGION_SIZE write of {size:#x}"
             )
             _, _, b_w, a_w = await self._acc(
-                SmcSysAxiOp.WRITE, f"WINDOW_{size:#x}", WINDOW, WRITE_PATTERN, expect_decerr=True
+                SmcSysAxiOp.WRITE, f"WINDOW_{size:#x}", WINDOW, WRITE_PATTERN
             )
-            ext = self._delta(b_r, a_w, "ext_active")
-            reqs = self._delta(b_r, a_w, "ar_rise") + self._delta(b_r, a_w, "aw_rise")
-            assert ext == 0 and reqs == 0, (
-                f"external request at REGION_SIZE {size:#x}: active cycles {ext}, edges {reqs}"
+            aws = self._delta(b_w, a_w, "aw_rise")
+            assert aws == 1, (
+                f"after the REGION_SIZE write of {size:#x} the window write drove {aws} external "
+                f"AW requests, expected exactly 1"
+            )
+            assert self.sampler.last_aw_addr == ar_addr, (
+                f"window write AW address 0x{self.sampler.last_aw_addr:x} != 0x{ar_addr:x} after "
+                f"the REGION_SIZE write of {size:#x}"
             )
             await self._stamp(term)
-            rows.append(f"size {size:#x}: read and write DECERR, external_active {ext} cycles")
-        await self._restore_region_size("REGION_SIZE_RESTORE")
-        _, _, before, after = await self._acc(SmcSysAxiOp.READ, "WINDOW_RESTORED", WINDOW)
-        ars = self._delta(before, after, "ar_rise")
-        assert ars == 1, f"after restore external AR requests {ars}, expected exactly 1"
-        assert self.sampler.last_ar_addr == ar_addr, (
-            f"restored read AR address 0x{self.sampler.last_ar_addr:x} != 0x{ar_addr:x}"
-        )
-        await self._stamp("RESTORED_REACHES_EXTERNAL")
-        self._chk(
-            "CHK-EXT-REGION-DECERR",
-            "; ".join(rows) + f"; restored REGION_SIZE 0x{REGION_SIZE_RESET:x} read drove "
-            f"{ars} external AR edge at 0x{ar_addr:x}",
-        )
+            rows.append(
+                f"write of {size:#x}: REGION_SIZE read 0x{size_rd:x}, window read "
+                f"drove {ars} external AR edge and window write {aws} AW edge at 0x{ar_addr:x}"
+            )
+        await self._stamp("WINDOW_STILL_EXTERNAL")
+        self._chk("CHK-EXT-REGION-SIZE-IGNORED", "; ".join(rows))
 
     def _group_item(self, op: SmcSysAxiOp, label: str, addr: int, data: int = 0) -> SmcSysAxiItem:
         item = SmcSysAxiItem(f"{op.value}_{label}")
@@ -344,44 +341,44 @@ class smc_ext_window_aperture_test_seq(SmcCsrSeq):
 
     async def _inflight_group(self, label: str, op: SmcSysAxiOp) -> str:
         window = self._group_item(op, f"WINDOW_{label}", WINDOW, WRITE_PATTERN)
-        shrink = self._group_item(SmcSysAxiOp.WRITE, f"REGION_SIZE_{label}", REGION_SIZE, SIZE_2M)
-        group = SmcSysAxiGroupItem(f"inflight_{label}", [window, shrink])
+        size_wr = self._group_item(SmcSysAxiOp.WRITE, f"REGION_SIZE_{label}", REGION_SIZE, SIZE_2M)
+        group = SmcSysAxiGroupItem(f"inflight_{label}", [window, size_wr])
         before = self.sampler.snapshot()
         await self.start_item(group)
         await self.finish_item(group)
         self.accesses += 2
         await RisingEdge(cocotb.top.clk_smc_i)
         after = self.sampler.snapshot()
-        for member in (window, shrink):
+        for member in (window, size_wr):
             assert not member.timed_out and member.resp_code is not None, (
                 f"group member {member.get_name()} did not complete"
             )
-        assert window.resp_code in (0, AXI_RESP_DECERR), (
-            f"group member {window.get_name()} answered resp={window.resp_code}"
+        edge = "ar_rise" if op is SmcSysAxiOp.READ else "aw_rise"
+        group_reqs = self._delta(before, after, edge)
+        assert group_reqs == 1, (
+            f"{label}: the window {op.value} outstanding with the REGION_SIZE write drove "
+            f"{group_reqs} external requests, expected exactly 1"
         )
-        assert shrink.resp_code == 0, f"{label}: REGION_SIZE write answered {shrink.resp_code}"
+        assert size_wr.resp_code == 0, f"{label}: REGION_SIZE write answered {size_wr.resp_code}"
         self._probes_clean()
         overlap = self._delta(before, after, "overlap")
         assert overlap > 0, f"{label}: no cycle had two SEP_IN accesses outstanding"
         events = self.sampler.events[before["n_ev"] :]
         cycles = " ".join(f"{name}@{cyc - before['cycle']}" for cyc, name in events)
         self._last_access = f"group {label} window resp={window.resp_code}"
-        _, _, b_n, a_n = await self._acc(
-            SmcSysAxiOp.READ, f"AFTER_GROUP_{label}", WINDOW, expect_decerr=True
+        size_rd = await self._read_region_size(f"REGION_SIZE_AFTER_{label}")
+        _, _, b_n, a_n = await self._acc(SmcSysAxiOp.READ, f"AFTER_GROUP_{label}", WINDOW)
+        next_ars = self._delta(b_n, a_n, "ar_rise")
+        assert next_ars == 1, (
+            f"{label}: window read after the REGION_SIZE write drove {next_ars} external AR "
+            f"requests, expected exactly 1"
         )
-        next_ext = self._delta(b_n, a_n, "ext_active")
-        next_reqs = self._delta(b_n, a_n, "ar_rise") + self._delta(b_n, a_n, "aw_rise")
-        assert next_ext == 0 and next_reqs == 0, (
-            f"{label}: window read after the REGION_SIZE shrink reached the external port: "
-            f"active cycles {next_ext}, request edges {next_reqs}"
-        )
-        await self._restore_region_size(f"REGION_SIZE_RESTORE_{label}")
         return (
-            f"{label}: window {op.value} resp={RESP_NAMES.get(window.resp_code)} and REGION_SIZE "
-            f"write resp={RESP_NAMES.get(shrink.resp_code)} completed, both outstanding for "
-            f"{overlap} cycle(s), handshake cycles [{cycles}], "
-            f"next window read DECERR with {next_ext} external active cycles and "
-            f"{next_reqs} request edges"
+            f"{label}: window {op.value} resp={RESP_NAMES.get(window.resp_code)} with {group_reqs} "
+            f"external request edge and REGION_SIZE "
+            f"write resp={RESP_NAMES.get(size_wr.resp_code)} completed, both outstanding for "
+            f"{overlap} cycle(s), handshake cycles [{cycles}], REGION_SIZE then read "
+            f"0x{size_rd:x} and the next window read drove {next_ars} external AR edge"
         )
 
     async def _inflight_leg(self) -> None:

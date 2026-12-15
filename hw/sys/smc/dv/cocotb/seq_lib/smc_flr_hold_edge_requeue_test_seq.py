@@ -13,8 +13,9 @@ input again inside the pre-reset count and once more inside the hold, with N lar
 hold left when the third edge lands, and then watches for twice the sequence length after the
 release. All three edges must be seen by the reference-domain synchroniser, the second met with
 the pre-reset counter in COUNT_DOWN and the third with it in IDLE; ``rst_cool_no`` must fall once
-and rise once, the hold must equal the arm leg's, and nothing may fall again in the watched
-window.
+and rise once, the pre-reset count taken from the first edge and the hold must both equal the arm
+leg's, so an edge that restarts the pre-reset count fails, and nothing may fall again in the
+watched window.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
         dut = cocotb.top
         await self.program("ARM", FLR_N, FLR_M)
         self.mon.arm()
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         await self.await_cool(0, FLR_N + SYNC_ALLOWANCE, "ARM_COOL_ASSERT")
         await self.await_cool(1, FLR_M + SYNC_ALLOWANCE, "ARM_COOL_RELEASE")
         await self.ref(_REQUEUE_WATCH_REF)
@@ -65,27 +66,27 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
         dut = cocotb.top
         mon = self.mon
         mon.arm()
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         await self.await_state(FLR_COUNT_DOWN, "OVL_COUNT_DOWN")
         await self.ref(FLR_N // 2 - _EDGE_LOW_REF)
-        dut.tb_cfg_flr_pf_active.value = 0
+        dut.tb_isolate_sequence_trigger.value = 0
         await self.ref(_EDGE_LOW_REF)
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         second_at = mon.edge
         assert self.cool() == 1, "OVL: cool reset asserted before the pre-reset count ended"
         await self.await_cool(0, FLR_N + SYNC_ALLOWANCE, "OVL_COOL_ASSERT")
         await self.ref(FLR_M // 2 - _EDGE_LOW_REF)
-        dut.tb_cfg_flr_pf_active.value = 0
+        dut.tb_isolate_sequence_trigger.value = 0
         await self.ref(_EDGE_LOW_REF)
         assert self.cool() == 0, "OVL: cool reset released before the hold count ended"
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         third_at = mon.edge
         await self.await_cool(1, FLR_M + SYNC_ALLOWANCE, "OVL_COOL_RELEASE")
         await self.ref(_REQUEUE_WATCH_REF)
         setting = (
             f"N={FLR_N} M={FLR_M}, second edge driven at clk_ref_i edge {second_at} (inside the "
             f"pre-reset count), third at {third_at} (inside the hold), {_REQUEUE_WATCH_REF} edges "
-            f"watched after the release; the arm leg held {ref_hold}"
+            f"watched after the release; the arm leg counted {ref_pre} and held {ref_hold}"
         )
         seen = [(e, st) for e, st in mon.posedges]
         later = [(e, st) for e, st in seen if e > second_at]
@@ -104,6 +105,11 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
                 f"request's pre-reset count is {ref_pre}; request edges {mon.posedge_text()}"
             )
         pre, hold = self.pulse(f"{CHK} FAIL: {setting}")
+        assert pre == ref_pre, (
+            f"{CHK} FAIL: {setting}; rst_cool_no fell {pre} clk_ref_i edges after the first "
+            f"request edge, where the single request's pre-reset count is {ref_pre}: the edge "
+            f"inside the pre-reset count moved the fall; request edges {mon.posedge_text()}"
+        )
         assert hold == ref_hold, (
             f"{CHK} FAIL: {setting}; the overlap pulse held {hold}; request edges "
             f"{mon.posedge_text()}"
@@ -129,7 +135,7 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
             ovl = await self._overlap(arm["pre"], arm["hold"])
         finally:
             self.mon.stop()
-            dut.tb_cfg_flr_pf_active.value = 0
+            dut.tb_isolate_sequence_trigger.value = 0
         await self.clear_counters()
         cocotb.log.info(
             "%s: N=%d M=%d: the single request gave pre=%d hold=%d clk_ref_i edges; with a second "

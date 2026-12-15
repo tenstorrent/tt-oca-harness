@@ -75,14 +75,14 @@ model of the staged data and the fabric taps:
 * CHK-DMA-KM-SRC  the DMA copy from the Key Manager mailbox STATUS word: the DMA
                   reaches ``sep_crypto``, which holds the mailbox
                   (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:130``,
-                  ``hw/sys/sep/doc/fabric.adoc:91``), so the run ends DONE with
+                  ``hw/sys/sep/doc/fabric.adoc:94``), so the run ends DONE with
                   no error, raises the DMA interrupt, and the destination holds
                   the STATUS word the CPU read before the GO.
 * CHK-DMA-KM-MBOX a DMA write and a DMA read of the Key Manager mailbox
                   ``SEP_IRQ_ENABLE`` word answer OKAY: the ``sep_crypto`` reach
                   that CHK-DMA-KM-SRC grades for a DMA read of the mailbox
-                  STATUS word (``hw/sys/sep/doc/fabric.adoc:91``, figure
-                  ``sep-axi-connectivity``, ``fabric.adoc:101``). Each run
+                  STATUS word (``hw/sys/sep/doc/fabric.adoc:94``, figure
+                  ``sep-axi-connectivity``, ``fabric.adoc:105``). Each run
                   ends DONE with no error and raises the DMA interrupt. The write
                   leg copies a staged value into the word; the CPU read back
                   equals the written value (fields [4:0] ``sw = rw``,
@@ -105,8 +105,13 @@ model of the staged data and the fabric taps:
                   back differs, and every count is 0.
 * CHK-DMA-FILT-WR the DMA writes of an inbound filter START_ADDR: the low and the
                   high word of the unlocked entry read back as written, then,
-                  with the entry locked, the write answers DECERR, the DMA
+                  with the entry locked, the write answers SLVERR, the DMA
                   reports a bus error and the word keeps its value.
+* GUARD-DMA-EP-MARK (both entries) the DMA master records no AR, AW, W or B
+                  handshake and the SRAM records no write in the two edges
+                  after the marks of a marker line: the edge where the owner
+                  window is written and the next. A beat before the marks is
+                  outside this window.
 
 Entry ``_slverr`` (``+sep_ext_port_responder``) runs only the extension-port
 legs, each a 16-byte copy, and the bench responder answers every reply of the
@@ -197,8 +202,8 @@ from env.sep_fcov_gate import (
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
-    AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0,
     INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
+    SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0,
     RegBlock,
     indexed_block_count,
     register_fields,
@@ -227,12 +232,15 @@ _DTCM_HEX = os.path.join(_FW_DIR, "dma_endpoint_matrix_test.dtcm.hex")
 _BANNER = "SEP DMA endpoint matrix test"
 _MAX_RUN_CYCLES = 8_000_000
 _NO_BOOT_CYCLES = 80_000
+# Edges after the marks of an M line that GUARD-DMA-EP-MARK checks: the FCOV gate-write
+# edge and the next.
+_MARK_GUARD_EDGES = 2
 
 # ---- Address map (generated register map) ----
 _ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 SRAM = sym("SEP_SRAM_MEM_BASE_ADDR")
 AP_REGION = sym("AP_REGION_MEM_BASE_ADDR")
-SCRATCH = sym("SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
+SCRATCH = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
 SECURE_DMA = RegBlock("SECURE_DMA")
 SEP_CPU_CTRL = RegBlock("SEP_CPU_CTRL")
 DMA_CONTROL = SECURE_DMA.addr("CONTROL")
@@ -246,10 +254,10 @@ LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 EXT_WORD = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR") + 0x100
 # FILTER_CONFIG field bits (low word, RW fields plus the RO data_bus_width).
 CFG_FIELDS = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.mask32("FILTER_CONFIG")
-REMAP_OFFSET_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+REMAP_OFFSET_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
-REMAP_VALID_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+REMAP_VALID_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 # The local alias span is 768 MiB from the SEP map base (fabric.adoc, SEP CPU
@@ -268,13 +276,13 @@ STDOUT = SEP_CPU_CTRL.reset("SMU_GLOBAL_BASE_ADDR")
 SMU_PORT_LEGS = frozenset(("out_ap", "ap_r", "stee_w", "stee_r", "out_smu"))
 # Region index bits of the AP output remap (generated map, sep_outbound_remap_seq).
 AP_IDX_START = IDX_START
-SCRATCH_BANK = sym("SEP_SCRATCH_COLD_REG_MAP_SIZE")
+SCRATCH_BANK = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE")
 # Registers of the register-endpoint leg, in firmware id order.
 REG_ADDR = (SCRATCH, RegBlock("SPI_CONTROLLER").addr("CSID"), SEP_CPU_CTRL.addr("SEP_SW_DEBUG"))
 REG_NAME = ("scratch0", "spi_csid", "sep_sw_debug")
 SW_RESET_N = RegBlock("SEP_RESET_CTRL").addr("SW_RESET_N")
 # EXT_TRNG_SRC_SEL.sel bit 2 selects the source of stream 2, the entropy pool
-# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310); the firmware writes it
+# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318); the firmware writes it
 # alone before the pool leg.
 EXT_SEL_POOL = (1 << 2) & SEP_CPU_CTRL.field_mask("EXT_TRNG_SRC_SEL", "sel")
 # Equal pool-level reads in a row that end the firmware settle poll (the
@@ -300,16 +308,18 @@ IRQ_ERROR = agg_from_pic(PIC_DMA_ERROR)
 # STEE output remap (generated map; the region span is the one of the AP
 # window, IDX_START of sep_outbound_remap_seq, checked below).
 STEE_REGION = sym("STEE_REGION_MEM_BASE_ADDR")
-STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0 = RegBlock("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0_")
-STEE_OFFSET_FIELD = STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0 = RegBlock(
+    "SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0_"
+)
+STEE_OFFSET_FIELD = SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
-STEE_VALID_FIELD = STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+STEE_VALID_FIELD = SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 if (
     sym("STEE_REGION_MEM_SIZE") != N_REGIONS << IDX_START
-    or indexed_block_count("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP") != N_REGIONS
+    or indexed_block_count("SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP") != N_REGIONS
 ):
     raise RuntimeError("the STEE window does not hold the AP region count and span")
 # NS is AxPROT[1] (fabric.adoc, Transaction Routing: "its security state in
@@ -363,10 +373,12 @@ REG_SRC_BIT = {
     3: _AES_REGWEN.reset("CTRL_AUX_REGWEN") & _AES_REGWEN.mask("CTRL_AUX_REGWEN"),
 }
 # A scratch register is 8 bytes; its DATA field fills the low lane only.
-SCRATCH_STRIDE = sym("SEP_SCRATCH_COLD_SCRATCH_1__REG_ADDR") - sym(
-    "SEP_SCRATCH_COLD_SCRATCH_0__REG_ADDR"
+SCRATCH_STRIDE = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR") - sym(
+    "SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_0__REG_ADDR"
 )
-SCRATCH_FIELD_BYTES = RegBlock("SEP_SCRATCH_COLD").field_width("SCRATCH_0_", "data") // 8
+SCRATCH_FIELD_BYTES = (
+    RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD").field_width("SCRATCH_0_", "data") // 8
+)
 PAIR_LEG = ("pair_sram_scratch", "pair_scratch_sram", "pair_wdt_sram", "pair_aes_sram")
 
 
@@ -605,15 +617,26 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
 
         The tap marks are taken in the read-only phase of the edge that ends an
         M line. The gate write waits for the next edge, where writes are legal;
-        the firmware spins after every M line, so no bus access of the leg
-        falls between the two.
+        the firmware spins after every M line. GUARD-DMA-EP-MARK fails the leaf
+        when a DMA handshake or an SRAM write falls in the gate-write edge or the
+        next. The guard compares the counters at the rising edge after the window,
+        so the read-only samples of both window edges are in them.
         """
         dut = cocotb.top
         line = []
         gate = None
         feed = False
+        guards = []
         while True:
             await RisingEdge(dut.clk_i)
+            pending = []
+            for g_leg, g_dma, g_sram, left in guards:
+                if left:
+                    pending.append((g_leg, g_dma, g_sram, left - 1))
+                    continue
+                dma = [a - b for a, b in zip(self.dma_tap.mark().n[:4], g_dma)]
+                self.mark_guard.append((g_leg.name, dma, len(self.sram_wr) - g_sram))
+            guards = pending
             if gate is not None:
                 if gate:
                     open_graded_window(_TEST, self.logger)
@@ -643,6 +666,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 leg.resp_mark = len(self.dma_resp)
                 self.legs.append(leg)
                 gate = leg.kind == "G"
+                guards.append((leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES))
                 feed = text == "M C pool_pre" and self.pool_task is None
             elif text.startswith("R "):
                 self.recs.append((len(self.legs) - 1, text))
@@ -851,6 +875,22 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         )
 
     # ---- checks ----
+    def _guard_marks(self) -> None:
+        """GUARD-DMA-EP-MARK: no DMA beat or SRAM write in the gate-write edge or the next."""
+        bad = [g for g in self.mark_guard if any(g[1]) or g[2]]
+        if bad or len(self.mark_guard) != len(self.legs):
+            msg = (
+                f"GUARD-DMA-EP-MARK FAIL: legs={len(self.legs)} checked={len(self.mark_guard)} "
+                f"edges={_MARK_GUARD_EDGES} moved(leg,[ar,aw,w,b],sram)={bad[:4]}"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info(
+            "GUARD-DMA-EP-MARK PASS: legs=%d edges=%d dma_beats=0 sram_writes=0",
+            len(self.legs),
+            _MARK_GUARD_EDGES,
+        )
+
     def _chk_pairs(self) -> None:
         p, seed = self.ep.p, self.ep.p["seed"]
         for pid in range(4):
@@ -1190,7 +1230,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:316), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:325), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [
@@ -1752,7 +1792,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         """CHK-DMA-KM-SRC: the DMA copies the Key Manager mailbox STATUS word.
 
         The DMA reaches ``sep_crypto`` (hw/sys/sep/doc/assets/sep_axi_connectivity.svg:130),
-        which holds the Key Manager mailbox (hw/sys/sep/doc/fabric.adoc:91), so the
+        which holds the Key Manager mailbox (hw/sys/sep/doc/fabric.adoc:94), so the
         run ends DONE with no error and the destination, staged at the
         complement, holds the word that the CPU read from STATUS before the GO.
         """
@@ -1777,8 +1817,8 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         """CHK-DMA-KM-MBOX: a DMA write or read of the mailbox SEP_IRQ_ENABLE word answers OKAY.
 
         The DMA reaches ``sep_crypto``, which holds the Key Manager mailbox
-        (hw/sys/sep/doc/fabric.adoc:91, figure sep-axi-connectivity at
-        fabric.adoc:101), so each run ends DONE with no error and a DMA
+        (hw/sys/sep/doc/fabric.adoc:94, figure sep-axi-connectivity at
+        fabric.adoc:105), so each run ends DONE with no error and a DMA
         interrupt. Fields [4:0] of SEP_IRQ_ENABLE are ``sw = rw``
         (hw/ip/key_manager/regs/km_mailbox_sep.rdl:279-332): the write leg reads
         back the written value and the restore gives the value before; the read
@@ -1839,8 +1879,8 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         depth a pop that the fill replaces leaves the level unchanged, so the
         leg needs a level of 1 or more and below the depth before the GO.
         Stream 2, the pool fill, selects the external source from the entropy
-        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310), so the
-        internal endpoint is backpressured (hw/sys/sep/doc/trng.adoc:104-105)
+        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318), so the
+        internal endpoint is backpressured (hw/sys/sep/doc/trng.adoc:106-107)
         and only the words this test sends on the external stream 2 reach the
         pool: POOL_WORDS_PER_ENTRY times a drawn count below POOL_DEPTH. The
         precondition CTRL-DMA-POOL-PRE grades the level read before the GO
@@ -1890,7 +1930,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             f"polls={pr['polls']} src_sel=0x{pr['sel']:x} settle_reads={pr['settle']} "
             f"stable_reads={pr['same']} dma_ar_at_pool={len(ars)} end={end} "
             f"dma_status=0x{r['st']:08x} error_code=0x{r['ec']:08x} dst_value=0x{r['dst']:08x} "
-            f"staged=0x{stage:08x} level_after={pr['lvl_post']} "
+            f"staged=0x{pr['stage']:08x} expect_staged=0x{stage:08x} level_after={pr['lvl_post']} "
             f"entropy_rc=0x{er['rc']:08x}(logged) entropy_sel=0x{er['sel']:x}(logged)"
         )
         if not ok:
@@ -1912,7 +1952,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         (fabric.adoc, Transaction Routing). START_ADDR and END_ADDR stay in
         different granules, so the write-back does not fire and the read-back
         returns the programmed value (hw/ip/axi_filter/doc/index.adoc, Address
-        Range Granule). A locked entry answers a write with DECERR and reads
+        Range Granule). A locked entry answers a write with SLVERR and reads
         return the locked configuration (same document, Locking a Filter
         Entry); the DMA reports the error response as a bus error.
         """
@@ -1950,7 +1990,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                     and want == p["filt_v_lo"] & mask
                     and v != r["pre_v"]
                     and len(aws) == 1
-                    and [b.resp for b in bs] == [RESP_DECERR]
+                    and [b.resp for b in bs] == [RESP_SLVERR]
                     and (r["pre"] & ST3) == 0
                     and self._bus_error(r)
                     and (r["rb"] & mask) == want
@@ -2036,6 +2076,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         self.sram_wr: list = []
         self.dma_resp: list[tuple[str, int | None, str | None]] = []
         self.irq_edges: list = []
+        self.mark_guard: list[tuple[str, list[int], int]] = []
         self.irq_xz: list[tuple[int, str, str]] = []
         self.pool_task = None
         self.pool_ext = None
@@ -2127,6 +2168,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             assert prm[k] == self.ep.p[k], (
                 f"firmware ran {k}=0x{prm[k]:x}, patched 0x{self.ep.p[k]:x}"
             )
+        self._guard_marks()
         if self.slverr:
             self._chk_ext(RESP_SLVERR, "SLVERR")
             self._info_beats_after_err()

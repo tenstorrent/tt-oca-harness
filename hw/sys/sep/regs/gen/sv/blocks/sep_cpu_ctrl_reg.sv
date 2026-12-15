@@ -312,7 +312,7 @@ module sep_cpu_ctrl_reg (
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 13'hc0);
         decoded_reg_strb.SEP_LOCAL_BASE_ADDR = cpuif_req_masked & (cpuif_addr == 13'hc8);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 13'hc8);
-        decoded_reg_strb.SEP_REGION_SIZE = cpuif_req_masked & (cpuif_addr == 13'hd0);
+        decoded_reg_strb.SEP_REGION_SIZE = cpuif_req_masked & (cpuif_addr == 13'hd0) & !cpuif_req_is_wr;
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 13'hd0);
         decoded_reg_strb.SMU_GLOBAL_BASE_ADDR = cpuif_req_masked & (cpuif_addr == 13'h100);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 13'h100);
@@ -465,12 +465,6 @@ module sep_cpu_ctrl_reg (
         } SEP_LOCAL_BASE_ADDR;
         struct {
             struct {
-                logic [31:0] next;
-                logic load_next;
-            } size;
-        } SEP_REGION_SIZE;
-        struct {
-            struct {
                 logic [55:0] next;
                 logic load_next;
             } addr;
@@ -552,6 +546,10 @@ module sep_cpu_ctrl_reg (
                 logic next;
                 logic load_next;
             } wdt;
+            struct {
+                logic next;
+                logic load_next;
+            } spi;
         } PERIPH_BUS_ERR_CLEAR;
     } field_combo_t;
     field_combo_t field_combo;
@@ -645,11 +643,6 @@ module sep_cpu_ctrl_reg (
         } SEP_LOCAL_BASE_ADDR;
         struct {
             struct {
-                logic [31:0] value;
-            } size;
-        } SEP_REGION_SIZE;
-        struct {
-            struct {
                 logic [55:0] value;
             } addr;
         } SMU_GLOBAL_BASE_ADDR;
@@ -715,6 +708,9 @@ module sep_cpu_ctrl_reg (
             struct {
                 logic value;
             } wdt;
+            struct {
+                logic value;
+            } spi;
         } PERIPH_BUS_ERR_CLEAR;
     } field_storage_t;
     field_storage_t field_storage;
@@ -1140,29 +1136,7 @@ module sep_cpu_ctrl_reg (
         end
     end
     assign hwif_out.SEP_LOCAL_BASE_ADDR.addr.value = field_storage.SEP_LOCAL_BASE_ADDR.addr.value;
-    // Field: sep_cpu_ctrl.SEP_REGION_SIZE.size
-    always_comb begin
-        automatic logic [31:0] next_c;
-        automatic logic load_next_c;
-        next_c = field_storage.SEP_REGION_SIZE.size.value;
-        load_next_c = '0;
-        if(decoded_reg_strb.SEP_REGION_SIZE && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.SEP_REGION_SIZE.size.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
-            load_next_c = '1;
-        end
-        field_combo.SEP_REGION_SIZE.size.next = next_c;
-        field_combo.SEP_REGION_SIZE.size.load_next = load_next_c;
-    end
-    always_ff @(posedge clk or negedge arst_n) begin
-        if(~arst_n) begin
-            field_storage.SEP_REGION_SIZE.size.value <= 32'h1000000;
-        end else begin
-            if(field_combo.SEP_REGION_SIZE.size.load_next) begin
-                field_storage.SEP_REGION_SIZE.size.value <= field_combo.SEP_REGION_SIZE.size.next;
-            end
-        end
-    end
-    assign hwif_out.SEP_REGION_SIZE.size.value = field_storage.SEP_REGION_SIZE.size.value;
+    assign hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000;
     // Field: sep_cpu_ctrl.SMU_GLOBAL_BASE_ADDR.addr
     always_comb begin
         automatic logic [55:0] next_c;
@@ -1556,6 +1530,32 @@ module sep_cpu_ctrl_reg (
         end
     end
     assign hwif_out.PERIPH_BUS_ERR_CLEAR.wdt.value = field_storage.PERIPH_BUS_ERR_CLEAR.wdt.value;
+    // Field: sep_cpu_ctrl.PERIPH_BUS_ERR_CLEAR.spi
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.PERIPH_BUS_ERR_CLEAR.spi.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.PERIPH_BUS_ERR_CLEAR && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.PERIPH_BUS_ERR_CLEAR.spi.value & ~decoded_wr_biten[7:7]) | (decoded_wr_data[7:7] & decoded_wr_biten[7:7]);
+            load_next_c = '1;
+        end else begin // singlepulse clears back to 0
+            next_c = '0;
+            load_next_c = '1;
+        end
+        field_combo.PERIPH_BUS_ERR_CLEAR.spi.next = next_c;
+        field_combo.PERIPH_BUS_ERR_CLEAR.spi.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.PERIPH_BUS_ERR_CLEAR.spi.value <= 1'h0;
+        end else begin
+            if(field_combo.PERIPH_BUS_ERR_CLEAR.spi.load_next) begin
+                field_storage.PERIPH_BUS_ERR_CLEAR.spi.value <= field_combo.PERIPH_BUS_ERR_CLEAR.spi.next;
+            end
+        end
+    end
+    assign hwif_out.PERIPH_BUS_ERR_CLEAR.spi.value = field_storage.PERIPH_BUS_ERR_CLEAR.spi.value;
 
     //--------------------------------------------------------------------------
     // Write response
@@ -1633,7 +1633,7 @@ module sep_cpu_ctrl_reg (
             readback_data_var[55:0] = field_storage.SEP_LOCAL_BASE_ADDR.addr.value;
         end
         if(rd_mux_addr == 13'hd0) begin
-            readback_data_var[31:0] = field_storage.SEP_REGION_SIZE.size.value;
+            readback_data_var[31:0] = 32'h1000000;
         end
         if(rd_mux_addr == 13'h100) begin
             readback_data_var[55:0] = field_storage.SMU_GLOBAL_BASE_ADDR.addr.value;
@@ -1678,6 +1678,7 @@ module sep_cpu_ctrl_reg (
             readback_data_var[4] = hwif_in.PERIPH_BUS_ERR_STATUS.csrng.next;
             readback_data_var[5] = hwif_in.PERIPH_BUS_ERR_STATUS.edn.next;
             readback_data_var[6] = hwif_in.PERIPH_BUS_ERR_STATUS.wdt.next;
+            readback_data_var[7] = hwif_in.PERIPH_BUS_ERR_STATUS.spi.next;
         end
         if(rd_mux_addr == 13'h1000) begin
             readback_data_var[31:0] = 32'hdeadbeef;

@@ -22,8 +22,8 @@ Contract:
     startup health testing (``architecture.adoc:230-231``). A falling edge is not
     that edge, so it does not clear a counter.
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG domain runs, the
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG domain runs, the
 Key Manager and every engine stay in reset. The noise model drives
 ``esrc_noise_ext_i`` from before the first TRNG reset release to the end of the
 leaf (``env/sep_esrc_pattern_noise.py``); every start writes
@@ -276,6 +276,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         seed = self.random_seed()
         plan = draw_plan(seed)

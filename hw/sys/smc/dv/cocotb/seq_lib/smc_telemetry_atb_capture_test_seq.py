@@ -90,10 +90,9 @@ TX_FLUSH_HOLD_CYCLES = 200
 WRITE_TIMEOUT_NS = 2000
 WRITE_PATTERN = 0xFFFF_FFFF
 AXI_RESP_OKAY = 0
-AXI_RESP_DECERR = 3
-DECERR_RDATA = 0xBADCAB1E
+AXI_RESP_SLVERR = 2
 # Offsets in the receiver's slot past its last register: the first byte past
-# the map, and one whose low five bits are TELEMETRY_DATA's offset.
+# the map, and one that would reach TELEMETRY_DATA if the decode ignored address bit 5.
 PAST_END_OFFSETS = (RX_MAP_SIZE, 0x34)
 
 Beat = tuple[int, int]
@@ -507,7 +506,6 @@ class smc_telemetry_atb_capture_test_seq(SmcCsrSeq):
     async def _past_end_offset_does_not_pop(self, dut) -> None:
         await self._send(dut, [PAST_END_BEAT])
         await poll_mask(self, "PAST_END_QUEUED", STATUS, BUFFER_EMPTY_BM, False)
-        self.env.axi_monitor.expected_decerr_addrs.update(RX_BASE + o for o in PAST_END_OFFSETS)
         for offset in PAST_END_OFFSETS:
             addr = RX_BASE + offset
             item = SmcSysAxiItem(f"rd_PAST_END_{offset:#04x}")
@@ -515,7 +513,7 @@ class smc_telemetry_atb_capture_test_seq(SmcCsrSeq):
             item.addr = addr
             item.expect_error = True
             item.allow_error = True
-            item.expected_resp = AXI_RESP_DECERR
+            item.expected_resp = AXI_RESP_SLVERR
             item.allow_timeout = True
             item.timeout_ns = WRITE_TIMEOUT_NS
             await self.start_item(item)
@@ -527,21 +525,20 @@ class smc_telemetry_atb_capture_test_seq(SmcCsrSeq):
                 f"response within {WRITE_TIMEOUT_NS} ns"
             )
             self.past_end_resps[offset] = item.resp_code
-            assert item.resp_code == AXI_RESP_DECERR and item.rdata == DECERR_RDATA, (
+            assert item.resp_code == AXI_RESP_SLVERR and item.rdata == 0, (
                 f"PAST_END: a read at receiver {RX} base + {offset:#04x} (0x{addr:08x}) returned "
-                f"resp={item.resp_code} data=0x{item.rdata:08x}, expected DECERR "
-                f"({AXI_RESP_DECERR}) with data 0x{DECERR_RDATA:08x}"
+                f"resp={item.resp_code} data=0x{item.rdata:08x}, expected SLVERR "
+                f"({AXI_RESP_SLVERR}) with data 0"
             )
         await pop_expect(self, "PAST_END_AFTER", PAST_END_BEAT)
         await expect_empty(self, "PAST_END")
         cocotb.log.info(
             "CHK-TELEMETRY-PAST-END-NO-POP: reads at receiver %d base + %s returned resp %s "
-            "(DECERR) with data 0x%08x, and the queued beat (ATID %#04x, DATA %#04x) still read back "
+            "(SLVERR) with data 0, and the queued beat (ATID %#04x, DATA %#04x) still read back "
             "afterwards",
             RX,
             ", ".join(f"{o:#04x}" for o in PAST_END_OFFSETS),
             ", ".join(str(self.past_end_resps[o]) for o in PAST_END_OFFSETS),
-            DECERR_RDATA,
             *PAST_END_BEAT,
         )
 

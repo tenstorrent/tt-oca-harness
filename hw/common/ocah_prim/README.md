@@ -42,7 +42,7 @@ TT product RTL reaches synchronizers through this stack (see
 For a plain 2-FF synchronizer, instantiate OpenTitan `prim_flop_2sync` directly.
 Do not add another wrapper here.
 
-[`../sync.sv`](../sync.sv) is **not** part of `ocah_prim`. It implements the
-PULP `sync` module name for vendored `common_cells` when flows pass
-`-t common_cell_sync_shim`. Product blocks must not instantiate `sync`; only
-PULP CDC sources in `vendor/pulp-platform/common_cells/` do.
+[`../tc_sync.sv`](../tc_sync.sv) is **not** part of `ocah_prim`. It implements
+the `tech_cells_generic` `tc_sync` module for vendored `common_cells`. Product
+blocks must not instantiate `tc_sync`; only PULP CDC sources in
+`vendor/pulp-platform/common_cells/` do.

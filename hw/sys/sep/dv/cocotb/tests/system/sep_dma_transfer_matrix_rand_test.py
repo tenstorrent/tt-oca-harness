@@ -27,20 +27,28 @@ below:
 * Leg C: ENABLED_MEMORY_RANGE_BASE and LIMIT exactly on the region edges (low,
   high, both, and both with a guard outside the range at the low end, the
   high end and both ends). Each cell runs two zero fills, the operation the
-  range bounds (``hw/sys/sep/doc/dma.adoc:98-104``; the range does not bound
-  an internal copy, ``:105``): one of the low region from BASE and one of the
+  range bounds (``hw/sys/sep/doc/dma.adoc:102-108``; the range does not bound
+  an internal copy, ``:109``): one of the low region from BASE and one of the
   high region up to LIMIT, in a drawn order, with a wide-range control run of
   the same fills.
 * Leg D: SHA-256, SHA-384 and SHA-512 inline hashing on the published 56-byte
   and 112-byte vectors at both DIGEST_SWAP values, two drawn lengths per
   algorithm, an equal split of each message into 2 to 4 chunks of one
-  transfer, and one long message. The digest golden comes from Python
-  ``hashlib``; the leaf never takes an expected value from the DUT.
+  transfer, and one long message. One more message per algorithm, from its own
+  draw stream, is one hash block plus 4 bytes long (SHA-256: 68 bytes,
+  SHA-384 and SHA-512: 132 bytes), so its last word follows a full block.
+  The digest golden comes from Python ``hashlib``; the leaf never takes an
+  expected value from the DUT.
 * Leg D continuation: for each SHA-2 algorithm, one message of a drawn
   boundary length in 2 to 4 equal chunks of one transfer. The first start
   writes the algorithm and a drawn DIGEST_SWAP; each later start writes
   CONTROL with GO=1, INITIAL_TRANSFER=0, an OPCODE drawn from the two other
   SHA-2 opcodes and the inverted DIGEST_SWAP.
+* Block stop: one SHA-256 message of 136 bytes in two chunks of 68 bytes (one
+  64-byte hash block plus one word, FIPS 180-4), from its own draw stream, so
+  the first chunk ends on the word right after a full block. The run stops
+  once, the stop is cleared by a write of 1, the next start writes GO=1 with
+  INITIAL_TRANSFER=0, and the run ends DONE with the hashlib digest.
 
 DIGEST_SWAP: "If 1 the value in each digest output register is converted to
 big-endian byte order. This setting does not affect the order of the digest
@@ -89,48 +97,66 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       equals the value written and differs from the value read
                       before the write (a register that held the value is
                       first written with its inverse); the cell's checks then grade
-                      the transfer (``hw/sys/sep/doc/fabric.adoc:102-103``,
+                      the transfer (``hw/sys/sep/doc/fabric.adoc:106-107``,
                       dma_csr reached from LSU and EXT). Control
                       (else CTRL-MISSING): both masters program a cell.
   CHK-DMA-DIGEST-RESET before the first hash: SHA2_DIGEST_0..15 read the RDL
                       reset value 0.
   CHK-DMA-ALIAS-FORM  three copies (widths 1, 2, 4; drawn side, mode and
                       chunking; a fixed side runs one chunk) and one SHA-2 run
-                      programmed in the local-alias form (``fabric.adoc:155-156``,
-                      ``memory_map.adoc:37``): image, AR/AW addresses and
+                      programmed in the local-alias form (``fabric.adoc:161-162``,
+                      ``memory_map.adoc:38``): image, AR/AW addresses and
                       WSTRB, or the digest, equal the direct-form golden
                       (``env/sep_dma_model.DmaXfer``, hashlib). Control (else
                       CTRL-MISSING): SEP_LOCAL_BASE_ADDR reads its reset value.
+  CHK-DMA-ALIAS-REBASE two copies of the first alias cell with both sides in
+                      the local-alias form of a drawn 8-byte-aligned
+                      SEP_LOCAL_BASE_ADDR V1 (top nibble D, bits [27:25] not
+                      all 0) and V2 (top nibble E, bits [27:3] the complement
+                      of V1): the register reads back each value and then the
+                      reset value after the restore (``sep_cpu_ctrl.rdl``,
+                      sw = rw), and image, AR/AW addresses and WSTRB equal the
+                      direct-form golden (``cpu.adoc:59-66``,
+                      ``fabric.adoc:161-162``).
   CHK-DMA-FIXED-CHUNK a copy of two chunks of a drawn 4 to 64 bytes at width 4,
                       source INCREMENT=0 and WRAP=0, destination INCREMENT=1,
                       with the source programmed in a drawn direct or alias
                       form: exactly two GO writes, DONE=1, ERROR=0 and
-                      ERROR_CODE 0; every AR of chunk 1 (before the second GO
-                      write) is at the source address (INCREMENT=0, "All
-                      reads are done from the same address",
-                      ``secure_dma.rdl:259-262``), CHUNK_DATA_SIZE / 4 of
-                      them, and the first chunk of the destination holds the
-                      source word, CHUNK_DATA_SIZE / 4 times (the tap is after
-                      the alias remap, so the addresses are direct). Two RDL
-                      lines give different chunk-2 starts: the source address
-                      (``secure_dma.rdl:259-262``) or the source address plus
-                      CHUNK_DATA_SIZE (WRAP=0, "Chunks occupy contiguous
-                      ascending addresses", ``secure_dma.rdl:267``). Both give
-                      CHUNK_DATA_SIZE / 4 reads at one address, so chunk 2 is
-                      graded as that many reads at one of the two addresses,
-                      with the second chunk of the destination holding the
-                      source word at that address. Control (else
-                      CTRL-MISSING): CTRL-DMA-FIXED-CHUNK2, a second GO write
-                      and at least one chunk-2 AR. The chunk-2 address the DUT
-                      reads, with the address of each reading, is logged on
-                      OBS-DMA-FIXED-CHUNK-ADDR.
+                      ERROR_CODE 0; every read of a chunk is at the chunk's
+                      start address (INCREMENT=0, ``secure_dma.rdl:259-262``),
+                      CHUNK_DATA_SIZE / 4 reads per chunk, chunk 1 at the
+                      source address and chunk 2 at the source address plus
+                      CHUNK_DATA_SIZE (WRAP=0, ``secure_dma.rdl:267``;
+                      ``hw/sys/sep/doc/dma.adoc:31-33``), and each destination
+                      chunk holds the source word at its chunk's start, so
+                      CHUNK_DATA_SIZE / 4 times (the tap is after the alias
+                      remap, so the addresses are direct). Control (else
+                      CTRL-MISSING): CTRL-DMA-FIXED-CHUNK2, a second GO write,
+                      at least one chunk-2 AR and a STATUS read at the stop
+                      after chunk 1.
+  CHK-DMA-FIXED-CHUNK-ADDR
+                      in that copy, every chunk-2 AR is at the source address
+                      plus CHUNK_DATA_SIZE, and SRC_ADDR_LO reads the
+                      programmed value plus CHUNK_DATA_SIZE and SRC_ADDR_HI
+                      reads 0 at the stop after chunk 1 ("with INCREMENT = 0,
+                      SRC_ADDR_LO/HI advance by CHUNK_DATA_SIZE after each
+                      chunk", ``secure_dma.rdl:267``).
+  CHK-DMA-FIXED-CHUNK-WRAP
+                      the same copy with source WRAP=1: every read of both
+                      chunks is at the source address ("every chunk starts at
+                      SRC_ADDR_LO/HI", ``secure_dma.rdl:268-269``; the
+                      peripheral FIFO setting of ``dma.adoc:30-31``), with the
+                      end state, GO writes and control of CHK-DMA-FIXED-CHUNK,
+                      and both destination chunks hold the word at the source
+                      address.
   CHK-DMA-CHUNK1      width 1 with CHUNK_DATA_SIZE 1 (the stated minimum) on a
                       drawn 2 to 16 bytes: image, beat counts, addresses and
                       WSTRB equal the model, n-1 to n CHUNK_DONE rises, n-1
                       stop reads and n GO writes; the Leg A checks follow.
-  CHK-DMA-RW1C        per Leg D continuation stop: a STATUS write of 0,
+  CHK-DMA-RW1C        per Leg D continuation stop and at the block-stop stop:
+                      a STATUS write of 0,
                       answered OKAY, leaves CHUNK_DONE 1 and a write of
-                      CHUNK_DONE clears it (``dma.adoc:131-132``); the line
+                      CHUNK_DONE clears it (``dma.adoc:135-136``); the line
                       logs both write responses. Control, else CTRL-MISSING
                       (CTRL-DMA-RW1C-W0): the write of 0 shows exactly one AW
                       handshake at the STATUS offset on the DMA CSR target
@@ -141,16 +167,16 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       response is logged.
   CHK-DMA-NOGO        CONTROL with INITIAL_TRANSFER=1 and GO=0: no AR or AW,
                       no BUSY rise and BUSY=0, DONE unchanged over 2000 clocks
-                      (``dma.adoc:79-80``). Controls: CTRL-DMA-NOGO-WR, CONTROL
+                      (``dma.adoc:83-84``). Controls: CTRL-DMA-NOGO-WR, CONTROL
                       reads INITIAL_TRANSFER=1 GO=0 after the window; and
                       CTRL-DMA-NOGO-GO, the GO=1 write after it raises BUSY
                       within the same 2000 clocks and moves the copy.
   CHK-DMA-RANGE-COPY  an SRAM copy whose destination crosses LIMIT part-way
                       completes: DONE=1, ERROR=0, ERROR_CODE=0, the model AR
-                      and AW, the model image (``dma.adoc:106``). Control
+                      and AW, the model image (``dma.adoc:110``). Control
                       CTRL-DMA-RANGE-COPY: a zero fill of the same
                       destination under the same range stops at LIMIT with
-                      ERROR_CODE.DST_ADDR_ERROR (``dma.adoc:98-104``).
+                      ERROR_CODE.DST_ADDR_ERROR (``dma.adoc:102-108``).
 
   CHK-DMA-SHORT-LAST-CHUNK a firmware-paced copy at width 4 whose
                       TOTAL_DATA_SIZE is a drawn 1 to 3 whole chunks of 4k
@@ -159,7 +185,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       the W beats after the n-th GO write (n = the chunk
                       count, the last chunk) enable exactly the tail bytes,
                       and the run ends with DONE=1, ERROR=0 and ERROR_CODE 0
-                      (``secure_dma.rdl:299-300``, ``:313-314``).
+                      (``secure_dma.rdl:301-302``, ``:315-316``).
                       TOTAL_DATA_SIZE is the total byte count and the width
                       transactions run "until TOTAL_DATA_SIZE bytes have been
                       transferred" (``secure_dma.rdl:172``, ``:199``);
@@ -176,13 +202,40 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       and W counts each equal TOTAL_DATA_SIZE / 4
                       (``secure_dma.rdl:172``, ``:199``), and the run ends
                       with DONE=1, ERROR=0 and ERROR_CODE 0
-                      (``secure_dma.rdl:299-300``, ``:313-314``). The source and
+                      (``secure_dma.rdl:301-302``, ``:315-316``). The source and
                       destination lie inside the enabled memory range (all of
                       SRAM), so the restriction "based on OT DMA enabled
                       memory space allocation" (``secure_dma.rdl:176``) does
                       not apply. No text states another maximum
                       TOTAL_DATA_SIZE: the size, the chunking and the GO
                       count are logged on OBS-DMA-SIZE-LARGE.
+  CHK-DMA-SIZE-ONECHUNK the copy at width encoding 2 of 32768 to 36864
+                      bytes with CHUNK_DATA_SIZE equal to TOTAL_DATA_SIZE, the
+                      memory copy setting (``doc/programmer/src/
+                      sep-programming.adoc:764``): one GO write ends the run
+                      with DONE=1, CHUNK_DONE=0, ERROR=0 and ERROR_CODE 0, the
+                      destination words equal the model image, both guard
+                      words keep the sentinel, the AW and W counts each equal
+                      TOTAL_DATA_SIZE / 4, and a write of 1 to STATUS.DONE
+                      reads back DONE=0 (``:769-770``).
+  CHK-DMA-HASH-BLOCK-STOP the block-stop run: the first chunk stops with
+                      CHUNK_DONE=1, BUSY=0, DONE=0 and ERROR=0 after
+                      CHUNK_DATA_SIZE / 4 AW handshakes ("Chunk completion
+                      applies to multi-chunk transfers without hardware
+                      handshake", ``hw/sys/sep/doc/dma.adoc:134``); the next
+                      start writes CONTROL with GO=1, INITIAL_TRANSFER=0 and the
+                      first-start OPCODE and DIGEST_SWAP
+                      (``sep-programming.adoc:777-780``); the run ends after
+                      exactly two GO writes and one stop with DONE=1, ERROR=0,
+                      ERROR_CODE 0, TOTAL_DATA_SIZE / 4 AW handshakes,
+                      SHA2_DIGEST_VALID=1 within a bounded wait, the used
+                      SHA2_DIGEST words equal to the hashlib golden for the
+                      DIGEST_SWAP value and the copy equal to the source; a
+                      write of 1 to STATUS.DONE then reads back DONE=0
+                      (``dma.adoc:135-136``). Control (else CTRL-MISSING):
+                      CHUNK_DATA_SIZE reads 68 back before the GO
+                      (``CTRL-DMA-CHUNK-RB``), and the digest registers before
+                      the GO differ from the golden.
 
 Logged only (no stated value): INFO-DMA-CHUNK1-W4 (width 4 with
 CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT),
@@ -228,12 +281,12 @@ cap or poll bound is aborted and must reach BUSY=0.
 
 Multi-chunk start contract (CHK-DMA-GO-CHUNKS): "A start is a write of
 `CONTROL.GO` while `STATUS.BUSY` is clear: the first chunk of a transfer, with
-`INITIAL_TRANSFER` set, or a later chunk, with `GO` alone" (``dma.adoc:79-81``);
+`INITIAL_TRANSFER` set, or a later chunk, with `GO` alone" (``dma.adoc:83-85``);
 "For a transfer in several chunks without hardware handshake, wait for
 `STATUS.CHUNK_DONE` after each chunk and start the next one by writing
-`CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`" (``sep-programming.adoc:768-770``);
+`CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`" (``sep-programming.adoc:777-779``);
 STATUS.CHUNK_DONE: "Transfer of a single chunk is complete. Only raised for
-multi-chunk memory-to-memory transfers" (``secure_dma.rdl:327-328``).
+multi-chunk memory-to-memory transfers" (``secure_dma.rdl:329-330``).
 DONE = 0 at those stops: "**Transfer Completion:** An interrupt is raised when
 the entire data transfer (as defined by `TOTAL_DATA_SIZE`) is complete."
 (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:34``),
@@ -247,10 +300,10 @@ Leg D chunk contract (CHK-DMA-HASH-CHAIN, CHK-DMA-CONT-CFG): CHUNK_DATA_SIZE is
 chunks of data as specified by the CHUNK_DATA_SIZE register"
 (``secure_dma.adoc:211-212``); STATUS.CHUNK_DONE "Only raised for multi-chunk
 memory-to-memory transfers. Cleared automatically by the hardware when starting
-the transfer of a new chunk." (``secure_dma.adoc:320-322``); "Chunk completion
+the transfer of a new chunk." (``secure_dma.adoc:322-324``); "Chunk completion
 applies to multi-chunk transfers without hardware handshake"
-(``hw/sys/sep/doc/dma.adoc:130``); and the stop and next GO of
-``sep-programming.adoc:768-770``. A transfer of L bytes in chunks of
+(``hw/sys/sep/doc/dma.adoc:134``); and the stop and next GO of
+``sep-programming.adoc:777-779``. A transfer of L bytes in chunks of
 L/k therefore stops k-1 times and takes k GO writes.
 
 CFG_REGWEN contract (CHK-DMA-CFG-REGWEN): "In the idle state, this register is
@@ -326,16 +379,16 @@ GO value during a transfer is not graded.
                       ERROR_CODE and the destination compare.
 
 Busy write contract (CHK-DMA-CTRL-BUSY): "A start is a write of `CONTROL.GO`
-while `STATUS.BUSY` is clear" (``hw/sys/sep/doc/dma.adoc:79-80``), so a GO=1
+while `STATUS.BUSY` is clear" (``hw/sys/sep/doc/dma.adoc:83-84``), so a GO=1
 write at BUSY=1 is not a start; the engine takes its configuration at a start
-(``:80-86``), so the copy moves only its own beats. What the write does to
+(``:84-90``), so the copy moves only its own beats. What the write does to
 CONTROL, and what a GO=0 write at BUSY=1 does to the copy, are not stated and
 stay logged.
 
 Continuation contract (CHK-DMA-CONT-CFG): "The engine takes `OPCODE` and
 `DIGEST_SWAP` at the first start of a transfer and keeps them for its later
-chunks." (``hw/sys/sep/doc/dma.adoc:81-82``); "The opcode and `DIGEST_SWAP` of
-the first start hold for the whole transfer." (``sep-programming.adoc:770-771``).
+chunks." (``hw/sys/sep/doc/dma.adoc:85-86``); "The opcode and `DIGEST_SWAP` of
+the first start hold for the whole transfer." (``sep-programming.adoc:779-780``).
 CONTROL.OPCODE and CONTROL.DIGEST_SWAP are ``sw = rw`` (``secure_dma.rdl:207-210``,
 ``:224-230``), so a CONTROL read returns the value of the last write.
 
@@ -343,8 +396,9 @@ Range write contract (CHK-DMA-RANGE-WR): ENABLED_MEMORY_RANGE_BASE, LIMIT and
 RANGE_VALID are ``sw = rw`` (``secure_dma.rdl:118-122``, ``:125-130``,
 ``:133-137``) under ``regwen: "RANGE_REGWEN"`` (``dma.hjson:289``, ``:304``,
 ``:318``); RANGE_REGWEN "Used by firmware to lock the DMA enabled memory range
-configuration registers from further modification" with True = 6 and
-"Unlocked at reset" (``secure_dma.rdl:142``, ``:148-151``). The leaf never
+configuration registers from further modification" with True = 6, and the
+range registers are "writable only while this field reads kMultiBitBool4True
+(0x6), its reset value" (``secure_dma.rdl:142``, ``:148-149``). The leaf never
 writes RANGE_REGWEN.
 
 The Leg D cells that ``sep_dma_hash_test`` grades (SHA-256 at 56 bytes as one
@@ -358,8 +412,9 @@ asserts ``rst_ni``; Verilator and VCS. Graded-window owner code from
 ``tb/sep_fcov_owner_codes.svh``. The graded window opens at the GO write of
 each graded transfer (at the range writes of a Leg C cell) and closes after
 the checks of that transfer; setup, memory fills, the stale-digest read, the
-scrub runs, the control runs, the fixed-source two-chunk copy, the short last
-chunk copy and the narrow-width and large copies run with it closed, so those
+scrub runs, the control runs, the fixed-source two-chunk copies, the short last
+chunk copy, the narrow-width and large copies and the block-stop run run with
+it closed, so those
 graded copies add no cell to the sampler. A
 FAIL closes the window before it raises. The sampler holds every cell of this owner and samples the
 held cells only when the pass label ``dma_matrix_pass``
@@ -420,6 +475,7 @@ from seq_lib.sep_dma_ops import (
     RANGE_VALID,
     SECURE_DMA,
     SRC_ADDR_HI,
+    SRC_ADDR_LO,
     ST_BUSY,
     ST_CHUNK_DONE,
     ST_DONE,
@@ -467,9 +523,9 @@ LABEL_REPLAY_CLKS = 16
 # Clocks after DONE before the DMA master tap is read for the busy-write copy.
 BUSY_SETTLE_CLKS = 16
 # Range registers (secure_dma.rdl:118-122 BASE, :125-130 LIMIT, :133-137
-# RANGE_VALID, all ``sw = rw``; :141-153 RANGE_REGWEN, True at :142,
-# "Unlocked at reset" at :151; dma.hjson:289, :304, :318 put the three under
-# RANGE_REGWEN).
+# RANGE_VALID, all ``sw = rw``; :141-153 RANGE_REGWEN, True at :142, the
+# range registers writable only while it reads True at :149; dma.hjson:289,
+# :304, :318 put the three under RANGE_REGWEN).
 RANGE_BASE_MASK = SECURE_DMA.field_mask("ENABLED_MEMORY_RANGE_BASE", "base")
 RANGE_LIMIT_MASK = SECURE_DMA.field_mask("ENABLED_MEMORY_RANGE_LIMIT", "limit")
 RANGE_VALID_MASK = SECURE_DMA.field_mask("RANGE_VALID", "range_valid")
@@ -483,6 +539,27 @@ SALT = 0x5A17_C0DE
 # The narrow-width and large copies draw from a third stream, so every value of
 # the first two streams keeps its seed mapping.
 SIZE_SALT = 0x51CE_D4A7
+REBASE_SALT = 0x2EBA_5E17
+# The single-chunk copy above 32 KiB draws from its own stream, so every value
+# of the earlier streams keeps its seed mapping.
+ONECHUNK_SALT = 0x0C4C_3200
+ONECHUNK_TOTAL_MIN = 32768
+ONECHUNK_TOTAL_MAX = 36864
+TAIL_SALT = 0x7A11_B10C
+# The block-stop message draws from its own stream, drawn last, so every value
+# of the earlier streams keeps its seed mapping.
+BLOCKSTOP_SALT = 0xB10C_5709
+# Leg D tail messages: hash block bytes of each SHA-2 algorithm (FIPS 180-4).
+BLOCK_BYTES = {256: 64, 384: 128, 512: 128}
+# Block-stop run: SHA-256 in two chunks of one hash block plus one word each.
+BLOCKSTOP_CHUNK = BLOCK_BYTES[256] + 4
+BLOCKSTOP_SPLIT = 2
+# Top nibbles of the two drawn SEP_LOCAL_BASE_ADDR values: legal bases are
+# 0xD000_0000 to 0xFFFF_FFFF (sep_cpu_ctrl.rdl SEP_LOCAL_BASE_ADDR), and D and E
+# keep base + SRAM_SIZE below 2^32 at any bits [27:3].
+REBASE_TOPS = (0xD, 0xE)
+# Bits [27:3]; bits [2:0] stay 0 so each 64-bit beat keeps its lanes.
+REBASE_MID = 0x0FFF_FFF8
 # Copy sizes of the narrow-width and large copies. Graded totals stay at or
 # below NARROW_TOTAL_MAX; no text states a maximum TOTAL_DATA_SIZE, so the
 # large copy (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX) is logged only.
@@ -495,8 +572,8 @@ DMA_CSR_BASE = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 DMA_CSR_LAST = DMA_CSR_BASE + sym("SECURE_DMA_REG_MAP_SIZE") - 1
 IN_ENTRY = 0
 # Local alias: the window at SEP_LOCAL_BASE_ADDR reaches 0x1000_0000, the SEP
-# SRAM base (hw/sys/sep/doc/fabric.adoc:155-156; "0xD000_0000 aliases
-# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:37).
+# SRAM base (hw/sys/sep/doc/fabric.adoc:161-162; "0xD000_0000 aliases
+# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:38).
 LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 # SHA2_DIGEST_0[16] reset value (secure_dma.rdl SHA2_DIGEST_0, sw = r).
@@ -734,7 +811,7 @@ class EdgeDraw:
 @dataclass
 class HashMsg:
     alg: int
-    kind: str  # pub, drawn, long
+    kind: str  # pub, drawn, long, tail, blockstop
     msg: bytes
     sentinel: int
     swaps: list[int]
@@ -772,11 +849,51 @@ class Plan:
         self._logged(rng)
         self._salted(SepSeededRng(seed ^ SALT))
         self._sized(SepSeededRng(seed ^ SIZE_SALT))
+        self._tail(SepSeededRng(seed ^ TAIL_SALT))
+        self._onechunk(SepSeededRng(seed ^ ONECHUNK_SALT))
+        self._blockstop(SepSeededRng(seed ^ BLOCKSTOP_SALT))
+
+    def _blockstop(self, rng: SepSeededRng) -> None:
+        """One SHA-256 message of two chunks, each one hash block plus one word."""
+        length = BLOCKSTOP_SPLIT * BLOCKSTOP_CHUNK
+        s = rng.randrange(256)
+        msg = b"".join(w.to_bytes(4, "little") for w in draw_source_words(rng, length // 4, s))
+        m = HashMsg(256, "blockstop", msg, s, [rng.randrange(2)], BLOCKSTOP_SPLIT)
+        m.src, m.dst = place(rng, [length, length])
+        self.blockstop = m
+        self.lines.append(
+            f"DRAW leg=blockstop alg={m.alg} len={length} split={m.split} "
+            f"chunk={BLOCKSTOP_CHUNK} swap={m.swaps[0]} src=0x{m.src:08x} dst=0x{m.dst:08x} "
+            f"sentinel=0x{s:02x}"
+        )
+
+    def _onechunk(self, rng: SepSeededRng) -> None:
+        """One width-2 copy of 32 to 36 KiB with CHUNK_DATA_SIZE equal to TOTAL_DATA_SIZE."""
+        total = 4 * rng.randrange(ONECHUNK_TOTAL_MIN // 4, ONECHUNK_TOTAL_MAX // 4 + 1)
+        self.onechunk = self._copy(rng, dict(total=total, chunk=total, width_enc=2), order=False)
+        x = self.onechunk.x
+        self.lines.append(
+            f"DRAW leg=onechunk width_enc=2 total={x.total} chunk={x.chunk} "
+            f"src=0x{x.src_base:08x} dst=0x{x.dst_base:08x} "
+            f"sentinel=0x{self.onechunk.sentinel:02x}"
+        )
+
+    def _tail(self, rng: SepSeededRng) -> None:
+        """Leg D messages of one hash block plus one word, drawn last so other legs keep their draws."""
+        for alg in (256, 384, 512):
+            m = self._drawn_msg(rng, alg, "tail", BLOCK_BYTES[alg] + 4)
+            m.src, m.dst = place(rng, [len(m.msg), len(m.msg)])
+            self.msgs.append(m)
+            self.lines.append(
+                f"DRAW leg=D alg={m.alg} kind={m.kind} len={len(m.msg)} split={m.split} "
+                f"swaps={','.join(map(str, m.swaps))} src=0x{m.src:08x} dst=0x{m.dst:08x} "
+                f"sentinel=0x{m.sentinel:02x}"
+            )
 
     def _logged(self, rng: SepSeededRng) -> None:
-        """The fixed-source copy and the busy CONTROL write, drawn last so other legs keep their draws."""
+        """The fixed-source copies and the busy CONTROL write, drawn last so other legs keep their draws."""
         chunk = 4 * rng.randrange(1, 17)
-        # Fixed source (INCREMENT=0, WRAP=0), incrementing destination, two chunks.
+        # Fixed source (INCREMENT=0, WRAP=0 and WRAP=1), incrementing destination, two chunks.
         src, dst = place(rng, [2 * chunk, 2 * chunk])
         s = rng.randrange(256)
         self.fixed = (src, dst, chunk, s, draw_source_words(rng, 2 * chunk // 4, s))
@@ -798,8 +915,8 @@ class Plan:
             side = rng.choice(("src", "dst", "both"))
             si, sw = modes[rng.choice(tuple(modes))]
             di, dw = modes[rng.choice(tuple(modes))]
-            # A fixed side runs one chunk; CHK-DMA-FIXED-CHUNK grades the fixed
-            # source over two chunks.
+            # A fixed side runs one chunk; CHK-DMA-FIXED-CHUNK and
+            # CHK-DMA-FIXED-CHUNK-WRAP grade a fixed source over two chunks.
             n = 1 if not si or not di else rng.randrange(2, 9)
             chunk = 4 * rng.randrange(1, 17)
             cell = (si, sw, di, dw)
@@ -1287,12 +1404,17 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         "CHK-DMA-RW1C",
         "CHK-DMA-RO-HOLD",
         "CHK-DMA-ALIAS-FORM",
+        "CHK-DMA-ALIAS-REBASE",
         "CHK-DMA-CHUNK1",
         "CHK-DMA-NOGO",
         "CHK-DMA-RANGE-COPY",
         "CHK-DMA-FIXED-CHUNK",
+        "CHK-DMA-FIXED-CHUNK-ADDR",
+        "CHK-DMA-FIXED-CHUNK-WRAP",
         "CHK-DMA-SHORT-LAST-CHUNK",
         "CHK-DMA-SIZE-LARGE",
+        "CHK-DMA-SIZE-ONECHUNK",
+        "CHK-DMA-HASH-BLOCK-STOP",
     )
 
     # ---- log helpers ------------------------------------------------------
@@ -1377,8 +1499,10 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             ).start()
             await self._leg_a(plan)
             await self._alias_runs(plan)
+            await self._alias_rebase(plan)
             await self._chunk1(plan)
-            await self._fixed_chunk(plan)
+            await self._fixed_chunk(plan, wrap=False)
+            await self._fixed_chunk(plan, wrap=True)
             await self._leg_b(plan)
             self._wdata_reach()
             await self._info_ctrl_busy(plan)
@@ -1394,6 +1518,8 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._info_beat_hold(plan)
             await self._narrow_copies(plan)
             await self._size_large(plan)
+            await self._size_onechunk(plan)
+            await self._hash_block_stop(plan)
             self._close()
             await self._release_matrix()
         finally:
@@ -1672,7 +1798,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             not bad,
             f"master={master} regs={len(written)} bad={','.join(bad) or '-'} "
             f"prior/written/readback={','.join(vals)} "
-            f"contract=hw/sys/sep/doc/fabric.adoc:102-103 {tag}",
+            f"contract=hw/sys/sep/doc/fabric.adoc:106-107 {tag}",
         )
 
     async def _cell_measure(
@@ -2142,37 +2268,58 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             )
 
     # ---- fixed-source two-chunk copy ------------------------------------------
-    async def _fixed_chunk(self, plan: Plan) -> None:
-        """CHK-DMA-FIXED-CHUNK: a two-chunk copy from a fixed source (INCREMENT=0, WRAP=0).
+    async def _fixed_chunk(self, plan: Plan, wrap: bool) -> None:
+        """A two-chunk copy from a fixed source (INCREMENT=0) at the given SRC_CONFIG.WRAP.
 
         The source is programmed in the drawn form (direct or local alias); the
         tap addresses are after the alias remap, so the golden is the direct
-        address. Chunk 1 reads every word at ``src`` (SRC_CONFIG.INCREMENT=0,
-        ``secure_dma.rdl:259-262``). Two RDL lines give the chunk-2 start:
-        ``src`` ("All reads are done from the same address",
-        ``secure_dma.rdl:259-262``) or ``src + chunk`` (WRAP=0, "Chunks occupy
-        contiguous ascending addresses", ``secure_dma.rdl:267``). The check
-        grades what both readings state for chunk 2: CHUNK_DATA_SIZE / 4 reads
-        at one of those two addresses, and the destination holding the word
-        read there. OBS-DMA-FIXED-CHUNK-ADDR logs which address the DUT read.
+        address. Every read of a chunk is at the chunk's start address
+        (INCREMENT=0, ``secure_dma.rdl:259-262``). With WRAP=0 chunk 2 starts
+        at ``src + chunk`` and SRC_ADDR_LO/HI advance by CHUNK_DATA_SIZE after
+        each chunk (``secure_dma.rdl:267``; ``hw/sys/sep/doc/dma.adoc:31-33``):
+        CHK-DMA-FIXED-CHUNK grades the reads and the image, and
+        CHK-DMA-FIXED-CHUNK-ADDR the chunk-2 address and the SRC_ADDR_LO/HI
+        readback at the stop after chunk 1, against the programmed value plus
+        CHUNK_DATA_SIZE. With WRAP=1 every chunk starts at SRC_ADDR_LO/HI
+        (``secure_dma.rdl:268-269``; ``dma.adoc:30-31``, the peripheral FIFO
+        setting): CHK-DMA-FIXED-CHUNK-WRAP grades every read of both chunks at
+        ``src`` and both destination chunks holding the source word there.
         """
         ops = self.ops
         src, dst, chunk, s, words = plan.fixed
+        chk = "CHK-DMA-FIXED-CHUNK-WRAP" if wrap else "CHK-DMA-FIXED-CHUNK"
+        src_prog = alias_of(src) if plan.fixed_form == "alias" else src
         await self.mem.fill(src, words)
         await self.mem.fill(dst, [sentinel_word(s)] * (2 * chunk // 4))
         await ops.program_transfer(
-            src=alias_of(src) if plan.fixed_form == "alias" else src,
+            src=src_prog,
             dst=dst,
             total=2 * chunk,
             chunk=chunk,
             width_enc=2,
             src_inc=False,
+            src_wrap=wrap,
         )
-        m_tap = self.tap.mark()
+        m_tap, m_busy = self.tap.mark(), self.busy.mark()
         await ops.go(opcode=OP_COPY, initial=1)
-        res = await ops.run_to_done(
-            poll_size(2 * chunk), busy=self.busy, busy_bound=BUSY_RISE_BOUND, tag=" fixed-src"
+        # STATUS keeps the CHUNK_DONE of an earlier run until the DMA leaves
+        # idle, so the stop after chunk 1 is taken only from reads after BUSY rose.
+        await self.busy.wait_rise(m_busy, BUSY_RISE_BOUND)
+        stop = await ops.run_to_done(
+            poll_size(2 * chunk),
+            busy=self.busy,
+            busy_bound=BUSY_RISE_BOUND,
+            stop_on=lambda st: bool(st.error or st.aborted or (st.chunk_done and not st.busy)),
+            tag=" fixed-src",
         )
+        src_rb = None
+        if not (stop.status.done or stop.status.error or stop.status.aborted):
+            src_rb = (await ops.rd(SRC_ADDR_LO), await ops.rd(SRC_ADDR_HI))
+        res = stop
+        if src_rb is not None:
+            res = await ops.run_to_done(
+                poll_size(2 * chunk), busy=self.busy, busy_bound=BUSY_RISE_BOUND, tag=" fixed-src"
+            )
         if res.status.done:
             await self._wait_idle_done("fixed-src")
         ev = self.tap.since(m_tap)
@@ -2189,47 +2336,44 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         n = chunk // 4
         ar1 = rle(["X" if a is None else f"0x{a:08x}" for a in first]) or "-"
         ar2 = rle(["X" if a is None else f"0x{a:08x}" for a in second]) or "-"
-        ctrl = f"form={plan.fixed_form} chunk={chunk} go_writes={len(gos)} chunk2_ar={len(second)}"
-        if cut is None or not second:
+        ctrl = (
+            f"wrap={int(wrap)} form={plan.fixed_form} chunk={chunk} go_writes={len(gos)} "
+            f"chunk2_ar={len(second)} stop_read={int(src_rb is not None)}"
+        )
+        if cut is None or not second or src_rb is None:
             self._ctrl_missing("CTRL-DMA-FIXED-CHUNK2", ctrl)
         self.logger.info("CTRL-DMA-FIXED-CHUNK2 PASS seed=%d %s", self.seed, ctrl)
-        same_addr, next_chunk = src, src + chunk
-        start2 = second[0] if len(set(second)) == 1 else None
-        chunk2_ok = len(second) == n and start2 in (same_addr, next_chunk)
-        word2 = words[(start2 - src) // 4] if chunk2_ok else None
+        start2 = src if wrap else src + chunk
         img1_ok = got[:n] == [words[0]] * n
-        img2_ok = chunk2_ok and got[n:] == [word2] * n
+        img2_ok = got[n:] == [words[(start2 - src) // 4]] * n
         ok = (
             len(gos) == 2
             and first == [src] * n
-            and chunk2_ok
+            and second == [start2] * n
             and img1_ok
             and img2_ok
             and res.status.done
             and not res.status.error
             and err == 0
         )
+        if not wrap:
+            rb_expect = (src_prog + chunk, 0)
+            self._pass(
+                "CHK-DMA-FIXED-CHUNK-ADDR",
+                second == [start2] * n and src_rb == rb_expect,
+                f"form={plan.fixed_form} chunk={chunk} chunk2_ar={ar2} "
+                f"chunk2_expect=0x{start2:08x} src_prog=0x{src_prog:08x} "
+                f"src_addr_lo_at_stop=0x{src_rb[0]:08x} expect=0x{rb_expect[0]:08x} "
+                f"src_addr_hi_at_stop=0x{src_rb[1]:08x} expect=0x{rb_expect[1]:08x}",
+            )
         self._pass(
-            "CHK-DMA-FIXED-CHUNK",
+            chk,
             ok,
             f"form={plan.fixed_form} chunk={chunk} go_writes={len(gos)}/2 "
             f"done={res.status.done} error={res.status.error} error_code=0x{err:x} "
             f"src=0x{src:08x} chunk1_ar={ar1} chunk1_expect=0x{src:08x}*{n} "
-            f"chunk2_ar_count={len(second)}/{n} chunk2_one_of=0x{same_addr:08x},0x{next_chunk:08x} "
-            f"chunk2_ok={int(chunk2_ok)} dst_chunk1_eq_golden={int(img1_ok)} "
-            f"dst_chunk2_eq_read_word={int(img2_ok)}",
-        )
-        reading = {same_addr: "same_address", next_chunk: "next_chunk"}[start2]
-        self.logger.info(
-            "OBS-DMA-FIXED-CHUNK-ADDR seed=%d form=%s chunk=%d chunk2_ar=%s "
-            "same_address=0x%08x next_chunk=0x%08x dut=%s (value logged)",
-            self.seed,
-            plan.fixed_form,
-            chunk,
-            ar2,
-            same_addr,
-            next_chunk,
-            reading,
+            f"chunk2_ar={ar2} chunk2_expect=0x{start2:08x}*{n} "
+            f"dst_chunk1_eq_golden={int(img1_ok)} dst_chunk2_eq_golden={int(img2_ok)}",
         )
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE | ST_ERROR)
 
@@ -2307,7 +2451,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._pass(
                 "CHK-DMA-CTRL-BUSY",
                 len(ev.ar) == x.n_txn and len(ev.aw) == x.n_txn and busy_rises == 1,
-                f"contract=hw/sys/sep/doc/dma.adoc:79-86 go=1 ar={len(ev.ar)} aw={len(ev.aw)} "
+                f"contract=hw/sys/sep/doc/dma.adoc:83-90 go=1 ar={len(ev.ar)} aw={len(ev.aw)} "
                 f"expect={x.n_txn} busy_rises={busy_rises} expect_busy_rises=1",
             )
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE | ST_ERROR)
@@ -2356,7 +2500,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
     async def _edge_fill(self, e: EdgeDraw, base: int, limit: int, tag: str, graded: bool):
         """One Leg C cell: zero fills of the low and the high region under one range.
 
-        The fill is the operation the range bounds (``hw/sys/sep/doc/dma.adoc:98-104``):
+        The fill is the operation the range bounds (``hw/sys/sep/doc/dma.adoc:102-108``):
         the low region starts at ``range_lo`` and the high region ends at
         ``range_hi``, so the cell writes the bytes at BASE and at LIMIT that its
         edge places there. A graded cell runs in the window from its range
@@ -2473,7 +2617,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._pass(
                 "CHK-DMA-RANGE-OK",
                 fok and nz == 0 and gbad == 0,
-                f"contract=hw/sys/sep/doc/dma.adoc:98-104 edge={edge} order={e.order} "
+                f"contract=hw/sys/sep/doc/dma.adoc:102-108 edge={edge} order={e.order} "
                 f"base=0x{base:08x} limit=0x{limit:08x} lo=0x{e.lo_region:08x} "
                 f"hi_last=0x{e.range_hi:08x} bytes={e.size} nonzero_words={nz} "
                 f"guards_bad={gbad} control_wide={control_wide} cell={e.edge} {fvals}",
@@ -2926,7 +3070,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         """CHK-DMA-RW1C at a continuation stop (CHUNK_DONE=1, BUSY=0, DONE=0).
 
         STATUS.CHUNK_DONE is RW1C (``secure_dma.adoc`` STATUS; "Status completion
-        and error bits are write-one-to-clear", ``hw/sys/sep/doc/dma.adoc:131-132``):
+        and error bits are write-one-to-clear", ``hw/sys/sep/doc/dma.adoc:135-136``):
         a write of 0 leaves it 1 and a write of 1 clears it. No GO is written
         between the writes, so no chunk start clears it. CHUNK_DONE is already 1
         before the write of 0, so CTRL-DMA-RW1C-W0 requires that write to reach
@@ -3066,6 +3210,62 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             plan.fixed_form,
         )
 
+    async def _local_base(self, op: SepAxiOp, value: int = 0) -> int:
+        """One 64-bit LSU access of SEP_LOCAL_BASE_ADDR (accesswidth = 64); OKAY or FAIL."""
+        seq = SepAxiAccessSeq(
+            f"local_base_{op.value}", op=op, addr=LOCAL_BASE_REG, wdata=value, length=8, size=3
+        )
+        await self.start_seq(seq)
+        if seq.resp_code != 0:
+            self._pass("CHK-DMA-ALIAS-REBASE", False, f"{op.value} resp={seq.resp_code}")
+        return seq.rdata & ((1 << 64) - 1)
+
+    async def _alias_rebase(self, plan: Plan) -> None:
+        """CHK-DMA-ALIAS-REBASE: alias-form copies through two drawn local bases."""
+        rng = SepSeededRng(self.seed ^ REBASE_SALT)
+        mid = rng.getrandbits(32) & REBASE_MID
+        if not mid & 0x0E00_0000:
+            mid |= 0x0200_0000 << rng.randrange(3)
+        cd = plan.alias_cells[0][0]
+        x = cd.copy.x
+        for top, bits in zip(REBASE_TOPS, (mid, ~mid & REBASE_MID)):
+            base = (top << 28) | bits
+            await self._local_base(SepAxiOp.WRITE, base)
+            got = await self._local_base(SepAxiOp.READ) & M32
+            src = base + (x.src_base - SRAM_BASE)
+            dst = base + (x.dst_base - SRAM_BASE)
+            meas = await self._cell_measure(cd, src=src, dst=dst, tag_extra=" form=rebase")
+            ev = meas["rec"].ev
+            addr_mm, strb_mm, _ = self._beat_mm(x, ev)
+            ok = (
+                got == base
+                and meas["mism"] == 0
+                and meas["guard_ok"]
+                and meas["src_ok"]
+                and meas["fst"].ok
+                and meas["fer"].ok
+                and addr_mm == 0
+                and strb_mm == 0
+            )
+            self._pass(
+                "CHK-DMA-ALIAS-REBASE",
+                ok,
+                f"base=0x{base:08x} readback=0x{got:08x} cell={cell_name(cd.cell)} "
+                f"enc={cd.enc} n={cd.n} chunk={cd.chunk} prog_src=0x{src:08x} "
+                f"prog_dst=0x{dst:08x} mem_mismatch={meas['mism']} "
+                f"guard_ok={meas['guard_ok']} addr_mismatch={addr_mm} strb_mismatch={strb_mm} "
+                f"ar={len(ev.ar)} aw={len(ev.aw)} expect_beats={x.n_txn} "
+                f"{ff('status', meas['fst'])} {ff('error_code', meas['fer'])}",
+            )
+            await self._cell_grade(cd, meas)
+        await self._local_base(SepAxiOp.WRITE, LOCAL_ALIAS)
+        got = await self._local_base(SepAxiOp.READ) & M32
+        self._pass(
+            "CHK-DMA-ALIAS-REBASE",
+            got == LOCAL_ALIAS & M32,
+            f"restore readback=0x{got:08x} expect=0x{LOCAL_ALIAS & M32:08x}",
+        )
+
     # ---- one-byte chunks ----------------------------------------------------
     async def _chunk1(self, plan: Plan) -> None:
         """CHK-DMA-CHUNK1: width 1, CHUNK_DATA_SIZE 1 (the stated minimum).
@@ -3110,7 +3310,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         """CHK-DMA-NOGO: CONTROL with INITIAL_TRANSFER=1 and GO=0 starts nothing.
 
         "A start is a write of CONTROL.GO while STATUS.BUSY is clear"
-        (``hw/sys/sep/doc/dma.adoc:79-80``). Over BUSY_RISE_BOUND clocks after
+        (``hw/sys/sep/doc/dma.adoc:83-84``). Over BUSY_RISE_BOUND clocks after
         the write: no AR or AW on the DMA master, no BUSY rise, and a STATUS read
         with BUSY=0 and DONE as before. Control CTRL-DMA-NOGO-GO: the GO=1
         write that follows raises BUSY within the same bound and moves the copy.
@@ -3178,7 +3378,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             and probe_rises == 0
             and st.busy == 0
             and st.done == pre.done,
-            f"contract=hw/sys/sep/doc/dma.adoc:79-80 bytes={x.total} {nogo}",
+            f"contract=hw/sys/sep/doc/dma.adoc:83-84 bytes={x.total} {nogo}",
         )
         self._close()
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE)
@@ -3205,11 +3405,11 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         """CHK-DMA-RANGE-COPY: an SRAM copy whose destination leaves the range completes.
 
         "The range does not bound a copy between internal addresses"
-        (``hw/sys/sep/doc/dma.adoc:106``): DONE=1, ERROR=0, ERROR_CODE=0, every
+        (``hw/sys/sep/doc/dma.adoc:110``): DONE=1, ERROR=0, ERROR_CODE=0, every
         AR and AW of the model, and the image equals the model. Control
         CTRL-DMA-RANGE-COPY: under the same range a zero fill of the same
         destination stops at LIMIT with ERROR and ERROR_CODE.DST_ADDR_ERROR and
-        keeps the words before it (``dma.adoc:98-104``), so the range is in force.
+        keeps the words before it (``dma.adoc:102-108``), so the range is in force.
         """
         ops = self.ops
         c, x = plan.range_copy, plan.range_copy.x
@@ -3259,7 +3459,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         self._pass(
             "CHK-DMA-RANGE-COPY",
             fst.ok and fer.ok and mism == 0 and addr_mm == 0 and past > 0,
-            f"contract=hw/sys/sep/doc/dma.adoc:106 {tag} ar={len(ev.ar)} aw={len(ev.aw)} "
+            f"contract=hw/sys/sep/doc/dma.adoc:110 {tag} ar={len(ev.ar)} aw={len(ev.aw)} "
             f"expect_beats={x.n_txn} aw_past_limit={past} addr_mismatch={addr_mm} "
             f"mem_mismatch={mism} {ff('status', fst)} {ff('error_code', fer)}",
         )
@@ -3330,6 +3530,171 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             f"error={int(st.error)}/0 error_code=0x{err:x}/0x0 "
             f"dst_mismatch_words={mism}/0 guard_ok={int(guard_ok)}/1 "
             f"aw={len(ev.aw)}/{n_txn} w={len(ev.w)}/{n_txn}",
+        )
+        await ops.clean_state()
+
+    async def _size_onechunk(self, plan: Plan) -> None:
+        """CHK-DMA-SIZE-ONECHUNK: a 32 to 36 KiB COPY as one chunk ends DONE after one GO.
+
+        The memory copy sets CHUNK_DATA_SIZE and TOTAL_DATA_SIZE to the same
+        byte count (``doc/programmer/src/sep-programming.adoc:764``), so one GO
+        moves the whole copy; DONE is write-one-to-clear (``:769-770``).
+        """
+        ops = self.ops
+        c, x = plan.onechunk, plan.onechunk.x
+        await ops.clean_state()
+        await self._fill_copy(c)
+        await self._program(c)
+        m_tap = self.tap.mark()
+        st, go_clks, ended = await self._logged_run(x.total, 1, "size-onechunk")
+        ev = self.tap.since(m_tap)
+        err = await ops.rd(ERROR_CODE)
+        got = await self.mem.read(c.dst_region, c.dst_region_words)
+        exp = c.expected_dst()
+        mism = sum(1 for g, e in zip(got[1:-1], exp[1:-1]) if g != e)
+        sw = sentinel_word(c.sentinel)
+        guard_ok = got[0] == sw and got[-1] == sw
+        n_txn = x.total // 4
+        end_ok = ended == "done" and st.done and not st.error and not st.chunk_done and err == 0
+        await ops.wr(STATUS, ST_DONE)
+        clr = await ops.read_status()
+        self._pass(
+            "CHK-DMA-SIZE-ONECHUNK",
+            end_ok
+            and len(go_clks) == 1
+            and mism == 0
+            and guard_ok
+            and len(ev.aw) == n_txn
+            and len(ev.w) == n_txn
+            and not clr.done,
+            f"total={x.total} chunk={x.chunk} ended={ended}/done go_writes={len(go_clks)}/1 "
+            f"done={int(st.done)}/1 chunk_done={int(st.chunk_done)}/0 error={int(st.error)}/0 "
+            f"error_code=0x{err:x}/0x0 dst_mismatch_words={mism}/0 guard_ok={int(guard_ok)}/1 "
+            f"aw={len(ev.aw)}/{n_txn} w={len(ev.w)}/{n_txn} done_after_w1c={int(clr.done)}/0",
+        )
+        await ops.clean_state()
+
+    async def _hash_block_stop(self, plan: Plan) -> None:
+        """CHK-DMA-HASH-BLOCK-STOP: a SHA-256 chunk that ends one word after a full block.
+
+        Two chunks of one 64-byte block plus one word: the first chunk ends on
+        the word right after block 1. The run stops once (``dma.adoc:134``),
+        the stop is cleared by a write of 1 (CHK-DMA-RW1C), the next start
+        writes GO=1, INITIAL_TRANSFER=0 and the first-start OPCODE and
+        DIGEST_SWAP (``sep-programming.adoc:777-780``), and the run ends DONE
+        with the hashlib digest. The window stays closed.
+        """
+        ops = self.ops
+        m = plan.blockstop
+        alg_op, _, n_words = ALGS[m.alg]
+        length = len(m.msg)
+        chunk = length // m.split
+        swap = m.swaps[0]
+        tag = f"alg={m.alg} kind={m.kind} len={length} split={m.split} chunk={chunk} swap={swap}"
+        gold = golden_words(m.alg, m.msg, swap)
+        self._close()
+        await ops.clean_state()
+        await self.mem.fill(
+            m.src, [int.from_bytes(m.msg[i : i + 4], "little") for i in range(0, length, 4)]
+        )
+        await self.mem.fill(m.dst, [sentinel_word(m.sentinel)] * (length // 4))
+        stale = await ops.read_digest(n_words)
+        if stale == gold:
+            self._ctrl_missing(
+                "CHK-DMA-HASH-BLOCK-STOP", f"{tag} digest before the GO equals the golden"
+            )
+        await ops.program_transfer(
+            src=m.src, dst=m.dst, total=length, chunk=chunk, width_enc=2, order=XFER_ORDER_REGS
+        )
+        chunk_rb = await ops.rd(CHUNK_DATA_SIZE)
+        self._ctrl_chunk_rb("CHK-DMA-HASH-BLOCK-STOP", tag, chunk_rb, chunk)
+        m_tap = self.tap.mark()
+        await ops.go(opcode=alg_op, digest_swap=swap, initial=1)
+        go_writes = 1
+        stops: list[tuple[DmaStatus, int]] = []  # (STATUS at the stop, AW count since the GO)
+        st = None
+        for _ in range(ops.done_bound(poll_size(length))):
+            st = await ops.read_status()
+            if st.done or st.error or st.aborted:
+                break
+            if st.chunk_done and not st.busy:
+                stops.append((st, len(self.tap.since(m_tap).aw)))
+                if go_writes >= m.split:
+                    break
+                await self._chunk_done_rw1c(tag, go_writes)
+                mark = self.busy.mark()
+                await ops.wr(
+                    CONTROL, control_word(opcode=alg_op, digest_swap=swap, initial=0, go=1)
+                )
+                go_writes += 1
+                await self.busy.wait_rise(mark, BUSY_RISE_BOUND)
+        else:
+            msg = (
+                f"FAIL-DMA-TIMEOUT {tag}: DONE not seen in {ops.done_bound(poll_size(length))} "
+                f"STATUS reads (go_writes={go_writes}, last {st.fmt() if st else 'none'})"
+            )
+            self.logger.error(msg)
+            raise DmaTimeout(msg)
+        if st.done:
+            await self._wait_idle_done(tag)
+        valid_after = 0
+        for _ in range(VALID_POLL_BOUND):
+            if (await ops.read_status()).digest_valid:
+                valid_after = 1
+                break
+        st2, err, _ = await self._read_regs()
+        words = await ops.read_digest(n_words)
+        dst = await self.mem.read(m.dst, length // 4)
+        copy_mm = sum(
+            1 for i, w in enumerate(dst) if w != int.from_bytes(m.msg[4 * i : 4 * i + 4], "little")
+        )
+        aw_total = len(self.tap.since(m_tap).aw)
+        await ops.wr(STATUS, ST_DONE)
+        clr = await ops.read_status()
+        mism = sum(1 for g, e in zip(words, gold) if g != e) + abs(len(words) - len(gold))
+        if mism:
+            self.logger.error(
+                "BLOCKSTOP %s digest got=%s exp=%s",
+                tag,
+                [f"{w:08x}" for w in words],
+                [f"{w:08x}" for w in gold],
+            )
+        fer = field_compare(err, 0, ERROR_CODE_MASK)
+        s0, aw_stop = stops[0] if stops else (None, None)
+        stop_ok = (
+            s0 is not None
+            and s0.chunk_done
+            and not s0.busy
+            and not s0.done
+            and not s0.error
+            and aw_stop == chunk // 4
+        )
+        self.logger.info(
+            "INFO-DMA-HASH-BLOCK-STOP seed=%d %s stop_digest_valid=%s",
+            self.seed,
+            tag,
+            "-" if s0 is None else s0.digest_valid,
+        )
+        self._pass(
+            "CHK-DMA-HASH-BLOCK-STOP",
+            stop_ok
+            and len(stops) == m.split - 1
+            and go_writes == m.split
+            and st2.done
+            and not st2.error
+            and fer.ok
+            and aw_total == length // 4
+            and valid_after == 1
+            and mism == 0
+            and copy_mm == 0
+            and not clr.done,
+            f"{tag} stops={len(stops)}/{m.split - 1} "
+            f"stop={'-' if s0 is None else f'c{s0.chunk_done}b{s0.busy}d{s0.done}e{s0.error}'}/c1b0d0e0 "
+            f"aw_at_stop={'-' if aw_stop is None else aw_stop}/{chunk // 4} "
+            f"go_writes={go_writes}/{m.split} done={int(st2.done)}/1 error={int(st2.error)}/0 "
+            f"aw={aw_total}/{length // 4} digest_valid_after={valid_after}/1 "
+            f"words={len(gold)} digest_mismatch={mism}/0 copy_mismatch={copy_mm}/0 "
+            f"chunk_rb={chunk_rb} done_after_w1c={int(clr.done)}/0 {ff('error_code', fer)}",
         )
         await ops.clean_state()
 

@@ -7,7 +7,7 @@
 package telemetry_receiver_reg_pkg;
 
     localparam TELEMETRY_RECEIVER_REG_DATA_WIDTH = 32;
-    localparam TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH = 5;
+    localparam TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH = 8;
     localparam TELEMETRY_RECEIVER_REG_SIZE = 'h18;
 
     typedef struct {

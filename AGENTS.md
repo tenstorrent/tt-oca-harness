@@ -767,8 +767,8 @@ diagnostic/path/hierarchy/source match and a constraint-focused rationale. Never
 The register generator owns `hw/common/regs/lint/peakrdl.verilator.vlt`, which the shared
 Verilator flow loads for every block. Its exact path and message matches cover only PeakRDL's
 `field_combo` / `field_storage` aggregate `MULTIDRIVEN` reports, including block register
-modules and the copied SPI register module. They must never expand to member names or to
-`WIDTHEXPAND` / `WIDTHTRUNC`. Before changing the exception, run the unwaived integrated-SMU
+modules, the copied SPI register module and the vendored iDMA register file. They must never
+expand to member names or to `WIDTHEXPAND` / `WIDTHTRUNC`. Before changing the exception, run the unwaived integrated-SMU
 zero-overlap audit documented in `doc/starting/src/workflows.adoc`; its non-aggregate search must remain empty,
 and the hand-authored findings must remain in the output.
 

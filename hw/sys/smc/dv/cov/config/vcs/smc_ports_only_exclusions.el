@@ -6712,20 +6712,6 @@ INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[
 ANNOTATION: "SMC-T3-PADRING-PORTS-ONLY: the GPIO pad ring (every GPIO interface, access filter and register block) is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
 Condition 3 "1491152499" "(lsio_interface_select_i && ((~reg__lsio_disable))) 1 -1" (2 "10")
 
-CHECKSUM: "3410101096 2574745303"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver
-ANNOTATION: "SMC-T6-TELEMETRY-PORTS-ONLY: the telemetry receiver wrapper is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 5 "2232577481" "(atready_o && atvalid_i) 1 -1" (1 "01")
-Condition 9 "1025567274" "(assembly_buffer_full_q && ((!last_packet_received))) 1 -1" (2 "10")
-Condition 19 "3024830023" "(afready_i && afvalid_o) 1 -1" (1 "01")
-
-CHECKSUM: "3410101096 2574745303"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver
-ANNOTATION: "SMC-T6-TELEMETRY-PORTS-ONLY: the telemetry receiver wrapper is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 5 "2232577481" "(atready_o && atvalid_i) 1 -1" (1 "01")
-Condition 9 "1025567274" "(assembly_buffer_full_q && ((!last_packet_received))) 1 -1" (2 "10")
-Condition 19 "3024830023" "(afready_i && afvalid_o) 1 -1" (1 "01")
-
 CHECKSUM: "2393566253 4118206563"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.u_at_fifo_rd_rst_sync.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "SMC-T6-TELEMETRY-PORTS-ONLY: the telemetry receiver wrapper is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."

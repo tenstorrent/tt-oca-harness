@@ -61,8 +61,25 @@ PASS_ALL_CONFIG = reg_field_encode(
     data_bus_width=_FILTER_DATA_BUS_WIDTH_8B,
     allow_burst=1,
 )
-# Reads only: write_allowed / allow_burst cleared.
+# Reads only: write_allowed / allow_burst cleared. An entry matches only the
+# transactions whose AxPROT[1] equals its allow_ns (hw/ip/axi_filter/doc/index.adoc,
+# "Match, Then Permit"), and the direct output path issues NS 1 for every address
+# with bit 55 clear (hw/sys/smc/doc/fabric.adoc, "Direct path: NS is the inverse of
+# address bit 55"). READ_ONLY_CONFIG sets allow_ns so it matches, and blocks, the
+# direct-path writes the output-filter tests issue. READ_ONLY_SECURE_CONFIG is the
+# same entry with allow_ns 0: it matches secure traffic only, so those writes miss
+# it and take the SMC outbound filter's unmatched-traffic policy, Permitted
+# (index.adoc, "Traffic filter instances").
 READ_ONLY_CONFIG = reg_field_encode(
+    _FILTER_CTRL_H,
+    "FILTER_CTRL",
+    "FILTER_CONFIG",
+    read_allowed=1,
+    entry_enabled=1,
+    allow_ns=1,
+    data_bus_width=_FILTER_DATA_BUS_WIDTH_8B,
+)
+READ_ONLY_SECURE_CONFIG = reg_field_encode(
     _FILTER_CTRL_H,
     "FILTER_CTRL",
     "FILTER_CONFIG",
@@ -108,10 +125,12 @@ class output_fabric_block_write_cfg_seq(output_fabric_pass_all_cfg_seq):
         name: str = "output_fabric_block_write_cfg_seq",
         start_addr: int = OUTPUT_FABRIC_ADDR,
         end_addr: int = OUTPUT_FABRIC_ADDR + 0xFFF,
+        config: int = READ_ONLY_CONFIG,
     ) -> None:
         super().__init__(name)
         self.start_addr = start_addr
         self.end_addr = end_addr
+        self.config = config
 
     async def body(self) -> None:
         await self.program_inbound_pass_all()
@@ -120,9 +139,17 @@ class output_fabric_block_write_cfg_seq(output_fabric_pass_all_cfg_seq):
         )
         await self.csr_write("OUTBOUND0_END_BLOCK_WRITE", OUTBOUND0_END, self.end_addr, length=8)
         await self.csr_write(
-            "OUTBOUND0_FILTER_CONFIG_READ_ONLY", OUTBOUND0_FILTER_CONFIG, READ_ONLY_CONFIG, length=8
+            "OUTBOUND0_FILTER_CONFIG_READ_ONLY", OUTBOUND0_FILTER_CONFIG, self.config, length=8
         )
-        assert self.accesses == 6, "output-fabric block-write setup mismatch"
+        # The entry must hold the programmed word, so a pass afterwards is the entry's
+        # decision and not an entry that was never enabled.
+        await self.csr_read(
+            "OUTBOUND0_FILTER_CONFIG_READ_ONLY_RB",
+            OUTBOUND0_FILTER_CONFIG,
+            expected=self.config,
+            length=8,
+        )
+        assert self.accesses == 7, "output-fabric block-write setup mismatch"
 
 
 RESP_OKAY = 0

@@ -15,8 +15,16 @@
 // Data width upsize conversion.
 // Connects a narrow master to a wider slave.
 
-// NOTE: The upsizer does not support WRAP bursts, and will answer with SLVERR
-// upon receiving a burst of such type.
+// Burst support:
+// - INCR fully supported, upsized if modifiable and passed through otherwise.
+// - FIXED passed through unmodified.
+// - WRAP not supported, answers with SLVERR (single-beat WRAP is tolerated). This includes an
+//   AtomicCompare with more than one beat that uses a WRAP burst.
+//
+// Exclusive accesses are passed through unmodified.
+// Atomic operations with more than one beat are always upsized, even if non-modifiable.
+// The R response of an AtomicCompare is expected to have as many beats as its request, while AXI5
+// (E1.1.7) requires half as many: a downstream slave that answers as required stalls the upsizer.
 
 module axi_dw_upsizer #(
     parameter int unsigned AxiMaxReads         = 1    , // Number of outstanding reads
@@ -53,7 +61,7 @@ module axi_dw_upsizer #(
   import axi_pkg::beat_addr   ;
   import axi_pkg::modifiable  ;
 
-  import cf_math_pkg::idx_width;
+  import cc_pkg::idx_width;
 
   // Type used to index which adapter is handling each outstanding transaction.
   localparam TranIdWidth = AxiMaxReads > 1 ? $clog2(AxiMaxReads) : 1;
@@ -93,16 +101,16 @@ module axi_dw_upsizer #(
   logic        [AxiMaxReads-1:0] slv_r_valid_tran;
   logic        [AxiMaxReads-1:0] slv_r_ready_tran;
 
-  rr_arb_tree #(
+  cc_rr_arb_tree #(
     .NumIn    (AxiMaxReads ),
-    .DataType (slv_r_chan_t),
+    .data_t   ( slv_r_chan_t ),
     .AxiVldRdy(1'b1        ),
     .ExtPrio  (1'b0        ),
     .LockIn   (1'b1        )
   ) i_slv_r_arb (
     .clk_i  (clk_i             ),
     .rst_ni (rst_ni            ),
-    .flush_i(1'b0              ),
+    .clr_i  ( 1'b0             ),
     .rr_i   ('0                ),
     .req_i  (slv_r_valid_tran  ),
     .gnt_o  (slv_r_ready_tran  ),
@@ -129,7 +137,7 @@ module axi_dw_upsizer #(
 
   assign arb_slv_ar_gnt = |arb_slv_ar_gnt_tran;
 
-  rr_arb_tree #(
+  cc_rr_arb_tree #(
     .NumIn     (2         ),
     .DataWidth (AxiIdWidth),
     .ExtPrio   (1'b0      ),
@@ -138,7 +146,7 @@ module axi_dw_upsizer #(
   ) i_slv_ar_arb (
     .clk_i  (clk_i                                       ),
     .rst_ni (rst_ni                                      ),
-    .flush_i(1'b0                                        ),
+    .clr_i  ( 1'b0                                       ),
     .rr_i   ('0                                          ),
     .req_i  ({inject_aw_into_ar_req, slv_req_i.ar_valid} ),
     .gnt_o  ({inject_aw_into_ar_gnt, slv_resp_o.ar_ready}),
@@ -155,16 +163,16 @@ module axi_dw_upsizer #(
   logic     [AxiMaxReads-1:0] mst_ar_ready_tran;
   tran_id_t                   mst_req_idx;
 
-  rr_arb_tree #(
+  cc_rr_arb_tree #(
     .NumIn    (AxiMaxReads),
-    .DataType (ar_chan_t  ),
+    .data_t   ( ar_chan_t ),
     .AxiVldRdy(1'b1       ),
     .ExtPrio  (1'b0       ),
     .LockIn   (1'b1       )
   ) i_mst_ar_arb (
     .clk_i  (clk_i            ),
     .rst_ni (rst_ni           ),
-    .flush_i(1'b0             ),
+    .clr_i  ( 1'b0            ),
     .rr_i   ('0               ),
     .req_i  (mst_ar_valid_tran),
     .gnt_o  (mst_ar_ready_tran),
@@ -190,7 +198,6 @@ module axi_dw_upsizer #(
   ) i_axi_err_slv (
     .clk_i     (clk_i       ),
     .rst_ni    (rst_ni      ),
-    .test_i    (1'b0        ),
     .slv_req_i (axi_err_req ),
     .slv_resp_o(axi_err_resp)
   );
@@ -221,7 +228,6 @@ module axi_dw_upsizer #(
   ) i_axi_demux (
     .clk_i          (clk_i                      ),
     .rst_ni         (rst_ni                     ),
-    .test_i         (1'b0                       ),
     .sel_hash_i     (2'd0                       ),   // unused
     .mst_reqs_o     ({axi_err_req, mst_req_o}   ),
     .mst_resps_i    ({axi_err_resp, mst_resp_i} ),
@@ -261,8 +267,9 @@ module axi_dw_upsizer #(
 
   // Find an idle upsizer to handle this transaction
   tran_id_t idx_idle_upsizer;
-  lzc #(
-    .WIDTH(AxiMaxReads)
+  cc_lzc #(
+    .Width (AxiMaxReads),
+    .Mode  (cc_pkg::LZC_TRAILING_ZERO_CNT)
   ) i_idle_lzc (
     .in_i   (idle_read_upsizer),
     .cnt_o  (idx_idle_upsizer ),
@@ -276,11 +283,11 @@ module axi_dw_upsizer #(
     assign id_clash_upsizer[t] = arb_slv_ar_id == mst_ar_id[t] && !idle_read_upsizer[t];
   end
 
-  onehot_to_bin #(
-    .ONEHOT_WIDTH(AxiMaxReads)
+  cc_onehot_to_bin #(
+    .OnehotWidth (AxiMaxReads)
   ) i_id_clash_onehot_to_bin (
-    .onehot(id_clash_upsizer    ),
-    .bin   (idx_id_clash_upsizer)
+    .onehot_i (id_clash_upsizer    ),
+    .bin_o    (idx_id_clash_upsizer)
   );
 
   // Choose an idle upsizer, unless there is an id clash
@@ -301,11 +308,11 @@ module axi_dw_upsizer #(
     assign rid_upsizer_match[t] = (mst_resp.r.id == mst_ar_id[t]) && !idle_read_upsizer[t];
   end
 
-  onehot_to_bin #(
-    .ONEHOT_WIDTH(AxiMaxReads)
+  cc_onehot_to_bin #(
+    .OnehotWidth (AxiMaxReads)
   ) i_rid_upsizer_lzc (
-    .onehot(rid_upsizer_match),
-    .bin   (idx_r_upsizer    )
+    .onehot_i (rid_upsizer_match),
+    .bin_o    (idx_r_upsizer    )
   );
 
   typedef struct packed {
@@ -364,6 +371,9 @@ module axi_dw_upsizer #(
         R_IDLE : begin
           // Reset channels
           r_req_d.ar = '0;
+          // The error flag of a rejected atomic operation is never cleared by a grant, since its
+          // injected AR is not valid: clear it here, or the next read goes to the error slave.
+          r_req_d.ar_throw_error = 1'b0;
 
           // New read request
           if (arb_slv_ar_req && (idx_ar_upsizer == t)) begin
@@ -384,8 +394,9 @@ module axi_dw_upsizer #(
 
               unique case (r_req_d.ar.burst)
                 axi_pkg::BURST_INCR: begin
-                  // Modifiable transaction
-                  if (modifiable(r_req_d.ar.cache)) begin
+                  // Modifiable transaction, unless it is an exclusive access: this must keep its
+                  // address, size and length to respect the restrictions of the exclusive monitor.
+                  if (modifiable(r_req_d.ar.cache) && !r_req_d.ar.lock) begin
                     // No need to upsize single-beat transactions.
                     if (r_req_d.ar.len != '0) begin
                       // Evaluate output burst length
@@ -446,21 +457,19 @@ module axi_dw_upsizer #(
 
           unique case (r_req_d.ar.burst)
             axi_pkg::BURST_INCR: begin
-              // Modifiable transaction
-              if (modifiable(r_req_d.ar.cache)) begin
-                // No need to upsize single-beat transactions.
-                if (r_req_d.ar.len != '0) begin
-                  // Evaluate output burst length
-                  automatic addr_t start_addr;
-                  automatic addr_t end_addr;
-                  start_addr = aligned_addr(r_req_d.ar.addr, AxiMstPortMaxSize);
-                  end_addr   = aligned_addr(beat_addr(r_req_d.ar.addr,
-                      r_req_d.orig_ar_size, r_req_d.burst_len, r_req_d.ar.burst,
-                      r_req_d.burst_len), AxiMstPortMaxSize);
-                  r_req_d.ar.len  = (end_addr - start_addr) >> AxiMstPortMaxSize;
-                  r_req_d.ar.size = AxiMstPortMaxSize                           ;
-                  r_state_d       = R_INCR_UPSIZE                               ;
-                end
+              // An atomic operation is always upsized, even if it is not modifiable (see the AW)
+              // No need to upsize single-beat transactions.
+              if (r_req_d.ar.len != '0) begin
+                // Evaluate output burst length
+                automatic addr_t start_addr;
+                automatic addr_t end_addr;
+                start_addr = aligned_addr(r_req_d.ar.addr, AxiMstPortMaxSize);
+                end_addr   = aligned_addr(beat_addr(r_req_d.ar.addr,
+                    r_req_d.orig_ar_size, r_req_d.burst_len, r_req_d.ar.burst,
+                    r_req_d.burst_len), AxiMstPortMaxSize);
+                r_req_d.ar.len  = (end_addr - start_addr) >> AxiMstPortMaxSize;
+                r_req_d.ar.size = AxiMstPortMaxSize                           ;
+                r_state_d       = R_INCR_UPSIZE                               ;
               end
             end
 
@@ -698,13 +707,18 @@ module axi_dw_upsizer #(
 
         unique case (slv_req_i.aw.burst)
           axi_pkg::BURST_INCR: begin
-            // Modifiable transaction
-            if (modifiable(slv_req_i.aw.cache))
+            // Modifiable transaction, unless it is an exclusive access (see above). An atomic
+            // operation is upsized even if it is not modifiable: it has more than one beat only if
+            // its data is wider than the slave port, and E1.1.3 requires such an operation to use
+            // either the full width of the master port or a single beat as large as its data.
+            if ((modifiable(slv_req_i.aw.cache) && !slv_req_i.aw.lock) ||
+                slv_req_i.aw.atop != '0)
               // No need to upsize single-beat transactions.
               if (slv_req_i.aw.len != '0) begin
                 // Evaluate output burst length
                 automatic addr_t start_addr;
                 automatic addr_t end_addr;
+                automatic axi_pkg::size_t atop_data_size;
                 start_addr = aligned_addr(slv_req_i.aw.addr, AxiMstPortMaxSize);
                 end_addr   = aligned_addr(beat_addr(slv_req_i.aw.addr,
                     slv_req_i.aw.size, slv_req_i.aw.len, slv_req_i.aw.burst, slv_req_i.aw.len),
@@ -713,6 +727,16 @@ module axi_dw_upsizer #(
                 w_req_d.aw.len  = (end_addr - start_addr) >> AxiMstPortMaxSize;
                 w_req_d.aw.size = AxiMstPortMaxSize                           ;
                 w_state_d       = W_INCR_UPSIZE                               ;
+
+                // An atomic operation that fits in a single beat is sent with the size of its data
+                // (E1.1.3). Its number of beats is a power of two, so the log2 is the number of ones
+                // in AWLEN.
+                if (slv_req_i.aw.atop != '0 && w_req_d.aw.len == '0) begin
+                  atop_data_size = slv_req_i.aw.size;
+                  for (int i = 0; i < $bits(slv_req_i.aw.len); i++)
+                    atop_data_size += axi_pkg::size_t'(slv_req_i.aw.len[i]);
+                  w_req_d.aw.size = atop_data_size;
+                end
               end
           end
 

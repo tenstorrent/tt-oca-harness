@@ -3,7 +3,7 @@
 """ISOLATE_REQ_SMC_REG clears only on a write of 1 to bit 0 on its own byte lane.
 
 `reset_unit.rdl` makes `isolate_req_smc_reg` a single `onwrite = woclr`
-field at bit 0: hardware sets it when `cfg_flr_pf_active` rises, and software
+field at bit 0: hardware sets it when `isolate_sequence_trigger_i` rises, and software
 clears it by writing 1 to bit 0 with byte 0's strobe set. A write of 0, or a
 write whose byte strobes do not select byte 0, leaves it unchanged.
 `smc_cool_reset_wrap.sv` qualifies the clear with the field's own write enable
@@ -11,7 +11,7 @@ and its written data.
 
 This leaf raises the request through FLR with the FLR counters at their reset
 value of 0, which latches it without starting the cool-reset sequence, then
-drives the three writes that must leave it set and the one write that clears it.
+drives the four writes that must leave it set and the one write that clears it.
 """
 
 from __future__ import annotations
@@ -42,17 +42,24 @@ class smc_isolate_req_smc_lane_test_seq(SmcCsrSeq):
     async def body(self) -> None:
         dut = cocotb.top
         await self.wait_fuse_sense_done()
-        dut.tb_cfg_flr_pf_active.value = 0
+        dut.tb_isolate_sequence_trigger.value = 0
         await self.csr_read("SMC_REG_IDLE", SMC_REG, expected=0)
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         await self._await_bit(SMC_BIT, "SMC_REG_FLR")
-        dut.tb_cfg_flr_pf_active.value = 0
+        dut.tb_isolate_sequence_trigger.value = 0
 
         await self.csr_write("SMC_REG_LANE1_ZERO", SMC_REG + 1, 0, length=1)
         lane1_zero = await self.csr_read("SMC_REG_LANE1_ZERO_RB", SMC_REG)
         assert lane1_zero & SMC_BIT, (
             f"ISOLATE_REQ_SMC_REG reads 0x{lane1_zero:x} after a one-byte write of 0 at byte 1: "
             f"a write that does not strobe byte 0 must leave the FLR-latched request set"
+        )
+        # The clearing value on byte 0 with its strobe off: the data alone must not clear.
+        await self.csr_write_strobed("SMC_REG_LANE0_UNSTROBED", SMC_REG, SMC_BIT, wstrb=0b1110)
+        unstrobed = await self.csr_read("SMC_REG_LANE0_UNSTROBED_RB", SMC_REG)
+        assert unstrobed & SMC_BIT, (
+            f"ISOLATE_REQ_SMC_REG reads 0x{unstrobed:x} after a write of 1 to bit 0 with the "
+            f"byte 0 strobe off: the strobe, not the data, must gate the clear"
         )
         await self.csr_write("SMC_REG_LANE1_ONES", SMC_REG + 1, 0xFF, length=1)
         lane1_ones = await self.csr_read("SMC_REG_LANE1_ONES_RB", SMC_REG)

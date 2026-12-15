@@ -285,6 +285,14 @@ static I3C_Status hci_setdasa(I3C_Driver *drv, uint8_t static_addr, uint8_t dyna
     return hci_wait_response(id, NULL);
 }
 
+/* Transfers address DAT index 0, so the SETDASA target takes that entry. */
+static I3C_Status I3C_IssueSETDASA(I3C_Driver *drv, uint8_t static_addr, uint8_t dynamic_addr) {
+    if (!drv->ctx.initialized) {
+        return I3C_ERR_HW;
+    }
+    return hci_setdasa(drv, static_addr, dynamic_addr, 0u);
+}
+
 /*--------------------------------------------------------------------------
  *  SETGRPA: immediate-data CCC to the DAT index 0 target; the group address is the operand.
  *------------------------------------------------------------------------*/
@@ -757,6 +765,7 @@ I3C_Driver *I3C_GetDriverInstance(uint8_t controller_id) {
         drv->init = I3C_Init;
         drv->start = I3C_Start;
         drv->issue_entdaa = I3C_IssueENTDAA;
+        drv->issue_setdasa = I3C_IssueSETDASA;
         drv->issue_setgrpa = I3C_IssueSETGRPA;
         drv->wait_command = wait_command;
         drv->process_devices = I3C_ProcessDevices;
@@ -773,9 +782,6 @@ I3C_Driver *I3C_GetDriverInstance(uint8_t controller_id) {
     }
     return drv;
 }
-
-/* Reference that keeps hci_setdasa past -Wunused-function. */
-I3C_Status (*const i3c_hci_setdasa_ref)(I3C_Driver *, uint8_t, uint8_t, uint8_t) = hci_setdasa;
 
 #pragma GCC diagnostic pop
 

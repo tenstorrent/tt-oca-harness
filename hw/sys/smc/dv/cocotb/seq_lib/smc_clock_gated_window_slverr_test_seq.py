@@ -281,7 +281,7 @@ class smc_clock_gated_window_slverr_test_seq(SmcCsrSeq):
         self._log_chk(
             "CHK-CG-TRANSITION-BOUNDED",
             f"sys_in_resp={sys_resp} sys_in_rdata=0x{sys_rdata:08X} window={periph} "
-            f"completed within {AXI_TIMEOUT_NS} ns (observe-only, not specified, measured)",
+            f"completed within {AXI_TIMEOUT_NS} ns (observe-only, measured)",
         )
 
         await self.csr_write("CGC_RESTORE", CLOCK_GATE_CONTROL, original)

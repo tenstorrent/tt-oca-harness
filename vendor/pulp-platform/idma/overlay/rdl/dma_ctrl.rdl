@@ -96,8 +96,20 @@ addrmap dma_ctrl {
         field {
             sw=rw;
             hw=r;
-            desc="Repetition enable. 1: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps; set it for every transfer, including a linear copy with NUM_REPETITIONS = 1. 0: the repetition count is forced to zero, so the command completes with an error response, moves no data, and still retires its transfer ID.";
-        } ENABLED_ND[10:10] = 0x0;
+            desc="Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.";
+        } ENABLED_ND[11:10] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Source protocol. This configuration implements AXI (0) only; program 0.";
+        } SRC_PROTOCOL[14:12] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Destination protocol. This configuration implements AXI (0) only; program 0.";
+        } DST_PROTOCOL[17:15] = 0x0;
     };
 
     reg STATUS {
@@ -112,7 +124,7 @@ addrmap dma_ctrl {
         field {
             sw=r;
             hw=w;
-            desc="Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.";
+            desc="Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.";
         } DATA [31:0] = 0x0;
     };
 
@@ -160,7 +172,7 @@ addrmap dma_ctrl {
         field  {
             sw=rw;
             hw=r;
-            desc="Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is 1.";
+            desc="Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is non-zero.";
         } DATA [31:0] = 0x0;
     };
 
@@ -169,6 +181,102 @@ addrmap dma_ctrl {
             sw=rw;
             hw=r;
             desc="Number of rows to copy, upper 32 bits. The DMA uses only the low 32 bits of the row count, so this register is discarded, not checked; program it as zero.";
+        } DATA [31:0] = 0x0;
+    };
+
+    reg COMPUTE_CFG {
+        field {
+            sw=rw;
+            hw=r;
+            desc="On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.";
+        } COMPUTE_ENABLE[0:0] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.";
+        } COMPUTE_OP[4:1] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Transpose element-size mode. Stored only; transpose is not implemented.";
+        } TRANSPOSE_MODE[6:5] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Transpose tensor M dimension in elements. Stored only; transpose is not implemented.";
+        } TRANSPOSE_TENSOR_M[18:7] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Transpose tensor N dimension in elements. Stored only; transpose is not implemented.";
+        } TRANSPOSE_TENSOR_N[30:19] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="Compact row-major transpose output. Stored only; transpose is not implemented.";
+        } TRANSPOSE_COMPACT[31:31] = 0x0;
+    };
+
+    reg MX_CFG {
+        field {
+            sw=rw;
+            hw=r;
+            desc="MX option: keep Inf/NaN blocks finite. Stored only; MX operations are not implemented.";
+        } MX_POISON_DIS[0:0] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="MX option: round the block scale up. Stored only; MX operations are not implemented.";
+        } MX_RCEIL[1:1] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="MX element format. Stored only; MX operations are not implemented.";
+        } MX_ELEM_FMT[3:2] = 0x0;
+
+        field {
+            sw=rw;
+            hw=r;
+            desc="MX blocks per scale group. Stored only; MX operations are not implemented.";
+        } MX_GROUP[4:4] = 0x0;
+    };
+
+    reg SCALE_ADDRESS_LO {
+        field  {
+            sw=rw;
+            hw=r;
+            desc="MX scale plane address, lower 32 bits. Stored only; MX operations are not implemented.";
+        } DATA [31:0] = 0x0;
+    };
+
+    reg SCALE_ADDRESS_HI {
+        field  {
+            sw=rw;
+            hw=r;
+            desc="MX scale plane address, upper 32 bits. Stored only; MX operations are not implemented.";
+        } DATA [31:0] = 0x0;
+    };
+
+    reg SCALE_STRIDE_LO {
+        field  {
+            sw=rw;
+            hw=r;
+            desc="MX scale plane stride, lower 32 bits. Stored only; MX operations are not implemented.";
+        } DATA [31:0] = 0x0;
+    };
+
+    reg SCALE_STRIDE_HI {
+        field  {
+            sw=rw;
+            hw=r;
+            desc="MX scale plane stride, upper 32 bits. Stored only; MX operations are not implemented.";
         } DATA [31:0] = 0x0;
     };
 
@@ -209,37 +317,43 @@ addrmap dma_ctrl {
     NEXT_ID             NEXT_ID_13          @0xb0;
     NEXT_ID             NEXT_ID_14          @0xb8;
     NEXT_ID             NEXT_ID_15          @0xc0;
-    DONE                DONE_0              @0xC8;
-    DONE                DONE_1              ;
-    DONE                DONE_2              ;
-    DONE                DONE_3              ;
-    DONE                DONE_4              ;
-    DONE                DONE_5              ;
-    DONE                DONE_6              ;
-    DONE                DONE_7              ;
-    DONE                DONE_8              ;
-    DONE                DONE_9              ;
-    DONE                DONE_10             ;
-    DONE                DONE_11             ;
-    DONE                DONE_12             ;
-    DONE                DONE_13             ;
-    DONE                DONE_14             ;
-    DONE                DONE_15             ;
+    DONE                DONE_0              @0xc8;
+    DONE                DONE_1              @0xcc;
+    DONE                DONE_2              @0xd0;
+    DONE                DONE_3              @0xd4;
+    DONE                DONE_4              @0xd8;
+    DONE                DONE_5              @0xdc;
+    DONE                DONE_6              @0xe0;
+    DONE                DONE_7              @0xe4;
+    DONE                DONE_8              @0xe8;
+    DONE                DONE_9              @0xec;
+    DONE                DONE_10             @0xf0;
+    DONE                DONE_11             @0xf4;
+    DONE                DONE_12             @0xf8;
+    DONE                DONE_13             @0xfc;
+    DONE                DONE_14             @0x100;
+    DONE                DONE_15             @0x104;
     DST_ADDRESS_LO      DST_ADDRESS_LO      @0x108;
-    DST_ADDRESS_HI      DST_ADDRESS_HI      ;
-    SRC_ADDRESS_LO      SRC_ADDRESS_LO      ;
-    SRC_ADDRESS_HI      SRC_ADDRESS_HI      ;
-    LENGTH_LO           LENGTH_LO           ;
-    LENGTH_HI           LENGTH_HI           ;
-    DST_STRIDE_LO       DST_STRIDE_LO       ;
-    DST_STRIDE_HI       DST_STRIDE_HI       ;
-    SRC_STRIDE_LO       SRC_STRIDE_LO       ;
-    SRC_STRIDE_HI       SRC_STRIDE_HI       ;
-    NUM_REPETITIONS_LO  NUM_REPETITIONS_LO  ;
-    NUM_REPETITIONS_HI  NUM_REPETITIONS_HI  ;
+    DST_ADDRESS_HI      DST_ADDRESS_HI      @0x10c;
+    SRC_ADDRESS_LO      SRC_ADDRESS_LO      @0x110;
+    SRC_ADDRESS_HI      SRC_ADDRESS_HI      @0x114;
+    LENGTH_LO           LENGTH_LO           @0x118;
+    LENGTH_HI           LENGTH_HI           @0x11c;
+    DST_STRIDE_LO       DST_STRIDE_LO       @0x120;
+    DST_STRIDE_HI       DST_STRIDE_HI       @0x124;
+    SRC_STRIDE_LO       SRC_STRIDE_LO       @0x128;
+    SRC_STRIDE_HI       SRC_STRIDE_HI       @0x12c;
+    NUM_REPETITIONS_LO  NUM_REPETITIONS_LO  @0x130;
+    NUM_REPETITIONS_HI  NUM_REPETITIONS_HI  @0x134;
+    COMPUTE_CFG         COMPUTE_CFG         @0x138;
+    MX_CFG              MX_CFG              @0x13c;
+    SCALE_ADDRESS_LO    SCALE_ADDRESS_LO    @0x140;
+    SCALE_ADDRESS_HI    SCALE_ADDRESS_HI    @0x144;
+    SCALE_STRIDE_LO     SCALE_STRIDE_LO     @0x148;
+    SCALE_STRIDE_HI     SCALE_STRIDE_HI     @0x14c;
 
 `ifdef OCAH_DOC_MEMORY_MAP
-    ocah_hole_resp = ocah_resp'{rresp: ocah_resp_e::OKAY, rdata: 0xFFFFFFFF, bresp: ocah_resp_e::OKAY};
+    ocah_hole_resp = ocah_resp'{rresp: ocah_resp_e::OKAY, rdata: 0x0, bresp: ocah_resp_e::OKAY};
 `endif
 };
 

@@ -65,12 +65,68 @@ module smu_wrapper_uvm_top
   `include "ocah_path_plusargs.svh"
   initial begin : path_plusarg_guard
     static string names[] = '{
-      "rom_bin64", "rom_hex", "smc_scratch_ram_hex", "smc_efuse_hex", "sep_efuse_hex",
-      "sep_boot_rom_hex", "sep_itcm_hex", "sep_dtcm_hex", "smc_shadow_reg_preload",
-      "sep_shadow_reg_preload"
+      "smc_scratch_ram_hex", "smc_efuse_hex", "sep_efuse_hex", "sep_itcm_hex",
+      "sep_dtcm_hex", "smc_shadow_reg_preload", "sep_shadow_reg_preload"
     };
     ocah_require_file_plusargs(names);
   end
+
+`ifndef UVM
+  // The pre-sim hook (cocotb_wrapper/dv_sim_prestage.py) writes the image a test selects
+  // to this name in the sim directory; the SEP boot ROM loads it at time 0.
+  localparam string SepBootRomInitFile = "sep_boot_rom_init.hex";
+`else
+  function automatic string dir_of(string path);
+    for (int i = path.len() - 1; i >= 0; i--) begin
+      if (path[i] == "/") return path.substr(0, i);
+    end
+    return "";
+  endfunction
+
+  // The SV-UVM flow runs no pre-sim hook, and the SEP CPU fetches from its boot ROM after
+  // reset, so the ROM loads the zero-data image with valid parity kept beside this file.
+  localparam string SepBootRomInitFile = {dir_of(`__FILE__), "sep_boot_rom_zero.hex"};
+`endif
+
+  // The SEP boot ROM takes its contents only from its init file, so a run that names the
+  // retired image plusarg, or whose init file is absent, ends at time 0.
+  initial begin : sep_boot_rom_init_guard
+    int fd;
+    if ($test$plusargs("sep_boot_rom_hex"))
+      $fatal(1, "[tb_wrapper_top] +sep_boot_rom_hex is retired: select the SEP boot ROM image with +sep_boot_rom_image in the testlist entry, which cocotb_wrapper/dv_sim_prestage.py stages");
+    fd = $fopen(SepBootRomInitFile, "r");
+    if (fd == 0)
+      $fatal(1, "[tb_wrapper_top] SEP boot ROM init file %0s is absent: a cocotb run stages it through the pre-sim hook of tools/dv/run_dv.py, and the SV-UVM shape reads hw/sys/smu/dv/tb/sep_boot_rom_zero.hex", SepBootRomInitFile);
+    $fclose(fd);
+  end
+
+`ifndef UVM
+  // The pre-sim hook (cocotb_wrapper/dv_sim_prestage.py) writes the image a test selects
+  // to this name in the sim directory; the SMC CPU ROM loads it at time 0.
+  localparam string SmcRomInitFile = "smc_rom_init.hex";
+`else
+  // The SV-UVM shape loads no SMC CPU ROM image.
+  localparam string SmcRomInitFile = "";
+`endif
+
+  // The SMC CPU ROM takes its contents only from its init file, so a run that names a
+  // retired SMC ROM image plusarg, or whose init file is absent, ends at time 0.
+  initial begin : smc_rom_init_guard
+    int fd;
+    if ($test$plusargs("rom_bin64")) smc_rom_plusarg_retired("rom_bin64");
+    if ($test$plusargs("rom_hex")) smc_rom_plusarg_retired("rom_hex");
+    if ($test$plusargs("smc_rom_hex")) smc_rom_plusarg_retired("smc_rom_hex");
+    if (SmcRomInitFile != "") begin
+      fd = $fopen(SmcRomInitFile, "r");
+      if (fd == 0)
+        $fatal(1, "[tb_wrapper_top] SMC CPU ROM init file %0s is absent from the sim directory: run the test through tools/dv/run_dv.py, whose pre-sim hook stages it", SmcRomInitFile);
+      $fclose(fd);
+    end
+  end
+
+  function automatic void smc_rom_plusarg_retired(string name);
+    $fatal(1, "[tb_wrapper_top] +%0s is retired: the SMC CPU ROM loads only its init file; select an image with +smc_rom_image in the testlist entry, which cocotb_wrapper/dv_sim_prestage.py stages", name);
+  endfunction
 
   // Same override tb_top.sv applies: exercise the most-significant configured
   // DTP cross-trigger lane while [1:0] stay SMC-reserved. Without it lane 7
@@ -130,6 +186,9 @@ module smu_wrapper_uvm_top
       dtp_smc_dbg_aw_count_o <= '0;
       dtp_smc_dbg_ar_count_o <= '0;
       dtp_smc_dbg_b_count_o  <= '0;
+      dtp_smc_dbg_r_count_o  <= '0;
+      dtp_smc_dbg_bresp_o    <= '0;
+      dtp_smc_dbg_rresp_o    <= '0;
     end else begin
       if (u_dut.u_smu.dtp_axi_smc_dbg_req.aw_valid &&
                 u_dut.u_smu.dtp_axi_smc_dbg_resp.aw_ready) begin
@@ -141,6 +200,12 @@ module smu_wrapper_uvm_top
       end
       if (u_dut.u_smu.dtp_axi_smc_dbg_resp.b_valid && u_dut.u_smu.dtp_axi_smc_dbg_req.b_ready) begin
         dtp_smc_dbg_b_count_o <= dtp_smc_dbg_b_count_o + 32'd1;
+        dtp_smc_dbg_bresp_o   <= u_dut.u_smu.dtp_axi_smc_dbg_resp.b.resp;
+      end
+      if (u_dut.u_smu.dtp_axi_smc_dbg_resp.r_valid && u_dut.u_smu.dtp_axi_smc_dbg_req.r_ready &&
+                u_dut.u_smu.dtp_axi_smc_dbg_resp.r.last) begin
+        dtp_smc_dbg_r_count_o <= dtp_smc_dbg_r_count_o + 32'd1;
+        dtp_smc_dbg_rresp_o   <= u_dut.u_smu.dtp_axi_smc_dbg_resp.r.resp;
       end
     end
   end
@@ -296,7 +361,7 @@ module smu_wrapper_uvm_top
   assign smc_scratch_write_count_dv_o =
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_write_count_q;
 
-  // DV hooks for those absorbed memories: the ROM/scratch image backdoors,
+  // DV hooks for those absorbed memories: the scratch image backdoor,
   // the access counters and the firmware mailbox. hw/sys/smc/dv binds the
   // same module into smc_ip_integration (tb_top.sv); without this bind the
   // wrapper environment has none of those hooks.
@@ -312,6 +377,40 @@ module smu_wrapper_uvm_top
     .l1_dcache_data_req_i (l1_dcache_data_intf_req),
     .ecc_inject_sbe_i     (1'b0),
     .ecc_inject_dbe_i     (1'b0)
+  );
+
+  // Reset-epoch rule of the SMC cluster's MMIO port, the same bind as
+  // hw/sys/smc/dv/tb/tb_top.sv. Port expressions are elaborated in
+  // smc_4core_cpu's scope: the cluster side of u_mmio_axi_isolate.
+  // smu_smc_mmio_reset_fcov reads the instance's event outputs.
+  bind smc_4core_cpu smc_cpu_mmio_epoch_sva #(
+      .ID_WIDTH(smc_pkg::SmcCpuMmioAxiIdWidth)
+  ) u_smc_cpu_mmio_epoch_sva (
+      .clk_i           (clk_i),
+      .rst_isolate_ni  (rst_isolate_ni),
+      .rst_uncore_ni   (rst_uncore_ni),
+      .isolate_flush_i (isolate_flush_i),
+      .ar_valid_i      (mmio_axi_cpu_req.ar_valid),
+      .ar_ready_i      (mmio_axi_cpu_resp.ar_ready),
+      .ar_id_i         (mmio_axi_cpu_req.ar.id),
+      .r_valid_i       (mmio_axi_cpu_resp.r_valid),
+      .r_ready_i       (mmio_axi_cpu_req.r_ready),
+      .r_id_i          (mmio_axi_cpu_resp.r.id),
+      .r_last_i        (mmio_axi_cpu_resp.r.last),
+      .aw_valid_i      (mmio_axi_cpu_req.aw_valid),
+      .aw_ready_i      (mmio_axi_cpu_resp.aw_ready),
+      .aw_id_i         (mmio_axi_cpu_req.aw.id),
+      .b_valid_i       (mmio_axi_cpu_resp.b_valid),
+      .b_ready_i       (mmio_axi_cpu_req.b_ready),
+      .b_id_i          (mmio_axi_cpu_resp.b.id),
+      .cluster_rst_e_o (),
+      .rd_inflight_o   (),
+      .wr_inflight_o   (),
+      .rd_answered_e_o (),
+      .wr_answered_e_o (),
+      .rd_cleared_e_o  (),
+      .wr_cleared_e_o  (),
+      .cleared_by_o    ()
   );
 
   wire [smc_pkg::NumGpioWraps-1:0] gpio_pad_io;
@@ -960,6 +1059,10 @@ module smu_wrapper_uvm_top
         u_dut.u_smu.gen_sep.u_sep.mpc_reset_run_req_i;
   assign sep_mpc_debug_run_o =
         u_dut.u_smu.gen_sep.u_sep.mpc_debug_run_req_i;
+  assign sep_mpc_debug_halt_o =
+        u_dut.u_smu.gen_sep.u_sep.mpc_debug_halt_req_i;
+  assign sep_cpu_halt_req_o =
+        u_dut.u_smu.gen_sep.u_sep.cpu_halt_req_i;
   assign sep_cpu_run_req_o =
         u_dut.u_smu.gen_sep.u_sep.cpu_run_req_i;
   assign sep_halt_status_o =
@@ -1232,7 +1335,7 @@ module smu_wrapper_uvm_top
                     .sep_system_csr_axil_req_i.aw.addr);
       end
       if (u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
-                    .sep_system_csr_axil_reqs[sep_pkg::ERR_SLV].aw_valid) begin
+                    .u_system_csr_addr_demux.u_err_slv.axil_req_i.aw_valid) begin
         sep_csr_errslv_aw_count_o <= sep_csr_errslv_aw_count_o + 32'd1;
       end
     end
@@ -1300,22 +1403,6 @@ module smu_wrapper_uvm_top
   `undef SEP_BD_ICCM
 
   `undef SEP_BD_DCCM
-
-  // The SEP boot ROM macro model (prim_rom) has no init-file hook in the
-  // OSS integration, so load its memory from the testbench at time zero.
-  string boot_rom_path;
-  int    boot_rom_fd;
-  initial begin
-    boot_rom_path = "smu_sep_boot_rom.hex";
-    void'($value$plusargs("sep_boot_rom_hex=%s", boot_rom_path));
-    boot_rom_fd = $fopen(boot_rom_path, "r");
-    if (boot_rom_fd == 0) begin
-      $fatal(1, "[smu_wrapper_uvm_top] missing SEP boot-ROM image %s", boot_rom_path);
-    end
-    $fclose(boot_rom_fd);
-    $readmemh(boot_rom_path, u_dut.u_sep_ip_integration.u_sep_boot_rom.mem);
-    $display("[smu_wrapper_uvm_top] loaded SEP boot ROM from %s", boot_rom_path);
-  end
 
   // The Key Manager ROM macro has no init-file hook. A leaf that releases
   // km_jtag_rst_n names an image: an empty ROM returns X, and the CPU's
@@ -1594,7 +1681,9 @@ module smu_wrapper_uvm_top
   sep_pkg::sep_lockstep_status_t sep_lockstep_status_o;
 
   smu_wrapper #(
-    .CFG (SmuCfg)
+    .CFG                    (SmuCfg),
+    .SEP_BOOT_ROM_INIT_FILE (SepBootRomInitFile),
+    .SMC_ROM_INIT_FILE      (SmcRomInitFile)
   ) u_dut (
     .entropy_rosc_sample_clk_i,
     .rst_cold_ni,
@@ -1705,7 +1794,8 @@ module smu_wrapper_uvm_top
     .smc_ndmreset_process_o (ndmreset_process_w),
     .smc_ext_mailbox_interrupts_o (ext_mailbox_interrupts),
 
-    .cfg_flr_pf_active_i (tb_cfg_flr_pf_active),
+    .isolate_sequence_trigger_i (tb_isolate_sequence_trigger),
+    .isolate_req_ack_i (tb_isolate_req_ack),
     .isolate_req_o (isolate_req_w),
     .ss_reset_complete_i (~tb_ss_reset_incomplete),
     .ss_config_o (ss_config_w),
@@ -1731,6 +1821,7 @@ module smu_wrapper_uvm_top
 
     .sep_cpu_trace_o (sep_cpu_trace),
     .sep_ext_interrupts_i (tb_sep_ext_interrupts),
+    .feat_ctrl_o          (),
     .lcc_demote_state_1_o (lcc_demote_state_1_o),
     .lcc_demote_state_2_o (lcc_demote_state_2_o),
     .sep_fuse_dft_disable_o (),
@@ -1981,6 +2072,28 @@ module smu_wrapper_uvm_top
     .secure_tm_i                 (tb_secure_tm),
     .sep_efuse_shim_resp_valid_i (tb_efuse_shim_resp_valid)
   );
+
+  // SMC cluster MMIO accesses in flight at an IC_RESET fuse or warm reset of
+  // the cluster, and their outcome. The events are the outputs of the
+  // smc_cpu_mmio_epoch_sva instance bound into the SMC's smc_4core_cpu above.
+  `define SMU_TB_MMIO_EPOCH u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_smc_cpu_mmio_epoch_sva
+  smu_smc_mmio_reset_fcov u_smu_smc_mmio_reset_fcov (
+    .clk_smc_i           (u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.clk_i),
+    .powergood_i         (powergood_i),
+    .fuse_reset_n_ovrd_i (u_dut.u_smu.jtag_smc_reset_ctrl.ovrd.fuse_reset_n_ovrd),
+    .fuse_reset_n_val_i  (u_dut.u_smu.jtag_smc_reset_ctrl.val.fuse_reset_n_val),
+    .warm_reset_n_ovrd_i (u_dut.u_smu.jtag_smc_reset_ctrl.ovrd.warm_reset_n_ovrd),
+    .warm_reset_n_val_i  (u_dut.u_smu.jtag_smc_reset_ctrl.val.warm_reset_n_val),
+    .cluster_rst_e_i     (`SMU_TB_MMIO_EPOCH.cluster_rst_e_o),
+    .rd_inflight_i       (`SMU_TB_MMIO_EPOCH.rd_inflight_o),
+    .wr_inflight_i       (`SMU_TB_MMIO_EPOCH.wr_inflight_o),
+    .rd_answered_e_i     (`SMU_TB_MMIO_EPOCH.rd_answered_e_o),
+    .wr_answered_e_i     (`SMU_TB_MMIO_EPOCH.wr_answered_e_o),
+    .rd_cleared_e_i      (`SMU_TB_MMIO_EPOCH.rd_cleared_e_o),
+    .wr_cleared_e_i      (`SMU_TB_MMIO_EPOCH.wr_cleared_e_o),
+    .cleared_by_i        (`SMU_TB_MMIO_EPOCH.cleared_by_o)
+  );
+  `undef SMU_TB_MMIO_EPOCH
 
   // SEP_PRESENT drops the SEP-only points on the no-SEP elaboration.
   smu_clk_fcov #(
@@ -3488,9 +3601,11 @@ module smu_wrapper_uvm_top
   // wires its top: the one-hot TAP state and decoded instruction the DUT
   // exports, the assertion counters of the DTP's system and power-on
   // resets observed on the DTP instance pins (pwr_on_rst_ni is the SMC
-  // reset unit's powergood_stable; rst_n_i is the primary smc-clock reset),
-  // and the debug-disable vector the SEP lifecycle controller hands the DTP,
-  // which gates the JTAG2AXI bridges the reference models predict.
+  // reset unit's powergood_stable; rst_n_i is the primary smc-clock reset,
+  // and with test_en_i tied 0 also the reset the JTAG2AXI bridges
+  // synchronize), and the debug-disable vector the SEP lifecycle controller
+  // hands the DTP, which gates the JTAG2AXI bridges the reference models
+  // predict.
   logic [31:0] dtp_sys_rst_assert_count = '0;
   logic [31:0] dtp_por_assert_count     = '0;
   always @(negedge u_dut.u_smu.u_dtp.rst_n_i)
@@ -3501,6 +3616,8 @@ module smu_wrapper_uvm_top
   assign u_dtp_tb_if.inst_decoded         = jtag_ptap_inst_decoded;
   assign u_dtp_tb_if.sys_rst_assert_count = dtp_sys_rst_assert_count;
   assign u_dtp_tb_if.por_assert_count     = dtp_por_assert_count;
+  assign u_dtp_tb_if.j2a_rst_n            = u_dut.u_smu.u_dtp.rst_n_i;
+  assign u_dtp_tb_if.j2a_rst_assert_count = dtp_sys_rst_assert_count;
   always @* u_dtp_tb_if.drive_dbg_disable(u_dut.u_smu.sep_dbg_disable);
 
   // Clean-room JTAG protocol SVA checker (ocah_jtag_vip/sva) on the primary
@@ -3633,7 +3750,8 @@ module smu_wrapper_uvm_top
   assign tb_smc_ext_interrupts   = '0;
   assign tb_sep_ext_interrupts   = '0;
   assign tb_smc_ndmreset_request = '0;
-  assign tb_cfg_flr_pf_active    = 1'b0;
+  assign tb_isolate_sequence_trigger    = 1'b0;
+  assign tb_isolate_req_ack      = '0;
   assign tb_mem_repair_abort     = 1'b0;
   assign tb_mbist_abort          = 1'b0;
   assign tb_mem_repair_hold      = 1'b0;
@@ -3666,10 +3784,10 @@ module smu_wrapper_uvm_top
   // the cocotb flow ignores through [pass_fail] in smu_sim_cfg.toml are held
   // off here by the same names: the key manager, the secure DMA and its alert
   // receivers (blocks the wrapper leaves never program), the SPI host for the
-  // first microsecond of X before its reset completes, the
+  // first microsecond of X before its reset completes, and the
   // ValidDigestModeFlag_A of the SHA-256-only prim_sha2_32 instances of the
-  // entropy source's whitener and the eFuse token processing, and otbn_rnd's
-  // UrndNoReseedOnReset_A. Every other SEP assertion fails the run.
+  // entropy source's whitener and the eFuse token processing. Every other SEP
+  // assertion fails the run.
   `define SMU_TB_SEP u_dut.u_smu.gen_sep.u_sep
   `define SMU_TB_SEP_TOKEN_SHA(inst) \
     `SMU_TB_SEP.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller \
@@ -3688,8 +3806,6 @@ module smu_wrapper_uvm_top
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_rma_chiplet_token).u_pad.ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).u_pad.ValidDigestModeFlag_A);
-    $assertoff(0, `SMU_TB_SEP.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_otbn_core
-                  .u_otbn_rnd.UrndNoReseedOnReset_A);
     $assertoff(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);
     #1us;
     $asserton(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""OCTS pulse widths, credit spacing, START rules, role masks and the pad enable on pads 55/56."""
+"""OCTS pulse widths, credit spacing, match rules, role masks and the pad enable on pads 55/56."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ class smc_octs_pulse_timing_test(smc_base_test):
     required_evidence = (
         "CHK-OCTS-CREDIT-PERIOD",
         "CHK-OCTS-GPIO-ENABLE-PADS",
+        "CHK-OCTS-MATCH-KEEPS-INTERVAL",
         "CHK-OCTS-PRIMARY-IGNORES-INPUTS",
         "CHK-OCTS-PULSE-NO-QUEUE",
         "CHK-OCTS-PULSE-WIDTH",
         "CHK-OCTS-SECONDARY-OUTPUTS-QUIET",
-        "CHK-OCTS-START-CLEARS-INTERVAL",
         "CHK-TIMEOUT-PATHS",
     )
     min_evidence = 8

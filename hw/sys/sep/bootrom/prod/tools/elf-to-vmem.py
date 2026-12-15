@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
-"""Convert ELF ROM sections to 64-bit VMEM format for $readmemh.
+"""Convert ELF ROM sections to the 72-bit Boot ROM VMEM format for $readmemh.
 
 Extracts allocatable ELF sections whose *load address* (LMA) falls in the Boot
-ROM window and produces a VMEM file compatible with Verilog $readmemh on a
-64-bit-wide memory array (e.g. prim_rom in sep_ip_integration.sv).
+ROM window and produces a VMEM file compatible with Verilog $readmemh on the
+72-bit Boot ROM array (prim_rom in sep_ip_integration.sv): each word is 64 data
+bits plus one odd parity bit per data byte in bits 71:64, the parity the SEP
+checks on every Boot ROM read.
 
 Sections are placed by LMA, not VMA: .data executes from DCCM (VMA in DCCM) but
 its initial image is stored in Boot ROM (LMA via the linker `AT> rom`), so it
@@ -18,8 +20,8 @@ than shelling out to readelf/objcopy.
 
 Output format:
   @0000
-  <16-digit hex word>   // 64-bit little-endian word at offset 0
-  <16-digit hex word>   // 64-bit little-endian word at offset 8
+  <18-digit hex word>   // parity byte, then the 64-bit little-endian word at offset 0
+  <18-digit hex word>   // parity byte, then the 64-bit little-endian word at offset 8
   ...
 
 Usage:
@@ -58,6 +60,11 @@ def vma_to_lma(vma, segments):
     return vma  # identity fallback (VMA == LMA)
 
 
+def word_parity(word):
+    """Odd parity of each byte of a 64-bit word, byte 0 in bit 0."""
+    return sum(((bin((word >> (8 * i)) & 0xFF).count("1") & 1) ^ 1) << i for i in range(8))
+
+
 def read_rom_sections(elf, rom_base, rom_end, segments):
     """Return allocatable PROGBITS sections whose LMA lies in [rom_base, rom_end),
     each as {name, lma, data}."""
@@ -78,7 +85,7 @@ def read_rom_sections(elf, rom_base, rom_end, segments):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Convert ELF to 64-bit VMEM for Boot ROM preload")
+    parser = argparse.ArgumentParser(description="Convert ELF to 72-bit VMEM for Boot ROM preload")
     parser.add_argument("elf", help="Input ELF file")
     parser.add_argument("-o", "--output", required=True, help="Output VMEM file")
     parser.add_argument("--base", required=True, help="ROM base address (hex, e.g. 0x10040000)")
@@ -126,16 +133,16 @@ def main():
         output_size += 8 - (output_size % 8)
     rom_data = rom_data[:output_size]
 
-    # Write VMEM: one 64-bit LE word per line
+    # Write VMEM: one parity byte and 64-bit LE word per line
     with open(args.output, "w") as f:
         f.write("@0000\n")
         for i in range(0, len(rom_data), 8):
             word = struct.unpack_from("<Q", rom_data, i)[0]
-            f.write(f"{word:016x}\n")
+            f.write(f"{word_parity(word):02x}{word:016x}\n")
 
     n_words = len(rom_data) // 8
     print(
-        f"Generated {args.output}: {n_words} 64-bit words ({len(rom_data)} bytes) from {args.elf}"
+        f"Generated {args.output}: {n_words} 72-bit words ({len(rom_data)} bytes) from {args.elf}"
     )
 
 

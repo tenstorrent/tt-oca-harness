@@ -496,10 +496,10 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
     # Producer for the hysteresis gater's busy_i is `dma_frontend_wakeup |
     # dma_backend_busy` (hw/ip/idma_wrapper/rtl/idma_wrapper.sv); tb_top.sv
     # exposes it verbatim as tb_dma_gater_busy ("Gater busy_i ... T0 for
-    # hyst measure"). A plain status *read* pulses only the AXI-to-reg
-    # bridge's busy_o (idma_frontend_wrapper.sv, "busy when there is an
-    # inflight AXI command") -- a short, frontdoor, backend-free activity
-    # pulse, never a force/deposit.
+    # hyst measure"). A plain status *read* pulses only the frontend's
+    # control-bridge busy (idma_frontend_wrapper.sv, an AXI transaction
+    # accepted by the AXI4-Lite bridge and not yet answered) -- a short,
+    # frontdoor, backend-free activity pulse, never a force/deposit.
 
     async def _cycle_step(self) -> tuple[int, bool]:
         """Advance exactly one clk_smc_i period.
@@ -951,7 +951,11 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         state = {"busy_at": -1, "resume_at": -1, "smc": 0}
 
         async def _monitor_frontend_resume() -> None:
-            while state["resume_at"] < 0 and state["smc"] < RESUME_TIMEOUT_SMC * 8:
+            # The NEXT_ID read wakes the clock before the latched launch raises
+            # busy, so keep sampling busy after the resume edge.
+            while (state["resume_at"] < 0 or state["busy_at"] < 0) and state[
+                "smc"
+            ] < RESUME_TIMEOUT_SMC * 8:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
                 if state["busy_at"] < 0 and (

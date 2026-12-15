@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Scratchpad window reach by aperture alias and REGION_SIZE over SEP_IN AXI.
+"""Scratchpad window reach by aperture alias, unchanged by REGION_SIZE writes, over SEP_IN AXI.
 
-Specs memmap.adoc (Memory Map), fabric.adoc (Local and Remote Resource Access).
+Specs memmap.adoc (Memory Map), fabric.adoc (Local and Remote Resource Access),
+smc_base_config.rdl REGION_SIZE (read-only at 16 MiB: a write is accepted and ignored).
 
 The window word is the last 64-bit word of the scratchpad window, at offset 0x15_FFF8 from
-LOCAL_BASE: inside a 2 MiB aperture and beyond a 1 MiB one. Every access completes before
-the next starts except the in-flight groups, which keep a window access and a REGION_SIZE
-write outstanding together; a passive sampler on the s_axi handshakes measures the overlap.
+LOCAL_BASE: below 2 MiB and above 1 MiB, the two sizes written to REGION_SIZE. Every access
+completes before the next starts except the in-flight groups, which keep a window access and a
+REGION_SIZE write outstanding together; a passive sampler on the s_axi handshakes measures the
+overlap.
 """
 
 from __future__ import annotations
@@ -28,12 +30,11 @@ from .smc_addr_map import (
 from .smc_csr_seq_utils import SmcCsrSeq
 
 AXI_RESP_OKAY = 0
-AXI_RESP_DECERR = 3
 
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 GLOBAL_BASE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 
-# Spec values: the generated resets and the sizes around the window end.
+# Spec values: the generated resets and the written sizes around the window end.
 DOC_REGION_SIZE_RESET = 0x100_0000
 RDL_GLOBAL_BASE_RESET = 0x4000_0000
 REGION_SIZE_2M = 0x20_0000
@@ -51,8 +52,7 @@ assert REGION_SIZE_1M <= WINDOW_OFFSET < WINDOW_END_OFFSET <= REGION_SIZE_2M
 
 PATTERN_LOCAL = 0x1111_2222_3333_4444
 PATTERN_GLOBAL = 0x5555_6666_7777_8888
-PATTERN_REFUSED = 0x9999_AAAA_BBBB_CCCC
-PATTERN_POSITIVE = 0xDDDD_EEEE_FFFF_0123
+PATTERN_AFTER_1M = 0x9999_AAAA_BBBB_CCCC
 PATTERN_GROUP_WRITE = 0x0F0F_1E1E_2D2D_3C3C
 
 FENCE_TERMS = (
@@ -60,19 +60,15 @@ FENCE_TERMS = (
     "REGION_RESET_READ",
     "ALIAS_LOCAL_TO_GLOBAL",
     "ALIAS_GLOBAL_TO_LOCAL",
-    "REACH_16M",
-    "REACH_2M",
-    "DECERR_1M",
-    "RESTORED_POSITIVE_CONTROL",
+    "REACH_AFTER_2M_WRITE",
+    "REACH_AFTER_1M_WRITE",
     "B2B_BOTH_ORDERS",
     "INFLIGHT_OVERLAP_MEASURED",
-    "REGION_SIZE_RESTORED",
 )
 # Fence term that completes the step each checker line reports.
 CHECKER_TERMS = (
     ("CHK-SPM-ALIAS", "ALIAS_GLOBAL_TO_LOCAL"),
-    ("CHK-SPM-REGION-REACH", "REACH_2M"),
-    ("CHK-SPM-REGION-DECERR", "RESTORED_POSITIVE_CONTROL"),
+    ("CHK-SPM-REGION-WRITE-IGNORED", "REACH_AFTER_1M_WRITE"),
     ("CHK-SPM-REGION-B2B", "B2B_BOTH_ORDERS"),
     ("CHK-SPM-REGION-INFLIGHT", "INFLIGHT_OVERLAP_MEASURED"),
 )
@@ -136,7 +132,7 @@ class _HandshakeSampler:
 
 
 class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
-    """Alias, REGION_SIZE reach, limit, back-to-back and in-flight legs on one SPM word."""
+    """Alias, ignored REGION_SIZE writes, back-to-back and in-flight legs on one SPM word."""
 
     def __init__(self, name: str = "smc_spm_aperture_region_size_test_seq") -> None:
         super().__init__(name)
@@ -168,45 +164,11 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
     async def _write_word(self, label: str, addr: int, data: int) -> None:
         await self.csr_write(label, addr, data, length=_WORD)
 
-    async def _read_decerr(self, label: str, addr: int) -> int:
-        item = SmcSysAxiItem(f"rd_{label}")
-        item.op = SmcSysAxiOp.READ
-        item.addr = addr
-        item.length = _WORD
-        item.allow_error = True
-        item.expect_error = True
-        item.expected_resp = AXI_RESP_DECERR
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        assert item.resp_code == AXI_RESP_DECERR, (
-            f"{label} @ 0x{addr:08x}: expected DECERR, got resp={item.resp_code} "
-            f"rdata=0x{item.rdata:x}"
-        )
-        return item.rdata
-
-    async def _write_decerr(self, label: str, addr: int, data: int) -> None:
-        item = SmcSysAxiItem(f"wr_{label}")
-        item.op = SmcSysAxiOp.WRITE
-        item.addr = addr
-        item.length = _WORD
-        item.wdata = data
-        item.allow_error = True
-        item.expect_error = True
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        assert item.resp_code == AXI_RESP_DECERR, (
-            f"{label} @ 0x{addr:08x}: expected DECERR, got resp={item.resp_code}"
-        )
-
-    async def _set_region_size(self, label: str, size: int) -> None:
+    async def _write_region_size(self, label: str, size: int) -> None:
         await self.csr_write(label, REGION_SIZE, size)
 
-    async def _restore_region_size(self, label: str) -> None:
-        await self._set_region_size(f"{label}_RESTORE", REGION_SIZE_RESET)
-        self.value_reads += 1
-        await self.csr_read(f"{label}_RESTORE_RB", REGION_SIZE, expected=REGION_SIZE_RESET)
+    async def _region_size_kept(self, label: str) -> int:
+        return await self._read_exact(label, REGION_SIZE, REGION_SIZE_RESET, length=4)
 
     # -- steps ----------------------------------------------------------------------------
     async def _s1_setup(self) -> None:
@@ -218,7 +180,6 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
             "AssertionError naming the signal that never asserted",
             "tb_fuse_sense_done asserted and warm reset released",
         )
-        self.env.axi_monitor.expected_decerr_addrs.add(WINDOW_LOCAL)
         await self._read_exact("REGION_SIZE_RESET", REGION_SIZE, REGION_SIZE_RESET, length=4)
         await self._read_exact(
             "GLOBAL_BASE_RESET", GLOBAL_BASE_ADDR, GLOBAL_BASE_RESET & 0xFFFF_FFFF, length=4
@@ -245,69 +206,54 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
             via_local,
         )
 
-    async def _s3_reach(self) -> None:
-        at_16m = await self._read_exact("REACH_16M", WINDOW_LOCAL, self.word)
-        self._stamp("REACH_16M")
-        await self._set_region_size("REACH_2M_SET", REGION_SIZE_2M)
-        self.value_reads += 1
-        await self.csr_read("REACH_2M_RB", REGION_SIZE, expected=REGION_SIZE_2M)
-        at_2m = await self._read_exact("REACH_2M", WINDOW_LOCAL, self.word)
-        await self._restore_region_size("REACH")
-        self._stamp("REACH_2M")
+    async def _s3_writes_ignored(self) -> None:
+        await self._write_region_size("WRITE_2M", REGION_SIZE_2M)
+        size_2m = await self._region_size_kept("WRITE_2M_RB")
+        at_2m = await self._read_exact("REACH_AFTER_2M", WINDOW_LOCAL, self.word)
+        self._stamp("REACH_AFTER_2M_WRITE")
+        await self._write_region_size("WRITE_1M", REGION_SIZE_1M)
+        size_1m = await self._region_size_kept("WRITE_1M_RB")
+        at_1m = await self._read_exact("REACH_AFTER_1M", WINDOW_LOCAL, self.word)
+        await self._write_word("AFTER_1M_WR", WINDOW_LOCAL, PATTERN_AFTER_1M)
+        fresh = await self._read_exact("AFTER_1M_RD", WINDOW_LOCAL, PATTERN_AFTER_1M)
+        self.word = PATTERN_AFTER_1M
+        self._stamp("REACH_AFTER_1M_WRITE")
         self._chk(
-            "CHK-SPM-REGION-REACH",
-            "window word 0x%x read OKAY 0x%x at REGION_SIZE 0x%x and 0x%x at 0x%x",
-            WINDOW_LOCAL,
-            at_16m,
-            REGION_SIZE_RESET,
-            at_2m,
+            "CHK-SPM-REGION-WRITE-IGNORED",
+            "after a REGION_SIZE write of 0x%x the register read 0x%x and window word 0x%x read "
+            "OKAY 0x%x; after a write of 0x%x the register read 0x%x, the word read OKAY 0x%x "
+            "and a write of 0x%x read back 0x%x",
             REGION_SIZE_2M,
-        )
-
-    async def _s4_limit(self) -> None:
-        await self._set_region_size("LIMIT_1M_SET", REGION_SIZE_1M)
-        rdata = await self._read_decerr("LIMIT_RD", WINDOW_LOCAL)
-        await self._write_decerr("LIMIT_WR", WINDOW_LOCAL, PATTERN_REFUSED)
-        self._stamp("DECERR_1M")
-        await self._restore_region_size("LIMIT")
-        kept = await self._read_exact("LIMIT_KEPT", WINDOW_LOCAL, self.word)
-        await self._write_word("POSITIVE_WR", WINDOW_LOCAL, PATTERN_POSITIVE)
-        fresh = await self._read_exact("POSITIVE_RD", WINDOW_LOCAL, PATTERN_POSITIVE)
-        self.word = PATTERN_POSITIVE
-        self._stamp("RESTORED_POSITIVE_CONTROL")
-        self._chk(
-            "CHK-SPM-REGION-DECERR",
-            "at REGION_SIZE 0x%x read and write of 0x%x answered DECERR (not specified, "
-            "measured: DECERR read data 0x%x printed, not compared); after restore the word "
-            "read 0x%x, not the refused 0x%x, and the fresh 0x%x read back 0x%x",
-            REGION_SIZE_1M,
+            size_2m,
             WINDOW_LOCAL,
-            rdata,
-            kept,
-            PATTERN_REFUSED,
-            PATTERN_POSITIVE,
+            at_2m,
+            REGION_SIZE_1M,
+            size_1m,
+            at_1m,
+            PATTERN_AFTER_1M,
             fresh,
         )
 
-    async def _s5_back_to_back(self) -> None:
-        await self._set_region_size("B2B_SMALL_1", REGION_SIZE_1M)
-        await self._set_region_size("B2B_LARGE_1", REGION_SIZE_RESET)
+    async def _s4_back_to_back(self) -> None:
+        await self._write_region_size("B2B_SMALL_1", REGION_SIZE_1M)
+        await self._write_region_size("B2B_LARGE_1", REGION_SIZE_RESET)
         after_small_large = await self._read_exact("B2B_SL_RD", WINDOW_LOCAL, self.word)
-        await self._set_region_size("B2B_LARGE_2", REGION_SIZE_RESET)
-        await self._set_region_size("B2B_SMALL_2", REGION_SIZE_1M)
-        rdata = await self._read_decerr("B2B_LS_RD", WINDOW_LOCAL)
-        await self._restore_region_size("B2B")
+        await self._write_region_size("B2B_LARGE_2", REGION_SIZE_RESET)
+        await self._write_region_size("B2B_SMALL_2", REGION_SIZE_1M)
+        after_large_small = await self._read_exact("B2B_LS_RD", WINDOW_LOCAL, self.word)
+        size = await self._region_size_kept("B2B_RB")
         self._stamp("B2B_BOTH_ORDERS")
         self._chk(
             "CHK-SPM-REGION-B2B",
-            "REGION_SIZE 0x%x then 0x%x: next window read OKAY 0x%x; 0x%x then 0x%x: next window "
-            "read DECERR (read data 0x%x printed)",
+            "REGION_SIZE writes 0x%x then 0x%x: next window read OKAY 0x%x; 0x%x then 0x%x: next "
+            "window read OKAY 0x%x; REGION_SIZE read 0x%x",
             REGION_SIZE_1M,
             REGION_SIZE_RESET,
             after_small_large,
             REGION_SIZE_RESET,
             REGION_SIZE_1M,
-            rdata,
+            after_large_small,
+            size,
         )
 
     async def _group(self, label: str, window_item: SmcSysAxiItem) -> None:
@@ -320,9 +266,8 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
         await self.start_item(group)
         await self.finish_item(group)
         self.accesses += 2
-        assert window_item.resp_code in (AXI_RESP_OKAY, AXI_RESP_DECERR), (
-            f"{label} {window_item.get_name()}: resp={window_item.resp_code}, "
-            "expected OKAY or DECERR"
+        assert window_item.resp_code == AXI_RESP_OKAY, (
+            f"{label} {window_item.get_name()}: resp={window_item.resp_code}, expected OKAY"
         )
         assert region_item.resp_code == AXI_RESP_OKAY, (
             f"{label}: REGION_SIZE write answered {region_item.resp_code}"
@@ -351,14 +296,13 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
             f"{region_aw}, first {'R' if is_read else 'B'} beat cycle {first_resp}"
         )
 
-    async def _s6_in_flight(self) -> None:
+    async def _s5_in_flight(self) -> None:
         measured = []
         for label, is_read in (("INFLIGHT_RD", True), ("INFLIGHT_WR", False)):
             item = SmcSysAxiItem(f"{label}_WINDOW")
             item.op = SmcSysAxiOp.READ if is_read else SmcSysAxiOp.WRITE
             item.addr = WINDOW_LOCAL
             item.length = _WORD
-            item.allow_error = True
             if not is_read:
                 item.wdata = PATTERN_GROUP_WRITE
             sampler = _HandshakeSampler()
@@ -367,24 +311,28 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
                 await self._group(label, item)
             finally:
                 sampler.stop()
-            window_resp = item.resp_code
             measured.append(self._overlap(label, sampler, is_read))
-            measured[-1] += f" window resp={window_resp}"
-            if not is_read and window_resp == AXI_RESP_OKAY:
-                self.word = PATTERN_GROUP_WRITE
-            after = await self._read_decerr(f"{label}_AFTER", WINDOW_LOCAL)
-            measured[-1] += f"; following read DECERR data 0x{after:x}"
             if is_read:
-                await self._restore_region_size(label)
+                assert item.rdata == self.word, (
+                    f"{label}: window read 0x{item.rdata:x} with the REGION_SIZE write "
+                    f"outstanding, want 0x{self.word:x}"
+                )
+                measured[-1] += f" window read OKAY 0x{item.rdata:x}"
+            else:
+                self.word = PATTERN_GROUP_WRITE
+                measured[-1] += f" window write OKAY 0x{PATTERN_GROUP_WRITE:x}"
+            size = await self._region_size_kept(f"{label}_RB")
+            after = await self._read_exact(f"{label}_AFTER", WINDOW_LOCAL, self.word)
+            measured[-1] += f"; REGION_SIZE then read 0x{size:x}, following read OKAY 0x{after:x}"
         self._stamp("INFLIGHT_OVERLAP_MEASURED")
         self._chk(
             "CHK-SPM-REGION-INFLIGHT",
-            "each in-flight access completed OKAY or DECERR within the driver bound and the "
-            "following access answered DECERR; overlap cycles: %s",
+            "each window access outstanding with a REGION_SIZE write of 0x%x answered OKAY, "
+            "REGION_SIZE kept its reset and the following read returned the word; overlap "
+            "cycles: %s",
+            REGION_SIZE_1M,
             " | ".join(measured),
         )
-        await self._restore_region_size("INFLIGHT_WR")
-        self._stamp("REGION_SIZE_RESTORED")
 
     # -- fence ----------------------------------------------------------------------------
     def _check_fence(self) -> None:
@@ -406,10 +354,9 @@ class smc_spm_aperture_region_size_test_seq(SmcCsrSeq):
         value_checks_before = sb.sys_axi_value_checks_seen
         await self._s1_setup()
         await self._s2_alias()
-        await self._s3_reach()
-        await self._s4_limit()
-        await self._s5_back_to_back()
-        await self._s6_in_flight()
+        await self._s3_writes_ignored()
+        await self._s4_back_to_back()
+        await self._s5_in_flight()
 
         compares = sb.sys_axi_value_checks_seen - value_checks_before
         assert compares >= self.value_reads, (

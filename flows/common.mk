@@ -11,7 +11,7 @@ include $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))/preamble.mk
 
 OCAH_BENDER ?= bender
 OCAH_FLOW_COMMON_BENDER_TARGETS ?= -t axi_rtl -t apb_rtl -t common_cells_rtl \
-	-t common_cell_sync_shim -t register_interface_l1
+	-t common_cell_sync_shim
 
 # Defines shared by lint and synth so both see the same design.
 OCAH_FLOW_COMMON_DEFINES ?= -D SYNTHESIS=1

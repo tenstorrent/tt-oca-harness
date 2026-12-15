@@ -78,13 +78,13 @@ THRESHOLD = smc_addr("SMC_TOP_SMC_BASE_CONFIG_HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD
 UART0_REG = smc_indexed_addr(
     "SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_CTRL_BASE_ADDR", 0
 )
-EFUSE_WORD = smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 0)
+EFUSE_WORD = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", 0)
 # HARNESS_LOCKS carries no read lock and its low word is the one non-zero word of the bench
 # eFuse image.
-EFUSE_FRESH_WORD = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+EFUSE_FRESH_WORD = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
 EFUSE_FRESH_EXPECT = efuse_preload_word_at(EFUSE_FRESH_WORD)
 EFUSE_FRESH_SOURCE = (
-    f"{EFUSE_DEFAULT_HEX.name} word for SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR "
+    f"{EFUSE_DEFAULT_HEX.name} word for SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR "
     f"0x{EFUSE_FRESH_WORD:08x}"
 )
 DTP_WINDOW = smc_addr("SMC_TOP_DTP_CTRL_REG_BASE_ADDR")
@@ -628,7 +628,7 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         assert self._v("rst_cool_ni") == 1, f"{label}: rst_cool_ni is low"
         assert self._v("tb_jtag_reset_ctrl") == 0, f"{label}: tb_jtag_reset_ctrl is not 0"
         assert self._v("tb_rst_cool_from_flr") == 1, f"{label}: the FLR cool reset is asserted"
-        assert self._v("tb_cfg_flr_pf_active") == 0, f"{label}: FLR is requested"
+        assert self._v("tb_isolate_sequence_trigger") == 0, f"{label}: FLR is requested"
         await self.program_inbound_pass_all()
         await self.program_outbound_pass_all()
         await self._ref_words(label)
@@ -752,7 +752,7 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
     def _assert_state(self, mon) -> str:
         return (
             f"{mon.state_text}, rst_cool_ni={self._v('rst_cool_ni')}, "
-            f"tb_cfg_flr_pf_active={self._v('tb_cfg_flr_pf_active')}, "
+            f"tb_isolate_sequence_trigger={self._v('tb_isolate_sequence_trigger')}, "
             f"tb_rst_cool_from_flr={self._v('tb_rst_cool_from_flr')}"
         )
 
@@ -798,7 +798,7 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         rec.ref_write = self.ref_n
         dut.tb_jtag_reset_ctrl.value = _pack(cool_ovrd=1, cool_val=0)
         await self._wait_assert(rec, mon, "override val 0")
-        rec.sources_at_assert = (self._v("rst_cool_ni"), self._v("tb_cfg_flr_pf_active"))
+        rec.sources_at_assert = (self._v("rst_cool_ni"), self._v("tb_isolate_sequence_trigger"))
         held = 0
 
         def _held_enough() -> bool:
@@ -826,7 +826,7 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
     async def _flr_entry(self, rec, mon) -> None:
         dut = cocotb.top
         await RisingEdge(dut.clk_ref_i)
-        dut.tb_cfg_flr_pf_active.value = 1
+        dut.tb_isolate_sequence_trigger.value = 1
         rec.ref_flr = self.ref_n
         await self._wait_ref(
             f"{rec.name}.cool_from_flr_fall",
@@ -998,7 +998,7 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
     async def body(self) -> None:
         dut = cocotb.top
         counter = cocotb.start_soon(self._count_ref_edges())
-        dut.tb_cfg_flr_pf_active.value = 0
+        dut.tb_isolate_sequence_trigger.value = 0
         dut.tb_jtag_reset_ctrl.value = 0
         await wait_fuse_sense_done(FUSE_SENSE_BOUND_SMC)
         self._bound("SETUP.fuse_sense", f"{FUSE_SENSE_BOUND_SMC}clk_smc_i", "sense done")
@@ -1109,12 +1109,12 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         if (cool, flr_req) != (1, 0):
             fails.append(
                 f"CTRL-JTAG-ENTRY-SOURCES-IDLE/CHK-JTAG-COOL-OVERRIDE-ENTRY: rst_cool_ni={cool} "
-                f"tb_cfg_flr_pf_active={flr_req} at the assertion, want 1/0"
+                f"tb_isolate_sequence_trigger={flr_req} at the assertion, want 1/0"
             )
         lines.append(
             (
                 "CTRL-JTAG-ENTRY-SOURCES-IDLE",
-                f"rst_cool_ni={cool} tb_cfg_flr_pf_active={flr_req} at the override assertion "
+                f"rst_cool_ni={cool} tb_isolate_sequence_trigger={flr_req} at the override assertion "
                 "(pin and FLR idle)",
             )
         )
@@ -1145,6 +1145,8 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         if (
             flr.cool_low_ref <= 0
             or flr.mon.window_samples == 0
+            or flr.mon.cores_low != flr.mon.window_samples
+            or flr.mon.cold_low
             or flr.isolate_after != ISOLATE_SMC_BIT
             or flr.isolate_cleared != 0
             or (scratch_before, threshold_before) != (SCRATCH_REF, THRESHOLD_REF)
@@ -1152,7 +1154,8 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         ):
             fails.append(
                 f"CHK-FLR-ENTRY-PRIMARY: cool low {flr.cool_low_ref} ref, primary low "
-                f"{flr.mon.window_samples}, ISOLATE_REQ_SMC 0x{flr.isolate_after:x} -> "
+                f"{flr.mon.window_samples}, cores held {flr.mon.cores_low}, cold low "
+                f"{flr.mon.cold_low}, ISOLATE_REQ_SMC 0x{flr.isolate_after:x} -> "
                 f"0x{flr.isolate_cleared:x}, SCRATCH[0] 0x{scratch_before:x} -> "
                 f"0x{flr.scratch_after:x} (want 0x{SCRATCH_REF:x} -> 0x{SCRATCH_RESET:x}), "
                 f"threshold 0x{threshold_before:x} -> 0x{flr.threshold_after:x} (want "
@@ -1161,7 +1164,9 @@ class smc_primary_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_p
         lines.append(
             (
                 "CHK-FLR-ENTRY-PRIMARY",
-                f"cool_from_flr low {flr.cool_low_ref} ref cycles, primary low, ISOLATE_REQ_SMC "
+                f"cool_from_flr low {flr.cool_low_ref} ref cycles, primary low="
+                f"{flr.mon.window_samples} edges, cores held {flr.mon.cores_low}/"
+                f"{flr.mon.window_samples}, ISOLATE_REQ_SMC "
                 f"0x{flr.isolate_after:x} -> 0x{flr.isolate_cleared:x}, SCRATCH[0] "
                 f"0x{scratch_before:X} -> 0x{flr.scratch_after:x}, threshold "
                 f"0x{threshold_before:x} -> 0x{flr.threshold_after:x} (pre-reset values read "

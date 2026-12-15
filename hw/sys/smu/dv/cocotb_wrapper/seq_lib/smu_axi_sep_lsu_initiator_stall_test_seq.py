@@ -14,7 +14,9 @@ inside it. The ``smc_out`` partners are the JTAG2AXI bridge and the SMC iDMA it
 programs; the ``ext_in`` partner is the bench master on the ``ext_in_*`` pins;
 ``ext_out`` is the bench responder on ``u_axi_out_if``. The routing table of
 ``hw/sys/smu/doc/index.adoc`` gives every expected route; each aperture covers
-[base, base + size) and a size of 0 disables it.
+[base, base + size). Both sizes are read-only at 16 MiB (``sep_cpu_ctrl.rdl``
+and ``smc_base_config.rdl``, ``sw = r``; ``doc/programmer/src/sep-smc-common.adoc``,
+"Both apertures are 16 MiB"), so the apertures move by their bases only.
 
 Observation is passive: the ``ext_in_*`` pins, ``u_axi_out_if``, the request
 and response structs of the 13 checked links read by hierarchy, the bench
@@ -24,8 +26,9 @@ their requests is unanswered, and for a tail after that.
 
 S1 SETUP: the access paths, the four aperture registers read back, the hart
    halted with ``dcsr.ebreakm`` and the trap vector set, the SEP outbound filter
-   opened, the SEP aperture widened to reach the SEP SRAM, reference patterns,
-   and CTRL-G4B-OKAY: one write then read per permitted cell.
+   opened, the SEP aperture placed at [0x1000_0000, +16 MiB) so that the SEP
+   SRAM keeps its SEP-local address, reference patterns, and CTRL-G4B-OKAY: one
+   write then read per permitted cell.
 S2 STALLED_EXT_OUT: with the responder withholding READY and delaying B and R,
    an iDMA copy between two ext_out ranges, the LSU probe resumed in the same
    scan as a JTAG2AXI write to ext_out, four system-bus accesses to ext_out and
@@ -38,10 +41,18 @@ S4 ROUTE_FWD: a system-bus write and read matching neither aperture.
 S5 DECERR_CELLS: the SEP aperture moved into the SEP's SMU window and a
    system-bus write and read into it; ext_in INCR bursts of AxLEN 1, 15 and 255
    into neither aperture.
-S6 APERTURE_EDGES: both apertures placed in the SEP's SMU window at the reset
-   sizes and after one reprogram; base-1, base, base+size-1 and base+size of
-   each from each initiator.
-S7 ZERO_SIZE: SEP_REGION_SIZE 0, then REGION_SIZE 0, then both.
+S6 APERTURE_EDGES: both apertures placed in the SEP's SMU window and after one
+   reprogram of both bases; base-1, base, base+size-1 and base+size of each
+   from each initiator.
+S7 ZERO_SIZE: 0 is written to SEP_REGION_SIZE, then to REGION_SIZE, then to
+   both again. Each write has to complete without an error (system bus
+   ``sberror`` 0, JTAG2AXI SUCCESS: ``hw/sys/smc/doc/memmap.adoc``, "Generated
+   Register Blocks", a write to a read-only register "answers ``OKAY`` and has
+   no effect on those bits") and leave the size port and the readback at the
+   RDL reset value, and after each the SEP and SMC apertures still decode: a
+   system-bus access into the SEP aperture is DECERR on sep_out, and ext_in
+   reaches sep_in and smc_in. An aperture disabled by a zero size is not
+   reachable.
 S8 TIMEOUT: every wait is bounded in clk_smu_i edges or polls; an expiry fails
    the leaf with the last handshakes and the reset-net sample.
 
@@ -57,6 +68,7 @@ from contextlib import ExitStack
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from dtp_types import DMI_LEN, DTP_DMI_SETTLE_TCK
 from env.smu_axi_monitor import expected_decerr
 from ocah_axi_vip import PROT_NONSECURE, AxiTimingProfile, clear_profile
 
@@ -74,11 +86,12 @@ from seq_lib.smu_axi_concurrent_initiators_stall_test_seq import (
     EXT_J2A,
     NEITHER,
     PORT_BOUND,
+    REFUSE_SETTLE,
     RESP_DELAY,
     RESPONDER_DEPTH,
     SEP_FILL_BYTES,
+    SEP_IDENT_BASE,
     SEP_SRAM,
-    SEP_WIDE_SIZE,
     SMC_GLOBAL_BASE_REG,
     SMC_GLOBAL_BASE_RESET,
     SMC_REGION_SIZE_REG,
@@ -155,18 +168,18 @@ from seq_lib.smu_dtp_sep_ic_reset_effect_test_seq import (
 from seq_lib.smu_filter_helpers import PASS_ALL_END, PASS_RW_CONFIG, SMC_APERTURE_LOCAL_BASE
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
-    DTP_IR_SMC_AXI_SINGLE_OP,
     DTP_IR_TAP_3DCR,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
-    J2A_STATUS_SLVERR,
+    J2A_STATUS_DECERR,
     J2A_STATUS_SUCCESS,
     PTAP_3DCR_WIDTH,
-    SMC_DBG_SINGLE_OP_LEN,
-    pack_single_op,
+    Jtag2AxiScanPort,
+    dtp_ir_opcode,
+    jtag2axi_arm,
+    jtag2axi_status,
     ptap_3dcr_value,
-    unpack_single_op,
 )
 from seq_lib.smu_sep_lsu_fabric_test_seq import (
     A0,
@@ -215,9 +228,14 @@ PLACE_RESET_SIZES = (
     SMU_BASE + 0x2000_0000,
     SMC_REGION_SIZE_RESET,
 )
-PLACE_REPROGRAM = (SMU_BASE + 0x1400_0000, 0x0080_0000, SMU_BASE + 0x3000_0000, 0x0080_0000)
+PLACE_REPROGRAM = (
+    SMU_BASE + 0x1400_0000,
+    SEP_REGION_SIZE_RESET,
+    SMU_BASE + 0x3000_0000,
+    SMC_REGION_SIZE_RESET,
+)
 
-# --- SMC scratchpad offsets and the zeroer slot past its registers (zeroer.adoc: DECERR) ---
+# --- SMC scratchpad offsets and the zeroer slot past its registers (zeroer.adoc: SLVERR) ---
 SPM_PROBE_OFF = 0x3000
 ZEROER_GAP_LOCAL = (
     smc_addr("SMC_TOP_ZEROER_CTRL_BASE_ADDR") + smc_addr("SMC_TOP_ZEROER_CTRL_SIZE") + 8
@@ -299,6 +317,7 @@ _EXTRA = {
 INITIATORS = ("xbar_sep_out", "xbar_smc_out", "xbar_ext_in")
 TARGETS = ("xbar_sep_in", "xbar_smc_in", "xbar_ext_out")
 TARGET_OF = {"sep_in": "xbar_sep_in", "smc_in": "xbar_smc_in", "ext_out": "xbar_ext_out"}
+SEP_PORTS = ("xbar_sep_out", "sep_to_smc")
 CHECKER_INSTANCE = {name: f"u_{name}_axi_sva" for name, _, _ in LINKS}
 CHECKER_INSTANCE["dtp_dbg"] = "u_dtp_smc_dbg_axi_sva"
 # Links whose initiators issue single-beat transactions only.
@@ -314,9 +333,8 @@ SINGLE_BEAT_LINKS = {
         "SEP-to-SMC initiators"
     ),
     "dtp_dbg": (
-        "hw/ip/jtag/jtag_ptap/doc/architecture.adoc, JTAG2AXI single operation: one "
-        "operation carries one address, one D-bit data word and a size of at most one beat "
-        '("A size above data_size transfers one full D-bit beat")'
+        'hw/ip/jtag/jtag_ptap/doc/architecture.adoc, AXI Transfers: "A bridge has one AXI '
+        'transfer in progress at a time, and each transfer has one beat"'
     ),
 }
 SMC_OUT_SMC_NOT_DRIVABLE = (
@@ -326,12 +344,11 @@ SMC_OUT_SMC_NOT_DRIVABLE = (
     "and the crossbar's SMC aperture is the same GLOBAL_BASE and REGION_SIZE, so no iDMA or "
     "JTAG2AXI burst into the SMC aperture reaches the smc_out port"
 )
-REGION_SIZE_RESTORE_NOT_DRIVABLE = (
-    'INFO-CELL-NOT-DRIVABLE: SMC/REGION_SIZE-restore hw/sys/smc/doc/fabric.adoc: "A '
-    "REGION_SIZE of zero collapses both windows and routes SMC CPU accesses to its own "
-    'resources out through the output fabric"; the JTAG2AXI bridge is one of those SMC '
-    "initiators and the SEP-to-SMC and ext_in paths decode the same zero size, so no access "
-    "path reaches REGION_SIZE once it is 0 and it stays 0 to the end of the leaf"
+ZERO_SIZE_NOT_DRIVABLE = (
+    "INFO-CELL-NOT-DRIVABLE: APERTURE/zero-size SEP_REGION_SIZE.SIZE and REGION_SIZE.SIZE are "
+    "read-only at 16 MiB (sep_cpu_ctrl.rdl and smc_base_config.rdl, sw = r; "
+    "doc/programmer/src/sep-smc-common.adoc: both apertures are 16 MiB), so no aperture can be "
+    "disabled by its size; S7 writes 0 to each and requires the write to change nothing"
 )
 
 
@@ -647,30 +664,22 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
     async def _j2a_with_dmi(
         self, op: int, addr: int, data: int, dmi_addr: int, dmi_data: int, *, label: str
     ) -> tuple[int, int]:
-        """One scan updates a JTAG2AXI operation and a DMI write together; both complete."""
-        size = 3
-        wstrb = 0xFF if op == J2A_OP_WRITE else 0
-        raw = pack_single_op(op, addr, data, wstrb=wstrb, size=size)
+        """One scan starts a JTAG2AXI access and updates a DMI write together; both complete."""
+        port = Jtag2AxiScanPort(self._ptap_scan, self.jtag)
         self.j2a_count += 1
+        access, start = await jtag2axi_arm(port, op, addr, data)
         await self._dr(
-            DTP_IR_SMC_AXI_SINGLE_OP,
-            raw,
-            SMC_DBG_SINGLE_OP_LEN,
+            dtp_ir_opcode("SMC_DMI"),
+            start,
+            DMI_LEN,
             f"{label}_issue",
             sep_request=pack_dmi(dmi_addr, dmi_data, op=DMI_OP_WRITE),
-            idle=DMI_IDLE_TCKS,
+            idle=max(DMI_IDLE_TCKS, DTP_DMI_SETTLE_TCK),
         )
         await self._dmi_collect(dmi_addr, f"{label}_dmi")
         used = 0
         while True:
-            captured, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP,
-                0,
-                SMC_DBG_SINGLE_OP_LEN,
-                f"{label}_c{used}",
-                counted=False,
-            )
-            status, rdata = unpack_single_op(captured)
+            status, rdata = await jtag2axi_status(port, access)
             used += 1
             if status != J2A_STATUS_BUSY:
                 break
@@ -898,11 +907,13 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "out": seen["xbar_ext_out"],
         }
 
-    def _sep_resp(self, mks: dict, addr: int, *, write: bool) -> tuple[str, list[str]]:
-        """The SEP port that carried the one request at addr and the code of its response."""
+    def _link_resp(
+        self, mks: dict, addr: int, *, write: bool, ports: tuple[str, ...] = SEP_PORTS
+    ) -> tuple[str, list[str]]:
+        """The link of ``ports`` that carried the one request at addr and the code of its response."""
         ch, rch = ("aw", "b") if write else ("ar", "r")
         idk, rid, key = ("awid", "bid", "bresp") if write else ("arid", "rid", "rresp")
-        for port in ("xbar_sep_out", "sep_to_smc"):
+        for port in ports:
             reqs = [e for e in self._since(mks, port, ch) if e[f"{ch}addr"] == addr]
             if len(reqs) == 1:
                 resps = [
@@ -912,8 +923,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
                 ]
                 return port, [_rn(e[key]) for e in resps[:1]]
         hits = {
-            port: sum(e[f"{ch}addr"] == addr for e in self._since(mks, port, ch))
-            for port in ("xbar_sep_out", "sep_to_smc")
+            port: sum(e[f"{ch}addr"] == addr for e in self._since(mks, port, ch)) for port in ports
         }
         return f"hits={hits}", []
 
@@ -993,7 +1003,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         self._info(
             f"G4B-SETUP: lc_state={_hx(lc)} halt={halt} SMU window=[{_hx(SMU_BASE)}, +{_hx(SMU_SIZE)})"
         )
-        await self._sep_csr("size", SEP_WIDE_SIZE, "s1_sep_size_wide")
+        await self._sep_csr(SEP_IDENT_BASE, "s1_sep_base_ident")
         self.master = await make_smu_axi_master(dut, dut.clk_smu_i, smc_primary_reset(dut))
         clear_profile(self.master.driver)
         mem = self.cfg.axi_out_mem
@@ -1375,8 +1385,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         mem.disable_backpressure()
         sep_ar = self._since(mks, "xbar_sep_out", "ar")
         sba_resp = {
-            "held_rd": self._sep_resp(mks, held_addr, write=False),
-            "err_wr": self._sep_resp(mks, err_addr, write=True),
+            "held_rd": self._link_resp(mks, held_addr, write=False),
+            "err_wr": self._link_resp(mks, err_addr, write=True),
         }
         held = [e for e in sep_ar if e["araddr"] == held_addr]
         held_r = [
@@ -1399,8 +1409,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         rep_spm = await self._probe_finish("s3_spm")
         gw_err, _ = await self._sb(zero_gap, data=0x5BA0_0D0E, label="s3_sba_zero_wr")
         gr_err, _ = await self._sb(zero_gap, label="s3_sba_zero_rd")
-        sba_resp["zero_wr"] = self._sep_resp(mks, zero_gap, write=True)
-        sba_resp["zero_rd"] = self._sep_resp(mks, zero_gap, write=False)
+        sba_resp["zero_wr"] = self._link_resp(mks, zero_gap, write=True)
+        sba_resp["zero_rd"] = self._link_resp(mks, zero_gap, write=False)
         # smc_out: JTAG2AXI full and partial write then read of sep_in and ext_out, and an error
         j2a_rows = {}
         for cell, addr, size, wd in (
@@ -1426,6 +1436,10 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         mem.inject_error(EXT_S3_ERR, 2, read=True, write=False)
         st_er, _ = await self._j2a(J2A_OP_READ, EXT_S3_ERR, label="s3_j2a_err_rd")
         mem.clear_errors()
+        j2a_err_codes = tuple(
+            self._link_resp(mks, EXT_S3_ERR, write=write, ports=("dtp_dbg",))[1]
+            for write in (True, False)
+        )
         # iDMA from the SEP SRAM to ext_out while ext_in interleaves IDs toward both targets
         await self._dma_program(
             [
@@ -1477,7 +1491,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         await self._wait("s3_wrap_wr", wrap_w.is_set, XFER_BOUND, "B id=0x3c")
         wrap_r = self.master.init_read(wrap, 32, size=3, prot=PROT_NONSECURE, burst=2, arid=0x3D)
         await self._wait("s3_wrap_rd", wrap_r.is_set, XFER_BOUND, "RLAST id=0x3d")
-        with expected_decerr("ext_in", 4):
+        # the two accesses to neither aperture answer DECERR; the zeroer gap answers SLVERR
+        with expected_decerr("ext_in", 2):
             zw = await self._ext("s3_zero_wr", write=True, addr=zero_gap, nbytes=8, xid=0x3E)
             zr = await self._ext("s3_zero_rd", write=False, addr=zero_gap, nbytes=8, xid=0x3F)
             nw = await self._ext(
@@ -1536,7 +1551,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "lsu_with_sba_outstanding_on_sep_out": len(lsu_during) > 0,
             "sba_resp": {k: codes for k, (_, codes) in sba_resp.items()},
             "j2a": j2a_rows,
-            "j2a_err": (st_ew, st_er),
+            "j2a_err": (st_ew, st_er, *j2a_err_codes),
             "ext_in_data": data_bad,
             "idma": (done, dst == src_ref, done2, mem.read(EXT_S3_DST2, S3_DMA2_LEN) == src2),
             "wrap": wrap_codes,
@@ -1552,20 +1567,21 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "lsu_spm": self._completed(),
             "lsu_spm_held": {off: STORE_WORD & ((1 << (8 * w)) - 1) for w, off in PROBE_STORES},
             "lsu_with_sba_outstanding_on_sep_out": True,
-            # the responder knob inject_error(addr, 2) is SLVERR; hw/sys/smc/doc/zeroer.adoc:
-            # "an access to 0xC003_8218 - 0xC003_82FF receives DECERR"
+            # the responder knob inject_error(addr, 2) is SLVERR; hw/sys/smc/doc/zeroer.adoc,
+            # "SMC Memory Zeroer Integration": the zeroer page past its 24 bytes of registers
+            # "receives SLVERR with read data 0"
             "sba_resp": {
                 "held_rd": ["SLVERR"],
                 "err_wr": ["SLVERR"],
-                "zero_wr": ["DECERR"],
-                "zero_rd": ["DECERR"],
+                "zero_wr": ["SLVERR"],
+                "zero_rd": ["SLVERR"],
             },
             "j2a": dict.fromkeys(j2a_rows, (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, True)),
-            "j2a_err": (J2A_STATUS_SLVERR, J2A_STATUS_SLVERR),
+            "j2a_err": (J2A_STATUS_DECERR, J2A_STATUS_DECERR, ["SLVERR"], ["SLVERR"]),
             "ext_in_data": [],
             "idma": (start_id, True, start2, True),
             "wrap": (["SLVERR"], ["SLVERR"] * 4),
-            "zero_gap": (["DECERR"], ["DECERR"]),
+            "zero_gap": (["SLVERR"], ["SLVERR"]),
             "neither": (["DECERR"], ["DECERR"]),
             "order": dict.fromkeys(order, (0, 0, 0)),
             "misrouted": (0, []),
@@ -1700,12 +1716,12 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         sb = self.sb
         self.term = "DECERR_CELLS"
         self._info("STEP S5: DECERR_CELLS")
-        await self._sep_csr("base", SEP_SELF_BASE, "s5_sep_base_self")
+        await self._sep_csr(SEP_SELF_BASE, "s5_sep_base_self")
         win = self._windows()
         addr = SEP_SELF_BASE + 0x100
         w = await self._sep_access("s5_sep_out_wr", addr, data=0xDEC0_0005)
         r = await self._sep_access("s5_sep_out_rd", addr)
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s5_sep_base_restore")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s5_sep_base_restore")
         sep_cell = {
             "cell": self._route_of("xbar_sep_out", addr, win),
             "write": (w["route"], w["ids_ok"], w["codes"], w["err"] != 0),
@@ -1802,25 +1818,25 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
     # ------------------------------------------------------------------ S6 / S7 placement
 
     async def _place(self, place: tuple[int, int, int, int], tag: str) -> None:
-        """Both apertures to a placement, never overlapping on the way; the ports settle."""
+        """Both aperture bases to a placement; the ports settle with the sizes at their reset.
+
+        The sizes are read-only, so a placement names the RDL reset size for each aperture.
+        """
         sep_b, sep_s, smc_b, smc_s = place
-        cur_sep_s = self._sep_window()[1]
-        if sep_s <= cur_sep_s:
-            await self._sep_csr("size", sep_s, f"{tag}_sep_size")
-            await self._sep_csr("base", sep_b, f"{tag}_sep_base")
-        else:
-            await self._sep_csr("base", sep_b, f"{tag}_sep_base")
-            await self._sep_csr("size", sep_s, f"{tag}_sep_size")
-        await self._wr32(SMC_REGION_SIZE_REG, smc_s, f"{tag}_smc_size")
+        if (sep_s, smc_s) != (SEP_REGION_SIZE_RESET, SMC_REGION_SIZE_RESET):
+            raise AssertionError(f"{tag}: placement {place} names a size other than the reset one")
+        await self._sep_csr(sep_b, f"{tag}_sep_base")
         await self._wr32(SMC_GLOBAL_BASE_REG, smc_b, f"{tag}_smc_base")
         await self._wait(
             f"{tag}_smc_ports",
             lambda: (
                 _val(self.dut.smc_global_base_o) == smc_b
                 and _val(self.dut.smc_region_size_o) == smc_s
+                and self._sep_window() == (sep_b, sep_s)
             ),
             PORT_BOUND,
-            f"smc_global_base_o==0x{smc_b:x} smc_region_size_o==0x{smc_s:x}",
+            f"smc_global_base_o==0x{smc_b:x} smc_region_size_o==0x{smc_s:x} "
+            f"sep window==(0x{sep_b:x}, 0x{sep_s:x})",
         )
 
     # ------------------------------------------------------------------ S6
@@ -1876,7 +1892,6 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
 
     async def _s7_zero(self) -> None:
         sb = self.sb
-        mem = self.cfg.axi_out_mem
         self.term = "ZERO_SIZE"
         self._info("STEP S7: ZERO_SIZE")
         await self._place(PLACE_RESET_SIZES, "s7")
@@ -1886,92 +1901,47 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         got, want = {}, {}
         n_req = 0
         xid = 0x70
-        for cfg_name in ("SEP_REGION_SIZE=0", "REGION_SIZE=0", "both=0"):
-            if cfg_name == "SEP_REGION_SIZE=0":
-                await self._sep_csr("size", 0, "s7_sep_size_zero")
-            elif cfg_name == "REGION_SIZE=0":
-                await self._sep_csr("size", sep_s, "s7_sep_size_back")
-                await self._wr32(SMC_REGION_SIZE_REG, 0, "s7_smc_size_zero")
-                await self._wait(
-                    "s7_smc_size_port",
-                    lambda: _val(self.dut.smc_region_size_o) == 0,
-                    PORT_BOUND,
-                    "smc_region_size_o==0",
+        self._raw(ZERO_SIZE_NOT_DRIVABLE)
+        for cfg_name in ("SEP_REGION_SIZE<-0", "REGION_SIZE<-0", "both<-0"):
+            if cfg_name != "REGION_SIZE<-0":
+                port, readback = await self._sep_size_refused(0, f"s7_{cfg_name}_sep_size")
+                got[f"{cfg_name} SEP size held"] = (_hx(port), _hx(readback))
+                want[f"{cfg_name} SEP size held"] = (_hx(sep_s), _hx(sep_s))
+            if cfg_name != "SEP_REGION_SIZE<-0":
+                # _wr32 raises unless the JTAG2AXI write completes with SUCCESS
+                await self._wr32(SMC_REGION_SIZE_REG, 0, f"s7_{cfg_name}_smc_size")
+                await ClockCycles(self.dut.clk_smu_i, REFUSE_SETTLE)
+                readback = await self._rd32(SMC_REGION_SIZE_REG, f"s7_{cfg_name}_smc_size_rb")
+                got[f"{cfg_name} SMC size held"] = (
+                    _hx(_val(self.dut.smc_region_size_o)),
+                    _hx(readback),
                 )
-            else:
-                await self._sep_csr("size", 0, "s7_sep_size_zero_again")
+                want[f"{cfg_name} SMC size held"] = (_hx(smc_s), _hx(smc_s))
             win = self._windows()
-            zeroed = {"SEP": win[1] == 0, "SMC": win[3] == 0}
             for rng_name, addr in (("SEP", sep_addr), ("SMC", smc_addr_)):
                 word = 0x5E70_0000 | (n_req & 0xFFFF)
                 w = await self._sep_access(f"s7_{cfg_name}_{rng_name}_sep_out_wr", addr, data=word)
                 r = await self._sep_access(f"s7_{cfg_name}_{rng_name}_sep_out_rd", addr)
                 n_req += 2
-                key = f"{cfg_name} {rng_name} sep_out"
-                if rng_name == "SMC" and not zeroed["SMC"]:
+                if rng_name == "SMC":
                     self.sep_smc_port.append(
                         f"S7 {cfg_name} {rng_name} 0x{addr:x}: {w['hits']}/{r['hits']}"
                     )
-                    continue
-                cell = self._route_of("xbar_sep_out", addr, win)
-                got[key] = (w["route"], r["route"], w["ids_ok"] and r["ids_ok"])
-                want[key] = (cell, cell, True)
-                if cell == "ext_out":
-                    got[key] += (_hx(r["rdata"]), _hx(mem.read_int(addr, 4)))
-                    want[key] += (_hx(word), _hx(word))
-                if not zeroed[rng_name]:
-                    continue
-                j_word = 0x7E70_0000_0000_0000 | n_req
-                j_addr = addr + 0x40
-                jw = await self._j2a_cell(
-                    f"s7_{cfg_name}_{rng_name}_smc_out_wr", J2A_OP_WRITE, j_addr, j_word
+                else:
+                    key = f"{cfg_name} {rng_name} sep_out"
+                    cell = self._route_of("xbar_sep_out", addr, win)
+                    got[key] = (w["route"], r["route"], w["ids_ok"] and r["ids_ok"])
+                    want[key] = (cell, cell, True)
+                # ext_in still reaches the aperture: with the size taken as 0 it would be DECERR
+                exp = "sep_in" if rng_name == "SEP" else "smc_in"
+                key = f"{cfg_name} {rng_name} ext_in"
+                got[key] = await self._probe(
+                    f"s7_{cfg_name}_{rng_name}_ext_in", "ext_in", addr + 0x80, 0, exp, xid
                 )
-                jr = await self._j2a_cell(
-                    f"s7_{cfg_name}_{rng_name}_smc_out_rd", J2A_OP_READ, j_addr
-                )
-                got[f"{cfg_name} {rng_name} smc_out"] = (
-                    self._route(jw["d"], len(jw["out_hits"]), True),
-                    self._route(jr["d"], len(jr["out_hits"]), False),
-                    (jw["st"], jr["st"], _hx(jr["rd"])),
-                )
-                want[f"{cfg_name} {rng_name} smc_out"] = (
-                    (0, 0, 1),
-                    (0, 0, 1),
-                    (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, _hx(j_word)),
-                )
-                with expected_decerr("ext_in", 2):
-                    ew = await self._ext(
-                        f"s7_{cfg_name}_{rng_name}_ext_in_wr",
-                        write=True,
-                        addr=addr + 0x80,
-                        nbytes=8,
-                        xid=xid,
-                    )
-                    er = await self._ext(
-                        f"s7_{cfg_name}_{rng_name}_ext_in_rd",
-                        write=False,
-                        addr=addr + 0x80,
-                        nbytes=8,
-                        xid=xid + 1,
-                    )
-                xid += 2
-                moved = sum(
-                    ew["d"][k] + er["d"][k] for k in ("sep_aw", "sep_ar", "smc_aw", "smc_ar")
-                )
-                got[f"{cfg_name} {rng_name} ext_in"] = (
-                    self._codes(ew),
-                    self._codes(er),
-                    moved,
-                    len(ew["out_aw"]) + len(er["out_ar"]),
-                )
-                want[f"{cfg_name} {rng_name} ext_in"] = (["DECERR"], ["DECERR"], 0, 0)
-                for e in er["mine"]:
-                    self.decerr_obs.append(
-                        f"S7 {cfg_name} {rng_name} rdata={_hx(e['rdata'])} ruser={_hx(e['ruser'])}"
-                    )
-                n_req += 4
-        await self._sep_csr("size", sep_s, "s7_sep_size_restore")
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s7_sep_base_restore")
+                want[key] = (exp, True)
+                xid += 1
+                n_req += 1
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s7_sep_base_restore")
         rb = (
             await self._sba_read64(SEP_GLOBAL_BASE_ADDR, "s7_sep_base_rb"),
             await self._sba_read64(SEP_REGION_SIZE_ADDR, "s7_sep_size_rb"),
@@ -1981,20 +1951,25 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             _hx(SEP_GLOBAL_BASE_RESET),
             _hx(SEP_REGION_SIZE_RESET),
         )
-        self._raw(REGION_SIZE_RESTORE_NOT_DRIVABLE)
         self._info(
             f"G4B-S7 smc_global_base_o={_hx(_val(self.dut.smc_global_base_o))} "
             f"smc_region_size_o={_hx(_val(self.dut.smc_region_size_o))} rows={got}"
         )
         bad = [k for k in got if got[k] != want[k]]
-        sb.expect_eq("CHK-G4B-ZERO", got, want, evidence="CHK-G4B-ZERO")
+        sb.expect_eq(
+            "CHK-G4B-ZERO a 0 written to SEP_REGION_SIZE and to REGION_SIZE completes, leaves "
+            "each size port and readback at the RDL reset value and disables neither aperture",
+            got,
+            want,
+            evidence="CHK-G4B-ZERO",
+        )
         self._raw(f"CHK-G4B-ZERO: configs=3 requests={n_req} misrouted={len(bad)}")
         self._raw(
             f"OBS-G4B-DECERR-CONTENT: {self.decerr_obs}; a data-known fire on a DECERR beat is "
             f"checker-side; waits on open spec questions (the data, user and per-beat codes of a "
             f"crossbar DECERR; whether RDATA must be resolved on error beats), never compared"
         )
-        self._mark("ZERO_SIZE", n_req, 28)
+        self._mark("ZERO_SIZE", n_req, 18)
 
     # ------------------------------------------------------------------ run
 

@@ -1,19 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Read-only hierarchy walk for the test inputs that ``test_en_i`` drives.
+"""Read-only hierarchy walk for the clock-gater test inputs that ``test_en_i`` drives.
 
-``hw/sys/sep/doc/port_table.adoc`` (``test_en_i``): "Drives clock-gater test
-ports and AXI cell test inputs." The walk collects every pin of the two classes
-below the walk root and labels each pin with a group. The walk selects no
-graded pin: a leaf that grades pins takes its graded set from a committed
-inventory and looks each inventory path up in the walk.
+``hw/sys/sep/doc/port_table.adoc`` (``test_en_i``): "Drives the clock-gater
+test enables (...)". The walk collects every clock-gater test pin below the
+walk root and labels each pin with a group. The walk selects no graded pin: a
+leaf that grades pins takes its graded set from a committed inventory and looks
+each inventory path up in the walk.
 
-Pin classes (definition name of the cell instance, test port):
+Pin class (definition name of the cell instance, test port):
 
 * ``clock_gater``: a definition name that contains ``clock_gat`` or
   ``clk_gat``; port ``test_en_i``.
-* ``axi_cell``: a definition name that starts with ``axi_`` or is ``axi``;
-  port ``test_i``.
 
 Groups (for the log only). The group of a pin comes from the module that
 instantiates its cell: the nearest scope above the cell that has a definition
@@ -25,7 +23,7 @@ scope, so the walk reads the module declarations of the source tree:
   path component.
 * ``sep_cpu``: every pin inside an instance of ``sep_cpu``.
 * ``<org>/<library>``: the name is declared only under a ``vendor`` directory
-  (for example ``pulp-platform/axi``).
+  (for example ``lowRISC/opentitan``).
 * ``ambiguous``: the name is declared both in an ``ocah`` file and under a
   ``vendor`` directory.
 * ``unresolved``: the name is declared nowhere in the scanned tree.
@@ -50,7 +48,6 @@ CPU_MACRO = "sep_cpu"
 # (class, definition-name pattern, test port)
 PIN_CLASSES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("clock_gater", re.compile(r"clock_gat|clk_gat", re.I), "test_en_i"),
-    ("axi_cell", re.compile(r"^axi_|^axi$", re.I), "test_i"),
 )
 CLASS_NAMES = tuple(c for c, _p, _n in PIN_CLASSES)
 
@@ -169,7 +166,7 @@ def _def_name(h: Any) -> str:
 
 
 def walk_test_en_pins(root: Any, root_path: str) -> TestEnWalk:
-    """Walk ``root`` (read only) and return every test pin of the two classes."""
+    """Walk ``root`` (read only) and return every test pin of ``PIN_CLASSES``."""
     from cocotb.handle import HierarchyArrayObject, HierarchyObject
 
     index = module_index()

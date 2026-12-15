@@ -38,6 +38,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import (
     ClockCycles,
+    FallingEdge,
+    First,
     NextTimeStep,
     ReadOnly,
     RisingEdge,
@@ -59,6 +61,7 @@ for _path in (_COCOTB_ROOT, _OSS_HW_ROOT / "common" / "dv" / "vip"):
     if _path_str not in sys.path:
         sys.path.insert(0, _path_str)
 
+from dv_sim_prestage import BOOT_ROM_RECORD_FILE
 from env.sep_cpu_trace_monitor import SepCpuTraceMonitor
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_env import SepEnv
@@ -84,6 +87,11 @@ _RUN_IDENTITY_MAX_PATHS = 40
 # Above this the simulator binary is named and sized but not hashed, so a
 # pathological build cannot add minutes to every run's time 0.
 _SIM_BINARY_HASH_MAX_BYTES = 512 << 20
+# The SRAM interface zeroes one word per clk_i cycle after its reset releases, so
+# pr_sram_init_done_o rises 32768 cycles after it (hw/sys/sep/doc/reset_controller.adoc:50-52).
+# The margin covers the edge on which the release is seen.
+_SRAM_INIT_CLOCKS = 32_768
+_SRAM_INIT_MARGIN = 8
 
 
 class _EvidenceFilter(logging.Filter):
@@ -147,7 +155,6 @@ class _EvidenceFilter(logging.Filter):
 # Every file-path plusarg the SEP bench and its models consume, the
 # path_plusarg_guard list of tb/tb_top.sv.
 FILE_PLUSARGS: tuple[str, ...] = (
-    "sep_boot_rom_hex",
     "sep_sram_hex",
     "km_rom_hex",
     "sep_efuse_hex",
@@ -474,6 +481,10 @@ class sep_base_test(uvm_test):
         # plusarg inside the generic efuse model.
         self._set_if_exists(dut, "i_cpu_run_req_i", 0)
         self._set_if_exists(dut, "tcm_load_i", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_halt_req", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_run_req", 0)
+        self._set_if_exists(dut, "tb_cpu_halt_req", 0)
+        self._set_if_exists(dut, "tb_dmi_uncore_rdata", 0)
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
@@ -510,6 +521,7 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "dma_fill_fault_sel_i", 0)
         self._set_if_exists(dut, "token_digest_test_en_inject_i", 0)
         self._set_if_exists(dut, "dma_host_intg_inject_i", 0)
+        self._set_if_exists(dut, "spi_host_intg_inject_i", 0)
         self._set_if_exists(dut, "dma_host_rsp_err_inject_i", 0)
         self._set_if_exists(dut, "dma_host_rsp_err_pass_beats_i", 0)
         self._set_if_exists(dut, "aes_sw_rst_readback_inject_i", 0)
@@ -548,6 +560,7 @@ class sep_base_test(uvm_test):
             "km_strm_wd_mode_i",
             "km_strm_pat_arm_i",
             "km_strm_pat_data_i",
+            "km_drbg_wd_waive_i",
             "km_sram_peek_addr_i",
             "km_irqset_arm_i",
             "km_irqset_mask_i",
@@ -571,7 +584,11 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "smn_outbound_ready_stall_i", 0)
         self._set_if_exists(dut, "smn_outbound_rd_addr_data_i", 0)
         # Mailbox lane inject off (docs/SEP_TB_ARCH.adoc).
-        for pin in ("mbox_lane_inject_arm_i", "mbox_lane_inject_mbx_i", "mbox_lane_inject_data_i"):
+        for pin in (
+            "mbox_lane_inject_arm_i",
+            "mbox_lane_inject_mbx_i",
+            "mbox_lane_inject_data_i",
+        ):
             self._set_if_exists(dut, pin, 0)
         # DFT pins in functional mode, DMI enables off, the core TAP pins on the
         # tb_top registers, and the TCM and ROM bit-flip injects and the runtime
@@ -740,9 +757,53 @@ class sep_base_test(uvm_test):
         await ClockCycles(dut.clk_i, 2)
         self.cfg.reset_done.set()
 
-    async def wait_fuse_sense(self, *, max_cycles: int = 20_000) -> None:
-        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare."""
+    async def wait_fuse_sense(self, *, max_cycles: int = 20_000, sram_init: bool = True) -> None:
+        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare.
+
+        With ``sram_init`` it then waits for the SRAM reset zeroing, which wipes a backdoor
+        SRAM write staged before it; pass False to act during the zeroing. The zeroing
+        wait raises under the bounds of ``_wait_sram_init``, with ``max_cycles`` as the
+        bound on the SRAM interface staying in reset.
+        """
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
+
+    async def _wait_sram_init(self, hold_bound: int) -> None:
+        """Return on the falling ``clk_i`` edge after ``pr_sram_init_done_o`` reads 1.
+
+        Raises when ``pr_sram_memif_rst_n_o`` stays 0 for ``hold_bound`` ``clk_i``
+        cycles (a reset term still holds ``sep_reset_n`` low), or stays 1 for
+        ``_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN`` cycles with the zeroing not done.
+        Each bound restarts when the SRAM interface enters or leaves reset, so a reset
+        term that another coroutine releases within ``hold_bound`` cycles passes.
+        """
+        dut = cocotb.top
+        done, memif_rst_n, clk = (
+            dut.pr_sram_init_done_o,
+            dut.pr_sram_memif_rst_n_o,
+            dut.clk_i,
+        )
+        while str(done.value) != "1":
+            in_reset = str(memif_rst_n.value) != "1"
+            bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
+            expiry = ClockCycles(clk, bound)
+            if in_reset:
+                fired = await First(RisingEdge(memif_rst_n), expiry)
+            else:
+                fired = await First(RisingEdge(done), FallingEdge(memif_rst_n), expiry)
+            if fired is expiry:
+                raise AssertionError(
+                    "SRAM-INIT-TIMEOUT: pr_sram_init_done_o=0 with "
+                    f"pr_sram_memif_rst_n_o={memif_rst_n.value} for {bound} clocks "
+                    f"(bound {hold_bound} in reset, "
+                    f"{_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN} out of reset); "
+                    f"dbg_sep_reset_n_o={dut.dbg_sep_reset_n_o.value} "
+                    f"rst_ni={dut.rst_ni.value} "
+                    f"sep_fuse_sense_done_o={dut.sep_fuse_sense_done_o.value} "
+                    f"ext_boot_seq_done_i={dut.ext_boot_seq_done_i.value}"
+                )
+        await FallingEdge(clk)
 
     async def check_pre_sense_fail_closed(self) -> None:
         """AXI-read ``FEAT_CTRL`` while sense is still running; expect fail-closed.
@@ -785,9 +846,11 @@ class sep_base_test(uvm_test):
         *,
         max_cycles: int = 20_000,
         park: tuple[str, ...] = (),
+        sram_init: bool = True,
     ) -> None:
         """Bring up the DUT (CPU held off; the stub drives the LSU AXI from the
-        cocotb master), gating on fuse-sense-done before returning.
+        cocotb master), gating on fuse-sense-done and, with ``sram_init``, on the
+        SRAM reset zeroing before returning.
 
         ``park`` names SW_RESET_N engines to JTAG-hold through ``rst_ni``
         release and fuse sense, then park in the CSR, then drop the override.
@@ -799,7 +862,7 @@ class sep_base_test(uvm_test):
         hardware reset default.
         """
         await self.release_no_cpu_reset(park=park)
-        await self.wait_fuse_sense(max_cycles=max_cycles)
+        await self.wait_fuse_sense(max_cycles=max_cycles, sram_init=sram_init)
         if park:
             from seq_lib.sep_sw_reset_seq import SepSwReset
 
@@ -821,8 +884,13 @@ class sep_base_test(uvm_test):
         """Alias for ``bring_up_no_cpu``; both gate on real fuse-sense-done."""
         await self.bring_up_no_cpu(max_cycles=max_cycles)
 
-    async def resense(self, *, hold_cycles: int = 20, max_cycles: int = 20_000) -> None:
-        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running).
+    async def resense(
+        self, *, hold_cycles: int = 20, max_cycles: int = 20_000, sram_init: bool = True
+    ) -> None:
+        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running), then, with
+        ``sram_init``, wait for the SRAM reset zeroing (the ``wait_fuse_sense`` rules
+        apply). Pass False when another reset term still holds
+        ``sep_reset_n`` low after sense.
 
         This re-senses whatever the OTP bank currently holds. It does NOT reload
         the image file: ``efuse_bank_model`` deposits the hex in a time-0
@@ -842,6 +910,8 @@ class sep_base_test(uvm_test):
         await RisingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
         self.cfg.reset_done.set()
 
     def _require_sense_restart(self) -> None:
@@ -864,6 +934,7 @@ class sep_base_test(uvm_test):
         hold_cycles: int = 20,
         release_bound: int = 20_000,
         max_sense_cycles: int = 20_000,
+        sram_init: bool = True,
     ) -> dict[str, int]:
         """Cold reset with clocks running: pulse ``rst_ni``, then wait for the SEP reset release.
 
@@ -873,8 +944,10 @@ class sep_base_test(uvm_test):
         waits at most ``release_bound`` clocks for ``dbg_sep_reset_n_o`` to read
         1 (the SEP Reset Controller release of ``sep_reset_n``), and then for
         fuse-sense-done with the post-sense shadow compare (the ``resense``
-        rules apply: the OTP bank keeps its content across the reset). An
-        expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
+        rules apply: the OTP bank keeps its content across the reset), and then,
+        with ``sram_init``, for the SRAM reset zeroing
+        (bounded as in ``wait_fuse_sense``, with ``max_sense_cycles`` as the
+        in-reset bound). An expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
         level on the last clock of the hold) and ``release_clks`` (clocks from
         the ``rst_ni`` release to the first ``dbg_sep_reset_n_o`` = 1 sample),
         for the leaf to log or grade.
@@ -901,6 +974,8 @@ class sep_base_test(uvm_test):
                 "rst_ni release"
             )
         await self._wait_fuse_sense(max_sense_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_sense_cycles)
         self.cfg.reset_done.set()
         self.logger.info(
             "rst_ni pulse: hold=%d sep_reset_n_at_hold_end=%d release_clks=%d",
@@ -1128,7 +1203,8 @@ class sep_base_test(uvm_test):
                 )
             if cycle >= no_boot_cycles and mon.trace_count == 0:
                 self.logger.error(
-                    "core retired no instructions in %d cycles; aborting", no_boot_cycles
+                    "core retired no instructions in %d cycles; aborting",
+                    no_boot_cycles,
                 )
                 break
         if sb.console:
@@ -1284,15 +1360,18 @@ class sep_base_test(uvm_test):
             )
         return n
 
-    def watch_sys_csr_lite(self, *, write: bool) -> tuple[object, list[int]]:
+    def watch_sys_csr_lite(
+        self, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         """Record system-CSR AXI-Lite handshakes until the caller kills the task.
 
         Returns ``(task, addrs)``. ``addrs`` is appended in place while the
         task runs, one entry per AW (``write``) or AR handshake at the
         ``sys_csr_axil_*`` observation ports. Lite has no AxLEN; each handshake
-        is one converted single.
+        is one converted single. With ``rsp``, each B (``write``) or R
+        handshake also appends ``None``, after the request of the same clock.
         """
-        return self._watch_handshakes("sys_csr_axil", write=write)
+        return self._watch_handshakes("sys_csr_axil", write=write, rsp=rsp)
 
     def watch_xbar_ext_in(self, *, write: bool) -> tuple[object, list[int]]:
         """Record AW (``write``) or AR handshakes at the local crossbar's ``ext``
@@ -1303,13 +1382,18 @@ class sep_base_test(uvm_test):
         """
         return self._watch_handshakes("xbar_ext_in", write=write)
 
-    def _watch_handshakes(self, port: str, *, write: bool) -> tuple[object, list[int]]:
+    def _watch_handshakes(
+        self, port: str, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         dut = cocotb.top
         ch = "aw" if write else "ar"
         valid = getattr(dut, f"{port}_{ch}valid_o")
         ready = getattr(dut, f"{port}_{ch}ready_o")
         addr = getattr(dut, f"{port}_{ch}addr_o")
-        addrs: list[int] = []
+        rch = "b" if write else "r"
+        rvalid = getattr(dut, f"{port}_{rch}valid_o") if rsp else None
+        rready = getattr(dut, f"{port}_{rch}ready_o") if rsp else None
+        addrs: list[int | None] = []
 
         async def _mon() -> None:
             while True:
@@ -1317,6 +1401,8 @@ class sep_base_test(uvm_test):
                 await ReadOnly()
                 if self.rd_known(valid) and self.rd_known(ready):
                     addrs.append(self.rd_known(addr) & 0xFFFF_FFFF)
+                if rsp and self.rd_known(rvalid) and self.rd_known(rready):
+                    addrs.append(None)
 
         return cocotb.start_soon(_mon()), addrs
 
@@ -1329,6 +1415,44 @@ class sep_base_test(uvm_test):
         DEMOTE_1).
         """
         await seq.start(self.env.ext_axi_agent.sequencer)
+
+    async def run_held_response_set(
+        self,
+        mon,
+        hold,
+        ch: str,
+        issue: Callable[[], list],
+        *,
+        fill_cap: int,
+        queue_clocks: int,
+        drain_cap: int,
+        guard: str,
+    ) -> list:
+        """Issue requests with response channel ``ch`` READY held, then release it.
+
+        ``hold`` is a ``SepAxiReadyHold`` and ``mon`` a running ``SepAxiChanMon`` of
+        the same master. ``issue()`` starts the requests and returns their events.
+        READY stays low until a response waits on it (bounded by ``fill_cap``
+        clocks), then ``queue_clocks`` more so later requests queue behind it. The
+        set must complete within ``drain_cap`` clocks of the release, or the test
+        fails with ``guard``. Returns the events.
+        """
+        hold.hold(ch)
+        try:
+            evs = issue()
+            await mon.wait_valid_waiting(ch, fill_cap)
+            await ClockCycles(cocotb.top.clk_i, queue_clocks)
+        finally:
+            hold.release(ch)
+        for _ in range(drain_cap):
+            if all(ev.is_set() for ev in evs):
+                return evs
+            await RisingEdge(cocotb.top.clk_i)
+        done = sum(1 for ev in evs if ev.is_set())
+        raise AssertionError(
+            f"{guard} FAIL: {ch}-hold set: {done}/{len(evs)} completed within "
+            f"{drain_cap} clocks of the release"
+        )
 
     # --- SEP-OTP JTAG AXI-Lite master (j_axi) ---------------------------------
     # The DUT's real axil_sep_otp_jtag port, brought out flat as j_axi_* in
@@ -1633,7 +1757,8 @@ class sep_base_test(uvm_test):
         scoreboard (also ``self.drbg_sb``), which drives deterministic ESRC noise.
 
         The caller does the consumer-specific steps afterwards: FIFO drain, ``wait_genbits``,
-        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()``.
+        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()`` with CHK2 on
+        ``esrc_chk2_source()``.
 
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True for
@@ -1662,7 +1787,7 @@ class sep_base_test(uvm_test):
         )
 
         if cfg is None:
-            cfg = SepEntropyCfg()
+            cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             cocotb.top,
@@ -1685,6 +1810,34 @@ class sep_base_test(uvm_test):
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))
         return self.drbg_sb
+
+    def esrc_chk2_source(self) -> str:
+        """CHK2 source for this run: ``"fifo"`` (the ``FIFO_RDATA`` drain) where the
+        undemoted lifecycle golden enables ENTROPY_DBG, and so the ESRC FIFO reads
+        (``hw/sys/sep/doc/trng.adoc``, sep-entropy-fifo-access), else ``"backdoor"``.
+
+        A run that stages no eFuse image uses ``+skip_fuse_sense``: its LC_STATE
+        decodes INVALID, so ``FEAT_CTRL`` is 0 and the bit is disabled.
+        """
+        from env.sep_lcc_golden import ENTROPY_DBG_BIT, feat_ctrl_expected
+
+        image = self._efuse_compare_image
+        if image is None:
+            return "backdoor"
+        feat = feat_ctrl_expected(
+            image.lc_raw(), image.field_int("SIP_DIS"), image.field_int("SYS_DIS")
+        )
+        return "fifo" if (feat >> ENTROPY_DBG_BIT) & 1 else "backdoor"
+
+    def write_esrc_fifo_access_image(self) -> None:
+        """Write a TEST_DEV eFuse image with both disable vectors 0, whose lifecycle
+        golden enables ENTROPY_DBG, for a leaf that captures or reads the ESRC FIFOs.
+        """
+        from env.sep_lcc_golden import LC_TEST_DEV
+
+        self.write_efuse_image(
+            self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed={"SIP_DIS": 0, "SYS_DIS": 0})
+        )
 
     # --- CHK2 frontdoor: concurrent ESRC FIFO_RDATA drain ---------------------
     # Shared by entropy tests so the FIFO never overflows during a long genbits
@@ -1906,6 +2059,13 @@ class sep_base_test(uvm_test):
             val = cocotb.plusargs[key]
             plus_parts.append(f"+{key}" if val is True or val == "" else f"+{key}={val}")
         self.logger.info("RUN-IDENTITY-PLUSARGS: %s", " ".join(plus_parts) or "(none)")
+        # The pre-sim hook records the source and the staged init file of the boot ROM.
+        record = Path(os.getcwd()) / BOOT_ROM_RECORD_FILE
+        if record.is_file():
+            for line in record.read_text().splitlines():
+                self.logger.info("RUN-IDENTITY-BOOT-ROM: %s", line)
+        else:
+            self.logger.info("RUN-IDENTITY-BOOT-ROM: %s missing", record)
         # KM ROM is loaded by tb_backdoor_mem from +km_rom_hex. A path-only
         # plusarg cannot join those bytes, so the staged file is hashed. The
         # c_compile log line KM-ROM-IDENTITY (sep_sim_cfg.toml
@@ -1919,7 +2079,10 @@ class sep_base_test(uvm_test):
             if os.path.isfile(km_path):
                 digest, nbytes = self._sha256_file(km_path)
                 self.logger.info(
-                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d", km_path, digest, nbytes
+                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d",
+                    km_path,
+                    digest,
+                    nbytes,
                 )
             else:
                 self.logger.info("RUN-IDENTITY-FW: km_rom=%s missing -- bytes not hashed", km_path)

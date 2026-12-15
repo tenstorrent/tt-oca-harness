@@ -129,17 +129,17 @@ rule. The apertures are driven as follows:
   exposed at the `sep.sv` boundary as `sep_global_base_addr_o` /
   `sep_region_size_o`, and at the `smu.sv` boundary as
   `sep_global_base_o` / `sep_region_size_o` (both 56-bit).
-  `SEP_REGION_SIZE` is a 32-bit CSR field, zero-extended to 56-bit at
+  `SEP_REGION_SIZE` is a read-only 32-bit CSR field, zero-extended to 56-bit at
   the SEP system CSR; the xbar input takes only the lower 32 bits.
   `SEP_REGION_SIZE` defines the SEP global/chiplet aperture for SMU
   routing and SEP inbound global-to-local remap. It is distinct from the
-  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` currently
-  resets to `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
+  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` is fixed
+  at `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
   boundary when `CFG.SEP` is `0`.
 * `smc_global_base_addr_i` / `smc_region_size_i` come from the `smc_base_config`
   CSRs `GLOBAL_BASE` / `REGION_SIZE`, exposed at both the `smc.sv` and `smu.sv`
   boundaries as `smc_global_base_o` (56-bit) / `smc_region_size_o` (32-bit).
-  `REGION_SIZE` resets to `0x0100_0000` (16 MiB).
+  `REGION_SIZE` is read-only, so `smc_region_size_o` is constant.
 
 A region size of 0 disables that aperture: no address hits it, so its requests
 route as if it had no rule (`ext_out` for `sep_out` and `smc_out`, `DECERR` for
@@ -228,8 +228,8 @@ integrator and must be recorded.
 [[smu-firmware-programming-order]]
 === Firmware programming order
 
-Firmware must program `SEP_GLOBAL_BASE_ADDR` / `SEP_REGION_SIZE` and
-SMC `GLOBAL_BASE` / `REGION_SIZE` during early boot, *before any
+Firmware must program `SEP_GLOBAL_BASE_ADDR` and
+SMC `GLOBAL_BASE` during early boot, *before any
 cross-subsystem AXI traffic is issued*, and must ensure the two
 apertures do not overlap and both fall within the chiplet-visible SMU
 envelope assigned by the integrator. The SMU crossbar does not itself
@@ -247,13 +247,34 @@ endif::backend-pdf[]
 
 == SMU Default Parameters
 
-The DTP JTAG features, identification, cross trigger, and pipeline depths are
+The DTP JTAG features, identification, and cross trigger settings are
 fields of the `CFG` parameter, of type `smu_pkg::smu_cfg_t`. `CFG` defaults to
 the `smu_pkg::SmuConfigs` preset that the `CFG_IDX` parameter selects:
 `smu_pkg::DefaultCfg` at the default index 0, or `smu_pkg::NoSepCfg`, which
 differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
+
+`CFG.SEP_SRAM_READ_FLOP_STAGES` and `CFG.SEP_BOOT_ROM_READ_FLOP_STAGES` (default
+0) add that many flop stages on the read data and its valid between the SEP and
+its scratch SRAM and boot ROM macros, for physical design to place along a long
+read path. The macros still return read data on the next clock; each stage adds
+one clock to every access of that memory without reducing its throughput.
+
+`CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (default 0 in every preset) lets
+`test_en_i` select `scan_rst_ni` for the reset of the SMC CPU debug module, so
+that scan controls its flops. It also releases the debug module in test mode
+without a `RESET_CTRL` write. Set it only when the test mode and the scan
+access of the chiplet are qualified by the life-cycle state. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:clk_rst.adoc#smc-debug-reset-test-mode[Debug-Module Reset in Test Mode]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+_Debug-Module Reset in Test Mode_
+endif::backend-pdf[]
+section of the Technical Reference Manual gives the conditions. With `CFG.SEP` =
+0 the SMC STAP disable is constant 0: keep this field 0, or set
+`CFG.JTAG_SMC_DBG_ENABLE` = 0.
 
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
@@ -368,6 +389,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_HIGHZ_ENABLE` |1 |Yes |
 |`JTAG_RUNBIST_ENABLE` |1 |Yes |
 |`JTAG_TMP_ENABLE` |1 |Yes |
+|`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
@@ -384,7 +406,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_IDCODE_MFR_ID` |`11'h000` |Yes |Manufacturer ID
 |`JTAG_IDCODE_PART_NUM` |`16'h0000` |Yes |Part number
 |`JTAG_IDCODE_SI_REV` |`4'h0` |Yes |Silicon revision
-|`JTAG_OCH_VER` |`8'h00` |Yes |DTP IP major version
+|`JTAG_OCH_VER` |`8'h01` |Yes |DTP IP major version
 |===
 
 === Cross Trigger Parameters
@@ -402,20 +424,6 @@ Type parameters are set internally based on SMC package types.
 The SMU remaps DTP internal-CT lanes above the SMC reservation onto the
 SMU-exposed ports. Clock-stop request lane 0 is reserved for SMC; the SMU
 exposes the remaining DTP lanes.
-
-=== Pipeline Depth Parameters
-
-[cols="<25%,<15%,<15%,<45%",options="header"]
-|===
-|Parameter |SMU Default |Pass-through |Notes
-
-|`SMC_OTP_RD_PL_DEPTH` |`2'h3` |Yes |SMC OTP read pipeline depth
-|`SMC_OTP_WR_PL_DEPTH` |`2'h3` |Yes |SMC OTP write pipeline depth
-|`SEP_OTP_RD_PL_DEPTH` |`2'h3` |No |Fixed to `2'h3` in SMU; used when `CFG.SEP=1`, ignored when `CFG.SEP=0`
-|`SEP_OTP_WR_PL_DEPTH` |`2'h3` |No |Fixed to `2'h3` in SMU; used when `CFG.SEP=1`, ignored when `CFG.SEP=0`
-|`SMC_RD_PL_DEPTH` |`2'h3` |Yes |SMC fabric read pipeline depth
-|`SMC_WR_PL_DEPTH` |`2'h3` |Yes |SMC fabric write pipeline depth
-|===
 
 === Type Parameters
 
@@ -969,7 +977,8 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`cfg_flr_pf_active_i` |input |1 |SMU external port
+|`isolate_sequence_trigger_i` |input |1 |SMU external port
+|`isolate_req_ack_i` |input |[31:0] |SMU external port
 |`isolate_req_o` |output |[31:0] |SMU external port
 |`ss_reset_complete_i` |input |[31:0] |SMU external port
 |`ss_config_o` |output |[31:0] |SMU external port
@@ -1074,6 +1083,17 @@ the SEP-to-SMC dedicated AXI connection.
 |`test_en_i` |input |1 |SMU external port
 |`scan_rst_ni` |input |1 |SMU external port
 |===
+
+`test_en_i` is low during functional operation. Change it only while
+`scan_rst_ni` is low and the functional resets are stable: the reset bypass
+multiplexers are hazard-free only when their select moves with settled inputs.
+With `CFG.JTAG_TEST_RST_BYPASS_ENABLE` = 1, change `test_en_i` only while TRST
+(`jtag_ptap_client_tap_ctrl_i.trst_n`) is low. TRST must arrive
+scan-controlled; inside the SMU, `scan_rst_ni` replaces the power-on reset of
+the DTP in test mode.
+
+The integration must qualify test mode with the life-cycle state; test mode
+must not be available in a life-cycle state in which the SMC is held.
 
 [[smc-dtp-interconnection]]
 == SMC-DTP Internal Interconnection

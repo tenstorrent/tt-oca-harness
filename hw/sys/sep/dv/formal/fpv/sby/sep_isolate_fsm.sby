@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Legal states of the sep_isolate_rst_seq FSM (../../props/sep_fsm_legal_props.sv). Top
+# sep_isolate_rst_seq, which has no parameter, so the proof covers every instance; every input is
+# free. Only assumption: rst_ni low in the first cycle (counted).
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_isolate_state_legal
+tw_isolate_state_drain
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_isolate_rst_seq --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_fsm_legal_props.sv sep_isolate_fsm_bind.sv
+hierarchy -top sep_isolate_rst_seq
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_isolate_state_legal: select -set keep @asserts n:*ast_isolate_state_legal* %i
+tw_isolate_state_drain: select -set keep @asserts n:*tw_isolate_state_drain* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_isolate_rst_seq
+
+[files]
+../../build/sep_fv.f
+../../props/sep_fsm_legal_props.sv
+../../props/sep_isolate_fsm_bind.sv

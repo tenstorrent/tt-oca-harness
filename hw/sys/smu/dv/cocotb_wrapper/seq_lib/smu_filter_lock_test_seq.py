@@ -5,13 +5,15 @@
 Spec: hw/ip/axi_filter/doc/index.adoc (Locking a Filter Entry, Match Then Permit, Blocked
 Transactions), hw/ip/axi_filter/regs/filter_ctrl.rdl, hw/sys/smc/doc/fabric.adoc (filtering).
 The BRESP of the write that sets locked is logged as CHK-LOCK-SET and never compared.
+The outbound probe of the locked page is graded on the bridge status and on the RRESP the bridge's
+port into the SMC receives, DECERR ("Blocked Transactions").
 """
 
 from __future__ import annotations
 
 import cocotb
 from cocotb.triggers import RisingEdge
-from ocah_axi_vip import RESP_DECERR, RESP_OKAY, resp_name
+from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -24,7 +26,7 @@ from seq_lib.smu_addr_map import (
     OUTBOUND_FILTER_CONFIG_SYM,
     OUTBOUND_FILTER_END_SYM,
     OUTBOUND_FILTER_START_SYM,
-    SMC_CHIP_CONFIG_CHIP_ID,
+    SMC_CHIP_CONFIG_CHIPLET_TYPE,
     SMC_CHIP_CONFIG_VERSION_LO,
     SMC_CHIP_CONFIG_VERSION_LO_RESET,
     filter_ctrl_bm,
@@ -53,6 +55,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    smc_dbg_probe,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset
 
@@ -71,7 +74,7 @@ BAR_CONFIG = _F_READ | _F_WRITE | _F_ENTRY | _F_ALLOW_NS | _F_BUS64 | _F_ALLOW_B
 # allow_burst = 1 makes the match granule 4 KB; START and END are granule aligned so the
 # registers hold the written values.
 VERSION_PAGE_START, VERSION_PAGE_END = page_align_window(
-    SMC_CHIP_CONFIG_VERSION_LO, SMC_CHIP_CONFIG_CHIP_ID
+    SMC_CHIP_CONFIG_VERSION_LO, SMC_CHIP_CONFIG_CHIPLET_TYPE
 )
 OUT_PAGE_START = EXT_FABRIC_PROBE_ADDR & ~0xFFF
 OUT_PAGE_END = OUT_PAGE_START | 0xFFF
@@ -338,12 +341,12 @@ class smu_filter_lock_test_seq:
             )
             got, rresps = await self._rd(addr, f"{inst} config after lock")
             self._cell(f"{inst}.config-after-lock", addr, rresps, got)
-            set_obs[inst] = (resps, rresps, got >> 63, got & ~LOCKED)
+            set_obs[inst] = (resps, rresps, int(bool(got & LOCKED)), got & ~LOCKED)
             set_exp[inst] = ([RESP_OKAY] * 6, [RESP_OKAY] * 2, 1, cfg)
             want[inst]["config"] = cfg | LOCKED
             want[inst]["start"] = start
             want[inst]["end"] = end
-            self.parity[inst].append(("S2", resps, rresps, got >> 63))
+            self.parity[inst].append(("S2", resps, rresps, int(bool(got & LOCKED))))
         sb.expect_eq("CHK-LOCK-SET locked reads 1", set_obs, set_exp, evidence="LOCK_SET")
 
         self._mark("S3", "FILTER_CONFIG writes to the locked entry")
@@ -354,24 +357,24 @@ class smu_filter_lock_test_seq:
             cfg = self.locked_cfg[inst]
             new = (cfg & ~_F_ENTRY) | LOCKED
             r_new = await self._wr(addr, new, f"{inst} config new value")
-            self._cell(f"{inst}.config-write-decerr", addr, r_new)
+            self._cell(f"{inst}.config-write-slverr", addr, r_new)
             r_unlock = await self._wr(addr, cfg, f"{inst} config locked=0")
             self._cell(f"{inst}.unlock-attempt", addr, r_unlock)
             got, rresps = await self._rd(addr, f"{inst} config after rejected writes")
             self._cell(f"{inst}.config-after-reject", addr, rresps, got)
             cfg_obs[inst] = (r_new, r_unlock, rresps, got)
             cfg_exp[inst] = (
-                [RESP_DECERR] * 2,
-                [RESP_DECERR] * 2,
+                [RESP_SLVERR] * 2,
+                [RESP_SLVERR] * 2,
                 [RESP_OKAY] * 2,
                 want[inst]["config"],
             )
-            self.parity[inst].append(("S3", r_new, r_unlock, rresps, got >> 63))
+            self.parity[inst].append(("S3", r_new, r_unlock, rresps, int(bool(got & LOCKED))))
         sb.expect_eq(
-            "CHK-LOCK-CONFIG-DECERR rejected and frozen",
+            "CHK-LOCK-CONFIG-SLVERR rejected and frozen",
             cfg_obs,
             cfg_exp,
-            evidence="LOCK_CONFIG_DECERR",
+            evidence="LOCK_CONFIG_SLVERR",
         )
 
         self._mark("S4", "START_ADDR and END_ADDR writes to the locked entry")
@@ -382,21 +385,21 @@ class smu_filter_lock_test_seq:
             for reg, val in (("start", NEW_START), ("end", NEW_END)):
                 addr = self._addr(inst, reg, LOCKED_ENTRY)
                 r = await self._wr(addr, val, f"{inst} {reg} rejected")
-                self._cell(f"{inst}.{reg}-write-decerr", addr, r)
+                self._cell(f"{inst}.{reg}-write-slverr", addr, r)
                 got, rresps = await self._rd(addr, f"{inst} {reg} after rejected write")
                 self._cell(f"{inst}.{reg}-after-reject", addr, rresps, got)
                 obs.append((reg, r, rresps, got))
                 self.parity[inst].append(("S4", reg, r, rresps, got == want[inst][reg]))
             addr_obs[inst] = obs
             addr_exp[inst] = [
-                (reg, [RESP_DECERR] * 2, [RESP_OKAY] * 2, want[inst][reg])
+                (reg, [RESP_SLVERR] * 2, [RESP_OKAY] * 2, want[inst][reg])
                 for reg in ("start", "end")
             ]
         sb.expect_eq(
-            "CHK-LOCK-ADDR-DECERR rejected and frozen",
+            "CHK-LOCK-ADDR-SLVERR rejected and frozen",
             addr_obs,
             addr_exp,
-            evidence="LOCK_ADDR_DECERR",
+            evidence="LOCK_ADDR_SLVERR",
         )
 
         self._mark("S5", "read the three locked registers")
@@ -446,15 +449,22 @@ class smu_filter_lock_test_seq:
             f"CELL inbound.locked-entry-still-filters addr=0x{SMC_CHIP_CONFIG_VERSION_LO:08x} "
             f"resp={resp_name(resp)} data=0x{int(data) & 0xFFFF_FFFF:08x}"
         )
-        status, _ = await self._j2a(False, EXT_FABRIC_PROBE_ADDR, size=SMC_DBG_AXSIZE_4B)
+        # hw/ip/axi_filter/doc/index.adoc "Blocked Transactions": a blocked transaction is
+        # terminated with DECERR on RRESP. The bridge status reduces SLVERR and DECERR to one
+        # value, so the RRESP the bridge's SMC port received is compared as well.
+        (status, _), port_rresp = await smc_dbg_probe(
+            dut, self._j2a(False, EXT_FABRIC_PROBE_ADDR, size=SMC_DBG_AXSIZE_4B), read=True
+        )
+        port_text = "none" if port_rresp is None else resp_name(port_rresp)
         self._log(
             f"CELL outbound.locked-entry-still-filters addr=0x{EXT_FABRIC_PROBE_ADDR:08x} "
-            f"status={status}"
+            f"status={status} port_rresp={port_text}"
         )
         sb.expect_eq(
-            "CHK-LOCK-STILL-FILTERS locked entry admits inbound and blocks outbound",
-            (resp, int(data) & 0xFFFF_FFFF, status),
-            (RESP_OKAY, SMC_CHIP_CONFIG_VERSION_LO_RESET, J2A_STATUS_DECERR),
+            "CHK-LOCK-STILL-FILTERS locked entry admits inbound and blocks outbound with DECERR "
+            "on the bridge port RRESP",
+            (resp, int(data) & 0xFFFF_FFFF, status, port_rresp),
+            (RESP_OKAY, SMC_CHIP_CONFIG_VERSION_LO_RESET, J2A_STATUS_DECERR, RESP_DECERR),
             evidence="LOCK_STILL_FILTERS",
         )
 

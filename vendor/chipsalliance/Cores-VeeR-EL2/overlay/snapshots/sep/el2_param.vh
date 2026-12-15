@@ -1,3 +1,13 @@
+// Copyright 2019-2026 Western Digital Corporation or its affiliates.
+// Copyright 2022-2026 Antmicro <www.antmicro.com>
+//
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+//
+// This is an automatically generated file by kqin on Thu Dec  3 18:59:49 EST 2026
+//
+// cmd:    veer -snapshot=sep -set=user_mode=1 -set=btb_enabled=0 -set=bht_size=32 -set=dccm_enable=1 -set=dccm_num_banks=2 -set=dccm_region=0xC -set=dccm_offset=0x0004_0000 -set=dccm_size=128 -set=dma_buf_depth=4 -set=dma_bus_tag=6 -set=fast_interrupt_redirect=1 -set=icache_enable=0 -set=iccm_enable=1 -set=iccm_region=0xC -set=iccm_offset=0x0000_0000 -set=iccm_size=256 -set=iccm_num_banks=4 -set=lsu_stbuf_depth=4 -set=lsu_num_nbload=4 -set=load_to_use_plus1=1 -set=pic_2cycle=1 -set=pic_region=0xC -set=pic_offset=0x0008_0000 -set=pic_size=32 -set=pic_total_int=255 -set=dma_buf_depth=4 -set=timer_legal_en=1 -set=bitmanip_zba=1 -set=bitmanip_zbb=1 -set=bitmanip_zbc=1 -set=bitmanip_zbe=1 -set=bitmanip_zbf=0 -set=bitmanip_zbp=0 -set=bitmanip_zbr=0 -set=bitmanip_zbs=0 -set=fpga_optimize=0 -set=text_in_iccm=1 -set=pmp_entries=16 -set=smepmp=1 -set=lockstep_enable=0 -set=lockstep_regfile_enable=0 -set=inst_access_enable0=1 -set=inst_access_addr0=0x10000000 -set=inst_access_mask0=0x0003ffff -set=inst_access_enable1=1 -set=inst_access_addr1=0x10400000 -set=inst_access_mask1=0x0000ffff 
+//
 // parameter el2_param_t pt = '{
 // 	BHT_ADDR_HI            : 8'h05         ,
 // 	BHT_ADDR_LO            : 6'h02         ,
@@ -149,10 +159,10 @@
 // 	INST_ACCESS_MASK5      : 36'h0FFFFFFFF  ,
 // 	INST_ACCESS_MASK6      : 36'h0FFFFFFFF  ,
 // 	INST_ACCESS_MASK7      : 36'h0FFFFFFFF  ,
-// 	LOAD_TO_USE_PLUS1      : 5'h00         ,
-// 	LOCKSTEP_DELAY         : 1'h0          ,
-// 	LOCKSTEP_ENABLE        : 1'h0          ,
-// 	LOCKSTEP_REGFILE_ENABLE : 1'h0          ,
+// 	LOAD_TO_USE_PLUS1      : 5'h01         ,
+// 	LOCKSTEP_DELAY         : 7'h00         ,
+// 	LOCKSTEP_ENABLE        : 5'h00         ,
+// 	LOCKSTEP_REGFILE_ENABLE : 5'h00         ,
 // 	LSU2DMA                : 5'h00         ,
 // 	LSU_BUS_ID             : 5'h01         ,
 // 	LSU_BUS_PRTY           : 6'h02         ,
@@ -161,6 +171,7 @@
 // 	LSU_NUM_NBLOAD_WIDTH   : 7'h02         ,
 // 	LSU_SB_BITS            : 9'h011        ,
 // 	LSU_STBUF_DEPTH        : 8'h04         ,
+// 	MCYCLE_STOP_MPC_DEBUG_HALT : 5'h00         ,
 // 	NO_ICCM_NO_ICACHE      : 5'h00         ,
 // 	PIC_2CYCLE             : 5'h01         ,
 // 	PIC_BASE_ADDR          : 36'h0C0080000  ,
@@ -179,4 +190,4 @@
 // 	TIMER_LEGAL_EN         : 5'h01         ,
 // 	USER_MODE              : 1'h1          
 // }
-parameter el2_param_t pt = 2294'h01420020004002008421000000484100001420002404110506424100030108600000000000000000000000000000000000000000000000000000000000000000000000000000000001FFFFFFFE1FFFFFFFE1FFFFFFFE1FFFFFFFE1FFFFFFFE1FFFFFFFE1FFFFFFFE1FFFFFFFE042210200E109C380418180080000040041021002103042041861008140C2010004080100470604008020204006008010802003034080820806040907080380810C0C000000004002101808000000008200000000000000000000000000000000000000000000000000000000000042000000000001FFFF800007FFF87FFFFFFF87FFFFFFF87FFFFFFF87FFFFFFF87FFFFFFF87FFFFFFF80002101810104410010C008000007840600803FC200040202100C3
+parameter el2_param_t pt = 2313'h00A10010002001004210800000242080000A10001202088283212080018084300000000000000000000000000000000000000000000000000000000000000000000000000000000000FFFFFFFF0FFFFFFFF0FFFFFFFF0FFFFFFFF0FFFFFFFF0FFFFFFFF0FFFFFFFF0FFFFFFFF0211081007084E1C020C0C0040000020020810801081821020C308040A06100800204008023830200401010200300400840100181A0404104030204838401C0408606000000002001080C04000000004100000000000000000000000000000000000000000000000000000000000021000000000000FFFFC00003FFFC3FFFFFFFC3FFFFFFFC3FFFFFFFC3FFFFFFFC3FFFFFFFC3FFFFFFFC200000042030202088200010C008000007840600803FC200040202100C3

@@ -7,8 +7,10 @@ vendor idma overlay dma_ctrl.rdl.
 
 Sources and destinations sit in the SYS_OUT responder memory and are preloaded and read back
 through its backdoor. The hold windows drive tb_output_axi_resp_hold, which gates the
-responder's R and B channels. The first window, W0, is pinned: it opens before the first launch
-read and holds until every launch read has returned, then for its drawn length. Each of the one
+responder's R and B channels. A launch reads STATUS_0 until bits [7:0] report readiness and
+then reads NEXT_ID_0, since dma_ctrl.rdl NEXT_ID drops a launch made while the previous command
+still waits for queue space. The first window, W0, is pinned: it opens before the first launch
+and holds until every launch has returned, then for its drawn length. Each of the one
 to three drawn windows after it has a drawn chunk and opens a drawn number of clk_smc_i rises after
 the first AR or R beat of that chunk following W0's release, while that chunk's read is in flight.
 """
@@ -76,8 +78,10 @@ POISON = 0xA5
 READY_MASK = 0xFF
 FUSE_SENSE_BOUND = 200_000
 OPEN_WAIT_RISES = 8
-# A launch read pending this long under the first window releases it.
+# A launch pending this long under the first window releases it.
 HELD_LAUNCH_RISES = 1024
+# Rises between the STATUS_0 readiness reads of a launch.
+READY_POLL_CYCLES = 8
 # The read and write traffic of every chunk after W0's release, beside the drawn windows' holds.
 TRAFFIC_RISES = DESC_MAX * 1024
 # From W0's release to the first AR or R beat of a drawn window's chunk.
@@ -85,7 +89,7 @@ ANCHOR_WAIT_RISES = TRAFFIC_RISES + WIN_MAX * (WIN_REOPEN_MAX + WIN_LEN_MAX)
 # After the last launch: the rest of W0 (its drawn length), then a drawn window's anchor, opening
 # rise and length.
 CLOSE_WAIT_RISES = WIN_LEN_MAX + ANCHOR_WAIT_RISES + WIN_REOPEN_MAX + WIN_LEN_MAX + 16
-# A launch read held by W0 up to the pending bound and W0's drawn length, then by a drawn window.
+# A launch held by W0 up to the pending bound and W0's drawn length, then by a drawn window.
 LAUNCH_BOUND_RISES = HELD_LAUNCH_RISES + WIN_LEN_MAX + WIN_REOPEN_MAX + WIN_LEN_MAX + 16
 POLL_LIMIT = 3000
 POLL_CYCLES = 50
@@ -194,6 +198,7 @@ class _Chunk:
         self.id = -1
         self.status_after_launch = -1
         self.launch_rises = -1
+        self.ready_polls = 0
         self.held_at_issue = False
 
 
@@ -340,13 +345,13 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
         return bytes(self._responder.read(c.dst, c.length)) == c.payload
 
     async def _first_hold(self, clk) -> str:
-        """Hold until every launch read has returned, or a launch read is held past its bound."""
+        """Hold until every launch has returned, or a launch is held past its bound."""
         while not self.launches_done:
             pending = self.pending_launch_rise
             if pending >= 0 and self._s.rises - pending > HELD_LAUNCH_RISES:
-                return f"a launch read pending {HELD_LAUNCH_RISES} rises"
+                return f"a launch pending {HELD_LAUNCH_RISES} rises"
             await RisingEdge(clk)
-        return "every launch read returned"
+        return "every launch returned"
 
     def _incomplete(self) -> list[str]:
         return [x.name for x in self.chunks if x.id != -1 and not self._delivered(x)]
@@ -475,19 +480,30 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
             await self.csr_write(f"{c.name}_0x{reg & 0xFFF:03x}", reg, value)
 
     async def _launch(self, c: _Chunk) -> None:
-        """Before the first chunk start W0; read NEXT_ID_0 once under the launch-read bound."""
+        """Before the first chunk start W0; wait for STATUS_0 readiness, then read NEXT_ID_0
+        once, both under the launch bound."""
         if c.idx == 0:
             w0 = self.wins[0]
             cocotb.start_soon(self._window(w0))
             await self._wait(f"{w0.cells()} opening", lambda: w0.opened, OPEN_WAIT_RISES)
         c.held_at_issue = self.active > 0
+        t0 = int(get_sim_time("ps"))
+        self.pending_launch_rise = self._s.rises
+        while True:
+            ready = (await self.csr_read(f"{c.name}_READY", DMA_CTRL_STATUS_0)) & READY_MASK
+            c.ready_polls += 1
+            if ready:
+                break
+            assert self._s.rises - self.pending_launch_rise <= LAUNCH_BOUND_RISES, (
+                f"{c.name}: STATUS_0[7:0] reported no readiness for {LAUNCH_BOUND_RISES} rises; "
+                f"{self._drawn()}"
+            )
+            await ClockCycles(cocotb.top.clk_smc_i, READY_POLL_CYCLES)
         item = SmcSysAxiItem(f"rd_{c.name}_NEXT_ID")
         item.op = SmcSysAxiOp.READ
         item.addr = DMA_CTRL_NEXT_ID_0
         item.length = 4
         item.timeout_ns = self.launch_bound_ns
-        t0 = int(get_sim_time("ps"))
-        self.pending_launch_rise = self._s.rises
         await self.start_item(item)
         await self.finish_item(item)
         self.pending_launch_rise = -1
@@ -601,7 +617,8 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
             for w in self.wins
         )
         launches = "; ".join(
-            f"{c.name} id {c.id} launch read {c.launch_rises} rises held_at_issue="
+            f"{c.name} id {c.id} launch {c.launch_rises} rises ({c.ready_polls} STATUS_0 "
+            f"reads) held_at_issue="
             f"{c.held_at_issue} STATUS_0 0x{c.status_after_launch:x}"
             for c in self.chunks
         )
@@ -609,7 +626,7 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
             (
                 "CHK-DBP-QUEUE",
                 f"{launched} descriptors programmed and launched; {first.launched_under} "
-                f"launch reads accepted under W0; {len(first.undelivered)} launched chunks "
+                f"launches accepted under W0; {len(first.undelivered)} launched chunks "
                 f"undelivered at its release ({first.release_cause}), at least min({launched}, "
                 f"{F2M_FIFO_DEPTH}) = {need} for the {F2M_FIFO_DEPTH}-entry request FIFO: "
                 f"{first.undelivered}; every drawn window's chunk incomplete and stalled under "
@@ -667,7 +684,8 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
             ),
             (
                 "CHK-DBP-IDS",
-                f"every launch read completed within {self.launch_bound_ns} ns and returned the "
+                f"every launch, a STATUS_0 readiness wait and a NEXT_ID_0 read, completed within "
+                f"{self.launch_bound_ns} ns and the read returned the "
                 f"previous id + 1 from DONE_0 baseline {self.baseline}: {ids}; DONE_0 reached "
                 f"the last id {last} in {self.done_polls} polls (bound {POLL_LIMIT}); "
                 f"drawn={self._drawn()}",
@@ -704,10 +722,11 @@ class smc_dma_backpressure_rand_test_seq(SmcCsrSeq):
         period = self.cfg.smc_clk_period_ns
         self.timeout_paths = [
             f"fuse sense <= {FUSE_SENSE_BOUND} clk_smc_i rises",
-            f"launch read <= {self.launch_bound_ns} ns ({LAUNCH_BOUND_RISES} clk_smc_i rises "
-            f"at {period} ns, floor {self.cfg.axi_timeout_ns} ns)",
+            f"launch readiness wait <= {LAUNCH_BOUND_RISES} clk_smc_i rises and launch read <= "
+            f"{self.launch_bound_ns} ns ({LAUNCH_BOUND_RISES} clk_smc_i rises at {period} ns, "
+            f"floor {self.cfg.axi_timeout_ns} ns)",
             f"W0 opening <= {OPEN_WAIT_RISES} rises, every release <= {CLOSE_WAIT_RISES} "
-            f"rises after the last launch, W0 held past every launch read or a launch read "
+            f"rises after the last launch, W0 held past every launch or a launch "
             f"pending {HELD_LAUNCH_RISES} rises",
             f"a drawn window's first AR or R beat of its chunk <= {ANCHOR_WAIT_RISES} rises "
             f"after W0's release",

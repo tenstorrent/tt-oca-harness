@@ -68,7 +68,13 @@ HDL_SUFFIXES = frozenset({".sv", ".svh", ".v", ".vh"})
 HEADER_SUFFIXES = frozenset({".svh", ".vh"})
 UVM_LIBRARY = "vendor/accellera/uvm-core"
 SHARED_DV_ROOT = "hw/common/dv"
-RUNNER_INPUT_DIRS = ("tools/dv", "scripts/ci", ".github/actions/dv-run", "hw/common/dv/configs")
+RUNNER_INPUT_DIRS = (
+    "tools/dv",
+    "scripts/ci",
+    ".github/actions/dv-run",
+    ".github/actions/install-slang",
+    "hw/common/dv/configs",
+)
 RUNNER_INPUT_FILES = frozenset(
     {".github/workflows/sim.yml", "Bender.yml", "Bender.lock", "pyproject.toml", "uv.lock"}
 )
@@ -420,6 +426,7 @@ def self_test() -> None:
         "tools/dv/tests/test_config.py": (False, False),
         "vendor/lowRISC/opentitan/patches/0013-prim.patch": (False, False),
         ".github/actions/dv-run/action.yml": (True, True),
+        ".github/actions/install-slang/action.yml": (True, True),
         ".github/workflows/sim.yml": (True, True),
         ".github/workflows/regress.yml": (False, False),
         "hw/common/dv/configs/profiles/native.toml": (True, True),

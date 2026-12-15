@@ -811,7 +811,6 @@ import dst_mmr_pkg::*;
         ) u_mmr_axi_err_slv (
             .clk_i      (i_clk),
             .rst_ni     (i_rst_n),
-            .test_i     (i_test_icg_en),
             .slv_req_i  (err_axi_req),
             .slv_resp_o (err_axi_rsp)
         );
@@ -852,7 +851,6 @@ import dst_mmr_pkg::*;
         ) u_mmr_xbar (
             .clk_i                (intf_gated_clock),
             .rst_ni               (intf_gated_reset_n),
-            .test_i               (i_test_icg_en),
             .slv_ports_req_i      (norm_axi_req),
             .slv_ports_resp_o     (norm_axi_rsp),
             .mst_ports_req_o      (xbar_req),

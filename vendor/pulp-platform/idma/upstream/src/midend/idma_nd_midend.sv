@@ -63,7 +63,14 @@ module idma_nd_midend #(
 );
 
     /// How many bits are required to index the counters
-    localparam int unsigned StrideSelWidth = $clog2(NumDim-1) + 'd1;
+    localparam int unsigned StrideSelWidth = $clog2(NumDim);
+
+`ifndef SYNTHESIS
+    // strides are added with same-width arithmetic; narrower strides would not sign-extend
+    initial assert ($bits(nd_req_i.d_req[0].src_strides) == $bits(nd_req_i.burst_req.src_addr))
+        else $fatal(1, "idma_nd_midend: stride width (%0d) != address width (%0d)",
+                    $bits(nd_req_i.d_req[0].src_strides), $bits(nd_req_i.burst_req.src_addr));
+`endif
 
     // The counter currently active (this is added to the address)
     logic [StrideSelWidth-1:0] stride_sel_d, stride_sel_q;
@@ -76,6 +83,9 @@ module idma_nd_midend #(
 
     logic burst_sent_d, burst_sent_q;
 
+    // a zero transfer advances on the response handshake, any other on the backend's
+    logic adv;
+
     // signal signaling all zeros
     logic zero;
 
@@ -85,14 +95,16 @@ module idma_nd_midend #(
     // the current address pointers
     addr_t src_addr_d, src_addr_q;
     addr_t dst_addr_d, dst_addr_q;
+    addr_t scale_addr_d, scale_addr_q;
 
     // assign the handshaking signals on the input
     assign stage_done[0]  = nd_req_valid_i;
     assign last           = &(stage_done[NumDim-1:0]);
-    assign nd_req_ready_o = last & nd_req_valid_i & burst_req_ready_i;
+    assign nd_req_ready_o = last & nd_req_valid_i & adv;
 
     // all stages are zero
     assign zero = &(stage_zero);
+    assign adv  = zero ? nd_rsp_ready_i : burst_req_ready_i;
 
     // assign handshake on the output
     assign burst_req_valid_o = nd_req_valid_i & !zero;
@@ -114,8 +126,8 @@ module idma_nd_midend #(
         logic                local_overflow;
 
         // dataflow: stage needs to be enabled and target ready
-        assign stage_en   [d-2] = &(stage_done[d-2:0]) & burst_req_ready_i;
-        assign stage_clear[d-2] = &(stage_done[d-1:0]) & burst_req_ready_i;
+        assign stage_en   [d-2] = &(stage_done[d-2:0]) & adv;
+        assign stage_clear[d-2] = &(stage_done[d-1:0]) & adv;
 
         // size conversion
         assign local_rep = nd_req_valid_i ? nd_req_i.d_req[d-2].reps[RepWidth-1:0] : '0;
@@ -150,8 +162,8 @@ module idma_nd_midend #(
     //--------------------------------------
     // The popcount is used to identify the highest stage that is done. This is then added to the
     // current address register.
-    popcount #(
-        .INPUT_WIDTH ( NumDim-1  )
+    cc_popcount #(
+        .InputWidth ( NumDim-1  )
     ) i_popcount (
         .data_i      ( stage_clear  ),
         .popcount_o  ( stride_sel_d )
@@ -185,6 +197,18 @@ module idma_nd_midend #(
         end
     end
 
+    always_comb begin : scale_addr_calc
+        if (stride_sel_q == NumDim - 1) begin
+            scale_addr_d = nd_req_i.burst_req.scale_addr;
+        end else begin
+            if (burst_sent_q) begin
+                scale_addr_d = scale_addr_q + nd_req_i.d_req[stride_sel_q].scale_strides;
+            end else begin
+                scale_addr_d = scale_addr_q;
+            end
+        end
+    end
+
 
     //--------------------------------------
     // Request update
@@ -195,6 +219,7 @@ module idma_nd_midend #(
         // adapt the addresses
         burst_req_o.src_addr = src_addr_d;
         burst_req_o.dst_addr = dst_addr_d;
+        burst_req_o.scale_addr = scale_addr_d;
         burst_req_o.opt.last = last;
     end
 
@@ -209,7 +234,7 @@ module idma_nd_midend #(
         burst_rsp_ready_o = nd_rsp_ready_i;
 
         // a zero transfer happens
-        if (zero & nd_req_valid_i & nd_req_ready_o) begin
+        if (zero & nd_req_valid_i) begin
             // block backend
             burst_rsp_ready_o = 1'b0;
             // generate new response
@@ -233,6 +258,7 @@ module idma_nd_midend #(
     `OCAH_FFL(stride_sel_q, stride_sel_d, nd_req_valid_i, NumDim - 'd1, clk_i, rst_ni)
     `OCAH_FFL(src_addr_q,   src_addr_d,   nd_req_valid_i, '0,           clk_i, rst_ni)
     `OCAH_FFL(dst_addr_q,   dst_addr_d,   nd_req_valid_i, '0,           clk_i, rst_ni)
+    `OCAH_FFL(scale_addr_q, scale_addr_d, nd_req_valid_i, '0,           clk_i, rst_ni)
 
     always_ff @(posedge clk_i or negedge rst_ni) begin
         if (!rst_ni) begin

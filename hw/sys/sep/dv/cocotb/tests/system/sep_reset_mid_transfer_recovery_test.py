@@ -23,6 +23,14 @@ Offset 0 lands half a cycle after the clock edge that transfers the last
 request beat; the last offset lands half a cycle before the response handshake
 shows on the pins.
 
+Phase C lands ``rst_ni`` while the secure DMA runs a memory copy. A copy
+with no reset measures the busy window on ``dma_busy_probe_o`` (an approved
+monitor probe, docs/SEP_TB_ARCH.adoc) from the end of the GO write to the
+fall of busy. The reset then lands on every cycle of that window, so it
+meets each request, wait and response state of the DMA host bridge. After
+each reset the DMA registers read their RDL reset values and a fresh copy
+completes.
+
 Phase B lands ``rst_ni`` while fuse sensing runs, at every early cycle and at
 points across the measured sense time. It grades that each ``rst_ni`` returns
 the shadow registers to their reset value, and that the next sense completes
@@ -46,6 +54,19 @@ Checks:
   CHK-RECOVER      a write after the reset reads back exactly, OKAY.
   CHK-NO-STALE     no R or B beat with the abandoned access's ID appears after
                    the reset.
+  CTRL-DMA-MIDFLIGHT  at least one Phase C landing finds ``dma_busy_probe_o``
+                   high when the reset asserts, so the copy is in flight; a
+                   landing that finds it low grades recovery only.
+  CHK-DMA-RESET-VALUE  after each Phase C reset, the first DMA register reads
+                   return OKAY and the RDL reset value of ``SRC_ADDR_LO``,
+                   ``DST_ADDR_LO``, ``TOTAL_DATA_SIZE``, ``ENABLED_MEMORY_RANGE_LIMIT`` and
+                   ``RANGE_VALID``; the copy before the reset programmed values
+                   that differ from them (``hw/sys/sep/doc/clk_rst.adoc``, Reset
+                   Architecture: ``rst_ni`` resets the whole subsystem).
+  CHK-DMA-RECOVER  after each Phase C reset, a reprogrammed copy reaches
+                   DONE with ERROR 0, the destination equals the source, and
+                   DONE reads 0 after its write-1-to-clear
+                   (``hw/sys/sep/doc/dma.adoc``).
   CHK-SHADOW-CLEAR  with ``rst_ni`` low, every shadow word reads its RDL reset
                    value (``efuse_shadow_probe_o``), both after a completed sense
                    and with sense-done low. For the LC_STATE word that is the
@@ -62,6 +83,17 @@ Checks:
                    shadow read its reset value before that sense, so the match
                    comes from words the restarted sense wrote.
 
+The Phase C copy and its recovery copy are SRAM to SRAM through the internal
+host port (``ADDR_SPACE_ID`` 7, ``hw/sys/sep/doc/dma.adoc``), two 4-byte
+beats each. Each Phase C reset restarts the SRAM initialization, and the
+recovery copy waits for it.
+
+Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs Phase A and Phase B.
+``+sep_shard=2``, ``3`` and ``4`` each calibrate the Phase C window and run
+Phase C at the offsets ``d`` with ``d % 3 == shard - 2``, so the three shards
+together land ``rst_ni`` on every offset of the window. Without the plusarg the
+leaf runs every phase and every offset.
+
 no_cpu, real fuse sense with the committed default preload
 (``+sep_efuse_preload``). Randomization: the armed, in-flight and post-reset
 data values come from the run seed (``SepSeededRng``); the probes, ops and
@@ -73,6 +105,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, SimTimeoutError, with_timeout
+from env.sep_bit_watch import SepBitWatch
 from env.sep_efuse_image import (
     LC_WORD_IDX,
     NUM_FUSE_WORDS,
@@ -80,9 +113,11 @@ from env.sep_efuse_image import (
     WORD_BITS,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_shard import sep_shard
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
-from sep_reg_meta import RegBlock, word_reset
+from sep_reg_meta import RegBlock, sym, word_reset
+from seq_lib.sep_dma_ops import SECURE_DMA, ST_DONE, STATUS, SepDmaOps, SepMemWords
 from seq_lib.sep_reset_mid_transfer_seq import (
     PROBE_ID,
     PROBES,
@@ -106,6 +141,41 @@ _HOLD = 20
 # the 200 kHz default one probe access outlasts the AXI timeout; eight core
 # periods keeps it inside, as in sep_reg_bit_bash_rand_test.
 _WDT_CLK_RATIO = 8
+
+# Phase C copy: SRAM to SRAM through the internal host port, two 4-byte beats.
+_SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
+_SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
+_DMA_SRC = _SRAM_BASE + 0x100
+_DMA_DST = _SRAM_BASE + 0x200
+_DMA_WORDS = 2
+_DMA_ASID = 0x7
+_DMA_WIDTH_WORD = 2
+_DMA_BUSY_BOUND = 2_000
+# DMA registers graded at their RDL reset after each Phase C reset.
+_DMA_RESET_REGS = (
+    "SRC_ADDR_LO",
+    "DST_ADDR_LO",
+    "TOTAL_DATA_SIZE",
+    "ENABLED_MEMORY_RANGE_LIMIT",
+    "RANGE_VALID",
+)
+
+_PHASE_C_EVIDENCE = ("CHK-DMA-RESET-VALUE", "CHK-DMA-RECOVER")
+# Phase C offsets are dealt round-robin over shards 2 to 1 + _DMA_SHARDS.
+_DMA_SHARDS = 3
+SHARD_EVIDENCE = {
+    1: (
+        "CHK-PROBE-LIVE",
+        "CHK-ARM",
+        "CHK-MIDFLIGHT",
+        "CHK-RESET-VALUE",
+        "CHK-RECOVER",
+        "CHK-NO-STALE",
+        "CHK-SHADOW-CLEAR",
+        "CHK-SENSE-RESTART",
+    ),
+    **{2 + k: _PHASE_C_EVIDENCE for k in range(_DMA_SHARDS)},
+}
 
 _EFUSE_SHIM = RegBlock("SEP_EXTERNAL_EFUSE_SHIM_CTRL")
 _PROBES: tuple[ResetProbe, ...] = PROBES + (
@@ -152,11 +222,14 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         "CHK-RESET-VALUE",
         "CHK-RECOVER",
         "CHK-NO-STALE",
+        "CHK-DMA-RESET-VALUE",
+        "CHK-DMA-RECOVER",
         "CHK-SHADOW-CLEAR",
         "CHK-SENSE-RESTART",
     )
 
     async def run_scenario(self) -> None:
+        shard = sep_shard(self, SHARD_EVIDENCE)
         self.rng = SepSeededRng(self.random_seed())
         self.cfg.wdt_clk_period_ns = _WDT_CLK_RATIO * self.cfg.sys_clk_period_ns
         self.logger.info(
@@ -167,16 +240,20 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         self.write_efuse_image(self.select_efuse_image())
         await self.bring_up_no_cpu(max_cycles=_MAX_SENSE_CYCLES)
         self.drv = SepResetProbeDriver(self)
-        total = 0
-        for probe in _PROBES:
-            for op in ("read", "write"):
-                total += await self._walk(probe, op)
-        self.logger.info(
-            "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
-            total,
-            len(_PROBES),
-        )
-        await self._sense_restart()
+        if shard in (None, 1):
+            total = 0
+            for probe in _PROBES:
+                for op in ("read", "write"):
+                    total += await self._walk(probe, op)
+            self.logger.info(
+                "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
+                total,
+                len(_PROBES),
+            )
+        if shard != 1:
+            await self._dma_walk(None if shard is None else shard - 2)
+        if shard in (None, 1):
+            await self._sense_restart()
 
     async def _calibrate(self, probe, op: str) -> int:
         """Run the probe access with no reset; return its response window."""
@@ -314,7 +391,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         stop = [False]
         stale: list[tuple[str, int]] = []
         stale_task = cocotb.start_soon(watch_stale(stop, stale))
-        await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES)
+        await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         self.env.axi_monitor.forget_pending_reads(PROBE_ID)
         if outstanding:
             assert ev.is_set() and ev.data is None, (
@@ -347,6 +424,133 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             f"{PROBE_ID} appeared after the reset"
         )
         return arm, rv, post, outstanding
+
+    async def _dma_start(self, ops: SepDmaOps, mem: SepMemWords) -> list[int]:
+        """Program and start the Phase C copy; returns the source words."""
+        src = [self.rng.getrandbits(32) for _ in range(_DMA_WORDS)]
+        await mem.fill(_DMA_SRC, src)
+        await mem.fill(_DMA_DST, [~w & 0xFFFF_FFFF for w in src])
+        await ops.program_range(_SRAM_BASE, _SRAM_BASE + _SRAM_SIZE - 1, valid=True)
+        await ops.set_asid(_DMA_ASID, _DMA_ASID)
+        await ops.clean_state()
+        await ops.program_transfer(
+            src=_DMA_SRC,
+            dst=_DMA_DST,
+            total=4 * _DMA_WORDS,
+            chunk=4 * _DMA_WORDS,
+            width_enc=_DMA_WIDTH_WORD,
+        )
+        await ops.go()
+        return src
+
+    async def _dma_copy(self, ops: SepDmaOps, mem: SepMemWords, tag: str) -> None:
+        """Run one Phase C copy with no reset and grade it (CHK-DMA-RECOVER)."""
+        src = await self._dma_start(ops, mem)
+        await self._dma_check_copy(ops, mem, src, tag)
+
+    async def _dma_walk(self, part: int | None) -> None:
+        """Land rst_ni on every cycle of a DMA copy's busy window.
+
+        With ``part`` set, land only on the offsets ``d`` with
+        ``d % _DMA_SHARDS == part``.
+        """
+        top = cocotb.top
+        ops = SepDmaOps(self)
+        mem = SepMemWords(self)
+        busy = SepBitWatch(top.dma_busy_probe_o).start()
+        mark = busy.mark()
+        src = await self._dma_start(ops, mem)
+        start = busy.clk
+        await busy.wait_rise(mark, _DMA_BUSY_BOUND)
+        fall = await busy.wait_level(0, _DMA_BUSY_BOUND)
+        await self._dma_check_copy(ops, mem, src, "calibration")
+        window = fall - start
+        assert window > 1, (
+            f"CTRL-DMA-MIDFLIGHT FAIL: busy fell {window} cycles after the GO write "
+            f"returned; no cycle to land a reset in"
+        )
+        offsets = list(range(window - 1))
+        landed = offsets if part is None else offsets[part::_DMA_SHARDS]
+        expect = {n: SECURE_DMA.reset32(n) & SECURE_DMA.mask32(n) for n in _DMA_RESET_REGS}
+        late: list[int] = []
+        for d in landed:
+            tag = f"dma copy offset {d}"
+            await self._dma_start(ops, mem)
+            if d:
+                await ClockCycles(top.clk_i, d)
+            await FallingEdge(top.clk_i)
+            if busy.level() != 1:
+                late.append(d)
+            top.rst_ni.value = 0
+            await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES)
+            for name, want in expect.items():
+                got = await self._dma_first_read(ops, name, tag)
+                assert got == want, (
+                    f"CHK-DMA-RESET-VALUE FAIL: {tag}: {name} read 0x{got:08x}, RDL reset "
+                    f"0x{want:08x}"
+                )
+            await self._dma_copy(ops, mem, tag)
+        await busy.stop()
+        mid = [d for d in landed if d not in late]
+        assert mid, (
+            f"CTRL-DMA-MIDFLIGHT FAIL: dma_busy_probe_o was 0 at every landing {landed}; "
+            f"no reset met the copy in flight (calibrated window {window} cycles)"
+        )
+        self.logger.info(
+            "CTRL-DMA-MIDFLIGHT PASS: rst_ni landed at offsets %s of the %d-cycle busy "
+            "window after the GO write; %d of them found dma_busy_probe_o high; offsets "
+            "%s found busy low and grade recovery only",
+            landed,
+            window,
+            len(mid),
+            late,
+        )
+        self.logger.info(
+            "CHK-DMA-RESET-VALUE PASS: after each of %d resets %s read OKAY at their "
+            "RDL reset values %s",
+            len(landed),
+            ", ".join(_DMA_RESET_REGS),
+            ", ".join(f"0x{v:08x}" for v in expect.values()),
+        )
+        self.logger.info(
+            "CHK-DMA-RECOVER PASS: after each of %d resets a %d-word SRAM copy reached "
+            "DONE with ERROR 0, the destination matched the source, and DONE cleared on W1C",
+            len(landed),
+            _DMA_WORDS,
+        )
+
+    async def _dma_check_copy(
+        self, ops: SepDmaOps, mem: SepMemWords, src: list[int], tag: str
+    ) -> None:
+        """Grade a started copy at DONE (CHK-DMA-RECOVER), then clear DONE."""
+        res = await ops.run_to_done(4 * _DMA_WORDS, max_go=1, tag=f" {tag}")
+        st = res.status
+        assert st.done and not st.error, f"CHK-DMA-RECOVER FAIL: {tag}: {st.fmt()}"
+        got = await mem.read(_DMA_DST, _DMA_WORDS)
+        assert got == src, (
+            f"CHK-DMA-RECOVER FAIL: {tag}: destination {[hex(w) for w in got]}, "
+            f"source {[hex(w) for w in src]}"
+        )
+        await ops.wr(STATUS, ST_DONE)
+        after = await ops.read_status()
+        assert not after.done, (
+            f"CHK-DMA-RECOVER FAIL: {tag}: DONE still 1 after its W1C ({after.fmt()})"
+        )
+
+    async def _dma_first_read(self, ops: SepDmaOps, name: str, tag: str) -> int:
+        """First DMA register read after the reset, bounded like ``_first_read``."""
+        bound_ns = self.cfg.axi_timeout_ns // 2
+        addr = SECURE_DMA.addr(name)
+        try:
+            raw = await with_timeout(cocotb.start_soon(ops.rd(addr)), bound_ns, "ns")
+        except SimTimeoutError:
+            raise AssertionError(
+                f"CHK-DMA-RESET-VALUE FAIL: {tag}: {name} read @0x{addr:08x} got no "
+                f"response within {bound_ns} ns"
+            ) from None
+        except AssertionError as exc:
+            raise AssertionError(f"CHK-DMA-RESET-VALUE FAIL: {tag}: {name}: {exc}") from exc
+        return raw & SECURE_DMA.mask32(name)
 
     async def _first_read(self, probe, tag: str) -> int:
         """First probe read after the reset, bounded inside the driver's AXI timeout.
@@ -403,7 +607,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
     async def _restarted_sense(self, tag: str) -> None:
         """Release rst_ni (low on entry) and let the next sense complete and compare."""
         try:
-            await self.resense(hold_cycles=1, max_cycles=_MAX_SENSE_CYCLES)
+            await self.resense(hold_cycles=1, max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         except AssertionError as exc:
             raise AssertionError(f"CHK-SENSE-RESTART FAIL: {tag}: {exc}") from exc
 

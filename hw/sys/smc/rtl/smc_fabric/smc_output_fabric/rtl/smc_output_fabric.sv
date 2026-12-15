@@ -42,9 +42,9 @@ module smc_output_fabric #(
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
-  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the AXI
-                                        // primitives and forces the fabric and filter clock gates
-                                        // on.
+  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the ID
+                                        // converter and address remappers and forces the fabric
+                                        // and filter clock gates on.
 
   input  smc_pkg::smc_axi_addr_t global_base_addr_i,  // Global base address of the SMC address
                                                       // window; requests inside the M-mode or
@@ -260,7 +260,6 @@ module smc_output_fabric #(
     ) u_output_axi_demux (
       .clk_i              (fabric_clk),
       .rst_ni             (rst_ni),
-      .test_i             (test_en_i),
       .sel_hash_i         (2'd0),  // unused
 
       .slv_req_i          (axi_req_i),
@@ -371,7 +370,6 @@ module smc_output_fabric #(
     ) u_output_mux (
       .clk_i          (fabric_clk),
       .rst_ni         (rst_ni),
-      .test_i         (test_en_i),
 
       .slv_reqs_i     (axi_remap_out_req),
       .slv_resps_o    (axi_remap_out_resp),
@@ -453,7 +451,6 @@ module smc_output_fabric #(
   ) u_smc_sys_outbound_filter (
     .clk_i                      (filter_clk),
     .rst_ni                     (rst_ni),
-    .test_en_i                  (test_en_i),
 
     .filter_skip_i              (1'b0),
 

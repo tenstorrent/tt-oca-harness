@@ -24,7 +24,7 @@ These **29 modules** are the exhaustive set of behavioral `prim_*` leaf cells
 guarded with `not(synth)` in the open tree. An adopter synthesis flow that
 passes `-t synth` must provide a one-for-one technology replacement for each
 name (same module name and ports). Nothing else in [`../ocah_prim/`](../ocah_prim/)
-or [`../sync.sv`](../sync.sv) belongs on this list — those are composed blocks
+or [`../tc_sync.sv`](../tc_sync.sv) belongs on this list — those are composed blocks
 or vendor shims, not mappable standard cells.
 
 The manifests are the source of truth:
@@ -85,5 +85,6 @@ cells. Product RTL normally instantiates them only through the wrappers in
 | `prim_metastab_hardened_dffr` | Metastability-hardened flop (used by `prim_sync_reset`) |
 
 Two-stage synchronizers are OpenTitan `prim_flop_2sync` (listed above), not files
-in this directory. [`../sync.sv`](../sync.sv) is a separate PULP vendor shim and
-is not part of the swap inventory; see [`../README.md`](../README.md).
+in this directory. [`../tc_sync.sv`](../tc_sync.sv) is the synchronizer the PULP
+common_cells CDC cells instantiate and is not part of the swap inventory; see
+[`../README.md`](../README.md).

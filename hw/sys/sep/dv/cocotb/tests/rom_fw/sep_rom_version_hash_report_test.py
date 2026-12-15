@@ -14,7 +14,7 @@ rom.adoc, Boot Measurement:
   stored as an 80-byte ASCII string in `.rodata`, outside the hashed region, so there is no
   circular dependency)."
 
-The golden is SHA-256 over `[ROM base, __metadata_end)` of the `+sep_boot_rom_hex` image,
+The golden is SHA-256 over `[ROM base, __metadata_end)` of the `+sep_boot_rom_image` image,
 with nothing masked, since the embedded string lies outside that region.
 The prefix is the first 32 digest bits as two 16-bit `INFO_EXT` payloads. The spec does not
 define their order; this test reads it as most significant 16 bits first.
@@ -40,7 +40,7 @@ from rom_fw.sep_rom_observe_base import ROM_BASE, sep_rom_observe_base
 from sep_reg_meta import sym
 
 _ROM_SIZE = sym("SEP_BOOT_ROM_MEM_SIZE")
-_VMEM_ARG = "sep_boot_rom_hex"
+_VMEM_ARG = "sep_boot_rom_image"
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 _VERSION_DEF = re.compile(r'#define\s+BL0_VERSION\s+"([^"]*)"')
 # STATUS_ENCODE(type, 1 = BL0, code); codes from hw/sys/sep/doc/gen/status_values.adoc.
@@ -62,7 +62,8 @@ def _hex(v: int | None) -> str:
 
 
 def _rom_image(path: Path) -> bytes:
-    """Bytes of a 64-bit-word $readmemh image, word 0 at the ROM base."""
+    """Data bytes of a $readmemh image of 72-bit words (parity in bits 71:64), word 0 at
+    the ROM base."""
     image = bytearray()
     for tok in path.read_text().split():
         if tok.startswith("@"):
@@ -73,7 +74,7 @@ def _rom_image(path: Path) -> bytes:
                 )
             image.extend(bytes(at - len(image)))
         else:
-            image.extend(int(tok, 16).to_bytes(8, "little"))
+            image.extend((int(tok, 16) & ((1 << 64) - 1)).to_bytes(8, "little"))
     return bytes(image)
 
 

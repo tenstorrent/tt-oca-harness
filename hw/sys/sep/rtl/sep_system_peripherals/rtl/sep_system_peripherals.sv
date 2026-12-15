@@ -15,10 +15,12 @@
 // OthersSourceId and AxPROT[1] to 1 (AP) or to the inverse of bit 55 of the remapped address
 // (STEE), then to the outbound filter; everything else to the peripheral xbar. No path changes
 // address bit 55. SMN inbound requests pass an axi_cut and the inbound filter, have
-// SEP_GLOBAL_BASE_ADDR within SEP_REGION_SIZE rebased to 0, and enter the same xbar. The xbar
-// serves the mailbox and system CSR windows and forwards other addresses below 0x4000_0000,
-// truncated to 32 address bits with a 3-bit ID, on smn_inbound_to_sep_axi_req_o. Both filters
-// block by default and check the 4-bit source ID and the non-secure bit.
+// SEP_GLOBAL_BASE_ADDR within SEP_REGION_SIZE rebased onto 0x1000_0000, and enter the same
+// xbar. The xbar serves the mailbox, the scratch page and the system CSR pages, and forwards
+// other addresses below 0x4000_0000 outside 0x1080_2000-0x1080_2FFF and
+// 0x10A0_0000-0x10A4_FFFF, truncated to 32 address bits with a 3-bit ID, on
+// smn_inbound_to_sep_axi_req_o. Both filters block by default and check the 4-bit source ID
+// and the non-secure bit.
 
 module sep_system_peripherals (
   input  logic clk_i,                         // System clock.
@@ -39,8 +41,9 @@ module sep_system_peripherals (
   input  sep_pkg::sep_system_peripherals_internal_axi_req_t  smn_inbound_axi_req_i,  // SMN inbound AXI request with a 56-bit global address, before the inbound filter.
   output sep_pkg::sep_system_peripherals_internal_axi_resp_t smn_inbound_axi_resp_o,  // SMN inbound AXI response; blocked requests get the filter's error response.
 
-  output sep_pkg::sep_system_peripherals_inbound_to_sep_axi_req_t  smn_inbound_to_sep_axi_req_o,  // Peripheral-xbar request outside the mailbox and system CSR windows, from either
-                                                                                                  // initiator, with a 32-bit address and 3-bit ID, to the SEP local xbar.
+  output sep_pkg::sep_system_peripherals_inbound_to_sep_axi_req_t  smn_inbound_to_sep_axi_req_o,  // Peripheral-xbar request below 0x4000_0000 outside 0x1080_2000-0x1080_2FFF and
+                                                                                                  // 0x10A0_0000-0x10A4_FFFF, from either initiator, with a 32-bit address and
+                                                                                                  // 3-bit ID, to the SEP local xbar.
   input  sep_pkg::sep_system_peripherals_inbound_to_sep_axi_resp_t smn_inbound_to_sep_axi_resp_i,  // Response from the SEP local xbar to smn_inbound_to_sep_axi_req_o.
 
   output sep_pkg::sep_system_peripherals_outbound_axi_req_t  smn_outbound_axi_req_o,  // Outbound request to the SMN after the outbound filter.
@@ -282,7 +285,6 @@ module sep_system_peripherals (
   ) u_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'h0),
     .slv_req_i       (sep_system_peripheral_56_remapped_axi_req),
     .slv_aw_select_i (address_remap_demux_select_aw),
@@ -409,7 +411,6 @@ module sep_system_peripherals (
   ) u_outbound_filter_mux (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_i                      (test_en_i),
     .slv_reqs_i                  ({sep_ap_remapped_axi_req, sep_stee_remapped_axi_req, sep_ext_to_smu_axi_req}),
     .slv_resps_o                 ({sep_ap_remapped_axi_resp, sep_stee_remapped_axi_resp, sep_system_peripheral_56_remapped_from_demux_axi_resps[sep_pkg::SEP_EXT_TO_SMU]}),
     .mst_req_o                   (pre_outbound_filter_axi_req),
@@ -448,7 +449,6 @@ module sep_system_peripherals (
   ) u_outbound_filter (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
     .filter_skip_i               (outbound_filter_skip_i),
 
     .filter_ctrl_i               (outbound_filter_ctrl),
@@ -530,7 +530,6 @@ module sep_system_peripherals (
   ) u_inbound_filter (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
     .filter_skip_i               (inbound_filter_skip_i),
 
     .filter_ctrl_i               (inbound_filter_ctrl),
@@ -559,7 +558,7 @@ module sep_system_peripherals (
     .mst_resp_i         (smn_inbound_filtered_from_local_axi_resp),
     .local_alias_base_i (sep_global_base_addr),
     .region_size_i      (sep_region_size),
-    .target_base_i      ('0)
+    .target_base_i      (sep_pkg::SepLocalAliasRegionBase)
   );
 
   /////////////
@@ -600,7 +599,6 @@ module sep_system_peripherals (
   ) u_sep_axil_mailbox (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
 
     .mailbox_axi_req_i           (mailbox_axil_req),
     .mailbox_axi_resp_o          (mailbox_axil_resp),
@@ -661,7 +659,6 @@ module sep_system_peripherals (
   sep_system_peripherals_xbar_wrapper u_sep_system_peripherals_xbar_wrapper (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
 
     // Input ports
     .sep_local_from_remap_req_i         (sep_system_peripheral_56_remapped_from_demux_axi_reqs[sep_pkg::SEP_LOCAL]),

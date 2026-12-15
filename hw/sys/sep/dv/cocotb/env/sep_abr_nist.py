@@ -54,7 +54,7 @@ def _load_u32_array(name: str, header: Path = _HEADER) -> list[int]:
 
 def _load_define(name: str, header: Path = _HEADER) -> int:
     """One ``#define <name> <int>`` from the header."""
-    m = re.search(rf"^#define {name}\s+(\d+)\s*$", _text(header), re.M)
+    m = re.search(rf"^#define {name}\s+(\d+)u?\s*$", _text(header), re.M)
     if not m:
         raise RuntimeError(f"{name} not found in {header}")
     return int(m.group(1))
@@ -204,18 +204,22 @@ _HINT_HEADER = _HEADER.with_name("abr_nist_hint_vectors.h")
 
 
 class NistHintCase:
-    """One sigVer case: inputs as little-endian words, byte lengths for the stream."""
+    """One sigVer case: inputs as little-endian words, byte lengths for the stream.
 
-    def __init__(self, i: int) -> None:
+    ``kind`` "hr" is a row of the hint table; "hs" is a stream control, a
+    pure-with-context case that must verify."""
+
+    def __init__(self, i: int, kind: str = "hr") -> None:
         def arr(field: str) -> list[int]:
-            return _load_u32_array(f"nist_hr{i}_{field}", _HINT_HEADER)
+            return _load_u32_array(f"nist_{kind}{i}_{field}", _HINT_HEADER)
 
         def define(field: str) -> int:
-            return _load_define(f"NIST_HR{i}_{field}", _HINT_HEADER)
+            return _load_define(f"NIST_{kind.upper()}{i}_{field}", _HINT_HEADER)
 
         self.tcid = define("TCID")
-        self.verdict = define("VERDICT")
-        self.external_mu = bool(define("EXTERNAL_MU"))
+        self.label = f"tcId {self.tcid}"
+        self.verdict = define("VERDICT") if kind == "hr" else 1
+        self.external_mu = kind == "hr" and bool(define("EXTERNAL_MU"))
         self.pk = arr("pk")
         self.sig = arr("sig")
         if self.external_mu:
@@ -240,3 +244,60 @@ NIST_HINT_CASES = [NistHintCase(i) for i in range(_load_define("NIST_HR_CASES", 
 assert NIST_HINT_CASES[0].verdict == 1 and not NIST_HINT_CASES[0].external_mu
 assert all(c.verdict == 0 for c in NIST_HINT_CASES[1:])
 assert {c.external_mu for c in NIST_HINT_CASES[1:]} == {False, True}
+NIST_STREAM_CASES = [
+    NistHintCase(i, "hs") for i in range(_load_define("NIST_HS_CASES", _HINT_HEADER))
+]
+
+
+# Pure ML-DSA-87 signatures with an empty context under the committed test key
+# (``fw/tests/abr_mldsa87_verify_test/mldsa87_vectors.h``; its generator,
+# ``gen_mldsa87_vectors.py --check``, verifies them with the 'cryptography'
+# package). They must verify. Their messages, the 5903-byte blob and its first
+# 5900 bytes, end on byte tails 3 and 0, which no accepting NIST pure-with-context
+# case of the pinned snapshot has.
+_TEST_KEY_HEADER = _HEADER.parents[1] / "abr_mldsa87_verify_test" / "mldsa87_vectors.h"
+
+
+def _load_u8_words(name: str) -> tuple[list[int], int]:
+    """One uint8_t array of the test-key header as little-endian words and its byte length."""
+    m = re.search(
+        rf"static const uint8_t {name}\[(\d+)\] = \{{(.*?)\}};",
+        _text(_TEST_KEY_HEADER),
+        re.S,
+    )
+    if not m:
+        raise RuntimeError(f"{name} not found in {_TEST_KEY_HEADER}")
+    raw = bytes(int(tok, 16) for tok in re.findall(r"0x([0-9a-fA-F]{2})", m.group(2)))
+    if len(raw) != int(m.group(1)):
+        raise RuntimeError(f"{name}: parsed {len(raw)} bytes, header says {m.group(1)}")
+    pad = raw + b"\x00" * (-len(raw) % 4)
+    return [int.from_bytes(pad[i : i + 4], "little") for i in range(0, len(pad), 4)], len(raw)
+
+
+class KeyStreamCase:
+    """A pure, empty-context signature under the test key that must verify."""
+
+    tcid = None
+    verdict = 1
+    external_mu = False
+    interface = "pure, empty context"
+    mu: list[int] = []
+    ctx: list[int] = []
+    ctx_bytes = 0
+
+    def __init__(self, sig_name: str, msg_bytes: int) -> None:
+        self.label = f"test key {sig_name}"
+        self.pk, _ = _load_u8_words("mldsa87_test_pk")
+        self.sig, _ = _load_u8_words(sig_name)
+        blob, _ = _load_u8_words("mldsa87_blob")
+        self.msg = blob[: (msg_bytes + 3) // 4]
+        self.msg_bytes = msg_bytes
+        assert len(self.pk) == 648 and len(self.sig) == 1157, f"{self.label} shape"
+
+
+TEST_KEY_STREAM_CASES = [
+    KeyStreamCase("mldsa87_sig_genuine", _load_define("MLDSA87_BLOB_LEN", _TEST_KEY_HEADER)),
+    KeyStreamCase(
+        "mldsa87_sig_genuine_5900", _load_define("MLDSA87_BLOB_LEN_WHOLE_WORDS", _TEST_KEY_HEADER)
+    ),
+]

@@ -3,8 +3,8 @@
 """SMC telemetry receiver wrapper address map: offsets, data windows, past-extent, unbacked.
 
 Sources: smc/doc/memmap.adoc, telemetry_receiver/doc/{memmap,interface}.adoc, smc.rdl and the
-generated memory map, which gives a hole inside a receiver slot and an access past the third
-slot the same response: DECERR, read data 0xBADCAB1E.
+generated memory map, which gives a hole inside a receiver slot SLVERR with read data 0 and an
+access past the third slot DECERR with read data 0xBADCAB1E.
 """
 
 from __future__ import annotations
@@ -69,8 +69,9 @@ _UNBACKED_PROBES = tuple(
 _UNBACKED_WRITE = 0x11
 _FOURTH_WRITE = 0x11
 _UNIT = "smc_telemetry_receiver_wrap"
-assert generated_hole_rresp(_UNIT) == {"DECERR"}, "the generated map changed the hole response"
+assert generated_hole_rresp(_UNIT) == {"SLVERR"}, "the generated map changed the hole response"
 assert generated_past_extent_resp(_UNIT) == ("DECERR", "DECERR"), "past-extent response changed"
+_SLVERR = 2
 _DECERR = 3
 _ERR_DATA = SmcCsrSeq.ERR_SLAVE_SIGNATURE
 
@@ -83,7 +84,7 @@ _FENCE = (
     "OFFSETS_AND_PATTERNS",
     "DATA_WINDOWS",
     "PAST_EXTENT_DECERR",
-    "UNBACKED_DECERR",
+    "UNBACKED_SLVERR",
     "NO_FOURTH_RECEIVER",
 )
 _CHK_ORDER = (
@@ -134,6 +135,15 @@ class smc_telemetry_address_map_test_seq(SmcCsrSeq):
             f"the generated map gives DECERR, 0x{_ERR_DATA:08x} / DECERR"
         )
         return rresp, rdata, wresp
+
+    async def _expect_slverr(self, name: str, addr: int, write: int) -> None:
+        """Read and write `addr`; both must answer SLVERR and the read 0."""
+        rresp, rdata = await self._measure(f"{name}_RD", addr)
+        wresp = (await self._measure(f"{name}_WR", addr, write))[0]
+        assert (rresp, rdata, wresp) == (_SLVERR, 0, _SLVERR), (
+            f"{name} @ 0x{addr:08x}: read resp {rresp} data 0x{rdata:08x}, write resp {wresp}; "
+            f"the generated map gives SLVERR, 0x0 / SLVERR"
+        )
 
     async def _wait_empty(self, rx: int, empty: bool, label: str) -> int:
         status = 0
@@ -275,8 +285,7 @@ class smc_telemetry_address_map_test_seq(SmcCsrSeq):
 
         # S4
         self.env.axi_monitor.expected_decerr_addrs.update(
-            [_WINDOW_BASE + off for off in (*_PAST_EXTENT_OFFSETS, _FOURTH_WRITE_OFFSET)]
-            + [_WINDOW_BASE + rx * _STRIDE + off for rx, off in _UNBACKED_PROBES]
+            _WINDOW_BASE + off for off in (*_PAST_EXTENT_OFFSETS, _FOURTH_WRITE_OFFSET)
         )
         before = await self._snapshot("PE_PRE")
         for off in _PAST_EXTENT_OFFSETS:
@@ -296,7 +305,7 @@ class smc_telemetry_address_map_test_seq(SmcCsrSeq):
 
         # S5
         for rx, off in _UNBACKED_PROBES:
-            await self._expect_decerr(
+            await self._expect_slverr(
                 f"UB_{rx}_{off:x}", _WINDOW_BASE + rx * _STRIDE + off, _UNBACKED_WRITE
             )
         after = await self._snapshot("UB_POST")
@@ -305,13 +314,12 @@ class smc_telemetry_address_map_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-TELEMETRY-UNBACKED-OFFSETS",
             "S5",
-            "reads and writes of 0x%x at slot offsets %s of receivers 0..%d answered DECERR, the "
-            "reads with 0x%08x, and STATUS/INTR_ENABLE/INTR_STATUS/CTRL of every receiver read "
+            "reads and writes of 0x%x at slot offsets %s of receivers 0..%d answered SLVERR, the "
+            "reads with 0, and STATUS/INTR_ENABLE/INTR_STATUS/CTRL of every receiver read "
             "unchanged",
             _UNBACKED_WRITE,
             ", ".join(f"0x{o:x}" for o in sorted({o for _, o in _UNBACKED_PROBES})),
             _NUM_RX - 1,
-            _ERR_DATA,
         )
 
         # S6

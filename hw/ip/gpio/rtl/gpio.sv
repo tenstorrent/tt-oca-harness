@@ -48,8 +48,6 @@ module gpio
                                                             // is disabled, pad2core_en_o is
                                                             // INPUT_BY_DEFAULT and pad2core_i
                                                             // passes to lsio_pad2core_data_o.
-  input logic test_en_i,                                    // DFT test enable, active-high; drives
-                                                            // the filter demux test input.
 
   input  gpio_axil_req_t  axil_req_i,                       // AXI-Lite CSR request.
                                                             // 32-bit address and data.
@@ -136,7 +134,6 @@ module gpio
   ) u_gpio_access_filter (
     .clk_i(clk_i),
     .rst_ni(rst_primary_ni),
-    .test_en_i(test_en_i),
 
     // Filter Configuration
     .write_filter_enable_i(filter__write_filter_enable),

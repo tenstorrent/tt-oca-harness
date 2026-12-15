@@ -24,7 +24,6 @@ module prim_axil_prot_filter #(
 ) (
   input logic clk_i,  // AXI-Lite clock.
   input logic rst_ni,  // Async reset, active-low.
-  input logic test_en_i,  // DFT/test enable for the internal AXI-Lite demux.
 
   input logic       write_filter_enable_i,  // Enables AWPROT filtering.
   input logic       read_filter_enable_i,  // Enables ARPROT filtering.
@@ -94,7 +93,6 @@ module prim_axil_prot_filter #(
   ) u_axil_filter (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     .slv_req_i(axil_req_to_filter),
     .slv_aw_select_i(aw_filter_pass),
     .slv_ar_select_i(ar_filter_pass),
@@ -116,7 +114,6 @@ module prim_axil_prot_filter #(
   ) u_filter_err_slv (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_en_i(test_en_i),
     .axil_req_i(axil_reqs_filtered[0]),
     .axil_resp_o(axil_resps_filtered[0])
   );

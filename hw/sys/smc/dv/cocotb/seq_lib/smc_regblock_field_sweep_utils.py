@@ -274,35 +274,6 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         await self.read_check(inst, "restore", reg.reset_word)
         self.registers_swept += 1
 
-    async def word_cycle(
-        self,
-        inst: RegInstance,
-        low_value: int = 0,
-        hold_fields: frozenset[str] = frozenset(),
-    ) -> None:
-        """Full-width writes on one instance, then the RDL reset restored.
-
-        For a register block whose bus adapter refuses a sub-word write, so the
-        half-register cycle cannot be used. The caller says which block and why.
-        """
-        reg = inst.reg
-        held = self._held_mask(inst, hold_fields)
-        driven = reg.rw_mask & ~held
-        assert driven, (
-            f"{inst.label}: no field of the register is software-writable with a "
-            f"readback the contract pins and not held, so the cycle would write nothing"
-        )
-        await self.read_check(inst, "reset", reg.reset_word)
-        for pattern, tag in ((driven, "ones"), (low_value & driven, "low")):
-            model = (reg.reset_word & ~driven) | (pattern & driven)
-            await self.csr_write(f"{inst.label}:{tag}", inst.addr, model, length=inst.width_bytes)
-            await self.read_check(inst, tag, model)
-        await self.csr_write(
-            f"{inst.label}:restore", inst.addr, reg.reset_word, length=inst.width_bytes
-        )
-        await self.read_check(inst, "restore", reg.reset_word)
-        self.registers_swept += 1
-
     def assert_value_checks(self, sb_before: int, minimum: int, block: str) -> int:
         """Minimum-activity gate on the scoreboard's own exact-value compares."""
         booked = self.env.scoreboard.sys_axi_value_checks_seen - sb_before

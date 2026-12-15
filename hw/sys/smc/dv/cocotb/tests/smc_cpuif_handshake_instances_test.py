@@ -46,8 +46,9 @@ from smc_base_test import smc_base_test
 # distinct-ID held write-backs and a readback (86). Plus the precondition reads: 32
 # FILTER_CONFIG, 8 region_attrs and 2 IRQS per mailbox aperture (128). 38 plain
 # instances at 153 each (reference, 4 pipelined reads, 2 back-to-back reads,
-# write-back leg and sweep (63), RREADY-held read, 82 in the held groups), 4 LCR
-# accesses around each of the 4 divisor latches, and 5 CLOCK_GATE_CONTROL
+# write-back leg and sweep (63), RREADY-held read, 82 in the held groups), 5 LCR
+# accesses around each of the 4 divisor latches (the saved read, the DLAB write
+# and its readback, the restore and its readback), and 5 CLOCK_GATE_CONTROL
 # accesses for the mailbox clock. The long-hold instances (57 pinned-map: 32
 # filter entries, 24 remaps and one GPIO interface; 12 plain: 3 telemetry
 # receivers and one instance of nine other families) repeat the held groups: 86
@@ -57,7 +58,7 @@ PLAIN = 38
 LONG_PINNED = 57
 LONG_PLAIN = 12
 CPUIF_INSTANCES_MIN_CSR_ACCESSES = (
-    PINNED * 188 + (32 + 8 + 128) + PLAIN * 153 + 4 * 4 + 5 + LONG_PINNED * 86 + LONG_PLAIN * 82
+    PINNED * 188 + (32 + 8 + 128) + PLAIN * 153 + 4 * 5 + 5 + LONG_PINNED * 86 + LONG_PLAIN * 82
 )
 
 

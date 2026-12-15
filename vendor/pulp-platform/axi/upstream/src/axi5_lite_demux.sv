@@ -45,7 +45,6 @@ module axi5_lite_demux #(
 ) (
   input  logic                        clk_i,
   input  logic                        rst_ni,
-  input  logic                        test_i,
   // slave port (AXI4-Lite input), connect master module here
   input  axi_req_t                    slv_req_i,
   input  select_t                     slv_aw_select_i,
@@ -70,12 +69,13 @@ module axi5_lite_demux #(
 
   if (NoMstPorts == 32'd1) begin : gen_no_demux
     // degenerate case, connect slave to master port
-    spill_register #(
-      .T       ( aw_chan_t  ),
+    cc_spill_register #(
+      .data_t  ( aw_chan_t  ),
       .Bypass  ( ~SpillAw   )
     ) i_aw_spill_reg (
       .clk_i   ( clk_i                    ),
       .rst_ni  ( rst_ni                   ),
+      .clr_i   ( 1'b0                     ),
       .valid_i ( slv_req_i.aw_valid       ),
       .ready_o ( slv_resp_o.aw_ready      ),
       .data_i  ( slv_req_i.aw             ),
@@ -83,12 +83,13 @@ module axi5_lite_demux #(
       .ready_i ( mst_resps_i[0].aw_ready  ),
       .data_o  ( mst_reqs_o[0].aw         )
     );
-    spill_register #(
-      .T       ( w_chan_t  ),
+    cc_spill_register #(
+      .data_t  ( w_chan_t  ),
       .Bypass  ( ~SpillW   )
     ) i_w_spill_reg (
       .clk_i   ( clk_i                   ),
       .rst_ni  ( rst_ni                  ),
+      .clr_i   ( 1'b0                    ),
       .valid_i ( slv_req_i.w_valid       ),
       .ready_o ( slv_resp_o.w_ready      ),
       .data_i  ( slv_req_i.w             ),
@@ -96,12 +97,13 @@ module axi5_lite_demux #(
       .ready_i ( mst_resps_i[0].w_ready  ),
       .data_o  ( mst_reqs_o[0].w         )
     );
-    spill_register #(
-      .T       ( b_chan_t ),
+    cc_spill_register #(
+      .data_t  ( b_chan_t ),
       .Bypass  ( ~SpillB      )
     ) i_b_spill_reg (
       .clk_i   ( clk_i                  ),
       .rst_ni  ( rst_ni                 ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( mst_resps_i[0].b_valid ),
       .ready_o ( mst_reqs_o[0].b_ready  ),
       .data_i  ( mst_resps_i[0].b       ),
@@ -109,12 +111,13 @@ module axi5_lite_demux #(
       .ready_i ( slv_req_i.b_ready      ),
       .data_o  ( slv_resp_o.b           )
     );
-    spill_register #(
-      .T       ( ar_chan_t  ),
+    cc_spill_register #(
+      .data_t  ( ar_chan_t  ),
       .Bypass  ( ~SpillAr   )
     ) i_ar_spill_reg (
       .clk_i   ( clk_i                    ),
       .rst_ni  ( rst_ni                   ),
+      .clr_i   ( 1'b0                     ),
       .valid_i ( slv_req_i.ar_valid       ),
       .ready_o ( slv_resp_o.ar_ready      ),
       .data_i  ( slv_req_i.ar             ),
@@ -122,12 +125,13 @@ module axi5_lite_demux #(
       .ready_i ( mst_resps_i[0].ar_ready  ),
       .data_o  ( mst_reqs_o[0].ar         )
     );
-    spill_register #(
-      .T       ( r_chan_t ),
+    cc_spill_register #(
+      .data_t  ( r_chan_t ),
       .Bypass  ( ~SpillR      )
     ) i_r_spill_reg (
       .clk_i   ( clk_i                  ),
       .rst_ni  ( rst_ni                 ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( mst_resps_i[0].r_valid ),
       .ready_o ( mst_reqs_o[0].r_ready  ),
       .data_i  ( mst_resps_i[0].r       ),
@@ -212,12 +216,13 @@ module axi5_lite_demux #(
     aw_chan_select_flat_t slv_aw_chan_select_in_flat,
                           slv_aw_chan_select_out_flat;
     assign slv_aw_chan_select_in_flat = {slv_req_i.aw, slv_aw_select_i};
-    spill_register #(
-      .T      ( aw_chan_select_flat_t         ),
+    cc_spill_register #(
+      .data_t ( aw_chan_select_flat_t         ),
       .Bypass ( ~SpillAw                      )
     ) i_aw_spill_reg (
       .clk_i   ( clk_i                        ),
       .rst_ni  ( rst_ni                       ),
+      .clr_i   ( 1'b0                         ),
       .valid_i ( slv_req_i.aw_valid           ),
       .ready_o ( slv_resp_o.aw_ready          ),
       .data_i  ( slv_aw_chan_select_in_flat   ),
@@ -275,15 +280,15 @@ module axi5_lite_demux #(
     // prevent further pushing
     `OCAH_FFL(lock_aw_valid_q, lock_aw_valid_d, load_aw_lock, '0, clk_i, rst_ni)
 
-    fifo_v3 #(
-      .FALL_THROUGH( FallThrough ),
-      .DEPTH       ( MaxTrans    ),
-      .dtype       ( select_t    )
+    cc_fifo #(
+      .FallThrough ( FallThrough ),
+      .Depth       ( MaxTrans    ),
+      .data_t      ( select_t    )
     ) i_w_fifo (
       .clk_i      ( clk_i              ),
       .rst_ni     ( rst_ni             ),
+      .clr_i      ( 1'b0               ),
       .flush_i    ( 1'b0               ), // not used, because AXI4-Lite no preemtion rule
-      .testmode_i ( test_i             ),
       .full_o     ( w_fifo_full        ),
       .empty_o    ( w_fifo_empty       ),
       .usage_o    ( /*not used*/       ),
@@ -296,12 +301,13 @@ module axi5_lite_demux #(
     //--------------------------------------
     // W Channel
     //--------------------------------------
-    spill_register #(
-      .T      ( w_chan_t ),
+    cc_spill_register #(
+      .data_t ( w_chan_t ),
       .Bypass ( ~SpillW  )
     ) i_w_spill_reg (
       .clk_i   ( clk_i              ),
       .rst_ni  ( rst_ni             ),
+      .clr_i   ( 1'b0               ),
       .valid_i ( slv_req_i.w_valid  ),
       .ready_o ( slv_resp_o.w_ready ),
       .data_i  ( slv_req_i.w        ),
@@ -348,15 +354,15 @@ module axi5_lite_demux #(
     end
 
     // Arbitration of the different B responses
-    rr_arb_tree #(
+    cc_rr_arb_tree #(
       .NumIn    ( NoMstPorts ),
-      .DataType ( b_chan_t   ),
+      .data_t   ( b_chan_t   ),
       .AxiVldRdy( 1'b1       ),
       .LockIn   ( 1'b1       )
     ) i_b_mux (
       .clk_i  ( clk_i         ),
       .rst_ni ( rst_ni        ),
-      .flush_i( 1'b0          ),
+      .clr_i  ( 1'b0          ),
       .rr_i   ( '0            ),
       .req_i  ( mst_b_valids  ),
       .gnt_o  ( mst_b_readies ),
@@ -371,12 +377,13 @@ module axi5_lite_demux #(
       assign mst_reqs_o[i].b_ready = mst_b_readies[i];
     end
 
-    spill_register #(
-      .T      ( b_chan_t ),
+    cc_spill_register #(
+      .data_t ( b_chan_t ),
       .Bypass ( ~SpillB  )
     ) i_b_spill_reg (
       .clk_i   ( clk_i              ),
       .rst_ni  ( rst_ni             ),
+      .clr_i   ( 1'b0               ),
       .valid_i ( slv_b_valid        ),
       .ready_o ( slv_b_ready        ),
       .data_i  ( slv_b_chan         ),
@@ -398,12 +405,13 @@ module axi5_lite_demux #(
     ar_chan_select_flat_t slv_ar_chan_select_in_flat,
                           slv_ar_chan_select_out_flat;
     assign slv_ar_chan_select_in_flat = {slv_req_i.ar, slv_ar_select_i};
-    spill_register #(
-      .T      ( ar_chan_select_flat_t         ),
+    cc_spill_register #(
+      .data_t ( ar_chan_select_flat_t         ),
       .Bypass ( ~SpillAr                      )
     ) i_ar_spill_reg (
       .clk_i   ( clk_i                        ),
       .rst_ni  ( rst_ni                       ),
+      .clr_i   ( 1'b0                         ),
       .valid_i ( slv_req_i.ar_valid           ),
       .ready_o ( slv_resp_o.ar_ready          ),
       .data_i  ( slv_ar_chan_select_in_flat   ),
@@ -460,15 +468,15 @@ module axi5_lite_demux #(
 
 
     // Arbitration of the different R responses
-    rr_arb_tree #(
+    cc_rr_arb_tree #(
       .NumIn    ( NoMstPorts ),
-      .DataType ( r_chan_t   ),
+      .data_t   ( r_chan_t   ),
       .AxiVldRdy( 1'b1       ),
       .LockIn   ( 1'b1       )
     ) i_r_mux (
       .clk_i  ( clk_i         ),
       .rst_ni ( rst_ni        ),
-      .flush_i( 1'b0          ),
+      .clr_i  ( 1'b0          ),
       .rr_i   ( '0            ),
       .req_i  ( mst_r_valids  ),
       .gnt_o  ( mst_r_readies ),
@@ -479,12 +487,13 @@ module axi5_lite_demux #(
       .idx_o  (               )
     );
     
-    spill_register #(
-      .T      ( r_chan_t ),
+    cc_spill_register #(
+      .data_t ( r_chan_t ),
       .Bypass ( ~SpillR  )
     ) i_r_spill_reg (
       .clk_i   ( clk_i              ),
       .rst_ni  ( rst_ni             ),
+      .clr_i   ( 1'b0               ),
       .valid_i ( slv_r_valid        ),
       .ready_o ( slv_r_ready        ),
       .data_i  ( slv_r_chan         ),
@@ -529,8 +538,8 @@ module axi5_lite_demux #(
   // pragma translate_off
   `ifndef VERILATOR
     initial begin: p_assertions
-      NoPorts:  assert (NoMstPorts > 0) else $fatal("Number of master ports must be at least 1!");
-      MaxTnx:   assert (MaxTrans   > 0) else $fatal("Number of transactions must be at least 1!");
+      NoPorts:  assert (NoMstPorts > 0) else $fatal(1, "Number of master ports must be at least 1!");
+      MaxTnx:   assert (MaxTrans   > 0) else $fatal(1, "Number of transactions must be at least 1!");
     end
   `endif
   // pragma translate_on
@@ -557,7 +566,6 @@ module axi5_lite_demux_intf #(
 ) (
   input  logic     clk_i,               // Clock
   input  logic     rst_ni,              // Asynchronous reset active low
-  input  logic     test_i,              // Testmode enable
   input  select_t  slv_aw_select_i,     // has to be stable, when aw_valid
   input  select_t  slv_ar_select_i,     // has to be stable, when ar_valid
   AXI5_LITE.Slave   slv,                 // slave port
@@ -609,7 +617,6 @@ module axi5_lite_demux_intf #(
   ) i_axi_demux (
     .clk_i,
     .rst_ni,
-    .test_i,
     // slave Port
     .slv_req_i       ( slv_req         ),
     .slv_aw_select_i ( slv_aw_select_i ), // must be stable while slv_aw_valid_i
@@ -623,8 +630,8 @@ module axi5_lite_demux_intf #(
   // pragma translate_off
   `ifndef VERILATOR
     initial begin: p_assertions
-      AddrWidth: assert (AxiAddrWidth > 0) else $fatal("Axi Parmeter has to be > 0!");
-      DataWidth: assert (AxiDataWidth > 0) else $fatal("Axi Parmeter has to be > 0!");
+      AddrWidth: assert (AxiAddrWidth > 0) else $fatal(1, "Axi Parmeter has to be > 0!");
+      DataWidth: assert (AxiDataWidth > 0) else $fatal(1, "Axi Parmeter has to be > 0!");
     end
   `endif
   // pragma translate_on

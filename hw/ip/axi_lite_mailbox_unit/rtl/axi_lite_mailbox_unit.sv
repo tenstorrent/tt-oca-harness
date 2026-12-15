@@ -46,8 +46,6 @@ module axi_lite_mailbox_unit #(
                                                             // clock domain.
   input logic rst_ni,                                       // Async reset, active-low.
                                                             // Initializes all mailbox state.
-  input logic test_en_i,                                    // DFT test enable, driven to the demux
-                                                            // and mailbox test inputs.
 
   input  axi_req_t mailbox_axi_req_i,                       // AXI-Lite slave request.
   output axi_resp_t mailbox_axi_resp_o,                     // AXI-Lite slave response.
@@ -104,7 +102,6 @@ module axi_lite_mailbox_unit #(
   ) u_mailbox_demux (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
 
     .slv_req_i(mailbox_axi_req_internal),
     .slv_aw_select_i(slv_aw_select),
@@ -141,7 +138,6 @@ module axi_lite_mailbox_unit #(
     ) u_axi_lite_mailbox (
       .clk_i(clk_i),
       .rst_ni(rst_ni),
-      .test_i(test_en_i),
       .slv_reqs_i({inbound_req, outbound_req}),
       .slv_resps_o({inbound_rsp, outbound_rsp}),
       .irq_o({inbound_interrupt_o[m], outbound_interrupt_o[m]}),

@@ -39,7 +39,7 @@ from smc_occp_dual_defs import (
 POLL_CYCLES = 2000
 DEFAULT_POLL_ITERS = 4000
 PROGRESS_EVERY = 200
-REQUIRED_EVIDENCE = ("CHK-OCCP-SANITY",)
+REQUIRED_EVIDENCE = ("CHK-OCCP-SANITY", "CHK-ROM-NO-ADOPTER-GPIO-CTRL")
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ def _case_name() -> str:
     named = cocotb.plusargs.get("occp_case")
     if named is not None:
         return str(named)
-    image = cocotb.plusargs.get("bfm_rom_hex")
+    image = cocotb.plusargs.get("smc_bfm_rom_image")
     if image is not None:
         return Path(str(image)).name.removesuffix(".rom.hex")
     return "smc_occp_rom_only_test"
@@ -88,7 +88,7 @@ async def await_occp_verdict(
 ) -> OccpRomOnlyResult:
     """Poll both scratch 0 words until TEST_PASS or TEST_FAIL, then log the bus activity."""
     dut = harness.dut
-    controller_image = required_plusarg("bfm_rom_hex", case)
+    controller_image = required_plusarg("smc_bfm_rom_image", case)
     poll_iters, poll_source = poll_iterations()
     bfm_console, dut_console = consoles
 
@@ -211,8 +211,8 @@ async def run_occp_rom_only(
     """
     dut = harness.dut
 
-    required_plusarg("rom_bin64", case)
-    controller_image = required_plusarg("bfm_rom_hex", case)
+    required_plusarg("smc_rom_image", case)
+    controller_image = required_plusarg("smc_bfm_rom_image", case)
     _, poll_source = poll_iterations()
 
     cocotb.log.info(
@@ -239,9 +239,17 @@ async def run_occp_rom_only(
     await harness.release_cpu(dut_csr, "dut", CPU_RESET_VECTOR_ROM, preload=dut_preload)
     await harness.release_cpu(bfm_csr, "bfm", CPU_RESET_VECTOR_ROM, preload=bfm_preload)
 
-    return await await_occp_verdict(
+    result = await await_occp_verdict(
         harness, dut_csr, bfm_csr, case=case, consoles=(bfm_console, dut_console)
     )
+    assert int(dut.dut_external_gpio_ctrl_access_seen.value) == 0, (
+        f"{case}: the production ROM accessed the adopter-owned external GPIO control aperture"
+    )
+    cocotb.log.info(
+        "CHK-ROM-NO-ADOPTER-GPIO-CTRL: the production ROM made no request to the external "
+        "per-pad GPIO control aperture"
+    )
+    return result
 
 
 @dual_test(REQUIRED_EVIDENCE)

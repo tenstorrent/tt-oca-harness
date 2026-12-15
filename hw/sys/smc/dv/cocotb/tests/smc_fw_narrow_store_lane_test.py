@@ -15,9 +15,14 @@ The image compares every target before and after its store.
 
 Bench observation: every target is read over SEP_IN with the cores held and
 again after PASS, against the RDL reset word, and `region_attrs` is read after
-PASS as the stored half taken and the other half held.
+PASS as the stored half taken and the other half held. Between the release and
+PASS the bench also counts, at the write request inside `cpu_ctrl_reg`,
+`smc_base_config_reg` and `dfx_ctrl_status_reg`, the requests that enable one
+32-bit half and carry all ones on the other, one per all-ones store of the image.
+That count is a stimulus guard (the replicated store reached the block), not a
+requirement on the DUT: no design document requires the replication.
 
-Tokens: CHK-FW-NARROW-STORE-BOOT, CHK-FW-NARROW-STORE-HELD.
+Tokens: CHK-FW-NARROW-STORE-BOOT, CHK-FW-NARROW-STORE-HELD, CHK-FW-NARROW-STORE-LANES.
 
 Requires the staged image and a held boot:
   +smc_scratch_ram_hex=narrow_store_lane.ecc.hex   (bare basename; staged by c_compile)
@@ -41,11 +46,13 @@ class smc_fw_narrow_store_lane_test(smc_base_test):
     required_evidence = (
         "CHK-FW-NARROW-STORE-BOOT",
         "CHK-FW-NARROW-STORE-HELD",
+        "CHK-FW-NARROW-STORE-LANES",
     )
-    min_evidence = 2
+    min_evidence = 3
 
     async def run_scenario(self) -> None:
         seq = smc_fw_narrow_store_lane_test_seq("fw_narrow_store_lane_seq")
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
         assert seq.boot.get("boot_checked") is True, f"firmware boot was not checked: {seq.boot}"
         assert seq.held_ok, "the targets were not read back after PASS"
+        assert seq.lanes_ok, "the write requests of the probed blocks were not counted"

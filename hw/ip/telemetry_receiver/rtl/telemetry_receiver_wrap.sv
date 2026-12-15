@@ -5,37 +5,30 @@
 //
 // Register accesses and the receivers use clk_i / rst_ni; ATB streams use clk_telemetry_i /
 // rst_telemetry_ni.
-// Receiver i owns the TELEMETRY_RECEIVER_0__REG_MAP_STRIDE-byte slot at
-// TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR plus i times the stride. The first
-// TELEMETRY_RECEIVER_0__REG_MAP_SIZE bytes of the slot reach the receiver. The rest of the slot
-// and addresses outside every slot get DECERR with read data 0xBADCAB1E.
+// Receiver i owns the window of its register block, 2^TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH
+// bytes, at TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR plus i times
+// TELEMETRY_RECEIVER_0__REG_MAP_STRIDE. The register block answers its window past its registers
+// with SLVERR; the demux answers every other address with DECERR and read data 0xBADCAB1E.
 // The demux allows one outstanding transaction per channel.
 // Each ATB stream crosses into clk_i through an 8-entry prim_fifo_async carrying {atid, atdata}
 // beats. atready_o is that FIFO's wready_o: it is low only while the FIFO is full, and high
-// otherwise, including while the write side is in reset. afready_i passes
-// through a 2-flop synchronizer clocked by clk_telemetry_i, and afvalid_o through one
-// clocked by clk_i.
+// otherwise, including while the write side is in reset. afready_i passes through a 2-flop
+// synchronizer clocked by clk_i, and afvalid_o through one clocked by clk_telemetry_i.
 // Either reset clears both sides of every ATB FIFO; beats offered while the write side is in
 // reset are dropped, since the FIFO does not store them.
 // NUM_TELEMETRY_RECEIVERS must be between 1 and MaxNumTelemetryReceivers.
-// NumRegMaps is NUM_TELEMETRY_RECEIVERS plus the error slave.
 // Each receiver's debug nibble matches telemetry_receiver's four-bit debug bus.
 
 module telemetry_receiver_wrap #(
   parameter int unsigned NUM_TELEMETRY_RECEIVERS         = 3, // Receiver instance count.
   parameter int unsigned TELEMETRY_RECEIVER_BUFFER_DEPTH = 32, // Per-receiver beat FIFO depth.
 
-  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR = 0,   // Instance 0 register-map byte base address.
-  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_STRIDE    = 0,   // Byte spacing between instance base addresses.
-  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_SIZE      = 0,   // Per-instance register-map size in bytes; at most the
-                                                                                                               // stride. Offsets at or past it in a
-                                                                                                               // slot get DECERR.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR = 0,   // Instance 0 register-map byte base address; a multiple of the window.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_STRIDE    = 0,   // Byte spacing between instance base addresses; a multiple of the
+                                                                                                               // window.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_SIZE      = 0,   // Size of the generated register map in bytes.
 
-  localparam int unsigned NumRegMaps                               = NUM_TELEMETRY_RECEIVERS + 1, // Decode targets: instances + error slave.
-  localparam type         telemetry_receiver_wrap_reg_map_select_t = logic [$clog2(NumRegMaps)-1:0], // Register-map select type.
-
-  localparam telemetry_receiver_wrap_reg_map_select_t UndefinedRegMap = // Select index for the DECERR slave.
-        telemetry_receiver_wrap_reg_map_select_t'(NumRegMaps-1)
+  localparam int unsigned NumRegMaps = NUM_TELEMETRY_RECEIVERS // Decode targets: one per instance.
 ) (
   input  logic clk_i,                                       // Register-domain clock; also clocks
                                                             // the receivers.
@@ -46,8 +39,7 @@ module telemetry_receiver_wrap #(
   input  logic rst_telemetry_ni,                            // ATB-domain async reset, active-low.
 
   input  logic test_en_i,                                   // Scan test mode, active-high; selects
-                                                            // scan_rst_ni for the ATB FIFO resets
-                                                            // and drives the AXI cell test inputs.
+                                                            // scan_rst_ni for the ATB FIFO resets.
   input  logic scan_rst_ni,                                 // Scan reset, active-low.
 
   input  telemetry_receiver_wrap_pkg::axil_req_t  axil_req_i, // Shared AXI-Lite request.
@@ -81,70 +73,47 @@ module telemetry_receiver_wrap #(
   // AXI4-Lite Register Demux //
   //////////////////////////////
 
-  telemetry_receiver_wrap_reg_map_select_t axil_aw_select, axil_ar_select;
+  localparam bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] ReceiverWindow =
+        1 << telemetry_receiver_reg_pkg::TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH;
 
-  always_comb begin
-    axil_aw_select = UndefinedRegMap;
-    axil_ar_select = UndefinedRegMap;
+  `OCAH_ASSERT_STATIC(
+      ReceiverRegMapSize_A,
+      TELEMETRY_RECEIVER_0__REG_MAP_SIZE == telemetry_receiver_reg_pkg::TELEMETRY_RECEIVER_REG_SIZE)
+  `OCAH_ASSERT_STATIC(ReceiverStride_A, TELEMETRY_RECEIVER_0__REG_MAP_STRIDE >= ReceiverWindow)
 
-    for (int i = 0; i < NUM_TELEMETRY_RECEIVERS; i++) begin
-      if (axil_req_i.aw.addr >= TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE &&
-                axil_req_i.aw.addr <  TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE +
-                                        TELEMETRY_RECEIVER_0__REG_MAP_SIZE) begin
-        axil_aw_select = telemetry_receiver_wrap_reg_map_select_t'(i);
-      end
-      if (axil_req_i.ar.addr >= TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE &&
-                axil_req_i.ar.addr <  TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE +
-                                        TELEMETRY_RECEIVER_0__REG_MAP_SIZE) begin
-        axil_ar_select = telemetry_receiver_wrap_reg_map_select_t'(i);
-      end
+  typedef logic [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] range_addr_t[NumRegMaps];
+
+  function automatic range_addr_t range_base();
+    range_addr_t base;
+    for (int unsigned i = 0; i < NUM_TELEMETRY_RECEIVERS; i++) begin
+      base[i] = TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE;
     end
-  end
+    return base;
+  endfunction
 
-  axi_lite_demux #(
-    .aw_chan_t       (telemetry_receiver_wrap_pkg::axil_aw_chan_t),
-    .w_chan_t        (telemetry_receiver_wrap_pkg::axil_w_chan_t),
-    .b_chan_t        (telemetry_receiver_wrap_pkg::axil_b_chan_t),
-    .ar_chan_t       (telemetry_receiver_wrap_pkg::axil_ar_chan_t),
-    .r_chan_t        (telemetry_receiver_wrap_pkg::axil_r_chan_t),
-    .axi_req_t       (telemetry_receiver_wrap_pkg::axil_req_t),
-    .axi_resp_t      (telemetry_receiver_wrap_pkg::axil_resp_t),
-    .NoMstPorts      (NumRegMaps),
-    .MaxTrans        (1),
-    .FallThrough     (1'b0),
-    .SpillAw         (1'b1),
-    .SpillW          (1'b0),
-    .SpillB          (1'b0),
-    .SpillAr         (1'b1),
-    .SpillR          (1'b0)
-  ) u_axi_lite_demux (
-    .clk_i,
-    .rst_ni,
-    .test_i          (test_en_i),
-    .slv_req_i       (axil_req_i),
-    .slv_aw_select_i (axil_aw_select),
-    .slv_ar_select_i (axil_ar_select),
-    .slv_resp_o      (axil_resp_o),
-    .mst_reqs_o      (axil_reqs),
-    .mst_resps_i     (axil_resps)
-  );
+  localparam range_addr_t RangeSize = '{default: ReceiverWindow};
 
-  prim_axi_lite_err_slv #(
+  prim_axil_addr_demux #(
     .AXI_ADDR_WIDTH (telemetry_receiver_wrap_pkg::RegAddrWidth),
     .AXI_DATA_WIDTH (telemetry_receiver_wrap_pkg::RegDataWidth),
+    .NUM_RANGES     (NumRegMaps),
+    .RANGE_BASE     (range_base()),
+    .RANGE_SIZE     (RangeSize),
+    .MAX_TRANS      (1),
+    .aw_chan_t      (telemetry_receiver_wrap_pkg::axil_aw_chan_t),
+    .w_chan_t       (telemetry_receiver_wrap_pkg::axil_w_chan_t),
+    .b_chan_t       (telemetry_receiver_wrap_pkg::axil_b_chan_t),
+    .ar_chan_t      (telemetry_receiver_wrap_pkg::axil_ar_chan_t),
+    .r_chan_t       (telemetry_receiver_wrap_pkg::axil_r_chan_t),
     .axil_req_t     (telemetry_receiver_wrap_pkg::axil_req_t),
-    .axil_resp_t    (telemetry_receiver_wrap_pkg::axil_resp_t),
-    .RESP           (axi_pkg::RESP_DECERR),
-    .RESP_WIDTH     (telemetry_receiver_wrap_pkg::RegDataWidth),
-    .RESP_DATA      (32'hBADCAB1E),
-    .MAX_TRANS      (1)
-  ) u_prim_axi_lite_err_slv (
+    .axil_resp_t    (telemetry_receiver_wrap_pkg::axil_resp_t)
+  ) u_addr_demux (
     .clk_i,
     .rst_ni,
-    .test_en_i,
-
-    .axil_req_i     (axil_reqs [UndefinedRegMap]),
-    .axil_resp_o    (axil_resps[UndefinedRegMap])
+    .slv_req_i   (axil_req_i),
+    .slv_resp_o  (axil_resp_o),
+    .mst_reqs_o  (axil_reqs),
+    .mst_resps_i (axil_resps)
   );
 
 
@@ -308,9 +277,6 @@ module telemetry_receiver_wrap #(
   `OCAH_ASSERT_STATIC(
       paramCheckNumTelemetryReceivers_A,
       NUM_TELEMETRY_RECEIVERS > 0 && NUM_TELEMETRY_RECEIVERS <= telemetry_receiver_wrap_pkg::MaxNumTelemetryReceivers)
-  `OCAH_ASSERT_STATIC(
-      paramCheckRegMapSize_A,
-      TELEMETRY_RECEIVER_0__REG_MAP_SIZE > 0 && TELEMETRY_RECEIVER_0__REG_MAP_SIZE <= TELEMETRY_RECEIVER_0__REG_MAP_STRIDE)
 
   `OCAH_OT_ASSERT_KNOWN(AxilRespKnownO_A, axil_resp_o)
   `OCAH_OT_ASSERT_KNOWN(AtreadyKnownO_A, atready_o)

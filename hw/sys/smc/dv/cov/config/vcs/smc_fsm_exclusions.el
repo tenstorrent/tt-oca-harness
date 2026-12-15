@@ -175,14 +175,6 @@ MODULE: smc_cool_reset_wrap
 Fsm flr_counter_state "909361475"
 Transition COUNT_DOWN->IDLE "1->0"
 
-CHECKSUM: "3410101096 1131376063"
-ANNOTATION: "SMC-FSM-F9-LOOP-INDEX-EXTRACTION: a property of the extraction, not of the design. block_index is a loop index local to an always_comb, set at the top of the block and walked by the for loop over the message's counters, with no flop behind it. The extractor reports it as an FSM because it is state-shaped, and the values and transitions it records are whichever it samples from that combinational loop; none of them is a state or a transition of the design. Only the points the report marks uncovered are written, so the sampled values it did record stay in the score."
-MODULE: telemetry_receiver
-Fsm block_index "1131376063"
-State 'h0 "0"
-State 'h1 "1"
-Transition 'h0->'h1 "0->1"
-
 CHECKSUM: "1990251536 995141053"
 ANNOTATION: "SMC-FSM-F3-TIEOFF: smc_dfd_wrap ties every m_trc_axi_* response input to zero, so the trace write master never completes a response handshake and cannot pass REQ_HANDSHAKE; the states an aw_ready, w_ready or b_valid is needed to enter, and the edges touching them, have no stimulus. The request the master issues on valid_i is reachable, so RESET_VALUE, REQ_HANDSHAKE and the edge between them stay graded."
 MODULE: trace_axi_master
@@ -571,30 +563,6 @@ INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.u_smc_cool_
 ANNOTATION: "SMC-F10-FSM-REVIEWED: design engineering reviewed these FSM states and transitions as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Fsm flr_counter_state "909361475"
 Transition COUNT_DOWN->IDLE "1->0"
-
-CHECKSUM: "3410101096 1131376063"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[0].u_telemetry_receiver
-ANNOTATION: "SMC-F10-FSM-REVIEWED: design engineering reviewed these FSM states and transitions as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Fsm block_index "1131376063"
-State 'h0 "0"
-State 'h1 "1"
-Transition 'h0->'h1 "0->1"
-
-CHECKSUM: "3410101096 1131376063"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver
-ANNOTATION: "SMC-F10-FSM-REVIEWED: design engineering reviewed these FSM states and transitions as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Fsm block_index "1131376063"
-State 'h0 "0"
-State 'h1 "1"
-Transition 'h0->'h1 "0->1"
-
-CHECKSUM: "3410101096 1131376063"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver
-ANNOTATION: "SMC-F10-FSM-REVIEWED: design engineering reviewed these FSM states and transitions as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Fsm block_index "1131376063"
-State 'h0 "0"
-State 'h1 "1"
-Transition 'h0->'h1 "0->1"
 
 CHECKSUM: "2585843499 2231107179"
 INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_efuse_interface_shim

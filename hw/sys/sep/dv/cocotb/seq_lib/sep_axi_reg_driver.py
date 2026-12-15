@@ -68,3 +68,22 @@ class SepAxiRegDriver:
 
     async def _rd(self, addr: int) -> int:
         return await self._read_access(addr, size=self._AXI_SIZE, length=4)
+
+    async def read_byte(self, addr: int) -> int:
+        """One 1-byte CPU-LSU read (AxSIZE 0) at ``addr``; returns the addressed byte."""
+        from env.sep_fabric_common import lsu_attrs
+        from env.sep_fabric_tap import AXPROT_LSU
+
+        seq = SepAxiAccessSeq(
+            f"{self._DRIVER_TAG.lower()}_rd8",
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=1,
+            size=0,
+            prot=AXPROT_LSU,
+            attrs=lsu_attrs(addr, size=0),
+        )
+        await self.test.start_seq(seq)
+        if not seq.resp_ok:
+            raise AssertionError(f"{self._DRIVER_TAG} 1-byte read @0x{addr:08x} not OKAY")
+        return seq.rdata & 0xFF

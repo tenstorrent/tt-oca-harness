@@ -10,7 +10,7 @@ module telemetry_receiver_reg (
 
         output logic s_axil_awready,
         input wire s_axil_awvalid,
-        input wire [4:0] s_axil_awaddr,
+        input wire [7:0] s_axil_awaddr,
         input wire [2:0] s_axil_awprot,
         output logic s_axil_wready,
         input wire s_axil_wvalid,
@@ -21,7 +21,7 @@ module telemetry_receiver_reg (
         output logic [1:0] s_axil_bresp,
         output logic s_axil_arready,
         input wire s_axil_arvalid,
-        input wire [4:0] s_axil_araddr,
+        input wire [7:0] s_axil_araddr,
         input wire [2:0] s_axil_arprot,
         input wire s_axil_rready,
         output logic s_axil_rvalid,
@@ -37,7 +37,7 @@ module telemetry_receiver_reg (
     //--------------------------------------------------------------------------
     logic cpuif_req;
     logic cpuif_req_is_wr;
-    logic [4:0] cpuif_addr;
+    logic [7:0] cpuif_addr;
     logic [31:0] cpuif_wr_data;
     logic [31:0] cpuif_wr_biten;
     logic cpuif_req_stall_wr;
@@ -54,10 +54,10 @@ module telemetry_receiver_reg (
     logic [1:0] axil_n_in_flight;
     logic axil_prev_was_rd;
     logic axil_arvalid;
-    logic [4:0] axil_araddr;
+    logic [7:0] axil_araddr;
     logic axil_ar_accept;
     logic axil_awvalid;
-    logic [4:0] axil_awaddr;
+    logic [7:0] axil_awaddr;
     logic axil_wvalid;
     logic [31:0] axil_wdata;
     logic [3:0] axil_wstrb;
@@ -135,17 +135,17 @@ module telemetry_receiver_reg (
             if(axil_arvalid && !axil_prev_was_rd) begin
                 cpuif_req = '1;
                 cpuif_req_is_wr = '0;
-                cpuif_addr = {axil_araddr[4:2], 2'b0};
+                cpuif_addr = {axil_araddr[7:2], 2'b0};
                 if(!cpuif_req_stall_rd) axil_ar_accept = '1;
             end else if(axil_awvalid && axil_wvalid) begin
                 cpuif_req = '1;
                 cpuif_req_is_wr = '1;
-                cpuif_addr = {axil_awaddr[4:2], 2'b0};
+                cpuif_addr = {axil_awaddr[7:2], 2'b0};
                 if(!cpuif_req_stall_wr) axil_aw_accept = '1;
             end else if(axil_arvalid) begin
                 cpuif_req = '1;
                 cpuif_req_is_wr = '0;
-                cpuif_addr = {axil_araddr[4:2], 2'b0};
+                cpuif_addr = {axil_araddr[7:2], 2'b0};
                 if(!cpuif_req_stall_rd) axil_ar_accept = '1;
             end
         end
@@ -241,7 +241,7 @@ module telemetry_receiver_reg (
     logic decoded_err;
     logic decoded_req_is_external;
 
-    logic [4:0] decoded_addr;
+    logic [7:0] decoded_addr;
     logic decoded_req;
     logic decoded_req_is_wr;
     logic [31:0] decoded_wr_data;
@@ -254,20 +254,20 @@ module telemetry_receiver_reg (
         is_external = '0;
         is_valid_addr = '0;
         is_valid_rw = '1; // No valid RW check
-        decoded_reg_strb.CTRL = cpuif_req_masked & (cpuif_addr == 5'h0);
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'h0);
-        decoded_reg_strb.STATUS = cpuif_req_masked & (cpuif_addr == 5'h4) & !cpuif_req_is_wr;
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'h4);
-        decoded_reg_strb.INTR_STATUS = cpuif_req_masked & (cpuif_addr == 5'h8) & !cpuif_req_is_wr;
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'h8);
-        decoded_reg_strb.INTR_ENABLE = cpuif_req_masked & (cpuif_addr == 5'hc);
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'hc);
-        decoded_reg_strb.INTR_TEST = cpuif_req_masked & (cpuif_addr == 5'h10);
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'h10);
-        decoded_reg_strb.TELEMETRY_DATA = cpuif_req_masked & (cpuif_addr == 5'h14) & !cpuif_req_is_wr;
-        is_external |= cpuif_req_masked & (cpuif_addr == 5'h14) & !cpuif_req_is_wr;
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 5'h14);
-        is_valid_addr = cpuif_addr < 5'h18;
+        decoded_reg_strb.CTRL = cpuif_req_masked & (cpuif_addr == 8'h0);
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'h0);
+        decoded_reg_strb.STATUS = cpuif_req_masked & (cpuif_addr == 8'h4) & !cpuif_req_is_wr;
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'h4);
+        decoded_reg_strb.INTR_STATUS = cpuif_req_masked & (cpuif_addr == 8'h8) & !cpuif_req_is_wr;
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'h8);
+        decoded_reg_strb.INTR_ENABLE = cpuif_req_masked & (cpuif_addr == 8'hc);
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'hc);
+        decoded_reg_strb.INTR_TEST = cpuif_req_masked & (cpuif_addr == 8'h10);
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'h10);
+        decoded_reg_strb.TELEMETRY_DATA = cpuif_req_masked & (cpuif_addr == 8'h14) & !cpuif_req_is_wr;
+        is_external |= cpuif_req_masked & (cpuif_addr == 8'h14) & !cpuif_req_is_wr;
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 8'h14);
+        is_valid_addr = cpuif_addr < 8'h18;
         decoded_err = ~is_valid_addr & decoded_req;
         decoded_req_is_external = is_external;
     end
@@ -507,8 +507,8 @@ module telemetry_receiver_reg (
 
     assign readback_external_rd_ack = readback_external_rd_ack_c;
 
-    logic [4:0] rd_mux_addr;
-    logic [4:0] pending_rd_addr;
+    logic [7:0] rd_mux_addr;
+    logic [7:0] pending_rd_addr;
     // Hold read mux address to guarantee it is stable throughout any external accesses
     always_ff @(posedge clk or negedge arst_n) begin
         if(~arst_n) begin
@@ -525,24 +525,24 @@ module telemetry_receiver_reg (
     always_comb begin
         automatic logic [31:0] readback_data_var;
         readback_data_var = '0;
-        if(rd_mux_addr == 5'h0) begin
+        if(rd_mux_addr == 8'h0) begin
             readback_data_var[8] = field_storage.CTRL.TELEMETRY_TX_FLUSH.value;
             readback_data_var[23:12] = field_storage.CTRL.BUFFER_THRESHOLD.value;
         end
-        if(rd_mux_addr == 5'h4) begin
+        if(rd_mux_addr == 8'h4) begin
             readback_data_var[0] = hwif_in.STATUS.BUFFER_EMPTY.next;
             readback_data_var[4] = hwif_in.STATUS.BUFFER_FULL.next;
         end
-        if(rd_mux_addr == 5'h8) begin
+        if(rd_mux_addr == 8'h8) begin
             readback_data_var[4] = hwif_in.INTR_STATUS.BUFFER_THRESHOLD.next;
         end
-        if(rd_mux_addr == 5'hc) begin
+        if(rd_mux_addr == 8'hc) begin
             readback_data_var[4] = field_storage.INTR_ENABLE.BUFFER_THRESHOLD.value;
         end
-        if(rd_mux_addr == 5'h10) begin
+        if(rd_mux_addr == 8'h10) begin
             readback_data_var[4] = field_storage.INTR_TEST.BUFFER_THRESHOLD.value;
         end
-        if(rd_mux_addr == 5'h14) begin
+        if(rd_mux_addr == 8'h14) begin
             readback_data_var = hwif_in.TELEMETRY_DATA.rd_data;
         end
         readback_data = readback_data_var;

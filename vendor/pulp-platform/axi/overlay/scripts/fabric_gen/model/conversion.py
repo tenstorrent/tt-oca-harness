@@ -141,7 +141,6 @@ class ConversionStep:
   ) {self.instance_name} (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (1'b0),
     .slv_req_i  ({self.input_signal}_req),
     .slv_resp_o ({self.input_signal}_resp),
     .mst_req_o  ({self.output_signal}_req),

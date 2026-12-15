@@ -18,36 +18,15 @@ combined_aw_and_w: "false"
 read_slave: "false"
 passive_req: "false"
 typedefs: |
-    /// init read request
-    typedef struct packed {
-        logic [AddrWidth-1:0]  cfg;
-        logic [DataWidth-1:0]  term;
-        logic [StrbWidth-1:0]  strb;
-        logic [AxiIdWidth-1:0] id;
-    } init_req_chan_t;
-
-    typedef struct packed {
-        init_req_chan_t req_chan;
-        logic           req_valid;
-        logic           rsp_ready;
-    } init_req_t;
-
-    typedef struct packed {
-        logic [DataWidth-1:0] init;
-    } init_rsp_chan_t;
-
-    typedef struct packed {
-        init_rsp_chan_t rsp_chan;
-        logic           rsp_valid;
-        logic           req_ready;
-    } init_rsp_t;
+    `IDMA_TYPEDEF_INIT_ALL(init, AddrWidth, DataWidth, StrbWidth, AxiIdWidth)
 read_bridge_template: |
-    spill_register #(
-        .T      ( logic ),
+    cc_spill_register #(
+        .data_t ( logic ),
         .Bypass ( 1'b0  )
     ) i_init_read_bridge (
         .clk_i   ( clk                     ),
-        .rst_ni  ( rst_n                   ), 
+        .rst_ni  ( rst_n                   ),
+        .clr_i   ( 1'b0                    ),
         .valid_i ( init_read_req.req_valid ),
         .ready_o ( init_read_rsp.req_ready ),
         .data_i  ( 1'b0                    ),
@@ -86,7 +65,7 @@ read_template: |
         .read_meta_chan_t ( read_meta_channel_t ),
         .read_req_t       ( ${req_t}           ),
         .read_rsp_t       ( ${rsp_t}           )
-    ) i_idma_init_read (
+    ) i_idma_init_read${mh} (
         .r_dp_req_i        ( r_dp_req_i ),
         .r_dp_valid_i      ( ${r_dp_valid_i} ),
         .r_dp_ready_o      ( ${r_dp_ready_o} ),
@@ -100,6 +79,7 @@ read_template: |
         .read_rsp_i        ( ${read_response} ),
         .buffer_in_o       ( ${buffer_in} ),
         .buffer_in_valid_o ( ${buffer_in_valid} ),
+        .buffer_in_beat_o  ( ${buffer_in_beat} ),
         .buffer_in_ready_i ( buffer_in_ready )
     );
 write_template: |
@@ -113,7 +93,7 @@ write_template: |
         .write_meta_channel_t ( write_meta_channel_t ),
         .write_req_t          ( ${req_t}            ),
         .write_rsp_t          ( ${rsp_t}            )
-    ) i_idma_init_write (
+    ) i_idma_init_write${mh} (
         .w_dp_req_i         ( w_dp_req_i ),
         .w_dp_valid_i       ( ${w_dp_valid_i} ),
         .w_dp_ready_o       ( ${w_dp_ready_o} ),
@@ -131,7 +111,9 @@ write_template: |
         .w_chan_first_o     ( ${w_chan_first} ),
         .buffer_out_i       ( buffer_out_shifted ),
         .buffer_out_valid_i ( buffer_out_valid_shifted ),
-        .buffer_out_ready_o ( ${buffer_out_ready} )
+        .buffer_out_ready_o ( ${buffer_out_ready} ),
+        .buffer_out_offer_o ( ${buffer_out_offer} ),
+        .buffer_out_consumed_o ( ${buffer_out_consumed} )
     );
 synth_wrapper_ports_read: |
     output logic                   init_read_req_valid_o,

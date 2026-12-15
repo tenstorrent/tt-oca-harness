@@ -80,6 +80,5 @@ endif::backend-html5[]
 
 The unit and its FIFOs use `clk_i`; there is no internal clock-domain crossing.
 `rst_ni` is asynchronous and active low. Reset empties the FIFOs and clears
-thresholds, error flags, interrupt status and enables. `test_en_i` supplies the
-AXI demultiplexer's test input. Follow subsystem reset and access-isolation
-requirements when either endpoint is active.
+thresholds, error flags, interrupt status and enables. Follow subsystem reset and
+access-isolation requirements when either endpoint is active.

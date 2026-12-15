@@ -130,7 +130,7 @@ volatile uint32_t g_p[P_COUNT] = {
 // ---- Address map ----
 #define SRAM SEP_TOP_SEP_SRAM_BASE_ADDR
 #define ALIAS SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_reset
-#define SCRATCH SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR
+#define SCRATCH SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR
 #define WDT_REGWEN SEP_TOP_WDT_TIMER_WDOG_REGWEN_BASE_ADDR
 #define AES_AUX_REGWEN SEP_TOP_AES_CTRL_AUX_REGWEN_BASE_ADDR
 // The REGWEN field of each register source as it reads from reset.
@@ -139,7 +139,8 @@ volatile uint32_t g_p[P_COUNT] = {
     (AES__CTRL_AUX_REGWEN__CTRL_AUX_REGWEN_reset << AES__CTRL_AUX_REGWEN__CTRL_AUX_REGWEN_bp)
 // A scratch register is 8 bytes; its DATA field fills the low lane only.
 #define SCRATCH_STRIDE \
-    (SEP_TOP_SEP_SCRATCH_COLD_SCRATCH_BASE_ADDR(1) - SEP_TOP_SEP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0))
+    (SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(1) - \
+     SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0))
 #define SCRATCH_FIELD_LANE(a) (((a) % SCRATCH_STRIDE) < (SEP_SCRATCH__SCRATCH__DATA_bw / 8u))
 #define EXT_WORD (SEP_TOP_SEP_EXTERNAL_BASE_ADDR + 0x100u)
 // Top word of the 768 MiB local alias span (hw/sys/sep/doc/fabric.adoc, SEP CPU
@@ -148,7 +149,8 @@ volatile uint32_t g_p[P_COUNT] = {
 #define EXT_TOP_ALIAS ((uint32_t)SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR_reset + LOCAL_ALIAS_SPAN - 8u)
 #define AP_REGION SEP_TOP_AP_REGION_BASE_ADDR
 // Byte span of one AP output-remap region: the AP window over its regions.
-#define AP_SPAN (SEP_TOP_AP_REGION_SIZE / SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_REGION_NUM)
+#define AP_SPAN \
+    (SEP_TOP_AP_REGION_SIZE / SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_REGION_NUM)
 #define ROM_BASE SEP_TOP_SEP_BOOT_ROM_BASE_ADDR
 #define DMA_CSR_WORD SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR
 #define KM_SRC_WORD SEP_TOP_KM_MAILBOX_SEP_SEP_STATUS_BASE_ADDR
@@ -166,15 +168,15 @@ volatile uint32_t g_p[P_COUNT] = {
 #define STEE_REGION SEP_TOP_STEE_REGION_BASE_ADDR
 // Byte span of one STEE output-remap region: the STEE window over its regions.
 #define STEE_SPAN \
-    (SEP_TOP_STEE_REGION_SIZE / SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_REGION_NUM)
+    (SEP_TOP_STEE_REGION_SIZE / SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_REGION_NUM)
 #define STEE_ATTRS(i) \
-    SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(i)
+    SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(i)
 #define POOL_STATUS SEP_TOP_ENTROPY_POOL_STATUS_BASE_ADDR
 #define POOL_LEVEL(st) \
     (((st)&SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bm) >> SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bp)
 // EXT_TRNG_SRC_SEL bit 2 selects the source of stream 2, the entropy pool fill
-// (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310; hw/sys/sep/doc/trng.adoc:94-95).
-// With bit 2 at 1 the internal endpoint is backpressured (trng.adoc:104-105), so
+// (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318; hw/sys/sep/doc/trng.adoc:96-97).
+// With bit 2 at 1 the internal endpoint is backpressured (trng.adoc:106-107), so
 // only the words the test sends on the external stream 2 reach the pool.
 #define EXT_SEL SEP_TOP_SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_BASE_ADDR
 #define EXT_SEL_MASK SEP_CPU_CTRL__EXT_TRNG_SRC_SEL_SEL_C607E53D__SEL_bm
@@ -668,7 +670,7 @@ static void outbound_legs(void) {
     uint64_t ap_o = ap_out_addr();
     uint64_t smu = g_p[PSMU];
     uint32_t attrs =
-        SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(0);
+        SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(0);
     uint64_t want = (((uint64_t)g_p[PAP_OFF_HI] << 32) | g_p[PAP_OFF_LO]) &
                     OUTPUT_REMAP__OUTPUT_REMAP_REGION__REGION_ATTRS__OFFSET_bm;
     want |= OUTPUT_REMAP__OUTPUT_REMAP_REGION__REGION_ATTRS__VALID_bm;
@@ -887,15 +889,15 @@ static void stack_leg(void) {
     end();
 
     // AP region 0 and the two STEE regions back to reset.
-    WRITE_REG64(SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(0),
-                0ull);
+    WRITE_REG64(
+        SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(0), 0ull);
     WRITE_REG64(STEE_ATTRS(STEE_W_IDX), 0ull);
     WRITE_REG64(STEE_ATTRS(STEE_R_IDX), 0ull);
 }
 
 // ---- Step 8: register endpoints ----
 static const uint32_t k_reg_addr[3] = {
-    SEP_TOP_SEP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0),
+    SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0),
     SEP_TOP_SPI_CONTROLLER_CSID_BASE_ADDR,
     SEP_TOP_SEP_CPU_CTRL_SEP_SW_DEBUG_BASE_ADDR,
 };
@@ -984,12 +986,13 @@ static void reg_legs(void) {
     uint32_t d = SRAM + B_REG + 0x400u;
     uint32_t rst_stage = ~(uint32_t)SEP_RESET_CTRL__SW_RESET_N_reset;
     wr(d, rst_stage);
+    uint32_t rst_rb = rd(d);
     uint32_t lsu = rd(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR);
     mark('G', "rst_r");
     uint32_t st = dma_run(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR, d, 4u, 0, 1);
     rec("RST");
     kv("lsu", lsu);
-    kv("stage", rst_stage);
+    kv("stage", rst_rb);
     rec_run(st);
     kv("dma", rd(d));
     end();
@@ -1008,11 +1011,12 @@ static void reg_legs(void) {
     uint32_t flsu = rd(FILT_IN0_CFG);
     d = SRAM + B_REG + 0x410u;
     wr(d, ~fw);
+    uint32_t filt_rb = rd(d);
     mark('G', "filt_r");
     st = dma_run(FILT_IN0_CFG, d, 4u, 0, 1);
     rec("FILT");
     kv("written", fw);
-    kv("stage", ~fw);
+    kv("stage", filt_rb);
     kv("lsu", flsu);
     rec_run(st);
     kv("dma", rd(d));
@@ -1216,6 +1220,7 @@ static void nc_legs(void) {
         uint32_t x = seed_of(0x81u);
         uint32_t pstage = lcg(&x) | 1u;
         wr(pd, pstage);
+        uint32_t pool_rb = rd(pd);
         mark('G', "nc_pool_src");
         e = nc_run(g_p[PPOOL_SRC], pd);
         nc_rec("pool_src", e, 0, 0, rd(pd));
@@ -1224,7 +1229,7 @@ static void nc_legs(void) {
         kv("lvl_pre", lvl0);
         kv("polls", polls);
         kv("lvl_post", POOL_LEVEL(rd(POOL_STATUS)));
-        kv("stage", pstage);
+        kv("stage", pool_rb);
         kv("sel", sel);
         kv("settle", settle);
         kv("same", same);
@@ -1323,10 +1328,10 @@ static void nc_legs(void) {
 // start, so the boot phase of the source can end before this step. The CPU
 // therefore always resets and programs the entropy domain: that write selects
 // the internal DRBG for every stream (EXT_TRNG_SRC_SEL resets to all external,
-// hw/sys/sep/doc/trng.adoc:98-100), enables CSRNG and stages the EDN commands.
+// hw/sys/sep/doc/trng.adoc:100-102), enables CSRNG and stages the EDN commands.
 // Before EDN starts, the CPU selects the external source for stream 2 again, so
 // the internal pool endpoint is backpressured and keeps its words
-// (trng.adoc:104-105) and the pool level is set by the test alone. The record
+// (trng.adoc:106-107) and the pool level is set by the test alone. The record
 // logs the source select that the CPU reads back after it.
 static int entropy_bringup_fresh(void) {
     sep_entropy_configure();

@@ -6,8 +6,8 @@
 // Address rules use the Key Manager interface constants defined in km_intf_pkg. Routes to
 // KPV, KMCSR, DRBG sampler, mailbox, OTBN, AES, KMAC, HMAC, Adams Bridge, and the
 // OTP/eFuse pass-through at index 8. Uses the PULP axi_lite_xbar in zero-latency mode.
-// OTP addresses leave this block unchanged; key_manager filters them to the eFuse register
-// maps and remaps them before driving efuse_req_o. An address outside every rule is answered
+// OTP addresses leave this block unchanged; key_manager remaps the whole OTP page before
+// driving efuse_req_o. An address outside every rule is answered
 // with DECERR by the xbar. The channel type parameters must match the req/resp types.
 
 module km_axi_lite_xbar
@@ -32,7 +32,6 @@ module km_axi_lite_xbar
 ) (
   input  logic clk_i,   // System clock.
   input  logic rst_ni,  // Active-low asynchronous reset; the warm reset in key_manager.
-  input  logic test_i,  // DFT test mode for the PULP xbar.
 
   input  axil_req_t slv_req_i,    // Slave port request from the KM CPU.
   output axil_resp_t slv_resp_o,  // Slave port response to the KM CPU.
@@ -68,9 +67,8 @@ module km_axi_lite_xbar
 
   output axil_req_t  otp_req_o,  // OTP/eFuse pass-through port request (index 8,
                                  // OtpBaseAddr-OtpEndAddr). Addresses are forwarded
-                                 // unchanged; key_manager.sv refuses offsets outside the
-                                 // eFuse register maps and applies the OTP_EFUSE_REMAP_BASE
-                                 // remap before driving efuse_req_o.
+                                 // unchanged; key_manager.sv applies the
+                                 // OTP_EFUSE_REMAP_BASE remap before driving efuse_req_o.
   input  axil_resp_t otp_resp_i  // OTP/eFuse pass-through port response.
 );
 
@@ -251,7 +249,6 @@ module km_axi_lite_xbar
   ) u_axi_lite_xbar (
     .clk_i                  (clk_i),
     .rst_ni                 (rst_ni),
-    .test_i                 (test_i),
     .slv_ports_req_i        (xbar_slv_req),
     .slv_ports_resp_o       (xbar_slv_resp),
     .mst_ports_req_o        (xbar_mst_req),

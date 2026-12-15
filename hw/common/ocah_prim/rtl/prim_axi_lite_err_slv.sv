@@ -27,7 +27,6 @@ module prim_axi_lite_err_slv #(
 ) (
   input  logic        clk_i,  // AXI-Lite clock.
   input  logic        rst_ni,  // Async reset, active-low.
-  input  logic        test_en_i,  // DFT test mode to axi_err_slv.
 
   input  axil_req_t   axil_req_i,  // AXI-Lite request from the manager.
   output axil_resp_t  axil_resp_o  // AXI-Lite error response to the manager.
@@ -94,13 +93,12 @@ module prim_axi_lite_err_slv #(
     .axi_resp_t (axi_resp_t),
     .Resp       (RESP),
     .RespWidth  (AXI_DATA_WIDTH),
-    .RespData   (RESP_DATA),
+    .RespData   (data_t'(RESP_DATA)),
     .ATOPs      (1'b0),
     .MaxTrans   (MAX_TRANS)
   ) u_axi_err_slv (
     .clk_i,
     .rst_ni,
-    .test_i     (test_en_i),
     .slv_req_i  (axi_req),
     .slv_resp_o (axi_resp)
   );

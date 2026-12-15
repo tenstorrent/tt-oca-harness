@@ -21,7 +21,8 @@ module sep_wrapper
   parameter bit ABR_MASKING_EN = 1'b1,
   parameter int unsigned ABR_SRAM_LATENCY = 1,
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
-  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0
+  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,
+  parameter BOOT_ROM_INIT_FILE = ""  // $readmemh image the boot ROM loads at time 0; "" loads none
 ) (
   input  logic clk_i,
   input  logic clk_wdt_i,
@@ -96,6 +97,7 @@ module sep_wrapper
   input  sep_io_spi_rsp_t sep_io_spi_rsp_i,
 
   output logic [2*sep_pkg::LcStateBitWidth-1:0] lc_state_o,
+  output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,
   output sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_o,
   output logic sep_fuse_dft_disable_o,
   output logic smc_fuse_dft_disable_o,
@@ -232,6 +234,7 @@ module sep_wrapper
     .sep_io_spi_req_o,
     .sep_io_spi_rsp_i,
     .lc_state_o,
+    .feat_ctrl_o,
     .dbg_disable_o,
     .sep_fuse_dft_disable_o,
     .smc_fuse_dft_disable_o,
@@ -292,14 +295,12 @@ module sep_wrapper
   /////////////////////////
 
   sep_ip_integration #(
-    .EXT_TRNG_NUM_AXIS (EXT_TRNG_NUM_AXIS),
-    .ABR_MASKING_EN    (ABR_MASKING_EN)
+    .EXT_TRNG_NUM_AXIS  (EXT_TRNG_NUM_AXIS),
+    .ABR_MASKING_EN     (ABR_MASKING_EN),
+    .BOOT_ROM_INIT_FILE (BOOT_ROM_INIT_FILE)
   ) u_sep_ip_integration (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
-
-
-    .test_en_i (test_en_i),
 
     .sep_sram_req (sep_sram_req),
     .sep_sram_rsp (sep_sram_rsp),

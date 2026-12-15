@@ -3,7 +3,7 @@
 """SEP ROM non-secure boot test -- real Boot ROM, SMC-SRAM manifest.
 
 The core resets to ``SEP_BOOT_ROM_MEM_BASE_ADDR`` and runs the production Boot ROM from
-``boot_rom.vmem`` (``+sep_boot_rom_hex``). Without ``+sep_boot_from_spi`` the ROM takes
+``boot_rom.vmem`` (``+sep_boot_rom_image``). Without ``+sep_boot_from_spi`` the ROM takes
 its SMC-SRAM manifest path; a behavioral SMC responder supplies the manifest and BL1
 payload, and BL1 reports its verdict in ``cold_scratch[0]``.
 """
@@ -89,7 +89,7 @@ class sep_rom_non_secure_boot_test(sep_base_test):
         self.write_efuse_image(efuse_img)
         cocotb.start_soon(rom_console_task(self.logger, sink=self._rom_markers))
         try:
-            # No TCM staging: the ROM runs from Boot ROM (+sep_boot_rom_hex) and
+            # No TCM staging: the ROM runs from Boot ROM (+sep_boot_rom_image) and
             # pulls BL1 from the SMC-SRAM manifest into ICCM itself, so there is no
             # firmware image for the tcm_load_i backdoor to place. Valid ECC comes from the vector.S
             # scrub for DCCM and from the DMA that loads BL1 for ICCM, within the

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""DMA commands with ENABLED_ND cleared and with a zero length, against a valid copy.
+"""A DMA command with ENABLED_ND 0 and commands with a zero length, against a valid copy.
 
 Specs hw/sys/smc/doc/dma.adoc, vendor idma dma_ctrl.rdl.
 
@@ -8,13 +8,16 @@ Sources and destinations sit in the SYS_OUT responder memory and are preloaded a
 through its backdoor. Every SYS_OUT AR and AW handshake, bit 322 of tb_cpu_interrupts and the
 PLIC pending bits of sources 323 and 324 are sampled on each clk_smc_i rise; dma.adoc
 (Submission and Completion) routes the DMA interrupt to PLIC ID 323 and the pending bit of that
-source alone must follow the bit 322 pulse. The valid copies of step 5 are the positive control of the
-no-data compares: a four-row 2D copy with the strides of the zero-length 2D command writes the
-whole 136-byte destination span, and a linear 16-byte copy writes its first row.
+source alone must follow the bit 322 pulse. The ENABLED_ND 0 command programs four rows and
+must copy only the first (dma.adoc, Linear and Two-Dimensional Copies: the repetition count is
+forced to one). The valid copies of step 5 are the positive control of the no-data compares: a
+four-row 2D copy with the strides of the zero-length 2D command writes the whole 136-byte
+destination span, and a linear 16-byte copy writes its first row. Step 6 submits with a 64-bit
+read of NEXT_ID_0, whose upper half is an unmapped word that reads 0.
 
 Every NEXT_ID_0 read of the leaf must return a non-zero transfer ID: dma.adoc (Linear and
-Two-Dimensional Copies) and dma_ctrl.rdl both state that every read returns one, including the
-reads that submit a command with no data to move. DONE_0 before and after a no-data command and
+Two-Dimensional Copies) and dma_ctrl.rdl both state that every launched command returns one,
+including the commands with no data to move. DONE_0 before and after a no-data command and
 the bit 322 pulse count are measured, not compared; the retirement count a no-data command adds
 to DONE_0 (dma.adoc, Retirement Counting) is graded by smc_dma_transfer_matrix_rand_test.
 """
@@ -163,7 +166,7 @@ class _Leg:
 
 
 class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
-    """ENABLED_ND-cleared and zero-length commands move no data; the valid copy is the control."""
+    """ENABLED_ND 0 copies one row and zero-length commands move no data; copies are the control."""
 
     def __init__(self, name: str = "smc_dma_invalid_descriptor_test_seq") -> None:
         super().__init__(name)
@@ -230,9 +233,10 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
                 f"want 0x{POISON:02x}"
             )
 
-    def _expect_copy(self, label: str, got: bytes, rows: int) -> None:
-        """`rows` source rows at DST_BASE + n * DST_STRIDE; the bytes between them keep POISON."""
-        span = (rows - 1) * DST_STRIDE + LENGTH
+    def _expect_copy(self, label: str, got: bytes, rows: int, span_rows: int = 0) -> None:
+        """`rows` source rows at DST_BASE + n * DST_STRIDE; every other byte of the span of
+        max(rows, span_rows) rows keeps POISON."""
+        span = (max(rows, span_rows) - 1) * DST_STRIDE + LENGTH
         want = bytearray([POISON]) * span
         for n, (_, data) in enumerate(self._source_image(rows)):
             want[n * DST_STRIDE : n * DST_STRIDE + LENGTH] = data
@@ -273,16 +277,20 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
             leg.programmed[label] = got
 
     async def _submit(self, leg: _Leg, length_bytes: int = 4) -> None:
-        """The read of NEXT_ID_0 launches the programmed descriptor."""
+        """The read of NEXT_ID_0 launches the programmed descriptor. An 8-byte read also
+        covers the unmapped word above NEXT_ID_0, which must read 0."""
         s = self.sampler
         leg.done_before = await self.csr_read(f"{leg.name}_DONE_BEFORE", DMA_CTRL_DONE_0)
         leg.status_before = (
             await self.csr_read(f"{leg.name}_STATUS_BEFORE", DMA_CTRL_STATUS_0)
         ) & STATUS_MASK
         leg.ar0, leg.aw0, leg.irq0 = len(s.ar), len(s.aw), len(s.irq)
-        leg.next_id = (
-            await self.csr_read(f"{leg.name}_NEXT_ID", DMA_CTRL_NEXT_ID_0, length=length_bytes)
-        ) & NEXT_ID_MASK
+        word = await self.csr_read(f"{leg.name}_NEXT_ID", DMA_CTRL_NEXT_ID_0, length=length_bytes)
+        assert word >> 32 == 0, (
+            f"{leg.name}: 64-bit read of NEXT_ID_0 returned 0x{word >> 32:x} in the unmapped "
+            f"upper half, want 0"
+        )
+        leg.next_id = word & NEXT_ID_MASK
         assert leg.next_id != 0, f"{leg.name}: NEXT_ID_0 read returned transfer ID 0"
         self.next_ids.append(leg.next_id)
 
@@ -374,12 +382,13 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
 
     async def _s2(self) -> list[tuple[str, str]]:
         leg = self.legs["a"] = _Leg("ND_CLEAR")
-        self._seed_source(1)
-        self._poison(LENGTH)
-        await self._program(leg, 0, LENGTH, 1)
+        self._seed_source(ROWS_2D)
+        self._poison(SPAN_2D)
+        await self._program(leg, 0, LENGTH, ROWS_2D)
         await self._submit(leg)
         await self._poll(leg)
-        leg.data = self._dst(LENGTH)
+        await self._wait_busy_low(leg)
+        leg.data = self._dst(SPAN_2D)
         irq = self._irq_window(leg)
         self._mark("S2")
         measured = (
@@ -394,18 +403,26 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
             f"CHK-DMA-ND-CLEAR-DONE-ADVANCES FAIL: DONE_0 {leg.done_before} -> {leg.done_after} "
             f"after the CONFIG 0 command, want one retirement"
         )
-        self._expect_poison("ND_CLEAR", leg.data)
-        assert not leg.ar, f"ND_CLEAR: AR handshakes at {[hex(a) for a in leg.ar]}"
-        assert not leg.aw, f"ND_CLEAR: AW handshakes at {[hex(a) for a in leg.aw]}"
+        self._expect_copy("ND_CLEAR", leg.data, 1, ROWS_2D)
+        assert len(leg.ar) >= 1 and len(leg.aw) >= 1, (
+            f"ND_CLEAR: AR {len(leg.ar)} AW {len(leg.aw)} handshakes for a {LENGTH}-byte row"
+        )
+        assert all(SRC_BASE <= a < SRC_BASE + LENGTH for a in leg.ar), (
+            f"ND_CLEAR: AR outside the first source row: {[hex(a) for a in leg.ar]}"
+        )
+        assert all(DST_BASE <= a < DST_BASE + LENGTH for a in leg.aw), (
+            f"ND_CLEAR: AW outside the first destination row: {[hex(a) for a in leg.aw]}"
+        )
         return [
             ("CHK-DMA-ND-CLEAR-MEASURED", measured),
             (
-                "CHK-DMA-ND-CLEAR-NO-DATA",
-                f"CONFIG 0 command (registers read back {self._fmt_programmed(leg)}) retired "
-                f"(DONE_0 {leg.done_before} -> {leg.done_after}); "
-                f"all {LENGTH} destination bytes are 0x{POISON:02x} and the window from the "
-                f"submit to the DONE_0 change holds AR {len(leg.ar)} AW {len(leg.aw)}; "
-                f"positive control: the valid copies of step 5 move data",
+                "CHK-DMA-ND-CLEAR-ONE-ROW",
+                f"CONFIG 0 command with NUM_REPETITIONS {ROWS_2D} (registers read back "
+                f"{self._fmt_programmed(leg)}) retired (DONE_0 {leg.done_before} -> "
+                f"{leg.done_after}) having copied one row: the first {LENGTH} destination bytes "
+                f"equal the first source row and the other {SPAN_2D - LENGTH} bytes of the "
+                f"{ROWS_2D}-row span are 0x{POISON:02x}; AR {len(leg.ar)} AW {len(leg.aw)}, every "
+                f"one inside the first row",
             ),
             (
                 "CHK-DMA-ND-CLEAR-DONE-ADVANCES",
@@ -536,7 +553,9 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
         return [
             (
                 "CHK-DMA-SUBMIT-64BIT",
-                f"64-bit read at 0x48 launched one command: destination equals source, DONE_0 "
+                f"64-bit read of NEXT_ID_0 0x{DMA_CTRL_NEXT_ID_0:x} returned id "
+                f"0x{leg.next_id:x} and 0 in its unmapped upper half, and launched one command: "
+                f"destination equals source, DONE_0 "
                 f"{leg.done_before} -> {leg.done_after} and {leg.further} on {FURTHER_READS} "
                 f"further reads; AR {len(leg.ar)} AW {len(leg.aw)} equal the 32-bit copy's "
                 f"AR {len(ref.ar)} AW {len(ref.aw)}",
@@ -614,17 +633,17 @@ class smc_dma_invalid_descriptor_test_seq(SmcCsrSeq):
         stamps = [ps for _, ps in self.steps]
         assert all(b > a for a, b in zip(stamps, stamps[1:])), f"stamps not increasing {stamps}"
         s = self.sampler
-        copies = [self.legs["COPY2D"], self.legs["COPY32"], self.legs["COPY64"]]
+        copies = [self.legs[name] for name in ("a", "COPY2D", "COPY32", "COPY64")]
         want_ar = sum(len(leg.ar) for leg in copies)
         want_aw = sum(len(leg.aw) for leg in copies)
         assert (len(s.ar), len(s.aw)) == (want_ar, want_aw), (
-            f"leaf-wide handshakes AR {len(s.ar)} AW {len(s.aw)}, the three copies account for "
+            f"leaf-wide handshakes AR {len(s.ar)} AW {len(s.aw)}, the four copies account for "
             f"AR {want_ar} AW {want_aw}"
         )
         cocotb.log.info(
             "CHK-NONVAC: ordered fence checker lines in step order, step stamps strictly "
-            "increasing, each line after its own compare; leaf-wide AR %d AW %d equal the three "
-            "copies' AR %d AW %d; checker lines %s; stamps %s",
+            "increasing, each line after its own compare; leaf-wide AR %d AW %d equal the four "
+            "data-moving commands' AR %d AW %d; checker lines %s; stamps %s",
             len(s.ar),
             len(s.aw),
             want_ar,

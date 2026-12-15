@@ -181,25 +181,20 @@ module uart_wrap_tb_top #(
     .LOG_ENGINE_FIFO_DEPTH                     (LOG_ENGINE_FIFO_DEPTH),
 
     .UART_LOG_ENGINE_WRAP_0__REG_MAP_BASE_ADDR (UART_LOG_ENGINE_WRAP_0__REG_MAP_BASE_ADDR),
-    .UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE      (UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE),
-    .UART_LOG_ENGINE_WRAP_SPACING              (uart_wrap_pkg::UartLogEngineWrapSpacing),
+    .UART_LOG_ENGINE_WRAP_SPACING (
+      UART_LOG_ENGINE_WRAP_1__REG_MAP_BASE_ADDR - UART_LOG_ENGINE_WRAP_0__REG_MAP_BASE_ADDR
+    ),
 
     .UART_REG_MAP_BASE_ADDR                    (UART_LOG_ENGINE_WRAP_0__UART_REG_MAP_BASE_ADDR),
-    .UART_REG_MAP_SIZE                         (UART_LOG_ENGINE_WRAP_0__UART_REG_MAP_SIZE),
     .LOG_ENGINE_REG_MAP_BASE_ADDR (
       UART_LOG_ENGINE_WRAP_0__LOG_ENGINE_REG_MAP_BASE_ADDR
     ),
-    .LOG_ENGINE_REG_MAP_SIZE                   (UART_LOG_ENGINE_WRAP_0__LOG_ENGINE_REG_MAP_SIZE),
     .UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR (
       UART_LOG_ENGINE_WRAP_0__UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR
-    ),
-    .UART_LOG_ENGINE_CTRL_REG_MAP_SIZE (
-      UART_LOG_ENGINE_WRAP_0__UART_LOG_ENGINE_CTRL_REG_MAP_SIZE
     )
   ) u_dut (
     .clk_i                 (clk),
     .rst_ni                (rst_n),
-    .test_en_i             (1'b0),
 
     .csr_axil_req_i        (csr_axil_req),
     .csr_axil_resp_o       (csr_axil_resp),

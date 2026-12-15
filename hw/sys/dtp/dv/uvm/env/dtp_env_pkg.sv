@@ -55,6 +55,7 @@ package dtp_env_pkg;
   `include "dtp_stap_ds_state.svh"
   `include "dtp_stap_3dcr_model.svh"
   `include "dtp_xtrig_ctm_model.svh"
+  `include "dtp_xtrig_toggle_model.svh"
 
   // One reference model per scoreboard feature.
   `include "dtp_ir_decode_ref_model.svh"

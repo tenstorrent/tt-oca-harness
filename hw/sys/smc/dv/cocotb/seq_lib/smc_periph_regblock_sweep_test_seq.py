@@ -19,11 +19,15 @@ or a hardware-driven status is never written by the generic cycle.
 
 Three registers need more than that, and say so at the call site:
 
-* `EFUSE_PROGRAM_CTRL` holds the address, the data and the arming bit of a fuse
-  burn. `efuse_program_go` is `singlepulse`, so the generic cycle already
-  cannot pull the trigger, and this leaf additionally holds `efuse_data` and
-  `program_enable` at their reset, so no combination it writes can arm one.
-  The address and the read-back select are driven normally.
+* `EFUSE_PROGRAM_CTRL` holds the data and the arming bit of a fuse burn; the
+  bit address has its own register, `EFUSE_PROGRAM_ADDR`, which is swept like
+  any other, as is `EFUSE_READ_ADDR`. `efuse_program_go` is `singlepulse`, so
+  the generic cycle already cannot pull the trigger, and this leaf additionally
+  holds `program_enable` at its reset: `efuse_interface_ctrl.rdl` refuses a
+  request "made while program_enable is clear" without issuing a command, so
+  no word this leaf writes can arm a burn. `efuse_data` is the one plain
+  read-write field left and is driven both ways. Holding it as well would
+  leave the cycle nothing to write.
 * `AVS_CFG_1` carries the AVS clock mux and divider.
   `hw/ip/avsbus_controller/regs/avsbus_controller.rdl` says to gate the clocks
   entering the mux before changing either and to turn them back on afterwards,
@@ -36,7 +40,7 @@ Three registers need more than that, and say so at the call site:
   RTL holds a run-time assertion to it. All ones makes the two equal and all
   zeros makes `CREDIT_VAL` zero, so both would break the constraint. The
   register therefore takes two constrained cycles instead, whose four patterns
-  between them drive every bit of all three fields to 0 and to 1 while keeping
+  between them drive every bit of all four fields to 0 and to 1 while keeping
   `CREDIT_VAL` above `PULSE_WIDTH` in every word written, including the
   rounding the RDL gives a `PULSE_WIDTH` of 0 ("a value of 0 will be rounded up
   to 1"). Both constrained fields sit in the same half of the word, so the
@@ -81,22 +85,23 @@ _SINGLE: tuple[tuple[str, frozenset[str]], ...] = (
     ("smc_system_timer_octs/TIMER_PRESET_LO", frozenset()),
     ("smc_system_timer_octs/TIMER_PRESET_HI", frozenset()),
     ("smc_system_timer_octs/TIMER_GPIO_ENABLE", frozenset()),
-    ("efuse_interface_ctrl/EFUSE_READ_CTRL", frozenset()),
-    ("efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", frozenset()),
-    ("efuse_interface_ctrl/EFUSE_PROGRAM_REQ_TIMEOUT", frozenset()),
-    # The data and the arming bit of a fuse burn stay at their reset.
-    ("efuse_interface_ctrl/EFUSE_PROGRAM_CTRL", frozenset({"efuse_data", "program_enable"})),
+    ("dma_ctrl/CONFIG", frozenset()),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_CTRL", frozenset()),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", frozenset()),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_REQ_TIMEOUT", frozenset()),
+    # The bit addresses of the next read and the next program. A write of
+    # either checks nothing and starts nothing; only a `go` uses the address.
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_ADDR", frozenset()),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_ADDR", frozenset()),
+    # The arming bit of a fuse burn stays at its reset, so a program request
+    # is refused whatever else the word holds.
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_CTRL", frozenset({"program_enable"})),
 )
-
-# The DMA controller's register block answers a sub-word write with an error
-# response, so its configuration takes the full-width cycle instead of the
-# half-register one. Its fields are still driven both ways.
-_WORD_ONLY: tuple[str, ...] = ("dma_ctrl/CONFIG",)
 
 # EFUSE_INTERFACE_CTRL_STATUS: its four state fields are `sw = r; hw = w` and
 # its three clears are `singlepulse`, so the half-register cycle has nothing to
 # drive. Every mask here comes from the generated `efuse_interface_ctrl.h`.
-_EFUSE_STATUS = "efuse_interface_ctrl/EFUSE_INTERFACE_CTRL_STATUS"
+_EFUSE_STATUS = "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_INTERFACE_CTRL_STATUS"
 _EFUSE_STATUS_SYM = "EFUSE_INTERFACE_CTRL__EFUSE_INTERFACE_CTRL_STATUS__{field}_bm"
 _EFUSE_CLEARS = (
     "EFUSE_REQ_ERROR_CLEAR",
@@ -124,8 +129,8 @@ def _efuse_mask(names: tuple[str, ...]) -> int:
 _TIMER_CTRL = "smc_system_timer_octs/CTRL"
 _TIMER_CTRL_LEGS: tuple[tuple[dict[str, int], dict[str, int]], ...] = (
     (
-        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF},
-        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00},
+        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF, "LOAD_GUARD": 0xFF},
+        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00, "LOAD_GUARD": 0x00},
     ),
     (
         {"CREDIT_VAL": 0xFD, "PULSE_WIDTH": 0x01, "STEP": 0x00},
@@ -147,7 +152,6 @@ _LOG_ENGINE_PATH = "smc_uart_wrap/uart_log_engine_wrap/log_engine"
 _LOG_ENGINE_REGS = ("LOG_REGION_SIZE", "LOG_REGION_ADDR", "LOG_WRITE_ADDR", "CTRL")
 
 _ACCESSES_PER_CYCLE = 12
-_ACCESSES_PER_WORD_CYCLE = 7
 # The telemetry interrupt leg: the idle read; the force write, its readback,
 # the release write, its readback.
 _ACCESSES_PER_INTR_LEG = 5
@@ -323,7 +327,6 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         await self.wait_fuse_sense_done()
 
         singles = [(single_reg_instance(path), hold) for path, hold in _SINGLE]
-        word_only = [single_reg_instance(path) for path in _WORD_ONLY]
         timer_ctrl = single_reg_instance(_TIMER_CTRL)
         timer_words = _timer_ctrl_words(timer_ctrl)
         telemetry = {name: reg_instances(*_telemetry_spec(name)) for name in _TELEMETRY_REGS}
@@ -350,8 +353,6 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             await self.granule_cycle(inst, hold_fields=hold)
         for ones, low in timer_words:
             await self.granule_cycle(timer_ctrl, low_value=low, ones_value=ones)
-        for inst in word_only:
-            await self.word_cycle(inst)
         await self._efuse_status_leg()
         cocotb.log.info(
             "CHK-PERIPH-REGBLOCK-SINGLE-SWEEP: %d single-instance peripheral registers of the "
@@ -359,15 +360,13 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "DMA controller each read their RDL reset, took the all-ones and all-zeros pattern "
             "of the fields the contract pins through half-register writes whose byte lanes over "
             "the other half were deasserted, drove no bit outside the declared fields, and were "
-            "restored; the eFuse data and program-enable bits were held at their reset "
-            "throughout, so nothing this leg wrote could arm a fuse burn; the OCTS system "
+            "restored; the eFuse program-enable bit was held at its reset throughout, so "
+            "nothing this leg wrote could arm a fuse burn; the OCTS system "
             "timer CTRL took %d constrained cycles instead, every word of which keeps "
             "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the four "
-            "patterns between them still drive every writable bit both ways; and %d "
-            "register(s) whose block refuses a sub-word write took the cycle at full width",
+            "patterns between them still drive every writable bit both ways",
             len(singles),
             len(_TIMER_CTRL_LEGS),
-            len(word_only),
         )
 
         for index in range(receivers):
@@ -405,11 +404,9 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
         expected = (
             cycles * _ACCESSES_PER_CYCLE
-            + len(word_only) * _ACCESSES_PER_WORD_CYCLE
             + receivers * _ACCESSES_PER_INTR_LEG
             + _ACCESSES_PER_EFUSE_STATUS_LEG
         )
-        cycles += len(word_only)
         self.assert_all_reachable(expected, "PERIPH_REGBLOCK_SWEEP")
         assert self.registers_swept == cycles, (
             f"the sweep completed {self.registers_swept} field cycles for {cycles} registers"

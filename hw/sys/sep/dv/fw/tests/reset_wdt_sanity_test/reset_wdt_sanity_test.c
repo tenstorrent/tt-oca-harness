@@ -10,9 +10,9 @@
 //     register to its reset value, leaves every probe outside that reset bit
 //     unchanged, and leaves the probe writable after the release;
 //   * the software reset register is back at its default afterwards;
-//   * a write and a read to the unmapped gap past the reset-controller window
+//   * a write and a read to the Reserved gap past the reset-controller page
 //     each raise a bus-error NMI; exactly two must be counted;
-//   * a store that gets DECERR (the reset-controller gap) and a store that gets
+//   * a store that gets DECERR (the Reserved gap) and a store that gets
 //     SLVERR (the read-only entropy pool) each raise one D-bus error NMI; the
 //     handler records mcause and mdseac of each, and the firmware reports them
 //     for the testbench to grade;
@@ -91,15 +91,18 @@
 // No generated field header exists for the Adams Bridge interrupt block. The
 // field values come from global_intr_en_t in
 // vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:
-// error_en [0] and notif_en [1], both reset 0.
+// error_en [0] and notif_en [1], both reset 0. The firmware prints both values
+// (CTRL-SWRST-ABR-PROBE) and the cocotb leaf compares them with the fields
+// sep_reg.py generates from that RDL.
 #define ABR_GLOBAL_INTR_ENABLE_ADDR SEP_TOP_ABR_INTR_BLOCK_RF_GLOBAL_INTR_EN_R_BASE_ADDR
 #define ABR_GLOBAL_INTR_ENABLE_WR 0x3u
 #define ABR_GLOBAL_INTR_ENABLE_RST 0x0u
 
-#define RESET_CTRL_BAD_ADDR (SEP_RESET_CTRL_SW_RESET_N + 0x8u) // unmapped gap
+// First word of the Reserved row past the reset-controller page.
+#define RESET_CTRL_BAD_ADDR (SEP_TOP_SEP_RESET_CTRL_BASE_ADDR + 0x1000u)
 
-// Store-response targets. hw/sys/sep/regs/sep.rdl gives the reset-controller
-// aperture a DECERR write response past its one register, and
+// Store-response targets. hw/sys/sep/regs/gen/adoc/memory_map.adoc gives the
+// Reserved row past the reset-controller page a DECERR write response, and
 // hw/sys/sep/doc/entropy_pool.adoc states that a write to any offset of the
 // read-only entropy pool ends with BRESP=SLVERR and changes no state. The OKAY
 // target is the OTBN probe register of the reset-wire leg, a read-write field.
@@ -405,6 +408,11 @@ int main(void) {
         errors++;
     }
 
+    sep_mbx_puts("CTRL-SWRST-ABR-PROBE REC wr=");
+    sep_mbx_puthex(ABR_GLOBAL_INTR_ENABLE_WR);
+    sep_mbx_puts(" rst=");
+    sep_mbx_puthex(ABR_GLOBAL_INTR_ENABLE_RST);
+    sep_mbx_putc('\n');
     for (uint32_t i = 0; i < NUM_PROBES; i++) {
         errors += check_reset_wire(&k_probes[i]);
     }
@@ -414,9 +422,8 @@ int main(void) {
         errors++;
     }
 
-    // Bad-address: a write and a read to the unmapped gap (SW_RESET_N is a single
-    // 64-bit register at offset 0, so the 0x8 window ends there) each raise a
-    // D-bus error -> NMI; expect exactly 2. The STORE error is IMPRECISE, so it
+    // Bad-address: a write and a read to the Reserved gap past the reset-controller
+    // page each raise a D-bus error -> NMI; expect exactly 2. The STORE error is IMPRECISE, so it
     // must be allowed to land before the next bus access -- otherwise it coalesces
     // with the precise LOAD-error NMI and only one is counted. The store leg
     // waits for its NMI and settles; the load settles after it.

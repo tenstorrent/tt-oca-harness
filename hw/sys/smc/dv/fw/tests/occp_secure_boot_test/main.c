@@ -24,10 +24,10 @@ static void run_secure_boot_test(test_context_t *ctx) {
 
     simputs("=== Reading bootcode parameters ===\n");
 
-    uint64_t entry_offset = read_scratch(4);
     uint64_t master_bootcode_addr = read_scratch(5);
     uint64_t bootcode_size = read_scratch(6);
     uint64_t target_dut_addr = read_scratch(7);
+    uint64_t entry_offset = read_scratch(8);
 
     simputshex64("Entry offset: 0x", entry_offset);
     simputshex64("Master bootcode address: 0x", master_bootcode_addr);

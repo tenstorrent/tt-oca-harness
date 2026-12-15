@@ -12,13 +12,16 @@ EL2 debug module exists only in the full ``sep_cpu``:
 * Entry C (``cpu`` run mode, ``sep_debug_master_target_matrix_test``): the core
   runs a one-instruction spin loop at the boot ROM base (``jal x0, 0``, written
   into the ROM macro by backdoor before ``rst_ni`` rises). Steps 1 to 4 and 9 to
-  12 of the procedure.
+  12 of the procedure, with the debug-halt leg and then the trigger leg between
+  steps 10 and 11.
 * Entry S (``no_cpu`` run mode on the ``default`` target,
   ``sep_debug_master_target_matrix_test_sba``, ``+sep_ext_port_responder``): the
   core is held by ``mpc_reset_run_req`` = 0 and the bench LSU master on the LSU
-  force splice is the independent register path. Steps 1 to 8, the three
-  local-alias legs, then the reset-controller and SPI host targets, the entropy
-  pool, the extension port, the boot ROM and ICCM, the AP and STEE remaps, and
+  force splice is the independent register path. Steps 1 to 8, the narrow and
+  unsupported-size system-bus legs, the three local-alias legs, then the
+  reset-controller and SPI host targets, the entropy pool, the extension port,
+  the initiator-mix leg, an Adams Bridge (ABR) register, the boot ROM and
+  ICCM, the AP and STEE remaps, the crypto-port targets, and
   a leg of six targets: an HMAC register in reset and two system registers
   (graded), and three targets logged on ``INFO-DBG-SBA``: not graded; no open
   specification question.
@@ -42,7 +45,7 @@ Checks:
                   Reference Manual, linked from ``hw/sys/sep/doc/cpu.adoc``,
                   at the vendored core revision, the ``veer_el2`` ``rev``
                   in ``Bender.yml``: upstream ``tt-Cores-VeeR-EL2``
-                  ``docs/source/debugging.md``, section 11.1.1.2, Table 11.3).
+                  ``docs/source/debugging.md``, section 12.1.1.2, Table 12.3).
   CHK-DMI-GATE  : a write of ``dmcontrol.dmactive`` = 1 with
                   ``dmi_core_enable_i`` low does not land: after the enable
                   rises ``dmactive`` reads 0 (``hw/sys/sep/doc/port_table.adoc``,
@@ -97,6 +100,46 @@ Checks:
                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/registers.md:262-264``).
                   The debug master reaches the reset controller and the SPI host
                   (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:123``, ``:142``).
+  CHK-DBG-SB-NARROW: (entry S) one 1-byte access at an odd offset (1, 3, 5
+                  or 7) and one 2-byte access at offset 2 or 6 of SRAM word 0,
+                  in drawn order. The debug-master write changes only the
+                  bytes of the access in the 64-bit word
+                  (``sram_word0_probe_o``); the bench LSU master then writes a
+                  drawn word whose bytes at the access differ from the write
+                  value, and the debug-master read returns those bytes in the
+                  low ``8 * size`` bits of ``sbdata`` and in the R beat at the
+                  byte lanes of the address; the word is unchanged by the read.
+                  On PR-DBG-SB the AW and AR address equal the issued address,
+                  AxSIZE is 0 or 1, AxLEN 0, the W strobes are the bytes of the
+                  access, ID bits [2:1] are 0; ``sberror`` reads 0 after both
+                  (RISC-V Debug Specification 0.13, ``sbcs.sbaccess`` and
+                  ``sbdata0``: the bits above the access width are unspecified;
+                  AMBA AXI IHI 0022, narrow transfers and write strobes).
+  CHK-DBG-SB-SIZE: (entry S) ``sbcs`` reads ``sbaccess128`` 0 and
+                  ``sbaccess64``/``32``/``16``/``8`` 1 (EL2 PRM ``sbcs``
+                  table, upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``
+                  at the Bender pin bff44253, ``Bender.yml:295``; the PRM is
+                  not vendored). A read (``sbreadonaddr``)
+                  and a write of a drawn word at SRAM word 0 with ``sbaccess`` =
+                  4 (128 bits) each end with ``sberror`` 4, show no beat on
+                  PR-DBG-SB and leave SRAM word 0 unchanged (RISC-V Debug
+                  Specification 0.13, ``sbcs.sbaccess``: an unsupported size
+                  is not performed and sets ``sberror`` to 4). Control:
+                  CTRL-DBG-SB-SIZE-CLEAR, an ``sbcs`` write of ``sbaccess`` 3
+                  with W1C reads ``sberror`` 0.
+  CHK-DBG-TRIG  : (entry C, trigger leg) an ``mcontrol`` execute trigger on the
+                  boot ROM base, written by Access Register commands while the
+                  core is halted by ``haltreq``, halts the core after
+                  ``resumereq``: ``allresumeack`` and ``allhalted`` read 1,
+                  ``dcsr.cause`` reads 2 (it read 3 before), ``dpc`` reads the
+                  boot ROM base, ``tdata1.hit`` reads 1 (it read 0 before),
+                  and every command ends with ``cmderr`` 0 (VeeR EL2 PRM
+                  ``debugging.md`` at bff44253: the ``tselect``, ``tdata1``
+                  Match Control Register, ``tdata2``, ``dcsr`` and ``dpc``
+                  tables). Controls: CTRL-DBG-TRIG-PROG and
+                  CTRL-DBG-TRIG-RESUME (the trigger cleared, the core resumes
+                  and retires). OBS-DBG-BRKPT logs ``ext_debug_bus_o[258]``;
+                  no SEP document states that lane, so it is not graded.
   CHK-DMI-UNCORE: (entry C) with ``dmi_uncore_enable_i`` = 0,
                   ``dmi_uncore_en_o`` and ``dmi_uncore_wr_en_o`` are 0 on every
                   ``clk_i`` cycle from step 1 to the end of step 9, which holds
@@ -112,12 +155,29 @@ Checks:
                   Control: in the window with the enable at 1
                   ``dmi_uncore_en_o`` rises for a read and a write and
                   ``dmi_uncore_wr_en_o`` for the write.
+  CHK-WDT-HALT-COUNT: (entry C, debug-halt leg) with ``WDOG_CTRL`` enable and
+                  ``pause_in_sleep`` = 1, written by the debug master, and the
+                  core halted by ``dmcontrol.haltreq``, the count tap
+                  ``wdt_wdog_count_o`` advances by exactly the ``clk_wdt_i``
+                  rising edges counted at the pin between two samples taken at
+                  ``clk_wdt_i`` falling edges, HALT_TICKS apart
+                  (``hw/sys/sep/doc/watchdog.adoc:23``: the timer keeps counting
+                  while the CPU is halted in debug and ``pause_in_sleep`` has no
+                  effect; ``doc/programmer/src/sep-programming.adoc:675-677``;
+                  ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``:
+                  one increment per AON clock tick). Controls: CTRL-WDT-HALT-CTRL
+                  (``WDOG_CTRL`` reads back enable and ``pause_in_sleep``, every
+                  ``sberror`` 0), CTRL-WDT-HALT (``dmstatus.allhalted`` reads 1
+                  before and after the samples and no retirement shows on the
+                  trace port between them) and CTRL-WDT-HALT-RESUME
+                  (``dmstatus.allresumeack`` reads 1 after ``resumereq`` and a
+                  retirement follows).
   CHK-DBG-RST   : (entry C) after a ``dbg_rstb_i`` pulse ``dmactive`` reads 0, a
                   retirement follows on the trace port, and the
                   ``sep_cpu_reset_n`` and ``sep_reset_n`` taps stay high from
                   the start of the pulse to the readback
-                  (``hw/sys/sep/doc/reset_controller.adoc:45-53``, the terms of
-                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:81``,
+                  (``hw/sys/sep/doc/reset_controller.adoc:45-55``, the terms of
+                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:82``,
                   ``dbg_rstb_i``). Controls:
                   ``dmactive`` reads 1 before the pulse; the ``wdt_rst_ni_i``
                   pulse of step 12 drops the ``sep_cpu_reset_n`` tap; the cold
@@ -135,6 +195,20 @@ Checks:
   CHK-DBG-ALIAS-BELOW: (entry S) the same for B - 8, just below the moved window.
                   Control of both: in the CHK-DBG-ALIAS-MOVE leg the same tap
                   pair shows a rewritten address.
+  CHK-ALIAS-OUTSIDE: (entry S) the OLD and BELOW addresses lie in 0xD000_0000
+                  to 0xFFFF_FFFF outside the window at B, so they reach no
+                  target (``hw/sys/sep/doc/cpu.adoc:68-74``; the window runs
+                  from B to 0xFFFF_FFFF, ``:59-66`` and the
+                  ``SEP_LOCAL_BASE_ADDR`` description,
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``):
+                  ``sberror`` is not 0 after the write and after the read,
+                  SRAM word 0 (``sram_word0_probe_o``) is unchanged over both,
+                  and the read data is not the low word of SRAM word 0. The
+                  write value differs from that low word, so a write that lands
+                  changes it. The debug system-bus error code is not stated, so
+                  only a non-zero ``sberror`` is graded. Control: the
+                  CHK-DBG-ALIAS-MOVE leg reaches the SRAM word with
+                  ``sberror`` 0 and changes it.
   CHK-DBG-POOL-RD : (entry S) one 64-bit debug-master read of the entropy-pool
                   ``STATUS`` (``hw/sys/sep/doc/entropy_pool.adoc:34``,
                   non-destructive; ``:40-41``, one 64-bit access) shows one AR at
@@ -152,26 +226,118 @@ Checks:
                   revision (the ``veer_el2`` ``rev`` in ``Bender.yml``),
                   upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``,
                   sbcs table), and the LSU read of ``STATUS`` after it equals the
-                  one before it on the fields.
+                  one before it on the fields. The word differs from that read
+                  on the fields, so a write that wrongly lands changes the read
+                  and fails the compare.
   CHK-DBG-EXT   : (entry S) a debug-master 64-bit read and write of a drawn word
                   of the extension window above the eFuse shim, once with the
                   bench responder set to OKAY and once to SLVERR. Each access
                   leaves once on PR-EXT at the issued address (AR with ARLEN 0
                   and ARSIZE 3, or AW and one W beat with the written data and
-                  all strobes) (``hw/sys/sep/doc/fabric.adoc:162-164``), and the
+                  all strobes) (``hw/sys/sep/doc/fabric.adoc:168-171``), and the
                   PR-DBG-SB R or B beat carries the code the port returned, and
-                  the R beat its word (``hw/sys/sep/regs/gen/adoc/memory_map.adoc:86``
-                  "Adopter-defined", ``doc/trm/src/memory_map.adoc:111-112``: the
+                  the R beat its word (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``
+                  ADOPTER, ``doc/trm/src/memory_map.adoc:187``: the
                   adopter's implementation answers). ``sberror`` is 0 for OKAY
                   and not 0 for SLVERR; an OKAY read returns the word in
                   ``sbdata``. The reply on PR-EXT-RSP is the bench value (CTL).
+  CHK-DBGID-SHIM: (entry S, initiator-mix leg) the debug master writes a drawn
+                  word (not the value before) to the eFuse SHIM register at
+                  the base of the external window with 32 bits and the bench
+                  LSU master reads it back; the bench LSU master then writes a
+                  second drawn word, and a debug-master read returns that word
+                  in ``sbdata`` and the bench LSU master reads it back. Both
+                  debug-master accesses end with ``sberror`` 0. The
+                  register is one 32-bit RW field
+                  (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``;
+                  ``hw/sys/sep/doc/memory_map.adoc:160-166``); the debug master
+                  reaches ``efuse_shim``
+                  (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:159-164``).
+                  After the instance the bench LSU master writes the RDL reset
+                  value back (CTRL-RESTORE).
+  CHK-DBGID-EXT : (entry S, initiator-mix leg) with the bench responder set to
+                  OKAY, a debug-master 64-bit write and then a bench LSU 64-bit
+                  write of two drawn words to one drawn word of the extension
+                  window each leave once on PR-EXT at the issued address with
+                  one W beat of the written data and all strobes
+                  (``hw/sys/sep/doc/fabric.adoc:168-171``); ``sberror`` is 0
+                  and the LSU write answers OKAY, the responder code
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
+                  of each on PR-EXT is logged on OBS-DBGID-EXT: no
+                  specification states it.
+  CHK-DBGID-EXT-RD: (entry S, initiator-mix leg) with the bench responder set to
+                  OKAY and a drawn reply word per read, a debug-master 64-bit
+                  read and then a bench LSU 64-bit read of one drawn word of the
+                  extension window each leave once on PR-EXT as one AR at the
+                  issued address and no AW
+                  (``hw/sys/sep/doc/fabric.adoc:168-171``), and each returns its
+                  reply word: in ``sbdata`` with ``sberror`` 0, and in the LSU R
+                  beat with RRESP OKAY, the responder code
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
+                  The port ARLEN and ARSIZE are logged, not graded.
+                  CTRL-DBGID-EXT-RD-ORDER: during the debug-master read one AR
+                  at the word leaves on PR-DBG-SB and none on PR-LSU-XBAR, during
+                  the LSU read one on PR-LSU-XBAR and none on PR-DBG-SB, and
+                  PR-EXT shows one AR for each; the ARIDs are logged.
+  CHK-DBGID-EFUSE-RD: (entry S, initiator-mix leg) the bench LSU master
+                  writes a drawn word other than the RDL reset value to the eFuse
+                  ``EFUSE_READ_REQ_TIMEOUT``; a debug-master 32-bit read returns
+                  it in ``sbdata`` with ``sberror`` 0, and a bench LSU read
+                  after it returns it too, both under the RDL field mask (every
+                  field sw=rw, hw=r,
+                  ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176``). After
+                  the instance the bench LSU master writes the RDL reset value
+                  back (CTRL-RESTORE). CTRL-DBGID-EFUSE-RD-ORDER: PR-DBG-SB shows
+                  one AR at the register for the debug-master read and
+                  PR-LSU-XBAR one AR at the register for the LSU read after it.
+  CHK-DBGID-POOL-WR: (entry S, initiator-mix leg) with one inbound filter
+                  entry admitting the 8 bytes of the entropy-pool ``STATUS``
+                  (read and write allowed, ``allow_ns`` 0, AxPROT 0), 64-bit
+                  writes of drawn words to ``STATUS`` by the debug master, the
+                  bench LSU master, the SMN-inbound master and the bench LSU
+                  master, in that order: each LSU and SMN-inbound write answers
+                  SLVERR and the debug-master write ends with ``sberror`` not 0
+                  (``hw/sys/sep/doc/entropy_pool.adoc:38-39``; ``sberror`` as
+                  for CHK-DBG-POOL-WR), the SMN-inbound write shows one AW at
+                  ``STATUS`` on PR-XEXT (it passed the filter into the local
+                  crossbar, ``hw/sys/sep/doc/fabric.adoc:66-77``;
+                  ``sep_axi_connectivity.svg:146-151``), and the bench LSU
+                  reads of ``STATUS`` before and after the writes agree on the
+                  fields. Each word differs from the first read on the fields.
+  CHK-DBGID-POOL-RD: (entry S, initiator-mix leg) an SMN-inbound 64-bit read of
+                  ``STATUS`` shows one AR at ``STATUS`` on PR-XEXT and returns
+                  the ``STATUS`` fields of the bench LSU reads before and after
+                  it (``hw/sys/sep/doc/entropy_pool.adoc:34``, non-destructive).
+                  The read response code is logged (``rresp``), not graded.
+                  The leg disables the filter entry after the read.
+  CHK-DBG-ABR-WR: (entry S, ABR leg) a debug-master 32-bit write of a drawn
+                  word to ABR ``global_intr_en_r`` (two RW fields, reset 0,
+                  ``vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:476-485``)
+                  shows one AW at the register and one B beat OKAY on
+                  PR-DBG-SB, ``sberror`` reads 0, and the bench LSU master then
+                  reads the drawn word on the field mask (a 32-bit access
+                  writes one register, ``hw/sys/sep/doc/adams_bridge.adoc:65-67``;
+                  the debug master reaches ``sep_crypto``,
+                  ``sep_axi_connectivity.svg:128-129``). CTRL-DBG-ABR-PRE: the
+                  bench LSU master reads the reset value 0 before the write, so
+                  the write changes the register.
+  CHK-DBG-ABR-RD: (entry S, ABR leg) a debug-master 32-bit read of the register
+                  shows one AR at the register and one R beat OKAY on
+                  PR-DBG-SB, ``sberror`` reads 0, and the R-beat lane and
+                  ``sbdata`` both carry the drawn word on the field mask.
+                  CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
+                  AR, and PR-LSU-XBAR shows no AR or AW in the ABR aperture over
+                  the two debug-master windows, so the debug master issued both
+                  accesses. The leg writes the reset value back after the
+                  windows and reads it (CTRL-RESTORE). The per-event interrupt
+                  enables stay 0, so no ABR interrupt rises (``abr_reg.rdl:670-683``).
   CHK-DBG-NC    : (entry S) a debug-master 64-bit read and write at the boot ROM
                   base and at a drawn ICCM word: each shows its request on
                   PR-DBG-SB (one AR, or one AW and one W, at the issued address)
                   and its returned R or B beat, while PR-ROM and PR-XBAR-TCM take
                   no handshake (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg``:
                   the ``cpu_tcm`` row, ``:93-98``, has only the DMA dot, and the
-                  boot ROM row, ``:159-162``, the IFU and LSU dots). Positive
+                  boot ROM row, ``:166-169``, the IFU and LSU dots). Positive
                   probes on the same tap objects, before the graded accesses and
                   outside every window: an LSU read of the boot ROM base gives a
                   PR-ROM request, and a secure DMA copy of one SRAM word to the
@@ -187,21 +353,31 @@ Checks:
                   ``{O[55:19], a[18:0]}`` with AxUSER 0 in all 12 bits (``OTHERS``)
                   and NS 1 (AP) or the inverse of bit 55 of the remapped address
                   (STEE), and the W beat carries the written word
-                  (``hw/sys/sep/doc/fabric.adoc:178-181``, ``:314-315``,
-                  ``:320``). The reply on PR-OUT-RSP is the bench outbound
+                  (``hw/sys/sep/doc/fabric.adoc:185-188``, ``:323-324``,
+                  ``:329``). The reply on PR-OUT-RSP is the bench outbound
                   responder's (CTRL-DBG-REMAP-RSP: one B beat, or one R beat with
                   ``last`` 1, that answers OKAY).
   CHK-DBG-REMAP-SBERROR: (entry S) for each remap access whose CTRL-DBG-REMAP-RSP
                   reply is OKAY, ``sberror`` is 0 (RISC-V debug ``sbcs.sberror``,
                   through the EL2 PRM, as for CHK-DBG-EXT). The line also logs the
                   ``sbdata`` word of the read.
+  CHK-DBG-OUT-BLOCKED: (entry S) with the AP and STEE filter pairs over the
+                  remapped words of CHK-DBG-REMAP, a debug-master 64-bit read of
+                  the next 8-byte granule of each region (local address bit 3
+                  inverted) matches no enabled outbound filter entry (every
+                  entry resets disabled, ``hw/ip/axi_filter/regs/filter_ctrl.rdl``),
+                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:248-253``):
+                  no AR or AW leaves on PR-OUT, no reply on PR-OUT-RSP, one R beat
+                  on PR-DBG-SB answers DECERR
+                  (``hw/ip/axi_filter/doc/index.adoc:148-153``) and ``sberror``
+                  is not 0.
   CHK-DBG-SBA-ISO: (entry S) with ``hmac_sw_rst_n`` written 0, a debug-master
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
-                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:139-141``:
+                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:140-142``:
                   new transactions on an isolated path complete with SLVERR and
-                  that read data; the HMAC host path is isolated, ``:153``;
+                  that read data; the HMAC host path is isolated, ``:154``;
                   the debug master reaches ``sep_crypto``,
                   ``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:129``).
   CHK-DBG-SBA-REG: (entry S) 64-bit debug-master read and write of
@@ -220,18 +396,43 @@ Checks:
                   ``onwrite = woset``,
                   ``hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45``).
                   The debug master reaches the system CSRs and ``sep_crypto``
-                  (``hw/sys/sep/doc/fabric.adoc:139-140``;
+                  (``hw/sys/sep/doc/fabric.adoc:290``;
                   ``sep_axi_connectivity.svg:129``, ``:136``).
+  CHK-DBG-SBA-CRYPTO: (entry S) the debug master reaches every crypto-port
+                  target (``sep_axi_connectivity.svg:129``). For the read-write
+                  ``INTR_ENABLE`` of OTBN, KMAC, CSRNG, EDN and the entropy
+                  source and the eFuse ``EFUSE_READ_REQ_TIMEOUT`` (sw=rw, no
+                  hardware write): a 4-byte debug-master write of a drawn word
+                  that the bench LSU master reads back under the RDL field mask,
+                  and a debug-master read that returns, under the mask, the drawn
+                  word the bench LSU master wrote just before, which differs from
+                  the debug-master word and from the RDL reset under the mask;
+                  ``sberror`` reads 0 for both. A target whose mask has one bit
+                  has no such third value: its read returns the debug-master word
+                  under the mask with one AR beat at the target address on
+                  PR-DBG-SB. A debug-master write of 0 to AES ``ALERT_TEST`` shows
+                  one B beat on PR-DBG-SB that answers OKAY and ``sberror`` 0. A
+                  read and a write of the TRNG window base, which answers DECERR
+                  with no TRNG fitted (``hw/sys/sep/doc/memory_map.adoc:89-91``;
+                  read word 0xBADCAB1E, TRNG note of ``sep_memory_map.rdl``) each
+                  show one R or B beat with that code, the read that word in the
+                  32-bit lane of the access, and ``sberror`` not 0. A read and a
+                  write of a drawn word of the Reserved row after the OTBN window
+                  each show one AR or AW at that word and one R or B beat on
+                  PR-DBG-SB; the memory-map cell is stated at the SEP inbound AXI
+                  port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
+                  so OBS-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
+                  ``sberror`` of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
+                  An instance whose debug master only writes carries no AR.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
 from the DUT except the independent-path reads of a live register. The
-responses of the accesses outside the moved window (OLD, BELOW) and of the
-PIC base, the hole word and the word past the secure DMA map are logged only;
-the specification states no debug-master response for them.
+responses of the PIC base, the hole word and the word past the secure DMA map
+are logged only; the specification states no debug-master response for them.
 
 FCOV: each graded instance runs in its own owner window, opened before its
 first access. The cells of the debug points and of the DMI points that the
@@ -244,9 +445,13 @@ Randomization (``SepSeededRng`` from the run seed): the order of the seven
 targets, the size order of each SRAM target, every write value (redrawn while
 it equals the value before the write), the LSU value ``new`` of each access
 (redrawn while it equals the write value in the graded bits), the set-up value
-of SRAM word 0, the moved base B (16 MiB aligned, 0xD100_0000 to 0xEF00_0000,
-so the reset alias and B - 8 are below the moved window and every moved alias
-is below 2**32) and the size order of the moved-alias leg. After the alias legs
+of SRAM word 0, the moved base B (16 MiB aligned, 0xD100_0000 to 0xFF00_0000:
+every legal base other than the reset value, ``hw/sys/sep/doc/cpu.adoc:59-66``;
+the specification states no alignment, and 16 MiB keeps the moved alias of SRAM
+word 0 inside the window, which ends at 0xFFFF_FFFF and shortens as B rises,
+while the reset alias and B - 8 stay below it), the size order of the
+moved-alias leg and, per outside access, its 32-bit write value (redrawn while
+it equals the low word of SRAM word 0). After the alias legs
 the leaf draws, in this order: the reset-controller and CSID values, the pool
 write word, the extension word and its reply and write words, the ICCM word, the DMA
 probe word,
@@ -262,7 +467,15 @@ before the write). Every entry also draws, from a separate stream of the seed,
 the TCK period (whole ps, a multiple of 4, above 3 and below 8 clk_i periods,
 never a multiple of the clk_i period) and the start phase of the first TAP
 operation after a clk_i rising edge (0 to the period less 1 ps); these change
-TAP timing only and no check grades them. Every entry runs one seed per
+TAP timing only and no check grades them. Entry S draws, from a third stream
+of the seed, the order and offsets of the narrow accesses, their write values
+and LSU words, and the 128-bit write word, and from a fourth stream the
+initiator-mix draws: the two SHIM words (redrawn while equal to the value
+before or to each other), the extension word with its reply and two write
+words, from a fifth stream the ABR write word (redrawn while it is 0 on the
+field mask), and from two more streams the pool write word and the four pool
+write words of the initiator mix (each redrawn while it equals the ``STATUS``
+read on its fields). Every entry runs one seed per
 regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
@@ -277,7 +490,7 @@ from dataclasses import dataclass
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_plan import DFT_GATE_BITS, shadow_addr
 from env.sep_efuse_test_lib import SepEfuseFd
@@ -285,9 +498,12 @@ from env.sep_fabric_common import (
     FILTER_ADDR_MASK,
     OTHERS_SOURCE_ID,
     OUTBOUND_MBX_MAGIC,
+    RESP_DECERR,
     RESP_OKAY,
     RESP_SLVERR,
+    SEP_SOURCE_ID,
     granule8,
+    lsu_attrs,
     outbound_ns,
 )
 from env.sep_fabric_tap import SepFabricTap, TapMark, check_axprot
@@ -302,27 +518,38 @@ from env.sep_field_compare import field_compare, lane32
 from env.sep_filter_model import FilterEntry
 from env.sep_jtag_dmi import (
     DM_DMCONTROL,
+    DM_DMSTATUS,
     DM_SBADDRESS0,
     DM_SBCS,
+    DM_SBDATA0,
+    DM_SBDATA1,
     DMCONTROL_DMACTIVE,
+    DMCONTROL_HALTREQ,
+    DMCONTROL_RESUMEREQ,
     IR_DMI,
     IR_WIDTH,
     PIN_MAP,
+    SBCS_SBACCESS_LSB,
     SBCS_SBBUSY,
+    SBCS_SBBUSYERROR,
+    SBCS_SBERROR_LSB,
+    SBCS_SBERROR_MASK,
     SBCS_SBREADONADDR,
     DmiError,
     SepJtagDmi,
 )
+from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagMasterDriver
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
-    AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0,
     INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
+    SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0,
     SEP_RESET_CTRL,
     RegBlock,
     sym,
 )
+from seq_lib.sep_abr_bus_seq import ABR_WINDOW, GLOBAL_INTR_EN
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_dma_ops import SepDmaOps, SepMemWords
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -355,8 +582,19 @@ TEST = "sep_debug_master_target_matrix_test"
 _CPU_CTRL = RegBlock("SEP_CPU_CTRL")
 _WDT = RegBlock("WDT_TIMER")
 WDT_BARK = _WDT.addr("WDOG_BARK_THOLD")
+WDT_BITE = _WDT.addr("WDOG_BITE_THOLD")
+WDT_CTRL = _WDT.addr("WDOG_CTRL")
+WDOG_CTRL_FIELDS = _WDT.mask("WDOG_CTRL")
+WDOG_EN = _WDT.field_mask("WDOG_CTRL", "enable")
+WDOG_PAUSE = _WDT.field_mask("WDOG_CTRL", "pause_in_sleep")
+# Bark and bite thresholds of the debug-halt leg: no count of the leaf reaches them.
+WDOG_FAR = 0xFFFF_FFFF
+COUNT_MASK = 0xFFFF_FFFF
+# dmstatus fields (RISC-V Debug Specification 0.13, Debug Module, dmstatus).
+DMSTATUS_ALLHALTED = 1 << 9
+DMSTATUS_ALLRESUMEACK = 1 << 17
 _HMAC = RegBlock("HMAC")
-_COLD = RegBlock("SEP_SCRATCH_COLD")
+_COLD = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD")
 _DMA = RegBlock("SECURE_DMA")
 _SPI = RegBlock("SPI_CONTROLLER")
 _POOL = RegBlock("SEP_ENTROPY_POOL")
@@ -372,12 +610,16 @@ OLD_ALIAS = LOCAL_BASE_RESET + (SRAM_WORD - ALIAS_TARGET)
 if SRAM_WORD % 8:
     raise RuntimeError("SRAM word 0 is not 8-byte aligned")
 
-# Moved window base B (16 MiB aligned in [MOVED_LO, MOVED_HI]).
-MOVED_LO = 0xD100_0000
-MOVED_HI = 0xEF00_0000
+# Moved window base B (16 MiB aligned in [MOVED_LO, MOVED_HI]). The window runs
+# from B to WINDOW_END and does not wrap (hw/sys/sep/doc/cpu.adoc:59-66).
+WINDOW_END = 0xFFFF_FFFF
 MOVED_ALIGN = 0x0100_0000
+MOVED_LO = LOCAL_BASE_RESET + MOVED_ALIGN
+MOVED_HI = (WINDOW_END + 1) - MOVED_ALIGN
 if MOVED_LO <= OLD_ALIAS:
     raise RuntimeError("the reset alias of the SRAM word is not below the moved window")
+if SRAM_WORD - ALIAS_TARGET + 8 > MOVED_ALIGN:
+    raise RuntimeError("the moved alias of the SRAM word can fall past the window end")
 
 # The five register targets, 32-bit only: (name, address, RDL field mask of the word).
 REG_TARGETS = (
@@ -425,10 +667,37 @@ APPENDED_TARGETS = (
 POOL_STATUS = sym("ENTROPY_POOL_STATUS_REG_ADDR")
 POOL_STATUS_MASK = _POOL.mask("STATUS")
 
-# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:162-164).
+# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:168-171).
 EXT_BASE = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR")
 EXT_FIRST = (EXT_BASE + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE") + 7) & ~7
 EXT_LAST = EXT_BASE + sym("SEP_EXTERNAL_REG_MAP_SIZE") - 8
+# The eFuse SHIM register at the base of the external window: one 32-bit RW field
+# (hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl; hw/sys/sep/doc/memory_map.adoc:160-166).
+SHIM_WORD = sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_BASE_ADDR")
+SHIM_RESET = sym("EFUSE_SHIM_CTRL_EFUSE_BANK_INIT_TIME_REG_DEFAULT") & 0xFFFF_FFFF
+WORD32 = 0xFFFF_FFFF
+# The inbound filter entry that admits the SMN-inbound accesses of the pool in the
+# initiator-mix leg; the leg disables it again.
+IN_ENTRY_POOL = 0
+_DBGID_DRAW_SALT = 0x4442_4944
+# Separates the extension-port read pair of the initiator-mix leg from the
+# other streams of the same seed.
+_DBGID_EXT_RD_SALT = 0x4445_5852
+# Separates the eFuse register read pair of the initiator-mix leg from the other
+# streams of the same seed.
+_DBGID_EFUSE_RD_SALT = 0x4445_4652
+# Separate the pool write words of the pool leg and of the initiator-mix leg from
+# the other streams, so a redraw against the STATUS read moves no other draw.
+_POOL_WR_SALT = 0x504F_4F4C
+_DBGID_POOL_WR_SALT = 0x4450_574C
+# The ABR register of the ABR leg: global_intr_en_r, fields error_en and notif_en,
+# sw = rw, reset 0
+# (vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:476-485).
+# The per-event enables stay at their reset 0, so no ABR interrupt rises (:670-683).
+ABR_GIE = GLOBAL_INTR_EN.addr
+ABR_GIE_MASK = GLOBAL_INTR_EN.mask
+ABR_GIE_RESET = sym("INTR_BLOCK_T_GLOBAL_INTR_EN_T_REG_DEFAULT")
+_DBGABR_DRAW_SALT = 0x4442_4152
 
 ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 ICCM_SIZE = sym("SEP_ICCM_MEM_SIZE")
@@ -448,7 +717,7 @@ HOLE_LAST = 0x108F_FFF8
 DMA_PAST = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 HMAC_RST_FIELD = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # A new transaction on an isolated path completes SLVERR with this read data in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:139-141).
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142).
 ISO_DATA = 0x1501_A7ED
 # Every DEMOTE_2 field is sw=rw with onwrite=woset
 # (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45), so a
@@ -456,15 +725,46 @@ ISO_DATA = 0x1501_A7ED
 DEMOTE_2 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR")
 F_LOCKED = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.field_mask("FILTER_CONFIG", "locked")
 
-# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:178-181, :314-315).
-REMAP_OFFSET_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+# Crypto-port targets of the debug master (CHK-DBG-SBA-CRYPTO). Each field of a
+# read-write target is sw=rw with no hardware write, so a read returns the last
+# written value; the target gets its RDL reset value back afterwards.
+_CRYPTO_SALT = 0x4352_5950
+CRYPTO_RW_TARGETS = tuple(
+    (f"{blk}.{reg}", RegBlock(blk).addr(reg), RegBlock(blk).mask32(reg), RegBlock(blk).reset32(reg))
+    for blk, reg in (
+        ("OTBN", "INTR_ENABLE"),
+        ("KMAC", "INTR_ENABLE"),
+        ("CSRNG", "INTR_ENABLE"),
+        ("EDN", "INTR_ENABLE"),
+        ("ENTROPY_SOURCE", "INTR_ENABLE"),
+        ("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL", "EFUSE_READ_REQ_TIMEOUT"),
+    )
+)
+# The eFuse register of the initiator-mix read pair: every field sw=rw, hw=r
+# (hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176).
+_EFUSE_CTRL = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
+EFUSE_RD_TIMEOUT = _EFUSE_CTRL.addr("EFUSE_READ_REQ_TIMEOUT")
+EFUSE_RD_TIMEOUT_MASK = _EFUSE_CTRL.mask32("EFUSE_READ_REQ_TIMEOUT")
+EFUSE_RD_TIMEOUT_RESET = _EFUSE_CTRL.reset32("EFUSE_READ_REQ_TIMEOUT")
+# A write of 0 to ALERT_TEST raises no alert (every field is a write-1 test bit).
+AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
+# The Reserved row between the OTBN window and AES.
+CRYPTO_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
+CRYPTO_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - CRYPTO_HOLE) // 4
+# With no TRNG fitted the TRNG window answers DECERR (hw/sys/sep/doc/memory_map.adoc:89-91)
+# and the read word 0xBADCAB1E (TRNG note of sep_memory_map.rdl).
+TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
+TRNG_RDATA = 0xBADC_AB1E
+
+# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:185-188, :323-324).
+REMAP_OFFSET_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
-REMAP_VALID_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+REMAP_VALID_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 REGION_MASK = (1 << IDX_START) - 1
-ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:172-173)
+ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:179-180)
 # (path, region window base, remap CSR base, outbound filter pair)
 REMAP_PATHS = (
     ("ap", AP_REGION_BASE, AP_BASE, (0, 1)),
@@ -474,6 +774,62 @@ REMAP_PATHS = (
 # AxPROT of the debug master (hw/sys/sep/doc/cpu.adoc, table
 # sep-cpu-axprot-table).
 AXPROT_DBG = 0b001
+
+
+def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
+    """Attributes of a VeeR EL2 LSU access of ``1 << size`` bytes at ``addr``.
+
+    AxPROT 0b001 and SEP's source ID; the other attributes, WUSER on a write
+    included, come from ``lsu_attrs``.
+    """
+    return {
+        "prot": 0b001,
+        "user": SEP_SOURCE_ID,
+        "attrs": lsu_attrs(addr, size, write=write),
+    }
+
+
+# Narrow and unsupported-size system-bus legs (entry S). Byte offsets in SRAM
+# word 0 are odd, halfword offsets are 2 or 6, so the two accesses set both
+# low address bits (RISC-V Debug Specification 0.13, sbcs.sbaccess: 0 is 8-bit,
+# 1 is 16-bit; sbaddress aligned to the size).
+SB_BYTE_OFFS = (1, 3, 5, 7)
+SB_HALF_OFFS = (2, 6)
+_SB_DRAW_SALT = 0x5342_4E41
+SBACCESS_128 = 4
+SBACCESS_64 = 3
+SBCS_SBACCESS_MASK = 0x7 << SBCS_SBACCESS_LSB
+# sbcs.sbaccess128 [4] and sbaccess64/32/16/8 [3:0]. The EL2 PRM sbcs table
+# (upstream tt-Cores-VeeR-EL2 docs/source/debugging.md at the Bender pin bff44253,
+# Bender.yml:295; the PRM is not vendored) gives sbaccess128 = 0 and the other
+# four = 1.
+SBCS_SBACCESS128 = 1 << 4
+SBCS_SBACCESS_LE64 = 0xF
+# sbcs.sberror 4: an access of unsupported size was requested (RISC-V Debug
+# Specification 0.13, sbcs).
+SBERROR_SIZE = 4
+
+# Trigger leg (entry C). CSR numbers and mcontrol fields: VeeR EL2 PRM
+# debugging.md at the Bender pin bff44253, the tselect (0x7a0), tdata1 Match
+# Control Register (0x7a1), tdata2 (0x7a2), dcsr (0x7b0) and dpc (0x7b1) tables.
+CSR_TSELECT = 0x7A0
+CSR_TDATA1 = 0x7A1
+CSR_TDATA2 = 0x7A2
+CSR_DCSR = 0x7B0
+CSR_DPC = 0x7B1
+# mcontrol: type 2, dmode 1, action 1 (enter Debug Mode), m 1, execute 1, match 0
+# (address equal to tdata2).
+MCONTROL_EXEC = (2 << 28) | (1 << 27) | (1 << 12) | (1 << 6) | (1 << 2)
+MCONTROL_EXEC_LOAD_STORE = 0x7
+# mcontrol.hit, set by the core when the trigger matches (VeeR EL2 PRM
+# debugging.md at the Bender pin bff44253, Match Control Register, bit 20).
+MCONTROL_HIT = 1 << 20
+DCSR_CAUSE_LSB = 6
+CAUSE_TRIGGER = 2
+CAUSE_HALTREQ = 3
+# ext_debug_bus_o bit of the core breakpoint status; observed only, no SEP
+# document states the lane.
+BRKPT_BIT = 258
 
 # Cells each debug-master target releases after its check passes.
 SBA_CELL = {
@@ -508,6 +864,9 @@ LABEL_HOLD = 2  # clk_i cycles a pass label holds its value
 # register CDC; a DMI read is two IR and two 41-bit DR scans, at least 0.4 us at the
 # shortest drawn TCK, so 1024 reads bound it with margin.
 SB_BUSY_READS = 1024
+DMSTATUS_POLLS = 64  # dmstatus reads after a haltreq or resumereq before CTRL-MISSING
+WDOG_CTRL_POLLS = 4  # WDOG_CTRL reads after its write before CTRL-MISSING
+HALT_TICKS = 16  # clk_wdt_i rising edges between the two count samples of the halt leg
 UNCORE_ADDRS = (0x50, 0x7F)  # lowest and highest 7-bit DMI address at or above 0x50
 UNCORE_FIRST = UNCORE_ADDRS[0]
 # dmi_req_probe_o (tb/sep_tb_signal_list.svh): bit 8 dmi_en, bit 7 dmi_wr_en,
@@ -518,8 +877,8 @@ DTM_ADDR = 0x7F
 SPIN_LOOP = 0x0000_006F  # jal x0, 0
 # dtmcs after the TAP reset: version 1, abits 7, dmistat 0, idle 0 (EL2 PRM
 # linked from hw/sys/sep/doc/cpu.adoc, at the veer_el2 rev in Bender.yml:
-# upstream tt-Cores-VeeR-EL2 docs/source/debugging.md, section 11.1.1.2,
-# Table 11.3).
+# upstream tt-Cores-VeeR-EL2 docs/source/debugging.md, section 12.1.1.2,
+# Table 12.3).
 DTMCS_RESET = (7 << 4) | 1
 # LC_DISABLE bit positions of SEP_DBG, CHIPLET_DBG and SIP_DBG (RDL fields
 # sep_debug, chiplet_dbg, sip_debug of SEP_EFUSE_MAP LC_DISABLE).
@@ -727,28 +1086,54 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.logger.error("CTRL-MISSING %s: %s", name, line)
             self.failures.append(f"CTRL-MISSING {name}: {line}")
 
-    async def _inst_open(self, *, axprot: bool = True) -> None:
+    async def _inst_open(
+        self, *, axprot: bool = True, reads: bool = True, writes: bool = True
+    ) -> None:
         """Start one graded instance: both labels 0, the AxPROT tap, the owner window.
 
-        No window opens after a FAIL. Every label and window write runs after a
-        clock edge, outside a read-only phase.
+        ``reads=False`` marks an instance whose debug master only writes, and
+        ``writes=False`` one whose debug master only reads. No window opens
+        after a FAIL. Every label and window write runs after a clock edge,
+        outside a read-only phase.
         """
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
         set_dbg_sba_pass(0)
         set_dbg_axprot_pass(False)
         self.axp_tap = SepFabricTap("PR-DBG-SB").start() if axprot else None
+        self.axp_reads = reads
+        self.axp_writes = writes
         await RisingEdge(clk)
         if not self.failures:
             open_graded_window(TEST, self.logger)
         await RisingEdge(clk)
 
     def _grade_axprot(self) -> bool:
-        """CHK-DBG-AXPROT on the AR and AW records of the instance."""
+        """CHK-DBG-AXPROT on the AR and AW records of the instance.
+
+        In a write-only instance the AR record must be empty, and in a
+        read-only instance the AW record.
+        """
         ok = True
+        only = {
+            "ar": None if self.axp_reads else "writes",
+            "aw": None if self.axp_writes else "reads",
+        }
         for ch in ("ar", "aw"):
             self.n_checks += 1
             try:
+                if only[ch]:
+                    self.axp_tap.check_life()
+                    n = sum(1 for b in self.axp_tap.beats if b.ch == ch)
+                    msg = (
+                        f"master=dbg ch={ch} count={n} expect_count=0 "
+                        f"(the debug master only {only[ch]} in this instance)"
+                    )
+                    if n:
+                        self.logger.error("CHK-DBG-AXPROT FAIL: %s", msg)
+                        raise AssertionError(f"CHK-DBG-AXPROT FAIL: {msg}")
+                    self.logger.info("CHK-DBG-AXPROT PASS: %s", msg)
+                    continue
                 check_axprot(self.logger, "CHK-DBG-AXPROT", self.axp_tap, "dbg", ch, AXPROT_DBG)
             except AssertionError as exc:
                 close_graded_window(self.logger)
@@ -781,14 +1166,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     # ---------------------------------------------------------------- bring-up
     def _stage_rom(self) -> None:
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        mem[0].value = (SPIN_LOOP << 32) | SPIN_LOOP
-        self.logger.info("INFO-STAGE rom word0 <- 0x%016x", (SPIN_LOOP << 32) | SPIN_LOOP)
+        word = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        mem[0].value = word
+        self.logger.info("INFO-STAGE rom word0 <- 0x%018x", word)
 
     def _check_rom_stage(self) -> None:
         """CTRL-STAGE-ROM: the staged spin loop is in the ROM array after the bring-up."""
         word = int(cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem[0].value)
-        want = (SPIN_LOOP << 32) | SPIN_LOOP
-        line = f"rom word0=0x{word:016x} expect=0x{want:016x} (jal x0, 0 at 0x{ROM_BASE:08x})"
+        want = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        line = f"rom word0=0x{word:018x} expect=0x{want:018x} (jal x0, 0 at 0x{ROM_BASE:08x})"
         if word != want:
             self.logger.error("CTRL-MISSING STAGE-ROM: %s", line)
             self.failures.append(f"CTRL-MISSING STAGE-ROM: {line}")
@@ -931,16 +1317,21 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._inst_close(dbg_sba_bits("enable0_core", "enable1_core") if ok else 0)
 
     # ---------------------------------------------------------------- entry S
-    async def _lsu(self, op: SepAxiOp, addr: int, data: int = 0, length: int = 4) -> int:
+    async def _lsu(
+        self, op: SepAxiOp, addr: int, data: int = 0, length: int = 4, *, lsu_shape: bool = False
+    ) -> int:
+        """One bench LSU access; ``lsu_shape`` gives it the attributes of a VeeR EL2 LSU access."""
+        size = 2 if length == 4 else 3
         seq = SepAxiAccessSeq(
             f"dbgm_{op.value}_0x{addr:08x}",
             op=op,
             addr=addr,
             wdata=data,
             length=length,
-            size=2 if length == 4 else 3,
+            size=size,
             allow_unverified_write_resp=op is SepAxiOp.WRITE,
             allow_ungraded_read_resp=op is SepAxiOp.READ,
+            **(_lsu_shape(addr, size, op is SepAxiOp.WRITE) if lsu_shape else {}),
         )
         # A watchdog register access waits for the clk_wdt_i register CDC of the
         # previous write, which is longer than the default bus timeout.
@@ -1200,6 +1591,164 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         if len(accs) != 9:
             raise AssertionError(f"{len(accs)} accesses ran, expected 9")
 
+    # ------------------------------------------------ entry S, narrow and size legs
+    @staticmethod
+    def _lane(word: int, off: int, size: int) -> int:
+        return (word >> (8 * off)) & ((1 << (8 * size)) - 1)
+
+    async def _sb_narrow_leg(self) -> None:
+        """CHK-DBG-SB-NARROW: one byte and one halfword access inside SRAM word 0, drawn order."""
+        rng = SepSeededRng(self.random_seed() ^ _SB_DRAW_SALT)
+        self.sb_rng = rng
+        shapes = [(1, rng.choice(SB_BYTE_OFFS)), (2, rng.choice(SB_HALF_OFFS))]
+        rng.shuffle(shapes)
+        self.logger.info("INFO-DRAW sb_narrow=%s", ",".join(f"size{s}@+{o}" for s, o in shapes))
+        tap = SepFabricTap("PR-DBG-SB").start()
+        for size, off in shapes:
+            await self._sb_narrow_instance(tap, size, off)
+        await tap.stop()
+
+    async def _sb_narrow_instance(self, tap: SepFabricTap, size: int, off: int) -> None:
+        """Debug write of ``size`` bytes at SRAM word 0 + ``off``, LSU rewrite, debug read.
+
+        The debug write changes only the bytes of the access in the 64-bit word;
+        after the bench LSU master writes a new word, the debug read returns the
+        same bytes of it in ``sbdata`` (low ``8 * size`` bits; the specification
+        leaves the other bits open) and in the R beat lane of the address.
+        """
+        clk = cocotb.top.clk_i
+        rng = self.sb_rng
+        addr = SRAM_WORD + off
+        await self._inst_open()
+        before = self._probe(8)
+        wr = rng.getrandbits(8 * size)
+        while wr == self._lane(before, off, size):
+            wr = rng.getrandbits(8 * size)
+        mark = tap.mark()
+        werr = await self.dmi.sba_write(addr, wr, size=size)
+        await ClockCycles(clk, SETTLE)
+        mid = self._probe(8)
+        new = rng.getrandbits(64)
+        while self._lane(new, off, size) == wr:
+            new = rng.getrandbits(64)
+        await self._lsu(SepAxiOp.WRITE, SRAM_WORD, new, length=8, lsu_shape=True)
+        await ClockCycles(clk, SETTLE)
+        new_rb = self._probe(8)
+        rd, rerr = await self.dmi.sba_read(addr, size=size)
+        await ClockCycles(clk, SETTLE)
+        after = self._probe(8)
+        acc = _Access("SRAM_NARROW", addr, size, (1 << (8 * size)) - 1, sb=tuple(tap.since(mark)))
+        s_ok, s_text = self._sb_shape(acc)
+        aw = [b.addr for b in acc.sb if b.ch == "aw"]
+        ar = [b.addr for b in acc.sb if b.ch == "ar"]
+        r = [b for b in acc.sb if b.ch == "r"]
+        r_lane = None
+        if len(r) == 1 and r[0].data is not None:
+            r_lane = self._lane(r[0].data, off, size)
+        lane_mask = ((1 << (8 * size)) - 1) << (8 * off)
+        exp_mid = (before & ~lane_mask) | (wr << (8 * off))
+        exp_rd = self._lane(new, off, size)
+        ok = (
+            s_ok
+            and aw == [addr]
+            and ar == [addr]
+            and mid == exp_mid
+            and new_rb == new
+            and r_lane == exp_rd
+            and (rd & acc.mask) == exp_rd
+            and after == new
+            and werr == 0
+            and rerr == 0
+        )
+        w = 2 * size
+        self._grade(
+            "CHK-DBG-SB-NARROW",
+            ok,
+            f"addr=0x{addr:08x} size={size} offset={off} bus_aw={','.join(f'0x{a:08x}' for a in aw if a is not None) or '-'} "
+            f"bus_ar={','.join(f'0x{a:08x}' for a in ar if a is not None) or '-'} "
+            f"word_before=0x{before:016x} wr=0x{wr:0{w}x} word_after_wr=0x{mid:016x} "
+            f"exp_word=0x{exp_mid:016x} lsu_new=0x{new:016x} new_rb=0x{new_rb:016x} "
+            f"sbdata=0x{rd:08x} r_lane={_h(r_lane, w)} exp_rd=0x{exp_rd:0{w}x} "
+            f"word_end=0x{after:016x} sberror_wr={werr} sberror_rd={rerr} {s_text}",
+        )
+        await self._inst_close(0)
+
+    def _sbcs_size(self, code: int, *, read_on_addr: bool) -> int:
+        """sbcs write value: ``sbaccess`` = ``code``, sticky errors cleared (W1C)."""
+        v = (code << SBCS_SBACCESS_LSB) | SBCS_SBBUSYERROR | SBCS_SBERROR_MASK
+        return v | SBCS_SBREADONADDR if read_on_addr else v
+
+    async def _sb_size_leg(self) -> None:
+        """CHK-DBG-SB-SIZE: a read and a write with ``sbaccess`` = 4 (128 bits) do not run.
+
+        RISC-V Debug Specification 0.13, ``sbcs.sbaccess``: an unsupported size
+        when the DM starts a bus access means the access is not performed and
+        ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
+        = 0 (EL2 PRM ``sbcs`` table, cited at ``SBCS_SBACCESS128``). Graded: the
+        capability bits, ``sberror`` 4 after each attempt, no beat on PR-DBG-SB
+        and SRAM word 0 unchanged (the write word differs from it).
+        CTRL-DBG-SB-SIZE-CLEAR: a following ``sbcs`` write of a 64-bit size with W1C reads ``sberror`` 0.
+        """
+        clk = cocotb.top.clk_i
+        rng = self.sb_rng
+        tap = SepFabricTap("PR-DBG-SB").start()
+        await self._inst_open(axprot=False)
+        before = self._probe(8)
+        wword = rng.getrandbits(64)
+        while wword == before:
+            wword = rng.getrandbits(64)
+        self.logger.info("INFO-DRAW sb_size128_write=0x%016x", wword)
+        caps = await self.dmi.dmi_read(DM_SBCS)
+        mark = tap.mark()
+        await self.dmi.dmi_write(DM_SBCS, self._sbcs_size(SBACCESS_128, read_on_addr=True))
+        await self.dmi.dmi_write(DM_SBADDRESS0, SRAM_WORD)
+        rs = await self.dmi.wait_sbbusy_clear()
+        await ClockCycles(clk, SETTLE)
+        mid = self._probe(8)
+        rd_beats = tap.since(mark)
+        mark = tap.mark()
+        await self.dmi.dmi_write(DM_SBCS, self._sbcs_size(SBACCESS_128, read_on_addr=False))
+        await self.dmi.dmi_write(DM_SBADDRESS0, SRAM_WORD)
+        await self.dmi.dmi_write(DM_SBDATA1, wword >> 32)
+        await self.dmi.dmi_write(DM_SBDATA0, wword & 0xFFFF_FFFF)
+        ws = await self.dmi.wait_sbbusy_clear()
+        await ClockCycles(clk, SETTLE)
+        after = self._probe(8)
+        wr_beats = tap.since(mark)
+        await tap.stop()
+        rerr = (rs & SBCS_SBERROR_MASK) >> SBCS_SBERROR_LSB
+        werr = (ws & SBCS_SBERROR_MASK) >> SBCS_SBERROR_LSB
+        caps_ok = (
+            not (caps & SBCS_SBACCESS128) and (caps & SBCS_SBACCESS_LE64) == SBCS_SBACCESS_LE64
+        )
+        ok = (
+            caps_ok
+            and rerr == SBERROR_SIZE
+            and werr == SBERROR_SIZE
+            and not rd_beats
+            and not wr_beats
+            and mid == before
+            and after == before
+        )
+        self._grade(
+            "CHK-DBG-SB-SIZE",
+            ok,
+            f"sbaccess={SBACCESS_128} addr=0x{SRAM_WORD:08x} sbcs_caps=0x{caps & 0x1F:02x} "
+            f"exp_caps=0x{SBCS_SBACCESS_LE64:02x} sberror_rd={rerr} sberror_wr={werr} "
+            f"exp_sberror={SBERROR_SIZE} beats_rd={len(rd_beats)} beats_wr={len(wr_beats)} "
+            f"word_before=0x{before:016x} word_after_rd=0x{mid:016x} "
+            f"word_after_wr=0x{after:016x} wword=0x{wword:016x}",
+        )
+        await self.dmi.dmi_write(DM_SBCS, self._sbcs_size(SBACCESS_64, read_on_addr=False))
+        end = await self.dmi.dmi_read(DM_SBCS)
+        code = (end & SBCS_SBACCESS_MASK) >> SBCS_SBACCESS_LSB
+        self._ctrl(
+            "DBG-SB-SIZE-CLEAR",
+            not end & SBCS_SBERROR_MASK and code == SBACCESS_64,
+            f"sbcs=0x{end:08x} sbaccess={code} sberror={(end & SBCS_SBERROR_MASK) >> SBCS_SBERROR_LSB}",
+        )
+        await self._inst_close(0)
+
     @staticmethod
     def _rewritten(acc: _Access) -> bool:
         pin, pout = acc.pair
@@ -1245,6 +1794,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             cells = dbg_sba_bits(SBA_CELL[acc.target], "id_hi_zero_r", "id_hi_zero_w")
             await self._inst_close(cells if ok else 0)
         control = int(all(self._rewritten(a) for a in moved) and bool(moved))
+        move_ok = int(
+            bool(moved)
+            and all(a.sberr == (0, 0) for a in moved)
+            and all(a.mid == a.wr and a.before != a.wr for a in moved)
+        )
         for chk, addr in (
             ("CHK-DBG-ALIAS-OLD", OLD_ALIAS),
             ("CHK-DBG-ALIAS-BELOW", base - 8),
@@ -1253,9 +1807,14 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             probe0 = self._probe(8)
             pair_mark = self._pair_mark()
             val = self.rng.getrandbits(32)
+            while val == probe0 & 0xFFFF_FFFF:
+                val = self.rng.getrandbits(32)
             werr = await self.dmi.sba_write(addr, val, size=4)
+            await ClockCycles(cocotb.top.clk_i, SETTLE)
+            probe_wr = self._probe(8)
             rd, rerr = await self.dmi.sba_read(addr, size=4)
             await ClockCycles(cocotb.top.clk_i, SETTLE)
+            probe1 = self._probe(8)
             pin, pout = self._pair_since(pair_mark)
             ok = (
                 sorted(c for c, _ in pin) == ["ar", "aw"]
@@ -1272,17 +1831,20 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"dbg_out={','.join(f'{c}:0x{a:08x}' for c, a in pout)} "
                 f"control_rewrite={control}",
             )
-            self.logger.info(
-                "OBS-ALIAS-OUTSIDE: %s addr=0x%08x wr=0x%08x sberror_wr=%d rd=0x%08x sberror_rd=%d "
-                "sram_word0=0x%016x->0x%016x",
-                chk,
-                addr,
-                val,
-                werr,
-                rd,
-                rerr,
-                probe0,
-                self._probe(8),
+            sram_lo = probe0 & 0xFFFF_FFFF
+            self._grade(
+                "CHK-ALIAS-OUTSIDE",
+                werr != 0
+                and rerr != 0
+                and probe_wr == probe0
+                and probe1 == probe0
+                and rd != sram_lo
+                and move_ok == 1,
+                f"leg={chk} window=0x{base:08x}..0x{WINDOW_END:08x} addr=0x{addr:08x} "
+                f"wr=0x{val:08x} sberror_wr={werr} sberror_rd={rerr} expect_sberror=nonzero "
+                f"rd=0x{rd:08x} sram_lo=0x{sram_lo:08x} "
+                f"sram_word0=0x{probe0:016x}->0x{probe_wr:016x}->0x{probe1:016x} "
+                f"control_move={move_ok}",
             )
             await self._inst_close(0)
         await self.sb_tap.stop()
@@ -1314,11 +1876,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 )
             self.logger.info("CTRL-RESTORE: %s=0x%08x readback=0x%08x", name, restore, rb)
 
+    @staticmethod
+    def _pool_word(rng: SepSeededRng, status: int) -> int:
+        """A 64-bit word that differs from ``status`` on the STATUS fields."""
+        w = rng.getrandbits(64)
+        while not (w ^ status) & POOL_STATUS_MASK:
+            w = rng.getrandbits(64)
+        return w
+
     async def _pool_leg(self) -> None:
         """CHK-DBG-POOL-RD and CHK-DBG-POOL-WR in one window."""
         clk = cocotb.top.clk_i
-        wval = self.rng.getrandbits(64)
-        self.logger.info("INFO-DRAW pool_write=0x%016x", wval)
         await self._inst_open()
         before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8)
         mark = self.sb_tap.mark()
@@ -1350,6 +1918,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"lsu_after={_h(after)} lsu_stable={int(stable.ok)} field_mask=0x{POOL_STATUS_MASK:x} "
             f"rsvd_obs=0x{c0.rsvd:x} rresp={_h(r[0].resp if r else None, 1)}",
         )
+        wval = self._pool_word(SepSeededRng(self.random_seed() ^ _POOL_WR_SALT), after)
+        self.logger.info("INFO-DRAW pool_write=0x%016x", wval)
         mark = self.sb_tap.mark()
         werr = await self.dmi.sba_write(POOL_STATUS, wval, size=8)
         await ClockCycles(clk, SETTLE)
@@ -1372,7 +1942,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"addr=0x{POOL_STATUS:08x} aw={len(aw)} w={len(w)} b={len(b)} "
             f"wdata={_h(wval)} bus_wdata={_h(w[0].data if w else None)} "
             f"bresp={_h(bresp, 1)} expect_bresp=0x{RESP_SLVERR:x} sberror={werr} "
-            f"lsu_before={_h(after)} lsu_after={_h(after_wr)} field_mask=0x{POOL_STATUS_MASK:x}",
+            f"lsu_before={_h(after)} lsu_after={_h(after_wr)} field_mask=0x{POOL_STATUS_MASK:x} "
+            f"wdata_diff=0x{(wval ^ after) & POOL_STATUS_MASK:x}",
         )
         cells = 0
         if rd_ok:
@@ -1487,6 +2058,454 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await ext.stop()
         await rsp.stop()
 
+    # ------------------------------------------------ entry S, initiator mix
+    async def _acc(
+        self, op: SepAxiOp, addr: int, data: int = 0, *, length: int = 8, si: bool = False
+    ) -> tuple[int, int]:
+        """One single-beat access of the bench LSU master (VeeR EL2 LSU attributes)
+        or, with ``si``, the SMN-inbound master (AxPROT 0, AxUSER 0). Returns
+        (response code, data).
+        """
+        size = 2 if length == 4 else 3
+        seq = SepAxiAccessSeq(
+            f"dbgid_{'si' if si else 'lsu'}_{op.value}_0x{addr:08x}",
+            op=op,
+            addr=addr,
+            wdata=data,
+            length=length,
+            size=size,
+            allow_unverified_write_resp=op is SepAxiOp.WRITE,
+            allow_ungraded_read_resp=op is SepAxiOp.READ,
+            **({"prot": 0, "user": 0} if si else _lsu_shape(addr, size, op is SepAxiOp.WRITE)),
+        )
+        if si:
+            await self.start_ext_seq(seq)
+        else:
+            await self.start_seq(seq)
+        if seq.timed_out:
+            raise AssertionError(f"{'SI' if si else 'LSU'} {op.value} @0x{addr:08x} timed out")
+        return seq.resp_code, int(seq.rdata) & ((1 << (8 * length)) - 1)
+
+    async def _initiator_mix_leg(self) -> None:
+        """CHK-DBGID-SHIM, CHK-DBGID-EXT, CHK-DBGID-EXT-RD, CHK-DBGID-EFUSE-RD,
+        CHK-DBGID-POOL-WR and CHK-DBGID-POOL-RD.
+
+        Each target takes a debug-master access and then an access of another
+        initiator, so the target sees requests of two initiators in turn.
+        """
+        rng = SepSeededRng(self.random_seed() ^ _DBGID_DRAW_SALT)
+        await self._mix_shim(rng)
+        await self._mix_ext(rng)
+        await self._mix_ext_read()
+        await self._mix_efuse_read()
+        await self._mix_pool(rng)
+
+    async def _mix_shim(self, rng: SepSeededRng) -> None:
+        """The SHIM register: debug-master write, bench LSU read and write, debug-master read."""
+        clk = cocotb.top.clk_i
+        before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        v_dbg = rng.getrandbits(32)
+        while v_dbg == before:
+            v_dbg = rng.getrandbits(32)
+        v_lsu = rng.getrandbits(32)
+        while v_lsu == v_dbg:
+            v_lsu = rng.getrandbits(32)
+        self.logger.info("INFO-DRAW shim_dbg=0x%08x shim_lsu=0x%08x", v_dbg, v_lsu)
+        await self._inst_open()
+        werr = await self.dmi.sba_write(SHIM_WORD, v_dbg, size=4)
+        await ClockCycles(clk, SETTLE)
+        rb_dbg = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        await self._lsu(SepAxiOp.WRITE, SHIM_WORD, v_lsu, lsu_shape=True)
+        rd, rerr = await self.dmi.sba_read(SHIM_WORD, size=4)
+        self._grade(
+            "CHK-DBGID-SHIM",
+            werr == 0 and rerr == 0 and rb_dbg == v_dbg and (rd & WORD32) == v_lsu,
+            f"dir=dbg addr=0x{SHIM_WORD:08x} before=0x{before:08x} wdata=0x{v_dbg:08x} "
+            f"lsu_read=0x{rb_dbg:08x} lsu_wdata=0x{v_lsu:08x} sbdata=0x{rd & WORD32:08x} "
+            f"expect_sbdata=0x{v_lsu:08x} sberror_wr={werr} sberror_rd={rerr}",
+        )
+        rb_lsu = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        self._grade(
+            "CHK-DBGID-SHIM",
+            rb_lsu == v_lsu,
+            f"dir=lsu addr=0x{SHIM_WORD:08x} after_dbg=0x{v_dbg:08x} wdata=0x{v_lsu:08x} "
+            f"lsu_read=0x{rb_lsu:08x}",
+        )
+        await self._inst_close(0)
+        await self._lsu(SepAxiOp.WRITE, SHIM_WORD, SHIM_RESET, lsu_shape=True)
+        rb = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
+        if rb != SHIM_RESET:
+            raise AssertionError(f"clean-up: SHIM reads 0x{rb:08x}, wrote 0x{SHIM_RESET:08x}")
+        self.logger.info("CTRL-RESTORE: SHIM=0x%08x readback=0x%08x", SHIM_RESET, rb)
+
+    async def _mix_ext(self, rng: SepSeededRng) -> None:
+        """An extension-port word: debug-master write, then bench LSU write, responder OKAY."""
+        clk = cocotb.top.clk_i
+        word = EXT_FIRST + 8 * rng.randrange((EXT_LAST - EXT_FIRST) // 8 + 1)
+        rword = rng.getrandbits(64)
+        w_dbg = rng.getrandbits(64)
+        w_lsu = rng.getrandbits(64)
+        while w_lsu == w_dbg:
+            w_lsu = rng.getrandbits(64)
+        self.logger.info(
+            "INFO-DRAW mix_ext_word=0x%08x reply=0x%016x dbg=0x%016x lsu=0x%016x",
+            word,
+            rword,
+            w_dbg,
+            w_lsu,
+        )
+        self._ext_program(RESP_OKAY, rword)
+        ext = SepFabricTap("PR-EXT").start()
+        await self._inst_open(reads=False)
+        ids = {}
+        for who in ("dbg", "lsu"):
+            wval = w_dbg if who == "dbg" else w_lsu
+            m = ext.mark()
+            if who == "dbg":
+                err = await self.dmi.sba_write(word, wval, size=8)
+                ok_rsp = err == 0
+                rsp_txt = f"sberror={err}"
+            else:
+                resp, _ = await self._acc(SepAxiOp.WRITE, word, wval)
+                ok_rsp = resp == RESP_OKAY
+                rsp_txt = f"bresp={resp} expect_bresp={RESP_OKAY}"
+            await ClockCycles(clk, SETTLE)
+            p_aw = self._beats(ext, m, "aw")
+            p_w = self._beats(ext, m, "w")
+            ids[who] = p_aw[0].id if len(p_aw) == 1 else None
+            self._grade(
+                "CHK-DBGID-EXT",
+                ok_rsp
+                and len(p_aw) == 1
+                and p_aw[0].addr == word
+                and len(p_w) == 1
+                and p_w[0].data == wval
+                and p_w[0].strb == 0xFF,
+                f"dir={who} addr=0x{word:08x} port_aw={len(p_aw)} "
+                f"port_addr={_h(p_aw[0].addr if p_aw else None, 8)} port_w={len(p_w)} "
+                f"port_wdata={_h(p_w[0].data if p_w else None)} wdata={_h(wval)} "
+                f"port_wstrb={_h(p_w[0].strb if p_w else None, 2)} {rsp_txt}",
+            )
+        self.logger.info(
+            "OBS-DBGID-EXT: port awid dbg=%s lsu=%s (no specification value)",
+            _h(ids["dbg"], 2),
+            _h(ids["lsu"], 2),
+        )
+        await self._inst_close(0)
+        await ext.stop()
+
+    async def _mix_ext_read(self) -> None:
+        """An extension-port word: debug-master read, then bench LSU read, responder OKAY.
+
+        The pair has its own stream, so the draws of the later mix legs keep their
+        seed mapping. Each read gets its own reply word.
+        """
+        clk = cocotb.top.clk_i
+        rng = SepSeededRng(self.random_seed() ^ _DBGID_EXT_RD_SALT)
+        word = EXT_FIRST + 8 * rng.randrange((EXT_LAST - EXT_FIRST) // 8 + 1)
+        replies = {"dbg": rng.getrandbits(64), "lsu": rng.getrandbits(64)}
+        while replies["lsu"] == replies["dbg"]:
+            replies["lsu"] = rng.getrandbits(64)
+        self.logger.info(
+            "INFO-DRAW mix_ext_rd_word=0x%08x reply_dbg=0x%016x reply_lsu=0x%016x",
+            word,
+            replies["dbg"],
+            replies["lsu"],
+        )
+        ext = SepFabricTap("PR-EXT").start()
+        await self._inst_open(writes=False)
+        order = []
+        src = {}
+        for who in ("dbg", "lsu"):
+            self._ext_program(RESP_OKAY, replies[who])
+            m = ext.mark()
+            sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
+            if who == "dbg":
+                rd, err = await self.dmi.sba_read(word, size=8)
+                ok_rsp = err == 0
+                rsp_txt = f"sberror={err}"
+            else:
+                resp, rd = await self._acc(SepAxiOp.READ, word)
+                ok_rsp = resp == RESP_OKAY
+                rsp_txt = f"rresp={resp} expect_rresp={RESP_OKAY}"
+            await ClockCycles(clk, SETTLE)
+            p_ar = self._beats(ext, m, "ar")
+            p_aw = self._beats(ext, m, "aw")
+            order.append(p_ar[0].id if len(p_ar) == 1 else None)
+            src[who] = (
+                [b.addr for b in self._beats(self.sb_tap, sb_m, "ar")],
+                [b.addr for b in self._beats(self.lx_tap, lx_m, "ar")],
+            )
+            self._grade(
+                "CHK-DBGID-EXT-RD",
+                ok_rsp
+                and len(p_ar) == 1
+                and not p_aw
+                and p_ar[0].addr == word
+                and rd == replies[who],
+                f"dir={who} addr=0x{word:08x} port_ar={len(p_ar)} port_aw={len(p_aw)} "
+                f"port_addr={_h(p_ar[0].addr if p_ar else None, 8)} "
+                f"port_arlen={_h(p_ar[0].len if p_ar else None, 1)} "
+                f"port_arsize={_h(p_ar[0].size if p_ar else None, 1)} "
+                f"rdata={_h(rd)} reply={_h(replies[who])} {rsp_txt}",
+            )
+        self._ctrl(
+            "DBGID-EXT-RD-ORDER",
+            None not in order
+            and src["dbg"][0] == [word]
+            and word not in src["dbg"][1]
+            and src["lsu"][1] == [word]
+            and word not in src["lsu"][0],
+            f"PR-DBG-SB ar={[hex(a) for a in src['dbg'][0]]} then PR-LSU-XBAR "
+            f"ar={[hex(a) for a in src['lsu'][1]]}, one PR-EXT AR each "
+            f"(arid dbg={_h(order[0], 2)} lsu={_h(order[1], 2)}): one AR at 0x{word:08x} "
+            "from each initiator, the debug-master read first",
+        )
+        await self._inst_close(0)
+        await ext.stop()
+
+    async def _mix_efuse_read(self) -> None:
+        """``EFUSE_READ_REQ_TIMEOUT``: bench LSU write of a drawn word, debug-master
+        read, then bench LSU read. The pair has its own stream.
+        """
+        clk = cocotb.top.clk_i
+        addr, mask = EFUSE_RD_TIMEOUT, EFUSE_RD_TIMEOUT_MASK
+        rng = SepSeededRng(self.random_seed() ^ _DBGID_EFUSE_RD_SALT)
+        value = rng.getrandbits(32) & mask
+        while value == EFUSE_RD_TIMEOUT_RESET & mask:
+            value = rng.getrandbits(32) & mask
+        self.logger.info("INFO-DRAW mix_efuse_rd addr=0x%08x value=0x%08x", addr, value)
+        await self._lsu(SepAxiOp.WRITE, addr, value, lsu_shape=True)
+        await self._inst_open(writes=False)
+        sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
+        rd, err = await self.dmi.sba_read(addr, size=4)
+        await ClockCycles(clk, SETTLE)
+        sb_ar = self._beats(self.sb_tap, sb_m, "ar")
+        lx_dbg = self._beats(self.lx_tap, lx_m, "ar")
+        lx_m = self.lx_tap.mark()
+        got = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        await ClockCycles(clk, SETTLE)
+        lx_ar = self._beats(self.lx_tap, lx_m, "ar")
+        for who, data, rsp in (("dbg", rd, f"sberror={err}"), ("lsu", got, "rresp=OKAY")):
+            fc = field_compare(data, value, mask)
+            self._grade(
+                "CHK-DBGID-EFUSE-RD",
+                fc.ok and (who == "lsu" or err == 0),
+                f"dir={who} addr=0x{addr:08x} rdata=0x{data & WORD32:08x} "
+                f"expect=0x{value:08x} field_mask=0x{mask:x} {rsp}",
+            )
+        self._ctrl(
+            "DBGID-EFUSE-RD-ORDER",
+            [b.addr for b in sb_ar] == [addr]
+            and [b.addr for b in lx_ar] == [addr]
+            and not any(b.addr == addr for b in lx_dbg),
+            f"PR-DBG-SB ar={[hex(b.addr) for b in sb_ar]} "
+            f"arid={[hex(b.id) for b in sb_ar]} then PR-LSU-XBAR "
+            f"ar={[hex(b.addr) for b in lx_ar]} arid={[hex(b.id) for b in lx_ar]}: "
+            f"one AR at 0x{addr:08x} each, the debug-master read first",
+        )
+        await self._inst_close(0)
+        await self._lsu(SepAxiOp.WRITE, addr, EFUSE_RD_TIMEOUT_RESET, lsu_shape=True)
+        rb = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+        if (rb ^ EFUSE_RD_TIMEOUT_RESET) & mask:
+            raise AssertionError(
+                f"clean-up: EFUSE_READ_REQ_TIMEOUT reads 0x{rb:08x}, "
+                f"wrote 0x{EFUSE_RD_TIMEOUT_RESET:08x}"
+            )
+        self.logger.info(
+            "CTRL-RESTORE: EFUSE_READ_REQ_TIMEOUT=0x%08x readback=0x%08x",
+            EFUSE_RD_TIMEOUT_RESET,
+            rb,
+        )
+
+    async def _mix_pool(self, rng: SepSeededRng) -> None:
+        """Entropy-pool STATUS legs; inbound entry ``IN_ENTRY_POOL`` is reset afterwards,
+        also when a leg raises.
+        """
+        ibank = SepFilterBank(self, "in")
+        try:
+            await self._mix_pool_legs(rng, ibank)
+        finally:
+            await ibank.program(IN_ENTRY_POOL, FilterEntry())
+
+    async def _mix_pool_legs(self, rng: SepSeededRng, ibank: SepFilterBank) -> None:
+        """Entropy-pool STATUS: writes of the debug master, the bench LSU master and the
+        SMN-inbound master, then an SMN-inbound read and a bench LSU read.
+        """
+        clk = cocotb.top.clk_i
+        await ibank.program(
+            IN_ENTRY_POOL,
+            FilterEntry(
+                start=POOL_STATUS,
+                end=POOL_STATUS + 7,
+                enabled=True,
+                read_allowed=True,
+                write_allowed=True,
+                allow_ns=False,
+                src_id=0,
+            ),
+        )
+        xext = SepFabricTap("PR-XEXT").start()
+        before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
+        prng = SepSeededRng(self.random_seed() ^ _DBGID_POOL_WR_SALT)
+        wvals = [self._pool_word(prng, before) for _ in range(4)]
+        self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
+        await self._inst_open(reads=False)
+        werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
+        await ClockCycles(clk, SETTLE)
+        r_lsu1, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[1])
+        m = xext.mark()
+        r_si, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[2], si=True)
+        await ClockCycles(clk, SETTLE)
+        x_aw = self._beats(xext, m, "aw")
+        r_lsu2, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[3])
+        after = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
+        stable = field_compare(after, before, POOL_STATUS_MASK)
+        self._grade(
+            "CHK-DBGID-POOL-WR",
+            werr != 0
+            and (r_lsu1, r_si, r_lsu2) == (RESP_SLVERR,) * 3
+            and len(x_aw) == 1
+            and x_aw[0].addr == POOL_STATUS
+            and stable.ok,
+            f"addr=0x{POOL_STATUS:08x} order=dbg,lsu,si,lsu sberror={werr} "
+            f"bresp_lsu={r_lsu1} bresp_si={r_si} bresp_lsu2={r_lsu2} "
+            f"expect_bresp={RESP_SLVERR} xext_aw={len(x_aw)} "
+            f"xext_addr={_h(x_aw[0].addr if x_aw else None, 8)} lsu_before={_h(before)} "
+            f"lsu_after={_h(after)} field_mask=0x{POOL_STATUS_MASK:x} "
+            f"wdata_diff={','.join(f'0x{(v ^ before) & POOL_STATUS_MASK:x}' for v in wvals)}",
+        )
+        m = xext.mark()
+        rresp, si_data = await self._acc(SepAxiOp.READ, POOL_STATUS, si=True)
+        await ClockCycles(clk, SETTLE)
+        x_ar = self._beats(xext, m, "ar")
+        after_rd = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
+        c0 = field_compare(si_data, after, POOL_STATUS_MASK)
+        c1 = field_compare(si_data, after_rd, POOL_STATUS_MASK)
+        self._grade(
+            "CHK-DBGID-POOL-RD",
+            len(x_ar) == 1 and x_ar[0].addr == POOL_STATUS and c0.ok and c1.ok,
+            f"addr=0x{POOL_STATUS:08x} order=si,lsu xext_ar={len(x_ar)} "
+            f"xext_addr={_h(x_ar[0].addr if x_ar else None, 8)} si_data={_h(si_data)} "
+            f"lsu_before={_h(after)} lsu_after={_h(after_rd)} "
+            f"field_mask=0x{POOL_STATUS_MASK:x} rresp={rresp}",
+        )
+        await self._inst_close(0)
+        await xext.stop()
+
+    # ------------------------------------------------ entry S, ABR register
+    @staticmethod
+    def _abr_hits(beats: list, ch: str) -> int:
+        return sum(
+            1
+            for b in beats
+            if b.ch == ch and b.addr is not None and ABR_WINDOW.base <= b.addr <= ABR_WINDOW.end
+        )
+
+    async def _abr_leg(self) -> None:
+        """CHK-DBG-ABR-WR, CHK-DBG-ABR-RD and CTRL-DBG-ABR-REACH on ABR ``global_intr_en_r``.
+
+        A debug-master write and read of the register, each in its own tap window;
+        the bench LSU reads before, between and after the windows. The register
+        returns to its reset value whatever the outcome.
+        """
+        clk = cocotb.top.clk_i
+        rng = SepSeededRng(self.random_seed() ^ _DBGABR_DRAW_SALT)
+        wval = rng.getrandbits(32)
+        while not wval & ABR_GIE_MASK:
+            wval = rng.getrandbits(32)
+        want = wval & ABR_GIE_MASK
+        self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x", wval)
+        try:
+            pre = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
+            self._ctrl(
+                "DBG-ABR-PRE",
+                (pre ^ ABR_GIE_RESET) & ABR_GIE_MASK == 0,
+                f"pre-read addr=0x{ABR_GIE:08x} value=0x{pre:08x} "
+                f"expect_reset=0x{ABR_GIE_RESET:08x} field_mask=0x{ABR_GIE_MASK:x}",
+            )
+            await self._inst_open()
+            sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
+            werr = await self.dmi.sba_write(ABR_GIE, wval, size=4)
+            await ClockCycles(clk, SETTLE)
+            w_sb, w_lx = self.sb_tap.since(sb_m), self.lx_tap.since(lx_m)
+            lsu_rb = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
+            aw = [b for b in w_sb if b.ch == "aw"]
+            bb = [b for b in w_sb if b.ch == "b"]
+            bresp = bb[0].resp if len(bb) == 1 else None
+            self._grade(
+                "CHK-DBG-ABR-WR",
+                len(aw) == 1
+                and aw[0].addr == ABR_GIE
+                and len(bb) == 1
+                and bresp == RESP_OKAY
+                and werr == 0
+                and (lsu_rb ^ want) & ABR_GIE_MASK == 0,
+                f"dbg write addr=0x{ABR_GIE:08x} wval=0x{wval:08x} aw_beats={len(aw)} "
+                f"aw_addr={_h(aw[0].addr if aw else None, 8)} b_beats={len(bb)} "
+                f"resp={_h(bresp, 1)} sberror={werr} lsu_rb=0x{lsu_rb:08x} "
+                f"expect=0x{want:08x} field_mask=0x{ABR_GIE_MASK:x}",
+            )
+            sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
+            rd, rerr = await self.dmi.sba_read(ABR_GIE, size=4)
+            await ClockCycles(clk, SETTLE)
+            r_sb, r_lx = self.sb_tap.since(sb_m), self.lx_tap.since(lx_m)
+            ar = [b for b in r_sb if b.ch == "ar"]
+            rr = [b for b in r_sb if b.ch == "r"]
+            r_one = rr[0] if len(rr) == 1 else None
+            rresp = r_one.resp if r_one else None
+            rdata = lane32(r_one.data, ABR_GIE) if r_one and r_one.data is not None else None
+            sbdata = rd & WORD32
+            self._grade(
+                "CHK-DBG-ABR-RD",
+                len(ar) == 1
+                and ar[0].addr == ABR_GIE
+                and r_one is not None
+                and rresp == RESP_OKAY
+                and rerr == 0
+                and rdata is not None
+                and (rdata ^ want) & ABR_GIE_MASK == 0
+                and (sbdata ^ want) & ABR_GIE_MASK == 0,
+                f"dbg read addr=0x{ABR_GIE:08x} ar_beats={len(ar)} "
+                f"ar_addr={_h(ar[0].addr if ar else None, 8)} r_beats={len(rr)} "
+                f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
+                f"sbdata=0x{sbdata:08x} lsu_before=0x{lsu_rb:08x} expect=0x{want:08x} "
+                f"field_mask=0x{ABR_GIE_MASK:x}",
+            )
+            lx_ar = self._abr_hits(w_lx + r_lx, "ar")
+            lx_aw = self._abr_hits(w_lx + r_lx, "aw")
+            self._ctrl(
+                "DBG-ABR-REACH",
+                [b.addr for b in ar] == [ABR_GIE]
+                and [b.addr for b in aw] == [ABR_GIE]
+                and lx_ar == 0
+                and lx_aw == 0,
+                f"ar=[{' '.join(_h(b.addr, 8) for b in ar) or '-'}] "
+                f"aw=[{' '.join(_h(b.addr, 8) for b in aw) or '-'}] on PR-DBG-SB, "
+                f"lsu_xbar_ar_to_abr={lx_ar} lsu_xbar_aw_to_abr={lx_aw}",
+            )
+            self.logger.info(
+                "INFO-DBG-ABR: sberror_wr=%d bresp=%s sberror_rd=%d rresp=%s sbdata=0x%08x",
+                werr,
+                _h(bresp, 1),
+                rerr,
+                _h(rresp, 1),
+                sbdata,
+            )
+            await self._inst_close(0)
+        finally:
+            # Clean-up, outside the windows: the reset value back.
+            await self._lsu(SepAxiOp.WRITE, ABR_GIE, ABR_GIE_RESET, lsu_shape=True)
+            rb = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
+            self._ctrl(
+                "RESTORE",
+                (rb ^ ABR_GIE_RESET) & ABR_GIE_MASK == 0,
+                f"ABR_GLOBAL_INTR_EN=0x{ABR_GIE_RESET:08x} readback=0x{rb:08x}",
+            )
+        self.logger.info(
+            "OBS-DBG-ABR-ID: the debug-master ID on the ABR port has no tap; not graded"
+        )
+
     async def _nc_leg(self) -> None:
         """CHK-DBG-NC: the boot ROM base and an ICCM word, read and write."""
         clk = cocotb.top.clk_i
@@ -1594,6 +2613,140 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.failures.append(f"CTRL-MISSING NC-LIVE: {line}")
         return live_rom, live_tcm
 
+    async def _crypto_leg(self) -> None:
+        """Step 20a: debug-master accesses of every crypto-port target in one instance.
+
+        CHK-DBG-SBA-CRYPTO grades, for each read-write target, a debug-master
+        write of a drawn word that the bench LSU master then reads back under the
+        RDL field mask, and a debug-master read of a second drawn word that the
+        bench LSU master wrote first, distinct from the debug-master word and the
+        reset under the mask; both with ``sberror`` 0. A one-bit target has no
+        such word: its read is graded against the debug-master word with one AR
+        beat at the target and one R beat whose 32-bit lane carries that word
+        under the mask on PR-DBG-SB. A write of 0 to AES ``ALERT_TEST``
+        answers OKAY with ``sberror`` 0. A read and a write of the TRNG window
+        each show one R or B beat on PR-DBG-SB with the memory-map code (the read
+        also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
+        write of a drawn word of the Reserved row after OTBN each show one AR or
+        AW at that word and one R or B beat; OBS-DBG-SBA-CRYPTO-HOLE logs the
+        code, lane and ``sberror``.
+        """
+        clk = cocotb.top.clk_i
+        rng = SepSeededRng(self.random_seed() ^ _CRYPTO_SALT)
+        draws = []
+        for name, addr, mask, reset in CRYPTO_RW_TARGETS:
+            wr = rng.getrandbits(32)
+            while not (wr ^ reset) & mask:
+                wr = rng.getrandbits(32)
+            new = None
+            if bin(mask).count("1") >= 2:
+                new = rng.getrandbits(32)
+                while not (new ^ wr) & mask or not (new ^ reset) & mask:
+                    new = rng.getrandbits(32)
+            draws.append((name, addr, mask, reset, wr, new))
+        hole = CRYPTO_HOLE + 4 * rng.randrange(CRYPTO_HOLE_WORDS)
+        self.logger.info(
+            "INFO-DRAW crypto hole=0x%08x %s",
+            hole,
+            " ".join(
+                f"{n}:wr=0x{w:08x},new={'-' if v is None else f'0x{v:08x}'}"
+                for n, _a, _m, _r, w, v in draws
+            ),
+        )
+        await self._inst_open()
+        for name, addr, mask, reset, wr, new in draws:
+            err = await self.dmi.sba_write(addr, wr)
+            await ClockCycles(clk, SETTLE)
+            got = await self._lsu(SepAxiOp.READ, addr)
+            fc = field_compare(got, wr, mask)
+            self._grade(
+                "CHK-DBG-SBA-CRYPTO",
+                fc.ok and err == 0,
+                f"target={name} dir=W addr=0x{addr:08x} wr=0x{wr:08x} lsu_rb=0x{got:08x} "
+                f"field_mask=0x{mask:x} sberror={err}",
+            )
+            if new is not None:
+                await self._lsu(SepAxiOp.WRITE, addr, new)
+                data, err = await self.dmi.sba_read(addr)
+                fc = field_compare(data, new, mask)
+                self._grade(
+                    "CHK-DBG-SBA-CRYPTO",
+                    fc.ok and err == 0,
+                    f"target={name} dir=R addr=0x{addr:08x} lsu_wr=0x{new:08x} "
+                    f"sbdata={_h(data, 8)} field_mask=0x{mask:x} sberror={err}",
+                )
+            else:
+                sm = self.sb_tap.mark()
+                data, err = await self.dmi.sba_read(addr)
+                await ClockCycles(clk, SETTLE)
+                ar = [b.addr for b in self._beats(self.sb_tap, sm, "ar")]
+                rsp = self._beats(self.sb_tap, sm, "r")
+                lane = lane32(rsp[0].data, addr) if len(rsp) == 1 else None
+                fc = field_compare(data, wr, mask)
+                self._grade(
+                    "CHK-DBG-SBA-CRYPTO",
+                    fc.ok
+                    and err == 0
+                    and ar == [addr]
+                    and lane is not None
+                    and field_compare(lane, wr, mask).ok,
+                    f"target={name} dir=R addr=0x{addr:08x} dbg_wr=0x{wr:08x} "
+                    f"sbdata={_h(data, 8)} field_mask=0x{mask:x} sberror={err} "
+                    f"ar={' '.join(_h(a, 8) for a in ar) or '-'} r_beats={len(rsp)} "
+                    f"r_lane={_h(lane, 8)}",
+                )
+            await self._lsu(SepAxiOp.WRITE, addr, reset)
+        sm = self.sb_tap.mark()
+        err = await self.dmi.sba_write(AES_ALERT_TEST, 0)
+        await ClockCycles(clk, SETTLE)
+        codes = [b.resp for b in self._beats(self.sb_tap, sm, "b")]
+        self._grade(
+            "CHK-DBG-SBA-CRYPTO",
+            codes == [RESP_OKAY] and err == 0,
+            f"target=AES.ALERT_TEST dir=W addr=0x{AES_ALERT_TEST:08x} wr=0x0 "
+            f"resp={' '.join(_h(c, 1) for c in codes) or '-'} sberror={err}",
+        )
+        for name, addr in (("TRNG", TRNG_BASE), ("CRYPTO_HOLE", hole)):
+            for d in ("r", "w"):
+                sm = self.sb_tap.mark()
+                if d == "r":
+                    _data, err = await self.dmi.sba_read(addr)
+                else:
+                    err = await self.dmi.sba_write(addr, rng.getrandbits(32))
+                await ClockCycles(clk, SETTLE)
+                rsp = self._beats(self.sb_tap, sm, d if d == "r" else "b")
+                lane = lane32(rsp[0].data, addr) if d == "r" and len(rsp) == 1 else None
+                if name == "CRYPTO_HOLE":
+                    req = [b.addr for b in self._beats(self.sb_tap, sm, "ar" if d == "r" else "aw")]
+                    self._grade(
+                        "CHK-DBG-SBA-CRYPTO",
+                        len(rsp) == 1 and req == [addr],
+                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
+                        f"a{d}={' '.join(_h(a, 8) for a in req) or '-'}",
+                    )
+                    self.logger.info(
+                        "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s sberror=%d "
+                        "(memory_map.adoc states the cell at the SEP inbound AXI port only)",
+                        d.upper(),
+                        addr,
+                        " ".join(_h(b.resp, 1) for b in rsp) or "-",
+                        _h(lane, 8),
+                        err,
+                    )
+                    continue
+                code, word = RESP_DECERR, TRNG_RDATA if d == "r" else None
+                self._grade(
+                    "CHK-DBG-SBA-CRYPTO",
+                    len(rsp) == 1
+                    and rsp[0].resp == code
+                    and err != 0
+                    and (word is None or lane == word),
+                    f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
+                    f"resp={' '.join(_h(b.resp, 1) for b in rsp) or '-'} expect_resp=0x{code:x} "
+                    f"sberror={err} lane={_h(lane, 8)} expect_lane={_h(word, 8)}",
+                )
+        await self._inst_close(0)
+
     async def _sba_info_leg(self) -> None:
         """Step 21: debug-master read and write of six targets in one instance.
 
@@ -1606,9 +2759,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         when START and END share a granule) and to LC_RSVD (the value before
         the write OR the written bit), and the debug-master read of each, which
         returns in ``sbdata`` the bench-LSU value read after a non-zero preload
-        (CTRL-DBG-SBA-PRELOAD). The
-        R or B beat of all four register accesses answers OKAY and ``sberror``
-        reads 0. PIC_BASE, HOLE and PAST are logged as INFO-DBG-SBA.
+        (CTRL-DBG-SBA-PRELOAD). Each
+        of the four register accesses shows one R or B beat on PR-DBG-SB, whose
+        code is logged and not graded, and ``sberror`` reads 0. PIC_BASE, HOLE and PAST are logged as INFO-DBG-SBA.
         """
         clk = cocotb.top.clk_i
         hole = HOLE_FIRST + 8 * self.rng.randrange((HOLE_LAST - HOLE_FIRST) // 8 + 1)
@@ -1871,6 +3024,24 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 if ok and sb_ok:
                     passed.append(f"{path}_{d}")
             await self._inst_close(dbg_sba_bits(*passed) if len(passed) == 2 else 0)
+        # The 8-byte granule next to each remapped word matches no enabled
+        # outbound filter entry, so the filter blocks a read of it.
+        for path, _csr, _region, local, translated, _w, _pair in classes:
+            blk = local ^ 8
+            om, rm, sm = out.mark(), rsp.mark(), self.sb_tap.mark()
+            _data, err = await self.dmi.sba_read(blk, size=8)
+            await ClockCycles(clk, SETTLE)
+            left = self._beats(out, om, "ar") + self._beats(out, om, "aw")
+            reply = self._beats(rsp, rm, "r")
+            sb = self._beats(self.sb_tap, sm, "r")
+            self._grade(
+                "CHK-DBG-OUT-BLOCKED",
+                not left and not reply and len(sb) == 1 and sb[0].resp == RESP_DECERR and err != 0,
+                f"path={path} dir=R local=0x{blk:08x} translated=0x{translated ^ 8:014x} "
+                f"out_captures={len(left)} out_rsp={len(reply)} dbg_r={len(sb)} "
+                f"resp={' '.join(_h(b.resp, 1) for b in sb) or '-'} "
+                f"expect_resp=0x{RESP_DECERR:x} sberror={err}",
+            )
         await out.stop()
         await rsp.stop()
         # Clean-up, outside the windows: regions invalid, filter entries at reset.
@@ -1884,8 +3055,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._appended_targets()
         await self._pool_leg()
         await self._ext_leg()
+        await self._initiator_mix_leg()
+        await self._abr_leg()
         await self._nc_leg()
         await self._remap_leg()
+        await self._crypto_leg()
         await self._sba_info_leg()
         await self.sb_tap.stop()
         await self.lx_tap.stop()
@@ -2124,6 +3298,210 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         return 0
 
+    async def _poll_dmstatus(self, bit: int) -> int:
+        """Read ``dmstatus`` until every bit of ``bit`` is 1, at most DMSTATUS_POLLS reads.
+
+        Returns the last value read.
+        """
+        st = 0
+        for _ in range(DMSTATUS_POLLS):
+            st = await self.dmi.dmi_read(DM_DMSTATUS)
+            if (st & bit) == bit:
+                break
+        return st
+
+    async def _halt_wdt(self) -> None:
+        """Debug-halt leg (entry C, after step 10): the watchdog counts while the core is halted.
+
+        CHK-WDT-HALT-COUNT. "SEP ties ``wdt_debug_sleep_mode_i`` low, so the timer
+        keeps counting while the CPU is halted in debug and
+        ``WDOG_CTRL.pause_in_sleep`` has no effect." (``hw/sys/sep/doc/watchdog.adoc:23``;
+        also ``doc/programmer/src/sep-programming.adoc:675-677``). "Once the timer
+        is enabled, it increments on every tick of the AON clock."
+        (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``). The
+        debug master writes both thresholds to WDOG_FAR and ``WDOG_CTRL`` to
+        enable and ``pause_in_sleep`` = 1; a ``dmcontrol.haltreq`` halts the core.
+        The count tap ``wdt_wdog_count_o`` is sampled at a ``clk_wdt_i`` falling
+        edge, then again at the falling edge after HALT_TICKS rising edges counted
+        at the pin; the count advance equals those edges, with no allowance: the
+        count flop takes one step per rising edge and both samples fall between
+        rising edges. Controls: CTRL-WDT-HALT-CTRL (``WDOG_CTRL`` reads back the
+        written fields, every ``sberror`` 0); CTRL-WDT-HALT (``dmstatus.allhalted``
+        reads 1 before the first and after the second sample, and the trace port
+        shows no retirement between them); CTRL-WDT-HALT-RESUME (after a
+        ``resumereq``, ``dmstatus.allresumeack`` reads 1 and a retirement follows).
+        """
+        dut = cocotb.top
+        want = WDOG_EN | WDOG_PAUSE
+        werr = [
+            await self.dmi.sba_write(WDT_BARK, WDOG_FAR),
+            await self.dmi.sba_write(WDT_BITE, WDOG_FAR),
+            await self.dmi.sba_write(WDT_CTRL, want),
+        ]
+        for _ in range(WDOG_CTRL_POLLS):
+            ctrl, rerr = await self.dmi.sba_read(WDT_CTRL)
+            if ctrl & WDOG_CTRL_FIELDS == want:
+                break
+        ctrl &= WDOG_CTRL_FIELDS
+        ctrl_ok = ctrl == want and not any(werr) and rerr == 0
+        self._ctrl(
+            "WDT-HALT-CTRL",
+            ctrl_ok,
+            f"wdog_ctrl=0x{ctrl:x} expect=0x{want:x} bark_thold=0x{WDOG_FAR:x} "
+            f"bite_thold=0x{WDOG_FAR:x} sberror_wr={werr} sberror_rd={rerr}",
+        )
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_HALTREQ)
+        st0 = await self._poll_dmstatus(DMSTATUS_ALLHALTED)
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        ret0 = self.retired
+        await FallingEdge(dut.clk_wdt_i)
+        c0 = self.rd(dut.wdt_wdog_count_o)
+        edges = 0
+        for _ in range(HALT_TICKS):
+            await RisingEdge(dut.clk_wdt_i)
+            edges += 1
+        await FallingEdge(dut.clk_wdt_i)
+        c1 = self.rd(dut.wdt_wdog_count_o)
+        ret1 = self.retired
+        st1 = await self.dmi.dmi_read(DM_DMSTATUS)
+        halt_ok = bool(st0 & DMSTATUS_ALLHALTED and st1 & DMSTATUS_ALLHALTED) and ret1 == ret0
+        self._ctrl(
+            "WDT-HALT",
+            halt_ok,
+            f"dmstatus_before=0x{st0:08x} dmstatus_after=0x{st1:08x} retired_between={ret1 - ret0}",
+        )
+        dcount = (c1 - c0) & COUNT_MASK
+        self._grade(
+            "CHK-WDT-HALT-COUNT",
+            ctrl_ok and halt_ok and dcount == edges,
+            f"seed={self.random_seed()} wdog_ctrl=0x{ctrl:x} count0=0x{c0:x} count1=0x{c1:x} "
+            f"dcount={dcount} clk_wdt_edges={edges} allow=0 halted={int(halt_ok)}",
+        )
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_RESUMEREQ)
+        st2 = await self._poll_dmstatus(DMSTATUS_ALLRESUMEACK)
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        ret2 = await self._wait_retire(self.retired, "after resumereq")
+        self._ctrl(
+            "WDT-HALT-RESUME",
+            bool(st2 & DMSTATUS_ALLRESUMEACK),
+            f"dmstatus=0x{st2:08x} retired={ret2}",
+        )
+
+    async def _brkpt_sampler(self, obs: dict) -> None:
+        """Per clk_i while ``obs['on']``: high clocks, rises and falls of BRKPT_BIT."""
+        dut = cocotb.top
+        prev = None
+        while obs["on"]:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            v = int(self.rd(dut.ext_debug_bus_o, 1 << BRKPT_BIT, allow_unknown=True) != 0)
+            obs["high"] += v
+            obs["rises"] += prev == 0 and v == 1
+            obs["falls"] += prev == 1 and v == 0
+            prev = v
+
+    async def _trigger_leg(self) -> None:
+        """Trigger leg (entry C, after the debug-halt leg): an execute trigger halts the core.
+
+        CHK-DBG-TRIG. With the core halted by ``haltreq`` (``dcsr.cause`` 3), the
+        leaf writes by Access Register commands ``tselect`` = 0, ``tdata2`` = the
+        boot ROM base (the spin loop) and ``tdata1`` = an ``mcontrol`` execute
+        trigger in M mode with ``dmode`` 1 and ``action`` 1, then sends
+        ``resumereq``. The core resumes and the trigger enters Debug Mode before
+        the spin loop runs again: ``dmstatus.allresumeack`` and ``allhalted`` read
+        1, ``dcsr.cause`` reads 2 (trigger), ``dpc`` reads the boot ROM base
+        (VeeR EL2 PRM ``debugging.md`` at bff44253, the Match Control Register,
+        ``dcsr`` and ``dpc`` tables: for ``jal x0, 0`` the address of the
+        triggering instruction and of the next one are both the ROM base) and
+        ``tdata1.hit`` reads 1 (the same PRM, Match Control Register: the core
+        sets ``hit`` when the trigger matches), and every
+        command ends with ``cmderr`` 0. Controls: CTRL-DBG-TRIG-PROG
+        (``allhalted`` and ``dcsr.cause`` 3 before the resume, ``tdata1`` and
+        ``tdata2`` read back the trigger with ``hit`` 0) and CTRL-DBG-TRIG-RESUME (``tdata1``
+        written 0 reads execute, store and load 0; after ``resumereq``
+        ``allresumeack`` reads 1 and a retirement follows). OBS-DBG-BRKPT logs the
+        high clocks, rises and falls of ``ext_debug_bus_o[258]``; no SEP
+        document states that lane, so it is not graded.
+        """
+        dmi = self.dmi
+        trig_addr = ROM_BASE
+        await self._inst_open(axprot=False)
+        brk = {"on": True, "high": 0, "rises": 0, "falls": 0}
+        cocotb.start_soon(self._brkpt_sampler(brk))
+        await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_HALTREQ)
+        st0 = await self._poll_dmstatus(DMSTATUS_ALLHALTED)
+        await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        dcsr0, e_dcsr0 = await dmi.reg_access(CSR_DCSR)
+        errs = [e_dcsr0]
+        for regno, val in ((CSR_TSELECT, 0), (CSR_TDATA2, trig_addr), (CSR_TDATA1, MCONTROL_EXEC)):
+            errs.append((await dmi.reg_access(regno, val))[1])
+        tdata1, e_t1 = await dmi.reg_access(CSR_TDATA1)
+        tdata2, e_t2 = await dmi.reg_access(CSR_TDATA2)
+        errs += [e_t1, e_t2]
+        cause0 = (dcsr0 >> DCSR_CAUSE_LSB) & 7
+        self._ctrl(
+            "DBG-TRIG-PROG",
+            bool(st0 & DMSTATUS_ALLHALTED)
+            and cause0 == CAUSE_HALTREQ
+            and (tdata1 & MCONTROL_EXEC) == MCONTROL_EXEC
+            and not tdata1 & MCONTROL_HIT
+            and tdata2 == trig_addr
+            and not any(errs),
+            f"dmstatus=0x{st0:08x} dcsr_cause={cause0} tdata1=0x{tdata1:08x} "
+            f"tdata2=0x{tdata2:08x} cmderr={errs}",
+        )
+        ret0 = self.retired
+        await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_RESUMEREQ)
+        st1 = await self._poll_dmstatus(DMSTATUS_ALLRESUMEACK | DMSTATUS_ALLHALTED)
+        await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        halted = (st1 & DMSTATUS_ALLHALTED) and (st1 & DMSTATUS_ALLRESUMEACK)
+        dcsr1 = dpc = t1_hit = None
+        if halted:
+            dcsr1, e_dcsr1 = await dmi.reg_access(CSR_DCSR)
+            dpc, e_dpc = await dmi.reg_access(CSR_DPC)
+            t1_hit, e_hit = await dmi.reg_access(CSR_TDATA1)
+            errs += [e_dcsr1, e_dpc, e_hit]
+        cause1 = None if dcsr1 is None else (dcsr1 >> DCSR_CAUSE_LSB) & 7
+        hit = None if t1_hit is None else int(bool(t1_hit & MCONTROL_HIT))
+        self._grade(
+            "CHK-DBG-TRIG",
+            bool(halted)
+            and cause1 == CAUSE_TRIGGER
+            and dpc == ROM_BASE
+            and hit == 1
+            and not any(errs),
+            f"dmstatus=0x{st1:08x} dcsr_cause={_h(cause1, 1)} exp_cause={CAUSE_TRIGGER} "
+            f"dpc={_h(dpc, 8)} exp_dpc=0x{ROM_BASE:08x} tdata1={_h(t1_hit, 8)} hit={hit} "
+            f"exp_hit=1 hit_before={int(bool(tdata1 & MCONTROL_HIT))} cause_before={cause0} "
+            f"retired_between={self.retired - ret0} cmderr={errs}",
+        )
+        if halted:
+            _, e_clr = await dmi.reg_access(CSR_TDATA1, 0)
+            t1_end, e_rb = await dmi.reg_access(CSR_TDATA1)
+            await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_RESUMEREQ)
+            st2 = await self._poll_dmstatus(DMSTATUS_ALLRESUMEACK)
+            await dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+            ret2 = await self._wait_retire(self.retired, "after the trigger resumereq")
+            self._ctrl(
+                "DBG-TRIG-RESUME",
+                not t1_end & MCONTROL_EXEC_LOAD_STORE
+                and not e_clr
+                and not e_rb
+                and bool(st2 & DMSTATUS_ALLRESUMEACK),
+                f"tdata1=0x{t1_end:08x} dmstatus=0x{st2:08x} retired={ret2}",
+            )
+        await ClockCycles(cocotb.top.clk_i, SETTLE)
+        brk["on"] = False
+        self.logger.info(
+            "OBS-DBG-BRKPT: ext_debug_bus_o[%d] high_clk=%d rises=%d falls=%d over the "
+            "trigger leg; not graded, no SEP document states the lane",
+            BRKPT_BIT,
+            brk["high"],
+            brk["rises"],
+            brk["falls"],
+        )
+        await self._inst_close(0)
+
     # ---------------------------------------------------------------- scenario
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -2152,6 +3530,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self.failures: list[str] = []
         self.n_checks = 0
         self.axp_tap = None
+        self.axp_reads = True
+        self.axp_writes = True
         if self.entry_c:
             self.required_evidence = (
                 "CHK-DTMCS",
@@ -2159,6 +3539,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DMI-ACTIVE",
                 "CHK-DMI-ACTIVE-IDLE",
                 "CHK-DMI-UNCORE",
+                "CHK-WDT-HALT-COUNT",
+                "CHK-DBG-TRIG",
                 "CHK-DBG-RST",
             )
             entry = "C"
@@ -2185,17 +3567,30 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DMI-ACTIVE",
                 "CHK-DMI-ACTIVE-IDLE",
                 "CHK-DBG-SBA",
+                "CHK-DBG-SB-NARROW",
+                "CHK-DBG-SB-SIZE",
                 "CHK-DBG-ALIAS-MOVE",
                 "CHK-DBG-ALIAS-OLD",
                 "CHK-DBG-ALIAS-BELOW",
+                "CHK-ALIAS-OUTSIDE",
                 "CHK-DBG-POOL-RD",
                 "CHK-DBG-POOL-WR",
                 "CHK-DBG-EXT",
+                "CHK-DBGID-SHIM",
+                "CHK-DBGID-EXT",
+                "CHK-DBGID-EXT-RD",
+                "CHK-DBGID-EFUSE-RD",
+                "CHK-DBGID-POOL-WR",
+                "CHK-DBGID-POOL-RD",
+                "CHK-DBG-ABR-WR",
+                "CHK-DBG-ABR-RD",
                 "CHK-DBG-NC",
                 "CHK-DBG-REMAP",
                 "CHK-DBG-REMAP-SBERROR",
+                "CHK-DBG-OUT-BLOCKED",
                 "CHK-DBG-SBA-ISO",
                 "CHK-DBG-SBA-REG",
+                "CHK-DBG-SBA-CRYPTO",
                 "CHK-DBG-AXPROT",
             )
         self.logger.info(
@@ -2230,6 +3625,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 if ok
                 else 0
             )
+            await self._halt_wdt()
+            await self._trigger_leg()
             dbg = await self._dbg_reset()
             wdt_low = await self._wdt_control()
             ok = (
@@ -2255,6 +3652,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             await self._sepdbg_gate()
         else:
             await self._sba_matrix()
+            await self._sb_narrow_leg()
+            await self._sb_size_leg()
             await self._alias_legs()
             await self._after_alias()
         dut.dmi_core_enable_i.value = 0

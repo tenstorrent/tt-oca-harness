@@ -51,7 +51,7 @@ _ISOLATE_BOUND_CYCLES = 2_000
 # cycles after SRAM initialization completes and the uncore is out of reset". The probes
 # of the terms and the isolate are sampled on the same rise, so the count is the four.
 _ISOLATE_RELEASE_RISES = 4
-(_RST, _SENSE, _FRST, _WARM, _EXT, _CORES, _UNC, _INIT, _ISO, _REQ) = range(10)
+(_RST, _SENSE, _FRST, _WARM, _EXT, _CORES, _UNC, _INIT, _ISO, _REQ, _TILES) = range(11)
 _PROBES = (
     "rst_primary_smc_clk_no",
     "tb_fuse_sense_done",
@@ -63,6 +63,7 @@ _PROBES = (
     "smc_init_mem_done_o",
     "tb_cpu_cluster_isolate",
     "tb_cpu_isolate_req",
+    "tb_cpu_tile_resets_n",
 )
 
 
@@ -279,24 +280,37 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
         init_first = await self._wait_find(
             "init_mem_done", _INIT_BOUND_CYCLES, a_cold, lambda t: t[_INIT] == 1
         )
-        up = [i for i, t in enumerate(rec) if self._cpu_up(t)]
-        assert up, "no CPU reset output read 1 in the record"
+        # cpu.adoc, "Reset and Boot": the zero-fill holds the cores in reset until
+        # initialization completes or is bypassed. The hold is the AND inside u_smc_cpu
+        # (clk_rst.adoc), so it is graded on the tile resets after that AND; the wrapper
+        # outputs ahead of it may lead init-done and that lead is counted, not compared.
+        # With no lead the tile resets and init-done rise from the same AND term and the
+        # compare holds by structure; the printed lead says which case the run was.
+        up = [i for i, t in enumerate(rec) if t[_TILES] != 0]
+        assert up, "no tile reset read 1 in the record"
         bad = [i for i in up if rec[i][_INIT] != 1]
-        assert not bad, f"smc_init_mem_done_o read 0 while a CPU reset output read 1: edges {bad}"
+        assert not bad, f"smc_init_mem_done_o read 0 while a tile reset read 1: edges {bad}"
+        lead = [i for i, t in enumerate(rec) if self._cpu_up(t) and t[_INIT] != 1]
+        core_lead = [i for i in lead if rec[i][_CORES] != 0]
+        tile_first = up[0]
         core_rel = next(i for i in range(a_cold, len(rec)) if rec[i][_CORES] == self._core_full)
         unc_rel = next(i for i in range(a_cold, len(rec)) if rec[i][_UNC] == self._unc_full)
         self._done("S5")
         self._stash(
             "CHK-INIT-MEM-DONE-BYPASS",
-            "smc_init_mem_done_o read 1 on all %d recorded edges with a CPU reset output at 1 "
-            "(first %d, last %d); first read 1 at edge %d (cold reset asserted at edge %d, "
-            "smc_disable_sram_auto_init_i held 1 by the bench, strap mapping not specified, "
-            "measured)",
+            "smc_init_mem_done_o read 1 on all %d recorded edges with a tile reset "
+            "(tb_cpu_tile_resets_n) at 1 (first %d, last %d); first read 1 at edge %d (cold "
+            "reset asserted at edge %d, smc_disable_sram_auto_init_i held 1 by the bench, strap "
+            "mapping not specified, measured); a wrapper core or uncore reset output read 1 "
+            "with init-done 0 on %d edge(s), a wrapper core reset output on %d of them, every "
+            "tile reset 0 there (lead not specified, measured)",
             len(up),
             up[0],
             up[-1],
             init_first,
             a_cold,
+            len(lead),
+            len(core_lead),
         )
 
         # S6
@@ -390,7 +404,9 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
             release2,
             release2 - sense2,
         )
-        self._finish((a_cold, rel, sense, release, init_first, fall, rel2, release2, a_cold2))
+        self._finish(
+            (a_cold, rel, sense, release, init_first, fall, rel2, release2, a_cold2, tile_first)
+        )
 
     def _finish(self, edges: tuple[int, ...]) -> None:
         assert [s for s, _t in self._stamps] == list(_STEPS), (
@@ -408,14 +424,17 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
         assert printed == list(_CHK_ORDER), f"checker lines printed {printed}"
         order = [_STEPS.index(_CHK_STEP[i]) for i in printed]
         assert order == sorted(order), f"checker lines not in step order: {printed}"
-        (a_cold, rel, sense, release, init_first, fall, rel2, release2, a_cold2) = edges
+        (a_cold, rel, sense, release, init_first, fall, rel2, release2, a_cold2, tile_first) = edges
         chain = (a_cold, rel, sense, release, fall, a_cold2, rel2, release2)
         assert all(b > a for a, b in zip(chain, chain[1:])), f"fence edges not increasing: {edges}"
-        assert a_cold <= init_first <= release, f"init-done edge {init_first} outside the record"
+        assert a_cold < init_first <= tile_first, (
+            f"init-done edge {init_first} not after the cold assert (edge {a_cold}) and up to the first "
+            f"tile reset release (edge {tile_first})"
+        )
         cocotb.log.info(
             "CHK-NONVAC: ordered fence COLD_ASSERT@%d < COLD_RELEASE@%d < SENSE_DONE@%d < "
             "CPU_RELEASE@%d < ISOLATE_FALL@%d < SECOND_COLD_ASSERT@%d < SECOND_RELEASE@%d < "
-            "SECOND_CPU_RELEASE@%d, with COLD_ASSERT@%d <= INIT_DONE@%d <= CPU_RELEASE@%d; "
+            "SECOND_CPU_RELEASE@%d, with COLD_ASSERT@%d < INIT_DONE@%d <= TILE_RELEASE@%d; "
             "checker lines %s; step stamps %s ps"
             % (
                 a_cold,
@@ -428,7 +447,7 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
                 release2,
                 a_cold,
                 init_first,
-                release,
+                tile_first,
                 ", ".join(printed),
                 ", ".join(f"{s}={t}" for s, t in self._stamps),
             )

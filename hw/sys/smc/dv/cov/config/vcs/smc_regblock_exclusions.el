@@ -665,40 +665,6 @@ Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 3 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "3382826603 3294589222"
-ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
-MODULE: telemetry_receiver_reg
-Condition 46 "1684124263" "((field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 56 "4214688443" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 65 "3055669046" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 69 "615806284" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 77 "4097857498" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-
-CHECKSUM: "3382826603 3186388910"
-ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
-ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
-ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
-MODULE: telemetry_receiver_reg
-Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
-Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
-Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
-Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 6 "2795062027" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 8 "3053296054" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 20 "2793890863" "(~arst_n)" (2) "(~arst_n) 0,0"
-
 CHECKSUM: "2793936147 3111610693"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -1994,72 +1960,6 @@ Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "3382826603 3294589222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[0].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
-Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
-Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
-Condition 46 "1684124263" "((field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-
-CHECKSUM: "3382826603 3294589222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
-Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
-Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "888746651" "(cpuif_req_masked & (cpuif_addr == 8'h04) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 36 "1809936168" "(cpuif_req_masked & (cpuif_addr == 8'h14) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 40 "1859663702" "(cpuif_req_masked & (cpuif_addr == 8'h18) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
-Condition 46 "1684124263" "((field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 54 "2746173117" "((field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 55 "503348629" "(field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
-Condition 56 "4214688443" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-
-CHECKSUM: "3382826603 3294589222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
-Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
-Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "888746651" "(cpuif_req_masked & (cpuif_addr == 8'h04) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 36 "1809936168" "(cpuif_req_masked & (cpuif_addr == 8'h14) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 40 "1859663702" "(cpuif_req_masked & (cpuif_addr == 8'h18) & ((!cpuif_req_is_wr))) 1 -1" (3 "110")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 44 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
-Condition 46 "1684124263" "((field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 54 "2746173117" "((field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 55 "503348629" "(field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
-Condition 56 "4214688443" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-
 CHECKSUM: "3399597473 4031081344"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
@@ -3173,21 +3073,6 @@ INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3382826603 2635033621"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[0].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "3382826603 2635033621"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "3382826603 2635033621"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver.u_telemetry_receiver_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
 CHECKSUM: "3399597473 795266656"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
@@ -4171,7 +4056,7 @@ Toggle s_axil_rdata [31:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [15:8] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [3:1] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
-Toggle hwif_in.CHIP_ID.chip_id.next "logic hwif_in.CHIP_ID.chip_id.next[31:0]"
+Toggle hwif_in.CHIPLET_TYPE.chiplet_type.next "logic hwif_in.CHIPLET_TYPE.chiplet_type.next[31:0]"
 
 CHECKSUM: "2524040821 3233800566"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_ndm_reset_reg

@@ -293,7 +293,12 @@ module csrng_cmd_stage import csrng_pkg::*; (
         Idle: begin
           // Because of the if statement above we won't leave idle if enable is low.
           if (!cmd_fifo_zero) begin
-            if (acmd == INS) begin
+            if (sfifo_cmd_rdata[3]) begin
+              // The acmd field is 4 bits wide and the values 0x8 to 0xF are reserved.
+              cmd_err_ack = 1'b1;
+              invalid_acmd = 1'b1;
+              state_d = Idle;
+            end else if (acmd == INS) begin
               if (!instantiated_q) begin
                 state_d = ArbGnt;
                 instantiated_d = 1'b1;

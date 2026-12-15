@@ -40,6 +40,8 @@ module smu_wrapper #(
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,
   parameter bit   SUPPLEMENTARY_FUSE_EXAMPLE = 1'b1,  // Set to replace the CFG supplementary fuse region
   // with the example map.
+  parameter SEP_BOOT_ROM_INIT_FILE = "",  // SEP boot ROM $readmemh image; "" loads none.
+  parameter SMC_ROM_INIT_FILE = "",  // SMC CPU ROM $readmemh image; "" loads none.
 
   localparam int unsigned  XtrigNumCtp          = CFG.XTRIG_NUM_CTP,
   localparam int unsigned  XtrigNumIntCt        = CFG.XTRIG_NUM_INT_CT,
@@ -202,7 +204,8 @@ module smu_wrapper #(
   output logic [smc_pkg::NumMailboxes-1:0]  smc_ext_mailbox_interrupts_o,
 
   // Reset Unit Signals
-  input  logic  cfg_flr_pf_active_i,
+  input  logic  isolate_sequence_trigger_i,
+  input  logic [31:0]  isolate_req_ack_i,
   output logic [31:0]  isolate_req_o,
   input  logic [31:0]  ss_reset_complete_i,
   output logic [31:0]  ss_config_o,
@@ -242,6 +245,7 @@ module smu_wrapper #(
 
   input  wire logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0]   sep_ext_interrupts_i,
 
+  output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,
   output logic [1:0]  lcc_demote_state_1_o,
   output logic [1:0]  lcc_demote_state_2_o,
 
@@ -483,7 +487,8 @@ module smu_wrapper #(
     .smc_ndmreset_request_i,
     .smc_ndmreset_process_o,
     .smc_ext_mailbox_interrupts_o,
-    .cfg_flr_pf_active_i,
+    .isolate_sequence_trigger_i,
+    .isolate_req_ack_i,
     .isolate_req_o,
     .ss_reset_complete_i,
     .ss_config_o,
@@ -506,6 +511,7 @@ module smu_wrapper #(
     .sep_lockstep_ctrl_i,
     .sep_lockstep_status_o,
     .sep_ext_interrupts_i,
+    .feat_ctrl_o,
     .lcc_demote_state_1_o,
     .lcc_demote_state_2_o,
     .secure_tm_o,
@@ -596,7 +602,9 @@ module smu_wrapper #(
   // SMC IP Integration  //
   /////////////////////////
 
-  smc_ip_integration u_smc_ip_integration (
+  smc_ip_integration #(
+    .ROM_INIT_FILE(SMC_ROM_INIT_FILE)
+  ) u_smc_ip_integration (
     .clk_ref_o    (clk_ref),
     .clk_sys_o    (clk_sys),
     .clk_periph_o (clk_periph),
@@ -606,8 +614,6 @@ module smu_wrapper #(
 
     .smc_external_req_i  (smc_external_req),
     .smc_external_resp_o (smc_external_resp),
-
-    .test_en_i (test_en_i),
 
     .efuse_bank_ctrl_req_i     (smc_efuse_bank_ctrl_req),
     .efuse_bank_ctrl_resp_o    (smc_efuse_bank_ctrl_resp),
@@ -652,13 +658,12 @@ module smu_wrapper #(
   /////////////////////////
 
   sep_ip_integration #(
-    .EXT_TRNG_NUM_AXIS (CFG.EXT_TRNG_NUM_AXIS),
-    .ABR_MASKING_EN    (CFG.SEP_ABR_MASKING_EN)
+    .EXT_TRNG_NUM_AXIS  (CFG.EXT_TRNG_NUM_AXIS),
+    .ABR_MASKING_EN     (CFG.SEP_ABR_MASKING_EN),
+    .BOOT_ROM_INIT_FILE (SEP_BOOT_ROM_INIT_FILE)
   ) u_sep_ip_integration (
     .clk_i  (clk_sys),
     .rst_ni (rst_primary_smc_clk_no),
-
-    .test_en_i (test_en_i),
 
     .sep_sram_req (sep_sram_req),
     .sep_sram_rsp (sep_sram_rsp),

@@ -38,8 +38,7 @@ static bool enable_i3c_gpio_overrides(uint32_t controller_id) {
 
 #ifdef I3C_USE_HCI_CORE
     /* The HCI core reaches the I3C pads through the LSIO interface select, and the hw2_ovrd
-     * path is gated off for it, so hw2_ovrd must stay 0, its reset value. The target ROM
-     * applies the same rule in hw/sys/smc/bootrom/prod/lib/src/occp.c. */
+     * path is gated off for it, so hw2_ovrd must stay 0, its reset value. */
     return true;
 #else
     /* Enable hw2_ovrd on every I3C-related GPIO so the I3C HW function reaches the pads. */
@@ -118,7 +117,7 @@ bool initialize_i2c_controller(I2C_Driver **drv) {
         return false;
     }
 
-    // Scratch register 4 holds one 7-bit target address per controller, controller 0 in byte 0.
+    // Scratch 4 bytes 0 and 1 hold the 7-bit I2C target address of controllers 0 and 1.
     uint8_t i2c_addr =
         (random_val == 0) ? (read_scratch(4) & 0x7F) : ((read_scratch(4) >> 8) & 0x7F);
     if ((*drv)->init_i2c_ctrlr(*drv, i2c_addr) != I2C_OK) {
@@ -205,6 +204,25 @@ bool discover_devices(I3C_Driver *drv, I3C_DeviceInfo *discovered_devices) {
     return true;
 }
 
+/* Scratch 4 byte 2 is the target's I3C static address, published by the testbench before
+ * release; 0 selects ENTDAA. */
+static uint8_t published_i3c_static_address(void) {
+    uint8_t addr = (uint8_t)((read_scratch(4) >> 16) & 0xFFu);
+    simputshex16("[OCCP_IF] scratch 4 byte 2 (I3C static address): ", addr);
+    return addr;
+}
+
+/* A target that does not acknowledge its static address fails the test; ENTDAA could reach it
+ * by another address and hide the failure. */
+static void assign_static_address(I3C_Driver *drv, uint8_t addr) {
+    simputshex16("Issuing SETDASA to static address: ", addr);
+    if (drv->issue_setdasa(drv, addr, addr) != I3C_OK) {
+        simputs("FAIL: SETDASA to the static address failed\n");
+        test_fail(TEST_STATUS_SCRATCH);
+    }
+    simputs("SETDASA complete\n");
+}
+
 bool initialize_interface(test_context_t *ctx) {
     ctx->status_reporting_disabled = smc_strap_is_set(SMC_STRAP_STATUS_RPT_DISABLE);
     if (ctx->status_reporting_disabled) {
@@ -223,6 +241,7 @@ bool initialize_interface(test_context_t *ctx) {
         ctx->type = DRIVER_TYPE_I2C;
         return true;
     } else {
+        uint8_t static_addr = published_i3c_static_address();
         I3C_Driver *drv = NULL;
         if (!initialize_i3c_controller(&drv)) {
             simputs("I3C init failed\n");
@@ -232,6 +251,11 @@ bool initialize_interface(test_context_t *ctx) {
         simputs("I3C target is ready!\n");
         ctx->drv.i3c_drv = drv;
         ctx->type = DRIVER_TYPE_I3C;
+        if (static_addr != 0u) {
+            assign_static_address(drv, static_addr);
+            ctx->slave_addr = static_addr;
+            return true;
+        }
         if (!discover_devices(ctx->drv.i3c_drv, ctx->discovered_devices)) {
             simputs("I3C discover failed\n");
             return false;

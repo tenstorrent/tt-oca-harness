@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Seeded DMA copy geometry, burst shaping, ENABLED_ND-clear and zero-length launches."""
+"""Seeded DMA copy geometry, burst shaping, ENABLED_ND-0 single-row and zero-length launches."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_dma_transfer_matrix_rand_test(smc_base_test):
-    """Twelve drawn copies through the SYS_OUT responder plus two no-data launches."""
+    """Twelve drawn copies through the SYS_OUT responder, a single-row and a no-data launch."""
 
     required_evidence = (
         "CHK-DXM-BURST-BOUND",

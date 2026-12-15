@@ -14,14 +14,14 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
     A write of one clears the sticky bits and does not resume the output.
   * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
-  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.adoc:410``, RW1C, reset 0x0)
+  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
     block (``architecture.adoc:136``).
-    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.adoc:140``, reset 0x0)
+    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
-``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
+with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG is released, the
 Key Manager and every crypto engine are held. The noise model drives
 ``balanced`` on all 12 lanes from before the first TRNG reset release; a burst
 drives ``stuck0`` on all lanes for whole windows (W strobes of
@@ -36,7 +36,15 @@ the window of each threshold (256 or 512), the clean gap of the
 consecutive leg (2, 3 or 4 windows), the order of the two trips of each
 threshold, the masks and the permutation of ``balanced``, and the two counter
 bits of the ERR leg (two different bits of the 32-bit counter copy), and the
-illegal main-state encoding of the illegal-state leg.
+illegal main-state encoding of the illegal-state leg. A second stream
+(``SepSeededRng(seed ^ CC_TARGET_SALT)``, so the draws above keep their values)
+draws the order of the 42 target legs of CHK-SM-ERR (one leg for each of the
+three targets without lanes, one leg for each of the 12 lanes of each of
+the three lane targets, and one leg for each of the three tests of the
+``top_ht`` target), and for each leg the counter within the target
+(``slot``) and the bit below that counter's width (CC_TARGETS). Ten slot-walk
+legs follow, one for each counter of the ``total`` and ``alert`` targets
+(CC_SLOT_WALK), in slot order, each with a bit drawn from the same stream.
 
 Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
@@ -66,6 +74,17 @@ Checkers:
                   window T has ended, ALERT = PF = 1, and ANY_FAIL_COUNT never
                   read above T. Control: the clean noise ran for at least
                   W + W/8 words after the break words.
+  CHK-PF-HANG-WRAP  every trip ended by a TRNG reset: before the reset, two
+                  clean window wraps (``esrc_window_wrap_o``) in AlertHang, then
+                  MAIN_SM_STATUS.ALERT reads 1: AlertHang lasts until a reset or
+                  a MODULE_ENABLE clear and ALERT is sticky until a write of one
+                  (architecture.adoc:137). Control: ALERT read 1 before the
+                  wraps and both wraps came within one window of words each.
+  OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
+                  ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
+                  wraps. Logged, not graded: entropy_source.rdl:660 says a passing
+                  window "may" clear the alert counters, which states no value
+                  in AlertHang.
   OBS-PF-TRIP-LATENCY  every trip: T, ANY_FAIL_COUNT at the first poll with
                   ALERT = 1, and the word and window of that poll relative to
                   the end of window T. Logged, not graded: no text states the
@@ -123,7 +142,44 @@ Checkers:
                   release), and ERR reads 0 and PERSISTENT_FAILURE reads 0.
                   Each line grades the whole ERR field (and the
                   PERSISTENT_FAILURE field where named); the read words are
-                  logged.
+                  logged. The ``leg=set`` line above carries ``target=repcnt``.
+  CHK-SM-ERR ``leg=set target=<t>``  after the sticky leg, one leg for each
+                  target ``window``, ``total`` (APT high/low, Markov high/low
+                  totals and the any-alert fails counter) and ``alert`` (the
+                  five alert-fails counters), and one leg for each lane 0 to 11
+                  of each target ``lane_rep``, ``lane_apt`` and ``lane_markov``,
+                  in the drawn order, each after its own TRNG reset:
+                  the ``leg=set`` grade above with one copy of the drawn counter
+                  of that target held apart from its partner. ERR 0 and
+                  PERSISTENT_FAILURE 0 before the inject, ERR 1 and
+                  PERSISTENT_FAILURE 1 one read after SM_ERR_WAIT_CLKS + 1
+                  clocks (``entropy_source.rdl`` ERR: "health-test counter
+                  integrity error"; ``architecture.adoc:125``: the window counter
+                  is a ``prim_count``). Every counter of the six targets runs on
+                  ``clk_i``, so those legs need no compressor setting. Target
+                  ``top_ht``, one leg for each test of the 32-bit health test
+                  (``repcnt``, ``adaptp``, ``markov``; ``architecture.adoc:125``),
+                  writes ``CTRL`` with MODULE_ENABLE 0 and
+                  BYPASS_ENTROPY_COMPRESSOR 0 (its reset value,
+                  ``entropy_source.rdl:58``) before the inject: those counters
+                  run on the gated health-test clock, which stops in compressor
+                  bypass (``docs/SEP_TB_ARCH.adoc``). A TRNG reset
+                  after the last target leg clears ERR for the illegal-state leg.
+  CHK-SM-ERR-LANE-WALK  after the target legs: every (lane target, lane) pair,
+                  the three lane targets times the 12 lanes and ``top_ht``
+                  times its three tests, ran one target leg
+                  whose CTRL-SM-ERR-TARGET was seen and whose CHK-SM-ERR line
+                  passed. The line logs the pairs planned and passed, and the
+                  missing pairs. A leg that timed out, or a pair that the plan
+                  left out, fails it.
+  CTRL-SM-ERR-TARGET  each target leg: the lane and slot variables read back
+                  the drawn values, ``esrc_cntr_copy_err_o``, the copy mismatch
+                  flag of the selected counter itself, reads 0 before the inject
+                  and 1 at a clock while the inject is held (``err_clk``); the
+                  two copies of that counter are logged (``pri``, ``sec``). It
+                  shows that the inject reached the counter, apart from the
+                  error path that the CHK grades. For ``top_ht`` it also needs
+                  CTRL to read back BYPASS_ENTROPY_COMPRESSOR 0.
   INFO-SM-ERR-CAUSE-W0  the inject is dropped (the copies stay apart), a write
                   of 0 to MAIN_SM_STATUS, then ERR at the next read. Logged, not
                   graded: the integrity error persists, so ERR latches again
@@ -233,7 +289,10 @@ is graded at the end of its trip: its values are taken before the halt and exit
 legs, which it does not grade. The ``cp_sm_err`` cells set and reset_clears are
 held and released by ``ESRC_PA_SM_ERR`` after the CHK-SM-ERR line of that leg
 passes, and the w1c_clears cell after CHK-SM-ERR-W1C passes; the two INFO
-writes of the ERR leg run with the window closed.
+writes of the ERR leg run with the window closed. Each target leg releases its
+``cp_sm_err_target`` cell, and the ``cp_sm_err`` set cell, the same way (the
+``top_ht`` legs release only the set cell: ``cp_sm_err_target`` has no bin for
+target 7); a CTRL-SM-ERR-TARGET logged absent releases nothing.
 """
 
 from __future__ import annotations
@@ -297,6 +356,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_persistent_alert_rand_test"
 
 ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
+ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
 TOTAL_ADDRS = tuple(
     sym(f"ENTROPY_SOURCE_{name}_TOTAL_FAILS_REG_ADDR")
     for name in ("REPCNT", "APT_HI", "APT_LO", "MARKOV_HI", "MARKOV_LO")
@@ -312,6 +372,7 @@ WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
 STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+HANG_WRAPS = 2  # clean window wraps the leaf waits for in AlertHang
 
 
 def _fm(reg: str, field: str) -> tuple[int, int]:
@@ -328,7 +389,9 @@ M_BUSY, _ = _fm("SHA256_STATUS", "BUSY")
 M_ANY, _ = _fm("ALERT_SUMMARY_FAIL_COUNTS", "ANY_FAIL_COUNT")
 M_THR, _ = _fm("ALERT_THRESHOLD", "THRESHOLD")
 M_ERR, ERR_BP = _fm("MAIN_SM_STATUS", "ERR")
+M_CLR_OK, _ = _fm("MAIN_SM_STATUS", "ALERT_CNTR_CLR_OK")
 M_STATE, _ = _fm("MAIN_SM_STATUS", "STATE")
+M_BYPASS_COMP, BYPASS_COMP_BP = _fm("CTRL", "BYPASS_ENTROPY_COMPRESSOR")
 STATE_BITS = M_STATE.bit_length()
 # Stimulus of an OBS leg only: the encodings of the main state machine, from
 # vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/rtl/entropy_src_main_sm_pkg.sv
@@ -354,6 +417,47 @@ ILLEGAL_HOLD_CLKS = 2
 # Bits of the counter copy that the inject can flip: REPCNT_TOTAL_FAILS.FAIL_COUNT
 # is 32 bits (entropy_source.adoc:682).
 CNTR_BITS = ENTROPY_SOURCE.mask("REPCNT_TOTAL_FAILS").bit_length()
+# Counter-copy inject targets after REPCNT_TOTAL_FAILS (code 0), selected by
+# esrc_cntr_inject_bit_i[7:5] with the bench variables esrc_cntr_inj_lane and
+# esrc_cntr_inj_slot (docs/SEP_TB_ARCH.adoc): name -> (code, the number of
+# esrc_cntr_inj_lane values the target takes, the counters that the slot selects
+# as (label, width)). A target that ignores the lane takes 1. For top_ht the lane
+# selects the test of the 32-bit health test (TOP_HT_TESTS) and the slot one of the
+# counters of its bit streams 0 to 7. The widths are the prim_count
+# widths of the RTL instances, bench values that bound the drawn bit, not goldens:
+# u_window_cntr 16 (entropy_generator_complex.sv), the test counters 16
+# (entropy_health_test.sv RegWidth, one gen_cntrs entry per bit of the tested
+# stream), and the u_entropy_src_cntr_reg_* RegWidth of entropy_source.sv: the
+# totals 32, the any-alert fails 16 and the alert counters 4.
+LANE_SLOTS = 8
+TOP_HT_TESTS = ("repcnt", "adaptp", "markov")
+CC_CODE_SHIFT = 5
+CC_TARGET_SALT = 0x5E9C_C7A6
+# Targets whose every counter gets its own leg after the drawn legs.
+CC_SLOT_WALK = ("total", "alert")
+CC_TARGETS: dict[str, tuple[int, int, tuple[tuple[str, int], ...]]] = {
+    "window": (1, 1, (("u_window_cntr", 16),)),
+    "lane_rep": (2, NUM_LANES, tuple((f"repcnt_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "lane_apt": (3, NUM_LANES, tuple((f"adaptp_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "lane_markov": (4, NUM_LANES, tuple((f"markov_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "total": (
+        5,
+        1,
+        (
+            ("apt_hi", 32),
+            ("apt_lo", 32),
+            ("markov_hi", 32),
+            ("markov_lo", 32),
+            ("any_alert_fails", 16),
+        ),
+    ),
+    "alert": (
+        6,
+        1,
+        tuple((f"{n}_alert", 4) for n in ("repcnt", "apt_hi", "apt_lo", "markov_hi", "markov_lo")),
+    ),
+    "top_ht": (7, len(TOP_HT_TESTS), tuple((f"cntr{s}", 16) for s in range(LANE_SLOTS))),
+}
 # A write with no bit set: a write of 0 to ERR (and to ALERT).
 SM_W0 = 0
 THR_FIELDS = ENTROPY_SOURCE.mask("ALERT_THRESHOLD")
@@ -361,6 +465,7 @@ THR_RESET = ENTROPY_SOURCE.reset("ALERT_THRESHOLD")  # 0x4 (entropy_source.adoc:
 INTR_ENABLE_ALL = ENTROPY_SOURCE.mask("INTR_ENABLE")
 INTR_STATUS_ALL = ENTROPY_SOURCE.mask("INTR_STATUS")
 CTRL_OFF = ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=0)
+CTRL_OFF_COMPRESSOR_ON = ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=0, BYPASS_ENTROPY_COMPRESSOR=0)
 CTRL_ON = ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=1)
 
 STREAM_CAP_STROBES = 256  # outer limit of the first 24-word stream count, in strobes
@@ -392,6 +497,7 @@ SHARD_EVIDENCE = {
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -399,10 +505,17 @@ SHARD_EVIDENCE = {
         "CHK-PF-RECOVER",
         "CHK-PIC16",
     ),
-    2: ("CHK-PF-RESET", "CHK-SM-ERR", "CHK-SM-ERR-W0", "CHK-SM-ERR-W1C"),
+    2: (
+        "CHK-PF-RESET",
+        "CHK-SM-ERR",
+        "CHK-SM-ERR-W0",
+        "CHK-SM-ERR-W1C",
+        "CHK-SM-ERR-LANE-WALK",
+    ),
     3: (
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
         "CHK-PF-HALT",
@@ -434,6 +547,26 @@ BREAK = [STUCK1] + [
 
 
 @dataclass(frozen=True)
+class CcLeg:
+    """One target leg of CHK-SM-ERR: the target, its lane and counter, and the flipped bit."""
+
+    target: str
+    lane: int
+    slot: int
+    bit: int
+
+    @property
+    def counter(self) -> str:
+        label = CC_TARGETS[self.target][2][self.slot][0]
+        return f"{TOP_HT_TESTS[self.lane]}_{label}" if self.target == "top_ht" else label
+
+    @property
+    def inject_bits(self) -> int:
+        """esrc_cntr_inject_bit_i: the bit index in [4:0] and the target code in [7:5]."""
+        return self.bit | (CC_TARGETS[self.target][0] << CC_CODE_SHIFT)
+
+
+@dataclass(frozen=True)
 class Plan:
     seed: int
     trip_thr: tuple[int, ...]
@@ -444,6 +577,7 @@ class Plan:
     balanced: tuple[Balanced, ...]
     inj_bits: tuple[int, int]
     illegal_state: int
+    cc_legs: tuple[CcLeg, ...]
 
     def describe(self) -> str:
         blocks = " ".join(
@@ -454,7 +588,8 @@ class Plan:
         return (
             f"trip_thr={','.join(str(t) for t in self.trip_thr)} order={','.join(str(t) for t in self.order)} {blocks} "
             f"{describe(self.balanced)} inj_bits={self.inj_bits[0]},{self.inj_bits[1]} "
-            f"illegal_state=0x{self.illegal_state:03x}"
+            f"illegal_state=0x{self.illegal_state:03x} cc_legs="
+            + ",".join(f"{c.target}:{c.lane}:{c.counter}:{c.bit}" for c in self.cc_legs)
         )
 
 
@@ -489,7 +624,51 @@ def draw_plan(seed: int, shard: int | None = None) -> Plan:
     bit_b = rng.choice([b for b in range(CNTR_BITS) if b != bit_a])
     illegal = rng.choice([v for v in range(1 << STATE_BITS) if v not in MAIN_SM_ENCODINGS])
     return Plan(
-        seed, tuple(trip_thr), tuple(order), window, gap, trips, balanced, (bit_a, bit_b), illegal
+        seed,
+        tuple(trip_thr),
+        tuple(order),
+        window,
+        gap,
+        trips,
+        balanced,
+        (bit_a, bit_b),
+        illegal,
+        draw_cc_legs(seed),
+    )
+
+
+def draw_cc_legs(seed: int) -> tuple[CcLeg, ...]:
+    """The target legs of CHK-SM-ERR, from a stream of their own.
+
+    A target without lanes runs once, a lane target runs once on each lane, and
+    top_ht runs once for each test, so every seed injects each test counter of
+    every lane and each test of the 32-bit health test alone after a TRNG reset.
+    The order of the legs, and the counter within the target and a bit below its
+    width of each leg, are drawn. The slot-walk legs follow in a fixed order: each
+    counter of every CC_SLOT_WALK target once, with a drawn bit.
+    """
+    rng = SepSeededRng(seed ^ CC_TARGET_SALT)
+    picks = [(name, lane) for name, (_, lanes, _) in CC_TARGETS.items() for lane in range(lanes)]
+    rng.shuffle(picks)
+    legs = []
+    for name, lane in picks:
+        counters = CC_TARGETS[name][2]
+        slot = rng.randrange(len(counters))
+        bit = rng.randrange(counters[slot][1])
+        legs.append(CcLeg(name, lane, slot, bit))
+    for name in CC_SLOT_WALK:
+        for slot, (_, width) in enumerate(CC_TARGETS[name][2]):
+            legs.append(CcLeg(name, 0, slot, rng.randrange(width)))
+    return tuple(legs)
+
+
+def lane_walk_pairs() -> frozenset[tuple[str, int]]:
+    """Every (target, lane) pair of a target with lanes, which CHK-SM-ERR-LANE-WALK requires."""
+    return frozenset(
+        (name, lane)
+        for name, (_, lanes, _) in CC_TARGETS.items()
+        if lanes > 1
+        for lane in range(lanes)
     )
 
 
@@ -530,6 +709,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
         "CHK-PF-TRIP-HOLD",
+        "CHK-PF-HANG-WRAP",
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
@@ -539,11 +719,13 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-SM-ERR",
         "CHK-SM-ERR-W0",
         "CHK-SM-ERR-W1C",
+        "CHK-SM-ERR-LANE-WALK",
     )
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
         shard = sep_shard(self, SHARD_EVIDENCE)
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         seed = self.random_seed()
         plan = draw_plan(seed, shard)
@@ -585,6 +767,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             close_graded_window(self.logger)
         if shard not in (1, 3):
             await self._sm_err_leg()
+            await self._sm_err_target_legs()
             await self._sm_illegal_leg()
         close_graded_window(self.logger)
 
@@ -1468,6 +1651,63 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return res
 
+    async def _hang_wrap(self, thr: int, win: int) -> None:
+        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and ALERT stays 1.
+
+        AlertHang lasts until a reset or a MODULE_ENABLE clear, and ALERT is sticky
+        until a write of one or the reset (architecture.adoc:137). The leaf waits
+        for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean noise, then reads
+        MAIN_SM_STATUS. ALERT_CNTR_CLR_OK,
+        ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
+        OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
+        """
+        dut = cocotb.top
+        sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
+        afc0 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
+        any0 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        bound = self._word_bound(win + 2, 0)
+        wraps = 0
+        for _ in range(HANG_WRAPS):
+            took = await self.setup.wait_probe(
+                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
+            )
+            if took is None:
+                break
+            wraps += 1
+        sm1 = await self._rd(ESRC_MAIN_SM_STATUS)
+        st1 = await self._rd(ESRC_INTR_STATUS)
+        afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
+        any1 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        self.chk.ctrl(
+            "PF-HANG-WRAP",
+            sm0 & M_ALERT != 0 and wraps == HANG_WRAPS,
+            thr=thr,
+            alert_before=int(sm0 & M_ALERT != 0),
+            wraps=wraps,
+            expect_wraps=HANG_WRAPS,
+            bound=bound,
+        )
+        self.chk.ok(
+            "PF-HANG-WRAP",
+            sm1 & M_ALERT != 0,
+            thr=thr,
+            win=win,
+            alert=int(sm1 & M_ALERT != 0),
+            expect_alert=1,
+            pf=int(st1 & M_PF != 0),
+            wraps=wraps,
+        )
+        self.chk.obs(
+            "PF-HANG-COUNTS",
+            thr=thr,
+            clr_ok_before=int(sm0 & M_CLR_OK != 0),
+            clr_ok_after=int(sm1 & M_CLR_OK != 0),
+            alert_fail_counts_before=f"0x{afc0:08x}",
+            alert_fail_counts_after=f"0x{afc1:08x}",
+            any_fail_before=any0,
+            any_fail_after=any1,
+        )
+
     async def _trip_r(self, thr: int, win: int) -> dict:
         """Trip ended by a TRNG reset; grades RECOVER (trng_reset)."""
         open_graded_window(TEST, self.logger)
@@ -1493,6 +1733,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # No CTRL write from here to the grade: MODULE_ENABLE keeps its reset value 1
         # (entropy_source.adoc:112), so only the reset can end AlertHang. The live
         # start writes the clean limits of the reset window and no CTRL.
+        await self._hang_wrap(thr, win)
         mark = await self._trng_reset()
         alert_r = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_r = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0
@@ -1714,7 +1955,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         specification makes the forced value an illegal state. The leaf forces the
         drawn encoding on the state flops (MAIN_SM_FLOPS) for ILLEGAL_HOLD_CLKS
         clocks, releases it, waits SM_ERR_WAIT_CLKS clocks and reads ERR once.
-        ERR reads 0 before the force (the ERR leg ends with a write of 1 to ERR). The
+        ERR reads 0 before the force (the target legs end with a TRNG reset). The
         main state machine stays in its error state until a reset, so this leg is
         the last. The leg only logs: under Verilator (the state flop is not public
         to cocotb), with no handle, or with ERR not 0 before the force it logs
@@ -1782,7 +2023,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """CHK-SM-ERR (set, reset_clears, sticky), CHK-SM-ERR-W0, CHK-SM-ERR-W1C and the INFO
         writes, the last leg.
 
-        Golden: entropy_source.adoc:410 (ERR, RW1C, reset 0x0: it latches a
+        Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
         architecture.adoc:136 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
@@ -1813,6 +2054,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err0 == 0 and pf0 == 0 and err1 == 1 and pf1 == 1,
             ESRC_PA_SM_ERR,
             leg="set",
+            target="repcnt",
             inj_bit=bit_a,
             err_before=err0,
             expect_err_before=0,
@@ -1885,6 +2127,143 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             word=f"0x{w5:08x}",
         )
         await self._sm_err_sticky_leg()
+
+    def _inject_drop(self) -> None:
+        cocotb.top.esrc_cntr_inject_i.value = 0
+
+    async def _sm_err_target_legs(self) -> None:
+        """CHK-SM-ERR leg=set target=<t> and CTRL-SM-ERR-TARGET, one leg per target.
+
+        Golden: entropy_source.rdl MAIN_SM_STATUS.ERR ("Latches an illegal state or
+        health-test counter integrity error"), architecture.adoc:125 (the window
+        counter is a prim_count) and :137 (the full entropy-source reset clears
+        ERR). Each leg: a TRNG reset (the previous inject drops before the release,
+        so the copies start equal), INTR_ENABLE all ones, then the ``leg=set``
+        sequence of _sm_err_leg on one copy of the drawn counter. The control reads
+        the copy-mismatch flag of that counter: 0 with the selection written and the
+        inject off, then 1 at a clock of the wait. A TRNG reset after the last leg
+        leaves ERR 0 for the illegal-state leg. CHK-SM-ERR-LANE-WALK then grades
+        that every lane pair passed both lines.
+        """
+        dut = cocotb.top
+        legs = self.plan.cc_legs
+        passed: set[tuple[str, int]] = set()
+        for i, leg in enumerate(legs):
+            fields = {
+                "leg": "set",
+                "target": leg.target,
+                "lane": leg.lane,
+                "slot": leg.slot,
+                "counter": leg.counter,
+                "inj_bit": leg.bit,
+            }
+            close_graded_window(self.logger)
+            try:
+                await self.setup.trng_reset(before_release=self._inject_drop)
+            except TrialTimeout as exc:
+                self._inject_drop()
+                for rest in legs[i:]:
+                    self._fail(
+                        "SM-ERR",
+                        leg="set",
+                        target=rest.target,
+                        reason=f"timeout:{exc.what}",
+                        bound=exc.bound,
+                    )
+                self._grade_lane_walk(passed)
+                return
+            await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+            compressor_ok = True
+            if leg.target == "top_ht":
+                await self._wr(ESRC_CTRL, CTRL_OFF_COMPRESSOR_ON)
+                ctrl_rb = await self._rd(ESRC_CTRL)
+                bypass_rb = (ctrl_rb & M_BYPASS_COMP) >> BYPASS_COMP_BP
+                compressor_ok = bypass_rb == 0
+                fields["bypass_compressor_rb"] = bypass_rb
+            open_graded_window(TEST, self.logger)
+            err0, w0 = await self._err_read()
+            pf0 = await self._pf_read()
+            dut.esrc_cntr_inj_lane.value = leg.lane
+            dut.esrc_cntr_inj_slot.value = leg.slot
+            self._inject(False, leg.inject_bits)
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            lane_rb = int(dut.esrc_cntr_inj_lane.value)
+            slot_rb = int(dut.esrc_cntr_inj_slot.value)
+            err_o_before = self.rd(dut.esrc_cntr_copy_err_o, mask=1)
+            await RisingEdge(dut.clk_i)
+            self._inject(True, leg.inject_bits)
+            err_clk = None
+            pri = sec = 0
+            for clk in range(1, SM_ERR_WAIT_CLKS + 1):
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if err_clk is None and self.rd(dut.esrc_cntr_copy_err_o, mask=1):
+                    err_clk = clk
+                    pri = self.rd(dut.esrc_cntr_copy_pri_o)
+                    sec = self.rd(dut.esrc_cntr_copy_sec_o)
+            await RisingEdge(dut.clk_i)
+            err1, w1 = await self._err_read()
+            pf1 = await self._pf_read()
+            if err_clk is None:
+                pri = self.rd(dut.esrc_cntr_copy_pri_o)
+                sec = self.rd(dut.esrc_cntr_copy_sec_o)
+            ctrl_ok = self._ctrl(
+                "SM-ERR-TARGET",
+                lane_rb == leg.lane
+                and slot_rb == leg.slot
+                and compressor_ok
+                and err_o_before == 0
+                and err_clk is not None,
+                **fields,
+                inject_bits=f"0x{leg.inject_bits:02x}",
+                lane_rb=lane_rb,
+                slot_rb=slot_rb,
+                err_o_before=err_o_before,
+                expect_err_o_before=0,
+                err_o=int(err_clk is not None),
+                expect_err_o=1,
+                err_clk=err_clk,
+                pri=f"0x{pri:08x}",
+                sec=f"0x{sec:08x}",
+            )
+            chk_ok = await self._grade(
+                "SM-ERR",
+                err0 == 0 and pf0 == 0 and err1 == 1 and pf1 == 1,
+                ESRC_PA_SM_ERR,
+                **fields,
+                err_before=err0,
+                expect_err_before=0,
+                pf_before=pf0,
+                expect_pf_before=0,
+                err=err1,
+                expect_err=1,
+                pf=pf1,
+                expect_pf=1,
+                wait_clk=SM_ERR_WAIT_CLKS + 1,
+                word_before=f"0x{w0:08x}",
+                word=f"0x{w1:08x}",
+            )
+            if ctrl_ok and chk_ok and CC_TARGETS[leg.target][1] > 1:
+                passed.add((leg.target, leg.lane))
+        close_graded_window(self.logger)
+        self._grade_lane_walk(passed)
+        await self.setup.trng_reset(before_release=self._inject_drop)
+        self._inject(False, 0)
+        dut.esrc_cntr_inj_lane.value = 0
+        dut.esrc_cntr_inj_slot.value = 0
+
+    def _grade_lane_walk(self, passed: set[tuple[str, int]]) -> None:
+        """CHK-SM-ERR-LANE-WALK: every (lane target, lane) pair passed its target leg."""
+        want = lane_walk_pairs()
+        missing = sorted(want - passed)
+        self.chk.ok(
+            "SM-ERR-LANE-WALK",
+            not missing,
+            pairs_planned=len(want),
+            pairs_passed=len(want & passed),
+            missing=",".join(f"{t}:{lane}" for t, lane in missing) or "none",
+        )
 
     async def _sm_err_sticky_leg(self) -> None:
         """CHK-SM-ERR leg sticky, CHK-SM-ERR-W0 and CHK-SM-ERR-W1C, with the error-output inject.

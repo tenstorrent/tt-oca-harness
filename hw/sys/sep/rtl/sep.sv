@@ -7,8 +7,8 @@
 // and Key Manager error interfaces to the integrator.
 // sep_global_base_addr_o and sep_region_size_o publish the SEP aperture from sep_cpu_ctrl
 // CSRs for the SMU AXI crossbar SEP-target rule.
-// External-aperture requests inside the eFuse shim CSR window are diverted to the eFuse
-// wrapper; the rest leave on sep_external_axi_req_o through an axi_cut. PIC source i+1 is internal interrupt i
+// The local crossbar routes the eFuse shim CSR window at the base of the sep_external window
+// to the eFuse wrapper; the rest leave on sep_external_axi_req_o through an axi_cut. PIC source i+1 is internal interrupt i
 // for the NUM_INTERNAL_IRQS internal sources (mailbox, DMA, WDT, SPI, crypto, eFuse and
 // bridge faults), followed by extintsrc_req_i. The WDT bark drives the CPU NMI, which jumps
 // to SEP_NMI_VEC.
@@ -23,11 +23,15 @@ module sep #(
                                               // look-ahead.
   parameter bit ABR_MASKING_EN = 1'b1,        // Enable Adams Bridge 2-share DOM masking.
   parameter int unsigned ABR_SRAM_LATENCY = 1,  // Clocks from an abr_mem read enable to its rdata.
+  parameter int unsigned SRAM_READ_FLOP_STAGES = 0,  // Flop stages added on the scratch SRAM
+                                                     // read data and its valid.
+  parameter int unsigned BOOT_ROM_READ_FLOP_STAGES = 0,  // Flop stages added on the boot ROM
+                                                         // read data and its valid.
   parameter int unsigned EXT_TRNG_NUM_AXIS = 3,  // Number of external TRNG AXI-Stream ports; must
                                                  // be 3, one per entropy mux leg.
   parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Size in bytes of the eFuse shim CSR window
-                                                 // diverted from the external aperture to the eFuse
-                                                 // wrapper.
+                                                 // at the base of the sep_external window, routed
+                                                 // to the eFuse wrapper.
   parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0  // Netlist-embedded secure-disable token
                                                         // digest; replace at synthesis.
 ) (
@@ -119,11 +123,13 @@ module sep #(
 
   output sep_pkg::sep_sram_req_t    sep_sram_req_o,  // Read or write request, with the macro
                                                      // clock, to the SRAM macro.
-  input  sep_pkg::sep_sram_rsp_t    sep_sram_rsp_i,  // SRAM read data, one clock later.
+  input  sep_pkg::sep_sram_rsp_t    sep_sram_rsp_i,  // SRAM read data and ECC bits, one clock
+                                                     // later.
 
   output sep_pkg::sep_boot_rom_req_t sep_boot_rom_req_o,  // Read request, with the macro clock,
                                                           // to the boot ROM macro.
-  input  sep_pkg::sep_boot_rom_rsp_t sep_boot_rom_rsp_i,  // Boot ROM read data, one clock later.
+  input  sep_pkg::sep_boot_rom_rsp_t sep_boot_rom_rsp_i,  // Boot ROM read data and parity bits,
+                                                          // one clock later.
 
   output sep_pkg::sep_system_peripherals_outbound_axi_req_t  smn_outbound_axi_req_o,  // Outbound request to the SMN after the outbound filter.
   input  sep_pkg::sep_system_peripherals_outbound_axi_resp_t smn_outbound_axi_resp_i,  // Outbound response from the SMN.
@@ -188,6 +194,10 @@ module sep #(
   output logic [2*sep_pkg::LcStateBitWidth-1:0] lc_state_o,     // Differentially encoded lifecycle
                                                                 // state from the eFuse shadow
                                                                 // registers.
+  output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,  // Lifecycle feature-control
+                                                                     // vector, 1 = enabled; its
+                                                                     // reserved bits gate adopter
+                                                                     // features.
   output sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_o,  // Per-interface debug disables for
                                                                // the DTP, active-high (1 =
                                                                // disabled).
@@ -213,7 +223,7 @@ module sep #(
   input logic secure_tm_req_i,                // Secure test mode request strap, latched into
                                               // secure_tm_o.
 
-  output sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req_o,  // Request for the external aperture 0x2000_0000-0x3FFF_FFFF outside the eFuse
+  output sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req_o,  // Request for the sep_external window 0x2000_0000-0x3FFF_FFFF outside the eFuse
                                                                      // shim window.
   input  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_axi_resp_i,  // Response to sep_external_axi_req_o.
 
@@ -242,6 +252,9 @@ module sep #(
   logic cpu_iccm_ecc_double_error;
   logic cpu_dccm_ecc_single_error;
   logic cpu_dccm_ecc_double_error;
+  logic sram_ecc_correctable_err;
+  logic sram_ecc_uncorrectable_err;
+  logic boot_rom_parity_err;
 
   logic cpu_dec_tlu_perfcnt0; // toggles when slot0 perf counter 0 has an event inc
   logic cpu_dec_tlu_perfcnt1;
@@ -298,8 +311,8 @@ module sep #(
   sep_pkg::sep_32_64_6_12_axi_resp_t cpu_tcm_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  sep_crypto_axi_req;
   sep_pkg::sep_32_64_6_12_axi_resp_t sep_crypto_axi_resp;
-  sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_pre_demux_req;
-  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_pre_demux_resp;
+  sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  efuse_shim_axi_req;
   sep_pkg::sep_32_64_6_12_axi_resp_t efuse_shim_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  sep_io_axi_req;
@@ -386,6 +399,7 @@ module sep #(
 
   logic security_disable;
   sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl;
+  assign feat_ctrl_o = feat_ctrl;
 
   //////////////
   // SEP Resets
@@ -412,10 +426,11 @@ module sep #(
   // Address width = 32 bits
   // Data width = 64 bits
   // Local generated crossbar wrapper (AXI only)
-  sep_local_axi_xbar_wrapper u_sep_local_axi_xbar_wrapper (
+  sep_local_axi_xbar_wrapper #(
+    .EFUSE_SHIM_SIZE(EFUSE_SHIM_SIZE)
+  ) u_sep_local_axi_xbar_wrapper (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
 
     // AXI4 Slave Interfaces
     .ifu_sram_axi_req_i                 (ifu_sram_axi_req),
@@ -461,81 +476,12 @@ module sep #(
     .sep_reset_ctrl_axi_req_o           (sep_reset_ctrl_axi_req),
     .sep_reset_ctrl_axi_resp_i          (sep_reset_ctrl_axi_resp),
 
-    .sep_external_axi_req_o            (sep_external_pre_demux_req),
-    .sep_external_axi_resp_i           (sep_external_pre_demux_resp)
+    .sep_external_axi_req_o             (sep_external_axi_req),
+    .sep_external_axi_resp_i            (sep_external_axi_resp),
+
+    .efuse_shim_axi_req_o               (efuse_shim_axi_req),
+    .efuse_shim_axi_resp_i              (efuse_shim_axi_resp)
   );
-
-  ///////////////////////////
-  // eFuse SHIM Routing    //
-  ///////////////////////////
-
-  // eFuse shim CSR lives in sep_external addr map but must pass through efuse controller before reaching ip_integration
-  // Added demux to reroute eFuse shim traffic from xbar external to efuse_wrapper
-
-  localparam logic [31:0] EfuseShimBase =
-        32'(sep_top_addrmap_pkg::SEP_TOP_SEP_EXTERNAL_EFUSE_SHIM_CTRL_BASE_ADDR);
-
-  localparam int unsigned NumExtDemuxPorts = 2;
-  typedef enum logic [$clog2(
-NumExtDemuxPorts
-)-1:0] {
-    EXT_DEMUX_EXTERNAL   = 1'd0,
-    EXT_DEMUX_EFUSE_SHIM = 1'd1
-  } ext_demux_target_e;
-
-  sep_pkg::sep_32_64_6_12_axi_req_t  [NumExtDemuxPorts-1:0]    ext_demux_req;
-  sep_pkg::sep_32_64_6_12_axi_resp_t [NumExtDemuxPorts-1:0]    ext_demux_resp;
-  ext_demux_target_e                                           ext_demux_aw_select;
-  ext_demux_target_e                                           ext_demux_ar_select;
-
-  function automatic ext_demux_target_e ext_demux_decode(
-      input logic [sep_pkg::SEP_32_64_6_12_ADDR_WIDTH-1:0] addr);
-    if (addr >= EfuseShimBase && addr < EfuseShimBase + EFUSE_SHIM_SIZE) begin
-      return EXT_DEMUX_EFUSE_SHIM;
-    end else begin
-      return EXT_DEMUX_EXTERNAL;
-    end
-  endfunction
-
-  always_comb begin
-    ext_demux_aw_select = ext_demux_decode(sep_external_pre_demux_req.aw.addr);
-    ext_demux_ar_select = ext_demux_decode(sep_external_pre_demux_req.ar.addr);
-  end
-
-  axi_demux #(
-    .AxiIdWidth  (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .AtopSupport (1'b0),
-    .aw_chan_t   (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
-    .b_chan_t    (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t   (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
-    .axi_req_t   (sep_pkg::sep_32_64_6_12_axi_req_t),
-    .axi_resp_t  (sep_pkg::sep_32_64_6_12_axi_resp_t),
-    .NoMstPorts  (NumExtDemuxPorts),
-    .MaxTrans    (4),
-    .AxiLookBits (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .UniqueIds   (1'b0),
-    .SpillAw     (1'b1),
-    .SpillW      (1'b0),
-    .SpillB      (1'b0),
-    .SpillAr     (1'b1),
-    .SpillR      (1'b0)
-  ) u_efuse_shim_demux (
-    .clk_i           (clk_i),
-    .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
-    .slv_req_i       (sep_external_pre_demux_req),
-    .slv_resp_o      (sep_external_pre_demux_resp),
-    .slv_aw_select_i (ext_demux_aw_select),
-    .slv_ar_select_i (ext_demux_ar_select),
-    .sel_hash_i      ('0),
-    .mst_reqs_o      (ext_demux_req),
-    .mst_resps_i     (ext_demux_resp)
-  );
-
-  assign efuse_shim_axi_req                    = ext_demux_req [EXT_DEMUX_EFUSE_SHIM];
-  assign ext_demux_resp[EXT_DEMUX_EFUSE_SHIM]  = efuse_shim_axi_resp;
 
   axi_cut #(
     .aw_chan_t  (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
@@ -548,8 +494,8 @@ NumExtDemuxPorts
   ) u_sep_external_cut (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .slv_req_i  (ext_demux_req[EXT_DEMUX_EXTERNAL]),
-    .slv_resp_o (ext_demux_resp[EXT_DEMUX_EXTERNAL]),
+    .slv_req_i  (sep_external_axi_req),
+    .slv_resp_o (sep_external_axi_resp),
     .mst_req_o  (sep_external_axi_req_o),
     .mst_resp_i (sep_external_axi_resp_i)
   );
@@ -763,7 +709,6 @@ NumSramDemuxPorts
   ) u_sram_burst_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sram_req),
     .slv_resp_o      (sram_rsp),
     .slv_aw_select_i (sram_demux_aw_select),
@@ -783,7 +728,6 @@ NumSramDemuxPorts
   ) u_sram_burst_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (sram_demux_req[SRAM_DEMUX_ERR_SLV]),
     .slv_resp_o (sram_demux_resp[SRAM_DEMUX_ERR_SLV])
   );
@@ -794,6 +738,9 @@ NumSramDemuxPorts
     .MEM_ID_WIDTH     (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
     .mem_req_t        (sep_pkg::sep_sram_req_t),
     .mem_rsp_t        (sep_pkg::sep_sram_rsp_t),
+    .READ_FLOP_STAGES (SRAM_READ_FLOP_STAGES),
+    .ENABLE_ECC       (1'b1),
+    .INIT_WORDS       (sep_pkg::SEP_SRAM_WORDS),
     .mem_axi_req_t    (sep_pkg::sep_32_64_6_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_6_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
@@ -813,7 +760,10 @@ NumSramDemuxPorts
     .csr_out_axil_resp_i  ('0),
     .mem_req_o            (sep_sram_req_o),
     .mem_rsp_i            (sep_sram_rsp_i),
-    .busy_o               (/* UNUSED */)
+    .busy_o               (/* UNUSED */),
+    .rdata_correctable_err_o   (sram_ecc_correctable_err),
+    .rdata_uncorrectable_err_o (sram_ecc_uncorrectable_err),
+    .init_done_o               (/* UNUSED */)
   );
 
   //////////////////////////
@@ -851,7 +801,6 @@ NumSramDemuxPorts
   ) u_boot_rom_axi_mux (
     .clk_i       (clk_i),
     .rst_ni      (sep_reset_n),
-    .test_i      (test_en_i),
     .slv_reqs_i  (rom_mux_req),
     .slv_resps_o (rom_mux_resp),
     .mst_req_o   (rom_axi_req),
@@ -865,6 +814,8 @@ NumSramDemuxPorts
     .mem_req_t        (sep_pkg::sep_boot_rom_req_t),
     .mem_rsp_t        (sep_pkg::sep_boot_rom_rsp_t),
     .READ_ONLY        (1'b1),
+    .READ_FLOP_STAGES (BOOT_ROM_READ_FLOP_STAGES),
+    .ENABLE_PARITY    (1'b1),
     .mem_axi_req_t    (sep_pkg::sep_32_64_4_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_4_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_4_12_ADDR_WIDTH),
@@ -884,7 +835,10 @@ NumSramDemuxPorts
     .csr_out_axil_resp_i  ('0),
     .mem_req_o            (sep_boot_rom_req_o),
     .mem_rsp_i            (sep_boot_rom_rsp_i),
-    .busy_o               (/* UNUSED */)
+    .busy_o               (/* UNUSED */),
+    .rdata_correctable_err_o   (/* UNUSED */),
+    .rdata_uncorrectable_err_o (boot_rom_parity_err),
+    .init_done_o               (/* UNUSED */)
   );
 
   ///////////////////
@@ -896,6 +850,7 @@ NumSramDemuxPorts
     .MASKING_EN        (ABR_MASKING_EN),
     .SRAM_LATENCY      (ABR_SRAM_LATENCY),
     .EXT_TRNG_NUM_AXIS (EXT_TRNG_NUM_AXIS),
+    .EFUSE_SHIM_SIZE   (EFUSE_SHIM_SIZE),
     .SEP_SEC_DISABLE_TOKEN (SEP_SEC_DISABLE_TOKEN)
   ) u_sep_crypto (
     .clk_i                        (clk_i),
@@ -1027,9 +982,7 @@ NumSramDemuxPorts
   // IO Module //
   ///////////////
 
-  sep_io #(
-    .NUM_COMPONENTS(1)
-  ) u_sep_io (
+  sep_io u_sep_io (
     .clk_i             (clk_i),
     .rst_ni            (sep_reset_n),
 
@@ -1039,7 +992,10 @@ NumSramDemuxPorts
     .sep_io_axi_resp_o (sep_io_axi_resp),
 
     .sep_io_spi_req_o  (sep_io_spi_req_o),
-    .sep_io_spi_rsp_i  (sep_io_spi_rsp_i)
+    .sep_io_spi_rsp_i  (sep_io_spi_rsp_i),
+
+    .spi_bus_err_o     (periph_bus_err[sep_pkg::PERIPH_BUS_ERR_SPI]),
+    .spi_bus_err_clr_i (periph_bus_err_clr[sep_pkg::PERIPH_BUS_ERR_SPI])
   );
 
   //////////////////////
@@ -1053,8 +1009,6 @@ NumSramDemuxPorts
     .clk_i                    (clk_i),
     .rst_ni                   (rst_ni),
     .entropy_clear_i          (trng_entropy_clear),
-
-    .test_en_i                (test_en_i),
 
     // Native EDN fill (HW pull from sep_crypto)
     .edn_req_o                (entropy_pool_edn_req),
@@ -1250,6 +1204,9 @@ NumSramDemuxPorts
           iccm_ecc_ue: cpu_iccm_ecc_double_error,
           dccm_ecc_ce: cpu_dccm_ecc_single_error,
           dccm_ecc_ue: cpu_dccm_ecc_double_error,
+          sram_ecc_ce: sram_ecc_correctable_err,
+          sram_ecc_ue: sram_ecc_uncorrectable_err,
+          boot_rom_parity_err: boot_rom_parity_err,
           km_uncorrectable: km_unrecoverable_err,
           km_correctable: km_recoverable_err,
           dma_alert: dma_alert,

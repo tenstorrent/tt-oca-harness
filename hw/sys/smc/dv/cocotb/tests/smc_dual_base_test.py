@@ -9,6 +9,7 @@ import logging
 import os
 import random
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
@@ -28,6 +29,7 @@ from env.smc_env_cfg import (
 from ocah_axi_vip import OcahAxiMasterAgent, OcahAxiSlaveAgent, OcahAxiSlaveSequence
 from ocah_lib import require_file_plusargs
 from smc_base_test import FILE_PLUSARGS, _EvidenceRecorder, log_build_model_identity
+from smc_rom_init import SMC_INSTANCES, check_record
 
 # Clock periods in ns, the pll_wrap values of hw/sys/smc/dv/cocotb/env/
 # smc_env_cfg.py; the bench drives both instances' oscillators from one set.
@@ -169,23 +171,24 @@ class SmcDualHarness:
         }
         self.efuse = SmcEfuseStimulus()
         self.fuse_i2c_ids: dict[int, int] = {}
+        self.published_i3c_addr = 0
         self.boot_i2c = False
         self.straps: dict[str, int] = {"dut": 0, "bfm": 0}
-        self.chip_id = 0
+        self.addr_sel = 0
         self.sys_out_mem: dict[str, OcahAxiSlaveSequence] = {}
 
     def _attach_cpu_symbols(self) -> None:
-        rom = cocotb.plusargs.get("rom_bin64")
+        rom = cocotb.plusargs.get("smc_rom_image")
         if rom is not None:
-            derived = symbol_file_for_image("rom_bin64", str(rom))
+            derived = symbol_file_for_image("smc_rom_image", str(rom))
             if derived is not None:
                 self.cpu_trace["dut"].attach_symbol_file(derived)
         payload_sym = cocotb.plusargs.get("occp_payload_sym")
         if payload_sym is not None:
             self.cpu_trace["dut"].attach_symbol_file(str(payload_sym))
-        ctrl = cocotb.plusargs.get("bfm_rom_hex")
+        ctrl = cocotb.plusargs.get("smc_bfm_rom_image")
         if ctrl is not None:
-            derived = symbol_file_for_image("bfm_rom_hex", str(ctrl))
+            derived = symbol_file_for_image("smc_bfm_rom_image", str(ctrl))
             if derived is not None:
                 self.cpu_trace["bfm"].attach_symbol_file(derived)
 
@@ -367,7 +370,7 @@ class SmcDualHarness:
         # Cores are out of reset (scratch answers AXI) and boot_stall is up (seed not yet latched).
         if seed_firmware_rng:
             await self._seed_firmware_rng(csr, instance, SCRATCH_FW_SEED)
-            await self._publish_i2c_target_ids(csr, instance)
+            await self._publish_target_ids(csr, instance)
             await self._check_boot_interface_strap(csr, instance)
         # Values the firmware must find on its first instruction, written after the seed and
         # straps so that they override them.
@@ -416,7 +419,7 @@ class SmcDualHarness:
             STRAP_BITS,
             STRAP_BOOT_I2C,
             STRAP_PRIMARY_CHIPLET,
-            chip_id_straps,
+            addr_sel_straps,
         )
 
         force_i3c = cocotb.plusargs.get("BOOT_I3C") is not None
@@ -455,9 +458,15 @@ class SmcDualHarness:
             target &= ~(1 << STRAP_BITS["BOOT_RECOVERY"])
             target |= int(dut_recovery) << STRAP_BITS["BOOT_RECOVERY"]
 
-        self.chip_id = random.randint(0, 0xF)
-        target |= chip_id_straps(self.chip_id)
-        self.log.info("CHIP_ID straps: %#x", self.chip_id)
+        # +occp_addr_sel=<n> pins the ADDR_SEL straps; without it they are drawn from the seed.
+        pinned = cocotb.plusargs.get("occp_addr_sel")
+        if pinned is None:
+            self.addr_sel = random.randint(0, 0xF)
+        else:
+            self.addr_sel = int(str(pinned), 0)
+            assert 0 <= self.addr_sel <= 0xF, f"+occp_addr_sel={pinned} is not a 4-bit value"
+        target |= addr_sel_straps(self.addr_sel)
+        self.log.info("ADDR_SEL straps: %#x", self.addr_sel)
 
         if force_i2c:
             self.boot_i2c = True
@@ -511,8 +520,12 @@ class SmcDualHarness:
         )
         self.log.info("%s: firmware RNG seeded %#010x", instance, seed)
 
-    async def _publish_i2c_target_ids(self, csr: DualCsr, instance: str) -> None:
-        from smc_occp_dual_defs import SCRATCH_I2C_TARGET_IDS, occp_i2c_address
+    async def _publish_target_ids(self, csr: DualCsr, instance: str) -> None:
+        from smc_occp_dual_defs import (
+            SCRATCH_I3C_STATIC_ADDR_SHIFT,
+            SCRATCH_TARGET_IDS,
+            occp_i2c_address,
+        )
 
         # On the target this index is SCRATCH_JUMP_BASE, so writing addresses there collides.
         if instance != "bfm":
@@ -522,10 +535,12 @@ class SmcDualHarness:
             for byte, slot in enumerate(sorted(self.fuse_i2c_ids)):
                 packed |= (self.fuse_i2c_ids[slot] & 0x7F) << (8 * byte)
         else:
-            # Unprogrammed slots: the target's ROM falls back to the CHIP_ID-derived address.
-            derived = occp_i2c_address(self.chip_id)
+            # Unprogrammed slots: the target's ROM falls back to the ADDR_SEL-derived address.
+            derived = occp_i2c_address(self.addr_sel)
             packed = derived | (derived << 8)
-        await csr.write("I2C_TARGET_IDS", SCRATCH_I2C_TARGET_IDS, packed, length=8)
+        self.published_i3c_addr = self._i3c_address_to_publish()
+        packed |= self.published_i3c_addr << SCRATCH_I3C_STATIC_ADDR_SHIFT
+        await csr.write("TARGET_IDS", SCRATCH_TARGET_IDS, packed, length=8)
         self.log.info(
             "%s: OCCP I2C target addresses published %#06x (%s)",
             instance,
@@ -533,9 +548,46 @@ class SmcDualHarness:
             (
                 ", ".join(f"slot{s}={self.fuse_i2c_ids[s]:#04x}" for s in sorted(self.fuse_i2c_ids))
                 if self.fuse_i2c_ids
-                else f"from CHIP_ID straps {self.chip_id:#x}, slots unprogrammed"
+                else f"from ADDR_SEL straps {self.addr_sel:#x}, slots unprogrammed"
             ),
         )
+        self.log.info(
+            "%s: OCCP I3C static address published %#04x (%s)",
+            instance,
+            self.published_i3c_addr,
+            "0: the controller runs ENTDAA"
+            if not self.published_i3c_addr
+            else f"strap fallback, ADDR_SEL straps {self.addr_sel:#x}, I3C slots unprogrammed"
+            if self.efuse.i3c_static_addr is None
+            else f"eFuse I3C slots hold {self.efuse.i3c_static_addr:#04x}",
+        )
+
+    def _i3c_address_to_publish(self) -> int:
+        addr = self.efuse.i3c_static_addr
+        wrong = cocotb.plusargs.get("occp_i3c_wrong_static_addr") is not None
+        if cocotb.plusargs.get("occp_i3c_strap_static_addr") is not None:
+            from smc_occp_dual_defs import occp_i3c_fallback_address
+
+            if addr is not None or wrong:
+                raise AssertionError(
+                    "+occp_i3c_strap_static_addr publishes the strap fallback address of "
+                    "unprogrammed I3C slots; it excludes +fuse_i3c_static_addr and "
+                    "+occp_i3c_wrong_static_addr"
+                )
+            # +occp_i3c_other_addr_sel=<n> publishes the fallback address of another die.
+            other = cocotb.plusargs.get("occp_i3c_other_addr_sel")
+            sel = self.addr_sel if other is None else int(str(other), 0)
+            assert 0 <= sel <= 0xF, f"+occp_i3c_other_addr_sel={other} is not a 4-bit value"
+            return occp_i3c_fallback_address(sel)
+        if addr is None:
+            if wrong:
+                raise AssertionError(
+                    "+occp_i3c_wrong_static_addr needs +fuse_i3c_static_addr: it publishes the "
+                    "programmed address XOR 0x01"
+                )
+            return 0
+        # Bit 0 keeps the address inside the drawn range, so it is never a reserved one.
+        return addr ^ 0x01 if wrong else addr
 
     def assert_no_fault_latched(self, label: str) -> None:
         dut = self.dut
@@ -640,6 +692,8 @@ def dual_test(
         @functools.wraps(leaf)
         async def run(_dut: object) -> None:
             require_file_plusargs(FILE_PLUSARGS)
+            for line in check_record(cocotb.plusargs, Path.cwd(), SMC_INSTANCES):
+                cocotb.log.info(line)
             harness = SmcDualHarness(test_name=leaf.__name__, required_evidence=required_evidence)
             await leaf(harness)
             harness.finalize_evidence()

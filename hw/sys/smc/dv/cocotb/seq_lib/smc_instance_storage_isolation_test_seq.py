@@ -286,11 +286,16 @@ class smc_instance_storage_isolation_test_seq(SmcCsrSeq):
 
     async def _gpio_step(self) -> None:
         addrs = [_array("GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER", i) for i in range(GPIO_INTF_NUM)]
+        # The 6-bit values whose word is not the reset word, so that no instance is
+        # written the value it already holds.
+        values = [v for v in range(64) if _gpio_prot_word(v) != _GPIO_FILTER_RESET]
+        span = len(values)
         rounds = (
-            [(i % 64) for i in range(GPIO_INTF_NUM)],
-            [((i + i // 64) % 64) for i in range(GPIO_INTF_NUM)],
+            [values[i % span] for i in range(GPIO_INTF_NUM)],
+            [values[(i + i // span) % span] for i in range(GPIO_INTF_NUM)],
         )
         assert len(set(zip(*rounds))) == GPIO_INTF_NUM, "GPIO pattern pairs are not distinct"
+        assert all(_gpio_prot_word(v) != _GPIO_FILTER_RESET for vals in rounds for v in vals)
         observed: list[list[int]] = []
         for r, vals in enumerate(rounds):
             words = [_gpio_prot_word(v) for v in vals]

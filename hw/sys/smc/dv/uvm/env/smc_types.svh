@@ -27,6 +27,8 @@ localparam int unsigned SmcSysOutAddrWidth = 56;
 localparam int unsigned SmcSysOutDataWidth = 64;
 localparam int unsigned SmcSysOutIdWidth = 8;
 localparam int unsigned SmcSepInBeatBytes = SmcSepInDataWidth / 8;
+localparam int unsigned SmcSysOutBeatBytes = SmcSysOutDataWidth / 8;
+localparam int unsigned SmcSysOutSize = $clog2(SmcSysOutBeatBytes);
 
 // Every SMC CSR is a 32-bit register reached with a narrow single-beat
 // transfer on the 64-bit bus (AxSIZE = 2); the data rides the addressed
@@ -53,51 +55,51 @@ typedef enum {
 localparam bit [31:0] SmcWdtMagicKey = 32'h0051_F15E;
 localparam bit [31:0] SmcWdtFeedMagic = 32'h0D09_F00D;
 localparam int unsigned SmcWdtCores = 4;
-localparam bit [63:0] SmcWdtBytes = smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_SIZE;
-localparam int unsigned SmcWdtCtrlOffset = SMC_CLUSTER_CORE0_WDT_CTRL_REG_OFFSET;
-localparam int unsigned SmcWdtCountOffset = SMC_CLUSTER_CORE0_WDT_COUNT_REG_OFFSET;
-localparam int unsigned SmcWdtCountHiOffset = SMC_CLUSTER_CORE0_WDT_COUNT_HI_REG_OFFSET;
-localparam int unsigned SmcWdtScaledCountOffset = SMC_CLUSTER_CORE0_WDT_SCALED_COUNT_REG_OFFSET;
-localparam int unsigned SmcWdtFeedOffset = SMC_CLUSTER_CORE0_WDT_FEED_REG_OFFSET;
-localparam int unsigned SmcWdtKeyOffset = SMC_CLUSTER_CORE0_WDT_KEY_REG_OFFSET;
-localparam int unsigned SmcWdtCmpOffset = SMC_CLUSTER_CORE0_WDT_CMP_REG_OFFSET;
+localparam bit [63:0] SmcWdtBytes = smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE;
+localparam int unsigned SmcWdtCtrlOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_REG_OFFSET;
+localparam int unsigned SmcWdtCountOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_REG_OFFSET;
+localparam int unsigned SmcWdtCountHiOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_HI_REG_OFFSET;
+localparam int unsigned SmcWdtScaledCountOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SCALED_COUNT_REG_OFFSET;
+localparam int unsigned SmcWdtFeedOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_FEED_REG_OFFSET;
+localparam int unsigned SmcWdtKeyOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_KEY_REG_OFFSET;
+localparam int unsigned SmcWdtCmpOffset = SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_REG_OFFSET;
 
 function automatic bit [63:0] smc_wdt_addr(int unsigned core, smc_wdt_reg_e reg_kind);
   case (core)
     0: case (reg_kind)
-      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CTRL_BASE_ADDR;
-      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_COUNT_BASE_ADDR;
-      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_KEY_BASE_ADDR;
-      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR;
-      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_SCALED_COUNT_BASE_ADDR;
-      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_FEED_BASE_ADDR;
+      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR;
+      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_BASE_ADDR;
+      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_KEY_BASE_ADDR;
+      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR;
+      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SCALED_COUNT_BASE_ADDR;
+      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_FEED_BASE_ADDR;
       default: return '1;
     endcase
     1: case (reg_kind)
-      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_CTRL_BASE_ADDR;
-      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_COUNT_BASE_ADDR;
-      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_KEY_BASE_ADDR;
-      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_CMP_BASE_ADDR;
-      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_SCALED_COUNT_BASE_ADDR;
-      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_FEED_BASE_ADDR;
+      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_CTRL_BASE_ADDR;
+      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_COUNT_BASE_ADDR;
+      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_KEY_BASE_ADDR;
+      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_CMP_BASE_ADDR;
+      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_SCALED_COUNT_BASE_ADDR;
+      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_FEED_BASE_ADDR;
       default: return '1;
     endcase
     2: case (reg_kind)
-      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_CTRL_BASE_ADDR;
-      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_COUNT_BASE_ADDR;
-      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_KEY_BASE_ADDR;
-      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_CMP_BASE_ADDR;
-      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_SCALED_COUNT_BASE_ADDR;
-      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_FEED_BASE_ADDR;
+      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_CTRL_BASE_ADDR;
+      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_COUNT_BASE_ADDR;
+      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_KEY_BASE_ADDR;
+      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_CMP_BASE_ADDR;
+      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_SCALED_COUNT_BASE_ADDR;
+      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_FEED_BASE_ADDR;
       default: return '1;
     endcase
     3: case (reg_kind)
-      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_CTRL_BASE_ADDR;
-      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_COUNT_BASE_ADDR;
-      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_KEY_BASE_ADDR;
-      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_CMP_BASE_ADDR;
-      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_SCALED_COUNT_BASE_ADDR;
-      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_FEED_BASE_ADDR;
+      WDT_CTRL: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_CTRL_BASE_ADDR;
+      WDT_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_COUNT_BASE_ADDR;
+      WDT_KEY: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_KEY_BASE_ADDR;
+      WDT_CMP: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_CMP_BASE_ADDR;
+      WDT_SCALED_COUNT: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_SCALED_COUNT_BASE_ADDR;
+      WDT_FEED: return smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_FEED_BASE_ADDR;
       default: return '1;
     endcase
     default: return '1;
@@ -114,6 +116,7 @@ localparam string SmcFeatureSpmMem = "spm_mem";
 localparam string SmcFeatureRegblockWide = "regblock_wide";
 localparam string SmcFeatureWdtCsr = "wdt_csr";
 
+localparam string SmcFeatureZeroerRange = "zeroer_range";
 localparam string SmcFeatureFabricReg = "fabric_reg";
 localparam string SmcFeatureMailboxFifo = "mailbox_fifo";
 
@@ -493,7 +496,7 @@ function automatic void smc_default_reg_catalog(ref smc_default_reg_entry_t entr
                     "scratch.rdl sw=rw hw=na, warm domain window top"});
 
   // --- chip_config.rdl ---
-  // VERSION_LO/HI and CHIP_ID are `sw=r; hw=w`, driven by smc_misc_wrap from
+  // VERSION_LO/HI and CHIPLET_TYPE are `sw=r; hw=w`, driven by smc_misc_wrap from
   // its integration parameters; this bench leaves those parameters at their
   // defaults, which are the constants the generated map declares, so the
   // compare is exact. VERSION_LO's default is non-zero, so a read path stuck
@@ -508,10 +511,11 @@ function automatic void smc_default_reg_catalog(ref smc_default_reg_entry_t entr
       64'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_BASE_ADDR),
       SMC_REG_KIND_RO_STATIC, 1'b1, 32'(CHIP_CONFIG_VERSION_HI_REG_DEFAULT),
       "chip_config.rdl sw=r hw=w from integration constant"});
-  entries.push_back('{"CHIP_CONFIG_CHIP_ID",
-                    64'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_BASE_ADDR),
-                    SMC_REG_KIND_RO_STATIC, 1'b1, 32'(CHIP_CONFIG_CHIP_ID_REG_DEFAULT),
-                    "chip_config.rdl sw=r hw=w from the CHIP_ID module parameter"});
+  entries.push_back(
+      '{"CHIP_CONFIG_CHIPLET_TYPE",
+      64'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR),
+      SMC_REG_KIND_RO_STATIC, 1'b1, 32'(CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT),
+      "chip_config.rdl sw=r hw=w from the CHIPLET_TYPE module parameter"});
   // LC_STATE is `sw=r; hw=w` and the UVM harness drives tb_lc_state with the
   // complementary TEST_DEV encoding rather than the RDL default, so its read
   // is an integration value with no default contract: decode-only.

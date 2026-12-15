@@ -6,7 +6,7 @@
 package dma_ctrl_addrmap_pkg;
 
 localparam longint unsigned DMA_CTRL_BASE_ADDR = 64'h0;
-localparam longint unsigned DMA_CTRL_SIZE = 64'h138;
+localparam longint unsigned DMA_CTRL_SIZE = 64'h150;
 
 localparam longint unsigned DMA_CTRL_CONFIG_BASE_ADDR = 64'h0;
 localparam longint unsigned DMA_CTRL_STATUS_0_BASE_ADDR = 64'h4;
@@ -69,6 +69,12 @@ localparam longint unsigned DMA_CTRL_SRC_STRIDE_LO_BASE_ADDR = 64'h128;
 localparam longint unsigned DMA_CTRL_SRC_STRIDE_HI_BASE_ADDR = 64'h12C;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_LO_BASE_ADDR = 64'h130;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR = 64'h134;
+localparam longint unsigned DMA_CTRL_COMPUTE_CFG_BASE_ADDR = 64'h138;
+localparam longint unsigned DMA_CTRL_MX_CFG_BASE_ADDR = 64'h13C;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_LO_BASE_ADDR = 64'h140;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_HI_BASE_ADDR = 64'h144;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_LO_BASE_ADDR = 64'h148;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR = 64'h14C;
 
 
 endpackage

@@ -25,9 +25,14 @@ module smc #(
                                                   // opaque region, so this is a literal
                                                   // here and is overridden by an
                                                   // integration that models the block.
+  parameter int unsigned CHIPLET_TYPE = 0,  // Chiplet type reported in CHIP_CONFIG.CHIPLET_TYPE,
+                                            // passed to smc_peripherals.
   parameter smc_efuse_pkg::supplementary_fuse_cfg_t SUPPLEMENTARY_FUSE = '0,  // Supplementary fuse region, its
                                                                               // window at or above
                                                                               // EFUSE_SHIM_SIZE; '0 omits it.
+  parameter bit DM_TEST_RST_BYPASS_ENABLE = 1'b0,  // 1 lets test_en_i select scan_rst_ni for the
+                                                   // CPU debug-module reset; passed to
+                                                   // smc_cpu_wrapper.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS),
 
@@ -119,7 +124,7 @@ module smc #(
                                             // active-low, synchronized to the reference
                                             // clock.
 
-  output logic rst_primary_ref_clk_no,  // Primary reset (cold, cool and function-level reset
+  output logic rst_primary_ref_clk_no,  // Primary reset (cold, cool and isolation sequence reset
                                         // combined), active-low, synchronized to the
                                         // reference clock.
   output logic rst_primary_smc_clk_no,  // Primary reset, active-low, synchronized to the SMC
@@ -313,7 +318,7 @@ module smc #(
                                             // by 16 SMC clock pipeline stages; held low
                                             // while boot stall is asserted.
 
-  output logic skip_mem_repair_o,       // Asserted during a function-level reset to skip
+  output logic skip_mem_repair_o,       // Asserted during subsystem isolation to skip
                                         // memory repair and MBIST.
   input  logic ext_boot_seq_done_i,     // External boot sequence done, active-high; the
                                         // fuse-released reset stays low until it is set.
@@ -346,9 +351,11 @@ module smc #(
                                                                            // SMC mailboxes, one
                                                                            // per mailbox.
 
-  input  logic        cfg_flr_pf_active_i,  // PCIe function-level reset request, active-high;
-                                            // starts the reset unit's isolation and cool
-                                            // reset sequence.
+  input  logic        isolate_sequence_trigger_i,  // Isolation sequence trigger, active-high; its
+                                                   // rising edge starts the reset unit's isolation
+                                                   // and reset sequence.
+  input  logic [31:0] isolate_req_ack_i,  // Per-subsystem isolation acknowledges to the reset
+                                          // unit; end its isolation wait early.
   output logic [31:0] isolate_req_o,    // Per-subsystem isolation requests from the reset
                                         // unit.
 
@@ -588,6 +595,8 @@ module smc #(
   logic [NumCpuInterrupts-1:0]                cpu_interrupts;
   smc_pkg::smc_local_32_64_8_12_axi_req_t     cpu_axi_front_port_req;
   smc_pkg::smc_local_32_64_8_12_axi_resp_t    cpu_axi_front_port_resp;
+  smc_pkg::smc_axil_32_64_req_t               cpu_axil_cpu_ctrl_req;
+  smc_pkg::smc_axil_32_64_resp_t              cpu_axil_cpu_ctrl_resp;
   smc_pkg::smc_cpu_mmio_axi_req_t             cpu_axi_mmio_port_req;
   smc_pkg::smc_cpu_mmio_axi_resp_t            cpu_axi_mmio_port_resp;
   logic [NumCpuCores-1:0]                     cpu_wdt_timeout_cluster;
@@ -639,6 +648,8 @@ module smc #(
     // CPU wrapper bridge ports (outputs to smc_cpu_wrapper)
     .cpu_axi_front_port_req_o               (cpu_axi_front_port_req),
     .cpu_axi_front_port_resp_i              (cpu_axi_front_port_resp),
+    .cpu_axil_cpu_ctrl_req_o                (cpu_axil_cpu_ctrl_req),
+    .cpu_axil_cpu_ctrl_resp_i               (cpu_axil_cpu_ctrl_resp),
     .cpu_interrupts_o                       (cpu_interrupts),
 
     // CPU wrapper bridge ports (inputs from smc_cpu_wrapper)
@@ -708,6 +719,7 @@ module smc #(
 
   smc_cpu_wrapper #(
     .NO_ADDR_REMAP                      (smc_config_pkg::NoAddrRemap),
+    .DM_TEST_RST_BYPASS_ENABLE          (DM_TEST_RST_BYPASS_ENABLE),
     .rom_req_t                          (rom_req_t),
     .rom_rsp_t                          (rom_rsp_t),
     .scratch_ram_req_t                  (scratch_ram_req_t),
@@ -735,6 +747,8 @@ module smc #(
     .interrupts_i                       (cpu_interrupts),
     .axi_front_port_req_i               (cpu_axi_front_port_req),
     .axi_front_port_resp_o              (cpu_axi_front_port_resp),
+    .axil_cpu_ctrl_req_i                (cpu_axil_cpu_ctrl_req),
+    .axil_cpu_ctrl_resp_o               (cpu_axil_cpu_ctrl_resp),
 
     // To smc_base
     .axi_mmio_port_req_o                (cpu_axi_mmio_port_req),
@@ -786,9 +800,10 @@ module smc #(
   //////////////////////
 
   smc_peripherals #(
-    .MAX_TRANS              (MAX_TRANS),
-    .EFUSE_SHIM_SIZE        (EFUSE_SHIM_SIZE),
-    .SUPPLEMENTARY_FUSE           (SUPPLEMENTARY_FUSE)
+    .MAX_TRANS          (MAX_TRANS),
+    .EFUSE_SHIM_SIZE    (EFUSE_SHIM_SIZE),
+    .CHIPLET_TYPE       (CHIPLET_TYPE),
+    .SUPPLEMENTARY_FUSE (SUPPLEMENTARY_FUSE)
   ) u_smc_peripherals (
     .clk_ref_i                             (clk_ref_i),
     .clk_smc_i                             (clk_smc_i),
@@ -906,7 +921,8 @@ module smc #(
     .rst_ext_wdt_ni                        (sep_wdt_reset_n_i),
     .smc_wdt_first_timeout_i               (smc_wdt_first_timeout),
     .smc_wdt_second_timeout_i              (smc_wdt_second_timeout),
-    .cfg_flr_pf_active_i                   (cfg_flr_pf_active_i),
+    .isolate_sequence_trigger_i                   (isolate_sequence_trigger_i),
+    .isolate_req_ack_i                     (isolate_req_ack_i),
     .isolate_req_o                         (isolate_req_o),
     .skip_mem_repair_o                     (skip_mem_repair_o),
     .ss_reset_complete_i                   (ss_reset_complete_i),

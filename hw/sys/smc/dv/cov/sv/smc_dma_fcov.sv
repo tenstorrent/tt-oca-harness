@@ -41,6 +41,7 @@ module smc_dma_fcov (
   input wire sep_wready_i,
   input wire sep_wlast_i,
   input wire [63:0] sep_wdata_i,
+  input wire [7:0] sep_wstrb_i,
   input wire sep_bvalid_i,
   input wire sep_bready_i,
   input wire [1:0] sep_bresp_i,
@@ -77,7 +78,7 @@ module smc_dma_fcov (
 
   // ------------------------------------------------------------------
   // Stream-0 launch. Reading NEXT_ID_0 is the launch: the read strobe is
-  // the event, and the returned transfer id is never 0.
+  // the event, and the transfer id a launched command returns is never 0.
   // ------------------------------------------------------------------
   wire next_id_read_e = (next_id_re_i === 1'b1);
   wire next_id_nonzero_e = next_id_read_e && (next_id_i !== 32'd0) && (^next_id_i !== 1'bx);
@@ -305,49 +306,61 @@ module smc_dma_fcov (
   // and CONFIG of each launch inside the owner's graded window.
   // ------------------------------------------------------------------
   // CONFIG fields per dma_ctrl.rdl: DECOUPLE_AW [0], SRC_REDUCE_LEN [2],
-  // DST_REDUCE_LEN [3], ENABLED_ND [10]; the positions mirror the
+  // DST_REDUCE_LEN [3], ENABLED_ND [11:10]; the positions mirror the
   // DMA_CTRL__CONFIG__*_bp of the generated dma_ctrl.h and the
   // DMA_CTRL_CONFIG_*_SHIFT of smc_reg.svh, which this build does not include.
   localparam logic [55:0] DmaConfigAddr = 56'(SMC_TOP_DMA_CTRL_CONFIG_BASE_ADDR);
   localparam int unsigned CfgDecoupleAw = 0;
   localparam int unsigned CfgSrcReduce = 2;
   localparam int unsigned CfgDstReduce = 3;
-  localparam int unsigned CfgEnabledNd = 10;
+  localparam int unsigned CfgEnabledNdLo = 10;
+  localparam int unsigned CfgEnabledNdHi = 11;
 
-  // CONFIG as written over SEP_IN: the last write that completed OKAY at the
-  // CONFIG address, taken from the low 32-bit lane of its single beat with all
-  // four strobes assumed set. One SEP_IN write is outstanding at a time. A DMA
-  // reset clears the register without a write and this copy follows the cold
-  // reset only, so it holds inside a window that drives no other reset.
+  // CONFIG as written over SEP_IN: every write that completes OKAY to the 64-bit
+  // beat holding CONFIG merges the strobed bytes of CONFIG's 32-bit lane, as the
+  // register does. One SEP_IN write is outstanding at a time. A DMA reset clears
+  // the register without a write and this copy follows the cold reset only, so it
+  // holds inside a window that drives no other reset.
   wire cfg_aw_acc = (sep_awvalid_i === 1'b1) && (sep_awready_i === 1'b1);
   wire cfg_w_last_acc = (sep_wvalid_i === 1'b1) && (sep_wready_i === 1'b1)
       && (sep_wlast_i === 1'b1);
   wire cfg_b_okay = (sep_bvalid_i === 1'b1) && (sep_bready_i === 1'b1)
       && (sep_bresp_i === 2'b00);
 
+  localparam int unsigned CfgLane = DmaConfigAddr[2] ? 1 : 0;
   logic cfg_addr_hit_q;
   logic [31:0] cfg_wdata_q;
+  logic [3:0] cfg_wstrb_q;
   logic [31:0] dma_config_q;
   always_ff @(posedge clk_smc_i) begin
     if (in_reset) begin
       cfg_addr_hit_q <= 1'b0;
       cfg_wdata_q <= '0;
+      cfg_wstrb_q <= '0;
       dma_config_q <= '0;
     end else begin
-      if (cfg_aw_acc) cfg_addr_hit_q <= (sep_awaddr_i === DmaConfigAddr);
-      if (cfg_w_last_acc) cfg_wdata_q <= sep_wdata_i[31:0];
-      if (cfg_b_okay && cfg_addr_hit_q) dma_config_q <= cfg_wdata_q;
+      if (cfg_aw_acc) cfg_addr_hit_q <= (sep_awaddr_i[55:3] === DmaConfigAddr[55:3]);
+      if (cfg_w_last_acc) begin
+        cfg_wdata_q <= sep_wdata_i[CfgLane*32+:32];
+        cfg_wstrb_q <= sep_wstrb_i[CfgLane*4+:4];
+      end
+      if (cfg_b_okay && cfg_addr_hit_q) begin
+        for (int b = 0; b < 4; b++) begin
+          if (cfg_wstrb_q[b] === 1'b1) dma_config_q[b*8+:8] <= cfg_wdata_q[b*8+:8];
+        end
+      end
     end
   end
 
-  // Launch class. A copy moves data: ENABLED_ND set and LENGTH non-zero.
-  // dma.adoc names the two commands that move no data: LENGTH 0, and
-  // ENABLED_ND clear. A launch with both has no class bin.
+  // Launch class. A copy of the drawn geometry: ENABLED_ND non-zero and LENGTH
+  // non-zero. LENGTH 0 with ENABLED_ND non-zero moves no data; ENABLED_ND 0 with
+  // LENGTH non-zero copies one row whatever NUM_REPETITIONS holds (dma.adoc,
+  // Linear and Two-Dimensional Copies). A launch with both has no class bin.
   localparam logic [1:0] LaunchCopy = 2'd0;
   localparam logic [1:0] LaunchZeroLength = 2'd1;
   localparam logic [1:0] LaunchNdClear = 2'd2;
   localparam logic [1:0] LaunchNone = 2'd3;
-  wire cfg_nd = (dma_config_q[CfgEnabledNd] === 1'b1);
+  wire cfg_nd = (|dma_config_q[CfgEnabledNdHi:CfgEnabledNdLo] === 1'b1);
   wire len_zero = (length_i === 64'd0);
   wire [1:0] launch_cls = (cfg_nd && !len_zero) ? LaunchCopy
                         : (cfg_nd && len_zero)  ? LaunchZeroLength
@@ -375,8 +388,8 @@ module smc_dma_fcov (
   endfunction
 
   // Each copy coverpoint is a tuple led by the copy flag, and every bin
-  // lists flag 1, so a no-data launch, which reuses a drawn transfer's
-  // geometry and CONFIG, adds no count to a copy cell. Every cell of a row
+  // lists flag 1, so a zero-length or ENABLED_ND-0 launch, which reuses a drawn
+  // transfer's geometry and CONFIG, adds no count to a copy cell. Every cell of a row
   // has a bin; no bin and no ignore_bins share a value.
   covergroup smc_dma_geometry_cg with function sample (
       logic copy,
@@ -524,9 +537,9 @@ module smc_dma_fcov (
       bins sred1_dred1_aw0 = {4'b1_1_1_0};
       bins sred1_dred1_aw1 = {4'b1_1_1_1};
     }
-    // The two launches that move no data: 2 cells.
-    cp_no_data: coverpoint cls {
-      bins zero_length = {LaunchZeroLength}; bins nd_clear = {LaunchNdClear};
+    // The zero-length launch and the ENABLED_ND-0 single-row launch: 2 cells.
+    cp_special_launch: coverpoint cls {
+      bins zero_length = {LaunchZeroLength}; bins nd_clear_one_row = {LaunchNdClear};
     }
   endgroup
 

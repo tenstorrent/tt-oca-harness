@@ -159,8 +159,9 @@ the host.
 
 A test selects an image with `firmware = { name = "boot_rom", mode = "boot_rom" }`
 and receives it through plusargs. `hw/sys/sep/dv/testlists/rom_fw.toml` passes
-`+sep_boot_rom_hex` and `+sep_smc_mem_hex` pointing at `build/boot_rom.vmem` and
-one of the SMC-memory images. Those outputs are gitignored, so a plain `run_dv.py`
+`+sep_boot_rom_image` and `+sep_smc_mem_hex` pointing at `build/boot_rom.vmem` and
+one of the SMC-memory images; the DV pre-sim hook stages the selected ROM image as
+the boot ROM's init file. Those outputs are gitignored, so a plain `run_dv.py`
 invocation builds what it needs, with one exception: the manifest-packer
 submodule above, which a build step must not initialize because it would mutate
 git state.

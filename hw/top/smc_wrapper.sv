@@ -24,6 +24,7 @@ module smc_wrapper #(
       WORDS: smc_supplementary_fuse_example_pkg::FuseWords,
       LOCK_REGION_END: smc_supplementary_fuse_example_pkg::LockRegionEnd
   },
+  parameter ROM_INIT_FILE = "",  // $readmemh image the CPU ROM holds from time 0; "" loads none.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS)
 ) (
@@ -124,7 +125,8 @@ module smc_wrapper #(
 
   output logic [smc_pkg::NumMailboxes-1:0] smc_ext_mailbox_interrupts_o,
 
-  input  logic        cfg_flr_pf_active_i,
+  input  logic        isolate_sequence_trigger_i,
+  input  logic [31:0] isolate_req_ack_i,
   output logic [31:0] isolate_req_o,
 
   input  logic [31:0]                     ss_reset_complete_i,
@@ -323,7 +325,8 @@ module smc_wrapper #(
     .smc_ndmreset_request_i,
     .smc_ndmreset_process_o,
     .smc_ext_mailbox_interrupts_o,
-    .cfg_flr_pf_active_i,
+    .isolate_sequence_trigger_i,
+    .isolate_req_ack_i,
     .isolate_req_o,
     .ss_reset_complete_i,
     .ss_config_o,
@@ -404,7 +407,9 @@ module smc_wrapper #(
   // SMC IP Integration  //
   /////////////////////////
 
-  smc_ip_integration u_smc_ip_integration (
+  smc_ip_integration #(
+    .ROM_INIT_FILE(ROM_INIT_FILE)
+  ) u_smc_ip_integration (
     .clk_ref_o    (clk_ref),
     .clk_sys_o    (clk_sys),
     .clk_periph_o (clk_periph),
@@ -414,8 +419,6 @@ module smc_wrapper #(
 
     .smc_external_req_i  (smc_external_req),
     .smc_external_resp_o (smc_external_resp),
-
-    .test_en_i (test_en_i),
 
     .efuse_bank_ctrl_req_i     (efuse_bank_ctrl_req),
     .efuse_bank_ctrl_resp_o    (efuse_bank_ctrl_resp),

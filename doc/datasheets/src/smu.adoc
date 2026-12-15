@@ -128,7 +128,7 @@ CAPABILITIES
 * Legal routes: SEP reaches SMC or the external output; SMC reaches SEP or the
   external output; the external input reaches SEP or SMC. Same-port loops and a
   direct external-input-to-external-output path are excluded (loop-free)
-* Runtime SMC and SEP aperture base/size rules select the target for each access
+* Runtime SMC and SEP aperture base rules select the target for each access
 * Unmatched SMC/SEP outbound traffic uses the external output; unmatched
   external inbound traffic receives a decode error
 * AXI ID-width conversion at SMC/SEP targets

@@ -23,7 +23,7 @@ Expected behaviour comes from the JTAG specification pages:
 * ``hw/ip/jtag/jtag_stap/doc/architecture.adoc`` "STAP Module", "3DCR
   Register" and "Lockup Latches": ``host_tdo_oen_o`` and ``host_tap_ctrl_o``
   derive from ``stap_sel`` and the TAP controls; an unselected STAP parks its
-  host TMS at TMS-Hold (reset value 0) and a selected one follows the PTAP
+  host TMS at TMS-Hold (reset value 1) and a selected one follows the PTAP
   TMS; the TDO lockup captures the client scan data on every falling edge of
   TCK and drives it on ``host_tdo_o``, and the TDI lockup "adds one
   additional cycle of latency".
@@ -61,7 +61,7 @@ S3  SIB round trip. Each SIB is opened alone, then all three, then none; the
     asserts while that scan runs.
 
 S4  I/O STAP select. Unselected, it drives no host TDO enable and holds its
-    host TMS at TMS-Hold 0 on every TCK of an IDCODE scan. Selected over
+    host TMS at TMS-Hold 1 on every TCK of an IDCODE scan. Selected over
     TAP_3DCR, an IDCODE scan through the network is the PTAP register, the
     TDO and TDI lockup pair of the I/O STAP across the bench's bare return
     (two falling-edge stages in series, one TCK), and the four STAP SIBs: 37
@@ -69,10 +69,10 @@ S4  I/O STAP select. Unselected, it drives no host TDO enable and holds its
     37 bits late above the IDCODE, the lockup bit and four SIB bits of 0; the
     lockup pair holds at Capture-DR whatever it last held, so that bit is
     masked. Its TDO enable covers exactly the IR and DR shift TCKs, its host
-    TMS follows the primary TAP on every TCK, the pad pin ``tb_stap_io_tdo``
-    carries the IDCODE bits LSB first on the first 32 Shift-DR TCKs and the
-    tail and the zero fill behind it after, and the extra STAP drives no TDO
-    enable.
+    TMS follows the pad TMS on every clk_ref_i sample, the pad pin
+    ``tb_stap_io_tdo`` carries the IDCODE bits LSB first on the first 32
+    Shift-DR TCKs and the tail and the zero fill behind it after, and the
+    extra STAP drives no TDO enable.
 
 S5  The extra STAP, the same way (run before S4). Its network IDCODE scan is
     the PTAP register, the three SIBs of the STAPs ahead of it, its bare
@@ -98,7 +98,7 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from ocah_jtag_vip import OcahJtagMasterSequence, OcahJtagState
 
 from seq_lib.smu_boundary_regs import (
@@ -149,7 +149,7 @@ SHIFT_STATES = (int(OcahJtagState.SHIFT_IR), int(OcahJtagState.SHIFT_DR))
 
 # The STAP 3DCR TMS-Hold reset value (jtag_stap architecture page, "3DCR
 # Register"): the host TMS of an unselected STAP after Test-Logic-Reset.
-TMS_HOLD_RESET = 0
+TMS_HOLD_RESET = 1
 
 # Network IDCODE DR with one STAP selected: PTAP register, the SIBs of the
 # STAPs ahead of it, the cells of its host return, its SIB and the SIBs behind
@@ -248,6 +248,15 @@ class smu_dtp_scan_chain_boundary_seq:
             raise AssertionError(f"X/Z on jtag_ptap_state: {val}")
         return int(val)
 
+    async def _ref_sample(self) -> None:
+        """The next clk_ref_i edge, read once its timestep has settled.
+
+        A TCK edge can share a timestep with a clk_ref_i edge, and a pin that
+        TCK edge updates reads its old value at the clock edge itself.
+        """
+        await RisingEdge(self.dut.clk_ref_i)
+        await ReadOnly()
+
     async def _watch_tck(self) -> None:
         """Per TCK: TDO resolvability, and the Shift-DR samples the current shift asks for.
 
@@ -259,7 +268,7 @@ class smu_dtp_scan_chain_boundary_seq:
         prev_tck = self._bit("jtag_tck")
         shift_pending = False
         while True:
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
             if tck == 1 and prev_tck == 0:
                 if self._bit("jtag_tdo_oen"):
@@ -321,7 +330,7 @@ class smu_dtp_scan_chain_boundary_seq:
         counts["tck_n"] = 0
         prev_tck = self._bit("jtag_tck")
         for _ in range(cycles):
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
             if tck == 1 and prev_tck == 0:
                 counts["tck_n"] += 1
@@ -330,11 +339,18 @@ class smu_dtp_scan_chain_boundary_seq:
             prev_tck = tck
         return counts
 
-    @staticmethod
-    def _require_window(watcher, what: str) -> None:
-        """Fail when a TCK-counting window ended before the scans it has to cover."""
+    async def _join(self, watcher, what: str) -> dict[str, int]:
+        """The counts of a TCK window that is open past the scans it covers.
+
+        The window ends in the ReadOnly phase of its last sample, which refuses
+        writes, so the caller resumes at the next clk_ref_i edge, free to drive
+        pins.
+        """
         if watcher.done():
             raise AssertionError(f"{what}: the TCK window closed before the scan ended")
+        counts = await watcher
+        await RisingEdge(self.dut.clk_ref_i)
+        return counts
 
     async def run(self) -> None:
         dut = self.dut
@@ -367,8 +383,7 @@ class smu_dtp_scan_chain_boundary_seq:
 
         watcher = cocotb.start_soon(self._count_selected_tcks(STAP_OBSERVE_CYCLES, pins))
         captured, expected, _ = await self._ijtag_scan(everything, 0, DR_LEN, "iJTAG SIB hold open")
-        self._require_window(watcher, "SELECT_IJTAG scan with the SIBs open")
-        opened = await watcher
+        opened = await self._join(watcher, "SELECT_IJTAG scan with the SIBs open")
         self.sb.expect_eq(
             "SELECT_IJTAG scan with all three SIBs open returns the open-chain word",
             captured,
@@ -391,8 +406,7 @@ class smu_dtp_scan_chain_boundary_seq:
         watcher = cocotb.start_soon(self._count_selected_tcks(2 * STAP_OBSERVE_CYCLES, pins))
         idcode = await self._checked_shift_dr(0, IDCODE_DR_WIDTH, "IDCODE with SIBs open")
         await self.jtag.shift_ir(DTP_IR_IDCODE)
-        self._require_window(watcher, "IDCODE DR scan and second IDCODE IR scan")
-        counts = await watcher
+        counts = await self._join(watcher, "IDCODE DR scan and second IDCODE IR scan")
         self.sb.expect_eq(
             "IDCODE reads the configured value with the iJTAG SIBs open",
             idcode & ((1 << IDCODE_DR_WIDTH) - 1),
@@ -504,8 +518,7 @@ class smu_dtp_scan_chain_boundary_seq:
             captured, expected, _ = await self._ijtag_scan(
                 frozenset(), 0, DR_LEN, f"iJTAG SIB capture ({label})"
             )
-            self._require_window(watcher, f"iJTAG SIB capture ({label})")
-            counts = await watcher
+            counts = await self._join(watcher, f"iJTAG SIB capture ({label})")
             self.sb.expect_eq(
                 f"the scan after Update-DR returns the SIB enables and open cells ({label})",
                 captured,
@@ -605,7 +618,7 @@ class smu_dtp_scan_chain_boundary_seq:
             evidence=checker,
         )
         self.sb.expect_eq(
-            f"the selected {who} STAP host TMS follows the primary TAP on every TCK",
+            f"the selected {who} STAP host TMS follows the pad TMS on every sample of the window",
             live["tms_mismatch"],
             0,
             evidence=checker,
@@ -663,17 +676,20 @@ class smu_dtp_scan_chain_boundary_seq:
             rise_pins=(STAP_TDO_PIN[name],),
         )
         pad = list(self.samples[STAP_TDO_PIN[name]])
-        self._require_window(watcher, f"IDCODE through the {STAP_LABEL[name]} STAP")
-        return await watcher, captured, pad
+        counts = await self._join(watcher, f"IDCODE through the {STAP_LABEL[name]} STAP")
+        return counts, captured, pad
 
     async def _watch_stap(
         self, cycles: int, pins: tuple[str, ...], tms_pin: str, oen_pin: str
     ) -> dict[str, int]:
-        """Per-pin high counts on each TCK, host TMS against the PTAP's, and the
-        TCKs on which ``oen_pin`` disagrees with the PTAP being in Shift-IR or
-        Shift-DR. That pair is read after each falling edge: IEEE 1149.1
-        (Section 4.5.1) changes TDO and its enable on the falling edge, and the
-        state the TAP holds until the next rising edge is the one in force."""
+        """Per-pin high counts on each TCK, the samples on which host TMS differs
+        from the pad TMS, and the TCKs on which ``oen_pin`` disagrees with the
+        PTAP being in Shift-IR or Shift-DR. That pair is read after each falling
+        edge: IEEE 1149.1 (Section 4.5.1) changes TDO and its enable on the
+        falling edge, and the state the TAP holds until the next rising edge is
+        the one in force. A selected STAP muxes the pad TMS to its host, so a
+        host TMS that lags it by a clk_ref_i period or more differs on some
+        sample."""
         counts = {name: 0 for name in pins}
         counts["tck_n"] = 0
         counts["tms_mismatch"] = 0
@@ -681,16 +697,16 @@ class smu_dtp_scan_chain_boundary_seq:
         counts["oen_state_mismatch"] = 0
         prev_tck = self._bit("jtag_tck")
         for _ in range(cycles):
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
+            host_tms = self._bit(tms_pin)
+            if host_tms != self._bit("jtag_tms"):
+                counts["tms_mismatch"] += 1
             if tck == 1 and prev_tck == 0:
                 counts["tck_n"] += 1
                 for name in pins:
                     counts[name] += self._bit(name)
-                host_tms = self._bit(tms_pin)
                 counts["tms_high"] += host_tms
-                if host_tms != self._bit("jtag_tms"):
-                    counts["tms_mismatch"] += 1
             elif tck == 0 and prev_tck == 1:
                 if self._bit(oen_pin) != (self._state() in SHIFT_STATES):
                     counts["oen_state_mismatch"] += 1

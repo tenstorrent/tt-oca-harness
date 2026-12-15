@@ -80,6 +80,7 @@ crosses it into `clk_i` / `rst_ni` through an eight-entry asynchronous FIFO per
 receiver. Its external ready signal is low while the crossing FIFO is full, and
 the crossing FIFO fills when the receiver FIFO is full, so no beat is dropped
 outside reset. Either reset clears the crossing FIFO, and beats offered while
-its write side is in reset are dropped. The wrapper also contains flush-handshake synchronizers. A register access in a
-gap inside a receiver's slot, or beyond the last slot, returns `DECERR` with read
-data `0xBADCAB1E`.
+its write side is in reset are dropped. The wrapper also contains flush-handshake
+synchronizers. Each receiver answers its own 256-byte slot, with `SLVERR` and read
+data `0x0` past `TELEMETRY_DATA`; a register access beyond the last slot returns
+`DECERR` with read data `0xBADCAB1E`.

@@ -7,9 +7,10 @@
 // {tms_hold, stap_sel, config_hold}. TCK and TRST always pass to the host side; while
 // stap_sel is set, host TMS follows the client and host_tdi_i replaces the client scan data
 // at the SIB input, splicing the secondary TAP into the chain; otherwise host TMS is held at
-// tms_hold. config_hold keeps the 3DCR from being reset by the scan reset, leaving only
-// TRST. security_disable_i high forces the STAP deselected, drives host_tdo_o low and blocks
-// 3DCR updates.
+// tms_hold. The 3DCR resets to tms_hold=1 with the STAP deselected, so the host TAP parks in
+// Test-Logic-Reset (IEEE 1838-2019 3DCR rule h). config_hold keeps the 3DCR from being reset by
+// the scan reset, leaving only TRST. security_disable_i high forces the STAP deselected, drives
+// host_tdo_o low and blocks 3DCR updates.
 // Host TDO always leaves through a TCK falling-edge lockup flop. SCAN_IN_PIPE adds a
 // pipeline stage on the client scan input; TDI_LOCKUP and SCAN_OUT_LOCKUP add lockup
 // latches on TDI and scan out.
@@ -167,7 +168,7 @@ module jtag_stap #(
   // STAP 3DCR control register
   prim_jtag_scan_reg #(
     .WIDTH(3),
-    .RESET_VAL('0),
+    .RESET_VAL(3'b100),  // {tms_hold, stap_sel, config_hold}
     .jtag_scan_ctrl_t(jtag_scan_ctrl_t)
   ) u_3dcr_scan_reg (
     .scan_ctrl_i   (client_reg_scan_ctrl),

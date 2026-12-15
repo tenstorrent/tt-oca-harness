@@ -88,10 +88,9 @@ OCAH_VERIBLE_LINT_PARSER_EXCLUDES := \
 	hw/sys/sep/dv/tb/tb_top.sv \
 	hw/sys/sep/rtl/sep_tcm_wrapper.sv
 
-# The formatter fails its own convergence/output-reparse checks on these two
-# files even though lint and compilation accept them.
+# The formatter fails its own convergence/output-reparse checks on this file
+# even though lint and compilation accept it.
 OCAH_VERIBLE_CONVERGENCE_EXCLUDES := \
-	hw/common/sync.sv \
 	hw/ip/efuse/rtl/efuse_shadow_regs.sv
 
 # Lint and format share the base inventory but not every exclusion. Lint keeps

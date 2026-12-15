@@ -653,11 +653,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: bender-bin, path: ./bin }
       - run: chmod +x ./bin/bender && echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
-      - name: Install slang
-        run: |
-          curl -fsSL -o slang.tgz https://github.com/MikePopoloski/slang/releases/download/v11.0/slang-linux-x86_64.tar.gz
-          mkdir -p ./slang-bin && tar xzf slang.tgz -C ./slang-bin
-          echo "$GITHUB_WORKSPACE/slang-bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/install-slang
       - name: Generate smu filelist (covers smc/sep/dtp too)
         run: make -C hw/sys/smu -f flow.mk ocah-lint-slang-flist OCAH_ROOT="$GITHUB_WORKSPACE"
       - name: Generate aou filelist

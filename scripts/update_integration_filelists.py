@@ -47,11 +47,13 @@ def generate_dv_filelist(system: str, tool: str, output: Path) -> None:
     )
     bender = ROOT / build["bender_filelist"]
     combined = ROOT / build["filelist"]
+    # The runner's stub waiver names absolute build paths, so it stays out of a portable list.
+    stub_waiver = str(combined.with_suffix(".vlt"))
     lines: list[str] = []
     for line in combined.read_text(encoding="utf-8").splitlines():
         if line == f"-f {bender}":
             lines.extend(bender.read_text(encoding="utf-8").splitlines())
-        else:
+        elif line != stub_waiver:
             lines.append(line)
     root_prefix = f"{ROOT}/"
     (output / f"{system}.{tool}.sim.f").write_text(

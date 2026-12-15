@@ -20,6 +20,6 @@ class smc_octs_clk_rate_smc_slower_test(smc_octs_clk_rate_test):
     required_evidence = (
         "CHK-NONVAC",
         "CHK-OCTS-RATE-SMC-PERIOD",
-        "CHK-OCTS-START-RELOAD",
+        "CHK-OCTS-START-ONCE",
         "CHK-TIMEOUT-PATHS",
     )

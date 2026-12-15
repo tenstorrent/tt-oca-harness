@@ -44,11 +44,21 @@ extern "C" {
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_bp 7
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_bw 3
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_reset 0x0
-// Repetition enable. 1: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps; set it for every transfer, including a linear copy with NUM_REPETITIONS = 1. 0: the repetition count is forced to zero, so the command completes with an error response, moves no data, and still retires its transfer ID.
-#define DMA_CTRL__CONFIG__ENABLED_ND_bm 0x400
+// Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.
+#define DMA_CTRL__CONFIG__ENABLED_ND_bm 0xc00
 #define DMA_CTRL__CONFIG__ENABLED_ND_bp 10
-#define DMA_CTRL__CONFIG__ENABLED_ND_bw 1
+#define DMA_CTRL__CONFIG__ENABLED_ND_bw 2
 #define DMA_CTRL__CONFIG__ENABLED_ND_reset 0x0
+// Source protocol. This configuration implements AXI (0) only; program 0.
+#define DMA_CTRL__CONFIG__SRC_PROTOCOL_bm 0x7000
+#define DMA_CTRL__CONFIG__SRC_PROTOCOL_bp 12
+#define DMA_CTRL__CONFIG__SRC_PROTOCOL_bw 3
+#define DMA_CTRL__CONFIG__SRC_PROTOCOL_reset 0x0
+// Destination protocol. This configuration implements AXI (0) only; program 0.
+#define DMA_CTRL__CONFIG__DST_PROTOCOL_bm 0x38000
+#define DMA_CTRL__CONFIG__DST_PROTOCOL_bp 15
+#define DMA_CTRL__CONFIG__DST_PROTOCOL_bw 3
+#define DMA_CTRL__CONFIG__DST_PROTOCOL_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Write-address decoupling. 0: the write address of each burst is held until the first data beat of that burst is ready to be written. 1: write addresses are issued without waiting for write data.
@@ -63,9 +73,13 @@ typedef union {
         uint32_t SRC_MAX_LLEN :3;
         // Base-2 logarithm of the maximum write burst length in 64-bit beats, applied when DST_REDUCE_LEN is 1. A write burst does not cross a boundary aligned to 2^(DST_MAX_LLEN+3) bytes; 0 gives single-beat bursts. Ignored when DST_REDUCE_LEN is 0.
         uint32_t DST_MAX_LLEN :3;
-        // Repetition enable. 1: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps; set it for every transfer, including a linear copy with NUM_REPETITIONS = 1. 0: the repetition count is forced to zero, so the command completes with an error response, moves no data, and still retires its transfer ID.
-        uint32_t ENABLED_ND :1;
-        uint32_t :21;
+        // Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.
+        uint32_t ENABLED_ND :2;
+        // Source protocol. This configuration implements AXI (0) only; program 0.
+        uint32_t SRC_PROTOCOL :3;
+        // Destination protocol. This configuration implements AXI (0) only; program 0.
+        uint32_t DST_PROTOCOL :3;
+        uint32_t :14;
     } f;
     uint32_t w;
 } dma_ctrl__CONFIG_t;
@@ -86,14 +100,14 @@ typedef union {
 } dma_ctrl__STATUS_t;
 
 // reg - dma_ctrl::NEXT_ID
-// Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
+// Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
 #define DMA_CTRL__NEXT_ID__DATA_bm 0xffffffff
 #define DMA_CTRL__NEXT_ID__DATA_bp 0
 #define DMA_CTRL__NEXT_ID__DATA_bw 32
 #define DMA_CTRL__NEXT_ID__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
+        // Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
         uint32_t DATA :32;
     } f;
     uint32_t w;
@@ -254,14 +268,14 @@ typedef union {
 } dma_ctrl__SRC_STRIDE_HI_t;
 
 // reg - dma_ctrl::NUM_REPETITIONS_LO
-// Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is 1.
+// Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is non-zero.
 #define DMA_CTRL__NUM_REPETITIONS_LO__DATA_bm 0xffffffff
 #define DMA_CTRL__NUM_REPETITIONS_LO__DATA_bp 0
 #define DMA_CTRL__NUM_REPETITIONS_LO__DATA_bw 32
 #define DMA_CTRL__NUM_REPETITIONS_LO__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is 1.
+        // Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is non-zero.
         uint32_t DATA :32;
     } f;
     uint32_t w;
@@ -280,6 +294,147 @@ typedef union {
     } f;
     uint32_t w;
 } dma_ctrl__NUM_REPETITIONS_HI_t;
+
+// reg - dma_ctrl::COMPUTE_CFG
+// On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bm 0x1
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bp 0
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bw 1
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_reset 0x0
+// Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_OP_bm 0x1e
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_OP_bp 1
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_OP_bw 4
+#define DMA_CTRL__COMPUTE_CFG__COMPUTE_OP_reset 0x0
+// Transpose element-size mode. Stored only; transpose is not implemented.
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_MODE_bm 0x60
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_MODE_bp 5
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_MODE_bw 2
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_MODE_reset 0x0
+// Transpose tensor M dimension in elements. Stored only; transpose is not implemented.
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_M_bm 0x7ff80
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_M_bp 7
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_M_bw 12
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_M_reset 0x0
+// Transpose tensor N dimension in elements. Stored only; transpose is not implemented.
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_N_bm 0x7ff80000
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_N_bp 19
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_N_bw 12
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_TENSOR_N_reset 0x0
+// Compact row-major transpose output. Stored only; transpose is not implemented.
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_COMPACT_bm 0x80000000
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_COMPACT_bp 31
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_COMPACT_bw 1
+#define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_COMPACT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.
+        uint32_t COMPUTE_ENABLE :1;
+        // Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.
+        uint32_t COMPUTE_OP :4;
+        // Transpose element-size mode. Stored only; transpose is not implemented.
+        uint32_t TRANSPOSE_MODE :2;
+        // Transpose tensor M dimension in elements. Stored only; transpose is not implemented.
+        uint32_t TRANSPOSE_TENSOR_M :12;
+        // Transpose tensor N dimension in elements. Stored only; transpose is not implemented.
+        uint32_t TRANSPOSE_TENSOR_N :12;
+        // Compact row-major transpose output. Stored only; transpose is not implemented.
+        uint32_t TRANSPOSE_COMPACT :1;
+    } f;
+    uint32_t w;
+} dma_ctrl__COMPUTE_CFG_t;
+
+// reg - dma_ctrl::MX_CFG
+// MX option: keep Inf/NaN blocks finite. Stored only; MX operations are not implemented.
+#define DMA_CTRL__MX_CFG__MX_POISON_DIS_bm 0x1
+#define DMA_CTRL__MX_CFG__MX_POISON_DIS_bp 0
+#define DMA_CTRL__MX_CFG__MX_POISON_DIS_bw 1
+#define DMA_CTRL__MX_CFG__MX_POISON_DIS_reset 0x0
+// MX option: round the block scale up. Stored only; MX operations are not implemented.
+#define DMA_CTRL__MX_CFG__MX_RCEIL_bm 0x2
+#define DMA_CTRL__MX_CFG__MX_RCEIL_bp 1
+#define DMA_CTRL__MX_CFG__MX_RCEIL_bw 1
+#define DMA_CTRL__MX_CFG__MX_RCEIL_reset 0x0
+// MX element format. Stored only; MX operations are not implemented.
+#define DMA_CTRL__MX_CFG__MX_ELEM_FMT_bm 0xc
+#define DMA_CTRL__MX_CFG__MX_ELEM_FMT_bp 2
+#define DMA_CTRL__MX_CFG__MX_ELEM_FMT_bw 2
+#define DMA_CTRL__MX_CFG__MX_ELEM_FMT_reset 0x0
+// MX blocks per scale group. Stored only; MX operations are not implemented.
+#define DMA_CTRL__MX_CFG__MX_GROUP_bm 0x10
+#define DMA_CTRL__MX_CFG__MX_GROUP_bp 4
+#define DMA_CTRL__MX_CFG__MX_GROUP_bw 1
+#define DMA_CTRL__MX_CFG__MX_GROUP_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // MX option: keep Inf/NaN blocks finite. Stored only; MX operations are not implemented.
+        uint32_t MX_POISON_DIS :1;
+        // MX option: round the block scale up. Stored only; MX operations are not implemented.
+        uint32_t MX_RCEIL :1;
+        // MX element format. Stored only; MX operations are not implemented.
+        uint32_t MX_ELEM_FMT :2;
+        // MX blocks per scale group. Stored only; MX operations are not implemented.
+        uint32_t MX_GROUP :1;
+        uint32_t :27;
+    } f;
+    uint32_t w;
+} dma_ctrl__MX_CFG_t;
+
+// reg - dma_ctrl::SCALE_ADDRESS_LO
+// MX scale plane address, lower 32 bits. Stored only; MX operations are not implemented.
+#define DMA_CTRL__SCALE_ADDRESS_LO__DATA_bm 0xffffffff
+#define DMA_CTRL__SCALE_ADDRESS_LO__DATA_bp 0
+#define DMA_CTRL__SCALE_ADDRESS_LO__DATA_bw 32
+#define DMA_CTRL__SCALE_ADDRESS_LO__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // MX scale plane address, lower 32 bits. Stored only; MX operations are not implemented.
+        uint32_t DATA :32;
+    } f;
+    uint32_t w;
+} dma_ctrl__SCALE_ADDRESS_LO_t;
+
+// reg - dma_ctrl::SCALE_ADDRESS_HI
+// MX scale plane address, upper 32 bits. Stored only; MX operations are not implemented.
+#define DMA_CTRL__SCALE_ADDRESS_HI__DATA_bm 0xffffffff
+#define DMA_CTRL__SCALE_ADDRESS_HI__DATA_bp 0
+#define DMA_CTRL__SCALE_ADDRESS_HI__DATA_bw 32
+#define DMA_CTRL__SCALE_ADDRESS_HI__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // MX scale plane address, upper 32 bits. Stored only; MX operations are not implemented.
+        uint32_t DATA :32;
+    } f;
+    uint32_t w;
+} dma_ctrl__SCALE_ADDRESS_HI_t;
+
+// reg - dma_ctrl::SCALE_STRIDE_LO
+// MX scale plane stride, lower 32 bits. Stored only; MX operations are not implemented.
+#define DMA_CTRL__SCALE_STRIDE_LO__DATA_bm 0xffffffff
+#define DMA_CTRL__SCALE_STRIDE_LO__DATA_bp 0
+#define DMA_CTRL__SCALE_STRIDE_LO__DATA_bw 32
+#define DMA_CTRL__SCALE_STRIDE_LO__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // MX scale plane stride, lower 32 bits. Stored only; MX operations are not implemented.
+        uint32_t DATA :32;
+    } f;
+    uint32_t w;
+} dma_ctrl__SCALE_STRIDE_LO_t;
+
+// reg - dma_ctrl::SCALE_STRIDE_HI
+// MX scale plane stride, upper 32 bits. Stored only; MX operations are not implemented.
+#define DMA_CTRL__SCALE_STRIDE_HI__DATA_bm 0xffffffff
+#define DMA_CTRL__SCALE_STRIDE_HI__DATA_bp 0
+#define DMA_CTRL__SCALE_STRIDE_HI__DATA_bw 32
+#define DMA_CTRL__SCALE_STRIDE_HI__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // MX scale plane stride, upper 32 bits. Stored only; MX operations are not implemented.
+        uint32_t DATA :32;
+    } f;
+    uint32_t w;
+} dma_ctrl__SCALE_STRIDE_HI_t;
 
 // addrmap - dma_ctrl
 // Source, destination, length, and control registers for the iDMA data-mover engine.
@@ -362,10 +517,16 @@ typedef struct __attribute__ ((__packed__)) {
     dma_ctrl__SRC_STRIDE_HI_t SRC_STRIDE_HI;
     dma_ctrl__NUM_REPETITIONS_LO_t NUM_REPETITIONS_LO;
     dma_ctrl__NUM_REPETITIONS_HI_t NUM_REPETITIONS_HI;
+    dma_ctrl__COMPUTE_CFG_t COMPUTE_CFG;
+    dma_ctrl__MX_CFG_t MX_CFG;
+    dma_ctrl__SCALE_ADDRESS_LO_t SCALE_ADDRESS_LO;
+    dma_ctrl__SCALE_ADDRESS_HI_t SCALE_ADDRESS_HI;
+    dma_ctrl__SCALE_STRIDE_LO_t SCALE_STRIDE_LO;
+    dma_ctrl__SCALE_STRIDE_HI_t SCALE_STRIDE_HI;
 } dma_ctrl_t;
 
 
-static_assert(sizeof(dma_ctrl_t) == 0x138, "Packing error");
+static_assert(sizeof(dma_ctrl_t) == 0x150, "Packing error");
 
 #ifdef __cplusplus
 }

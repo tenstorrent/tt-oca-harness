@@ -133,24 +133,24 @@
 
 // pulp-platform common_cells (vendor/pulp-platform/common_cells/upstream).
 // The complete pulp-platform AXI modules are handled by the ownership scope.
--module addr_decode
--module addr_decode_dync
--module counter
--module delta_counter
--module fifo_v3
--module id_queue
--module lzc
--module onehot_to_bin
--module rr_arb_tree
--module spill_register
--module spill_register_flushable
--module stream_fifo
--module stream_fork
--module stream_fork_dynamic
--module stream_join
--module stream_join_dynamic
--module stream_mux
--module stream_register
+-module cc_addr_decode
+-module cc_addr_decode_dync
+-module cc_counter
+-module cc_delta_counter
+-module cc_fifo
+-module cc_id_queue
+-module cc_lzc
+-module cc_onehot_to_bin
+-module cc_rr_arb_tree
+-module cc_spill_register
+-module cc_spill_register_flushable
+-module cc_stream_fifo
+-module cc_stream_fork
+-module cc_stream_fork_dynamic
+-module cc_stream_join
+-module cc_stream_join_dynamic
+-module cc_stream_mux
+-module cc_stream_register
 
 // TT-owned generic standard-cell wrappers (hw/common/ocah_prim_generic).
 // Authored by TT, but library-class by the same rule as the two blocks above.

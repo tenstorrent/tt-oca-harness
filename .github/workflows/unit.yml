@@ -80,6 +80,9 @@ jobs:
         uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
+      - name: Install slang
+        if: steps.scope.outputs.run == 'true'
+        uses: ./.github/actions/install-slang
       - name: Run the DV unit tests
         if: steps.scope.outputs.run == 'true'
         run: uv run --locked --group dv python -m unittest discover tools/dv/tests

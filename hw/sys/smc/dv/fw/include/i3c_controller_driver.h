@@ -65,7 +65,7 @@ typedef enum {
 } I3C_CSR_TARGET;
 
 /*----------------------------------------------------------------------------
- * Device information collected during ENTDAA discovery
+ * Device information that ENTDAA discovery collects; SETDASA collects none
  *--------------------------------------------------------------------------*/
 typedef struct {
     uint8_t controller_id;
@@ -161,6 +161,8 @@ struct I3C_Driver {
     I3C_Status (*init)(I3C_Driver *drv, uint8_t controller_id, uint64_t device_id, I3C_Role role);
     I3C_Status (*start)(I3C_Driver *drv, int sys_clk_freq);
     I3C_Status (*issue_entdaa)(I3C_Driver *drv);
+    /* Assigns dynamic_addr to the target at static_addr and waits for the response. */
+    I3C_Status (*issue_setdasa)(I3C_Driver *drv, uint8_t static_addr, uint8_t dynamic_addr);
     I3C_Status (*issue_setgrpa)(I3C_Driver *drv, uint8_t da, uint8_t group_addr);
     I3C_Status (*wait_command)(I3C_Driver *drv, uint8_t command_id, uint32_t timeout);
     I3C_Status (*process_devices)(I3C_Driver *drv, I3C_DeviceInfo *devices, size_t max_devices);

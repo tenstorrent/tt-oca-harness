@@ -32,6 +32,8 @@ module idma_backend_synth_${name_uniqueifier} #(
     parameter int unsigned TFLenWidth          = 32'd32,
     /// The depth of the memory system the backend is attached to
     parameter int unsigned MemSysDepth         = 32'd0,
+    /// Burst Len (for actual burst length do 8 byte * 2^(BurstLen))
+    parameter int unsigned BurstLen = 4'd8,
     /// Should both data shifts be done before the dataflow element?
     /// If this is enabled, then the data inserted into the dataflow element
     /// will no longer be word aligned, but only a single shifter is needed
@@ -41,6 +43,16 @@ module idma_backend_synth_${name_uniqueifier} #(
 % else:
 0,
 % endif
+% if compute_eligible:
+    /// Elaborate the optional on-the-fly compute engine
+    parameter bit          EnableCompute       = 1'b0,
+    /// Per-operation compute support mask
+    parameter idma_pkg::compute_enable_t ComputeOps = '1,
+    /// Implementation tuning knobs for the compute engines
+    parameter idma_pkg::compute_tuning_t ComputeTuning = '1,
+% endif
+    /// Opt-in timing cuts
+    parameter idma_pkg::timing_cuts_t TimingCuts = '0,
     /// Mask invalid data on the manager interface
     parameter bit          MaskInvalidData     = 1'b1,
     /// Should the `R`-`AW` coupling hardware be present? (recommended)
@@ -85,7 +97,6 @@ module idma_backend_synth_${name_uniqueifier} #(
 )(
     input  logic                   clk_i,
     input  logic                   rst_ni,
-    input  logic                   test_i,
 
     input  logic                   req_valid_i,
     output logic                   req_ready_o,
@@ -95,6 +106,10 @@ module idma_backend_synth_${name_uniqueifier} #(
     input  addr_t                  req_dst_addr_i,
     input  idma_pkg::protocol_e    req_src_protocol_i,
     input  idma_pkg::protocol_e    req_dst_protocol_i,
+% if any_mh:
+    input  idma_pkg::multihead_t   req_src_head_i,
+    input  idma_pkg::multihead_t   req_dst_head_i,
+% endif
     input  id_t                    req_axi_id_i,
     input  axi_pkg::burst_t        req_src_burst_i,
     input  axi_pkg::cache_t        req_src_cache_i,
@@ -115,6 +130,12 @@ module idma_backend_synth_${name_uniqueifier} #(
     input  logic                   req_src_reduce_len_i,
     input  logic                   req_dst_reduce_len_i,
     input  logic                   req_last_i,
+% if compute_eligible:
+    input  logic                   req_compute_enable_i,
+    input  idma_pkg::compute_op_e  req_compute_op_i,
+    input  idma_pkg::compute_params_t req_compute_params_i,
+    input  addr_t                  req_scale_addr_i,
+% endif
 
     output logic                   rsp_valid_o,
     input  logic                   rsp_ready_i,
@@ -295,6 +316,12 @@ ${p}_${database[p]['write_meta_channel']}_width\
         .BufferDepth          ( BufferDepth             ),
         .NumAxInFlight        ( NumAxInFlight           ),
         .MemSysDepth          ( MemSysDepth             ),
+% if compute_eligible:
+        .EnableCompute        ( EnableCompute           ),
+        .ComputeOps           ( ComputeOps              ),
+        .ComputeTuning        ( ComputeTuning           ),
+% endif
+        .TimingCuts           ( TimingCuts              ),
         .RAWCouplingAvail     ( RAWCouplingAvail        ),
         .HardwareLegalizer    ( HardwareLegalizer       ),
         .RejectZeroTransfers  ( RejectZeroTransfers     ),
@@ -324,12 +351,12 @@ ${p}_${database[p]['write_meta_channel']}_width\
     % endif
 % endfor
 ,
+        .BurstLen             ( BurstLen                ),
         .write_meta_channel_t ( write_meta_channel_t    ),
         .read_meta_channel_t  ( read_meta_channel_t     )
     ) i_idma_backend (
         .clk_i                ( clk_i          ),
         .rst_ni               ( rst_ni         ),
-        .testmode_i           ( test_i         ),
         .idma_req_i           ( idma_req       ),
         .req_valid_i          ( req_valid_i    ),
         .req_ready_o          ( req_ready_o    ),
@@ -364,6 +391,13 @@ ${p}_${database[p]['write_meta_channel']}_width\
     assign idma_req.length                 = req_length_i;
     assign idma_req.opt.src_protocol       = req_src_protocol_i;
     assign idma_req.opt.dst_protocol       = req_dst_protocol_i;
+% if any_mh:
+    assign idma_req.opt.src_head           = req_src_head_i;
+    assign idma_req.opt.dst_head           = req_dst_head_i;
+% else:
+    assign idma_req.opt.src_head           = '0;
+    assign idma_req.opt.dst_head           = '0;
+% endif
     assign idma_req.opt.axi_id             = req_axi_id_i;
     assign idma_req.opt.dst.cache          = req_dst_cache_i;
     assign idma_req.opt.dst.burst          = req_dst_burst_i;
@@ -384,6 +418,15 @@ ${p}_${database[p]['write_meta_channel']}_width\
     assign idma_req.opt.beo.decouple_rw    = req_decouple_rw_i;
     assign idma_req.opt.beo.decouple_aw    = req_decouple_aw_i;
     assign idma_req.opt.last               = req_last_i;
+% if compute_eligible:
+    assign idma_req.opt.compute.enable     = req_compute_enable_i;
+    assign idma_req.opt.compute.op         = req_compute_op_i;
+    assign idma_req.opt.compute.params     = req_compute_params_i;
+    assign idma_req.scale_addr             = req_scale_addr_i;
+% else:
+    assign idma_req.opt.compute            = '0;
+    assign idma_req.scale_addr             = '0;
+% endif
 
     assign rsp_cause_o      = idma_rsp.pld.cause;
     assign rsp_err_type_o   = idma_rsp.pld.err_type;

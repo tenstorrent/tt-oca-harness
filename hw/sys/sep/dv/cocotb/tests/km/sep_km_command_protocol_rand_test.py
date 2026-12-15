@@ -129,7 +129,7 @@ TEST = "sep_km_command_protocol_rand_test"
 _KM_RECOV = agg_from_pic("KM recoverable error")
 
 # sep_ras_o.km_correctable is the level of the firmware-written KM RECOVERABLE_ERR
-# bit (hw/sys/sep/doc/port_table.adoc:130, sep_ras_o: a level field;
+# bit (hw/sys/sep/doc/port_table.adoc:131, sep_ras_o: a level field;
 # hw/ip/key_manager/regs/km_csr.rdl:660-666: firmware writes 1 to set and 0 to
 # clear, and the register drives the recoverable error event output). The handler
 # sets the bit before it writes the fault response and CMD_RECOV_ACK clears it

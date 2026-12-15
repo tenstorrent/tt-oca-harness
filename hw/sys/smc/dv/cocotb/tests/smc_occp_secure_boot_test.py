@@ -35,7 +35,7 @@ from smc_occp_dual_defs import (
     OCCP_SRAM_UPPER,
     SCRATCH_BOOTCODE_ADDR,
     SCRATCH_BOOTCODE_SIZE,
-    SCRATCH_JUMP_BASE,
+    SCRATCH_ENTRY_OFFSET,
     SCRATCH_MANIFEST_ADDR,
     SCRATCH_PASS_FAIL,
     SCRATCH_POST_CODE,
@@ -91,8 +91,8 @@ def _secure_lc_value() -> int:
 async def smc_occp_secure_boot_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_occp_secure_boot_test")
-    controller_image = required_plusarg("bfm_rom_hex", "smc_occp_secure_boot_test")
+    required_plusarg("smc_rom_image", "smc_occp_secure_boot_test")
+    controller_image = required_plusarg("smc_bfm_rom_image", "smc_occp_secure_boot_test")
     payload_bin = required_plusarg("occp_payload_bin", "smc_occp_secure_boot_test")
     payload_sym = required_plusarg("occp_payload_sym", "smc_occp_secure_boot_test")
     poll_iters, poll_source = _poll_iterations()
@@ -149,11 +149,10 @@ async def smc_occp_secure_boot_test(harness: SmcDualHarness) -> None:
             "corrupt image and the manifest would be validated against nothing useful."
         )
 
-    # SCRATCH_JUMP_BASE is scratch 4, which this flow uses for the entry offset.
-    await bfm_csr.write("ENTRY_OFFSET", SCRATCH_JUMP_BASE, entry_offset, length=8)
     await bfm_csr.write("BOOTCODE_ADDR", SCRATCH_BOOTCODE_ADDR, staging_addr, length=8)
     await bfm_csr.write("BOOTCODE_SIZE", SCRATCH_BOOTCODE_SIZE, payload_size, length=8)
     await bfm_csr.write("TARGET_ADDR", SCRATCH_TARGET_ADDR, target_addr, length=8)
+    await bfm_csr.write("ENTRY_OFFSET", SCRATCH_ENTRY_OFFSET, entry_offset, length=8)
 
     harness.set_gpio_override("bfm", CTRL_TARGET_READY_PAD, None)
 

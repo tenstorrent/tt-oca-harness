@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# One slang release for every hosted job that runs it: the slang lint job,
+# the filelist check the Verilator DV builds run before verilating, and the
+# DV unit tests that exercise that check.
+name: 'Install slang'
+description: 'Download a slang release binary and put it on PATH'
+inputs:
+  version:
+    required: false
+    default: 'v11.0'
+    description: 'slang release tag'
+runs:
+  using: 'composite'
+  steps:
+    - name: Install slang
+      shell: bash
+      env:
+        SLANG_VERSION: ${{ inputs.version }}
+      run: |
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/slang.tgz" \
+          "https://github.com/MikePopoloski/slang/releases/download/$SLANG_VERSION/slang-linux-x86_64.tar.gz"
+        mkdir -p "$RUNNER_TEMP/slang-bin"
+        tar xzf "$RUNNER_TEMP/slang.tgz" -C "$RUNNER_TEMP/slang-bin"
+        "$RUNNER_TEMP/slang-bin/slang" --version
+        echo "$RUNNER_TEMP/slang-bin" >> "$GITHUB_PATH"

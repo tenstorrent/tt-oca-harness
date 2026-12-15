@@ -19,8 +19,9 @@ Three proof obligations shape the body:
 * A single SAMPLE gated only on ``item.resolvable`` gives ``CHK-5AGENT-GPIO``
   no FAIL-ON path, because ``resolvable`` cannot be False on a 2-state
   simulator (Verilator). The GPIO leg is therefore a *pair* of
-  SAMPLEs whose expectation is stated on the **raw pad-bus vectors**
-  (``tb_core2pad_o`` / ``tb_core2pad_en_o``), backed in the same run by
+  SAMPLEs whose expectation is stated on the **raw pad-bus enable vector**
+  ``tb_core2pad_en_o`` (``tb_core2pad_o`` is sampled and logged, not
+  compared), backed in the same run by
   ``ensure_gpio_pad_bus_control``. The three ``tb_gpio_*_any`` aggregates are
   unbackable in this TB and stay OBSERVED-ONLY -- the scoreboard refuses a
   stated expectation on them (`[EVIDENCE-TOKEN-CONDITIONAL]`,

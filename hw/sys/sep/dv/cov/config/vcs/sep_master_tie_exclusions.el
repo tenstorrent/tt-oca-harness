@@ -20,7 +20,7 @@
 //   * The key manager blocks cover the KM CPU address bits [1:0] and its
 //     AxPROT ties, from u_key_manager_s3c_scan and its CPU through the KM
 //     AXI-Lite crossbar to each KM target: the KPV, KM CSR, mailbox KM side,
-//     DRBG sampler and OTP error slave, and the key CSR blocks of the AES,
+//     DRBG sampler, and the key CSR blocks of the AES,
 //     HMAC, KMAC, OTBN and ABR wrappers.
 //
 // Two rules keep this file honest:
@@ -35,8 +35,8 @@
 // Checksums come from `urg -dump full_exclusions tgl` on the merged VDB.
 //==================================================
 
-CHECKSUM: "3441942924 3928759875"
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:738-774 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:283-284 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/common/axi/tlul_to_axi_lite.sv:156 zeroes axi_lite_req_o and no branch sets prot, so DMA AxPROT is a literal 0; this file does not list prot on these nets, and sep_xbar_tie_exclusions.el waives its copies in the local crossbar. NOT waived: addr, size, prot, the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1074-1082 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to SEP_SOURCE_ID and :506 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_xbar_axi_req and lsu_rom_axi_req stays graded. These nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-191)."
+CHECKSUM: "2065038596 2178609424"
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:328-329 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 drive the DMA AxPROT to DmaAxProt = 3'b001, and the upsizer holds the reset/idle '0, so prot[2:1] is 0; axi_lite_to_axi.sv:36,43,60 set AxSIZE to 2, so size[0] and size[2] are 0. SEP-DMA-PROT-CONST and SEP-DMA-SIZE-WORD (sep_system_tie_exclusions.el) waive those bits on these nets, and sep_xbar_tie_exclusions.el waives their copies in the local crossbar. NOT waived: addr, size[1], prot[0], the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1204-1212 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to SEP_SOURCE_ID and :528 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_xbar_axi_req and lsu_rom_axi_req stays graded except aw.atop, which SEP-CPU-LSU-ATOP-CONST waives in u_sep_cpu and SEP-LSU-ATOP-LITERAL-UCOPY waives on the module sep copies. These nets are downstream of the LSU window remap, and in no_cpu runs the bench drives them: the full-CPU build forces lsu_axi_req (hw/sys/sep/dv/tb/tb_top.sv:1186) and the stub build reads lsu_req_drive (:1133). aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 MODULE: sep
 Toggle ifu_sram_axi_req.ar.size "logic ifu_sram_axi_req.ar.size[2:0]"
 Toggle ifu_sram_axi_req.ar.prot "logic ifu_sram_axi_req.ar.prot[2:0]"
@@ -192,8 +192,8 @@ Toggle dma_axi_req.ar.region "logic dma_axi_req.ar.region[3:0]"
 Toggle dma_axi_req.ar.user "logic dma_axi_req.ar.user[11:0]"
 Toggle dma_axi_req.w.user "logic dma_axi_req.w.user[11:0]"
 
-CHECKSUM: "366726899 3902493086"
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:738-774 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:283-284 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/common/axi/tlul_to_axi_lite.sv:156 zeroes axi_lite_req_o and no branch sets prot, so DMA AxPROT is a literal 0; this file does not list prot on these nets, and sep_xbar_tie_exclusions.el waives its copies in the local crossbar. NOT waived: addr, size, prot, the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1074-1082 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to SEP_SOURCE_ID and :506 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_axi_req_i and lsu_req stays graded. These nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-191)."
+CHECKSUM: "10629997 1260556212"
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:328-329 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 drive the DMA AxPROT to DmaAxProt = 3'b001, and the upsizer holds the reset/idle '0, so prot[2:1] is 0; axi_lite_to_axi.sv:36,43,60 set AxSIZE to 2, so size[0] and size[2] are 0. SEP-DMA-PROT-CONST and SEP-DMA-SIZE-WORD (sep_system_tie_exclusions.el) waive those bits on these nets, and sep_xbar_tie_exclusions.el waives their copies in the local crossbar. NOT waived: addr, size[1], prot[0], the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1204-1212 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to SEP_SOURCE_ID and :528 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_axi_req_i and lsu_req stays graded except aw.atop, which SEP-CPU-LSU-ATOP-CONST waives in u_sep_cpu and SEP-LSU-ATOP-LITERAL-UCOPY waives on the module sep copies. These nets are downstream of the LSU window remap, and in no_cpu runs the bench drives them: the full-CPU build forces lsu_axi_req (hw/sys/sep/dv/tb/tb_top.sv:1186) and the stub build reads lsu_req_drive (:1133). aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 MODULE: sep_local_axi_xbar_wrapper
 Toggle ifu_sram_axi_req_i.ar.size "logic ifu_sram_axi_req_i.ar.size[2:0]"
 Toggle ifu_sram_axi_req_i.ar.prot "logic ifu_sram_axi_req_i.ar.prot[2:0]"
@@ -388,8 +388,8 @@ Toggle dma_req.ar.region "logic dma_req.ar.region[3:0]"
 Toggle dma_req.ar.user "logic dma_req.ar.user[11:0]"
 Toggle dma_req.w.user "logic dma_req.w.user[11:0]"
 
-CHECKSUM: "493051728 1660934675"
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:738-774 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:283-284 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/common/axi/tlul_to_axi_lite.sv:156 zeroes axi_lite_req_o and no branch sets prot, so DMA AxPROT is a literal 0; this file does not list prot on these nets, and sep_xbar_tie_exclusions.el waives its copies in the local crossbar. NOT waived: addr, size, prot, the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1074-1082 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to SEP_SOURCE_ID and :506 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_req_i stays graded. These nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-191)."
+CHECKSUM: "3376208475 3240976069"
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:328-329 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 drive the DMA AxPROT to DmaAxProt = 3'b001, and the upsizer holds the reset/idle '0, so prot[2:1] is 0; axi_lite_to_axi.sv:36,43,60 set AxSIZE to 2, so size[0] and size[2] are 0. SEP-DMA-PROT-CONST and SEP-DMA-SIZE-WORD (sep_system_tie_exclusions.el) waive those bits on these nets, and sep_xbar_tie_exclusions.el waives their copies in the local crossbar. NOT waived: addr, size[1], prot[0], the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1204-1212 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to SEP_SOURCE_ID and :528 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. LSU path NOT waived: every field of lsu_req_i stays graded except aw.atop, which SEP-CPU-LSU-ATOP-CONST waives in u_sep_cpu and SEP-LSU-ATOP-LITERAL-UCOPY waives on the module sep copies. These nets are downstream of the LSU window remap, and in no_cpu runs the bench drives them: the full-CPU build forces lsu_axi_req (hw/sys/sep/dv/tb/tb_top.sv:1186) and the stub build reads lsu_req_drive (:1133). aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 MODULE: sep_local_axi_xbar
 Toggle ifu_sram_req_i.ar.size "logic ifu_sram_req_i.ar.size[2:0]"
 Toggle ifu_sram_req_i.ar.prot "logic ifu_sram_req_i.ar.prot[2:0]"
@@ -488,8 +488,8 @@ Toggle dma_req_i.ar.region "logic dma_req_i.ar.region[3:0]"
 Toggle dma_req_i.ar.user "logic dma_req_i.ar.user[11:0]"
 Toggle dma_req_i.w.user "logic dma_req_i.w.user[11:0]"
 
-CHECKSUM: "1107365883 3972236298"
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:283-284 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/common/axi/tlul_to_axi_lite.sv:156 zeroes axi_lite_req_o and no branch sets prot, so DMA AxPROT is a literal 0; this file does not list prot on these nets, and sep_xbar_tie_exclusions.el waives its copies in the local crossbar. NOT waived: addr, size, prot, the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it."
+CHECKSUM: "1531614095 2039409196"
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path, through axi_lite_to_axi, axi_dw_upsizer and the window remap. axi_lite_to_axi.sv:39-67 sets burst FIXED and id, len, lock, qos, region, atop and user to '0; sep_dma_wrap.sv:328-329 feed cache 4'b0000, a non-modifiable transfer the upsizer passes unchanged. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 drive the DMA AxPROT to DmaAxProt = 3'b001, and the upsizer holds the reset/idle '0, so prot[2:1] is 0; axi_lite_to_axi.sv:36,43,60 set AxSIZE to 2, so size[0] and size[2] are 0. SEP-DMA-PROT-CONST and SEP-DMA-SIZE-WORD (sep_system_tie_exclusions.el) waive those bits on these nets, and sep_xbar_tie_exclusions.el waives their copies in the local crossbar. NOT waived: addr, size[1], prot[0], the W data/strobe, and wlast. The upsizer drives wlast, and a run moved it."
 MODULE: sep_dma_wrap
 Toggle dma_axi_req_raw.aw.id "logic dma_axi_req_raw.aw.id[2:0]"
 Toggle dma_axi_req_raw.aw.len "logic dma_axi_req_raw.aw.len[7:0]"
@@ -529,8 +529,8 @@ Toggle dma_req_o.ar.user "logic dma_req_o.ar.user[11:0]"
 Toggle dma_req_o.w.user "logic dma_req_o.w.user[11:0]"
 
 
-CHECKSUM: "3579852188 1455020830"
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:738-774 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1074-1082 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to SEP_SOURCE_ID and :506 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. SEP-CPU-LSU-TIED: only the VeeR LSU drives lsu_axi_req_raw, the VeeR boundary net before the LSU window remap. el2_lsu_bus_buffer.sv:881-907 tie prot 3'b001, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:497-499 and :507 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0. NOT waived: addr, id, size[1:0], cache and region of lsu_axi_req_raw, and every field of lsu_axi_req, lsu_rom_axi_req_o and lsu_xbar_axi_req_o. Those three nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-191)."
+CHECKSUM: "3607713892 4221880233"
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1204-1212 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to SEP_SOURCE_ID and :528 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. SEP-CPU-LSU-TIED: only the VeeR LSU drives lsu_axi_req_raw, the VeeR boundary net before the LSU window remap. el2_lsu_bus_buffer.sv:881-907 tie prot 3'b001, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:519-521 and :529 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0. NOT waived: addr, id, size[1:0], cache and region of lsu_axi_req_raw, and every field of lsu_axi_req, lsu_rom_axi_req_o and lsu_xbar_axi_req_o. Those three nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 MODULE: sep_cpu
 Toggle ifu_axi_req_raw.ar.size "logic ifu_axi_req_raw.ar.size[2:0]"
 Toggle ifu_axi_req_raw.ar.prot "logic ifu_axi_req_raw.ar.prot[2:0]"
@@ -790,21 +790,21 @@ Toggle dbg_axi_req_o.b_ready "logic dbg_axi_req_o.b_ready"
 Toggle dbg_axi_req_o.r_ready "logic dbg_axi_req_o.r_ready"
 
 
-CHECKSUM: "1185615089 1455020830"
+CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1073 drives the IFU AR address as {ifu_ic_req_addr_f[31:3],3'b0}, connected to ifu_axi_req_raw.ar.addr at hw/sys/sep/rtl/sep_cpu.sv:343, so bits [2:0] of the pre-remap address hold 0. NOT waived: ifu_axi_req_raw.ar.addr[31:3] and every post-remap IFU AR address, which SEP_LOCAL_BASE_ADDR (sw=rw) moves through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203 drives the IFU AR address as {ifu_ic_req_addr_f[31:3],3'b0}, connected to ifu_axi_req_raw.ar.addr at hw/sys/sep/rtl/sep_cpu.sv:354, so bits [2:0] of the pre-remap address hold 0. NOT waived: ifu_axi_req_raw.ar.addr[31:3] and every post-remap IFU AR address, which SEP_LOCAL_BASE_ADDR (sw=rw) moves through the remap subtractor."
 Toggle ifu_axi_req_raw.ar.addr [2:0] "logic ifu_axi_req_raw.ar.addr[31:0]"
 
-CHECKSUM: "1185615089 1455020830"
+CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-LSU-RAW-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:880,897 drive AWSIZE and ARSIZE as {1'b0,obuf_sz[1:0]} or 3'b011, and :907 drives rready to 1, connected at hw/sys/sep/rtl/sep_cpu.sv:284,305,312. The pre-remap lsu_axi_req_raw is not forced by the testbench. NOT waived: lsu_axi_req_raw size[1:0], id, addr, region, cache and data, and every post-remap LSU request field, which the testbench drives."
+ANNOTATION: "SEP-CPU-LSU-RAW-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:880,897 drive AWSIZE and ARSIZE as {1'b0,obuf_sz[1:0]} or 3'b011, and :907 drives rready to 1, connected at hw/sys/sep/rtl/sep_cpu.sv:295,316,323. The pre-remap lsu_axi_req_raw is not forced by the testbench. NOT waived: lsu_axi_req_raw size[1:0], id, addr, region, cache and data, and every post-remap LSU request field, which the testbench drives."
 Toggle lsu_axi_req_raw.r_ready "logic lsu_axi_req_raw.r_ready"
 Toggle lsu_axi_req_raw.ar.size [2] "logic lsu_axi_req_raw.ar.size[2:0]"
 Toggle lsu_axi_req_raw.aw.size [2] "logic lsu_axi_req_raw.aw.size[2:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "3632015167 2788492260"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle cpu_axil_req.aw.addr [1:0] "logic cpu_axil_req.aw.addr[31:0]"
 Toggle xbar_slv_req.aw.addr [1:0] "logic xbar_slv_req.aw.addr[31:0]"
 Toggle kpv_req.aw.addr [1:0] "logic kpv_req.aw.addr[31:0]"
@@ -812,8 +812,6 @@ Toggle kmcsr_req.aw.addr [1:0] "logic kmcsr_req.aw.addr[31:0]"
 Toggle mbox_req.aw.addr [1:0] "logic mbox_req.aw.addr[31:0]"
 Toggle drbg_req.aw.addr [1:0] "logic drbg_req.aw.addr[31:0]"
 Toggle otp_axil_req.aw.addr [1:0] "logic otp_axil_req.aw.addr[31:0]"
-Toggle otp_port_req[0].aw.addr [1:0] "logic otp_port_req[0].aw.addr[31:0]"
-Toggle otp_port_req[1].aw.addr [1:0] "logic otp_port_req[1].aw.addr[31:0]"
 Toggle otbn_req_o.aw.addr [1:0] "logic otbn_req_o.aw.addr[31:0]"
 Toggle aes_req_o.aw.addr [1:0] "logic aes_req_o.aw.addr[31:0]"
 Toggle kmac_req_o.aw.addr [1:0] "logic kmac_req_o.aw.addr[31:0]"
@@ -827,8 +825,6 @@ Toggle kmcsr_req.ar.addr [1:0] "logic kmcsr_req.ar.addr[31:0]"
 Toggle mbox_req.ar.addr [1:0] "logic mbox_req.ar.addr[31:0]"
 Toggle drbg_req.ar.addr [1:0] "logic drbg_req.ar.addr[31:0]"
 Toggle otp_axil_req.ar.addr [1:0] "logic otp_axil_req.ar.addr[31:0]"
-Toggle otp_port_req[0].ar.addr [1:0] "logic otp_port_req[0].ar.addr[31:0]"
-Toggle otp_port_req[1].ar.addr [1:0] "logic otp_port_req[1].ar.addr[31:0]"
 Toggle otbn_req_o.ar.addr [1:0] "logic otbn_req_o.ar.addr[31:0]"
 Toggle aes_req_o.ar.addr [1:0] "logic aes_req_o.ar.addr[31:0]"
 Toggle kmac_req_o.ar.addr [1:0] "logic kmac_req_o.ar.addr[31:0]"
@@ -836,9 +832,9 @@ Toggle hmac_req_o.ar.addr [1:0] "logic hmac_req_o.ar.addr[31:0]"
 Toggle abr_req_o.ar.addr [1:0] "logic abr_req_o.ar.addr[31:0]"
 Toggle efuse_req_o.ar.addr [1:0] "logic efuse_req_o.ar.addr[31:0]"
 
-CHECKSUM: "2110255361 4285487034"
+CHECKSUM: "2839634802 1812751875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle mem_addr [1:0] "logic mem_addr[31:0]"
 Toggle mem_la_addr [1:0] "logic mem_la_addr[31:0]"
 Toggle axi_adapter_mem_addr [1:0] "logic axi_adapter_mem_addr[31:0]"
@@ -849,21 +845,21 @@ Toggle mem_axi_araddr [1:0] "logic mem_axi_araddr[31:0]"
 Toggle axi_mst_req_o.aw.addr [1:0] "logic axi_mst_req_o.aw.addr[31:0]"
 Toggle axi_mst_req_o.ar.addr [1:0] "logic axi_mst_req_o.ar.addr[31:0]"
 
-CHECKSUM: "3262100003 1554598993"
+CHECKSUM: "3211297341 961782808"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_rom_if
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle mem_addr_i [1:0] "logic mem_addr_i[31:0]"
 Toggle mem_la_addr_i [1:0] "logic mem_la_addr_i[31:0]"
 
-CHECKSUM: "3673500600 3035257627"
+CHECKSUM: "529870864 4141912819"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_sram_if
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle mem_addr_i [1:0] "logic mem_addr_i[31:0]"
 Toggle mem_la_addr_i [1:0] "logic mem_la_addr_i[31:0]"
 
-CHECKSUM: "483690867 2125790319"
+CHECKSUM: "267519818 598935605"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle slv_req_i.aw.addr [1:0] "logic slv_req_i.aw.addr[31:0]"
 Toggle xbar_slv_req[0].aw.addr [1:0] "logic xbar_slv_req[0].aw.addr[31:0]"
 Toggle xbar_mst_req[0].aw.addr [1:0] "logic xbar_mst_req[0].aw.addr[31:0]"
@@ -909,9 +905,9 @@ Toggle hmac_req_o.ar.addr [1:0] "logic hmac_req_o.ar.addr[31:0]"
 Toggle abr_req_o.ar.addr [1:0] "logic abr_req_o.ar.addr[31:0]"
 Toggle otp_req_o.ar.addr [1:0] "logic otp_req_o.ar.addr[31:0]"
 
-CHECKSUM: "1607058474 2173378080"
+CHECKSUM: "2643329316 2173378080"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.addr [1:0] "logic km_axil_req_i.aw.addr[31:0]"
 Toggle km_axil_req_i.ar.addr [1:0] "logic km_axil_req_i.ar.addr[31:0]"
 Toggle km_reg_awaddr [1:0] "logic km_reg_awaddr[12:0]"
@@ -982,9 +978,9 @@ Toggle kpv_hwif_out.KEY_ENTRY[61].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[61].a
 Toggle kpv_hwif_out.KEY_ENTRY[62].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[62].addr[5:0]"
 Toggle kpv_hwif_out.KEY_ENTRY[63].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[63].addr[5:0]"
 
-CHECKSUM: "3890016258 1119924657"
+CHECKSUM: "1159941501 3447009668"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.addr [1:0] "logic km_axil_req_i.aw.addr[31:0]"
 Toggle km_axil_req_i.ar.addr [1:0] "logic km_axil_req_i.ar.addr[31:0]"
 Toggle km_aw_addr [1:0] "logic km_aw_addr[4:0]"
@@ -992,94 +988,86 @@ Toggle km_ar_addr [1:0] "logic km_ar_addr[4:0]"
 Toggle km_reg_awaddr [1:0] "logic km_reg_awaddr[4:0]"
 Toggle km_reg_araddr [1:0] "logic km_reg_araddr[4:0]"
 
-CHECKSUM: "2236317760 3042067072"
+CHECKSUM: "2062078294 3042067072"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle axil_req_i.aw.addr [1:0] "logic axil_req_i.aw.addr[31:0]"
 Toggle axil_req_i.ar.addr [1:0] "logic axil_req_i.ar.addr[31:0]"
 Toggle reg_awaddr [1:0] "logic reg_awaddr[3:0]"
 Toggle reg_araddr [1:0] "logic reg_araddr[3:0]"
 
-CHECKSUM: "4255497512 959660505"
+CHECKSUM: "1482459290 959660505"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle axil_req_i.aw.addr [1:0] "logic axil_req_i.aw.addr[31:0]"
 Toggle axil_req_i.ar.addr [1:0] "logic axil_req_i.ar.addr[31:0]"
 
-CHECKSUM: "1849182084 2569679982"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_otp_err_slv
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
-Toggle axil_req_i.aw.addr [1:0] "logic axil_req_i.aw.addr[31:0]"
-Toggle axi_req.aw.addr [1:0] "logic axi_req.aw.addr[31:0]"
-Toggle axil_req_i.ar.addr [1:0] "logic axil_req_i.ar.addr[31:0]"
-Toggle axi_req.ar.addr [1:0] "logic axi_req.ar.addr[31:0]"
-
-CHECKSUM: "4135600620 423229379"
+CHECKSUM: "1452920855 423229379"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[12:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[12:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[12:0]"
 
-CHECKSUM: "3447392668 4110010268"
+CHECKSUM: "3179974736 4110010268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[10:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[10:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[10:0]"
 
-CHECKSUM: "661860948 937785337"
+CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[4:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[4:0]"
 
-CHECKSUM: "1463142815 47713360"
+CHECKSUM: "1136460664 47713360"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[3:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[3:0]"
 
-CHECKSUM: "2825384411 1425039785"
+CHECKSUM: "4184193733 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). On the way to this key register block the request also crosses u_aes_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:671-687), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[6:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[6:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[6:0]"
 
-CHECKSUM: "1498279216 1425039785"
+CHECKSUM: "2576973593 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). On the way to this key register block the request also crosses u_hmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:690-706), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[6:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[6:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[6:0]"
 
-CHECKSUM: "1014206092 1425039785"
+CHECKSUM: "374592714 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). On the way to this key register block the request also crosses u_kmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:709-725), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[6:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[6:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[6:0]"
 
-CHECKSUM: "3313930772 2110593416"
+CHECKSUM: "186011035 1480113493"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). On the way to this key register block the request also crosses u_otbn_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-668), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[6:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[6:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[6:0]"
 
-CHECKSUM: "2662093143 2179785762"
+CHECKSUM: "2439617002 4006410092"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
-ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:450,669,685); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:393-396). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). On the way to this key register block the request also crosses u_abr_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:728-744), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[10:0]"
 Toggle s_axil_araddr [1:0] "net s_axil_araddr[10:0]"
 Toggle cpuif_addr [1:0] "logic cpuif_addr[10:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "3632015167 2788492260"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle cpu_axil_req.aw.prot "logic cpu_axil_req.aw.prot[2:0]"
 Toggle xbar_slv_req.aw.prot "logic xbar_slv_req.aw.prot[2:0]"
 Toggle kpv_req.aw.prot "logic kpv_req.aw.prot[2:0]"
@@ -1087,8 +1075,6 @@ Toggle kmcsr_req.aw.prot "logic kmcsr_req.aw.prot[2:0]"
 Toggle mbox_req.aw.prot "logic mbox_req.aw.prot[2:0]"
 Toggle drbg_req.aw.prot "logic drbg_req.aw.prot[2:0]"
 Toggle otp_axil_req.aw.prot "logic otp_axil_req.aw.prot[2:0]"
-Toggle otp_port_req[0].aw.prot "logic otp_port_req[0].aw.prot[2:0]"
-Toggle otp_port_req[1].aw.prot "logic otp_port_req[1].aw.prot[2:0]"
 Toggle otbn_req_o.aw.prot "logic otbn_req_o.aw.prot[2:0]"
 Toggle aes_req_o.aw.prot "logic aes_req_o.aw.prot[2:0]"
 Toggle kmac_req_o.aw.prot "logic kmac_req_o.aw.prot[2:0]"
@@ -1102,8 +1088,6 @@ Toggle kmcsr_req.ar.prot [1:0] "logic kmcsr_req.ar.prot[2:0]"
 Toggle mbox_req.ar.prot [1:0] "logic mbox_req.ar.prot[2:0]"
 Toggle drbg_req.ar.prot [1:0] "logic drbg_req.ar.prot[2:0]"
 Toggle otp_axil_req.ar.prot [1:0] "logic otp_axil_req.ar.prot[2:0]"
-Toggle otp_port_req[0].ar.prot [1:0] "logic otp_port_req[0].ar.prot[2:0]"
-Toggle otp_port_req[1].ar.prot [1:0] "logic otp_port_req[1].ar.prot[2:0]"
 Toggle otbn_req_o.ar.prot [1:0] "logic otbn_req_o.ar.prot[2:0]"
 Toggle aes_req_o.ar.prot [1:0] "logic aes_req_o.ar.prot[2:0]"
 Toggle kmac_req_o.ar.prot [1:0] "logic kmac_req_o.ar.prot[2:0]"
@@ -1111,17 +1095,17 @@ Toggle hmac_req_o.ar.prot [1:0] "logic hmac_req_o.ar.prot[2:0]"
 Toggle abr_req_o.ar.prot [1:0] "logic abr_req_o.ar.prot[2:0]"
 Toggle efuse_req_o.ar.prot [1:0] "logic efuse_req_o.ar.prot[2:0]"
 
-CHECKSUM: "2110255361 4285487034"
+CHECKSUM: "2839634802 1812751875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle mem_axi_awprot "logic mem_axi_awprot[2:0]"
 Toggle mem_axi_arprot [1:0] "logic mem_axi_arprot[2:0]"
 Toggle axi_mst_req_o.aw.prot "logic axi_mst_req_o.aw.prot[2:0]"
 Toggle axi_mst_req_o.ar.prot [1:0] "logic axi_mst_req_o.ar.prot[2:0]"
 
-CHECKSUM: "483690867 2125790319"
+CHECKSUM: "267519818 598935605"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
 Toggle xbar_slv_req[0].aw.prot "logic xbar_slv_req[0].aw.prot[2:0]"
 Toggle xbar_mst_req[0].aw.prot "logic xbar_mst_req[0].aw.prot[2:0]"
@@ -1167,66 +1151,202 @@ Toggle hmac_req_o.ar.prot [1:0] "logic hmac_req_o.ar.prot[2:0]"
 Toggle abr_req_o.ar.prot [1:0] "logic abr_req_o.ar.prot[2:0]"
 Toggle otp_req_o.ar.prot [1:0] "logic otp_req_o.ar.prot[2:0]"
 
-CHECKSUM: "1607058474 2173378080"
+CHECKSUM: "2643329316 2173378080"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.prot "logic km_axil_req_i.aw.prot[2:0]"
 Toggle km_axil_req_i.ar.prot [1:0] "logic km_axil_req_i.ar.prot[2:0]"
 Toggle km_reg_awprot "logic km_reg_awprot[2:0]"
 Toggle km_reg_arprot [1:0] "logic km_reg_arprot[2:0]"
 
-CHECKSUM: "3890016258 1119924657"
+CHECKSUM: "1159941501 3447009668"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.prot "logic km_axil_req_i.aw.prot[2:0]"
 Toggle km_axil_req_i.ar.prot [1:0] "logic km_axil_req_i.ar.prot[2:0]"
 Toggle km_reg_awprot "logic km_reg_awprot[2:0]"
 Toggle km_reg_arprot [1:0] "logic km_reg_arprot[2:0]"
 
-CHECKSUM: "2236317760 3042067072"
+CHECKSUM: "2062078294 3042067072"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle axil_req_i.aw.prot "logic axil_req_i.aw.prot[2:0]"
 Toggle axil_req_i.ar.prot [1:0] "logic axil_req_i.ar.prot[2:0]"
 Toggle reg_awprot "logic reg_awprot[2:0]"
 Toggle reg_arprot [1:0] "logic reg_arprot[2:0]"
 
-CHECKSUM: "4255497512 959660505"
+CHECKSUM: "1482459290 959660505"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle axil_req_i.aw.prot "logic axil_req_i.aw.prot[2:0]"
 Toggle axil_req_i.ar.prot [1:0] "logic axil_req_i.ar.prot[2:0]"
 Toggle reg_awprot "logic reg_awprot[2:0]"
 Toggle reg_arprot [1:0] "logic reg_arprot[2:0]"
 
-CHECKSUM: "1849182084 2569679982"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_otp_err_slv
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
-Toggle axil_req_i.aw.prot "logic axil_req_i.aw.prot[2:0]"
-Toggle axi_req.aw.prot "logic axi_req.aw.prot[2:0]"
-Toggle axil_req_i.ar.prot [1:0] "logic axil_req_i.ar.prot[2:0]"
-Toggle axi_req.ar.prot [1:0] "logic axi_req.ar.prot[2:0]"
-
-CHECKSUM: "4135600620 423229379"
+CHECKSUM: "1452920855 423229379"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "3447392668 4110010268"
+CHECKSUM: "3179974736 4110010268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "661860948 937785337"
+CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "1463142815 47713360"
+CHECKSUM: "1136460664 47713360"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
-ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:88; hw/ip/key_manager/rtl/key_manager.sv:325). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
+
+CHECKSUM: "973803094 4032268958"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
+ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54, :58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:674, :690; key_manager.sv:346-350, :389; hw/sys/sep/rtl/sep_crypto.sv:1012; u_km_efuse_isolate at hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:746-762, which passes the request or drives '0, vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). km_efuse_axil_req_i.aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2]."
+Toggle km_efuse_axil_req_i.ar.prot [1:0] "logic km_efuse_axil_req_i.ar.prot[2:0]"
+Toggle km_efuse_axil_req_i.aw.prot "logic km_efuse_axil_req_i.aw.prot[2:0]"
+
+CHECKSUM: "973803094 4032268958"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431, :643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53, :57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:673, :689; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:232). efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:346-350, :389, xbar otp_req_o at km_axi_lite_xbar.sv:455-457), hw/sys/sep/rtl/sep_crypto.sv:1012 carries it to km_efuse_axil_req, and u_km_efuse_isolate passes the address or drives '0 (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:746-762; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [31:2]."
+Toggle km_efuse_axil_req_i.ar.addr [1:0] "logic km_efuse_axil_req_i.ar.addr[31:0]"
+Toggle km_efuse_axil_req_i.aw.addr [1:0] "logic km_efuse_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "3739219035 3773919392"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431, :643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53, :57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:673, :689; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:232). hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:350-359 drive otbn_req_o, hw/sys/sep/rtl/sep_crypto.sv:999 carries it through the interconnect (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:659-664, u_otbn_key_isolate; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370) to the OTBN wrapper key port (hw/sys/sep/rtl/sep_crypto.sv:523), and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:125 and :139 slice the address to the key register block. otbn_key_axil_req_i ar.addr and aw.addr bits [1:0] hold 0. NOT waived: address bits [31:2]."
+Toggle otbn_key_axil_req_i.ar.addr [1:0] "logic otbn_key_axil_req_i.ar.addr[31:0]"
+Toggle otbn_key_axil_req_i.aw.addr [1:0] "logic otbn_key_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "186011035 1480113493"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431, :643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53, :57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:673, :689; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:232). hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:350-359 drive otbn_req_o, hw/sys/sep/rtl/sep_crypto.sv:999 carries it through the interconnect (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:659-664, u_otbn_key_isolate; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370) to the OTBN wrapper key port (hw/sys/sep/rtl/sep_crypto.sv:523), and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:125 and :139 slice the address to the key register block. axil_araddr and axil_awaddr copy s_axil_araddr and s_axil_awaddr (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:87, :98; reset '0 at :72, :74), so bits [1:0] hold 0. NOT waived: bits [6:2]."
+Toggle axil_araddr [1:0] "logic axil_araddr[6:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[6:0]"
+
+CHECKSUM: "2439617002 4006410092"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the regblock latches axil_araddr and axil_awaddr only from s_axil_araddr and s_axil_awaddr (hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:72,74,87,98). On the way to this key register block the request also crosses u_abr_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:728-744), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [10:2]."
+Toggle axil_araddr [1:0] "logic axil_araddr[10:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[10:0]"
+
+CHECKSUM: "3019505474 158310041"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the key bus reaches this port through u_abr_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:735-740), which forwards the request unchanged or silences it to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:16,258), and hw/sys/sep/rtl/sep_crypto.sv:636 and hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:246,263 pass it on. Address bits [1:0] hold 0. NOT waived: address bits [31:2], which the KM firmware moves."
+Toggle abr_key_axil_req_i.ar.addr [1:0] "logic abr_key_axil_req_i.ar.addr[31:0]"
+Toggle abr_key_axil_req_i.aw.addr [1:0] "logic abr_key_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "4184193733 1634858809"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the regblock latches axil_araddr and axil_awaddr only from s_axil_araddr and s_axil_awaddr (hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:72,74,87,98). On the way to this key register block the request also crosses u_aes_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:671-687), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [6:2]."
+Toggle axil_araddr [1:0] "logic axil_araddr[6:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[6:0]"
+
+CHECKSUM: "433292470 3742948337"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the key bus reaches this port through u_aes_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:678-683), which forwards the request unchanged or silences it to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:16,258), and hw/sys/sep/rtl/sep_crypto.sv:551 passes it to the wrapper port. Address bits [1:0] hold 0. NOT waived: address bits [31:2], which the KM firmware moves."
+Toggle aes_key_axil_req_i.ar.addr [1:0] "logic aes_key_axil_req_i.ar.addr[31:0]"
+Toggle aes_key_axil_req_i.aw.addr [1:0] "logic aes_key_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "2576973593 1634858809"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the regblock latches axil_araddr and axil_awaddr only from s_axil_araddr and s_axil_awaddr (hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:72,74,87,98). On the way to this key register block the request also crosses u_hmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:690-706), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [6:2]."
+Toggle axil_araddr [1:0] "logic axil_araddr[6:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[6:0]"
+
+CHECKSUM: "3510083690 2664031775"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the key bus reaches this port through u_hmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:697-702), which forwards the request unchanged or silences it to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:16,258), and hw/sys/sep/rtl/sep_crypto.sv:500 passes it to the wrapper port. Address bits [1:0] hold 0. NOT waived: address bits [31:2], which the KM firmware moves."
+Toggle hmac_key_axil_req_i.ar.addr [1:0] "logic hmac_key_axil_req_i.ar.addr[31:0]"
+Toggle hmac_key_axil_req_i.aw.addr [1:0] "logic hmac_key_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "374592714 1634858809"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the regblock latches axil_araddr and axil_awaddr only from s_axil_araddr and s_axil_awaddr (hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:72,74,87,98). On the way to this key register block the request also crosses u_kmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:709-725), which passes the address unchanged (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258, :296, :305, :361, :370). Address bits [1:0] hold 0. NOT waived: address bits [6:2]."
+Toggle axil_araddr [1:0] "logic axil_araddr[6:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[6:0]"
+
+CHECKSUM: "283586296 3801067883"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); the key bus reaches this port through u_kmac_key_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:716-721), which forwards the request unchanged or silences it to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:16,258), and hw/sys/sep/rtl/sep_crypto.sv:573 passes it to the wrapper port. Address bits [1:0] hold 0. NOT waived: address bits [31:2], which the KM firmware moves."
+Toggle kmac_key_axil_req_i.ar.addr [1:0] "logic kmac_key_axil_req_i.ar.addr[31:0]"
+Toggle kmac_key_axil_req_i.aw.addr [1:0] "logic kmac_key_axil_req_i.aw.addr[31:0]"
+
+CHECKSUM: "3607713892 4221880233"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
+ANNOTATION: "SEP-CPU-LSU-RAW-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:878,895 drive the LSU AW and AR id from obuf_tag0, which takes a {DEPTH_LOG2}-bit pointer (:213,:215,:519), and RV_LSU_NUM_NBLOAD_WIDTH is 2 (vendor/chipsalliance/Cores-VeeR-EL2/overlay/snapshots/sep/common_defines.vh:68), so id[2] is 0. The testbench does not force lsu_axi_req_raw. NOT waived: id[1:0]."
+Toggle lsu_axi_req_raw.ar.id [2] "logic lsu_axi_req_raw.ar.id[2:0]"
+Toggle lsu_axi_req_raw.aw.id [2] "logic lsu_axi_req_raw.aw.id[2:0]"
+
+CHECKSUM: "3607713892 4221880233"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
+ANNOTATION: "SEP-DMA-MASTER-TIED: Connectivity column 0 (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-144) connects only the DMA (initiator 3) to cpu_tcm, so cpu_tcm_axi_req_i carries DMA beats only. The DMA request comes from axi_lite_to_axi, which sets burst FIXED, size log2(4) and id, len, lock, qos, region, atop and user to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-68; hw/sys/sep/rtl/sep_dma_wrap.sv:320-332), with cache 4'b0000 (sep_dma_wrap.sv:328-329) and prot DmaAxProt 3'b001 (sep_dma_wrap.sv:85,313-315); the upsizer and window remap pass them (sep_dma_wrap.sv:334-375). axi_mux prepends initiator index 3'b011 above the 3-bit ID (vendor/pulp-platform/axi/upstream/src/axi_mux.sv:231; vendor/pulp-platform/axi/upstream/src/axi_id_prepend.sv:93-94), so id[5] and id[2:0] are 0. Only the 0 bits are listed. NOT waived: addr, data, strobe, handshakes, size[1], prot[0] and id[4:3]."
+Toggle cpu_tcm_axi_req_i.ar.user "logic cpu_tcm_axi_req_i.ar.user[11:0]"
+Toggle cpu_tcm_axi_req_i.ar.region "logic cpu_tcm_axi_req_i.ar.region[3:0]"
+Toggle cpu_tcm_axi_req_i.ar.qos "logic cpu_tcm_axi_req_i.ar.qos[3:0]"
+Toggle cpu_tcm_axi_req_i.ar.cache "logic cpu_tcm_axi_req_i.ar.cache[3:0]"
+Toggle cpu_tcm_axi_req_i.ar.lock "logic cpu_tcm_axi_req_i.ar.lock"
+Toggle cpu_tcm_axi_req_i.ar.burst "logic cpu_tcm_axi_req_i.ar.burst[1:0]"
+Toggle cpu_tcm_axi_req_i.ar.len "logic cpu_tcm_axi_req_i.ar.len[7:0]"
+Toggle cpu_tcm_axi_req_i.w.user "logic cpu_tcm_axi_req_i.w.user[11:0]"
+Toggle cpu_tcm_axi_req_i.aw.user "logic cpu_tcm_axi_req_i.aw.user[11:0]"
+Toggle cpu_tcm_axi_req_i.aw.atop "logic cpu_tcm_axi_req_i.aw.atop[5:0]"
+Toggle cpu_tcm_axi_req_i.aw.region "logic cpu_tcm_axi_req_i.aw.region[3:0]"
+Toggle cpu_tcm_axi_req_i.aw.qos "logic cpu_tcm_axi_req_i.aw.qos[3:0]"
+Toggle cpu_tcm_axi_req_i.aw.cache "logic cpu_tcm_axi_req_i.aw.cache[3:0]"
+Toggle cpu_tcm_axi_req_i.aw.lock "logic cpu_tcm_axi_req_i.aw.lock"
+Toggle cpu_tcm_axi_req_i.aw.burst "logic cpu_tcm_axi_req_i.aw.burst[1:0]"
+Toggle cpu_tcm_axi_req_i.aw.len "logic cpu_tcm_axi_req_i.aw.len[7:0]"
+Toggle cpu_tcm_axi_req_i.ar.prot [2:1] "logic cpu_tcm_axi_req_i.ar.prot[2:0]"
+Toggle cpu_tcm_axi_req_i.ar.size [2] "logic cpu_tcm_axi_req_i.ar.size[2:0]"
+Toggle cpu_tcm_axi_req_i.ar.size [0] "logic cpu_tcm_axi_req_i.ar.size[2:0]"
+Toggle cpu_tcm_axi_req_i.ar.id [5] "logic cpu_tcm_axi_req_i.ar.id[5:0]"
+Toggle cpu_tcm_axi_req_i.ar.id [2:0] "logic cpu_tcm_axi_req_i.ar.id[5:0]"
+Toggle cpu_tcm_axi_req_i.aw.prot [2:1] "logic cpu_tcm_axi_req_i.aw.prot[2:0]"
+Toggle cpu_tcm_axi_req_i.aw.size [2] "logic cpu_tcm_axi_req_i.aw.size[2:0]"
+Toggle cpu_tcm_axi_req_i.aw.size [0] "logic cpu_tcm_axi_req_i.aw.size[2:0]"
+Toggle cpu_tcm_axi_req_i.aw.id [5] "logic cpu_tcm_axi_req_i.aw.id[5:0]"
+Toggle cpu_tcm_axi_req_i.aw.id [2:0] "logic cpu_tcm_axi_req_i.aw.id[5:0]"
+
+CHECKSUM: "3607713892 4221880233"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
+ANNOTATION: "SEP-XBAR-DMA-PROT-TCM-RLAST: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_dma_ctrl.sv:492 assigns dma_axi_rlast = 1'b1, wired to cpu_tcm_axi_resp_o.r.last at hw/sys/sep/rtl/sep_cpu.sv:442. NOT waived: the cpu_tcm response id, data and resp."
+Toggle cpu_tcm_axi_resp_o.r.last "logic cpu_tcm_axi_resp_o.r.last"
+
+CHECKSUM: "351320961 937785337"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: address bits 1:0 of the KM register-block requests are a literal tie, not a decode bound. The only master on the KM AXI-Lite crossbar is the KM CPU (hw/ip/key_manager/rtl/key_manager.sv:287-317,330,359-389). picorv32 forms every memory address as {x[31:2], 2'b00} (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431, also with COMPRESSED_ISA) and loads mem_addr only from mem_la_addr (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:643); hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,639, vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57 and hw/ip/key_manager/rtl/picorv32_wrapper.sv:673,689 copy it to the AXI-Lite AW/AR address. axi_lite_xbar (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:239-259) routes it unchanged, and its spill registers load only a CPU address on a handshake and reset to 0. The SEP host reaches the mailbox only on sep_axil_req_i (hw/ip/key_manager/rtl/key_manager.sv:446), never these blocks. Slices: hw/ip/key_manager/rtl/km_mailbox.sv:603,610,623,634 (u_km_regs, from mbox_req hw/ip/key_manager/rtl/key_manager.sv:375,443), hw/ip/key_manager/rtl/km_drbg_sampler.sv:97,104,527,538 (u_reg, hw/ip/key_manager/rtl/key_manager.sv:404), hw/ip/key_manager/rtl/km_kpv.sv:99,106,124,135 (u_km_kpv_reg, hw/ip/key_manager/rtl/key_manager.sv:422), hw/ip/key_manager/rtl/km_csr.sv:178,195,930,941 (reg_awaddr/reg_araddr and u_km_csr_reg, hw/ip/key_manager/rtl/key_manager.sv:465). The generated blocks load axil_araddr/axil_awaddr only from s_axil_araddr/awaddr on a handshake and reset to 0 (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:72-98, hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:72-98, hw/ip/key_manager/regs/gen/sv/km_kpv_reg.sv:72-98, hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:72-98). km_kpv_reg pending_rd_addr loads decoded_addr = cpuif_addr = {axil_*addr[12:2], 2'b0} and resets to 0 (hw/ip/key_manager/regs/gen/sv/km_kpv_reg.sv:129-148,293,602-610), a tie inside the block. NOT waived: every address bit above 1."
+Toggle axil_araddr [1:0] "logic axil_araddr[4:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[4:0]"
+
+CHECKSUM: "1136460664 47713360"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: address bits 1:0 of the KM register-block requests are a literal tie, not a decode bound. The only master on the KM AXI-Lite crossbar is the KM CPU (key_manager.sv:287-317,330,359-389). picorv32 forms every memory address as {x[31:2], 2'b00} (picorv32.sv:431, also with COMPRESSED_ISA) and loads mem_addr only from mem_la_addr (picorv32.sv:643); picorv32_wrapper.sv:454,639, picorv32_axi_adapter.sv:53,57 and picorv32_wrapper.sv:673,689 copy it to the AXI-Lite AW/AR address. axi_lite_xbar (km_axi_lite_xbar.sv:239-259) routes it unchanged, and its spill registers load only a CPU address on a handshake and reset to 0. The SEP host reaches the mailbox only on sep_axil_req_i (key_manager.sv:446), never these blocks. Slices: km_mailbox.sv:603,610,623,634 (u_km_regs, from mbox_req key_manager.sv:375,443), km_drbg_sampler.sv:97,104,527,538 (u_reg, key_manager.sv:404), km_kpv.sv:99,106,124,135 (u_km_kpv_reg, key_manager.sv:422), km_csr.sv:178,195,930,941 (reg_awaddr/reg_araddr and u_km_csr_reg, key_manager.sv:465). The generated blocks load axil_araddr/axil_awaddr only from s_axil_araddr/awaddr on a handshake and reset to 0 (km_*_reg.sv:68-99). km_kpv_reg pending_rd_addr loads decoded_addr = cpuif_addr = {axil_*addr[12:2], 2'b0} and resets to 0 (km_kpv_reg.sv:129-148,293,602-610), a tie inside the block. NOT waived: every address bit above 1."
+Toggle axil_araddr [1:0] "logic axil_araddr[3:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[3:0]"
+
+CHECKSUM: "1452920855 423229379"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: address bits 1:0 of the KM register-block requests are a literal tie, not a decode bound. The only master on the KM AXI-Lite crossbar is the KM CPU (key_manager.sv:287-317,330,359-389). picorv32 forms every memory address as {x[31:2], 2'b00} (picorv32.sv:431, also with COMPRESSED_ISA) and loads mem_addr only from mem_la_addr (picorv32.sv:643); picorv32_wrapper.sv:454,639, picorv32_axi_adapter.sv:53,57 and picorv32_wrapper.sv:673,689 copy it to the AXI-Lite AW/AR address. axi_lite_xbar (km_axi_lite_xbar.sv:239-259) routes it unchanged, and its spill registers load only a CPU address on a handshake and reset to 0. The SEP host reaches the mailbox only on sep_axil_req_i (key_manager.sv:446), never these blocks. Slices: km_mailbox.sv:603,610,623,634 (u_km_regs, from mbox_req key_manager.sv:375,443), km_drbg_sampler.sv:97,104,527,538 (u_reg, key_manager.sv:404), km_kpv.sv:99,106,124,135 (u_km_kpv_reg, key_manager.sv:422), km_csr.sv:178,195,930,941 (reg_awaddr/reg_araddr and u_km_csr_reg, key_manager.sv:465). The generated blocks load axil_araddr/axil_awaddr only from s_axil_araddr/awaddr on a handshake and reset to 0 (km_*_reg.sv:68-99). km_kpv_reg pending_rd_addr loads decoded_addr = cpuif_addr = {axil_*addr[12:2], 2'b0} and resets to 0 (km_kpv_reg.sv:129-148,293,602-610), a tie inside the block. NOT waived: every address bit above 1."
+Toggle axil_araddr [1:0] "logic axil_araddr[12:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[12:0]"
+Toggle pending_rd_addr [1:0] "logic pending_rd_addr[12:0]"
+
+CHECKSUM: "3179974736 4110010268"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: address bits 1:0 of the KM register-block requests are a literal tie, not a decode bound. The only master on the KM AXI-Lite crossbar is the KM CPU (key_manager.sv:287-317,330,359-389). picorv32 forms every memory address as {x[31:2], 2'b00} (picorv32.sv:431, also with COMPRESSED_ISA) and loads mem_addr only from mem_la_addr (picorv32.sv:643); picorv32_wrapper.sv:454,639, picorv32_axi_adapter.sv:53,57 and picorv32_wrapper.sv:673,689 copy it to the AXI-Lite AW/AR address. axi_lite_xbar (km_axi_lite_xbar.sv:239-259) routes it unchanged, and its spill registers load only a CPU address on a handshake and reset to 0. The SEP host reaches the mailbox only on sep_axil_req_i (key_manager.sv:446), never these blocks. Slices: km_mailbox.sv:603,610,623,634 (u_km_regs, from mbox_req key_manager.sv:375,443), km_drbg_sampler.sv:97,104,527,538 (u_reg, key_manager.sv:404), km_kpv.sv:99,106,124,135 (u_km_kpv_reg, key_manager.sv:422), km_csr.sv:178,195,930,941 (reg_awaddr/reg_araddr and u_km_csr_reg, key_manager.sv:465). The generated blocks load axil_araddr/axil_awaddr only from s_axil_araddr/awaddr on a handshake and reset to 0 (km_*_reg.sv:68-99). km_kpv_reg pending_rd_addr loads decoded_addr = cpuif_addr = {axil_*addr[12:2], 2'b0} and resets to 0 (km_kpv_reg.sv:129-148,293,602-610), a tie inside the block. NOT waived: every address bit above 1."
+Toggle axil_araddr [1:0] "logic axil_araddr[10:0]"
+Toggle axil_awaddr [1:0] "logic axil_awaddr[10:0]"
+
+CHECKSUM: "1482459290 959660505"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr
+ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: address bits 1:0 of the KM register-block requests are a literal tie, not a decode bound. The only master on the KM AXI-Lite crossbar is the KM CPU (key_manager.sv:287-317,330,359-389). picorv32 forms every memory address as {x[31:2], 2'b00} (picorv32.sv:431, also with COMPRESSED_ISA) and loads mem_addr only from mem_la_addr (picorv32.sv:643); picorv32_wrapper.sv:454,639, picorv32_axi_adapter.sv:53,57 and picorv32_wrapper.sv:673,689 copy it to the AXI-Lite AW/AR address. axi_lite_xbar (km_axi_lite_xbar.sv:239-259) routes it unchanged, and its spill registers load only a CPU address on a handshake and reset to 0. The SEP host reaches the mailbox only on sep_axil_req_i (key_manager.sv:446), never these blocks. Slices: km_mailbox.sv:603,610,623,634 (u_km_regs, from mbox_req key_manager.sv:375,443), km_drbg_sampler.sv:97,104,527,538 (u_reg, key_manager.sv:404), km_kpv.sv:99,106,124,135 (u_km_kpv_reg, key_manager.sv:422), km_csr.sv:178,195,930,941 (reg_awaddr/reg_araddr and u_km_csr_reg, key_manager.sv:465). The generated blocks load axil_araddr/axil_awaddr only from s_axil_araddr/awaddr on a handshake and reset to 0 (km_*_reg.sv:68-99). km_kpv_reg pending_rd_addr loads decoded_addr = cpuif_addr = {axil_*addr[12:2], 2'b0} and resets to 0 (km_kpv_reg.sv:129-148,293,602-610), a tie inside the block. NOT waived: every address bit above 1."
+Toggle reg_awaddr [1:0] "logic reg_awaddr[10:0]"
+Toggle reg_araddr [1:0] "logic reg_araddr[10:0]"

@@ -31,8 +31,8 @@ Three pieces, so both SMC benches share one reconstruction:
   * :func:`watch_cpu_trace` -- the cocotb sampler, one ``clk_smc_i`` edge per
     sample, usable from any bench as a ``start_soon`` task;
   * :class:`SmcCpuTraceMonitor` -- the PyUVM component ``SmcEnv`` builds. It
-    idles unless a firmware plusarg (``+smc_rom_hex``, ``+smc_scratch_ram_hex``
-    or ``+rom_bin64``) names an image, resolves the matching ``.sym`` in the
+    idles unless an image plusarg (``+smc_rom_image`` or ``+smc_scratch_ram_hex``)
+    names an image, resolves the matching ``.sym`` in the
     simulator cwd, and dumps at report time. ``+smc_trace_log`` streams every
     retirement to ``smc_trace.log``.
 
@@ -105,14 +105,13 @@ _CAUSE_CODE_MASK = 0xFF
 _CODE_TYPES = frozenset("tTwW")
 
 # Plusargs whose presence means an SMC image is loaded and hart 0 executes.
-FIRMWARE_PLUSARGS = ("smc_rom_hex", "smc_scratch_ram_hex", "rom_bin64")
-# The `.sym` listing derived from each image plusarg: the shared firmware
-# engine names it <test>.<mode>.sym, the production ROM Makefile <rom>.sym.
+FIRMWARE_PLUSARGS = ("smc_rom_image", "smc_scratch_ram_hex")
+# The `.sym` listing derived from each image plusarg, by image suffix: the shared
+# firmware engine names it <test>.<mode>.sym, the production ROM Makefile <rom>.sym.
 _SYM_FOR_IMAGE = {
-    "smc_scratch_ram_hex": (".ecc.hex", ".sram.sym"),
-    "smc_rom_hex": (".rom.hex", ".rom.sym"),
-    "bfm_rom_hex": (".rom.hex", ".rom.sym"),
-    "rom_bin64": (".bin64", ".sym"),
+    "smc_scratch_ram_hex": ((".ecc.hex", ".sram.sym"),),
+    "smc_rom_image": ((".rom.hex", ".rom.sym"), (".bin64", ".sym")),
+    "smc_bfm_rom_image": ((".rom.hex", ".rom.sym"), (".bin64", ".sym")),
 }
 _TRACE_FIELDS = ("valid", "pc", "insn", "exc", "cause", "tval")
 
@@ -483,10 +482,10 @@ async def watch_cpu_trace(
 
 def symbol_file_for_image(plusarg: str, image: str) -> str | None:
     """Basename of the staged ``.sym`` matching one firmware image plusarg."""
-    suffix, sym_suffix = _SYM_FOR_IMAGE[plusarg]
     base = os.path.basename(image)
-    if base.endswith(suffix):
-        return base[: -len(suffix)] + sym_suffix
+    for suffix, sym_suffix in _SYM_FOR_IMAGE[plusarg]:
+        if base.endswith(suffix):
+            return base[: -len(suffix)] + sym_suffix
     return None
 
 

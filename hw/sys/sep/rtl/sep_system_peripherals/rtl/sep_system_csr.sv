@@ -7,11 +7,16 @@
 // aperture address/size outputs, NMI vector, external TRNG source select, Key Manager
 // wipe, and DMA/peripheral bus-error status/clear.
 //
-// An AXI-Lite demux decodes the local-master alias remap, AP and STEE output remap, outbound
-// and inbound filter, sep_cpu_ctrl, and cold and warm scratch windows; any other address
-// reaches a DECERR slave. The cold scratch registers reset on rst_ni and the warm ones on
-// rst_warm_ni; everything else resets on rst_ni. REFERENCE_COUNTER counts clk_ref_i and is
-// read through a CDC into clk_i; a software write loads it.
+// An AXI-Lite demux routes each register group the aligned window it decodes: 0x200 bytes for
+// the local-master alias remap, 0x80 each for the AP and STEE output remap, 0x400 for the
+// outbound filter, 0x200 for the inbound filter, 0x2000 for sep_cpu_ctrl, and 0x80 each for the
+// cold and warm scratch registers, and answers the rest of each 4 KiB page with DECERR and read
+// data 0xBADCAB1E. A write to a filter whose FILTER_CONFIG.locked bit is set
+// receives SLVERR; reads of a locked filter still complete. The cold scratch registers reset on
+// rst_ni and the warm ones on rst_warm_ni; everything else resets on rst_ni. While rst_warm_ni,
+// synchronized to clk_i, is asserted, an access to the warm scratch registers receives SLVERR.
+// REFERENCE_COUNTER counts clk_ref_i and is read through a CDC into clk_i; a software write
+// loads it.
 
 `include "ocah_registers.svh"
 
@@ -21,9 +26,8 @@ module sep_system_csr (
   input  logic rst_ni,                        // Active-low reset.
   input  logic rst_warm_ni,                   // Active-low warm reset of the warm scratch registers
                                               // only.
-  input  logic test_en_i,                     // DFT test-enable (scan-enable) to the AXI-Lite
-                                              // demuxes and the reference-counter reset
-                                              // synchronizers.
+  input  logic test_en_i,                     // DFT test-enable (scan-enable) to the
+                                              // reference-counter reset synchronizers.
   input  logic scan_rst_ni,                   // DFT scan reset, active-low, to the reference
                                               // counter.
 
@@ -91,9 +95,6 @@ module sep_system_csr (
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  [sep_pkg::SystemCsrDemuxPorts-1:0] sep_system_csr_axil_reqs;
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t [sep_pkg::SystemCsrDemuxPorts-1:0] sep_system_csr_axil_resps;
 
-  sep_pkg::system_csr_demux_select_e system_csr_demux_select_aw;
-  sep_pkg::system_csr_demux_select_e system_csr_demux_select_ar;
-
   // Outbound Filter signals
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  [sep_pkg::OutboundFilterNumFilters-1:0] outbound_filter_axil_reqs;
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t [sep_pkg::OutboundFilterNumFilters-1:0] outbound_filter_axil_resps;
@@ -151,130 +152,72 @@ module sep_system_csr (
   // AXI Demux
   ////////////////////////////////////////////////////////////////////////////
 
-  always_comb begin
-    // Default assignments
-    system_csr_demux_select_aw = sep_pkg::LOCAL_MASTER_ALIAS_REMAP;
-    system_csr_demux_select_ar = sep_pkg::LOCAL_MASTER_ALIAS_REMAP;
+  localparam longint unsigned AliasRemapWindowSize =
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_NUM
+      * sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_STRIDE;
+  localparam longint unsigned ApOutputRemapWindowSize =
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_NUM
+      * sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_STRIDE;
+  localparam longint unsigned SteeOutputRemapWindowSize =
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_NUM
+      * sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_STRIDE;
+  localparam longint unsigned OutboundFilterWindowSize =
+      sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM
+      * sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE;
+  localparam longint unsigned InboundFilterWindowSize =
+      sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM
+      * sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE;
 
-    if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg
-            ::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_REGION_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_STRIDE
-            ) begin
-      system_csr_demux_select_aw = sep_pkg::LOCAL_MASTER_ALIAS_REMAP;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.aw.addr <
-            sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::AP_OUTPUT_REMAP;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.aw.addr <
-            sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::STEE_OUTPUT_REMAP;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.aw.addr <
-            sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            31
-        ) + sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE) begin
-      system_csr_demux_select_aw = sep_pkg::OUTBOUND_FILTER;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.aw.addr <
-            sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE) begin
-      system_csr_demux_select_aw = sep_pkg::INBOUND_FILTER;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::SEP_CPU_CTRL;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::SEP_SCRATCH_COLD;
-    end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::SEP_SCRATCH_WARM;
-    end else begin
-      system_csr_demux_select_aw = sep_pkg::ERR_SLV;
-    end
+  localparam longint unsigned CpuCtrlWindowSize =
+      64'd1 << sep_cpu_ctrl_reg_pkg::SEP_CPU_CTRL_REG_MIN_ADDR_WIDTH;
+  localparam longint unsigned ScratchWindowSize =
+      64'd1 << sep_scratch_reg_pkg::SEP_SCRATCH_REG_MIN_ADDR_WIDTH;
 
-    if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg
-            ::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_REGION_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_STRIDE
-            ) begin
-      system_csr_demux_select_ar = sep_pkg::LOCAL_MASTER_ALIAS_REMAP;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.ar.addr <
-            sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::AP_OUTPUT_REMAP;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.ar.addr <
-            sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::STEE_OUTPUT_REMAP;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.ar.addr <
-            sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            31
-        ) + sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE) begin
-      system_csr_demux_select_ar = sep_pkg::OUTBOUND_FILTER;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            0
-        ) && sep_system_csr_axil_req_i.ar.addr <
-            sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(
-            15
-        ) + sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE) begin
-      system_csr_demux_select_ar = sep_pkg::INBOUND_FILTER;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::SEP_CPU_CTRL;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::SEP_SCRATCH_COLD;
-    end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::SEP_SCRATCH_WARM;
-    end else begin
-      system_csr_demux_select_ar = sep_pkg::ERR_SLV;
-    end
-  end
+  localparam int unsigned AddrW = sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_ADDR_WIDTH;
 
-  axi_lite_demux #(
-    .aw_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
-    .w_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_w_chan_t),
-    .b_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_b_chan_t),
-    .ar_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_ar_chan_t),
-    .r_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_r_chan_t),
-    .axi_req_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
-    .axi_resp_t  (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t),
-    .NoMstPorts  (sep_pkg::SystemCsrDemuxPorts),
-    .MaxTrans    (16),
-    .FallThrough (1'b0),
-    .SpillAw     (1'b1),
-    .SpillW      (1'b0),
-    .SpillB      (1'b0),
-    .SpillAr     (1'b1),
-    .SpillR      (1'b0)
-  ) u_system_csr_axil_demux (
-    .clk_i           (clk_i),
-    .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
-    .slv_req_i       (sep_system_csr_axil_req_i),
-    .slv_aw_select_i (system_csr_demux_select_aw),
-    .slv_ar_select_i (system_csr_demux_select_ar),
-    .slv_resp_o      (sep_system_csr_axil_resp_o),
-    .mst_reqs_o      (sep_system_csr_axil_reqs),
-    .mst_resps_i     (sep_system_csr_axil_resps)
+  // Entries follow sep_pkg::system_csr_demux_select_e.
+  localparam logic [AddrW-1:0] SystemCsrWindowBase[sep_pkg::SystemCsrDemuxPorts] = '{
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_INBOUND_FILTER_CTRL_WRAP_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_CPU_CTRL_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR),
+      AddrW'(sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_WARM_BASE_ADDR)
+  };
+  localparam logic [AddrW-1:0] SystemCsrWindowSize[sep_pkg::SystemCsrDemuxPorts] = '{
+      AddrW'(AliasRemapWindowSize),
+      AddrW'(ApOutputRemapWindowSize),
+      AddrW'(SteeOutputRemapWindowSize),
+      AddrW'(OutboundFilterWindowSize),
+      AddrW'(InboundFilterWindowSize),
+      AddrW'(CpuCtrlWindowSize),
+      AddrW'(ScratchWindowSize),
+      AddrW'(ScratchWindowSize)
+  };
+
+  prim_axil_addr_demux #(
+    .AXI_ADDR_WIDTH (AddrW),
+    .AXI_DATA_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_DATA_WIDTH),
+    .NUM_RANGES     (sep_pkg::SystemCsrDemuxPorts),
+    .RANGE_BASE     (SystemCsrWindowBase),
+    .RANGE_SIZE     (SystemCsrWindowSize),
+    .MAX_TRANS      (16),
+    .aw_chan_t      (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
+    .w_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_w_chan_t),
+    .b_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_b_chan_t),
+    .ar_chan_t      (sep_pkg::sep_system_peripherals_system_csr_axi_lite_ar_chan_t),
+    .r_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_r_chan_t),
+    .axil_req_t     (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
+    .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t)
+  ) u_system_csr_addr_demux (
+    .clk_i       (clk_i),
+    .rst_ni      (rst_ni),
+    .slv_req_i   (sep_system_csr_axil_req_i),
+    .slv_resp_o  (sep_system_csr_axil_resp_o),
+    .mst_reqs_o  (sep_system_csr_axil_reqs),
+    .mst_resps_i (sep_system_csr_axil_resps)
   );
 
   ////////////////////////////////////////////////////////////////////////////
@@ -282,7 +225,7 @@ module sep_system_csr (
   ////////////////////////////////////////////////////////////////////////////
 
   localparam int unsigned AliasRemapSelStartIdx = $clog2(
-      sep_top_addrmap_pkg::SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_SIZE
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_SIZE
   );
   localparam int unsigned AliasRemapSelEndIdx = AliasRemapSelStartIdx + sep_pkg::ALIAS_REMAP_SEL_W - 1;
 
@@ -308,7 +251,6 @@ module sep_system_csr (
   ) u_local_master_alias_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP].aw.addr[AliasRemapSelEndIdx:AliasRemapSelStartIdx]),  // 0x20 spacing: bits [8:5] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP].ar.addr[AliasRemapSelEndIdx:AliasRemapSelStartIdx]),  // 0x20 spacing: bits [8:5] for 16 regions
@@ -351,7 +293,7 @@ module sep_system_csr (
   ////////////////////////////////////////////////////////////////////////////
 
   localparam int unsigned ApRemapSelStartIdx = $clog2(
-      sep_top_addrmap_pkg::SEP_TOP_AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_SIZE
   );
   localparam int unsigned ApRemapSelEndIdx = ApRemapSelStartIdx + sep_pkg::AP_REMAP_SEL_W - 1;
 
@@ -377,7 +319,6 @@ module sep_system_csr (
   ) u_ap_output_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP].aw.addr[ApRemapSelEndIdx:ApRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP].ar.addr[ApRemapSelEndIdx:ApRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
@@ -418,7 +359,7 @@ module sep_system_csr (
   ////////////////////////////////////////////////////////////////////////////
 
   localparam int unsigned SteeRemapSelStartIdx = $clog2(
-      sep_top_addrmap_pkg::SEP_TOP_STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_SIZE
+      sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_SIZE
   );
   localparam int unsigned SteeRemapSelEndIdx = SteeRemapSelStartIdx + sep_pkg::STEE_REMAP_SEL_W - 1;
 
@@ -444,7 +385,6 @@ module sep_system_csr (
   ) u_stee_output_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP].aw.addr[SteeRemapSelEndIdx:SteeRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP].ar.addr[SteeRemapSelEndIdx:SteeRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
@@ -509,7 +449,6 @@ module sep_system_csr (
   ) u_outbound_filter_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::OUTBOUND_FILTER]),
     .slv_aw_select_i (outbound_filter_aw_select),
     .slv_ar_select_i (outbound_filter_ar_select),
@@ -547,7 +486,6 @@ module sep_system_csr (
     ) u_outbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (outbound_filter_axil_reqs[f]),
       .slv_resp_o       (outbound_filter_axil_resps[f]),
       .slv_aw_select_i  (filter_reg_aw_select),
@@ -588,11 +526,13 @@ module sep_system_csr (
       .AXI_ADDR_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_ADDR_WIDTH),
       .AXI_DATA_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_DATA_WIDTH),
       .axil_req_t     (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
-      .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t)
+      .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t),
+      .RESP           (axi_pkg::RESP_SLVERR),
+      .RESP_WIDTH     (64),
+      .RESP_DATA      ('0)
     ) u_err_slv (
       .clk_i       (clk_i),
       .rst_ni      (rst_ni),
-      .test_en_i   (test_en_i),
       .axil_req_i  (locked_reg_req),
       .axil_resp_o (locked_reg_resp)
     );
@@ -627,7 +567,6 @@ module sep_system_csr (
   ) u_inbound_filter_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::INBOUND_FILTER]),
     .slv_aw_select_i (inbound_filter_aw_select),
     .slv_ar_select_i (inbound_filter_ar_select),
@@ -663,7 +602,6 @@ module sep_system_csr (
     ) u_inbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (inbound_filter_axil_reqs[f]),
       .slv_resp_o       (inbound_filter_axil_resps[f]),
       .slv_aw_select_i  (filter_reg_aw_select),
@@ -704,11 +642,13 @@ module sep_system_csr (
       .AXI_ADDR_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_ADDR_WIDTH),
       .AXI_DATA_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_DATA_WIDTH),
       .axil_req_t     (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
-      .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t)
+      .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t),
+      .RESP           (axi_pkg::RESP_SLVERR),
+      .RESP_WIDTH     (64),
+      .RESP_DATA      ('0)
     ) u_err_slv (
       .clk_i       (clk_i),
       .rst_ni      (rst_ni),
-      .test_en_i   (test_en_i),
       .axil_req_i  (locked_reg_req),
       .axil_resp_o (locked_reg_resp)
     );
@@ -856,6 +796,7 @@ module sep_system_csr (
   assign sep_cpu_ctrl_hwif_in.PERIPH_BUS_ERR_STATUS.csrng.next = periph_bus_err_i[sep_pkg::PERIPH_BUS_ERR_CSRNG];
   assign sep_cpu_ctrl_hwif_in.PERIPH_BUS_ERR_STATUS.edn.next  = periph_bus_err_i[sep_pkg::PERIPH_BUS_ERR_EDN];
   assign sep_cpu_ctrl_hwif_in.PERIPH_BUS_ERR_STATUS.wdt.next  = periph_bus_err_i[sep_pkg::PERIPH_BUS_ERR_WDT];
+  assign sep_cpu_ctrl_hwif_in.PERIPH_BUS_ERR_STATUS.spi.next  = periph_bus_err_i[sep_pkg::PERIPH_BUS_ERR_SPI];
 
   assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_AES]  = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.aes.value;
   assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_HMAC] = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.hmac.value;
@@ -864,6 +805,7 @@ module sep_system_csr (
   assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_CSRNG] = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.csrng.value;
   assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_EDN]  = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.edn.value;
   assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_WDT]  = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.wdt.value;
+  assign periph_bus_err_clr_o[sep_pkg::PERIPH_BUS_ERR_SPI]  = sep_cpu_ctrl_hwif_out.PERIPH_BUS_ERR_CLEAR.spi.value;
 
   ///////////////////////
   // Scratch Registers //
@@ -872,6 +814,11 @@ module sep_system_csr (
   sep_scratch_reg_pkg::sep_scratch__out_t hwif_out_cold, hwif_out_warm;
 
   logic [31:0] scratch_cold_data[8], scratch_warm_data[8];
+
+  sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t scratch_warm_req, scratch_warm_err_req;
+  sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t
+      scratch_warm_resp, scratch_warm_err_resp;
+  logic rst_warm_sync_n;
 
   sep_scratch_reg u_sep_scratch_reg_cold (
     .clk            (clk_i),
@@ -900,29 +847,83 @@ module sep_system_csr (
     .hwif_out       (hwif_out_cold)
   );
 
+  // The warm scratch bank completes AXI-Lite handshakes in reset and returns no response, so
+  // its accesses go to a SLVERR slave until the warm reset release is seen on clk_i. A request
+  // that reaches the bank in the two or three cycles after the asynchronous assertion is lost.
+  prim_flop_2sync #(
+    .Width(1)
+  ) u_rst_warm_sync (
+    .clk_i  (clk_i),
+    .rst_ni (rst_ni),
+    .d_i    (rst_warm_ni),
+    .q_o    (rst_warm_sync_n)
+  );
+
+  axi_lite_demux #(
+    .aw_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
+    .w_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_w_chan_t),
+    .b_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_b_chan_t),
+    .ar_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_ar_chan_t),
+    .r_chan_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_r_chan_t),
+    .axi_req_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
+    .axi_resp_t  (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t),
+    .NoMstPorts  (2),
+    .MaxTrans    (1),
+    .FallThrough (1'b0),
+    .SpillAw     (1'b1),
+    .SpillW      (1'b0),
+    .SpillB      (1'b0),
+    .SpillAr     (1'b1),
+    .SpillR      (1'b0)
+  ) u_scratch_warm_axil_demux (
+    .clk_i           (clk_i),
+    .rst_ni          (rst_ni),
+    .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM]),
+    .slv_resp_o      (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM]),
+    .slv_aw_select_i (!rst_warm_sync_n),
+    .slv_ar_select_i (!rst_warm_sync_n),
+    .mst_reqs_o      ({scratch_warm_err_req, scratch_warm_req}),
+    .mst_resps_i     ({scratch_warm_err_resp, scratch_warm_resp})
+  );
+
+  prim_axi_lite_err_slv #(
+    .AXI_ADDR_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_ADDR_WIDTH),
+    .AXI_DATA_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_DATA_WIDTH),
+    .axil_req_t     (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
+    .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t),
+    .RESP           (axi_pkg::RESP_SLVERR),
+    .RESP_WIDTH     (64),
+    .RESP_DATA      ('0)
+  ) u_scratch_warm_err_slv (
+    .clk_i       (clk_i),
+    .rst_ni      (rst_ni),
+    .axil_req_i  (scratch_warm_err_req),
+    .axil_resp_o (scratch_warm_err_resp)
+  );
+
   sep_scratch_reg u_sep_scratch_reg_warm (
     .clk            (clk_i),
     .arst_n         (rst_warm_ni),
 
-    .s_axil_awready (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].aw_ready),
-    .s_axil_awvalid (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].aw_valid),
-    .s_axil_awaddr  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].aw.addr[sep_scratch_reg_pkg::SEP_SCRATCH_REG_MIN_ADDR_WIDTH-1:0]),
-    .s_axil_awprot  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].aw.prot),
-    .s_axil_wready  (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].w_ready),
-    .s_axil_wvalid  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].w_valid),
-    .s_axil_wdata   (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].w.data),
-    .s_axil_wstrb   (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].w.strb),
-    .s_axil_bready  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].b_ready),
-    .s_axil_bvalid  (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].b_valid),
-    .s_axil_bresp   (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].b.resp),
-    .s_axil_arready (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].ar_ready),
-    .s_axil_arvalid (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].ar_valid),
-    .s_axil_araddr  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].ar.addr[sep_scratch_reg_pkg::SEP_SCRATCH_REG_MIN_ADDR_WIDTH-1:0]),
-    .s_axil_arprot  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].ar.prot),
-    .s_axil_rready  (sep_system_csr_axil_reqs[sep_pkg::SEP_SCRATCH_WARM].r_ready),
-    .s_axil_rvalid  (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].r_valid),
-    .s_axil_rdata   (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].r.data),
-    .s_axil_rresp   (sep_system_csr_axil_resps[sep_pkg::SEP_SCRATCH_WARM].r.resp),
+    .s_axil_awready (scratch_warm_resp.aw_ready),
+    .s_axil_awvalid (scratch_warm_req.aw_valid),
+    .s_axil_awaddr  (scratch_warm_req.aw.addr[sep_scratch_reg_pkg::SEP_SCRATCH_REG_MIN_ADDR_WIDTH-1:0]),
+    .s_axil_awprot  (scratch_warm_req.aw.prot),
+    .s_axil_wready  (scratch_warm_resp.w_ready),
+    .s_axil_wvalid  (scratch_warm_req.w_valid),
+    .s_axil_wdata   (scratch_warm_req.w.data),
+    .s_axil_wstrb   (scratch_warm_req.w.strb),
+    .s_axil_bready  (scratch_warm_req.b_ready),
+    .s_axil_bvalid  (scratch_warm_resp.b_valid),
+    .s_axil_bresp   (scratch_warm_resp.b.resp),
+    .s_axil_arready (scratch_warm_resp.ar_ready),
+    .s_axil_arvalid (scratch_warm_req.ar_valid),
+    .s_axil_araddr  (scratch_warm_req.ar.addr[sep_scratch_reg_pkg::SEP_SCRATCH_REG_MIN_ADDR_WIDTH-1:0]),
+    .s_axil_arprot  (scratch_warm_req.ar.prot),
+    .s_axil_rready  (scratch_warm_req.r_ready),
+    .s_axil_rvalid  (scratch_warm_resp.r_valid),
+    .s_axil_rdata   (scratch_warm_resp.r.data),
+    .s_axil_rresp   (scratch_warm_resp.r.resp),
 
     .hwif_out       (hwif_out_warm)
   );
@@ -931,22 +932,5 @@ module sep_system_csr (
     assign scratch_cold_data[i] = hwif_out_cold.SCRATCH[i].data.value;
     assign scratch_warm_data[i] = hwif_out_warm.SCRATCH[i].data.value;
   end
-
-  /////////////
-  // ERR_SLV //
-  /////////////
-
-  prim_axi_lite_err_slv #(
-    .AXI_ADDR_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_ADDR_WIDTH),
-    .AXI_DATA_WIDTH (sep_pkg::SEP_SYSTEM_PERIPHERALS_SYSTEM_CSR_AXI_LITE_DATA_WIDTH),
-    .axil_req_t     (sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t),
-    .axil_resp_t    (sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t)
-  ) u_err_slv (
-    .clk_i       (clk_i),
-    .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
-    .axil_req_i  (sep_system_csr_axil_reqs[sep_pkg::ERR_SLV]),
-    .axil_resp_o (sep_system_csr_axil_resps[sep_pkg::ERR_SLV])
-  );
 
 endmodule

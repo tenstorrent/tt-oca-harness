@@ -26,7 +26,12 @@ import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
-from seq_lib.smu_addr_map import cpu_ctrl_bm, smc_addr, system_timer_octs_bm
+from seq_lib.smu_addr_map import (
+    cpu_ctrl_bm,
+    smc_addr,
+    system_timer_octs_bm,
+    system_timer_octs_reg_reset,
+)
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_STATUS_SUCCESS,
@@ -50,10 +55,8 @@ ADDR_STATUS = smc_addr(f"{_OCTS}STATUS_BASE_ADDR")
 ADDR_ATTRS = smc_addr("SMC_TOP_SMC_CPU_CTRL_SMC_ATTRIBUTES_BASE_ADDR")
 
 _P = "SYSTEM_TIMER_OCTS__"
-CTRL_RESET = sum(
-    system_timer_octs_bm(f"{_P}CTRL__{f}_reset") << system_timer_octs_bm(f"{_P}CTRL__{f}_bp")
-    for f in ("STEP", "PULSE_WIDTH", "CREDIT_VAL")
-)
+# Every CTRL field of system_timer_octs.rdl, LOAD_GUARD[31:24] included, at its reset value.
+CTRL_RESET = system_timer_octs_reg_reset("CTRL")
 STATUS_RUNNING_BM = system_timer_octs_bm(f"{_P}STATUS__RUNNING_bm")
 STATUS_MODE_BM = system_timer_octs_bm(f"{_P}STATUS__MODE_bm")
 STATUS_RUNNING_RESET = system_timer_octs_bm(f"{_P}STATUS__RUNNING_reset")

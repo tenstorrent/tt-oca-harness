@@ -21,13 +21,15 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 3 I2C instances, 25 SEP_IN AXI accesses each:
+# 3 I2C instances, 36 SEP_IN AXI accesses each:
 #   the two baseline status reads                                             2
 #   three FDATA writes and five TXDATA writes                                 8
 #   the two status reads that measure the fill                                2
 #   four reset pulses, each with both status registers read after it         12
-#   the FIFO_CTRL readback                                                     1
-I2C_FIFO_RESET_PULSE_MIN_CSR_ACCESSES = 3 * 25
+#   one byte pushed after the FMTRST pulse and one after the TXRST pulse,
+#   each with both status registers read after it                             6
+#   the two pulses that empty the FIFOs again, each with both status reads    6
+I2C_FIFO_RESET_PULSE_MIN_CSR_ACCESSES = 3 * 36
 
 
 @pyuvm.test()

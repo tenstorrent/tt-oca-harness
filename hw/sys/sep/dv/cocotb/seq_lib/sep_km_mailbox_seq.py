@@ -45,8 +45,9 @@ KM_MBOX_SIZE = sym("KM_MAILBOX_SEP_REG_MAP_SIZE")
 
 # SEP_STATUS bit positions, from the generated export like the offsets above.
 # km_mailbox_sep.rdl declares SEP_STATUS with the `status_reg` typedef, so the
-# emitted name is KM_MAILBOX_SEP_STATUS_REG_*; sep_reg_meta._TYPE_ALIAS bridges
-# that. A field that moves in the RDL moves these with it.
+# emitted type name is KM_MAILBOX_SEP_STATUS_REG_*; sep_reg_meta resolves the
+# instance through the register model, which carries the type of each
+# instance. A field that moves in the RDL moves these with it.
 _KM_MBOX = KM_MAILBOX_SEP.field_lsb
 KM_STATUS_INBOUND_EMPTY = _KM_MBOX("SEP_STATUS", "inbound_empty")
 KM_STATUS_INBOUND_FULL = _KM_MBOX("SEP_STATUS", "inbound_full")

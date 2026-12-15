@@ -19,6 +19,8 @@
 //   REQ win <op>=<0|1>        the host opens or closes a per-clock vector window
 //   REQ dinj t=<on|off>       the host forces or releases the DMA alert pair
 //   REQ race i=<k> src=<s>    the host times a boundary pulse to the next meigwclr
+//   REQ trng t=<pulse|on|off> the host drives ext_trng_irq_i: a pulse of the
+//                             drawn width, or the level 1 or 0
 //   MEIP t=<tag> w0=.. w7=..  the eight meip words of one read
 //   FILL ip=.. full=.. ...    the FIFO-empty set-up of one IP
 //   FE ip=.. ...              the FIFO-empty enable-clear cell of one IP
@@ -30,6 +32,9 @@
 //   GWCLR v=.. held=.. after=..   one value of the clear-value corner
 //   GWL2E src=.. before=.. ...    the level-to-edge switch with the input asserted
 //   GWRACE i=.. src=.. ...    one meigwclr write with a timed boundary pulse
+//   T17E idle=.. dropped=.. held=.. after_clr=..  source 17 in an edge gateway
+//   T17L idle=.. asserted=.. clr_high=.. held=.. released=..  source 17 in a
+//                             level gateway
 //   DINJ under=.. held=.. after_clr=..  meip bit 12 around the malformed DMA alert pair
 //   HOLD src=.. ...           the level hold
 //   CLRIDLE src=.. ...        the idle clear
@@ -84,6 +89,7 @@ enum {
     P_SETTLE,             // settle window (clocks)
     P_FILL,               // bounded number of message-FIFO writes
     P_L2E,                // gateway index of the level-to-edge source
+    P_T17,                // source 17: hold (clocks) [15:0], level cell first [16]
     P_COUNT
 };
 
@@ -128,6 +134,7 @@ volatile uint32_t g_p[P_COUNT] = {
     64u,
     64u,
     8u,
+    64u,
 };
 
 // ---- Map sources (index = order of this table) ----
@@ -950,6 +957,15 @@ static uint32_t wait_band(uint32_t want_min, uint32_t want_zero) {
     return n;
 }
 
+// wait_band that counts a timeout as a failure.
+static void expect_band(uint32_t want_min, uint32_t want_zero) {
+    uint32_t n = wait_band(want_min, want_zero);
+    if (want_zero ? n != 0u : n < want_min) {
+        fail(want_zero ? "band wait timed out: pending count did not fall to 0"
+                       : "band wait timed out: pending count stayed below the expected minimum");
+    }
+}
+
 // The first pending source above the assigned band, or 0.
 static uint32_t band_first(void) {
     for (uint32_t w = 1; w < N_MEIP; w++) {
@@ -976,15 +992,17 @@ static void req_ext(uint32_t step, uint32_t n) {
 
 // meigwclr race: the boundary source of the drawn bit b1 in edge mode. Each
 // attempt runs the same code from its "REQ race" line to its meigwclr write,
-// so the host times a one-clock pulse of the input against the write from the
-// attempt before. Attempt 0 has no pulse.
-#define N_RACE 4u
+// so the host times a one-clock pulse of the input against the write clock it
+// measures in attempt 1. Attempts 0 and 1 have no pulse. Attempt 0 enters the
+// loop from the code before it and can take a different number of clocks with
+// the code layout, so it is not timed.
+#define N_RACE 5u
 static void gwclr_race(void) {
     req_ext(4u, 1u);
-    (void)wait_band(1u, 0u);
+    expect_band(1u, 0u);
     uint32_t id = band_first();
     req_ext(5u, 0u);
-    (void)wait_band(0u, 1u);
+    expect_band(0u, 1u);
     if (id == 0u) {
         fail("meigwclr race: no boundary source pending");
         return;
@@ -1012,6 +1030,66 @@ static void gwclr_race(void) {
     }
     pic_set_gateway(id, 0u, 0u);
     gwclr_wr(id, 0u);
+}
+
+// External TRNG interrupt, source 17, active high. Edge gateway: a pulse of
+// the input, then the drawn hold with the input low, then meigwclr. Level
+// gateway: the input held at 1 across a meigwclr write and the drawn hold,
+// then dropped. The host drives the input at each "REQ trng" line.
+static void src17_edge(void) {
+    pic_set_gateway(SRC17, 1u, 0u);
+    gwclr_wr(SRC17, 0u);
+    wait_clk(g_p[P_SETTLE]);
+    uint32_t idle = meip_bit(SRC17);
+    req_tag("trng", "pulse");
+    wait_clk(g_p[P_SETTLE]);
+    uint32_t dropped = meip_bit(SRC17);
+    wait_clk(g_p[P_T17] & 0xFFFFu);
+    uint32_t held = meip_bit(SRC17);
+    gwclr_wr(SRC17, 0u);
+    uint32_t after_clr = meip_bit(SRC17);
+    sep_mbx_puts("T17E");
+    rec_num("idle", idle);
+    rec_num("dropped", dropped);
+    rec_num("held", held);
+    rec_num("after_clr", after_clr);
+    rec_end();
+}
+
+static void src17_level(void) {
+    pic_set_gateway(SRC17, 0u, 0u);
+    gwclr_wr(SRC17, 0u);
+    wait_clk(g_p[P_SETTLE]);
+    uint32_t idle = meip_bit(SRC17);
+    req_tag("trng", "on");
+    wait_clk(g_p[P_SETTLE]);
+    uint32_t asserted = meip_bit(SRC17);
+    gwclr_wr(SRC17, 0u);
+    uint32_t clr_high = meip_bit(SRC17);
+    wait_clk(g_p[P_T17] & 0xFFFFu);
+    uint32_t held = meip_bit(SRC17);
+    req_tag("trng", "off");
+    wait_clk(g_p[P_SETTLE]);
+    uint32_t released = meip_bit(SRC17);
+    sep_mbx_puts("T17L");
+    rec_num("idle", idle);
+    rec_num("asserted", asserted);
+    rec_num("clr_high", clr_high);
+    rec_num("held", held);
+    rec_num("released", released);
+    rec_end();
+}
+
+static void src17_gateway(void) {
+    if ((g_p[P_T17] >> 16) & 1u) {
+        src17_level();
+        src17_edge();
+    } else {
+        src17_edge();
+        src17_level();
+    }
+    pic_set_gateway(SRC17, 0u, 0u);
+    gwclr_wr(SRC17, 0u);
 }
 
 // Idle window: HMAC and KMAC hold an open message, OTBN runs a loop longer than
@@ -1095,6 +1173,7 @@ static void print_params(void) {
     rec_hex("idle0", g_p[P_IDLE0]);
     rec_hex("idle1", g_p[P_IDLE1]);
     rec_num("l2e", g_p[P_L2E]);
+    rec_hex("t17", g_p[P_T17]);
     rec_end();
 }
 
@@ -1307,7 +1386,7 @@ int main(void) {
     rec_hex("out3", aes_out[3]);
     rec_end();
     req_kv("win", "otp", 1u);
-    uint32_t otp = rd(SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR);
+    uint32_t otp = rd(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR);
     wait_clk(g_p[P_SETTLE]);
     req_kv("win", "otp", 0u);
     req_kv("win", "lcc", 1u);
@@ -1344,12 +1423,23 @@ int main(void) {
     static const char *tags[4] = {"ext1", "ext1r", "ext2", "ext2r"};
     for (uint32_t step = 0; step < 4u; step++) {
         req_ext(step, want[step]);
-        (void)wait_band(want[step], want[step] == 0u);
+        expect_band(want[step], want[step] == 0u);
         wait_clk(g_p[P_SETTLE]);
         dump_meip(tags[step]);
     }
+    // Step 6: the host drives every boundary bit; step 7 releases them all.
+    req_ext(6u, LAST_SRC - FIRST_BAND + 1u);
+    expect_band(LAST_SRC - FIRST_BAND + 1u, 0u);
+    wait_clk(g_p[P_SETTLE]);
+    dump_meip("extall");
+    req_ext(7u, 0u);
+    expect_band(0u, 1u);
+    wait_clk(g_p[P_SETTLE]);
+    dump_meip("extallr");
     rec_mark(1, "gwclr_race");
     gwclr_race();
+    rec_mark(1, "src17_gw");
+    src17_gateway();
 
     // Final release and clean-up of every touched entry.
     rec_mark(1, "final");

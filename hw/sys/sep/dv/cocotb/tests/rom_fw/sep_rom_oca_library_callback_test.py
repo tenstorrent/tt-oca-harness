@@ -76,7 +76,7 @@ from rom_fw.sep_rom_ot_secure_boot_test import sep_rom_ot_secure_boot_test as _B
 from sep_reg_meta import sym
 
 _ROM_SIZE = sym("SEP_BOOT_ROM_MEM_SIZE")
-_VMEM_ARG = "sep_boot_rom_hex"
+_VMEM_ARG = "sep_boot_rom_image"
 _LIB_DIR = "/validators/oca/lib/"
 _TABLE = "sep_callbacks"
 _ROLES = (
@@ -173,14 +173,15 @@ def _unit_ranges(elf_path: Path) -> tuple[dict[str, list[tuple[int, int]]], dict
 
 
 def _vmem_bytes(path: Path) -> bytes:
-    """The ROM aperture bytes of a $readmemh image of 64-bit little-endian words."""
+    """The ROM aperture bytes of a $readmemh image of 72-bit words: 64 little-endian
+    data bits below the parity bits."""
     words: dict[int, int] = {}
     addr = 0
     for tok in path.read_text().split():
         if tok.startswith("@"):
             addr = int(tok[1:], 16)
             continue
-        words[addr] = int(tok, 16)
+        words[addr] = int(tok, 16) & ((1 << 64) - 1)
         addr += 1
     out = bytearray(8 * (max(words) + 1))
     for i, w in words.items():

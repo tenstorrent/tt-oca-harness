@@ -44,7 +44,6 @@ module axi_lite_isolate #(
   /// Asynchronous reset, active low
   input  logic           rst_ni,
   /// Testmode enable
-  input  logic           test_i,
   /// Slave port request
   input  axi_lite_req_t  slv_req_i,
   /// Slave port response
@@ -140,7 +139,6 @@ module axi_lite_isolate #(
     ) i_axi_lite_demux (
       .clk_i,
       .rst_ni,
-      .test_i,
       .slv_req_i,
       .slv_aw_select_i ( sel_aw_q  ),
       .slv_ar_select_i ( sel_ar_q  ),
@@ -392,7 +390,7 @@ module axi_lite_isolate #(
   initial begin
     assume (InnerPending > 0) else $fatal(1, "At least one pending transaction required.");
   end
-`ifndef XSIM
+`ifndef XILINX_SIMULATOR
   default disable iff (!rst_ni);
   aw_overflow: assert property (@(posedge clk_i)
       (pending_aw_q == '1) |=> (pending_aw_q != '0)) else

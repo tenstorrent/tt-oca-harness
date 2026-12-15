@@ -102,22 +102,6 @@ package sep_pkg;
   `AXI_TYPEDEF_ALL(sep_56_64_7_12_axi, sep_56_64_7_12_axi_addr_t, sep_56_64_7_12_axi_id_t,
                    sep_56_64_7_12_axi_data_t, sep_56_64_7_12_axi_strb_t, sep_56_64_7_12_axi_user_t)
 
-  // 32/64/7/1 (system peripherals xbar slave 32-bit addr)
-  parameter int unsigned SEP_32_64_7_12_ADDR_WIDTH = 32;
-  parameter int unsigned SEP_32_64_7_12_DATA_WIDTH = 64;
-  parameter int unsigned SEP_32_64_7_12_STRB_WIDTH = SEP_32_64_7_12_DATA_WIDTH / 8;
-  parameter int unsigned SEP_32_64_7_12_USER_WIDTH = 12;
-  parameter int unsigned SEP_32_64_7_12_ID_WIDTH = 7;
-
-  typedef logic [SEP_32_64_7_12_ADDR_WIDTH-1:0] sep_32_64_7_12_axi_addr_t;
-  typedef logic [SEP_32_64_7_12_DATA_WIDTH-1:0] sep_32_64_7_12_axi_data_t;
-  typedef logic [SEP_32_64_7_12_STRB_WIDTH-1:0] sep_32_64_7_12_axi_strb_t;
-  typedef logic [SEP_32_64_7_12_USER_WIDTH-1:0] sep_32_64_7_12_axi_user_t;
-  typedef logic [SEP_32_64_7_12_ID_WIDTH-1:0] sep_32_64_7_12_axi_id_t;
-
-  `AXI_TYPEDEF_ALL(sep_32_64_7_12_axi, sep_32_64_7_12_axi_addr_t, sep_32_64_7_12_axi_id_t,
-                   sep_32_64_7_12_axi_data_t, sep_32_64_7_12_axi_strb_t, sep_32_64_7_12_axi_user_t)
-
   // 56/64/8/1 (system peripherals outbound)
   parameter int unsigned SEP_56_64_8_12_ADDR_WIDTH = 56;
   parameter int unsigned SEP_56_64_8_12_DATA_WIDTH = 64;
@@ -285,7 +269,7 @@ OutboundFilterMuxPorts
   localparam int unsigned MailboxSize = sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_INBOUND_MAILBOX_0_BASE_ADDR - sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_OUTBOUND_MAILBOX_0_BASE_ADDR; // 0x800 -> 2kb.
 
   // System CSRs
-  localparam int unsigned SystemCsrDemuxPorts = 9;
+  localparam int unsigned SystemCsrDemuxPorts = 8;
 
   typedef enum logic [$clog2(
 SystemCsrDemuxPorts
@@ -297,8 +281,7 @@ SystemCsrDemuxPorts
     INBOUND_FILTER = 4,
     SEP_CPU_CTRL = 5,
     SEP_SCRATCH_COLD = 6,
-    SEP_SCRATCH_WARM = 7,
-    ERR_SLV = 8
+    SEP_SCRATCH_WARM = 7
   } system_csr_demux_select_e;
 
   //////////
@@ -335,9 +318,13 @@ SystemCsrDemuxPorts
   // data on the next rising edge of clk.
   parameter int unsigned SEP_MEM_ADDR_WIDTH = 32;
   parameter int unsigned SEP_MEM_DATA_WIDTH = 64;
-  parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
-  );
+  // Each SRAM word holds 64 data bits and 8 Hsiao SECDED check bits.
+  parameter int unsigned SEP_SRAM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + 8;
+  // Each boot ROM word holds 64 data bits and one odd parity bit per byte.
+  parameter int unsigned SEP_BOOT_ROM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + SEP_MEM_DATA_WIDTH / 8;
+  parameter int unsigned SEP_SRAM_WORDS =
+      32'(sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8));
+  parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(SEP_SRAM_WORDS);
   parameter int unsigned SEP_BOOT_ROM_ADDR_WIDTH = $clog2(
       sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
   );
@@ -347,12 +334,12 @@ SystemCsrDemuxPorts
     logic                           req;    // Read or write request.
     logic                           we;     // Write enable qualifying req.
     logic [SEP_SRAM_ADDR_WIDTH-1:0] addr;   // 64-bit word address.
-    logic [SEP_MEM_DATA_WIDTH-1:0]  wdata;  // Write data.
-    logic [SEP_MEM_DATA_WIDTH-1:0]  wmask;  // Bit write mask.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] wdata;  // Write data with its ECC bits.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] wmask;  // Bit write mask; all ones on every write.
   } sep_sram_req_t;
 
   typedef struct packed {
-    logic [SEP_MEM_DATA_WIDTH-1:0] rdata;  // Read data.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] rdata;  // Read data with its ECC bits.
   } sep_sram_rsp_t;
 
   typedef struct packed {
@@ -362,7 +349,7 @@ SystemCsrDemuxPorts
   } sep_boot_rom_req_t;
 
   typedef struct packed {
-    logic [SEP_MEM_DATA_WIDTH-1:0] rdata;  // Read data.
+    logic [SEP_BOOT_ROM_WORD_WIDTH-1:0] rdata;  // Read data with its parity bits.
   } sep_boot_rom_rsp_t;
 
   // EL2 specific values (computed based on "pt" struct)
@@ -390,6 +377,7 @@ SystemCsrDemuxPorts
   // TCM (ICCM/DCCM) memory interface types
   // Request struct: from CPU to TCM macros (active-high signals from EL2 core)
   typedef struct packed {
+    // Keep first: the synthesis constraints find it as the MSB of the flattened port.
     logic                                                               clk;
 
     logic [pt.ICCM_NUM_BANKS-1:0]                                       iccm_clken;
@@ -467,7 +455,7 @@ SEP_ROM_MUX_NUM_PORTS
   // periph_bus_err vector assembled in sep.sv and the PERIPH_BUS_ERR_STATUS /
   // PERIPH_BUS_ERR_CLEAR fields in sep_cpu_ctrl.rdl; changing one without the other
   // silently misattributes faults to the wrong block.
-  parameter int unsigned NUM_PERIPH_BUS_ERRS = 7;
+  parameter int unsigned NUM_PERIPH_BUS_ERRS = 8;
   typedef enum int unsigned {
     PERIPH_BUS_ERR_AES   = 0,
     PERIPH_BUS_ERR_HMAC  = 1,
@@ -475,7 +463,8 @@ SEP_ROM_MUX_NUM_PORTS
     PERIPH_BUS_ERR_OTBN  = 3,
     PERIPH_BUS_ERR_CSRNG = 4,
     PERIPH_BUS_ERR_EDN   = 5,
-    PERIPH_BUS_ERR_WDT   = 6
+    PERIPH_BUS_ERR_WDT   = 6,
+    PERIPH_BUS_ERR_SPI   = 7
   } periph_bus_err_e;
 
   /////////
@@ -494,17 +483,21 @@ SEP_ROM_MUX_NUM_PORTS
     logic iccm_ecc_ce;         // Pulse per ICCM single-bit ECC error.
     logic iccm_ecc_ue;         // Pulse per ICCM double-bit ECC error.
     logic dccm_ecc_ce;         // Pulse per DCCM single-bit ECC error.
-    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error.
+    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error or write read-back mismatch.
+    logic sram_ecc_ce;         // Pulse per scratch SRAM single-bit ECC error.
+    logic sram_ecc_ue;         // Pulse per scratch SRAM double-bit ECC error.
+    logic boot_rom_parity_err; // Pulse per boot ROM read with a parity error.
     logic km_uncorrectable;    // Level while the Key Manager CPU is in its trap state; held until
                                // the Key Manager is reset.
     logic km_correctable;      // Level of the firmware-written Key Manager RECOVERABLE_ERR bit.
-    logic dma_alert;           // Pulse per DMA fatal alert; a level while an alert pair fails its
-                               // integrity check.
+    logic dma_alert;           // Pulse per DMA fatal alert handshake, repeated until reset; a level
+                               // while an alert pair fails its integrity check.
     logic dma_reg_bus_err;     // DMA register-bridge fault; sticky until DMA_BUS_ERR_CLEAR.
     logic dma_host_intg_err;   // DMA host integrity fault; sticky until DMA_BUS_ERR_CLEAR.
     logic [NUM_PERIPH_BUS_ERRS-1:0] periph_bus_err;  // Register-bridge faults indexed by
-                                                     // periph_bus_err_e; each sticky until its
-                                                     // PERIPH_BUS_ERR_CLEAR bit.
+                                                     // periph_bus_err_e, the SPI bit also set by
+                                                     // the SPI host fatal alert; each sticky
+                                                     // until its PERIPH_BUS_ERR_CLEAR bit.
     logic csrng_fatal;         // Pulse per CSRNG fatal alert handshake; a fatal error repeats it
                                // until reset, and ALERT_TEST sends one.
     logic edn_fatal;           // Pulse per EDN fatal alert handshake; a fatal error repeats it
@@ -534,7 +527,7 @@ SEP_ROM_MUX_NUM_PORTS
   parameter int unsigned STEE_OUTPUT_REMAP_IDX_START = 19;  // 512KB region granularity.
 
   // Fixed size of the SEP local alias remap window. This is decoupled from the
-  // SMU-programmable SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
+  // SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
   // SMU-visible aperture); the local alias window is a fixed architectural constant.
   localparam logic [55:0] SepLocalAliasRegionSize = 56'h3000_0000;  // 768 MiB.
   localparam logic [55:0] SepLocalAliasRegionBase = 56'h1000_0000;  // 0x1000_0000 - 0x3FFF_FFFF.

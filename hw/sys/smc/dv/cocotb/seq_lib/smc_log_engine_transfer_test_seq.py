@@ -153,7 +153,15 @@ _OUT_REGION_SIZE = 0x400
 _OUT_SLOT_STRIDE = _OUT_REGION_SIZE // NUM_LOG_ENTRIES
 _OUT_LENS = (8, 9, 16, 1)
 _OUT_REGION = OUTPUT_FABRIC_ADDR + 0x4000
-_ARPROT_FETCH = 0b010
+# fabric.adoc, "Initiator Protection Bits": every SMC initiator issues AxPROT 0x1 (data,
+# secure, privileged), the UART log engine included ("UART log engine | 0x1 | Input fabric,
+# log port"); the output paths then set only NS, and the direct path sets it to the inverse
+# of address bit 55 ("Direct path: NS is the inverse of address bit 55"). The S8 region has
+# bit 55 clear, so a fetch leaves with ARPROT 0x1 | NS.
+_SMC_INITIATOR_PROT = 0b001
+_PROT_NS = 0b010
+assert not (_OUT_REGION >> 55) & 1
+_ARPROT_FETCH = _SMC_INITIATOR_PROT | _PROT_NS
 
 # S11 bounds, in register reads.
 _RX_POLLS_PER_BYTE = 400
@@ -762,7 +770,8 @@ class smc_log_engine_transfer_test_seq(SmcCsrSeq):
         for addr, arlen, arsize, arprot in inside:
             assert (arlen, arsize, arprot) == (0, 3, _ARPROT_FETCH), (
                 f"S8: AR 0x{addr:x} ARLEN {arlen} ARSIZE {arsize} ARPROT 0b{arprot:03b}; a fetch "
-                f"is one 8-byte beat with ARPROT 0b010"
+                f"is one 8-byte beat with ARPROT 0b{_ARPROT_FETCH:03b} (SMC initiator 0x1, NS from "
+                f"the direct path)"
             )
         assert capture.overlapped == 0 and capture.max_outstanding == 1, (
             f"S8: {capture.overlapped} AR(s) issued with a fetch outstanding "
@@ -771,7 +780,7 @@ class smc_log_engine_transfer_test_seq(SmcCsrSeq):
         assert all(resp == 0 for resp in capture.r_beats), f"S8: R responses {capture.r_beats}"
         self._term("OUTBOUND-FETCH")
         cocotb.log.info(
-            "CHK-LE-FETCH-OUTBOUND: wrapper 0, %d/%d AR ARLEN=0 ARSIZE=3 ARPROT=0b010 on slot "
+            "CHK-LE-FETCH-OUTBOUND: wrapper 0, %d/%d AR ARLEN=0 ARSIZE=3 ARPROT=0b011 on slot "
             "words, max outstanding %d, %d/%d bytes exact; region 0x%x, AR order %s, message "
             "order %s, %d AR(s) outside the region",
             len(inside),

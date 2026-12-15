@@ -35,6 +35,7 @@ work_dir = "hw/ip/uart/uart_16550/dv/build"
 common_bender_targets = [
   "axi_rtl",
   "common_cells_rtl",
+  "common_cell_sync_shim",
 ]
 # The uart family target (Bender.yml): the four UART-family IPs' packages
 # and RTL plus the vendored OpenTitan prim closure.

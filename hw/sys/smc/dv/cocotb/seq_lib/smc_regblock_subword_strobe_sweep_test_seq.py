@@ -30,11 +30,12 @@ and window read groups.
   regions must start with valid 0 (`alias_remap.adoc`) and the restore must
   read back the saved word; the valid bit and lane fields after the strobed
   writes are logged.
-* The system-timer window answers its 9 registers with their documented resets
-  and DECERR 0xBADCAB1E past its 36-byte extent; the telemetry window answers
+* The system-timer block owns its 4 KiB page: it answers its 9 registers with
+  their documented resets and SLVERR 0x0 past its 36-byte extent, the response
+  and read data the generated memory map states; the telemetry window answers
   OKAY at the register words of its three receiver slots, with exactly three
-  words reading 0x1, and DECERR 0xBADCAB1E at every other word of its 768-byte
-  extent (the hole response) and past it (`memory_map.adoc`).
+  words reading 0x1, SLVERR 0x0 at every other word of its 768-byte extent (the
+  hole response) and DECERR 0xBADCAB1E past it (`memory_map.adoc`).
 * FILTER_CONFIG of all 32 filter entries takes 8-byte writes with one byte lane
   strobed while every other lane carries the complement of the saved byte.
   `data_bus_width` must read 0x3 throughout. START_ADDR / END_ADDR must read
@@ -46,10 +47,10 @@ and window read groups.
   the reference words of the later legs. A WSTRB
   0x7F write with bit 63 set follows; the lock outcome is logged and an
   unlocked entry is restored. Outbound entry 15 then takes all ones and must
-  read every documented field set and refuse the next write with DECERR. The
+  read every documented field set and refuse the next write with SLVERR. The
   other 31 entries are locked through lane 7 (full-width fallback if that does
   not lock) and must keep their saved configuration. Every write to a locked
-  entry must answer DECERR and leave the three registers unchanged
+  entry must answer SLVERR and leave the three registers unchanged
   (`filter_ctrl.adoc`: `locked` is RW1S).
 """
 
@@ -68,9 +69,11 @@ from .smc_addr_map import (
     LOCAL_BASE_RESET,
     TELEMETRY_CG_EN,
     UART_CG_EN,
+    _component_row,
     _field_mask,
     generated_decoded_extent,
     generated_hole_rresp,
+    generated_past_extent_resp,
     generated_window,
     reg_reset_word,
     smc_addr,
@@ -79,6 +82,7 @@ from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_contract, rdl_register
 
 RESP_OKAY = 0
+RESP_SLVERR = 2
 RESP_DECERR = 3
 FUSE_BOUND = 200_000
 ALL64 = (1 << 64) - 1
@@ -99,7 +103,7 @@ FAMILIES = (
     ("timer", "smc_system_timer_octs/CTRL", 1),
     ("zeroer", "zeroer_ctrl/SIZE", 1),
     ("uart", "smc_uart_wrap/uart_log_engine_wrap[{}]/uart/LSR", 4),
-    ("efuse_ctrl", "efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", 1),
+    ("efuse_ctrl", "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", 1),
     ("cla", "smc_cla/dst[{}]/Trdstcontrol", 1),
 )
 INSTANCES = 135
@@ -199,7 +203,7 @@ TIMER_STATUS_RUNNING = _timer("STATUS", "RUNNING")
 TIMER_STATUS_MODE = _timer("STATUS", "MODE")
 TIMER_EXTENT = 36
 TIMER_APERTURE = 0x1000
-# telemetry_receiver.adoc:21-28, :68; memory_map.adoc:44.
+# telemetry_receiver.adoc:21-28, :68; memory_map.adoc:45.
 TELEM_EXTENT = 768
 TELEM_APERTURE = 0x1000
 TELEM_INSTANCES = 3
@@ -230,7 +234,7 @@ CHECKERS = (
     "CHK-SWEEP-FCFG-LANES",
     "CHK-SWEEP-FULLWIDTH-FILTER",
     "CHK-SWEEP-LOCK-SET",
-    "CHK-SWEEP-LOCKED-DECERR",
+    "CHK-SWEEP-LOCKED-SLVERR",
     "CHK-TIMEOUT-PATHS",
     "CHK-NONVAC",
 )
@@ -805,12 +809,17 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
                     f"timer {name} reads 0x{got:08x}, documented reset 0x{want:08x}"
                 )
             self._note_reserved("timer", got, reg.declared_mask)
+        # memory_map.adoc, Decode Response Codes: a block alone in its 4 KiB
+        # page answers SLVERR past its last register; the generated map gives
+        # the read data that comes with it.
+        assert generated_past_extent_resp("smc_system_timer_octs")[0] == "SLVERR"
+        past_rdata = _component_row("smc_system_timer_octs")["past_response"]["rdata"]
         past = await self._window_reads(
-            "TIMER_PAST", base, range(TIMER_EXTENT, TIMER_APERTURE, 4), RESP_DECERR
+            "TIMER_PAST", base, range(TIMER_EXTENT, TIMER_APERTURE, 4), RESP_SLVERR
         )
-        bad = [i for i in past if i.rdata != DEADSPACE_RDATA]
+        bad = [i for i in past if i.rdata != past_rdata]
         assert not bad, (
-            f"{len(bad)} past-extent timer reads returned data other than 0x{DEADSPACE_RDATA:X}: "
+            f"{len(bad)} past-extent timer reads returned data other than 0x{past_rdata:X}: "
             + ", ".join(f"0x{i.addr:x}=0x{i.rdata:x}" for i in bad[:6])
         )
         assert len(past) == 1015, f"{len(past)} past-extent timer reads"
@@ -820,7 +829,7 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
             f"9/9 regs reset OKAY (MODE={int(not self.is_primary)} for "
             f"tb_chiplet_is_primary={self.is_primary}, reserved OR="
             f"0x{self._reserved.get('timer', 0):x} logged), "
-            f"{len(past)}/1015 past-extent DECERR 0x{DEADSPACE_RDATA:X}",
+            f"{len(past)}/1015 past-extent SLVERR 0x{past_rdata:X}",
         )
 
     async def _telem_window(self) -> None:
@@ -830,16 +839,11 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
             f"telemetry aperture 0x{first:x}-0x{last:x}"
         )
         assert generated_decoded_extent("smc_telemetry_receiver_wrap") == TELEM_EXTENT
-        assert generated_hole_rresp("smc_telemetry_receiver_wrap") == {"DECERR"}
+        assert generated_hole_rresp("smc_telemetry_receiver_wrap") == {"SLVERR"}
         assert TELEM_STRIDE * TELEM_INSTANCES == TELEM_EXTENT
         base = LOCAL_BASE_RESET + first
         # TELEMETRY_DATA is among the register words; its FIFO is empty, so the read removes
         # nothing.
-        self.env.axi_monitor.expected_decerr_addrs.update(
-            base + o
-            for slot in range(0, TELEM_EXTENT, TELEM_STRIDE)
-            for o in range(slot + TELEM_SLOT_SIZE, slot + TELEM_STRIDE, 4)
-        )
         inside, hole = [], []
         for slot in range(0, TELEM_EXTENT, TELEM_STRIDE):
             inside += await self._window_reads(
@@ -849,7 +853,7 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
                 "TELEM_HOLE",
                 base,
                 range(slot + TELEM_SLOT_SIZE, slot + TELEM_STRIDE, 4),
-                RESP_DECERR,
+                RESP_SLVERR,
             )
         nonzero = [(i.addr - base, i.rdata) for i in inside if i.rdata != 0]
         assert len(nonzero) == TELEM_INSTANCES and all(v == 1 for _o, v in nonzero), (
@@ -859,10 +863,11 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
         past = await self._window_reads(
             "TELEM_PAST", base, range(TELEM_EXTENT, TELEM_APERTURE, 4), RESP_DECERR
         )
-        bad = [i for i in hole + past if i.rdata != DEADSPACE_RDATA]
+        bad = [i for i in hole if i.rdata != 0] + [i for i in past if i.rdata != DEADSPACE_RDATA]
         assert not bad, (
-            f"{len(bad)} telemetry hole or past-extent reads returned data other than "
-            f"0x{DEADSPACE_RDATA:X}: " + ", ".join(f"0x{i.addr:x}=0x{i.rdata:x}" for i in bad[:6])
+            f"{len(bad)} telemetry hole reads returned data other than 0x0, or past-extent reads "
+            f"other than 0x{DEADSPACE_RDATA:X}: "
+            + ", ".join(f"0x{i.addr:x}=0x{i.rdata:x}" for i in bad[:6])
         )
         assert (len(inside), len(hole), len(past)) == (18, 174, 832), (
             f"{len(inside)} / {len(hole)} / {len(past)} reads"
@@ -875,7 +880,7 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
             f"{len(inside)}/18 register words OKAY, nonzero={len(nonzero)} (=0x1) at "
             f"{','.join(f'+0x{o:x}' for o, _v in nonzero)} (positions logged; LINKED-ISSUE: "
             f"the telemetry receiver instance offsets in their window), {len(hole)}/174 slot "
-            f"hole words DECERR 0x{DEADSPACE_RDATA:X}, {len(past)}/832 past-extent DECERR "
+            f"hole words SLVERR 0x0, {len(past)}/832 past-extent DECERR "
             f"0x{DEADSPACE_RDATA:X}; CLOCK_GATE_CONTROL restored 0x{self.cg_saved:x} read "
             f"0x{cg_back:x} (logged; whether the telemetry and UART clocks run at reset is open)",
         )
@@ -994,9 +999,6 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
     def _entry(self, bank: str, idx: int) -> Entry:
         return next(e for e in self.entries if e.name == f"{bank}{idx}")
 
-    def _expect_decerr(self, e: Entry) -> None:
-        self.env.axi_monitor.expected_decerr_addrs.update((e.cfg, e.start, e.end))
-
     async def _fullwidth_filter(self) -> None:
         # S9.
         e = self._entry(*FULLWIDTH_ENTRY)
@@ -1024,15 +1026,14 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
         start = await self._rd(f"{e.name}_ONES_START", e.start)
         end = await self._rd(f"{e.name}_ONES_END", e.end)
         self._locked[e.name] = (got, start, end)
-        self._expect_decerr(e)
-        await self._wr(f"{e.name}_AFTER_LOCK", e.cfg, self._saved[e.name][0], resp=RESP_DECERR)
+        await self._wr(f"{e.name}_AFTER_LOCK", e.cfg, self._saved[e.name][0], resp=RESP_SLVERR)
         self._mark("FULLWIDTH-FILTER", 5)
         self._chk(
             "CHK-SWEEP-FULLWIDTH-FILTER",
             f"out15 cfg fields all set (0x{got:016x}), dbw=0x{F_DBW_VALUE:x}, reserved="
             f"0x{self._reserved['fullwidth-filter']:016x} (LINKED-ISSUE: whether reserved "
             "register bits read 0 and ignore writes; logged only), "
-            f"START/END 0x{start:x}/0x{end:x}, next write DECERR",
+            f"START/END 0x{start:x}/0x{end:x}, next write SLVERR",
         )
 
     async def _lock_set(self) -> None:
@@ -1065,7 +1066,6 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
             )
             matched += 1
             self._locked[e.name] = (got, s, n)
-            self._expect_decerr(e)
         assert lane7 + fallback == 31 and matched == 31
         self._mark("LOCK-SET", matched)
         self._chk(
@@ -1088,7 +1088,7 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
                 ("END_INV", e.end, ~end & ALL64, None),
             )
             for name, addr, data, strb in legs:
-                await self._wr(f"{e.name}_{name}", addr, data, wstrb=strb, resp=RESP_DECERR)
+                await self._wr(f"{e.name}_{name}", addr, data, wstrb=strb, resp=RESP_SLVERR)
                 writes += 1
             got = (
                 await self._rd(f"{e.name}_LOCKED_CFG_RB", e.cfg),
@@ -1105,8 +1105,8 @@ class smc_regblock_subword_strobe_sweep_test_seq(SmcCsrSeq):
         assert writes == 160 and locked == 32 and unchanged == 96
         self._mark("LOCKED-WRITES", writes)
         self._chk(
-            "CHK-SWEEP-LOCKED-DECERR",
-            f"32 entries x 5 writes {writes}/160 DECERR, locked=1 {locked}/32, values unchanged "
+            "CHK-SWEEP-LOCKED-SLVERR",
+            f"32 entries x 5 writes {writes}/160 SLVERR, locked=1 {locked}/32, values unchanged "
             f"{unchanged}/96",
         )
 

@@ -104,12 +104,6 @@ directly used by OCA Harness
 |https://github.com/tenstorrent/tt-iDMA[tenstorrent/tt-iDMA]
 |Intelligent direct memory access engine
 
-|UNBENT
-|PULP Platform
-|https://github.com/tenstorrent-forks/unbent[tenstorrent-forks/unbent]
-|AXI bus-error-unit wrapper for chiplet integrators; not instantiated in
-OCA Harness's own RTL
-
 |AXI Stream
 |PULP Platform
 |https://github.com/tenstorrent/tt-axi_stream[tenstorrent/tt-axi_stream]
@@ -122,10 +116,11 @@ configuration does not instantiate it
 |Supplies the types iDMA's OBI backend headers reference; OCA Harness does not
 instantiate an OBI bus
 
-|Register Interface
+|RISC-V Debug
 |PULP Platform
-|https://github.com/tenstorrent/tt-register_interface[tenstorrent/tt-register_interface]
-|AXI-to-register bridge (`axi_to_reg_v2`) used by the iDMA control interface
+|https://github.com/tenstorrent/tt-riscv-dbg[tenstorrent/tt-riscv-dbg]
+|`tdr2axi` bridge with the Debug Module registers and System Bus Access engine,
+used by the DTP JTAG2AXI bridges
 
 |Adams Bridge
 |CHIPS Alliance
@@ -160,8 +155,8 @@ instantiate an OBI bus
 |cocotbext-i3c
 |Antmicro
 |https://github.com/antmicro/cocotbext-i3c[antmicro/cocotbext-i3c]
-|I3C target verification model vendored for the I3C DV testbench; not yet
-exercised by an active test
+|I3C target verification model behind the I3C DV testbench's VIP-target
+tests
 |===
 
 The SMC's Rocket CPU cluster is a further exception: it is generated

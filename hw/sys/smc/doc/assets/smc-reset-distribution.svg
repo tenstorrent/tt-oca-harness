@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1476" viewBox="0 0 1040 1476" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1500" viewBox="0 0 1040 1500" role="img" aria-labelledby="title desc">
 <title id="title">SMC reset distribution</title>
-<desc id="desc">Reset distribution inside the SMC. Boundary inputs enter on the left. u_smc_reset_unit, in u_smc_peripherals, builds rst_primary_smc_clk_no, rst_primary_periph_clk_no, rst_warm_smc_clk_no and rst_cold_stable_smc_clk_no from the boundary resets and fuse_reset_n, which u_smc_efuse_wrapper releases once fuse sensing completes and u_ext_boot_seq_done_qual reports the external boot sequence done. rst_primary_smc_clk_no resets u_smc_base, the rest of u_smc_peripherals, u_smc_cpu_wrapper, the CPU_CTRL registers in u_smc_cpu_ctrl_wrap and the cluster AXI isolates, through u_smc_cpu rst_isolate_ni. rst_primary_periph_clk_no resets the I2C, UART, I3C and AVSBus register logic and the peripheral-clock side of u_smc_peripherals_cdc. rst_warm_smc_clk_no resets the warm scratch register and the core and uncore reset flops in u_smc_cpu_ctrl_wrap, which register the core and uncore reset requests from the RESET_CTRL logic. rst_cold_stable_smc_clk_no resets u_ext_boot_seq_done_qual and the GPIO interfaces. fuse_reset_n resets the scratch RAM zero-fill. These flops drive cluster_uncore_reset_n, which resets u_tilelink_to_rom_memory_convert, the uncore of u_digital_top, the cluster boundary flops and the four watchdogs, and core_reset_n[3:0], which, ANDed with zero-fill completion and the inverted hart reset request into int_rst_core_n[3:0], resets each Rocket tile. The RESET_CTRL logic drives debug_reset_n, which resets the debug module. The gated core reset int_rst_core_n reaches each watchdog's wdt_n_corerst as a status input, not as a reset. smc_cpu_jtag_reset_i resets the debug transport module and rst_telemetry_ni the telemetry side of u_telemetry_receiver_wrap.</desc>
+<desc id="desc">Reset distribution inside the SMC. Boundary inputs enter on the left. u_smc_reset_unit, in u_smc_peripherals, builds rst_primary_smc_clk_no, rst_primary_periph_clk_no, rst_warm_smc_clk_no, rst_cold_stable_smc_clk_no and rst_fuse_smc_clk_no from the boundary resets and fuse_reset_n, which u_smc_efuse_wrapper releases once fuse sensing completes and u_ext_boot_seq_done_qual reports the external boot sequence done. rst_fuse_smc_clk_no is fuse_reset_n after its JTAG override, with deassertion synchronised to clk_smc_i. rst_primary_smc_clk_no resets u_smc_base, the rest of u_smc_peripherals, u_smc_cpu_wrapper, the CPU_CTRL registers in u_smc_cpu_ctrl_wrap and the cluster AXI isolates, through u_smc_cpu rst_isolate_ni. rst_primary_periph_clk_no resets the I2C, UART, I3C and AVSBus register logic and the peripheral-clock side of u_smc_peripherals_cdc. rst_warm_smc_clk_no resets the warm scratch register and the core and uncore reset flops in u_smc_cpu_ctrl_wrap, which register the core and uncore reset requests from the RESET_CTRL logic. rst_cold_stable_smc_clk_no resets u_ext_boot_seq_done_qual and the GPIO interfaces. rst_fuse_smc_clk_no resets the scratch RAM zero-fill. These flops drive cluster_uncore_reset_n, which resets u_tilelink_to_rom_memory_convert, the uncore of u_digital_top, the cluster boundary flops and the four watchdogs, and core_reset_n[3:0], which, ANDed with zero-fill completion and the inverted hart reset request into int_rst_core_n[3:0], resets each Rocket tile. The RESET_CTRL logic drives debug_reset_n, which resets the debug module. The gated core reset int_rst_core_n reaches each watchdog's wdt_n_corerst as a status input, not as a reset. smc_cpu_jtag_reset_i resets the debug transport module and rst_telemetry_ni the telemetry side of u_telemetry_receiver_wrap.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -96,6 +96,8 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 .a-cold { fill: none; stroke: #2ca02c; stroke-width: 2.4; marker-end: url(#m-cold); }
 .n-fuse { fill: none; stroke: #d62728; stroke-width: 2.4; }
 .a-fuse { fill: none; stroke: #d62728; stroke-width: 2.4; marker-end: url(#m-fuse); }
+.n-fraw { fill: none; stroke: #d62728; stroke-width: 2.4; stroke-dasharray: 6 4; }
+.a-fraw { fill: none; stroke: #d62728; stroke-width: 2.4; stroke-dasharray: 6 4; marker-end: url(#m-fuse); }
 .n-unc { fill: none; stroke: #7b3fa0; stroke-width: 2.4; }
 .a-unc { fill: none; stroke: #7b3fa0; stroke-width: 2.4; marker-end: url(#m-unc); }
 .n-core { fill: none; stroke: #1f77b4; stroke-width: 3.6; }
@@ -109,7 +111,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 .a-indash { fill: none; stroke: #5b6670; stroke-width: 2.0; stroke-dasharray: 6 4; marker-end: url(#m-in); }
 </style>
 </defs>
-<rect width="1040" height="1476" fill="#ffffff"/>
+<rect width="1040" height="1500" fill="#ffffff"/>
 <rect class="smu" x="226" y="14" width="674" height="1366" rx="8"/>
 <rect class="core" x="262" y="24" width="518" height="200" rx="6"/>
 <text class="bs" x="272" y="44" text-anchor="start">u_smc_peripherals.u_smc_reset_unit</text>
@@ -121,7 +123,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="a-in" d="M17,106 L258,106"/>
 <text class="s" x="14" y="122" text-anchor="start">sep_wdt_reset_n_i</text>
 <path class="a-in" d="M17,128 L258,128"/>
-<text class="s" x="14" y="144" text-anchor="start">cfg_flr_pf_active_i</text>
+<text class="s" x="14" y="144" text-anchor="start">isolate_sequence_trigger_i</text>
 <path class="sigo" d="M17,150 L258,150"/>
 <text class="s" x="14" y="166" text-anchor="start">jtag_reset_ctrl_i</text>
 <path class="a-jt" d="M17,172 L258,172"/>
@@ -137,8 +139,10 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="n-cold" d="M780,140 L820,140"/>
 <text class="s" x="772" y="171" text-anchor="end">rst_primary_periph_clk_no</text>
 <path class="n-pri" d="M780,166 L800,166"/>
-<text class="s" x="772" y="93" text-anchor="end">fuse_reset_ni</text>
-<path class="a-fuse" d="M860,88 L786,88"/>
+<text class="s" x="772" y="93" text-anchor="end">rst_fuse_smc_clk_no</text>
+<path class="n-fuse" d="M780,88 L860,88"/>
+<text class="s" x="772" y="197" text-anchor="end">fuse_reset_ni</text>
+<path class="a-fraw" d="M870,452 L870,192 L786,192"/>
 <rect class="core" x="262" y="248" width="518" height="356" rx="6"/>
 <text class="bs" x="272" y="268" text-anchor="start">u_smc_peripherals</text>
 <rect class="core" x="282" y="280" width="438" height="28" rx="4"/>
@@ -164,7 +168,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="292" y="457" text-anchor="start">u_smc_efuse_wrapper, u_fuse_reset_stall_and</text>
 <text class="s" x="712" y="457" text-anchor="end">fuse_reset_n</text>
 <path class="sigo" d="M380,416 L380,434"/>
-<path class="n-fuse" d="M720,452 L860,452"/>
+<path class="n-fraw" d="M720,452 L870,452"/>
 <rect class="core" x="282" y="474" width="438" height="28" rx="4"/>
 <text class="s" x="292" y="493" text-anchor="start">u_smc_padring.gen_gpio_intf[*].u_gpio_interface</text>
 <text class="s" x="712" y="493" text-anchor="end">rst_cold_ni</text>
@@ -260,15 +264,14 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="772" y="1335" text-anchor="end">rst_primary_smc_clk_ni</text>
 <path class="a-pri" d="M880,1330 L786,1330"/>
 <text class="b" x="238" y="1370" text-anchor="start">smc</text>
-<path class="n-pri" d="M800,166 L800,366"/>
-<path class="n-cold" d="M820,140 L820,447 M820,457 L820,488"/>
-<path class="n-warm" d="M840,114 L840,447 M840,457 L840,582 M840,592 L840,639 M840,649 L840,699 M840,709 L840,802"/>
-<path class="n-fuse" d="M860,88 L860,582 M860,592 L860,639 M860,649 L860,699 M860,709 L860,919 M860,929 L860,1004"/>
+<path class="n-pri" d="M800,166 L800,187 M800,197 L800,366"/>
+<path class="n-cold" d="M820,140 L820,187 M820,197 L820,447 M820,457 L820,488"/>
+<path class="n-warm" d="M840,114 L840,187 M840,197 L840,447 M840,457 L840,582 M840,592 L840,639 M840,649 L840,699 M840,709 L840,802"/>
+<path class="n-fuse" d="M860,88 L860,187 M860,197 L860,447 M860,457 L860,582 M860,592 L860,639 M860,649 L860,699 M860,709 L860,919 M860,929 L860,1004"/>
 <path class="n-pri" d="M880,62 L880,1330"/>
 <path class="n-unc" d="M550,780 L550,797 M550,807 L550,814"/>
 <path class="sigplain" d="M400,1114 L400,1154"/>
 <path class="sigplain" d="M350,1020 L350,1081 M350,1091 L350,1143"/>
-<circle cx="860" cy="452" r="4.5" fill="#d62728"/>
 <circle cx="500" cy="766" r="4.5" fill="#e69f00"/>
 <circle cx="340" cy="846" r="4.5" fill="#7b3fa0"/>
 <circle cx="340" cy="968" r="4.5" fill="#7b3fa0"/>
@@ -287,25 +290,27 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="484.8" y="1411" text-anchor="start">rst_warm_smc_clk_no</text>
 <path class="n-cold" d="M655.6,1406 L689.6,1406"/>
 <text class="s" x="697.6" y="1411" text-anchor="start">rst_cold_stable_smc_clk_no</text>
-<path class="n-fuse" d="M14,1430 L48,1430"/>
-<text class="s" x="56" y="1435" text-anchor="start">fuse_reset_n</text>
-<path class="n-unc" d="M176.4,1430 L210.4,1430"/>
-<text class="s" x="218.4" y="1435" text-anchor="start">cluster_uncore_reset_n</text>
-<path class="n-core" d="M410.8,1430 L444.8,1430"/>
-<text class="s" x="452.8" y="1435" text-anchor="start">core_reset_n[3:0], int_rst_core_n[3:0]</text>
-<path class="n-dbg" d="M760.4000000000001,1430 L794.4000000000001,1430"/>
-<text class="s" x="802.4" y="1435" text-anchor="start">debug_reset_n</text>
-<rect class="core" x="14" y="1445" width="40" height="18" rx="4"/>
-<text class="s" x="62" y="1459" text-anchor="start">Instance</text>
-<rect class="fabric" x="140" y="1445" width="40" height="18" rx="4"/>
-<text class="s" x="188" y="1459" text-anchor="start">Reset logic</text>
-<path class="sigo" d="M300,1454 L336,1454"/>
-<text class="s" x="344" y="1459" text-anchor="start">Control or status</text>
-<path class="sigplain" d="M490,1454 L530,1454"/>
-<path class="sigplain" d="M510,1454 L510,1466"/>
-<circle cx="510" cy="1454" r="3.5" fill="#5b6670"/>
-<text class="s" x="540" y="1459" text-anchor="start">Fan-out</text>
-<path class="sigplain" d="M620,1454 L660,1454"/>
-<path class="sigplain" d="M640,1442 L640,1449 M640,1459 L640,1466"/>
-<text class="s" x="672" y="1459" text-anchor="start">Crossing, not connected</text>
+<path class="n-unc" d="M14,1430 L48,1430"/>
+<text class="s" x="56" y="1435" text-anchor="start">cluster_uncore_reset_n</text>
+<path class="n-core" d="M248.4,1430 L282.4,1430"/>
+<text class="s" x="290.4" y="1435" text-anchor="start">core_reset_n[3:0], int_rst_core_n[3:0]</text>
+<path class="n-dbg" d="M598,1430 L632,1430"/>
+<text class="s" x="640" y="1435" text-anchor="start">debug_reset_n</text>
+<path class="n-fuse" d="M14,1454 L48,1454"/>
+<text class="s" x="56" y="1459" text-anchor="start">rst_fuse_smc_clk_no</text>
+<path class="n-fraw" d="M248.4,1454 L282.4,1454"/>
+<text class="s" x="290.4" y="1459" text-anchor="start">fuse_reset_n, before the JTAG override</text>
+<rect class="core" x="14" y="1469" width="40" height="18" rx="4"/>
+<text class="s" x="62" y="1483" text-anchor="start">Instance</text>
+<rect class="fabric" x="140" y="1469" width="40" height="18" rx="4"/>
+<text class="s" x="188" y="1483" text-anchor="start">Reset logic</text>
+<path class="sigo" d="M300,1478 L336,1478"/>
+<text class="s" x="344" y="1483" text-anchor="start">Control or status</text>
+<path class="sigplain" d="M490,1478 L530,1478"/>
+<path class="sigplain" d="M510,1478 L510,1490"/>
+<circle cx="510" cy="1478" r="3.5" fill="#5b6670"/>
+<text class="s" x="540" y="1483" text-anchor="start">Fan-out</text>
+<path class="sigplain" d="M620,1478 L660,1478"/>
+<path class="sigplain" d="M640,1466 L640,1473 M640,1483 L640,1490"/>
+<text class="s" x="672" y="1483" text-anchor="start">Crossing, not connected</text>
 </svg>

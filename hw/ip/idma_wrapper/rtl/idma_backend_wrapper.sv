@@ -52,8 +52,6 @@ module idma_backend_wrapper #(
 ) (
   input  logic clk_i,                                       // System clock.
   input  logic rst_ni,                                      // Async reset, active-low.
-  input  logic test_en_i,                                   // DFT test enable for the request FIFO,
-                                                            // the backend and the AXI mux.
 
   output logic dma_backend_busy_o,                          // High while any request is pending,
                                                             // any backend is busy, or any AW awaits
@@ -131,15 +129,15 @@ module idma_backend_wrapper #(
       assign be_req_valid[i] = req_valid_i[i];
       assign req_ready_o[i] = be_req_ready[i];
     end else begin : gen_M2B_fifo
-      stream_fifo #(
-        .DEPTH(M2B_FIFO_DEPTH),
-        .T    (idma_req_t)
+      cc_stream_fifo #(
+        .Depth (M2B_FIFO_DEPTH),
+        .data_t(idma_req_t)
       ) u_M2B_request_fifo (
-        .clk_i     (clk_i),
-        .rst_ni    (rst_ni),
-        .flush_i   (1'b0),
-        .testmode_i(test_en_i),
-        .usage_o   (/*NOT CONNECTED*/),
+        .clk_i  (clk_i),
+        .rst_ni (rst_ni),
+        .clr_i  (1'b0),
+        .flush_i(1'b0),
+        .usage_o(/*NOT CONNECTED*/),
 
         .data_i (req_i[i]),
         .valid_i(req_valid_i[i]),
@@ -179,7 +177,6 @@ module idma_backend_wrapper #(
     ) u_iDMA_backend (
       .clk_i     (clk_i),
       .rst_ni    (rst_ni),
-      .testmode_i(test_en_i),
 
       .idma_req_i (be_req[i]),
       .req_valid_i(be_req_valid[i]),
@@ -229,7 +226,6 @@ module idma_backend_wrapper #(
     ) u_backend_axi_mux (
       .clk_i(clk_i),
       .rst_ni(rst_ni),
-      .test_i(test_en_i),
       .slv_reqs_i({int_axi_read_req[i], int_axi_write_req[i]}),
       .slv_resps_o({int_axi_read_resp[i], int_axi_write_resp[i]}),
       .mst_req_o(mst_axi_req[i]),

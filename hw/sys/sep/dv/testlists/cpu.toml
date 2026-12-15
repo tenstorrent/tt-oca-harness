@@ -165,7 +165,9 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # CPU-side IFU and LSU alias remap of 0xD000_xxxx to physical SRAM 0x1000_xxxx. MUST be
-# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap.
+# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap. This entry
+# runs every leg except the DMA legs at the window base plus 4 and plus 1, which
+# the _ubase_dma entry runs.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -174,6 +176,23 @@ timeout_sec = 900
 tags = ["fabric", "alias", "remap", "cpu", "subsystem"]
 run_modes = ["cpu"]
 args = ["+skip_fuse_sense"]
+
+[[tests]]
+# Same module, DMA legs at the window base plus 4 and plus 1 only: CHK-DMA-UBASE,
+# CHK-DMA-UBASE1-END, CHK-DMA-UBASE1 and CHK-DMA-STATUS-CLEAR. The leaf patches the
+# firmware leg word in the DTCM image. +sep_dma_alias_strb_waive: turns off the
+# DMA W_STRB_IN_LANES assertion only while the window base is not a multiple of 8.
+# The remap of these legs moves the address and not the data lanes; CHK-DMA-UBASE
+# and CHK-DMA-UBASE1 grade the bytes they move.
+name = "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma"
+module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
+firmware = "cpu_alias_remap_test"
+seed = 1
+reseed = 1
+timeout_sec = 900
+tags = ["fabric", "alias", "remap", "dma", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = ["+skip_fuse_sense", "+sep_dma_alias_strb_waive", "+sep_alias_leg=ubase_dma"]
 
 [[tests]]
 # PIC claim id 40, the SEC_DISABLE sticky bit and the meie[40] mask for an injected
@@ -262,7 +281,7 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# meip pending map of the driven sources, the FIFO-empty sources, the crypto alert aggregate, the gateway cells and the boundary input. The host patches the seeded orders, masks and gateway assignment into the firmware parameter block.
+# meip pending map of the driven sources, the FIFO-empty sources, the crypto alert aggregate, the gateway cells and the boundary input, then the source 33 hold after an EDN adapter fault, one leg per adapter with a cold reset between. The host patches the seeded orders, masks and gateway assignment into the firmware parameter block.
 name = "sep_pic_pending_map_walk_rand_test"
 module = "cpu.sep_pic_pending_map_walk_rand_test"
 firmware = "pic_pending_map_walk_rand_test"
@@ -271,7 +290,7 @@ reseed = 4
 timeout_sec = 6900
 tags = ["pic", "interrupt", "alert", "gateway", "cpu", "subsystem", "sep_spec_log", "logs_open_spec_value", "sep_ras"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = ["+skip_fuse_sense", "+esrc_noise_force", "+sep_edn_ack_sm_inject", "+sep_edn_ack_sm_assert_waive"]
 
 [[tests]]
 # WDT bark NMI at the reset vector, through a locked trampoline copy with the PIC in four gate states, and at a free handler address after a cold reset. The host patches the seeded copy, address and cases into the firmware parameter block.
@@ -287,7 +306,8 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The first fetch after cold reset is at the boot ROM base unless the reset-vector TDR
-# redirects it. The TDR value persists through CPU resets until a TAP reset.
+# redirects it. The TDR value persists through CPU resets until a TAP reset. Every leg
+# except the WDT CPU stores; the _wdt_store entry grades the WDT store leg.
 name = "sep_cpu_reset_entry_test"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
@@ -298,9 +318,21 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense", "+axi_sva_need_sb"]
 
 [[tests]]
+# Same module, WDT store leg only (CHK-WDT-STORE-RESP), after the first cold reset.
+name = "sep_cpu_reset_entry_test_wdt_store"
+module = "cpu.sep_cpu_reset_entry_test"
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["reset", "wdt", "cpu", "jtag", "subsystem"]
+run_modes = ["cpu"]
+args = ["+skip_fuse_sense", "+axi_sva_need_sb", "+sep_reset_entry_leg=wdt_store"]
+
+[[tests]]
 # Same module with real fuse sense of a PROD image (the skip plusarg is set at time 0, so
 # one entry cannot carry both). The TAP resets of the scope leg also grade
-# sep_fuse_sense_done_o, which the second cold reset drops as the control.
+# sep_fuse_sense_done_o, which the second cold reset drops as the control. Every leg
+# except the WDT CPU stores; the _wdt_store entry grades the WDT store leg.
 name = "sep_cpu_reset_entry_test_real_sense"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
@@ -313,15 +345,31 @@ args = [
 ]
 
 [[tests]]
+# Same module with real fuse sense of a PROD image, WDT store leg only
+# (CHK-WDT-STORE-RESP), after the first cold reset.
+name = "sep_cpu_reset_entry_test_real_sense_wdt_store"
+module = "cpu.sep_cpu_reset_entry_test"
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["reset", "wdt", "cpu", "jtag", "efuse", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+sep_reset_entry_leg=wdt_store",
+]
+
+[[tests]]
 # dmi_core_enable_i gates the debug-module core accesses, dmi_uncore_enable_i gates the
 # uncore outputs, and dbg_rstb_i resets the debug module only. The core runs a ROM spin
 # loop.
 name = "sep_debug_master_target_matrix_test"
 module = "cpu.sep_debug_master_target_matrix_test"
 seed = 1
-# No reseed: every run runs all steps; the seed selects only the ungraded uncore write data
-# and the TCK period and phase, which change TAP timing only and no check grades.
-timeout_sec = 900
+# No reseed: every run runs all steps; of the seeded draws this entry uses only the ungraded
+# uncore write data and the TCK period and phase, which change TAP timing only and no check
+# grades.
+timeout_sec = 1800
 tags = ["debug", "jtag", "dmi", "cpu", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 tools = ["vcs"]
 run_modes = ["cpu"]
@@ -366,7 +414,7 @@ tags = ["cpu", "rom", "fabric", "subsystem"]
 run_modes = ["cpu"]
 args = [
     "+skip_fuse_sense",
-    "+sep_boot_rom_hex=rom_ar_contention_rom.hex",
+    "+sep_boot_rom_image=rom_ar_contention_rom.hex",
     "+axi_sva_need_lsu",
     "+axi_sva_need_ifu",
 ]

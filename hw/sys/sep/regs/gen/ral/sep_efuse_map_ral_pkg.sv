@@ -340,6 +340,7 @@
         rand uvm_reg_field chiplet_dbg;
         rand uvm_reg_field sep_fuse_dbg;
         rand uvm_reg_field smc_fuse_dbg;
+        rand uvm_reg_field entropy_dbg;
         rand uvm_reg_field debug_reserved_dbg1;
         rand uvm_reg_field sip_debug;
         rand uvm_reg_field debug_reserved_dbg2;
@@ -358,8 +359,10 @@
             this.sep_fuse_dbg.configure(this, 1, 2, "W1S", 1, 'h0, 1, 1, 0);
             this.smc_fuse_dbg = uvm_reg_field::type_id::create("smc_fuse_dbg");
             this.smc_fuse_dbg.configure(this, 1, 3, "W1S", 1, 'h0, 1, 1, 0);
+            this.entropy_dbg = uvm_reg_field::type_id::create("entropy_dbg");
+            this.entropy_dbg.configure(this, 1, 4, "W1S", 1, 'h0, 1, 1, 0);
             this.debug_reserved_dbg1 = uvm_reg_field::type_id::create("debug_reserved_dbg1");
-            this.debug_reserved_dbg1.configure(this, 20, 4, "W1S", 1, 'h0, 1, 1, 0);
+            this.debug_reserved_dbg1.configure(this, 19, 5, "W1S", 1, 'h0, 1, 1, 0);
             this.sip_debug = uvm_reg_field::type_id::create("sip_debug");
             this.sip_debug.configure(this, 1, 24, "W1S", 1, 'h0, 1, 1, 0);
             this.debug_reserved_dbg2 = uvm_reg_field::type_id::create("debug_reserved_dbg2");
@@ -376,6 +379,7 @@
         rand uvm_reg_field chiplet_dbg;
         rand uvm_reg_field sep_fuse_dbg;
         rand uvm_reg_field smc_fuse_dbg;
+        rand uvm_reg_field entropy_dbg;
         rand uvm_reg_field debug_reserved_dbg1;
         rand uvm_reg_field sip_debug;
         rand uvm_reg_field debug_reserved_dbg2;
@@ -394,8 +398,10 @@
             this.sep_fuse_dbg.configure(this, 1, 2, "W1S", 1, 'h0, 1, 1, 0);
             this.smc_fuse_dbg = uvm_reg_field::type_id::create("smc_fuse_dbg");
             this.smc_fuse_dbg.configure(this, 1, 3, "W1S", 1, 'h0, 1, 1, 0);
+            this.entropy_dbg = uvm_reg_field::type_id::create("entropy_dbg");
+            this.entropy_dbg.configure(this, 1, 4, "W1S", 1, 'h0, 1, 1, 0);
             this.debug_reserved_dbg1 = uvm_reg_field::type_id::create("debug_reserved_dbg1");
-            this.debug_reserved_dbg1.configure(this, 20, 4, "W1S", 1, 'h0, 1, 1, 0);
+            this.debug_reserved_dbg1.configure(this, 19, 5, "W1S", 1, 'h0, 1, 1, 0);
             this.sip_debug = uvm_reg_field::type_id::create("sip_debug");
             this.sip_debug.configure(this, 1, 24, "W1S", 1, 'h0, 1, 1, 0);
             this.debug_reserved_dbg2 = uvm_reg_field::type_id::create("debug_reserved_dbg2");
@@ -591,8 +597,6 @@
     // reg - sep_efuse_map.ROM_CTL
     class sep_efuse_map__ROM_CTL extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__ROM_CTL)
-        rand uvm_reg_field rom_endianness_ctrl;
-        rand uvm_reg_field rom_swap_ctrl;
         rand uvm_reg_field reserved;
 
         function new(string name = "sep_efuse_map__ROM_CTL");
@@ -600,12 +604,8 @@
         endfunction : new
 
         virtual function void build();
-            this.rom_endianness_ctrl = uvm_reg_field::type_id::create("rom_endianness_ctrl");
-            this.rom_endianness_ctrl.configure(this, 1, 0, "RW", 1, 'h0, 1, 1, 0);
-            this.rom_swap_ctrl = uvm_reg_field::type_id::create("rom_swap_ctrl");
-            this.rom_swap_ctrl.configure(this, 5, 1, "RW", 1, 'h0, 1, 1, 0);
             this.reserved = uvm_reg_field::type_id::create("reserved");
-            this.reserved.configure(this, 26, 6, "RW", 1, 'h0, 1, 1, 0);
+            this.reserved.configure(this, 32, 0, "RW", 1, 'h0, 1, 1, 0);
         endfunction : build
     endclass : sep_efuse_map__ROM_CTL
 

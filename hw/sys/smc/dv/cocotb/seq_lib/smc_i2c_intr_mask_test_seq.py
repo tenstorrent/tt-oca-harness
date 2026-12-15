@@ -61,7 +61,7 @@ CMD_COMPLETE_TEST = _field_mask(_I2C_H, "I2C__INTR_TEST__CMD_COMPLETE_bm")
 # `INTR_STATE` field, so one write raises it and only a W1C clears it; a Status
 # source has a read-write `INTR_TEST` field and a read-only `INTR_STATE` field,
 # so it follows that field and is released by writing it back to 0. The split
-# is read from the generated IP-XACT export of `i2c.rdl`, and both registers
+# is read from the generated register map of `i2c.rdl`, and both registers
 # must agree on every field.
 _INTR_TEST_CONTRACT = rdl_contract(f"smc_i2c_wrap/i2c[{_I2C0}]/INTR_TEST")
 _INTR_STATE_CONTRACT = rdl_contract(f"smc_i2c_wrap/i2c[{_I2C0}]/INTR_STATE")
@@ -98,7 +98,10 @@ _MIN_SWEPT_SOURCES = 16
 
 # The IRQ crosses smc_peripherals_cdc's flop plus a synchroniser, so a sample
 # taken immediately after a CSR write would read the pre-write value. Bounded:
-# expiry is a failure and reports the last value seen.
+# expiry is a failure and reports the last value seen. Both numbers are bench
+# bounds, not latency requirements: no document gives a cycle count for the
+# interrupt output. `_IRQ_BOUND` is how long a wait for the line may last, and
+# `_HOLD` is how long the line is sampled to show that it stays at a level.
 _IRQ_BOUND = 512
 _HOLD = 32
 
@@ -307,13 +310,40 @@ class smc_i2c_intr_mask_test_seq(SmcCsrSeq):
 
         await self.csr_write("I2C_INTR_ENABLE_OFF", I2C_INTR_ENABLE, 0)
         await self.csr_write("I2C_INTR_TEST_MASKED", I2C_INTR_TEST, CMD_COMPLETE_TEST)
+        # The event is pending and masked: the line has to stay low for the
+        # hold span, or the rise required below would not belong to the enable.
+        masked_break = await self._held_irq(dut, 0)
         await self.csr_write("I2C_INTR_ENABLE_LATE", I2C_INTR_ENABLE, CMD_COMPLETE_ENABLE)
         late = await self.csr_read("I2C_INTR_STATE_LATE", I2C_INTR_STATE)
-        if (late & CMD_COMPLETE_STATE) == CMD_COMPLETE_STATE:
+        # The late enable itself: INTR_STATE is set by the masked pulse whether
+        # or not this write lands, so the write is shown by the output it
+        # unmasks (INTR_ENABLE "enables/masks the output of INTR_STATE to create
+        # the wired interrupt signal").
+        late_rise: str | None = None
+        try:
+            await self._wait_irq(dut, 1, "late enable irq")
+        except AssertionError as exc:
+            late_rise = str(exc)
+        latched = (late & CMD_COMPLETE_STATE) == CMD_COMPLETE_STATE
+        if latched and masked_break is not None:
+            failures.append(
+                f"CHK-I2C-INTR-MASK-LATCH: tb_i2c_irq[{_I2C0}] read {masked_break[1]} at hold "
+                f"cycle {masked_break[0]} of {_HOLD} after a singlepulse INTR_TEST issued with "
+                f"INTR_ENABLE=0; a masked event must not reach the output before the enable"
+            )
+        elif latched and late_rise is not None:
+            failures.append(
+                f"CHK-I2C-INTR-MASK-LATCH: INTR_STATE holds the masked event (0x{late:x}) but "
+                f"the output did not follow the late enable: {late_rise}. INTR_ENABLE unmasks "
+                f"a latched state, so setting it has to raise the line"
+            )
+        elif latched:
             cocotb.log.info(
                 "CHK-I2C-INTR-MASK-LATCH: a singlepulse INTR_TEST issued with "
-                "INTR_ENABLE=0 was latched and surfaced once the enable was set "
-                "(INTR_STATE=0x%x)",
+                "INTR_ENABLE=0 left tb_i2c_irq[%d] low for %d held cycles, was latched "
+                "(INTR_STATE=0x%x) and raised the line once the enable was set",
+                _I2C0,
+                _HOLD,
                 late,
             )
         else:

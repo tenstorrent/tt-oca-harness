@@ -11,8 +11,8 @@ array (the ROM wrote back its D-cache before setting the bit), and the same prob
 afterwards must go unanswered.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      controller occp_park_test image     (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> controller occp_park_test image     (required)
     +rom_test_timeout=<ns>    completion bound in ns              (default: DEFAULT_POLL_ITERS)
 """
 
@@ -83,8 +83,8 @@ async def _await_ctrl_phase(dut, bfm_csr, want: tuple[int, ...], poll_iters: int
 async def smc_rom_park_request_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
     case = "smc_rom_park_request_test"
-    required_plusarg("rom_bin64", case)
-    required_plusarg("bfm_rom_hex", case)
+    required_plusarg("smc_rom_image", case)
+    required_plusarg("smc_bfm_rom_image", case)
     poll_iters, poll_source = poll_iterations()
     cocotb.log.info("%s (RANDOM_SEED=%d): %s", case, random_seed(), poll_source)
 

@@ -11,6 +11,14 @@ hw/sys/smu/doc/port_table.adoc.
 ``NDMRESET_PROCESS`` is a 32-bit register whose low lanes drive
 ``smc_ndmreset_process_o``. The harness has four clusters, and
 ``NDMRESET_CLUSTER_COUNT`` reads that count back.
+
+Each cold reset of S5 and S8 is observed before the pin is released: ``rst_cold_n_o`` and
+``obs_smc_rst_n_o`` (the SMC primary reset) must both read 1 before ``rst_cold_ni`` falls and
+both read 0 while it is held low. ``hw/sys/smu/doc/port_table.adoc`` (``rst_cold_ni``) says the
+assertion is de-glitched for 32 ``clk_ref_i`` cycles; the leaf holds the pin 64 cycles
+and, if a reset output has not read 0 by then, keeps holding up to a bench bound. The value 0
+that S5 reads from ``NDMRESET_REQUEST`` equals the mirror of the low request pins, so that
+compare does not tell a reset from none; the two reset outputs do.
 """
 
 from __future__ import annotations
@@ -50,6 +58,9 @@ LANES = (0, 3)
 
 RESET_PULSE_REF_CYCLES = 64
 RESET_RELEASE_BOUND_REF_CYCLES = 8192
+# Bench bound on the wait for both reset outputs to read 0 with rst_cold_ni held low.
+RESET_ASSERT_BOUND_REF_CYCLES = 8192
+RESET_OUTPUTS = ("rst_cold_n_o", "obs_smc_rst_n_o")
 POLL_BOUND_SMU_CYCLES = 64
 POLL_BOUND_CSR_READS = 64
 SYNC_CYCLES = 32
@@ -157,10 +168,36 @@ class smu_ndm_reset_handshake_test_seq:
             await RisingEdge(self.dut.clk_smu_i)
         return value
 
-    async def _cold_reset(self) -> None:
+    async def _cold_reset(self, step: str, evidence: str) -> None:
+        """Pulse rst_cold_ni and require both reset outputs to read 0 while it is held low."""
         dut = self.dut
+        before = [self._sample(name) & 1 for name in RESET_OUTPUTS]
+        if before != [1, 1]:
+            raise AssertionError(
+                f"{step}: {RESET_OUTPUTS} read {before} before the cold reset, want [1, 1]"
+            )
+        self.log.info(f"{step} cold reset: {RESET_OUTPUTS} read {before} before rst_cold_ni falls")
         dut.rst_cold_ni.value = 0
-        await ClockCycles(dut.clk_ref_i, RESET_PULSE_REF_CYCLES)
+        low_at: dict[str, int] = {}
+        for cycle in range(1, RESET_ASSERT_BOUND_REF_CYCLES + 1):
+            await RisingEdge(dut.clk_ref_i)
+            for name in RESET_OUTPUTS:
+                if name not in low_at and self._sample(name) & 1 == 0:
+                    low_at[name] = cycle
+            if cycle >= RESET_PULSE_REF_CYCLES and len(low_at) == len(RESET_OUTPUTS):
+                break
+        held = cycle
+        self.log.info(
+            f"{step} cold reset: rst_cold_ni held low {held} clk_ref; first read 0 at cycle "
+            f"{low_at} (bound {RESET_ASSERT_BOUND_REF_CYCLES})"
+        )
+        self.sb.expect_eq(
+            f"{step} cold reset asserted: {RESET_OUTPUTS[0]} and {RESET_OUTPUTS[1]} read 0 "
+            f"while rst_cold_ni is held low (bound {RESET_ASSERT_BOUND_REF_CYCLES} clk_ref)",
+            [name in low_at for name in RESET_OUTPUTS],
+            [True, True],
+            evidence=evidence,
+        )
         dut.rst_cold_ni.value = 1
         await self._wait_level(
             "rst_cold_n_o", 1, RESET_RELEASE_BOUND_REF_CYCLES, "cold reset release"
@@ -225,7 +262,7 @@ class smu_ndm_reset_handshake_test_seq:
 
         # S5: NDMRESET_REQUEST read after a cold reset with the request pins low.
         dut.tb_smc_ndmreset_request.value = 0
-        await self._cold_reset()
+        await self._cold_reset("S5", "NDM_REQUEST_S4")
         seen = await self._rd32(NDMRESET_REQUEST, "NDMRESET_REQUEST")
         sb.expect_eq(
             "NDMRESET_REQUEST reads 0 with all request pins low after a cold reset",
@@ -286,7 +323,7 @@ class smu_ndm_reset_handshake_test_seq:
 
         # S8: cold reset clears NDMRESET_PROCESS and the port.
         dut.tb_smc_ndmreset_request.value = 0
-        await self._cold_reset()
+        await self._cold_reset("S8", "NDM_PROCESS_S3")
         readback = await self._rd32(NDMRESET_PROCESS, "NDMRESET_PROCESS")
         sb.expect_eq(
             f"NDMRESET_PROCESS reads its reset value {PROCESS_RESET} after the cold reset",

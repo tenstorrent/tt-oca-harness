@@ -9,12 +9,13 @@ this order, over the CPU-LSU master on ``s_axi``:
 
 * Leg R. ``REFERENCE_COUNTER`` counts ``clk_ref_i`` edges at five clock ratios
   ``k`` of {2, 3, 5, 8, 13} in a drawn order; a 64-bit write reloads it with
-  and without a carry into the high word; a cold reset restarts it
+  and without a carry into the high word, and a third write, with bits 47:4
+  all ones and bit 55 set, carries into bits 63:48; a cold reset restarts it
   (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``, ``REFERENCE_COUNTER``;
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
   the second one holds (CHK-REFCNT-SPACED;
-  ``doc/programmer/src/sep-smc-common.adoc:516-518``).
+  ``doc/programmer/src/sep-smc-common.adoc:520-522``).
 * Leg T. The bark status and then the bite request follow the count reads that
   reach the bark and bite thresholds, neither earlier than threshold - A nor
   later than threshold + A + D_pass in count (D_pass: the most the count
@@ -33,14 +34,17 @@ this order, over the CPU-LSU master on ``s_axi``:
   otherwise), and the watchdog alert (tap ``wdt_alert_probe_o``) reads 0 before
   the write and rises within ``SRC13_WINDOW`` ``clk_i`` cycles after it
   (CTRL-WDT-ALERT-REACH, CTRL-MISSING otherwise), so a refused write fails the
-  leaf. INFO-WDT-ALERT-RESP logs the response code, not graded: no
+  leaf. Over the same window PIC source 13 (vector bit 12 of the aggregator
+  probe) has the rises and high clocks of the watchdog alert tap: the alert
+  pulses "are ORed into ``wdt_alert_o``, which drives PIC source 13"
+  (``hw/sys/sep/doc/watchdog.adoc:23``; CHK-WDT-ALERT-SRC13). INFO-WDT-ALERT-RESP logs the response code, not graded: no
   specification states the response code of a legal register write. With
-  ``WDOG_CTRL`` enable and ``pause_in_sleep`` both 1, INFO-WDT-PAUSE-RUN logs the
-  count advance over ``WDT_WAIT`` ``clk_wdt_i`` periods against the
-  ``clk_wdt_i`` edges between the two count reads; no specification states
-  the level of the sleep input of the timer in SEP. Control
-  CTRL-WDT-PAUSE-RUN: ``WDOG_CTRL`` reads both bits 1 before the first count
-  read.
+  ``WDOG_CTRL`` enable and ``pause_in_sleep`` both 1, the count advance over
+  ``WDT_WAIT`` ``clk_wdt_i`` periods matches the ``clk_wdt_i`` edges between
+  the two count reads within ``A`` (CHK-WDT-PAUSE-RUN; ``pause_in_sleep`` "has
+  no effect", ``hw/sys/sep/doc/watchdog.adoc:23``). The CPU is a stub in this
+  leaf, so no debug halt runs. Control CTRL-WDT-PAUSE-RUN: ``WDOG_CTRL`` reads
+  both bits 1 before the first count read.
 * Leg H. The watchdog runs with ``clk_i`` held low past its bite threshold; the
   count advances by the ``clk_wdt_i`` edges of the hold (CHK-WDT-CLKSTOP-COUNT),
   and the bite request rises in the hold at or above the bite threshold
@@ -70,7 +74,9 @@ this order, over the CPU-LSU master on ``s_axi``:
   wakeup registers land.
 * Leg P. A pet restarts the watchdog count and holds off the bark; bark
   threshold 0 barks once enabled; a bark and then a bite threshold written at or
-  below the running count fire.
+  below the running count fire; a bite threshold below the bark threshold bites
+  with the bark line and status at 0 (CHK-WDT-BITE-FIRST,
+  ``hw/sys/sep/doc/watchdog.adoc:27``).
 * Leg K. The wakeup timer at prescaler 4095 with threshold 0: periods per
   count, the expired status and ``WKUP_CAUSE`` at the first prescaler
   completion, and a ``WKUP_CTRL`` write that restarts the prescaler.
@@ -114,12 +120,13 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   ``clk_i`` edge where the bark line, the bite request or the wakeup bit of
   ``aon_wkup_probe_o`` first rises, the count tap (``wdt_wdog_count_o``, or the
   low word of ``aon_wkup_probe_o``) is at or above the threshold
-  (``README.md:35,55-56``), so an event that fires early fails with no
-  allowance. ``A`` stays only in the bounds on the bus reads. A rise later than
-  the threshold passes this bound, so whether the watchdog compare includes the
-  threshold itself is not graded: OBS-WDT-BITE-EQ logs, for each run of
-  CHK-WDT-ORDER and CHK-WDT-MAX, the count tap at the first bark and bite rise
-  minus its threshold ("none" for a missing rise).
+  (``README.md:35,55-56``; for the watchdog, CHK-WDT-FIRE-NOT-EARLY: each "fires once
+  the watchdog count reaches its own threshold", ``hw/sys/sep/doc/watchdog.adoc:27``),
+  so an event that fires early fails with no allowance. ``A`` stays only in the
+  bounds on the bus reads. No text states the latency from the threshold to
+  the rise at the taps: OBS-WDT-BITE-LAT logs, for each run of CHK-WDT-ORDER
+  and CHK-WDT-MAX, the count tap at the first bark and bite rise minus its
+  threshold.
 
 Each of these windows also requires ``dcount x (p + 1) > 2 x bound``, so a count
 at half or twice the stated rate is outside the bound. Control: CTRL-WDT-ENABLE
@@ -211,9 +218,9 @@ edges in (t0, t1].
   CHK-REGWEN-COLD uses the same preload before the cold reset.
 * CHK-BITE-CLEAR (legs T, P and H, at each held bite request). "A SEP bite
   asserts `wdt_rst_ni`, and this reset clears the bite. The capture holds the
-  bite for at least one `clk_i` cycle" (``hw/sys/sep/doc/reset_controller.adoc:56-58``);
+  bite for at least one `clk_i` cycle" (``hw/sys/sep/doc/reset_controller.adoc:58-60``);
   the watchdog reset is ``wdt_rst_ni`` "captured by the 2-flop `u_wdt_rst_sync`"
-  (``:54``), and its release to the timer domain is synchronized to ``clk_wdt_i``
+  (``:56``), and its release to the timer domain is synchronized to ``clk_wdt_i``
   (``hw/sys/sep/doc/clk_rst.adoc:62``). No sentence states when the reset asserts
   in the timer domain. The bench does not feed the bite back, so the leaf holds
   ``wdt_rst_ni_i`` low until the request falls, for at most ``BITE_FALL_WDT``
@@ -225,7 +232,7 @@ edges in (t0, t1].
   ``clk_i`` edge of the fall is logged as INFO-BITE-CLEAR-EDGE and not graded.
   The request stays 0 because ``WDOG_CTRL.enable``
   resets to 0 ("When set to 1, the watchdog timer will count.",
-  ``<aon_rdl>:73-74``) and a bite needs an enabled timer (``<aon>/README.md:56``).
+  ``<aon_rdl>:80-81``) and a bite needs an enabled timer (``<aon>/README.md:56``).
   Controls of the same pulse: ``sep_cpu_reset_n_o`` reads 0 (the pulse reaches
   the SEP, ``clk_rst.adoc:60``), and the SEP reset tap ``dbg_sep_reset_n_o``
   stays 1 ("A watchdog reset restarts the CPU without asserting the
@@ -315,8 +322,8 @@ Leg H grades the count and the bite request. The timer core runs on
 watchdog timer."; ``hw/sys/sep/doc/watchdog.adoc:23``, the timer domain reset is
 synchronized to ``clk_wdt_i``) and the count "increments on every tick of the
 AON clock" (``<aon>/README.md:52``), so the count advances while ``clk_i`` is
-stopped. ``wdt_timer_rst_req_o`` is "the bite reset request that fires when the
-second timeout stage expires" (``watchdog.adoc:27``), the bite occurs "on every
+stopped. ``wdt_timer_rst_req_o`` is "the bite reset request" (``watchdog.adoc:27``),
+the bite occurs "on every
 AON clock tick when the count is at least ``WDOG_BITE_THOLD``"
 (``<aon>/README.md:56``), and the request is "driven on the AON domain"
 (``<aon>/doc/theory_of_operation.md:9``), so it rises while ``clk_i`` is
@@ -368,7 +375,8 @@ CHK-REGWEN-STICKY, CHK-REGWEN-HOLD, CHK-REGWEN-WDTRST, CHK-REGWEN-COLD, CHK-BITE
 CHK-BITE-HOLD, CHK-WDT-RATE, CHK-WDT-BARK-TIME, CHK-WKUP-TIME, CHK-REGWEN-LOCK-SCOPE, CHK-WDT-PET,
 CHK-WDT-PET-HOLD, CHK-WDT-PET-BITE, CHK-WDT-THOLD-ZERO, CHK-WDT-THOLD-BELOW, CHK-WKUP-PRESC-MAX,
 CHK-WKUP-THOLD-ZERO, CHK-WKUP-RESTART, CHK-WKUP-CARRY-READ, CHK-WDT-CLKSTOP-COUNT,
-CHK-WDT-CLKSTOP-BITE, CHK-WDT-BARK-REARM, CHK-WDT-INTRTEST-COUNT, CHK-WDT-NO-SPURIOUS.
+CHK-WDT-CLKSTOP-BITE, CHK-WDT-BARK-REARM, CHK-WDT-INTRTEST-COUNT, CHK-WDT-NO-SPURIOUS,
+CHK-WDT-BITE-FIRST, CHK-WDT-FIRE-NOT-EARLY, CHK-WDT-PAUSE-RUN, CHK-WDT-ALERT-SRC13.
 Controls (not counted): CTRL-WDT-ENABLE, CTRL-WDT-INTRTEST-EN, CTRL-WDT-THOLD, CTRL-WDT-PAUSE,
 CTRL-WKUP-SMALL, CTRL-WKUP-CAUSE, CTRL-REGWEN-LOCKED, CTRL-REGWEN-HOLD-EVENT, CTRL-REGWEN-WDTRST-ARMED,
 CTRL-REGWEN-WDTRST-EVENT, CTRL-WDT-PET-BARK,
@@ -376,7 +384,7 @@ CTRL-WDT-THOLD-ZERO, CTRL-WDT-THOLD-BELOW, CTRL-WKUP-THOLD-ZERO, CTRL-WKUP-CARRY
 CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
 CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE.
 Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
-INFO-REFCNT-SPACED-LAT, INFO-WDT-PAUSE-RUN, OBS-WDT-BITE-FIRST, OBS-WDT-BITE-EQ,
+INFO-REFCNT-SPACED-LAT, OBS-WDT-BITE-LAT,
 INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
 
 The graded window (owner code of this test) opens at leg R and closes for the
@@ -527,7 +535,7 @@ CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
 CLKSTOP_MIN_E = 4
 # Spaced reload pair of leg R. SPACED_MIN_REF: "separate consecutive writes by at least
-# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:516-518).
+# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:520-522).
 SPACED_MIN_REF = 8
 SPACED_MAX_REF = 12  # largest drawn spacing (environment choice)
 # clk_ref_i period of the pairs, in clk_i periods: longer than the issue-to-AW time of a
@@ -540,6 +548,7 @@ SPACED_STAY_READS = 16  # reads after the first readback in the window that stay
 REARM_GAP_LO = 64
 REARM_GAP_HI = 128
 LEG_T_SALT = 0x7E_A12B  # salt of the leg T re-arm and INTR_TEST draw stream
+W_C48_SALT = 0x48_C0A1  # salt of the leg R high-chunk carry reload draw
 # Legs whose every clk_i edge CHK-WDT-NO-SPURIOUS grades for a wdt_timer_rst_req_o rise.
 # The other legs run bite requests on purpose.
 NO_BITE_LEGS = ("R", "W", "S", "L", "K", "C")
@@ -612,6 +621,17 @@ class _Cfg:
                 break
         self.reload_order = ["W_lo", "W_hi"]
         rng.shuffle(self.reload_order)
+        # Third reload, always last: bits 47:4 all ones, so the count carries into
+        # bits 63:48 within 16 clk_ref_i edges, with bit 55 set and bits 63:48 below
+        # 0xFFFF so the carry does not wrap the count. It draws from its own salted
+        # stream, so every draw above keeps its seed mapping.
+        rng_c = SepSeededRng(seed ^ W_C48_SALT)
+        while True:
+            w = (rng_c.randrange(0x80, 0xFFFF) << 48) | 0xFFFF_FFFF_FFF0 | rng_c.randrange(0, 16)
+            if (w >> 55) & 1 and far(w, (TWO40, self.w_lo, self.w_hi)):
+                self.w_c48 = w
+                break
+        self.reload_order.append("W_c48")
         self.b = rng.randrange(32, 65)
         self.d = rng.randrange(self.b + 32, self.b + 65)
         self.b2 = rng.randrange(self.b + 32, self.b + 65)
@@ -623,7 +643,7 @@ class _Cfg:
         self.p_m_order = rng.choice(("hi_first", "lo_first"))
         self.ts = rng.randrange(40, 201)
         self.g = rng.randrange(16, 33)
-        self.r = rng.randrange(32, 49)
+        self.r = rng.randrange(40, 57)
         self.walk_order = list(WALK_REGS)
         rng.shuffle(self.walk_order)
         self.walk_one = {name: 1 << rng.randrange(32) for name in WALK_REGS}
@@ -667,7 +687,7 @@ class _Cfg:
         # can never fall inside the window [V2, V2 + edges + a].
         self.spaced_d = [SPACED_MIN_REF, rng.randrange(SPACED_MIN_REF + 1, SPACED_MAX_REF + 1)]
         self.spaced = []
-        seen = [TWO40, self.w_lo, self.w_hi]
+        seen = [TWO40, self.w_lo, self.w_hi, self.w_c48]
         for _ in self.spaced_d:
             pair = []
             for _v in range(2):
@@ -738,6 +758,10 @@ class sep_timer_clock_contract_test(sep_base_test):
         "CHK-WDT-BARK-REARM",
         "CHK-WDT-INTRTEST-COUNT",
         "CHK-WDT-NO-SPURIOUS",
+        "CHK-WDT-BITE-FIRST",
+        "CHK-WDT-FIRE-NOT-EARLY",
+        "CHK-WDT-PAUSE-RUN",
+        "CHK-WDT-ALERT-SRC13",
     )
 
     # -- primitives -----------------------------------------------------------
@@ -1012,9 +1036,10 @@ class sep_timer_clock_contract_test(sep_base_test):
                 assert max(diffs) <= EDGE_ALLOW, f"CHK-REFCNT-PHASE FAIL: {line}"
                 self.logger.info("CHK-REFCNT-PHASE PASS: %s", line)
 
-        # Reload, twice, in the drawn order.
+        # Reload: W_lo and W_hi in the drawn order, then W_c48.
+        reload_value = {"W_lo": cfg.w_lo, "W_hi": cfg.w_hi, "W_c48": cfg.w_c48}
         for tag in cfg.reload_order:
-            w = cfg.w_lo if tag == "W_lo" else cfg.w_hi
+            w = reload_value[tag]
             tw = await self._refcnt_write(w)
             first, polls, e_w, stale = await self._reload_poll(tw, w, "CHK-REFCNT-WRITE")
             prev = first
@@ -1111,9 +1136,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         """CHK-REFCNT-SPACED: of two writes d clk_ref_i edges apart, the second one holds.
 
         Spec: "separate consecutive writes by at least eight reference-clock
-        periods" (doc/programmer/src/sep-smc-common.adoc:516-518), and the readback
+        periods" (doc/programmer/src/sep-smc-common.adoc:520-522), and the readback
         is "at or just above the written value"
-        (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:101-104). V1 is written,
+        (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:103-106). V1 is written,
         then V2 with no read between, d edges after the B handshake of V1 (counted
         to the AW handshake of V2, which is at least the separation of any other
         reading of the rule). The bounded poll must read a value in
@@ -1209,7 +1234,7 @@ class sep_timer_clock_contract_test(sep_base_test):
                 return
             if attempt == 0 and cnt == c0 and not (st & BARK_BIT) and req:
                 # The bite request holds until wdt_rst_ni asserts; the watchdog
-                # reset clears it (reset_controller.adoc:56-58).
+                # reset clears it (reset_controller.adoc:58-60).
                 self.logger.info("INFO-WDT-BITE-HOLD: wdt_timer_rst_req_o=1 at the baseline")
                 await self._bite_clear("baseline")
                 continue
@@ -1224,7 +1249,7 @@ class sep_timer_clock_contract_test(sep_base_test):
 
         ``wdt_timer_rst_req_o`` reads 1 at the ``clk_i`` edge before the pulse
         (control) and at edge 1 of the pulse ("The capture holds the bite for at
-        least one `clk_i` cycle", reset_controller.adoc:57-58). The pulse holds
+        least one `clk_i` cycle", reset_controller.adoc:59-60). The pulse holds
         until the request reads 0, for at most ``BITE_FALL_WDT`` ``clk_wdt_i``
         periods (environment bound; no sentence times the assertion in the timer
         domain), and the request stays 0 over ``BITE_STAY_CLKS`` cycles after the
@@ -1484,9 +1509,9 @@ class sep_timer_clock_contract_test(sep_base_test):
             f"at pass {bite_pass} (bx=0x{bx:x} dx=0x{dx:x})"
         )
         # The bark interrupt line (tap wdt_bark_probe_o), sampled at the AR of each
-        # status read: "the watchdog bark interrupt that fires when the first timeout
-        # stage expires" (hw/sys/sep/doc/watchdog.adoc:27). A status read of 0 means
-        # the stage had not expired at its AR, so the line reads 0 there; after the
+        # status read: "``intr_wdog_timer_bark_o``, the watchdog bark interrupt"
+        # (hw/sys/sep/doc/watchdog.adoc:27). A status read of 0 means the bark had
+        # not fired at its AR, so the line reads 0 there; after the
         # first status read of 1 (sticky until a write of 1) the line reads 1 at every
         # later AR. bark_pass < bite_pass gives at least one later pass.
         early = [i for i, p in enumerate(passes) if not p["bark"] and p["line"]]
@@ -1497,23 +1522,26 @@ class sep_timer_clock_contract_test(sep_base_test):
         )
         if early or not after or not all(after):
             self._fail(f"{chk} FAIL: bark line: {line_txt}")
-        # The count tap at the first rise of each event is at or above its threshold
-        # (aon_timer README.md: a bark or bite while the count is at or above the
-        # threshold), so an event that fires early fails with no allowance.
+        # CHK-WDT-FIRE-NOT-EARLY: each event fires "once the watchdog count reaches its own
+        # threshold" (hw/sys/sep/doc/watchdog.adoc:27), so the count tap at the
+        # first rise of each event is at or above its threshold, with no allowance.
         rise = run["rise"]
         rise_txt = (
             f"count_at_bark_rise={rise.get('bark')} count_at_bite_rise={rise.get('bite')} "
             f"bark_thold={bx} bite_thold={dx}"
         )
-        if "bark" not in rise or "bite" not in rise or rise["bark"] < bx or rise["bite"] < dx:
+        if "bark" not in rise or "bite" not in rise:
             raise AssertionError(f"{chk} FAIL: run={tag} event rise: {rise_txt}")
-        above = {
-            ev: "none" if rise.get(ev) is None else rise[ev] - thr
-            for ev, thr in (("bark", bx), ("bite", dx))
-        }
+        eq_txt = f"seed={self.tcfg.seed} chk={chk} run={tag} {rise_txt}"
+        if rise["bark"] < bx or rise["bite"] < dx:
+            raise AssertionError(f"CHK-WDT-FIRE-NOT-EARLY FAIL: {eq_txt}")
+        self.logger.info("CHK-WDT-FIRE-NOT-EARLY PASS: %s", eq_txt)
+        # No text states the latency from the threshold to the rise at the taps, so a
+        # compare that fires one count late (">" for ">=") is not graded.
+        above = {ev: rise[ev] - thr for ev, thr in (("bark", bx), ("bite", dx))}
         self.logger.info(
-            "OBS-WDT-BITE-EQ: seed=%d chk=%s run=%s bark_rise_minus_thold=%s "
-            "bite_rise_minus_thold=%s bark_thold=%d bite_thold=%d",
+            "OBS-WDT-BITE-LAT: seed=%d chk=%s run=%s bark_rise_minus_thold=%d "
+            "bite_rise_minus_thold=%d bark_thold=%d bite_thold=%d",
             self.tcfg.seed,
             chk,
             tag,
@@ -1782,7 +1810,6 @@ class sep_timer_clock_contract_test(sep_base_test):
         src13 = SepBitWatch(
             cocotb.top.sep_internal_interrupts_probe_o, {"src13": 12}, name="src13"
         ).start()
-        m13 = src13.mark()
         seed = self.tcfg.seed
         alert = SepBitWatch(cocotb.top.wdt_alert_probe_o, name="wdt_alert").start()
         await RisingEdge(cocotb.top.clk_i)
@@ -1796,6 +1823,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             self.logger.error(msg)
             raise AssertionError(msg)
         ma = alert.mark()
+        m13 = src13.mark()
         # CHK-WDT-NO-SPURIOUS does not grade the alert from here to the end of leg T.
         self.nospur_alert_test = self.nospur_alert.mark()
         seq = SepAxiAccessSeq(
@@ -1814,9 +1842,13 @@ class sep_timer_clock_contract_test(sep_base_test):
             raise AssertionError(msg)
         self.logger.info("CTRL-WDT-ALERT-RESP seen: seed=%d write response received", seed)
         self.logger.info("INFO-WDT-ALERT-RESP seed=%d bresp=%d", seed, seq.resp_code)
-        # No line states the shape of PIC source 13 after an ALERT_TEST write.
         await ClockCycles(cocotb.top.clk_i, SRC13_WINDOW)
         alert_rises = alert.rises_since(ma)
+        alert_high = alert.high_clocks_since(ma)
+        alert_edges = (
+            [c - ma.clk for c in alert.rise_clks_since(ma)],
+            [c - ma.clk for c in alert.fall_clks_since(ma)],
+        )
         await alert.stop()
         if alert_rises == 0:
             msg = (
@@ -1831,13 +1863,24 @@ class sep_timer_clock_contract_test(sep_base_test):
             alert_rises,
             SRC13_WINDOW,
         )
-        self.logger.info(
-            "OBS-SRC-SHAPE src=13 kind=wdt_alert_test rises=%d high_clk=%d window_clk=%d",
-            src13.rises_since(m13),
-            src13.high_clocks_since(m13),
-            SRC13_WINDOW,
+        # The alert pulses "are ORed into wdt_alert_o, which drives PIC source 13"
+        # (hw/sys/sep/doc/watchdog.adoc:23). Both taps read that net, so the compare
+        # grades that vector bit 12 carries the watchdog alert.
+        src_rises = src13.rises_since(m13)
+        src_high = src13.high_clocks_since(m13)
+        src_edges = (
+            [c - m13.clk for c in src13.rise_clks_since(m13)],
+            [c - m13.clk for c in src13.fall_clks_since(m13)],
         )
         await src13.stop()
+        line = (
+            f"seed={seed} src=13 rises={src_rises} high_clk={src_high} "
+            f"rise_fall_clk={src_edges} exp_rises={alert_rises} exp_high_clk={alert_high} "
+            f"exp_rise_fall_clk={alert_edges} window_clk={SRC13_WINDOW}"
+        )
+        if (src_rises, src_high, src_edges) != (alert_rises, alert_high, alert_edges):
+            raise AssertionError(f"CHK-WDT-ALERT-SRC13 FAIL: {line}")
+        self.logger.info("CHK-WDT-ALERT-SRC13 PASS: %s", line)
 
     def _rst_req_quiet(self, watch, samples: dict, chk: str, where: str) -> None:
         """Fail ``chk`` when the ``wdt_timer_rst_req_o`` watcher of leg T ended or read a 1."""
@@ -2112,7 +2155,17 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.logger.info("CHK-WDT-NO-SPURIOUS PASS: %s", line)
 
     async def _pause_run(self, bx: int, dx: int) -> None:
-        """Count window with ``WDOG_CTRL`` enable and ``pause_in_sleep`` set (window closed)."""
+        """CHK-WDT-PAUSE-RUN: ``pause_in_sleep`` = 1 leaves the watchdog count rate unchanged.
+
+        "SEP ties ``wdt_debug_sleep_mode_i`` low, so the timer keeps counting while
+        the CPU is halted in debug and ``WDOG_CTRL.pause_in_sleep`` has no effect."
+        (``hw/sys/sep/doc/watchdog.adoc:23``; also
+        ``doc/programmer/src/sep-programming.adoc:675-677``). With enable and
+        ``pause_in_sleep`` both 1, the count advance between two reads lies in
+        ``[E_min - A, E_max + A]``, where ``E_min`` and ``E_max`` are the
+        ``clk_wdt_i`` edges inside and around the two reads. The graded window
+        is closed over the run.
+        """
         seed = self.tcfg.seed
         want = WDOG_EN | WDOG_PAUSE
         was = await self._ungraded()
@@ -2139,19 +2192,19 @@ class sep_timer_clock_contract_test(sep_base_test):
         c1, s1, e1 = await self._timed_rd(WDOG_COUNT)
         st = await self._rd(INTR_STATE)
         await self._wr(WDOG_CTRL, 0)
-        self.logger.info(
-            "INFO-WDT-PAUSE-RUN seed=%d wdog_ctrl=0x%x count0=0x%x count1=0x%x dcount=%d "
-            "clk_wdt_edges_min=%d clk_wdt_edges_max=%d wait_wdt=%d bark=%d",
-            seed,
-            ctrl,
-            c0,
-            c1,
-            c1 - c0,
-            self._edges("clk_wdt_i", e0, s1),
-            self._edges("clk_wdt_i", s0, e1),
-            WDT_WAIT,
-            int(bool(st & BARK_BIT)),
+        a = COUNT_ALLOW
+        e_min = self._edges("clk_wdt_i", e0, s1)
+        e_max = self._edges("clk_wdt_i", s0, e1)
+        line = (
+            f"seed={seed} wdog_ctrl=0x{ctrl:x} count0=0x{c0:x} count1=0x{c1:x} "
+            f"dcount={c1 - c0} clk_wdt_edges_min={e_min} clk_wdt_edges_max={e_max} "
+            f"allow={a} wait_wdt={WDT_WAIT} bark={int(bool(st & BARK_BIT))}"
         )
+        if e_min <= 2 * a:
+            raise AssertionError(f"CTRL-MISSING CHK-WDT-PAUSE-RUN: window too short: {line}")
+        if not e_min - a <= c1 - c0 <= e_max + a:
+            raise AssertionError(f"CHK-WDT-PAUSE-RUN FAIL: {line}")
+        self.logger.info("CHK-WDT-PAUSE-RUN PASS: %s", line)
         await self._regraded(was)
 
     # -- leg H ------------------------------------------------------------------
@@ -3244,7 +3297,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             self.logger.info("CHK-WDT-THOLD-BELOW PASS: %s", line)
         self.logger.info("CTRL-WDT-THOLD-BELOW: seed=%d bark=0 bite=0 before each write", seed)
         # The bite request holds until wdt_rst_ni asserts; the watchdog reset
-        # clears it (reset_controller.adoc:56-58).
+        # clears it (reset_controller.adoc:58-60).
         await self._bite_clear("thold_below")
 
     async def _pet_after_bark(self) -> None:
@@ -3315,17 +3368,22 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.logger.info("CHK-WDT-PET-BITE PASS: %s", line)
 
     async def _bite_first(self) -> None:
-        """OBS-WDT-BITE-FIRST: one run with the bite threshold below the bark threshold.
+        """CHK-WDT-BITE-FIRST: a bite threshold below the bark threshold bites with no bark.
 
-        ``watchdog.adoc`` and the aon_timer README state two separate
-        thresholds, but ``watchdog.adoc`` also calls the bite the second stage
-        that fires after an unanswered bark, so the bark status when the bite
-        comes first is an open question. The run logs the bark status, the
-        clk_i edges of the bite request and the bark line, and the count tap
-        ``wdt_wdog_count_o`` on the ``clk_i`` edge of the first bite rise ("none"
-        when no rise comes within the bound).
+        "The bark and bite thresholds are independent: each fires once the
+        watchdog count reaches its own threshold, whether or not the other has
+        fired." (``hw/sys/sep/doc/watchdog.adoc:27``). With the bite threshold
+        ``BITE_FIRST_BITE`` below the bark threshold ``BITE_FIRST_BARK``, the bite
+        request rises within the bound, the count tap ``wdt_wdog_count_o`` on the
+        ``clk_i`` edge of the first rise is at or above the bite threshold, the
+        bark line (tap ``wdt_bark_probe_o``) reads 0 on every ``clk_i`` edge from
+        the enable write to the end of the status read, and that read shows the
+        bark status 0. Control: a ``WDOG_COUNT`` read after the status read is
+        below the bark threshold, so the bark is not due at the status read
+        (CTRL-MISSING otherwise).
         """
         dut = cocotb.top
+        chk = "CHK-WDT-BITE-FIRST"
         was = await self._ungraded()
         await self._wdt_baseline(BITE_FIRST_BARK, BITE_FIRST_BITE, 0)
         watch = SepBitWatch(dut.wdt_timer_rst_req_o, name="wdt_timer_rst_req_o").start()
@@ -3347,22 +3405,27 @@ class sep_timer_clock_contract_test(sep_base_test):
                 break
         tap.kill()
         st = await self._rd(INTR_STATE)
+        bark_high = bark.high_clocks_since(mb)
+        cnt = await self._rd(WDOG_COUNT)
         bite_cnt = rise.get("bite")
-        self.logger.info(
-            "OBS-WDT-BITE-FIRST bite_thold=0x%x bark_thold=0x%x bite_rise_clk=%s "
-            "bark_rise_clk=%s bark_status=%d count_at_bite_rise=%s",
-            BITE_FIRST_BITE,
-            BITE_FIRST_BARK,
-            watch.rise_clks_since(mw)[:1] or "none",
-            bark.rise_clks_since(mb)[:1] or "none",
-            int(bool(st & BARK_BIT)),
-            "none" if bite_cnt is None else f"0x{bite_cnt:x}",
+        line = (
+            f"seed={self.tcfg.seed} bite_thold=0x{BITE_FIRST_BITE:x} "
+            f"bark_thold=0x{BITE_FIRST_BARK:x} "
+            f"bite_rise_clk={watch.rise_clks_since(mw)[:1] or 'none'} "
+            f"count_at_bite_rise={'none' if bite_cnt is None else f'0x{bite_cnt:x}'} "
+            f"bark_line_high_clk={bark_high} bark_status={int(bool(st & BARK_BIT))} "
+            f"count_after_status=0x{cnt:x}"
         )
         await watch.stop()
         await bark.stop()
         await self._wr(WDOG_CTRL, 0)
         if self.rd(dut.wdt_timer_rst_req_o):
             await self._bite_clear("bite_first")
+        if cnt >= BITE_FIRST_BARK:
+            raise AssertionError(f"CTRL-MISSING {chk}: count reached the bark threshold: {line}")
+        if bite_cnt is None or bite_cnt < BITE_FIRST_BITE or bark_high or st & BARK_BIT:
+            raise AssertionError(f"{chk} FAIL: {line}")
+        self.logger.info("%s PASS: %s", chk, line)
         await self._regraded(was)
 
     async def _leg_p(self) -> None:
@@ -3664,10 +3727,11 @@ class sep_timer_clock_contract_test(sep_base_test):
             P_W,
         )
         self.logger.info(
-            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x reload_order=%s",
+            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x W_c48=0x%016x reload_order=%s",
             cfg.walk_gaps,
             cfg.w_lo,
             cfg.w_hi,
+            cfg.w_c48,
             cfg.reload_order,
         )
         self.logger.info(

@@ -73,18 +73,18 @@ module axi_alias_remap #(
     end
   end
 
-  lzc #(
-    .WIDTH  (NUM_REGIONS),
-    .MODE   (1'b0)  // Count leading zeros to find the index of the first remap region that contains the request address
+  cc_lzc #(
+    .Width  (NUM_REGIONS),
+    .Mode   (cc_pkg::LZC_TRAILING_ZERO_CNT)  // Index of the lowest matching remap region
   ) u_write_remap_hit (
     .in_i   (aw_remap_hit),
     .cnt_o  (aw_remap_idx),
     .empty_o(no_write_hit)
   );
 
-  lzc #(
-    .WIDTH  (NUM_REGIONS),
-    .MODE   (1'b0)  // Count leading zeros to find the index of the first remap region that contains the request address
+  cc_lzc #(
+    .Width  (NUM_REGIONS),
+    .Mode   (cc_pkg::LZC_TRAILING_ZERO_CNT)  // Index of the lowest matching remap region
   ) u_read_remap_hit (
     .in_i   (ar_remap_hit),
     .cnt_o  (ar_remap_idx),

@@ -46,6 +46,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 # sep_reg_meta puts regs/gen/py on sys.path, so it comes before sep_reg.
@@ -55,12 +56,14 @@ from sep_reg_meta import (
     SEP_LIFECYCLE_CTRL,
     RegBlock,
     block_size,
+    register_fields,
     sym,
     word_reset,
 )
 
 # isort: split
 import sep_reg  # noqa: E402
+from sep_decode_resp import sep_map_row, sep_map_rows  # noqa: E402
 from sep_efuse_image import (  # noqa: E402
     LC_PROD,
     LC_PROD_END,
@@ -99,7 +102,7 @@ __all__ = [
     "vector_filter_legal",
 ]
 
-_EFUSE_MAP = RegBlock("SEP_EFUSE_MAP")
+_EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
 _MASK64 = (1 << 64) - 1
 # Bound of every redraw loop. Each predicate below accepts a large fraction of
 # its draws, so the bound is never reached; reaching it raises.
@@ -116,8 +119,8 @@ SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SP
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
-# Shadow registers with writable bits (access RW in
-# hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc).
+# The six alias-target shadow registers: the alias targets of
+# plan_window_decode_reset and the shadow-write candidates of plan_jtag_access.
 SHADOW_RW_FIELDS = (
     "LOCKS",
     "LOCKS_SPARE",
@@ -126,6 +129,49 @@ SHADOW_RW_FIELDS = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
 )
+
+
+@lru_cache(maxsize=1)
+def _shadow_write_masks() -> dict[int, tuple[int, int]]:
+    """Byte offset of each shadow word -> (writable bits, write-1-to-set bits).
+
+    From the RDL (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``, through
+    the generated register header): a field with ``sw = rw`` takes software writes, and one
+    with ``onwrite = woset`` also ORs the written ones into the word. The masks hold
+    while the field's locks are clear and secure test mode is off.
+    """
+    out: dict[int, tuple[int, int]] = {}
+    for f in SepEfuseImage.fields:
+        _width, metas = register_fields(int(SHADOW_BASE) + f.offset)
+        for w in range(f.n_words):
+            wr = set_only = 0
+            for m in metas:
+                if "write" not in m.access:
+                    continue
+                if m.write_modifier not in (None, "oneToSet"):
+                    raise ValueError(f"{f.name}.{m.name}: write rule {m.write_modifier}")
+                bits = (m.mask >> (WORD_BITS * w)) & WORD_MASK
+                wr |= bits
+                if m.one_to_set:
+                    set_only |= bits
+            out[f.offset + 4 * w] = (wr, set_only)
+    return out
+
+
+def shadow_sw_writable_offsets() -> frozenset[int]:
+    """Byte offsets of the shadow words with an RDL software-writable bit."""
+    return frozenset(off for off, (wr, _s) in _shadow_write_masks().items() if wr)
+
+
+def shadow_sw_written(off: int, old: int, data: int) -> int:
+    """RDL value of the shadow word at ``off`` after a software write of ``data``.
+
+    Write-1-to-set bits take ``old | data``, the other writable bits take ``data``,
+    and bits outside every writable field keep ``old``.
+    """
+    wr, set_only = _shadow_write_masks()[off]
+    plain = wr & ~set_only
+    return (old & ~wr) | (data & plain) | ((old | data) & set_only)
 
 
 def field_word(name: str) -> int:
@@ -172,13 +218,16 @@ def _rdl_lsb(reg: str, fld: str) -> int:
 # Used bits of the narrow 32-bit fields. RDL field masks where the RDL field is the
 # used range; the contract range (hw/sys/sep/dv/docs/SEP_VPLAN.adoc entry of
 # sep_efuse_field_layout_rand_test, used masks) at the RDL position otherwise.
+# ROM_CTL has no used bit (otp_fuse_controller.adoc: "32 (0 used)"); its one reserved
+# rw field is the storage that the staging, program and lock draws use, and no test
+# grades a function of it.
 _ALGS_NIBBLES = ("chiplet_algs", "sip_algs", "sys_algs")
 NARROW_USED: dict[str, int] = {
     "SBOOT_DIS": _rdl_mask("SBOOT_DIS", "disable_secure_boot"),
     "TRANSIENT_RMA_EN": _rdl_mask("TRANSIENT_RMA_EN", "transient_rma_en"),
     "CHIPLET_PUBK_REVOKE": _rdl_mask("CHIPLET_PUBK_REVOKE", "select") & 0x03FF_FFFF,
     "STATUS_RPT": _rdl_mask("STATUS_RPT", "rpt"),
-    "ROM_CTL": _rdl_mask("ROM_CTL", "rom_endianness_ctrl", "rom_swap_ctrl"),
+    "ROM_CTL": _rdl_mask("ROM_CTL", "reserved"),
     "SYSCLK_FREQ_MHZ": _rdl_mask("SYSCLK_FREQ_MHZ", "sysclk_freq_mhz"),
     "REQUIRED_SIGNERS": _rdl_mask("REQUIRED_SIGNERS", "required_signers"),
     "REQUIRED_ALGS": sum(0x3 << _rdl_lsb("REQUIRED_ALGS", n) for n in _ALGS_NIBBLES),
@@ -251,7 +300,7 @@ def _lc_disable_mask(*names: str) -> int:
 
 
 DBG1_MASK = _lc_disable_mask(
-    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "debug_reserved_dbg1"
+    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "entropy_dbg", "debug_reserved_dbg1"
 )
 DBG2_MASK = _lc_disable_mask("sip_debug", "debug_reserved_dbg2")
 FUNC_MASK = _lc_disable_mask("func_reserved")
@@ -570,14 +619,14 @@ CH_SEC_DIS = "sec_dis"
 CHANNELS = (CH_SIP, CH_CHIPLET, CH_SEC_DIS)
 _CH_ARRAY = {CH_SIP: "RMA_SIP", CH_CHIPLET: "RMA_CHIPLET", CH_SEC_DIS: "SEC_DISABLE"}
 TOKEN_ARRAY_ADDR: dict[str, tuple[int, ...]] = {
-    ch: tuple(sym(f"EFUSE_MMR_{arr}_TOKEN_I_{i}__REG_ADDR") for i in range(8))
+    ch: tuple(sym(f"SEP_EFUSE_WRAP_EFUSE_MMR_{arr}_TOKEN_I_{i}__REG_ADDR") for i in range(8))
     for ch, arr in _CH_ARRAY.items()
 }
 MATCH_ADDR: dict[str, int] = {
-    ch: sym(f"EFUSE_MMR_{arr}_TOKEN_MATCH_REG_ADDR") for ch, arr in _CH_ARRAY.items()
+    ch: sym(f"SEP_EFUSE_WRAP_EFUSE_MMR_{arr}_TOKEN_MATCH_REG_ADDR") for ch, arr in _CH_ARRAY.items()
 }
-TOKEN_EOP_ADDR = sym("EFUSE_MMR_TOKEN_EOP_REG_ADDR")
-TOKEN_MATCH_FAULT_ADDR = sym("EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR")
+TOKEN_EOP_ADDR = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR")
+TOKEN_MATCH_FAULT_ADDR = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR")
 GO_MASK: dict[str, int] = {
     CH_SIP: EFUSE_MMR.field_mask("TOKEN_EOP", "rma_sip_token_go"),
     CH_CHIPLET: EFUSE_MMR.field_mask("TOKEN_EOP", "rma_chiplet_token_go"),
@@ -724,7 +773,7 @@ STATUS_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
 PROGRAM_CTRL_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
 READ_CTRL_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_CTRL")
 PROGRAM_ADDR_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_ADDR")
-IFCTL_EXTENT = block_size("EFUSE_INTERFACE_CTRL")
+IFCTL_EXTENT = block_size("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
 READ_ADDR_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_ADDR")
 _PG = "EFUSE_PROGRAM_CTRL"
 _RD = "EFUSE_READ_CTRL"
@@ -818,7 +867,8 @@ def build_image(
     lock_bits: int = 0,
     pins: dict[str, int] | None = None,
 ) -> SepEfuseImage:
-    """A full 256-word image: every field set, reserved and unused bits 0.
+    """A full 256-word image: every field set, reserved and unused bits 0 (the reserved
+    field of ``ROM_CTL`` is its staged storage, see ``NARROW_USED``).
 
     ``lc_raw`` may be any 4-bit code: the word holds ``{~raw, raw}``. ``vectors``
     maps a 256-bit field to an index of ``FIELD_VECTORS`` (default: its own);
@@ -1109,13 +1159,19 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
     for ch in CHANNELS:
         d.word_order(ch)
     # Past the interface-control extent, after its pinned first word: word offsets
-    # up to 0xFC.
-    cands = list(range(IFCTL_EXTENT + 4, 0x100, 4))
+    # to the end of the interface-control window.
+    ifctl = sep_map_row(EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS"))
+    cands = list(range(IFCTL_EXTENT + 4, ifctl.end + 1 - ifctl.base, 4))
     offsets = d.sample("past_extent_offsets", cands, 7)
     rw_offs = {field_offset(n) + 4 * w for n in SHADOW_RW_FIELDS for w in range(field_n_words(n))}
-    pinned = {0x600, 0xC1C, 0xFFFC}
-    zone1 = [a for a in range(0x604, 0x1000, 4) if a not in pinned]
-    zone2 = [a for a in range(0x1000, 0xFFFC, 4) if a not in pinned]
+    # Zone 1: the words of the eFuse wrapper page past each sub-block's register
+    # extent (SLVERR); zone 2: the Reserved row past the page (DECERR). The
+    # pinned words are the last word of the page and both ends of zone 2.
+    page = [r for r in sep_map_rows() if r.base >> 12 == SHADOW_BASE >> 12]
+    gap = sep_map_row(page[-1].end + 1)
+    pinned = (page[-1].end - 3, gap.base, gap.end - 3)
+    zone1 = [a for r in page for a in range(r.base + r.extent, r.end, 4) if a not in pinned]
+    zone2 = [a for a in range(gap.base, gap.end, 4) if a not in pinned]
     a1 = d.choice("rsvd_alias_zone1", [a for a in zone1 if a & 0x3FF in rw_offs])
     a2 = d.choice("rsvd_alias_zone2", [a for a in zone2 if a & 0x3FF in rw_offs])
     more = d.sample("rsvd_rest", [a for a in zone1 + zone2 if a not in (a1, a2)], 4)
@@ -1125,7 +1181,9 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
         "past_extent_addrs": [
             EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS") + o for o in offsets
         ],
-        "rsvd_addrs": [SHADOW_BASE + a for a in rsvd],
+        "rsvd_pinned": list(pinned),
+        "rsvd_addrs": rsvd,
+        "rsvd_alias_addrs": [a1, a2],
         "ctl_word_addr": shadow_addr("SYS_DIS", w),
         "rw_shadow_offsets": sorted(rw_offs),
     }
@@ -1140,7 +1198,6 @@ FIELD_LAYOUT_GRADED = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
     "SYSCLK_FREQ_MHZ",
-    "ROM_CTL",
     "CHIPLET_PUBK_REVOKE",
 )
 _FIELD_LAYOUT_N_CLASSES = {
@@ -1149,13 +1206,39 @@ _FIELD_LAYOUT_N_CLASSES = {
     "REQUIRED_SIGNERS": 4,
     "REQUIRED_ALGS": 64,
     "SYSCLK_FREQ_MHZ": 3,
-    "ROM_CTL": 16,
     "CHIPLET_PUBK_REVOKE": 4,
 }
 # A word of TRANSIENT_RMA_EN is redrawn through SBOOT_DIS, which sets it.
 _FIELD_LAYOUT_GROUP = {"TRANSIENT_RMA_EN": "SBOOT_DIS"}
 # Bound of the redraws of one adjacent pair before SETUP FAIL.
 FIELD_LAYOUT_PAIR_TRIES = 32
+# Reach marker of each graded narrow word whose used value a leaf can draw 0, staged in
+# the RDL reserved field of the register over the drawn value: bit 31 and a nibble
+# value 0x9-0xD distinct per register in bits [31:28]. A read whose whole reserved
+# field equals the marker reached that sensed word, not a neighbour aliased onto it.
+# CHIPLET_PUBK_REVOKE has no marker: the revoke class of sep_efuse_field_value_cg is
+# taken from the whole word.
+FIELD_LAYOUT_REACH_FIELD: dict[str, int] = {
+    reg: _rdl_mask(reg, fld)
+    for reg, fld in (
+        ("SBOOT_DIS", "rsvd"),
+        ("TRANSIENT_RMA_EN", "rsvd"),
+        ("STATUS_RPT", "reserved"),
+        ("REQUIRED_SIGNERS", "reserved"),
+        ("REQUIRED_ALGS", "reserved"),
+    )
+}
+FIELD_LAYOUT_REACH: dict[str, int] = {
+    reg: (0x8 | (i + 1)) << 28 for i, reg in enumerate(FIELD_LAYOUT_REACH_FIELD)
+}
+assert all(m & ~FIELD_LAYOUT_REACH_FIELD[r] == 0 for r, m in FIELD_LAYOUT_REACH.items())
+# Reserved fields that the field-layout image sets to all ones: the RDL reserved field
+# of LC_STATE and the unassigned lock slots 41-47 of LOCKS_SPARE. The sense loads them
+# as fuse data; hardware ignores them (sep_efuse_map.rdl field descriptions).
+FIELD_LAYOUT_RSVD_ONES: dict[str, int] = {
+    "LC_STATE": _rdl_mask("LC_STATE", "rsvd"),
+    "LOCKS_SPARE": _rdl_mask("LOCKS_SPARE", "spare_lock_rsvd"),
+}
 
 
 def _revoke_multi(rng: SepSeededRng) -> int:
@@ -1171,10 +1254,12 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
 
     Order: narrow fields, each class then value (``SBOOT_DIS``, with
     ``TRANSIENT_RMA_EN`` = 1 - ``SBOOT_DIS``; ``STATUS_RPT``; ``REQUIRED_SIGNERS``;
-    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``ROM_CTL`` endianness
-    and swap; ``CHIPLET_PUBK_REVOKE``); the vector of each 256-bit field (no two
-    alike); the ``LOCKS`` set; the ``LOCKS_SPARE`` set; the pair; the adjacent-equal
-    redraws (procedure step 3); ``jtag_id_i[31:1]`` (procedure step 4).
+    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``CHIPLET_PUBK_REVOKE``);
+    the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
+    ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
+    ``jtag_id_i[31:1]`` (procedure step 4). Each word of ``FIELD_LAYOUT_REACH``
+    holds its marker over the drawn value, and each field of ``FIELD_LAYOUT_RSVD_ONES``
+    is all ones.
 
     Adjacent-equal redraw: while two adjacent staged words are equal, one word of the
     first equal pair is redrawn and every pair is checked again. A 256-bit field takes
@@ -1197,10 +1282,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
         return idx, int(v)
 
     four = ((0,), (1,), (2,), (3,))
-    named_swaps = (0b00000, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111)
-    swap_classes = tuple((v,) for v in named_swaps) + (
-        tuple(v for v in range(32) if v not in named_swaps),
-    )
     revoke_classes = (
         (0,),
         tuple(1 << i for i in range(26)),
@@ -1235,13 +1316,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             c, v = cls_value(f"{pfx}SYSCLK_FREQ_MHZ", ((1,), (2047,), tuple(range(2, 2047))))
             narrow[name] = v
             classes[name] = c
-        elif name == "ROM_CTL":
-            ce, e = cls_value(f"{pfx}ROM_CTL.endianness", ((0,), (1,)))
-            cs, sw = cls_value(f"{pfx}ROM_CTL.swap", swap_classes)
-            narrow[name] = e << _rdl_lsb("ROM_CTL", "rom_endianness_ctrl") | sw << _rdl_lsb(
-                "ROM_CTL", "rom_swap_ctrl"
-            )
-            classes[name] = (ce, cs)
         elif name == "CHIPLET_PUBK_REVOKE":
             c, v = cls_value(f"{pfx}CHIPLET_PUBK_REVOKE", revoke_classes)
             narrow[name] = v
@@ -1278,6 +1352,11 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             vectors=vectors,
             narrow=narrow,
             lock_bits=locks | spare,
+            pins={
+                **{n: narrow[n] | m for n, m in FIELD_LAYOUT_REACH.items()},
+                "LC_STATE": lc_encode(LC_TEST_DEV) | FIELD_LAYOUT_RSVD_ONES["LC_STATE"],
+                "LOCKS_SPARE": (spare >> 64) | FIELD_LAYOUT_RSVD_ONES["LOCKS_SPARE"],
+            },
         )
 
     img = build()

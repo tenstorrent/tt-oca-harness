@@ -21,7 +21,7 @@ S3, DFT secure SIB: opens, captures 1 and its bench cell joins the loop.
 S4, SMC debug STAP: the same as S2.
 S5, I/O STAP: the same as S2.
 S6, DFD SIB: opens, captures 1 and its bench cell joins the loop.
-S7, fabric: an SMC fabric SINGLE_OP read and write launch AR, AW and B.
+S7, fabric: an SMC fabric JTAG2AXI read and write launch AR, AW and B.
 S8, read-back, witness and feature control: the SEP STAP is selected over the PTAP 3DCR with the
     configuration held, the debug module comes out of reset and its system bus reads the two
     SYS_DIS words the DUT holds; then ``lc_state_o`` is the RMA_SIP word and ``lcc_feat_ctrl_o``
@@ -103,17 +103,17 @@ FEAT_CTRL_RMA_SIP_SYS_DIS = FEAT_CTRL_ALL_ENABLED
 #: hw/sys/sep/regs/gen/c/sep_addr.h: byte offsets of the SIP_DIS and SYS_DIS vectors in the eFuse
 #: shadow image, each stored low word first.
 SIP_DIS_OFFSET = c_header_u32(
-    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR"
-) - c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_MAP_BASE_ADDR")
+    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR"
+) - c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BASE_ADDR")
 SYS_DIS_OFFSET = c_header_u32(
-    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR"
-) - c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_MAP_BASE_ADDR")
+    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR"
+) - c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BASE_ADDR")
 #: hw/sys/sep/regs/gen/c/sep_addr.h: the SYS_DIS shadow register on the SEP map, read as two
 #: 32-bit words, low word first, over the debug module's system bus (RISC-V Debug Specification
 #: 0.13, "System Bus Access"). hw/sys/sep/doc/otp_fuse_controller.adoc, "Shadow Register and
 #: JTAG Access Control": SYS_DIS is SW readable and the image sets no read-lock; the SEP OTP JTAG
 #: bridge is closed to it in RMA_SIP, so the system bus is the read-back path.
-SYS_DIS_ADDR = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR")
+SYS_DIS_ADDR = c_header_u32(_SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR")
 SYS_DIS_WORD_BYTES = 4
 
 SPEC = ExportSpec(
@@ -278,7 +278,7 @@ class smu_lc_dis_sys_not_binding_rma_sip_test_seq(smu_lc_dis_sys_chiplet_dbg_tes
             "CHK-LC-SIB-DFD-OPEN-RMA-SIP-SYS-DIS", "DFD", await self._dfd_control()
         )
 
-        await self._mark("SMC fabric SINGLE_OP read then write, DTP-to-SMC AR/AW/B counters")
+        await self._mark("SMC fabric JTAG2AXI read then write, DTP-to-SMC AR/AW/B counters")
         await self._tlr()
         lane_before = self._rd("lcc_dbg_disable_smc_jtag2axi_o")
         start, end, delta = await self._fabric_deltas(launches=True)

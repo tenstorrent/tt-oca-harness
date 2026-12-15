@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -168,6 +169,24 @@ def system_timer_octs_bm(symbol: str) -> int:
     return c_header_u32(_SYSTEM_TIMER_OCTS_H, symbol)
 
 
+def system_timer_octs_reg_reset(reg: str) -> int:
+    """Return the reset word of an OCTS register from every field ``system_timer_octs.h`` lists.
+
+    Each ``SYSTEM_TIMER_OCTS__<reg>__<field>_reset`` value is shifted by its ``_bp``, so a field
+    the RDL adds later is part of the expected word without a change here.
+    """
+    table = _c_header_u32_table(_SYSTEM_TIMER_OCTS_H)
+    prefix = f"SYSTEM_TIMER_OCTS__{reg}__"
+    fields = sorted(
+        name[len(prefix) : -len("_reset")]
+        for name in table
+        if name.startswith(prefix) and name.endswith("_reset")
+    )
+    if not fields:
+        raise KeyError(f"no {prefix}*_reset fields in {_SYSTEM_TIMER_OCTS_H}")
+    return sum(table[f"{prefix}{f}_reset"] << table[f"{prefix}{f}_bp"] for f in fields)
+
+
 def wdt_bm(symbol: str) -> int:
     """Return a ``WDT__*_bm`` mask from ``wdt.h``."""
     return c_header_u32(_WDT_H, symbol)
@@ -198,6 +217,67 @@ def dfx_ctrl_status_u32(symbol: str) -> int:
     return c_header_u32(_DFX_CTRL_STATUS_H, symbol)
 
 
+# Any address define: #define NAME_BASE_ADDR[(idx_a, idx_b)] (0xBASE[ + (idx_a * 0xSTRIDE)...])
+_ANY_BASE_RE = re.compile(
+    r"^\s*#define\s+(SMC_TOP_\w+)_BASE_ADDR(?:\(([\w\s,]+)\))?\s+"
+    r"\(?\s*(0x[0-9A-Fa-f]+)((?:\s*\+\s*\(\w+\s*\*\s*0x[0-9A-Fa-f]+\))*)\s*\)?\s*$"
+)
+_STRIDE_TERM_RE = re.compile(r"\((\w+)\s*\*\s*(0x[0-9A-Fa-f]+)\)")
+
+
+@lru_cache(maxsize=1)
+def smc_register_addrs() -> dict[str, int]:
+    """Return {name: address} for every register instance in ``smc_addr.h``.
+
+    The generated header gives every block (addrmap, regfile, array of blocks) a ``*_SIZE``
+    define beside its ``*_BASE_ADDR``; a register has no ``*_SIZE``. A register array, and a
+    register inside an array of blocks, has a ``*_BASE_ADDR(idx, ...)`` macro with one stride
+    term per index; each index runs over the ``*_NUM`` of the define that introduced it as its
+    own last index. Every element is returned, named ``SYMBOL[i, ...]``.
+    """
+    text = _SMC_ADDR_H.read_text(encoding="utf-8")
+    table = _smc_addr_table()
+    parsed: list[tuple[str, list[str], int, list[int]]] = []
+    for line in text.splitlines():
+        m = _ANY_BASE_RE.match(line)
+        if not m:
+            continue
+        idx_names = [n.strip() for n in m.group(2).split(",")] if m.group(2) else []
+        terms = _STRIDE_TERM_RE.findall(m.group(4))
+        if [name for name, _ in terms] != idx_names:
+            raise RuntimeError(f"unexpected index terms in {_SMC_ADDR_H}: {line.strip()}")
+        parsed.append(
+            (m.group(1), idx_names, int(m.group(3), 16), [int(st, 16) for _, st in terms])
+        )
+    # Count of each index, keyed by (stem that introduced it, index name).
+    counts: dict[tuple[str, str], int] = {}
+    for stem, idx_names, _, _ in parsed:
+        if idx_names:
+            num = table.get(f"{stem}_NUM")
+            if num is None:
+                raise RuntimeError(f"{stem}_NUM missing from {_SMC_ADDR_H}")
+            counts[(stem, idx_names[-1])] = num
+    out: dict[str, int] = {}
+    for stem, idx_names, base, strides in parsed:
+        if f"{stem}_SIZE" in table:
+            continue
+        ranges = []
+        for name in idx_names:
+            owners = [
+                s for (s, n) in counts if n == name and (stem == s or stem.startswith(s + "_"))
+            ]
+            if not owners:
+                raise RuntimeError(f"no *_NUM introduces index {name} of {stem}")
+            ranges.append(range(counts[(max(owners, key=len), name)]))
+        for combo in itertools.product(*ranges):
+            addr = base + sum(i * st for i, st in zip(combo, strides))
+            label = f"{stem}_BASE_ADDR" + (f"[{', '.join(map(str, combo))}]" if combo else "")
+            out[label] = addr
+    if not out:
+        raise RuntimeError(f"no registers parsed from {_SMC_ADDR_H}")
+    return out
+
+
 def smc_indexed_addr(symbol: str, idx: int = 0) -> int:
     """Return ``BASE + idx*STRIDE`` for an indexed ``SMC_TOP_*_BASE_ADDR`` macro."""
     table = _smc_indexed_table()
@@ -222,21 +302,51 @@ SMC_CHIP_CONFIG_VERSION_LO = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION
 SMC_CHIP_CONFIG_VERSION_LO_RESET = c_header_u32(
     _CHIP_CONFIG_H, "CHIP_CONFIG__VERSION_LO__VERSION_LO_reset"
 )
-SMC_CHIP_CONFIG_CHIP_ID = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_BASE_ADDR")
+SMC_CHIP_CONFIG_CHIPLET_TYPE = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR")
+
+
+_UNIT_PAGE = 0x1000
+
+
+def _smc_mapped_pages() -> set[int]:
+    """Every 4 KiB page that a ``SMC_TOP_*`` address or aperture of smc_addr.h touches.
+
+    The pages of a unit run from its base address over its decoded extent (the
+    ``_SIZE`` of the same name); a base address with no extent is assumed to
+    occupy one page.
+    ``SMC_TOP_BASE_ADDR`` and ``SMC_TOP_SIZE`` span the whole map, not a unit,
+    and are left out.
+    """
+    table = _smc_addr_table()
+    pages: set[int] = set()
+    for name, base in table.items():
+        if not name.endswith("_BASE_ADDR") or name == "SMC_TOP_BASE_ADDR":
+            continue
+        size = table.get(name[: -len("_BASE_ADDR")] + "_SIZE", 1)
+        pages.update(range(base & ~(_UNIT_PAGE - 1), base + max(size, 1), _UNIT_PAGE))
+    for base, _stride in _smc_indexed_table().values():
+        pages.add(base & ~(_UNIT_PAGE - 1))
+    return pages
 
 
 def smc_local_xbar_unmapped_gap() -> int:
-    """Page-aligned hole between CORE3 WDT bank end and RESET_UNIT."""
-    wdt_end = smc_addr("SMC_TOP_SMC_CLUSTER_CORE3_WDT_BASE_ADDR") + smc_addr(
-        "SMC_TOP_SMC_CLUSTER_CORE3_WDT_SIZE"
+    """Lowest 4 KiB page above the cluster watchdog page that no SMC unit claims.
+
+    The SMC component address map gives each unit one 4 KiB page, and "An
+    address between unit apertures reaches no unit" (``hw/sys/smc/doc/memmap.adoc``).
+    The page returned (``0xC0008000``) sits between the eFuse page and the
+    telemetry page and is touched by no base address or aperture of the
+    generated map.
+    """
+    pages = _smc_mapped_pages()
+    first = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_BASE_ADDR")
+    last = smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR")
+    for gap in range(first + _UNIT_PAGE, last, _UNIT_PAGE):
+        if gap not in pages:
+            return gap
+    raise RuntimeError(
+        f"no unclaimed 4 KiB page between 0x{first:08x} and 0x{last:08x} in {_SMC_ADDR_H}"
     )
-    reset = smc_addr("SMC_TOP_SMC_RESET_UNIT_BASE_ADDR")
-    gap = ((wdt_end + reset) // 2) & ~0xFFF
-    if not (wdt_end <= gap < reset):
-        raise RuntimeError(
-            f"unmapped gap 0x{gap:08x} not in [WDT end 0x{wdt_end:08x}, RESET_UNIT 0x{reset:08x})"
-        )
-    return gap
 
 
 SMC_LOCAL_XBAR_UNMAPPED_GAP = smc_local_xbar_unmapped_gap()

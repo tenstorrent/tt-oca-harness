@@ -710,7 +710,7 @@ def test_a_complete_run_requires_every_liveness_witness():
 
 def test_a_liveness_witness_matches_a_whole_line():
     judges = _judges()
-    run = "[init_writes] 0x4000b800 = 0x112\n[SIM_OUT] - GO!\n[VP] SIMULATION OF THE TEST PASSED\n"
+    run = "[init_writes] 0x40017000 = 0x112\n[SIM_OUT] - GO!\n[VP] SIMULATION OF THE TEST PASSED\n"
 
     with pytest.raises(judges.JudgeError, match="missing liveness witness"):
-        judges.judge(_result(run), expect=["GO!"], liveness=["[init_writes] 0x4000b800 = 0x1"])
+        judges.judge(_result(run), expect=["GO!"], liveness=["[init_writes] 0x40017000 = 0x1"])

@@ -9,17 +9,6 @@
 `ifndef COMMON_CELLS_ASSERTIONS_SVH
 `define COMMON_CELLS_ASSERTIONS_SVH
 
-`ifdef UVM
-  // report assertion error with UVM if compiled
-  package assert_rpt_pkg;
-    import uvm_pkg::*;
-    `include "uvm_macros.svh"
-    function void assert_rpt(string msg);
-      `uvm_error("ASSERT FAILED", msg)
-    endfunction
-  endpackage
-`endif
-
 ///////////////////
 // Helper macros //
 ///////////////////
@@ -27,7 +16,7 @@
 // helper macro to reduce code clutter, can be used to hide signal defs only used for assertions
 `ifndef ASSERTS_OFF
 `ifndef SYNTHESIS
-`ifndef XSIM
+`ifndef XILINX_SIMULATOR
 `define OCAH_PULP_INC_ASSERT
 `endif
 `endif   
@@ -211,6 +200,5 @@
 `ifdef FPV_ON                                                                               \
    `OCAH_PULP_COVER(__name, __prop, __clk, __rst)                                                     \
 `endif
-
 
 `endif // COMMON_CELLS_ASSERTIONS_SVH

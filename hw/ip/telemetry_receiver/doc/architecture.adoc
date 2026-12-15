@@ -45,8 +45,9 @@ of an empty FIFO returns zero and removes nothing. Writes are acknowledged and
 ignored. `STATUS` reports `BUFFER_EMPTY` and `BUFFER_FULL`, not a numeric
 occupancy count.
 
-In the wrapper, an access in a gap inside a receiver's address slot, or beyond
-the last slot, returns `DECERR` with read data `0xBADCAB1E`.
+An access to a receiver's slot past `TELEMETRY_DATA` returns `SLVERR` with read
+data `0x0` and removes nothing. In the wrapper, an access beyond the last slot
+returns `DECERR` with read data `0xBADCAB1E`.
 
 === Interrupts
 

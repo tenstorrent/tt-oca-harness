@@ -32,13 +32,11 @@ module sep_ip_integration
   import sep_crypto_pkg::ext_trng_axis_rsp_t;
 #(
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
-  parameter bit          ABR_MASKING_EN    = 1'b1
+  parameter bit          ABR_MASKING_EN    = 1'b1,
+  parameter              BOOT_ROM_INIT_FILE = ""  // $readmemh image u_sep_boot_rom loads at time 0; "" loads none
 ) (
   input logic clk_i,
   input logic rst_ni,
-
-  // Test/DFT passthrough (used by the AXI extension error slave's test_i)
-  input logic test_en_i,
 
   // SRAM interface (from sep.sv)
   input  sep_sram_req_t sep_sram_req,
@@ -153,14 +151,13 @@ module sep_ip_integration
   // SRAM External Module //
   //////////////////////////
 
-  localparam int unsigned SramDataWidth = 64;
   localparam int unsigned SramNEntries = int'(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SramDataWidth / 8)
+      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (sep_pkg::SEP_MEM_DATA_WIDTH / 8)
   );
 
   prim_ram_1p_adv #(
     .Depth       (SramNEntries),
-    .Width       (SramDataWidth),
+    .Width       (sep_pkg::SEP_SRAM_WORD_WIDTH),
     .MemInitFile ("")
   ) u_sep_sram (
     .clk_i     (sep_sram_req.clk),
@@ -182,15 +179,14 @@ module sep_ip_integration
   // ROM External Module //
   /////////////////////////
 
-  localparam int unsigned RomDataWidth = 64;
   localparam int unsigned RomNEntries = int'(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (RomDataWidth / 8)
+      sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (sep_pkg::SEP_MEM_DATA_WIDTH / 8)
   );
 
   prim_rom #(
-    .Width       (RomDataWidth),
+    .Width       (sep_pkg::SEP_BOOT_ROM_WORD_WIDTH),
     .Depth       (RomNEntries),
-    .MemInitFile ("")
+    .MemInitFile (BOOT_ROM_INIT_FILE)
   ) u_sep_boot_rom (
     .clk_i   (sep_boot_rom_req.clk),
     .rst_ni  (rst_ni),
@@ -718,7 +714,6 @@ module sep_ip_integration
   ) u_ext_trng_axil_err_slv (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .axil_req_i  (ext_trng_axil_req_i),
     .axil_resp_o (ext_trng_axil_resp_o)
   );
@@ -743,7 +738,6 @@ module sep_ip_integration
   ) u_axi_extension_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (axi_extension_axi_req_i),
     .slv_resp_o (axi_extension_axi_resp_o)
   );

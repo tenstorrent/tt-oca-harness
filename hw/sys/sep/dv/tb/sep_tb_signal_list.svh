@@ -146,6 +146,12 @@
 // still gates on a_valid, so a DMA-issued command is required. See the
 // force block in tb_top.sv.
 `SEP_TB_IN(logic, dma_host_intg_inject_i)
+// SPI host register-bus command-integrity inject. Default 0. When 1, tb forces
+// a broken codeword onto the command-integrity decoder input of the SPI host
+// register block (software cannot emit a bad TL-UL user code). The checker
+// gates on a_valid, so an SPI register access is required. See the force
+// block in tb_top.sv.
+`SEP_TB_IN(logic, spi_host_intg_inject_i)
 // Mailbox WRITE_DATA unstrobed-lane inject. Default 0. While the arm is 1, a
 // W beat with WSTRB 0x0F or 0xF0 to the outbound WRITE_DATA of a mailbox
 // selected in mbox_lane_inject_mbx_i carries mbox_lane_inject_data_i on its
@@ -207,7 +213,9 @@
 `SEP_TB_IN(logic, otbn_intg_flip_mem_i)
 `SEP_TB_IN(logic [8:0], otbn_intg_flip_bit_i)
 `SEP_TB_OUT(logic [31:0], otbn_intg_flip_count_o)
-// ESRC main-FIFO integrity inject. Default 0. While esrc_fifo_parity_inject_i
+// ESRC FIFO integrity inject, on the FIFO that the bench variable
+// esrc_fifo_inj_fifo selects (tb_top.sv: 0 main, 1 BIW observe, 2 raw-noise
+// observe). Default 0. While esrc_fifo_parity_inject_i
 // is 1, the parity nibble that the FIFO reads with its head entry has bit
 // esrc_fifo_parity_bit_i inverted. While esrc_fifo_ptr_inject_i is 1, one copy
 // of one pointer pair holds its value at the rise of the input with bit
@@ -221,12 +229,26 @@
 `SEP_TB_IN(logic [1:0], esrc_fifo_ptr_sel_i)
 `SEP_TB_IN(logic [2:0], esrc_fifo_ptr_bit_i)
 // ESRC health-test counter-copy inject. Default 0. At the rise of
-// esrc_cntr_inject_i the bench takes the secondary copy of the REPCNT_TOTAL_FAILS
-// counter with bit esrc_cntr_inject_bit_i (0 to 31) inverted, and holds that copy
-// at that value while the input stays 1, so the two copies disagree. Error
-// inject, docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
+// esrc_cntr_inject_i the bench takes the secondary copy of one prim_count
+// counter with bit esrc_cntr_inject_bit_i[4:0] inverted, and holds that copy at
+// that value while the input stays 1, so the two copies disagree.
+// esrc_cntr_inject_bit_i[7:5] selects the counter: 0 REPCNT_TOTAL_FAILS,
+// 1 the window counter, 2/3/4 the repetition-count/adaptive-proportion/Markov
+// counter of one lane, 5 a total-fails counter, 6 an alert-fails counter, 7 a
+// counter of the 32-bit health test (the lane variable selects the test).
+// The lane and the counter within a target come from the bench variables
+// esrc_cntr_inj_lane and esrc_cntr_inj_slot (tb_top.sv). A bit index at or above
+// the counter width flips no bit. Error inject, docs/SEP_TB_ARCH.adoc. See the
+// force block in tb_top.sv.
 `SEP_TB_IN(logic, esrc_cntr_inject_i)
-`SEP_TB_IN(logic [4:0], esrc_cntr_inject_bit_i)
+`SEP_TB_IN(logic [7:0], esrc_cntr_inject_bit_i)
+// Readback of the counter that esrc_cntr_inject_bit_i[7:5], esrc_cntr_inj_lane
+// and esrc_cntr_inj_slot select, zero-extended to 32 bits: the primary copy, the
+// secondary copy and the counter's registered copy-mismatch flag (prim_count
+// err_o). All 0 when the selection names no counter. Read-only.
+`SEP_TB_OUT(logic [31:0], esrc_cntr_copy_pri_o)
+`SEP_TB_OUT(logic [31:0], esrc_cntr_copy_sec_o)
+`SEP_TB_OUT(logic, esrc_cntr_copy_err_o)
 // ESRC noise-source stuck-at inject. Default 0. While bit i of
 // esrc_noise_stuck_en_i is 1, the ring-oscillator output of lane i is forced to
 // bit i of esrc_noise_stuck_val_i, upstream of the sampling flop, and the
@@ -268,6 +290,11 @@
 // force block in tb_top.sv.
 `SEP_TB_IN(logic, km_strm_pat_arm_i)
 `SEP_TB_IN(logic [31:0], km_strm_pat_data_i)
+// Key Manager DRBG sampler assertion control. Default 0. While it is 1 the
+// sampler assertion KmDrbgTvalidStability_A is off (VCS), for a leg in which
+// the external TRNG stream source withdraws a held beat. It drives nothing in
+// the DUT. See the assertion control in tb_top.sv.
+`SEP_TB_IN(logic, km_drbg_wd_waive_i)
 // KM-SRAM read address: word index of the KM SRAM array word that
 // km_sram_peek_o shows. A select of the read-only tap; it drives nothing in
 // the DUT. Default 0.
@@ -379,6 +406,18 @@
 // beat address. docs/SEP_TB_ARCH.adoc.
 `SEP_TB_IN(logic [2:0], smn_outbound_ready_stall_i)
 `SEP_TB_IN(logic, smn_outbound_rd_addr_data_i)
+// Outbound responder response fields (tb/sep_outbound_mbx.sv), default 0. A
+// bit other than 1 reads 0. smn_outbound_bresp_i is the BRESP of a write burst,
+// sampled at its last W beat. smn_outbound_rresp_i is the RRESP of every beat
+// of a read, sampled at its AR handshake; smn_outbound_rd_slverr_i=1 overrides
+// it with SLVERR. EXOKAY is not a legal code here: no master issues an
+// exclusive access. smn_outbound_rsp_user_i is the BUSER and RUSER of every
+// response while it is VALID. smn_outbound_rdata_xor_i is XORed into the RDATA
+// of every beat.
+`SEP_TB_IN(logic [1:0], smn_outbound_bresp_i)
+`SEP_TB_IN(logic [1:0], smn_outbound_rresp_i)
+`SEP_TB_IN(logic [11:0], smn_outbound_rsp_user_i)
+`SEP_TB_IN(logic [63:0], smn_outbound_rdata_xor_i)
 // DFT pins of sep (top-port drive, docs/SEP_TB_ARCH.adoc). test_en_i other
 // than 1 drives 0 and scan_rst_ni_i other than 0 drives 1, which is the
 // functional mode.
@@ -386,9 +425,11 @@
 `SEP_TB_IN(logic, scan_rst_ni_i)
 // DMI enables of sep (top-port drive). A value other than 1 drives 0, so the
 // debug module ignores the DMI core aperture and the dmi_uncore_* outputs stay
-// idle. The bench holds dmi_uncore_rdata at 0.
+// idle. tb_dmi_uncore_rdata drives the wrapper input dmi_uncore_rdata; a bit
+// other than 1 drives 0.
 `SEP_TB_IN(logic, dmi_core_enable_i)
 `SEP_TB_IN(logic, dmi_uncore_enable_i)
+`SEP_TB_IN(logic [31:0], tb_dmi_uncore_rdata)
 // Core JTAG TAP pins (top-port drive). jtag_bench_own_i other than 1 keeps the
 // pins on the tb_top registers that program_reset_vector_tdr drives (TRST low
 // outside that task). With jtag_bench_own_i = 1 cocotb drives the four pins.
@@ -406,10 +447,10 @@
 `SEP_TB_IN(logic [31:0], tcm_flip_addr_i)
 `SEP_TB_IN(logic [38:0], tcm_flip_mask_i)
 // Boot ROM bit-flip (error inject). A rising edge of rom_flip_i XORs
-// rom_flip_mask_i into the stored 64-bit boot ROM word rom_flip_index_i.
+// rom_flip_mask_i into the stored 72-bit boot ROM word (data and parity) rom_flip_index_i.
 `SEP_TB_IN(logic, rom_flip_i)
 `SEP_TB_IN(logic [12:0], rom_flip_index_i)
-`SEP_TB_IN(logic [63:0], rom_flip_mask_i)
+`SEP_TB_IN(logic [sep_pkg::SEP_BOOT_ROM_WORD_WIDTH-1:0], rom_flip_mask_i)
 // Runtime warm-handler deposit (docs/SEP_TB_ARCH.adoc). A rising edge of
 // runtime_cold_scratch7_we_i writes runtime_cold_scratch7_wdata_i into COLD
 // Scratch 7; runtime_cold_scratch7_ack_o rises after the write and falls when
@@ -572,6 +613,12 @@
 // jtag_id_i). Default 0; an undriven or unknown value drives 0.
 `SEP_TB_IN(logic [31:1], jtag_id_i)
 `SEP_TB_IN(logic, i_cpu_run_req_i)  // async run request to the core
+// MPC debug halt/run requests and the CPU halt request of sep_wrapper
+// (mpc_debug_halt_req_i, mpc_debug_run_req_i, cpu_halt_req_i). A value other
+// than 1 drives 0.
+`SEP_TB_IN(logic, tb_mpc_debug_halt_req)
+`SEP_TB_IN(logic, tb_mpc_debug_run_req)
+`SEP_TB_IN(logic, tb_cpu_halt_req)
 `SEP_TB_IN(logic, tcm_load_i)  // strobe: backdoor-load TCM image
 // WDT reset INPUT to the DUT (a real sep primary input). Default-driven 1
 // (deasserted) by sep_base_test for every test; the wdt-reset-path test
@@ -604,6 +651,9 @@
 // (u_sram_memory_interface, u_boot_rom_memory_interface). Monitor only.
 `SEP_TB_OUT(logic, pr_sram_memif_rst_n_o)
 `SEP_TB_OUT(logic, pr_rom_memif_rst_n_o)
+// SEP SRAM reset zeroing done (u_sram_memory_interface init_done_o): low from the
+// SEP reset until every SRAM word holds the zero codeword. Monitor only.
+`SEP_TB_OUT(logic, pr_sram_init_done_o)
 `SEP_TB_OUT(logic, dbg_cpu_trace_exc_o)  // retired-instruction exception flag
 `SEP_TB_OUT(logic, sep_fuse_sense_done_o)  // SEP fuse sense completed
 // Sensed eFuse shadow-register array, flattened to a top-level OUTPUT PORT
@@ -640,6 +690,15 @@
 // value STATUS.READY reports. Zero in a build without
 // Adams Bridge. Owner: sep_abr_zeroize_latency_test.
 `SEP_TB_OUT(logic [1:0], abr_zeroize_ready_probe_o)
+// Adams Bridge ML-DSA VERIFY inputs that software cannot read back
+// (MLDSA_EXTERNAL_MU, MLDSA_CTX_CONFIG and MLDSA_CTX are sw = w): the stored
+// external mu (word i at bits [32*i +: 32]), the context size in bytes, and the
+// context words (word i at bits [32*i +: 32]). Read-only XMRs of the register
+// storage the engine reads. Zero in a build without Adams Bridge. Owner:
+// sep_abr_mldsa_hint_reject_kat_test.
+`SEP_TB_OUT(logic [511:0], abr_mldsa_mu_probe_o)
+`SEP_TB_OUT(logic [7:0], abr_mldsa_ctx_size_probe_o)
+`SEP_TB_OUT(logic [2047:0], abr_mldsa_ctx_probe_o)
 // Adams Bridge AHB-lite counters on the wrapper bus into abr_top, reset with
 // the bench reset: abr_ahb_xfer_count_o the accepted address phases (HTRANS
 // bit 1 with HREADYOUT high), abr_ahb_wait_count_o the clocks with HREADYOUT
@@ -984,6 +1043,23 @@
 // adapter presents a downstream request. An unsupported access must leave both
 // bits low, because the adapter answers it itself and forwards nothing.
 `SEP_TB_OUT(logic [1:0], tbadp_fwd_o)
+// AxPROT of the vehicle's 64-bit AW and AR requests. A bit other than 1 reads
+// 0, so an undriven pin presents AxPROT 0.
+`SEP_TB_IN(logic [2:0], tbadp_aw_prot_i)
+`SEP_TB_IN(logic [2:0], tbadp_ar_prot_i)
+// Control of the AXI-Lite-32 responder behind the vehicle. A bit other than 1
+// reads 0, which is the always-ready responder answering OKAY with read data
+// 0xA5A5_1234. Bit 0, 1 and 2 of tbadp32_ready_stall_i hold AW READY, W READY
+// and AR READY low while the bit is high. tbadp32_bresp_i and tbadp32_rresp_i
+// are the BRESP and RRESP the responder answers (EXOKAY is not a legal code
+// here). tbadp32_rdata_en_i=1 returns tbadp32_rdata_i as the read data.
+`SEP_TB_IN(logic [2:0], tbadp32_ready_stall_i)
+`SEP_TB_IN(logic [1:0], tbadp32_bresp_i)
+`SEP_TB_IN(logic [1:0], tbadp32_rresp_i)
+`SEP_TB_IN(logic, tbadp32_rdata_en_i)
+`SEP_TB_IN(logic [31:0], tbadp32_rdata_i)
+// {ar.prot, aw.prot} of the vehicle's forwarded AXI-Lite-32 request.
+`SEP_TB_OUT(logic [5:0], tbadp_fwd_prot_o)
 `SEP_TB_OUT(logic, km_entropy_tvalid_o)  // CHK5: post-mux EDN->KM tvalid (entropy_muxed_req[0])
 `SEP_TB_OUT(logic [31:0], km_entropy_tdata_o)  // CHK5: post-mux EDN->KM tdata word
 `SEP_TB_OUT(logic, km_entropy_tready_o)  // CHK5: KM tready (entropy_muxed_rsp[0]) -> real handshake
@@ -1004,6 +1080,13 @@
 // output is accepted.
 `SEP_TB_OUT(logic [sep_crypto_pkg::SepCryptoAxisEdnClientCount-1:0], edn_crypto_arb_req_o)
 `SEP_TB_OUT(logic [sep_crypto_pkg::SepCryptoAxisEdnClientCount-1:0], edn_crypto_arb_gnt_o)
+// EDN adapter ack state machines (gen_ep[i].u_edn_ack_sm.state_q), 9 bits per
+// endpoint: [9*i +: 9] endpoint i of the crypto adapter (u_axis_edn_crypto_s3c_scan,
+// i 0 to 3), [44:36] endpoint 0 of the pool adapter (u_axis_edn_pool_s3c_scan);
+// and err_o of the two adapters, [0] crypto, [1] pool. Readback of the
+// +sep_edn_ack_sm_inject hook in tb_top.sv. Read-only.
+`SEP_TB_OUT(logic [44:0], edn_ack_sm_state_o)
+`SEP_TB_OUT(logic [1:0], edn_adapter_err_o)
 // Client side of the EDN synchronizer (prim_sync_reqack_data, data from DST to
 // SRC) inside each native crypto client, same client index as crypto_edn_*_o.
 // The client takes data_o on the clock with src_req_i && src_ack_o.
@@ -1141,10 +1224,17 @@
 // The two Key Manager reset conditioner outputs: bit 1 rst_cold_aasd_n, bit 0
 // rst_warm_sync_n (u_key_manager_s3c_scan).
 `SEP_TB_OUT(logic [1:0], km_cond_rst_probe_o)
+// ML-KEM shared-key interrupt input of the Key Manager
+// (u_key_manager_s3c_scan.abr_mlkem_sharedkey_irq_i), in every build. Read-only.
+`SEP_TB_OUT(logic, km_abr_sk_irq_in_probe_o)
 // The two synchronized resets of the reference counter: bit 1 the clk_ref_i
 // side, bit 0 the clk_i side
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
+// Output of the eFuse interface reset synchronizer
+// (u_efuse_interface_controller.u_reset_n_sync.sync_rst_no), the source of
+// sep_intermediate_reset_n. Read-only.
+`SEP_TB_OUT(logic, efuse_rst_sync_probe_o)
 // IP-interrupt aggregator: observation-only mirror of the NUM_INTERNAL_IRQS-bit
 // sep_internal_interrupts vector that sep.sv assembles and feeds to the VeeR
 // PIC. The IP->aggregator test injects each CSRNG/EDN INTR_TEST and watches the
@@ -1166,8 +1256,8 @@
 `SEP_TB_OUT(logic, spi_lsio_trigger_probe_o)
 `SEP_TB_OUT(logic, dma_busy_probe_o)
 // OpenTitan SPI host fatal_fault alert sender output, observation-only:
-// [1] alert_p, [0] alert_n of u_spi_host.alert_tx_o[0]. sep_ot_spi_wrap leaves
-// the port open, so no CSR or port shows the alert that ALERT_TEST raises
+// [1] alert_p, [0] alert_n of u_spi_host.alert_tx_o[0]. The leaf reads the
+// handshake here and grades its effect at PERIPH_BUS_ERR_STATUS.spi
 // (owner `sep_spi_ot_host_csr_irq_rand_test`).
 `SEP_TB_OUT(logic [1:0], spi_alert_tx_probe_o)
 // SEP_TEST_CTRL read strobe of the CPU control register block,
@@ -1236,10 +1326,14 @@
 `SEP_TB_OUT(logic [31:0], fabric_slot_w_beats_o)
 `SEP_TB_OUT(logic [31:0], fabric_slot_w_fill_beats_o)
 `SEP_TB_OUT(logic [95:0], fabric_slot_w_fill_seen_o)
+// One sticky bit per slot, same order: set in any clock where the slot
+// register block's s_axil_arready (resp. s_axil_wready) is 0. Cleared by reset.
+`SEP_TB_OUT(logic [95:0], fabric_slot_ar_stall_seen_o)
+`SEP_TB_OUT(logic [95:0], fabric_slot_w_stall_seen_o)
 // The production SEP debug-bus output, exposed read-only for lane-packing checks.
 `SEP_TB_OUT(logic [383:0], ext_debug_bus_o)
 `SEP_TB_OUT(logic [15:0], efuse_debug_bus_o)
-// System-CSR AXI4-Lite AR/AW handshakes after axi_to_axi_lite
+// System-CSR AXI4-Lite AR/AW, R and B handshakes after axi_to_axi_lite
 // (sep_system_peripherals_xbar u_system_csr_a2l_1). Observation-only.
 // fabric.adoc "convert burst to single" is this bridge. The external master
 // sees AxLEN=1; Lite has no AxLEN, so the split is not a frontdoor CSR. Addr
@@ -1251,6 +1345,24 @@
 `SEP_TB_OUT(logic, sys_csr_axil_awvalid_o)
 `SEP_TB_OUT(logic, sys_csr_axil_awready_o)
 `SEP_TB_OUT(logic [31:0], sys_csr_axil_awaddr_o)
+`SEP_TB_OUT(logic, sys_csr_axil_rvalid_o)
+`SEP_TB_OUT(logic, sys_csr_axil_rready_o)
+`SEP_TB_OUT(logic, sys_csr_axil_bvalid_o)
+`SEP_TB_OUT(logic, sys_csr_axil_bready_o)
+// Warm scratch bank AXI4-Lite port valids and readies, and the bank's
+// reset (arst_n of u_sep_scratch_reg_warm). Observation-only, outside the tb
+// s_axi / m_axi ready/valid cones.
+`SEP_TB_OUT(logic, scratch_warm_arst_n_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_rvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_bvalid_o)
+// SCRATCH_WARM[0] storage of the warm scratch bank. Observation-only.
+`SEP_TB_OUT(logic [31:0], scratch_warm0_probe_o)
 // AR/AW handshakes at the local crossbar's `ext` initiator: the requests
 // sep_system_peripherals forwards into the local crossbar (SMN inbound traffic,
 // and local-master traffic that the peripheral crossbar does not decode).
@@ -1261,6 +1373,19 @@
 `SEP_TB_OUT(logic, xbar_ext_in_awvalid_o)
 `SEP_TB_OUT(logic, xbar_ext_in_awready_o)
 `SEP_TB_OUT(logic [31:0], xbar_ext_in_awaddr_o)
+// Valids and readies of the five channels at the local crossbar's
+// `sep_external` target port, the slave side of the extension port cut (sep.sv
+// sep_external_axi_*). Observation-only.
+`SEP_TB_OUT(logic, xbar_sepext_awvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_awready_o)
+`SEP_TB_OUT(logic, xbar_sepext_wvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_wready_o)
+`SEP_TB_OUT(logic, xbar_sepext_arvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_arready_o)
+`SEP_TB_OUT(logic, xbar_sepext_rvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_rready_o)
+`SEP_TB_OUT(logic, xbar_sepext_bvalid_o)
+`SEP_TB_OUT(logic, xbar_sepext_bready_o)
 // Fabric observation taps (docs/SEP_TB_ARCH.adoc, observation-probe list).
 // Read-only copies of DUT nets: each AXI tap carries the AW and AR VALID,
 // READY and request fields, and the W beat where named. A handshake is
@@ -1702,6 +1827,14 @@
 `SEP_TB_IN(logic, bh_smc_en_i)
 `SEP_TB_IN(logic [55:0], bh_smc_base_i)
 `SEP_TB_IN(logic [55:0], bh_smc_size_i)
+// BH-SMC responder response fields (tb/sep_smc_route_mem.sv), default 0. A bit
+// other than 1 reads 0. bh_smc_bresp_i is sampled at the AW handshake and
+// bh_smc_rresp_i at the AR handshake; every beat of the burst carries it.
+// EXOKAY is not a legal code here. bh_smc_rsp_user_i is the BUSER and RUSER of
+// every response while it is VALID.
+`SEP_TB_IN(logic [1:0], bh_smc_bresp_i)
+`SEP_TB_IN(logic [1:0], bh_smc_rresp_i)
+`SEP_TB_IN(logic [11:0], bh_smc_rsp_user_i)
 // SMC aperture inputs of the DUT (smc_global_base_addr_i, smc_region_size_i),
 // observation-only. Outside every tb ready/valid cone.
 `SEP_TB_OUT(logic [55:0], smc_base_probe_o)

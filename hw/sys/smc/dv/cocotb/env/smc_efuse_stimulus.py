@@ -20,6 +20,7 @@ _BASE_CONFIG = _EFUSE_DIR / "configurations" / "default_efuse.toml"
 SMC_CONFIG_DFT_IGNORE_ERROR_BIT = 15
 
 _I2C_ID_RE = re.compile(r"I2C_I3C_ID\[(\d)\]=(0x[0-9a-fA-F]+)")
+_I3C_ADDR_RE = re.compile(r"I3C static address=(0x[0-9a-fA-F]+)")
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,8 @@ class SmcEfuseStimulus:
 
     image: Path | None = None
     i2c_ids: dict[int, int] = field(default_factory=dict)
+    # The one address +fuse_i3c_static_addr programs into I3C slots 0, 1 and 3.
+    i3c_static_addr: int | None = None
     smc_config: int | None = None
 
     @property
@@ -73,6 +76,9 @@ def regenerate_efuse_image(seed: int, plusargs: Mapping[str, object]) -> SmcEfus
     args = [] if timeout is None else ["--transport-timeout", str(timeout)]
     if plusargs.get("fuse_i2c_ids") is not None:
         args.append("--i2c-ids")
+    want_i3c = plusargs.get("fuse_i3c_static_addr") is not None
+    if want_i3c:
+        args.append("--i3c-static-addr")
     if dft_ignore is not None:
         args += ["--dft-ignore-error", str(dft_ignore)]
 
@@ -103,9 +109,16 @@ def regenerate_efuse_image(seed: int, plusargs: Mapping[str, object]) -> SmcEfus
 
     config = tomllib.loads(randomized.read_text())
     smc_config = int(config["SMC_CONFIG"]["fields"]["smc_config"]["value"])
+    i3c = _I3C_ADDR_RE.search(stdout)
+    if want_i3c and i3c is None:
+        raise AssertionError(
+            f"+fuse_i3c_static_addr was requested but randomize_efuse.py reported no I3C "
+            f"static address:\n  {stdout.strip()}"
+        )
     stim = SmcEfuseStimulus(
         image=img_path,
         i2c_ids={int(slot): int(addr, 0) for slot, addr in _I2C_ID_RE.findall(stdout)},
+        i3c_static_addr=None if i3c is None else int(i3c.group(1), 0),
         smc_config=smc_config,
     )
     if dft_ignore is not None and stim.dft_ignore_error != dft_ignore:

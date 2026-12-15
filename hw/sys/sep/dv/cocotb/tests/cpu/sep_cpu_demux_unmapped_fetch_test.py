@@ -23,7 +23,9 @@ Checks:
                        request outside the SRAM in the fetch window (cpu.adoc,
                        CPU: the IFU demux sends every address other than ROM and
                        SRAM to a DECERR responder). U is each of the three drawn
-                       targets and the fixed secure DMA register base, a mapped
+                       targets, the two fixed targets 0x1008_0000 (address bit
+                       19) and 0x1E00_0000 (address bits 27:25), and the fixed
+                       secure DMA register base, a mapped
                        crossbar target that the IFU demux does not reach
                        (fabric.adoc, SEP local fabric: the IFU demux answers
                        addresses outside the boot ROM and SEP SRAM with DECERR).
@@ -49,8 +51,8 @@ Checks:
                        Control: the DCCM pair reads K, writes V2 and reads V2.
   CHK-IFU-TRAP       : each fetch at U traps once, with mcause 0x1 (instruction
                        access fault) and mtval U (VeeR EL2 PRM at
-                       tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``
-                       "Unmapped Addresses" ``:273-276``: a fetch with a bus
+                       tt-Cores-VeeR-EL2@bff442536, ``docs/source/memory-map.md``
+                       "Unmapped Addresses" ``:279-282``: a fetch with a bus
                        error is a precise instruction access fault; "Exception
                        Handling" ``:199``: a precise exception captures the
                        faulting address in mtval;
@@ -60,8 +62,8 @@ Checks:
   CHK-LSU-ICCM-CAUSE : the LSU load at the ICCM word traps once with mcause 0x5
                        (load access fault) and the LSU store once with mcause
                        0x7 (store access fault) (PRM at the same revision,
-                       ``memory-map.md`` "Unmapped Addresses" ``:281``,
-                       ``:300`` with footnote 4 ``:330``: loads and stores to
+                       ``memory-map.md`` "Unmapped Addresses" ``:287``,
+                       ``:306`` with footnote 4 ``:336``: loads and stores to
                        the ICCM range in the DCCM region fault; codes
                        ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``; ICCM and DCCM
@@ -78,8 +80,10 @@ Checks:
                        Control: the DMA copy of an SRAM word to another ICCM
                        word shows the ICCM write enable.
   CHK-LSU-GAP-FAULT  : at each gap address G (the first and the last word of
-                       each Reserved row of the SEP EL2 CPU Resources table,
-                       ``hw/sys/sep/regs/gen/adoc/memory_map.adoc:28,30``:
+                       each Reserved gap of the SEP EL2 CPU Resources region,
+                       ``hw/sys/sep/regs/sep.rdl:161-167``,
+                       ``hw/sys/sep/regs/include/sep_memory_map.rdl:77`` and
+                       ``hw/sys/sep/regs/include/sep_cpu_logical.rdl:32-33``:
                        0xC006_0000, 0xC007_FFFC, 0xC008_8000, 0xCFFF_FFFC)
                        the LSU load traps once with mcause 0x5 (load access
                        fault) and then the LSU store traps once with mcause 0x7
@@ -87,10 +91,10 @@ Checks:
                        at the 8-byte word of G is on PR-LSU-XBAR, PR-EXT or
                        PR-OUT between the GB and GE markers of G (PRM at the
                        same revision, ``memory-map.md`` "Rules for Core-Local
-                       Memory Accesses" ``:242-244``: a load/store to a region
+                       Memory Accesses" ``:244-246``: a load/store to a region
                        that holds a DCCM/PIC sub-region faults when it is not
                        completely inside that sub-region; "Handling of Unmapped
-                       Addresses" ``:278-282`` (load, core) and ``:298-301``
+                       Addresses" ``:284-288`` (load, core) and ``:304-307``
                        (store, core); "Exception Handling" ``:199``: mtval;
                        codes ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``). The base register holds G and the offset
@@ -99,6 +103,30 @@ Checks:
                        is one AW on PR-LSU-XBAR and one on PR-OUT inside the
                        window, and the extension-port read of step 6 is on
                        PR-EXT.
+  CHK-IFU-ECC-RESP   : the routine stores two instructions to the SRAM word E
+                       (``csrr t6, mscratch``; ``jalr x0, 0(t6)``) and writes the
+                       EB marker; the bench then flips two drawn data bits of the
+                       E macro word (``env/sep_mem_backdoor``), and the routine
+                       jumps to E. The PR-IFU R beat of the fetch at E answers
+                       SLVERR (``doc/integrator/src/smu-sep.adoc:101-106``,
+                       ``hw/ip/memory_interface/README.adoc:241``: a
+                       double-bit SRAM error answers SLVERR).
+  CHK-IFU-ECC-TRAP   : that fetch traps once between the EB and EE markers, with
+                       mcause 0x1 (instruction access fault) and mtval E (the
+                       PRM cites of CHK-IFU-TRAP: a fetch with a bus error is a
+                       precise instruction access fault).
+  CTRL-IFU-ECC-INJECT: the E macro word holds ``sram_ecc_word`` of the two
+                       instructions before the flip and that word with the two
+                       bits flipped after it, and the flip precedes the first
+                       PR-IFU request at E. A missing control fails the leaf.
+  CTRL-IFU-ECC-QUIET : no SRAM access is in flight at the flip. From the EB
+                       marker AW on PR-LSU-XBAR to the first PR-IFU request at E,
+                       PR-SRAM shows no request or response, PR-IFU-XBAR no
+                       request or response and PR-LSU-XBAR no request to the
+                       SRAM, and the flip lies inside that window. The routine
+                       and its spin run from the ICCM and use registers only;
+                       the stores to E precede a fence before the EB marker. A
+                       missing control fails the leaf.
   CTRL-CORE-PATH      : (control) the marker code logs the drawn marker value and
                        the DCCM patterns read back exact; a difference fails the
                        leaf as a failed precondition.
@@ -148,12 +176,19 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
+from cocotb.utils import get_sim_time
 from env.sep_decode_resp import sep_memory_map
-from env.sep_fabric_common import RESP_DECERR
+from env.sep_fabric_common import RESP_DECERR, RESP_SLVERR
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mbx_words import SepMbxWords
+from env.sep_mem_backdoor import (
+    SRAM_DATA_MASK,
+    SRAM_WORD_BYTES,
+    sram_array,
+    sram_ecc_word,
+)
 from env.sep_rom_image import ROM_WORDS, SepRomImage
 from env.sep_rv32_asm import (
     A0,
@@ -259,6 +294,10 @@ U_SET = (
 # The fixed fetch target after the drawn ones: the secure DMA register base,
 # reached by the LSU, debug and external masters but not by the IFU demux.
 U_DMA_CSR = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
+# Fixed unmapped fetch targets after the drawn ones: address bit 19 and address
+# bits 27:25 set. Both are outside the boot ROM and the SRAM, so the IFU demux
+# answers them with DECERR.
+U_HI = (0x1008_0000, 0x1E00_0000)
 EXT_ADDR = 0x2000_0100  # extension port read of step 6
 NMI_LOAD_BUS_ERROR = 0xF000_0001
 OUT_ADDR = MBX  # outbound port store of step 6 (the console address)
@@ -269,7 +308,8 @@ _SLOTS = (
     "GATE FAIL TRAP_CAUSE TRAP_VAL NMI NMI_ADDR ROMLD_B ROMLD_V ROMLD_E SRAMLD_B SRAMLD_V "
     "SRAMLD_E EXT_B EXT_E OUT_B OUT_E FB0 FE0 FB1 FE1 FB2 FE2 CORE_B MARKV CORE_M DCCMV CORE_E "
     "DMA1_B DMA_ST DMA1_E LSUL_B ILOAD LSUL_E LSUS_B LSUS_E DMA2_B IREAD DMA2_E DMA3_B DMA3_E "
-    "PAIR_B PAIR0 PAIR1 PAIR_E DONE MRAC FB3 FE3 GB0 GE0 GB1 GE1 GB2 GE2 GB3 GE3"
+    "PAIR_B PAIR0 PAIR1 PAIR_E DONE MRAC FB3 FE3 GB0 GE0 GB1 GE1 GB2 GE2 GB3 GE3 "
+    "FB4 FE4 FB5 FE5 EB EE"
 ).split()
 OFF = {name: 8 * (k + 1) for k, name in enumerate(_SLOTS)}
 if max(OFF.values()) + 8 > 0x200:
@@ -283,6 +323,7 @@ SRAM_A = SRAM_BASE + 0x200  # DMA source of the DCCM copy (step 9)
 SRAM_R = SRAM_BASE + 0x208  # DMA destination of the ICCM readback (step 10)
 SRAM_S = SRAM_BASE + 0x210  # DMA source of the ICCM write control (step 10)
 SRAM_LD_LO = SRAM_BASE + 0x1000
+SRAM_ECC = SRAM_BASE + 0x400  # fetch target E of the uncorrectable-error leg
 
 CRT0 = Path(__file__).resolve().parents[3] / "fw" / "startup" / "crt0.s"
 
@@ -307,7 +348,7 @@ def _crt0_mrac(path: Path) -> tuple[int, int]:
 # VeeR EL2 mrac (region access control) as fw/startup/crt0.s writes it.
 CSR_MRAC, MRAC_SEP = _crt0_mrac(CRT0)
 
-# mcause exception codes (VeeR EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+# mcause exception codes (VeeR EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
 # docs/source/physical-memory-protection.md "Exceptions" :99-107).
 MCAUSE_FETCH_FAULT = 0x1
 MCAUSE_LOAD_FAULT = 0x5
@@ -333,6 +374,7 @@ if (MRAC_SEP >> (2 * _REGION)) & 3:
 DMA_POLL = 4_000  # STATUS reads per DMA copy
 NMI_WAIT = 200  # spin iterations after the extension-port read
 DONE_BOUND = 400_000  # clk_i cycles from the boot to the done record
+ECC_WAIT = 400  # spin iterations between the EB marker and the jump to E
 PROGRESS = 20_000  # clk_i cycles between progress lines
 
 
@@ -362,11 +404,18 @@ class _Plan:
         self.sram_ld_val = rng.getrandbits(32)
         self.sram_a_val = rng.getrandbits(32)
         self.sram_s_val = rng.getrandbits(32)
+        # The two data bits the bench flips in the macro word at E.
+        self.ecc_bits = sorted(rng.sample(range(SRAM_DATA_MASK.bit_length()), 2))
 
     @property
     def fetches(self) -> list[int]:
-        """The drawn unmapped targets, then the fixed secure DMA register base."""
-        return [*self.u, U_DMA_CSR]
+        """The drawn unmapped targets, the fixed U_HI targets, then the secure DMA register base."""
+        return [*self.u, *U_HI, U_DMA_CSR]
+
+    @property
+    def ecc_insns(self) -> tuple[int, int]:
+        """The two instructions at E: resume at the recovery address in ``mscratch``."""
+        return csrr(T6, CSR_MSCRATCH), jalr(ZERO, T6, 0)
 
     @property
     def iccm_w(self) -> int:
@@ -537,6 +586,18 @@ def build_main(p: _Plan) -> Asm:
         a.label(f"rec{k}")
         _mark(a, f"FE{k}")
         _gate(a, 0)
+    # Step 7b: a fetch at E after the bench flips two data bits of its word; the
+    # ROM handler resumes at the recovery address.
+    for k, insn in enumerate(p.ecc_insns):
+        _store_const(a, SRAM_ECC + 4 * k, insn)
+    a.op(FENCE, FENCE_I)
+    a.la(T0, "ecc_rec").op(csrw(CSR_MSCRATCH, T0))
+    _mark(a, "EB")
+    a.li(T2, ECC_WAIT)
+    a.label("ecc_spin").op(addi(T2, T2, -1)).br("bne", T2, ZERO, "ecc_spin")
+    a.li(T1, SRAM_ECC).op(jalr(ZERO, T1, 0))
+    a.label("ecc_rec")
+    _mark(a, "EE")
     # Step 8: the ICCM marker code and the DCCM patterns.
     _gate(a, 1)
     _mark(a, "CORE_B")
@@ -623,6 +684,8 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
         "CHK-LSU-ICCM-CAUSE",
         "CHK-EXT-READ-NMI",
         "CHK-LSU-GAP-FAULT",
+        "CHK-IFU-ECC-RESP",
+        "CHK-IFU-ECC-TRAP",
     )
 
     def _grade(self, chk: str, ok: bool, text: str) -> None:
@@ -664,7 +727,15 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
             p.sram_ld,
         )
         self.logger.info(
-            "ENV dma_poll=%d nmi_wait=%d done_bound=%d", DMA_POLL, NMI_WAIT, DONE_BOUND
+            "DRAW ecc_fetch=0x%08x ecc_bits=%s", SRAM_ECC, ",".join(map(str, p.ecc_bits))
+        )
+        self.logger.info("CFG fixed fetch targets U_HI=%s", ",".join(f"0x{u:08x}" for u in U_HI))
+        self.logger.info(
+            "ENV dma_poll=%d nmi_wait=%d done_bound=%d ecc_wait=%d",
+            DMA_POLL,
+            NMI_WAIT,
+            DONE_BOUND,
+            ECC_WAIT,
         )
 
     def _stage(self) -> None:
@@ -683,8 +754,9 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
         with open(os.path.join(cwd, "sep_dtcm.hex"), "w") as f:
             f.write(_hex_bytes(dtcm))
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        for i, w in enumerate(build_rom().words):
-            mem[i].value = w
+        rom = build_rom()
+        for i in range(ROM_WORDS):
+            mem[i].value = rom.stored(i)
         self.logger.info(
             "STAGE rom words=%d iccm routine=0x%08x+%d marker=0x%08x+%d W@0x%08x dccm K@0x%08x",
             ROM_WORDS,
@@ -747,12 +819,15 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
 
         await self.bring_up_cpu_boot(0, pre_reset_hook=_pre)
         gate = cocotb.start_soon(self._gate_follower())
+        self.ecc_inject: dict | None = None
+        ecc = cocotb.start_soon(self._ecc_injector())
         try:
             done = await self._wait_done()
             await ClockCycles(dut.clk_i, 8)
             self.logger.info("CTRL-DONE: done record seq=%d", done.seq)
         finally:
             gate.cancel()
+            ecc.cancel()
             close_graded_window(self.logger)
             for t in self.taps.values():
                 await t.stop()
@@ -820,6 +895,26 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                 else:
                     close_graded_window(self.logger)
 
+    async def _ecc_injector(self) -> None:
+        """After the EB marker record, flip the drawn data bits of the macro word at E.
+
+        Records the word before and after the flip and the flip time for
+        CTRL-IFU-ECC-INJECT and CTRL-IFU-ECC-QUIET.
+        """
+        p = self.plan
+        await self.mbx.wait(OFF["EB"], DONE_BOUND, what="ECC leg marker EB")
+        mem = sram_array()
+        widx = (SRAM_ECC - SRAM_BASE) // SRAM_WORD_BYTES
+        flip = sum(1 << b for b in p.ecc_bits)
+        await FallingEdge(cocotb.top.clk_i)
+        before = int(mem[widx].value)
+        mem[widx].value = before ^ flip
+        t_ps = get_sim_time("ps")
+        await RisingEdge(cocotb.top.clk_i)
+        await ReadOnly()
+        after = int(mem[widx].value)
+        self.ecc_inject = {"before": before, "after": after, "flip": flip, "t_ps": t_ps}
+
     # ---------------------------------------------------------------- windows
     def _t_lsu(self, name: str) -> int:
         hits = [
@@ -870,6 +965,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
             self._grade_core,
             self._grade_iccm,
             self._grade_gap,
+            self._grade_ecc,
         ):
             try:
                 step()
@@ -929,7 +1025,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                     "CHK-IFU-TRAP",
                     [r.val for r in causes] == [MCAUSE_FETCH_FAULT]
                     and [r.val for r in tvals] == [u],
-                    f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Unmapped Addresses' :273-276 "
+                    f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Unmapped Addresses' :279-282 "
                     f"'Exception Handling' :199 k={k} fetch=0x{u:08x} mcause={mc} "
                     f"mtval={mt} expect_mcause=0x{MCAUSE_FETCH_FAULT:x} expect_mtval=0x{u:08x}",
                 )
@@ -1174,7 +1270,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                 "CHK-LSU-ICCM-CAUSE",
                 [r.val for r in traps] == [MCAUSE_LOAD_FAULT]
                 and [r.val for r in straps] == [MCAUSE_STORE_FAULT],
-                f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Unmapped Addresses' :281,300,330 "
+                f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Unmapped Addresses' :287,306,336 "
                 f"load_mcause={lc} store_mcause={sc} "
                 f"expect=0x{MCAUSE_LOAD_FAULT:x}/0x{MCAUSE_STORE_FAULT:x}",
             )
@@ -1261,7 +1357,81 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                     f"mtval={'-' if got_v is None else f'0x{got_v:08x}'} "
                     f"expect_mcause=0x{exp:x} expect_mtval=0x{g:08x} "
                     f"window_mcause={mc} window_mtval={mt} {req} "
-                    f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md "
-                    f"'Rules for Core-Local Memory Accesses' :242-244 "
-                    f"'Handling of Unmapped Addresses' :278-282,298-301 'Exception Handling' :199",
+                    f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md "
+                    f"'Rules for Core-Local Memory Accesses' :244-246 "
+                    f"'Handling of Unmapped Addresses' :284-288,304-307 'Exception Handling' :199",
                 )
+
+    def _grade_ecc(self) -> None:
+        """CTRL-IFU-ECC-INJECT, CTRL-IFU-ECC-QUIET, CHK-IFU-ECC-RESP and CHK-IFU-ECC-TRAP."""
+        p = self.plan
+        inj = self.ecc_inject
+        w = self._win("EB", "EE")
+        ifu = self.taps["PR-IFU"].beats
+        ars = [b for b in ifu if b.ch == "ar" and b.addr == SRAM_ECC and w[0] <= b.t_ps <= w[1]]
+        lo, hi = p.ecc_insns
+        clean = sram_ecc_word((hi << 32) | lo)
+        flip = sum(1 << b for b in p.ecc_bits)
+        if inj is None:
+            self._ctrl_missing("CHK-IFU-ECC-RESP", "no flip record after the EB marker")
+            return
+        line = (
+            f"word=0x{SRAM_ECC:08x} bits={','.join(map(str, p.ecc_bits))} "
+            f"before=0x{inj['before']:018x} want=0x{clean:018x} "
+            f"after=0x{inj['after']:018x} want=0x{clean ^ flip:018x} "
+            f"flip_t={inj['t_ps']}ps first_ifu_ar_t={ars[0].t_ps if ars else '-'}ps"
+        )
+        ok = inj["before"] == clean and bool(ars) and inj["t_ps"] < ars[0].t_ps
+        ok = ok and inj["after"] == inj["before"] ^ inj["flip"]
+        if not ok:
+            self._ctrl_missing("CTRL-IFU-ECC-INJECT", line)
+            return
+        self.logger.info("CTRL-IFU-ECC-INJECT seen: %s", line)
+        ar = ars[0]
+        t_eb = self._t_lsu("EB")
+        quiet = (t_eb, ar.t_ps - 1)
+        sram_port = len(self._beats("PR-SRAM", quiet))
+        ifu_xbar = len(self._beats("PR-IFU-XBAR", quiet, ("ar", "r")))
+        lsu_sram = sum(
+            1
+            for b in self._beats("PR-LSU-XBAR", quiet, ("ar", "aw"))
+            if b.addr is None or SRAM_BASE <= b.addr < SRAM_BASE + SRAM_BYTES
+        )
+        ifu_any = len(self._beats("PR-IFU", quiet, ("ar",)))
+        qline = (
+            f"window=[eb_aw {t_eb}ps, first_ifu_ar_at_E {ar.t_ps}ps) flip_t={inj['t_ps']}ps "
+            f"pr_sram_req_rsp={sram_port} pr_ifu_xbar_ar_r={ifu_xbar} "
+            f"pr_lsu_xbar_sram_ar_aw={lsu_sram} pr_ifu_ar={ifu_any} expect=0/0/0"
+        )
+        if not (t_eb < inj["t_ps"] < ar.t_ps and sram_port == ifu_xbar == lsu_sram == 0):
+            self._ctrl_missing("CTRL-IFU-ECC-QUIET", qline)
+            return
+        self.logger.info("CTRL-IFU-ECC-QUIET seen: %s", qline)
+        resp = None
+        rs = [b for b in ifu if b.ch == "r" and b.t_ps > ar.t_ps and b.id == ar.id]
+        burst = []
+        for b in rs:
+            burst.append(b)
+            if b.last:
+                break
+        resps = {b.resp for b in burst}
+        if len(resps) == 1:
+            resp = resps.pop()
+        self._grade(
+            "CHK-IFU-ECC-RESP",
+            resp == RESP_SLVERR,
+            f"fetch=0x{SRAM_ECC:08x} resp={'X' if resp is None else resp} "
+            f"expect={RESP_SLVERR} beats={len(burst)} ifu_req_at_E={len(ars)} "
+            f"contract=smu-sep.adoc:101-106 memory_interface/README.adoc:241",
+        )
+        causes = [r.val for r in self._recs("EB", "EE", "TRAP_CAUSE")]
+        tvals = [r.val for r in self._recs("EB", "EE", "TRAP_VAL")]
+        self._grade(
+            "CHK-IFU-ECC-TRAP",
+            causes == [MCAUSE_FETCH_FAULT] and tvals == [SRAM_ECC],
+            f"fetch=0x{SRAM_ECC:08x} mcause={','.join(f'0x{v:x}' for v in causes) or '-'} "
+            f"mtval={','.join(f'0x{v:08x}' for v in tvals) or '-'} "
+            f"expect_mcause=0x{MCAUSE_FETCH_FAULT:x} expect_mtval=0x{SRAM_ECC:08x} "
+            f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Unmapped Addresses' "
+            f":279-282 'Exception Handling' :199",
+        )
