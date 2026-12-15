@@ -10,7 +10,7 @@ minor release it updates.
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-08 (Beta)
+## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added
 
@@ -522,6 +522,17 @@ minor release it updates.
   lines with two `CDC_SETUP_IGNORE_COMMAND` errors. The lines are removed, and
   the CDC and RDC results do not change. The `smu_pkg` header no longer names
   pipeline fields, which `smu_cfg_t` does not have (#4300).
+- The eFuse shadow register lock decode in `efuse_shadow_reg_access_control`
+  called functions that read the field map and the lock inputs inside
+  continuous assignments, so an event-driven simulator kept a stale decode: a
+  lock set while the address stayed in one field was ignored, and a read of the
+  first word of the supplementary shadow file never completed. The decode is
+  now in `always_comb`; synthesis is not affected (#4403).
+- The SMC and SMU synthesis and emulation integration filelists did not list the
+  window packages that #3971 added, so a build from them stopped on the missing
+  packages. `smc.synth.f` and `smc.emul.f` now list `smc_window_pkg.sv`, and
+  `smu.synth.f` and `smu.emul.f` list `smc_window_pkg.sv` and
+  `sep_window_pkg.sv` (#4328).
 
 ### RTL bugs
 
@@ -591,6 +602,18 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   or without byte strobes, followed by a read on the next clock, also left the
   lock with no owner. `MUTEX[i]` is now one register field that a read clears
   and a write sets (#4401).
+
+### Known issues
+
+- The integration filelists `smc.vcs.sim.f`, `smc.verilator.sim.f`,
+  `smu.vcs.sim.f` and `smu.verilator.sim.f` do not list the window packages:
+  `smc_window_pkg.sv`, and in the SMU lists also `sep_window_pkg.sv`, so a
+  simulation built from them stops on the missing packages. Add the files, or
+  regenerate the lists with `make ocah-update-integration-filelists`.
+- Key Manager mailbox: a write to a register other than `WRITE_DATA` whose data
+  beat arrives after its address beat gets no response and stalls the requester
+  (#4303). A FIFO push ignores the write strobes, so a byte or halfword write to
+  `WRITE_DATA` pushes a full word (#4407).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
