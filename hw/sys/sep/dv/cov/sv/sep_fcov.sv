@@ -17403,7 +17403,8 @@ module sep_fcov (
       illegal_bins regwen1_ignored = {3'd3};
       bins wdt_reset_regwen1_write_lands = {3'd4};
     }
-    // Stage: 0 sep_wdt_tlul_axi_req, 1 sep_wdt_tlul_axi_req_offset,
+    // Stage: 0 and 1 u_wdt_axi_to_axi_lite.narrow_req (after the base
+    // subtraction and the 64-to-32 converter),
     // 2 axi_lite_req, 3 tl_d_i.
     cp_adapt_stage: coverpoint s.ad iff (s.ad_v) {
       bins dw_conv_low = {3'b00_0};

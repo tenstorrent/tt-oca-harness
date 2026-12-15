@@ -89,7 +89,7 @@ S9 (before S8): inbound traffic reaches the external TRNG window (SEP-local
     (``smu-sep.adoc``, "External TRNG"; ``hw/sys/sep/doc/memory_map.adoc``)
     and a burst never leaves the crypto demux. One cell has an address of
     its own: the 8-byte single beat with a non-modifiable AxCACHE (bit 1
-    clear). The crypto host port marks every access modifiable
+    clear). The crypto host port marks each single-beat access modifiable
     (``hw/sys/sep/doc/crypto.adoc``), so the 64-to-32 conversion on the
     TRNG path splits it into two 32-bit accesses and it is answered like
     every other single beat there: the write response and the one R beat of

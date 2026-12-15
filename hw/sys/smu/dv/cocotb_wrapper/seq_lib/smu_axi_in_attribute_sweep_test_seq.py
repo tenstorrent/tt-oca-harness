@@ -21,7 +21,7 @@ S2: AxREGION, AxQOS and AxCACHE at 0x0 and 0xF and AxLOCK at 0 and 1 leave
     transfers (AxSIZE 2). The probe registers sit behind the 64-to-32-bit
     width converter of the SMC local crossbar (``fabric.adoc``,
     "Dual-Network Architecture": the converters in front of the 32-bit
-    peripheral port mark each access modifiable, so a 64-bit access is two
+    peripheral port mark each single-beat access modifiable, so a 64-bit access is two
     32-bit accesses). One 8-byte read with AxCACHE 0x0 is issued after the
     cells: it has to be OKAY with the VERSION_LO reset value in the low
     half, and the port has to have accepted exactly one AR for it.
