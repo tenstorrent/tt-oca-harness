@@ -1338,6 +1338,34 @@ module smc_uvm_top
     assign tb_cpu_scratch_read_count  = `CPU_MEM_DV.scratch_ram_read_count_q;
     assign tb_cpu_scratch_bank_read_count = `CPU_MEM_DV.scratch_ram_bank_read_count_q;
     assign tb_cpu_scratch_write_count = `CPU_MEM_DV.scratch_ram_write_count_q;
+
+    // Narrow-store lane counts: one per register block, taken at the block's internal write
+    // request (after its AXI4-Lite port). A request counts when its bit enables cover exactly one
+    // 32-bit half and the write data on the other half is all ones. A stalled request counts
+    // once, in the cycle the block accepts it.
+`define SMC_NARROW_ONES_COUNT(NAME, REG)                                                   \
+    logic [31:0] NAME``_q;                                                                 \
+    always_ff @(posedge REG.clk or negedge REG.arst_n) begin                               \
+        if (!REG.arst_n) begin                                                             \
+            NAME``_q <= '0;                                                                \
+        end else if (REG.cpuif_req && REG.cpuif_req_is_wr && !REG.cpuif_req_stall_wr &&    \
+                     ((REG.cpuif_wr_biten == 64'hFFFF_FFFF_0000_0000 &&                    \
+                       REG.cpuif_wr_data[31:0] == 32'hFFFF_FFFF) ||                        \
+                      (REG.cpuif_wr_biten == 64'h0000_0000_FFFF_FFFF &&                    \
+                       REG.cpuif_wr_data[63:32] == 32'hFFFF_FFFF))) begin                  \
+            NAME``_q <= NAME``_q + 32'd1;                                                  \
+        end                                                                                \
+    end                                                                                    \
+    assign NAME = NAME``_q;
+    `SMC_NARROW_ONES_COUNT(tb_narrow_ones_cpu_ctrl_count,
+                           u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_base_config_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_base_config_wrap.u_smc_base_config_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_dfx_ctrl_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfx_ctrl_status_wrap.u_dfx_ctrl_status_reg)
+`undef SMC_NARROW_ONES_COUNT
     assign tb_cpu_dcache_write_count  = `CPU_MEM_DV.dcache_data_write_count_q;
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
@@ -6004,6 +6032,40 @@ module smc_uvm_top
     assign tb_dut_scratch_peek_ecc  = peek_word[71:64];
 
 `endif  // SMC_DUAL
+
+    // Reset-epoch rule of the cluster's MMIO port (smc_cpu_mmio_epoch_sva.sv),
+    // in every smc_4core_cpu of either shape. Port expressions are elaborated
+    // in smc_4core_cpu's scope: the cluster side of u_mmio_axi_isolate. A leaf
+    // with no cluster MMIO traffic leaves the rule with nothing to judge.
+    bind smc_4core_cpu smc_cpu_mmio_epoch_sva #(
+        .ID_WIDTH(smc_pkg::SmcCpuMmioAxiIdWidth)
+    ) u_smc_cpu_mmio_epoch_sva (
+        .clk_i           (clk_i),
+        .rst_isolate_ni  (rst_isolate_ni),
+        .rst_uncore_ni   (rst_uncore_ni),
+        .isolate_flush_i (isolate_flush_i),
+        .ar_valid_i      (mmio_axi_cpu_req.ar_valid),
+        .ar_ready_i      (mmio_axi_cpu_resp.ar_ready),
+        .ar_id_i         (mmio_axi_cpu_req.ar.id),
+        .r_valid_i       (mmio_axi_cpu_resp.r_valid),
+        .r_ready_i       (mmio_axi_cpu_req.r_ready),
+        .r_id_i          (mmio_axi_cpu_resp.r.id),
+        .r_last_i        (mmio_axi_cpu_resp.r.last),
+        .aw_valid_i      (mmio_axi_cpu_req.aw_valid),
+        .aw_ready_i      (mmio_axi_cpu_resp.aw_ready),
+        .aw_id_i         (mmio_axi_cpu_req.aw.id),
+        .b_valid_i       (mmio_axi_cpu_resp.b_valid),
+        .b_ready_i       (mmio_axi_cpu_req.b_ready),
+        .b_id_i          (mmio_axi_cpu_resp.b.id),
+        .cluster_rst_e_o (),
+        .rd_inflight_o   (),
+        .wr_inflight_o   (),
+        .rd_answered_e_o (),
+        .wr_answered_e_o (),
+        .rd_cleared_e_o  (),
+        .wr_cleared_e_o  (),
+        .cleared_by_o    ()
+    );
 
     assign clk_smc_o    = clk_smc;
     assign clk_ref_o    = clk_ref;

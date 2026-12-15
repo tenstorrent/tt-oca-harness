@@ -166,8 +166,8 @@ args = ["+skip_fuse_sense"]
 [[tests]]
 # CPU-side IFU and LSU alias remap of 0xD000_xxxx to physical SRAM 0x1000_xxxx. MUST be
 # cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap. This entry
-# runs every leg except the DMA legs at the window base plus 4 and plus 1, which
-# the _ubase_dma entry runs.
+# runs every leg except the DMA legs at the two moved window bases, which the
+# _ubase_dma entry runs.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -178,12 +178,9 @@ run_modes = ["cpu"]
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# Same module, DMA legs at the window base plus 4 and plus 1 only: CHK-DMA-UBASE,
+# Same module, DMA legs at the two moved window bases only: CHK-DMA-UBASE,
 # CHK-DMA-UBASE1-END, CHK-DMA-UBASE1 and CHK-DMA-STATUS-CLEAR. The leaf patches the
-# firmware leg word in the DTCM image. +sep_dma_alias_strb_waive: turns off the
-# DMA W_STRB_IN_LANES assertion only while the window base is not a multiple of 8.
-# The remap of these legs moves the address and not the data lanes; CHK-DMA-UBASE
-# and CHK-DMA-UBASE1 grade the bytes they move.
+# firmware leg word in the DTCM image.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -192,7 +189,7 @@ reseed = 1
 timeout_sec = 900
 tags = ["fabric", "alias", "remap", "dma", "cpu", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_dma_alias_strb_waive", "+sep_alias_leg=ubase_dma"]
+args = ["+skip_fuse_sense", "+sep_alias_leg=ubase_dma"]
 
 [[tests]]
 # PIC claim id 40, the SEC_DISABLE sticky bit and the meie[40] mask for an injected
@@ -366,8 +363,9 @@ args = [
 name = "sep_debug_master_target_matrix_test"
 module = "cpu.sep_debug_master_target_matrix_test"
 seed = 1
-# No reseed: every run runs all steps; the seed selects only the ungraded uncore write data
-# and the TCK period and phase, which change TAP timing only and no check grades.
+# No reseed: every run runs all steps; of the seeded draws this entry uses only the ungraded
+# uncore write data and the TCK period and phase, which change TAP timing only and no check
+# grades.
 timeout_sec = 1800
 tags = ["debug", "jtag", "dmi", "cpu", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 tools = ["vcs"]

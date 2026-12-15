@@ -545,7 +545,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_xbar_self_route_sep_test` |fabric |3 |A SEP debug system-bus write and read of a page with SEP_GLOBAL_BASE_ADDR moved onto it each report an error from the crossbar's `sep_out` port and reach no subordinate; the same page with the base at reset is the egress control.
 |`smu_xbar_decerr_burst_response_test` |fabric |3 |An `ext_in` read or write that matches neither aperture, single-beat or burst, at the miss address or at the bit-55 alias of the SMC window, is answered by the crossbar alone with the AXI4 response shape of the request and changes nothing behind it.
 |`smu_xbar_reset_held_target_test` |fabric |3 |With the SEP held by the IC_RESET SEP slice, one hold per measurement and a cold reset between holds, a later same-ID response never overtakes a read orphaned at `sep_in`, `ext_in` reads under other IDs with no same-ID request queued ahead complete to the SMC within their bound, and a cold reset clears the state; the orphan's fate, the responses around the hold, the acceptance counts and the R-beat withdrawal at the fall (#2891) are recorded.
-|`smu_xbar_aperture_edge_burst_test` |fabric |3 |A single beat or a burst at a SEP or SMC aperture edge, at the 2^56 carry edge or ending on the edge of an adjacent aperture is routed whole to the one subordinate its first address selects, and a size offered to the read-only `SEP_REGION_SIZE` or `REGION_SIZE` moves no edge of the fixed 16 MiB apertures.
+|`smu_xbar_aperture_edge_burst_test` |fabric |3 |A single beat or a burst at a SEP or SMC aperture edge, at the 2^56 carry edge or ending on the edge of an adjacent aperture is routed whole to the one subordinate its first address selects, a size offered to the read-only `SEP_REGION_SIZE` or `REGION_SIZE` moves no edge of the fixed 16 MiB apertures, and a `SEP_GLOBAL_BASE_ADDR` written with bits [11:0] set reads back and decodes as its 4 KiB-aligned value.
 |`smu_sep_reset_inflight_test` |fabric |3 |The `ext_in` reads accepted before a SW_RESET_N domain reset complete across it, and the reset answers new accesses to the held domain SLVERR with 0x1501A7ED in each 32-bit word until the release, never isolates the Key Manager mailbox, eFuse, lifecycle and external TRNG ports, and leaves the other domains live; the JTAG `sep_reset_n` override and the SEP watchdog bite restart the SEP CPU with traffic outstanding, and the accesses PR #3341 leaves hung after the bite are recorded.
 |`smu_smc_reset_inflight_test` |fabric |3 |Primary-domain reads outstanding across an SMC warm reset complete with their data, the SMC registers keep or reset their values across the warm, pin cool and FLR-timed cool resets as the reset equations state, the warm reset follows every primary reset, the isolation latch sets and clears, and the RESET_CTRL core and uncore controls hold and release as specified, the uncore reset applying once a held read train drains; the accesses outstanding at a primary or warm reset and the read train are recorded. RED at `CHK-SMC-SW-UNCORE` until issue #3594 is answered (which cluster transactions complete or drop on a forced uncore reset is not stated).
 |`smu_dtp_jtag2axi_smc_reset_inflight_test` |fabric |3 |JTAG2AXI accesses into the SMC fabric are launched inside a pin cool, FLR-timed cool and warm reset and across the pin release; the cool resets drop the accesses (no AW or AR at the bridge's port, the bridge in its reset state after the release), the warm-reset read completes OKAY with `dmactive` 1, and after the resets SS_CONFIG reads its reset value, ISOLATE_REQ_REG keeps its pattern and a fresh access completes.
@@ -590,7 +590,10 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_cool_reset_pin_test` |smu |3 |A seed-drawn pulse below the 32-sample de-glitcher on `rst_cool_n_from_pin_i` is filtered and a seed-drawn hold above it asserts the SMC primary reset; the four DFT done/pass straps are paired with their set-only DFX_CTRL.STATUS_SMU fields through that reset.
 |`smu_cold_reset_pin_timing_test` |smu |3 |A pinned 31-`clk_ref` pulse and a seed-drawn pulse below the 32-sample de-glitcher on `rst_cold_ni` are filtered, a seed-drawn hold asserts the stable cold reset 32 to 33 `clk_ref` after the pin falls, and with `clk_ref_i` held the pin does not propagate until the clock restarts.
 |`smu_smc_gpio_pad_output_test` |smu |3 |Every GPIO pad driven from its own DATA_CTRL, with a code no other pad shares, follows CORE2PAD and loops it back to its own interrupt lane, and transmit alone drives the pad with its interrupt lane low
-|`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the multi-lane SMC-facing wrapper buses is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
+|`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
+|`smu_smc_boundary_lane_sweep_mbx_test` |smu |3 |Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
 |`smu_smc_efuse_shadow_sense_reset_test` |smu |3 |After a real SMC fuse sense, `smc_shadow_regs_o` carries the sensed eFuse image at every register offset `smc_addr.h` gives the map, and it reads the zero every `smc_efuse_map.rdl` field resets to while `rst_cold_ni` is held; the image programs every fuse bit, so both samples are taken on the full width of the port.
 |`smu_telemetry_atb_capture_test` |smu |2 |One complete ATB telemetry message entered at the wrapper pins is captured by each receiver and read back, the ATB flush handshake completes at the pins, and the port applies backpressure when its receiver stops.
 |`smu_smc_peripheral_irq_test` |smu |2 |The raw GPIO and UART interrupt vectors `port_table.adoc` brings out of the wrapper follow their sources both ways.
@@ -613,10 +616,10 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dtp_io_stap_smoke_test` |dtp |1 |DTP-IO-STAP host TCK observe
 |`smu_dtp_jtag2axi_back_to_back_error_ok_test` |dtp |3 |unmapped bus error then immediate OK
 |`smu_dtp_jtag2axi_smc_rw_matrix_test` |dtp |3 |access-size widths + byte-lane merge on SPM
-|`smu_dtp_jtag_smc_cpu_register_test` |dtp |2 |CPU_CTRL SCRATCH_15 via J2A
+|`smu_dtp_jtag_smc_cpu_register_test` |dtp |2 |CPU_CTRL SCRATCH_15 and SCRATCH_14 via J2A
 |`smu_dtp_jtag_smoke_test` |dtp |1 |SMU_ALL_005 PTAP IDCODE/BYPASS/TRST
 |`smu_dtp_otp_smc_complete_rw_test` |dtp |3 |OTP MAP RESERVED walk (SEP=1, no Force)
-|`smu_dtp_otp_smc_map_rw_test` |dtp |2 |SMC OTP J2A MAP SPARE[0] R/W (SEP=1, no Force)
+|`smu_dtp_otp_smc_map_rw_test` |dtp |2 |SMC OTP J2A MAP SPARE[0] and SPARE[1] R/W (SEP=1, no Force)
 |`smu_dtp_smc_stap_smoke_test` |dtp |1 |DTP-SMC-STAP TRST + TAP_3DCR select
 |`smu_dtp_sep_dm_dmi_test` |dtp |2 |DTP TAP → SEP debug-module `dmstatus` over the SEP TAP's `dmi` register
 |`smu_dtp_sep_dm_sba_test` |dtp |2 |DTP TAP → SEP debug-module system-bus writes of the SEP aperture base and DEMOTE_2, and a SEP read and write through the crossbar, observed at the SMU boundary
@@ -627,8 +630,8 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_jtag_chain_enhanced_test` |dtp |3 |IDCODE/BYPASS at 1/5/10/20 MHz TCK
 |`smu_smc_dtp_jtag2axi_smoke_test` |dtp |1 |SMC fabric J2A smoke (SEP=1, no Force)
 |`smu_dtp_scan_chain_boundary_test` |dtp |2 |The iJTAG SIB hosts and the secondary TAPs leave and re-enter `smu_wrapper` at the pads, and the shift path runs through those boundary pins.
-|`smu_otp_bridges_under_dbg_disable_test` |dtp |3 |The SMC and SEP OTP JTAG2AXI bridges complete while the lifecycle posture has closed the SMC fabric bridge.
-|`smu_otp_prod_error_resp_test` |dtp |3 |Under PROD the SMC and SEP eFuse JTAG policies refuse OTP bridge accesses with DECERR, and the accesses PROD keeps complete.
+|`smu_otp_bridges_under_dbg_disable_test` |dtp |3 |While the lifecycle posture has closed the SMC fabric bridge in PROD_END, the SMC and SEP OTP JTAG2AXI bridges refuse what the eFuse JTAG policy restricts and still answer the accesses it keeps.
+|`smu_otp_prod_error_resp_test` |dtp |3 |Under PROD the SMC and SEP eFuse JTAG policies refuse OTP bridge accesses with a bus error and `0xBADCAB1E`, and the accesses PROD keeps complete.
 |`smu_lc_sigint_fail_closed_test` |dtp |3 |A broken LC_STATE pair at the SMU raises `lc_sigint_err_o` and closes the SMC OTP bridge to every access while the SEP OTP bridge answers; the legal pair reopens it.
 |`smu_xtrig_ctp_pad_test` |dtp |2 |The four CTP pad groups of `smu_wrapper` follow the cross-trigger network's mode, handshake and matrix routing at the pads, and a wire-OR port receives cycle-exactly on its shared wire's assertion edge.
 |`smu_xtrig_mode_composition_test` |dtp |2 |The per-internal-CT mode vector reaches the DTP, and a handshake lane acknowledges where a pulse-sync lane does not.
@@ -691,10 +694,10 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_lc_rma_sip_1_export_test` |wrapper |2 |With the eFuse shadow image holding the RMA_SIP state, the SMU exports the LC_STATE pair `0xC3` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input.
 |`smu_sep_stap_hold_reset_test` |wrapper |3 |A deselected SEP debug STAP parks its host TMS at its TMS-Hold value and adds only its SIB bit to the scan string, and its 3DCR resets on TRST and, unless Config-Hold is set, on Test-Logic-Reset.
 |`smu_smc_gpio_access_filter_test` |wrapper |2 |The GPIO pad access filter admits an access over the external AXI input only when its AxPROT equals the stored requirement once the matching filter is enabled, and admits AxPROT 0 and 7 while both filters are disabled.
-|`smu_smc_gpio_spi_pad_ownership_test` |wrapper |2 |With the SMU holding the SEP, GPIO pads 0-3, 8 and 9 follow the SEP SPI host and ignore DATA_CTRL until `lsio_disable` is set, and pads 4-7, 10 and 54 are not driven by the SPI host and answer to the register only once `lsio_disable` is set.
+|`smu_smc_gpio_spi_pad_ownership_test` |wrapper |2 |With the SMU holding the SEP, GPIO pad 8 stays at 0 after the SEP SPI host's `SPIEN` is set alone and is driven to 1, the level of a deasserted chip select, once `OUTPUT_EN` is set as well, and pads 4-7, 10 and 54 read 0 before and after; pads 0-3, 8 and 9 keep their level under DATA_CTRL `core2pad` writes until `lsio_disable` is set, and pads 4-7, 10 and 54 answer to the register only once `lsio_disable` is set.
 |`smu_lc_export_test_dev_test` |wrapper |2 |With the eFuse shadow image holding the TEST_DEV state and a SPARE0 marker, the SMU exports the LC_STATE word `0xF0` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input, with all-ones feature control and the SMC fabric bridge launching.
 |`smu_lc_export_prod_test` |wrapper |2 |With the eFuse shadow image holding the PROD state, the SMU exports `0xE1`, closes DBG_1 and DBG_2, and the SMC fabric bridge, the SEP debug STAP and the three iJTAG SIBs stay closed while an OTP bridge read completes.
-|`smu_lc_export_prod_end_test` |wrapper |2 |With the eFuse shadow image holding the PROD_END state, the SMU exports `0x78`, closes DBG_1 and DBG_2, and the SMC fabric bridge, the SEP debug STAP and the three iJTAG SIBs stay closed while an OTP LC_STATE read completes.
+|`smu_lc_export_prod_end_test` |wrapper |2 |With the eFuse shadow image holding the PROD_END state, the SMU exports `0x78`, closes DBG_1 and DBG_2, and the SMC fabric bridge, the SEP debug STAP and the three iJTAG SIBs stay closed while a SEP OTP token-block write and read back complete.
 |`smu_lc_export_rma_sip_0_test` |wrapper |2 |With the eFuse shadow image holding the RMA_SIP state, the SMU exports the LC_STATE word `0xD2`, enables every feature-control term and the SMC fabric bridge launches.
 |`smu_lc_export_rma_chiplet_0_test` |wrapper |2 |With the eFuse shadow image holding the RMA_CHIPLET state, the SMU exports the LC_STATE word `0x96`, enables every feature-control term and the SMC fabric bridge launches.
 |`smu_lc_sec_dis_over_sigint_prod_test` |wrapper |2 |With the PROD image, a security-disable token written over the SEP OTP bridge raises the security-disable net, forces feature control to all ones and opens the SEP, I/O, SMC and extra STAPs, the three iJTAG SIBs and the SMC fabric bridge; while a sigint injection breaks the exported pair, `lc_sigint_err_o` is raised, the opened paths hold and the SMC OTP read that PROD admits is refused.
@@ -4482,20 +4485,23 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 
 *Source Module*: `smu_dtp_jtag_smc_cpu_register_test`
 
-*BFM / Model*: `ocah_jtag_vip`
+*BFM / Model*: `ocah_jtag_vip`; the response pins of the bridge's port into the SMC (`dtp_smc_dbg_r_count_o`, `dtp_smc_dbg_rresp_o`)
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `dtp`, `jtag2axi`, `no_sep`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed two-pattern write/readback (0xDEAD_BEEF, 0x1234_5678) of SCRATCH_15 behind the fixed DEBUG_CONTROL stall; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed two-pattern write/readback (0xDEAD_BEEF, 0x1234_5678) of SCRATCH_15, with the complement of each pattern written to and read from SCRATCH_14, behind the fixed DEBUG_CONTROL stall; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 
-*Objective*: CPU_CTRL SCRATCH_15 two-pattern R/W; gate open on the SEP=1 wrapper.
+*Objective*: CPU_CTRL SCRATCH_15 two-pattern R/W with SCRATCH_14 holding the complement; gate open on the SEP=1 wrapper.
 
 *Test Coverage*:
 
-* SMC CPU_CTRL SCRATCH_15 via fabric JTAG2AXI (SEP=1, no Force).
+* SMC CPU_CTRL SCRATCH_15 and SCRATCH_14 via fabric JTAG2AXI (SEP=1, no Force).
 * S1: After TCK sync, `tb_smc_jtag2axi_security_disable` is 0 and the SMC fabric DTMCS reads its constant value.
 * S2: DEBUG_CONTROL boot_stall=1 / ovrd=1 so ROM cannot race the mailbox.
-* S3: 32-bit System Bus Access write/readback of SCRATCH_15 with two distinct patterns.
+* S3: for each of two distinct patterns, a 32-bit System Bus Access write of the pattern to SCRATCH_15, a write of its complement to SCRATCH_14, then a read of SCRATCH_15 and a read of SCRATCH_14. `hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl` gives each of the sixteen SCRATCH registers a software read/write `data` field in bits 31:0.
+* The bridge's data register may hold the last word written or read (no document says what it holds after a write). The SCRATCH_15 read follows the SCRATCH_14 write and the SCRATCH_14 read follows the SCRATCH_15 read, so each read asks for a word that differs from the word the bridge handled just before it: a bridge that returns that word for a read fails the compare, and so does a decode that lands both writes in one register.
+* Each of the four reads is taken with the response pins of the bridge's port into the SMC, and the compare requires exactly one R handshake with RRESP OKAY during the read beside the value: `hw/ip/jtag/jtag_ptap/doc/architecture.adoc` ("AXI Transfers") gives a bridge one AXI transfer in progress at a time, each with one beat. The per-pattern `J2A RD pair` lines of the log are log output, not checks.
+* Bench premise: with the boot stalled in S2 nothing but this leaf writes SCRATCH_14 or SCRATCH_15 in the run.
 * SCRATCH_0 is the live boot ROM PASS mailbox; do not use it.
 * Addresses from `smc_addr.h`.
 * Not claimed: SPM; Force-closed gate; OTP J2A.
@@ -4503,9 +4509,13 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 *Test Procedure*:
 
 [arabic]
-. Drive `smu_dtp_jtag_smc_cpu_register_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and compare it with the default DTP IDCODE (`CHK-CPU-REG-JTAG-READY`).
+. Sample `tb_smc_jtag2axi_security_disable` and read `SMC_DTMCS`; compare the pair with 0 and the constant DTMCS value (`CHK-CPU-REG-GATE-OPEN`).
+. Write DEBUG_CONTROL with boot_stall 1 and boot_stall_ovrd 1, read it back and compare (`CHK-CPU-REG-STALL`).
+. Write 0xDEAD_BEEF to SCRATCH_15, then 0x2152_4110 to SCRATCH_14 (4-byte bridge writes, each with access status SUCCESS).
+. Read SCRATCH_15, then SCRATCH_14 (4-byte bridge reads, each with access status SUCCESS), sampling the port's R handshake count and RRESP before and after each read.
+. Repeat the two writes and the two reads with 0x1234_5678 and 0xEDCB_A987.
+. Compare the four reads, each as the pair of port RRESP and data, with OKAY and the word written to that register (`CHK-JTAG2AXI-RW`, one compare).
 
 *Checkers*:
 
@@ -4515,13 +4525,13 @@ The per-pattern `CHK-J2A-MATRIX-WSTRB-<tag>` lines are log output, not checks; t
 |`CHK-CPU-REG-JTAG-READY` |Evidence token, emitted only after the compares it names have held
 |`CHK-CPU-REG-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-CPU-REG-STALL` |Evidence token, emitted only after the compares it names have held
-|`CHK-JTAG2AXI-RW` |Evidence token, emitted only after the compares it names have held
+|`CHK-JTAG2AXI-RW` |One compare of the four reads: for each pattern SCRATCH_15 reads the pattern and SCRATCH_14 reads its complement, each read with exactly one R handshake and RRESP OKAY at the bridge's port into the SMC. The mapped evidence token `JTAG2AXI_RW_OK` is logged by this compare only
 |assertion |jtag_smc_cpu_register incomplete s1=<value> s2=<value> s3=<value>
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: Not claimed: SPM; Force-closed gate; OTP J2A.
+*Scope limit*: Not claimed: SPM; Force-closed gate; OTP J2A. The R handshake is counted at the port and is not tied to the read address, and RDATA at the port is not sampled: a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Bits 63:32 of the SCRATCH registers are not accessed. Only SCRATCH_14 and SCRATCH_15 are written; the other fourteen are not read, so a write that also changes one of them passes. For each pattern SCRATCH_14, the neighbour, is written after SCRATCH_15, the target: a SCRATCH_15 write that also changes SCRATCH_14 is overwritten before any read and passes, and only the reverse leak, a SCRATCH_14 write that also changes SCRATCH_15, is caught.
 
 '''''
 
@@ -4648,27 +4658,33 @@ against a vacuous pass.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `dtp`, `no_sep`, `otp`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed write/readback of PATTERN_A 0xA5A5_5A5A then PATTERN_C 0x3C3C_C3C3 to MAP SPARE[0]; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed write/readback of PATTERN_A 0xA5A5_5A5A then PATTERN_C 0x3C3C_C3C3 to MAP SPARE[0], with the complement of each pattern written to and read from MAP SPARE[1]; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 
-*Objective*: OTP J2A MAP SPARE[0] allow-path; gate open on the SEP=1 wrapper.
+*Objective*: OTP J2A MAP SPARE[0] and SPARE[1] allow-path; gate open on the SEP=1 wrapper.
 
 *Test Coverage*:
 
-* SMC OTP JTAG2AXI write/readback of eFuse MAP SPARE[0] (SEP=1, no Force).
+* SMC OTP JTAG2AXI write/readback of eFuse MAP SPARE[0] and SPARE[1] (SEP=1, no Force).
 * S1: After TCK sync, `tb_otp_jtag2axi_security_disable` reads 0 -- the OTP JTAG2AXI gate is open in this configuration.
-* `lc_state_o` equals the no-LCC word of `seq_lib/smu_lifecycle_table.py` (not PROD), so the eFuse JTAG demux stays off err_slv.
+* `lc_state_o` equals the no-LCC word of `seq_lib/smu_lifecycle_table.py`, the TEST_DEV word `0xF0` (TEST_DEV and RMA_CHIPLET leave eFuse JTAG unrestricted), so the eFuse JTAG demux stays off err_slv.
 * S2: `SMC_OTP_DTMCS` reads the constant DTMCS value with `dmistat` 0 (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "DTMCS Register").
-* S3: Write PATTERN_A to MAP SPARE[0], readback OKAY + data match.
-* S4: Write PATTERN_C (distinct) and readback — proves the write path is live.
-* Address from `smc_addr.h` `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)`.
-* The target is `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)`; the OTP shim register at +0x80 is a different register and is not the target.
+* S3: Write PATTERN_A to MAP SPARE[0] and its complement to MAP SPARE[1], then read SPARE[0] and SPARE[1]: each access status is SUCCESS and each word is the one written to that register.
+* S4: The same with PATTERN_C, which differs from PATTERN_A and from both complements: the second write to each register replaces the first.
+* The bridge's data register may hold the last word written or read (no document says what it holds after a write). The SPARE[0] read follows the SPARE[1] write and the SPARE[1] read follows the SPARE[0] read, so each read asks for a word that differs from the word the bridge handled just before it: a bridge that returns that word for a read fails the compare, and so does a decode that lands both writes in one register.
+* `hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl` makes a SPARE shadow word writable and readable while its HARNESS_LOCKS write and read locks are 0. Bench premise: the preloaded shadow image of the testlist entry leaves the SPARE[0] and SPARE[1] locks at 0, and nothing but this leaf writes the two words in the run.
+* Addresses from `smc_addr.h` `SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(0)` and `(1)`.
+* The targets are the MAP SPARE words; the OTP shim register at +0x80 is a different register and is not a target.
 
 *Test Procedure*:
 
 [arabic]
-. Drive `smu_dtp_otp_smc_map_rw_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and compare it with the default DTP IDCODE (`CHK-OTP-SMC-MAP-JTAG-READY`).
+. Sample `tb_otp_jtag2axi_security_disable`, `lc_state_o` and `lc_sigint_err_o`; require the no-LCC word and no integrity error, and compare the gate with 0 (`CHK-OTP-SMC-MAP-GATE-OPEN`).
+. Read `SMC_OTP_DTMCS` and compare it with the constant DTMCS value (`CHK-OTP-SMC-MAP-DTMCS`).
+. Write 0xA5A5_5A5A to SPARE[0], then 0x5A5A_A5A5 to SPARE[1] (4-byte OTP bridge writes, each with access status SUCCESS).
+. Read SPARE[0], then SPARE[1] (4-byte OTP bridge reads, each with access status SUCCESS) and compare the pair with the two written words (`CHK-OTP-SMC-MAP-RW`).
+. Write 0x3C3C_C3C3 to SPARE[0], then 0xC3C3_3C3C to SPARE[1].
+. Read SPARE[0], then SPARE[1] and compare the pair with the two written words (`CHK-OTP-SMC-MAP-ALLOW-PATH`).
 
 *Checkers*:
 
@@ -4678,14 +4694,14 @@ against a vacuous pass.
 |`CHK-OTP-SMC-MAP-JTAG-READY` |Evidence token, emitted only after the compares it names have held
 |`CHK-OTP-SMC-MAP-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-OTP-SMC-MAP-DTMCS` |Evidence token, emitted only after the compares it names have held
-|`CHK-OTP-SMC-MAP-RW` |Evidence token, emitted only after the compares it names have held
-|`CHK-OTP-SMC-MAP-ALLOW-PATH` |Evidence token, emitted only after the compares it names have held
+|`CHK-OTP-SMC-MAP-RW` |One compare of two reads: SPARE[0] reads PATTERN_A and SPARE[1] reads its complement, after both are written. The mapped evidence token is logged by this compare only
+|`CHK-OTP-SMC-MAP-ALLOW-PATH` |One compare of two reads: SPARE[0] reads PATTERN_C and SPARE[1] reads its complement, after both are rewritten. The mapped evidence token is logged by this compare only
 |assertion |otp_smc_map incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: Not claimed: the Force-closed OTP gate; the SEP OTP bridge. The bench has no response pins on the OTP bridge's port, so the AXI read is not counted at the port: the read is shown by the data alone, and a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Only the low 4 bytes of SPARE[0] and SPARE[1] are accessed; the other words of the map are not read, so a write that also changes one of them passes. For each pattern SPARE[1], the neighbour, is written after SPARE[0], the target: a SPARE[0] write that also changes SPARE[1] is overwritten before any read and passes, and only the reverse leak, a SPARE[1] write that also changes SPARE[0], is caught. No leaf reads SPARE[1] after a SPARE[0] write without a SPARE[1] write in between (this leaf is the only one that reads SPARE[1] after one, and it rewrites SPARE[1] first), and no leaf reads SPARE[2] or SPARE_TAIL after a SPARE[0] write; the only other map word a leaf reads after one is JTAG_PUBLIC_IDENTITY word 0 (`smu_lc_sigint_fail_closed_test`). `smu_dtp_otp_smc_complete_rw_test` shows only that a rewrite of SPARE[1] leaves SPARE[2] and SPARE_TAIL[0] unchanged.
 
 '''''
 
@@ -4937,26 +4953,27 @@ sticky DMI status the bridge presents.
 
 *Source Module*: `smu_otp_bridges_under_dbg_disable_test` (`cocotb_wrapper/tests/`)
 
-*BFM / Model*: `ocah_jtag_vip` (SMC fabric, SMC OTP and SEP OTP JTAG2AXI bridges); SEP eFuse shadow preload naming a lifecycle state whose posture blocks the fabric bridge; `elaboration` firmware mode
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric, SMC OTP and SEP OTP JTAG2AXI bridges); the PROD_END SEP eFuse shadow preload, whose posture blocks the fabric bridge; the SMC eFuse shadow preload `hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload`, which leaves the JTAG_PUBLIC_IDENTITY read lock clear; `elaboration` firmware mode
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `dtp`, `jtag2axi`, `otp`, `sep`, `real_rtl`, `lifecycle`, `security`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload`.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `dtp`, `jtag2axi`, `otp`, `sep`, `real_rtl`, `lifecycle`, `security`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload` and `+smc_shadow_reg_preload=hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed eFuse image of the state plus the fixed spare-word patterns (SMC 0x1234_ABCD, SEP 0x5A5A_A5A5, EFUSE_BANK_INIT_TIME 0x0000_0040) and one fabric JTAG2AXI read probe; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed eFuse images plus the fixed write patterns (SMC SPARE[0] and JTAG_PUBLIC_IDENTITY 0x1234_ABCD, SEP SPARE0 0x5A5A_A5A5, SEC_DISABLE_TOKEN_I[0] 0x3CA5_5AC3, EFUSE_BANK_INIT_TIME 0x0000_0040) and one fabric JTAG2AXI read probe; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 
-*Objective*: The SMC and SEP OTP JTAG2AXI bridges complete while the lifecycle posture has closed the SMC fabric bridge.
+*Objective*: While the lifecycle posture has closed the SMC fabric bridge in PROD_END, the SMC and SEP OTP JTAG2AXI bridges refuse everything the eFuse JTAG policy restricts in that state and still answer the accesses it keeps.
 
 *Test Coverage*:
 
-* The posture is read, not assumed: `lc_state` must carry the preloaded state and `dbg_disable.smc_jtag2axi` must be asserted before and after all OTP traffic, so the completions are attributable to the blocked-fabric state. The lifecycle chapter gates the SMC fabric JTAG2AXI path on Case 2 and leaves both OTP JTAG2AXIL paths ungated (`hw/sys/sep/doc/lifecycle_controller.adoc`, DTP path feature gates), and Case 2 is closed in PROD_END (DBG_1 and DBG_2 are disabled in undemoted PROD and in PROD_END). The OTP wrapper access policy restricts JTAG only in PROD, RMA_SIP and on an integrity error (`hw/sys/sep/doc/otp_fuse_controller.adoc`, access control), so full OTP access in PROD_END rests on that enumeration; the per-field LOCKS slots being clear is a property of the preload, recorded, not stated.
-* With `SMC_DMI` selected, a non-zero 41-bit pattern and its complement, each followed by 41 zeros, come back on TDO after exactly 41 bits, so the probe's scan path selects the bridge's DMI register (BYPASS, another register or a deselected bridge cannot return them; the trailing zeros leave op 0, nop, at Update-DR; `hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "DMI Register"); then, with the bridge's PTAP disable input at 1 before and after, a System Bus Access read on the fabric bridge moves neither the AW nor the AR handshake count on the DTP-to-SMC debug AXI port (sampled with X/Z failing), no AWVALID, WVALID or ARVALID is high or X/Z on any clk_smu_i edge of the window, and the read ends with `sbcs.sberror` 2, the DECERR of the error slave that takes every request of a disabled bridge (`hw/sys/dtp/doc/jtag.adoc`, debug disable; `hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "Debug Disable"). PROD_END leaves no open path onto that port, so the live control is linked: `smu_sep_dbg_gating_test_dev_test` issues the same JTAG2AXI read through the wrapper JTAG driver with the TEST_DEV image and requires the same counters to move (`CHK-SEP-DBG-OPEN`); the OTP bridges on both subsystems write and read back a spare word with SUCCESS in the same state, the SEP OTP bridge returns the {~raw, raw} LC_STATE word the image programmed, and the SEP shim window's EFUSE_BANK_INIT_TIME takes and returns a written value.
+* The posture is read, not assumed: `lc_state` must carry the preloaded state and `dbg_disable.smc_jtag2axi` must be asserted before and after all OTP traffic, so the OTP answers are attributable to the blocked-fabric state. The lifecycle chapter gates the SMC fabric JTAG2AXI path on Case 2 and leaves both OTP JTAG2AXIL paths without a feature control gate (`hw/sys/sep/doc/lifecycle_controller.adoc`, DTP path feature gates), and Case 2 is closed in PROD_END (DBG_1 and DBG_2 are disabled in undemoted PROD and in PROD_END). The eFuse wrapper access policy leaves JTAG unrestricted only in TEST_DEV and RMA_CHIPLET (`hw/ip/efuse/doc/architecture.adoc`, "eFuse lifecycle-based JTAG permissions"; `hw/sys/sep/doc/otp_fuse_controller.adoc`, access control): in PROD_END the SEP port reaches only the eFuse MMR token block, the SMC port only reads of JTAG_PUBLIC_IDENTITY, and every other access gets an error response with read data `0xBADCAB1E`. The specifications give SLVERR as that response; System Bus Access reports SLVERR and DECERR alike as `sbcs.sberror` 2, so a refusal is graded as that bus error plus the read data. The refusal of the shim window is graded as this state's answer only: the leaf does not tell it from an address the wrapper does not decode, and no entry reaches the shim through the SEP OTP bridge in an unrestricted state.
+* With `SMC_DMI` selected, a non-zero 41-bit pattern and its complement, each followed by 41 zeros, come back on TDO after exactly 41 bits, so the probe's scan path selects the bridge's DMI register (BYPASS, another register or a deselected bridge cannot return them; the trailing zeros leave op 0, nop, at Update-DR; `hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "DMI Register"); then, with the bridge's PTAP disable input at 1 before and after, a System Bus Access read on the fabric bridge moves neither the AW nor the AR handshake count on the DTP-to-SMC debug AXI port (sampled with X/Z failing), no AWVALID, WVALID or ARVALID is high or X/Z on any clk_smu_i edge of the window, and the read ends with `sbcs.sberror` 2, the DECERR of the error slave that takes every request of a disabled bridge (`hw/sys/dtp/doc/jtag.adoc`, debug disable; `hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "Debug Disable"). PROD_END leaves no open path onto that port, so the live control is linked: `smu_sep_dbg_gating_test_dev_test` issues the same JTAG2AXI read through the wrapper JTAG driver with the TEST_DEV image and requires the same counters to move (`CHK-SEP-DBG-OPEN`); in the same state the SMC OTP bridge refuses a read and a write of MAP SPARE[0] and a write of JTAG_PUBLIC_IDENTITY word 0 and returns the image's JTAG_PUBLIC_IDENTITY word 0; the SEP OTP bridge refuses a read of MAP LC_STATE and a write and a read of MAP SPARE0, takes a write of SEC_DISABLE_TOKEN_I[0], returns the written word on the read back that follows the refused SPARE0 read and takes the write of 0 that restores it; and a read and a write of the SEP shim window's EFUSE_BANK_INIT_TIME are refused, so each bridge shows one admitted access with a value only that access returns next to its refusals.
 
 *Test Procedure*:
 
 [arabic]
 . Read `lc_state` and `dbg_disable.smc_jtag2axi` and require the blocking posture.
 . Error injection. Point: a System Bus Access read on the SMC fabric JTAG2AXI bridge from the primary TAP. Kind: a fabric access while the lifecycle posture holds `dbg_disable.smc_jtag2axi` asserted (blocked bridge). Expected response: with `SMC_DMI` selected, a non-zero pattern and its complement shifted through the register come back after exactly 41 bits; the bridge's disable input reads 1 before and after; the AW and AR counts do not move and no VALID is high or X/Z on any clk_smu_i edge of the window; the read ends with `sbcs.sberror` 2.
-. Write and read back SMC eFuse MAP SPARE[0] and SEP eFuse MAP SPARE0 over their OTP bridges; read SEP MAP LC_STATE and compare against the image.
-. Read, write and read back EFUSE_BANK_INIT_TIME through the SEP OTP bridge's shim window.
+. Over the SMC OTP bridge read and write SMC eFuse MAP SPARE[0], write JTAG_PUBLIC_IDENTITY word 0 and read it; require the three refusals, the SPARE[0] read with `0xBADCAB1E`, and the image's identity word.
+. Over the SEP OTP bridge read MAP LC_STATE, write MAP SPARE0, write SEC_DISABLE_TOKEN_I[0], read MAP SPARE0 and read SEC_DISABLE_TOKEN_I[0]; require the three refusals, the refused reads with `0xBADCAB1E`, SUCCESS on the token write, and the written token word on the read back; write the token word back to 0 and require SUCCESS.
+. Read and write EFUSE_BANK_INIT_TIME through the SEP OTP bridge's shim window; require both refused, the read with `0xBADCAB1E`.
 . Re-read `dbg_disable.smc_jtag2axi` and require it still asserted.
 
 *Checkers*:
@@ -4966,12 +4983,10 @@ sticky DMI status the bridge presents.
 |Checker |Description
 |`CHK-OTP-DBG-POSTURE` |the SEP shadow image puts the chiplet in a lifecycle state whose posture disables dbg_disable.smc_jtag2axi, and lc_state carries that state
 |`CHK-OTP-FABRIC-BLOCKED` |with SMC_DMI selected, a non-zero pattern and its complement shifted through the DMI register come back after exactly 41 bits; then, with the bridge's PTAP disable input at 1 before and after, a JTAG2AXI read on the primary TAP moves neither the AW nor the AR handshake count on the DTP -> SMC debug AXI port, no AWVALID, WVALID or ARVALID is high or X/Z on any clk_smu_i edge of the window, and the read ends with sberror 2, the error slave's DECERR; the open-posture control is smu_sep_dbg_gating_test_dev_test
-|`CHK-OTP-SMC-RW-WHILE-BLOCKED` |SMC OTP JTAG2AXI write and readback of SMC eFuse MAP SPARE[0] both complete with SUCCESS in the same blocked-fabric state
-|`CHK-OTP-SEP-LC-READ-WHILE-BLOCKED` |SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE returns the {~raw, raw} word the shadow image programmed
-|`CHK-OTP-SEP-RW-WHILE-BLOCKED` |SEP OTP JTAG2AXI write and readback of SEP eFuse MAP SPARE0 both complete with SUCCESS in the same blocked-fabric state
-|`CHK-OTP-SEP-BANK-CTRL-READ` |a SEP OTP JTAG2AXI read of the shim window leaves the SEP on the eFuse bank-control port and returns EFUSE_BANK_INIT_TIME's RDL reset
-|`CHK-OTP-SEP-BANK-CTRL-WRITE` |the same port takes a written EFUSE_BANK_INIT_TIME value and reads it back
-|`CHK-OTP-DBG-POSTURE-HELD` |dbg_disable.smc_jtag2axi is still asserted after all OTP traffic, so the completions above are attributable to the blocked-fabric state
+|`CHK-OTP-SMC-POLICY-WHILE-BLOCKED` |in the blocked-fabric PROD_END state an SMC OTP JTAG2AXI read of SMC eFuse MAP SPARE[0] is refused with 0xBADCAB1E, a write of it is refused, a write of JTAG_PUBLIC_IDENTITY word 0 is refused, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with the word the SMC shadow image holds
+|`CHK-OTP-SEP-POLICY-WHILE-BLOCKED` |in the same state a SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE is refused with 0xBADCAB1E, a write of MAP SPARE0 is refused, a write of 0x3CA55AC3 to SEC_DISABLE_TOKEN_I[0] returns SUCCESS, a read of MAP SPARE0 is refused with 0xBADCAB1E, the read back of SEC_DISABLE_TOKEN_I[0] returns SUCCESS with 0x3CA55AC3, and a write of 0 to it returns SUCCESS
+|`CHK-OTP-SEP-BANK-CTRL-REFUSED` |a SEP OTP JTAG2AXI read of the shim window's EFUSE_BANK_INIT_TIME is refused with 0xBADCAB1E and a write of it is refused
+|`CHK-OTP-DBG-POSTURE-HELD` |dbg_disable.smc_jtag2axi is still asserted after all OTP traffic, so the answers above are attributable to the blocked-fabric state
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
@@ -5624,10 +5639,17 @@ sticky DMI status the bridge presents.
 
 *Test Procedure*:
 
+The cocotb view (the SV-UVM view is described below the list):
+
 [arabic]
-. Drive `smu_smc_mailbox_sanity_test_seq` over the wrapper's product interfaces.
-. Compare every access against its stated expectation in the scoreboard.
-. Emit the evidence tokens listed under Checkers.
+. Reset the TAP, read IDCODE and sample `tb_smc_jtag2axi_security_disable`; compare the pair with the default DTP IDCODE and 0 (`CHK-MBX-JTAG-READY`).
+. Read STATUS and ERROR_FLAGS of outbound mailbox 0 (4-byte bridge reads); compare STATUS with its idle value `0x1` (`CHK-MBX-STATUS`) and ERROR_FLAGS with 0 (`CHK-MBX-ERR-FLAGS`).
+. Write `0x7` to IRQEN.
+. Read STATUS with the port's response pins sampled before and after the read; compare the pair of port RRESP and data with OKAY and `0x1`. This is the first interposed read; its compare has no mapped evidence token.
+. Read IRQEN the same way; compare the pair with OKAY and `0x7` (`CHK-MBX-IRQEN`, mapped token `SMC_MBX_CSR_OK`).
+. Write 0 to IRQEN.
+. Read STATUS the same way; compare the pair with OKAY and `0x1`. This is the second interposed read; its compare has no mapped evidence token.
+. Read IRQEN the same way and read STATUS once more; require the idle STATUS, then compare the IRQEN pair with OKAY and 0 (`CHK-MBX-IRQEN-CLR`).
 
 The scenario has two implementations that share this claim: the cocotb
 `smu_smc_mailbox_sanity_test_seq.py` and the SV-UVM
@@ -7983,17 +8005,18 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 *BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the external interrupt vector and the GPIO pad bus; `elaboration` firmware mode
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 22200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 3600; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
 
-*Randomization*: RAND-NONE: directed, the leaf walks its whole cell set (every lane of every bus through the fixed all-ones, all-zeros and alternating patterns, every mailbox, every GPIO interface and every UART) in every run and the seed selects nothing.
+*Randomization*: RAND-NONE: directed, the leaf walks its whole cell set (every lane of its four buses through the fixed all-ones, all-zeros and alternating patterns, and every UART) in every run and the seed selects nothing.
 
-*Objective*: Every lane of the multi-lane SMC-facing wrapper buses is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects. Extends `smu_smc_boundary_io_test`.
+*Objective*: Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects. Extends `smu_smc_boundary_io_test`.
 
 *Test Coverage*:
 
 * `smu_smc_boundary_io_test` proves each of these contracts on one or two lanes. This anchor takes the same contracts across every lane, so no lane of any of these buses rests on a neighbour's result.
-* The 256 external interrupt lanes on the external-interrupt slice of `cpu_interrupts_o`; the 32 isolation-request and 32 subsystem-configuration lanes of the reset unit; the 32 outbound mailbox interrupt lanes; the 67 GPIO pads on `gpio_interrupt_o` and on their `DATA_CTRL.PAD2CORE` mirrors; and the four UART interrupt lanes.
-* Every lane count comes from the generated SMC register header -- the enumerated outbound mailbox instances, `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM`, the UART instance count and the reset-unit field widths -- or from the DV-owned port table in `seq_lib/smu_compose_helpers.py`, and the bench-side width is required to match it before any lane is driven, so a narrowed port fails rather than reducing the sweep.
+* The 256 external interrupt lanes on the external-interrupt slice of `cpu_interrupts_o`; the 32 isolation-request and 32 subsystem-configuration lanes of the reset unit; and the four UART interrupt lanes.
+* The lane sweep is split over four leaves so each fits its own timeout, one sequence (`seq_lib/smu_smc_boundary_lane_sweep_seq.py`) running the legs each leaf names: this anchor; the 32 outbound mailbox interrupt lanes in `smu_smc_boundary_lane_sweep_mbx_test` (<<sec-224-smu_smc_boundary_lane_sweep_mbx_test>>); and the 67 GPIO pads, one half each, in `smu_smc_boundary_lane_sweep_gpio_lo_test` (<<sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test>>) and `smu_smc_boundary_lane_sweep_gpio_hi_test` (<<sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test>>).
+* Every lane count comes from the generated SMC register header -- the UART instance count and the reset-unit field widths -- or from the DV-owned port table in `seq_lib/smu_compose_helpers.py`, and the bench-side width is required to match it before any lane is driven, so a narrowed port fails rather than reducing the sweep.
 * Each group ends in an aggregate that states its lane count, so a bus that never moved fails on the count rather than passing on an empty sweep.
 * `smc_global_base_o` and `smc_region_size_o` are out of scope: the SMC aperture routes the bench's own JTAG2AXI accesses, and `smc_base_config.rdl` constrains `REGION_SIZE.size` to a non-zero power of two that `LOCAL_BASE` is aligned to, so no all-lanes sweep of either port is a legal stimulus.
 
@@ -8003,8 +8026,6 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 . Drive `smc_ext_interrupts_i` all-ones, all-zeros and both alternating patterns, sampling the external-interrupt slice of `cpu_interrupts_o` after each.
 . Write RESET_UNIT.ISOLATE_REQ_REG all-ones, both alternating patterns and zero, reading the register back and `isolate_req_o` after each.
 . Read SS_CONFIG_LOCK, then write RESET_UNIT.SS_CONFIG all-ones, both alternating patterns and its RDL reset value, reading the register back and `ss_config_o` after each.
-. For each outbound mailbox in turn, enable IRQEN.WTIRQ and push one outbound word, and require exactly that bit of `smc_ext_mailbox_interrupts_o` to rise; then clear IRQEN mailbox by mailbox and require exactly that bit to fall.
-. Arm every GPIO interface away from its LSIO owner as an active-high level, drive every pad high, and read `gpio_interrupt_o` and `DATA_CTRL.PAD2CORE` on every interface; drive every pad low and read both again.
 . For each UART instance in turn, set IER.ETBEI, require its own `uart_interrupt_o` lane alone to rise, read IIR for the pending flag and the transmitter-holding-register-empty code, and require the lane to fall on that read.
 
 *Checkers*:
@@ -8015,8 +8036,6 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |`CHK-SMU-LANE-EXT-IRQ` |all 256 smc_ext_interrupts_i lanes appear bit for bit on the external-interrupt slice of cpu_interrupts_o for all-ones, all-zeros and both alternating patterns, and every lane is observed both high and low
 |`CHK-SMU-LANE-ISOLATE-REQ` |isolate_req_o carries the RESET_UNIT.ISOLATE_REQ_REG software term on all 32 lanes, each lane observed set and cleared against the CSR read-back
 |`CHK-SMU-LANE-SS-CONFIG` |with SS_CONFIG_LOCK read open, ss_config_o carries RESET_UNIT.SS_CONFIG on all 32 lanes for all-ones, both alternating patterns and the RDL reset value it is restored to
-|`CHK-SMU-LANE-MBX-IRQ` |each of the 32 outbound mailboxes raises its own smc_ext_mailbox_interrupts_o bit through IRQEN.WTIRQ and an outbound push, and clearing IRQEN retires that bit alone
-|`CHK-SMU-LANE-GPIO` |with all 67 pads taken from their LSIO owners and armed as active-high levels, driving every pad raises every gpio_interrupt_o lane and sets DATA_CTRL.PAD2CORE on every interface, and both follow the pads back down
 |`CHK-SMU-LANE-UART-IRQ` |each of the four UART instances raises uart_interrupt_o on its own lane from IER.ETBEI, reports the transmitter-holding-register-empty code in IIR, and retires that lane on the IIR read
 |===
 
@@ -8425,7 +8444,7 @@ sequence's own raise, outside the scoreboard
 * S4: the RISC-V Debug Specification 0.13 system-bus access (`sbcs` with a 32-bit `sbaccess`, `sbaddress0`, `sbdata0`) writes `sep_cpu_ctrl` SEP_GLOBAL_BASE_ADDR at the address `sep_addr.h` gives it. The SEP aperture base leaves the SMU on `sep_global_base_o` (`hw/sys/smu/doc/port_table.adoc`), so the port carries the written base and a system-bus read returns it. The base is four times the SEP_REGION_SIZE reset value: aligned to the region and ending below the `smc_base_config` GLOBAL_BASE reset value, so the SEP and SMC apertures the crossbar decodes stay disjoint. Writing the RDL reset value back returns the port to it.
 * S5: DEMOTE_1 and DEMOTE_2 are independent, and either may be asserted without the other (`hw/sys/sep/doc/lifecycle_controller.adoc`, "Demotion 1 and Demotion 2"); each leaves the SMU through a differential encoder (`otp_fuse_controller.adoc`). With both registers at their RDL reset value and both lanes presenting the same differential code, a system-bus write of DEMOTE_2.demote complements `lcc_demote_state_2_o` while `lcc_demote_state_1_o` holds, and the registers read back DEMOTE_1 clear and DEMOTE_2 set. `smu_sep_lcc_flow_test` writes DEMOTE_1 before DEMOTE_2 and so never presents lane 2 demoted alone.
 * S6: SEP traffic that is neither SEP-local nor in the SMC aperture goes out to the SMN fabric (`hw/sys/sep/doc/fabric.adoc`), and the crossbar connects `sep_out` to `ext_out` (`smu_axi_xbar_pkg` `Connectivity`). The outbound filter blocks by default, so entry 1 is opened over one page at `0x9000_0000` for non-secure reads and writes (`filter_ctrl.h` field masks; ALLOW_NS set, since the match on `prot[1]` is exact and the SEP outbound path delivers an address with bit 55 clear non-secure, `sep-outbound-attributes-table`). That page is outside the SEP-local map (`memory_map.adoc`), outside the SMC window at its GLOBAL_BASE reset value and clear of the console word the bench snoops at `0x8000_0000`. A system-bus write and read of it each cross `smu_axi_out` exactly once at that address, and the read returns the written word from the bench responder. `smu_sep_bidirect_test` walks the dedicated SEP-to-SMC port; the SEP firmware images write the console word through the crossbar but never read through it.
-* S7: SEP_GLOBAL_BASE_ADDR.addr is a read-write field of 56 bits in the generated `sep_cpu_ctrl` description, with no alignment rule, and SEP_REGION_SIZE is read-only at `0x0100_0000` (16 MiB, `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl`). Every base bit is walked to 1 and back to 0: the base takes the `0xAA..` pattern with the bits below the size clear, the `0x55..` pattern with those bits set, the last 16 MiB of the base field, 4 GiB, and then its reset value. At each base SEP_REGION_SIZE is written twice, with 1 and with all-ones, writes the read-only register ignores. The crossbar decodes the SEP and SMC rules together, so every 16 MiB window is checked, before the base write, to end inside the base field and to be disjoint from the SMC window read off `smc_global_base_o` / `smc_region_size_o`. After each size write the step compares both ports and a 64-bit system-bus readback (`sbaccess` 3, `sbdata1` carrying the upper word): the base is the written value and the size is its RDL reset value.
+* S7: SEP_GLOBAL_BASE_ADDR is a 56-bit base and a multiple of 4 KiB: bits [11:0] read as zero and ignore writes, and the bits above them are read-write (`sep_cpu_ctrl` description). SEP_REGION_SIZE is read-only at `0x0100_0000` (16 MiB, `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl`). Every read-write base bit is walked to 1 and back to 0: the base takes the `0xAA..` pattern with the bits below the size clear, the `0x55..` pattern with those bits set, the last 16 MiB of the base field, 4 GiB, and then its reset value. At each base SEP_REGION_SIZE is written twice, with 1 and with all-ones, writes the read-only register ignores. The crossbar decodes the SEP and SMC rules together, so every 16 MiB window is checked, before the base write, to end inside the base field and to be disjoint from the SMC window read off `smc_global_base_o` / `smc_region_size_o`. After each size write the step compares both ports and a 64-bit system-bus readback (`sbaccess` 3, `sbdata1` carrying the upper word): the base is the written value with bits [11:0] clear and the size is its RDL reset value.
 * S8: the demote fields are write-one-to-set (`sep_lifecycle_ctrl` DEMOTE_1/DEMOTE_2), so firmware cannot clear them, and SEP cold reset clears all four demote registers (`hw/sys/sep/doc/lifecycle_controller.adoc`, "Reset Behavior"). The leaf sets DEMOTE_1 as well, sees both lanes at the complement of their pre-S5 codes, drives a cold reset on `rst_cold_ni` until the SEP reset asserts, releases it, and requires both lanes back at their pre-S5 codes.
 * Not claimed: abstract commands, the lock bits, and any traffic through the moved aperture.
 
@@ -8449,7 +8468,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-SEP-SBA-GLOBAL-BASE-RESTORE` |writing the RDL reset value returns `sep_global_base_o` to it
 |`CHK-SEP-SBA-DEMOTE2-ALONE` |DEMOTE_2 alone complements `lcc_demote_state_2_o`, `lcc_demote_state_1_o` holds, and DEMOTE_1 reads clear while DEMOTE_2 reads set
 |`CHK-SEP-SBA-EGRESS` |the egress write and read each cross `smu_axi_out` exactly once at the page address, and the read returns the written word
-|`CHK-SEP-SBA-APERTURE-WALK` |at every walk step `sep_global_base_o` and the base readback carry the base written, and `sep_region_size_o` and the size readback stay at the SEP_REGION_SIZE reset value after each size write
+|`CHK-SEP-SBA-APERTURE-WALK` |at every walk step `sep_global_base_o` and the base readback carry the base written with bits [11:0] clear, and `sep_region_size_o` and the size readback stay at the SEP_REGION_SIZE reset value after each size write
 |`CHK-SEP-SBA-DEMOTE-COLD-RESET` |with DEMOTE_1 and DEMOTE_2 set both lanes carry the complement of their pre-S5 codes, and after the cold reset both carry their pre-S5 codes again
 |assertion |sep_sba incomplete s1..s8=<values>
 |===
@@ -8637,7 +8656,7 @@ sequence's own raise, outside the scoreboard
 
 *Test Coverage*:
 
-* `smu_smc_boundary_lane_sweep_test` drives the pads from the bench and reads them in; this leaf drives them from the SMC and reads them back.
+* `smu_smc_boundary_lane_sweep_gpio_lo_test` and `smu_smc_boundary_lane_sweep_gpio_hi_test` drive the pads from the bench and read them in; this leaf drives them from the SMC and reads them back.
 * With the bench's pad drivers off, each pad's `DATA_CTRL` takes the pad from its LSIO owner (`INTERFACE_ENABLE`, `LSIO_DISABLE`) with `INTERRUPT_ENABLE` at the reset interrupt type (active-high level) (`hw/ip/gpio` register description). Each pad carries a code of its own: in phase `k` its field is set when bit `k` of (pad index + 1) is 1, which over seven phases is a distinct word for each of the 67 pads, never all zeros and never all ones, so every pad is high in some phase and low in another. A pad answering another pad's `DATA_CTRL`, an interrupt lane taken from another pad, or one pad's enable fanned out to others reads a different code on some phase.
 * In the seven receive phases each pad has both `ENABLE_RX_TX` enables and `CORE2PAD` from its code; every pad follows its own `CORE2PAD` and loops the value back to its own receiver, so the 67 pads and the 67 lanes of `gpio_interrupt_o` both equal the phase mask bit for bit. The vector is read on the wrapper pin: a 32-bit `DATA_CTRL` read returns an undriven upper lane on the 64-bit inbound port. The pads are read on the bench's pad nets, which a pulldown holds low when nothing drives them.
 * `ENABLE_RX_TX` at 2'b01 is "TX enabled" alone (`gpio_intf.rdl`). In the seven transmit phases every pad has `CORE2PAD` at 1, with 2'b01 where its code bit is set and 2'b11 elsewhere: every pad is driven high while exactly the lanes outside the phase mask raise their interrupt, so each pad's `pad2core_en_o` crosses apart from its `core2pad_en_o` and apart from every other pad's.
@@ -9019,7 +9038,7 @@ sequence's own raise, outside the scoreboard
 *Test Coverage*:
 
 * In PROD the eFuse JTAG policy blocks every JTAG write and every JTAG read except the chiplet identity, and a blocked request gets an error response with the data word `0xbadcab1e` (`hw/ip/efuse/doc/architecture.adoc`, "eFuse lifecycle-based JTAG permissions"). On the SMC the admitted read range is JTAG_PUBLIC_IDENTITY, "the JTAG-public exception window" (`smc_efuse_map.rdl`), and the wrapper "admits no writes at all" (`hw/sys/sep/doc/lifecycle_controller.adoc`). On the SEP, JTAG may reach only the eFuse MMR token block -- the token-input arrays, TOKEN_EOP and the match-status registers -- and every other access completes with an error response (`hw/sys/sep/doc/otp_fuse_controller.adoc`). Addresses come from the generated `smc_addr.h` and `sep_addr.h`.
-* Spec gap: neither chapter names the AXI response code of a refusal. System Bus Access reports SLVERR and DECERR alike as `sbcs.sberror` 2 (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "AXI Transfers"), so the checkers grade a refusal as that bus error (`J2A_STATUS_DECERR`) and the status is recorded as an observation.
+* The chapters give SLVERR as the response of a refusal. System Bus Access reports SLVERR and DECERR alike as `sbcs.sberror` 2 (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "AXI Transfers"), so the checkers grade a refusal as that bus error (`J2A_STATUS_DECERR`) and the status is recorded as an observation.
 * S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with `0xBADCAB1E`, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with the word the SMC shadow image holds there.
 * S2: a SEP OTP read and write of MAP SPARE0 are refused, the read with `0xBADCAB1E`; a write of security-disable token word 0 and a read of the token match status, both in the eFuse MMR token block, return SUCCESS.
 * S3: the SMC reset observation is low while the cool reset pin is held, and after the release an SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 again returns SUCCESS with that word.
@@ -9161,15 +9180,15 @@ sequence's own raise, outside the scoreboard
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `dtp`, `jtag2axi`, `otp`, `sep`, `real_rtl`, `lifecycle`, `security`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 3, so three seeds per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+lc_sigint_inject`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`.
 
-*Randomization*: RAND-REP: beside the pinned n-rail bit-0 window, hold 0, run on every seed (`lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 that the walk inverted, until `lc_state_o` carries `0xE0`, then to 0 at once; graded by `CHK-LC-SIGINT-RAISED` and `CHK-LC-SIGINT-SMC-OTP-CLOSED`, where all three refusals are the integrity error's, by `CHK-LC-SIGINT-SEP-OTP-OPEN` (the SEP OTP read of SPARE0 with `lc_sigint_err_o` still 1) before the drive of 0, and by `CHK-LC-SIGINT-RELEASED` after it, their PASS lines labelled `pinned bit=0 rail=n hold=0`), the seed draws the bit (0 to 3) and the rail (p or n) of the exported pair for the drawn window and the hold length (0 to 4095 `clk_smu_i` cycles the inject stays high after the S3 operations, a range the entry chooses because no document states a hold) through the four-bit `lc_sigint_inject_i` (bit 0 arms the inject, bits [2:1] select the LC_STATE bit and bit 3 the rail, so a drive of 1 is the n rail of bit 0, the pinned window; `tb/tb_wrapper_top.sv`, `tb/smu_tb_signal_list.svh`), every drawn cell graded as the walk graded its one cell: `lc_sigint_err_o` 1 once the inject takes and still 1 at the end of the hold (`CHK-LC-SIGINT-RAISED`), the SMC OTP refusals under the inject (`CHK-LC-SIGINT-SMC-OTP-CLOSED`), the SEP OTP read under the inject (`CHK-LC-SIGINT-SEP-OTP-OPEN`) and the recovery on release after the hold (`CHK-LC-SIGINT-RELEASED`), their PASS lines carrying the drawn bit, rail and hold; under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so the three refusals are the integrity error's (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table: on an integrity error the SMC OTP path admits nothing); under a p-rail flip the decoded nibble moves as well and is logged, and the eFuse JTAG permissions (SMC) of `hw/ip/efuse/doc/architecture.adoc` give what the state alone admits: bit 0 gives PROD and bit 1 gives RMA_SIP_0 (0x2, RMA_SOP in that table), which refuse the SPARE[0] read and write on their own but admit the JTAG_PUBLIC_IDENTITY read, so that read's refusal is the integrity error's; bit 2 gives 0x4, a nibble outside the state table, and bit 3 gives PROD_END, both under the table's "Other States" column, which allows all three accesses, so there all three refusals of `CHK-LC-SIGINT-SMC-OTP-CLOSED` are the integrity error's; SEC_DIS is not drawn, because this entry writes no security-disable token, and the SEC_DIS-under-inject cells are graded by `smu_lc_sec_dis_over_sigint_prod_test` under PROD (`CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD`, `CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD`); 3 seeds per regression.
+*Randomization*: RAND-REP: beside the pinned n-rail bit-0 window, hold 0, run on every seed (`lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 that the walk inverted, until `lc_state_o` carries `0xE0`, then to 0 at once; graded by `CHK-LC-SIGINT-RAISED` and `CHK-LC-SIGINT-SMC-OTP-CLOSED`, where all three refusals are the integrity error's, by `CHK-LC-SIGINT-SEP-OTP-OPEN` (the SEP OTP read of SPARE0 with `lc_sigint_err_o` still 1) before the drive of 0, and by `CHK-LC-SIGINT-RELEASED` after it, their PASS lines labelled `pinned bit=0 rail=n hold=0`), the seed draws the bit (0 to 3) and the rail (p or n) of the exported pair for the drawn window and the hold length (0 to 4095 `clk_smu_i` cycles the inject stays high after the S3 operations, a range the entry chooses because no document states a hold) through the four-bit `lc_sigint_inject_i` (bit 0 arms the inject, bits [2:1] select the LC_STATE bit and bit 3 the rail, so a drive of 1 is the n rail of bit 0, the pinned window; `tb/tb_wrapper_top.sv`, `tb/smu_tb_signal_list.svh`), every drawn cell graded as the walk graded its one cell: `lc_sigint_err_o` 1 once the inject takes and still 1 at the end of the hold (`CHK-LC-SIGINT-RAISED`), the SMC OTP refusals under the inject (`CHK-LC-SIGINT-SMC-OTP-CLOSED`), the SEP OTP read under the inject (`CHK-LC-SIGINT-SEP-OTP-OPEN`) and the recovery on release after the hold (`CHK-LC-SIGINT-RELEASED`), their PASS lines carrying the drawn bit, rail and hold; under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so the three refusals are the integrity error's (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table: on an integrity error the SMC OTP path admits nothing); under a p-rail flip the decoded nibble moves as well and is logged, and the eFuse JTAG permissions (SMC) of `hw/ip/efuse/doc/architecture.adoc` give what the state alone admits: bit 0 gives PROD, bit 1 gives RMA_SIP_0 (0x2), bit 2 gives 0x4, a nibble outside the state table, and bit 3 gives PROD_END, each a restricted state (JTAG is unrestricted only in TEST_DEV and RMA_CHIPLET) that refuses the SPARE[0] read and write on its own but admits the JTAG_PUBLIC_IDENTITY read, so under a p-rail flip that read's refusal is the integrity error's; SEC_DIS is not drawn, because this entry writes no security-disable token, and the SEC_DIS-under-inject cells are graded by `smu_lc_sec_dis_over_sigint_prod_test` under PROD (`CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD`, `CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD`); 3 seeds per regression.
 
 *Objective*: when the LC_STATE pair the SEP exports fails its differential check, the SMU reports the integrity error on `lc_sigint_err_o` and the SMC OTP JTAG2AXI path admits nothing, and both recover when the pair is legal again.
 
 *Test Coverage*:
 
 * `lc_sigint_err_o` is "the decode integrity error (fail-closed)" (`doc/integrator/src/smu-sep.adoc`), the OR of the SEP and SMC eFuse differential-encoding errors (`doc/integrator/src/smu-composition.adoc`). The SMC holds no LC_STATE field of its own and decodes the state forwarded from the SEP; on an integrity error its OTP JTAG2AXIL path "admits nothing", where PROD still admits the JTAG_PUBLIC_IDENTITY reads (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table). A refused request answers with the data word `0xbadcab1e` (`hw/ip/efuse/doc/architecture.adoc`). The SEP OTP path applies the SEP wrapper's policy, which decodes the SEP's own shadow registers. Addresses come from the generated `smc_addr.h` and `sep_addr.h`.
-* No eFuse image presents a broken pair: the SEP eFuse shadow regenerates `{~raw, raw}` from the raw state. The bench fault inject holds smu's `sep_lc_state`, the pair the SEP exports to the SMC eFuse wrapper and to `lc_state_o`, at its pre-inject value with the seed-drawn rail of the seed-drawn bit inverted. Under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so a refusal comes from the integrity error and not from a state change; under a p-rail flip the decoded nibble moves as well and is logged (PROD for bit 0 and RMA_SIP_0 for bit 1, whose JTAG_PUBLIC_IDENTITY read the state admits, so that refusal is still the integrity error's; a nibble outside the state table for bit 2 and PROD_END for bit 3, under which the eFuse JTAG permissions of `hw/ip/efuse/doc/architecture.adoc` allow all three accesses ("Other States"), so all three refusals are the integrity error's). The inject is a bench force, declared in the stand-ins section of `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`.
-* Spec gap: no chapter names the AXI response code of a refusal, so the checkers accept SLVERR or DECERR (JTAG2AXI status 1 or 2), as `smu_otp_prod_error_resp_test` does.
+* No eFuse image presents a broken pair: the SEP eFuse shadow regenerates `{~raw, raw}` from the raw state. The bench fault inject holds smu's `sep_lc_state`, the pair the SEP exports to the SMC eFuse wrapper and to `lc_state_o`, at its pre-inject value with the seed-drawn rail of the seed-drawn bit inverted. Under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so a refusal comes from the integrity error and not from a state change; under a p-rail flip the decoded nibble moves as well and is logged (PROD for bit 0, RMA_SIP_0 for bit 1, a nibble outside the state table for bit 2 and PROD_END for bit 3: under the eFuse JTAG permissions of `hw/ip/efuse/doc/architecture.adoc` each is a restricted state that refuses the SPARE[0] read and write on its own and admits the JTAG_PUBLIC_IDENTITY read, so that read's refusal is still the integrity error's). The inject is a bench force, declared in the stand-ins section of `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`.
+* System Bus Access reports SLVERR and DECERR alike as `sbcs.sberror` 2, so the checkers grade a refusal as the bridge's bus error (`J2A_STATUS_DECERR`), as `smu_otp_prod_error_resp_test` does.
 * S1: with the legal pair, `lc_sigint_err_o` is 0, `lc_state_o` and the SMC's LC_STATE input carry the TEST_DEV word, an SMC OTP write of MAP SPARE[0], its readback and a read of JTAG_PUBLIC_IDENTITY word 0 return SUCCESS, the last with the word the SMC shadow image holds there, and a SEP OTP write of the non-zero pattern `0x3C5AA5C3` to MAP SPARE0 reads back that pattern.
 * S2, the pinned window on every seed: `lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 (`lc_state_o` `0xE0`), so the p rails keep TEST_DEV and all three refusals are the integrity error's: `lc_sigint_err_o` is 1, the SPARE[0] read is refused with `0xBADCAB1E`, and the write and the JTAG_PUBLIC_IDENTITY read are refused, and a SEP OTP read of SPARE0 returns SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1; driven to 0 at once (hold 0), `lc_sigint_err_o` is 0, SPARE[0] reads back the S1 pattern, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the image word and SEP SPARE0 reads the S1 pattern.
 * S3, the drawn window: once `lc_state_o` and the SMC's LC_STATE input carry the broken pair (a precondition, since both read the forced net), `lc_sigint_err_o` is 1; an SMC OTP read of SPARE[0] is refused with `0xBADCAB1E`, a write of a second pattern is refused, and the JTAG_PUBLIC_IDENTITY read is refused; a SEP OTP read of SPARE0 returns SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1, so the SEP bridge is live rather than answering zeros.
@@ -9191,7 +9210,7 @@ sequence's own raise, outside the scoreboard
 |Checker |Description
 |`CHK-LC-SIGINT-LEGAL-PAIR` |`lc_sigint_err_o` is 0, `lc_state_o` and the SMC's LC_STATE input are `0xF0`, and the SPARE[0] write, its readback of the written pattern and the JTAG_PUBLIC_IDENTITY read return SUCCESS, the last with the word the SMC shadow image holds there, and the SEP SPARE0 write and its readback of `0x3C5AA5C3` return SUCCESS
 |`CHK-LC-SIGINT-RAISED` |in the pinned window (the n rail of LC_STATE bit 0, a drive of 1, hold 0, on every seed) and with the seed-drawn rail of the seed-drawn LC_STATE bit inverted at the SMC's LC_STATE input, `lc_sigint_err_o` is 1 when the inject takes, and in the drawn window still 1 at the end of the seed-drawn hold. `lc_state_o` and the SMC's LC_STATE input reading the broken pair is a precondition, not part of the check: both are the forced net, so they show only that the inject took
-|`CHK-LC-SIGINT-SMC-OTP-CLOSED` |in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under the drawn broken pair the SMC SPARE[0] read returns SLVERR or DECERR with `0xBADCAB1E`, the SPARE[0] write returns SLVERR or DECERR, and the JTAG_PUBLIC_IDENTITY read returns SLVERR or DECERR with `0xBADCAB1E` and not the identity word the image holds; under an n-rail flip and under a p-rail flip of bit 2 or 3 (a nibble outside the state table, PROD_END: "Other States", all three accesses allowed) the three refusals are the integrity error's, and under a p-rail flip of bit 0 or 1 (PROD, RMA_SIP_0) the JTAG_PUBLIC_IDENTITY read's refusal is the integrity error's
+|`CHK-LC-SIGINT-SMC-OTP-CLOSED` |in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under the drawn broken pair the SMC SPARE[0] read is refused with a bus error and `0xBADCAB1E`, the SPARE[0] write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with `0xBADCAB1E` and not the identity word the image holds; under an n-rail flip the three refusals are the integrity error's, and under a p-rail flip (PROD, RMA_SIP_0, a nibble outside the state table, PROD_END: restricted states that still admit that read) the JTAG_PUBLIC_IDENTITY read's refusal is the integrity error's
 |`CHK-LC-SIGINT-SEP-OTP-OPEN` |in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under the drawn broken pair the SEP SPARE0 read returns SUCCESS with `0x3C5AA5C3` and `lc_sigint_err_o` is still 1 after it
 |`CHK-LC-SIGINT-RELEASED` |with the legal pair restored after the pinned window (hold 0) and after the seed-drawn hold, `lc_sigint_err_o` is 0, both LC_STATE observations are `0xF0`, the SPARE[0] read returns SUCCESS with the S1 pattern, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the word the SMC shadow image holds there, and the SEP SPARE0 read returns SUCCESS with `0x3C5AA5C3`
 |assertion |LC sigint fail-closed sweep incomplete <steps>
@@ -9420,51 +9439,58 @@ sequence's own raise, outside the scoreboard
 
 *Source Module*: `smu_smc_gpio_spi_pad_ownership_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_gpio_spi_pad_ownership_test_seq` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: `ocah_jtag_vip` (the primary TAP and the SMC fabric JTAG2AXI bridge, 4-byte writes and one read, used for setup); `ocah_axi_vip` master on the external AXI input of the SMU, with the primary reset `rst_primary_smc_clk_no` as its reset, issuing 4-byte DATA_CTRL reads and writes; the bench pad vector `gpio_pad_io` (sampled on `clk_smu_i`), the bench pad drive enable and drive value `tb_gpio_drive_en` and `tb_gpio_drive_val`, and the bench GPIO interrupt vector `tb_gpio_interrupt` (`tb/tb_wrapper_top.sv`); `elaboration` firmware mode under the `sep_rtl` run mode; `+expected_sep=1`, `+skip_fuse_sense` with the default SMC and SEP shadow preloads, and the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images; the register addresses and bit positions the leaf uses come from the generated `smc_addr.h` and `gpio_intf.h` of the register collateral
+*BFM / Model*: `ocah_jtag_vip` (the primary TAP and the SMC fabric JTAG2AXI bridge, 4-byte writes and one read, used for setup; then the SEP STAP, the SEP TAP's dmi register and the SEP debug module's system bus, through the bring-up of `smu_dtp_sep_dm_dmi_test_seq` and the access helper of `smu_sep_sba_fabric_sweep_test_seq`, for three reads and two writes of the SPI host CONTROL register); `ocah_axi_vip` master on the external AXI input of the SMU, with the primary reset `rst_primary_smc_clk_no` as its reset, issuing 4-byte DATA_CTRL reads and writes; the weak pull-down the bench puts on every GPIO pad (`tb/tb_wrapper_top.sv`), which gives an undriven pad its 0; the bench pad vector `gpio_pad_io` (sampled on `clk_smu_i`), the bench pad drive enable and drive value `tb_gpio_drive_en` and `tb_gpio_drive_val`, and the bench GPIO interrupt vector `tb_gpio_interrupt` (`tb/tb_wrapper_top.sv`); `elaboration` firmware mode under the `sep_rtl` run mode; `+expected_sep=1`, `+skip_fuse_sense` with the default SMC shadow preload and the SEP preload `hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` (TEST_DEV, every debug path open, so the SEP debug module's system bus is reachable), and the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images; the register addresses and bit positions the leaf uses come from the generated `smc_addr.h`, `gpio_intf.h`, `sep_addr.h` and `spi_controller.h` of the register collateral
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `smc`, `sep`, `gpio`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `smc`, `sep`, `gpio`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1` and `+sep_shadow_reg_preload` naming the TEST_DEV file.
 
 *Randomization*: RAND-NONE: directed, the leaf runs every leg on each of the twelve named pads (0-3, 8, 9 and 4-7, 10, 54) in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects nothing.
 
-*Objective*: with the SMU holding the SEP, GPIO pads 0-3, 8 and 9 follow the SEP SPI host and ignore their DATA_CTRL register until `lsio_disable` is set, and pads 4-7, 10 and 54 are not driven by the SPI host and answer to the register only once `lsio_disable` is set.
+*Objective*: with the SMU holding the SEP, GPIO pad 8 stays at 0 after the SEP SPI host's `SPIEN` is set alone and is driven to 1, the level of a deasserted chip select, once `OUTPUT_EN` is set as well, and pads 4-7, 10 and 54 read 0 before and after; pads 0-3, 8 and 9 keep their level under DATA_CTRL `core2pad` writes until `lsio_disable` is set, and pads 4-7, 10 and 54 answer to the register only once `lsio_disable` is set.
 
 *Test Coverage*:
 
 * The ownership rules are `doc/integrator/src/smu-sep.adoc`, SPI host pad table: pads 0-3, 8 and 9 carry the SEP SPI host signals, pads 4-7, 10 and 54 are "Not driven. Output disabled, input disabled", a pad follows the SEP SPI host while its `DATA_CTRL.lsio_disable` is clear, and setting `lsio_disable` returns the pad to register control. The DATA_CTRL fields are `hw/ip/gpio/regs/gpio_intf.rdl`: `core2pad`, `enable_rx_tx` (`2'b01` transmit, `2'b10` receive, `2'b11` both), `interface_enable`, `interrupt_enable`, `lsio_disable`, and the read-only `lsio_enable`, which is set while the hardware LSIO request is asserted and `lsio_disable` is clear. DATA_CTRL of pad N is at `gpio_intf_wrap.gpio_intf[N] @ BASE_ADDR + 0x000_3000 + N * 0x10` (`hw/sys/smc/regs/smc.rdl`).
 * Setup over JTAG2AXI: SMC GLOBAL_BASE is written with the LOCAL_BASE value and read back, and SMC inbound filter entry 0 is given the range from DATA_CTRL of pad 0 to DATA_CTRL of the last pad + 4 with read and write allowed, so the external AXI master reaches DATA_CTRL; `interrupt_enable` is then written on pads 4-7, 10 and 54. The entry range and the aperture value are values the leaf programs.
-* SPI-host pads: on each of pads 0-3, 8 and 9 DATA_CTRL reads `lsio_enable` 1, and after writes of `interface_enable` with transmit and receive enabled and `core2pad` 1 and then 0, the pad level equals the level sampled before the writes on every `clk_smu_i` sample for 64 cycles after each write.
+* Host outputs off: before the host outputs are enabled the ownership leg runs once on pad 8. The outputs are off by the reset value of `OUTPUT_EN`; the debug module is not up yet at this point, so CONTROL is first read in the next step, which requires `SPIEN` and `OUTPUT_EN` at 0. DATA_CTRL reads `lsio_enable` 1, the pad reads 0, and after writes of `interface_enable` with transmit and receive enabled and `core2pad` 1 and then 0 the pad reads 0 on every `clk_smu_i` sample for 64 cycles after each write. With the pad at 0 a register that wrongly takes the pad shows on the `core2pad` 1 write. The leg then writes back the software fields of the DATA_CTRL word it read at its start (`core2pad`, `enable_rx_tx`, `interface_enable`, `lsio_select`, `interrupt_enable`, `lsio_disable`, `interrupt_type`) and reads DATA_CTRL again; the compare requires those fields at 0, their reset value in `gpio_intf.rdl`, in the first read and in the read after the write-back, so the next step runs on a pad whose DATA_CTRL is at its reset value and not on the `interface_enable` this leg set.
+* Host outputs on: the host "drives no pad until software sets its `CONTROL.OUTPUT_EN`. Until then SPI.CS is undriven, so its level comes from the pad pull" (`smu-sep.adoc`, SEP SPI Host Pin Assignment); `OUTPUT_EN` resets to 0 and enables "the SPI host output buffers for the sck, csb, and sd lines" (`vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson`, CONTROL). The leaf reads CONTROL over the SEP debug module's system bus and requires `SPIEN` and `OUTPUT_EN` at 0, samples pad 8 and pads 4-7, 10 and 54 and requires all seven at 0. It writes `SPIEN` alone, reads CONTROL back with `SPIEN` 1 and `OUTPUT_EN` 0, and requires pad 8 at 0 on every `clk_smu_i` sample for 64 cycles, so a pad enable taken from `SPIEN` fails. It then writes `SPIEN` and `OUTPUT_EN`, reads both back set, and after that read-back requires pad 8 at 1 within a bench bound of 64 cycles (no latency from the write is measured) and each of pads 4-7, 10 and 54 at 0 on every `clk_smu_i` sample for 64 cycles. The 1 of pad 8 is the inactive level of the chip select: `hw/sys/sep/doc/spi.adoc` ("active-low chip select") defers core operation to the OpenTitan SPI Host documentation, whose `vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md` says "`CSB` is high (inactive)". The 0 of an undriven pad is a bench premise, the bench's weak pull-down. `smu-sep.adoc` recommends a pull-up on SPI.CS; under one the 0 before the write would not hold on a correct design, so this compare is bound to the bench's pull-down.
+* SPI-host pads, host outputs on: on each of pads 0-3, 8 and 9 DATA_CTRL reads `lsio_enable` 1, the pad level before the writes is 1 on pad 8 and 0 on pads 0-3 and 9, and after writes of `interface_enable` with transmit and receive enabled and `core2pad` 1 and then 0 the pad level equals that level on every `clk_smu_i` sample for 64 cycles after each write. A register that wrongly takes a pad shows only on the write whose `core2pad` value differs from the pad level: the `core2pad` 0 write on pad 8, which the host holds at 1, and the `core2pad` 1 write on pads 0-3 and 9, which read 0 with or without the host: "When CPOL is 0, sck is low when idle" and `CPOL` resets to 0 (`spi_host.hjson`, CONFIGOPTS), and "The host drives a data lane only while chip select is asserted" (`smu-sep.adoc`, SEP SPI Host Pin Assignment), and the leaf issues no command. Pad 8 has one polarity per host state: the `core2pad` 1 write with the outputs off and the `core2pad` 0 write with them on.
 * `lsio_disable`: on each of pads 0, 8 and 9, a write of `lsio_disable`, `interface_enable` and receive and transmit enabled makes DATA_CTRL read `lsio_enable` 0; the pad then reads 1 within 64 cycles of a write of `core2pad` 1 and 0 within 64 cycles of a write of `core2pad` 0, reads 1 with transmit only and `core2pad` 1, and, with the bench driving the pad high, its `tb_gpio_interrupt` bit reads 1 within 64 cycles with receive and `interrupt_enable` set and stays 0 for 64 cycles with receive disabled.
 * Undriven pads: on each of pads 4-7, 10 and 54 with `lsio_disable` clear, a transmit-only write with `core2pad` 1 leaves the pad level at the value sampled before it for 64 cycles, and with the bench driving the pad high a receive write with `interrupt_enable` leaves the `tb_gpio_interrupt` bit at 0 for 64 cycles; with `lsio_disable` set, the same writes make the pad read 1 and the interrupt bit read 1 within 64 cycles.
 * Priority: the register writes the leaf makes with the SPI request present change none of pads 0, 8 and 9, and after `lsio_disable` the same register values change all three.
-* Measured and logged only: `lsio_enable` of the undriven pads and the pad level before each leg. The active level of the boundary enables `core2pad_en_o` and `pad2core_en_o` is not observed, because the bench has no tap on them, so no claim is made about the output enable and input enable.
+* Not shown: that pads 0-3 and 9 follow the SPI host. No command is issued, so those five pads read 0 whether or not the host reaches them; a host clock or data lane routed to one of pads 4-7, 10 and 54 passes for the same reason, and the undriven-pad compare of the host-output step fails only on a pad that carries a high level. No chip select is asserted either, so the data path of pad 8 is not graded: a pad 8 whose data is stuck at 1 under the right enable, or whose enable comes from the clock or data output enable of the host and not from its chip select output enable, passes. `smu_sep_spi_test` grades pads 0-3, 8 and 9 against the host during a transfer.
+* Measured and logged only: `lsio_enable` of the undriven pads, the pad level before each leg of pads 4-7, 10 and 54 and the full CONTROL words. The active level of the boundary enables `core2pad_en_o` and `pad2core_en_o` is not observed, because the bench has no tap on them, so no claim is made about the output enable and input enable.
 * Pads other than the twelve named, the SPI protocol on the pads and the pad shim `CONTROL.hw2_ovrd` path are out of scope.
 
 *Test Procedure*:
 
 [arabic]
 . Reset the TAP, write the SMC GLOBAL_BASE and read it back, program inbound filter entry 0 over JTAG2AXI, create the AXI master and write `interrupt_enable` on pads 4-7, 10 and 54.
-. For pads 0-3, 8 and 9, read DATA_CTRL, write `core2pad` 1 and 0 with `interface_enable` and receive and transmit enabled, and hold-sample the pad level after each write.
+. On pad 8, with the host outputs off, read DATA_CTRL, sample the pad, write `core2pad` 1 and 0 with `interface_enable` and receive and transmit enabled, and hold-sample the pad level after each write; then write back the software fields read at the start and read DATA_CTRL again.
+. Bring up the SEP debug module (lifecycle posture, STAP select, `dmstatus`), read the SPI host CONTROL over the system bus, sample pad 8 and pads 4-7, 10 and 54, write `SPIEN` alone, read CONTROL back and hold-sample pad 8 at 0, write `SPIEN` and `OUTPUT_EN`, read CONTROL back, wait for pad 8 at 1 and hold-sample pads 4-7, 10 and 54 at 0.
+. For pads 0-3, 8 and 9, read DATA_CTRL, sample the pad, write `core2pad` 1 and 0 with `interface_enable` and receive and transmit enabled, and hold-sample the pad level after each write.
 . For pads 0, 8 and 9, write `lsio_disable`, read DATA_CTRL, write `core2pad` 1 and 0 and wait for the pad level, write transmit only and wait for the pad level, drive the pad high and write receive with `interrupt_enable` and wait for the interrupt bit, then write receive disabled and hold-sample the interrupt bit.
 . For pads 4-7, 10 and 54, run the transmit leg and the receive leg with `lsio_disable` clear, hold-sampling the pad level and the interrupt bit, then with `lsio_disable` set, waiting for both, and read DATA_CTRL.
-. Derive the priority table from the records of the second and third steps and compare it.
-. Check that every JTAG2AXI poll, AXI response, settle wait and hold window finished inside its bound with a recorded last state, with the expected number of sites of each kind, and that the steps ran in order.
+. Derive the priority table from the records of the fourth and fifth steps and compare it.
+. Check that every JTAG2AXI poll, AXI response, settle wait and hold window the leaf records finished inside its bound with a recorded last state, with the expected number of sites of each kind, and that the steps ran in order.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DBG-GPIO-SPI-OWNED` |pads 0-3, 8 and 9 read `lsio_enable` 1 and keep their level under `core2pad` 1 and 0
+|`CHK-DBG-GPIO-SPI-PRE-OWNED` |with the host outputs off pad 8 reads `lsio_enable` 1 and level 0 and keeps 0 under `core2pad` 1 and 0, and its DATA_CTRL software fields read 0 at the start of the leg and after the write-back at its end
+|`CHK-DBG-GPIO-SPI-HOST-CS` |the SPI host CONTROL reads `SPIEN` and `OUTPUT_EN` 0 with pad 8 and pads 4-7, 10 and 54 at 0; after the write of `SPIEN` alone it reads `SPIEN` 1 and `OUTPUT_EN` 0 with pad 8 still at 0; after the write of `SPIEN` and `OUTPUT_EN` it reads both set with pad 8 at 1 and pads 4-7, 10 and 54 still at 0; the three system-bus reads complete without an error
+|`CHK-DBG-GPIO-SPI-OWNED` |with the host outputs on pads 0-3, 8 and 9 read `lsio_enable` 1, pad 8 reads 1 and pads 0-3 and 9 read 0 before the writes, and each keeps that level under `core2pad` 1 and 0
 |`CHK-DBG-GPIO-SPI-DISABLE` |`lsio_disable` clears `lsio_enable` on pads 0, 8 and 9 and the pad follows `core2pad`, the transmit-only write and the receive interrupt
-|`CHK-DBG-GPIO-SPI-UNDRIVEN` |pads 4-7, 10 and 54 are not driven by the SPI host in either direction until `lsio_disable` is set
+|`CHK-DBG-GPIO-SPI-UNDRIVEN` |with `lsio_disable` clear a transmit write leaves each of pads 4-7, 10 and 54 at its level and a receive write raises no interrupt; with `lsio_disable` set the same writes drive the pad and raise the interrupt
 |`CHK-DBG-GPIO-SPI-PRIORITY` |the same register write is ignored with `lsio_disable` clear and obeyed with it set
-|`CHK-TIMEOUT-PATHS` |every JTAG2AXI poll, AXI response, settle wait and hold window of the leaf finishes inside its bound with a recorded last state, with the expected number of sites of each kind, and no wait record shows an expiry
-|`CHK-NONVAC` |the six steps and the pass point have strictly increasing simulation-time stamps and the JTAG2AXI and AXI access counts match the leaf's steps
+|`CHK-TIMEOUT-PATHS` |every JTAG2AXI poll, AXI response, settle wait and hold window the leaf records finishes inside its bound with a recorded last state, with the expected number of sites of each kind, and no wait record shows an expiry; the bounded polls inside the debug-module bring-up and the system-bus accesses are not recorded sites and raise on expiry
+|`CHK-NONVAC` |the eight steps and the pass point have strictly increasing simulation-time stamps and the JTAG2AXI and AXI access counts match the leaf's steps; the system-bus accesses of the third step are not counted
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: Measured and logged only: `lsio_enable` of the undriven pads and the pad level before each leg. Pads other than the twelve named, the SPI protocol on the pads and the pad shim `CONTROL.hw2_ovrd` path are out of scope.
+*Scope limit*: Measured and logged only: `lsio_enable` of the undriven pads, the pad level before each leg of pads 4-7, 10 and 54 and the full CONTROL words. Not shown: that pads 0-3 and 9 follow the SPI host, that no host clock or data lane reaches pads 4-7, 10 and 54, and the data path of pad 8 (no command is issued, so no chip select is asserted and those signals rest at their idle level); `smu_sep_spi_test` grades the host pads during a transfer. A register takeover is graded only on the `core2pad` write whose value differs from the pad level: on pad 8 one polarity per host state (`core2pad` 1 with the host outputs off, `core2pad` 0 with them on), so a takeover that needs the host enable passes on the `core2pad` 1 write; on pads 0-3 and 9 the `core2pad` 1 write. The leaf runs under the TEST_DEV SEP preload, which the system-bus access needs, so no ownership compare of this leaf runs under the default SEP lifecycle preload. The 0 of an undriven pad is the bench's weak pull-down, a bench premise; the integrator guide recommends a pull-up on SPI.CS, which this bench does not model. The compares the debug-module bring-up makes on the way (lifecycle posture, IDCODE, STAP select, `dmstatus`) are setup guards here; they fail this leaf, and their claims belong to the card of `smu_dtp_sep_dm_dmi_test`. Pads other than the twelve named, the SPI protocol on the pads and the pad shim `CONTROL.hw2_ovrd` path are out of scope.
 
 '''''
 
@@ -9610,14 +9636,14 @@ sequence's own raise, outside the scoreboard
 
 *Randomization*: RAND-NONE: directed, the stimulus is the fixed PROD_END eFuse image and the sequence runs the one ExportSpec of the test; nothing is drawn from the seed.
 
-*Objective*: with the eFuse shadow image holding the PROD_END state, the SMU exports the LC_STATE word `0x78` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input, the feature-control word closes DBG_1 and DBG_2, and the SMC fabric bridge, the SEP debug STAP and the three iJTAG SIBs stay closed while a SEP OTP bridge read of LC_STATE completes.
+*Objective*: with the eFuse shadow image holding the PROD_END state, the SMU exports the LC_STATE word `0x78` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input, the feature-control word closes DBG_1 and DBG_2, and the SMC fabric bridge, the SEP debug STAP and the three iJTAG SIBs stay closed while a SEP OTP bridge write and read back of `SEC_DISABLE_TOKEN_I[7]` complete.
 
 *Test Coverage*:
 
 * The SEP shadow encodes the logical state as `{~raw[3:0], raw[3:0]}` in bits [7:0] (`hw/sys/sep/doc/otp_fuse_controller.adoc`, LC_STATE row; `hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl`, LC_STATE) and the raw encodings are the `hw/sys/sep/doc/lifecycle_controller.adoc` lifecycle state encodings table. PROD_END is raw `4'b1000`, so the exported word is `0x78`.
 * The leaf waits for `sep_fuse_sense_done_o` within 60000 `clk_smu_i` cycles (the flag is the bench's `+skip_fuse_sense` substitute, a recorded precondition and not graded), then on one `clk_smu_i` edge `lc_state_o` (`hw/sys/smu/doc/port_table.adoc`), `obs_sep_lc_state_o` and `smc_lc_state_in_o` each read `0x78` and differ from the pre-sense INVALID word `0x0F`; `sep_fuse_sense_done_o` is logged on that edge.
 * `lcc_feat_ctrl_o` equals `64'hFFFF_0000_0000_0000` (`hw/sys/sep/doc/lifecycle_controller.adoc`, per-LC-state feature control profile table, PROD_END with SEC_DIS 0: DBG_1 `F`, DBG_2 `F`, Function `~(SIP_DIS.FUNC | SYS_DIS.FUNC)`; demotion has no effect; DBG_1 bits [23:0], DBG_2 bits [47:24], Function bits [63:48]) and differs from the all-zero FEAT_CTRL reset value (`hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl`).
-* Positive control: a SEP OTP JTAG2AXIL bridge read of the LC_STATE word (`SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR` in the generated `hw/sys/sep/regs/gen/c/sep_addr.h`) completes with status 0 and returns `0x78` in bits [7:0]; PROD_END admits the shadow map over JTAG (`hw/sys/sep/doc/otp_fuse_controller.adoc`), so the TAP, the PTAP and an ungated bridge are live in this leaf.
+* Positive control: a SEP OTP JTAG2AXIL bridge write of `0x5A3CA5C3` to `SEC_DISABLE_TOKEN_I[7]` and its read back both complete with status 0 and the read returns `0x5A3CA5C3`, a read of MAP SPARE0 between them returning another word; PROD_END admits only the eFuse MMR token block over JTAG (`hw/sys/sep/doc/otp_fuse_controller.adoc`), so the TAP, the PTAP and an ungated bridge are live in this leaf.
 * `dbg_disable_i.smc_jtag2axi` is active-high (`hw/sys/dtp/doc/jtag.adoc`, Debug Disable table) and the SMC fabric JTAG2AXI path is a Case 2 path, `SIP_DBG & CHIPLET_DBG` (`hw/sys/sep/doc/lifecycle_controller.adoc`, DTP path feature gates table). The SMC fabric bridge does not launch in PROD_END: a System Bus Access read then write of SMC CPU_CTRL SCRATCH word 0 (`SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR` in the generated `hw/sys/smc/regs/gen/c/smc_addr.h`) leave the AR, AW and B counters unchanged over a 4000-cycle window after each issue, and `lcc_dbg_disable_smc_jtag2axi_o` reads `1'b1` after both; the window is longer than the launch latency the open-state leaves record, and the positive control completed in the same leaf.
 * With the SEP STAP disabled (a Case 3 path, `hw/sys/sep/doc/lifecycle_controller.adoc`, DTP path feature gates table) its host TMS is parked at the TMS-Hold bit of its 3DCR, which resets to 1, its host TDO enable is held low, and a capture of the 3DCR reads Select as 0 whatever is stored (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, disabled-STAP behaviour and 3DCR Register). The leaf selects the secondary scan string in the PTAP 3DCR, opens the SEP SIB, writes the SEP STAP 3DCR with Select 1 and TMS-Hold 0 and captures it, each scan inside its own observation window of up to 2000 `clk_ref_i` cycles: the SEP host TMS holds `1'b1` on every sample, never changes level, the TDO enable never reads high, and the capture reads Select as 0. The PTAP `jtag_tms` must show at least as many edges as the IR is wide, the witness that the TAP moved while the host TMS stayed parked; the other captured 3DCR bits are measured and logged only, and a final scan deselects the secondary string.
 * With the DFD, DFT non-secure and DFT secure disable fields set, each SIB stays closed and captures 0 whatever is shifted into it, and the DR is three bits long: bit 0 DFD, bit 1 DFT non-secure, bit 2 DFT secure (`hw/ip/jtag/jtag_intf_unit/doc/architecture.adoc`, iJTAG Network and the closed-SIB DR map; the paths are closed in this state by `hw/sys/sep/doc/lifecycle_controller.adoc`, DTP path feature gates table). Under `SELECT_IJTAG` one 6-bit scan shifts 1 into each SIB bit with the flush pattern `0b101` behind, a second 6-bit scan shifts 0 behind the flush pattern `0b110`; the second scan captures 0 in DR bits 0, 1 and 2, both scans return their flush pattern three bits late (a longer DR would return it later), the three host selects (`tb_dfd_select`, `tb_dft_select`, `tb_dft_secure_select`) read 0 on every TCK of both scans, and each scan's window saw at least 6 TCKs.
@@ -9630,8 +9656,8 @@ sequence's own raise, outside the scoreboard
 . Require the shadow preload to be the PROD_END image and `+lc_sigint_inject` to be absent.
 . Wait for `sep_fuse_sense_done_o`, then sample `lc_state_o`, `obs_sep_lc_state_o` and `smc_lc_state_in_o` on one edge and compare each with `0x78`.
 . Sample `lcc_feat_ctrl_o` and compare it with `64'hFFFF_0000_0000_0000`.
-. Reset the TAP and read LC_STATE over the SEP OTP bridge; the status must be 0 and bits [7:0] `0x78`.
-. Error injection. Point: the SMC fabric JTAG2AXI bridge, a System Bus Access read and then write of SMC CPU_CTRL SCRATCH word 0 issued from the primary TAP in PROD_END. Kind: fabric accesses through a bridge the state disables (`lcc_dbg_disable_smc_jtag2axi_o` at `1'b1`, a Case 2 path). Expected response: the AR, AW and B counters stay unchanged over a 4000-cycle window after each issue, the lane reads `1'b1` after both and the SEP OTP LC_STATE read, the positive control of the same leaf, completed.
+. Reset the TAP, write `0x5A3CA5C3` to `SEC_DISABLE_TOKEN_I[7]` over the SEP OTP bridge, read MAP SPARE0 and read the token word back; the write and the read back must have status 0, the read back `0x5A3CA5C3` and the SPARE0 read another word.
+. Error injection. Point: the SMC fabric JTAG2AXI bridge, a System Bus Access read and then write of SMC CPU_CTRL SCRATCH word 0 issued from the primary TAP in PROD_END. Kind: fabric accesses through a bridge the state disables (`lcc_dbg_disable_smc_jtag2axi_o` at `1'b1`, a Case 2 path). Expected response: the AR, AW and B counters stay unchanged over a 4000-cycle window after each issue, the lane reads `1'b1` after both and the SEP OTP token write and read back, the positive control of the same leaf, completed.
 . Error injection. Point: the SEP debug STAP 3DCR, reached by selecting the secondary scan string in the PTAP 3DCR and opening the SEP SIB. Kind: a write of Select 1 and TMS-Hold 0 to the 3DCR of a STAP the state disables (a Case 3 path), captured back while the host TMS, its TDO enable and the PTAP TMS are sampled. Expected response: the SEP host TMS holds `1'b1` on every sample and never changes level, the TDO enable never reads high, the capture reads Select as 0 and the PTAP `jtag_tms` shows at least as many edges as the IR is wide. Then deselect the string.
 . Error injection. Point: the DFD, DFT non-secure and DFT secure SIBs of the iJTAG network under `SELECT_IJTAG`. Kind: an open request shifting 1 into each SIB bit (a 6-bit scan with the flush pattern `0b101` behind) followed by a 6-bit capture scan shifting 0 behind `0b110`, on SIBs the state closes. Expected response: the capture scan reads 0 in DR bits 0, 1 and 2, both scans return their flush pattern three bits late (a 3-bit DR), the three host selects read 0 on every TCK of both scans and each scan's window saw at least 6 TCKs.
 . Check that every wait and window finished inside its bound, each recorded once with a finite bound and a last observed state, and that the steps ran in order.
@@ -9645,7 +9671,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-LC-EXPORT-SEP-OBS-PROD-END` |with the PROD_END image (raw 4'b1000) obs_sep_lc_state_o equals 0x78 on the sampling edge after sep_fuse_sense_done_o is high and differs from the pre-sense word 0x0F
 |`CHK-LC-EXPORT-SMC-INPUT-PROD-END` |with the PROD_END image (raw 4'b1000) smc_lc_state_in_o equals 0x78 on the sampling edge after sep_fuse_sense_done_o is high and differs from the pre-sense word 0x0F
 |`CHK-LC-FEATCTRL-PROD-END` |lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value
-|`CHK-LC-FABRIC-NOLAUNCH-PROD-END` |an SMC fabric System Bus Access read and write leave the AR, AW and B counters unchanged with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge read of LC_STATE completes with SUCCESS and returns 0x78
+|`CHK-LC-FABRIC-NOLAUNCH-PROD-END` |an SMC fabric System Bus Access read and write leave the AR, AW and B counters unchanged with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with SUCCESS and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning another word
 |`CHK-LC-STAP-SEP-PARKED-PROD-END` |the SEP STAP host TMS holds 1'b1 on every sample and its TDO enable stays low while the PTAP TMS toggles, and a 3DCR capture reads Select as 0 after Select was written as 1
 |`CHK-LC-SIB-DFD-CLOSED-PROD-END` |the DFD SIB (DR bit 0) captures 0 after 1 was shifted into it, the DR is 3 bits long and no host select asserts
 |`CHK-LC-SIB-DFT-NONSECURE-CLOSED-PROD-END` |the DFT non-secure SIB (DR bit 1) captures 0 after 1 was shifted into it, the DR is 3 bits long and no host select asserts
@@ -11810,21 +11836,21 @@ grade.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 5400, raised from 3600 because a run takes up to about 3000 s of wall clock; tags `fabric`, `sep`, `axi`, `burst`, `aperture`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool VCS (`tools = ["vcs"]`) on `target = "compile_smu_chiplet"`, because the leaf reads the `u_xbar_sep_in_axi_sva` and `u_xbar_smc_in_axi_sva` inputs by hierarchy and the Verilator build does not expose them; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`, `+axi_sva_need_smu_in`, `+axi_sva_need_xbar_ext_in`, `+axi_sva_need_xbar_sep_in`, `+axi_sva_need_xbar_smc_in`, `+axi_sva_need_dtp_dbg`.
 
-*Known limitation*: the leaf runs on VCS only (`tools = ["vcs"]`), where the `ocah_axi_sva` and `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates all grade beside the leaf's own checkers. No workflow runs this leaf on VCS, so a VCS verdict holds only for a candidate that carries the result of such a run. The response code of each beat that leaves the window, the response of the SEP at the last word of its window, the DECERR data words and the alignment of the SEP base are measured and logged only, because the specification does not state the response of each beat of a burst that leaves its window, the legal stimulus for a burst at the 57-bit carry edge, the response of the SEP at a SEP-local address past its SRAM, or the read data word of a DECERR, and a SEP base aligned to 16 MiB is recommended, not required (`sep_cpu_ctrl.rdl`, `SEP_REGION_SIZE`).
+*Known limitation*: the leaf runs on VCS only (`tools = ["vcs"]`), where the `ocah_axi_sva` and `smu_axi_data_known_sva` rules and the `+axi_sva_need_*` gates all grade beside the leaf's own checkers. No workflow runs this leaf on VCS, so a VCS verdict holds only for a candidate that carries the result of such a run. The response code of each beat that leaves the window, the response of the SEP at the last word of its window, the DECERR data words and the alignment of the SEP base are measured and logged only, because the specification does not state the response of each beat of a burst that leaves its window, the legal stimulus for a burst at the 57-bit carry edge, the response of the SEP at a SEP-local address past its SRAM, or the read data word of a DECERR, and a SEP base must be a multiple of 4 KiB and is only recommended to be aligned to 16 MiB (`sep_cpu_ctrl.rdl`, `SEP_REGION_SIZE`).
 
 *Randomization*: RAND-NONE: directed, the aperture placements, the edge addresses and the burst shapes are the cells the testcase contract states and are walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
 
-*Objective*: the SMU crossbar decodes an inbound transaction on its first address against [base, base + size) in a 57-bit sum, base included and base + size excluded (`hw/sys/smu/doc/index.adoc`, "SMU aperture decode and routing"), and a burst is one transaction with one address and ARLEN + 1 beats (IHI 0022 A3.4.1), so a burst whose later beats leave the window goes whole to the subordinate its first address selects. Extends `smu_aperture_map_walk_test`, which keeps the SMC aperture at every base and size BASE_CONFIG admits, and adds only these cells: single beats at both ends of the SEP and SMC windows, INCR, WRAP and FIXED bursts that run past the SEP window end or end on the edge of an adjacent aperture, the 2^56 carry edge, a SEP base that is not aligned to 16 MiB, and a size offered to each read-only size register. Both sizes are read-only at 16 MiB (`hw/sys/sep/doc/fabric.adoc`, "Address Remapping"; `hw/sys/smc/doc/memmap.adoc`, "Generated Register Blocks"), so every edge is the edge of a 16 MiB window, the SEP window is moved with `SEP_GLOBAL_BASE_ADDR` alone and the SMC window stays at its reset base.
+*Objective*: the SMU crossbar decodes an inbound transaction on its first address against [base, base + size) in a 57-bit sum, base included and base + size excluded (`hw/sys/smu/doc/index.adoc`, "SMU aperture decode and routing"), and a burst is one transaction with one address and ARLEN + 1 beats (IHI 0022 A3.4.1), so a burst whose later beats leave the window goes whole to the subordinate its first address selects. Extends `smu_aperture_map_walk_test`, which keeps the SMC aperture at every base and size BASE_CONFIG admits, and adds only these cells: single beats at both ends of the SEP and SMC windows, INCR, WRAP and FIXED bursts that end on the SEP window end or on the edge of an adjacent aperture, the 2^56 carry edge, a SEP base that is 4 KiB aligned but not aligned to 16 MiB and is written with bits [11:0] set, and a size offered to each read-only size register. Both sizes are read-only at 16 MiB (`hw/sys/sep/doc/fabric.adoc`, "Address Remapping"; `hw/sys/smc/doc/memmap.adoc`, "Generated Register Blocks"), so every edge is the edge of a 16 MiB window, the SEP window is moved with `SEP_GLOBAL_BASE_ADDR` alone and the SMC window stays at its reset base.
 
 *Test Coverage*:
 
 * S1: SMC inbound filter entry 0 opened over the whole space over JTAG2AXI and the SEP debug module active; every crossbar subordinate counter is sampled.
-* S2 and S3: SEP base B = 0x0400_0040, so the end is E = 0x0500_0040; `SEP_REGION_SIZE` is offered 0x1000_0840 and the size port and readback stay 0x0100_0000; a word written and read back at B, a read at B - 8, a single write and read at E - 8, a single read and write at E, and a read 8 bytes below the end the offered size would have given. With the base moved to 0x0400_1000, a write at the base over `ext_in` is read back at SEP-local SRAM 0x1000_0000 over the system bus.
-* S4 and S5: at the S2 placement an INCR read and write of 8 beats from E - 16; a WRAP read of ARLEN 15 from E - 16, whose 128-byte container straddles E; a FIXED read and write of ARLEN and AWLEN 3 at E - 8.
+* S2 and S3: `SEP_GLOBAL_BASE_ADDR` written 0x0400_FFFF, which reads back and decodes as B = 0x0400_F000, so the end is E = 0x0500_F000; `SEP_REGION_SIZE` is offered 0x1000_0840 and the size port and readback stay 0x0100_0000; a word written and read back at B, a read at B - 8, a single write and read at E - 8, a single read and write at E, and a read 8 bytes below the end the offered size would have given. With the base moved to 0x0400_1000, a write at the base over `ext_in` is read back at SEP-local SRAM 0x1000_0000 over the system bus.
+* S4 and S5: at the S2 placement an INCR read and write of 8 beats from E - 64, whose last beat is the last word below E; a WRAP read of ARLEN 15 from E - 16, whose 128-byte container ends at E; a FIXED read and write of ARLEN and AWLEN 3 at E - 8.
 * S6: SEP base 0xFF_FFFF_FF00_0000 with the fixed size 0x0100_0000, so base + size = 2^56: an INCR read and write of 8 beats from 0xFF_FFFF_FFFF_FFC0.
 * S7: SEP base 0x1_0000_0000 with `SEP_REGION_SIZE` offered 0x8000_0000 and held at 0x0100_0000: reads at B + 0x4000_0008 (ARID 0x5C) and B + 0x4000_0000 (ARID 0x3A) and a write at B + 0x4000_0008 (AWID 0xA3), which the crossbar answers DECERR, and a read of the last word of the 16 MiB window (ARID 0x3B), which reaches `sep_in`.
 * S8 to S10: the SEP aperture back at the S2 placement; the SMC `REGION_SIZE` is offered 0x400 over JTAG2AXI and reads back 0x0100_0000, and a read at the SMC base + 0x400 is still counted at `smc_in`; with the SEP base at 0x3F00_0000, so the SEP end is the SMC base 0x4000_0000, single beats at 0x3FFF_FFF8 and 0x4000_0000 and an 8-beat INCR read and write from 0x3FFF_FFC0, whose last beat is the last word below the SMC base, the SMC word at 0x4000_0000 (the CORE0 watchdog CTRL) read before and after and then, as the live control of S9, the CORE0 watchdog KEY written again, CTRL written with WDOGCOREAWAKE and read back; with the SEP base at the SMC end 0x4100_0000, reads at 0x40FF_FFF8 and 0x4100_0000 and an 8-beat INCR read from 0x40FF_FFC0.
-* S11: the SEP back at 0x0400_0040; single beats at 0x40FF_FFF8 and 0x4100_0000 and an 8-beat INCR read and write from 0x40FF_FFC0, whose last beat is the last word below the SMC end; then `rst_cold_ni` and one `ext_in` read into each reset window.
+* S11: the SEP back at 0x0400_F000; single beats at 0x40FF_FFF8 and 0x4100_0000 and an 8-beat INCR read and write from 0x40FF_FFC0, whose last beat is the last word below the SMC end; then `rst_cold_ni` and one `ext_in` read into each reset window.
 * Measured and logged only: the per-beat RRESP and BRESP of every burst that leaves its window or ends on the edge of the adjacent one, the response of the SEP at the last word of its window, the DECERR data words and the alignment of the SEP base.
 
 *Test Procedure*:
@@ -11843,8 +11869,8 @@ grade.
 |===
 |Checker |Description
 |`CHK-END-EXCL` |the word at the SEP base is written and read back OKAY with its data, and the read at B - 8 answers DECERR with no counter moving; the write and the read at E - 8 and at 0x40FF_FFF8 are each counted once at the SEP and SMC port and at no other counter; the read and the write at E and at 0x4100_0000 answer DECERR with no counter moving
-|`CHK-SEP-NOALIGN` |at the unaligned base 0x0400_0040 `SEP_REGION_SIZE` and `sep_xbar_region_size_o` keep 0x0100_0000 after 0x1000_0840 is offered, the write at E - 8 is counted at `sep_in`, the read and the write at E move no counter, and the read 8 bytes below the offered end answers DECERR with no counter moving; with the base at 0x0400_1000 the word written at the base is counted at `sep_in` and is at SEP-local SRAM 0x1000_0000; `OBS-SEP-NOALIGN-LEGAL` is logged
-|`CHK-SEP-PAST-END` |the INCR read and write of 8 beats from E - 16 give one AR and one AW at `sep_in`, 8 R beats with RLAST on the last, 8 W handshakes and one B, IDs echoed, and no other counter moves; `OBS-PAST-END-SEP-RESP` logs the per-beat codes
+|`CHK-SEP-NOALIGN` |0x0400_FFFF written to `SEP_GLOBAL_BASE_ADDR` reads back and reaches `sep_xbar_global_base_o` as 0x0400_F000; at that base `SEP_REGION_SIZE` and `sep_xbar_region_size_o` keep 0x0100_0000 after 0x1000_0840 is offered, the write at E - 8 is counted at `sep_in`, the read and the write at E move no counter, and the read 8 bytes below the offered end answers DECERR with no counter moving; with the base at 0x0400_1000 the word written at the base is counted at `sep_in` and is at SEP-local SRAM 0x1000_0000; `OBS-SEP-NOALIGN-LEGAL` is logged
+|`CHK-SEP-PAST-END` |the INCR read and write of 8 beats from E - 64, whose last beat is the last word below E, give one AR and one AW at `sep_in`, 8 R beats with RLAST on the last, 8 W handshakes and one B, IDs echoed, and no other counter moves; `OBS-PAST-END-SEP-RESP` logs the per-beat codes. The token keeps its name; no beat of these bursts passes the SEP end, because the end is a 4 KiB boundary
 |`CHK-WRAP-FIXED` |the WRAP read of ARLEN 15 and the FIXED read and write of ARLEN and AWLEN 3 at the SEP end give one AR or AW at `sep_in`, ARLEN + 1 beats with RLAST on the last and one B, and no other counter moves; `OBS-WRAP-FIXED-RESP` logs the codes
 |`CHK-CARRY-BURST` |with base + size = 2^56 the 8-beat INCR read and write from 0xFF_FFFF_FFFF_FFC0 reach `sep_in` with RLAST on the last and one B; `OBS-CARRY-RESP` logs the codes
 |`CHK-WIDE-SEP` |with the base at 0x1_0000_0000 `SEP_REGION_SIZE` and `sep_xbar_region_size_o` keep 0x0100_0000 after 0x8000_0000 is offered; the read and the write at B + 0x4000_0008 and the read at B + 0x4000_0000 answer DECERR with the ID echoed and no counter moving, and the read of the last word of the 16 MiB window is counted once at `sep_in` with its ID echoed; `OBS-WIDE-SEP-RDATA` logs the data words
@@ -11866,7 +11892,7 @@ grade.
 |`OBS-CARRY-RESP` |`CHK-CARRY-BURST` |the legal stimulus for a burst at the 57-bit carry edge
 |`OBS-WIDE-SEP-RDATA` |`CHK-WIDE-SEP` |the read data word of a crossbar DECERR; the response and data of the SEP at the last word of its window
 |`OBS-SEP-LAST-WORD-RESP` |`CHK-END-EXCL` |the response of the SEP to a write and a read at the last word of its window (SEP-local 0x10FF_FFF8, past the SRAM)
-|`OBS-SEP-NOALIGN-LEGAL` |`CHK-SEP-NOALIGN` |whether a `SEP_GLOBAL_BASE_ADDR` that is not aligned to 16 MiB is a supported configuration (`sep_cpu_ctrl.rdl` recommends the alignment)
+|`OBS-SEP-NOALIGN-LEGAL` |`CHK-SEP-NOALIGN` |whether a 4 KiB-aligned `SEP_GLOBAL_BASE_ADDR` that is not aligned to 16 MiB is a supported configuration (`sep_cpu_ctrl.rdl` requires 4 KiB and recommends 16 MiB)
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
@@ -12500,6 +12526,140 @@ grade.
 
 '''''
 
+[[sec-224-smu_smc_boundary_lane_sweep_mbx_test]]
+===== 224 `smu_smc_boundary_lane_sweep_mbx_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_mbx_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every outbound mailbox in index order in every run and the seed selects nothing.
+
+*Objective*: Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; this leaf takes the 32 outbound mailbox interrupt lanes so the sweep fits its timeouts.
+* The lane count comes from the enumerated outbound mailbox instances in the generated SMC register header, and the width of `smc_ext_mailbox_interrupts_o` is required to match it before any mailbox is armed.
+* Each step compares the whole vector, so a neighbouring lane that moves fails it; the aggregates require all lanes up together and all released together.
+
+*Test Procedure*:
+
+[arabic]
+. Require `smc_ext_mailbox_interrupts_o` all low before any mailbox is armed.
+. For each outbound mailbox in turn, enable IRQEN.WTIRQ and push one outbound word, and require exactly that bit of `smc_ext_mailbox_interrupts_o` to rise.
+. Clear IRQEN mailbox by mailbox and require exactly that bit to fall.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-MBX-IRQ` |each of the 32 outbound mailboxes raises its own smc_ext_mailbox_interrupts_o bit through IRQEN.WTIRQ and an outbound push, and clearing IRQEN retires that bit alone
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
+[[sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test]]
+===== 225 `smu_smc_boundary_lane_sweep_gpio_lo_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_gpio_lo_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the GPIO pad bus; `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
+
+*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the lower half; `smu_smc_boundary_lane_sweep_gpio_hi_test` takes the other, so every pad is covered by exactly one of the two.
+* The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
+* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+
+*Test Procedure*:
+
+[arabic]
+. Require all of `gpio_interrupt_o` low before any pad is armed.
+. Arm every GPIO interface of the lower half away from its LSIO owner as an active-high level and read the first one back.
+. Drive every pad of the lower half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-GPIO` |with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
+[[sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test]]
+===== 226 `smu_smc_boundary_lane_sweep_gpio_hi_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_gpio_hi_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the GPIO pad bus; `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
+
+*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the upper half; `smu_smc_boundary_lane_sweep_gpio_lo_test` takes the other, so every pad is covered by exactly one of the two.
+* The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
+* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+
+*Test Procedure*:
+
+[arabic]
+. Require all of `gpio_interrupt_o` low before any pad is armed.
+. Arm every GPIO interface of the upper half away from its LSIO owner as an active-high level and read the first one back.
+. Drive every pad of the upper half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-GPIO` |with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -12532,7 +12692,7 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |156 to 164
 |Reset states of the base configuration, CPU control, reset unit and mailbox apertures; cold-boot release order and stretch; the sensed shadow map at every offset; mailbox error responses, sticky flags and the threshold lane; the SRAM initialisation order against the first fetch.
 |SMU_WRAPPER
-|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 168, 186, 188 to 201, 203, 204, 208, 211 to 216, 219
+|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 168, 186, 188 to 201, 203, 204, 208, 211 to 216, 219, 224 to 226
 |Cool-reset pulse filter and strap pairing; the `ss_reset_ctrl` lane sweep and lock; the shadow image under cold reset; lane, attribute, aperture, address-bit, size and ID sweeps of every port that leaves the SMU; the PTAP instruction and state walk; SEP egress without firmware; lifecycle refusal cells of the OTP bridges; outstanding responses on the outbound port; the broken LC_STATE pair; burst routing on the first address; STAP hold and reset corners; the IC_RESET SEP slice; the SMC debug module under reset; every external SEP interrupt pin; the watchdog bite to SMC reset chain; the self-selected cross-trigger lane; RMA token match; warm-reset retention; the inbound filter rule terms; base-configuration corners; the seeded ID stress; alias priority, overflow and DMA translation; the outbound filter rule matrices; the output remap region matrix; filter match terms, priority and permission on all three filter instances; alias and output remap windows, offsets and cache attributes; the lifecycle image and disable-vector posture of the debug paths; the response shape of a multi-beat `ext_in` decode error; `ext_in` traffic across a SEP held by the IC_RESET SEP slice; bursts at the aperture edges; SEP-side and SMC-side resets with crossbar traffic in flight; JTAG2AXI accesses across SMC resets.
 |===
 
@@ -12698,7 +12858,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_otp_bridges_under_dbg_disable_test` (62)
 |JTAG
 |RAND-NONE
-|none; directed: the stimulus is the fixed eFuse image of the state plus the fixed spare-word patterns (SMC 0x1234_ABCD, SEP 0x5A5A_A5A5, EFUSE_BANK_INIT_TIME 0x0000_0040) and one fabric JTAG2AXI read probe; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+|none; directed: the stimulus is the fixed eFuse images plus the fixed write patterns (SMC SPARE[0] and JTAG_PUBLIC_IDENTITY 0x1234_ABCD, SEP SPARE0 0x5A5A_A5A5, SEC_DISABLE_TOKEN_I[0] 0x3CA5_5AC3, EFUSE_BANK_INIT_TIME 0x0000_0040) and one fabric JTAG2AXI read probe; nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
 |`smu_jtag_ic_reset_ext_override_test` (151)
 |JTAG
 |RAND-NONE
@@ -12774,7 +12934,19 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_smc_boundary_lane_sweep_test` (106)
 |SMU_WRAPPER
 |RAND-NONE
-|none; directed: the leaf walks its whole cell set (every lane of every bus through the fixed all-ones, all-zeros and alternating patterns, every mailbox, every GPIO interface and every UART) in every run and the seed selects nothing.
+|none; directed: the leaf walks its whole cell set (every lane of its four buses through the fixed all-ones, all-zeros and alternating patterns, and every UART) in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_mbx_test` (224)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every outbound mailbox in index order in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` (225)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every pad of the lower half in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` (226)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every pad of the upper half in every run and the seed selects nothing.
 |`smu_axi_in_attribute_sweep_test` (107)
 |SMU_WRAPPER
 |RAND-NONE
@@ -12858,7 +13030,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_lc_sigint_fail_closed_test` (128)
 |SMU_WRAPPER
 |RAND-REP
-|beside the pinned n-rail bit-0 window, hold 0, run on every seed (`lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 that the walk inverted, until `lc_state_o` carries `0xE0`, then to 0 at once; graded by `CHK-LC-SIGINT-RAISED` and `CHK-LC-SIGINT-SMC-OTP-CLOSED`, where all three refusals are the integrity error's, by `CHK-LC-SIGINT-SEP-OTP-OPEN` (the SEP OTP read of SPARE0 with `lc_sigint_err_o` still 1) before the drive of 0, and by `CHK-LC-SIGINT-RELEASED` after it, their PASS lines labelled `pinned bit=0 rail=n hold=0`), the seed draws the bit (0 to 3) and the rail (p or n) of the exported pair for the drawn window and the hold length (0 to 4095 `clk_smu_i` cycles the inject stays high after the S3 operations, a range the entry chooses because no document states a hold) through the four-bit `lc_sigint_inject_i` (bit 0 arms the inject, bits [2:1] select the LC_STATE bit and bit 3 the rail, so a drive of 1 is the n rail of bit 0, the pinned window; `tb/tb_wrapper_top.sv`, `tb/smu_tb_signal_list.svh`), every drawn cell graded as the walk graded its one cell: `lc_sigint_err_o` 1 once the inject takes and still 1 at the end of the hold (`CHK-LC-SIGINT-RAISED`), the SMC OTP refusals under the inject (`CHK-LC-SIGINT-SMC-OTP-CLOSED`), the SEP OTP read under the inject (`CHK-LC-SIGINT-SEP-OTP-OPEN`) and the recovery on release after the hold (`CHK-LC-SIGINT-RELEASED`), their PASS lines carrying the drawn bit, rail and hold; under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so the three refusals are the integrity error's (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table: on an integrity error the SMC OTP path admits nothing); under a p-rail flip the decoded nibble moves as well and is logged, and the eFuse JTAG permissions (SMC) of `hw/ip/efuse/doc/architecture.adoc` give what the state alone admits: bit 0 gives PROD and bit 1 gives RMA_SIP_0 (0x2, RMA_SOP in that table), which refuse the SPARE[0] read and write on their own but admit the JTAG_PUBLIC_IDENTITY read, so that read's refusal is the integrity error's; bit 2 gives 0x4, a nibble outside the state table, and bit 3 gives PROD_END, both under the table's "Other States" column, which allows all three accesses, so there all three refusals of `CHK-LC-SIGINT-SMC-OTP-CLOSED` are the integrity error's; SEC_DIS is not drawn, because this entry writes no security-disable token, and the SEC_DIS-under-inject cells are graded by `smu_lc_sec_dis_over_sigint_prod_test` under PROD (`CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD`, `CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD`); 3 seeds per regression.
+|beside the pinned n-rail bit-0 window, hold 0, run on every seed (`lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 that the walk inverted, until `lc_state_o` carries `0xE0`, then to 0 at once; graded by `CHK-LC-SIGINT-RAISED` and `CHK-LC-SIGINT-SMC-OTP-CLOSED`, where all three refusals are the integrity error's, by `CHK-LC-SIGINT-SEP-OTP-OPEN` (the SEP OTP read of SPARE0 with `lc_sigint_err_o` still 1) before the drive of 0, and by `CHK-LC-SIGINT-RELEASED` after it, their PASS lines labelled `pinned bit=0 rail=n hold=0`), the seed draws the bit (0 to 3) and the rail (p or n) of the exported pair for the drawn window and the hold length (0 to 4095 `clk_smu_i` cycles the inject stays high after the S3 operations, a range the entry chooses because no document states a hold) through the four-bit `lc_sigint_inject_i` (bit 0 arms the inject, bits [2:1] select the LC_STATE bit and bit 3 the rail, so a drive of 1 is the n rail of bit 0, the pinned window; `tb/tb_wrapper_top.sv`, `tb/smu_tb_signal_list.svh`), every drawn cell graded as the walk graded its one cell: `lc_sigint_err_o` 1 once the inject takes and still 1 at the end of the hold (`CHK-LC-SIGINT-RAISED`), the SMC OTP refusals under the inject (`CHK-LC-SIGINT-SMC-OTP-CLOSED`), the SEP OTP read under the inject (`CHK-LC-SIGINT-SEP-OTP-OPEN`) and the recovery on release after the hold (`CHK-LC-SIGINT-RELEASED`), their PASS lines carrying the drawn bit, rail and hold; under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so the three refusals are the integrity error's (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table: on an integrity error the SMC OTP path admits nothing); under a p-rail flip the decoded nibble moves as well and is logged, and the eFuse JTAG permissions (SMC) of `hw/ip/efuse/doc/architecture.adoc` give what the state alone admits: bit 0 gives PROD, bit 1 gives RMA_SIP_0 (0x2), bit 2 gives 0x4, a nibble outside the state table, and bit 3 gives PROD_END, each a restricted state (JTAG is unrestricted only in TEST_DEV and RMA_CHIPLET) that refuses the SPARE[0] read and write on its own but admits the JTAG_PUBLIC_IDENTITY read, so under a p-rail flip that read's refusal is the integrity error's; SEC_DIS is not drawn, because this entry writes no security-disable token, and the SEC_DIS-under-inject cells are graded by `smu_lc_sec_dis_over_sigint_prod_test` under PROD (`CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD`, `CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD`); 3 seeds per regression.
 |`smu_sep_stap_hold_reset_test` (168)
 |SMU_WRAPPER
 |RAND-NONE
@@ -13065,9 +13237,9 @@ FABRIC:
 
 JTAG and lifecycle:
 
-* The SMC OTP JTAG policy in PROD and RMA_SIP. `hw/sys/sep/doc/lifecycle_controller.adoc` (DTP feature-gates table, SMC OTP row) and `hw/ip/efuse/doc/architecture.adoc` ("eFuse lifecycle-based JTAG permissions", SMC) state the permitted reads two ways (the chiplet and package identifiers, or the public identity word only). `smu_otp_prod_error_resp_test` grades the eFuse chapter's reading.
-* The driver of the SEP OTP JTAG2AXIL disable field at the SMU. `hw/sys/sep/doc/lifecycle_controller.adoc` lists the SEP OTP bridge among the ungated paths and `hw/ip/jtag/jtag_intf_unit/doc/architecture.adoc` gives the bridge its own disable field; which drives the field at the SMU (tied open, or a lifecycle bit) is not stated. `smu_otp_bridges_under_dbg_disable_test` grades that the bridge completes while the fabric bridge is closed.
-* The access of the SEP eFuse shadow registers. `hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl` marks the shadow registers `sw=r`; the fuse-field table of `hw/sys/sep/doc/otp_fuse_controller.adoc` marks them software-writable. `smu_otp_bridges_under_dbg_disable_test` writes and reads back SPARE0 and grades the chapter's reading.
+* The SMC OTP JTAG policy in a restricted state (every state except TEST_DEV and RMA_CHIPLET). `hw/sys/sep/doc/lifecycle_controller.adoc` (DTP feature-gates table, SMC OTP row) and `hw/ip/efuse/doc/architecture.adoc` ("eFuse lifecycle-based JTAG permissions", SMC) state the permitted reads two ways (the chiplet and package identifiers, or the public identity word only). `smu_otp_prod_error_resp_test` (PROD) and `smu_otp_bridges_under_dbg_disable_test` (PROD_END) grade the eFuse chapter's reading.
+* The driver of the SEP OTP JTAG2AXIL disable field at the SMU. `hw/sys/sep/doc/lifecycle_controller.adoc` lists the SEP OTP bridge among the ungated paths and `hw/ip/jtag/jtag_intf_unit/doc/architecture.adoc` gives the bridge its own disable field; the lifecycle chapter states that the two OTP JTAG2AXIL disables are constant 0. `smu_otp_bridges_under_dbg_disable_test` grades that the bridge still answers while the fabric bridge is closed: in PROD_END the token-block write and read back complete and the MAP and shim accesses are refused by the wrapper policy.
+* The access of the SEP eFuse shadow registers. `hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl` marks the shadow registers `sw=r`; the fuse-field table of `hw/sys/sep/doc/otp_fuse_controller.adoc` marks them software-writable. `smu_lc_sigint_fail_closed_test` writes and reads back SPARE0 over the SEP OTP bridge in TEST_DEV and grades the chapter's reading; `smu_lc_export_test_dev_test` reads the SPARE0 word its image holds over the same bridge.
 * The SMC cluster TAP instruction length, the `dtmcs` and `dmi` instruction codes and the DMI address width (see the blocked leg of `smu_dtp_smc_dm_dmi_test` above).
 
 SEP under SMU:
@@ -13315,7 +13487,7 @@ This section lists features outside Phase 3 credit. Each reason names the open t
 |Toggle is forbidden as a sole pass criterion and belongs to the VCS toggle collection (`SMU_COVERAGE_POLICY.adoc`); the catalogue names are waived in the disposition record.
 |FABRIC
 |Crossbar decode of the SMC aperture, the M-mode and Xvisor output remap region 0, GPIO interrupt lanes, SEP OTP map read and write, the SMC bridge error path, SEP STAP payload, ATB capture and the entropy stack.
-|Owned by the open tests the disposition record names for each waived catalogue name: `smu_xbar_connectivity_matrix_test` and `smu_aperture_map_walk_test`, `smu_axi_out_addr_len_size_test`, `smu_smc_boundary_lane_sweep_test` and `smu_smc_gpio_pad_output_test`, `smu_dtp_jtag2axi_address_walk_test` and `smu_otp_bridges_under_dbg_disable_test`, `smu_dtp_jtag2axi_back_to_back_error_ok_test`, `smu_dtp_sep_dm_dmi_test`, `smu_telemetry_atb_capture_test`, `smu_sep_entropy_test`.
+|Owned by the open tests the disposition record names for each waived catalogue name: `smu_xbar_connectivity_matrix_test` and `smu_aperture_map_walk_test`, `smu_axi_out_addr_len_size_test`, `smu_smc_boundary_lane_sweep_test`, `smu_smc_boundary_lane_sweep_gpio_lo_test`, `smu_smc_boundary_lane_sweep_gpio_hi_test` and `smu_smc_gpio_pad_output_test`, `smu_dtp_jtag2axi_address_walk_test` and `smu_lc_sigint_fail_closed_test`, `smu_dtp_jtag2axi_back_to_back_error_ok_test`, `smu_dtp_sep_dm_dmi_test`, `smu_telemetry_atb_capture_test`, `smu_sep_entropy_test`.
 |FABRIC
 |The GPIO strap feature (`captured_straps_i`).
 |`smc_wrapper` declares no such port and the generated SMC header carries no straps symbol, so the feature has no testcase in this package (Matrix F1 GPIO strap, NO).
@@ -13380,12 +13552,12 @@ block-level evidence, not SMU integration evidence.
 |`fw_boot` |4 |The firmware boot smokes, the SMC firmware fabric leaf and the elaboration leaf; needs the RISC-V toolchain, so no workflow schedules it
 |`elaboration` |1 |The elaboration leaf alone
 |`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
-|`smc_under_smu` |24 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
+|`smc_under_smu` |27 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
 |`dtp_under_smu` |37 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
-|`hosted` |170 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
+|`hosted` |173 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
-|`all` |218 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
+|`all` |221 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
 |`sep_probe` |1 |The probe leaf that keeps SEP instruction retirement live while the TAP answers

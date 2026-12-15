@@ -17,6 +17,8 @@ class smc_avsbus_frame_transaction_test(smc_base_test):
     """Queue AVSBus commands, check their subframes and answer them with shaped replies."""
 
     required_evidence = (
+        "CHK-AVS-BAD-CRC-EXHAUST",
+        "CHK-AVS-BAD-CRC-TWO-RETRIES",
         "CHK-AVS-CMD-FIFO-DRAIN",
         "CHK-AVS-CMD-STROBE-IGNORED",
         "CHK-AVS-CRC3-ACCEPT",
@@ -37,7 +39,7 @@ class smc_avsbus_frame_transaction_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 19
+    min_evidence = 21
 
     auto_protocol_vip = False
 

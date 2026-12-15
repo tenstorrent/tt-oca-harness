@@ -32,8 +32,13 @@ module sep #(
   parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Size in bytes of the eFuse shim CSR window
                                                  // at the base of the sep_external window, routed
                                                  // to the eFuse wrapper.
-  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0  // Netlist-embedded secure-disable token
-                                                        // digest; replace at synthesis.
+  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,  // Netlist-embedded secure-disable token
+                                                         // digest; replace at synthesis.
+  parameter bit SEP_SEC_DISABLE_TOKEN_INSECURE_OK = 1'b0  // 1 accepts an all-zeros or all-ones
+                                                          // SEP_SEC_DISABLE_TOKEN, for reference
+                                                          // and verification builds only; 0
+                                                          // makes such a digest an elaboration
+                                                          // error.
 ) (
   input  logic clk_i,                         // System clock.
   input  logic clk_ref_i,                     // Free-running reference clock for REFERENCE_COUNTER.
@@ -1251,6 +1256,13 @@ NumSramDemuxPorts
                       ({{(16 - 2 * $clog2(sep_pkg::InboundFilterNumFilters)
                        ) {1'b0}}, inbound_write_filter_hit_debug, inbound_read_filter_hit_debug})
                       == 16)
+
+  // The unreset computed digest and its valid bit can power up uniform and match such a digest
+  // with no token presented.
+  `OCAH_ASSERT_STATIC(
+      SecDisableTokenNotUniform_A,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
+      "SEP_SEC_DISABLE_TOKEN must not be all zeros or all ones")
 
   // axi_debug[i] is ext_debug_bus_o[16*i+31:16*i+16].
   logic [8:0][15:0] axi_debug;

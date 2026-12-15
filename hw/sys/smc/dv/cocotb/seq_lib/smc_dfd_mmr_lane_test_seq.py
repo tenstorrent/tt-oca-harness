@@ -49,6 +49,11 @@ _BLOCKS = ("dst", "dst_sink", "funnel")
 # port, whose read has a side effect on the RAM read side. Everything else the
 # generated map declares in the three blocks is swept.
 _NOT_SWEPT = ("Trdstramdata",)
+# Swept DST, DST-sink and funnel registers the generated map gives today. The literal access floor
+# of the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
+# fails earlier, before the sweep is counted, and names the number of registers. A larger map
+# passes.
+_MIN_SWEPT = 23
 # Unmapped offsets, relative to each block's first register: inside the hole
 # between the DST's last low register and its trace configuration register,
 # inside the hole between the sink's implementation and window registers, and
@@ -106,7 +111,10 @@ def _swept() -> tuple[RdlReg, ...]:
         for r in _block_registers()[b]
         if r.path.rsplit("/", 1)[1] not in _NOT_SWEPT
     )
-    assert regs, f"the generated map carries no registers to sweep across {list(_BLOCKS)}"
+    assert len(regs) >= _MIN_SWEPT, (
+        f"the generated map carries {len(regs)} registers to sweep across {list(_BLOCKS)}, "
+        f"fewer than the {_MIN_SWEPT} this sweep was written against"
+    )
     return regs
 
 
@@ -230,12 +238,14 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
             f"the byte sweep wrote {self.byte_written} of the {len(regs)} writable registers"
         )
         cocotb.log.info(
-            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers other than "
+            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers (min=%d) "
+            "other than "
             "the "
             "sink's RAM data port took a one-byte write of its low byte's complement and "
             "changed no other byte (%d ignored the write, %d took it in their writable bits), "
             "then was written back whole and read back",
             len(regs),
+            _MIN_SWEPT,
             self.byte_dropped,
             self.byte_taken,
         )

@@ -68,7 +68,9 @@ from sep_efuse_image import (  # noqa: E402
     LC_PROD,
     LC_PROD_END,
     LC_RMA_CHIP_0,
+    LC_RMA_CHIP_1,
     LC_RMA_SIP_0,
+    LC_RMA_SIP_1,
     LC_TEST_DEV,
     NUM_FUSE_WORDS,
     SHADOW_BASE,
@@ -487,6 +489,19 @@ def lc_state_class(raw: int) -> str:
     if raw >> 1 == 0b011:
         return ST_RMA_CHIPLET
     return ST_INVALID
+
+
+LC_INVALID_CODES = tuple(r for r in range(16) if lc_state_class(r) == ST_INVALID)
+# Raw codes in which the SEP JTAG port reaches the whole fuse block. In every other
+# code, and on an LC_STATE integrity error, it reaches only the eFuse MMR token block
+# (hw/sys/sep/doc/otp_fuse_controller.adoc, Shadow Register and JTAG Access Control;
+# hw/ip/efuse/doc/architecture.adoc, JTAG Access Control Based on LC_STATE).
+JTAG_OPEN_CODES = (LC_TEST_DEV, LC_RMA_CHIP_0, LC_RMA_CHIP_1)
+
+
+def jtag_restricted(raw: int) -> bool:
+    """True when JTAG reaches only the token block in raw code ``raw``."""
+    return (raw & 0xF) not in JTAG_OPEN_CODES
 
 
 _T = "T"
@@ -1966,10 +1981,6 @@ _STM_STATES = (
     (LC_RMA_SIP_0, 1),
     (LC_RMA_CHIP_0, 1),
 )
-# States where JTAG reaches the shadow registers: the JTAG restriction to the token
-# block holds in PROD and RMA_SIP only (otp_fuse_controller.adoc, Shadow Register
-# and JTAG Access Control).
-_STM_JTAG_STATES = (LC_TEST_DEV, LC_PROD_END, LC_RMA_CHIP_0)
 STM_TARGETS = ("LOCKS", "LOCKS_SPARE", "SIP_DIS", "SYS_DIS")
 STM_PROGRAM_CLASSES = ("wide", "narrow32", "dis", "locks", "spare")
 
@@ -2094,7 +2105,7 @@ def plan_secure_tm_matrix(seed: int) -> SepEfusePlan:
         "target_order": target_order,
         "programs": progs,
         "targets": targets,
-        "jtag_leg": raw in _STM_JTAG_STATES,
+        "jtag_leg": not jtag_restricted(raw),
     }
     return _make_plan(T_SECURE_TM, seed, d, raw, sip, sys_, img, leg)
 
@@ -2136,6 +2147,14 @@ _EXTRA_CELLS = (
     ("token_word", "wr"),
     ("match", "rd"),
 )
+# Restricted states of the JTAG access leaf, equal weight; INVALID draws its code.
+_JTAG_ACCESS_STATES: dict[str, tuple[int, ...]] = {
+    "PROD": (LC_PROD,),
+    "RMA_SIP_0": (LC_RMA_SIP_0,),
+    "RMA_SIP_1": (LC_RMA_SIP_1,),
+    "PROD_END": (LC_PROD_END,),
+    "INVALID": LC_INVALID_CODES,
+}
 _JTAG_VECTORS = ("TOKEN_T1", "TOKEN_T2", "TOKEN_OTHER")
 _JTAG_GO_TRIES = 64
 
@@ -2144,17 +2163,19 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
     """State, image vectors, spare bits c and p, then the access list.
 
     The image dimensions come first because a shadow-write pattern sets a writable bit
-    at 0 in the staged image. Order: state (PROD or RMA_SIP); ``SIP_DIS`` function
-    bits (DBG_1 and DBG_2 all set, a 0 left in Function); ``SYS_DIS`` (non-zero, a 0
-    bit); c and p; N (15..20); the go channel; the word order and the vector of each
-    word write of its array; insert positions of the other token-block accesses and
+    at 0 in the staged image. Order: state (PROD, RMA_SIP_0, RMA_SIP_1, PROD_END or
+    INVALID, equal weight) and its raw code (INVALID: one of the nine invalid codes);
+    ``SIP_DIS`` function bits (DBG_1 and DBG_2 all set, a 0 left in Function);
+    ``SYS_DIS`` (non-zero, a 0 bit); c and p; N (15..20); the go channel; the word order
+    and the vector of each word write of its array; insert positions of the other token-block accesses and
     the extras; the class and operation of each extra; per access its address and
     pattern. The required interface-control write is always an ``EFUSE_PROGRAM_CTRL``
     go, made while ``EFUSE_PROGRAM_ADDR`` holds p; an extra interface-control write
     draws its register.
     """
     d = SepEfuseDraws(seed)
-    raw = d.choice("state", (LC_PROD, LC_RMA_SIP_0))
+    state = d.choice("state", tuple(_JTAG_ACCESS_STATES))
+    raw = d.choice("lc_raw", _JTAG_ACCESS_STATES[state])
     func = d.until("sip_dis_func", lambda: d.rng.getrandbits(16), lambda v: v != 0xFFFF)
     sip = DBG1_MASK | DBG2_MASK | (func << 48)
     sys_ = d.until("sys_dis", lambda: d.rng.getrandbits(64), lambda v: v not in (0, _MASK64))
