@@ -416,7 +416,11 @@ minor release it updates.
   The Programmer's Guide says to stop the SMC CPU accesses, for example with the
   uncore reset of `CPU_CTRL.RESET_CTRL`, before asserting the fuse or warm
   IC_RESET override, or to assert the cool or cold override before releasing it
-  (#4406).
+  (#4406). The SMC clock and reset chapter and the memory map state that a
+  write that answers `SLVERR` under a peripheral clock gate does not reach the
+  peripheral, that every address of a gated window answers `SLVERR`, also one
+  that answers `DECERR` while the clock runs, and that the interrupt outputs of
+  a gated peripheral hold their level while its clock is stopped (#4400).
 
 ### Removed
 
