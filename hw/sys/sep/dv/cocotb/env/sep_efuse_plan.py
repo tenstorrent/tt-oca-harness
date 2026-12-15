@@ -1232,6 +1232,13 @@ FIELD_LAYOUT_REACH: dict[str, int] = {
     reg: (0x8 | (i + 1)) << 28 for i, reg in enumerate(FIELD_LAYOUT_REACH_FIELD)
 }
 assert all(m & ~FIELD_LAYOUT_REACH_FIELD[r] == 0 for r, m in FIELD_LAYOUT_REACH.items())
+# Reserved fields that the field-layout image sets to all ones: the RDL reserved field
+# of LC_STATE and the unassigned lock slots 41-47 of LOCKS_SPARE. The sense loads them
+# as fuse data; hardware ignores them (sep_efuse_map.rdl field descriptions).
+FIELD_LAYOUT_RSVD_ONES: dict[str, int] = {
+    "LC_STATE": _rdl_mask("LC_STATE", "rsvd"),
+    "LOCKS_SPARE": _rdl_mask("LOCKS_SPARE", "spare_lock_rsvd"),
+}
 
 
 def _revoke_multi(rng: SepSeededRng) -> int:
@@ -1251,7 +1258,8 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
     the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
     ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
     ``jtag_id_i[31:1]`` (procedure step 4). Each word of ``FIELD_LAYOUT_REACH``
-    holds its marker over the drawn value.
+    holds its marker over the drawn value, and each field of ``FIELD_LAYOUT_RSVD_ONES``
+    is all ones.
 
     Adjacent-equal redraw: while two adjacent staged words are equal, one word of the
     first equal pair is redrawn and every pair is checked again. A 256-bit field takes
@@ -1344,7 +1352,11 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             vectors=vectors,
             narrow=narrow,
             lock_bits=locks | spare,
-            pins={n: narrow[n] | m for n, m in FIELD_LAYOUT_REACH.items()},
+            pins={
+                **{n: narrow[n] | m for n, m in FIELD_LAYOUT_REACH.items()},
+                "LC_STATE": lc_encode(LC_TEST_DEV) | FIELD_LAYOUT_RSVD_ONES["LC_STATE"],
+                "LOCKS_SPARE": (spare >> 64) | FIELD_LAYOUT_RSVD_ONES["LOCKS_SPARE"],
+            },
         )
 
     img = build()

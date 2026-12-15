@@ -341,12 +341,12 @@ class smu_filter_lock_test_seq:
             )
             got, rresps = await self._rd(addr, f"{inst} config after lock")
             self._cell(f"{inst}.config-after-lock", addr, rresps, got)
-            set_obs[inst] = (resps, rresps, got >> 63, got & ~LOCKED)
+            set_obs[inst] = (resps, rresps, int(bool(got & LOCKED)), got & ~LOCKED)
             set_exp[inst] = ([RESP_OKAY] * 6, [RESP_OKAY] * 2, 1, cfg)
             want[inst]["config"] = cfg | LOCKED
             want[inst]["start"] = start
             want[inst]["end"] = end
-            self.parity[inst].append(("S2", resps, rresps, got >> 63))
+            self.parity[inst].append(("S2", resps, rresps, int(bool(got & LOCKED))))
         sb.expect_eq("CHK-LOCK-SET locked reads 1", set_obs, set_exp, evidence="LOCK_SET")
 
         self._mark("S3", "FILTER_CONFIG writes to the locked entry")
@@ -369,7 +369,7 @@ class smu_filter_lock_test_seq:
                 [RESP_OKAY] * 2,
                 want[inst]["config"],
             )
-            self.parity[inst].append(("S3", r_new, r_unlock, rresps, got >> 63))
+            self.parity[inst].append(("S3", r_new, r_unlock, rresps, int(bool(got & LOCKED))))
         sb.expect_eq(
             "CHK-LOCK-CONFIG-SLVERR rejected and frozen",
             cfg_obs,

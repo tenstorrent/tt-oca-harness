@@ -298,7 +298,7 @@ it.
 | 14:8 | `config_rsvd_mid` | RW | 0x0 a| Reserved for future configuration bits.
 | 7 | `sram_auto_zero_disable` | RW | 0x0 a| When set, boot skips the SRAM auto-zero initialisation pass.
 | 6:1 | `config_rsvd_low` | RW | 0x0 a| Reserved for future configuration bits.
-| 0 | `rom_flip_endianness` | RW | 0x0 a| When set, the ROM interface swaps byte order on instruction fetch.
+| 0 | `rom_flip_endianness` | RW | 0x0 a| When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.
 |===
 
 [#reg-{regmap-instance}-smc_efuse_wrap-smc_efuse_map-OCCP_TRANSPORT_TIMEOUT]

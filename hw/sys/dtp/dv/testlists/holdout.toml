@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+schema_version = 1
+
+# Leaves defined but outside `all`. `all` is the set the VPLAN grades and the
+# set a coverage run measures; every entry here stays selectable by name or by
+# its group below, and docs/DTP_VPLAN.adoc (Known Limitations, "Held-out
+# testcases") documents it. Nothing here counts toward a PASS of the package.
+#
+# `rtl_issue` holds the reproducers of filed RTL defects, which fail against
+# the RTL that has the defect. Each carries `expect_fail = "<reason>"`, which
+# the runner grades: the observed FAIL is PASS, and an observed PASS is FAIL
+# with the reason "the defect is gone". `expect_fail_match` is the regex the
+# failure message must match, so a leaf that fails for another reason is FAIL.
+# A reproducer whose defect is gone leaves this file, and its case joins the
+# sweep in `all`. No `ci` tag: a graded expected failure never counts in the
+# hosted set. One test per defect.
+
+[[tests]]
+# The Debug Module keeps a value written to sbcs bits 28:23, which the debug
+# specification fixes at 0. The case writes 1s to those bits on every bridge.
+name = "dtp_jtag2axi_dm_sbcs_zero_field_test"
+module = { cocotb = "dtp_jtag2axi_dm_csr_sweep_test", uvm = "dtp_jtag2axi_dm_csr_sweep_test" }
+seed = 1
+timeout_sec = 1800
+tags = ["rtl_issue"]
+run_modes = ["jtag2axi"]
+expect_fail = "the Debug Module keeps a value written to sbcs bits 28:23, which read 0"
+expect_fail_match = 'CHK-J2A-DM-RO FAIL.*zero_fields\.sbcs_28_23'
+args = ["+DTP_J2A_DM_SWEEP_CASE=sbcs_zero_field"]
+
+[[tests]]
+# On a bridge with 32-bit data, sbdata1 does not exist and reads 0, but the
+# Debug Module keeps a value written to it. The case writes 1s to sbdata1 on
+# both bridges with 32-bit data.
+name = "dtp_jtag2axi_dm_sbdata1_absent_test"
+module = { cocotb = "dtp_jtag2axi_dm_csr_sweep_test", uvm = "dtp_jtag2axi_dm_csr_sweep_test" }
+seed = 1
+timeout_sec = 1800
+tags = ["rtl_issue"]
+run_modes = ["jtag2axi"]
+expect_fail = "on a bridge with 32-bit data the Debug Module keeps a value written to sbdata1, which reads 0"
+expect_fail_match = 'CHK-J2A-DM-RO FAIL.*zero_fields\.sbdata1'
+args = ["+DTP_J2A_DM_SWEEP_CASE=sbdata1_absent"]
+
+[[groups]]
+# Filed-defect reproducers.
+name = "rtl_issue"
+expected_count = 2
+tests = [
+    "dtp_jtag2axi_dm_sbcs_zero_field_test",
+    "dtp_jtag2axi_dm_sbdata1_absent_test",
+]

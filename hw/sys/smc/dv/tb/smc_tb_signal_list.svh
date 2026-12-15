@@ -539,6 +539,11 @@
 `SMC_TB_IN(logic [19:0], tb_cpu_scratch_peek_offset)
 `SMC_TB_OUT(logic [63:0], tb_cpu_scratch_peek_data)
 `SMC_TB_OUT(logic [31:0], tb_cpu_scratch_write_count)
+// Write requests at the write port of three 64-bit register blocks that strobe exactly one
+// 32-bit half and carry all ones on the other half's lanes (smc_fw_narrow_store_lane_test).
+`SMC_TB_OUT(logic [31:0], tb_narrow_ones_cpu_ctrl_count)
+`SMC_TB_OUT(logic [31:0], tb_narrow_ones_base_config_count)
+`SMC_TB_OUT(logic [31:0], tb_narrow_ones_dfx_ctrl_count)
 `SMC_TB_OUT(logic [31:0], tb_cpu_fw_mailbox)
 `SMC_TB_OUT(logic, tb_cpu_fw_mailbox_valid)
 `SMC_TB_OUT(logic [31:0], tb_cpu_dcache_write_count)

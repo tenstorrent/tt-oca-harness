@@ -31,7 +31,7 @@ from env.sep_mbox_golden import (
     WRITE_DATA,
 )
 from env.sep_seeded_rng import SepSeededRng
-from sep_reg_meta import indexed_block_count, sym
+from sep_reg_meta import AXIL_MAILBOX_OUTBOUND_0, indexed_block_count, sym
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_inbound_attr_seq import SepInboundAttrs, SepInboundAttrTally
@@ -43,6 +43,8 @@ MASK64 = (1 << WORD_BITS) - 1
 RESP_OKAY = 0
 # AXI4 AxSIZE for an 8-byte beat.
 SIZE_8B = 3
+# STATUS with both FIFOs empty and the thresholds at reset: the RDL field resets.
+ST_RESET = AXIL_MAILBOX_OUTBOUND_0.reset("STATUS")
 
 
 def outbound_base(m: int) -> int:
@@ -164,6 +166,19 @@ class SepMboxWalkPort:
         )
         await self.test.start_seq(seq)
         return seq.resp_code, seq.rdata & MASK64
+
+    async def host_status_part(self, k: int, nbytes: int) -> tuple[int, int]:
+        """One single-beat host read of ``nbytes`` (1, 2, 4 or 8) at STATUS + k.
+        Returns (response, the bytes read)."""
+        seq = SepAxiAccessSeq(
+            "mbx_walk_host_status_part",
+            op=SepAxiOp.READ,
+            addr=self.host + STATUS + k,
+            length=nbytes,
+            size=nbytes.bit_length() - 1,
+        )
+        await self.test.start_seq(seq)
+        return seq.resp_code, seq.rdata
 
     async def host_status(self) -> int:
         seq = SepAxiAccessSeq(

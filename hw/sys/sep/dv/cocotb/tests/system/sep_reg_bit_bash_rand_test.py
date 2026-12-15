@@ -11,8 +11,10 @@ each at its own address and graded under that word's reset and masks, so an
 upper-word field (the filter ``locked`` bit, the remap ``valid`` bit, the high
 address bits) is reset-compared like a low-word one. Upper-word bits that no
 field holds have no stated read value: an upper word is graded only on its
-field bits, and an upper word with no field is skipped. The skips below apply
-per word as well.
+field bits, and an upper word with no field is skipped. In word 0, bits that no
+field holds leave the reset compare and are logged as INFO-RESET-NOFIELD;
+CHK-RO and CHK-BLOCK-TOUCH still grade them as unchanged by a write. The skips
+below apply per word as well.
 
 Two of those skips are read off the RDL rather than named: a write-only
 register returns no storage on a read, and a read-only register the RDL gives
@@ -157,8 +159,8 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             )
         self.logger.info(
             "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset or upper-word bits no "
-            "field holds; %d AES IV/DATA_OUT "
+            "under a mask that drops fields with no RDL reset or bits no field holds "
+            "(word-0 ones logged as INFO-RESET-NOFIELD); %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,

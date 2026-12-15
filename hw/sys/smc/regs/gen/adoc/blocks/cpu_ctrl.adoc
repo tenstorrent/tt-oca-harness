@@ -253,7 +253,7 @@ test control values to firmware.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:1 | `Reserved` | - | - a| Reserved
-| 0 | `mutex` | RW | 0x1 a| HW mutex. Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register.
+| 0 | `mutex` | RW WS RC | 0x1 a| HW mutex. Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-SEMA-]

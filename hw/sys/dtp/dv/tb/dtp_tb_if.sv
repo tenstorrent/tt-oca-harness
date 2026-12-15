@@ -86,6 +86,9 @@ interface dtp_tb_if;
   logic [2:0]      j2a_arst_tck_n;
   logic [2:0][7:0] j2a_clk_release_edges;
   logic [2:0][7:0] j2a_tck_release_edges;
+  // The rising edges of the TCK that the bridges receive, counted from time 0
+  // (driven by tb_top).
+  logic [31:0]     j2a_tck_rise_count;
   // Changes of those resets that no reset rule allows (driven by tb_top): a
   // fall while the reset they synchronize is 1, and in functional mode a rise
   // while rst_n is 0 or at a time other than a rising edge of its clock.

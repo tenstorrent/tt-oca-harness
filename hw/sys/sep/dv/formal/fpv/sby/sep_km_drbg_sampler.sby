@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# km_drbg_sampler DATA-read FSM arc (../../props/sep_km_drbg_sampler_props.sv), top
+# km_drbg_sampler. One clock. Only assumptions: the cold reset model of
+# sep_km_drbg_sampler_sby_env.sv and the initial reset of the props (both counted); the warm reset,
+# the AXI-Lite port and the DRBG stream are free.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_km_byte_assembly_to_stream_err_373
+tw_km_byte_assembly_reached
+tw_km_stream_err_reached
+tw_km_request_to_stream_err
+tw_km_byte_assembly_to_timeout
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top km_drbg_sampler --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_drbg_sampler_sby_env.sv sep_km_drbg_sampler_props.sv sep_km_drbg_sampler_bind.sv
+hierarchy -top km_drbg_sampler
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 2 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_km_byte_assembly_to_stream_err_373: select -set keep @asserts n:*ast_km_byte_assembly_to_stream_err_373* %i
+tw_km_byte_assembly_reached: select -set keep @asserts n:*tw_km_byte_assembly_reached* %i
+tw_km_stream_err_reached: select -set keep @asserts n:*tw_km_stream_err_reached* %i
+tw_km_request_to_stream_err: select -set keep @asserts n:*tw_km_request_to_stream_err* %i
+tw_km_byte_assembly_to_timeout: select -set keep @asserts n:*tw_km_byte_assembly_to_timeout* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top km_drbg_sampler
+
+[files]
+../../build/sep_fv.f
+sep_km_drbg_sampler_sby_env.sv
+../../props/sep_km_drbg_sampler_props.sv
+../../props/sep_km_drbg_sampler_bind.sv

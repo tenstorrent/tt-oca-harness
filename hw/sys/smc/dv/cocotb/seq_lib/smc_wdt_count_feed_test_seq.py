@@ -197,23 +197,43 @@ class smc_wdt_count_feed_test_seq(SmcCsrSeq):
         )
 
         # S7
-        await self._wr("S7_EN", "CTRL", WDT_ENALWAYS)
+        # CTRL is 0 here (S5 cleared it): with both enables clear COUNT holds its value
+        # (wdt.rdl, CTRL.wdogenalways), so the read after the write shows the write landed
+        # before the count is released: the two sentences together give the exact value.
         await self._wr("S7", "COUNT", ROLLOVER_START)
+        held7 = await self._rd("S7_HELD", "COUNT")
+        assert held7 == ROLLOVER_START, (
+            f"S7: COUNT reads 0x{held7:x} after the 0x{ROLLOVER_START:x} write with both "
+            f"enables clear, want 0x{ROLLOVER_START:x} (wdt.rdl COUNT: on write the counter "
+            f"is set to the written value; CTRL: with both enables clear COUNT holds)"
+        )
+        await self._wr("S7_EN", "CTRL", WDT_ENALWAYS)
         s7 = await self._window("S7_R", ROLLOVER_READS)
         bit31 = [r for r in s7 if r >> 31]
         assert not bit31, f"S7: COUNT bit 31 read 1 in {_hexes(bit31)} (reads {_hexes(s7)})"
         below = next(((i, r) for i, r in enumerate(s7) if r < ROLLOVER_START), None)
-        self._mark_step("S7")
-        below_txt = (
-            f"first read below 0x7ffffff0 is read {below[0]} = 0x{below[1]:x}"
-            if below
-            else "no read fell below 0x7ffffff0"
+        # Stimulus guard, a bench premise and not a DUT compare: the count started at
+        # 0x7ffffff0, so a read below it means the eight reads went past 0x7fffffff. If none
+        # did (the count did not run, eight reads no longer span sixteen counts, or the
+        # counter does not wrap past 0x7fffffff, which the documents leave open), the bit 31
+        # compare above looked at no rollover.
+        assert below is not None, (
+            f"stimulus guard: no COUNT read fell below 0x{ROLLOVER_START:x} in "
+            f"{ROLLOVER_READS} reads after wdogenalways was set ({_hexes(s7)}), so the count "
+            f"did not pass 0x7fffffff and the bit 31 compare saw no rollover: the count did "
+            f"not run, {ROLLOVER_READS} reads no longer span more than 16 counts, or the "
+            f"counter does not wrap past 0x7fffffff (the documents do not state the value "
+            f"after it)"
         )
+        self._mark_step("S7")
+        below_txt = f"first read below 0x7ffffff0 is read {below[0]} = 0x{below[1]:x}"
         self._log_chk(
             "CHK-WDT-COUNT-ROLLOVER",
-            f"{ROLLOVER_READS} reads from 0x7ffffff0: {_hexes(s7)}; bit 31 never read 1; "
+            f"COUNT=0x7ffffff0 both enables clear read 0x{held7:08x}, equal to the written "
+            f"value; then with wdogenalways {ROLLOVER_READS} reads: "
+            f"{_hexes(s7)}; bit 31 never read 1; stimulus guard, a read fell below the start: "
             f"{below_txt} (the value after 0x7fffffff is not specified and is not "
-            f"asserted)",
+            f"compared; the guard needs only one read below the start)",
         )
 
         # S8

@@ -855,9 +855,11 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         await self._semaphore()
         await self._reference_counter()
         cocotb.log.info(
-            "CHK-RDL-SWEEP-SPECIAL: the singlepulse, mutex, semaphore and free-running counter "
-            "registers of CPU_CTRL each met the contract their RDL declares instead of a plain "
-            "write/readback; %d value compares in total",
+            "CHK-RDL-SWEEP-SPECIAL: WDT_TIMEOUT_RESET read 0 in its singlepulse fields after a "
+            "write of 1 to each (0 is also their reset value; the pulse is not observed), and "
+            "the mutex, semaphore and free-running counter registers of CPU_CTRL each met the "
+            "contract their RDL declares instead of a plain write/readback; %d value compares "
+            "in total",
             self.value_checks,
         )
 
