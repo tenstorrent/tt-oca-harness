@@ -562,11 +562,11 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   `NOISE_OBS_RDATA` captured and could be read in every lifecycle state. No
   hardware implemented the `ENTROPY_DBG` access gate that the TRNG and
   lifecycle controller chapters specify (#4355).
-- `CPU_CTRL.MUTEX[i]` is one register field that is cleared by a read and set
-  by a write, so of two back-to-back reads of a free lock only the first gets
-  it, for any ID and manager. It also fixes a release by a write of 0 or
-  without strobes, followed by a read on the next clock, which left the lock
-  with no owner (#4401).
+- Two reads of a free `CPU_CTRL.MUTEX[i]` one clock apart both got the lock: the
+  lock and its register copy were two flops in series. A release by a write of 0
+  or without byte strobes, followed by a read on the next clock, also left the
+  lock with no owner. `MUTEX[i]` is now one register field that a read clears
+  and a write sets (#4401).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
