@@ -4476,26 +4476,40 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "reset value it is restored to",
         ),
         (
+            "CHK-SMU-LANE-UART-IRQ",
+            "CHK-SMU-LANE-UART-IRQ",
+            "each of the four UART instances raises uart_interrupt_o on its own lane "
+            "from IER.ETBEI, reports the transmitter-holding-register-empty code in "
+            "IIR, and retires that lane on the IIR read",
+        ),
+    ],
+    "smu_smc_boundary_lane_sweep_mbx_test": [
+        (
             "CHK-SMU-LANE-MBX-IRQ",
             "CHK-SMU-LANE-MBX-IRQ",
             "each of the 32 outbound mailboxes raises its own "
             "smc_ext_mailbox_interrupts_o bit through IRQEN.WTIRQ and an outbound "
             "push, and clearing IRQEN retires that bit alone",
         ),
+    ],
+    "smu_smc_boundary_lane_sweep_gpio_lo_test": [
         (
             "CHK-SMU-LANE-GPIO",
             "CHK-SMU-LANE-GPIO",
-            "with all 67 pads taken from their LSIO owners and armed as active-high "
-            "levels, driving every pad raises every gpio_interrupt_o lane and sets "
-            "DATA_CTRL.PAD2CORE on every interface, and both follow the pads back "
-            "down",
+            "with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO "
+            "owners and armed as active-high levels, driving that half raises "
+            "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
+            "of its interfaces, and both follow the pads back down",
         ),
+    ],
+    "smu_smc_boundary_lane_sweep_gpio_hi_test": [
         (
-            "CHK-SMU-LANE-UART-IRQ",
-            "CHK-SMU-LANE-UART-IRQ",
-            "each of the four UART instances raises uart_interrupt_o on its own lane "
-            "from IER.ETBEI, reports the transmitter-holding-register-empty code in "
-            "IIR, and retires that lane on the IIR read",
+            "CHK-SMU-LANE-GPIO",
+            "CHK-SMU-LANE-GPIO",
+            "with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO "
+            "owners and armed as active-high levels, driving that half raises "
+            "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
+            "of its interfaces, and both follow the pads back down",
         ),
     ],
     "smu_smc_peripheral_irq_test": [
