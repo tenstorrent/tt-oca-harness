@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# OCA-PQC boot image for the SEP boot ROM with one ML-DSA-87 signature,
+# signed with the ROM PQC slot 8 test key.
+#
+# Paths are relative to hw/sys/sep/bootrom/prod. secure_boot_classic 0 and
+# secure_boot_pqc 1 give secure_boot_control 0x05: the signature is pure FIPS 204
+# ML-DSA-87 over the signed region with the empty context, and the classical
+# signing fields stay zero. public_key_select_pqc is a slot bitmap, so 0x100
+# selects ROM PQC slot 8. ML-DSA signing is hedged: the signature differs between
+# builds and every other byte is reproducible.
+manifest_format: oca-pqc
+manifest_identifier: "OCAHMLDS"
+description: "OCAH SEP boot ROM OCA-PQC body signed with the ROM PQC slot 8 test key"
+
+secure_boot: 1
+secure_boot_classic: 0
+secure_boot_pqc: 1
+
+signature_type_pqc: 0x33             # FIPS 204 ML-DSA-87
+signing_authority_pqc: local
+signing_key_name_pqc: "test_rom_pqc_key_0"
+signing_key_file_pqc: "tests/signing_keys/mldsa87_test_private_key.pem"
+public_key_select_pqc: 0x100         # ROM PQC slot 8
+
+timestamp: 1764633600
+manifest_content_version:
+  major: 1
+  minor: 0
+  patch: 0
+payload_images:
+  - type: "OCAHSEP BLSTAGE1"
+    path: "../../dv/fw/tests/bl1_pass_test/build/bl1_pass_test.bin"
+    # bl1_pass_test links .text at ORIGIN(iccm), so it runs only when loaded there.
+    load_addr: 0xC0000000

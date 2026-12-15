@@ -112,8 +112,6 @@ TESTLIST_ONLY_IMAGES = frozenset(
         "toc_cap",
         "encrypted_toc_cap",
         "invalid_class_key",
-        "mldsa87",
-        "mldsa87_untrusted",
     }
 )
 

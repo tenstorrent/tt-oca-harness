@@ -421,6 +421,8 @@ OCA_IMAGES := \
 	sip_key_boot \
 	identity_boot \
 	pqc_boot \
+	mldsa87_boot \
+	mldsa87_untrusted_boot \
 	ecdsa_boot \
 	der_boot \
 	multi_image_boot \

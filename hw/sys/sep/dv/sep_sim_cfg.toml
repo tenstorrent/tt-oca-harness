@@ -369,6 +369,8 @@ outputs = [
   "hw/sys/sep/bootrom/prod/build/oca_toc_cap_boot.bin",
   "hw/sys/sep/bootrom/prod/build/oca_encrypted_toc_cap_boot.bin",
   "hw/sys/sep/bootrom/prod/build/oca_otp_key_boot.bin",
+  "hw/sys/sep/bootrom/prod/build/oca_mldsa87_boot.bin",
+  "hw/sys/sep/bootrom/prod/build/oca_mldsa87_untrusted_boot.bin",
   "hw/sys/sep/bootrom/prod/build/oca_rom_key1_boot.bin",
   "hw/sys/sep/bootrom/prod/build/oca_rom_key2_boot.bin",
   "hw/sys/sep/bootrom/prod/build/oca_rom_key3_boot.bin",
