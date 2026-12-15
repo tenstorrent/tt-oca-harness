@@ -48,8 +48,8 @@ That fixed 25 KiB range protects ROM-owned writable state regardless of lifecycl
 The handlers also reject, in every lifecycle, an access overlapping the two status ring buffers, `0xC015EFE8` through `0xC015FFFF`.
 Read, write, execute, and authenticate addresses must also be 32-bit aligned; execute and authenticate addresses must be nonzero.
 
-In a secure lifecycle state, the complete access must also lie in `0xC0066400` through `0xC015FFFF`, so the accessible range is `0xC0066400` through `0xC015EFE7`.
-In another valid lifecycle state, the policy function allows addresses outside SRAM as long as they overlap neither the ROM-owned range nor the status ring buffers.
+In a secure lifecycle state, the complete access must also lie in the SEP-safe region, so the accessible range is `0xC0066400` through `0xC015AFFF`.
+In another valid lifecycle state, the policy function allows any other address, in SRAM or outside it.
 
 `ExecuteImage` adds a lifecycle check and is rejected in secure states.
 `AuthenticateImage` uses the common policy check, then converts the address to an SRAM-relative offset for scratch register 8.

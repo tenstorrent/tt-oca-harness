@@ -28,8 +28,13 @@ static bool smc_ring_buffer_load_indexes(const smc_ring_buffer_t *buffer, uint32
 
 smc_ring_buffer_result_t smc_ring_buffer_write(smc_ring_buffer_t *buffer, uint32_t entry) {
     uint32_t head, tail;
-    if (!buffer || !smc_ring_buffer_load_indexes(buffer, &head, &tail)) {
-        return SMC_RING_BUFFER_EMPTY;
+    if (!buffer) return SMC_RING_BUFFER_EMPTY;
+
+    /* The writer is the ring's producer, so it restarts a ring whose header it cannot use */
+    if (!smc_ring_buffer_load_indexes(buffer, &head, &tail)) {
+        head = 0;
+        tail = 0;
+        buffer->tail = 0;
     }
 
     uint32_t next_head = (head + 1) % SMC_RING_BUFFER_SIZE;
@@ -55,29 +60,4 @@ smc_ring_buffer_result_t smc_ring_buffer_read(smc_ring_buffer_t *buffer, uint32_
     buffer->tail = (tail + 1) % SMC_RING_BUFFER_SIZE;
 
     return SMC_RING_BUFFER_OK;
-}
-
-bool smc_ring_buffer_is_empty(const smc_ring_buffer_t *buffer) {
-    if (!buffer) return true;
-    return buffer->head == buffer->tail;
-}
-
-bool smc_ring_buffer_is_full(const smc_ring_buffer_t *buffer) {
-    if (!buffer) return false;
-    return ((buffer->head + 1) % SMC_RING_BUFFER_SIZE) == buffer->tail;
-}
-
-uint32_t smc_ring_buffer_count(const smc_ring_buffer_t *buffer) {
-    if (!buffer) return 0;
-
-    if (buffer->head >= buffer->tail) {
-        return buffer->head - buffer->tail;
-    } else {
-        return SMC_RING_BUFFER_SIZE - buffer->tail + buffer->head;
-    }
-}
-
-uint32_t smc_ring_buffer_capacity(const smc_ring_buffer_t *buffer) {
-    if (!buffer) return 0;
-    return buffer->num_entries;
 }

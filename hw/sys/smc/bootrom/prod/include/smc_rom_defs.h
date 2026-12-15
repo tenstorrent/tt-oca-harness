@@ -92,15 +92,14 @@
     0xC0066400 /* ROM stack end + safety margin (high watermark 23.7KB based on tests, allocating \
                   25KB) */
 
-/* SRAM above the ROM-owned regions; OCCP access also excludes the status rings at its top */
-#define SMC_SRAM_BASE_ADDR \
-    SMC_ROM_STACK_END /* OCCP accessible SRAM base - starts after ROM sections */
+/* First SRAM address above the ROM-owned regions */
+#define SMC_SRAM_BASE_ADDR SMC_ROM_STACK_END
 #define SMC_SRAM_STACK_LIMIT_ADDR (SMC_SRAM_BASE + SMC_SRAM_SIZE) /* End of physical SRAM */
 
 /* SEP Safe SRAM Region (for SEP scratchpad operations)
  * This is the region SEP can safely use without interfering with SMC ROM operations */
 #define SEP_SAFE_SRAM_START SMC_SRAM_BASE_ADDR /* Start: 0xC0066400 */
-#define SEP_SAFE_SRAM_END 0xC015B000           /* End: just before status buffers*/
+#define SEP_SAFE_SRAM_END 0xC015B000           /* End (exclusive), below the status rings */
 #define SEP_SAFE_SRAM_SIZE (SEP_SAFE_SRAM_END - SEP_SAFE_SRAM_START) /* ~987 KB */
 
 /*

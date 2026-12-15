@@ -1789,12 +1789,12 @@ static uint8_t smc_occp_check_addr_access_allowed(uint64_t addr, uint16_t access
     }
 
     if (smc_security_is_secure_mode()) {
-        /* In secured mode, only allow access to OCCP-designated SRAM regions. */
-        if (addr < SMC_SRAM_OCCP_BASE_ADDR || end_addr > SMC_SRAM_STACK_LIMIT_ADDR) {
+        /* A secure lifecycle confines OCCP to the SEP-safe SRAM range the ROM publishes */
+        if (addr < SMC_SRAM_OCCP_BASE_ADDR || end_addr > SEP_SAFE_SRAM_END) {
             simputshex64("Access denied - secure mode boundary - start addr: ", addr);
             simputshex64("Access denied - secure mode boundary - end addr: ", end_addr);
             simputshex64("OCCP SRAM base: ", SMC_SRAM_OCCP_BASE_ADDR);
-            simputshex64("SRAM end: ", SMC_SRAM_STACK_LIMIT_ADDR);
+            simputshex64("SEP-safe SRAM end: ", SEP_SAFE_SRAM_END);
             simputs("Accesses outside of OCCP-accessible SRAM denied in secured mode\n");
             smc_post_code_set_error(POST_CODE_ERROR_SRAM);
             return OCCP_ERROR_ACCESS_VIOLATION;

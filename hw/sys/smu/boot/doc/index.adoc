@@ -249,10 +249,10 @@ storage: each read returns the value the SEP drives at that moment.
   `SMC_STATUS_INVALID_SEC_MODE` in its ring, and park hart 0. It has already published its
   coordination state, so a SEP waiting on it is not left without the status ring.
 . [[req-SMU-BOOT-LC-050]]*[SMU-BOOT-LC-050]* In every lifecycle, the SMC Boot ROM shall refuse
-  OCCP memory access to its own SRAM area and to the SMC and SEP status rings. In a secure SMC
-  lifecycle (PROD, PROD_END), it shall also refuse `ExecuteImage` and confine OCCP memory access
-  to the SRAM between its own area and the status rings. In a non-secure lifecycle it shall
-  allow `ExecuteImage` and any other address, including `CPU_CTRL`.
+  OCCP memory access to its own SRAM area, `0xC006_0000` to `0xC006_63FF`, and to the SMC and
+  SEP status rings. In a secure SMC lifecycle (PROD, PROD_END), it shall also refuse
+  `ExecuteImage` and confine OCCP memory access to the SEP-safe SRAM range. In a non-secure
+  lifecycle it shall allow `ExecuteImage` and any other address, including `CPU_CTRL`.
 
 [[smu-boot-sb-decision]]
 === Secure-boot decision
@@ -301,7 +301,7 @@ enforcement bit, _SD_ is `SBOOT_DIS` and _DL_ is the chiplet-debug lock.
 |M = 1
 |Enforced
 |Secure
-|Signed images only. OCCP confined to the SRAM between the ROM's own area and the status rings.
+|Signed images only. OCCP confined to the SEP-safe range.
 
 |2
 |PROD, PROD_END
