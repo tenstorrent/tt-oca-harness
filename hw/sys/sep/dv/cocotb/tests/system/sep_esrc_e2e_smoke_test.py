@@ -153,6 +153,10 @@ BIW_OBS_LEVEL = ENTROPY_SOURCE.fields("BIW_OBS_STATUS")["LEVEL"]
 # BIW observe FIFO depth: the observe FIFOs use the same FIFO as the 64-entry
 # output FIFO (hw/ip/entropy_source/doc/architecture.adoc:147, :190-192).
 BIW_OBS_DEPTH = 64
+# AxSIZE of the BIW observe reads: one 32-bit beat. entropy_source sits on a
+# 32-bit AXI-Lite port, so a 64-bit read of BIW_OBS_STATUS (8-byte aligned) also
+# reads BIW_OBS_RDATA, 4 bytes above it, and pops one word.
+BIW_OBS_AXSIZE = 2
 # FIFO_RDATA pops per read-path sample, and the gap between samples.
 READ_PATH_POPS = 2
 READ_PATH_GAP = 40
@@ -643,13 +647,15 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         """Pop the BIW observe FIFO through BIW_OBS_RDATA; return the words in pop order.
 
         RAW_ENABLE is set before the boot phase ends and nothing pops the FIFO
-        before this call. The FIFO captures from the end of the boot phase and
-        discards incoming words while full (entropy_source.rdl BIW_OBS_CTRL,
-        INTR_STATUS.BIW_OBS_OVERFLOW). A full FIFO with the overflow bit set
-        therefore holds the first BIW_OBS_DEPTH post-boot BIW words, the words
-        the SHA-256 whitener takes as its input (architecture.adoc:40-43, :143).
+        before this call: the BIW_OBS_STATUS and BIW_OBS_RDATA reads are 32-bit
+        beats (BIW_OBS_AXSIZE), so only a BIW_OBS_RDATA read pops. The FIFO
+        captures from the end of the boot phase and discards incoming words
+        while full (entropy_source.rdl BIW_OBS_CTRL, INTR_STATUS.BIW_OBS_OVERFLOW).
+        A full FIFO with the overflow bit set therefore holds the first
+        BIW_OBS_DEPTH post-boot BIW words, the words the SHA-256 whitener takes
+        as its input (architecture.adoc:40-43, :143).
         """
-        status = SepEsrcRegSeq("esrc_biw_obs_status", reg="BIW_OBS_STATUS")
+        status = SepEsrcRegSeq("esrc_biw_obs_status", reg="BIW_OBS_STATUS", size=BIW_OBS_AXSIZE)
         await self.start_seq(status)
         intr = SepEsrcRegSeq("esrc_biw_obs_intr", reg="INTR_STATUS")
         await self.start_seq(intr)
@@ -662,7 +668,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         )
         words = []
         for i in range(level):
-            pop = SepEsrcRegSeq(f"esrc_biw_obs_pop{i}", reg="BIW_OBS_RDATA")
+            pop = SepEsrcRegSeq(f"esrc_biw_obs_pop{i}", reg="BIW_OBS_RDATA", size=BIW_OBS_AXSIZE)
             await self.start_seq(pop)
             words.append(pop.rdata & 0xFFFFFFFF)
         self.logger.info(

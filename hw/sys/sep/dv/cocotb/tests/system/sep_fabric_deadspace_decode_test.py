@@ -196,14 +196,19 @@ read of the HMAC message FIFO window. No specification states the answer to a
 sub-word access to a crypto register, so code and data are logged.
 CHK-CI-COMPLETE: every one of them completes.
 
-CTRL-CI-WSTRB / CHK-CI-WSTRB: with every read-write bit of the CSRNG and EDN
-``INTR_ENABLE`` set (CTRL), a byte write of 0 to lane 0, which holds the
-read-write bits, clears only those bits (CTRL-CI-WSTRB-REACH: a strobed write
-reaches the register; its response code is logged, OBS-CI-WSTRB-REACH-RESP); after the register is set again, a byte write to lanes 1, 2 and 3 and a halfword
-write to lanes 2-3, each with all data bits set, leaves the read-write bits of
-the unstrobed lanes set (``hw/sys/sep/doc/fabric.adoc:24-26``: write strobes
-reach the register). OBS-CI-WSTRB logs the strobed lanes and the write code.
-The register then gets its snapshot value back.
+CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: both ports sit behind the DRBG
+lane adapter, which forwards a write only with WSTRB ``0x0F`` or ``0xF0`` and
+answers any other access with SLVERR and no downstream request
+(``hw/ip/drbg/doc/architecture.adoc:74-87``). Before each write every
+read-write bit of the CSRNG and EDN ``INTR_ENABLE`` is set from the LSU and read
+back (CTRL-CI-WSTRB seen; lane 0 must hold a read-write bit, so a forwarded
+write of 0 there is seen). A full-lane write of 0 (AxSIZE 2; ``INTR_ENABLE``
+has address bit [2] set, so WSTRB ``0xF0``) answers OKAY and clears every
+read-write bit (CHK-CI-WSTRB-FULL), so the port is shown to forward a write. A
+byte write of 0 to each of lanes 0, 1, 2 and 3 and a halfword write of 0 to
+lanes 2-3 each answer SLVERR and leave every read-write bit set (CHK-CI-WSTRB).
+OBS-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
+back.
 
 CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on every AxID 0 to 7
 in a seeded order (the LSU master carries 3-bit IDs, ``hw/sys/sep/doc/cpu.adoc``),
@@ -465,8 +470,8 @@ _CI_LIVE = ("otbn", "aes", "csrng", "edn", "entropy_src", "km_mailbox", "lifecyc
 _CI_LIVE_EXTRA = ("HMAC_REG_MAP_BASE_ADDR", "KMAC_REG_MAP_BASE_ADDR")
 # (AxSIZE, byte offset in the word) of each narrow transfer.
 _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
-# (AxSIZE, byte offset) of each strobed write; byte lane 0 stays unstrobed.
-_CI_WSTRB_SHAPES = ((0, 1), (0, 2), (0, 3), (1, 2))
+# (AxSIZE, byte offset) of each sub-word write.
+_CI_WSTRB_SHAPES = ((0, 0), (0, 1), (0, 2), (0, 3), (1, 2))
 _CI_ATTR_SALT = 0x4349_4154
 # Read-write crypto-port registers of the ID and attribute accesses. Every
 # field is sw=rw with no hardware write in the RDL, so a read returns the last
@@ -1416,88 +1421,65 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     async def _ci_wstrb(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict
     ) -> None:
-        """CTRL-CI-WSTRB / CHK-CI-WSTRB: an unstrobed byte lane keeps its value."""
-        for name, ip in _CI_INTR_ENABLE.items():
-            addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
-            mask = word_rw_mask(addr)
-            before = snaps[name][addr]
+        """CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: the DRBG lane adapter
+        forwards a full-lane write and refuses a sub-word write."""
+
+        async def prime(name: str, addr: int, mask: int, shape: str) -> None:
             await dead._access(SepAxiOp.WRITE, addr, wdata=mask)
             presp, primed, pto = await dead._access(SepAxiOp.READ, addr)
             if pto or presp != RESP_OKAY or primed & mask != mask:
                 msg = (
                     f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE wrote 0x{mask:08x}, "
-                    f"read 0x{primed:08x} resp={presp}"
+                    f"read 0x{primed:08x} resp={presp} before {shape}"
                 )
                 self.logger.error(msg)
                 raise AssertionError(msg)
-            # Reach: a byte write of 0 to lane 0, which holds the read-write
-            # bits, answers OKAY and clears them, so a strobed write is shown
-            # to reach INTR_ENABLE before the unstrobed-lane grades.
-            lane0 = mask & 0xFF
-            reach = await bus.issue(
-                CiReq("w", addr, 0, 0, 0, None, None, f"{name}-intr-enable-lane0")
-            )
-            rresp, cleared, rto = await dead._access(SepAxiOp.READ, addr)
-            reach_line = (
-                f"{reach.fmt()} read-back 0x{cleared:08x} resp={rresp}: lane-0 read-write "
-                f"bits 0x{cleared & lane0:02x} expected 0x00, other bits 0x{cleared & mask & ~lane0:08x} "
-                f"expected 0x{mask & ~lane0:08x}"
-            )
-            if (
-                not lane0
-                or reach.timed_out
-                or rto
-                or rresp != RESP_OKAY
-                or cleared & mask != mask & ~lane0
-            ):
-                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING WSTRB-REACH {name} {reach_line}"
+            self.logger.info("CTRL-CI-WSTRB seen: %s primed 0x%08x before %s", name, primed, shape)
+
+        for name, ip in _CI_INTR_ENABLE.items():
+            addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
+            mask = word_rw_mask(addr)
+            before = snaps[name][addr]
+            if not mask & 0xFF:
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE has no read-write bit in lane 0"
                 self.logger.error(msg)
                 raise AssertionError(msg)
-            self.logger.info("CTRL-CI-WSTRB-REACH seen: %s %s", name, reach_line)
-            # No specification states the response to a sub-word write to a crypto
-            # register, so the code of the lane-0 write is logged, not graded.
-            self.logger.info(
-                "OBS-CI-WSTRB-REACH-RESP: %s lane-0 byte write resp=%d", name, reach.resp
+            await prime(name, addr, mask, "the full-lane write")
+            res = await bus.issue(CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full"))
+            rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
+            self._grade(
+                not res.timed_out
+                and res.resp == RESP_OKAY
+                and not rto
+                and rresp == RESP_OKAY
+                and got & mask == 0,
+                "CHK-CI-WSTRB-FULL",
+                f"{res.fmt()} WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
+                f"read-back 0x{got:08x} resp={rresp}: read-write bits 0x{got & mask:08x} "
+                "expected 0x00000000",
+                False,
             )
-            await dead._access(SepAxiOp.WRITE, addr, wdata=mask)
-            presp, primed, pto = await dead._access(SepAxiOp.READ, addr)
-            if pto or presp != RESP_OKAY or primed & mask != mask:
-                msg = (
-                    f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE re-primed 0x{mask:08x}, "
-                    f"read 0x{primed:08x} resp={presp}"
-                )
-                self.logger.error(msg)
-                raise AssertionError(msg)
             for size, off in _CI_WSTRB_SHAPES:
+                await prime(name, addr, mask, f"size={size} off={off}")
                 strobed = ((1 << (8 << size)) - 1) << (8 * off)
-                keep = mask & ~strobed & 0xFFFF_FFFF
-                if not keep:
-                    msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} size={size} off={off} no read-write bit outside the strobed lanes"
-                    self.logger.error(msg)
-                    raise AssertionError(msg)
-                req = CiReq(
-                    "w",
-                    addr + off,
-                    size,
-                    (1 << (8 << size)) - 1,
-                    0,
-                    None,
-                    None,
-                    f"{name}-intr-enable",
+                res = await bus.issue(
+                    CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
                 )
-                res = await bus.issue(req)
                 rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
-                want = mask & keep
                 self.logger.info(
                     "OBS-CI-WSTRB LOG: %s strobed lanes read 0x%08x",
                     res.fmt(),
                     got & strobed,
                 )
                 self._grade(
-                    not res.timed_out and not rto and rresp == RESP_OKAY and got & keep == want,
+                    not res.timed_out
+                    and res.resp == RESP_SLVERR
+                    and not rto
+                    and rresp == RESP_OKAY
+                    and got & mask == mask,
                     "CHK-CI-WSTRB",
-                    f"{res.fmt()} read-back 0x{got:08x} resp={rresp}: unstrobed read-write bits "
-                    f"0x{got & keep:08x} expected 0x{want:08x}",
+                    f"{res.fmt()} expected SLVERR; read-back 0x{got:08x} resp={rresp}: "
+                    f"read-write bits 0x{got & mask:08x} expected 0x{mask:08x}",
                     False,
                 )
             await dead._access(SepAxiOp.WRITE, addr, wdata=before)

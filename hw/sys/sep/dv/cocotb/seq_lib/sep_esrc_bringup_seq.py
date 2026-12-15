@@ -300,11 +300,12 @@ async def _wr(seq, addr: int, data: int) -> None:
     await seq.finish_item(item)
 
 
-async def _rd(seq, addr: int) -> int:
+async def _rd(seq, addr: int, size: int | None = None) -> int:
     item = SepAxiItem(f"esrc_rd_0x{addr:08x}")
     item.op = SepAxiOp.READ
     item.addr = addr
     item.length = 4
+    item.size = size
     await seq.start_item(item)
     await seq.finish_item(item)
     return item.rdata
@@ -414,18 +415,29 @@ class SepEsrcRegSeq(uvm_sequence):
 
     ``reg`` is the RDL register name; the address comes from the generated
     top-level export. ``rdata`` holds the readback after the sequence runs.
+    ``size`` is the AXI AxSIZE of the read (2 for a 32-bit beat); None uses the
+    64-bit bus width, so a read of an 8-byte-aligned register also reads the
+    register 4 bytes above it.
     """
 
-    def __init__(self, name: str = "esrc_reg", *, reg: str, wdata: int | None = None) -> None:
+    def __init__(
+        self,
+        name: str = "esrc_reg",
+        *,
+        reg: str,
+        wdata: int | None = None,
+        size: int | None = None,
+    ) -> None:
         super().__init__(name)
         self.addr = sym(f"ENTROPY_SOURCE_{reg}_REG_ADDR")
         self.wdata = wdata
+        self.size = size
         self.rdata = -1
 
     async def body(self) -> None:
         if self.wdata is not None:
             await _wr(self, self.addr, self.wdata)
-        self.rdata = await _rd(self, self.addr)
+        self.rdata = await _rd(self, self.addr, self.size)
 
 
 class SepEsrcFifoReadPathSeq(uvm_sequence):

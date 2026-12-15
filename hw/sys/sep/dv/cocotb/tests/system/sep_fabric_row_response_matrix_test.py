@@ -4884,6 +4884,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         await self._target_legs()
 
     async def run_scenario(self) -> None:
+        # The extension port responder answers every port access of the run, so
+        # its reply inputs hold OKAY with zero read data outside the legs that set
+        # them; the legs that reach the port log its code (OBS-ROW-EXT-RESP).
+        top = cocotb.top
+        top.ext_port_rsp_bresp_i.value = OKAY
+        top.ext_port_rsp_rresp_i.value = OKAY
+        top.ext_port_rsp_rdata_i.value = 0
         self.rng = SepSeededRng(self.random_seed())
         self.walked: set[tuple[str, str, str, str]] = set()
         self.size3_hole_ok: dict[tuple[str, str], bool] = {}
