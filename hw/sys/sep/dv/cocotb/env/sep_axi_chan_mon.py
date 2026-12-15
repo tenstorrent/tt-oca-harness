@@ -3,7 +3,8 @@
 """Channel monitor and response-ready hold for the testbench AXI masters.
 
 Two parts, both on the flat master ports of tb_top (``s_axi_*``, the CPU-LSU
-master; ``m_axi_*``, the SMN-inbound external master):
+master; ``m_axi_*``, the SMN-inbound external master; ``j_axi_*``, the SEP-OTP
+JTAG AXI-Lite master, which :class:`SepAxiChanMon` alone watches):
 
 * :class:`SepAxiChanMon` reads the five channels on every rising edge of
   ``clk_i``, in the read-only phase, and drives nothing. It records each
@@ -126,8 +127,8 @@ class SepAxiChanMon:
     """Per-clock monitor of the AW, W, AR, B and R channels of one master."""
 
     def __init__(self, prefix: str, dut=None, *, xz_fail: bool = True) -> None:
-        if prefix not in ("s_axi", "m_axi"):
-            raise ValueError(f"prefix must be 's_axi' or 'm_axi', got {prefix!r}")
+        if prefix not in ("s_axi", "m_axi", "j_axi"):
+            raise ValueError(f"prefix must be 's_axi', 'm_axi' or 'j_axi', got {prefix!r}")
         self.dut: Any = dut if dut is not None else cocotb.top
         self.prefix = prefix
         self.xz_fail = xz_fail
@@ -145,7 +146,8 @@ class SepAxiChanMon:
             for ch in CHANNELS
         }
         self._resp = {ch: getattr(self.dut, f"{prefix}_{ch}resp") for ch in _RESP_CH}
-        self._rlast = getattr(self.dut, f"{prefix}_rlast")
+        # AXI-Lite (j_axi) has no RLAST; its R beats record last as None.
+        self._rlast = None if prefix == "j_axi" else getattr(self.dut, f"{prefix}_rlast")
 
     def start(self) -> "SepAxiChanMon":
         if self._task is None:
@@ -247,7 +249,8 @@ class SepAxiChanMon:
                 if v and r:
                     axi_id = _field(ids) if ids is not None else None
                     if ch in _RESP_CH:
-                        last = _field(self._rlast) if ch == "r" else None
+                        has_last = ch == "r" and self._rlast is not None
+                        last = _field(self._rlast) if has_last else None
                         beat = ChanBeat(self.clk, ch, axi_id, _field(self._resp[ch]), last)
                     else:
                         beat = ChanBeat(self.clk, ch, axi_id)

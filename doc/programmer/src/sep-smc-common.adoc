@@ -223,8 +223,8 @@ configure the inbound policies during cold boot. When programming entries:
 * Do not trust read-back as the effective range. Hardware writes the widened
   values back only when both ends fall in the same granule; otherwise read-back
   returns the programmed values while matching still widens them.
-* Do not set `allow_burst` on a SEP inbound entry that covers a register region:
-  register regions accept single-beat accesses only.
+* Do not set `allow_burst` on a SEP or SMC inbound entry that covers a register
+  region: register regions accept single-beat accesses only.
 
 The following C code examples demonstrate configuring an AXI filter to permit
 (SEP inbound, SEP outbound, SMC inbound) or deny (SMC outbound) external AXI

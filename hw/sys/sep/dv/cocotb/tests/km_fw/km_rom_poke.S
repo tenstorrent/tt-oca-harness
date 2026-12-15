@@ -58,13 +58,15 @@
 #   0x10 SYNC   -                  1      state SYNC; wait for one host word;
 #                                         data = that word
 #   0x11 RESETH value              0      handler counts = 0; HWORD = SPIN = value
+#   0x12 STB    addr data          1      imm16 = 1: sb data -> addr, 2: sh data -> addr
+#                                         (addr even); data = 0
 #
 # Clear and report. An op with a report clears IRQ_STATUS.AXI_SLVERR and
 # AXI_DECERR (write one) before its access and reads IRQ_STATUS back once
 # (pre bits). After the access it reads IRQ_STATUS SETTLE_READS times and ORs
 # bits 4 and 5 of all reads (slv, dec). RD, WR, WR2, POLL, RDLOOP, RDBLK,
 # FILL, WRBLK, COPY, JUMP and EXEC report; RAW=1 turns the clear and the report
-# off and leaves the flag nibble 0. CNT, MARK and SYNC never report.
+# off and leaves the flag nibble 0. CNT, MARK and SYNC never report. STB reports.
 #
 # CPU interrupts. Every CPU IRQ line is masked except at a re-arm point, where
 # the lines of the last ARM are unmasked for one instruction. Re-arm points:
@@ -200,7 +202,7 @@
     .equ ROM_HI_TAG,   0x504F4B48   // "POKH"
     .equ EXEC_BASE,    0x100
     .equ EXEC_COUNT,   22
-    .equ N_OPS,        18
+    .equ N_OPS,        19
 
     // PicoRV32 custom0 instructions (q-register IRQ mode).
     .macro maskirq rd, rs       // mask = rs, rd = old mask
@@ -326,7 +328,7 @@ exec_table_end:
 op_table:
     .word op_nop, op_rd, op_wr, op_wr2, op_poll, op_rdloop, op_rdblk, op_fill
     .word op_wrblk, op_copy, op_jump, op_exec, op_arm, op_cnt, op_mark, op_delay
-    .word op_sync, op_reseth
+    .word op_sync, op_reseth, op_stb
 op_table_end:
     .if (op_table_end - op_table) != (N_OPS * 4)
     .error "op table size does not match N_OPS"
@@ -567,6 +569,29 @@ op_wr2:
     sw    x15, 0(x12)
     lw    x12, 0(x12)
 2:  jal   x1, finish
+    j     op_next
+
+op_stb:
+    jal   x1, arg
+    mv    x10, x15
+    jal   x1, arg
+    mv    x11, x15
+    srli  x7, x14, 16
+    li    x8, 1
+    beq   x7, x8, 1f
+    li    x8, 2
+    beq   x7, x8, 1f
+    li    x9, ERR_OP
+    j     list_error
+1:  jal   x1, pre
+    srli  x7, x14, 16
+    li    x8, 1
+    bne   x7, x8, 2f
+    sb    x11, 0(x10)
+    j     3f
+2:  sh    x11, 0(x10)
+3:  li    x12, 0
+    jal   x1, finish
     j     op_next
 
 op_poll:

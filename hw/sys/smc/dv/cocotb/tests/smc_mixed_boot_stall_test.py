@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_mixed_boot_stall_test(smc_base_test):
-    """GPIO gates fuse_reset; JTAG ovrd releases; val=1 cannot re-stall."""
+    """GPIO pad 57 asserts the combined boot stall; JTAG ovrd releases it; val=1 cannot re-stall."""
 
     required_evidence = (
         "CHK-MIXED-BOOT-STALL-BASIC",

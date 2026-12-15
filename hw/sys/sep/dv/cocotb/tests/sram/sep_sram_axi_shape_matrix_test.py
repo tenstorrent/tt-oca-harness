@@ -14,7 +14,8 @@ is reset by ``sep_reset_n``, which follows ``rst_ni``
 Run mode: RAND-REP, no_cpu on ``lsu_stub_all_live`` with ``+skip_fuse_sense``
 and ``ext_boot_seq_done_i`` at 1, so ``rst_ni`` is the only open term of the
 reset-in-flight leg. Masters: the CPU-LSU master on ``s_axi`` and the inbound
-master on ``m_axi``. Every multi-beat burst comes from the inbound master. The
+master on ``m_axi``. The multi-beat bursts come from the inbound master, except
+one long INCR burst of the CPU-LSU attribute leg. The
 byte model holds only written bytes, and every read covers written bytes only
 (Verilator is two-state).
 
@@ -75,6 +76,18 @@ Checkers:
                         from 0x10 to 0xFF, in a seeded order. Every leg of a loop
                         runs, and the leaf then fails once, naming each failing
                         leg.
+  CHK-SRAM-EXCL-NOSTRB  over a word written in full, one single-beat 8-byte
+                        inbound write with AWLOCK = 1 (exclusive), no exclusive
+                        read before it, and WSTRB 0x00: the write answers OKAY
+                        and the word reads back unchanged. An exclusive write
+                        that no matching exclusive read has armed fails, and a
+                        failed exclusive write answers OKAY (AMBA AXI, IHI 0022,
+                        A7.2 exclusive accesses).
+  CHK-SRAM-EXCL-FULL    the same with WSTRB 0xFF: the write answers OKAY (IHI
+                        0022, A7.2). Whether the word then holds the new data
+                        depends on an exclusive monitor no SEP document
+                        specifies; the readback is logged
+                        (OBS-SRAM-EXCL-FULL-DATA), not graded.
   CHK-SRAM-STREAM       a seeded stream of 4096 single-beat accesses: per master
                         1024 writes and 1024 8-byte reads, in a shuffled order,
                         to words over the full SRAM. A write to a word the byte
@@ -110,6 +123,23 @@ Checkers:
                         101-106; ``hw/ip/memory_interface/README.adoc``, ECC).
                         The read data of the PR-SRAM tap and the PR-SRAM-MACRO
                         requests of the read are logged.
+  CHK-SRAM-LSU-BURST    one CPU-LSU INCR write of 193 to 256 8-byte beats
+                        (AxLEN 192 to 255) in a 2 KiB-aligned block, then an INCR
+                        read of the same burst: the write answers one OKAY B
+                        beat, every R beat answers OKAY with RLAST on the last
+                        beat only, and the read returns the written data (the
+                        SRAM target serves INCR bursts of every length,
+                        ``hw/sys/sep/doc/fabric.adoc``, SRAM target).
+  CHK-SRAM-LSU-EXCL     one CPU-LSU exclusive read (ARLOCK = 1) of a word written
+                        in full, then an exclusive write (AWLOCK = 1) of new
+                        data with the same ID and no other access to the word
+                        between them: the read returns the stored word, the read
+                        and the write answer the same code, OKAY or EXOKAY, and
+                        the word reads back as the new data. A slave without
+                        exclusive support answers OKAY and the write lands; with
+                        an exclusive monitor this pair succeeds, answers EXOKAY
+                        and the write lands (AMBA AXI, IHI 0022, A7.2 exclusive
+                        accesses).
 Controls (not counted): CTRL-SRAM-FILTER (inbound filter entry readback),
 CTRL-SRAM-REACH (both masters write and read back the first and last word, each
 of the 15 word-address bits and 128 drawn words), CTRL-SRAM-OTF-REFUSE (before
@@ -123,11 +153,18 @@ edge of the fall, logged with ``r_current_beat``; else the leaf fails),
 CTRL-SRAM-STRB-PRE (the
 CPU-LSU master reads back the full write of a strobe leg) and CTRL-SRAM-STRB
 (the W handshake on ``m_axi`` carries the strobe of the leg and the written
-data, and one B beat with the ID of the write follows). CTRL-SRAM-XOUT: on at
+data, and one B beat with the ID of the write follows). CTRL-SRAM-EXCL: the AW
+handshake of an exclusive leg on ``m_axi`` carries AWLOCK = 1 and the address of
+the leg, the W handshake carries its strobe and data, and one B beat with the ID
+of the write follows. CTRL-SRAM-XOUT: on at
 least one ``clk_i`` cycle a request of each master is outstanding (from its
 request handshake to its last R or B beat, on the ``s_axi`` and ``m_axi``
 channel monitors), and on each port two requests with one ID are outstanding
 together, so the same-ID order grade compares requests in flight at once.
+CTRL-SRAM-LSU-ATTR: the AW and AR handshakes of the CPU-LSU burst on ``s_axi``
+carry AxLEN = beats - 1 and the drawn AxQOS of each, and the W handshakes carry
+the drawn WUSER of each beat. CTRL-SRAM-LSU-EXCL: the AR and AW handshakes of
+the exclusive pair on ``s_axi`` carry ARLOCK = 1 and AWLOCK = 1.
 CTRL-SRAM-FLIP: the macro array holds the written word with its check bits
 (``sram_ecc_word``) before the flip and that 72-bit word with the drawn bit
 flipped after it.
@@ -137,6 +174,9 @@ Logged, not graded: no specification or RDL states the result.
                  both ports together during CHK-SRAM-XOUT, the overlap clocks and
                  the IDs seen per port; no SEP document states an outstanding
                  limit or an ID-sharing rule.
+  OBS-SRAM-LSU-QOS-USER  the drawn AxQOS of the CPU-LSU burst and its WUSER[11:4]
+                 values; no SEP document states a use of AxQOS or WUSER[11:4]
+                 at the SRAM.
 ``ocah_axi_vip`` places a full strobe on an aligned 8-byte beat and does not
 issue a sparse or zero strobe. The leaf drives ``m_axi_wstrb`` from the falling
 edge after the VIP raises WVALID, so the DUT samples the drawn strobe on every
@@ -168,11 +208,20 @@ The graded window (owner code of this test) is open around the outstanding
 bursts, the refused bursts, the single-beat bursts, the strobe legs of the first
 loop and each reset in flight on the CPU-LSU master. The filter setup, the reach
 control, the refusal controls, the stream, the two-master outstanding step, the
-strobe legs of the second loop, the open-value leg, the W measurement and each
+strobe legs of the second loop, the exclusive legs, the CPU-LSU attribute
+leg, the open-value leg, the W measurement and each
 reset in flight on a refused inbound burst run with the window closed. After
 CHK-SRAM-STRB passes for a WSTRB 0x00 to 0x0F leg, the leaf writes that value
 to the pass label of ``sep_sram_access_cg.cp_sram_wstrb``
 (``set_sram_access_pass``).
+
+Entries: ``sep_sram_axi_shape_matrix_test`` runs every step except the WSTRB
+0x00 exclusive leg and grades every check above except CHK-SRAM-EXCL-NOSTRB.
+``sep_sram_axi_shape_matrix_test_excl_nostrb`` (``+sep_sram_leg=excl_nostrb``)
+runs only that leg, after the bring-up and the inbound filter entry
+(CTRL-SRAM-FILTER), with its control CTRL-SRAM-EXCL, and grades only
+CHK-SRAM-EXCL-NOSTRB. The plan is drawn in full in both entries, so the leg
+writes the same word with the same data for a given seed.
 """
 
 from __future__ import annotations
@@ -224,7 +273,7 @@ SIZES = (1, 2, 4, 8)
 SIZE_ENC = {1: 0, 2: 1, 4: 2, 8: 3}
 FIXED, INCR, WRAP = 0, 1, 2
 BURST_NAME = {FIXED: "FIXED", INCR: "INCR", WRAP: "WRAP"}
-OKAY, SLVERR = 0, 2
+OKAY, EXOKAY, SLVERR = 0, 1, 2
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 M64 = (1 << 64) - 1
 
@@ -256,6 +305,14 @@ WALK_STRBS = range(16)
 SPARSE_WALK_SALT = 0x5A7 << 48
 STREAM_SALT = 0x5A8 << 48
 XOUT_SALT = 0x5A9 << 48
+EXCL_SALT = 0x5AA << 48
+LSU_SALT = 0x5AB << 48
+# CPU-LSU attribute leg: INCR burst length range (AxLEN 192 to 255, so AxLEN
+# bits 7 and 6 are both 1), and the SEP source ID in AxUSER/WUSER[3:0] (the low
+# nibble every CPU-LSU access carries, hw/sys/sep/doc/cpu.adoc).
+LSU_BEATS = (193, 256)
+LSU_BLOCK = 256 * WORD
+LSU_SRC_ID = 0xF
 # Every non-contiguous strobe with a lane above 3 set: the 240 values 0x10-0xFF
 # less the 26 contiguous runs that reach lane 4 or above.
 N_SPARSE_WALK = 214
@@ -278,6 +335,28 @@ XOUT_M_IDS = range(8, 64)
 # slave state at the fall and fails when it does not hold the burst.
 OTF_REFUSE_BEATS = 16
 OTF_REFUSE_K = {"RD": (1, 3), "WR": (OTF_REFUSE_BEATS - 3, OTF_REFUSE_BEATS - 1)}
+# +sep_sram_leg value that selects the WSTRB 0x00 exclusive leg, and the WSTRB of
+# the exclusive legs each entry runs.
+EXCL_NOSTRB_LEG = "excl_nostrb"
+EXCL_NOSTRB_STRBS = (0x00,)
+EXCL_MAIN_STRBS = (0xFF,)
+
+# Checks of the main entry; the excl_nostrb leg grades CHK-SRAM-EXCL-NOSTRB alone.
+MAIN_EVIDENCE = (
+    "CHK-SRAM-OUTSTANDING",
+    "CHK-SRAM-REFUSE",
+    "CHK-SRAM-SINGLE",
+    "CHK-SRAM-OTF",
+    "CHK-SRAM-OTF-REPLAY",
+    "CHK-SRAM-OTF-REFUSE",
+    "CHK-SRAM-STRB",
+    "CHK-SRAM-EXCL-FULL",
+    "CHK-SRAM-STREAM",
+    "CHK-SRAM-XOUT",
+    "CHK-SRAM-FLIP",
+    "CHK-SRAM-LSU-BURST",
+    "CHK-SRAM-LSU-EXCL",
+)
 
 PROG_FIELDS = (
     F_ENTRY_ENABLED
@@ -614,6 +693,53 @@ class _Cfg:
         for _m, b, _p in self.xout:
             self.stream_avoid.update(words_of(beat_addrs(b.burst, b.addr, b.beats, b.size), WORD))
 
+        # Exclusive (AWLOCK = 1) inbound writes with no exclusive read before them:
+        # WSTRB 0x00, then WSTRB 0xFF, each on a word no other step uses.
+        ex = SepSeededRng(seed ^ EXCL_SALT)
+        ex_free = [w for w in range(N_WORDS) if SRAM_BASE + w * WORD not in self.stream_avoid]
+        self.excl_legs = [
+            strb_leg(ex, "excl", st, SRAM_BASE + w * WORD)
+            for st, w in zip((0x00, 0xFF), ex.sample(ex_free, 2))
+        ]
+
+        # CPU-LSU attribute leg: one INCR burst of LSU_BEATS 8-byte beats in a
+        # LSU_BLOCK-aligned block, with a drawn AxQOS on the write and its
+        # complement on the read, a drawn WUSER[11:4] value and its complement on
+        # alternate beats, and an exclusive read and write of one more word. No
+        # word of the block or the exclusive word is used by another step.
+        lx = SepSeededRng(seed ^ LSU_SALT)
+        lsu_taken = self.stream_avoid | {x["addr"] for x in self.excl_legs}
+        blocks = [
+            SRAM_BASE + k * LSU_BLOCK
+            for k in range(SRAM_SIZE // LSU_BLOCK)
+            if not any(
+                SRAM_BASE + k * LSU_BLOCK + i * WORD in lsu_taken for i in range(LSU_BLOCK // WORD)
+            )
+            and (SRAM_BASE + k * LSU_BLOCK) // PAGE * PAGE not in (self.page_o, self.page_r)
+        ]
+        beats = lx.randrange(LSU_BEATS[0], LSU_BEATS[1] + 1)
+        user = lx.randrange(1, 0xFF)
+        qos = lx.randrange(1, 0xF)
+        base = lx.choice(blocks)
+        lsu_taken |= {base + i * WORD for i in range(LSU_BLOCK // WORD)}
+        ex_word = lx.choice([w for w in range(N_WORDS) if SRAM_BASE + w * WORD not in lsu_taken])
+        burst_id, excl_id = lx.sample(list(S_IDS), 2)
+        self.lsu = {
+            "addr": base,
+            "beats": beats,
+            "data": [lx.getrandbits(64) for _ in range(beats)],
+            "qos_w": qos,
+            "qos_r": qos ^ 0xF,
+            "wuser": [
+                ((user if i % 2 == 0 else user ^ 0xFF) << 4) | LSU_SRC_ID for i in range(beats)
+            ],
+            "id": burst_id,
+            "excl_addr": SRAM_BASE + ex_word * WORD,
+            "excl_pre": lx.getrandbits(64),
+            "excl_data": lx.getrandbits(64),
+            "excl_id": excl_id,
+        }
+
         # Reset in flight on a refused inbound burst, in the free slot of page_r:
         # per path the burst type, size and start, the beat k after which rst_ni
         # falls (OTF_REFUSE_K), the abandoned ID and the ID of the post-reset
@@ -708,6 +834,21 @@ class _Cfg:
             f"avoid_words={len(self.stream_avoid)}"
         )
         out.append("xout=" + " ".join(f"{m}/{b.fmt()}" for m, b, _ in self.xout))
+        x = self.lsu
+        out.append(
+            f"lsu_attr=@0x{x['addr']:08x}/len={x['beats']}/qos_w=0x{x['qos_w']:x}"
+            f"/qos_r=0x{x['qos_r']:x}/wuser=0x{x['wuser'][0]:03x},0x{x['wuser'][1]:03x}"
+            f"/id={x['id']} excl=@0x{x['excl_addr']:08x}/pre={_w(x['excl_pre'])}"
+            f"/data={_w(x['excl_data'])}/id={x['excl_id']}"
+        )
+        out.append(
+            "excl="
+            + " ".join(
+                f"0x{x['strb']:02x}/@0x{x['addr']:08x}/pre={_w(x['pre'])}/data={_w(x['data'])}"
+                f"/id={x['id']}"
+                for x in self.excl_legs
+            )
+        )
         out.append(
             "otf_refuse_order="
             + ",".join(self.otf_refuse_paths)
@@ -724,18 +865,15 @@ class _Cfg:
 class sep_sram_axi_shape_matrix_test(sep_base_test):
     """SRAM burst shapes, refused burst types, outstanding depth and a reset in flight."""
 
-    required_evidence = (
-        "CHK-SRAM-OUTSTANDING",
-        "CHK-SRAM-REFUSE",
-        "CHK-SRAM-SINGLE",
-        "CHK-SRAM-OTF",
-        "CHK-SRAM-OTF-REPLAY",
-        "CHK-SRAM-OTF-REFUSE",
-        "CHK-SRAM-STRB",
-        "CHK-SRAM-STREAM",
-        "CHK-SRAM-XOUT",
-        "CHK-SRAM-FLIP",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == EXCL_NOSTRB_LEG:
+            return ("CHK-SRAM-EXCL-NOSTRB",)
+        return MAIN_EVIDENCE
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_sram_leg", "")
 
     # ---- access primitives ---------------------------------------------------
     def _axi(self, master: str):
@@ -756,12 +894,21 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         size: int,
         axi_id: int,
         data: bytes = b"",
+        lock: int = 0,
+        qos: int = 0,
+        wuser: list[int] | None = None,
     ):
         """Start one access on the VIP master; returns its completion event."""
         axi = self._axi(master)
         kw = {"burst": burst, "size": SIZE_ENC[size]}
         if master == "inbound":
             kw["prot"] = PROT_INBOUND
+        if lock:
+            kw["lock"] = lock
+        if qos:
+            kw["qos"] = qos
+        if wuser is not None and op == "W":
+            kw["wuser"] = wuser
         if op == "W":
             assert len(data) == beats * size, "write payload does not match the burst shape"
             return axi.init_write(address=addr, data=data, awid=axi_id, **kw)
@@ -1720,6 +1867,290 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.logger.info("CHK-SRAM-STRB PASS: %s", line)
         return None
 
+    async def _aw_seen(self, addr: int, seen: dict) -> None:
+        """Record AWLOCK and AWADDR of the first AW handshake on ``m_axi`` at ``addr``.
+
+        Bounded by FOLLOW_BOUND clocks; ``seen`` stays empty on a timeout.
+        """
+        top = cocotb.top
+        for _ in range(FOLLOW_BOUND):
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if (
+                self.rd(top.m_axi_awvalid, allow_unknown=True) == 1
+                and self.rd(top.m_axi_awready, allow_unknown=True) == 1
+                and self.rd(top.m_axi_awaddr, allow_unknown=True) == addr
+            ):
+                seen["awlock"] = self.rd(top.m_axi_awlock, allow_unknown=True)
+                seen["awaddr"] = addr
+                return
+
+    async def _excl_leg(self, x: dict) -> str | None:
+        """One exclusive write leg; returns None when its check passed, else the failure."""
+        seed, strb, addr, axi_id = self.plan.seed, x["strb"], x["addr"], x["id"]
+        chk = "CHK-SRAM-EXCL-NOSTRB" if strb == 0 else "CHK-SRAM-EXCL-FULL"
+        tag = f"seed={seed} awlock=1 wstrb=0x{strb:02x} @0x{addr:08x} id={axi_id}"
+        await self._write_word("inbound", addr, x["pre"], WORD, axi_id)
+        mark = self.mon_m.mark()
+        aw: dict = {}
+        w: dict = {}
+        watch = cocotb.start_soon(self._aw_seen(addr, aw))
+        drive = cocotb.start_soon(self._drive_strb(strb, w))
+        ev = self._issue(
+            "inbound",
+            "W",
+            INCR,
+            addr,
+            beats=1,
+            size=WORD,
+            axi_id=axi_id,
+            data=x["data"].to_bytes(WORD, "little"),
+            lock=1,
+        )
+        raw = await self._wait(ev, f"exclusive write wstrb=0x{strb:02x} @0x{addr:08x}")
+        await drive
+        await watch
+        await ClockCycles(cocotb.top.clk_i, 2)
+        bresp = [b.resp for b in self._beats(self.mon_m, mark, "b", axi_id)]
+        wstrb = w.get("wstrb")
+        ctrl = (
+            f"{tag} seen_awlock={aw.get('awlock', 'none')} "
+            f"seen_wstrb={'none' if wstrb is None else f'0x{wstrb:02x}'} "
+            f"wdata_match={int(w.get('wdata') == x['data'])} b_beats={len(bresp)}"
+        )
+        if not (
+            aw.get("awlock") == 1
+            and wstrb == strb
+            and w.get("wdata") == x["data"]
+            and len(bresp) == 1
+        ):
+            msg = f"CTRL-MISSING SRAM-EXCL: {ctrl}"
+            self.logger.error(msg)
+            await self._write_word("inbound", addr, x["pre"], WORD, axi_id)
+            return msg
+        self.logger.info("CTRL-SRAM-EXCL seen: %s", ctrl)
+        got = await self._read_word("inbound", addr, axi_id)
+        code = worst_resp(getattr(raw, "resp", None))
+        expect_code = OKAY
+        line = (
+            f"{tag} pre={_w(x['pre'])} wdata={_w(x['data'])} bresp={RESP_NAME.get(code, code)} "
+            f"expect_bresp={RESP_NAME[expect_code]} readback={_w(got)}"
+        )
+        await self._write_word("inbound", addr, x["pre"], WORD, axi_id)
+        if strb == 0:
+            line += f" expect={_w(x['pre'])}"
+            ok = code == expect_code and got == x["pre"]
+        else:
+            # Whether the write lands depends on an exclusive monitor that no SEP
+            # document specifies, so the data is logged and not graded.
+            self.logger.info(
+                "OBS-SRAM-EXCL-FULL-DATA %s landed=%d unchanged=%d",
+                tag,
+                int(got == x["data"]),
+                int(got == x["pre"]),
+            )
+            ok = code == expect_code
+        if not ok:
+            msg = f"{chk} FAIL: {line}"
+            self.logger.error(msg)
+            return msg
+        self.logger.info("%s PASS: %s", chk, line)
+        self.n_checks += 1
+        return None
+
+    async def _excl_walk(self, strbs: tuple[int, ...]) -> list[str]:
+        """The exclusive legs with a WSTRB in ``strbs``; returns the failures for the end of the leaf."""
+        legs = [x for x in self.plan.excl_legs if x["strb"] in strbs]
+        fails = [m for m in [await self._excl_leg(x) for x in legs] if m]
+        if len(legs) != len(strbs):
+            fails.append(f"CHK-SRAM-EXCL FAIL: {len(legs)} legs, want {len(strbs)}")
+        return fails
+
+    async def _lsu_ax_seen(self, ch: str, addr: int, seen: dict) -> None:
+        """Record AxLEN, AxQOS and AxLOCK of the first ``ch`` (aw or ar) handshake on
+        ``s_axi`` at ``addr``. Bounded by FOLLOW_BOUND clocks; ``seen`` stays empty
+        on a timeout.
+        """
+        top = cocotb.top
+
+        def pin(f: str):
+            return self.rd(getattr(top, f"s_axi_{ch}{f}"), allow_unknown=True)
+
+        for _ in range(FOLLOW_BOUND):
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if pin("valid") == 1 and pin("ready") == 1 and pin("addr") == addr:
+                for f in ("len", "qos", "lock"):
+                    seen[f] = pin(f)
+                return
+
+    async def _lsu_w_seen(self, beats: int, seen: list) -> None:
+        """Record WUSER of each W handshake on ``s_axi`` up to ``beats`` beats or
+        WLAST. Bounded by FOLLOW_BOUND clocks per beat.
+        """
+        top = cocotb.top
+        idle = 0
+        while len(seen) < beats and idle < FOLLOW_BOUND:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if (
+                self.rd(top.s_axi_wvalid, allow_unknown=True) == 1
+                and self.rd(top.s_axi_wready, allow_unknown=True) == 1
+            ):
+                idle = 0
+                seen.append(self.rd(top.s_axi_wuser, allow_unknown=True))
+                if self.rd(top.s_axi_wlast, allow_unknown=True) == 1:
+                    return
+            else:
+                idle += 1
+
+    async def _lsu_attr_leg(self) -> list[str]:
+        """CPU-LSU burst and exclusive pair; returns the failures for the end of the leaf."""
+        x = self.plan.lsu
+        n, addr, axi_id = x["beats"], x["addr"], x["id"]
+        tag = f"seed={self.plan.seed} @0x{addr:08x} len={n} id={axi_id}"
+        fails: list[str] = []
+        payload = b"".join(v.to_bytes(WORD, "little") for v in x["data"])
+        mark = self.mon_s.mark()
+        aw: dict = {}
+        users: list = []
+        watch = cocotb.start_soon(self._lsu_ax_seen("aw", addr, aw))
+        wwatch = cocotb.start_soon(self._lsu_w_seen(n, users))
+        ev = self._issue(
+            "cpu_lsu",
+            "W",
+            INCR,
+            addr,
+            beats=n,
+            size=WORD,
+            axi_id=axi_id,
+            data=payload,
+            qos=x["qos_w"],
+            wuser=x["wuser"],
+        )
+        await self._wait(ev, f"CPU-LSU INCR write len={n} @0x{addr:08x}")
+        await watch
+        await wwatch
+        ar: dict = {}
+        watch = cocotb.start_soon(self._lsu_ax_seen("ar", addr, ar))
+        ev = self._issue(
+            "cpu_lsu", "R", INCR, addr, beats=n, size=WORD, axi_id=axi_id, qos=x["qos_r"]
+        )
+        rraw = await self._wait(ev, f"CPU-LSU INCR read len={n} @0x{addr:08x}")
+        await watch
+        self.model.write(addr, payload)
+        ctrl = (
+            f"{tag} aw_len={aw.get('len')} aw_qos={aw.get('qos')} ar_len={ar.get('len')} "
+            f"ar_qos={ar.get('qos')} w_beats={len(users)} wuser_match={int(users == x['wuser'])}"
+        )
+        if not (
+            aw.get("len") == n - 1
+            and ar.get("len") == n - 1
+            and aw.get("qos") == x["qos_w"]
+            and ar.get("qos") == x["qos_r"]
+            and users == x["wuser"]
+        ):
+            msg = f"CTRL-MISSING SRAM-LSU-ATTR: {ctrl}"
+            self.logger.error(msg)
+            fails.append(msg)
+        else:
+            self.logger.info("CTRL-SRAM-LSU-ATTR seen: %s", ctrl)
+        self.logger.info(
+            "OBS-SRAM-LSU-QOS-USER %s qos_w=0x%x qos_r=0x%x wuser=0x%03x,0x%03x (no SEP "
+            "document states a use of AxQOS or WUSER[11:4] at the SRAM)",
+            tag,
+            x["qos_w"],
+            x["qos_r"],
+            x["wuser"][0],
+            x["wuser"][1],
+        )
+        await ClockCycles(cocotb.top.clk_i, 2)
+        bresp = [b.resp for b in self._beats(self.mon_s, mark, "b", axi_id)]
+        rs = self._beats(self.mon_s, mark, "r", axi_id)
+        rresp = [b.resp for b in rs]
+        rlast = [i for i, b in enumerate(rs) if b.last == 1]
+        rd = bytes(getattr(rraw, "data", b"") or b"")
+        bad_beats = [
+            i
+            for i in range(n)
+            if rd[i * WORD : (i + 1) * WORD] != payload[i * WORD : (i + 1) * WORD]
+        ]
+        line = (
+            f"{tag} bresp={[RESP_NAME.get(c, c) for c in bresp]} "
+            f"rresp_not_okay={sum(1 for c in rresp if c != OKAY)} r_beats={len(rresp)} "
+            f"rlast_at={rlast} "
+            f"data_bytes={len(rd)} bad_beats={bad_beats[:4]} expect=OKAY,{n} beats"
+        )
+        if (
+            bresp == [OKAY]
+            and rresp == [OKAY] * n
+            and rlast == [n - 1]
+            and len(rd) == n * WORD
+            and not bad_beats
+        ):
+            self.logger.info("CHK-SRAM-LSU-BURST PASS: %s", line)
+            self.n_checks += 1
+        else:
+            msg = f"CHK-SRAM-LSU-BURST FAIL: {line}"
+            self.logger.error(msg)
+            fails.append(msg)
+        msg = await self._lsu_excl_pair()
+        if msg:
+            fails.append(msg)
+        return fails
+
+    async def _lsu_excl_pair(self) -> str | None:
+        """CPU-LSU exclusive read then exclusive write of one word, same ID, no
+        access to the word between them; returns the failure, else None."""
+        x = self.plan.lsu
+        addr, axi_id, new = x["excl_addr"], x["excl_id"], x["excl_data"]
+        tag = f"seed={self.plan.seed} @0x{addr:08x} id={axi_id}"
+        await self._write_word("cpu_lsu", addr, x["excl_pre"], WORD, axi_id)
+        ar: dict = {}
+        watch = cocotb.start_soon(self._lsu_ax_seen("ar", addr, ar))
+        ev = self._issue("cpu_lsu", "R", INCR, addr, beats=1, size=WORD, axi_id=axi_id, lock=1)
+        rraw = await self._wait(ev, f"CPU-LSU exclusive read @0x{addr:08x}")
+        await watch
+        aw: dict = {}
+        watch = cocotb.start_soon(self._lsu_ax_seen("aw", addr, aw))
+        ev = self._issue(
+            "cpu_lsu",
+            "W",
+            INCR,
+            addr,
+            beats=1,
+            size=WORD,
+            axi_id=axi_id,
+            data=new.to_bytes(WORD, "little"),
+            lock=1,
+        )
+        wraw = await self._wait(ev, f"CPU-LSU exclusive write @0x{addr:08x}")
+        await watch
+        got = await self._read_word("cpu_lsu", addr, axi_id)
+        self.model.write(addr, got.to_bytes(WORD, "little"))
+        ctrl = f"{tag} arlock={ar.get('lock')} awlock={aw.get('lock')}"
+        if not (ar.get("lock") == 1 and aw.get("lock") == 1):
+            msg = f"CTRL-MISSING SRAM-LSU-EXCL: {ctrl}"
+            self.logger.error(msg)
+            return msg
+        self.logger.info("CTRL-SRAM-LSU-EXCL seen: %s", ctrl)
+        rcode = worst_resp(getattr(rraw, "resp", None))
+        bcode = worst_resp(getattr(wraw, "resp", None))
+        rd = int.from_bytes(bytes(getattr(rraw, "data", b"") or b"")[:WORD], "little")
+        line = (
+            f"{tag} pre={_w(x['excl_pre'])} rdata={_w(rd)} rresp={RESP_NAME.get(rcode, rcode)} "
+            f"wdata={_w(new)} bresp={RESP_NAME.get(bcode, bcode)} readback={_w(got)} "
+            "expect=rdata==pre,rresp in OKAY|EXOKAY,bresp==rresp,readback==wdata"
+        )
+        ok = rd == x["excl_pre"] and rcode in (OKAY, EXOKAY) and bcode == rcode and got == new
+        if not ok:
+            msg = f"CHK-SRAM-LSU-EXCL FAIL: {line}"
+            self.logger.error(msg)
+            return msg
+        self.logger.info("CHK-SRAM-LSU-EXCL PASS: %s", line)
+        self.n_checks += 1
+        return None
+
     async def _sram_pass(self, point: int, cell: int) -> None:
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
@@ -2162,6 +2593,11 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
 
     # ---- scenario ------------------------------------------------------------------
     async def run_scenario(self) -> None:
+        leg = self._leg()
+        if leg not in ("", EXCL_NOSTRB_LEG):
+            raise AssertionError(
+                f"+sep_sram_leg={leg!r}: the legs of this leaf are {EXCL_NOSTRB_LEG!r}"
+            )
         seed = self.random_seed()
         self.logger.info("SEED seed=%d", seed)
         plan = _Cfg(seed)
@@ -2184,6 +2620,14 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
 
         await self._filter()
+        if leg == EXCL_NOSTRB_LEG:
+            excl_fails = await self._excl_walk(EXCL_NOSTRB_STRBS)
+            await self.mon_s.stop()
+            await self.mon_m.stop()
+            if excl_fails:
+                raise AssertionError(" | ".join(excl_fails))
+            self.result_pass(TEST, seed, self.n_checks)
+            return
         self.reach_ok = False
         await self._reach()
         self.reach_ok = True
@@ -2199,6 +2643,8 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.macro_tap = SepFabricTap("PR-SRAM-MACRO").start()
         await self._strb_walk()
         await self._sparse_walk()
+        excl_fails = await self._excl_walk(EXCL_MAIN_STRBS)
+        excl_fails += await self._lsu_attr_leg()
         await self._flip_leg()
         await self.macro_tap.stop()
         windows = await self._measure()
@@ -2213,4 +2659,6 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         await self.sram_tap.stop()
         await self.mon_s.stop()
         await self.mon_m.stop()
+        if excl_fails:
+            raise AssertionError(" | ".join(excl_fails))
         self.result_pass(TEST, seed, self.n_checks)

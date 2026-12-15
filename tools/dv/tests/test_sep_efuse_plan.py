@@ -155,17 +155,21 @@ class ImageRuleTest(unittest.TestCase):
             for seed in SEEDS:
                 p = P.plan(test, seed)
                 img = p.image
+                rsvd = P.FIELD_LAYOUT_RSVD_ONES if test == P.T_FIELD_LAYOUT else {}
                 with self.subTest(test=test, seed=seed):
                     self.assertEqual(
-                        img.words[P.field_word("LC_STATE")], ((~p.lc_raw & 0xF) << 4) | p.lc_raw
+                        img.words[P.field_word("LC_STATE")],
+                        ((~p.lc_raw & 0xF) << 4) | p.lc_raw | rsvd.get("LC_STATE", 0),
                     )
                     for name, used in P.NARROW_USED.items():
                         if test == P.T_FIELD_LAYOUT:
-                            used |= P.FIELD_LAYOUT_REACH.get(name, 0)
+                            used |= P.FIELD_LAYOUT_REACH.get(name, 0) | rsvd.get(name, 0)
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    self.assertEqual(img.field_int("LOCKS_SPARE") >> 18, 0)
+                    self.assertEqual(
+                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> 18, 0
+                    )
                     if test not in (P.T_FIELD_LAYOUT, P.T_IF_STATUS, P.T_LOCK_SLOT):
                         self.assertEqual(img.field_int("LOCKS"), 0)
                         self.assertEqual(img.field_int("LOCKS_SPARE"), 0)

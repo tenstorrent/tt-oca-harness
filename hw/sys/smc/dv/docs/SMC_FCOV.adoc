@@ -291,20 +291,20 @@ chain, and the cluster's outputs.
 ==== `smc_mutex_fcov`
 
 *Description*: the gap between two reads of the same `MUTEX[i]` at the cpu_ctrl
-register block (idle `clk_smc` cycles between the lock's two read strobes),
+register block (idle `clk_smc` cycles between the two read decodes of `MUTEX[i]`),
 crossed with how the two reads were issued. Each point is a spacing that a leaf
 of this bench issues. A write between the two reads is not told apart here (the
 grant rules of `smc_cpu_ctrl_mutex_sva` grade every read). The ID of each read
 comes from the AR handshake at the cpu_ctrl converter's crossbar port, whose two
 top ID bits name the crossbar input (system, SEP_IN, local), not a single
 manager. A burst (INCR or WRAP) that can reach a `MUTEX` word stops the points of every mutex for the
-rest of the run; a read strobe with no queued AR, or a queue overflow, stops
+rest of the run; a read decode with no queued AR, or a queue overflow, stops
 those of that mutex.
 
 [cols="3,4",options="header"]
 |===
 |Points |Records
-|`c_mutex_gap0_same_id` |Two same-ID reads decoded back to back (gap 0), the spacing at which the register block's copy of the lock can lag the lock. The hit comes from the `CHK-MUTEX-BACK2BACK` group of `smc_cpu_ctrl_mutex_all_test` at any seed. The leaf stops at the first SVA failure, after its first group, so one hit is the reachable count today (LINKED-ISSUE #4245).
+|`c_mutex_gap0_same_id` |Two same-ID reads decoded back to back (gap 0), the spacing at which the second read is decoded in the cycle after the first one took the lock. The hits come from the `CHK-MUTEX-BACK2BACK` group of `smc_cpu_ctrl_mutex_all_test` at any seed.
 |`c_mutex_gap8_same_id`, `c_mutex_gap8_diff_id`, `c_mutex_gap8_two_mgr` |Gap of 8 or more idle cycles; the same AXI ID, different IDs through one crossbar input, or two crossbar inputs
 |===
 
@@ -1592,7 +1592,7 @@ count, the trigger level and the read gap of a leg run inside step 7".
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_trigger_fill` |trigger level (1, 4, 8, 14, 32 characters: 5) x fill against the level (below, at, above: 3), without level 32 x above; 14 cells; below the level no receive-data interrupt is pending and above it one is (stated: `uart_16550/doc/architecture.adoc`, interrupt service table, ID 2 cleared by draining `RBR` below the selected trigger); at the level it is printed (`smc-programming.adoc` says "more than this amount", one character off that table) (`uart_16550_main_wo.rdl`, `FCR.RCVR_TRIGGER`; `uart_16550_main.rdl`, `RCVR_TRIGGER_MS2B`; `periphs.adoc`, SMC Peripheral Parameter Overrides) |`FCR`, `ECR` trigger fields as the owner writes them; `IIR` as the owner reads it; `tb_uart_irq_raw` |`smc_uart_fifo_control_depth_test` |planned
+|`cp_trigger_fill` |trigger level (1, 4, 8, 14, 32 characters: 5) x fill against the level (below, at, above: 3), without level 32 x above; 14 cells; below the level no receive-data interrupt is pending and at the level and above it one is (stated: `uart_16550/doc/architecture.adoc`, interrupt service table, ID 2 cleared by draining `RBR` below the selected trigger; `smc-programming.adoc`, "contains at least this many characters") (`uart_16550_main_wo.rdl`, `FCR.RCVR_TRIGGER`; `uart_16550_main.rdl`, `RCVR_TRIGGER_MS2B`; `periphs.adoc`, SMC Peripheral Parameter Overrides) |`FCR`, `ECR` trigger fields as the owner writes them; `IIR` as the owner reads it; `tb_uart_irq_raw` |`smc_uart_fifo_control_depth_test` |planned
 |`cp_read_gap` |read gap (drain fully, partial drain then refill: 2); the full-drain bin stated: neither ID 2 nor the receive timeout ID 6 pending at occupancy 0 (`uart_16550/doc/architecture.adoc`, interrupt service table; the owner's `CHK-UART-TRIG-COMPOSE` compare); the partial-drain bin recorded, the interrupt after the drain printed by the owner (`uart_16550_main_wo.rdl`) |`tb_uart_irq_raw`, `tb_uart_irq_any`; `IIR` as the owner reads it |`smc_uart_fifo_control_depth_test` |planned
 |===
 

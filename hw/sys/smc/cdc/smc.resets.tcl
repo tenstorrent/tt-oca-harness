@@ -143,16 +143,9 @@ create_reset -name BOOT_STALL_N [cdc_inst "u_smc_peripherals/boot_stall_sticky/Q
 create_reset -name PRIMARY_RESET_N_REFCNT_SMC_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_wr_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 create_reset -name PRIMARY_RESET_N_REFCNT_REF_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_rd_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 
-# AVS-bus controller internal reset syncs (hw/ip/avsbus_controller/rtl/avsbus_controller.sv).
-# ResetSyncStages = 6 for all four chains.
-#   u_clk_div/u_reset_sync : sync of rst_clk_div_ni = powergood_stable into pre_div_clk.
-#   apb_clk_reset_sync   : sync of rst_ni = rst_primary_periph_clk_n into clk_reg_i  (PERIPHCLK).
-#   avs_clk_reset_sync   : sync of rst_ni = rst_primary_periph_clk_n into avs_clk    (divided from REFCLK).
-#   pre_div_clk_reset_sync : sync of rst_ni = rst_primary_periph_clk_n into apb_ref_muxed_clk.
-create_reset -name AVS_CLK_DIV_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_clk_div/u_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
+# AVS-bus controller internal reset sync (hw/ip/avsbus_controller/rtl/avsbus_controller.sv).
+#   apb_clk_reset_sync : 6-stage sync of rst_ni = rst_primary_periph_clk_n into clk_reg_i (PERIPHCLK).
 create_reset -name AVS_APB_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_apb_clk_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
-create_reset -name AVS_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_avs_clk_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
-create_reset -name AVS_PRE_DIV_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_pre_div_clk_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 
 ##############################
 # RESET ASSERTION SEQUENCES #
@@ -199,13 +192,6 @@ set_rdc_define_assertion_sequence \
     -from_reset {WARM_RESET_N_SMC_CLK} \
     -to_reset {CORE_RESET_0_N CORE_RESET_1_N CORE_RESET_2_N CORE_RESET_3_N CLUSTER_UNCORE_RESET_N}
 
-# POWERGOOD => AVS clock-divider internal u_reset_sync.
-# u_clk_div.rst_ni = rst_clk_div_ni = powergood_stable (POWERGOOD_STABLE_N).
-# POWERGOOD_RESET_N listed too so the raw pad is accepted as an equivalent root.
-set_rdc_define_assertion_sequence \
-    -from_reset {POWERGOOD_RESET_N POWERGOOD_STABLE_N} \
-    -to_reset {AVS_CLK_DIV_RESET_N}
-
 ############################################################
 # SYNC-CHAIN TAIL ASSERTION SEQUENCES
 ############################################################
@@ -220,14 +206,14 @@ set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N_SMC_CLK} \
     -to_reset {PRIMARY_RESET_N_REFCNT_SMC_CLK PRIMARY_RESET_N_REFCNT_REF_CLK}
 
-# PRIMARY_PERIPH_CLK => AVS APB/AVS/PRE_DIV clock reset syncs.
+# PRIMARY_PERIPH_CLK => AVS APB clock reset sync.
 # u_avsbus_controller.rst_ni = rst_primary_periph_clk_n (PRIMARY_RESET_N_PERIPH_CLK)
-# is the async input to all three chains. Any upstream reset that asserts
+# is the async input to the chain. Any upstream reset that asserts
 # PRIMARY_RESET_N_PERIPH_CLK (see COLD/COOL_FLR=>PRIMARY sequence above) will
-# transitively assert these three via this sequence.
+# transitively assert it via this sequence.
 set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N_PERIPH_CLK} \
-    -to_reset {AVS_APB_CLK_RESET_N AVS_CLK_RESET_N AVS_PRE_DIV_CLK_RESET_N}
+    -to_reset {AVS_APB_CLK_RESET_N}
 
 # asyncrst_assert_sequence needs this app var (default off); set before first use.
 set_app_var rdc_new_asyncrst_commands true

@@ -256,6 +256,23 @@ class SepFabricCsrCfg:
             rng.randrange(1 << F_GROUP_ID_WIDTH) << F_GROUP_ID_LSB
         )
         self.filter_pattern = p & FILTER_RW_MASK
+        # Byte-read words: one REGION_ATTRS lo word per region of the alias, AP
+        # and STEE banks, under the field mask, with byte 1 different from byte 0
+        # so a read that drops the byte offset returns the wrong byte.
+        self.byte_words: dict[str, list[int]] = {}
+        for bank, mask, n in (
+            ("alias", ALIAS_ATTRS_MASK, ALIAS_REGIONS),
+            ("AP", REMAP_OFFSET_LO_MASK, REMAP_REGIONS),
+            ("STEE", REMAP_OFFSET_LO_MASK, REMAP_REGIONS),
+        ):
+            words = []
+            for _ in range(n):
+                while True:
+                    w = rng.getrandbits(32) & mask
+                    if (w >> 8) & 0xFF != w & 0xFF:
+                        break
+                words.append(w)
+            self.byte_words[bank] = words
 
     def summary(self) -> str:
         return (

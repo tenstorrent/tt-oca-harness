@@ -34,6 +34,25 @@ at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
 the later senses compare every other shadow word against the image.
 
+Last, a cold reset cuts a hash in progress on each of the three token
+channels (RMA_SIP, RMA_CHIPLET, SEC_DISABLE). Each cut starts from a completed
+wrong-token hash (Mismatch held), writes the legal token words, writes the go
+bit over the JTAG AXI-Lite port and asserts ``rst_ni`` a counted number of
+cycles after that write's AW and W handshakes, then re-senses. A cut before the
+start keeps the held Mismatch; a cut after the start and before the hash ends
+reads Idle, because a start clears the digest validity and reset does not
+restore it (``hw/sys/sep/doc/token_processing.adoc``, Token Matching Mechanism and Token
+Submission). Before each go the eight legal words are read back
+(CTRL-HASH-CUT-WORDS). The offset walks up from 0 until the first Idle, which
+is the cut in the one cycle after the start (CHK-HASH-CUT-START); a second cut
+at a seeded offset 1 to 8 cycles later also reads Idle (CHK-HASH-CUT-MID; by
+the feeder timing that range lies while the token words stream, which is not
+graded). Neither half-hashed legal token gives a Match or turns SEC_DIS on.
+On the RMA channels the same go cut after the hash ends reads the retained
+Match (CTRL-HASH-CUT-RUNS), so the go starts a hash that runs. A full legal
+hash afterwards matches the FIPS 180-4 digest and a wrong-token hash drops
+SEC_DIS again (CHK-HASH-CUT-RECOVER).
+
 The end-to-end LC stitch is graded by lcc/sep_efuse_lcc_lc_state_stitch_test.
 Real fuse sense. Starts in PROD so the SIP then CHIPLET walk is W1S-legal.
 """
@@ -42,13 +61,21 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_bank_watch import SepEfuseBank, bank_diff, diff_log
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_efuse_plan import (
+    CH_CHIPLET,
+    CH_SEC_DIS,
+    CH_SIP,
+    CODE_IDLE,
+    GO_MASK,
+    RIGHT_TOKEN,
     SLOT_OF_FIELD,
     SPARE_FIELDS,
+    TOKEN_ARRAY_ADDR,
+    TOKEN_EOP_ADDR,
     bit_address,
     field_word,
     write_lock_bit,
@@ -85,6 +112,7 @@ from seq_lib.sep_efuse_rma_token_seq import (
     TOKEN_SEC_DISABLE,
     SepRmaTokenCfg,
     SepRmaTokenMatchSeq,
+    SepRmaTokenStatusSeq,
     rma_lc_bit,
     rma_lc_raw,
 )
@@ -101,6 +129,22 @@ _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
 )
 # Bits of the lock vector held in LOCKS; the rest are in LOCKS_SPARE.
 _LOCKS_BITS = 64
+# The hash-cut offset draws use their own salted stream, so they do not shift the
+# token draws.
+_CUT_SALT = 0x4355_5453
+# Cut offsets walked to find the start edge, counted in clk_i cycles after the
+# go write's AW and W handshakes.
+_CUT_SWEEP = 32
+# Bound on the AW and W handshakes of the go write.
+_CUT_HS_BOUND = 64
+# Shift that moves a cut past the end of the hash.
+_CUT_PAST_END_SHIFT = 400
+# (match-seq kind, token-plan channel, name) of each hash-cut channel.
+_CUT_CHANNELS = (
+    (TOKEN_RMA_SIP, CH_SIP, "RMA_SIP"),
+    (TOKEN_RMA_CHIPLET, CH_CHIPLET, "RMA_CHIPLET"),
+    (TOKEN_SEC_DISABLE, CH_SEC_DIS, "SEC_DISABLE"),
+)
 
 
 def _write_locked(image: SepEfuseImage, name: str) -> bool:
@@ -575,6 +619,258 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             irq,
         )
 
+    def _sec_dis(self) -> int:
+        return self.rd_known(cocotb.top.lcc_security_disable_probe_o, 0x1)
+
+    async def _write_token_words(self, ch: str, token: int, name: str, offset: int) -> None:
+        """Write the eight token words of ``ch``, word 0 first, and read them back.
+
+        No go bit. The array is ``sw=rw`` (``hw/ip/efuse/regs/efuse_mmr.rdl`` RMA_TOKEN_I,
+        SEC_DISABLE_TOKEN_I), so each word reads back as written. The array
+        held the token with bit 0 flipped, so a lost word-0 write reads back
+        different.
+        """
+        for i, addr in enumerate(TOKEN_ARRAY_ADDR[ch]):
+            seq = SepAxiAccessSeq(
+                "cut_token_word",
+                op=SepAxiOp.WRITE,
+                addr=addr,
+                wdata=(token >> (32 * i)) & 0xFFFF_FFFF,
+                size=2,
+            )
+            await self.start_seq(seq)
+            assert seq.resp_ok, (
+                f"SETUP-HASH-CUT FAIL: {name} token word {i} write @0x{addr:08x} not OKAY"
+            )
+        got = []
+        for addr in TOKEN_ARRAY_ADDR[ch]:
+            rd = SepAxiAccessSeq("cut_token_word_rd", op=SepAxiOp.READ, addr=addr, size=2)
+            await self.start_seq(rd)
+            assert rd.resp_ok, f"SETUP-HASH-CUT FAIL: {name} token word read @0x{addr:08x} not OKAY"
+            got.append(rd.rdata & 0xFFFF_FFFF)
+        want = [(token >> (32 * i)) & 0xFFFF_FFFF for i in range(len(got))]
+        words = " ".join(f"0x{v:08x}" for v in got)
+        if got != want:
+            raise AssertionError(
+                f"CTRL-HASH-CUT-WORDS FAIL: {name} offset {offset}: token words read back "
+                f"{words}, want {' '.join(f'0x{v:08x}' for v in want)}"
+            )
+        self.logger.info(
+            "CTRL-HASH-CUT-WORDS PASS: %s offset=%d legal token words read back %s",
+            name,
+            offset,
+            words,
+        )
+
+    async def _go_then_cut(self, ch: str, offset: int, go: int) -> int:
+        """Write ``go`` to TOKEN_EOP over JTAG AXI-Lite and assert ``rst_ni``
+        ``offset`` cycles after the write's AW and W handshakes.
+
+        ``rst_ni`` falls on the falling ``clk_i`` edge, so the cut lies inside one
+        cycle and never on the edge that moves the hash FSM. Returns 1 when the
+        write response came back before the cut, 0 when the cut flushed it.
+        """
+        dut = cocotb.top
+        ev = self.jtag_axil_master().init_write(addr=TOKEN_EOP_ADDR, data=go)
+        aw = w = False
+        for _ in range(_CUT_HS_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            aw = aw or bool(self.rd_known(dut.j_axi_awvalid) and self.rd_known(dut.j_axi_awready))
+            w = w or bool(self.rd_known(dut.j_axi_wvalid) and self.rd_known(dut.j_axi_wready))
+            if aw and w:
+                break
+        else:
+            raise AssertionError(
+                f"SETUP-HASH-CUT FAIL: {ch} TOKEN_EOP write over JTAG: aw={int(aw)} w={int(w)} "
+                f"handshakes within {_CUT_HS_BOUND} cycles, want both"
+            )
+        for _ in range(offset + 1):
+            await RisingEdge(dut.clk_i)
+        await FallingEdge(dut.clk_i)
+        b_back = int(ev.is_set())
+        dut.rst_ni.value = 0
+        return b_back
+
+    async def _cut_once(
+        self, kind: int, ch: str, name: str, legal: int, offset: int, label: str, *, go: int
+    ) -> tuple[int, int]:
+        """Hold a Mismatch, write the legal words, cut a go at ``offset``, re-sense.
+
+        Returns the channel's match code and the SEC_DIS probe after the re-sense.
+        """
+        prior = SepRmaTokenMatchSeq(kind, legal ^ 1)
+        await self.start_seq(prior)
+        assert prior.match_code == TOKEN_MISMATCH, (
+            f"SETUP-HASH-CUT FAIL: {name} offset {offset}: the wrong-token hash before the cut "
+            f"read 0x{prior.match_code:02x}, want Mismatch 0x{TOKEN_MISMATCH:02x}"
+        )
+        await self._write_token_words(ch, legal, name, offset)
+        b_back = await self._go_then_cut(ch, offset, go)
+        # The cuts end the leaf and access only the eFuse token registers, so the
+        # re-sense does not wait out the SRAM zeroing, which the next cut restarts.
+        try:
+            await self.resense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
+        except AssertionError as exc:
+            sec = self.rd(cocotb.top.lcc_security_disable_probe_o, 0x1, allow_unknown=True)
+            raise AssertionError(
+                f"{label} FAIL: {name} offset {offset}: no fuse sense after the cut "
+                f"(lcc_security_disable_probe_o={sec}); a SEC_DIS match holds sensing off: {exc}"
+            ) from exc
+        st = SepRmaTokenStatusSeq(kind)
+        await self.start_seq(st)
+        sec = self._sec_dis()
+        self.logger.info(
+            "INFO-HASH-CUT %s offset=%d code=0x%02x sec_dis=%d b_returned=%d",
+            name,
+            offset,
+            st.match_code,
+            sec,
+            b_back,
+        )
+        return st.match_code, sec
+
+    async def _hash_cut(self, cfg: SepRmaTokenCfg) -> None:
+        """A cold reset during a token hash leaves no valid digest on that channel.
+
+        ``hw/sys/sep/doc/token_processing.adoc`` (Token Matching Mechanism): a new start clears
+        validity, hash completion replaces the digest, and the digest and its
+        valid bit survive reset. (Token Submission): the result reads Idle
+        ``0x00`` while the new digest is unavailable; reset does not erase the
+        retained digest or digest-valid state. ``hw/ip/efuse/regs/efuse_mmr.rdl`` TOKEN_MATCH:
+        ``token_match_status`` resets to 0. So a cut before the start keeps the
+        held Mismatch, and a cut after it and before completion reads Idle.
+        """
+        rng = SepSeededRng(cfg.seed ^ _CUT_SALT)
+        legal_of = {
+            TOKEN_RMA_SIP: cfg.sip_token,
+            TOKEN_RMA_CHIPLET: cfg.chiplet_token,
+            TOKEN_SEC_DISABLE: RIGHT_TOKEN[CH_SEC_DIS],
+        }
+        for kind, ch, name in _CUT_CHANNELS:
+            legal = legal_of[kind]
+            go = GO_MASK[ch]
+            start = None
+            for d in range(_CUT_SWEEP):
+                code, sec = await self._cut_once(
+                    kind, ch, name, legal, d, "CHK-HASH-CUT-START", go=go
+                )
+                if d == 0:
+                    if (code, sec) != (TOKEN_MISMATCH, 0):
+                        raise AssertionError(
+                            f"CTRL-HASH-CUT-PRE FAIL: {name} cut at offset {d} read "
+                            f"code=0x{code:02x} sec_dis={sec}, want the held Mismatch "
+                            f"0x{TOKEN_MISMATCH:02x} and 0: the walk starts after the start"
+                        )
+                    self.logger.info(
+                        "CTRL-HASH-CUT-PRE PASS: %s cut at offset %d keeps the held "
+                        "Mismatch code=0x%02x sec_dis=0",
+                        name,
+                        d,
+                        code,
+                    )
+                    continue
+                if (code, sec) == (TOKEN_MISMATCH, 0):
+                    continue
+                if (code, sec) != (CODE_IDLE, 0):
+                    raise AssertionError(
+                        f"CHK-HASH-CUT-START FAIL: {name} cut at offset {d} read "
+                        f"code=0x{code:02x} sec_dis={sec}, want the held Mismatch "
+                        f"0x{TOKEN_MISMATCH:02x} or Idle 0x{CODE_IDLE:02x}, with sec_dis 0"
+                    )
+                start = d
+                break
+            if start is None:
+                raise AssertionError(
+                    f"CHK-HASH-CUT-START FAIL: {name} no cut at offsets 0.."
+                    f"{_CUT_SWEEP - 1} read Idle 0x{CODE_IDLE:02x}; every one kept "
+                    f"the held Mismatch 0x{TOKEN_MISMATCH:02x}"
+                )
+            self.logger.info(
+                "CHK-HASH-CUT-START PASS: %s cut at offset %d kept Mismatch 0x%02x, cut at "
+                "offset %d (the cycle after the start) reads Idle 0x%02x sec_dis=0",
+                name,
+                start - 1,
+                TOKEN_MISMATCH,
+                start,
+                CODE_IDLE,
+            )
+
+            # Graded: a cut 1 to 8 cycles after the start cut reads Idle. The feeder
+            # takes at most one token word per cycle and leaves its stream state
+            # only on the eighth, so this range lies in the stream state; that
+            # placement is a coverage target, not a graded result.
+            step = rng.randrange(1, len(TOKEN_ARRAY_ADDR[ch]) + 1)
+            offset = start + step
+            code, sec = await self._cut_once(
+                kind, ch, name, legal, offset, "CHK-HASH-CUT-MID", go=go
+            )
+            assert (code, sec) == (CODE_IDLE, 0), (
+                f"CHK-HASH-CUT-MID FAIL: {name} cut at offset {offset} ({step} after the "
+                f"start cut) read code=0x{code:02x} sec_dis={sec}, want Idle "
+                f"0x{CODE_IDLE:02x} and 0"
+            )
+            self.logger.info(
+                "CHK-HASH-CUT-MID PASS: %s cut at offset %d, %d cycles after the start cut, "
+                "reads Idle 0x%02x sec_dis=0",
+                name,
+                offset,
+                step,
+                code,
+            )
+
+            if kind != TOKEN_SEC_DISABLE:
+                # The same go and cut, moved past the end of the hash: the hash the
+                # go starts completes, and the retained Match holds over the reset.
+                # A completed SEC_DIS match would hold sensing off, so SEC_DIS has
+                # no such cut.
+                late_cut = start + _CUT_PAST_END_SHIFT
+                code, sec = await self._cut_once(
+                    kind, ch, name, legal, late_cut, "CTRL-HASH-CUT-RUNS", go=go
+                )
+                assert (code, sec) == (TOKEN_MATCH, 0), (
+                    f"CTRL-HASH-CUT-RUNS FAIL: {name} cut at offset {late_cut} read "
+                    f"code=0x{code:02x} sec_dis={sec}, want the retained Match "
+                    f"0x{TOKEN_MATCH:02x} and 0"
+                )
+                self.logger.info(
+                    "CTRL-HASH-CUT-RUNS PASS: %s cut at offset %d, after the hash ends, "
+                    "reads the retained Match 0x%02x",
+                    name,
+                    late_cut,
+                    code,
+                )
+
+            # Golden: SHA-256 (FIPS 180-4) of the legal token, staged in the OTP
+            # image for the RMA channels and bound by the bench for SEC_DIS.
+            good = SepRmaTokenMatchSeq(kind, legal)
+            await self.start_seq(good)
+            sec_on = self._sec_dis()
+            want_on = 1 if kind == TOKEN_SEC_DISABLE else 0
+            assert good.match_code == TOKEN_MATCH and sec_on == want_on, (
+                f"CHK-HASH-CUT-RECOVER FAIL: {name} legal hash after the cuts code="
+                f"0x{good.match_code:02x} sec_dis={sec_on}, want Match 0x{TOKEN_MATCH:02x} "
+                f"and {want_on}"
+            )
+            sec_off = 0
+            if kind == TOKEN_SEC_DISABLE:
+                drop = SepRmaTokenMatchSeq(kind, legal ^ 1)
+                await self.start_seq(drop)
+                sec_off = self._sec_dis()
+                assert drop.match_code == TOKEN_MISMATCH and sec_off == 0, (
+                    f"CHK-HASH-CUT-RECOVER FAIL: {name} wrong-token hash after the match "
+                    f"code=0x{drop.match_code:02x} sec_dis={sec_off}, want Mismatch "
+                    f"0x{TOKEN_MISMATCH:02x} and 0"
+                )
+            self.logger.info(
+                "CHK-HASH-CUT-RECOVER PASS: %s legal hash after the cuts code=0x%02x "
+                "sec_dis=%d; after a wrong-token hash sec_dis=%d",
+                name,
+                good.match_code,
+                sec_on,
+                sec_off,
+            )
+
     async def run_scenario(self) -> None:
         cfg = SepRmaTokenCfg(self.random_seed())
         self.logger.info("rma token RANDCFG: %s", cfg.summary())
@@ -596,3 +892,4 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._token_fault_path(cfg)
         await self._fault_clears_on_reset(cfg)
         await self._disagree_from_reset(cfg)
+        await self._hash_cut(cfg)

@@ -11,7 +11,8 @@ S2  CT_SRC[0] = 0x10, CTP[0].CONFIG = 0x3, CTP[0].STRETCH_MULT = 0x55 read back.
 S3  Cold reset; the three registers read 0 (the RDL reset values).
 S4  CTP[1] point-to-point, request raised through CT_SRC[1]; cold reset while the request is out
     (SENDER_REQ_ASSERTED) and again with the acknowledge held after the request
-    (SENDER_WAIT_ACK_DEASSERT, where the sender drives ct_req_out low).
+    (SENDER_WAIT_ACK_DEASSERT, where the sender drives ct_req_out low). In the first leg the
+    request output is 1 on every traced edge before the one that first shows the DTP reset low.
 S5  xtrig_clk_stop_req held across a cold reset; dtp_stop_clks_o stays low while the DTP reset
     is asserted and on the first edge after it releases.
 S6  Every bounded wait is a site with its bound, last state and expiry.
@@ -399,6 +400,20 @@ class smu_xtrig_cold_reset_clears_ctn_test_seq:
 
         res = await self._cold_reset(leg)
         trace, fall = res["trace"], res["fall"]
+        if not ack_held:
+            # The request must still be out on every edge up to the one that first shows the DTP
+            # reset low; a request that dropped before it would give cleared == 0 below.
+            before_fall = [s[1] for s in trace[:fall]]
+            self._log(
+                f"CELL {leg}.req_out[1] before the DTP reset asserts edges={len(before_fall)} "
+                f"low_samples={before_fall.count(0)}"
+            )
+            self.sb.expect_eq(
+                f"{leg} req_out[1] (edges traced before the DTP reset asserts > 0, low samples)",
+                (len(before_fall) > 0, before_fall.count(0)),
+                (True, 0),
+                evidence="CHK-CTP-RESET-MID-REQUEST",
+            )
         cleared = next((i - fall for i in range(fall, len(trace)) if trace[i][1] == 0), None)
         if cleared is None or cleared > REQ_CLEAR_BOUND:
             self._expire("req_clear", f"{leg}: req_out[1] cleared_after={cleared} clk_smu")

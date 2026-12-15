@@ -27,8 +27,15 @@ S5: the alias remap. A local-master alias region adds its offset to address
     4 GiB leaves on the outbound path. One page at a SEP address the local
     crossbar sends to the peripheral fabric is remapped by each power of two
     from 2^32 to 2^55 in turn; each write and read reaches the responder at
-    the remapped address. With ``cacheable`` set the write and the read leave
-    with the top two AxCACHE bits high. An offset that wraps the page field
+    the remapped address. On a hit the region's ``cacheable`` field replaces
+    the whole AxCACHE (``alias_remap.rdl``, ``cacheable``: "This field will
+    override all existing axcache bits"; ``hw/sys/sep/doc/cpu.adoc``: debug
+    system-bus writes carry ``0b1111`` and reads ``0b0000``, and a hit in an
+    outbound alias-remap region replaces AxCACHE with the region's
+    ``REGION_ATTRS.cacheable`` field), so with the field at 0x0, 0xF, 0x3,
+    0x5, 0xA and 0xC the write and the read each leave with that value. The wait for the two
+    address handshakes of a leg is a bench bound, not a specification value, and its expiry
+    fails the leaf. An offset that wraps the page field
     moves the page into the SEP view of the SMC SPM, where a write through the
     remap reads back both through it and directly and no address handshake
     leaves on the outbound interface meanwhile. The AP and STEE output
@@ -148,6 +155,44 @@ REMAP_VALID = c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_AT
 REMAP_CACHEABLE = c_header_u32(
     _ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__CACHEABLE_bm"
 )
+REMAP_CACHEABLE_BP = c_header_u32(
+    _ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__CACHEABLE_bp"
+)
+# alias_remap.rdl cacheable[59:56]: "This field will override all existing axcache bits."
+# hw/sys/sep/doc/cpu.adoc: debug system-bus writes carry 0b1111 and reads 0b0000, and a hit in an
+# outbound alias-remap region replaces AxCACHE with the region's cacheable field. 0x0 clears the
+# bits the write issues and 0xF sets the bits the read leaves clear, so every bit is seen at 0
+# and at 1 on both channels and an OR with the write value or an AND with the read value fails.
+# 0x3 and 0x5 tell the bit positions apart: over the two legs bit 0 reads (1, 1), bit 1 (1, 0),
+# bit 2 (0, 1) and bit 3 (0, 0), four different pairs, so of the 24 ways to wire four field bits
+# to four AxCACHE bits only the identity returns both values (0x3 alone passes the swaps 0/1 and
+# 2/3, 0x5 alone the swaps 0/2 and 1/3; a leg equal to its own bit reversal, such as 0x6, passes
+# the swaps 0/3 and 1/2 and the full reversal).
+# 0xA and 0xC are the complements of 0x5 and 0x3. Over the four legs every ordered pair of bit
+# positions (i, j) has a leg with bit i at 0 and bit j at 1, so a bit that reads the OR or the AND
+# of its field bit with another field bit differs from the field in one leg; 0x3 and 0x5 alone
+# leave ten such faults undetected (for example bit 0 reading f0 | f1, since bit 0 is 1 in both).
+# Enumerated fault model, single faults on the identity wiring: the 23 other permutations, each
+# bit stuck at 0 or 1, inverted, taken from the issued value, ORed or ANDed with the issued value,
+# copied from, XORed, ORed or ANDed with another field bit, each pair of bits shorted as OR or as
+# AND, and the four whole-word forms (all inverted, issued, ORed or ANDed with the issued value):
+# 111 faults, of which the six legs pass none. Not modelled: two or more of these faults at once
+# other than a permutation, a bit that reads three or more field bits (for example bit 0 reading
+# f0 | (f1 & ~f3), which the six legs pass), and a fault that depends on the address, the ID or
+# time.
+# Bench-port premise: the compare is made at smu_axi_out, behind the SMU crossbar. cpu.adoc covers
+# the path to the SEP boundary ("SEP forwards AxCACHE unchanged, except that a hit in an outbound
+# alias-remap region replaces it"); hw/sys/smu/doc/index.adoc and
+# doc/integrator/src/smu-composition.adoc have no AxCACHE sentence, so the compare also rests on
+# the SMU crossbar carrying AxCACHE to ext_out unchanged, and its failure message names that.
+REMAP_CACHEABLE_LEGS = (
+    ("plain", 0x0),
+    ("cacheable", 0xF),
+    ("low_pair", 0x3),
+    ("alternate", 0x5),
+    ("alternate_high", 0xA),
+    ("high_pair", 0xC),
+)
 REMAP_OFFSET_BM = c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bm")
 REMAP_PAGE = 1 << c_header_u32(_ALIAS_REMAP_H, "ALIAS_REMAP__REMAP_REGION__REGION_ATTRS__OFFSET_bp")
 
@@ -194,7 +239,10 @@ TRNG_WALK_BITS = range(2, TRNG_SIZE.bit_length() - 1)
 # LSU fabric sequence grades for an access to a bad address.
 SB_NO_ERROR = 0
 SB_BUS_ERROR = 0b010
-POLL_CYCLES = 4000
+# Bench bound, not a specification value: clk_smu_i cycles the cacheable legs wait for the AW and
+# the AR handshake of one system-bus write and read at smu_axi_out. No document gives a latency
+# from the debug system bus to smu_axi_out; the expiry of the bound fails the leaf.
+CACHEABLE_TAP_BOUND_CYCLES = 4000
 # clk_smu_i cycles after the last system-bus access of a step before the outbound tap is read,
 # so an address handshake that access caused is counted.
 TAP_SETTLE_CYCLES = 64
@@ -387,34 +435,38 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         offset = (1 << REMAP_BITS.start) & REMAP_OFFSET_BM
         remapped = REMAP_LOCAL + offset
         caches = {}
-        for label, attrs in (
-            ("plain", REMAP_VALID | offset),
-            ("cacheable", REMAP_VALID | REMAP_CACHEABLE | offset),
-        ):
-            await self._sb_ok(jtag, REMAP_ATTRS, 3, attrs)
+        for label, cacheable in REMAP_CACHEABLE_LEGS:
+            field = (cacheable << REMAP_CACHEABLE_BP) & REMAP_CACHEABLE
+            await self._sb_ok(jtag, REMAP_ATTRS, 3, REMAP_VALID | field | offset)
             aw0, ar0 = len(tap.aw), len(tap.ar)
             await self._sb(jtag, REMAP_LOCAL, 3, _pattern(300, 8))
             await self._sb(jtag, REMAP_LOCAL, 3)
-            for _ in range(POLL_CYCLES):
+            for _ in range(CACHEABLE_TAP_BOUND_CYCLES):
                 if len(tap.aw) > aw0 and len(tap.ar) > ar0:
                     break
                 await ClockCycles(self.dut.clk_smu_i, 1)
+            else:
+                raise AssertionError(
+                    f"bench bound expired: cacheable leg {label} saw {len(tap.aw) - aw0} AW and "
+                    f"{len(tap.ar) - ar0} AR handshakes at smu_axi_out within "
+                    f"{CACHEABLE_TAP_BOUND_CYCLES} clk_smu_i cycles (a bench bound, not a "
+                    "specification value)"
+                )
             caches[label] = (tap.aw[aw0:], tap.ar[ar0:])
         self._log(f"CHK-SEP-SBA-REMAP-CACHEABLE {caches}")
-        cacheable_top = {
-            label: (
-                [a for a, _ in aw],
-                [a for a, _ in ar],
-                sorted({c >> 2 for _, c in aw + ar}) if label == "cacheable" else None,
-            )
+        # (AWADDR, ARADDR, AWCACHE, ARCACHE) of the write and the read of each leg, as captured
+        # when the wait ends: each crossed at least once; the compare requires exactly one entry each.
+        cache_observed = {
+            label: ([a for a, _ in aw], [a for a, _ in ar], [c for _, c in aw], [c for _, c in ar])
             for label, (aw, ar) in caches.items()
         }
         sb.expect_eq(
-            "CHK-SEP-SBA-REMAP-CACHEABLE",
-            cacheable_top,
+            "CHK-SEP-SBA-REMAP-CACHEABLE AWCACHE and ARCACHE at smu_axi_out equal the region's "
+            "cacheable field (bench-port premise: the SMU crossbar carries AxCACHE unchanged)",
+            cache_observed,
             {
-                "plain": ([remapped], [remapped], None),
-                "cacheable": ([remapped], [remapped], [0b11]),
+                label: ([remapped], [remapped], [cacheable], [cacheable])
+                for label, cacheable in REMAP_CACHEABLE_LEGS
             },
             evidence="CHK-SEP-SBA-REMAP-CACHEABLE",
         )

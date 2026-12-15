@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Request and acknowledge identities of the generated entropy_source register block
+# (../../props/sep_esrc_extreq_props.sv). Top sep_esrc_extreq_sby_top: entropy_source_reg with its
+# flat AXI-Lite ports and hwif_in free, so every input is free. No assumption: every assume is
+# removed after flatten and the count of what is left is checked to be 0, so a vendored assume
+# cannot constrain an input.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_esrc_extreq_fifo_rd_only
+ast_esrc_extreq_biw_rd_only
+ast_esrc_extreq_noise_rd_only
+ast_esrc_extpend_zero
+ast_esrc_stall_rd_zero
+ast_esrc_stall_wr_zero
+ast_esrc_ext_never_wr
+tw_esrc_extreq_fifo_req
+tw_esrc_extreq_biw_req
+tw_esrc_extreq_noise_req
+tw_esrc_extreq_is_wr
+tw_esrc_extpend_rst_seen
+tw_esrc_extpend_ext_req
+tw_esrc_extpend_rd_ack
+tw_esrc_ext_dec_wr
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_esrc_extreq_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_esrc_extreq_props.sv sep_esrc_extreq_sby_top.sv
+hierarchy -top sep_esrc_extreq_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_esrc_extreq_fifo_rd_only: select -set keep @asserts n:*ast_esrc_extreq_fifo_rd_only* %i
+ast_esrc_extreq_biw_rd_only: select -set keep @asserts n:*ast_esrc_extreq_biw_rd_only* %i
+ast_esrc_extreq_noise_rd_only: select -set keep @asserts n:*ast_esrc_extreq_noise_rd_only* %i
+ast_esrc_extpend_zero: select -set keep @asserts n:*ast_esrc_extpend_zero* %i
+ast_esrc_stall_rd_zero: select -set keep @asserts n:*ast_esrc_stall_rd_zero* %i
+ast_esrc_stall_wr_zero: select -set keep @asserts n:*ast_esrc_stall_wr_zero* %i
+ast_esrc_ext_never_wr: select -set keep @asserts n:*ast_esrc_ext_never_wr* %i
+tw_esrc_extreq_fifo_req: select -set keep @asserts n:*tw_esrc_extreq_fifo_req* %i
+tw_esrc_extreq_biw_req: select -set keep @asserts n:*tw_esrc_extreq_biw_req* %i
+tw_esrc_extreq_noise_req: select -set keep @asserts n:*tw_esrc_extreq_noise_req* %i
+tw_esrc_extreq_is_wr: select -set keep @asserts n:*tw_esrc_extreq_is_wr* %i
+tw_esrc_extpend_rst_seen: select -set keep @asserts n:*tw_esrc_extpend_rst_seen* %i
+tw_esrc_extpend_ext_req: select -set keep @asserts n:*tw_esrc_extpend_ext_req* %i
+tw_esrc_extpend_rd_ack: select -set keep @asserts n:*tw_esrc_extpend_rd_ack* %i
+tw_esrc_ext_dec_wr: select -set keep @asserts n:*tw_esrc_ext_dec_wr* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_esrc_extreq_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_esrc_extreq_props.sv
+sep_esrc_extreq_sby_top.sv

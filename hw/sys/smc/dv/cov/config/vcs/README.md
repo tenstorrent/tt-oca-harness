@@ -86,11 +86,11 @@ it, and an exclusion accepted on another flow argues nothing on this one.
     // library cells           vendor/pulp-platform/common_cells, the OpenTitan
                                prim library (the cells SEP drops) and the OCAH
                                ocah_prim library, the same kind of leaf cell
-    // interconnect cells      the vendored pulp AXI, APB, register_interface,
-                               AXI-Stream and OBI mux, demux, crossbar and
-                               converter children; the SMC fabric wrappers that
-                               instantiate them stay graded, so a decode or
-                               isolation fault still lands on SMC's own module
+    // interconnect cells      the vendored pulp AXI, APB, AXI-Stream and OBI
+                               mux, demux, crossbar and converter children;
+                               the SMC fabric wrappers that instantiate them
+                               stay graded, so a decode or isolation fault
+                               still lands on SMC's own module
     // package                 axi_pkg, which would report an assertion row
                                with no logic behind it
     // i3c controllers         -tree ...u_smc_peripherals.u_i3ccore_wrapper: the six

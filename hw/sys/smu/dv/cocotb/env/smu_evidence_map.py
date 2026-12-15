@@ -1847,6 +1847,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
         ("CHK-STALL-VS-IC", "STALL_VS_IC_RESET", "IC_RESET does not clear stall"),
+        (
+            "CHK-IC-RESET-TRST-CLEAR",
+            "IC_RESET_TRST_CLEAR",
+            "the warm and cold IC_RESET overrides, armed with reset_control 1 and reset_hold 0 "
+            "(the arming word read back from the TDR) and read 1 after the Test-Logic-Reset "
+            "walk, read 0 after the TRST",
+        ),
+        (
+            "CHK-IC-RESET-TLR-HOLD",
+            "IC_RESET_TLR_HOLD",
+            "the warm and cold IC_RESET overrides, armed with reset_hold 0, still read 1 after "
+            "fifteen TCK cycles with TMS high and TRST deasserted (Test-Logic-Reset without "
+            "TRST)",
+        ),
     ],
     "smu_clock_stop_coordination_test": [
         (
@@ -2419,9 +2433,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEPOUT-PROT1-PAIR",
             "CHK-SEPOUT-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one is "
-            "refused with no AW and the byte unchanged and the other lands with one AW; the "
-            "refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under the allow_ns 1 entry is "
+            "refused with no AW and the byte unchanged and the one under the allow_ns 0 entry "
+            "lands with one AW (NS is the inverse of address bit 55, clear in the probe)",
         ),
         (
             "CHK-SEPOUT-GRANULE-END",
@@ -2544,7 +2558,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-REMAP-CACHEABLE",
             "CHK-SEP-SBA-REMAP-CACHEABLE",
-            "cacheable raises AxCACHE[3:2] on the remapped write and read",
+            "with cacheable at 0x0, 0xF, 0x3, 0x5, 0xA and 0xC the remapped write and read "
+            "each cross smu_axi_out at least once with AWCACHE and ARCACHE equal to the field "
+            "value (compared behind the SMU crossbar, a bench-port premise)",
         ),
         (
             "CHK-SEP-SBA-REMAP-SMC",
@@ -3273,7 +3289,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LOCK-STILL-FILTERS",
             "LOCK_STILL_FILTERS",
-            "locked inbound entry admits its page and locked outbound entry blocks its page",
+            "locked inbound entry admits its page with the VERSION_LO reset value and locked "
+            "outbound entry blocks its page with DECERR, as the bridge status and as the RRESP at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-LOCK-PARITY",
@@ -3628,29 +3646,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "launched id, the destination holds the source pattern PS (the D0 the bench placed "
             "there is logged only), the AR handshakes cover exactly the source page and the AW "
             "handshakes exactly the destination page, and with a deny entry over R the write "
-            "outside R still moves AW, W and B by one each",
+            "outside R still moves AW, W and B by one each with the bench responder's OKAY as "
+            "the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-WRITE-DENY",
             "CHK-OUTRULE-WRITE-DENY",
-            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, the AW, W and B "
-            "counters keep their value and the responder byte is unchanged, against the write "
-            "outside R that answers SUCCESS, moves AW, W and B by one each and lands its byte",
+            "with write_allowed 0 the JTAG2AXI write to R answers DECERR, as the bridge status "
+            "and as the BRESP at the bridge's port into the SMC, the AW, W and B counters keep "
+            "their value and the responder byte is unchanged, against the write outside R that "
+            "answers SUCCESS with the bench responder's OKAY as the port BRESP, moves AW, W and "
+            "B by one each and lands its byte",
         ),
         (
             "CHK-OUTRULE-READ-CHANNEL",
             "CHK-OUTRULE-READ-CHANNEL",
-            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with AR and R "
-            "by one each and returns the responder word while the write answers DECERR; with "
-            "read_allowed 0 the read answers DECERR and AR and R keep their value; every refusing "
-            "entry carries src_id 0",
+            "with write_allowed 0 and read_allowed 1 the read of R answers SUCCESS with the "
+            "bench responder's OKAY as the port RRESP and AR and R by one each and returns the "
+            "responder word while the write answers DECERR; with read_allowed 0 the read answers "
+            "DECERR, as the bridge status and as the RRESP at the bridge's port into the SMC, and "
+            "AR and R keep their value; every refusing entry carries src_id 0",
         ),
         (
             "CHK-OUTRULE-PROT1-PAIR",
             "CHK-OUTRULE-PROT1-PAIR",
-            "of the two single-entry write probes (allow_ns 0 and allow_ns 1) exactly one answers "
-            "DECERR and the other SUCCESS with its counters and byte consistent with the status; "
-            "the refusing allow_ns value is measured and logged only",
+            "of the two single-entry write probes the one under allow_ns 1 answers DECERR and "
+            "the one under allow_ns 0 SUCCESS, each with its counters, byte and port BRESP "
+            "(DECERR refused, OKAY admitted) consistent with the status",
         ),
         (
             "CHK-OUTRULE-DMA-DENY",
@@ -3665,7 +3687,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OUTRULE-GRANULE-END",
             "with START 0x1001 and END 0x1002 in one 4 KB granule its first and last byte answer "
             "DECERR and the bytes below and above answer SUCCESS; with END raised by one granule "
-            "the address equal to END answers DECERR and the next granule SUCCESS",
+            "the address equal to END answers DECERR and the next granule SUCCESS, each with "
+            "DECERR (refused) or OKAY (admitted) as the BRESP at the bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-PRIORITY",
@@ -3673,14 +3696,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "a narrow deny at entry 0 inside a broad permit at entry 1 refuses the narrow write "
             "and passes a write elsewhere in the broad range; a narrow permit at entry 0 inside a "
             "broad deny at entry 1 passes the narrow write while the write elsewhere in the broad "
-            "range is refused",
+            "range is refused, each with DECERR (refused) or OKAY (admitted) as the BRESP at the "
+            "bridge's port into the SMC",
         ),
         (
             "CHK-OUTRULE-SRCID-SWEEP",
             "CHK-OUTRULE-SRCID-SWEEP",
-            "src_id 1 to 15 are each probed once and at most one value refuses, every probe with "
-            "counters and byte consistent with its status; the refusing count and value are "
-            "measured and logged only",
+            "of the probes made with the deny entry at src_id 1 to 15 in turn only the one at "
+            "src_id 3, the SMC_ID of the direct path, refuses, every probe with counters, byte "
+            "and port BRESP consistent with its status",
+        ),
+        (
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "CHK-OUTRULE-CONFIG-READBACK",
+            "each of the 24 FILTER_CONFIG values written to entries 0 and 1 (3 in S3, 1 in S4, "
+            "4 in S7, 16 in S8) reads back over the bridge equal to the value written: "
+            "read_allowed, write_allowed, entry_enabled, allow_ns and src_id at more than one "
+            "value, allow_burst, data_bus_width, group_id and locked at one value only",
         ),
         (
             "CHK-NONVAC",
@@ -3716,7 +3748,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-UNMAPPED",
             "CHK-PERIPH-EXT-UNMAPPED",
-            "the first word past the straps pair, which no block claims, DECERRs "
+            "the first word past the straps pair, which no block claims, DECERRs, as the "
+            "bridge status and as the RRESP at the bridge's port into the SMC "
             "(DV rule; see the VPLAN specification gap)",
         ),
         (
@@ -3893,8 +3926,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-REQUEST-S4",
             "NDM_REQUEST_S4",
-            "NDMRESET_REQUEST reads 0 with all request pins low after a cold reset and follows "
-            "request pin 0 high again",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_REQUEST reads 0 with all request pins low after that cold reset and "
+            "follows request pin 0 high again",
         ),
         (
             "CHK-NDM-PROCESS-S1",
@@ -3909,7 +3943,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-PROCESS-S3",
             "NDM_PROCESS_S3",
-            "NDMRESET_PROCESS and the process port read 0 after a cold reset",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_PROCESS and the process port read 0 after that cold reset",
         ),
     ],
     "smu_remap_cfg_register_map_test": [
@@ -4222,8 +4257,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "outbound-0 STATUS reads idle (EMPTY set, FULL and thresholds clear)",
         ),
         ("CHK-MBX-ERR-FLAGS", "CHK-MBX-ERR-FLAGS", "outbound-0 ERROR_FLAGS reads 0"),
-        ("CHK-MBX-IRQEN", "SMC_MBX_CSR_OK", "outbound-0 IRQEN write/readback"),
-        ("CHK-MBX-IRQEN-CLR", "CHK-MBX-IRQEN-CLR", "outbound-0 IRQEN reads 0 after the clear"),
+        (
+            "CHK-MBX-IRQEN",
+            "SMC_MBX_CSR_OK",
+            "outbound-0 IRQEN write/readback; in the cocotb view the read-back has exactly one R "
+            "handshake and RRESP OKAY at the bridge's port into the SMC and follows a compare of "
+            "STATUS at its idle value, which carries no mapped evidence token (the scoreboard "
+            "logs only a token derived from that compare's own name)",
+        ),
+        (
+            "CHK-MBX-IRQEN-CLR",
+            "CHK-MBX-IRQEN-CLR",
+            "outbound-0 IRQEN reads 0 after the clear; in the cocotb view the read-back has "
+            "exactly one R handshake and RRESP OKAY at the bridge's port into the SMC and "
+            "follows a compare of STATUS at its idle value, which carries no mapped evidence "
+            "token (the scoreboard logs only a token derived from that compare's own name)",
+        ),
     ],
     "smu_smc_mailbox_status_error_test": [
         (
@@ -4670,8 +4719,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-COMP-SS-CONFIG-ALL-ONES-ZERO",
             "COMP_SS_CONFIG_ALL_ONES_ZERO",
-            "all-ones then all-zeros writes drive ss_config_o to the same value and SS_CONFIG "
-            "reads 0",
+            "all-ones then all-zeros writes drive ss_config_o to the same value",
+        ),
+        (
+            "CHK-COMP-SS-CONFIG-READBACK",
+            "COMP_SS_CONFIG_READBACK",
+            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write; "
+            "before each of those reads another reset unit register reads its RDL reset value, "
+            "which differs from the written word (SS_CONFIG_LOCK 0, SS_WARM_RESET_N "
+            "0xFFFF_FFFF); each of the four reads has exactly one R handshake and RRESP OKAY at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -4720,6 +4777,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the WDT returns OKAY under the wide window",
         ),
         (
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "the ABOVE probe, in the first populated page above the narrow window, returns OKAY "
+            "under the wide window within the poll bound",
+        ),
+        (
             "CHK-FILTER-SHRINK-NARROW-VER",
             "CHK-FILTER-SHRINK-NARROW-VER",
             "VERSION_LO still returns OKAY under the narrow window",
@@ -4728,6 +4791,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "the WDT returns DECERR under the narrow window",
+        ),
+        (
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "the ABOVE probe returns DECERR under the narrow window within the poll bound",
         ),
         ("CHK-AXI-FILTER-OKAY", "AXI_FILTER_OKAY", "shrink restores BLOCK_BY_DEFAULT"),
     ],
@@ -5135,7 +5203,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BOOT-SHADOW-ELEMENTS",
             "BOOT_SHADOW_ELEMENTS",
             "the first word of each named smc_efuse_map element equals its word in the eFuse "
-            "image the run loads",
+            "image the run loads; HARNESS_LOCKS and SUPPLEMENTARY_LOCKS are 0 in the image, the "
+            "SMC shadow reset value (hw/ip/efuse/doc/architecture.adoc, eFuse security-disable "
+            "behavior table), so those two cells show the register served and no store",
         ),
         (
             "CHK-BOOT-SENSE-STATUS",
@@ -5552,20 +5622,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-CTP-DEFAULT",
             "CHK-SMU-CTP-DEFAULT",
             "CONFIG.MODE reads its RDL reset value (wire-OR) and every CTP pad "
-            "control sits at the wire-OR level of the CTP signal interface table "
+            "control sits at the wire-OR level of CTP_PAD_LEVELS "
             "on all CROSS_TRIGGER_NETWORK_CTP_NUM lanes",
         ),
         (
             "CHK-SMU-CTP-TIEOFF",
             "CHK-SMU-CTP-TIEOFF",
-            "the five pad-ring controls the CTP signal interface defines no "
-            "driver for read 0 in both modes",
+            "the five pad-ring controls the CTP defines no driver for read 0 in both modes",
         ),
         (
             "CHK-SMU-CTP-P2P-MODE",
             "CHK-SMU-CTP-P2P-MODE",
             "CONFIG.MODE=1 moves the written lane's pad controls to the "
-            "point-to-point level of the CTP signal interface table and leaves "
+            "point-to-point level of CTP_PAD_LEVELS and leaves "
             "every other lane at its wire-OR level",
         ),
         (
@@ -5621,7 +5690,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CTP-RESET-MID-REQUEST",
             "CHK-CTP-RESET-MID-REQUEST",
-            "xtrig_ctp_req_out_dout_o[1] is low within 16 clk_smu of the reset and stays low, "
+            "xtrig_ctp_req_out_dout_o[1] is 1 on every traced edge before the DTP reset asserts "
+            "in the REQ_ASSERTED leg, is low within 16 clk_smu of the reset and stays low, "
             "CTP[1].STATUS reads 0 (only ACK_IN while the acknowledge is still held), from "
             "REQ_ASSERTED and WAIT_ACK_DEASSERT",
         ),

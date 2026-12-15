@@ -72,21 +72,17 @@ int main(void) {
     // wait 300ns
     wait_refclk_cycles(30);
 
+    // Run the AVS clock at the peripheral clock divided by 16 at 50% duty, stopping it when the
+    // bus is idle
     avsbus_controller__AVS_CFG_1_t avs_cfg_1 = {.w = 0u};
-    avs_cfg_1.f.TURN_OFF_ALL_PREMUX_CLOCKS = 0x1;
-    write_reg(SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_1_BASE_ADDR, avs_cfg_1.w);
-
-    // Run the AVS clock from the divider at 50% duty, stopping it when the bus is idle
     avs_cfg_1.f.CLK_DIVIDER_VALUE = 0x10;
-    avs_cfg_1.f.AVS_CLOCK_SELECT = 0x1;
     avs_cfg_1.f.STOP_AVS_CLOCK_ON_IDLE = 0x1;
     avs_cfg_1.f.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR = 0x80;
     write_reg(SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_1_BASE_ADDR, avs_cfg_1.w);
-
-    wait_refclk_cycles(10);
-
-    avs_cfg_1.f.TURN_OFF_ALL_PREMUX_CLOCKS = 0x0;
-    write_reg(SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_1_BASE_ADDR, avs_cfg_1.w);
+    // The configuration must read back as written
+    if (read_reg(SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_1_BASE_ADDR) != avs_cfg_1.w) {
+        test_fail(hartid);
+    }
 
     simputshex32("AVS CFG 1 finished setup with value = ", avs_cfg_1.w);
 

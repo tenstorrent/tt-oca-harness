@@ -30,10 +30,10 @@
 // +smc_mutex_sva_need_grant_release fails a run that graded no grant, no release or no refusal; a
 // run without it that touches no mutex passes.
 //
-// Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the lock flops, the
-// register block and the crossbar in front of it) is low or en_i is low. en_i is the bench's
-// checker enable; while it is low the held state still follows the port, but no beat is graded
-// or counted.
+// Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the register block,
+// whose MUTEX fields are the locks, and of the crossbar in front of it) is low or en_i is low.
+// en_i is the bench's checker enable; while it is low the held state still follows the port, but
+// no beat is graded or counted.
 
 `include "ocah_sva_macros.svh"
 

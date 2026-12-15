@@ -49,8 +49,11 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
              BUSY_EXECUTE and dropped at LOCKED; OTBN then stays LOCKED for a
              fixed window of 256 clocks before an OTBN reset.
   sw error   the ``unimp`` program (``CSRRW x0, 0xC00, x0`` then ``ecall``) with
-             ``CTRL.software_errs_fatal`` = 1, a ``CMD`` write at LOCKED, an
-             OTBN reset; then the same program with ``software_errs_fatal`` = 0.
+             ``CTRL.software_errs_fatal`` = 1, a ``CMD`` write at LOCKED, one
+             host write of a drawn non-zero value to a drawn IMEM word and one
+             to a drawn DMEM word at LOCKED, then ``STATUS``, ``ERR_BITS`` and
+             ``FATAL_ALERT_CAUSE`` reads with no memory read, an OTBN reset;
+             then the same program with ``software_errs_fatal`` = 0.
              In shard 3: only the run with ``software_errs_fatal`` = 0.
   ignored    one unrecognised ``CMD`` value at IDLE, with ``ERR_BITS`` still
              holding the error of the sw error leg; then a write of a drawn
@@ -66,9 +69,18 @@ Legs (one seed draws the plan, logged in one ``PLAN`` line):
              program (``CSRRW x0, 0x7E0, x0`` then ``ecall``: 0 to ``MAI_CTRL``)
              with ``software_errs_fatal`` = 0 after an OTBN reset, outside the
              graded window.
-  bus access the last leg (it locks OTBN): the ``RND`` program held at
-             BUSY_EXECUTE by the TRNG reset, then one host read of a drawn IMEM
-             or DMEM word that holds a non-zero value; then an OTBN reset.
+  bus access the ``RND`` program held at BUSY_EXECUTE by the TRNG reset, then
+             one host read of a drawn IMEM or DMEM word that holds a non-zero
+             value; then an OTBN reset.
+  locked reads  after the bus-access leg, in shard 5 (IMEM), shard 6 (DMEM)
+             and the whole leaf (both), in this order: at IDLE, the drawn
+             non-zero word written to DMEM word 0 and read back (DMEM); at IDLE,
+             the ``unimp`` program loaded and IMEM word 0 read back (IMEM); one
+             ``unimp`` run with ``CTRL.software_errs_fatal`` = 1, written at
+             IDLE, to LOCKED; the entropy grading; one ``STATUS`` read and one
+             host read of IMEM word 0 (IMEM); one ``STATUS`` read and one host
+             read of DMEM word 0 (DMEM). The last read is the last bus access of
+             the leaf.
 
 Checkers:
   CHK-OTBN-CMD-END     each command returns to IDLE, never 0xFF on the way,
@@ -109,11 +121,15 @@ Checkers:
   CHK-OTBN-CMD-IGNORE  an unrecognised ``CMD`` at IDLE starts nothing for
                        4 x t_cmd; a ``CMD`` write at 0x01 leaves ``STATUS`` 0x01.
                        The line logs the B response of each ignored write;
-                       no TT text states it, so it is not graded.
+                       no text states its code, so the code is not graded.
+                       Control ``CTRL-OTBN-CMD-IGNORE-REACH``: each B at 0x01
+                       is OKAY or SLVERR (not DECERR, not missing), so each
+                       write reached OTBN.
   CHK-OTBN-BUSYWR      ``CTRL.software_errs_fatal`` written at 0x01 reads 0;
                        ``STATUS`` stays 0x01; not 0xFF after the release.
                        The B response of each write at 0x01 is logged
-                       (``ctrl_bresp``, not graded).
+                       (``ctrl_bresp``); control ``CTRL-OTBN-BUSYWR-REACH``:
+                       each is OKAY or SLVERR, so each write reached OTBN.
   CHK-OTBN-INITDONE    after the first OTBN reset the probe shows 0x04 at the
                        first clock after the release, then 0x00. "After reset,
                        OTBN is busy with the internal secure wipe and the
@@ -161,7 +177,9 @@ Checkers:
                        state the byte order of a record, so the check accepts
                        the little-endian and the big-endian 6-byte record and
                        ``INFO-OTBN-CKSUM-ORDER`` logs which one matched.
-  CHK-OTBN-LOCKED-HOLD a ``CMD`` = EXECUTE write (B response logged, not graded) at LOCKED leaves ``STATUS`` at
+  CHK-OTBN-LOCKED-HOLD a ``CMD`` = EXECUTE write (B response logged; control
+                       ``CTRL-OTBN-LOCKED-HOLD-REACH``: OKAY or SLVERR) at
+                       LOCKED leaves ``STATUS`` at
                        0xFF for 4 x t_cmd and ``FATAL_ALERT_CAUSE`` unchanged;
                        after an OTBN reset the probe shows 0x04 then 0x00 and
                        ``FATAL_ALERT_CAUSE`` reads 0. "The locked state is a
@@ -170,6 +188,49 @@ Checkers:
                        idle." (``otbn.hjson`` :463); "the value of this register
                        does not change until OTBN is reset." (``otbn.hjson``
                        :672-673, reset value 0).
+  CHK-OTBN-LOCKED-MEMWR after the LOCKED hold, with OTBN still LOCKED, the host
+                       IMEM write and DMEM write and no memory read: ``STATUS``
+                       reads 0xFF, and ``ERR_BITS`` and ``FATAL_ALERT_CAUSE`` read
+                       the values of the fatal error. "When OTBN is in any state
+                       other than idle, reads return zero and writes have no
+                       effect. Furthermore, a memory access when OTBN is neither
+                       idle nor locked will cause OTBN to generate a fatal error
+                       with code ILLEGAL_BUS_ACCESS." (ToO:30-31); an error OTBN
+                       detects when it is not running leaves ``ERR_BITS``
+                       unchanged (ToO:191-193); ``FATAL_ALERT_CAUSE``
+                       (``otbn.hjson`` :672-673). The B response codes are logged
+                       (``INFO-OTBN-LOCKED-MEMWR-RESP``): no sentence states them.
+                       Control ``CTRL-OTBN-LOCKED-MEMWR-REACH``: both writes get
+                       a B response and neither is DECERR, so both reached
+                       OTBN and the fabric did not decode them away.
+  CHK-OTBN-LOCKED-READ with ``STATUS`` read as 0xFF, one host read of IMEM word 0 gets an R response
+                       within the agent timeout, with data 0. "If OTBN
+                       is busy or locked, read accesses return 0 and write
+                       accesses are ignored." (``registers.md`` :302-303 IMEM,
+                       :318-319 DMEM); "When OTBN is in any state other than
+                       idle, reads return zero" (ToO:30). No R within the
+                       timeout fails the check. No sentence states the R
+                       response code; it is logged
+                       (``INFO-OTBN-LOCKED-READ-RESP``, ``graded=none``). In
+                       shard 5 the read is the last access of the leaf, so a
+                       read without a response stalls no other check.
+                       Control ``CTRL-OTBN-LOCKED-READ``: at IDLE before the
+                       lock, ``STATUS`` reads IDLE and IMEM word 0 reads back the
+                       non-zero first word of the ``unimp`` program. Control
+                       ``CTRL-OTBN-RELOCK-SWERR-FATAL``: the ``unimp`` run reads
+                       ``CTRL.software_errs_fatal`` = 1; a run that reads 0
+                       fails the leaf before the reads.
+  CHK-OTBN-LOCKED-DMEM-READ the last bus access of the leaf: with ``STATUS``
+                       read as 0xFF, one host read of DMEM word 0 gets an R
+                       response within the agent timeout, with data 0. "If OTBN
+                       is busy or locked, read accesses return 0 and write
+                       accesses are ignored." (``registers.md`` :318-319 DMEM);
+                       ToO:30. No R within the timeout fails the check. The R
+                       response code is logged
+                       (``INFO-OTBN-LOCKED-DMEM-READ-RESP``, ``graded=none``).
+                       Control ``CTRL-OTBN-LOCKED-DMEM-READ``: at IDLE before the
+                       lock, ``STATUS`` reads IDLE and DMEM word 0 reads back the
+                       staged non-zero word.
   CHK-OTBN-SWERR-RECOV with ``software_errs_fatal`` = 0 the same program ends with
                        ``STATUS`` = 0x00 (never 0xFF), ``done`` = 1 and
                        ``ERR_BITS.illegal_insn`` (bit 3) set. "All software
@@ -202,7 +263,9 @@ Checkers:
                        n2 x b body NOPs and the NOP that ends the outer body; and
                        ``ecall``. A stored write leaves a final count of at least W,
                        above the program count; a write that clears the counter
-                       leaves a final count below it.
+                       leaves a final count below it. Control
+                       ``CTRL-OTBN-INSNCNT-BUSYWR-REACH``: the B of the write is
+                       OKAY or SLVERR, so the write reached OTBN.
   CHK-OTBN-ERRBITS-BUSYWR  the ``ERR_BITS`` write at 0x01 is ignored: the
                        ``ERR_BITS`` read after it, with ``STATUS`` still 0x01,
                        equals the value P that the ``unimp`` run left. The
@@ -211,7 +274,8 @@ Checkers:
                        ``ERR_BITS`` are ignored while OTBN is busy (``otbn.hjson``
                        :562-563); ``ERR_BITS`` is set at the end of the run
                        (ToO:137), and no text changes it when EXECUTE starts
-                       (ToO:128-137).
+                       (ToO:128-137). Control ``CTRL-OTBN-ERRBITS-BUSYWR-REACH``:
+                       the B of the write is OKAY or SLVERR.
   CHK-OTBN-CMDIGN-ERR  the unrecognised ``CMD`` at IDLE leaves ``ERR_BITS`` at its
                        value before the write (non-zero). "Unrecognized commands
                        are ignored." (``otbn.hjson`` :464); ``ERR_BITS`` is set at
@@ -347,15 +411,25 @@ checks grade the masked words); ``INFO-OTBN-MAI-STUB-ERR`` (the raw ``ERR_BITS``
 ``FATAL_ALERT_CAUSE`` after the MAI program: with ``FeatStubMai`` = 1 MAI is not
 present (``otbn.hjson`` :117-123) and no sentence states the outcome of the write).
 
-Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs every leg except RND clean
-and sw kind; ``+sep_shard=2`` runs only RND clean and sw kind, with no
+Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs every leg except RND clean,
+sw kind and the two locked reads; ``+sep_shard=2`` runs only RND clean and sw kind, with no
 SEC_WIPE command and no LOCKED state; ``+sep_shard=3`` runs the initial reset, the
 command leg with EXECUTE only, INSN_CNT, done line, busy write, the
 ``software_errs_fatal`` = 0 run of sw error, and ignored, with no LOCKED state and
 no SEC_WIPE command at IDLE (the busy-write leg keeps its SEC_WIPE_DMEM writes at
 0x01, which ``CHK-OTBN-CMD-IGNORE`` grades as ignored). Shard 3 grades every check
 of these legs, and logs their controls, as the whole leaf does; its t_cmd is the
-longest of its EXECUTE commands. Without the plusarg the leaf runs every leg.
+longest of its EXECUTE commands. ``+sep_shard=4`` runs every leg except the two
+locked reads. ``+sep_shard=5`` runs only the locked read and ``+sep_shard=6`` only
+the locked DMEM read, each after the bring-up, so each read is the only locked read
+of its run and its last bus access. Without the plusarg the leaf runs every leg.
+
+Entries (``testlists/crypto.toml``): ``sep_otbn_cmd_status_rand_test``
+(``+sep_shard=4``) grades every check except the two locked reads;
+``sep_otbn_cmd_status_rand_test_shard2`` (``+sep_shard=2``) grades RND clean and
+sw kind; ``sep_otbn_cmd_status_rand_test_locked_read`` (``+sep_shard=5``) grades
+``CHK-OTBN-LOCKED-READ``; ``sep_otbn_cmd_status_rand_test_locked_dmem_read``
+(``+sep_shard=6``) grades ``CHK-OTBN-LOCKED-DMEM-READ``.
 
 FCOV: the graded window opens after the initial reset leg; a FAIL or a missing
 control closes it for the rest of the run. The sampler holds each owned outcome of
@@ -558,6 +632,7 @@ _LINE_BOUND_CLK = 64  # vector bit 29 follow wait after a register write
 _ALERT_OBS_CLK = 256  # alert watch window after the integrity-run reset (no high clock)
 _ALERT_LOCKED_CLK = 256  # LOCKED window before the integrity-run reset (rise count)
 _IBA_DMEM_WORDS = 16  # the bus-access DMEM word is drawn below this word index
+_LMW_WORDS = 16  # the IMEM and DMEM words of the LOCKED writes are drawn below this word index
 _PASS_LABEL_CLK = 2  # clocks the pass label stays set
 
 
@@ -591,6 +666,11 @@ class Plan:
     loop_inner: int
     loop_body: int
     insn_w: int
+    lmw_imem_idx: int
+    lmw_imem_val: int
+    lmw_dmem_idx: int
+    lmw_dmem_val: int
+    lrd_dmem_val: int
 
     def line(self, seed: int) -> str:
         return (
@@ -609,7 +689,10 @@ class Plan:
             f"errbits_v=0x{self.errbits_v:08x} loop_outer={self.loop_outer} "
             f"loop_inner={self.loop_inner} loop_body={self.loop_body} "
             f"loop_insn={loop_insn_count(self.loop_outer, self.loop_inner, self.loop_body)} "
-            f"insn_w=0x{self.insn_w:08x}"
+            f"insn_w=0x{self.insn_w:08x} "
+            f"lmw_imem_idx={self.lmw_imem_idx} lmw_imem_val=0x{self.lmw_imem_val:08x} "
+            f"lmw_dmem_idx={self.lmw_dmem_idx} lmw_dmem_val=0x{self.lmw_dmem_val:08x} "
+            f"lrd_dmem_val=0x{self.lrd_dmem_val:08x}"
         )
 
 
@@ -658,6 +741,12 @@ def draw_plan(seed: int) -> Plan:
     loop_inner = rng.randrange(128, 256)
     loop_body = rng.randrange(1, 5)
     insn_w = rng.randrange(loop_insn_count(loop_outer, loop_inner, loop_body) + 1, 1 << 32)
+    lmw_imem_idx = rng.randrange(_LMW_WORDS)
+    lmw_imem_val = rng.randrange(1, 1 << 32)
+    lmw_dmem_idx = rng.randrange(_LMW_WORDS)
+    lmw_dmem_val = rng.randrange(1, 1 << 32)
+    # The non-zero word staged at DMEM word 0 before the locked DMEM read.
+    lrd_dmem_val = rng.randrange(1, 1 << 32)
     return Plan(
         tuple(seq),
         gaps,
@@ -687,6 +776,11 @@ def draw_plan(seed: int) -> Plan:
         loop_inner,
         loop_body,
         insn_w,
+        lmw_imem_idx,
+        lmw_imem_val,
+        lmw_dmem_idx,
+        lmw_dmem_val,
+        lrd_dmem_val,
     )
 
 
@@ -750,6 +844,9 @@ _EXEC_LEG_CHECKS = (
     "CHK-OTBN-INSNCNT-BUSYWR",
     "CHK-OTBN-ERRBITS-BUSYWR",
 )
+# The locked IMEM read (shard 5) and the locked DMEM read (shard 6).
+_LOCKED_IMEM_READ = ("CHK-OTBN-LOCKED-READ",)
+_LOCKED_DMEM_READ = ("CHK-OTBN-LOCKED-DMEM-READ",)
 
 
 @pyuvm.test()
@@ -770,6 +867,9 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         "CHK-OTBN-INITDONE",
         "CHK-OTBN-SWERR-FATAL",
         "CHK-OTBN-LOCKED-HOLD",
+        "CHK-OTBN-LOCKED-MEMWR",
+        "CHK-OTBN-LOCKED-READ",
+        "CHK-OTBN-LOCKED-DMEM-READ",
         "CHK-OTBN-SWERR-RECOV",
         "CHK-OTBN-ERRCLR",
         "CHK-OTBN-BUSYWR-ERR",
@@ -855,6 +955,21 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         )
         await self.start_seq(seq)
         return resp_name(seq.resp_code)
+
+    def _reach(self, name: str, bresps: list[str], **fields) -> bool:
+        """``CTRL-<name>-REACH``: each ignored write got a B that is not DECERR.
+
+        A B of OKAY or SLVERR shows that the write reached OTBN, so the value
+        that the check reads back unchanged was not left unchanged by a write
+        that never arrived. ``otbn.hjson`` says busy and locked writes are
+        ignored and names no response code, so OKAY and SLVERR both pass.
+        """
+        return self._ctrl(
+            f"{name}-REACH",
+            bool(bresps) and all(b != "DECERR" and not b.startswith("none") for b in bresps),
+            bresp=",".join(bresps),
+            **fields,
+        )
 
     def _clk(self) -> int:
         return self.irq.clk
@@ -980,25 +1095,33 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
     # ------------------------------------------------------------- scenario
     async def run_scenario(self) -> None:
         dut = cocotb.top
+        locked_reads = _LOCKED_IMEM_READ + _LOCKED_DMEM_READ
+        no_read = tuple(c for c in self.required_evidence if c not in locked_reads)
         shard = sep_shard(
             self,
             {
-                1: tuple(c for c in self.required_evidence if c not in _ERR_LEG_CHECKS),
+                1: tuple(c for c in no_read if c not in _ERR_LEG_CHECKS),
                 2: _ERR_LEG_CHECKS,
                 3: _EXEC_LEG_CHECKS,
+                4: no_read,
+                5: _LOCKED_IMEM_READ,
+                6: _LOCKED_DMEM_READ,
             },
         )
         # full_legs: the legs with a SEC_WIPE command at IDLE or a LOCKED state.
-        full_legs = shard in (None, 1)
-        exec_legs = shard in (None, 1, 3)
-        err_legs = shard in (None, 2)
+        full_legs = shard in (None, 1, 4)
+        exec_legs = shard in (None, 1, 3, 4)
+        err_legs = shard in (None, 2, 4)
+        imem_read = shard in (None, 5)
+        dmem_read = shard in (None, 6)
         await self.bring_up_no_cpu(park=("aes", "hmac", "kmac", "abr"))
         self.suppress_host_axi_transaction_info()
         self.swrst = getattr(self, "swrst", None) or SepSwReset(self)
-        # SepEntropyCfg() selects the internal source in EXT_TRNG_SRC_SEL. Without the
-        # busy-write leg, the RND sink is scored from the start.
+        # SepEntropyCfg() selects the internal source in EXT_TRNG_SRC_SEL. When the
+        # RND-clean leg runs without the busy-write leg, the RND sink is scored from
+        # the start. The locked-read shards run no RND program, so they score URND only.
         sinks = {"otbn_urnd": "observe"}
-        if not exec_legs:
+        if err_legs and not exec_legs:
             sinks["otbn_rnd"] = "observe"
         await self._bring_up_chain(sinks)
         baseline = await self.swrst.read_back()
@@ -1062,12 +1185,42 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             self._ctrl("OTBN-SWERR-RECOV", cmd_end_pass, cmd_end_err_bits_0=int(cmd_end_pass))
             self._ctrl("OTBN-BUSYWR-ERR", recov_err != 0, recov_err_bits=f"0x{recov_err:x}")
 
+        if dmem_read:
+            await self._stage_locked_dmem()
+        if imem_read:
+            await self._stage_locked_imem()
+        if imem_read or dmem_read:
+            relock_ctrl, _, relock_vals, _ = await self._run_unimp(1)
+            if not self._ctrl(
+                "OTBN-RELOCK-SWERR-FATAL",
+                relock_ctrl == 1,
+                ctrl_software_errs_fatal=relock_ctrl,
+                expect=1,
+            ):
+                raise AssertionError(
+                    "CTRL.software_errs_fatal reads 0 before the unimp run of the locked "
+                    "reads, so the run cannot lock OTBN"
+                )
         await self.stop_fifo_drain()
         await self.check_entropy_alerts_zero()
         assert self.drbg_sb.report()
         await self.irq.stop()
         await self.status_t.stop()
         await self.rst_t.stop()
+        if imem_read:
+            await self._locked_read(
+                "OTBN-LOCKED-READ",
+                OTBN_IMEM_BASE,
+                "OT registers.md:302-303: reads return 0 when locked",
+                relock_vals,
+            )
+        if dmem_read:
+            await self._locked_read(
+                "OTBN-LOCKED-DMEM-READ",
+                OTBN_DMEM_BASE,
+                "OT registers.md:318-319: reads return 0 when locked",
+                relock_vals,
+            )
         self.chk.finish()
 
     async def _init_leg(self) -> None:
@@ -1563,6 +1716,8 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             for _ in range(p.j):
                 bresps.append(await self._wr_b(A_CMD, CMD_SEC_WIPE_DMEM, refused=True))
                 st_after_cmd.append(await self._rd(A_STATUS, M_STATUS))
+            self._reach("OTBN-BUSYWR", ctrl_bresps, reg="CTRL", writes=p.k)
+            self._reach("OTBN-CMD-IGNORE", bresps, reg="CMD", writes=p.j)
             if self._grade(
                 "OTBN-CMD-IGNORE",
                 all(s == ST_BUSY_EXECUTE for s in st_after_cmd),
@@ -1578,6 +1733,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             err_bresp = await self._wr_b(A_ERR_BITS, p.errbits_v, refused=True)
             err_busy = await self._rd(A_ERR_BITS, M_ERR_BITS)
             st_err_busy = await self._rd(A_STATUS, M_STATUS)
+            self._reach("OTBN-ERRBITS-BUSYWR", [err_bresp], reg="ERR_BITS")
             self._grade(
                 "OTBN-ERRBITS-BUSYWR",
                 err_busy == err_pre and st_err_busy == ST_BUSY_EXECUTE,
@@ -1675,6 +1831,7 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         bresp = await self._wr_b(A_INSN_CNT, p.insn_w, refused=True)
         c1 = await self._rd(A_INSN_CNT, M_INSN)
         st1 = await self._rd(A_STATUS, M_STATUS)
+        self._reach("OTBN-INSNCNT-BUSYWR", [bresp], reg="INSN_CNT")
         idle, vals, clks = await self._wait_idle(_OUTER_CLK, gap=4)
         final = await self._rd(A_INSN_CNT, M_INSN)
         err = await self._rd(A_ERR_BITS, M_ERR_BITS)
@@ -1949,8 +2106,10 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             await self._pass_label(OTBN_CMD_PASS_SWERR_FATAL)
         # LOCKED hold: a recognised command at LOCKED, then the OTBN reset exit.
         hold_bresp = await self._wr_b(A_CMD, CMD_EXECUTE, refused=True)
+        self._reach("OTBN-LOCKED-HOLD", [hold_bresp], reg="CMD")
         _, hvals, hclks = await self._poll_status(lambda s: s != ST_LOCKED, win)
         fatal_hold = await self._rd(A_FATAL, M_FATAL)
+        await self._locked_mem_write(err, fatal)
         exit_ok, exit_arc = await self._reset_otbn("swerr-fatal-exit")
         st_exit = await self._rd(A_STATUS, M_STATUS)
         fatal_exit = await self._rd(A_FATAL, M_FATAL)
@@ -1975,6 +2134,128 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         )
         if hold_ok:
             await self._pass_label(OTBN_CMD_PASS_LOCKED_HOLD)
+
+    async def _locked_mem_write(self, err: int, fatal: int) -> None:
+        """One host IMEM write and one DMEM write at LOCKED, then the status reads."""
+        p = self.plan
+        words = (
+            ("imem", OTBN_IMEM_BASE + 4 * p.lmw_imem_idx, p.lmw_imem_val),
+            ("dmem", OTBN_DMEM_BASE + 4 * p.lmw_dmem_idx, p.lmw_dmem_val),
+        )
+        bresp = [await self._wr_b(addr, val, refused=True) for _, addr, val in words]
+        self._reach("OTBN-LOCKED-MEMWR", bresp, mems=",".join(m for m, _, _ in words))
+        st = await self._rd(A_STATUS, M_STATUS)
+        err_after = await self._rd(A_ERR_BITS, M_ERR_BITS)
+        fatal_after = await self._rd(A_FATAL, M_FATAL)
+        self._grade(
+            "OTBN-LOCKED-MEMWR",
+            st == ST_LOCKED and err_after == err and fatal_after == fatal,
+            imem_idx=p.lmw_imem_idx,
+            imem_wdata=f"0x{p.lmw_imem_val:08x}",
+            dmem_idx=p.lmw_dmem_idx,
+            dmem_wdata=f"0x{p.lmw_dmem_val:08x}",
+            status=f"0x{st:02x}",
+            expect=f"0x{ST_LOCKED:02x}",
+            err_bits=f"0x{err_after:x}",
+            expect_err_bits=f"0x{err:x}",
+            fatal_cause=f"0x{fatal_after:x}",
+            expect_fatal_cause=f"0x{fatal:x}",
+        )
+        self.chk.info(
+            "OTBN-LOCKED-MEMWR-RESP",
+            mems=",".join(m for m, _, _ in words),
+            bresp=",".join(bresp),
+            graded="none",
+        )
+
+    async def _stage_locked_imem(self) -> None:
+        """At IDLE, load the ``unimp`` program and read IMEM word 0 back.
+
+        The control proves that the word the locked IMEM read targets holds a
+        non-zero value, so a read of 0 at LOCKED comes from the lock. The wait for
+        IDLE also makes the ``CTRL`` write of the ``unimp`` run land at IDLE.
+        """
+        want = OTBN_UNIMP_PROG[0]
+        await self.otbn.wait_idle("locked-imem-stage")
+        await self.otbn.load_program(OTBN_UNIMP_PROG)
+        st = await self._rd(A_STATUS, M_STATUS)
+        back = await self._rd(OTBN_IMEM_BASE)
+        self._ctrl(
+            "OTBN-LOCKED-READ",
+            st == ST_IDLE and want != 0 and back == want,
+            status=f"0x{st:02x}",
+            addr=f"0x{OTBN_IMEM_BASE:08x}",
+            staged=f"0x{want:08x}",
+            rdata_at_idle=f"0x{back:08x}",
+        )
+
+    async def _stage_locked_dmem(self) -> None:
+        """At IDLE, write the drawn non-zero word to DMEM word 0 and read it back.
+
+        The control proves that the word the locked DMEM read targets holds a
+        non-zero value, so a read of 0 at LOCKED comes from the lock.
+        """
+        val = self.plan.lrd_dmem_val
+        await self.otbn.wait_idle("locked-dmem-stage")
+        await self.otbn.write_dmem(0, val)
+        st = await self._rd(A_STATUS, M_STATUS)
+        back = await self.otbn.read_dmem(0)
+        self._ctrl(
+            "OTBN-LOCKED-DMEM-READ",
+            st == ST_IDLE and val != 0 and back == val,
+            status=f"0x{st:02x}",
+            addr=f"0x{OTBN_DMEM_BASE:08x}",
+            staged=f"0x{val:08x}",
+            rdata_at_idle=f"0x{back:08x}",
+        )
+
+    async def _locked_read(self, check: str, addr: int, spec: str, relock_vals: list[int]) -> None:
+        """One host read of word 0 at ``addr`` at LOCKED, bounded by the agent timeout.
+
+        In shard 5 or 6 the last bus access of the leaf, so a read without a
+        response stalls no other check; the whole leaf runs the DMEM read last.
+        ``relock_vals`` are the ``STATUS`` codes of the ``unimp`` run.
+        """
+        bound_clk = self.cfg.axi_timeout_ns * 1000 // self.period_ps
+        st = await self._rd(A_STATUS, M_STATUS)
+        fields = {
+            "relock_status": _runs(relock_vals),
+            "status": f"0x{st:02x}",
+            "expect": f"0x{ST_LOCKED:02x}",
+            "addr": f"0x{addr:08x}",
+        }
+        if st != ST_LOCKED:
+            self._grade(check, False, result="no LOCKED before the read", **fields)
+            return
+        rd = SepAxiAccessSeq(
+            "otbn_locked_rd",
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=4,
+            size=2,
+            allow_ungraded_read_resp=True,
+            allow_timeout=True,
+        )
+        await self.start_seq(rd)
+        if rd.timed_out:
+            self._grade(
+                check,
+                False,
+                result=f"no R for read of 0x{addr:08x} at LOCKED within {bound_clk} cycles",
+                spec=spec,
+                **fields,
+            )
+            return
+        self._grade(
+            check,
+            rd.rdata == 0,
+            rdata=f"0x{rd.rdata:08x}",
+            expect_rdata="0x00000000",
+            bound_clk=bound_clk,
+            spec=spec,
+            **fields,
+        )
+        self.chk.info(f"{check}-RESP", rresp=resp_name(rd.resp_code), graded="none")
 
     async def _sw_error_recov(self) -> int:
         """The ``unimp`` program with ``software_errs_fatal`` = 0; returns its ERR_BITS."""
