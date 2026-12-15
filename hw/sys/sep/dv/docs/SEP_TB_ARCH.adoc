@@ -928,8 +928,9 @@ Observation probe groups:
    Owners: `sep_cpu_lsu_alias_window_twin_test`,
    `sep_fabric_inbound_rebase_test`,
    `sep_fabric_filter_match_priority_rand_test`,
-   `sep_sram_axi_shape_matrix_test` and
-   `sep_cpu_demux_unmapped_fetch_test` (PR-SRAM);
+   `sep_sram_axi_shape_matrix_test`,
+   `sep_cpu_demux_unmapped_fetch_test` and
+   `sep_fabric_dma_endpoint_matrix_test` (PR-SRAM);
    `sep_sram_datapath_breadth_test` and `sep_sram_axi_shape_matrix_test`
    (PR-SRAM-MACRO);
    `sep_fabric_dma_endpoint_matrix_test`, `sep_cpu_reset_entry_test`,
