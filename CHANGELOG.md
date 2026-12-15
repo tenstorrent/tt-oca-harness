@@ -81,6 +81,10 @@ minor release it updates.
   `scan_rst_ni` replaces the SMC CPU debug-module reset. A full `smu_cfg_t`
   struct literal that has no `default:` needs a value for both fields; 0 keeps
   the behaviour of earlier releases (#4296).
+- SEP Boot ROM stack-top check before the hand-off to BL1. At the end of
+  [S28], the reset stub checks that `sp` equals `__stack_top` and halts with
+  `ROM_ERR_STACK_TOP_MISMATCH` (`0xF00A`) on a mismatch. SEP-ROM-HOFF-020 names
+  the check point and the error code (#4301).
 
 ### Changed
 

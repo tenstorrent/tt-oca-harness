@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
-/* OCAH SEP Boot ROM reset entry: warm-reset dispatch, cold-boot init, then rom_main.
+/* OCAH SEP Boot ROM reset entry: warm-reset dispatch, cold-boot init, rom_main,
+ * then the stack-top check and the call of the BL1 hand-off.
  * Code runs from Boot ROM (0x10040000); data and stack live in DCCM (0xC0040000).
  * Reports only through cold_scratch and opens no outbound window. RV32IM, no RVC.
  */
@@ -11,6 +12,7 @@
     .globl _start
     .type  _start, @function
 
+#include "errors.h"
 #include "sep_addr.h"
 #include "sep_smc_map.h"
 
@@ -499,11 +501,31 @@ pmp_fail_hang:
     li      t1, 0x80010211
     sw      t1, 0(t0)
 
-    /* Jump into ROM main. */
+    /* [S04]-[S28]: rom_main returns once the [S28] stack canary check passes. */
     call    rom_main
 
-1:  wfi
-    j       1b
+    /* [S28] stack-top check: rom_main must return with sp back where cold_boot
+     * set it. Any other sp means control arrived here from a deeper frame or
+     * with an unbalanced stack. */
+    la      t0, __stack_top
+    bne     sp, t0, stack_top_mismatch
+
+    /* [S29] starts with HANDOFF_CHECK. rom_handoff_bl1 returns only with an
+     * error code, which reaches the failure routine unchanged in a0. Each halt
+     * call is followed by an illegal instruction, so a skipped call traps. */
+    li      t0, SEP_COLD_SCRATCH_1
+    li      t1, STATUS_ENCODE(STATUS_TYPE_DEBUG, SEP_MSG_HANDOFF_CHECK)
+    sw      t1, 0(t0)
+    call    rom_handoff_bl1
+    call    rom_err_fail_ext
+    .4byte  0
+
+stack_top_mismatch:
+    /* The failure routine needs a valid stack; t0 holds __stack_top. */
+    mv      sp, t0
+    li      a0, ROM_ERR_STACK_TOP_MISMATCH_ASM
+    call    rom_err_fail_ext
+    .4byte  0
 
     .align  4
 trap_vector_early:
