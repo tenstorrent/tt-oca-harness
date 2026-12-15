@@ -4,8 +4,8 @@
 
 S1: After TCK sync, ``tb_otp_jtag2axi_security_disable`` reads 0 -- the OTP
     J2A gate is open in this configuration. ``lc_state_o`` is the no-LCC
-    word of ``seq_lib.smu_lifecycle_table`` (not PROD), so the eFuse JTAG
-    demux stays off err_slv.
+    word of ``seq_lib.smu_lifecycle_table``, the TEST_DEV word, a state that
+    leaves eFuse JTAG unrestricted, so the eFuse JTAG demux stays off err_slv.
 S2: ``SMC_OTP_DTMCS`` reads the DTMCS value with no sticky DMI status
     (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``).
 S3: Write PATTERN_A to MAP SPARE[0], readback OKAY + data match.
@@ -112,7 +112,7 @@ class smu_dtp_otp_smc_map_rw_test_seq:
         if lc != LC_STATE_NO_LCC:
             raise AssertionError(
                 f"lc_state_o=0x{lc:02x} want 0x{LC_STATE_NO_LCC:02x} "
-                "(PROD would steer eFuse JTAG demux to err_slv)"
+                "(a restricted state would steer eFuse JTAG demux to err_slv)"
             )
         if sigint != 0:
             raise AssertionError(f"lc_sigint_err_o={sigint} want 0 (demux err_slv)")
