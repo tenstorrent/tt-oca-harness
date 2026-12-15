@@ -31,6 +31,10 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   AES or watchdog register answers SLVERR and latches that block's bit alone
   (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
+* an 8-byte write (AxSIZE 3) that strobes only the low word of an AES or
+  watchdog register pair sends the high word with no byte strobe; the bridge
+  answers it OKAY with no store and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto
+  Register-Bridge Faults; ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface);
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
   source ``i + 1``"; the rows of sources 41 at ``:237-243``, 42 at
@@ -101,6 +105,13 @@ Checkers:
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
   CHK-PARTIAL-CLR a write of that block's PERIPH_BUS_ERR_CLEAR bit returns the
                   status to 0 and vector bit 42 to 0.
+  CHK-ZERO-STROBE an 8-byte write of 0 at ``AES.TRIGGER`` (0x80) or
+                  ``WDT_TIMER.WDOG_BARK_THOLD`` (0x20) that strobes only that
+                  low word (WSTRB 0x0F) answers OKAY; the high word
+                  (``AES.STATUS``, ``WDOG_BITE_THOLD``), which the downsizer
+                  sends with no byte strobe, reads the same before and after;
+                  PERIPH_BUS_ERR_STATUS and vector bit 42 read 0; and the
+                  pulse probe shows no fault pulse of that block.
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
                   (``interrupts.adoc:22-23``; source rows ``:237-243``,
@@ -422,6 +433,9 @@ LABEL_CLK = 2  # clocks after a pass-label write before the next bus access
 # golden of the register value is its RDL reset.
 PARTIAL_REG = {"aes": (AES, "CTRL_AUX_REGWEN"), "wdt": (WDT_TIMER, "WDOG_BARK_THOLD")}
 PARTIAL_BLOCKS = tuple(PARTIAL_REG)
+# Zero-strobe legs: a register in the low word of its 8-byte pair, written with
+# 0, which neither register acts on, so the high word gets the beat's unstrobed half.
+ZERO_STROBE_REG = {"aes": (AES, "TRIGGER"), "wdt": (WDT_TIMER, "WDOG_BARK_THOLD")}
 # Watchdog clock in core periods for this leaf (sim-timing knob, as in the
 # watchdog register leaves): the full-strobe write of WDOG_BARK_THOLD crosses
 # the register clock domain crossing and completes in a few watchdog clocks.
@@ -805,6 +819,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         "CHK-CTRL",
         "CHK-PARTIAL-WR",
         "CHK-PARTIAL-CLR",
+        "CHK-ZERO-STROBE",
         "CHK-SRC41-RISE",
         "CHK-SRC42-RISE",
         "CHK-SRC43-RISE",
@@ -853,6 +868,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CTRL": 1,
             "CHK-PARTIAL-WR": len(PARTIAL_BLOCKS),
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
+            "CHK-ZERO-STROBE": len(PARTIAL_BLOCKS),
             "CHK-RESP": n_wr + self.race_wr_faults,
             "CTRL-SPI-ALERT-TX": n_spi,
             "CTRL-SPI-ALERT-NO-BRIDGE-ERR": n_spi,
@@ -895,10 +911,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
 
     # ---- accesses ----------------------------------------------------------------
     async def _acc(
-        self, op: SepAxiOp, addr: int, data: int = 0, nbytes: int = 4
+        self, op: SepAxiOp, addr: int, data: int = 0, nbytes: int = 4, size: int = 2
     ) -> tuple[int, int]:
-        """One single-beat access of ``nbytes`` bytes from ``addr`` (inside one word)."""
-        kw = {"op": op, "addr": addr, "length": nbytes, "size": 2}
+        """One single-beat access of ``nbytes`` bytes from ``addr`` (inside one word), AxSIZE ``size``."""
+        kw = {"op": op, "addr": addr, "length": nbytes, "size": size}
         if op is SepAxiOp.READ:
             kw["allow_ungraded_read_resp"] = True
         else:
@@ -1175,6 +1191,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.logger.info("CTRL-FULL-STROBE LOG seed=%d %s", c.seed, ctl)
         if resp_c != RESP_OKAY or st0 & PERIPH_MASK or st1 & PERIPH_MASK or self._b(vec_c, 42):
             self._ctrl_missing(f"CTRL-FULL-STROBE {ctl} expect=OKAY,status=0,vec42=0")
+        await self._zero_strobe(b)
         # The graded partial write.
         await self._open()
         mk = self.pulses.mark()
@@ -1233,6 +1250,37 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._fail("CHK-PARTIAL-CLR", line)
         self._pass("CHK-PARTIAL-CLR", line)
         await self._release()
+
+    async def _zero_strobe(self, b: str) -> None:
+        """8-byte beat that strobes only the low word: OKAY, high word kept, no latch."""
+        blk, reg = ZERO_STROBE_REG[b]
+        addr = blk.addr(reg)
+        if addr % 8:
+            raise AssertionError(f"{b}.{reg} 0x{addr:08x} is not the low word of an 8-byte pair")
+        nb = addr + 4
+        nb_pre = await self._rd_ok(nb)
+        mk = self.pulses.mark()
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, 0, size=3)
+        st = await self._periph()
+        vec = await self._vec()
+        nb_post = await self._rd_ok(nb)
+        pulses = self.pulses.clocks(mk, PROBE_SET[b])
+        line = (
+            f"block={b} reg={reg} addr=0x{addr:08x} awsize=3 strobe=0x0f wdata=0x0 "
+            f"resp={RESP_NAME.get(resp, resp)} zero_strobe_word=0x{nb:08x} "
+            f"pre=0x{nb_pre:08x} post=0x{nb_post:08x} status=0x{st & PERIPH_MASK:02x} "
+            f"vec42={self._b(vec, 42)} fault_pulse_clks={pulses}"
+        )
+        ok = (
+            resp == RESP_OKAY
+            and nb_post == nb_pre
+            and not st & PERIPH_MASK
+            and not self._b(vec, 42)
+            and not pulses
+        )
+        if not ok:
+            self._fail("CHK-ZERO-STROBE", line)
+        self._pass("CHK-ZERO-STROBE", line)
 
     async def _leg_partial(self) -> None:
         for b in self.c.partial_order:

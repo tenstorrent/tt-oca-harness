@@ -34,6 +34,12 @@ minor release it updates.
 
 ### Changed
 
+- The SEP watchdog, Secure DMA, AES, HMAC, KMAC and OTBN register bridges
+  answer a write with no byte strobe set with OKAY and do not write the
+  register. Such a write is the unstrobed half of an 8-byte write that
+  selects only one 32-bit register. These bridges answered it with SLVERR,
+  set the block bit of `PERIPH_BUS_ERR_STATUS` or
+  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt.
 - A JTAG2AXI bridge that its `dbg_disable_i` field disables answers each AXI
   access from an error slave with DECERR (`sbcs.sberror` = 2) and sends no
   request to its target. Its registers stay accessible. The three bridge fields
