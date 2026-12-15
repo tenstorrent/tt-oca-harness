@@ -167,7 +167,16 @@ ATB_ID = 0x2A
 ATB_ID_ALL = 0x7F
 ATB_BEAT_MASK = (1 << ATB_BEAT_BITS) - 1
 NUM_RECEIVERS = 3
-RECEIVER_PROBE_IDS = (0x15, 0x0A, 0x1F)
+RECEIVER_PROBE_IDS = (0x15, 0x0A, 0x13)
+# The probe id is the low bits of the top beat of the first packet. A frame assembled one or
+# more beats late can have there one of the frame's lower beats (0xFF, or 0x3F beside the header
+# block: all ones under the probe id mask) or a zero beat, the data S7 offers while it stalls
+# the lane; which of the two depends on the beat offset. A probe id equal to either could read
+# back right from a shifted frame, so no receiver's id may be one of them, and the ids differ so
+# a lane swap shows. Read from the receiver RTL and the frame bytes, not simulated.
+SHIFTED_FRAME_PROBE_IDS = (0, COUNTER_FILL_BYTE & ATB_PROBE_ID_MASK)
+assert not set(SHIFTED_FRAME_PROBE_IDS) & {PROBE_ID, *RECEIVER_PROBE_IDS}
+assert len(set(RECEIVER_PROBE_IDS)) == NUM_RECEIVERS
 BACKPRESSURE_BEATS = 512
 ATB_READY_BOUND = 64
 STATUS_POLL_BOUND = 200
