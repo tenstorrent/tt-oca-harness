@@ -2127,7 +2127,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CPU-REG-GATE-OPEN",
             "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-JTAG2AXI-RW", "JTAG2AXI_RW_OK", "SCRATCH_15 two-pattern R/W"),
+        (
+            "CHK-JTAG2AXI-RW",
+            "JTAG2AXI_RW_OK",
+            "per pattern, SCRATCH_15 reads the pattern and SCRATCH_14 its complement, each "
+            "with one R handshake and RRESP OKAY at the bridge's port into the SMC",
+        ),
         ("CHK-CPU-REG-STALL", "CPU_REG_STALL", "DEBUG_CONTROL boot_stall hold"),
     ],
     "smu_dtp_jtag_smoke_test": [
@@ -2175,11 +2180,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-SMC-MAP-DTMCS",
             "SMC_OTP_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-OTP-SMC-MAP-RW", "CHK-OTP-SMC-MAP-RW", "SMC OTP MAP SPARE[0] R/W"),
+        (
+            "CHK-OTP-SMC-MAP-RW",
+            "CHK-OTP-SMC-MAP-RW",
+            "SPARE[0] reads PATTERN_A and SPARE[1] its complement after both are written",
+        ),
         (
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
-            "the allowed-path readback equals the written pattern",
+            "SPARE[0] reads PATTERN_C and SPARE[1] its complement after both are rewritten",
         ),
     ],
     "smu_dtp_smc_stap_smoke_test": [
@@ -3921,8 +3930,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-REQUEST-S4",
             "NDM_REQUEST_S4",
-            "NDMRESET_REQUEST reads 0 with all request pins low after a cold reset and follows "
-            "request pin 0 high again",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_REQUEST reads 0 with all request pins low after that cold reset and "
+            "follows request pin 0 high again",
         ),
         (
             "CHK-NDM-PROCESS-S1",
@@ -3937,7 +3947,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-PROCESS-S3",
             "NDM_PROCESS_S3",
-            "NDMRESET_PROCESS and the process port read 0 after a cold reset",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_PROCESS and the process port read 0 after that cold reset",
         ),
     ],
     "smu_remap_cfg_register_map_test": [
@@ -4250,8 +4261,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "outbound-0 STATUS reads idle (EMPTY set, FULL and thresholds clear)",
         ),
         ("CHK-MBX-ERR-FLAGS", "CHK-MBX-ERR-FLAGS", "outbound-0 ERROR_FLAGS reads 0"),
-        ("CHK-MBX-IRQEN", "SMC_MBX_CSR_OK", "outbound-0 IRQEN write/readback"),
-        ("CHK-MBX-IRQEN-CLR", "CHK-MBX-IRQEN-CLR", "outbound-0 IRQEN reads 0 after the clear"),
+        (
+            "CHK-MBX-IRQEN",
+            "SMC_MBX_CSR_OK",
+            "outbound-0 IRQEN write/readback; in the cocotb view the read-back has exactly one R "
+            "handshake and RRESP OKAY at the bridge's port into the SMC and follows a compare of "
+            "STATUS at its idle value, which carries no mapped evidence token (the scoreboard "
+            "logs only a token derived from that compare's own name)",
+        ),
+        (
+            "CHK-MBX-IRQEN-CLR",
+            "CHK-MBX-IRQEN-CLR",
+            "outbound-0 IRQEN reads 0 after the clear; in the cocotb view the read-back has "
+            "exactly one R handshake and RRESP OKAY at the bridge's port into the SMC and "
+            "follows a compare of STATUS at its idle value, which carries no mapped evidence "
+            "token (the scoreboard logs only a token derived from that compare's own name)",
+        ),
     ],
     "smu_smc_mailbox_status_error_test": [
         (
@@ -4703,9 +4728,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-COMP-SS-CONFIG-READBACK",
             "COMP_SS_CONFIG_READBACK",
-            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write, "
-            "each read with exactly one R handshake and RRESP OKAY at the bridge's port into "
-            "the SMC",
+            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write; "
+            "before each of those reads another reset unit register reads its RDL reset value, "
+            "which differs from the written word (SS_CONFIG_LOCK 0, SS_WARM_RESET_N "
+            "0xFFFF_FFFF); each of the four reads has exactly one R handshake and RRESP OKAY at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-TIMEOUT-PATHS",

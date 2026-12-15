@@ -260,13 +260,14 @@ module efuse_interface_controller #(
     .out_o (reset_n)
   );
 
-  prim_rst_sync u_reset_n_sync (
-    .clk_i                  (clk_i),
-    .d_i                    (reset_n),
-    .q_o                    (reset_n_o),
-
-    .scan_rst_ni            (scan_rst_ni),
-    .scanmode_i             (prim_mubi_pkg::mubi4_bool_to_mubi(test_en_i))
+  prim_sync_reset #(
+    .WIDTH(2)
+  ) u_reset_n_sync (
+    .clk_i      (clk_i),
+    .rst_ni     (reset_n),
+    .test_mode_i(test_en_i),
+    .scan_rst_ni(scan_rst_ni),
+    .sync_rst_no(reset_n_o)
   );
 
   // Demux signals for APB

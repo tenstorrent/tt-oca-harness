@@ -81,7 +81,9 @@ the PLIC and CLINT inside the CPU cluster.
 
 The I2C, UART, I3C, AVSBus and Telemetry Receiver windows answer `SLVERR`, with
 read data `0xBADCAB1E`, while the peripheral's `CLOCK_GATE_CONTROL` enable in
-SMC_BASE_CONFIG is set and its clock is stopped.
+SMC_BASE_CONFIG is set and its clock is stopped. This includes an address in
+the window that answers `DECERR` while the clock runs. A write that answers
+`SLVERR` under the gate does not reach the peripheral.
 
 [[smc-register-single-beat]]
 === Single-Beat Register Access

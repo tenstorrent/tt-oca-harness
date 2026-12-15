@@ -19,6 +19,7 @@ class smc_avs_cfg_csr_cdc_test(smc_base_test):
     required_evidence = (
         "CHK-AVS-CSR-BYTE-LANE-2",
         "CHK-AVS-CSR-FIELDS",
+        "CHK-AVS-CSR-FORCE-CONTROL",
         "CHK-AVS-CSR-FORCE-PULSE",
         "CHK-AVS-CSR-RESET",
         "CHK-AVS-CSR-UNALLOCATED",
@@ -27,7 +28,7 @@ class smc_avs_cfg_csr_cdc_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 9
+    min_evidence = 10
 
     auto_protocol_vip = False
 

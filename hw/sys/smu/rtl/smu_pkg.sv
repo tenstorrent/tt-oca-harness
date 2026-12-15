@@ -47,6 +47,11 @@ package smu_pkg;
                                    // bit, and HIGHZ decodes either way.
     bit JTAG_RUNBIST_ENABLE;       // Enables the optional RUNBIST instruction.
     bit JTAG_TMP_ENABLE;           // Enables the TMP controller and its instructions.
+    bit JTAG_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select the combined TRST for the DTP
+                                      // PTAP scan-control resets rst_n and chrst_n, so that scan
+                                      // can control and load the TAP registers in test mode. Set
+                                      // it only when the test mode and scan access are qualified
+                                      // by the life-cycle state.
     bit JTAG_IC_RESET_ENABLE;      // Enables the external slice of the IC_RESET TDR; drives the
                                    // DTP JTAG_IC_RESET_EXT_ENABLE. The SMC slice is always on,
                                    // and the SEP slice follows SEP.
@@ -105,6 +110,14 @@ package smu_pkg;
     // see smc_efuse_pkg::supplementary_fuse_cfg_t
     // for the constraints. Forwarded to
     // the SMC SUPPLEMENTARY_FUSE.
+    bit SMC_DM_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select scan_rst_ni for the SMC CPU
+                                        // debug-module reset, which then leaves reset in test
+                                        // mode without a RESET_CTRL write. Set it only when the
+                                        // test mode and scan access are qualified by the
+                                        // life-cycle state. With SEP = 0 the SMC STAP
+                                        // disable is constant 0: keep this field 0, or set
+                                        // JTAG_SMC_DBG_ENABLE = 0.
+                                        // Forwarded to the SMC DM_TEST_RST_BYPASS_ENABLE.
 
     // SEP
     bit          SEP;                    // 1 includes the Secure Execution Processor and the
@@ -166,6 +179,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
@@ -182,6 +196,7 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b1,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
@@ -203,6 +218,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
@@ -219,6 +235,7 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b0,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,

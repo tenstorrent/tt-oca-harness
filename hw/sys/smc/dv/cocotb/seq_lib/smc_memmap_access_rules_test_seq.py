@@ -67,7 +67,7 @@ GAP_BURST_BEATS = (4, 16)
 HOLE_BLOCKS = (("smc_reset_unit", 4), ("smc_cpu_ctrl", 8))
 # Every register of a hole block is read before and after its hole writes, except these,
 # whose word is not the bench's to hold still (cpu_ctrl.rdl): a read of MUTEX[n] acquires the
-# mutex (rd_swacc), REFERENCE_COUNTER counts on its own (hw=rw) and WB_PC_CORE<n>[m] is
+# mutex (onread = rclr), REFERENCE_COUNTER counts on its own (hw=rw) and WB_PC_CORE<n>[m] is
 # written by the hart (hw=w). A hole write that aliased onto one of these would go unseen.
 HOLE_WITNESS_SKIP = {
     "smc_reset_unit": frozenset(),

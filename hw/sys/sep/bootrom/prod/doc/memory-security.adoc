@@ -63,8 +63,8 @@ The following ordering is part of the ROM security contract:
   before in-place decryption; the TOC is parsed only after decryption.
 . Image ranges are checked before image data is hashed.
 . Sensitive fuse reads are locked before the demotion register is written.
-. The stack canary is checked before the non-returning manifest and handoff
-  path.
+. The stack canary is checked, and then the reset stub confirms that `sp`
+  equals `__stack_top`, before the handoff path starts.
 . BL1 is copied only after the manifest, payload, TOC, and BL1 entry have all
   passed validation.
 

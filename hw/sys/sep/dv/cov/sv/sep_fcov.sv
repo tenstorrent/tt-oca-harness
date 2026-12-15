@@ -382,7 +382,7 @@ module sep_fcov (
   input wire                 sep_wdt_reset_n_i, // sep_wdt_reset_n (watchdog timer reset)
   input wire [1:0]           km_cond_rst_n_i,   // {rst_cold_aasd_n, rst_warm_sync_n}
   input wire [1:0]           refcnt_rst_n_i,    // reference counter {clk_ref_i, clk_i} reset
-  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.q_o
+  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.sync_rst_no
   input sep_pkg::jtag_sep_reset_ctrl_t jtag_rst_ctrl_i,  // after the pin-or-TDR mux
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.

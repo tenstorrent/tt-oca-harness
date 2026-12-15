@@ -14,6 +14,13 @@ stay at reset in the read-write step. Fields that read with hw access na or r ar
 against the RDL reset in every instance. SOC_PAD_CONF and SOC_PAD_ATTR are accessed as
 registers only. Write-one-to-clear fields the RDL describes as NOT IMPLEMENTED are driven
 and measured, never asserted.
+
+A force field the RDL describes with "Forces the corresponding interrupt bit ... to be set to 1"
+has to set its status: a status that stays 0 after that force fails the sweep. Three threshold
+statuses with that text are left measured, because the plan records as an open item whether the
+force applies to a level the hardware recomputes every cycle. The other force fields carry the
+text "Enables the corresponding interrupt bit ...", which does not say the status sets; their
+statuses are measured and printed.
 """
 
 from __future__ import annotations
@@ -78,6 +85,19 @@ _RESET_RE = re.compile(r"\breset\s*=\s*\d+'([hbd])\s*([0-9A-Fa-f_]+)\s*;")
 _PARAM_RE = re.compile(r"\bbit\s+(\w+)\s*=\s*(\d+)")
 _MINUS_RE = re.compile(r"(\w+)\s*-\s*(\d+)")
 _UNIMPL_RE = re.compile(r'field\s*\{[^{}]*?desc\s*=\s*"NOT IMPLEMENTED[^{}]*\}\s*(\w+)')
+# A force field whose description says the status is set by it.
+_FORCES_RE = re.compile(
+    r'field\s*\{[^{}]*?desc\s*=\s*"Forces the corresponding interrupt bit `\w+` to be set to '
+    r'`?1`?"[^{}]*\}\s*(\w+)'
+)
+# Statuses whose force text says "set to 1" and which stay measured: the plan's open item on
+# the TTI `INTERRUPT_FORCE` register asks whether the force applies to a threshold level the
+# hardware recomputes every cycle.
+_FORCE_OPEN = {
+    "INTERRUPT_STATUS.IBI_THLD_STAT",
+    "INTERRUPT_STATUS.TX_DESC_THLD_STAT",
+    "INTERRUPT_STATUS.TX_DATA_THLD_STAT",
+}
 
 
 @dataclass
@@ -93,6 +113,7 @@ class Field:
     pulse: bool
     unimplemented: bool
     hw_updated: bool
+    forces_set: bool = False
 
     @property
     def width(self) -> int:
@@ -181,6 +202,7 @@ def parse_table() -> tuple[list[Reg], list[tuple[str, str, str]], dict[str, int]
     for label, stem, prefix in _BLOCKS:
         raw = (_RDL / f"{stem}.rdl").read_text(encoding="utf-8")
         unimplemented = set(_UNIMPL_RE.findall(raw))
+        forces = set(_FORCES_RE.findall(raw))
         text = _strip(raw)
         params = {k: int(v) for k, v in _PARAM_RE.findall(text)}
         assert prefix in bases, f"{prefix} register file missing from {_GEN_PY.name}"
@@ -217,6 +239,7 @@ def parse_table() -> tuple[list[Reg], list[tuple[str, str, str]], dict[str, int]
                         unimplemented=fname in unimplemented,
                         hw_updated=hw in ("w", "rw")
                         or bool(re.search(r"\b(hwclr|hwset)\b", fbody)),
+                        forces_set=fname in forces,
                     )
                 )
             reg.fields.sort(key=lambda f: f.lsb)
@@ -454,6 +477,9 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         lines: list[str] = []
         residues: list[str] = []
         force_dead_fields: set[str] = set()
+        must_set: set[str] = set()
+        must_set_seen = 0
+        open_seen: set[str] = set()
         per_block: Counter = Counter()
         sets: Counter = Counter()
         linked: Counter = Counter()
@@ -469,12 +495,22 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                 for f in fields:
                     bit = 1 << f.lsb
                     tag = f"I3C{n}:{status.name}.{f.name}"
+                    name = f"{status.name}.{f.name}"
+                    says_set = next(g for g in force.fields if g.lsb == f.lsb).forces_set
+                    if says_set and name in _FORCE_OPEN:
+                        open_seen.add(name)
+                    required = says_set and name not in _FORCE_OPEN and not f.unimplemented
                     before = (await self._rd(n, status)) & w1c_mask
                     assert before == 0, f"{tag}: w1c bits 0x{before:x} set before enable and force"
                     observed = await self._force_set(n, status, enable, force, bit, w1c_mask)
                     per_block[status.block] += 1
                     latched = (await self._rd(n, status)) & w1c_mask
                     if f.unimplemented or (observed == 0 and latched == 0):
+                        assert not required, (
+                            f"{tag}: the RDL says the force at bit {f.lsb} of {force.name} sets "
+                            f"this status to 1; with the enable set it reads 0x{observed:x} "
+                            f"under the force and 0x{latched:x} after the force drop"
+                        )
                         linked[status.block] += 1
                         note = "NOT-IMPLEMENTED" if f.unimplemented else "FORCE-DEAD"
                         if not f.unimplemented:
@@ -493,6 +529,9 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                         f"want 0x{bit:x}"
                     )
                     sets[status.block] += 1
+                    if required:
+                        must_set.add(name)
+                        must_set_seen += 1
                     other = 0
                     for g in fields:
                         if g is f or g.unimplemented:
@@ -523,6 +562,14 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                         f"preset_other=0x{other:x} cleared=0x{bit:x} "
                         f"checked_cleared=0x{checked & bit:x} neighbour_kept=0x{checked:x}"
                     )
+        assert open_seen == _FORCE_OPEN, (
+            f"the statuses left open {sorted(_FORCE_OPEN)} are not all write-one-to-clear fields "
+            f"whose force text says set to 1 (found {sorted(open_seen)})"
+        )
+        assert must_set and must_set_seen == self.instances * len(must_set), (
+            f"{must_set_seen} required statuses set over {self.instances} instances, want "
+            f"{len(must_set)} in each: {sorted(must_set)}"
+        )
         pulses = [(r, f) for r in self.table for f in r.fields if f.pulse]
         pulse_lines: list[str] = []
         for n in range(self.instances):
@@ -541,8 +588,13 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
             f"observed (status read) -> latched (force dropped, status read) -> cleared (write 1 "
             f"with a second pre-set bit) -> checked_cleared (status read, neighbour kept): "
             f"{'; '.join(lines)}; self-clearing fields write 1 then read 0: "
-            f"{'; '.join(pulse_lines)}; fields where force leaves the status at 0: "
-            f"{' '.join(sorted(force_dead_fields))}; measured DUT observation, S4 FORCE pattern "
+            f"{'; '.join(pulse_lines)}; statuses the RDL force text says are set to 1, each "
+            f"required to set in every instance ({len(must_set)} per instance, {must_set_seen} "
+            f"in all): {' '.join(sorted(must_set))}; statuses with that text left measured as "
+            f"an open item: {' '.join(sorted(_FORCE_OPEN))}; fields where force leaves the "
+            f"status at 0, none of them required to set: "
+            f"{' '.join(sorted(force_dead_fields)) or 'none'}; measured DUT observation, S4 "
+            f"FORCE pattern "
             f"writes with "
             f"the enable at reset leave woclr status bits set (cleared before the sweep, not "
             f"asserted either way): {' '.join(residues) or 'none'}; unspecified items listed, "

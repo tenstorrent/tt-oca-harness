@@ -410,7 +410,7 @@ typedef union {
 // reg - avsbus_controller::AVS_INTERRUPT
 // Interrupt register - A '1' indicates an interrupt has occurred for that bit. To clear the
 // interrupt bit, write to the corresponding field in the AVS_INTERRUPT_CLEAR register.
-// Indicates the AVS slave has signaled an interrupt
+// Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bm 0x1
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bp 0
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bw 1
@@ -462,7 +462,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__READBACK_OVERFLOW_INT_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Indicates the AVS slave has signaled an interrupt
+        // Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.
         uint32_t AVS_SLAVE_ISSUED_INTERRUPT :1;
         // Indicates AVS_CMD fifo is full - any additional APB writes to AVS_CMD will be dropped until
         // the AVS bus can accept the next command, thus freeing space in the cmd fifo
@@ -636,7 +636,7 @@ typedef union {
 
 // reg - avsbus_controller::AVS_CFG_0
 // Configuration register for APB2AVS bridge block
-// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.
+// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bm 0xffff
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp 0
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bw 16
@@ -650,7 +650,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_CFG_0__MAX_RETRIES_reset 0x5
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.
+        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.
         uint32_t RESYNC_INTERVAL :16;
         // Maximum number of retries, after the original attempt, if an AVS command returns a fail
         // status (either due to targeted resource being busy or CRC failure). A value of 0 disables
@@ -662,80 +662,52 @@ typedef union {
 } avsbus_controller__AVS_CFG_0_t;
 
 // reg - avsbus_controller::AVS_CFG_1
-// Configuration register for APB2AVS bridge block
-// Selects which clock to use for AVS Clock: [list]
-// [*] 00: Use the APB clock directly as the AVS clock
-// [*] 01: Use a divided version of APB clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-// [*] 10: Use the refclk clock directly as the AVS clock
-// [*] 11: Use a divided version of refclk clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-// [/list]
-#define AVSBUS_CONTROLLER__AVS_CFG_1__AVS_CLOCK_SELECT_bm 0x3
-#define AVSBUS_CONTROLLER__AVS_CFG_1__AVS_CLOCK_SELECT_bp 0
-#define AVSBUS_CONTROLLER__AVS_CFG_1__AVS_CLOCK_SELECT_bw 2
-#define AVSBUS_CONTROLLER__AVS_CFG_1__AVS_CLOCK_SELECT_reset 0x3
+// Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored.
 // When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
 // The master always issues a slave resync first when the clock restarts.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bm 0x100
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bp 8
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bw 1
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_reset 0x0
-// Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.
+// Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bm 0x200
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bp 9
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bw 1
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_reset 0x0
-// Gate off all clocks entering the AVS clock mux - do this before changing the mux selection or changing the clock divider settings, then turn back on afterwards
-#define AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_bm 0x400
-#define AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_bp 10
-#define AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_bw 1
-#define AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_reset 0x0
-// Determines the divisor value used to generate the AVS clock (when avs_clock_select is set to select the divided APB clock or divided refclk clock).
-// The duty cycle of the divided clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
+// Determines the divisor applied to the APB clock to generate the AVS clock.
+// The duty cycle of the AVS clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
 // duty cycle is only possible on even clk_divider_values with clk_divider_duty_cycle_numerator set to 128. This field requires a minimum value of
-// 2 - for lower values, 2 will be assumed. Out of reset the divider uses a ratio of 4, not this field's reset value of 0. A write that
-// changes this field or clk_divider_duty_cycle_numerator loads both fields into the divider, so program both together.
+// 2 - for lower values, 2 will be assumed. A new value takes effect at the start of the next AVS clock period.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bm 0xff0000
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bp 16
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bw 8
-#define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_reset 0x0
-// Determines the desired duty cycle of the divided clock (when avs_clock_select is set to select the divided APB clock or refclk clock).
-// This value will be divided by 256 to determine the high-pulse percentage of the divided clock period. Depending on the clk_divider_value,
+#define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_reset 0x8
+// Determines the desired duty cycle of the AVS clock.
+// This value will be divided by 256 to determine the high-pulse percentage of the AVS clock period. Depending on the clk_divider_value,
 // it may not be possible to precisely achieve the desired duty cycle - in that case, the closest possible fit is used. If this is set to 0,
-// a value of 1 will be assumed. Out of reset the divider uses a numerator of 0x80 (50%), not this field's reset value of 0. A write that
-// changes this field or clk_divider_value loads both fields into the divider, so program both together.
+// a value of 1 will be assumed. A new value takes effect at the start of the next AVS clock period.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bm 0xff000000
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bp 24
 #define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bw 8
-#define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset 0x0
+#define AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset 0x80
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Selects which clock to use for AVS Clock: [list]
-        // [*] 00: Use the APB clock directly as the AVS clock
-        // [*] 01: Use a divided version of APB clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-        // [*] 10: Use the refclk clock directly as the AVS clock
-        // [*] 11: Use a divided version of refclk clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-        // [/list]
-        uint32_t AVS_CLOCK_SELECT :2;
-        uint32_t :6;
+        uint32_t :8;
         // When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
         // The master always issues a slave resync first when the clock restarts.
         uint32_t STOP_AVS_CLOCK_ON_IDLE :1;
-        // Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.
+        // Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.
         uint32_t FORCE_SLAVE_RESYNC_OPERATION :1;
-        // Gate off all clocks entering the AVS clock mux - do this before changing the mux selection or changing the clock divider settings, then turn back on afterwards
-        uint32_t TURN_OFF_ALL_PREMUX_CLOCKS :1;
-        uint32_t :5;
-        // Determines the divisor value used to generate the AVS clock (when avs_clock_select is set to select the divided APB clock or divided refclk clock).
-        // The duty cycle of the divided clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
+        uint32_t :6;
+        // Determines the divisor applied to the APB clock to generate the AVS clock.
+        // The duty cycle of the AVS clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
         // duty cycle is only possible on even clk_divider_values with clk_divider_duty_cycle_numerator set to 128. This field requires a minimum value of
-        // 2 - for lower values, 2 will be assumed. Out of reset the divider uses a ratio of 4, not this field's reset value of 0. A write that
-        // changes this field or clk_divider_duty_cycle_numerator loads both fields into the divider, so program both together.
+        // 2 - for lower values, 2 will be assumed. A new value takes effect at the start of the next AVS clock period.
         uint32_t CLK_DIVIDER_VALUE :8;
-        // Determines the desired duty cycle of the divided clock (when avs_clock_select is set to select the divided APB clock or refclk clock).
-        // This value will be divided by 256 to determine the high-pulse percentage of the divided clock period. Depending on the clk_divider_value,
+        // Determines the desired duty cycle of the AVS clock.
+        // This value will be divided by 256 to determine the high-pulse percentage of the AVS clock period. Depending on the clk_divider_value,
         // it may not be possible to precisely achieve the desired duty cycle - in that case, the closest possible fit is used. If this is set to 0,
-        // a value of 1 will be assumed. Out of reset the divider uses a numerator of 0x80 (50%), not this field's reset value of 0. A write that
-        // changes this field or clk_divider_value loads both fields into the divider, so program both together.
+        // a value of 1 will be assumed. A new value takes effect at the start of the next AVS clock period.
         uint32_t CLK_DIVIDER_DUTY_CYCLE_NUMERATOR :8;
     } f;
     uint32_t w;

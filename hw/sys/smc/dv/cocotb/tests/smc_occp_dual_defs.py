@@ -214,6 +214,20 @@ def occp_i2c_address(addr_sel: int, chiplet_type: int = 0) -> int:
     return addr
 
 
+# interfaces.adoc, Address selection: {CHIPLET_TYPE[1:0], 1'b0, ADDR_SEL[3:0]}. Valid only while
+# the target's eFuse I3C slots are unprogrammed; I3C has no 0x55 replacement.
+def occp_i3c_fallback_address(addr_sel: int, chiplet_type: int = 0) -> int:
+    return (addr_sel & 0xF) | ((chiplet_type & 0x3) << 5)
+
+
+def addr_sel_from_straps_lo(straps_lo: int) -> int:
+    value = 0
+    for bit, gpio in enumerate(STRAP_ADDR_SEL_BITS):
+        if (straps_lo >> gpio) & 1:
+            value |= 1 << bit
+    return value
+
+
 STRAPS_LO_ADDR = SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_LO_REG_ADDR
 STRAPS_HI_ADDR = SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_HI_REG_ADDR
 STRAPS_LO_BIT_COUNT = 32
