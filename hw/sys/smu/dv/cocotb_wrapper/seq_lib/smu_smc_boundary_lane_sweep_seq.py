@@ -26,6 +26,18 @@ DV-owned port table in ``seq_lib.smu_compose_helpers``, and every compare
 reads a DUT-produced value -- an SMC CSR read-back or a wrapper output --
 never the value the bench drove.
 
+The legs are split across four leaves so that each fits its own timeout; the
+leaf picks its legs and, for the GPIO leg, its half of the pads:
+
+* ``smu_smc_boundary_lane_sweep_test``: S1 external interrupts, S2 isolation
+  requests, S3 subsystem configuration, S6 UART.
+* ``smu_smc_boundary_lane_sweep_mbx_test``: S4 outbound mailboxes.
+* ``smu_smc_boundary_lane_sweep_gpio_lo_test`` and
+  ``smu_smc_boundary_lane_sweep_gpio_hi_test``: S5 on the lower and the upper
+  half of the pads. Each half arms and drives only its own pads and requires
+  every ``gpio_interrupt_o`` lane of the other half to stay low, so the two
+  leaves together cover every pad.
+
 ``smc_global_base_o`` and ``smc_region_size_o`` are out of scope: the SMC
 aperture routes the bench's own JTAG2AXI accesses, and
 ``smc_base_config.rdl`` constrains ``REGION_SIZE.size`` to a non-zero power of
@@ -110,6 +122,31 @@ def _mask(width: int) -> int:
     return (1 << width) - 1
 
 
+LEG_EXT_IRQ = "ext_irq"
+LEG_ISOLATE_REQ = "isolate_req"
+LEG_SS_CONFIG = "ss_config"
+LEG_MBX_IRQ = "mbx_irq"
+LEG_GPIO = "gpio"
+LEG_UART_IRQ = "uart_irq"
+ALL_LEGS = (LEG_EXT_IRQ, LEG_ISOLATE_REQ, LEG_SS_CONFIG, LEG_MBX_IRQ, LEG_GPIO, LEG_UART_IRQ)
+
+GPIO_HALF_ALL = "all"
+GPIO_HALF_LO = "lo"
+GPIO_HALF_HI = "hi"
+
+
+def gpio_pins(lanes: int, half: str) -> range:
+    """The pads one GPIO leg owns: all of them, or the lower or upper half."""
+    split = (lanes + 1) // 2
+    if half == GPIO_HALF_ALL:
+        return range(lanes)
+    if half == GPIO_HALF_LO:
+        return range(split)
+    if half == GPIO_HALF_HI:
+        return range(split, lanes)
+    raise ValueError(f"unknown GPIO half {half!r}")
+
+
 def _alternating(width: int) -> tuple[int, int]:
     """The two half-populated patterns that separate neighbouring lanes."""
     lo = int("01" * width, 2) & _mask(width)
@@ -119,7 +156,14 @@ def _alternating(width: int) -> tuple[int, int]:
 class smu_smc_boundary_lane_sweep_seq:
     """Every lane of the multi-lane SMC-facing wrapper buses, both directions."""
 
-    def __init__(self, test) -> None:
+    def __init__(
+        self, test, legs: tuple[str, ...] = ALL_LEGS, gpio_half: str = GPIO_HALF_ALL
+    ) -> None:
+        unknown = set(legs) - set(ALL_LEGS)
+        if not legs or unknown:
+            raise ValueError(f"lane sweep legs must be a non-empty subset of {ALL_LEGS}: {legs}")
+        self.legs = tuple(leg for leg in ALL_LEGS if leg in legs)
+        self.gpio_half = gpio_half
         self.test = test
         self.dut = cocotb.top
         self.cfg = test.cfg
@@ -173,12 +217,17 @@ class smu_smc_boundary_lane_sweep_seq:
         if self._sample("tb_smc_jtag2axi_security_disable") & 1:
             raise AssertionError("SMC JTAG2AXI still gated; no CSR leg can run")
 
-        await self._ext_interrupt_lanes()
-        await self._isolate_req_lanes()
-        await self._ss_config_lanes()
-        await self._mailbox_interrupt_lanes()
-        await self._gpio_lanes()
-        await self._uart_interrupt_lanes()
+        legs = {
+            LEG_EXT_IRQ: self._ext_interrupt_lanes,
+            LEG_ISOLATE_REQ: self._isolate_req_lanes,
+            LEG_SS_CONFIG: self._ss_config_lanes,
+            LEG_MBX_IRQ: self._mailbox_interrupt_lanes,
+            LEG_GPIO: self._gpio_lanes,
+            LEG_UART_IRQ: self._uart_interrupt_lanes,
+        }
+        self.log.info(f"lane sweep legs={','.join(self.legs)} gpio_half={self.gpio_half}")
+        for leg in self.legs:
+            await legs[leg]()
 
     # ------------------------------------------------------------------
     # S1: every external interrupt lane on the SMC CPU interrupt vector.
@@ -382,13 +431,21 @@ class smu_smc_boundary_lane_sweep_seq:
         return smc_addr(f"SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_{idx}_{reg}_BASE_ADDR")
 
     # ------------------------------------------------------------------
-    # S5: every GPIO pad on its interrupt lane and its DATA_CTRL mirror.
+    # S5: every GPIO pad of this leaf's half on its interrupt lane and its
+    # DATA_CTRL mirror; the lanes of the other half must stay low.
     # ------------------------------------------------------------------
     async def _gpio_lanes(self) -> None:
         dut = self.dut
         lanes = self._lane_count("tb_gpio_interrupt", GPIO_LANES, "gpio_interrupt_o")
         self._lane_count("tb_gpio_drive_en", GPIO_LANES, "gpio_pad_io")
-        full = _mask(lanes)
+        pins = gpio_pins(lanes, self.gpio_half)
+        if len(pins) == 0:
+            raise AssertionError(f"GPIO half {self.gpio_half} owns no pad of {lanes}")
+        full = 0
+        for pin in pins:
+            full |= 1 << pin
+        span = f"pads {pins.start}..{pins.stop - 1} ({len(pins)} of {lanes})"
+        self.log.info(f"GPIO leg: {span}")
 
         self.sb.expect_eq(
             f"gpio_interrupt_o[{lanes - 1}:0] clear before any pad is armed",
@@ -396,11 +453,13 @@ class smu_smc_boundary_lane_sweep_seq:
             0,
             evidence="CHK-SMU-LANE-GPIO",
         )
-        for pin in range(lanes):
+        for pin in pins:
             await self._wr32(
                 smc_indexed_addr(GPIO_DATA_CTRL_SYM, pin), GPIO_ARM, f"GPIO_INTF[{pin}] DATA_CTRL"
             )
-        armed = await self._rd32(smc_indexed_addr(GPIO_DATA_CTRL_SYM, 0), "GPIO_INTF[0] DATA_CTRL")
+        armed = await self._rd32(
+            smc_indexed_addr(GPIO_DATA_CTRL_SYM, pins.start), f"GPIO_INTF[{pins.start}] DATA_CTRL"
+        )
         self.sb.expect_eq(
             "the pads are armed as active-high levels",
             armed & (INTERRUPT_ENABLE_BM | INTERRUPT_TYPE_BM),
@@ -412,14 +471,14 @@ class smu_smc_boundary_lane_sweep_seq:
         dut.tb_gpio_drive_en.value = full
         await ClockCycles(dut.clk_smu_i, SYNC_CYCLES)
         self.sb.expect_eq(
-            f"driving all {lanes} pads high raises every gpio_interrupt_o lane",
+            f"driving {span} high raises exactly their gpio_interrupt_o lanes",
             self._sample("tb_gpio_interrupt"),
             full,
             evidence="CHK-SMU-LANE-GPIO",
         )
         self.sb.expect_eq(
-            f"DATA_CTRL.PAD2CORE mirrors the driven pad on all {lanes} interfaces",
-            await self._pad2core_vector(lanes),
+            f"DATA_CTRL.PAD2CORE mirrors the driven pad on {span}",
+            await self._pad2core_vector(pins),
             full,
             evidence="CHK-SMU-LANE-GPIO",
         )
@@ -427,33 +486,33 @@ class smu_smc_boundary_lane_sweep_seq:
         dut.tb_gpio_drive_val.value = 0
         await ClockCycles(dut.clk_smu_i, SYNC_CYCLES)
         self.sb.expect_eq(
-            f"the level interrupt releases with the pad on all {lanes} lanes",
+            f"the level interrupt releases with the pad on {span}",
             self._sample("tb_gpio_interrupt"),
             0,
             evidence="CHK-SMU-LANE-GPIO",
         )
         self.sb.expect_eq(
-            f"DATA_CTRL.PAD2CORE follows all {lanes} pads back down",
-            await self._pad2core_vector(lanes),
+            f"DATA_CTRL.PAD2CORE follows {span} back down",
+            await self._pad2core_vector(pins),
             0,
             evidence="CHK-SMU-LANE-GPIO",
         )
 
         dut.tb_gpio_drive_en.value = 0
 
-    async def _pad2core_vector(self, lanes: int) -> int:
-        """DATA_CTRL.PAD2CORE of every GPIO interface, packed by pin index."""
+    async def _pad2core_vector(self, pins: range) -> int:
+        """DATA_CTRL.PAD2CORE of each GPIO interface in ``pins``, packed by pin index."""
         before = self.reads
         vector = 0
-        for pin in range(lanes):
+        for pin in pins:
             data_ctrl = await self._rd32(
                 smc_indexed_addr(GPIO_DATA_CTRL_SYM, pin), f"GPIO_INTF[{pin}] DATA_CTRL"
             )
             if data_ctrl & PAD2CORE_BM:
                 vector |= 1 << pin
-        if self.reads - before != lanes:
+        if self.reads - before != len(pins):
             raise AssertionError(
-                f"PAD2CORE sweep took {self.reads - before} reads, expected one per {lanes} pads"
+                f"PAD2CORE sweep took {self.reads - before} reads, expected one per {len(pins)} pads"
             )
         return vector
 

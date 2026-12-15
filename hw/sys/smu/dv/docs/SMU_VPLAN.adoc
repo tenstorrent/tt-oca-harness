@@ -590,7 +590,10 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_cool_reset_pin_test` |smu |3 |A seed-drawn pulse below the 32-sample de-glitcher on `rst_cool_n_from_pin_i` is filtered and a seed-drawn hold above it asserts the SMC primary reset; the four DFT done/pass straps are paired with their set-only DFX_CTRL.STATUS_SMU fields through that reset.
 |`smu_cold_reset_pin_timing_test` |smu |3 |A pinned 31-`clk_ref` pulse and a seed-drawn pulse below the 32-sample de-glitcher on `rst_cold_ni` are filtered, a seed-drawn hold asserts the stable cold reset 32 to 33 `clk_ref` after the pin falls, and with `clk_ref_i` held the pin does not propagate until the clock restarts.
 |`smu_smc_gpio_pad_output_test` |smu |3 |Every GPIO pad driven from its own DATA_CTRL, with a code no other pad shares, follows CORE2PAD and loops it back to its own interrupt lane, and transmit alone drives the pad with its interrupt lane low
-|`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the multi-lane SMC-facing wrapper buses is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
+|`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
+|`smu_smc_boundary_lane_sweep_mbx_test` |smu |3 |Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
 |`smu_smc_efuse_shadow_sense_reset_test` |smu |3 |After a real SMC fuse sense, `smc_shadow_regs_o` carries the sensed eFuse image at every register offset `smc_addr.h` gives the map, and it reads the zero every `smc_efuse_map.rdl` field resets to while `rst_cold_ni` is held; the image programs every fuse bit, so both samples are taken on the full width of the port.
 |`smu_telemetry_atb_capture_test` |smu |2 |One complete ATB telemetry message entered at the wrapper pins is captured by each receiver and read back, the ATB flush handshake completes at the pins, and the port applies backpressure when its receiver stops.
 |`smu_smc_peripheral_irq_test` |smu |2 |The raw GPIO and UART interrupt vectors `port_table.adoc` brings out of the wrapper follow their sources both ways.
@@ -8002,17 +8005,18 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 *BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the external interrupt vector and the GPIO pad bus; `elaboration` firmware mode
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 22200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 3600; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
 
-*Randomization*: RAND-NONE: directed, the leaf walks its whole cell set (every lane of every bus through the fixed all-ones, all-zeros and alternating patterns, every mailbox, every GPIO interface and every UART) in every run and the seed selects nothing.
+*Randomization*: RAND-NONE: directed, the leaf walks its whole cell set (every lane of its four buses through the fixed all-ones, all-zeros and alternating patterns, and every UART) in every run and the seed selects nothing.
 
-*Objective*: Every lane of the multi-lane SMC-facing wrapper buses is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects. Extends `smu_smc_boundary_io_test`.
+*Objective*: Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects. Extends `smu_smc_boundary_io_test`.
 
 *Test Coverage*:
 
 * `smu_smc_boundary_io_test` proves each of these contracts on one or two lanes. This anchor takes the same contracts across every lane, so no lane of any of these buses rests on a neighbour's result.
-* The 256 external interrupt lanes on the external-interrupt slice of `cpu_interrupts_o`; the 32 isolation-request and 32 subsystem-configuration lanes of the reset unit; the 32 outbound mailbox interrupt lanes; the 67 GPIO pads on `gpio_interrupt_o` and on their `DATA_CTRL.PAD2CORE` mirrors; and the four UART interrupt lanes.
-* Every lane count comes from the generated SMC register header -- the enumerated outbound mailbox instances, `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM`, the UART instance count and the reset-unit field widths -- or from the DV-owned port table in `seq_lib/smu_compose_helpers.py`, and the bench-side width is required to match it before any lane is driven, so a narrowed port fails rather than reducing the sweep.
+* The 256 external interrupt lanes on the external-interrupt slice of `cpu_interrupts_o`; the 32 isolation-request and 32 subsystem-configuration lanes of the reset unit; and the four UART interrupt lanes.
+* The lane sweep is split over four leaves so each fits its own timeout, one sequence (`seq_lib/smu_smc_boundary_lane_sweep_seq.py`) running the legs each leaf names: this anchor; the 32 outbound mailbox interrupt lanes in `smu_smc_boundary_lane_sweep_mbx_test` (<<sec-224-smu_smc_boundary_lane_sweep_mbx_test>>); and the 67 GPIO pads, one half each, in `smu_smc_boundary_lane_sweep_gpio_lo_test` (<<sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test>>) and `smu_smc_boundary_lane_sweep_gpio_hi_test` (<<sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test>>).
+* Every lane count comes from the generated SMC register header -- the UART instance count and the reset-unit field widths -- or from the DV-owned port table in `seq_lib/smu_compose_helpers.py`, and the bench-side width is required to match it before any lane is driven, so a narrowed port fails rather than reducing the sweep.
 * Each group ends in an aggregate that states its lane count, so a bus that never moved fails on the count rather than passing on an empty sweep.
 * `smc_global_base_o` and `smc_region_size_o` are out of scope: the SMC aperture routes the bench's own JTAG2AXI accesses, and `smc_base_config.rdl` constrains `REGION_SIZE.size` to a non-zero power of two that `LOCAL_BASE` is aligned to, so no all-lanes sweep of either port is a legal stimulus.
 
@@ -8022,8 +8026,6 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 . Drive `smc_ext_interrupts_i` all-ones, all-zeros and both alternating patterns, sampling the external-interrupt slice of `cpu_interrupts_o` after each.
 . Write RESET_UNIT.ISOLATE_REQ_REG all-ones, both alternating patterns and zero, reading the register back and `isolate_req_o` after each.
 . Read SS_CONFIG_LOCK, then write RESET_UNIT.SS_CONFIG all-ones, both alternating patterns and its RDL reset value, reading the register back and `ss_config_o` after each.
-. For each outbound mailbox in turn, enable IRQEN.WTIRQ and push one outbound word, and require exactly that bit of `smc_ext_mailbox_interrupts_o` to rise; then clear IRQEN mailbox by mailbox and require exactly that bit to fall.
-. Arm every GPIO interface away from its LSIO owner as an active-high level, drive every pad high, and read `gpio_interrupt_o` and `DATA_CTRL.PAD2CORE` on every interface; drive every pad low and read both again.
 . For each UART instance in turn, set IER.ETBEI, require its own `uart_interrupt_o` lane alone to rise, read IIR for the pending flag and the transmitter-holding-register-empty code, and require the lane to fall on that read.
 
 *Checkers*:
@@ -8034,8 +8036,6 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 |`CHK-SMU-LANE-EXT-IRQ` |all 256 smc_ext_interrupts_i lanes appear bit for bit on the external-interrupt slice of cpu_interrupts_o for all-ones, all-zeros and both alternating patterns, and every lane is observed both high and low
 |`CHK-SMU-LANE-ISOLATE-REQ` |isolate_req_o carries the RESET_UNIT.ISOLATE_REQ_REG software term on all 32 lanes, each lane observed set and cleared against the CSR read-back
 |`CHK-SMU-LANE-SS-CONFIG` |with SS_CONFIG_LOCK read open, ss_config_o carries RESET_UNIT.SS_CONFIG on all 32 lanes for all-ones, both alternating patterns and the RDL reset value it is restored to
-|`CHK-SMU-LANE-MBX-IRQ` |each of the 32 outbound mailboxes raises its own smc_ext_mailbox_interrupts_o bit through IRQEN.WTIRQ and an outbound push, and clearing IRQEN retires that bit alone
-|`CHK-SMU-LANE-GPIO` |with all 67 pads taken from their LSIO owners and armed as active-high levels, driving every pad raises every gpio_interrupt_o lane and sets DATA_CTRL.PAD2CORE on every interface, and both follow the pads back down
 |`CHK-SMU-LANE-UART-IRQ` |each of the four UART instances raises uart_interrupt_o on its own lane from IER.ETBEI, reports the transmitter-holding-register-empty code in IIR, and retires that lane on the IIR read
 |===
 
@@ -8656,7 +8656,7 @@ sequence's own raise, outside the scoreboard
 
 *Test Coverage*:
 
-* `smu_smc_boundary_lane_sweep_test` drives the pads from the bench and reads them in; this leaf drives them from the SMC and reads them back.
+* `smu_smc_boundary_lane_sweep_gpio_lo_test` and `smu_smc_boundary_lane_sweep_gpio_hi_test` drive the pads from the bench and read them in; this leaf drives them from the SMC and reads them back.
 * With the bench's pad drivers off, each pad's `DATA_CTRL` takes the pad from its LSIO owner (`INTERFACE_ENABLE`, `LSIO_DISABLE`) with `INTERRUPT_ENABLE` at the reset interrupt type (active-high level) (`hw/ip/gpio` register description). Each pad carries a code of its own: in phase `k` its field is set when bit `k` of (pad index + 1) is 1, which over seven phases is a distinct word for each of the 67 pads, never all zeros and never all ones, so every pad is high in some phase and low in another. A pad answering another pad's `DATA_CTRL`, an interrupt lane taken from another pad, or one pad's enable fanned out to others reads a different code on some phase.
 * In the seven receive phases each pad has both `ENABLE_RX_TX` enables and `CORE2PAD` from its code; every pad follows its own `CORE2PAD` and loops the value back to its own receiver, so the 67 pads and the 67 lanes of `gpio_interrupt_o` both equal the phase mask bit for bit. The vector is read on the wrapper pin: a 32-bit `DATA_CTRL` read returns an undriven upper lane on the 64-bit inbound port. The pads are read on the bench's pad nets, which a pulldown holds low when nothing drives them.
 * `ENABLE_RX_TX` at 2'b01 is "TX enabled" alone (`gpio_intf.rdl`). In the seven transmit phases every pad has `CORE2PAD` at 1, with 2'b01 where its code bit is set and 2'b11 elsewhere: every pad is driven high while exactly the lanes outside the phase mask raise their interrupt, so each pad's `pad2core_en_o` crosses apart from its `core2pad_en_o` and apart from every other pad's.
@@ -12526,6 +12526,140 @@ grade.
 
 '''''
 
+[[sec-224-smu_smc_boundary_lane_sweep_mbx_test]]
+===== 224 `smu_smc_boundary_lane_sweep_mbx_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_mbx_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every outbound mailbox in index order in every run and the seed selects nothing.
+
+*Objective*: Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; this leaf takes the 32 outbound mailbox interrupt lanes so the sweep fits its timeouts.
+* The lane count comes from the enumerated outbound mailbox instances in the generated SMC register header, and the width of `smc_ext_mailbox_interrupts_o` is required to match it before any mailbox is armed.
+* Each step compares the whole vector, so a neighbouring lane that moves fails it; the aggregates require all lanes up together and all released together.
+
+*Test Procedure*:
+
+[arabic]
+. Require `smc_ext_mailbox_interrupts_o` all low before any mailbox is armed.
+. For each outbound mailbox in turn, enable IRQEN.WTIRQ and push one outbound word, and require exactly that bit of `smc_ext_mailbox_interrupts_o` to rise.
+. Clear IRQEN mailbox by mailbox and require exactly that bit to fall.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-MBX-IRQ` |each of the 32 outbound mailboxes raises its own smc_ext_mailbox_interrupts_o bit through IRQEN.WTIRQ and an outbound push, and clearing IRQEN retires that bit alone
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
+[[sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test]]
+===== 225 `smu_smc_boundary_lane_sweep_gpio_lo_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_gpio_lo_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the GPIO pad bus; `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
+
+*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the lower half; `smu_smc_boundary_lane_sweep_gpio_hi_test` takes the other, so every pad is covered by exactly one of the two.
+* The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
+* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+
+*Test Procedure*:
+
+[arabic]
+. Require all of `gpio_interrupt_o` low before any pad is armed.
+. Arm every GPIO interface of the lower half away from its LSIO owner as an active-high level and read the first one back.
+. Drive every pad of the lower half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-GPIO` |with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
+[[sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test]]
+===== 226 `smu_smc_boundary_lane_sweep_gpio_hi_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_gpio_hi_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); TB pin drive on the GPIO pad bus; `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 7200; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
+
+*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the upper half; `smu_smc_boundary_lane_sweep_gpio_lo_test` takes the other, so every pad is covered by exactly one of the two.
+* The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
+* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+
+*Test Procedure*:
+
+[arabic]
+. Require all of `gpio_interrupt_o` low before any pad is armed.
+. Arm every GPIO interface of the upper half away from its LSIO owner as an active-high level and read the first one back.
+. Drive every pad of the upper half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-GPIO` |with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -12558,7 +12692,7 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |156 to 164
 |Reset states of the base configuration, CPU control, reset unit and mailbox apertures; cold-boot release order and stretch; the sensed shadow map at every offset; mailbox error responses, sticky flags and the threshold lane; the SRAM initialisation order against the first fetch.
 |SMU_WRAPPER
-|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 168, 186, 188 to 201, 203, 204, 208, 211 to 216, 219
+|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 168, 186, 188 to 201, 203, 204, 208, 211 to 216, 219, 224 to 226
 |Cool-reset pulse filter and strap pairing; the `ss_reset_ctrl` lane sweep and lock; the shadow image under cold reset; lane, attribute, aperture, address-bit, size and ID sweeps of every port that leaves the SMU; the PTAP instruction and state walk; SEP egress without firmware; lifecycle refusal cells of the OTP bridges; outstanding responses on the outbound port; the broken LC_STATE pair; burst routing on the first address; STAP hold and reset corners; the IC_RESET SEP slice; the SMC debug module under reset; every external SEP interrupt pin; the watchdog bite to SMC reset chain; the self-selected cross-trigger lane; RMA token match; warm-reset retention; the inbound filter rule terms; base-configuration corners; the seeded ID stress; alias priority, overflow and DMA translation; the outbound filter rule matrices; the output remap region matrix; filter match terms, priority and permission on all three filter instances; alias and output remap windows, offsets and cache attributes; the lifecycle image and disable-vector posture of the debug paths; the response shape of a multi-beat `ext_in` decode error; `ext_in` traffic across a SEP held by the IC_RESET SEP slice; bursts at the aperture edges; SEP-side and SMC-side resets with crossbar traffic in flight; JTAG2AXI accesses across SMC resets.
 |===
 
@@ -12800,7 +12934,19 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_smc_boundary_lane_sweep_test` (106)
 |SMU_WRAPPER
 |RAND-NONE
-|none; directed: the leaf walks its whole cell set (every lane of every bus through the fixed all-ones, all-zeros and alternating patterns, every mailbox, every GPIO interface and every UART) in every run and the seed selects nothing.
+|none; directed: the leaf walks its whole cell set (every lane of its four buses through the fixed all-ones, all-zeros and alternating patterns, and every UART) in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_mbx_test` (224)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every outbound mailbox in index order in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` (225)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every pad of the lower half in every run and the seed selects nothing.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` (226)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every pad of the upper half in every run and the seed selects nothing.
 |`smu_axi_in_attribute_sweep_test` (107)
 |SMU_WRAPPER
 |RAND-NONE
@@ -13341,7 +13487,7 @@ This section lists features outside Phase 3 credit. Each reason names the open t
 |Toggle is forbidden as a sole pass criterion and belongs to the VCS toggle collection (`SMU_COVERAGE_POLICY.adoc`); the catalogue names are waived in the disposition record.
 |FABRIC
 |Crossbar decode of the SMC aperture, the M-mode and Xvisor output remap region 0, GPIO interrupt lanes, SEP OTP map read and write, the SMC bridge error path, SEP STAP payload, ATB capture and the entropy stack.
-|Owned by the open tests the disposition record names for each waived catalogue name: `smu_xbar_connectivity_matrix_test` and `smu_aperture_map_walk_test`, `smu_axi_out_addr_len_size_test`, `smu_smc_boundary_lane_sweep_test` and `smu_smc_gpio_pad_output_test`, `smu_dtp_jtag2axi_address_walk_test` and `smu_lc_sigint_fail_closed_test`, `smu_dtp_jtag2axi_back_to_back_error_ok_test`, `smu_dtp_sep_dm_dmi_test`, `smu_telemetry_atb_capture_test`, `smu_sep_entropy_test`.
+|Owned by the open tests the disposition record names for each waived catalogue name: `smu_xbar_connectivity_matrix_test` and `smu_aperture_map_walk_test`, `smu_axi_out_addr_len_size_test`, `smu_smc_boundary_lane_sweep_test`, `smu_smc_boundary_lane_sweep_gpio_lo_test`, `smu_smc_boundary_lane_sweep_gpio_hi_test` and `smu_smc_gpio_pad_output_test`, `smu_dtp_jtag2axi_address_walk_test` and `smu_lc_sigint_fail_closed_test`, `smu_dtp_jtag2axi_back_to_back_error_ok_test`, `smu_dtp_sep_dm_dmi_test`, `smu_telemetry_atb_capture_test`, `smu_sep_entropy_test`.
 |FABRIC
 |The GPIO strap feature (`captured_straps_i`).
 |`smc_wrapper` declares no such port and the generated SMC header carries no straps symbol, so the feature has no testcase in this package (Matrix F1 GPIO strap, NO).
@@ -13406,12 +13552,12 @@ block-level evidence, not SMU integration evidence.
 |`fw_boot` |4 |The firmware boot smokes, the SMC firmware fabric leaf and the elaboration leaf; needs the RISC-V toolchain, so no workflow schedules it
 |`elaboration` |1 |The elaboration leaf alone
 |`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
-|`smc_under_smu` |24 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
+|`smc_under_smu` |27 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
 |`dtp_under_smu` |37 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
-|`hosted` |170 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
+|`hosted` |173 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
-|`all` |218 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
+|`all` |221 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
 |`sep_probe` |1 |The probe leaf that keeps SEP instruction retirement live while the TAP answers
