@@ -2759,9 +2759,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         when START and END share a granule) and to LC_RSVD (the value before
         the write OR the written bit), and the debug-master read of each, which
         returns in ``sbdata`` the bench-LSU value read after a non-zero preload
-        (CTRL-DBG-SBA-PRELOAD). The
-        R or B beat of all four register accesses answers OKAY and ``sberror``
-        reads 0. PIC_BASE, HOLE and PAST are logged as INFO-DBG-SBA.
+        (CTRL-DBG-SBA-PRELOAD). Each
+        of the four register accesses shows one R or B beat on PR-DBG-SB, whose
+        code is logged and not graded, and ``sberror`` reads 0. PIC_BASE, HOLE and PAST are logged as INFO-DBG-SBA.
         """
         clk = cocotb.top.clk_i
         hole = HOLE_FIRST + 8 * self.rng.randrange((HOLE_LAST - HOLE_FIRST) // 8 + 1)
