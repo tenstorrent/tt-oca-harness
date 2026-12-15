@@ -986,12 +986,13 @@ static void reg_legs(void) {
     uint32_t d = SRAM + B_REG + 0x400u;
     uint32_t rst_stage = ~(uint32_t)SEP_RESET_CTRL__SW_RESET_N_reset;
     wr(d, rst_stage);
+    uint32_t rst_rb = rd(d);
     uint32_t lsu = rd(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR);
     mark('G', "rst_r");
     uint32_t st = dma_run(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR, d, 4u, 0, 1);
     rec("RST");
     kv("lsu", lsu);
-    kv("stage", rst_stage);
+    kv("stage", rst_rb);
     rec_run(st);
     kv("dma", rd(d));
     end();
@@ -1010,11 +1011,12 @@ static void reg_legs(void) {
     uint32_t flsu = rd(FILT_IN0_CFG);
     d = SRAM + B_REG + 0x410u;
     wr(d, ~fw);
+    uint32_t filt_rb = rd(d);
     mark('G', "filt_r");
     st = dma_run(FILT_IN0_CFG, d, 4u, 0, 1);
     rec("FILT");
     kv("written", fw);
-    kv("stage", ~fw);
+    kv("stage", filt_rb);
     kv("lsu", flsu);
     rec_run(st);
     kv("dma", rd(d));
@@ -1218,6 +1220,7 @@ static void nc_legs(void) {
         uint32_t x = seed_of(0x81u);
         uint32_t pstage = lcg(&x) | 1u;
         wr(pd, pstage);
+        uint32_t pool_rb = rd(pd);
         mark('G', "nc_pool_src");
         e = nc_run(g_p[PPOOL_SRC], pd);
         nc_rec("pool_src", e, 0, 0, rd(pd));
@@ -1226,7 +1229,7 @@ static void nc_legs(void) {
         kv("lvl_pre", lvl0);
         kv("polls", polls);
         kv("lvl_post", POOL_LEVEL(rd(POOL_STATUS)));
-        kv("stage", pstage);
+        kv("stage", pool_rb);
         kv("sel", sel);
         kv("settle", settle);
         kv("same", same);

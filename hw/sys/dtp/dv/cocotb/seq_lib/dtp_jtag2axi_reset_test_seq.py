@@ -29,19 +29,29 @@ in a seeded order:
   held, sbbusy reading 1 past the poll bound until the bridge reset drops the
   access;
 * test_mode: test_en set, in which every bridge reaches its port, keeps its
-  state through an rst_n_i pulse and resets on a scan_rst_ni pulse.
+  state through an rst_n_i pulse and resets on a scan_rst_ni pulse;
+* release_reassert: with TCK running, the bridge reset asserted on idle
+  bridges, then released and asserted again after each count of clk_i cycles
+  and of TCK cycles up to a bound;
+* slow_clock_release: the same release and assertion with clk_i slower than
+  TCK, and a last release with TCK running;
+* read_update_reset: on each bridge, the bridge reset asserted with TCK
+  stopped right after the Update-DR of a DMI read, before the read leaves TCK.
 
 Every reset is asserted and released at a seeded time between two clk_i
-edges, and released while TCK is stopped, except the read-armed reset: it
-asserts on the clk_i edge that completes the read's address handshake and,
-unless the sequence holds it, releases on a clk_i edge with TCK running.
+edges, and released while TCK is stopped, with two exceptions. The read-armed
+reset asserts on the clk_i edge that completes the read's address handshake
+and, unless the sequence holds it, releases on a clk_i edge with TCK running.
+In release_reassert and slow_clock_release, TCK runs across every change of
+the reset except the last release of release_reassert.
 """
 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Coroutine, Iterable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import cocotb
 from cocotb.triggers import FallingEdge, RisingEdge, Timer
@@ -80,6 +90,9 @@ CASES = (
     "scan_in_reset",
     "unreleased_hold",
     "test_mode",
+    "release_reassert",
+    "slow_clock_release",
+    "read_update_reset",
 )
 TAP_SOURCES = ("tlr", "trst", "por")
 # The phases of a read and of a write the bridge reset lands in.
@@ -95,6 +108,19 @@ PHASE_DELAY_MAX = 4
 # after a release.
 TCK_STOPPED_MAX = 16
 ALL_BRIDGES = (1 << len(JTAG2AXI_TARGETS)) - 1
+# Offsets from a release to the next assertion of the bridge reset: each count
+# of clk_i cycles up to REASSERT_CLK_MAX, and of TCK cycles up to
+# REASSERT_TCK_MAX.
+REASSERT_CLK_MAX = 40
+REASSERT_TCK_MAX = 64
+# Most clk_i cycles drive_reset takes, and TCK cycles past a reset change in
+# which TCK keeps running.
+RESET_CHANGE_CYCLES = 2
+TCK_RUN_MARGIN = 4
+# The slow clk_i period lasts up to SLOW_CLK_MAX_TCK TCK periods, and TCK
+# runs for SLOW_RELEASE_CLK_CYCLES of its cycles after the last release.
+SLOW_CLK_MAX_TCK = 4
+SLOW_RELEASE_CLK_CYCLES = 64
 _WORD = 0xFFFF_FFFF
 _SBCS_RESET = pack_sbcs(sbaccess=2)
 
@@ -285,6 +311,89 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
         for target in targets:
             with self.ledgered(target):
                 await self.recover(target, rng, ctx=f"{target}.test_mode.exit")
+
+    async def release_reassert_case(self, rng: random.Random) -> None:
+        """With TCK running in Run-Test/Idle, the bridge reset asserted on idle bridges, then
+        released and asserted again after each offset of ``reassert_offsets`` in a seeded order.
+        Before each assertion, each synchronized reset whose clock has risen more times than
+        the synchronizer's depth since the release reads released. Each assertion counts once,
+        takes both synchronized resets of every bridge low and breaks no reset rule. After the
+        last release every bridge reads its reset state and reaches its port again."""
+        ctx = "release_reassert"
+        targets = self.shuffled(JTAG2AXI_TARGETS, rng)
+        await self.set_bridge_state(targets, rng, ctx=ctx)
+        before = self.reset_counts()
+        await self.with_tck_running(self.drive_reset("sys_rst_n", 0, rng), RESET_CHANGE_CYCLES)
+        self.check_asserted(targets[0], before, ctx=f"{ctx}.idle")
+        for offset in self.reassert_offsets(rng):
+            before = await self.pulse_with_tck(targets[0], rng, offset, ctx=ctx)
+        await self.release_all(targets, rng, before, ctx=ctx)
+
+    async def slow_clock_release_case(self, rng: random.Random) -> None:
+        """With clk_i retimed to a seeded period of one to SLOW_CLK_MAX_TCK TCK periods while
+        the bridge reset is asserted, the reset released and asserted again after each count of
+        clk_i cycles up to REASSERT_CLK_MAX in a seeded order and judged as in
+        ``release_reassert_case``, all with TCK running, then released with TCK running: both
+        synchronized resets of every bridge release after the
+        synchronizer's depth of their clock's edges. With the drawn clk_i period back, every
+        bridge reads its reset state and reaches its port again."""
+        ctx = "slow_clock_release"
+        targets = self.shuffled(JTAG2AXI_TARGETS, rng)
+        await self.set_bridge_state(targets, rng, ctx=ctx)
+        drawn = self.cfg.sys_clk_period_ns
+        tck_ns = self.cfg.jtag_period_ns
+        slow = 2 * rng.randint(tck_ns // 2 + 1, SLOW_CLK_MAX_TCK * tck_ns // 2)
+        self.log.info("%s: TCK %d ns, clk_i %d ns retimed to %d ns", ctx, tck_ns, drawn, slow)
+        before = self.reset_counts()
+        await self.with_tck_running(self.drive_reset("sys_rst_n", 0, rng), RESET_CHANGE_CYCLES)
+        self.check_asserted(targets[0], before, ctx=f"{ctx}.assert")
+        await self.retime(slow)
+        offsets = list(range(1, REASSERT_CLK_MAX + 1))
+        rng.shuffle(offsets)
+        for offset in offsets:
+            await self.pulse_with_tck(targets[0], rng, offset, ctx=ctx)
+        await self.with_tck_running(self.drive_reset("sys_rst_n", 1, rng), SLOW_RELEASE_CLK_CYCLES)
+        self.record_fields(
+            targets[0],
+            RESET_RELEASE_CHECK_ID,
+            self.release_fields(tck_released=True, test_mode=False),
+            context=f"{ctx} clk_i={slow}ns",
+        )
+        await self.retime(drawn)
+        for target in targets:
+            with self.ledgered(target):
+                await self.expect_reset_state(target, rng, ctx=f"{target}.{ctx}")
+
+    async def read_update_reset_case(self, rng: random.Random) -> None:
+        """On each bridge, with sbreadondata set, a DMI read of sbdata0 whose scan ends in
+        Run-Test/Idle with TCK stopped, and the bridge reset asserted before TCK runs again.
+        The read never reaches the Debug Module: no bus read starts, and after the release the
+        bridge reads its reset state."""
+        for target in self.shuffled(JTAG2AXI_TARGETS, rng):
+            ctx = f"{target}.read_update_reset"
+            with self.ledgered(target):
+                await self.activate_dm(target)
+                await self.write_sbaddress0(target, rng, ctx=ctx)
+                await self.dmi_write(
+                    target,
+                    DtpDmReg.SBCS,
+                    pack_sbcs(sbreadondata=1, sbaccess=self.target_cfg(target).data_size),
+                    context=f"{ctx}.sbcs",
+                )
+                before = self.reset_counts()
+                await self.select_dmi(target)
+                await self.dmi_raw(
+                    target,
+                    int(DtpDmReg.SBDATA0),
+                    0,
+                    DtpDmiOp.READ,
+                    status=DtpDmiStatus.SUCCESS,
+                    context=f"{ctx}.read",
+                )
+                await self.drive_reset("sys_rst_n", 0, rng)
+                await self.release_and_check(target, rng, before, ctx=ctx)
+                self.expect_no_bus_request(target, context=ctx)
+                await self.recover(target, rng, ctx=ctx)
 
     # --- TAP resets ------------------------------------------------------------
     async def tap_reset(self, source: str, rng: random.Random) -> None:
@@ -665,6 +774,123 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
                 ("errors", tb_if.sample("j2a_release_err_count") - self._release_errors, 0),
             ]
         self.record_fields(target, RESET_RELEASE_CHECK_ID, fields, context=f"test_mode.{member}")
+
+    async def pulse_with_tck(
+        self, target: str, rng: random.Random, offset: int, *, ctx: str
+    ) -> tuple[int, int]:
+        """Release the bridge reset and assert it again ``offset`` clk_i cycles later, both
+        while TCK runs, and judge the release and the assertion on ``target``'s recorder;
+        returns the reset counts from before it."""
+        before = self.reset_counts()
+        offset_ctx = f"{ctx}.offset{offset}"
+        await self.with_tck_running(
+            self.release_then_assert(target, rng, offset, ctx=offset_ctx),
+            offset + 2 * RESET_CHANGE_CYCLES,
+        )
+        self.check_asserted(target, before, ctx=offset_ctx)
+        return before
+
+    async def release_then_assert(
+        self, target: str, rng: random.Random, offset: int, *, ctx: str
+    ) -> None:
+        """Release sys_rst_n, judge ``check_released_by`` after ``offset`` clk_i cycles, then
+        assert sys_rst_n again."""
+        tb_if = self.cfg.tb_if
+        await self.drive_reset("sys_rst_n", 1, rng)
+        tck_before = tb_if.sample("j2a_tck_rise_count")
+        await self.wait_sys_cycles(offset)
+        tck_rises = tb_if.sample("j2a_tck_rise_count") - tck_before
+        self.check_released_by(target, offset, tck_rises, ctx=ctx)
+        await self.drive_reset("sys_rst_n", 0, rng)
+
+    def check_released_by(self, target: str, clk_rises: int, tck_rises: int, *, ctx: str) -> None:
+        """Each synchronized reset whose clock has risen more times than the synchronizer's
+        depth since the release, ``clk_rises`` times for clk_i and ``tck_rises`` times for TCK,
+        reads released on every bridge. The extra rising edge covers one that shares a time
+        step with the release or with the sampling."""
+        clocks = (
+            ("arst_clk_n", "j2a_arst_clk_n", clk_rises),
+            ("arst_tck_n", "j2a_arst_tck_n", tck_rises),
+        )
+        fields = [
+            (name, self.cfg.tb_if.sample(member), ALL_BRIDGES)
+            for name, member, rises in clocks
+            if rises > DTP_J2A_RESET_SYNC_TCK
+        ]
+        if fields:
+            self.record_fields(
+                target,
+                RESET_RELEASE_CHECK_ID,
+                fields,
+                context=f"{ctx} clk_rises={clk_rises} tck_rises={tck_rises}",
+            )
+
+    async def with_tck_running(self, change: Coroutine[Any, Any, None], clk_cycles: int) -> None:
+        """Run the reset ``change``, which takes up to ``clk_cycles`` clk_i cycles, while TCK
+        runs in Run-Test/Idle from before it starts until TCK_RUN_MARGIN TCK cycles past it."""
+        clk_ns = clk_cycles * self.cfg.sys_clk_period_ns
+        tck_cycles = -(-clk_ns // self.cfg.jtag_period_ns) + TCK_RUN_MARGIN
+        task = cocotb.start_soon(change)
+        await self.run_test_idle(tck_cycles)
+        await task
+
+    def reassert_offsets(self, rng: random.Random) -> list[int]:
+        """Each count of clk_i cycles up to REASSERT_CLK_MAX and the clk_i cycles of each count
+        of TCK cycles up to REASSERT_TCK_MAX, without repeats, in a seeded order."""
+        clk_ns = self.cfg.sys_clk_period_ns
+        offsets = set(range(1, REASSERT_CLK_MAX + 1))
+        for tck_cycles in range(1, REASSERT_TCK_MAX + 1):
+            offsets.add(-(-tck_cycles * self.cfg.jtag_period_ns // clk_ns))
+        order = sorted(offsets)
+        rng.shuffle(order)
+        return order
+
+    def check_asserted(self, target: str, before: tuple[int, int], *, ctx: str) -> None:
+        """One bridge reset since the counts ``before``, both synchronized resets of every
+        bridge low, and no change that breaks a reset rule."""
+        tb_if = self.cfg.tb_if
+        self.check_reset_counted(
+            "j2a_rst_assert_count", before[1], self.reset_counts()[1], f"{ctx} bridge_reset"
+        )
+        fields = [
+            ("arst_clk_n", tb_if.sample("j2a_arst_clk_n"), 0),
+            ("arst_tck_n", tb_if.sample("j2a_arst_tck_n"), 0),
+            ("errors", tb_if.sample("j2a_release_err_count") - self._release_errors, 0),
+        ]
+        self.record_fields(target, RESET_RELEASE_CHECK_ID, fields, context=ctx)
+
+    async def set_bridge_state(self, targets: list[str], rng: random.Random, *, ctx: str) -> None:
+        """Set dmactive and a seeded sbaddress0 on each of ``targets``, a state the bridge reset
+        clears."""
+        for target in targets:
+            with self.ledgered(target):
+                await self.activate_dm(target)
+                await self.write_sbaddress0(target, rng, ctx=f"{target}.{ctx}")
+
+    async def release_all(
+        self, targets: list[str], rng: random.Random, before: tuple[int, int], *, ctx: str
+    ) -> None:
+        """Release the bridge reset asserted since the counts ``before`` with TCK stopped and
+        judge the release on the first of ``targets``; every bridge then reads its reset state
+        and reaches its port again."""
+        first = targets[0]
+        with self.ledgered(first):
+            await self.release_and_check(first, rng, before, ctx=f"{first}.{ctx}")
+            await self.recover(first, rng, ctx=f"{first}.{ctx}")
+        for target in targets[1:]:
+            with self.ledgered(target):
+                await self.expect_reset_state(target, rng, ctx=f"{target}.{ctx}")
+
+    async def expect_reset_state(self, target: str, rng: random.Random, *, ctx: str) -> None:
+        """``target`` reads its reset state, then reaches its port again."""
+        state = await self.bridge_state(target, ctx=f"{ctx}.reset_state")
+        self.check_bridge_state(target, BRIDGE_RESET_CHECK_ID, state, self.reset_state(), ctx=ctx)
+        await self.recover(target, rng, ctx=ctx)
+
+    async def retime(self, period_ns: int) -> None:
+        """Give clk_i ``period_ns``; every bridge is idle."""
+        await self.cfg.tb_if.retime_clk(period_ns)
+        self.cfg.sys_clk_period_ns = period_ns
 
     def release_fields(self, *, tck_released: bool, test_mode: bool) -> list[tuple[str, int, int]]:
         """Every bridge's synchronized resets released on clk_i, and on TCK once

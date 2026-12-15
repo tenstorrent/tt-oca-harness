@@ -30,12 +30,23 @@
 //   held, sbbusy reading 1 past the poll bound until the bridge reset drops
 //   the access;
 // - test_mode: test_en set, in which every bridge reaches its port, keeps its
-//   state through an rst_n_i pulse and resets on a scan_rst_ni pulse.
+//   state through an rst_n_i pulse and resets on a scan_rst_ni pulse;
+// - release_reassert: with TCK running, the bridge reset asserted on idle
+//   bridges, then released and asserted again after each count of clk_i
+//   cycles and of TCK cycles up to a bound;
+// - slow_clock_release: the same release and assertion with clk_i slower
+//   than TCK, and a last release with TCK running;
+// - read_update_reset: on each bridge, the bridge reset asserted with TCK
+//   stopped right after the Update-DR of a DMI read, before the read leaves
+//   TCK.
 //
 // Every reset is asserted and released at a seeded time between two clk_i
-// edges, and released while TCK is stopped, except the read-armed reset: it
-// asserts on the clk_i edge that completes the read's address handshake and,
-// unless the sequence holds it, releases on a clk_i edge with TCK running.
+// edges, and released while TCK is stopped, with two exceptions. The
+// read-armed reset asserts on the clk_i edge that completes the read's
+// address handshake and, unless the sequence holds it, releases on a clk_i
+// edge with TCK running. In release_reassert and slow_clock_release, TCK runs
+// across every change of the reset except the last release of
+// release_reassert.
 // The cocotb twin is seq_lib/dtp_jtag2axi_reset_test_seq.py.
 
 class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
@@ -51,6 +62,19 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
   // after a release.
   localparam int unsigned TckStoppedMax = 16;
   localparam bit [2:0] AllBridges = 3'b111;
+  // Offsets from a release to the next assertion of the bridge reset: each
+  // count of clk_i cycles up to ReassertClkMax, and of TCK cycles up to
+  // ReassertTckMax.
+  localparam int unsigned ReassertClkMax = 40;
+  localparam int unsigned ReassertTckMax = 64;
+  // Most clk_i cycles drive_reset takes, and TCK cycles past a reset change
+  // in which TCK keeps running.
+  localparam int unsigned ResetChangeCycles = 2;
+  localparam int unsigned TckRunMargin = 4;
+  // The slow clk_i period lasts up to SlowClkMaxTck TCK periods, and TCK runs
+  // for SlowReleaseClkCycles of its cycles after the last release.
+  localparam int unsigned SlowClkMaxTck = 4;
+  localparam int unsigned SlowReleaseClkCycles = 64;
   localparam bit [31:0] Dmireset = 32'h1 << DtpDtmcsDmiresetBit;
 
   // A bridge's state or a capture, by field name.
@@ -75,7 +99,10 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
         "bridge_access",
         "scan_in_reset",
         "unreleased_hold",
-        "test_mode"
+        "test_mode",
+        "release_reassert",
+        "slow_clock_release",
+        "read_update_reset"
     };
     string names[$] = bridge_names();
     string order = "";
@@ -94,7 +121,10 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
         "bridge_access": bridge_access_case();
         "scan_in_reset": scan_in_reset_case();
         "unreleased_hold": unreleased_hold_case();
-        default:         test_mode_case();
+        "test_mode":     test_mode_case();
+        "release_reassert": release_reassert_case();
+        "slow_clock_release": slow_clock_release_case();
+        default:         read_update_reset_case();
       endcase
       order = {order, " ", cases[c]};
     end
@@ -350,6 +380,101 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
       dtp_j2a_target_t t = dtp_j2a_target_by_name(names[n]);
       open_ledger(t);
       recover(t, {t.name, ".test_mode.exit"});
+      close_ledger();
+    end
+  endtask
+
+  // With TCK running in Run-Test/Idle, the bridge reset asserted on idle
+  // bridges, then released and asserted again after each offset of
+  // reassert_offsets() in a seeded order. Before each assertion, each
+  // synchronized reset whose clock has risen more times than the
+  // synchronizer's depth since the release reads released. Each assertion
+  // counts once, takes both synchronized resets of every bridge low and breaks
+  // no reset rule. After the last release every bridge reads its reset state
+  // and reaches its port again.
+  task release_reassert_case();
+    string                  ctx = "release_reassert";
+    names_t                 names = bridge_names();
+    dtp_j2a_target_t        first;
+    int unsigned            offsets[$];
+    logic            [31:0] j2a_before;
+    names.shuffle();
+    first = dtp_j2a_target_by_name(names[0]);
+    set_bridge_state(names, ctx);
+    j2a_before = tb_vif.j2a_rst_assert_count;
+    assert_with_tck(ResetChangeCycles);
+    check_asserted(first, j2a_before, {ctx, ".idle"});
+    reassert_offsets(offsets);
+    foreach (offsets[i]) pulse_with_tck(first, offsets[i], ctx, j2a_before);
+    release_all(names, j2a_before, ctx);
+  endtask
+
+  // With clk_i retimed to a seeded period of one to SlowClkMaxTck TCK periods
+  // while the bridge reset is asserted, the reset released and asserted again
+  // after each count of clk_i cycles up to ReassertClkMax in a seeded order
+  // and judged as in release_reassert_case(), all with TCK running, then
+  // released with TCK running: both synchronized resets of every bridge
+  // release after the synchronizer's depth of their clock's edges. With the
+  // drawn clk_i period back, every bridge reads its reset state and reaches
+  // its port again.
+  task slow_clock_release_case();
+    string                  ctx = "slow_clock_release";
+    names_t                 names = bridge_names();
+    dtp_j2a_target_t        first;
+    int unsigned            drawn = tb_vif.clk_period_ns;
+    int unsigned            tck_ns = test_cfg.tck_period_ns;
+    int unsigned            slow = 2 * $urandom_range(SlowClkMaxTck * tck_ns / 2, tck_ns / 2 + 1);
+    int unsigned            offsets[$];
+    logic            [31:0] j2a_before;
+    names.shuffle();
+    first = dtp_j2a_target_by_name(names[0]);
+    set_bridge_state(names, ctx);
+    `uvm_info(get_type_name(), $sformatf("%s: TCK %0d ns, clk_i %0d ns retimed to %0d ns", ctx,
+                                         tck_ns, drawn, slow), UVM_LOW)
+    j2a_before = tb_vif.j2a_rst_assert_count;
+    assert_with_tck(ResetChangeCycles);
+    check_asserted(first, j2a_before, {ctx, ".assert"});
+    retime(slow);
+    for (int unsigned offset = 1; offset <= ReassertClkMax; offset++) offsets.push_back(offset);
+    offsets.shuffle();
+    foreach (offsets[i]) pulse_with_tck(first, offsets[i], ctx, j2a_before);
+    release_with_tck(SlowReleaseClkCycles);
+    check_release(first, 1'b1, 1'b0, $sformatf("%s clk_i=%0dns", ctx, slow));
+    retime(drawn);
+    foreach (names[n]) begin
+      dtp_j2a_target_t t = dtp_j2a_target_by_name(names[n]);
+      open_ledger(t);
+      expect_reset_state(t, {t.name, ".", ctx});
+      close_ledger();
+    end
+  endtask
+
+  // On each bridge, with sbreadondata set, a DMI read of sbdata0 whose scan
+  // ends in Run-Test/Idle with TCK stopped, and the bridge reset asserted
+  // before TCK runs again. The read never reaches the Debug Module: no bus
+  // read starts, and after the release the bridge reads its reset state.
+  task read_update_reset_case();
+    names_t names = bridge_names();
+    names.shuffle();
+    foreach (names[n]) begin
+      dtp_j2a_target_t        t = dtp_j2a_target_by_name(names[n]);
+      string                  ctx = {t.name, ".read_update_reset"};
+      dtp_sbcs_t              sbcs = '0;
+      logic            [31:0] j2a_before;
+      bit              [63:0] value;
+      open_ledger(t);
+      activate_dm(t);
+      write_sbaddress0(t, ctx, value);
+      sbcs.sbreadondata = 1'b1;
+      sbcs.sbaccess     = 3'(t.default_size);
+      dmi_write(t, DTP_DM_SBCS, 32'(sbcs), {ctx, ".sbcs"});
+      j2a_before = tb_vif.j2a_rst_assert_count;
+      select_dmi(t);
+      dmi_raw(t, DTP_DM_SBDATA0, '0, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, {ctx, ".read"});
+      drive_reset(1'b0, 1'b0);
+      release_and_check(t, j2a_before, ctx);
+      expect_no_bus_request(t, ctx);
+      recover(t, ctx);
       close_ledger();
     end
   endtask
@@ -736,6 +861,153 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
       record_field(t, DtpJ2aResetReleaseCheckId, "errors",
                    64'(32'(tb_vif.j2a_release_err_count - m_release_errors)), 64'd0, ctx);
     end
+  endtask
+
+  // Release the bridge reset and assert it again `offset` clk_i cycles later,
+  // both while TCK runs, and judge the release and the assertion on t's
+  // recorder; `j2a_before` returns the bridge reset count from before it.
+  task pulse_with_tck(input dtp_j2a_target_t t, input int unsigned offset, input string ctx,
+                      output logic [31:0] j2a_before);
+    string offset_ctx = $sformatf("%s.offset%0d", ctx, offset);
+    bit    done = 1'b0;
+    j2a_before = tb_vif.j2a_rst_assert_count;
+    fork
+      begin
+        logic [31:0] tck_before;
+        drive_reset(1'b0, 1'b1);
+        tck_before = tb_vif.j2a_tck_rise_count;
+        wait_sys_cycles(offset);
+        check_released_by(t, offset, tb_vif.j2a_tck_rise_count - tck_before, offset_ctx);
+        drive_reset(1'b0, 1'b0);
+        done = 1'b1;
+      end
+    join_none
+    run_test_idle(tck_span(offset + 2 * ResetChangeCycles));
+    wait (done);
+    check_asserted(t, j2a_before, offset_ctx);
+  endtask
+
+  // Each synchronized reset whose clock has risen more times than the
+  // synchronizer's depth since the release, `clk_rises` times for clk_i and
+  // `tck_rises` times for TCK, reads released on every bridge. The extra
+  // rising edge covers one that shares a time step with the release or with
+  // the sampling.
+  function void check_released_by(dtp_j2a_target_t t, int unsigned clk_rises,
+                                  int unsigned tck_rises, string ctx);
+    string rises_ctx = $sformatf("%s clk_rises=%0d tck_rises=%0d", ctx, clk_rises, tck_rises);
+    if (clk_rises > DtpJ2aResetSyncTck)
+      record_field(t, DtpJ2aResetReleaseCheckId, "arst_clk_n", 64'(tb_vif.j2a_arst_clk_n),
+                   64'(AllBridges), rises_ctx);
+    if (tck_rises > DtpJ2aResetSyncTck)
+      record_field(t, DtpJ2aResetReleaseCheckId, "arst_tck_n", 64'(tb_vif.j2a_arst_tck_n),
+                   64'(AllBridges), rises_ctx);
+  endfunction
+
+  // Assert the bridge reset while TCK runs in Run-Test/Idle, which takes up to
+  // `clk_cycles` clk_i cycles.
+  task assert_with_tck(int unsigned clk_cycles);
+    bit done = 1'b0;
+    fork
+      begin
+        drive_reset(1'b0, 1'b0);
+        done = 1'b1;
+      end
+    join_none
+    run_test_idle(tck_span(clk_cycles));
+    wait (done);
+  endtask
+
+  // Release the bridge reset while TCK runs in Run-Test/Idle for the TCK
+  // cycles of `clk_cycles` clk_i cycles.
+  task release_with_tck(int unsigned clk_cycles);
+    bit done = 1'b0;
+    fork
+      begin
+        drive_reset(1'b0, 1'b1);
+        done = 1'b1;
+      end
+    join_none
+    run_test_idle(tck_span(clk_cycles));
+    wait (done);
+  endtask
+
+  // TCK cycles that last `clk_cycles` clk_i cycles, and TckRunMargin more.
+  function int unsigned tck_span(int unsigned clk_cycles);
+    int unsigned clk_ns = clk_cycles * tb_vif.clk_period_ns;
+    return (clk_ns + test_cfg.tck_period_ns - 1) / test_cfg.tck_period_ns + TckRunMargin;
+  endfunction
+
+  // Each count of clk_i cycles up to ReassertClkMax and the clk_i cycles of
+  // each count of TCK cycles up to ReassertTckMax, without repeats, in a
+  // seeded order.
+  function void reassert_offsets(output int unsigned offsets[$]);
+    bit          seen[int unsigned];
+    int unsigned clk_ns = tb_vif.clk_period_ns;
+    offsets = {};
+    for (int unsigned offset = 1; offset <= ReassertClkMax; offset++) seen[offset] = 1'b1;
+    for (int unsigned tck_cycles = 1; tck_cycles <= ReassertTckMax; tck_cycles++) begin
+      int unsigned clk_cycles = (tck_cycles * test_cfg.tck_period_ns + clk_ns - 1) / clk_ns;
+      seen[clk_cycles] = 1'b1;
+    end
+    foreach (seen[offset]) offsets.push_back(offset);
+    offsets.shuffle();
+  endfunction
+
+  // One bridge reset since its counter read `j2a_before`, both synchronized
+  // resets of every bridge low, and no change that breaks a reset rule.
+  function void check_asserted(dtp_j2a_target_t t, logic [31:0] j2a_before, string ctx);
+    string count_ctx = {ctx, " bridge_reset"};
+    check_reset_counted("j2a_rst_assert_count", j2a_before, tb_vif.j2a_rst_assert_count, count_ctx);
+    record_field(t, DtpJ2aResetReleaseCheckId, "arst_clk_n", 64'(tb_vif.j2a_arst_clk_n), 64'd0,
+                 ctx);
+    record_field(t, DtpJ2aResetReleaseCheckId, "arst_tck_n", 64'(tb_vif.j2a_arst_tck_n), 64'd0,
+                 ctx);
+    record_field(t, DtpJ2aResetReleaseCheckId, "errors",
+                 64'(32'(tb_vif.j2a_release_err_count - m_release_errors)), 64'd0, ctx);
+  endfunction
+
+  // Set dmactive and a seeded sbaddress0 on each bridge of `names`, a state
+  // the bridge reset clears.
+  task set_bridge_state(names_t names, string ctx);
+    foreach (names[n]) begin
+      dtp_j2a_target_t        t = dtp_j2a_target_by_name(names[n]);
+      bit              [63:0] value;
+      open_ledger(t);
+      activate_dm(t);
+      write_sbaddress0(t, {t.name, ".", ctx}, value);
+      close_ledger();
+    end
+  endtask
+
+  // Release the bridge reset asserted since its counter read `j2a_before`
+  // with TCK stopped and judge the release on the first bridge of `names`;
+  // every bridge then reads its reset state and reaches its port again.
+  task release_all(names_t names, logic [31:0] j2a_before, string ctx);
+    foreach (names[n]) begin
+      dtp_j2a_target_t t = dtp_j2a_target_by_name(names[n]);
+      open_ledger(t);
+      if (n == 0) begin
+        release_and_check(t, j2a_before, {t.name, ".", ctx});
+        recover(t, {t.name, ".", ctx});
+      end else begin
+        expect_reset_state(t, {t.name, ".", ctx});
+      end
+      close_ledger();
+    end
+  endtask
+
+  // t reads its reset state, then reaches its port again.
+  task expect_reset_state(dtp_j2a_target_t t, string ctx);
+    fields_t state;
+    bridge_state(t, {ctx, ".reset_state"}, state);
+    check_bridge_state(t, DtpJ2aBridgeResetCheckId, state, reset_state(), ctx);
+    recover(t, ctx);
+  endtask
+
+  // Give clk_i `period_ns`; every bridge is idle.
+  task retime(int unsigned period_ns);
+    @(negedge tb_vif.clk);
+    tb_vif.clk_period_ns = period_ns;
   endtask
 
   // Every bridge's synchronized resets released on clk_i, and on TCK with

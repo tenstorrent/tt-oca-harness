@@ -224,15 +224,27 @@ class DtpDmiStatus(IntEnum):
 
 
 class DtpDmReg(IntEnum):
-    """Debug Module register addresses ("PTAP JTAG2AXI Debug Module registers")."""
+    """Debug Module register addresses of debug specification 0.13. "PTAP JTAG2AXI Debug
+    Module registers" lists the registers that have a function in a bridge."""
 
+    DATA0 = 0x04
     DMCONTROL = 0x10
     DMSTATUS = 0x11
+    HARTINFO = 0x12
+    HALTSUM1 = 0x13
+    ABSTRACTCS = 0x16
+    COMMAND = 0x17
+    ABSTRACTAUTO = 0x18
+    NEXTDM = 0x1D
+    PROGBUF0 = 0x20
+    HALTSUM2 = 0x34
+    HALTSUM3 = 0x35
     SBCS = 0x38
     SBADDRESS0 = 0x39
     SBADDRESS1 = 0x3A
     SBDATA0 = 0x3C
     SBDATA1 = 0x3D
+    HALTSUM0 = 0x40
 
 
 class DtpScanCtrlExpect(Enum):

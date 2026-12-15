@@ -27,6 +27,8 @@ the transactions the passive monitors observe on its port:
   dmcontrol    While dmactive is 0 the Debug Module holds sbcs at its reset
                value (sbaccess 2, sbversion and sbasize 0) and sbaddress and
                sbdata at 0, and no System Bus Access starts.
+  hartinfo     Bits 31:24 and 19:17 read 0. The other fields are
+               implementation-specific and carry no contract.
   sbcs         A write sets sbreadonaddr, sbaccess, sbautoincrement and
                sbreadondata and clears sbbusyerror and sberror where it writes
                1. sbversion, sbasize and the sbaccess* bits publish the
@@ -132,6 +134,8 @@ _SBERROR_BUS = 2
 _SBERROR_ALIGN = 3
 _SBERROR_SIZE = 4
 _SBCS_RESET_SBACCESS = 2
+# Debug specification 0.13.2: hartinfo bits 31:24 and 19:17 read 0.
+_HARTINFO_ZERO_FIELDS = 0xFF0E_0000
 _WORD = 0xFFFF_FFFF
 _DWORD = (1 << 64) - 1
 
@@ -594,6 +598,8 @@ class DtpJtag2AxiModel:
     ) -> tuple[_DmResponse, OcahAxiItem | None]:
         if address == DtpDmReg.DMCONTROL:
             return _DmResponse(int(bridge.dmactive) | (bridge.ndmreset << 1), 0x3), None
+        if address == DtpDmReg.HARTINFO:
+            return _DmResponse(0, _HARTINFO_ZERO_FIELDS), None
         if address == DtpDmReg.SBCS:
             racing = (
                 bridge.dmactive and bridge.inflight is not None and not held.keep(bridge.inflight)
@@ -607,6 +613,9 @@ class DtpJtag2AxiModel:
             busy = self._sba_register(target, bridge, address, held)
             if busy is not None:
                 return busy, None
+            if address == DtpDmReg.SBDATA1 and target.data_width < 64:
+                # sbdata1 exists only with 64-bit data, and an absent register reads 0.
+                return _DmResponse(0, _WORD), None
             shift = 0 if address == DtpDmReg.SBDATA0 else 32
             response = _DmResponse(
                 (bridge.sbdata >> shift) & _WORD, (bridge.sbdata_mask >> shift) & _WORD
@@ -672,7 +681,8 @@ class DtpJtag2AxiModel:
             return _DmResponse(), launched
         shift = 0 if address == DtpDmReg.SBDATA0 else 32
         if bridge.dmactive:
-            bridge.sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            bridge.sbdata = sbdata & _mask(max(target.data_width, 32))
             bridge.sbdata_mask |= _WORD << shift
             if address == DtpDmReg.SBDATA0 and not bridge.sberror:
                 launched = self._launch(target, bridge, is_read=False, path=path)
