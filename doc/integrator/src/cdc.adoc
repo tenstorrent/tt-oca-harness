@@ -92,7 +92,7 @@ the mux inputs is used.
 
 The elements covered are `prim_flop_2sync`, `prim_sync3/4` and their reset
 variants, the pulp `sync` shim, `prim_sync_reset`, `prim_sync3_pulse`, `prim_fifo_async`,
-`avsbus_async_fifo`, `cdc_fifo_gray`, `axi_cdc`, `prim_reg_cdc`,
+`cdc_fifo_gray`, `axi_cdc`, `prim_reg_cdc`,
 `prim_sync_reqack_data`, `prim_sync_data_autohs`, `cdc_2phase`,
 `cdc_2phase_clearable`, `dmi_wrapper` and
 Rocket `AsyncQueue`.
@@ -293,8 +293,8 @@ ports as the edge of the chip. Under your top these are skipped:
 
 * the `core2pad_o` output ignore paths and the AVS sdata synchroniser on
   `pad2core_i[51]`, in `hw/sys/smc/cdc/smc.pad_boundary.tcl`;
-* the AVS and SPI GPIO clocks on `core2pad_o[49]`, `core2pad_o[9]` and
-  `pad2core_i[9]`, in `smc_clocks.sdc`;
+* the SPI GPIO clocks on `core2pad_o[9]` and `pad2core_i[9]`, in
+  `smc_clocks.sdc`;
 * `ENTROPY_ROSC_CLK` on `entropy_rosc_sample_clk_i`, in `sep_clocks.sdc`.
 
 Constrain the equivalent at your own pads: ignore the GPIO register to pad
