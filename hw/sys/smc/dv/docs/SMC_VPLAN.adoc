@@ -60514,28 +60514,28 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |Intent already proven under smc_i2c_master_target_test; catalog-only.
 |smc_i2c_boot
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_i2c_occp_comprehensive_error_verification_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_i2c_occp_invalid_cmd_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_i2c_occp_secure_boot_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_i2c_occp_unsecure_boot_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_occp_i2c_max_size_transfer_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_occp_i2c_min_size_transfer_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_occp_i2c_random_command_test
 |adopter-pending OUT
-|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the seven entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
+|Only the three `smc_occp_i2c_addr_sel_bus` entries of `smc_rom.toml` pass `+BOOT_I2C`, with the `occp_i2c_addr_probe` image (two GetVersion and one WriteData); no entry runs this case over I2C, and the entries that pass no transport plusarg get a randomised transport from `smc_dual_base_test`. Reintroduce with an entry that passes `+BOOT_I2C` and a controller image that drives this case over I2C.
 |smc_occp_zero_length_transfer_test
 |adopter-pending OUT
 |The enrolled zero-length OCCP case does not select I2C: its `smc_rom.toml` entry does not pass `+BOOT_I2C`. `fw/tests/occp_zero_length_test` exists but no `smc_rom.toml` entry names it. Reintroduce with an entry for that image that passes `+BOOT_I2C`.
@@ -61223,6 +61223,9 @@ point at it. SMU's record of the tests that stage SMC images is
 |occp_unsecure_boot_test
 |enrolled
 |`smc_occp_dual_unsecure_boot_test` (`testlists/smc_rom.toml`, `[c_build.dual_occp]`; held out of `all` on runtime, runs as `occp_rom`).
+|occp_i2c_addr_probe
+|enrolled
+|`smc_occp_i2c_addr_sel_bus_test`, `smc_occp_i2c_addr_sel_bus_e_test` and `smc_occp_i2c_addr_sel_bus_a_test` (`testlists/smc_rom.toml`, `[c_build.occp_rom_only]`; outside `all`, run as `occp_rom`).
 |hello_world_multicore
 |enrolled
 |`smc_fw_hello_world_multicore_test` (`testlists/fw.toml`, `[c_build.default]`); the bench reads harts 2 and 3's markers back from `CPU_CTRL SCRATCH_2/3`.
