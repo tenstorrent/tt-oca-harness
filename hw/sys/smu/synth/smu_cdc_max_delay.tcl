@@ -25,7 +25,7 @@ foreach _bridge {
     gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi
     gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi
 } {
-    set _inst u_dtp/$_prefix$_bridge
+    set _inst u_sep_dtp_wrap/u_dtp/$_prefix$_bridge
     set_cdc_max_delay_cdc_2phase_clearable $_inst/u_dmi_tdr_bridge/u_cdc_req JTAG_TCK SMUCLK
     set_cdc_max_delay_cdc_2phase_clearable $_inst/u_dmi_tdr_bridge/u_cdc_resp SMUCLK JTAG_TCK
     set_cdc_max_delay_prim_sync_reset $_inst/u_rst_clk_sync/u_sync_reset SMUCLK

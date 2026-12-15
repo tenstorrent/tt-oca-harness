@@ -36,6 +36,12 @@ gap between OCAH core interfaces and adopter-specific IP:
   `smc_ip_integration.sv` for SMC-related vendor IP and
   `sep_ip_integration.sv` for SEP-related vendor IP. Each integration module
   holds its own eFuse interface shim and eFuse bank.
+* Inside `smu.sv`, `smc` sits beside `sep_dtp_wrap.sv`, which holds the DTP,
+  the SEP, `smu_axi_xbar`, the inbound boundary cut and the ID-width
+  converters. The two are joined by wires only. An adopter that places the SMC
+  and the rest in separate physical partitions instantiates `smc` and
+  `sep_dtp_wrap` directly and connects them as `smu.sv` does; each `smc_*` port
+  of `sep_dtp_wrap` connects to the `smc` port of the same function.
 * `smc_wrapper.sv` provides an equivalent reference wrapping `smc.sv` alone,
   useful when integrating the SMC without the DTP/SEP subsystems.
 

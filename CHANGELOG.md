@@ -28,6 +28,14 @@ minor release it updates.
 
 ### Changed
 
+- `smu` holds two instances joined by wires only: `u_smc` and the new
+  `u_sep_dtp_wrap` (`sep_dtp_wrap`), which holds the DTP, the SEP, the SMU AXI
+  crossbar, the inbound boundary cut, the ID-width converters and the logic
+  between them and the SMC. An integrator that places the SMC and the rest in
+  separate partitions instantiates `smc` and `sep_dtp_wrap` directly with the
+  same connections. The `smu` ports and function do not change. Paths under
+  `u_dtp`, `gen_sep` and `gen_no_sep` and the crossbar, cut and converter
+  instances move under `u_sep_dtp_wrap`.
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is

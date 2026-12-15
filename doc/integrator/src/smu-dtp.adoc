@@ -148,11 +148,11 @@ JTAG2AXI bridges, is tabulated in the DTP JTAG integration section of the TRM.
 == External JTAG block (`JTAG_ENABLE = 0`)
 
 With `CFG.JTAG_ENABLE = 0`, the DTP has no TAP. An external JTAG block of the
-adopter is in the module that instantiates `smu`, and holds the primary TAP, the
-instruction register, the TDRs (IDCODE, BYPASS, 3DCR, TMP, IC_RESET,
-DEBUG_CONTROL, JTAG_CAPS, and the DTMCS and DMI TDRs of the three JTAG2AXI
-bridges), the STAPs, the iJTAG SIBs and the boundary-scan control. The DTP keeps
-the cross-trigger network and the three JTAG2AXI bridge cores (`jtag_dmi2axi`).
+adopter is in the module that instantiates `smu` (or `smc` and `sep_dtp_wrap`),
+and holds the primary TAP, the instruction register, the TDRs (IDCODE, BYPASS,
+3DCR, TMP, IC_RESET, DEBUG_CONTROL, JTAG_CAPS, and the DTMCS and DMI TDRs of
+the three JTAG2AXI bridges), the STAPs, the iJTAG SIBs and the boundary-scan
+control. The DTP keeps the cross-trigger network and the three JTAG2AXI bridge cores (`jtag_dmi2axi`).
 Each bridge core takes the TDR I/O of its DMI TDR through an SMU port.
 
 The harness gives no external JTAG block for this build. With `CFG_IDX = 2` or
@@ -240,7 +240,8 @@ own paths. The external JTAG block must:
 
 The harness does not gate the IC_RESET overrides, the DEBUG_CONTROL clock stop
 or the boot stall in this build. The adopter must gate these functions, in the
-external JTAG block or in the module that instantiates `smu`:
+external JTAG block or in the module that instantiates `smu` (or `smc` and
+`sep_dtp_wrap`):
 
 * The fuse and subsystem reset overrides: the `fuse_reset_n_ovrd`,
   `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` bits of
