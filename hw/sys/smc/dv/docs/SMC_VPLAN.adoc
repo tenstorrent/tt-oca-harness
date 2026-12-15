@@ -31947,9 +31947,10 @@ Drive `smc_efuse_chip_config_read_test_seq`. Each checker below is a named compa
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; args
 `+smc_efuse_hex=smc_efuse_jtag_lc_access_matrix_test.hex`; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws the order of the seven lifecycle images (the images the
-walk drives, one encoding per state plus the integrity-error case, every image driven in every
-run), per image the order of the three operations (the non-identity read, the
+*Randomization*: RAND-REP; the seed draws the code of the INVALID image among the nine codes the
+encoding table does not list, the order of the nine lifecycle images (the images the walk drives,
+every encoding of every listed state, one INVALID code and the integrity-error case, every image
+driven in every run), per image the order of the three operations (the non-identity read, the
 `JTAG_PUBLIC_IDENTITY` read and the write) and the non-identity register the read probes, drawn
 among the map registers outside `JTAG_PUBLIC_IDENTITY` whose read lock is clear in the image the
 leaf senses (each element of the `I2C_I3C_ID` and `SPARE` arrays a candidate under its lock; a
@@ -31959,8 +31960,8 @@ needs; `LOCKS` has no lock and is always eligible); the pinned `LOCKS` read and 
 non-identity read included, is graded by the owner's `CHK-EFUSE-JTAG-LC-*` compare of that
 image, whose line carries the drawn position, operation order and register; the same draw covers
 the PROD deny and identity-read cells of `smc_efuse_jtag_lc_negative_test` (its `CHIP_CONFIG`
-`LC_STATE` read over SEP_IN stays with that test); the RMA_SIP wording of the SEP policy
-paragraph is not a cell of this entry; 3 seeds per regression (`reseed = 3`).
+`LC_STATE` read over SEP_IN stays with that test); the SEP policy paragraph is not a cell of
+this entry; 3 seeds per regression (`reseed = 3`).
 
 *Objective*: Drive lc_state_i + JTAG eFuse accesses; assert the block/allow matrix.
 
@@ -31969,24 +31970,26 @@ paragraph is not a cell of this entry; 3 seeds per regression (`reseed = 3`).
 * `tb_lc_state` drives `lc_state_i` = {diff_n, diff_p} directly, and
 * the `ej_axi` AXI-Lite master drives `axil_smc_otp_jtag_req_i`.
 * The expected matrix is taken from the specification, not the RTL: `hw/ip/efuse/doc/architecture.adoc`, section "Lifecycle State (LC_STATE) Effects", cited below by line.
-* lifecycle encodings, :328-340 -- `TEST_DEV 0x0 | PROD 0x1 | RMA_SOP 0x2, 0x3 | RMA_CHIPLET 0x6-0x7 | PROD_END 0x8 | INVALID all others`;
-* the restricted set, :352-353 -- "When lifecycle state is PROD (0x1) or RMA_SOP (0x2, 0x3), JTAG writes to eFuse registers are blocked and JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY";
-* the access table, :358-366 -- JTAG Write *Blocked* (SLVERR response) / JTAG Read *Blocked* except JTAG_PUBLIC_IDENTITY / JTAG Read JTAG_PUBLIC_IDENTITY Allowed in PROD/RMA_SOP, every row *Blocked* in the LC_STATE Integrity Error column, every row Allowed in the other states;
-* the identity exception, :372-377 -- "Even in PROD or RMA_SOP states, JTAG read access to the JTAG_PUBLIC_IDENTITY register is permitted. The exception does not apply when the lifecycle state fails its integrity check";
-* the blocked response, :368-370 -- "the error slave returns an SLVERR response with data value `0xbadcab1e`".
+* lifecycle encodings, :337-349 -- `TEST_DEV 0x0 | PROD 0x1 | RMA_SIP 0x2, 0x3 | RMA_CHIPLET 0x6-0x7 | PROD_END 0x8 | INVALID all others`;
+* the restricted set, :354-355 -- "Both variants restrict JTAG in every lifecycle state except TEST_DEV and RMA_CHIPLET", and :361-362 -- "In a restricted state, JTAG writes to eFuse registers are blocked and JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY";
+* the access table, :367-375 -- JTAG Write *Blocked* (SLVERR response) / JTAG Read *Blocked* except JTAG_PUBLIC_IDENTITY / JTAG Read JTAG_PUBLIC_IDENTITY Allowed in the other states, every row *Blocked* in the LC_STATE Integrity Error column, every row Allowed in TEST_DEV and RMA_CHIPLET;
+* the identity exception, :383-385 -- "Even in a restricted state, JTAG read access to the JTAG_PUBLIC_IDENTITY register is permitted. The exception does not apply when the lifecycle state fails its integrity check";
+* the blocked response, :377-379 -- "the error slave returns an SLVERR response with data value `0xBADCAB1E`".
 
 The matrix below is the specification's outcome per raw `lc_state_i`
 encoding; the encodings and state names are the specification's
-(`hw/ip/efuse/doc/architecture.adoc:332-344`). The checkers drive
-`0x0`, `0x1`, `0x2`, `0x3`, `0x6`, `0x8` -- both encodings of RMA_SOP as their
-own rows -- plus the integrity-error case; `0x7`, the specification's second
-encoding of RMA_CHIPLET, is not driven. The integrity-error row is not a
-specification table row: it is the `INVALID ... (error fallback)` class
-(`:339`) applied as `:354-356` states, with no identity exception.
+(`hw/ip/efuse/doc/architecture.adoc:337-349`). The checkers drive
+`0x0`, `0x1`, `0x2`, `0x3`, `0x6`, `0x7`, `0x8` -- both encodings of RMA_SOP and of
+RMA_CHIPLET as their own rows -- one drawn code of the INVALID row (`0x4`, `0x5`,
+`0x9`-`0xF`) with a legal differential encoding, and the integrity-error case. An
+INVALID code is a restricted state like PROD (`:354-355`), so its identity read is
+allowed. The integrity-error row is not a specification table row: the wrapper
+treats it as a restricted state (`:330`) and blocks every access, with no identity
+exception (`:363-365`).
 `smc_efuse_wrapper` gates JTAG-to-eFuse access on `lc_state_i`; a blocked
 transaction returns SLVERR with data `0xBADCAB1E`. After each drive of `tb_lc_state` the
-wrapper's decode probes `lc_state_smc_raw`, `lc_sigint_err` and `is_prod_or_rma_sip` are read:
-for the six encodings all three are compared with the driven state, and on the integrity-error
+wrapper's decode probes `lc_state_smc_raw`, `lc_sigint_err` and `lc_restricted_state` are read:
+for the eight legal encodings all three are compared with the driven state, and on the integrity-error
 row `lc_sigint_err` alone is compared and the other two are logged: for that row
 `architecture.adoc` states that the wrapper "treats a decode integrity error as a restricted
 state" and gives the access outcome, which the access checks of that row grade. The leaf senses its own image
@@ -32004,7 +32007,8 @@ JTAG_PUBLIC_IDENTITY reads).
 |PROD `0x1` |BLOCK (SLVERR/`0xBADCAB1E`) |BLOCK |allow (OKAY, identity word)
 |RMA_SOP `0x2`,`0x3` |BLOCK |BLOCK |allow
 |RMA_CHIPLET `0x6`,`0x7` |allow |allow |allow
-|PROD_END `0x8` |allow |allow |allow
+|PROD_END `0x8` |BLOCK |BLOCK |allow
+|INVALID (one drawn code, legal encoding) |BLOCK |BLOCK |allow
 |differential-decode integrity error |BLOCK |BLOCK |BLOCK (no ID exception)
 |===
 
@@ -32018,9 +32022,11 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_access_matrix_test.py`; the test
 [cols="1,2",options="header",]
 |===
 |Checker |Description
+|`CHK-EFUSE-JTAG-LC-INVALID` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn INVALID code, image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-PROD` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-PROD_END` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-RMA_CHIPLET` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
+|`CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-RMA_SOP` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-RMA_SOP_ALT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-SIGINT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
@@ -32028,10 +32034,10 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_access_matrix_test.py`; the test
 |===
 
 
-*Pass Criteria*: `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-EFUSE-JTAG-LC-INVALID`, `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `0x0`, `0x1`, `0x2`, `0x3`, `0x6` and `0x8` are driven plus the integrity-error
-case; `0x7`, the specification's second encoding of RMA_CHIPLET, is not driven.
+*Scope limit*: one INVALID code is driven per seed, so a regression of 3 seeds drives at most
+three of the nine; the other listed encodings are driven in every run.
 '''''
 
 [[sec-091-smc_efuse_jtag_lc_negative_test]]
@@ -57531,9 +57537,6 @@ item it rests on.
 |<<smc-vplan-area-efuse,EFUSE>>
 |The eFuse macro, fuse programming and the SEP lifecycle policy behind `lc_state_i`.
 |An `efuse_bank_model` answers the sense, so a storage change shows only that the controller's command reached the bank; the lifecycle policy is SEP-level verification and the bench drives the resolved state (Verification Scope). The image leaves (`smc_efuse_image_alt55_test`, `smc_efuse_image_altaa_test`, `smc_efuse_image_random_test`) and `smc_efuse_otp_burn_shadow_test` take transport and lock-enforcement credit only.
-|<<smc-vplan-area-efuse,EFUSE>>
-|The second lifecycle encoding 0x7 of RMA_CHIPLET.
-|Not driven: `smc_efuse_jtag_lc_access_matrix_test` asserts the matrix on 0x0, 0x1, 0x2, 0x3, 0x6, 0x8 and the integrity-error row, both encodings of RMA_SOP and one of RMA_CHIPLET (`hw/ip/efuse/doc/architecture.adoc`, Lifecycle State (LC_STATE) Effects).
 |<<smc-vplan-area-irq,IRQ>>
 |The cluster PLIC register file from the external port.
 |The aperture accepts no writes from SEP_IN; PLIC programming is proven only by `smc_fw_plic_claim_test` on the CPU (Verification Scope, Known Limitations).

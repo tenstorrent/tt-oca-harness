@@ -626,7 +626,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
-            "read of LC_STATE completes with SUCCESS and returns 0x78",
+            "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
+            "SUCCESS and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "another word",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
@@ -1256,10 +1258,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the drawn broken pair the SMC OTP read of SPARE[0] is refused with 0xBADCAB1E, the "
             "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with 0xBADCAB1E; the "
             "three refusals "
-            "are the integrity error's under an n-rail flip and under a p-rail flip of bit 2 or 3 "
-            "(a nibble outside the state table, PROD_END: Other States, all three accesses "
-            "allowed), and the identity read's refusal is the integrity error's under a p-rail "
-            "flip of bit 0 or 1 (PROD, RMA_SIP_0)",
+            "are the integrity error's under an n-rail flip, and the identity read's refusal is "
+            "the integrity error's under a p-rail flip (PROD, RMA_SIP_0, a nibble outside the "
+            "state table, PROD_END: restricted states that still admit that read)",
         ),
         (
             "CHK-LC-SIGINT-SEP-OTP-OPEN",
@@ -3588,39 +3589,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the open-posture control is smu_sep_dbg_gating_test_dev_test",
         ),
         (
-            "CHK-OTP-SMC-RW-WHILE-BLOCKED",
-            "CHK-OTP-SMC-RW-WHILE-BLOCKED",
-            "SMC OTP JTAG2AXI write and readback of SMC eFuse MAP SPARE[0] both "
-            "complete with SUCCESS in the same blocked-fabric state",
+            "CHK-OTP-SMC-POLICY-WHILE-BLOCKED",
+            "CHK-OTP-SMC-POLICY-WHILE-BLOCKED",
+            "in the blocked-fabric PROD_END state an SMC OTP JTAG2AXI read of SMC eFuse MAP "
+            "SPARE[0] is refused with 0xBADCAB1E, a write of it is refused, a write of "
+            "JTAG_PUBLIC_IDENTITY word 0 is refused, and a read of JTAG_PUBLIC_IDENTITY word 0 "
+            "returns SUCCESS with the word the SMC shadow image holds",
         ),
         (
-            "CHK-OTP-SEP-LC-READ-WHILE-BLOCKED",
-            "CHK-OTP-SEP-LC-READ-WHILE-BLOCKED",
-            "SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE returns the "
-            "{~raw, raw} word the shadow image programmed",
+            "CHK-OTP-SEP-POLICY-WHILE-BLOCKED",
+            "CHK-OTP-SEP-POLICY-WHILE-BLOCKED",
+            "in the same state a SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE is refused "
+            "with 0xBADCAB1E, a write of MAP SPARE0 is refused, a write of 0x3CA55AC3 to "
+            "SEC_DISABLE_TOKEN_I[0] returns SUCCESS, a read of MAP SPARE0 is refused with "
+            "0xBADCAB1E, the read back of SEC_DISABLE_TOKEN_I[0] returns SUCCESS with "
+            "0x3CA55AC3, and a write of 0 to it returns SUCCESS",
         ),
         (
-            "CHK-OTP-SEP-RW-WHILE-BLOCKED",
-            "CHK-OTP-SEP-RW-WHILE-BLOCKED",
-            "SEP OTP JTAG2AXI write and readback of SEP eFuse MAP SPARE0 both "
-            "complete with SUCCESS in the same blocked-fabric state",
-        ),
-        (
-            "CHK-OTP-SEP-BANK-CTRL-READ",
-            "CHK-OTP-SEP-BANK-CTRL-READ",
-            "a SEP OTP JTAG2AXI read of the shim window leaves the SEP on the "
-            "eFuse bank-control port and returns EFUSE_BANK_INIT_TIME's RDL reset",
-        ),
-        (
-            "CHK-OTP-SEP-BANK-CTRL-WRITE",
-            "CHK-OTP-SEP-BANK-CTRL-WRITE",
-            "the same port takes a written EFUSE_BANK_INIT_TIME value and reads it back",
+            "CHK-OTP-SEP-BANK-CTRL-REFUSED",
+            "CHK-OTP-SEP-BANK-CTRL-REFUSED",
+            "a SEP OTP JTAG2AXI read of the shim window's EFUSE_BANK_INIT_TIME is refused with "
+            "0xBADCAB1E and a write of it is refused",
         ),
         (
             "CHK-OTP-DBG-POSTURE-HELD",
             "CHK-OTP-DBG-POSTURE-HELD",
             "dbg_disable.smc_jtag2axi is still asserted after all OTP traffic, so the "
-            "completions above are attributable to the blocked-fabric state",
+            "answers above are attributable to the blocked-fabric state",
         ),
     ],
     "smu_otp_vs_fabric_map_race_test": [

@@ -3,9 +3,10 @@
 """smu_otp_prod_error_resp_test - OTP bridge error responses under PROD.
 
 Under the PROD shadow image the SMC and SEP eFuse JTAG policies refuse OTP
-bridge writes and most reads with DECERR, while JTAG_PUBLIC_IDENTITY reads on
-the SMC and eFuse MMR accesses on the SEP still complete; a cool reset of the
-SMC leaves its bridge answering.
+bridge writes and most reads with an error response and read data 0xBADCAB1E,
+graded as the bridge's bus error, while JTAG_PUBLIC_IDENTITY reads on the SMC
+and eFuse MMR token-block accesses on the SEP still complete; a cool reset of
+the SMC leaves its bridge answering.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_otp_prod_error_resp_test --target compile_smu_chiplet
