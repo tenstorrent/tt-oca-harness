@@ -107,6 +107,10 @@ model of the staged data and the fabric taps:
                   high word of the unlocked entry read back as written, then,
                   with the entry locked, the write answers SLVERR, the DMA
                   reports a bus error and the word keeps its value.
+* GUARD-DMA-EP-MARK (both entries) no DMA master handshake and no SRAM write
+                  falls in the edge of a marker line after its marks or in the
+                  next edge, where the owner window is written, so every beat
+                  of a leg is in that leg.
 
 Entry ``_slverr`` (``+sep_ext_port_responder``) runs only the extension-port
 legs, each a 16-byte copy, and the bench responder answers every reply of the
@@ -227,6 +231,8 @@ _DTCM_HEX = os.path.join(_FW_DIR, "dma_endpoint_matrix_test.dtcm.hex")
 _BANNER = "SEP DMA endpoint matrix test"
 _MAX_RUN_CYCLES = 8_000_000
 _NO_BOOT_CYCLES = 80_000
+# Edges from an M line to the edge after its FCOV gate write: the mark edge and the next.
+_MARK_GUARD_EDGES = 2
 
 # ---- Address map (generated register map) ----
 _ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
@@ -609,15 +615,26 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
 
         The tap marks are taken in the read-only phase of the edge that ends an
         M line. The gate write waits for the next edge, where writes are legal;
-        the firmware spins after every M line, so no bus access of the leg
-        falls between the two.
+        the firmware spins after every M line. GUARD-DMA-EP-MARK fails the leaf
+        when a DMA beat or an SRAM write falls in the edges from the mark to the
+        gate write.
         """
         dut = cocotb.top
         line = []
         gate = None
         feed = False
+        guard = None
         while True:
             await RisingEdge(dut.clk_i)
+            if guard is not None:
+                g_leg, g_dma, g_sram, left = guard
+                if left:
+                    guard = (g_leg, g_dma, g_sram, left - 1)
+                else:
+                    dma = [a - b for a, b in zip(self.dma_tap.mark().n[:4], g_dma)]
+                    sram = len(self.sram_wr) - g_sram
+                    self.mark_guard.append((g_leg.name, dma, sram))
+                    guard = None
             if gate is not None:
                 if gate:
                     open_graded_window(_TEST, self.logger)
@@ -647,6 +664,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 leg.resp_mark = len(self.dma_resp)
                 self.legs.append(leg)
                 gate = leg.kind == "G"
+                guard = (leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES - 1)
                 feed = text == "M C pool_pre" and self.pool_task is None
             elif text.startswith("R "):
                 self.recs.append((len(self.legs) - 1, text))
@@ -855,6 +873,22 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         )
 
     # ---- checks ----
+    def _guard_marks(self) -> None:
+        """GUARD-DMA-EP-MARK: no DMA beat and no SRAM write between a mark and its gate write."""
+        bad = [g for g in self.mark_guard if any(g[1]) or g[2]]
+        if bad or len(self.mark_guard) != len(self.legs):
+            msg = (
+                f"GUARD-DMA-EP-MARK FAIL: legs={len(self.legs)} checked={len(self.mark_guard)} "
+                f"edges={_MARK_GUARD_EDGES} moved(leg,[ar,aw,w,b],sram)={bad[:4]}"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info(
+            "GUARD-DMA-EP-MARK PASS: legs=%d edges=%d dma_beats=0 sram_writes=0",
+            len(self.legs),
+            _MARK_GUARD_EDGES,
+        )
+
     def _chk_pairs(self) -> None:
         p, seed = self.ep.p, self.ep.p["seed"]
         for pid in range(4):
@@ -1894,7 +1928,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             f"polls={pr['polls']} src_sel=0x{pr['sel']:x} settle_reads={pr['settle']} "
             f"stable_reads={pr['same']} dma_ar_at_pool={len(ars)} end={end} "
             f"dma_status=0x{r['st']:08x} error_code=0x{r['ec']:08x} dst_value=0x{r['dst']:08x} "
-            f"staged=0x{stage:08x} level_after={pr['lvl_post']} "
+            f"staged=0x{pr['stage']:08x} expect_staged=0x{stage:08x} level_after={pr['lvl_post']} "
             f"entropy_rc=0x{er['rc']:08x}(logged) entropy_sel=0x{er['sel']:x}(logged)"
         )
         if not ok:
@@ -2040,6 +2074,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         self.sram_wr: list = []
         self.dma_resp: list[tuple[str, int | None, str | None]] = []
         self.irq_edges: list = []
+        self.mark_guard: list[tuple[str, list[int], int]] = []
         self.irq_xz: list[tuple[int, str, str]] = []
         self.pool_task = None
         self.pool_ext = None
@@ -2131,6 +2166,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             assert prm[k] == self.ep.p[k], (
                 f"firmware ran {k}=0x{prm[k]:x}, patched 0x{self.ep.p[k]:x}"
             )
+        self._guard_marks()
         if self.slverr:
             self._chk_ext(RESP_SLVERR, "SLVERR")
             self._info_beats_after_err()
