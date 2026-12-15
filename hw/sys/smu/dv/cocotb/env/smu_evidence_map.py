@@ -4405,11 +4405,28 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with that lane low",
         ),
     ],
+    # The CHK-SEP-DMI-* compares of the debug-module bring-up run in this leaf as setup guards
+    # and are left unmapped here on purpose; their rows belong to the leaves that claim them.
     "smu_smc_gpio_spi_pad_ownership_test": [
+        (
+            "CHK-DBG-GPIO-SPI-PRE-OWNED",
+            "DBG_GPIO_SPI_PRE_OWNED",
+            "with the SPI host outputs off pad 8 reads lsio_enable 1 and level 0 and keeps 0 "
+            "under core2pad 1 and 0, and its DATA_CTRL software fields read 0 at the start and "
+            "after the write-back",
+        ),
+        (
+            "CHK-DBG-GPIO-SPI-HOST-CS",
+            "DBG_GPIO_SPI_HOST_CS",
+            "pad 8 reads 0 before the SPI host CONTROL writes, stays 0 after the write of SPIEN "
+            "alone and reads 1 after the write of SPIEN and OUTPUT_EN, with CONTROL read back "
+            "after each; pads 4-7, 10 and 54 read 0 before the first write and after the second",
+        ),
         (
             "CHK-DBG-GPIO-SPI-OWNED",
             "DBG_GPIO_SPI_OWNED",
-            "pads 0-3, 8 and 9 read lsio_enable 1 and keep their level under core2pad 1 and 0",
+            "with the SPI host outputs on pads 0-3, 8 and 9 read lsio_enable 1, pad 8 reads 1 and "
+            "the others 0, and each keeps its level under core2pad 1 and 0",
         ),
         (
             "CHK-DBG-GPIO-SPI-DISABLE",
@@ -4419,8 +4436,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-GPIO-SPI-UNDRIVEN",
             "DBG_GPIO_SPI_UNDRIVEN",
-            "pads 4-7, 10 and 54 are not driven by the SPI host in either direction until "
-            "lsio_disable is set",
+            "with lsio_disable clear a transmit write leaves pads 4-7, 10 and 54 at their level "
+            "and a receive write raises no interrupt; with it set the same writes do both",
         ),
         (
             "CHK-DBG-GPIO-SPI-PRIORITY",
@@ -4428,7 +4445,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the same register write is ignored with lsio_disable clear and obeyed with it set",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded J2A/AXI/settle waits with last state"),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S6<PASS"),
+        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<S1A<S1B<...<S6<PASS"),
     ],
     "smu_smc_gpio_access_filter_test": [
         (
