@@ -49,9 +49,10 @@ _BLOCKS = ("dst", "dst_sink", "funnel")
 # port, whose read has a side effect on the RAM read side. Everything else the
 # generated map declares in the three blocks is swept.
 _NOT_SWEPT = ("Trdstramdata",)
-# Swept DST, DST-sink and funnel registers the generated map gives today. The list below is built
-# from the map, so a map that lost one would shorten the sweep and every count derived from it
-# alike; this floor is the one number here the map does not supply. A larger map passes.
+# Swept DST, DST-sink and funnel registers the generated map gives today. The literal access floor
+# of the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
+# fails earlier, before the sweep is counted, and names the number of registers. A larger map
+# passes.
 _MIN_SWEPT = 23
 # Unmapped offsets, relative to each block's first register: inside the hole
 # between the DST's last low register and its trace configuration register,

@@ -35,9 +35,9 @@ _HALF_BYTES = 2
 _HALF_MASK = 0xFFFF
 
 _ACCESSES_PER_REGISTER = 7
-# Writable dma_ctrl registers the generated map gives today. The list below is built from the map,
-# so a map that lost one would shorten the sweep and every count derived from it alike; this floor
-# is the one number here the map does not supply. A larger map passes.
+# Writable dma_ctrl registers the generated map gives today. The literal access floor of the test
+# file (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails
+# earlier, before the sweep is counted, and names the number of registers. A larger map passes.
 _MIN_WRITABLE_REGISTERS = 19
 
 
@@ -90,8 +90,8 @@ class smc_dma_reg_byte_lane_merge_test_seq(SmcCsrSeq):
         ]
         assert len(registers) >= _MIN_WRITABLE_REGISTERS, (
             f"the generated map gives {len(registers)} dma_ctrl registers a writable field, "
-            f"fewer than the {_MIN_WRITABLE_REGISTERS} this sweep was written against; a "
-            f"register the map lost would otherwise leave the sweep shorter and still passing"
+            f"fewer than the {_MIN_WRITABLE_REGISTERS} this sweep was written against; the "
+            f"access floor of the test file would fail the same run later, without the count"
         )
         assert all(reg.width_bytes == 2 * _HALF_BYTES for reg in registers), (
             "a writable DMA register is not 32 bits wide, so its halves are not two bytes"

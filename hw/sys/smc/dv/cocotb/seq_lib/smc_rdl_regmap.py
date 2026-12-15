@@ -44,12 +44,17 @@ the import raises on it.
 **What is not checked here.** The map has one source, so nothing at simulation
 start compares it with a second export of the same RDL: a header that lost a
 register, moved one or changed its width is taken as it is, and no CI job
-compares the header with another export either. A sequence that enumerates
-its registers from this map (:func:`rdl_registers_under`, :func:`rdl_array`,
-:func:`rdl_contract_array`) therefore sweeps a shorter list on a header that
-lost a register, and has to carry a literal floor of its own to notice; a
-sequence that names its registers fails on the lookup. No floor notices a
-register that moved: only the read and write on the bus do.
+compares the header with another export either. A sequence that names its
+registers fails on the lookup when the header lost one. A sequence that
+enumerates them from this map (:func:`rdl_registers_under`, :func:`rdl_array`,
+:func:`rdl_contract_array`) sweeps the shorter list, and what notices is a
+literal the map does not supply. The enumerating leaves hold one of three
+kinds: the access floor of the test file (``min_csr_accesses``, which the
+scoreboard compares with the accesses seen), an exact register or element
+count in the sequence, or a list of register names. Five sequences also
+carry a floor on the number of registers, printed as ``min=`` in the PASS
+line; it fails before the access floor does and names the count. No floor
+notices a register that moved: only the read and write on the bus do.
 ``RdlField`` keeps the IP-XACT vocabulary for ``access``, ``modified_write``
 and ``read_action`` (``read-write``, ``oneToClear``, ``clear``), translated
 from the RDL properties of the model field.

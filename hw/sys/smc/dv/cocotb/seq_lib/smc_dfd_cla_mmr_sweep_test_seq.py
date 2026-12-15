@@ -55,9 +55,10 @@ from .smc_rdl_regmap import RdlReg
 
 _BLOCK = "smc_cla/cla"
 # CLA MMR registers with and without a software-writable field the generated map gives today. The
-# list below is built from the map, so a map that lost one would shorten the sweep and every count
-# derived from it alike; this floor is the one number here the map does not supply. A larger map
-# passes.
+# literal access floor of the test file (``min_csr_accesses``) already fails a run on a map that
+# lost one; this floor fails earlier, before the sweep is counted, and names the number of
+# registers. A larger map passes. The count of registers without a software-writable field is the
+# one loss no other floor of this leaf sees: the sweep does not access them.
 _MIN_WRITABLE = 78
 _MIN_HW_STATUS = 35
 
@@ -312,10 +313,11 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
             f"and the per-half proof would rest on too few registers"
         )
         cocotb.log.info(
-            "CHK-CLA-MMR-WRITE-SWEEP: %d CLA MMR registers (every register of the block "
-            "with a software-writable field in the generated map, min=%d, less %d excluded; "
-            "%d more, min=%d, have none and are left to the reset sweep) each read their generated "
-            "RDL reset, took the ones pattern their software-access type allows "
+            "CHK-CLA-MMR-WRITE-SWEEP: %d CLA MMR registers swept (the generated map has to "
+            "give the block at least min=%d registers with a software-writable field, and %d "
+            "of those are excluded here; %d more have none, min=%d, and are left to the reset "
+            "sweep) each read their generated RDL reset, took the ones pattern their "
+            "software-access type allows "
             "through two half-register writes whose byte lanes over the other half "
             "were deasserted, read back exactly after each half (%d of them with a "
             "pattern above bit 31), and read back their RDL reset after the two "
