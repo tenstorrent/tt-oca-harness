@@ -930,8 +930,9 @@ Observation probe groups:
    Owners: `sep_cpu_lsu_alias_window_twin_test`,
    `sep_fabric_inbound_rebase_test`,
    `sep_fabric_filter_match_priority_rand_test`,
-   `sep_sram_axi_shape_matrix_test` and
-   `sep_cpu_demux_unmapped_fetch_test` (PR-SRAM);
+   `sep_sram_axi_shape_matrix_test`,
+   `sep_cpu_demux_unmapped_fetch_test` and
+   `sep_fabric_dma_endpoint_matrix_test` (PR-SRAM);
    `sep_sram_datapath_breadth_test` and `sep_sram_axi_shape_matrix_test`
    (PR-SRAM-MACRO);
    `sep_fabric_dma_endpoint_matrix_test`, `sep_cpu_reset_entry_test`,
@@ -1690,8 +1691,8 @@ Exceptions (a closed set):
   `sep_rom_selfcheck_first_eval_test`, `sep_rom_selfcheck_locus_first_eval_test`,
   `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
   `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
-  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`
-  (parity-valid flips).
+  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`,
+  and the stack-top fault leaf `sep_rom_stack_top_mismatch_test` (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the

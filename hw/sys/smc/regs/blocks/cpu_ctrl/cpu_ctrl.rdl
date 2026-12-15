@@ -304,9 +304,9 @@ addrmap cpu_ctrl {
 
         field {
             sw = rw;
-            hw = w;
-            rd_swacc = true;
-            wr_swacc = true;
+            hw = na;
+            onread = rclr;
+            onwrite = wset;
             desc = "HW mutex. Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register.";
         } mutex[0:0] = 0x1;
     };
