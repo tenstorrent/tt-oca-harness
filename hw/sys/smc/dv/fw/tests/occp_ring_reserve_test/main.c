@@ -4,12 +4,14 @@
 /*
  * Sends WriteData, ReadData, AuthenticateImage and, outside a secure lifecycle, ExecuteImage
  * requests that overlap the SMC and SEP status rings (0xC015EFE8 to 0xC015FFFF), and expects
- * Invalid_Address for each. The word below the rings must still be written and read back, and
- * the upper edge keeps its lifecycle result: a secure target refuses a read at the SRAM end and
- * another target answers a PLIC register read. The drained SMC ring must then hold exactly the
- * entries those refusals write. Scratch 14 carries the target lifecycle from the testbench;
- * the testbench reads the ring words over AXI at each phase the leaf publishes in scratch 15
- * and acknowledges it in scratch 10.
+ * Invalid_Address for each. The last SRAM word OCCP may reach must be written and read back:
+ * the SEP-safe word 0xC015AFFC on a secure target, the word below the rings otherwise. The
+ * window edges keep their lifecycle result: a secure target refuses WriteData and ReadData at
+ * the SEP-safe end 0xC015B000 and a read at the SRAM end, and another target answers reads of
+ * the first register above SRAM and of a PLIC register. The drained SMC ring must then hold
+ * exactly the entries those refusals write. Scratch 14 carries the target lifecycle from the
+ * testbench; the testbench reads the ring words over AXI at each phase the leaf publishes in
+ * scratch 15 and acknowledges it in scratch 10.
  */
 
 #include "occp_test_common.h"
@@ -29,18 +31,22 @@
 #define RING_ACK_POLLS 1000000u
 
 #define BELOW_RING_ADDR (OCCP_SMC_STATUS_RING_ADDR - 4u)
+#define SEP_SAFE_LAST_ADDR (OCCP_SEP_SAFE_END_ADDR - 4u)
 #define SEP_LAST_SLOT_ADDR (OCCP_SEP_STATUS_RING_ADDR + OCCP_STATUS_RING_BYTES - 4u)
 #define PLIC_PRIORITY1_ADDR ((uint64_t)SMC_TOP_SMC_CLUSTER_PLIC_PRIORITY_BASE_ADDR(1))
 
 _Static_assert(OCCP_SMC_STATUS_RING_ADDR == 0xC015EFE8ULL, "SMC ring base is not 0xC015EFE8");
 _Static_assert(OCCP_SEP_STATUS_RING_ADDR == 0xC015F7F4ULL, "SEP ring base is not 0xC015F7F4");
 _Static_assert(SEP_LAST_SLOT_ADDR == 0xC015FFFCULL, "last SEP slot is not 0xC015FFFC");
+_Static_assert(OCCP_SEP_SAFE_END_ADDR == 0xC015B000ULL, "SEP-safe end is not 0xC015B000");
+_Static_assert(OCCP_SRAM_END_ADDR == 0xC0160000ULL, "SRAM end is not 0xC0160000");
 
 /* Head patterns stay valid indexes; the other patterns carry no defined message type. */
 #define BELOW_RING_PATTERN 0x3CA5C35Au
 #define HEAD_PATTERN 0x000001A5u
 #define SLOT_PATTERN 0xA5C35A3Cu
 #define STRADDLE_LOW_PATTERN 0x5AC3A53Cu
+#define SEP_SAFE_END_PATTERN 0xC35A3CA5u
 
 /* SMC BL0 error entries; read, write and CMD_FAILED entries add access-violation detail 0x2. */
 #define SMC_ERROR_ENTRY(code) \
@@ -54,7 +60,7 @@ _Static_assert(SEP_LAST_SLOT_ADDR == 0xC015FFFCULL, "last SEP slot is not 0xC015
 #define EXEC_DENIED_ENTRY SMC_ERROR_ENTRY(OCCP_SPEC_ERROR_JUMP_READ_FAILED)
 #define CMD_FAILED_ENTRY SMC_ERROR_ENTRY(OCCP_SPEC_ERROR_CMD_FAILED | ACCESS_VIOLATION)
 
-/* The ring retains 511 entries; a boot leaves fewer than 16 and the refusals write 20. */
+/* The ring retains 511 entries; a boot leaves fewer than 16 and the refusals write at most 24. */
 #define MAX_ENTRIES 64
 
 static test_context_t ctx;
@@ -135,29 +141,42 @@ static void refuse_read(uint64_t addr, uint16_t len) {
     expect_refused(rc, "ReadData", addr, len, READ_DENIED_ENTRY);
 }
 
-static void check_boundary_word(void) {
+/* The last SRAM word OCCP may reach: a secure target's SEP-safe range ends below the rings. */
+static void check_boundary_word(bool secure) {
+    uint64_t addr = secure ? SEP_SAFE_LAST_ADDR : BELOW_RING_ADDR;
     uint32_t pattern = BELOW_RING_PATTERN;
     uint32_t back = 0;
-    require_accepted(occp_send_write_command(&ctx, ctx.slave_addr, BELOW_RING_ADDR,
-                                             (const uint8_t *)&pattern, sizeof(pattern)),
-                     "WriteData below the rings", BELOW_RING_ADDR);
-    require_accepted(occp_send_read_command(&ctx, ctx.slave_addr, BELOW_RING_ADDR, (uint8_t *)&back,
-                                            sizeof(back)),
-                     "ReadData below the rings", BELOW_RING_ADDR);
+    require_accepted(occp_send_write_command(&ctx, ctx.slave_addr, addr, (const uint8_t *)&pattern,
+                                             sizeof(pattern)),
+                     "WriteData of the last accessible word", addr);
+    require_accepted(
+        occp_send_read_command(&ctx, ctx.slave_addr, addr, (uint8_t *)&back, sizeof(back)),
+        "ReadData of the last accessible word", addr);
     if (back != pattern) {
-        simputshex32("FAIL: the word below the rings read back 0x", back);
+        simputshex32("FAIL: the last accessible word read back 0x", back);
         simputshex32("  written: 0x", pattern);
         test_fail(0);
     }
-    simputshex32("CHK: WriteData and ReadData at 0xC015EFE4 accepted; read back 0x", back);
+    simputshex64("CHK: WriteData and ReadData of the last accessible word accepted; address 0x",
+                 addr);
+    simputshex32("  read back 0x", back);
 }
 
 static void check_upper_edge(bool secure) {
     if (secure) {
+        const uint32_t word[1] = {SEP_SAFE_END_PATTERN};
+        refuse_write(OCCP_SEP_SAFE_END_ADDR, word, sizeof(word));
+        refuse_read(OCCP_SEP_SAFE_END_ADDR, sizeof(word));
         refuse_read(OCCP_SRAM_END_ADDR, sizeof(uint32_t));
+        keep_latched();
         return;
     }
     uint32_t value = 0;
+    require_accepted(occp_send_read_command(&ctx, ctx.slave_addr, OCCP_SRAM_END_ADDR,
+                                            (uint8_t *)&value, sizeof(value)),
+                     "ReadData of the first register above SRAM", OCCP_SRAM_END_ADDR);
+    simputshex32("CHK: ReadData at 0xC0160000, the first register above SRAM, accepted; value 0x",
+                 value);
     require_accepted(occp_send_read_command(&ctx, ctx.slave_addr, PLIC_PRIORITY1_ADDR,
                                             (uint8_t *)&value, sizeof(value)),
                      "ReadData of PLIC priority 1", PLIC_PRIORITY1_ADDR);
@@ -251,7 +270,7 @@ int main(void) {
     }
 
     keep_latched();
-    check_boundary_word();
+    check_boundary_word(secure);
     simputshex32("Boot entries drained before the refusals: ", drain_smc_ring(drained));
 
     publish_phase(RING_PHASE_BEFORE);

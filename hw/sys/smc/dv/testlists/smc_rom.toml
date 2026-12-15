@@ -510,7 +510,9 @@ args = [
 ]
 
 # The two ring-reserve entries share one controller image; the testbench passes the
-# target lifecycle to it, because the controller itself stays at TEST_DEV.
+# target lifecycle to it, because the controller itself stays at TEST_DEV. The secure entry
+# also checks that OCCP access ends at the SEP-safe end, the non-secure entry that it reaches
+# the first register above SRAM.
 # +FORCE_STATUS_REPORTING keeps STATUS_RPT_DISABLE clear, because the leaf grades the
 # entries the refusals write to the status ring.
 [[tests]]
@@ -776,8 +778,9 @@ args = [
     "+rom_test_timeout=500000000",
 ]
 
-# The ROM must not index a status ring through an out-of-range head or tail. OCCP cannot reach
-# the rings, so the testbench writes the bad header words over AXI between controller phases.
+# The ROM must not index a status ring through an out-of-range head or tail: a write restarts
+# the SMC ring and a read returns no entry. OCCP cannot reach the rings, so the testbench writes
+# the bad header words over AXI between controller phases.
 # +FORCE_STATUS_REPORTING keeps STATUS_RPT_DISABLE clear, because the controller reads the rings.
 [[tests]]
 name = "smc_occp_ring_index_bound_test"

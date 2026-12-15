@@ -13,6 +13,11 @@
 
 int exp_num_validate_security_errors = 0;
 
+// The exclusive end of the SRAM OCCP may reach in this lifecycle.
+static uint64_t occp_valid_upper(void) {
+    return is_secure_mode() ? OCCP_SEP_SAFE_END_ADDR : OCCP_TEST_UPPER_ADDR;
+}
+
 static void read_and_validate_smc_status_buffer(test_context_t *ctx) {
     simputs("=== Reading and validating SMC status buffer ===\n");
     if (ctx->status_reporting_disabled) {
@@ -74,7 +79,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
     simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (below range): 0x",
                  invalid_addr_below);
     simputshex64("Valid range is: 0x", ctx->test_base_addr);
-    simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+    simputshex64(" to 0x", occp_valid_upper());
 
     ctx->exp_response_code = OCCP_INVALID_ADDRESS;
     retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_below);
@@ -96,7 +101,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
     simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (just below range): 0x",
                  invalid_addr_below_valid);
     simputshex64("Valid range is: 0x", ctx->test_base_addr);
-    simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+    simputshex64(" to 0x", occp_valid_upper());
 
     ctx->exp_response_code = OCCP_INVALID_ADDRESS;
     retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_below_valid);
@@ -141,7 +146,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
             "Attempting VALIDATE_AND_BOOT to invalid address (just above the SRAM end): 0x",
             invalid_addr_above_valid);
         simputshex64("Valid range is: 0x", ctx->test_base_addr);
-        simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+        simputshex64(" to 0x", occp_valid_upper());
 
         ctx->exp_response_code = OCCP_INVALID_ADDRESS;
         retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_above_valid);

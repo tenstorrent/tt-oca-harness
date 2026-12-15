@@ -52,6 +52,8 @@
 #define OCCP_SEP_STATUS_RING_ADDR (OCCP_SRAM_END_ADDR - OCCP_STATUS_RING_BYTES)
 // OCCP refuses the status rings, so the accessible SRAM ends below them, exclusive
 #define OCCP_TEST_UPPER_ADDR OCCP_SMC_STATUS_RING_ADDR
+// A secure lifecycle confines OCCP to the SEP-safe range the ROM publishes, which ends here
+#define OCCP_SEP_SAFE_END_ADDR 0xC015B000ULL
 
 // OCCP Command definitions
 typedef enum {

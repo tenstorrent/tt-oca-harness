@@ -31,9 +31,9 @@ from smc_occp_dual_defs import (
     CPU_RESET_CTRL_PULSE_CORES,
     CPU_RESET_VECTOR_ROM,
     CTRL_TARGET_READY_PAD,
+    OCCP_SEP_SAFE_END,
     OCCP_SRAM_BASE,
     OCCP_SRAM_UPPER,
-    OCCP_TARGET_UPPER,
     SCRATCH_BOOTCODE_ADDR,
     SCRATCH_BOOTCODE_SIZE,
     SCRATCH_ENTRY_OFFSET,
@@ -108,7 +108,7 @@ async def smc_occp_secure_boot_test(harness: SmcDualHarness) -> None:
     entry_offset = payload_entry_offset(payload_sym)
 
     staging_addr = rng.randrange(BFM_STAGING_FLOOR, OCCP_SRAM_UPPER - payload_size) & ~0x7
-    target_addr = rng.randrange(OCCP_SRAM_BASE, OCCP_TARGET_UPPER - payload_size) & ~0x7
+    target_addr = rng.randrange(OCCP_SRAM_BASE, OCCP_SEP_SAFE_END - payload_size) & ~0x7
 
     cocotb.log.info(
         "smc_occp_secure_boot_test (RANDOM_SEED=%d): lifecycle %#x, controller = %s, "

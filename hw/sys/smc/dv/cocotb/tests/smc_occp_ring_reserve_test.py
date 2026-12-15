@@ -4,11 +4,12 @@
 
 The occp_ring_reserve_test controller sends WriteData, ReadData, AuthenticateImage and, outside
 a secure lifecycle, ExecuteImage requests that overlap 0xC015EFE8..0xC015FFFF and expects
-Invalid_Address for each. The testbench gives it the target lifecycle from +lc_state in its
-scratch 14. At the two phases the controller publishes in scratch 15, before the first refused
-command and after the last, the testbench reads both rings' metadata words and every word a
-refused WriteData targeted over AXI: the refused bytes must land nowhere, while the SMC ring
-head advances by one slot per status entry the refusals write.
+Invalid_Address for each. On a secure target it also expects Invalid_Address for WriteData and
+ReadData at the SEP-safe end 0xC015B000, where the secure window ends. The testbench gives it the
+target lifecycle from +lc_state in its scratch 14. At the two phases the controller publishes in
+scratch 15, before the first refused command and after the last, the testbench reads both rings'
+metadata words and every word a refused WriteData targeted over AXI: the refused bytes must land
+nowhere, while the SMC ring head advances by one slot per status entry the refusals write.
 
 Plusargs:
     +smc_rom_image=<image>     target production ROM                (required)
@@ -32,6 +33,7 @@ from smc_dual_base_test import (
 )
 from smc_occp_dual_defs import (
     CPU_RESET_VECTOR_ROM,
+    OCCP_SEP_SAFE_END,
     OCCP_SRAM_UPPER,
     SCRATCH_PASS_FAIL,
     SEP_STATUS_RING_BASE,
@@ -73,14 +75,18 @@ BELOW_RING_PATTERN = 0x3CA5_C35A
 HEAD_PATTERN = 0x0000_01A5
 SLOT_PATTERN = 0xA5C3_5A3C
 STRADDLE_LOW_PATTERN = 0x5AC3_A53C
+SEP_SAFE_END_PATTERN = 0xC35A_3CA5
 
 RING_SLOTS = 512
-# Secure: the SRAM-end read, four write/read pairs and AuthenticateImage. Otherwise the four
-# pairs, AuthenticateImage and ExecuteImage. Each refusal writes a handler entry and CMD_FAILED.
-REFUSALS = 10
+# Secure: WriteData and ReadData at the SEP-safe end, the SRAM-end read, four ring write/read
+# pairs and AuthenticateImage. Otherwise the four pairs, AuthenticateImage and ExecuteImage. Each
+# refusal writes a handler entry and CMD_FAILED. Keyed by whether the target is secure.
+REFUSALS = {True: 12, False: 10}
 ENTRIES_PER_REFUSAL = 2
 
 RING_WORDS = {
+    "sep_safe_last": OCCP_SEP_SAFE_END - 4,
+    "sep_safe_end": OCCP_SEP_SAFE_END,
     "below_ring": SMC_STATUS_RING_BASE - 4,
     "smc_head": SMC_STATUS_RING_BASE,
     "smc_tail": SMC_STATUS_RING_BASE + 4,
@@ -92,6 +98,7 @@ RING_WORDS = {
 }
 # The pattern a refused WriteData sent to each targeted word.
 REFUSED_PATTERNS = {
+    "sep_safe_end": SEP_SAFE_END_PATTERN,
     "smc_head": HEAD_PATTERN,
     "sep_head": HEAD_PATTERN,
     "sep_last_slot": SLOT_PATTERN,
@@ -101,6 +108,7 @@ SEP_WORDS = ("sep_head", "sep_tail", "sep_num_entries", "sep_last_slot")
 
 assert SMC_STATUS_RING_BASE == 0xC015_EFE8, "SMC status ring base is not 0xC015EFE8"
 assert SEP_STATUS_RING_BASE == 0xC015_F7F4, "SEP status ring base is not 0xC015F7F4"
+assert OCCP_SEP_SAFE_END == 0xC015_B000, "SEP-safe end is not 0xC015B000"
 
 
 def _lifecycle() -> int:
@@ -163,14 +171,17 @@ async def _await_phase(
     )
 
 
-def _check_before(before: dict[str, int]) -> None:
+def _check_before(before: dict[str, int], secure: bool) -> None:
     problems = [
         f"{name}={before[name]:#010x} already holds its refused pattern"
         for name, pattern in REFUSED_PATTERNS.items()
         if before[name] == pattern
     ]
-    if before["below_ring"] != BELOW_RING_PATTERN:
-        problems.append(f"below_ring={before['below_ring']:#010x}, want {BELOW_RING_PATTERN:#010x}")
+    # The controller's accepted write: the SEP-safe last word when secure, else the word below
+    # the rings, which the testbench fills on a secure target.
+    for name in ("sep_safe_last", "below_ring") if secure else ("below_ring",):
+        if before[name] != BELOW_RING_PATTERN:
+            problems.append(f"{name}={before[name]:#010x}, want {BELOW_RING_PATTERN:#010x}")
     if before["smc_num_entries"] != RING_SLOTS:
         problems.append(f"smc_num_entries={before['smc_num_entries']}, want {RING_SLOTS}")
     if before["smc_head"] >= RING_SLOTS or before["smc_tail"] >= RING_SLOTS:
@@ -179,18 +190,18 @@ def _check_before(before: dict[str, int]) -> None:
         raise AssertionError(f"{CASE}: ring words before the refusals: " + "; ".join(problems))
     cocotb.log.info(
         "CHK-OCCP-RING-BEFORE: before the first refused command %s; no targeted word holds its "
-        "refused pattern and the word below the rings holds the accepted write %#010x",
+        "refused pattern and the last accessible word holds the accepted write %#010x",
         _format(before),
         BELOW_RING_PATTERN,
     )
 
 
-def _check_after(before: dict[str, int], after: dict[str, int]) -> None:
-    head_advance = REFUSALS * ENTRIES_PER_REFUSAL
+def _check_after(before: dict[str, int], after: dict[str, int], refusals: int) -> None:
+    head_advance = refusals * ENTRIES_PER_REFUSAL
     want_head = (before["smc_head"] + head_advance) % before["smc_num_entries"]
     problems = [
         f"{name} {before[name]:#010x} -> {after[name]:#010x}"
-        for name in (*SEP_WORDS, "smc_tail", "smc_num_entries")
+        for name in (*SEP_WORDS, "smc_tail", "smc_num_entries", "sep_safe_last", "sep_safe_end")
         if after[name] != before[name]
     ]
     if after["smc_head"] != want_head:
@@ -212,8 +223,8 @@ def _check_after(before: dict[str, int], after: dict[str, int]) -> None:
         )
     cocotb.log.info(
         "CHK-OCCP-RING-UNCHANGED: after the last refused command %s; the SEP ring words, the SMC "
-        "tail and num_entries are unchanged, the SMC head advanced by %d slots, and no targeted "
-        "word holds its refused pattern",
+        "tail and num_entries and the words at the SEP-safe end are unchanged, the SMC head "
+        "advanced by %d slots, and no targeted word holds its refused pattern",
         _format(after),
         head_advance,
     )
@@ -228,6 +239,7 @@ async def smc_occp_ring_reserve_test(harness: SmcDualHarness) -> None:
     controller_image = required_plusarg("smc_bfm_rom_image", CASE)
     lc_value = _lifecycle()
     secure = (lc_value & 0xF) in LC_STATE_SECURE_VALUES
+    refusals = REFUSALS[secure]
     mode_word = RING_MODE_MAGIC | (RING_MODE_SECURE if secure else 0)
     cocotb.log.info(
         "%s (RANDOM_SEED=%d): controller %s, target lifecycle %#x, mode word %#010x",
@@ -254,22 +266,25 @@ async def smc_occp_ring_reserve_test(harness: SmcDualHarness) -> None:
     )
 
     await _await_phase(harness, dut_csr, bfm_csr, consoles, RING_PHASE_BEFORE, 0xFFFF_FFFF)
+    if secure:
+        # OCCP cannot write the word below the rings here, but the refused straddle targets it.
+        await dut_csr.write("BELOW_RING", RING_WORDS["below_ring"], BELOW_RING_PATTERN)
     before = await _read_ring_words(dut_csr, "BEFORE")
-    _check_before(before)
+    _check_before(before, secure)
     await bfm_csr.write("CTRL_RING_ACK", SCRATCH_RING_ACK, RING_PHASE_BEFORE)
 
     phase = await _await_phase(harness, dut_csr, bfm_csr, consoles, RING_PHASE_AFTER, 0xFFFF_FF00)
     after = await _read_ring_words(dut_csr, "AFTER")
-    if phase & 0xFF != REFUSALS:
+    if phase & 0xFF != refusals:
         raise AssertionError(
-            f"{CASE}: the controller reports {phase & 0xFF} refusals, want {REFUSALS}"
+            f"{CASE}: the controller reports {phase & 0xFF} refusals, want {refusals}"
         )
-    _check_after(before, after)
+    _check_after(before, after, refusals)
     await bfm_csr.write("CTRL_RING_ACK", SCRATCH_RING_ACK, phase)
 
     result = await await_occp_verdict(harness, dut_csr, bfm_csr, case=CASE, consoles=consoles)
     summary = await result.bfm_csr.read("CTRL_RING_SUMMARY", SCRATCH_RING_PHASE)
-    want_summary = RING_SUMMARY_MAGIC | (REFUSALS * ENTRIES_PER_REFUSAL)
+    want_summary = RING_SUMMARY_MAGIC | (refusals * ENTRIES_PER_REFUSAL)
     if summary != want_summary:
         raise AssertionError(
             f"{CASE}: controller summary {summary:#010x}, want {want_summary:#010x}"

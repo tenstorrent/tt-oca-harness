@@ -4,11 +4,13 @@
 /*
  * Checks that the ROM never indexes a status ring through an out-of-range head or tail. At each
  * phase the leaf publishes in scratch 15, the testbench compares both rings with its model over
- * AXI, writes the next bad header word and acknowledges in scratch 10. Between phases the leaf
- * makes the ROM write SMC ring entries with a refused ReadData and read the rings with
- * GetStatus: a write through a bad index must store nothing and a read must return the empty
- * value 0. With valid SEP indexes over one filled slot, GetStatus 0x8000 must return that slot.
- * Once the testbench restores the headers, the next refusal must reach the SMC ring.
+ * AXI, writes the next bad header word and acknowledges in scratch 10. With a bad SMC header the
+ * leaf first reads the SMC ring with GetStatus, which must return the empty value 0, and lets
+ * the testbench confirm that the read changed no ring word; it then makes the ROM write SMC ring
+ * entries with a refused ReadData, which must restart the ring at slot 0, so GetStatus must
+ * return those two entries in order and then 0. With a bad SEP header GetStatus 0x8000 must
+ * return 0; with valid SEP indexes over one filled slot it must return that slot. Once the
+ * testbench restores the headers, the next refusal must reach the SMC ring at its old head.
  */
 
 #include "occp_test_common.h"
@@ -27,6 +29,8 @@
 #define PHASE_SEP_TAIL 0x52490800u
 #define PHASE_SEP_READ 0x52490900u
 #define PHASE_RESTORED 0x52490A00u
+/* Added to an SMC phase once GetStatus 0x8001 has read through the bad header. */
+#define PHASE_READ_DONE 0x80u
 #define SUMMARY_MAGIC 0x52495300u
 #define ACK_POLLS 1000000u
 /* The word the testbench stores in the one SEP slot between the valid SEP indexes. */
@@ -101,6 +105,20 @@ static void expect_empty(bool sep, const char *what) {
     expect_status(sep, 0, what);
 }
 
+/*
+ * The SMC header the testbench wrote for this phase is out of range: a read returns nothing, and
+ * the refusal's two entries restart the ring.
+ */
+static void check_smc_case(uint32_t phase, const char *read_what) {
+    publish_phase(phase);
+    expect_empty(false, read_what);
+    publish_phase(phase | PHASE_READ_DONE);
+    provoke_status_entries();
+    expect_status(false, READ_DENIED_ENTRY, "GetStatus 0x8001 after the restart, first entry");
+    expect_status(false, CMD_FAILED_ENTRY, "GetStatus 0x8001 after the restart, second entry");
+    expect_empty(false, "GetStatus 0x8001 after the restart's two entries");
+}
+
 static uint32_t drain_smc_ring(void) {
     uint32_t n = 0;
     for (;;) {
@@ -149,29 +167,14 @@ int main(void) {
     keep_latched();
     simputshex32("Boot entries drained before the first phase: ", drain_smc_ring());
 
-    publish_phase(PHASE_SMC_HEAD);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC head at 512");
-
-    publish_phase(PHASE_SMC_TAIL);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC tail at 512");
-
-    publish_phase(PHASE_SMC_HEAD_ABOVE);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC head above 512");
-
-    publish_phase(PHASE_SMC_TAIL_ABOVE);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC tail above 512");
-
-    publish_phase(PHASE_NUM_ENTRIES_HEAD);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC head at 512 and num_entries above it");
-
-    publish_phase(PHASE_NUM_ENTRIES_TAIL);
-    provoke_status_entries();
-    expect_empty(false, "GetStatus 0x8001 with the SMC tail at 512 and num_entries above it");
+    check_smc_case(PHASE_SMC_HEAD, "GetStatus 0x8001 with the SMC head at 512");
+    check_smc_case(PHASE_SMC_TAIL, "GetStatus 0x8001 with the SMC tail at 512");
+    check_smc_case(PHASE_SMC_HEAD_ABOVE, "GetStatus 0x8001 with the SMC head above 512");
+    check_smc_case(PHASE_SMC_TAIL_ABOVE, "GetStatus 0x8001 with the SMC tail above 512");
+    check_smc_case(PHASE_NUM_ENTRIES_HEAD,
+                   "GetStatus 0x8001 with the SMC head at 512 and num_entries above it");
+    check_smc_case(PHASE_NUM_ENTRIES_TAIL,
+                   "GetStatus 0x8001 with the SMC tail at 512 and num_entries above it");
 
     publish_phase(PHASE_SEP_HEAD);
     expect_empty(true, "GetStatus 0x8000 with the SEP head at 512");
