@@ -60213,9 +60213,8 @@ while the gate request is set.
 CTRL.EN disable and pending-entry restart. `smc_base_config.rdl` defines
 CLOCK_GATE_CONTROL.uart_cg_en and SLVERR for the gated register window.
 The log-engine architecture defines slot layout and UART transfer order.
-The contract for an autonomous fetch crossing a gate request remains a
-question for the owning block; this leaf records the proposed
-no-loss behaviour without claiming an owner-approved fix mechanism.
+These sources do not define preservation of an autonomous log fetch across
+a UART gate request.
 
 *Test Coverage*: C0 rejects a UART CSR while gated and reads it after
 ungate. C1 holds and releases a source response without gating. C2 ungates
@@ -60255,11 +60254,13 @@ Restore configuration and read it back after successful cells.
 |`CHK-SB-UART-LOG-STREAM` |Declared payload and passive RBR sample pair with exact byte order/count and no error
 |`CHK-NONVAC` |TB accounting guard outside sequence negative: observed byte, source-read, comparison and SEP_IN transaction deltas are nonzero or exact as applicable
 |`CHK-ULOG-CG-RESTORE` |Cleanup guard outside sequence negative: filter, UART configuration and gate state have restore readback evidence
+|`CHK-ULOG-CG-PENDING` |TB lifetime guard outside sequence negative: the stream observer is not armed at check phase
 |===
 
 *Known Limitations*: C3 exercises restart independently and is selected with
 `+SMC_UART_LOG_CG_LAST_CELL=3`; it is not a default C4 requirement. A failing
 cell terminates the run, so subsequent cells and passes have no coverage.
+The C4 no-loss expectation is not specified by the cited sources.
 Internal loopback does not qualify pad timing. No frame is intentionally
 paused after transmission starts. SYS_OUT hold is global; background
 traffic invalidates the setup. No internal FSM/CDC/clock-stop signal is
