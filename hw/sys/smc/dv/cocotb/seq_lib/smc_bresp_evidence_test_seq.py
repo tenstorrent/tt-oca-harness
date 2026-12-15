@@ -213,14 +213,14 @@ def _hole(unit: str, kind: str) -> dict:
 
 _SUBBLOCK_GAPS = _subblock_points()
 # Rows whose past-extent response the SMC does not give: the probe table leaves them out.
-_FORWARDED_PAST = tuple(
+_PAST_ANSWERED_ELSEWHERE = tuple(
     row["key"].rsplit(":", 1)[-1]
     for row in _COMPONENT_ROWS
     if row["past_response"] is not None
     and row["past_response"]["bresp"] not in ("SLVERR", "DECERR")
 )
-assert _FORWARDED_PAST == ("dtp_ctrl_reg", "smc_external"), (
-    f"rows without an SMC past response: {_FORWARDED_PAST}"
+assert _PAST_ANSWERED_ELSEWHERE == ("dtp_ctrl_reg", "smc_external"), (
+    f"rows without an SMC past response: {_PAST_ANSWERED_ELSEWHERE}"
 )
 
 

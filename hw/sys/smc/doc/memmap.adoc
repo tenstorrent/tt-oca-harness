@@ -137,10 +137,10 @@ the split is purely organizational:
   controls and the PVT wrapper.
 
 The generated SMC map gives the window 4 MiB, `BASE + 0x040_0000` to
-`BASE + 0x07F_FFFF`, and the crossbars route all of it to the window however
-far the blocks `smc_external.rdl` allocates reach, so an access past those
-blocks still leaves on the external port and the adopter's logic decides its
-response. The `DECERR` rule for addresses between unit apertures
+`BASE + 0x07F_FFFF`, whatever the extent of the blocks `smc_external.rdl`
+allocates. Apart from the two eFuse ranges below, an access anywhere in it,
+including past those blocks, leaves on the external port and the adopter's
+logic decides its response. The `DECERR` rule for addresses between unit apertures
 does not apply anywhere in those 4 MiB.
 
 The mandatory blocks sit at fixed offsets: the eFuse SHIM at `0x0`, the GPIO

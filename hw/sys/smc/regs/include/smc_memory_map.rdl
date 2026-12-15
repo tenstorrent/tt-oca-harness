@@ -4,9 +4,9 @@
 // Memory-map annotations of smc_top: descriptions, the response an access outside a unit's
 // registers receives, and the aperture of a unit wider than its whole pages. smc.rdl
 // includes this file inside smc_top, and only the generators of the windows and of the
-// memory map define OCAH_DOC_MEMORY_MAP. The window generator gives every unit its whole
-// pages, and a unit with a generated decoder its responses, and fails on a line that states
-// them again.
+// memory map define OCAH_DOC_MEMORY_MAP. The window generator gives every unit except an
+// adopter unit its whole pages, and a unit with a generated decoder its responses, and fails
+// on a line that states them again. An adopter unit owns the aperture its line states.
 
 `define OCAH_SMC_OKAY ocah_resp'{rresp: ocah_resp_e::OKAY, rdata: 0x0, bresp: ocah_resp_e::OKAY}
 `define OCAH_SMC_DECERR ocah_resp'{rresp: ocah_resp_e::DECERR, rdata: 0xBADCAB1E, bresp: ocah_resp_e::DECERR}

@@ -323,7 +323,7 @@ _ERROR_PROBE_OFFSETS = (
 
 class smc_past_extent_slverr_units_test_seq(SmcCsrSeq):
     """Probe the past-extent and last-word addresses of each unit whose past-extent response the
-    RDL declares, on SEP_IN."""
+    RDL declares as SLVERR or DECERR, on SEP_IN."""
 
     def __init__(self, name: str = "smc_past_extent_slverr_units_test_seq") -> None:
         super().__init__(name)

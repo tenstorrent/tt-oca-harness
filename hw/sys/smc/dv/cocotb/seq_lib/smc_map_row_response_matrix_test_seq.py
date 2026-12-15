@@ -82,10 +82,10 @@ GATED_WINDOW_ENABLES = (
 
 # The rows and gaps the walk visits are counted from the generated component map at setup,
 # so a unit added, resized or removed there moves the walk with it. A row whose Past Extent
-# column forwards the access to another subsystem states no SMC response; the walk leaves it
-# out. The rows beyond BASE + REGION_SIZE are named, since the inbound window, not the row,
+# column forwards the access to another subsystem or leaves it to the adopter states no SMC
+# response; the walk leaves it out. The rows beyond BASE + REGION_SIZE are named, since the inbound window, not the row,
 # answers them.
-PAST_ROWS_FORWARDED = ("dtp_ctrl_reg",)
+PAST_ROWS_ANSWERED_ELSEWHERE = ("dtp_ctrl_reg", "smc_external")
 PAST_ROWS_BEYOND = (
     "smc_cluster_plic",
     "smc_cluster_clint",
@@ -235,9 +235,13 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         window_end = LOCAL_BASE_RESET + self.region_size
         rows = sorted(_COMPONENT_ROWS, key=lambda r: r["base"])
         stated = [r for r in rows if r["past_response"] is not None]
-        forwarded = tuple(_unit(r) for r in stated if r["past_response"]["rresp"] == "FORWARD")
-        assert forwarded == PAST_ROWS_FORWARDED, f"rows whose Past Extent forwards: {forwarded}"
-        self.past_rows = [r for r in stated if _unit(r) not in PAST_ROWS_FORWARDED]
+        elsewhere = tuple(
+            _unit(r) for r in stated if r["past_response"]["rresp"] in ("FORWARD", "ADOPTER")
+        )
+        assert elsewhere == PAST_ROWS_ANSWERED_ELSEWHERE, (
+            f"rows whose Past Extent the SMC does not answer: {elsewhere}"
+        )
+        self.past_rows = [r for r in stated if _unit(r) not in PAST_ROWS_ANSWERED_ELSEWHERE]
         beyond = [_unit(r) for r in self.past_rows if r["end"] >= window_end]
         assert tuple(beyond) == PAST_ROWS_BEYOND, f"rows beyond BASE + REGION_SIZE: {beyond}"
         inside = [r for r in self.past_rows if r["end"] < window_end]

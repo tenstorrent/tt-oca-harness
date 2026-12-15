@@ -14,8 +14,8 @@
 // The decode is a table of the generated component map: every row's base and
 // decoded extent are the smc_top_addrmap_pkg symbols, the aperture end of a
 // row is the next row's base less one or, where the decoded extent fills the
-// aperture, base plus extent less one. Three rows are followed by a gap and
-// own an aperture wider than their decoded extent. For the eFuse and misc
+// aperture, base plus extent less one. Three rows own an aperture wider than
+// their decoded extent and are followed by a gap. For the eFuse and misc
 // wrappers it has no generated SV symbol: it is the RDL property
 // ocah_aperture_size of hw/sys/smc/regs/include/smc_memory_map.rdl, kept as
 // a localparam below. The external window's is smc_top_window_pkg's
@@ -131,7 +131,7 @@ module smc_map_row_fcov (
 
   // The aperture size the generated SV collateral does not carry:
   // ocah_aperture_size of hw/sys/smc/regs/include/smc_memory_map.rdl for
-  // the two rows a gap follows (the eFuse wrapper and the misc wrapper).
+  // the eFuse wrapper and misc wrapper rows.
   localparam logic [55:0] PageAperture = 56'h1000;
 
   // ------------------------------------------------------------------
@@ -225,8 +225,8 @@ module smc_map_row_fcov (
   };
   // The last address of each aperture: the next row's base less one where
   // the rows abut, base plus extent less one where the extent fills the
-  // aperture, base plus the RDL aperture size less one for the three rows a
-  // gap follows.
+  // aperture, base plus the RDL aperture size less one for the three rows
+  // whose aperture is wider than their extent.
   localparam logic [55:0] RowLast[NumRows] = '{
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR) + 56'(SMC_TOP_DEBUG_MODULE_SIZE) - 56'd1,
@@ -274,8 +274,8 @@ module smc_map_row_fcov (
   };
   // The kind code of the 24 rows whose Past Extent cell states a response
   // (0 to 23 in map order); the 14 rows whose decoded extent fills
-  // the aperture, or whose past-extent accesses are forwarded, have no
-  // past-extent address and no code.
+  // the aperture, or whose past-extent accesses are forwarded or
+  // adopter-defined, have no code.
   localparam logic [5:0] RowKind[NumRows] = '{
       KindNone,
       KindNone,

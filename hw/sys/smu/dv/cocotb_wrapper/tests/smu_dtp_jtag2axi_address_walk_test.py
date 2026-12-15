@@ -70,7 +70,8 @@ from smu_base_test import smu_base_test
 
 SCRATCH = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 EXT_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_BASE_ADDR")
-# SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE: the decoded window, not just what smc_external allocates.
+# 4 MiB, smc_top_window_pkg's SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE: the decoded window, not just
+# what smc_external allocates.
 EXT_SIZE = 0x40_0000
 DTP_BASE = smc_addr("SMC_TOP_DTP_CTRL_REG_BASE_ADDR")
 DTP_SIZE = smc_addr("SMC_TOP_DTP_CTRL_REG_SIZE")

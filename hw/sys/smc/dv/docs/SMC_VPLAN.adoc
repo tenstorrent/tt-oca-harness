@@ -15401,7 +15401,8 @@ AVSBus and external windows, and the monitor's R-beat and B-response tallies
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: For every unit whose past-extent response the generated memory map declares, a read
+*Objective*: For every unit whose past-extent response the generated memory map declares as SLVERR
+or DECERR, a read
 past the decoded extent answers the declared response code and read data, a write there answers
 the declared write response, and the live registers are unchanged by the writes: SLVERR from a
 block that owns its 4 KiB page, DECERR from the fabric or a window demux outside every window.
@@ -16996,7 +16997,7 @@ Receiver windows; the row table read from the generated component map
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP; every seed walks every row whose Past Extent cell states an SMC
-response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, is left out),
+response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, and the `smc_external` row, whose cell leaves it to the adopter, are left out),
 all gaps between consecutive unit apertures (5 on this map: 4 inside the window and the one after the
 Xvisor region) and 8 classes of address outside both inbound apertures; the seed selects offset,
 size, direction, port and order only. Per row: one 4-byte point at a drawn offset inside the
@@ -17071,7 +17072,8 @@ probes; read `REGION_SIZE`, `LOCAL_BASE` and `GLOBAL_BASE` and require their res
 filter entry 0 pass-all over SEP_IN, read it back, and require a SYS_IN read of `LOCAL_BASE` to
 answer OKAY; read the generated component map into the row list and take every row with a stated
 SMC Past Extent response (25 on this map: 19 inside the window, the PLIC, CLINT and four bus-error
-units beyond it; the forwarded `dtp_ctrl_reg` row left out) and every gap (4 inside the window and 1
+units beyond it; the forwarded `dtp_ctrl_reg` row and the adopter-defined `smc_external` row left
+out) and every gap (4 inside the window and 1
 beyond it, the one after the Xvisor region), require at least one row and one gap inside the window,
 and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not
 the leaf, sets the counts.
@@ -17532,7 +17534,8 @@ single-beat read and a single-beat write with the codes the generated memory map
   support single-beat transactions only) and compared with the declared read and write codes; a
   refused 32-bit read is also compared with the declared data word (`OBS-BRESP`).
 * The `dtp_ctrl_reg` row, whose past-extent response is `Forwarded` (answered by the target outside
-  the SMC), declares no SMC code and is not probed. The addresses of rows above the reset
+  the SMC), and the `smc_external` row, whose past-extent response is `Adopter-defined`, declare no
+  SMC code and are not probed. The addresses of rows above the reset
   `REGION_SIZE` are recorded beside their declaration and not compared.
 
 *Test Procedure*:
