@@ -107,10 +107,11 @@ model of the staged data and the fabric taps:
                   high word of the unlocked entry read back as written, then,
                   with the entry locked, the write answers SLVERR, the DMA
                   reports a bus error and the word keeps its value.
-* GUARD-DMA-EP-MARK (both entries) no DMA master handshake and no SRAM write
-                  falls in the edge of a marker line after its marks or in the
-                  next edge, where the owner window is written, so every beat
-                  of a leg is in that leg.
+* GUARD-DMA-EP-MARK (both entries) the DMA master records no AR, AW, W or B
+                  handshake and the SRAM records no write in the two edges
+                  after the marks of a marker line: the edge where the owner
+                  window is written and the next. A beat before the marks is
+                  outside this window.
 
 Entry ``_slverr`` (``+sep_ext_port_responder``) runs only the extension-port
 legs, each a 16-byte copy, and the bench responder answers every reply of the
@@ -231,7 +232,8 @@ _DTCM_HEX = os.path.join(_FW_DIR, "dma_endpoint_matrix_test.dtcm.hex")
 _BANNER = "SEP DMA endpoint matrix test"
 _MAX_RUN_CYCLES = 8_000_000
 _NO_BOOT_CYCLES = 80_000
-# Edges from an M line to the edge after its FCOV gate write: the mark edge and the next.
+# Edges after the marks of an M line that GUARD-DMA-EP-MARK checks: the FCOV gate-write
+# edge and the next.
 _MARK_GUARD_EDGES = 2
 
 # ---- Address map (generated register map) ----
@@ -616,8 +618,9 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         The tap marks are taken in the read-only phase of the edge that ends an
         M line. The gate write waits for the next edge, where writes are legal;
         the firmware spins after every M line. GUARD-DMA-EP-MARK fails the leaf
-        when a DMA beat or an SRAM write falls in the edges from the mark to the
-        gate write.
+        when a DMA handshake or an SRAM write falls in the gate-write edge or the
+        next. The guard compares the counters at the rising edge after the window,
+        so the read-only samples of both window edges are in them.
         """
         dut = cocotb.top
         line = []
@@ -663,7 +666,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 leg.resp_mark = len(self.dma_resp)
                 self.legs.append(leg)
                 gate = leg.kind == "G"
-                guards.append((leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES - 1))
+                guards.append((leg, leg.dma_mark.n[:4], leg.sram_mark, _MARK_GUARD_EDGES))
                 feed = text == "M C pool_pre" and self.pool_task is None
             elif text.startswith("R "):
                 self.recs.append((len(self.legs) - 1, text))
