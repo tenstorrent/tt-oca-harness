@@ -1296,7 +1296,7 @@ restore of TEST_DEV; the image from `lc_state_i` ({diff_n, diff_p}: the state is
 diff_n is its complement, the integrity-error fallback otherwise), cross-checked against the
 integrity flag the DUT derives, a disagreement sampling nothing; the operation from the port's
 address (a read of `JTAG_PUBLIC_IDENTITY`, a read elsewhere in the map, a write); a cell counts
-with its stated verdict, DECERR with the read data `0xbadcab1e` where the policy blocks and OKAY
+with its stated verdict, SLVERR with the read data `0xbadcab1e` where the policy blocks and OKAY
 where it allows, and the three fallback bins record their completion whatever the code). Owner's
 draw: "the seed draws the code of
 the INVALID image, the order of the nine lifecycle images, per image the order of the three
@@ -1308,7 +1308,7 @@ every image in every run).
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_image_op` |image (TEST_DEV 0x0, PROD 0x1, RMA_SIP 0x2 and 0x3, RMA_CHIPLET 0x6 and 0x7, PROD_END 0x8, an undefined code of the INVALID row with a legal encoding, the integrity-error fallback: 7) x operation (write, read outside `JTAG_PUBLIC_IDENTITY`, read of `JTAG_PUBLIC_IDENTITY`: 3); 18 cells, the cells of the six legally encoded images, each with its one stated verdict: PROD, RMA_SIP, PROD_END and an undefined code block the write and the outside read and allow the identity read; TEST_DEV and RMA_CHIPLET allow all three (`efuse` `architecture.adoc`, Lifecycle State (LC_STATE) Effects, the SMC JTAG Policy paragraph, the eFuse JTAG permissions (SMC) table and the lifecycle encodings; the owner's `CHK-EFUSE-JTAG-LC-PROD`, `-RMA_SOP`, `-RMA_SOP_ALT`, `-TEST_DEV`, `-RMA_CHIPLET`, `-RMA_CHIPLET_ALT`, `-PROD_END` and `-INVALID` compares; every seed hits the undefined-code cells, whichever code it draws); the 3 fallback cells are recorded bins carried by the owner's existing `CHK-EFUSE-JTAG-LC-SIGINT` compare: the driven fallback is the integrity-error case of entry 90 `smc_efuse_jtag_lc_access_matrix_test`, which no row of the permission table or of the encoding table names (the owner's Test Coverage calls it "not a specification table row") |`lc_state_i` (`tb_lc_state`) with the DUT's integrity flag `lc_sigint_err` as the cross-check; `axil_smc_otp_jtag_req_i` AW and AR addresses (`ej_axi_awaddr`, `ej_axi_araddr`, the `JTAG_PUBLIC_IDENTITY` extent and the map extent from the generated addresses) and `axil_smc_otp_jtag_resp_o` B and R codes and read data (`ej_axi_bresp`, `ej_axi_rresp`, `ej_axi_rdata`) at the B and R handshakes |`smc_efuse_jtag_lc_access_matrix_test` |live
-|`cp_error_data` |blocked read data `0xbadcab1e` (1 bin) (`efuse` `architecture.adoc`, Lifecycle State (LC_STATE) Effects, SMC JTAG Policy) |`axil_smc_otp_jtag_resp_o` read data and response (`ej_axi_rdata`, `ej_axi_rresp` at the R handshake: DECERR with the word) |`smc_efuse_jtag_lc_access_matrix_test` |live
+|`cp_error_data` |blocked read data `0xbadcab1e` (1 bin) (`efuse` `architecture.adoc`, Lifecycle State (LC_STATE) Effects, SMC JTAG Policy) |`axil_smc_otp_jtag_resp_o` read data and response (`ej_axi_rdata`, `ej_axi_rresp` at the R handshake: SLVERR with the word) |`smc_efuse_jtag_lc_access_matrix_test` |live
 |===
 
 *Ignore bins*: RMA_SOP 0x3 and RMA_CHIPLET 0x7 (the owner's Scope limit: the second encodings are

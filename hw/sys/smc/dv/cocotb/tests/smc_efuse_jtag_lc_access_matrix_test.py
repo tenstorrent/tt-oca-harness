@@ -237,7 +237,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         self.image = write_unlocked_image()
 
     def _draw(self) -> None:
-        """Draw the image order, the operation order per image and the non-identity register."""
+        """Draw the INVALID code, the image order, the operation orders and the read register."""
         self.seed = self.random_seed()
         rng = random.Random(self.seed)
         candidates = _non_id_candidates(self.image)

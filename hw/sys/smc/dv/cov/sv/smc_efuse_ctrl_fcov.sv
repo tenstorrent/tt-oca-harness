@@ -595,18 +595,19 @@ module smc_efuse_ctrl_fcov #(
 
   wire ej_w_in_map = (56'(ej_waddr_q) >= MapBase) && (56'(ej_waddr_q) < MapEnd);
   wire [1:0] ej_r_op = ej_read_op(ej_raddr_q);
-  wire ej_wr_blocked = (ej_bresp_i === 2'b11);
+  wire ej_wr_blocked = (ej_bresp_i === 2'b10);
   wire ej_wr_allowed = (ej_bresp_i === 2'b00);
-  wire ej_rd_blocked = (ej_rresp_i === 2'b11) && (ej_rdata_i === BlockedWord);
+  wire ej_rd_blocked = (ej_rresp_i === 2'b10) && (ej_rdata_i === BlockedWord);
   wire ej_rd_allowed = (ej_rresp_i === 2'b00);
 
   // The stated verdict: every legal image except TEST_DEV and RMA_CHIPLET
   // blocks the write and the outside read and allows the identity read;
-  // TEST_DEV and RMA_CHIPLET allow all three. The fallback image's cells are recorded whatever the response.
-  wire ej_wr_e = gate_on && ej_b_acc && ej_w_in_map && lc_agree && (lc_img != ImgNone);
+  // TEST_DEV and RMA_CHIPLET allow all three. The fallback image's cells are
+  // recorded whatever the response.
+  wire ej_wr_e = gate_on && ej_b_acc && ej_w_in_map && lc_agree;
   wire ej_wr_graded = ej_wr_e && ((lc_img == ImgInvalid)
       || (lc_restricted ? ej_wr_blocked : ej_wr_allowed));
-  wire ej_rd_e = gate_on && ej_r_acc && (ej_r_op != OpNone) && lc_agree && (lc_img != ImgNone);
+  wire ej_rd_e = gate_on && ej_r_acc && (ej_r_op != OpNone) && lc_agree;
   wire ej_rd_expect_block = lc_restricted && (ej_r_op == OpReadOutside);
   wire ej_rd_graded = ej_rd_e && ((lc_img == ImgInvalid)
       || (ej_rd_expect_block ? ej_rd_blocked : ej_rd_allowed));
