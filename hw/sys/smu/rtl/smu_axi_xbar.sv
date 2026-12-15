@@ -5,11 +5,11 @@
 //
 // Connect sep_out, smc_out, and ext_in initiators to sep_in, smc_in, and ext_out targets. sep_out
 // reaches smc_in and ext_out, smc_out reaches sep_in and ext_out, and ext_in reaches sep_in and
-// smc_in. Each aperture covers [base, base + size) bytes; a zero size disables the aperture
-// whatever its base. SEP and SMC apertures are runtime CSR inputs, synchronous to clk_i (SEP, SMC,
-// and this xbar all run on clk_smu_i in the SMU). sep_out and smc_out traffic matching neither
-// aperture goes to ext_out; unmatched ext_in traffic gets a decode error. Output ports carry wider
-// IDs than the inputs so responses route back to their initiator.
+// smc_in. Each aperture covers [base, base + size) bytes. SEP and SMC apertures are runtime CSR
+// inputs, synchronous to clk_i (SEP, SMC, and this xbar all run on clk_smu_i in the SMU). sep_out
+// and smc_out traffic matching neither aperture goes to ext_out; unmatched ext_in traffic gets a
+// decode error. Output ports carry wider IDs than the inputs so responses route back to their
+// initiator.
 
 `include "ocah_assert.svh"
 
@@ -73,23 +73,9 @@ module smu_axi_xbar
     aperture_rule.end_addr   = base + size;
   endfunction
 
-  // A zero-size aperture decodes as no rule, but addr_decode accepts no empty range (start < end,
-  // or end == '0 for "to the end"), and its last matching rule wins. So a zero-size aperture takes
-  // the other aperture's rule, which changes nothing, or, with both zero, the top byte routed to
-  // ext_out (idx 2), which decodes as no rule: sep_out and smc_out send every unmatched address
-  // there, and ext_in, not connected to it, gets DECERR.
-  smu_axi_xbar_pkg::addr_rule_t sep_rule, smc_rule, no_rule;
-
   always_comb begin
-    sep_rule           = aperture_rule(32'd0, sep_global_base_addr_i, sep_region_size_i);
-    smc_rule           = aperture_rule(32'd1, smc_global_base_addr_i, smc_region_size_i);
-    no_rule.idx        = 32'd2;
-    no_rule.start_addr = '1;
-    no_rule.end_addr   = 57'(56'('1)) + 57'd1;
-    addr_map[0] = (sep_region_size_i != '0) ? sep_rule :
-                  (smc_region_size_i != '0) ? smc_rule : no_rule;
-    addr_map[1] = (smc_region_size_i != '0) ? smc_rule :
-                  (sep_region_size_i != '0) ? sep_rule : no_rule;
+    addr_map[0] = aperture_rule(32'd0, sep_global_base_addr_i, sep_region_size_i);
+    addr_map[1] = aperture_rule(32'd1, smc_global_base_addr_i, smc_region_size_i);
   end
 
   // =========================================================================
