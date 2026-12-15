@@ -413,7 +413,7 @@ SMC_DEP_STAMP  := $(VP_DIR)/.vp-config-stamp-smc$(VP_TAG_SUFFIX)
 
 .PHONY: scratch-build scratch-build-smc download deps deps-info vp vp-clean clean env enable_vp \
         systemc boost openssl cci whisper submodule-init check-tt-oca-harness-model check-cxx smoke \
-        smc-vp smu-vp smc-test smu-test smu-test-boot smc-clean smu-bl1-build \
+        smc-vp smu-vp smc-test smu-test smu-test-boot smu-boot-images smc-clean smu-bl1-build \
         boot-build smc-rom-build boot-run fw-run vp-test vp-test-host vp-py-deps FORCE
 
 # =============================================================================
@@ -1123,16 +1123,17 @@ smu-test: $(SMU_VP_BIN)
 
 # The SMU boot scenarios (tests/smu_boot) run both production ROMs, then SEP BL1 and SMC BL1,
 # from the images hw/sys/smu/bl1 builds. Both ROMs and both BL1s are rebuilt first so they
-# match the tree; the SMC ROM is the debug build. They skip unless SEPVP_SMU_BOOT=1, so
-# vp-test never runs them, and the
-# fuse preloads the PROD and TEST_DEV configurations load are checked against the RTL TOMLs
-# first.
-## Run the SMU boot scenarios on smu-vp.
-## @param SMU_BOOT_ARGS=smc_sram_secure_boot Only the scenarios this pytest -k expression selects
-smu-test-boot: $(SMU_VP_BIN) boot-build smc-rom-build smu-bl1-build
-	@echo "[VP] Running the SMU boot scenarios ($(if $(SMU_BOOT_ARGS),$(SMU_BOOT_ARGS),all))..."
+# match the tree; the SMC ROM is the debug build. The fuse preloads the PROD and TEST_DEV
+# configurations load are checked against the RTL TOMLs before the images are packed. The
+# scenarios skip unless SEPVP_SMU_BOOT=1, so vp-test never runs them.
+smu-boot-images: boot-build smc-rom-build smu-bl1-build
 	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 vp-preload-check VP_PYTHON='$(VP_PYTHON)'
 	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 images
+
+## Run the SMU boot scenarios on smu-vp.
+## @param SMU_BOOT_ARGS=smc_sram_secure_boot Only the scenarios this pytest -k expression selects
+smu-test-boot: $(SMU_VP_BIN) smu-boot-images
+	@echo "[VP] Running the SMU boot scenarios ($(if $(SMU_BOOT_ARGS),$(SMU_BOOT_ARGS),all))..."
 	export SMU_VP_BIN="$(SMU_VP_BIN)" SEPVP_SMU_BOOT=1
 	cd $(VP_DIR) && $(VP_PYTHON) -m pytest tests/smu_boot -m smu_boot \
 	  $(if $(SMU_BOOT_ARGS),-k "$(SMU_BOOT_ARGS)") $(PYTEST_ARGS)
