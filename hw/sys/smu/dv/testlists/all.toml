@@ -3210,11 +3210,11 @@ args = [
 ]
 
 # The lifecycle chapter gates the SMC fabric JTAG2AXI path on Case 2 and leaves
-# both OTP JTAG2AXIL paths ungated (hw/sys/sep/doc/lifecycle_controller.adoc).
-# Every other OTP leaf runs with an image that leaves debug open, so that
-# separation is never observed. This entry names the PROD_END SEP shadow image,
-# whose posture closes the fabric bridge, and drives both OTP bridges to
-# completion in it.
+# both OTP JTAG2AXIL paths to the eFuse wrapper access policy
+# (hw/sys/sep/doc/lifecycle_controller.adoc). This entry names the PROD_END SEP
+# shadow image, whose posture closes the fabric bridge, and grades what each OTP
+# bridge refuses and what it still answers in that state; the SMC image leaves
+# the JTAG_PUBLIC_IDENTITY read lock clear.
 [[tests]]
 name = "smu_otp_bridges_under_dbg_disable_test"
 module = "smu_otp_bridges_under_dbg_disable_test"
@@ -3231,9 +3231,10 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
-  # stimulus, and it is also the OTP content the JTAG OTP path reads back.
+  # stimulus (it sets the lifecycle state); the JTAG OTP path reads back
+  # JTAG_PUBLIC_IDENTITY word 0 of the +smc_shadow_reg_preload image.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload",
 ]
 
@@ -3253,7 +3254,8 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
-  # stimulus, and it is also the OTP content the JTAG OTP path reads back.
+  # stimulus (it sets the lifecycle state); the JTAG OTP path reads back
+  # JTAG_PUBLIC_IDENTITY word 0 of the +smc_shadow_reg_preload image.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
@@ -3367,7 +3369,8 @@ args = [
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
-# PROD_END image: LC export and gated paths closed, with an OTP LC_STATE read as the control.
+# PROD_END image: LC export and gated paths closed, with an OTP token-block write and read back as
+# the control.
 [[tests]]
 name = "smu_lc_export_prod_end_test"
 module = "smu_lc_export_prod_end_test"

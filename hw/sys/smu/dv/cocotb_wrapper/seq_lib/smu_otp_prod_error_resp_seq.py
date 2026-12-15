@@ -11,8 +11,8 @@ JTAG_PUBLIC_IDENTITY, "the JTAG-public exception window" (``smc_efuse_map.rdl``;
 no writes at all"). On the SEP, JTAG may reach only the eFuse MMR token block
 -- the token-input arrays, TOKEN_EOP and the match-status registers -- and
 every other access completes with an error response
-(``hw/sys/sep/doc/otp_fuse_controller.adoc``). Neither chapter names the AXI
-response code, and System Bus Access reports either as one bus error, so a
+(``hw/sys/sep/doc/otp_fuse_controller.adoc``). The chapters give SLVERR as that
+response; System Bus Access reports SLVERR and DECERR as one bus error, so a
 refusal is checked as a bus error, and the status is recorded.
 
 S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with
@@ -29,79 +29,38 @@ S3: the cool reset pin holds the SMC in reset while it is asserted, and after
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
-from seq_lib.smu_addr_map import c_header_u32, smc_addr
-from seq_lib.smu_dtp_sep_dm_sba_test_seq import _indexed_addr
+from seq_lib.smu_addr_map import c_header_u32
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_OP_READ,
     J2A_OP_WRITE,
-    J2A_STATUS_DECERR,
     J2A_STATUS_SUCCESS,
     SMC_OTP_ERR_DECODE_DATA,
-    jtag2axi_start,
-    jtag2axi_wait,
     make_smu_jtag_tap,
 )
 from seq_lib.smu_lifecycle_table import lc_raw_from_shadow_preload, lc_state_name
 from seq_lib.smu_otp_bridges_under_dbg_disable_seq import (
     _SEP_ADDR_H,
-    OTP_POLL,
+    REFUSED,
     SEP_EFUSE_SPARE0,
+    SEP_MMR_WORD,
     SMC_EFUSE_SPARE0,
+    SMC_PUBLIC_IDENTITY,
     SmuOtpBridgesUnderDbgDisableSeq,
+    _verdict,
+    smc_public_identity_word_from_preload,
 )
 
-SMC_PUBLIC_IDENTITY = smc_addr(
-    "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR"
-)
-SEP_MMR_WORD = _indexed_addr("SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", 0)
 SEP_MMR_STATUS = c_header_u32(
     _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR"
 )
 PATTERN = 0x0BAD_F00D
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
-REFUSED = "refused"
-_SMC_LOCKS_READ_LOCK_BIT = 1 << 1
-_BLOCKED_WORDS = (0, 0xFFFF_FFFF, SMC_OTP_ERR_DECODE_DATA)
-
-
-def smc_public_identity_word_from_preload() -> int:
-    """JTAG_PUBLIC_IDENTITY word 0 of the ``+smc_shadow_reg_preload`` image.
-
-    The image is one 32-bit hex word per line in map order. A read of the identity can be told
-    from a refusal and from a cleared register only when the image leaves the identity read
-    lock (HARNESS_LOCKS bit 1, ``hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl``)
-    clear and holds a word that is not 0, all-ones or the refusal data.
-    """
-    path = str(cocotb.plusargs["smc_shadow_reg_preload"])
-    words = [
-        int(line.split("//", 1)[0], 16)
-        for line in Path(path).read_text().splitlines()
-        if line.split("//", 1)[0].strip()
-    ]
-    base = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
-    locks_addr = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-    locks = words[(locks_addr - base) // 4]
-    word = words[(SMC_PUBLIC_IDENTITY - base) // 4]
-    assert not locks & _SMC_LOCKS_READ_LOCK_BIT, (
-        f"shadow preload {path}: HARNESS_LOCKS 0x{locks:08x} read-locks JTAG_PUBLIC_IDENTITY"
-    )
-    assert word not in _BLOCKED_WORDS, (
-        f"shadow preload {path}: JTAG_PUBLIC_IDENTITY word 0 is 0x{word:08x}"
-    )
-    return word
-
-
-def _verdict(status: int) -> int | str:
-    """Name a bus error a refusal; keep every other status."""
-    return REFUSED if status == J2A_STATUS_DECERR else status
 
 
 class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
@@ -110,11 +69,6 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
     def __init__(self, test) -> None:
         super().__init__(test)
         self.steps = {"S1": False, "S2": False, "S3": False}
-
-    async def _otp_op(self, jtag, target: str, op: int, addr: int, data: int = 0):
-        access = await jtag2axi_start(jtag, op, addr, data, target=target)
-        status, rdata = await jtag2axi_wait(jtag, access, poll_limit=OTP_POLL)
-        return status, int(rdata) & 0xFFFF_FFFF
 
     async def _smc_reset(self) -> int:
         """Hold the cool reset pin; return the SMC reset seen while it is held."""
