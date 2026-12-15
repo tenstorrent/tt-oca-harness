@@ -91,7 +91,8 @@ payload.
 
 |`ZONES_OK`
 |Wait for the SMC Boot ROM's `SRAM_INIT` (SMC scratch 9 bit 0), then check the SMC SRAM zone
-it publishes in scratch 13 and 14 against SEP BL1's own zone. Then attach to the SEP status
+it publishes in scratch 13 and 14 against SEP BL1's own zone. The upper halves of the zone's
+start and size must be zero, and its size nonzero. Then attach to the SEP status
 ring (<<sep-bl1-status-ring>>).
 |`ERR_SMC_ZONE_*`
 
@@ -223,8 +224,9 @@ SEP BL1 reaches the SMC's `CPU_CTRL` registers through its SMC window. Its rules
 * It posts `CPU_CTRL_ACCESS`, with the register's SEP-view address as detail, before each
   access, and once before each polling loop. An access that never completes is attributed to
   that register.
-* It writes `RESET_CTRL` only as whole constants: `0x10F` (idle), `0x11F` (pulse core 0) and
-  `0x10E` (hold core 0). Before the park it requires `RESET_CTRL` to read `0x10F`, and before
+* It writes `RESET_CTRL` as the whole constants `0x10F` (idle) and `0x11F` (pulse core 0). A
+  hold clears core 0's bit in the reset bits it reads, `0x10E` from idle, so it never takes the
+  uncore or harts 1 to 3 out of reset. Before the park it requires `RESET_CTRL` to read `0x10F`, and before
   the release `0x10F` or, after a forced park, `0x10E`; an uncore reset, bit 8 clear, would
   isolate the cluster and stall SEP accesses.
 * It requires the uncore out of reset before each phase that accesses SMC SRAM: before using
@@ -357,7 +359,7 @@ has sent the confirmation.
 
 Once the release has begun writing `RESET_VECTOR[0]`, a failure:
 
-. holds hart 0 in reset (`RESET_CTRL` = `0x10E`);
+. holds hart 0 in reset, clearing core 0's bit only;
 . points `RESET_VECTOR[0]` back at the SMC Boot ROM, so a later core reset re-enters
   immutable code;
 . adds `BL1_DETAIL_CONTAIN_FAILED` to the detail if the hold or the vector does not read back;
@@ -373,8 +375,10 @@ survives the reset, so `bl1_state` still names the last completed step.
 
 The warm-reset entry sets the stack and a trap vector that stops the hart, then:
 
-* holds hart 0 in reset, and contains it as <<sep-bl1-containment>> describes if the release
-  had begun;
+* if the park had completed and the release had not begun, holds hart 0 in reset. Before the
+  park, hart 0 may not be quiesced, and a reset would lose its outstanding traffic, so it is
+  left running;
+* if the release had begun, contains hart 0 as <<sep-bl1-containment>> describes;
 * reports `ERR_WARM_RESET` with the interrupted step's status value as detail;
 * stops with the FAIL verdict.
 

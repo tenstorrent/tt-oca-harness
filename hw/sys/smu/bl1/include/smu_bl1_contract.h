@@ -51,11 +51,13 @@
 #define SMU_BL1_SMC_SCRATCH(idx) SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR((idx))
 #define SMU_BL1_SMC_LC_STATE SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_BASE_ADDR
 
-// RESET_CTRL low byte and uncore bit, written as whole constants: every core and the uncore
-// out of reset; the same with a core 0 pulse; and core 0 held in reset.
+// RESET_CTRL values: every core and the uncore out of reset; the same with a core 0 pulse; and
+// core 0 held in reset. Idle and pulse are written as whole constants. A hold clears only the
+// core 0 bit, so it never takes the uncore or harts 1 to 3 out of reset.
 #define SMU_BL1_RESET_CTRL_IDLE 0x10Fu
 #define SMU_BL1_RESET_CTRL_PULSE_CORE0 0x11Fu
 #define SMU_BL1_RESET_CTRL_HOLD_CORE0 0x10Eu
+#define SMU_BL1_RESET_CTRL_CORE0_BIT (1u << 0)
 #define SMU_BL1_RESET_CTRL_UNCORE_BIT (1u << 8)
 #define SMU_BL1_SMC_ROM_RESET_VECTOR 0xC0040000u
 

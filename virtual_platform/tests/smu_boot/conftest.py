@@ -165,16 +165,27 @@ class SmuBoot:
         )
 
     def judge_failed(
-        self, result, error, *, detail=None, released=False, before=(), image="smu_bl1_image"
+        self,
+        result,
+        error,
+        *,
+        detail=None,
+        released=False,
+        before=(),
+        image="smu_bl1_image",
+        reset_ctrl=None,
     ):
         """SEP BL1 stopped with ``error`` after posting ``before`` in order. Unless
         ``released``, the SMC was never released. Once released, hart 0 is held in reset and
         slot 2 carries a failure record after the staged one; ``image`` names the boot image
-        whose SMC BL1 was staged, or None when the exact slot-2 value is not graded."""
+        whose SMC BL1 was staged, or None when the exact slot-2 value is not graded.
+        ``reset_ctrl`` is the RESET_CTRL value SEP BL1 last read, when graded."""
         value = self.status[error]
         report = {"BL1_ERROR": value}
         if detail is not None:
             report["BL1_DETAIL"] = detail
+        if reset_ctrl is not None:
+            report["BL1_RESET_CTRL"] = reset_ctrl
         expect = [*before, error]
         if not released:
             forbid = ["RELEASED"]

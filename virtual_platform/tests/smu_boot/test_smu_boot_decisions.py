@@ -109,6 +109,31 @@ def test_post_release_failure(smu, image, error):
     )
 
 
+def test_release_reset_ctrl_not_idle(smu):
+    """A hart 1 reset after the park fails the release before the vector write."""
+    a = smu.addr
+    poke = smu.poke("FILTER_OPEN", a["SMC_RESET_CTRL"], a["RESET_CTRL_IDLE"] & ~(1 << 1))
+    result = smu.run("release_reset_ctrl_not_idle", sep_knobs=[poke])
+    smu.judge_failed(
+        result, "ERR_RELEASE", detail=smu.detail["RELEASE_RESET_CTRL"], before=["FILTER_OPEN"]
+    )
+
+
+@pytest.mark.parametrize(
+    "at, hold", [("IMAGE_LOCATED", "RESET_CTRL_IDLE"), ("SMC_PARKED", "RESET_CTRL_HOLD_CORE0")]
+)
+def test_warm_reset_before_release(smu, at, hold):
+    """Hart 0 is held only once the park has quiesced it."""
+    result = smu.run(f"warm_reset_at_{at.lower()}", sep_knobs=[smu.warm_reset(at)])
+    smu.judge_failed(
+        result,
+        "ERR_WARM_RESET",
+        detail=smu.status[at],
+        before=[at],
+        reset_ctrl=smu.addr[hold],
+    )
+
+
 def test_warm_reset_after_release(smu):
     result = smu.run("warm_reset_after_release", sep_knobs=[smu.warm_reset("RELEASED")])
     smu.judge_failed(

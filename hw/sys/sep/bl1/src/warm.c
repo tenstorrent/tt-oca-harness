@@ -22,6 +22,7 @@ void bl1_trap_main(uint32_t mcause) {
 }
 
 void bl1_warm_main(void) {
-    if (!bl1_smc_vector_set()) bl1_smc_hold();
+    // Before the park hart 0 may not be quiesced, and a reset would lose its traffic.
+    if (bl1_smc_parked() && !bl1_smc_vector_set()) bl1_smc_hold();
     bl1_stop_failed(SEP_BL1_ERR_WARM_RESET, bl1_last_step());
 }

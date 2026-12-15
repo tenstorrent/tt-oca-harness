@@ -2,9 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
 // SMC hart 0 park, release and containment through SMC CPU_CTRL. Every CPU_CTRL access is
-// preceded by a CPU_CTRL_ACCESS status. Reset-control registers are written as whole
-// constants, RESET_VECTOR[0] high half first with a double readback, and RESET_TIMEOUT is never
-// written.
+// preceded by a CPU_CTRL_ACCESS status. RESET_CTRL is written as a whole constant except for a
+// hold, which clears the core 0 bit alone. RESET_VECTOR[0] is written high half first with a
+// double readback, and RESET_TIMEOUT is never written.
 
 #pragma once
 
@@ -25,8 +25,12 @@ bl1_result_t bl1_smc_park(uint32_t *detail, uint32_t *warnings);
 bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_t *expected,
                              uint32_t *detail);
 
-// Holds hart 0 in reset. Returns nonzero once RESET_CTRL reads the hold.
+// Holds hart 0 in reset, leaving the uncore and harts 1 to 3 as they are. Returns nonzero once
+// RESET_CTRL reads core 0 in reset.
 int bl1_smc_hold(void);
+
+// Nonzero once bl1_smc_park() has quiesced hart 0, so it may be held without losing traffic.
+int bl1_smc_parked(void);
 
 // Points RESET_VECTOR[0] back at the SMC Boot ROM. Returns nonzero once it reads back.
 int bl1_smc_restore_vector(void);

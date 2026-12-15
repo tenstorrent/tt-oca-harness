@@ -42,6 +42,11 @@ static uint32_t g_reset_ctrl;
 #define RELEASE_ISSUED 0xA5C3F00Fu
 static volatile uint32_t g_release;
 
+// Set once hart 0 is quiesced, parked by the SMC Boot ROM or held by a forced park. Also in
+// .bss, so the warm-reset handler sees it.
+#define PARKED 0x9A6Du
+static volatile uint32_t g_parked;
+
 static uint32_t cpu_ctrl_read(uint32_t reg) {
     bl1_post_cpu_ctrl(reg);
     return bl1_read32(reg);
@@ -133,6 +138,7 @@ bl1_result_t bl1_smc_park(uint32_t *detail, uint32_t *warnings) {
             *warnings |= BL1_WARN_PARK_FORCED;
         }
     }
+    g_parked = PARKED;
 
     if (!dma_idle()) return park_failed(detail, BL1_DETAIL_PARK_DMA_BUSY);
     if (!bl1_smc_uncore_up()) return park_failed(detail, BL1_DETAIL_PARK_RESET_CTRL);
@@ -174,9 +180,15 @@ bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_
 }
 
 int bl1_smc_hold(void) {
-    cpu_ctrl_write(RESET_CTRL, SMU_BL1_RESET_CTRL_HOLD_CORE0);
+    // Bits [7:4] start pulses and read 0, so only the reset bits are written back.
+    const uint32_t keep = cpu_ctrl_read(RESET_CTRL) & SMU_BL1_RESET_CTRL_IDLE;
+    cpu_ctrl_write(RESET_CTRL, keep & ~SMU_BL1_RESET_CTRL_CORE0_BIT);
     g_reset_ctrl = cpu_ctrl_read(RESET_CTRL);
-    return g_reset_ctrl == SMU_BL1_RESET_CTRL_HOLD_CORE0;
+    return (g_reset_ctrl & SMU_BL1_RESET_CTRL_CORE0_BIT) == 0u;
+}
+
+int bl1_smc_parked(void) {
+    return g_parked == PARKED;
 }
 
 int bl1_smc_restore_vector(void) {
