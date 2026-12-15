@@ -19,6 +19,8 @@ PASS as the stored half taken and the other half held. Between the release and
 PASS the bench also counts, at the write request inside `cpu_ctrl_reg`,
 `smc_base_config_reg` and `dfx_ctrl_status_reg`, the requests that enable one
 32-bit half and carry all ones on the other, one per all-ones store of the image.
+That count is a stimulus guard (the replicated store reached the block), not a
+requirement on the DUT: no design document requires the replication.
 
 Tokens: CHK-FW-NARROW-STORE-BOOT, CHK-FW-NARROW-STORE-HELD, CHK-FW-NARROW-STORE-LANES.
 

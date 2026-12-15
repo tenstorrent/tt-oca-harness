@@ -9,14 +9,15 @@ one source, zeroes the claim-count word CPU_CTRL SCRATCH_8, enables the source,
 publishes an arm word, and parks in `wfi`. Its handler counts the claim and
 writes the count to SCRATCH_8; main posts the verdict.
 
-What ties the verdict to source 1 is the registration, not the ID compare
-inside the handler. `riscv_plic0.c` dispatches `metal_exint_table[idx]`
-where `idx` is the value the PLIC's claim register returned, and
-`plic_sanity.c` registers a handler at one index only; every other source
-reaches `__metal_plic0_default_handler`, which posts no verdict. So the pass
-word can only follow a claim of the registered source. The handler's own
-`id != TEST_INTERRUPT_ID` branch is unreachable for that same reason and is
-not relied on here.
+What ties the first two claims to source 1 is the registration, not the ID
+compare inside the handler. `riscv_plic0.c` dispatches `metal_exint_table[idx]`
+where `idx` is the value the PLIC's claim register returned, and until the
+second delivery of source 1 `plic_sanity.c` has a handler registered at that
+index only; every other source reaches `__metal_plic0_default_handler`, which
+counts no claim. In those two claims the handler's own ID compare is
+unreachable for that reason and is not relied on here. The image then
+registers sources 2-17 and 280, and in the later legs that compare is reached
+and fails the image on an unexpected ID.
 
 The CPU is the only master that can program this PLIC: the aperture at
 0xC400_0000 answers SEP_IN AXI reads but takes no writes from it, so the
@@ -69,7 +70,8 @@ CLAIM_COUNT_ADDR = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 8)
 # Written by the bench before the release, so a 0 read later is the image's own write.
 CLAIM_COUNT_MARKER = 0xC1A1_0BAD
 # Bound on the wait for the first claim after the pins rise, in polls of 100
-# clk_smc_i cycles. The image is parked in wfi with the source enabled.
+# clk_smc_i cycles plus one SEP_IN read each. A bench bound, like QUIET_CYCLES:
+# no document gives either. The image is parked in wfi with the source enabled.
 FIRST_CLAIM_POLLS = 200
 # Claims the image makes before its verdict: two of source 1, one of each of
 # sources 2-17 and I2C0, then each of the 18 sources once at thresholds 1-6.

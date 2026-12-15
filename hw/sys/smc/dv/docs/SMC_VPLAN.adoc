@@ -949,7 +949,7 @@ feature rows.
 |`smc_combined_observability_test` |1 |SMC OSS PyUVM combined-observability test.
 |`smc_default_reg_rd_test` |2 |Run a compact OSS-safe default-register read sweep.
 |`smc_ext_interrupts_pin_test` |2 |ext_interrupts_i[0] after prim_sync3.
-|`smc_fw_plic_claim_test` |2 |Firmware programs the cluster PLIC and claims ext_interrupts_i[0] through it; its handler's claim count reads 0 while the pins are low and 1 or more after they rise.
+|`smc_fw_plic_claim_test` |2 |Firmware programs the cluster PLIC and claims ext_interrupts_i[0] through it; its handler's claim count reads 0 at the end of the quiet window, with the pins low, and 1 or more after they rise.
 |`smc_periph_regblock_sweep_test` |3 |The peripheral register blocks no other leaf writes -- AVSBus, telemetry, system timer, eFuse interface, DMA configuration and the log-engine region registers -- cycled against their RDL contract and restored.
 |`smc_pwm_sanity_test` |2 |PWM register reset, read/write, partial-strobe refusal and decoded extent; channel i on GPIO pad 59+i while `PWM_CTRL.CTRL.PAD_EN[i]` is set, with period, active time and phase graded on the pads for seeded configurations, the `INVERT` idle level, software veto, `REGWEN` lock and release; Cool Reset In and Out sit on pads 63 and 64.
 |`smc_rdl_field_sweep_test` |3 |Every software-owned field of the SCRATCH, DFX_CTRL, SMC_BASE_CONFIG, CPU_CTRL and RESET_UNIT blocks, plus the adopter strap capture registers, driven against its generated RDL contract and restored.
@@ -1981,7 +1981,7 @@ enrolled through `dual_*` and `occp_*` rather than `all`.
 |`smc_fw_uart_log_engine_boundary_backpressure_test` |3 |Log-engine effective-length boundaries -- request shorter than the slot, request clamped to the slot, non-word-aligned slot rounded to one beat -- and a log write under UART TX backpressure.
 |`smc_fw_uart_log_engine_disable_during_xfer_test` |3 |CTRL.EN cleared mid-transfer halts the engine, measured as at least one but fewer bytes than the entry reaching the UART and none after it goes idle; a re-trigger delivers exactly its bytes; four entries pending together on slots 0, 2, 5 and 11 deliver 64 bytes as four runs of 16, each run the bytes of one of those slots in increasing address order and each slot once, and all hwclr; the same halt measurement on a second abort landed a short spin after the trigger; replica 1 delivers the 16 bytes of an entry in order.
 |`smc_fw_uart_log_engine_fetch_err_test` |3 |A log-engine fetch from an unmapped address latches INTR_STATUS.LOG_FETCH_ERR: INTR_TEST self-test, INTR_ENABLE gating, LOG_FETCH_ERR as an event (with the engine stopped a W1C holds) and a good fetch then running from a cleared status, sustained DECERR whose entry is still pending with its whole length at the first error and then runs to its end (LOG_CTRL hwclr) with LOG_FETCH_ERR latched, WRITE_ERR staying clear, and the fault on replica 1.
-|`smc_fw_narrow_store_lane_test` |3 |CPU word stores into one half of a 64-bit register word leave the other half's fields unchanged; at three register blocks the stores are counted as write requests with all ones on the half whose strobes are clear.
+|`smc_fw_narrow_store_lane_test` |3 |CPU word stores into one half of a 64-bit register word leave the other half's fields unchanged; a stimulus guard counts, at three register blocks, the write requests that arrive with all ones on the half whose strobes are clear.
 |`smc_avsbus_clock_divider_test` |2 |A written AVSBus clock divider setting must reach the clock the block drives.
 |`smc_i2c0_target_addr_stretch_test` |3 |A repeated START issued while the target's acquisition FIFO is full must hold the bus through the
 address phase until software drains it.
@@ -2422,7 +2422,7 @@ draws nothing from the seed.
 * The loop `smc_ext_interrupts_pin_test` states in its own docstring that it leaves open: that testcase follows `ext_interrupts_i[0]` through `prim_sync3` and "does not claim PLIC". `smc_hang_detector_plic_route_test` checks a route with testbench probes and reads no PLIC register either. This closes it end to end: pin -> synchroniser -> gateway -> enable and priority against threshold -> MEIP -> trap -> claim -> the ID the CPU reads back -> complete.
 * PLIC source 1, which is `cpu_interrupts[0]` and therefore `ext_interrupts_i[0]`: the SMC interrupt-vector map (`doc/interrupts.adoc`, "SMC CPU Interrupt Vector Map") places the external interrupts at the bottom of the vector and defines the PLIC source ID as the bit index plus one because ID 0 is reserved; `tt_smc_interrupts.h` transcribes that chapter. It is source 1 and not another because `tb_top.sv` drives `ext_interrupts_i[16:0]` -- bit 0 from `tb_ext_interrupt_0_i`, bit 1 from `tb_temp_interrupt_i`, bits [16:2] from `tb_ext_interrupts_hi_i` -- and ties every bit above 16 to zero, and source 1 is the only source enabled when the first claim runs: a claim of any other ID would leave the verdict unposted and the testcase would time out instead of measuring anything.
 * No forced internal state: the stimulus is a DUT input pin and everything between it and the verdict is the DUT ([NO-FORCED-INTERNAL-STATE]).
-* Sources 2-17 (`ext_interrupts_i[16:1]`) and the I2C controller 0 source (280, raised by the firmware through `INTR_TEST`) are each registered, enabled at priority `1 + (id % 7)` (priorities repeat: sources 2 and 9 both get 3; the image accepts any order among equal priorities and fails a source claimed above the priority of the one before it) and required to arrive exactly once under their own ID; then each threshold 1-6 is set with each source alone above it and that source alone must be claimed, and an idle claim read at every threshold 0-7 must return source 0. A claim of an unregistered or unexpected ID fails the image.
+* Sources 2-17 (`ext_interrupts_i[16:1]`) and the I2C controller 0 source (280, raised by the firmware through `INTR_TEST`) are each registered and enabled, sources 2-17 at priority `1 + (id % 7)` and source 280 at priority 7 (priorities repeat: sources 2 and 9 both get 3; the image accepts any order among equal priorities and fails a source claimed above the priority of the one before it) and required to arrive exactly once under their own ID; then each threshold 1-6 is set with each source alone above it and that source alone must be claimed, and an idle claim read at every threshold 0-7 must return source 0. A claim of an unregistered or unexpected ID fails the image.
 
 *Test Procedure*:
 
@@ -2440,18 +2440,20 @@ draws nothing from the seed.
 |===
 |Checker |Description
 |`CHK-FW-PLIC-QUIET` |After 2000 cycles with the PLIC armed and `ext_interrupts_i[16:0]` low, SCRATCH_0 still reads the arm word and the handler's claim count in SCRATCH_8 reads 0, where the bench's marker stood before the release. A claim of source 1 inside the window leaves SCRATCH_0 unchanged and fails the count
-|`CHK-FW-PLIC-STIMULUS` |After the pins rise the claim count in SCRATCH_8 leaves 0 within 20000 `clk_smc_i` cycles and reads 1 to 127
-|`CHK-FW-PLIC-CLAIM` |The claim count in SCRATCH_8 reads 127 after PASS. The firmware's own PASS word reaches CPU_CTRL SCRATCH_0, and only two completed claims of the registered source can put it there: the verdict is posted after the source, unmasked with the pin still high, is delivered a second time, which the PLIC gateway does only once the first claim has been completed. `riscv_plic0.c` dispatches `metal_exint_table[idx]` on the index the claim register returned, and the image registers a handler at one index only -- every other source reaches `__metal_plic0_default_handler`, which posts no verdict. The handler's own ID compare is unreachable for that reason and is not credited here
+|`CHK-FW-PLIC-STIMULUS` |After the pins rise the claim count in SCRATCH_8 leaves 0 within at most 200 polls of 100 `clk_smc_i` cycles (each poll also takes one SEP_IN read) and reads 1 to 127
+|`CHK-FW-PLIC-CLAIM` |The claim count in SCRATCH_8 reads 127 after PASS. The firmware's own PASS word reaches CPU_CTRL SCRATCH_0, and only two completed claims of the registered source can put it there: the verdict is posted after the source, unmasked with the pin still high, is delivered a second time, which the PLIC gateway does only once the first claim has been completed. `riscv_plic0.c` dispatches `metal_exint_table[idx]` on the index the claim register returned, and until the second delivery of source 1 the image has a handler registered at that index only -- every other source reaches `__metal_plic0_default_handler`, which counts no claim. In those first two claims the handler's own ID compare is unreachable for that reason and is not credited here; in the later legs, with sources 2-17 and 280 registered, that compare is reached and fails the image on an unexpected ID
 |===
 
 *Pass Criteria*: all three checkers hold. The verdict poll is bounded at 6000 iterations of 100 `clk_smc_i` cycles; the image spends most of the boot in `__metal_driver_riscv_plic0_init`, which walks all 336 sources over MMIO. No `ci` tag: the hosted runners have no RISC-V toolchain. Enrolled in: `all`, `fw`.
 
-*Scope limit*: The handler's own ID compare is unreachable (a claim of any other ID leaves the
-verdict unposted and the run times out) and is not credited. The claim count is the image's own
+*Scope limit*: In the first two claims the handler's own ID compare is unreachable (only source 1
+has a handler, so a claim of any other ID is not counted and the run times out) and is not
+credited. The claim count is the image's own
 count, published by its handler: the bench does not observe a claim at the PLIC. The pins are
 not driven low again, so a source that stays pending after its pin falls is not graded. The
 quiet window is sampled once, at its end. The 127 is a bench premise taken from the image's
-flow, not from a document. The thresholds of the other seven contexts are not graded.
+flow, not from a document. The 2000-cycle window and the 200-poll wait are bench bounds, not
+values from a document. The thresholds of the other seven contexts are not graded.
 
 '''''
 
@@ -52727,7 +52729,7 @@ the RISC-V toolchain of the `c_compile` stage); `run_modes` `smoke`; `timeout_se
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: CPU word stores into one half of a 64-bit register word leave the other half's fields unchanged; at three register blocks the stores are counted as write requests with all ones on the half whose strobes are clear.
+*Objective*: CPU word stores into one half of a 64-bit register word leave the other half's fields unchanged; a stimulus guard counts, at three register blocks, the write requests that arrive with all ones on the half whose strobes are clear.
 
 *Test Coverage*:
 
@@ -52739,7 +52741,7 @@ draws nothing from the seed.
 ** `WDT_TIMEOUT_RESET` is 32 bits at `0x58`, with nothing declared at `0x5C`. A store to `0x5C` writes no field, and its singlepulse core-reset fields carry ones with their strobes clear.
 ** Outbound filter 14's `FILTER_CONFIG` keeps only `locked` (bit 63) in its upper half. An upper-half store with bit 31 clear writes 0 there, which `woset` ignores, while the lower lanes carry `read_allowed`, `write_allowed`, `entry_enabled`, `allow_ns` and `allow_burst` with their strobes clear. A lower-half store with only bit 31 set puts a one on `locked`'s lane with its strobe clear and writes the lower fields, `entry_enabled` included, to 0. The reset lower half is then written back, and the bench reads the reset word with `locked` clear after PASS.
 ** The zeroer starts on a `CTRL_STATUS` write only while `SIZE` is non-zero. An upper-half store with `SIZE` 0 puts a one on `INT_EN`'s lane with its strobe clear and starts nothing: the image requires `STATUS` idle, and the bench reads `CTRL_STATUS` 0 after PASS.
-* The read-backs above give the same result when the lanes with clear strobes carry zeros. Three bench counters therefore count, at the write request inside `cpu_ctrl_reg`, `smc_base_config_reg` and `dfx_ctrl_status_reg`, the requests whose bit enables cover exactly one 32-bit half and whose data on the other half is all ones. Between the release and PASS the counts must rise by 10, 4 and 1: the image's all-ones stores to `RESET_TIMEOUT`, `WDT_TIMEOUT_RESET` and twice to each of the four mutexes; to `CLOCK_GATE_CONTROL` and the three `HANG_DET` controls; and to `DEBUG_CTRL`.
+* The read-backs above give the same result when the lanes with clear strobes carry zeros. The replication in the first bullet is an observed property of this implementation, stated in no design document. Three bench counters therefore count, as a stimulus guard, at the write request inside `cpu_ctrl_reg`, `smc_base_config_reg` and `dfx_ctrl_status_reg`, the requests whose bit enables cover exactly one 32-bit half and whose data on the other half is all ones. Between the release and PASS the counts must rise by 10, 4 and 1: the image's all-ones stores to `RESET_TIMEOUT`, `WDT_TIMEOUT_RESET` and twice to each of the four mutexes; to `CLOCK_GATE_CONTROL` and the three `HANG_DET` controls; and to `DEBUG_CTRL`.
 * CI: no hosted runner builds firmware, so this leaf runs on demand like the other `fw` leaves (<<smc-scheduled-holdouts>>). The image builds through `[c_build.default]` with the same path and post-process as `hello_world`, so the build needs nothing the other `fw` images do not.
 
 *Test Procedure*:
@@ -52759,12 +52761,12 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-FW-NARROW-STORE-BOOT` |The firmware's own PASS word is read back from CPU_CTRL SCRATCH_0 after a cleared-and-verified start. The image posts it only when every target held across its store
 |`CHK-FW-NARROW-STORE-HELD` |After PASS, over SEP_IN: the writable fields of five registers still hold their RDL reset word and `RESET_TIMEOUT` holds the boot contract's value, every mutex is still free, and `region_attrs` reads `offset[31:12]` all ones with the upper half at reset
-|`CHK-FW-NARROW-STORE-LANES` |Between the release and PASS, the write requests with exactly one 32-bit half enabled and all ones on the other half number 10 at `cpu_ctrl_reg`, 4 at `smc_base_config_reg` and 1 at `dfx_ctrl_status_reg`
+|`CHK-FW-NARROW-STORE-LANES` |Stimulus guard, not a requirement on the DUT: it shows that the stimulus the BOOT and HELD read-backs rely on reached the block. Between the release and PASS, the write requests with exactly one 32-bit half enabled and all ones on the other half number 10 at `cpu_ctrl_reg`, 4 at `smc_base_config_reg` and 1 at `dfx_ctrl_status_reg`. That a 32-bit CPU store arrives with the stored word on the other half is an observed property of this implementation; no design document requires it
 |===
 
-*Pass Criteria*: the three checkers hold after their compares and every sequence assert holds. No `ci` tag: the hosted runners have no RISC-V toolchain. Enrolled in: `all`, `fw`.
+*Pass Criteria*: the two checkers and the stimulus guard `CHK-FW-NARROW-STORE-LANES` hold after their compares and every sequence assert holds. No `ci` tag: the hosted runners have no RISC-V toolchain. Enrolled in: `all`, `fw`.
 
-*Scope limit*: The lane counts are taken at three register blocks. No probe counts the stores to alias-remap `region_attrs`, to outbound filter 14's `FILTER_CONFIG` or to the zeroer `CTRL_STATUS`: for those the read-backs alone grade the store, and they give the same result when the lanes with clear strobes carry zeros. A count is a number of requests per block, not per register: a request to another register of the same block with the same shape is counted too. The expected counts 10, 4 and 1 are bench premises taken from the image's flow.
+*Scope limit*: The lane counts are taken at three register blocks. No probe counts the stores to alias-remap `region_attrs`, to outbound filter 14's `FILTER_CONFIG` or to the zeroer `CTRL_STATUS`: for those the read-backs alone grade the store, and they give the same result when the lanes with clear strobes carry zeros. A count is a number of requests per block, not per register: a request to another register of the same block with the same shape is counted too. The expected counts 10, 4 and 1 rest on two bench premises: the image's flow, and the replication of a 32-bit CPU store onto the other half of the 64-bit data bus on the path to these blocks. The replication is an observed property of this implementation that no design document requires: AXI leaves the lanes with clear strobes free, and the path into the 32-bit blocks zero-fills them. A DUT that zero-fills them on this path too meets the documents and fails `CHK-FW-NARROW-STORE-LANES`, which then reports that the case this leaf exists for was not applied; the checker is a stimulus guard, not a requirement on the DUT.
 
 '''''
 

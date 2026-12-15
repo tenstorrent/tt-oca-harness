@@ -22,9 +22,12 @@ The read-backs give the same result when the unstrobed lanes carry zeros, so the
 counts, at the write request inside `cpu_ctrl_reg`, `smc_base_config_reg` and
 `dfx_ctrl_status_reg`, the requests that enable exactly one 32-bit half and carry all ones on
 the other half. Between the release and PASS each block must show one such request per
-all-ones store the image makes to it (`_ONES_STORES`). The counts are bench probes of DUT
-internal nets, read only. The alias-remap, outbound-filter and zeroer blocks have no such
-probe.
+all-ones store the image makes to it (`_ONES_STORES`). This is a stimulus guard, not a
+requirement on the DUT: that a 32-bit CPU store arrives with the stored word on the other
+half is an observed property of this implementation, which no design document requires (AXI
+leaves the lanes with clear strobes free). The guard shows that the case the read-backs rely
+on reached the block. The counts are bench probes of DUT internal nets, read only. The
+alias-remap, outbound-filter and zeroer blocks have no such probe.
 
 Expected words come from the generated register map (`smc_rdl_regmap`), not from
 literals. `RESET_TIMEOUT` is compared through its software-writable mask
@@ -114,7 +117,7 @@ class smc_fw_narrow_store_lane_test_seq(smc_fw_image_boot_seq):
         return {name: int(getattr(cocotb.top, name).value) for name in _ONES_STORES}
 
     def _check_lanes(self) -> None:
-        """One all-ones request with the other half's enables clear per image store."""
+        """Stimulus guard: one all-ones request with the other half's enables clear per store."""
         assert len(self.mutexes) == 4, f"{_MUTEX} has {len(self.mutexes)} entries, not 4"
         now = self._ones_counts()
         seen = {name: now[name] - self.ones_before[name] for name in _ONES_STORES}
