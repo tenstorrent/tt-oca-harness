@@ -56,6 +56,10 @@ _MUTEX = "smc_cpu_ctrl/MUTEX"
 # held, a full write carrying a one, a full-width release, two half writes while
 # free, and the last full-width release.
 _ACCESSES_PER_MUTEX = 13
+# CPU_CTRL mutexes the generated map gives today. The literal access floor of the test file
+# (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails earlier,
+# before the sweep is counted, and names the number of registers. A larger map passes.
+_MIN_MUTEXES = 4
 
 
 class smc_cpu_ctrl_read_only_write_test_seq(SmcCsrSeq):
@@ -184,19 +188,24 @@ class smc_cpu_ctrl_read_only_write_test_seq(SmcCsrSeq):
             f"while a core reset is in progress, and none of that may move"
         )
         mutexes = rdl_array(_MUTEX)
+        assert len(mutexes) >= _MIN_MUTEXES, (
+            f"the generated map gives {_MUTEX} {len(mutexes)} elements, fewer than the "
+            f"{_MIN_MUTEXES} this leg was written against"
+        )
         for index, reg in enumerate(mutexes):
             await self._mutex_leg(index, reg.addr, reg.width_bytes)
         assert self.mutexes_driven == len(mutexes), (
             f"{self.mutexes_driven} of {len(mutexes)} mutexes driven"
         )
         cocotb.log.info(
-            "CHK-CPU-CTRL-MUTEX-HALF-WRITE: each of the %d CPU_CTRL mutexes took a "
+            "CHK-CPU-CTRL-MUTEX-HALF-WRITE: each of the %d CPU_CTRL mutexes (min=%d) took a "
             "four-byte write at the half its bit occupies and at the half it does not, "
             "both while held and while free, and a full-width write carrying a one on its "
             "bit's lane while held; every write while held gave the mutex back, shown by the "
             "next read taking it again, the writes while free left it free, and the leg's "
             "last release was shown the same way, by the read after it taking the mutex",
             self.mutexes_driven,
+            _MIN_MUTEXES,
         )
 
         cocotb.log.info(
