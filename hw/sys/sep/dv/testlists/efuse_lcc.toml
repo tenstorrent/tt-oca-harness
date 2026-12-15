@@ -683,11 +683,13 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# JTAG access policy of the eFuse windows in PROD and RMA_SIP. RANDCFG.
+# JTAG access policy of the eFuse windows in the restricted lifecycle states (PROD,
+# RMA_SIP_0, RMA_SIP_1, PROD_END, INVALID, equal weight). Fourteen seeds draw each state
+# with probability 0.956. RANDCFG.
 name = "sep_efuse_jtag_access_rand_test"
 module = "efuse.sep_efuse_jtag_access_rand_test"
 seed = 1
-reseed = 4
+reseed = 14
 timeout_sec = 900
 tags = ["efuse", "jtag", "rand_cfg", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
