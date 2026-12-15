@@ -21,10 +21,9 @@ Contract:
   ``SCRATCH``, sw=rw).
 * A single-beat write and read on each of two IDs answer OKAY with their own
   ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022)
-  A5.2: a response carries the ID of its request). The LSU AXI ID is the index
-  of its 4-entry bus buffer (``lsu_axi_awid`` and ``lsu_axi_arid`` in
-  ``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``),
-  so the two IDs are an ID from 0 to 3 and that ID with bits 1:0 inverted.
+  A5.2: a response carries the ID of its request). The LSU master carries 3-bit
+  IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
+  from 0 to 7 and that ID with bits 2:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
   a scratch word and the eFuse shim. Every written value differs from the
@@ -124,7 +123,7 @@ Controls (not counted):
                       access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
                       AxCACHE, AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
-                      of the two IDs once, so ID bits 1:0 are each 0 on one and 1
+                      of the two IDs once, so ID bits 2:0 are each 0 on one and 1
                       on the other.
   CTRL-CSRATTR-RST-HALF the AW handshake on ``s_axi`` of the 2-byte write
                       carries ``SW_RESET_N`` + 2, AxSIZE 1 and the LSU AxLEN,
@@ -240,9 +239,9 @@ class _Cfg:
         self.scratch_addr = SCRATCH.addr(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_mask = SCRATCH.mask32(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_data = rng.getrandbits(32) & self.scratch_mask
-        self.attr_id = rng.randrange(0, 4)
-        first_id = rng.randrange(0, 4)
-        self.id_pair = (first_id, first_id ^ 0b11)
+        self.attr_id = rng.randrange(0, 8)
+        first_id = rng.randrange(0, 8)
+        self.id_pair = (first_id, first_id ^ 0b111)
         self.sram = tuple(rng.getrandbits(32) for _ in self.id_pair)
         self.id_scratch = tuple(rng.getrandbits(32) & self.scratch_mask for _ in self.id_pair)
         self.ext = tuple(rng.getrandbits(32) for _ in self.id_pair)

@@ -940,8 +940,10 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         for a, v in ((SRAM_BASE + d.o, d.m1), (SRAM_BASE + d.o2, d.w)):
             await self._lsu_wr(a, v, 8)
             got = await self._lsu_rd(a, 8)
+            line = f"addr=0x{a:08x} staged=0x{v:016x} readback=0x{got & ADDR_64:016x}"
             if (got & ADDR_64) != v:
-                raise AssertionError(f"STAGE FAIL: 0x{a:08x} read back 0x{got:x}, staged 0x{v:x}")
+                raise AssertionError(f"CTRL-REBASE-STAGE FAIL: {line}")
+            self.logger.info("CTRL-REBASE-STAGE PASS: %s", line)
         fails = await self._wide_base_cells()
         await self._restore_aperture()
         await self.xext.stop()

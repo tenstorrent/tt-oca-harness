@@ -112,9 +112,10 @@ Checks:
                   On PR-DBG-SB the AW and AR address equal the issued address,
                   AxSIZE is 0 or 1, AxLEN 0, the W strobes are the bytes of the
                   access, ID bits [2:1] are 0; ``sberror`` reads 0 after both
-                  (RISC-V Debug Specification 0.13, ``sbcs.sbaccess`` and
-                  ``sbdata0``: the bits above the access width are unspecified;
-                  AMBA AXI IHI 0022, narrow transfers and write strobes).
+                  (VeeR EL2 PRM ``debugging.md`` at the Bender pin bff44253,
+                  ``sbcs`` and ``sbdata0`` tables: ``sbaccess`` 0 is 8 bits and
+                  1 is 16 bits, and the bits above the access width are not
+                  stated; AMBA AXI IHI 0022, narrow transfers and write strobes).
   CHK-DBG-SB-SIZE: (entry S) ``sbcs`` reads ``sbaccess128`` 0 and
                   ``sbaccess64``/``32``/``16``/``8`` 1 (EL2 PRM ``sbcs``
                   table, upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``
@@ -122,9 +123,10 @@ Checks:
                   not vendored). A read (``sbreadonaddr``)
                   and a write of a drawn word at SRAM word 0 with ``sbaccess`` =
                   4 (128 bits) each end with ``sberror`` 4, show no beat on
-                  PR-DBG-SB and leave SRAM word 0 unchanged (RISC-V Debug
-                  Specification 0.13, ``sbcs.sbaccess``: an unsupported size
-                  is not performed and sets ``sberror`` to 4). Control:
+                  PR-DBG-SB and leave SRAM word 0 unchanged (VeeR EL2 PRM
+                  ``debugging.md`` at bff44253, ``sbcs`` table: an access of a
+                  size that is not supported is not performed and sets
+                  ``sberror`` to 4). Control:
                   CTRL-DBG-SB-SIZE-CLEAR, an ``sbcs`` write of ``sbaccess`` 3
                   with W1C reads ``sberror`` 0.
   CHK-DBG-TRIG  : (entry C, trigger leg) an ``mcontrol`` execute trigger on the
@@ -583,7 +585,7 @@ WDOG_PAUSE = _WDT.field_mask("WDOG_CTRL", "pause_in_sleep")
 # Bark and bite thresholds of the debug-halt leg: no count of the leaf reaches them.
 WDOG_FAR = 0xFFFF_FFFF
 COUNT_MASK = 0xFFFF_FFFF
-# dmstatus fields (RISC-V Debug Specification 0.13, Debug Module, dmstatus).
+# dmstatus fields (VeeR EL2 PRM debugging.md at the Bender pin bff44253, dmstatus table).
 DMSTATUS_ALLHALTED = 1 << 9
 DMSTATUS_ALLRESUMEACK = 1 << 17
 _HMAC = RegBlock("HMAC")
@@ -780,8 +782,8 @@ def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
 
 # Narrow and unsupported-size system-bus legs (entry S). Byte offsets in SRAM
 # word 0 are odd, halfword offsets are 2 or 6, so the two accesses set both
-# low address bits (RISC-V Debug Specification 0.13, sbcs.sbaccess: 0 is 8-bit,
-# 1 is 16-bit; sbaddress aligned to the size).
+# low address bits (VeeR EL2 PRM debugging.md at the Bender pin bff44253, sbcs
+# table: sbaccess 0 is 8-bit, 1 is 16-bit; sbaddress aligned to the size).
 SB_BYTE_OFFS = (1, 3, 5, 7)
 SB_HALF_OFFS = (2, 6)
 _SB_DRAW_SALT = 0x5342_4E41
@@ -794,8 +796,8 @@ SBCS_SBACCESS_MASK = 0x7 << SBCS_SBACCESS_LSB
 # four = 1.
 SBCS_SBACCESS128 = 1 << 4
 SBCS_SBACCESS_LE64 = 0xF
-# sbcs.sberror 4: an access of unsupported size was requested (RISC-V Debug
-# Specification 0.13, sbcs).
+# sbcs.sberror 4: an access of unsupported size was requested (VeeR EL2 PRM
+# debugging.md at the Bender pin bff44253, sbcs table).
 SBERROR_SIZE = 4
 
 # Trigger leg (entry C). CSR numbers and mcontrol fields: VeeR EL2 PRM
@@ -1670,9 +1672,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     async def _sb_size_leg(self) -> None:
         """CHK-DBG-SB-SIZE: a read and a write with ``sbaccess`` = 4 (128 bits) do not run.
 
-        RISC-V Debug Specification 0.13, ``sbcs.sbaccess``: an unsupported size
-        when the DM starts a bus access means the access is not performed and
-        ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
+        VeeR EL2 PRM ``debugging.md`` at bff44253, ``sbcs`` table: an
+        unsupported size when the DM starts a bus access means the access is
+        not performed and ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
         = 0 (EL2 PRM ``sbcs`` table, cited at ``SBCS_SBACCESS128``). Graded: the
         capability bits, ``sberror`` 4 after each attempt, no beat on PR-DBG-SB
         and SRAM word 0 unchanged (the write word differs from it).

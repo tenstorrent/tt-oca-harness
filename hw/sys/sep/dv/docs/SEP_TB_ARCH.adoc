@@ -205,7 +205,9 @@ Observation probe groups:
   address bit 29 of the SEP External window writes and of the writes after
   them, CTRL-ROW-EXT-ADDR29), `sep_fabric_extension_port_window_test` (the AR
   handshakes and AR READY of the SI reads of the LSU-queue leg,
-  CTRL-EXT-LSU-QUEUE).
+  CTRL-EXT-LSU-QUEUE), `sep_fabric_inbound_rebase_test` (as PR-XEXT, the AR
+  and AW addresses of the SI accesses after the global-to-local rebase,
+  CHK-REBASE, CHK-REBASE-WIDE and the other CHK-REBASE checks).
 * Local-crossbar `sep_external` target-port valids and readies
   (`xbar_sepext_*`, five channels): the slave side of the extension port cut.
   Owner: `sep_fabric_extension_port_window_test` (the stall cycles of the
@@ -968,7 +970,9 @@ Observation probe groups:
    reads),
    `sep_cpu_lsu_alias_window_twin_test` (AxLEN of both ports,
    CHK-CPU-SINGLE-BEAT), `sep_fabric_extension_port_window_test` (PR-LSU-XBAR
-   AR VALID and READY of the LSU-queue leg, CTRL-EXT-LSU-QUEUE).
+   AR VALID and READY of the LSU-queue leg, CTRL-EXT-LSU-QUEUE),
+   `sep_cpu_ifu_lsu_alias_remap_matrix_test` (PR-LSU-XBAR AR and AW address
+   of the U-mode leg, CTRL-UMODE-ENTRY).
 ** PR-XBAR-TCM (`pr_xbar_tcm_*`): the local crossbar `cpu_tcm` target, the
    DMA path into the core DMA slave port, same fields with a 6-bit ID. The
    contract name of this tap is `xbar_tcm_req`; the tap reads the `sep.sv`
@@ -999,7 +1003,7 @@ Observation probe groups:
 ** PR-DMACSR (`pr_dmacsr_*`): the request at the DMA CSR target port
    (`dma_csr_req`), AW and AR address. Owner:
    `sep_fabric_dma_endpoint_matrix_test`; also read by
-   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0).
+   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW).
 ** PR-INFLT (`pr_inflt_*`): the request out of the inbound filter
    (`u_inbound_filter`, net `smn_inbound_filtered_axi_req`), before the
    global-to-local remap: AW and AR address, global, and AxUSER (the filter
@@ -1014,7 +1018,8 @@ Observation probe groups:
    before any remap; tied to 0 on the CPU stub build. Graded against
    `hw/sys/sep/doc/cpu.adoc` (`sep-cpu-axprot-table`). Owners:
    `sep_cpu_lsu_alias_window_twin_test` (LSU, CHK-CPU-AXPROT; IFU logged),
-   `sep_cpu_ifu_lsu_alias_remap_matrix_test` (IFU, CHK-IFU-AXPROT),
+   `sep_cpu_ifu_lsu_alias_remap_matrix_test` (IFU, CHK-IFU-AXPROT; LSU AR and
+   AW, CHK-LSU-UMODE-AXPROT),
    `sep_cpu_rom_ar_contention_test` (IFU and LSU AR valid and ready,
    CTRL-ROM-AR-STALL; IFU and LSU AR valid, ready and AxPROT,
    CHK-ROM-AR-HOLD).

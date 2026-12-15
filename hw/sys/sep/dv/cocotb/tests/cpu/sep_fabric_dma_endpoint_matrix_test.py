@@ -1795,7 +1795,6 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         SEP_IRQ_ENABLE address, so a copy from another word cannot pass.
         """
         _t_go, t_irq = self._go_and_irq(leg_i)
-        leg = tgt[3:]
         ch = "aw" if tgt == "km_wr" else "ar"
         at_word = [b for b in getattr(self._dma_ev(leg_i), ch) if b.addr == KM_MBOX_IRQ_ENABLE]
         if tgt == "km_wr":
@@ -1836,7 +1835,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             data_ok = r["dst"] == r["src_v"]
             expect = "the destination equal to the CPU read of SEP_IRQ_ENABLE"
         line = (
-            f"leg={leg} word=SEP_IRQ_ENABLE end={end} irq={int(t_irq is not None)} "
+            f"leg={tgt} word=SEP_IRQ_ENABLE end={end} irq={int(t_irq is not None)} "
             f"dma_status=0x{r['st']:08x} error_code=0x{r['ec']:08x} {vals} "
             f"dma_{ch}_at_word={len(at_word)}"
         )

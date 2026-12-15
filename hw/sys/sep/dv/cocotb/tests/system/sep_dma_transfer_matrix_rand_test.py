@@ -166,7 +166,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       cannot pass on the CHUNK_DONE it found.
   CHK-DMA-RO-HOLD     after each Leg D continuation run: each SHA2_DIGEST word
                       v reads v after a write of ~v (``sw = r``); the write
-                      response is logged.
+                      response is logged. Control, else CTRL-MISSING
+                      (CTRL-DMA-RO-HOLD-AW): the writes show exactly one AW
+                      handshake at each SHA2_DIGEST offset on the DMA CSR
+                      target port (PR-DMACSR), so a write that does not reach
+                      its word cannot pass on the value it found.
   CHK-DMA-NOGO        CONTROL with INITIAL_TRANSFER=1 and GO=0: no AR or AW,
                       no BUSY rise and BUSY=0, DONE unchanged over 2000 clocks
                       (``dma.adoc:83-84``). Controls: CTRL-DMA-NOGO-WR, CONTROL
@@ -3111,13 +3115,28 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
 
         SHA2_DIGEST_0[16] is ``sw = r`` (``secure_dma.adoc`` SHA2_DIGEST_0). No
         text states the response of a write to it, so the response is logged.
+        CTRL-DMA-RO-HOLD-AW requires each write to reach its word: exactly one
+        AW handshake at each SHA2_DIGEST offset on PR-DMACSR.
         """
         ops = self.ops
         before = await ops.read_digest(DIGEST_WORDS)
         resps = []
+        m_csr = self.csr_tap.mark()
         for i, v in enumerate(before):
             seq = await ops.access(SepAxiOp.WRITE, DIGEST_BASE + 4 * i, ~v & M32, ungraded=True)
             resps.append(str(seq.resp_code))
+        aw = [b.addr for b in self.csr_tap.since(m_csr, "aw")]
+        per_word = [
+            sum(1 for a in aw if a is not None and (a & 0xFFF) == ((DIGEST_BASE + 4 * i) & 0xFFF))
+            for i in range(DIGEST_WORDS)
+        ]
+        ctrl = (
+            f"aw={len(aw)} expect={DIGEST_WORDS} per_word={per_word} "
+            f"expect_per_word=1 words={DIGEST_WORDS} {tag}"
+        )
+        if len(aw) != DIGEST_WORDS or any(n != 1 for n in per_word):
+            self._ctrl_missing("CTRL-DMA-RO-HOLD-AW", ctrl)
+        self.logger.info("CTRL-DMA-RO-HOLD-AW PASS seed=%d %s", self.seed, ctrl)
         after = await ops.read_digest(DIGEST_WORDS)
         changed = [
             f"{i}:0x{a:08x}/0x{b:08x}" for i, (a, b) in enumerate(zip(after, before)) if a != b
