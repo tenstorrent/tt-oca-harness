@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""I2C0 CTRL writes landed on the cycle a bus-monitor or target event fires."""
+"""I2C0 CTRL writes aimed at the cycle a bus-monitor or target event fires."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_i2c_window_landing_test(smc_base_test):
-    """Land CTRL writes on bus-monitor and target event cycles."""
+    """Aim CTRL writes at bus-monitor and target event cycles."""
 
     required_evidence = (
         "CHK-I2C-MONITOR-DISABLE-AT-DETECT",

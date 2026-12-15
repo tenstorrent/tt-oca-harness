@@ -20,8 +20,10 @@ again and requires 1, which is the gate that does not clear. It then applies
 the SMC primary reset through the cool-reset pin (`clk_rst.adoc`: the filtered
 pin request feeds the primary reset), writes the mask bit, the pair and the
 control word of the last hold sample again, reads each back, and requires 0:
-the three registers the leaf programmed hold the same values at the two
-samples.
+`DEBUG_CTRL`, `CDbgNode0Eap0` and `CDbgClaCtrlStatus` hold the same values at
+the two samples. `CDbgEapStatus`, the fourth register the leaf writes, takes
+only the W2C write; `Node0Eap0` reads 0 after that write and at the sample
+after the reset.
 
 The action that raises the request is found by walking `Action0` upward from
 0, and the first code that raises it has to be 1, the clock-halt code of

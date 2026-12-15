@@ -646,7 +646,7 @@ addrmap smc_efuse_map {
         field {
             sw = rw;
             hw = r;
-            desc = "When set, the ROM interface swaps byte order on instruction fetch.";
+            desc = "When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.";
         } rom_flip_endianness[0:0] = 0x0;
 
         field {

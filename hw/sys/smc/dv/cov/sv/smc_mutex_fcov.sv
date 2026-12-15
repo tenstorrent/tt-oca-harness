@@ -5,16 +5,14 @@
 // register block, crossed with how the two reads were issued.
 //
 // Points: four, each one a read spacing that a leaf of this bench issues.
-//   gap0_same_id: two reads of MUTEX[i] with one AXI ID decoded back to back (no idle cycle). The
-//     lock and the register block's copy of it are two flops in series, and this is the spacing
-//     at which the copy can lag the lock. The hit comes from the CHK-MUTEX-BACK2BACK group of
-//     smc_cpu_ctrl_mutex_all_test (two same-ID reads of each MUTEX[i] in one group item), at any
-//     seed. The leaf stops at the first SVA failure, after the first group, so one hit is the
-//     reachable count today (LINKED-ISSUE #4245).
+//   gap0_same_id: two reads of MUTEX[i] with one AXI ID decoded back to back (no idle cycle),
+//     the spacing at which the second read is decoded in the cycle after the first one took the
+//     lock. The hits come from the CHK-MUTEX-BACK2BACK group of smc_cpu_ctrl_mutex_all_test (two
+//     same-ID reads of each MUTEX[i] in one group item), at any seed.
 //   gap8_same_id, gap8_diff_id, gap8_two_mgr: two reads of MUTEX[i] with 8 or more idle
 //     clk_smc_i cycles between their decodes, with the same ID, different IDs through one
 //     crossbar input, or through two crossbar inputs.
-// Gap: idle clk_smc_i cycles between the two decodes of MUTEX[i] (the lock's rd_swacc strobe).
+// Gap: idle clk_smc_i cycles between the two read decodes of MUTEX[i] in the register block.
 // A write between the two reads is not told apart here; the grant rules of
 // smc_cpu_ctrl_mutex_sva grade every read.
 //
@@ -52,8 +50,8 @@ module smc_mutex_fcov #(
 ) (
   input wire                 clk_smc_i,
   input wire                 rst_primary_ni,
-  // Lock decode strobes of the cpu_ctrl wrapper.
-  input wire [NUM_MUTEX-1:0] rd_swacc_i,
+  // Read decode of each MUTEX[i] in the cpu_ctrl register block.
+  input wire [NUM_MUTEX-1:0] rd_dec_i,
   // AXI side of the cpu_ctrl converter (local crossbar master port).
   input wire                 ar_valid_i,
   input wire                 ar_ready_i,
@@ -95,7 +93,7 @@ module smc_mutex_fcov #(
     ev_same_id = 1'b0;
     ev_same_mgr = 1'b0;
     for (int i = 0; i < NUM_MUTEX; i++) begin
-      if (rd_swacc_i[i] && seen[i] && !lost[i] && (wp[i] != rp[i])) begin
+      if (rd_dec_i[i] && seen[i] && !lost[i] && (wp[i] != rp[i])) begin
         ev = 1'b1;
         ev_gap = since[i];
         ev_same_id = (id_q[i][rp[i][PtrW-1:0]] == prev_id[i]);
@@ -125,7 +123,7 @@ module smc_mutex_fcov #(
           end
         end
         if (burst_on_mutex) lost[i] <= 1'b1;
-        if (rd_swacc_i[i]) begin
+        if (rd_dec_i[i]) begin
           since[i] <= '0;
           if (wp[i] == rp[i]) begin
             lost[i] <= 1'b1;

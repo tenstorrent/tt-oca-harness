@@ -132,6 +132,23 @@ SK_IRQ_EN = _field_mask(_ABR.ABR_SHAREDKEY_RF_SK_IRQ_ENABLE_REG_reg_t, "key_vali
 if any(b - a != 4 for a, b in zip(SK_KEY, SK_KEY[1:])):
     raise AssertionError("MLKEM_SHARED_KEY.KEY words are not at a 4-byte stride")
 
+# Read-only reserved bits [31:1] (``sw = r``, ``reset = 31'h0``): of each bank's
+# KEY_CTRL (``<engine>_wrapper_key.rdl:78-84``, ``abr_wrapper_key.rdl:77-83``)
+# and of the shared-key KEY_CTRL, IRQ_STATUS and IRQ_ENABLE
+# (``abr_wrapper_key.rdl:132-138``, ``:163-169``, ``:189-195``).
+CTRL_RSVD = {
+    b.bit: _field_mask(
+        _ABR.ABR_SEED_RF_SEED_CTRL_REG_reg_t
+        if b.engine == "abr"
+        else getattr(_ENG[b.engine], f"{b.engine.upper()}_WRAPPER_KEY_KEY_CTRL_REG_reg_t"),
+        "rsvd",
+    )
+    for b in BANKS
+}
+SK_CTRL_RSVD = _field_mask(_ABR.ABR_SHAREDKEY_RF_SK_CTRL_REG_reg_t, "rsvd")
+SK_IRQ_RSVD = _field_mask(_ABR.ABR_SHAREDKEY_RF_SK_IRQ_STATUS_REG_reg_t, "rsvd")
+SK_IRQ_EN_RSVD = _field_mask(_ABR.ABR_SHAREDKEY_RF_SK_IRQ_ENABLE_REG_reg_t, "rsvd")
+
 # Range of the drawn idle count between the shared-key delivery and the enable write.
 IDLE_OPS_MAX = 8
 

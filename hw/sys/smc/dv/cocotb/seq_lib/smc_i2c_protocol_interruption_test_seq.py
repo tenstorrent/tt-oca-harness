@@ -24,7 +24,14 @@ transaction and then injects the interruption from whatever slot it stopped at:
   disable lands in the same state every run rather than wherever a delay
   happened to reach. The instance must go idle and then recover.
 * **Controller enable cleared mid-transaction** -- the same on the controller
-  side, with I2C0 driving a queued format-FIFO transaction.
+  side, with I2C0 driving a queued format-FIFO transaction. The leg opens with
+  a clean write from I2C0 that target I2C1 must acquire, so a dead link between
+  the two is told from an abort, and closes with the same write as the recovery
+  proof. No document gives the effect of a cleared ``CTRL.ENABLEHOST`` on a
+  write in flight (``hw/ip/i2c/doc/index.adoc`` covers only a read held for RX
+  FIFO space), and the idle the controller reports afterwards also follows a
+  transaction that ran to its end. So the number of queued data bytes the
+  target acquired is logged as an observation and is not a pass/fail term.
 
 Each leg opens and closes with a clean transaction against the same instance.
 The opening one is the positive control: a sweep against an instance the bench
@@ -109,6 +116,14 @@ POLL_CYCLES = 200
 POLL_LIMIT = 400
 DRAIN_LIMIT = 600
 BIT_SETTLE_CYCLES = 40
+#: Data bytes the controller-disable leg queues after the address: three plus the
+#: one that carries the STOP.
+HOST_DISABLE_QUEUED_BYTES = 4
+#: Bench bound, not a documented latency: clk_smc_i cycles between the controller
+#: reporting idle after its enable was cleared and the read of the target's
+#: acquisition FIFO, for a byte the target acknowledged to reach that FIFO. It
+#: bounds only the logged observation; no pass/fail term rests on it.
+HOST_DISABLE_ACQ_SETTLE_CYCLES = POLL_CYCLES
 
 
 class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
@@ -121,6 +136,7 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
         self.data_phase_starts: dict[int, int] = {}
         self.disable_recoveries: dict[int, int] = {}
         self.host_disable_ok = False
+        self.host_disable_cut = -1
 
     # --- addressing ------------------------------------------------------
     @staticmethod
@@ -403,8 +419,70 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
             idx,
         )
 
+    async def _host_clean_write(self, idx: int, tgt: int, label: str, when: str) -> None:
+        """One complete write from controller ``idx`` that target ``tgt`` must acquire.
+
+        Used as the opening control and as the recovery write of the controller-disable
+        leg. Three bounded polls, each of which fails on expiry: the controller leaves
+        idle, it returns to idle, and the target shows a data byte. Only the first rests
+        on a bench premise, named in its failure text; the other two wait for an event
+        and their bounds only end a run that would otherwise hang.
+        """
+        fdata = self._addr("FDATA", idx)
+        status_addr = self._addr("STATUS", idx)
+        addr_w = (TARGET_ADDR[tgt] << 1) | 0
+        await self.csr_write(f"I2C{idx}_{label}_START", fdata, I2C_FDATA_START | addr_w)
+        await self.csr_write(f"I2C{idx}_{label}_STOP", fdata, I2C_FDATA_STOP | CLEAN_BYTE)
+        status = 0
+        for _ in range(POLL_LIMIT):
+            status = await self.csr_read(f"I2C{idx}_{label}_BUSY", status_addr)
+            if not status & I2C_STATUS_HOSTIDLE:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, BIT_SETTLE_CYCLES)
+        else:
+            raise AssertionError(
+                f"{when}, controller I2C{idx} never read STATUS.HOSTIDLE 0 in {POLL_LIMIT} "
+                f"polls after a one-byte write was queued (STATUS=0x{status:08x}). Premise "
+                f"(bench bound): the address and data byte the leg queues take about 18 bit "
+                f"times of the timing it programs, longer than one poll period of "
+                f"{BIT_SETTLE_CYCLES} clk_smc_i plus one SEP_IN read, so a poll falls inside "
+                f"the transaction. Either the controller did not start, or that premise "
+                f"changed"
+            )
+        for _ in range(POLL_LIMIT):
+            status = await self.csr_read(f"I2C{idx}_{label}_ST", status_addr)
+            if status & I2C_STATUS_HOSTIDLE:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+        else:
+            raise AssertionError(
+                f"{when}, controller I2C{idx} never returned to idle in {POLL_LIMIT} polls "
+                f"of {POLL_CYCLES} clk_smc_i after a one-byte write (STATUS=0x{status:08x})"
+            )
+        # No document gives the latency from a byte's acknowledge to the acquisition
+        # FIFO, so the target is polled until it shows a data byte.
+        words: list[int] = []
+        data: list[int] = []
+        for _ in range(POLL_LIMIT):
+            words += await self._drain_acq(tgt, f"I2C{idx}_{label}")
+            data = [acq_abyte(w) for w in words if acq_signal(w) == I2C_ACQ_SIGNAL_NONE]
+            if data:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, BIT_SETTLE_CYCLES)
+        else:
+            raise AssertionError(
+                f"{when}, target I2C{tgt} showed no data byte in {POLL_LIMIT} polls of "
+                f"{BIT_SETTLE_CYCLES} clk_smc_i after controller I2C{idx} wrote "
+                f"0x{CLEAN_BYTE:02x} to it and returned to idle (acquired words "
+                f"{[hex(w) for w in words]})"
+            )
+        assert data == [CLEAN_BYTE], (
+            f"{when}, controller I2C{idx} wrote {[hex(b) for b in data]} instead of "
+            f"[0x{CLEAN_BYTE:02x}] to target I2C{tgt}"
+        )
+
     async def _host_disable_leg(self, idx: int) -> None:
-        """Clear the controller enable while its queued transaction is on the wire."""
+        """Clear the controller enable after its queued transaction left idle."""
         await self._disconnect_all()
         tgt = 1 if idx == 0 else 0
         await self._enable_target(tgt)
@@ -421,6 +499,12 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
         )
         ctrl_addr = self._addr("CTRL", idx)
         await self.csr_write(f"I2C{idx}_HOST_ON", ctrl_addr, I2C_CTRL_ENABLEHOST)
+
+        # Opening control: without it a controller that cannot reach the target at all
+        # would leave the same empty acquisition FIFO as an abort before the first byte.
+        await self._host_clean_write(
+            idx, tgt, "OPEN", "before the controller-disable leg queued its transaction"
+        )
 
         fdata = self._addr("FDATA", idx)
         addr_w = (TARGET_ADDR[tgt] << 1) | 0
@@ -453,6 +537,25 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
                 f"controller I2C{idx} never returned to idle after its enable was cleared "
                 f"mid-transaction (STATUS=0x{status:08x})"
             )
+        # Observation, not graded: the idle poll above also passes when the transaction ran
+        # to its end, and no document gives what a cleared CTRL.ENABLEHOST does to a write
+        # in flight, so the bytes the target acquired are counted and logged only.
+        await ClockCycles(cocotb.top.clk_smc_i, HOST_DISABLE_ACQ_SETTLE_CYCLES)
+        words = await self._drain_acq(tgt, f"I2C{idx}_HD_CUT")
+        cut = [acq_abyte(w) for w in words if acq_signal(w) == I2C_ACQ_SIGNAL_NONE]
+        self.host_disable_cut = len(cut)
+        cocotb.log.info(
+            "I2C%d controller-disable observation, not graded (no document gives the effect "
+            "of a cleared CTRL.ENABLEHOST on a write in flight): target I2C%d acquired %s, "
+            "%d of the %d queued data bytes, read %d clk_smc_i (a bench bound) after the "
+            "controller reported idle",
+            idx,
+            tgt,
+            [hex(b) for b in cut],
+            self.host_disable_cut,
+            HOST_DISABLE_QUEUED_BYTES,
+            HOST_DISABLE_ACQ_SETTLE_CYCLES,
+        )
 
         # Recovery: the same controller runs a clean transaction the target acquires.
         await self.csr_write(
@@ -460,26 +563,21 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
         )
         await self.csr_write(f"I2C{idx}_HOST_ON_REC", ctrl_addr, I2C_CTRL_ENABLEHOST)
         await self._reset_target_fifos(tgt)
-        await self.csr_write(f"I2C{idx}_REC_START", fdata, I2C_FDATA_START | addr_w)
-        await self.csr_write(f"I2C{idx}_REC_STOP", fdata, I2C_FDATA_STOP | CLEAN_BYTE)
-        for _ in range(POLL_LIMIT):
-            status = await self.csr_read(f"I2C{idx}_REC_ST", status_addr)
-            if status & I2C_STATUS_HOSTIDLE:
-                break
-            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
-        words = await self._drain_acq(tgt, f"I2C{idx}_REC")
-        data = [acq_abyte(w) for w in words if acq_signal(w) == I2C_ACQ_SIGNAL_NONE]
-        assert data == [CLEAN_BYTE], (
-            f"after recovering from a mid-transaction disable, controller I2C{idx} wrote "
-            f"{[hex(b) for b in data]} instead of [0x{CLEAN_BYTE:02x}] to target I2C{tgt}"
+        await self._host_clean_write(
+            idx, tgt, "REC", "after recovering from the controller disable"
         )
         self.host_disable_ok = True
         cocotb.log.info(
-            "CHK-I2C%d-INTR-HOST-DISABLE: clearing CTRL host enable while a queued format-FIFO "
-            "transaction was on the wire returned the controller to idle, and it then drove a "
-            "clean write that target I2C%d acquired",
+            "CHK-I2C%d-INTR-HOST-DISABLE: controller I2C%d drove a clean write that target "
+            "I2C%d acquired; with a queued format-FIFO transaction started (STATUS.HOSTIDLE "
+            "read 0) its CTRL host enable was cleared and STATUS.HOSTIDLE read 1 again; and "
+            "it then drove a clean write that the target acquired. Whether the queued "
+            "transfer was cut short is not graded (logged above: %d of %d data bytes)",
+            idx,
             idx,
             tgt,
+            self.host_disable_cut,
+            HOST_DISABLE_QUEUED_BYTES,
         )
 
     async def body(self) -> None:

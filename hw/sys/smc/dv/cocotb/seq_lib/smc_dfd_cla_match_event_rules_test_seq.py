@@ -132,8 +132,14 @@ _HALT_PIN = "tb_cla_halt_clock_global"
 # sample point inside its access and one for the clock-domain crossing.
 _TS_WINDOW_REF_EDGES = 64
 _TS_SLACK = 3
-# clk_ref_i rises the DFD clock is held stopped for, and the rises waited after
-# the restart before the second window opens.
+# clk_ref_i rises waited between the write that stops the DFD clock and the
+# write that restarts it, and the rises waited after the restart before the
+# second window opens. The stop lasts at least the first count: the read-back
+# of the stop write and the restart write add to it. Implementation fact, not
+# a documented count: the wrapper replays the ticks missed during the stop at
+# one per DFD clock cycle, and eight clk_ref_i rises are several times the DFD
+# clock cycles that replay needs, so it ends before the window opens. A replay
+# still running in the window fails the rate compare; it cannot pass it.
 _TS_STOP_REF_EDGES = 4
 _TS_RESTART_REF_EDGES = 8
 # dfd.adoc Action Codes: a nonzero stretch ends the hold of a cross-trigger
@@ -599,7 +605,8 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
         for when, (first, second, counted) in (
             ("with the DFD clock running from the start", running),
             (
-                f"after the DFD clock was stopped across {_TS_STOP_REF_EDGES} clk_ref_i rises "
+                f"after the DFD clock was stopped across at least {_TS_STOP_REF_EDGES} clk_ref_i "
+                f"rises "
                 f"and restarted",
                 restarted,
             ),
@@ -614,7 +621,8 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "%s: CDbgClaTimestamp advanced by %d (0x%x to 0x%x) across %d clk_ref_i rises "
             "counted between the two read responses, and by %d (0x%x to 0x%x) across %d "
-            "after the DFD clock was stopped across %d clk_ref_i rises and restarted, each "
+            "after the DFD clock was stopped across at least %d clk_ref_i rises and restarted, "
+            "each "
             "within %d of the count",
             CHK_TS_RATE,
             running[1] - running[0],
@@ -759,6 +767,9 @@ class smc_dfd_cla_match_event_rules_test_seq(SmcCsrSeq):
             f"{CHK_MASK} FAIL: halt_clock_global_or_o still 1 with xtrig_clk_halt_mask bit 0 "
             f"cleared again"
         )
+        # The stretch is nonzero and the pair quiet here, so the lanes are 0 ahead of the
+        # mask as well: this compare catches a lane stuck at 1 and is not a mask check. The
+        # mask gate on the lanes is the compare with the lanes held from the Action0 sweep.
         lanes_cleared = self._pin(_XTRIGGER_PIN)
         assert lanes_cleared == 0, (
             f"{CHK_MASK} FAIL: xtrigger_ss_o reads 0b{lanes_cleared:02b} with "

@@ -1,6 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SYS_IN inbound0 wide then shrink then clear. SEP=1, no Force."""
+"""SYS_IN inbound0 wide then shrink then clear. SEP=1, no Force.
+
+The narrow window runs from VERSION_LO to CHIPLET_TYPE, one 4 KB granule with ALLOW_BURST set
+(hw/ip/axi_filter/doc/index.adoc, "Address Range Granule"). Two probes sit outside it: the WDT
+page below START and the ABOVE probe, the highest register of the first populated page above the
+window that the window-edge leaf also reads (edge_map). Both read OKAY under the wide window,
+the live control, and DECERR under the narrow one. The WDT read shows the START bound moved up;
+the ABOVE read shows the END bound moved down, since an END left at the wide value keeps that
+page admitted. The DECERR legs poll, so they grade that the response is reached within the poll
+bound, not that the first read after the programming writes is refused.
+"""
 
 from __future__ import annotations
 
@@ -19,10 +29,12 @@ from seq_lib.smu_filter_helpers import (
     WDT_CTRL_ADDR,
     await_smn_resp,
     clear_inbound0_config,
+    page_align_window,
     program_inbound0_window,
     program_smc_aperture_local_alias,
 )
 from seq_lib.smu_jtag_helpers import DTP_DEFAULT_IDCODE, make_smu_jtag_tap
+from seq_lib.smu_sys_in_filter_window_edge_test_seq import edge_map
 from seq_lib.smu_tb_pins import smc_primary_reset
 
 VERSION_LO = SMC_CHIP_CONFIG_VERSION_LO
@@ -58,6 +70,18 @@ class smu_sys_in_filter_reprogram_shrink_test_seq:
     async def run(self) -> None:
         sb = self.test.env.scoreboard
         dut = self.dut
+
+        above, above_sym = edge_map()["end_hi"]
+        narrow_top = page_align_window(NARROW_START, NARROW_END)[1]
+        if above <= narrow_top:
+            raise AssertionError(
+                f"ABOVE probe {above_sym}=0x{above:08x} is not above the narrow window's top "
+                f"0x{narrow_top:08x}"
+            )
+        self._log(
+            f"CELL shrink map narrow=[0x{NARROW_START:08x},0x{NARROW_END:08x}] "
+            f"granule_top=0x{narrow_top:08x} above={above_sym}=0x{above:08x}"
+        )
 
         jtag = make_smu_jtag_tap(dut, self.cfg.jtag_period_ns)
         await jtag.reset_tap()
@@ -110,13 +134,26 @@ class smu_sys_in_filter_reprogram_shrink_test_seq:
             clk=dut.clk_smu_i,
             label="wide WDT OKAY",
         )
+        _, resp_above = await await_smn_resp(
+            master,
+            above,
+            RESP_OKAY,
+            clk=dut.clk_smu_i,
+            label="wide ABOVE OKAY",
+        )
         self.s2_ok = True
-        self._log("CHK-FILTER-SHRINK-WIDE VERSION_LO+WDT OKAY")
+        self._log("CHK-FILTER-SHRINK-WIDE VERSION_LO+WDT+ABOVE OKAY")
         sb.expect_eq(
             "CHK-FILTER-SHRINK-WIDE-VER", resp_w, RESP_OKAY, evidence="CHK-FILTER-SHRINK-WIDE-VER"
         )
         sb.expect_eq(
             "CHK-FILTER-SHRINK-WIDE-WDT", resp_wdt, RESP_OKAY, evidence="CHK-FILTER-SHRINK-WIDE-WDT"
+        )
+        sb.expect_eq(
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            resp_above,
+            RESP_OKAY,
+            evidence="CHK-FILTER-SHRINK-WIDE-ABOVE",
         )
 
         await program_inbound0_window(jtag, NARROW_START, NARROW_END, scoreboard=sb, tag="NARROW")
@@ -134,9 +171,16 @@ class smu_sys_in_filter_reprogram_shrink_test_seq:
             clk=dut.clk_smu_i,
             label="narrow WDT DECERR",
         )
+        _, resp_above2 = await await_smn_resp(
+            master,
+            above,
+            RESP_DECERR,
+            clk=dut.clk_smu_i,
+            label="narrow ABOVE DECERR",
+        )
         self.s3_ok = True
         self._log(
-            "CHK-FILTER-SHRINK-NARROW VERSION_LO OKAY WDT DECERR "
+            "CHK-FILTER-SHRINK-NARROW VERSION_LO OKAY WDT DECERR ABOVE DECERR "
             f"data=0x{int(wdt_data) & 0xFFFF_FFFF:08x}"
         )
         sb.expect_eq(
@@ -150,6 +194,12 @@ class smu_sys_in_filter_reprogram_shrink_test_seq:
             resp_wdt2,
             RESP_DECERR,
             evidence="CHK-FILTER-SHRINK-NARROW-WDT",
+        )
+        sb.expect_eq(
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            resp_above2,
+            RESP_DECERR,
+            evidence="CHK-FILTER-SHRINK-NARROW-ABOVE",
         )
 
         await clear_inbound0_config(jtag, scoreboard=sb)

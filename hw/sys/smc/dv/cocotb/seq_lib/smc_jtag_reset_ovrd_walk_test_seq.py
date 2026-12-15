@@ -10,7 +10,11 @@ and asserted by its own source where the bench can arrange that, and requires
 the reset that mux feeds, and only that one, to follow. The warm override is
 also driven asserted. The cold leg comes last: its override resets the whole
 SMC, so the leaf waits for the cold chain and the fuse sense to come back and
-reads the cold scratch register cleared. The cold mux is never asked to
+reads the cold scratch register cleared. `SS_COLD_RESET_N` is written all ones
+and read back before the cold override, with the pins following, so its return
+to the reset value afterwards is a change the reset made (`clk_rst.adoc`: "the
+primary reset clears `SS_COLD_RESET_N`, so each
+`ss_reset_ctrl_o[i].cold_reset_n` asserts"). The cold mux is never asked to
 release a cold reset the pin asserts, since that would reset the bench models
 clocked from `rst_cold_ni` while the SMC keeps running.
 
@@ -367,6 +371,10 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         )
 
         await self.csr_write_readback("SCRATCH_WARM_PRE_COLD", SCRATCH_COLD_WARM_0, _WARM_PAT)
+        # clk_rst.adoc: the primary reset clears SS_COLD_RESET_N. The register is moved off
+        # its reset value first, so the return below is not the value it already held.
+        await self.csr_write_readback("SS_COLD_PRE_COLD", SS_COLD, _SS_ALL_RELEASED)
+        await self._await_val(cold_vec, cold_name, _SS_ALL_RELEASED, _PIN_BOUND, "SS_COLD_PRE_COLD")
         dut.tb_jtag_reset_ctrl.value = _pack("cold_reset_n", 0, ovrd=1, val=0)
         await self._await_val(
             dut.rst_cold_stable_ref_clk_no,
@@ -423,6 +431,7 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         dut.tb_jtag_reset_ctrl.value = 0
         await self._hold_all(dut, early, 1, _SYNC_BOUND, "FUSE_EARLY_IDLE")
         await self._await_val(cold_vec, cold_name, SS_COLD_RESET, _PIN_BOUND, "COLD_SS")
+        await self.csr_read("SS_COLD_POST_COLD", SS_COLD, expected=SS_COLD_RESET)
         await self.csr_read("SCRATCH_COLD_POST_COLD", SCRATCH_COLD_0, expected=0)
         await self.csr_read("SCRATCH_WARM_POST_COLD", SCRATCH_COLD_WARM_0, expected=0)
         await self.csr_write_readback("SCRATCH_COLD_REWRITE", SCRATCH_COLD_0, _COLD_PAT)
@@ -433,10 +442,13 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             "primary and warm low with powergood_stable_o held 1 and every source idle; after "
             "release the fuse override val=1 released the warm reset and, %d edges after the override, the "
             "delayed fuse_reset_n before the fuse sense finished; dropped %d edges after sense "
-            "done (bench bound, no documented count), both stayed 1; the chain and sense came back and SCRATCH_COLD_0 read 0 then "
-            "took 0x%x",
+            "done (bench bound, no documented count), both stayed 1; the chain and sense came "
+            "back, SS_COLD_RESET_N written 0x%x before the override read 0x%x after it with "
+            "tb_ss_cold_reset_n at the same value, and SCRATCH_COLD_0 read 0 then took 0x%x",
             early_rise,
             _FUSE_SETTLE,
+            _SS_ALL_RELEASED,
+            SS_COLD_RESET,
             _COLD_PAT,
         )
 

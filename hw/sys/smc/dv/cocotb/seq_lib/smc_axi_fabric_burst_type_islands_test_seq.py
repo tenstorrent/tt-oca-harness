@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""FIXED, WRAP and INCR bursts from SEP_IN, SYS_IN and JTAG_IN at the SMC register islands.
+"""INCR bursts at the SMC register islands and FIXED, WRAP and INCR bursts at the scratchpad.
 
-Spec sources: memmap.adoc (register islands, 64-bit and 32-bit access, REGION_SIZE window);
+Driven from SEP_IN, SYS_IN and JTAG_IN. Spec sources: memmap.adoc (register islands, 64-bit and
+32-bit access, REGION_SIZE window; register regions support single-beat transactions only, so
+the leaf sends no multi-beat FIXED or WRAP burst to one and its INCR bursts at register regions
+grade the per-beat outcome as the leaf's own requirement, and bursts are supported to the
+scratchpad RAM);
 fabric.adoc (AXI-to-AXI-Lite conversion, 64-to-32-bit downsizer); cpu.adoc (scratchpad RAM);
 rom.adoc:9 (the boot ROM is a read-only region; no document states its write response, so a
 ROM write is graded on one well-formed B and the targeted words unchanged, and its BRESP is an
@@ -14,9 +18,10 @@ Every burst is graded from a passive per-port sampler of the tb_top AR, AW, W, R
 handshakes, because the bench item carries one merged response code. Registers outside a
 burst footprint (IHI 0022: FIXED AxADDR only, WRAP the aligned window, INCR the incrementing
 range) are compared with reference values the leaf wrote or read before the burst. An INCR
-write that answers OKAY must land each beat on the registers of its footprint. Response
-codes and in-footprint landings the pinned sources leave open are OBS lines, never compared,
-naming an issue where one applies.
+write must land each beat on the registers of its footprint where its BRESP is graded OKAY
+(an island whose every byte is a register) or, at the GPIO bank and the slot edge, where it
+answers OKAY. Response
+codes and in-footprint landings the pinned sources leave open are OBS lines, never compared.
 """
 
 from __future__ import annotations
@@ -190,10 +195,6 @@ FENCE_STEP = dict(zip(FENCE, ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S
 SHAPES = (
     ("incr-wr", INCR, True, "S1"),
     ("incr-rd", INCR, False, "S2"),
-    ("fixed-wr", FIXED, True, "S3"),
-    ("fixed-rd", FIXED, False, "S4"),
-    ("wrap-wr", WRAP, True, "S5"),
-    ("wrap-rd", WRAP, False, "S6"),
 )
 SPM_INCR_LENS = (0, 7, 255)
 SPM_WRAP_LENS = (1, 3, 7, 15)
@@ -215,8 +216,7 @@ def _pack(words: list[int]) -> int:
 
 def footprint(addr: int, beats: int, burst: int) -> tuple[int, ...]:
     """8-byte words an IHI 0022 burst of full-width beats addresses, in beat order."""
-    if burst == FIXED:
-        return (addr,) * beats
+    assert burst in (INCR, WRAP), f"bench-side: footprint of burst type {burst}"
     if burst == INCR:
         return tuple(addr + BEAT * i for i in range(beats))
     size = beats * BEAT
@@ -280,8 +280,6 @@ class Island:
     regs: tuple[Reg, ...]
     neighbours: tuple[Reg, ...]
     data_mask: int
-    fixed_off: int
-    downsized: bool = False
 
 
 @dataclass
@@ -539,7 +537,6 @@ def _islands64() -> tuple[Island, ...]:
             alias,
             (_alias_regs(ALIAS_ISLAND_SLOT - 1)[2], _alias_regs(ALIAS_ISLAND_SLOT + 1)[0]),
             ALL64 & ~ALIAS_VALID,
-            0x8,
         ),
         Island(
             "base_config-hangdet",
@@ -556,7 +553,6 @@ def _islands64() -> tuple[Island, ...]:
                 ),
             ),
             ALL64 & ~(HANG_CTRL_UNSAFE | (HANG_CTRL_UNSAFE << 32)),
-            0x8,
         ),
         Island(
             "cpu_ctrl-scratch",
@@ -569,7 +565,6 @@ def _islands64() -> tuple[Island, ...]:
                 _r64("CPU_CTRL.SCRATCH[8]", smc_indexed_addr(scratch, 8), CPU_SCRATCH_MASK),
             ),
             ALL64,
-            0x8,
         ),
     )
 
@@ -624,8 +619,6 @@ def _islands32() -> tuple[Island, ...]:
             cold,
             (flr[2], warm[0]),
             ALL64,
-            0x8,
-            downsized=True,
         ),
         Island(
             "misc-scratch_cold_warm",
@@ -635,8 +628,6 @@ def _islands32() -> tuple[Island, ...]:
             warm,
             (cold[7], version_lo),
             ALL64,
-            0x8,
-            downsized=True,
         ),
         Island(
             "reset_unit-flr",
@@ -646,8 +637,6 @@ def _islands32() -> tuple[Island, ...]:
             flr,
             (smcen, cold[0]),
             ALL64,
-            0x0,
-            downsized=True,
         ),
     )
 
@@ -663,7 +652,6 @@ def _slot_edge_island() -> Island:
         regs,
         _alias_regs(ALIAS_EDGE_K - 1) + _alias_regs(ALIAS_EDGE_K + 2),
         ALL64 & ~ALIAS_VALID,
-        0,
     )
 
 
@@ -700,7 +688,6 @@ def _gpio_island() -> Island:
         tuple(reg for s in range(GPIO_K, GPIO_K + 3) for reg in _gpio_regs(s)),
         _gpio_regs(GPIO_K - 1) + _gpio_regs(GPIO_K + 3),
         ALL64,
-        0,
     )
 
 
@@ -749,7 +736,7 @@ def _fams() -> dict[str, Fam]:
         for port in PORTS:
             for key in keys:
                 out += [(scen, f"{port}/{key}/{shape}") for shape, _b, _w, scen in SHAPES]
-                out.append(("S7", f"{port}/after-{key}"))
+                out.append(("S3", f"{port}/after-{key}"))
         return out
 
     gpio = []
@@ -771,11 +758,7 @@ def _fams() -> dict[str, Fam]:
         gpio += [
             ("S1", f"{port}/slot-cross/wr"),
             ("S2", f"{port}/slot-cross/rd"),
-            ("S3", f"{port}/fixed/wr"),
-            ("S3", f"{port}/fixed/rd"),
-            ("S4", f"{port}/wrap/wr"),
-            ("S4", f"{port}/wrap/rd"),
-            ("S5", f"{port}/after-gpio"),
+            ("S3", f"{port}/after-gpio"),
         ]
         spm += [("S1", f"{port}/incr/len={n}") for n in SPM_INCR_LENS]
         spm += [("S2", f"{port}/wrap/len={n}") for n in SPM_WRAP_LENS]
@@ -785,10 +768,7 @@ def _fams() -> dict[str, Fam]:
         slot += [
             ("S1", f"{port}/incr/wr"),
             ("S2", f"{port}/incr/rd"),
-            ("S3", f"{port}/wrap64/wr"),
-            ("S3", f"{port}/wrap64/rd"),
-            ("S4", f"{port}/wrap32/wr"),
-            ("S5", f"{port}/after-slotedge"),
+            ("S3", f"{port}/after-slotedge"),
         ]
         ext += [("S1", f"{port}/{k}/rd") for k in ext_keys]
         ext += [("S2", f"{port}/{k}/wr") for k in ext_keys]
@@ -838,7 +818,7 @@ def _fams() -> dict[str, Fam]:
 
 
 class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
-    """Drive FIXED, WRAP and INCR bursts at every island and edge the plan names and grade them."""
+    """Drive the bursts the plan names at every island, edge and scratchpad region and grade them."""
 
     def __init__(self, name: str = "smc_axi_fabric_burst_type_islands_test_seq") -> None:
         super().__init__(name)
@@ -1118,13 +1098,6 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         assert value, f"seed of {reg.name} is zero under mask 0x{reg.seed_mask:x}"
         return value
 
-    @staticmethod
-    def _stated_fields(stated: int | None) -> dict[str, str]:
-        """OBS fields of a write whose response is graded, or left open under #3598."""
-        if stated is None:
-            return {"stated_bresp": "open", "issue": "#3598"}
-        return {"stated_bresp": _rname(stated)}
-
     def _obs(self, fam: Fam, **kv: str) -> None:
         cocotb.log.info("%s: %s", fam.obs, " ".join(f"{k}={v}" for k, v in kv.items()))
 
@@ -1243,21 +1216,18 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         return ((0x5000_0000 | tag) << 32) | (0x4000_0000 | tag)
 
     @staticmethod
-    def _stated_bresp(isl: Island, start: int, beats: int, burst: int) -> int | None:
-        """OKAY where memmap.adoc:63-67 states the response of an island write burst, else None.
+    def _stated_bresp(isl: Island, start: int, beats: int) -> int | None:
+        """OKAY where every byte of an island INCR write burst lands on a named register, else None.
 
-        memmap.adoc:63-67 gives a write burst that a register unit splits into single-beat writes
-        the response of those writes, and a write to a register answers OKAY. Whether a
-        multi-beat FIXED or WRAP burst reaches that split behind the 64-to-32-bit downsizer is
-        not stated (issue #3598), so such a burst into a 32-bit island gets ``None``. A beat that
-        touches a byte no named register holds has a code left open by how the AXI-Lite conversion
-        treats FIXED, WRAP and INCR bursts and by the answer of a 64-bit access through the 32-bit
-        converter, so that burst gets ``None`` too.
+        memmap.adoc (Single-Beat Register Access) states no response code for a burst to a
+        register region: it answers SLVERR with the registers unchanged or its beats reach the
+        registers one at a time. The leaf requires OKAY where every byte of the INCR burst lands
+        on a named register. A beat that touches a byte no named register holds gets ``None``:
+        its code depends on how the AXI-Lite conversion treats the burst and on the answer of a
+        64-bit access through the 32-bit converter.
         """
-        if isl.downsized and burst != INCR and beats > 1:
-            return None
         live = {a for reg in isl.regs for a in range(reg.addr, reg.addr + reg.width)}
-        words = footprint(start, beats, burst)
+        words = footprint(start, beats, INCR)
         if all(a in live for word in words for a in range(word, word + BEAT)):
             return OKAY
         return None
@@ -1289,16 +1259,9 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             return "all"
         return "none" if all(lab == "seed" for lab in labels) else "some"
 
-    def _shape_start(self, isl: Island, burst: int) -> int:
-        if burst == FIXED:
-            return isl.base + isl.fixed_off
-        if burst == WRAP:
-            return isl.base + 0x10
-        return isl.base
-
     async def _island(self, fam: Fam, isl: Island, port: str, pidx: int, iidx: int) -> None:
         for sidx, (shape, burst, write, scen) in enumerate(SHAPES):
-            start = self._shape_start(isl, burst)
+            start = isl.base
             beats = 4
             cell = f"{port}/{isl.key}/{shape}"
             ctx = f"{fam.key} {cell} {_BURST[burst]} 0x{start:x}"
@@ -1314,7 +1277,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     beats=beats,
                     wdata=_pack(data),
                 )
-                stated = self._stated_bresp(isl, start, beats, burst)
+                stated = self._stated_bresp(isl, start, beats)
                 bresp = self._check_write(fam, ctx, port, item, hs, stated)
                 after = await self._readback(isl, fam, shape)
                 order = footprint(start, beats, burst)
@@ -1329,9 +1292,9 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                         continue
                     if reg.word in words:
                         inside.append(f"{reg.name}:{_hx(value)}")
-                        landing.append((reg, self._landing(reg, value, data)))
+                        landing.append(self._landing(reg, value, data))
                         self.dirty.add(reg)
-                        if stated == OKAY and burst == INCR:
+                        if stated == OKAY:
                             want = self._lane(reg, data[order.index(reg.word)])
                             mask = self._mask(reg)
                             fam.data_compares += 1
@@ -1348,27 +1311,12 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     island=isl.key,
                     shape=shape,
                     bresp=_rname(bresp),
-                    **self._stated_fields(stated),
-                    landed=self._landed([lab for _r, lab in landing]),
+                    stated_bresp="open" if stated is None else _rname(stated),
+                    landed=self._landed(landing),
                     rresp="-",
                     wdata=",".join(_hl(d) for d in data),
                     footprint=";".join(inside) or "none",
                 )
-                if burst == WRAP and not isl.downsized:
-                    last = f"b{beats - 1}"
-                    at_start = all(
-                        lab == (last if reg.word == start else "seed") for reg, lab in landing
-                    )
-                    cocotb.log.info(
-                        "OBS-BT-WRAP-LANDING: port=%s island=%s start=0x%x beat_addrs=%s "
-                        "landing=%s all_at_start=%s issue=#3598",
-                        port,
-                        isl.key,
-                        start,
-                        ",".join(hex(w) for w in order),
-                        ";".join(f"{reg.name}:{lab}" for reg, lab in landing),
-                        "y" if at_start else "n",
-                    )
             else:
                 item, hs = await self._issue(
                     port, f"{isl.key}_{shape}", start, write=False, burst=burst, beats=beats
@@ -1387,7 +1335,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                 )
             fam.bursts += 1
             self._cell(fam, scen, cell)
-        await self._live(fam, port, "S7", f"{port}/after-{isl.key}")
+        await self._live(fam, port, "S3", f"{port}/after-{isl.key}")
 
     # ----------------------------------------------------------------- strobes
 
@@ -1524,15 +1472,9 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             return ((hi or 0) << 32) | lo
 
         slot_k = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", GPIO_K)
-        slot_k1 = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", GPIO_K + 1)
-        shapes = (
-            ("slot-cross/wr", "S1", INCR, True, slot_k + 0x8, 4),
-            ("slot-cross/rd", "S2", INCR, False, slot_k + 0x8, 4),
-            ("fixed/wr", "S3", FIXED, True, slot_k1, 4),
-            ("fixed/rd", "S3", FIXED, False, slot_k1, 4),
-            ("wrap/wr", "S4", WRAP, True, slot_k1 + 0x8, 2),
-            ("wrap/rd", "S4", WRAP, False, slot_k1 + 0x8, 2),
-        )
+        start, beats = slot_k + 0x8, 4
+        words = footprint(start, beats, INCR)
+        shapes = (("slot-cross/wr", "S1", True), ("slot-cross/rd", "S2", False))
         orig = await read_all("ORIG")
         seeds = {}
         for j, slot in zip(GPIO_SEED_J, range(0, len(regs), 3)):
@@ -1552,17 +1494,15 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     f"seeded fields want 0x{value:x}"
                 )
         n = 0
-        for shape, scen, burst, write, start, beats in shapes:
-            ctx = f"GPIO {port}/{shape} {_BURST[burst]} 0x{start:x}"
-            words = footprint(start, beats, burst)
+        for shape, scen, write in shapes:
+            ctx = f"GPIO {port}/{shape} INCR 0x{start:x}"
             if write:
-                data = [word({**before, **landing} if burst == INCR else before, w) for w in words]
+                data = [word({**before, **landing}, w) for w in words]
                 item, hs = await self._issue(
                     port,
                     f"GPIO_{shape}",
                     start,
                     write=True,
-                    burst=burst,
                     beats=beats,
                     wdata=_pack(data),
                     prot=PROT_PRIVILEGED,
@@ -1574,7 +1514,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     value = after[reg.addr]
                     if reg.word in set(words):
                         inside.append(f"{reg.name}:{_hx(value)}")
-                        if burst == INCR and bresp == OKAY:
+                        if bresp == OKAY:
                             want, mask = landing[reg.addr], reg.seed_mask
                             fam.data_compares += 1
                             if not (want ^ seed_ref[reg.addr]) & mask:
@@ -1584,8 +1524,6 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                                     f"{ctx}: {reg.name} @ 0x{reg.addr:x} reads {_hx(value)}, "
                                     f"its INCR beat wrote 0x{want:x} under 0x{mask:x}"
                                 )
-                        if value is not None:
-                            seed_ref[reg.addr] = value
                         continue
                     self._unchanged(fam, isl.key, ctx, reg, value, seed_ref[reg.addr], data)
                 self._obs(
@@ -1593,18 +1531,15 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     port=port,
                     shape=shape,
                     bresp=_rname(bresp),
-                    **({} if burst == INCR else self._stated_fields(None)),
                     rresp="-",
                     slots=";".join(inside),
                 )
-                before = after
             else:
                 item, hs = await self._issue(
                     port,
                     f"GPIO_{shape}",
                     start,
                     write=False,
-                    burst=burst,
                     beats=beats,
                     prot=PROT_PRIVILEGED,
                 )
@@ -1632,7 +1567,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     4,
                     PROT_PRIVILEGED,
                 )
-        await self._live(fam, port, "S5", f"{port}/after-gpio")
+        await self._live(fam, port, "S3", f"{port}/after-gpio")
         return n
 
     # --------------------------------------------------------------------- SPM
@@ -1825,18 +1760,13 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             "SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_BASE_ADDR", ALIAS_EDGE_K
         )
         slot_k1 = slot_k + stride
-        shapes = (
-            ("incr/wr", "S1", INCR, True, slot_k + 0x10, 4),
-            ("incr/rd", "S2", INCR, False, slot_k + 0x10, 4),
-            ("wrap64/wr", "S3", WRAP, True, slot_k1 + 0x10, 8),
-            ("wrap64/rd", "S3", WRAP, False, slot_k1 + 0x10, 8),
-            ("wrap32/wr", "S4", WRAP, True, slot_k + 0x10, 4),
-        )
+        start, beats = slot_k + 0x10, 4
+        order = footprint(start, beats, INCR)
+        words = set(order)
+        shapes = (("incr/wr", "S1", True), ("incr/rd", "S2", False))
         n = 0
-        for sidx, (shape, scen, burst, write, start, beats) in enumerate(shapes):
-            ctx = f"SLOTEDGE {port}/{shape} {_BURST[burst]} 0x{start:x}"
-            order = footprint(start, beats, burst)
-            words = set(order)
+        for sidx, (shape, scen, write) in enumerate(shapes):
+            ctx = f"SLOTEDGE {port}/{shape} INCR 0x{start:x}"
             if write:
                 await self._reseed(isl, fam)
                 data = [self._beat_word(pidx, 7, sidx, b) & isl.data_mask for b in range(beats)]
@@ -1845,11 +1775,10 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     f"SLOT_{shape}",
                     start,
                     write=True,
-                    burst=burst,
                     beats=beats,
                     wdata=_pack(data),
                 )
-                stated = self._stated_bresp(isl, start, beats, burst)
+                stated = self._stated_bresp(isl, start, beats)
                 bresp = self._check_write(fam, ctx, port, item, hs, stated)
                 after = await self._readback(isl, fam, shape.replace("/", "_"))
                 k1 = []
@@ -1860,7 +1789,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     if reg.word in words:
                         self.dirty.add(reg)
                         mask = self._mask(reg)
-                        if burst == INCR and bresp == OKAY and mask and not reg.ro:
+                        if bresp == OKAY and mask and not reg.ro:
                             want = self._lane(reg, data[order.index(reg.word)])
                             fam.data_compares += 1
                             if value is None or (value ^ want) & mask:
@@ -1875,7 +1804,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     port=port,
                     shape=shape,
                     bresp=_rname(bresp),
-                    **self._stated_fields(stated),
+                    stated_bresp="open" if stated is None else _rname(stated),
                     rresp="-",
                     slot_k1=";".join(k1),
                     footprint=";".join(
@@ -1883,9 +1812,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     ),
                 )
             else:
-                item, hs = await self._issue(
-                    port, f"SLOT_{shape}", start, write=False, burst=burst, beats=beats
-                )
+                item, hs = await self._issue(port, f"SLOT_{shape}", start, write=False, beats=beats)
                 r = self._check_read(fam, ctx, port, item, hs)
                 self._obs(
                     fam,
@@ -1894,12 +1821,12 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     bresp="-",
                     rresp=self._codes(r),
                     slot_k1=self._datas(r),
-                    beat_addrs=",".join(hex(w) for w in footprint(start, beats, burst)),
+                    beat_addrs=",".join(hex(w) for w in order),
                 )
             fam.bursts += 1
             self._cell(fam, scen, f"{port}/{shape}")
             n += 1
-        await self._live(fam, port, "S5", f"{port}/after-slotedge")
+        await self._live(fam, port, "S3", f"{port}/after-slotedge")
         return n
 
     # ------------------------------------------------------------- extent edge
@@ -2381,12 +2308,11 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         """Start addresses of the bursts whose response code the contract leaves open."""
         addrs: set[int] = set()
         for isl in self.i64 + self.i32:
-            addrs.update(self._shape_start(isl, b) for _s, b, _w, _c in SHAPES)
-        stride = smc_addr("SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_STRIDE")
+            addrs.add(isl.base)
         slot_k = smc_indexed_addr(
             "SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_BASE_ADDR", ALIAS_EDGE_K
         )
-        addrs.update((slot_k + 0x10, slot_k + stride + 0x10))
+        addrs.add(slot_k + 0x10)
         for _k, live, *_rest in self._extent_targets():
             addrs.add(live.addr)
         _first, cpu_last = generated_window("smc_cpu_ctrl")
@@ -2463,7 +2389,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         count = 0
         for pidx, port in enumerate(PORTS):
             count += await self._gpio(port, pidx)
-        self._mark("GPIO", count, 6 * len(PORTS))
+        self._mark("GPIO", count, 2 * len(PORTS))
         self._report(self.fams["GPIO"])
 
         count = 0
@@ -2476,7 +2402,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         count = 0
         for pidx, port in enumerate(PORTS):
             count += await self._slot_edge(port, pidx)
-        self._mark("SLOT_EDGE", count, 5 * len(PORTS))
+        self._mark("SLOT_EDGE", count, 2 * len(PORTS))
         self._report(self.fams["SLOTEDGE"])
 
         count = 0
@@ -2567,22 +2493,21 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             )
             return
         text = {
-            "ISLAND64": f"{fam.bursts} bursts on 3 islands x 3 ports, protocol held, "
+            "ISLAND64": f"{fam.bursts} INCR bursts on 3 islands x 3 ports, protocol held, "
             f"BRESP OKAY where every beat lands on a register, INCR data landed "
             f"({fam.data_compares} register compares), out-of-footprint registers unchanged, "
             f"liveness OKAY",
-            "ISLAND32": f"{fam.bursts} bursts on 3 islands x 3 ports, protocol held, "
-            f"INCR BRESP OKAY with data landed ({fam.data_compares} register compares) where "
-            f"every beat lands on a register, multi-beat FIXED/WRAP BRESP open under #3598 "
-            f"(OBS-BT-ISLAND32), out-of-footprint registers unchanged, liveness OKAY",
+            "ISLAND32": f"{fam.bursts} INCR bursts on 3 islands x 3 ports, protocol held, "
+            f"BRESP OKAY with data landed ({fam.data_compares} register compares) where "
+            f"every beat lands on a register, out-of-footprint registers unchanged, liveness OKAY",
             "STRB": f"{fam.bursts} strobed writes and pair reads, only strobed lanes changed, "
             f"64-bit pair assembly as stated",
-            "GPIO": f"{fam.bursts} GPIO bursts x 3 ports, protocol held, INCR data landed where "
+            "GPIO": f"{fam.bursts} GPIO INCR bursts x 3 ports, protocol held, INCR data landed where "
             f"the write answers OKAY ({fam.data_compares} register compares), seeded slots "
             f"GPIO{GPIO_K - 1}..GPIO{GPIO_K + 3} unchanged outside each footprint, liveness OKAY",
             "SPM": "INCR data match, WRAP/FIXED protocol held, strobes exact, ROM write answers one "
             "B with its words unchanged (BRESP in OBS-BT-SPM), liveness OKAY",
-            "SLOTEDGE": f"{fam.bursts} slot-edge bursts x 3 ports, protocol held, INCR data "
+            "SLOTEDGE": f"{fam.bursts} slot-edge INCR bursts x 3 ports, protocol held, INCR data "
             f"landed where the write answers OKAY ({fam.data_compares} register compares), "
             f"out-of-footprint slots unchanged, liveness OKAY",
             "RULEEDGE": "scratchpad-end burst OKAY with data, CLA word unchanged, CPU-control-end "
