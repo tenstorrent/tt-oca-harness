@@ -1272,11 +1272,12 @@ of the design holds it.
 `cov/config/vcs/dtp_waivers.el` is the URG exclusion list of the points the
 bench reaches by no stimulus the DTP's interface contract allows. Each is a
 DTP input, a bench checker rule, an assertion, a point the cross-trigger
-network's register map and crossbar flow control rule out, or a point of a
+network's register map and crossbar flow control rule out, a point of a
 JTAG2AXI bridge that its one access in flight and the AXI rules its
-subordinates keep rule out, none of which the formal unreachability analysis
-proves, and the `ANNOTATION` before each entry states the fact that rules it
-out:
+subordinates keep rule out, or a bridge point that a tied port or the Debug
+Module's DMI responses hold fixed. The formal unreachability analysis proves
+none of them, and the `ANNOTATION` before each entry states the fact that rules
+it out:
 
 [cols=",",options="header",]
 |===
@@ -1301,6 +1302,9 @@ out:
 |A request the SMC bridge's demux sees refused: its AW and AR locks and the second slots of its request spill registers, with the readies they keep high |The bridge holds one access in flight, so the demux forwards each request as it arrives and the cut or the error subordinate takes it
 |The SMC bridge demux's open-W counter, and its error subordinate's W FIFO holding an AW |The bridge raises a write's AW and W together, and the demux forwards the W in the AW's cycle
 |An R without `last` in the SMC bridge's demux |The bridge issues every read with ARLEN 0, and an AXI subordinate answers such a read with one beat
+|The AW ready toggles inside the OTP bridges, a branch, a line and a condition of the SMC bridge demux's AR ID counter, and a condition of its R arbiter |The AXI subordinate of each bridge answers a request only after it, with the request's ID, and holds its response until the handshake (ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3); no access reaches these points under those rules
+|`no_valid_i_during_clear_i` of the DMI request and response crossings in every bridge |The bridge ties the crossings' `src_clear_i` low, and `src_clear_i` is the assertion's antecedent
+|The DMI_OP_FAILED to DMI_NO_ERROR arc of `error_q` in every bridge's DMI TDR bridge |Only a DTM_ERR response enters DMI_OP_FAILED, and the Debug Module answers every DMI request with DTM_SUCCESS or DTM_BUSY
 |===
 
 The entries carry the checksums `urg -dump full_exclusions` reports for each
