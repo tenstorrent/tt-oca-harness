@@ -88,9 +88,10 @@ Checkers:
                       read of bits 31:0 returns the value on the RDL field
                       bits [31:12], with bits [11:0] at 0; the reset value
                       0xD000_0000 is written back and read back after each
-                      value. The walk sets each base bit 0
-                      to 27 alone over 0xD000_0000, then 0xE000_0000 and
-                      0xF000_0000; bits 30 and 31 are 1 in every legal value.
+                      value. The walk sets each base bit 12
+                      to 27 alone over 0xD000_0000, each bit 0 to 11 over
+                      0xD000_1000, then 0xE000_0000 and 0xF000_0000; bits 30
+                      and 31 are 1 in every legal value.
   CHK-CSRATTR-RST-ALIGNED after the 2-byte write at ``SW_RESET_N`` + 2, per
                       engine reset field (OTBN, AES, HMAC, KMAC, Adams
                       Bridge) the aligned 4-byte write of the RDL reset value
@@ -164,10 +165,16 @@ RST_MASK = SEP_RESET_CTRL.mask32("SW_RESET_N")
 BASE_ADDR = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 BASE_RESET = SEP_CPU_CTRL.reset32("SEP_LOCAL_BASE_ADDR")
 BASE_MASK = SEP_CPU_CTRL.mask32("SEP_LOCAL_BASE_ADDR")
-# The walk: each bit 0 to 27 alone over the reset value, then the other two
-# legal values of bits 31:28 (sep_cpu_ctrl.rdl: legal 0xD000_0000-0xFFFF_FFFF).
+# The walk: each bit 12 to 27 alone over the reset value, each bit 0 to 11 over
+# the reset value with bit 12 set so the held value differs from the reset value,
+# then the other two legal values of bits 31:28 (sep_cpu_ctrl.rdl: legal
+# 0xD000_0000-0xFFFF_FFFF, a multiple of 4 KiB).
 ALIAS_BASES = (0xE000_0000, 0xF000_0000)
-BASE_WALK = tuple(BASE_RESET | (1 << k) for k in range(28)) + ALIAS_BASES
+BASE_WALK = (
+    tuple(BASE_RESET | (1 << 12) | (1 << k) for k in range(12))
+    + tuple(BASE_RESET | (1 << k) for k in range(12, 28))
+    + ALIAS_BASES
+)
 # The first address past SW_RESET_N, in the next 8-byte block.
 RST_PAST = RST_ADDR + 8
 # The 2-byte write of the half-word leg: bytes 2 and 3 of SW_RESET_N, all

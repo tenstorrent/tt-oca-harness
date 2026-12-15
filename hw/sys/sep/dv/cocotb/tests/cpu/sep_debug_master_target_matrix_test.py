@@ -598,7 +598,7 @@ ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 SRAM_WORD = sym("SEP_SRAM_MEM_BASE_ADDR")  # SRAM word 0: sram_word0_probe_o
 # hw/sys/sep/doc/memory_map.adoc: 0xD000_0000 aliases 0x1000_0000; the alias of a
 # direct address is the window base plus its offset from 0x1000_0000.
-ALIAS_TARGET = 0x1000_0000
+ALIAS_TARGET = sym("SEP_TOP_REG_MAP_BASE_ADDR")
 LOCAL_BASE_ADDR = _CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_RESET = _CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 OLD_ALIAS = LOCAL_BASE_RESET + (SRAM_WORD - ALIAS_TARGET)
