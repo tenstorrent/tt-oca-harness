@@ -227,7 +227,8 @@ Checks:
                   upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``,
                   sbcs table), and the LSU read of ``STATUS`` after it equals the
                   one before it on the fields. The word differs from that read
-                  on the fields, so a write that lands changes it.
+                  on the fields, so a write that wrongly lands changes the read
+                  and fails the compare.
   CHK-DBG-EXT   : (entry S) a debug-master 64-bit read and write of a drawn word
                   of the extension window above the eFuse shim, once with the
                   bench responder set to OKAY and once to SLVERR. Each access
@@ -415,8 +416,9 @@ Checks:
                   show one R or B beat with that code, the read that word in the
                   32-bit lane of the access, and ``sberror`` not 0. A read and a
                   write of a drawn word of the Reserved row after the OTBN window
-                  each show one R or B beat; the memory-map cell is stated at the
-                  SEP inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
+                  each show one AR or AW at that word and one R or B beat on
+                  PR-DBG-SB; the memory-map cell is stated at the SEP inbound AXI
+                  port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
                   so OBS-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
                   ``sberror`` of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
@@ -468,8 +470,10 @@ of the seed, the order and offsets of the narrow accesses, their write values
 and LSU words, and the 128-bit write word, and from a fourth stream the
 initiator-mix draws: the two SHIM words (redrawn while equal to the value
 before or to each other), the extension word with its reply and two write
-words, and the four pool write words, and from a fifth stream the ABR write
-word (redrawn while it is 0 on the field mask). Every entry runs one seed per
+words, from a fifth stream the ABR write word (redrawn while it is 0 on the
+field mask), and from two more streams the pool write word and the four pool
+write words of the initiator mix (each redrawn while it equals the ``STATUS``
+read on its fields). Every entry runs one seed per
 regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
@@ -680,6 +684,10 @@ _DBGID_EXT_RD_SALT = 0x4445_5852
 # Separates the eFuse register read pair of the initiator-mix leg from the other
 # streams of the same seed.
 _DBGID_EFUSE_RD_SALT = 0x4445_4652
+# Separate the pool write words of the pool leg and of the initiator-mix leg from
+# the other streams, so a redraw against the STATUS read moves no other draw.
+_POOL_WR_SALT = 0x504F_4F4C
+_DBGID_POOL_WR_SALT = 0x4450_574C
 # The ABR register of the ABR leg: global_intr_en_r, fields error_en and notif_en,
 # sw = rw, reset 0
 # (vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl:476-485).
@@ -1908,7 +1916,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"lsu_after={_h(after)} lsu_stable={int(stable.ok)} field_mask=0x{POOL_STATUS_MASK:x} "
             f"rsvd_obs=0x{c0.rsvd:x} rresp={_h(r[0].resp if r else None, 1)}",
         )
-        wval = self._pool_word(self.rng, after)
+        wval = self._pool_word(SepSeededRng(self.random_seed() ^ _POOL_WR_SALT), after)
         self.logger.info("INFO-DRAW pool_write=0x%016x", wval)
         mark = self.sb_tap.mark()
         werr = await self.dmi.sba_write(POOL_STATUS, wval, size=8)
@@ -2325,7 +2333,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         xext = SepFabricTap("PR-XEXT").start()
         before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
-        wvals = [self._pool_word(rng, before) for _ in range(4)]
+        prng = SepSeededRng(self.random_seed() ^ _DBGID_POOL_WR_SALT)
+        wvals = [self._pool_word(prng, before) for _ in range(4)]
         self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
         await self._inst_open(reads=False)
         werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
@@ -2604,8 +2613,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         answers OKAY with ``sberror`` 0. A read and a write of the TRNG window
         each show one R or B beat on PR-DBG-SB with the memory-map code (the read
         also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
-        write of a drawn word of the Reserved row after OTBN each show one R or B
-        beat; OBS-DBG-SBA-CRYPTO-HOLE logs the code, lane and ``sberror``.
+        write of a drawn word of the Reserved row after OTBN each show one AR or
+        AW at that word and one R or B beat; OBS-DBG-SBA-CRYPTO-HOLE logs the
+        code, lane and ``sberror``.
         """
         clk = cocotb.top.clk_i
         rng = SepSeededRng(self.random_seed() ^ _CRYPTO_SALT)
@@ -2693,10 +2703,12 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 rsp = self._beats(self.sb_tap, sm, d if d == "r" else "b")
                 lane = lane32(rsp[0].data, addr) if d == "r" and len(rsp) == 1 else None
                 if name == "CRYPTO_HOLE":
+                    req = [b.addr for b in self._beats(self.sb_tap, sm, "ar" if d == "r" else "aw")]
                     self._grade(
                         "CHK-DBG-SBA-CRYPTO",
-                        len(rsp) == 1,
-                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)}",
+                        len(rsp) == 1 and req == [addr],
+                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
+                        f"a{d}={' '.join(_h(a, 8) for a in req) or '-'}",
                     )
                     self.logger.info(
                         "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s sberror=%d "
