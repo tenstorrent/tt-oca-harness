@@ -10,9 +10,9 @@
 //
 // The width converter turns a single beat wider than AXIL_DATA_WIDTH into a burst whatever its
 // AxCACHE, and the burst splitter in axi_to_axi_lite answers SLVERR to a burst that is not
-// modifiable. An AW or AR request with AxLEN 0 is therefore marked modifiable on the way in. A
-// burst from the manager keeps its AxCACHE, so the bridge still refuses one that is not
-// modifiable.
+// modifiable, unless it is an INCR burst of more than 17 beats. An AW or AR request with AxLEN 0
+// is therefore marked modifiable on the way in. A burst from the manager keeps its AxCACHE, and
+// the splitter answers it by that rule.
 
 module prim_axi_to_axil_dw #(
   parameter int unsigned AXI_DATA_WIDTH  = 64,  // Data width of the full-AXI subordinate port.
