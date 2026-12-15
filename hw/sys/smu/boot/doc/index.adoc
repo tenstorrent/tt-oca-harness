@@ -437,8 +437,8 @@ The SEP Boot ROM appendix describes each step (<<sep-prod-rom-boot-flow>>,
 
 . [[req-SMU-BOOT-BL1-010]]*[SMU-BOOT-BL1-010]* SEP BL1 shall start SMC BL1 only through the
   sequence the contract specifies (<<smu-bl1-sequence>>): park hart 0 through the interlock,
-  stage and verify the image, measure it into slot 2, then pulse hart 0 alone at the SMC BL1
-  entry.
+  stage and verify the image, measure it into slot 2, then start hart 0 alone at the SMC BL1
+  entry, with a pulse or, after a forced park, by ending its hold.
 . [[req-SMU-BOOT-BL1-020]]*[SMU-BOOT-BL1-020]* Harts 1 to 3 shall stay in the SMC Boot ROM's
   `wfi` loop throughout.
 . [[req-SMU-BOOT-BL1-030]]*[SMU-BOOT-BL1-030]* SMC BL1 shall clear `HART0_PARKED` before
@@ -473,9 +473,24 @@ The SEP Boot ROM appendix describes each step (<<sep-prod-rom-boot-flow>>,
 |SEP hangs. Last status `SEP_MSG_WAIT_FOR_SMC_MANIFEST_READY`.
 
 |SEP BL1
+|`SRAM_INIT` in SMC scratch 9
+|Contract time limit
+|SEP BL1 stops with `ERR_SMC_ZONE_UNPUBLISHED`. The SMC is not released.
+
+|SEP BL1
 |`HART0_PARKED` after a park request
 |Contract time limit
-|SEP BL1 forces the park with a core-reset pulse
+|SEP BL1 forces the park by holding hart 0 in reset
+
+|SEP BL1
+|The SMC data accelerator idle after the park
+|Contract time limit
+|SEP BL1 stops with `ERR_PARK`. The SMC is not released.
+
+|SEP BL1
+|A hart 0 reset pulse completing at the release
+|Contract time limit
+|SEP BL1 holds hart 0 in reset and reports `ERR_RELEASE`
 
 |SEP BL1
 |SMC BL1's confirmation
