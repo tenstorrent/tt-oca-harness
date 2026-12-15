@@ -5138,7 +5138,8 @@ args = [
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+  # TEST_DEV: SEP debug open, so the leaf can set the SPI host OUTPUT_EN over the system bus.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
 [[tests]]
