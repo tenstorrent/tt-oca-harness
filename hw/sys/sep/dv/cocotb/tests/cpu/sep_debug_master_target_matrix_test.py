@@ -275,8 +275,10 @@ Checks:
                   beat with RRESP OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
                   The port ARLEN and ARSIZE are logged, not graded.
-                  CTRL-DBGID-EXT-RD-ORDER: PR-EXT shows the debug-master AR and
-                  then the LSU AR, and their ARIDs differ in bit 4.
+                  CTRL-DBGID-EXT-RD-ORDER: during the debug-master read one AR
+                  at the word leaves on PR-DBG-SB and none on PR-LSU-XBAR, during
+                  the LSU read one on PR-LSU-XBAR and none on PR-DBG-SB, and
+                  PR-EXT shows one AR for each; the ARIDs are logged.
   CHK-DBGID-EFUSE-RD: (entry S, initiator-mix leg) the bench LSU master
                   writes a drawn word other than the RDL reset value to the eFuse
                   ``EFUSE_READ_REQ_TIMEOUT``; a debug-master 32-bit read returns
@@ -694,7 +696,7 @@ _DBGID_POOL_WR_SALT = 0x4450_574C
 # The per-event enables stay at their reset 0, so no ABR interrupt rises (:670-683).
 ABR_GIE = GLOBAL_INTR_EN.addr
 ABR_GIE_MASK = GLOBAL_INTR_EN.mask
-ABR_GIE_RESET = 0
+ABR_GIE_RESET = sym("INTR_BLOCK_T_GLOBAL_INTR_EN_T_REG_DEFAULT")
 _DBGABR_DRAW_SALT = 0x4442_4152
 
 ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
@@ -2213,9 +2215,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         ext = SepFabricTap("PR-EXT").start()
         await self._inst_open(writes=False)
         order = []
+        src = {}
         for who in ("dbg", "lsu"):
             self._ext_program(RESP_OKAY, replies[who])
             m = ext.mark()
+            sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
             if who == "dbg":
                 rd, err = await self.dmi.sba_read(word, size=8)
                 ok_rsp = err == 0
@@ -2228,6 +2232,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             p_ar = self._beats(ext, m, "ar")
             p_aw = self._beats(ext, m, "aw")
             order.append(p_ar[0].id if len(p_ar) == 1 else None)
+            src[who] = (
+                [b.addr for b in self._beats(self.sb_tap, sb_m, "ar")],
+                [b.addr for b in self._beats(self.lx_tap, lx_m, "ar")],
+            )
             self._grade(
                 "CHK-DBGID-EXT-RD",
                 ok_rsp
@@ -2243,9 +2251,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             )
         self._ctrl(
             "DBGID-EXT-RD-ORDER",
-            None not in order and (order[0] ^ order[1]) & 0x10 != 0,
-            f"port arid dbg={_h(order[0], 2)} then lsu={_h(order[1], 2)}: one AR each, "
-            "the debug-master read first, arid bit 4 differs",
+            None not in order
+            and src["dbg"][0] == [word]
+            and word not in src["dbg"][1]
+            and src["lsu"][1] == [word]
+            and word not in src["lsu"][0],
+            f"PR-DBG-SB ar={[hex(a) for a in src['dbg'][0]]} then PR-LSU-XBAR "
+            f"ar={[hex(a) for a in src['lsu'][1]]}, one PR-EXT AR each "
+            f"(arid dbg={_h(order[0], 2)} lsu={_h(order[1], 2)}): one AR at 0x{word:08x} "
+            "from each initiator, the debug-master read first",
         )
         await self._inst_close(0)
         await ext.stop()

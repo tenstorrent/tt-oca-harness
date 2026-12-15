@@ -3071,7 +3071,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |Each read shows one AR on PR-EXT at the issued address and no AW, and returns its reply word: in `sbdata` with `sberror` 0, and in the LSU R beat with RRESP OKAY. Evidence: `CHK-DBGID-EXT-RD PASS: dir=<dbg\|lsu> addr=0x<..> port_ar=1 port_aw=0 ... rdata=0x<..> reply=0x<..> ...`, 2 lines.
 |`hw/sys/sep/doc/fabric.adoc:168-171`; `sep_memory_map.rdl:50`
 |CTRL-DBGID-EXT-RD-ORDER
-|PR-EXT shows the debug-master AR and then the LSU AR, and their ARIDs differ in bit 4.
+|During the debug-master read one AR at the word leaves on PR-DBG-SB and none on PR-LSU-XBAR; during the LSU read one leaves on PR-LSU-XBAR and none on PR-DBG-SB; PR-EXT shows one AR for each read. The ARIDs are logged, not graded.
 |stimulus reach
 |===
 
