@@ -2439,16 +2439,16 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-FW-PLIC-QUIET` |After 2000 cycles with the PLIC armed and `ext_interrupts_i[16:0]` low, SCRATCH_0 still reads the arm word and the handler's claim count in SCRATCH_8 reads 0, where the bench's marker stood before the release. A claim of source 1 inside the window leaves SCRATCH_0 unchanged and fails the count. The count is the source 1 handler's, so this compare excludes a counted claim of source 1 only: a claim of another source in the window goes to `__metal_plic0_default_handler` (`metal_shutdown(300)`) and is not counted, and the leaf then fails at `CHK-FW-PLIC-STIMULUS`, not here
+|`CHK-FW-PLIC-QUIET` |After 2000 cycles with the PLIC armed and `ext_interrupts_i[16:0]` low, SCRATCH_0 still reads the arm word and the handler's claim count in SCRATCH_8 reads 0, where the bench's marker stood before the release. A claim of source 1 inside the window leaves SCRATCH_0 unchanged and fails the count. The count is the source 1 handler's, so this compare excludes a counted claim of source 1 only: a claim of another source in the window is not dispatched (its handler table entry is NULL), is completed and is not counted, and this leaf does not detect it
 |`CHK-FW-PLIC-STIMULUS` |After the pins rise the claim count in SCRATCH_8 leaves 0 within at most 200 polls of 100 `clk_smc_i` cycles (each poll also takes one SEP_IN read) and reads 1 to 127
-|`CHK-FW-PLIC-CLAIM` |The claim count in SCRATCH_8 reads 127 after PASS. The firmware's own PASS word reaches CPU_CTRL SCRATCH_0, and only two completed claims of the registered source can put it there: the verdict is posted after the source, unmasked with the pin still high, is delivered a second time, which the PLIC gateway does only once the first claim has been completed. `riscv_plic0.c` dispatches `metal_exint_table[idx]` on the index the claim register returned, and until the second delivery of source 1 the image has a handler registered at that index only -- every other source reaches `__metal_plic0_default_handler`, which counts no claim. In those first two claims the handler's own ID compare is unreachable for that reason and is not credited here; in the later legs, with sources 2-17 and 280 registered, that compare is reached and fails the image on an unexpected ID
+|`CHK-FW-PLIC-CLAIM` |The claim count in SCRATCH_8 reads 127 after PASS. The firmware's own PASS word reaches CPU_CTRL SCRATCH_0, and only two completed claims of the registered source can put it there: the verdict is posted after the source, unmasked with the pin still high, is delivered a second time, which the PLIC gateway does only once the first claim has been completed. `riscv_plic0.c` dispatches `metal_exint_table[idx]` on the index the claim register returned, and until the second delivery of source 1 the image has a handler registered at that index only -- the table entry of every other source is NULL, so the driver calls no handler for it, completes the claim and counts nothing. In those first two claims the handler's own ID compare is unreachable for that reason and is not credited here; in the later legs, with sources 2-17 and 280 registered, that compare is reached and fails the image on an unexpected ID
 |===
 
 *Pass Criteria*: all three checkers hold. The verdict poll is bounded at 6000 iterations of 100 `clk_smc_i` cycles; the image spends most of the boot in `__metal_driver_riscv_plic0_init`, which walks all 336 sources over MMIO. No `ci` tag: the hosted runners have no RISC-V toolchain. Enrolled in: `all`, `fw`.
 
 *Scope limit*: In the first two claims the handler's own ID compare is unreachable (only source 1
-has a handler, so a claim of any other ID is not counted and the run times out) and is not
-credited. The claim count is the image's own
+has a handler, so a claim of any other ID is completed without a handler call, is not counted
+and is not detected by this leaf) and is not credited. The claim count is the image's own
 count, published by its handler: the bench does not observe a claim at the PLIC. The pins are
 not driven low again, so a source that stays pending after its pin falls is not graded. The
 quiet window is sampled once, at its end, and its compare is on the source 1 handler's count: it
@@ -44475,7 +44475,8 @@ reset, access type and write-one-to-clear behaviour in each instance.
   the force of each of the three threshold statuses is repeated with its enable set, once with the
   ready threshold fields `IBI_THLD` and `TX_DESC_THLD` of `QUEUE_THLD_CTRL` and `TX_DATA_THLD` of
   `DATA_BUFFER_THLD_CTRL` written to 0 and once with the thresholds as found; the threshold
-  read-back, the status before the force, under it and after the drop are printed per instance.
+  read-back, the status before the enable and force writes, under the force and after the drop are
+  printed per instance.
   No document sentence other than the force text under that ruling gives a value, so none is
   compared.
 * Instance isolation: a distinct pattern written to a read-write register of each block in instance

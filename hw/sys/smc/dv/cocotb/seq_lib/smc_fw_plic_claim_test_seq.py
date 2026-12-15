@@ -13,9 +13,10 @@ What ties the first two claims to source 1 is the registration, not the ID
 compare inside the handler. `riscv_plic0.c` dispatches `metal_exint_table[idx]`
 where `idx` is the value the PLIC's claim register returned, and until the
 second delivery of source 1 `plic_sanity.c` has a handler registered at that
-index only; every other source reaches `__metal_plic0_default_handler`, which
-counts no claim. In those two claims the handler's own ID compare is
-unreachable for that reason and is not relied on here. The image then
+index only; the table entry of every other source is NULL, so the driver
+calls no handler for it, completes the claim and counts nothing. In those two
+claims the handler's own ID compare is unreachable for that reason and is not
+relied on here. The image then
 registers sources 2-17 and 280, and in the later legs that compare is reached
 and fails the image on an unexpected ID.
 
@@ -44,10 +45,9 @@ Ordering is what makes it a measurement rather than a coincidence:
    before enabling the source, must read 0. SCRATCH_0 alone cannot show this:
    the image writes it only at the arm word and at the verdict, so a claim of
    source 1 inside the window leaves it unchanged. The count is the source 1
-   handler's: a claim of another source in the window goes to
-   `__metal_plic0_default_handler` (`metal_shutdown(300)`), is not counted, and
-   is not what this compare excludes; the first-claim poll of step 3 is what
-   then fails the leaf.
+   handler's: a claim of another source in the window is not dispatched (its
+   table entry is NULL), is completed and is not counted. This compare does
+   not exclude it, and no other compare of this leaf detects it.
 3. Only then do the pins rise, and the claim count must reach 1 or more within
    a bounded wait. Source 1 is claimed, completed and re-delivered
    alone; the firmware then enables sources 2-17 against the pins already high
