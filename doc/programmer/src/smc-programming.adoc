@@ -961,6 +961,10 @@ Data is written by writing to the `THR` register. If the FIFO is enabled, the
 written data will be pushed onto the transmission FIFO. Data is popped from the
 receive FIFO by reading the `RBR` register. Note that the `THR` and `RBR`
 registers are accessible only when the `DLAB` bit of `LCR` is disabled.
+Access the UART registers with 32-bit accesses. A 64-bit read is two 32-bit
+reads, so one that covers `RBR`, `IIR`, `LSR` or `MSR` also performs that
+register's read side effect: it pops the receive FIFO or clears the status the
+register clears on read.
 
 .UART example C definitions.
 [source,sourceCode,c]
@@ -2143,7 +2147,10 @@ subsystem in cold reset, and `SS_WARM_RESET_N` reads all ones. The Boot ROMs do
 not write either register, so later firmware releases the subsystems it uses.
 The reset unit does not sequence releases: the order between subsystems is
 firmware policy. These resets have no drain handshake, so quiesce traffic to and
-from a subsystem before asserting either of its resets. To release subsystem
+from a subsystem before asserting either of its resets. Write the reset-unit
+registers with 32-bit writes: `SS_CONFIG` and `SS_CONFIG_LOCK`, and
+`SS_COLD_RESET_N` and `SS_WARM_RESET_N`, share 8-byte words, so a full-strobe
+64-bit write meant for one also writes the other. To release subsystem
 `i` from cold reset:
 
 . Program `SS_CONFIG` and lock it with `SS_CONFIG_LOCK`, if the integration
@@ -2465,6 +2472,9 @@ section shows the timing of each case.
 The count occupies two live 32-bit registers with no snapshot latch.
 For a primary counting monotonically between reads, read high, low, then
 high again; retry if the high halves differ. Do not restart it during the read.
+Read each half with a 32-bit access: `TIMER_PRESET_HI` and `TIMER_COUNT_LO`
+share an 8-byte word, so a 64-bit read at `0x10` returns `TIMER_PRESET_HI` and
+`TIMER_COUNT_LO`.
 Use a bounded retry in software if register access can stall.
 
 .OCTS timestamp read example C usage.

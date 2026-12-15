@@ -32,7 +32,7 @@ module sep_crypto_axi_interconnect (
                                                           // transactions have drained.
 
   output sep_pkg::sep_32_32_axil_req_t       otbn_axil_isolated_req_o,  // Host CSR request to the OTBN wrapper after 64-to-32-bit conversion to AXI-Lite
-                                                                        // and isolation; AXCACHE modifiable is forced on this path.
+                                                                        // and isolation.
   input  sep_pkg::sep_32_32_axil_resp_t      otbn_axil_isolated_resp_i,  // Response from the OTBN wrapper CSR port.
   output sep_pkg::sep_32_32_axil_req_t       hmac_axil_isolated_req_o,  // Host CSR request to the HMAC wrapper after 64-to-32-bit conversion to AXI-Lite
                                                                         // and isolation.

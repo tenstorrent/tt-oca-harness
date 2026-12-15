@@ -28,6 +28,16 @@ operations
 * *JTAG AXI4-Lite Interface*: Debug access for manufacturing test and
 development
 
+Access the interface controller and the shadow registers with 32-bit accesses.
+Behind a 64-bit port a 64-bit access is two 32-bit accesses, low word first.
+`EFUSE_INTERFACE_CTRL_STATUS` (`0x00`) and `EFUSE_PROGRAM_CTRL` (`0x04`) share
+an 8-byte word, so a full-strobe 64-bit write meant for the status also writes
+`EFUSE_PROGRAM_CTRL`, and starts a program at `EFUSE_PROGRAM_ADDR` if that half
+sets the data, go and enable bits. The shadow registers check a word's lock
+without looking at the byte strobes, so a 64-bit access that covers a locked
+word answers SLVERR and raises the locked-field interrupt, even for the half
+whose strobes are clear.
+
 === Command-path ownership
 
 After fuse sense completes, software program and read requests share one
