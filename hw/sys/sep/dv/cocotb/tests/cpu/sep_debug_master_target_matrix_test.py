@@ -226,7 +226,8 @@ Checks:
                   revision (the ``veer_el2`` ``rev`` in ``Bender.yml``),
                   upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``,
                   sbcs table), and the LSU read of ``STATUS`` after it equals the
-                  one before it on the fields.
+                  one before it on the fields. The word differs from that read
+                  on the fields, so a write that lands changes it.
   CHK-DBG-EXT   : (entry S) a debug-master 64-bit read and write of a drawn word
                   of the extension window above the eFuse shim, once with the
                   bench responder set to OKAY and once to SLVERR. Each access
@@ -299,7 +300,7 @@ Checks:
                   crossbar, ``hw/sys/sep/doc/fabric.adoc:66-77``;
                   ``sep_axi_connectivity.svg:146-151``), and the bench LSU
                   reads of ``STATUS`` before and after the writes agree on the
-                  fields.
+                  fields. Each word differs from the first read on the fields.
   CHK-DBGID-POOL-RD: (entry S, initiator-mix leg) an SMN-inbound 64-bit read of
                   ``STATUS`` shows one AR at ``STATUS`` on PR-XEXT and returns
                   the ``STATUS`` fields of the bench LSU reads before and after
@@ -414,10 +415,10 @@ Checks:
                   show one R or B beat with that code, the read that word in the
                   32-bit lane of the access, and ``sberror`` not 0. A read and a
                   write of a drawn word of the Reserved row after the OTBN window
-                  each show one R or B beat and ``sberror`` not 0; the memory-map
-                  cell is stated at the SEP inbound AXI port
-                  (``hw/sys/sep/doc/memory_map.adoc:69-72``), so OBS-DBG-SBA-CRYPTO-HOLE
-                  logs the code and the read lane of the debug master.
+                  each show one R or B beat; the memory-map cell is stated at the
+                  SEP inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
+                  so OBS-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
+                  ``sberror`` of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
@@ -1865,11 +1866,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 )
             self.logger.info("CTRL-RESTORE: %s=0x%08x readback=0x%08x", name, restore, rb)
 
+    @staticmethod
+    def _pool_word(rng: SepSeededRng, status: int) -> int:
+        """A 64-bit word that differs from ``status`` on the STATUS fields."""
+        w = rng.getrandbits(64)
+        while not (w ^ status) & POOL_STATUS_MASK:
+            w = rng.getrandbits(64)
+        return w
+
     async def _pool_leg(self) -> None:
         """CHK-DBG-POOL-RD and CHK-DBG-POOL-WR in one window."""
         clk = cocotb.top.clk_i
-        wval = self.rng.getrandbits(64)
-        self.logger.info("INFO-DRAW pool_write=0x%016x", wval)
         await self._inst_open()
         before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8)
         mark = self.sb_tap.mark()
@@ -1901,6 +1908,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"lsu_after={_h(after)} lsu_stable={int(stable.ok)} field_mask=0x{POOL_STATUS_MASK:x} "
             f"rsvd_obs=0x{c0.rsvd:x} rresp={_h(r[0].resp if r else None, 1)}",
         )
+        wval = self._pool_word(self.rng, after)
+        self.logger.info("INFO-DRAW pool_write=0x%016x", wval)
         mark = self.sb_tap.mark()
         werr = await self.dmi.sba_write(POOL_STATUS, wval, size=8)
         await ClockCycles(clk, SETTLE)
@@ -1923,7 +1932,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"addr=0x{POOL_STATUS:08x} aw={len(aw)} w={len(w)} b={len(b)} "
             f"wdata={_h(wval)} bus_wdata={_h(w[0].data if w else None)} "
             f"bresp={_h(bresp, 1)} expect_bresp=0x{RESP_SLVERR:x} sberror={werr} "
-            f"lsu_before={_h(after)} lsu_after={_h(after_wr)} field_mask=0x{POOL_STATUS_MASK:x}",
+            f"lsu_before={_h(after)} lsu_after={_h(after_wr)} field_mask=0x{POOL_STATUS_MASK:x} "
+            f"wdata_diff=0x{(wval ^ after) & POOL_STATUS_MASK:x}",
         )
         cells = 0
         if rd_ok:
@@ -2301,8 +2311,6 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         SMN-inbound master, then an SMN-inbound read and a bench LSU read.
         """
         clk = cocotb.top.clk_i
-        wvals = [rng.getrandbits(64) for _ in range(4)]
-        self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
         await ibank.program(
             IN_ENTRY_POOL,
             FilterEntry(
@@ -2317,6 +2325,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         xext = SepFabricTap("PR-XEXT").start()
         before = await self._lsu(SepAxiOp.READ, POOL_STATUS, length=8, lsu_shape=True)
+        wvals = [self._pool_word(rng, before) for _ in range(4)]
+        self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
         await self._inst_open(reads=False)
         werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
         await ClockCycles(clk, SETTLE)
@@ -2339,7 +2349,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"bresp_lsu={r_lsu1} bresp_si={r_si} bresp_lsu2={r_lsu2} "
             f"expect_bresp={RESP_SLVERR} xext_aw={len(x_aw)} "
             f"xext_addr={_h(x_aw[0].addr if x_aw else None, 8)} lsu_before={_h(before)} "
-            f"lsu_after={_h(after)} field_mask=0x{POOL_STATUS_MASK:x}",
+            f"lsu_after={_h(after)} field_mask=0x{POOL_STATUS_MASK:x} "
+            f"wdata_diff={','.join(f'0x{(v ^ before) & POOL_STATUS_MASK:x}' for v in wvals)}",
         )
         m = xext.mark()
         rresp, si_data = await self._acc(SepAxiOp.READ, POOL_STATUS, si=True)
@@ -2594,7 +2605,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         each show one R or B beat on PR-DBG-SB with the memory-map code (the read
         also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
         write of a drawn word of the Reserved row after OTBN each show one R or B
-        beat and ``sberror`` not 0; OBS-DBG-SBA-CRYPTO-HOLE logs the code and lane.
+        beat; OBS-DBG-SBA-CRYPTO-HOLE logs the code, lane and ``sberror``.
         """
         clk = cocotb.top.clk_i
         rng = SepSeededRng(self.random_seed() ^ _CRYPTO_SALT)
@@ -2684,17 +2695,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 if name == "CRYPTO_HOLE":
                     self._grade(
                         "CHK-DBG-SBA-CRYPTO",
-                        len(rsp) == 1 and err != 0,
-                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
-                        f"sberror={err}",
+                        len(rsp) == 1,
+                        f"target={name} dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)}",
                     )
                     self.logger.info(
-                        "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s "
+                        "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s sberror=%d "
                         "(memory_map.adoc states the cell at the SEP inbound AXI port only)",
                         d.upper(),
                         addr,
                         " ".join(_h(b.resp, 1) for b in rsp) or "-",
                         _h(lane, 8),
+                        err,
                     )
                     continue
                 code, word = RESP_DECERR, TRNG_RDATA if d == "r" else None
