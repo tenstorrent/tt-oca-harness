@@ -12771,39 +12771,33 @@ class AVSBUS_CONTROLLER_AVS_CFG_0_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT = 0x00000003
+AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT = 0x80080000
 AVSBUS_CONTROLLER_AVS_CFG_1_REG_FIELD_ACCESS = (
-    ('AVS_CLOCK_SELECT', 'rw', '', '', False),
     ('STOP_AVS_CLOCK_ON_IDLE', 'rw', '', '', False),
     ('FORCE_SLAVE_RESYNC_OPERATION', 'rw', '', '', True),
-    ('TURN_OFF_ALL_PREMUX_CLOCKS', 'rw', '', '', False),
     ('CLK_DIVIDER_VALUE', 'rw', '', '', False),
     ('CLK_DIVIDER_DUTY_CYCLE_NUMERATOR', 'rw', '', '', False),
 )
 
 AVSBUS_CONTROLLER_AVS_CFG_1_REG_WIDTH = 32
 AVSBUS_CONTROLLER_AVS_CFG_1_REG_FIELDS = (
-    ('AVS_CLOCK_SELECT', 0, 1, 'rw', 'r', '', '', False, False, 3),
     ('STOP_AVS_CLOCK_ON_IDLE', 8, 8, 'rw', 'r', '', '', False, False, 0),
     ('FORCE_SLAVE_RESYNC_OPERATION', 9, 9, 'rw', 'r', '', '', True, True, 0),
-    ('TURN_OFF_ALL_PREMUX_CLOCKS', 10, 10, 'rw', 'r', '', '', False, False, 0),
-    ('CLK_DIVIDER_VALUE', 16, 23, 'rw', 'r', '', '', False, False, 0),
-    ('CLK_DIVIDER_DUTY_CYCLE_NUMERATOR', 24, 31, 'rw', 'r', '', '', False, False, 0),
+    ('CLK_DIVIDER_VALUE', 16, 23, 'rw', 'r', '', '', False, False, 8),
+    ('CLK_DIVIDER_DUTY_CYCLE_NUMERATOR', 24, 31, 'rw', 'r', '', '', False, False, 128),
 )
 
 class AVSBUS_CONTROLLER_AVS_CFG_1_reg_t(Structure):
     _fields_ = [
-        ('avs_clock_select', c_uint32, 2),
-        ('rsvd_0', c_uint32, 6),
+        ('rsvd_0', c_uint32, 8),
         ('stop_avs_clock_on_idle', c_uint32, 1),
         ('force_slave_resync_operation', c_uint32, 1),
-        ('turn_off_all_premux_clocks', c_uint32, 1),
-        ('rsvd_1', c_uint32, 5),
+        ('rsvd_1', c_uint32, 6),
         ('clk_divider_value', c_uint32, 8),
         ('clk_divider_duty_cycle_numerator', c_uint32, 8),
     ]
 
-AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT = 0x00000003
+AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT = 0x80080000
 
 class AVSBUS_CONTROLLER_AVS_CFG_1_reg_u(Union):
     _fields_ = [

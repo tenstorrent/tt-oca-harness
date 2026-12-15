@@ -360,6 +360,21 @@ minor release it updates.
   nothing changes. The integration must qualify test mode with the life-cycle
   state; test mode must not be available in a life-cycle state in which the
   SMC is held (#4295).
+- AVSBus controller clocking: the controller runs on `clk_reg_i` alone. A
+  counter divides `clk_reg_i` by `AVS_CFG_1.CLK_DIVIDER_VALUE` into strobes
+  that set and clear the `avs_clock_o` flop, drive `avs_mdata_o` and sample
+  `avs_sdata_i`. `CLK_DIVIDER_VALUE` resets to 8 and
+  `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` to `0x80`, the values the divider uses,
+  so `AVS_CFG_1` resets to `0x8008_0000`. It reset to `0x0000_0003`, with both
+  divider fields 0 while the divider used 4 and `0x80`. After reset the AVS
+  clock is the peripheral clock divided by 8, where it was the reference clock
+  divided by 4. A new divider or duty-cycle value takes effect at the start of
+  the next AVS clock period. `avsbus_controller` has no `clk_ref_i`,
+  `rst_ref_ni`, `rst_clk_div_ni` or `clk_test_i` port; remove their
+  connections wherever it is instantiated. In the SMC, `avs_cg_en_i` stops
+  only the peripheral clock of the controller. The SMC and SMU timing
+  constraints define one AVS clock, `AVS_CLK_FROM_PERIPHERALCLK_GPIO` on
+  `core2pad_o[49]`, where they defined a set for each source clock (#4182).
 - Documentation: the SEP releases its own reset once its fuse sensing completes
   and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
   releases it; the SEP ROM boot flow orders the canary check and the fuse lock
@@ -457,6 +472,11 @@ minor release it updates.
   from the address width of its register package. In `uart_wrap`,
   `UART_LOG_ENGINE_WRAP_SPACING` is also the window of each instance and must
   be a power of two (#3971).
+- `AVS_CFG_1.AVS_CLOCK_SELECT` (bits 1:0) and
+  `AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS` (bit 10). Bits 7:0 and 15:10 are
+  reserved: they read as 0 and writes to them are ignored. The module
+  `avsbus_async_fifo` and its file are removed with the AVS clock domain
+  (#4182).
 
 ### Fixed
 
