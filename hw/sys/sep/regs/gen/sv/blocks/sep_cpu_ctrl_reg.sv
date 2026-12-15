@@ -453,13 +453,13 @@ module sep_cpu_ctrl_reg (
         } TIMEOUT_MODE;
         struct {
             struct {
-                logic [55:0] next;
+                logic [43:0] next;
                 logic load_next;
             } addr;
         } SEP_GLOBAL_BASE_ADDR;
         struct {
             struct {
-                logic [55:0] next;
+                logic [43:0] next;
                 logic load_next;
             } addr;
         } SEP_LOCAL_BASE_ADDR;
@@ -633,12 +633,12 @@ module sep_cpu_ctrl_reg (
         } TIMEOUT_MODE;
         struct {
             struct {
-                logic [55:0] value;
+                logic [43:0] value;
             } addr;
         } SEP_GLOBAL_BASE_ADDR;
         struct {
             struct {
-                logic [55:0] value;
+                logic [43:0] value;
             } addr;
         } SEP_LOCAL_BASE_ADDR;
         struct {
@@ -1092,12 +1092,12 @@ module sep_cpu_ctrl_reg (
     assign hwif_out.TIMEOUT_MODE.reserved.value = field_storage.TIMEOUT_MODE.reserved.value;
     // Field: sep_cpu_ctrl.SEP_GLOBAL_BASE_ADDR.addr
     always_comb begin
-        automatic logic [55:0] next_c;
+        automatic logic [43:0] next_c;
         automatic logic load_next_c;
         next_c = field_storage.SEP_GLOBAL_BASE_ADDR.addr.value;
         load_next_c = '0;
         if(decoded_reg_strb.SEP_GLOBAL_BASE_ADDR && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.SEP_GLOBAL_BASE_ADDR.addr.value & ~decoded_wr_biten[55:0]) | (decoded_wr_data[55:0] & decoded_wr_biten[55:0]);
+            next_c = (field_storage.SEP_GLOBAL_BASE_ADDR.addr.value & ~decoded_wr_biten[55:12]) | (decoded_wr_data[55:12] & decoded_wr_biten[55:12]);
             load_next_c = '1;
         end
         field_combo.SEP_GLOBAL_BASE_ADDR.addr.next = next_c;
@@ -1105,7 +1105,7 @@ module sep_cpu_ctrl_reg (
     end
     always_ff @(posedge clk or negedge arst_n) begin
         if(~arst_n) begin
-            field_storage.SEP_GLOBAL_BASE_ADDR.addr.value <= 56'h0;
+            field_storage.SEP_GLOBAL_BASE_ADDR.addr.value <= 44'h0;
         end else begin
             if(field_combo.SEP_GLOBAL_BASE_ADDR.addr.load_next) begin
                 field_storage.SEP_GLOBAL_BASE_ADDR.addr.value <= field_combo.SEP_GLOBAL_BASE_ADDR.addr.next;
@@ -1115,12 +1115,12 @@ module sep_cpu_ctrl_reg (
     assign hwif_out.SEP_GLOBAL_BASE_ADDR.addr.value = field_storage.SEP_GLOBAL_BASE_ADDR.addr.value;
     // Field: sep_cpu_ctrl.SEP_LOCAL_BASE_ADDR.addr
     always_comb begin
-        automatic logic [55:0] next_c;
+        automatic logic [43:0] next_c;
         automatic logic load_next_c;
         next_c = field_storage.SEP_LOCAL_BASE_ADDR.addr.value;
         load_next_c = '0;
         if(decoded_reg_strb.SEP_LOCAL_BASE_ADDR && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.SEP_LOCAL_BASE_ADDR.addr.value & ~decoded_wr_biten[55:0]) | (decoded_wr_data[55:0] & decoded_wr_biten[55:0]);
+            next_c = (field_storage.SEP_LOCAL_BASE_ADDR.addr.value & ~decoded_wr_biten[55:12]) | (decoded_wr_data[55:12] & decoded_wr_biten[55:12]);
             load_next_c = '1;
         end
         field_combo.SEP_LOCAL_BASE_ADDR.addr.next = next_c;
@@ -1128,7 +1128,7 @@ module sep_cpu_ctrl_reg (
     end
     always_ff @(posedge clk or negedge arst_n) begin
         if(~arst_n) begin
-            field_storage.SEP_LOCAL_BASE_ADDR.addr.value <= 56'hd0000000;
+            field_storage.SEP_LOCAL_BASE_ADDR.addr.value <= 44'hd0000;
         end else begin
             if(field_combo.SEP_LOCAL_BASE_ADDR.addr.load_next) begin
                 field_storage.SEP_LOCAL_BASE_ADDR.addr.value <= field_combo.SEP_LOCAL_BASE_ADDR.addr.next;
@@ -1627,10 +1627,10 @@ module sep_cpu_ctrl_reg (
             readback_data_var[31] = hwif_in.SEP_TEST_CTRL.fast_spi_en.next;
         end
         if(rd_mux_addr == 13'hc0) begin
-            readback_data_var[55:0] = field_storage.SEP_GLOBAL_BASE_ADDR.addr.value;
+            readback_data_var[55:12] = field_storage.SEP_GLOBAL_BASE_ADDR.addr.value;
         end
         if(rd_mux_addr == 13'hc8) begin
-            readback_data_var[55:0] = field_storage.SEP_LOCAL_BASE_ADDR.addr.value;
+            readback_data_var[55:12] = field_storage.SEP_LOCAL_BASE_ADDR.addr.value;
         end
         if(rd_mux_addr == 13'hd0) begin
             readback_data_var[31:0] = 32'h1000000;
