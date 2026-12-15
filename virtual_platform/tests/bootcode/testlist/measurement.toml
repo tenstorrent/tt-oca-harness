@@ -13,7 +13,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # PROD from base_ini secure, SBOOT_DIS clear, and a manifest with no demotion flag, so BL0 locks non-demoted.
-measurement_golden = { slot = "primary", lc_state = 1, demotion_decision = 2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 1, demotion_decision = 2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 expect = [
   "LC_STATE=0x00000001",
   "LC=PROD",

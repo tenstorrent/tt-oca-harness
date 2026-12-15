@@ -26,12 +26,13 @@ def test_matches_the_dv_known_answer():
     assert g.boot_pcr(dv._KAT_MANIFEST_HASH, **dv._KAT_INPUTS) == dv._KAT_PCR
 
 
-@pytest.mark.parametrize(
-    "field, flip", [("lc_state", 1), ("demotion_decision", 4), ("secure_boot", 1), ("sboot_dis", 1)]
-)
-def test_every_record_field_reaches_the_digest(field, flip):
+@pytest.mark.parametrize("field", [field for field, _ in _dv().KAT_FIELD_FLIPS])
+def test_every_record_field_reaches_the_digest(field):
     dv = _dv()
+    flip = dict(dv.KAT_FIELD_FLIPS)[field]
     inputs = dict(dv._KAT_INPUTS, **{field: dv._KAT_INPUTS[field] ^ flip})
+    if field == "secure_boot":
+        inputs["sig_classes"] = 0
     assert g.boot_pcr(dv._KAT_MANIFEST_HASH, **inputs) != dv._KAT_PCR
 
 
@@ -57,15 +58,36 @@ def test_manifest_hash_refuses_a_slot_that_is_not_oca_classic():
 @pytest.mark.parametrize(
     "inputs",
     [
-        {"lc_state": 0x10, "demotion_decision": 0, "secure_boot": 0, "sboot_dis": 0},
-        {"lc_state": 0, "demotion_decision": 8, "secure_boot": 0, "sboot_dis": 0},
-        {"lc_state": 0, "demotion_decision": 0, "secure_boot": 2, "sboot_dis": 0},
-        {"lc_state": 0, "demotion_decision": 0, "secure_boot": 0, "sboot_dis": 2},
+        {
+            "lc_state": 0x10,
+            "demotion_decision": 0,
+            "secure_boot": 0,
+            "sboot_dis": 0,
+            "sig_classes": 0,
+        },
+        {"lc_state": 0, "demotion_decision": 8, "secure_boot": 0, "sboot_dis": 0, "sig_classes": 0},
+        {"lc_state": 0, "demotion_decision": 0, "secure_boot": 2, "sboot_dis": 0, "sig_classes": 0},
+        {"lc_state": 0, "demotion_decision": 0, "secure_boot": 0, "sboot_dis": 2, "sig_classes": 0},
+        {"lc_state": 0, "demotion_decision": 0, "secure_boot": 1, "sboot_dis": 0, "sig_classes": 4},
     ],
 )
 def test_out_of_range_record_fields_are_refused(inputs):
     with pytest.raises(ValueError):
         g.boot_pcr(bytes(32), **inputs)
+
+
+@pytest.mark.parametrize("secure_boot, sig_classes", [(1, 0), (0, 1), (0, 2), (0, 3)])
+def test_sig_classes_must_agree_with_secure_boot(secure_boot, sig_classes):
+    """Only a secure boot verifies a signature, and an accepted one verified at least one."""
+    with pytest.raises(ValueError, match="cannot follow secure_boot"):
+        g.boot_pcr(
+            bytes(32),
+            lc_state=0,
+            demotion_decision=0,
+            secure_boot=secure_boot,
+            sboot_dis=0,
+            sig_classes=sig_classes,
+        )
 
 
 @pytest.mark.parametrize("slot", ["primary", "backup"])

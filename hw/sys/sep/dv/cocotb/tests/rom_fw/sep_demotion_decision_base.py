@@ -432,6 +432,8 @@ class sep_demotion_decision_base(sep_rom_ot_dma_boot_test):
             demotion_decision=bits,
             secure_boot=secure_boot,
             sboot_dis=self.expected_sboot_dis,
+            # SECURE_FLASH_IMAGE carries a classical signature.
+            sig_classes=mg.SIG_CLASS_CLASSIC if secure_boot else 0,
         )
 
     def _check_primary_served(self, flash) -> None:

@@ -420,6 +420,7 @@ def measurement_tokens(testcase: RomTestCase, image: Path) -> dict[str, str]:
         demotion_decision=spec.demotion_decision,
         secure_boot=spec.secure_boot,
         sboot_dis=spec.sboot_dis,
+        sig_classes=spec.sig_classes,
     )
     return {MEASUREMENT_DIGEST_TOKEN: boot_measurement_golden.pcr_token(pcr)}
 

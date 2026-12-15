@@ -24,7 +24,6 @@ from rom_fw.sep_mldsa87_boot_base import (
 
 # A PROD boot with no BL2 demotion flag locks non-demoted (measurement.h).
 _DEMOTE_PROD_NO_FLAG = 0x2
-_SIG_CLASSES_PQC = 0x02
 
 
 @pyuvm.test()
@@ -60,7 +59,7 @@ class sep_mldsa87_boot_test(sep_mldsa87_boot_base):
             secure_boot=1,
             sboot_dis=self._sboot_dis,
             demotion_decision=_DEMOTE_PROD_NO_FLAG,
-            sig_classes=_SIG_CLASSES_PQC,
+            sig_classes=mg.SIG_CLASS_PQC,
         )
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import AbstractSet
 
+import boot_measurement_golden
 from sepvp.config import SMC_SRAM_SIZE_BYTES
 from sepvp.judges import SpiReadSpan
 
@@ -115,6 +116,7 @@ _MEASUREMENT_FIELDS = {
     "demotion_decision",
     "secure_boot",
     "sboot_dis",
+    "sig_classes",
 }
 # Field widths of the measured scalars; a wider value would not be the value hashed.
 _MEASUREMENT_LIMITS = {
@@ -122,6 +124,7 @@ _MEASUREMENT_LIMITS = {
     "demotion_decision": 0x7,
     "secure_boot": 0x1,
     "sboot_dis": 0x1,
+    "sig_classes": 0x3,
 }
 _SMC_SRAM_FIELDS = (
     "smc_sram_image",
@@ -221,7 +224,7 @@ class ImageAssert:
 class MeasurementGolden:
     """The boot state whose measurement digest a testcase asserts.
 
-    The four scalars are the inputs BL0 hashes alongside the manifest hash of ``slot``.
+    The five scalars are the inputs BL0 hashes alongside the manifest hash of ``slot``.
     """
 
     slot: str
@@ -229,6 +232,7 @@ class MeasurementGolden:
     demotion_decision: int
     secure_boot: int
     sboot_dis: int
+    sig_classes: int
 
 
 @dataclass(frozen=True)
@@ -745,7 +749,7 @@ def _measurement_golden(
     if missing:
         raise ValueError(
             f"testcase {name!r} measurement_golden is missing {missing[0]!r}; the "
-            "digest is over all four inputs plus the named slot's manifest hash"
+            "digest is over all five inputs plus the named slot's manifest hash"
         )
     slot = spec["slot"]
     if slot not in _SLOTS:
@@ -758,6 +762,10 @@ def _measurement_golden(
                 f"in 0..0x{limit:x}; measurement.h masks it to that width, so a "
                 "wider value would not be the value hashed"
             )
+    try:
+        boot_measurement_golden.check_sig_classes(spec["secure_boot"], spec["sig_classes"])
+    except ValueError as err:
+        raise ValueError(f"testcase {name!r} measurement_golden: {err}") from None
     if image is None:
         raise ValueError(
             f"testcase {name!r} measurement_golden needs an image; the digest is "
@@ -780,6 +788,7 @@ def _measurement_golden(
         demotion_decision=spec["demotion_decision"],
         secure_boot=spec["secure_boot"],
         sboot_dis=spec["sboot_dis"],
+        sig_classes=spec["sig_classes"],
     )
 
 

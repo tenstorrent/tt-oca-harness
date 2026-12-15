@@ -708,7 +708,7 @@ base_ini = "secure"
 boot = "primary"
 observation = "complete"
 expect_verdict = "PASSED"
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 expect = [
   "MEAS_LC=0x00000001",
   "MEAS_DEMOTE=0x00000002",
@@ -729,7 +729,7 @@ def test_loads_a_measurement_golden_spec(tmp_path):
     testcase = _measurement(tmp_path, _MEASUREMENT_ENTRY)[0]
 
     assert testcase.measurement_golden == testlist_loader.MeasurementGolden(
-        slot="primary", lc_state=1, demotion_decision=2, secure_boot=1, sboot_dis=0
+        slot="primary", lc_state=1, demotion_decision=2, secure_boot=1, sboot_dis=0, sig_classes=1
     )
 
 
@@ -757,6 +757,27 @@ def test_rejects_a_measurement_input_wider_than_its_field(tmp_path):
     entry = _MEASUREMENT_ENTRY.replace("lc_state = 0x1", "lc_state = 0x11")
 
     with pytest.raises(ValueError, match="lc_state must be an integer in 0..0xf"):
+        _measurement(tmp_path, entry)
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        (
+            "secure_boot = 1, sboot_dis = 0, sig_classes = 0x1",
+            "secure_boot = 1, sboot_dis = 0, sig_classes = 0x0",
+        ),
+        (
+            "secure_boot = 1, sboot_dis = 0, sig_classes = 0x1",
+            "secure_boot = 0, sboot_dis = 1, sig_classes = 0x1",
+        ),
+    ],
+)
+def test_rejects_sig_classes_that_disagree_with_secure_boot(tmp_path, old, new):
+    """Only a secure boot verifies a signature, and an accepted one verified at least one."""
+    entry = _MEASUREMENT_ENTRY.replace(old, new)
+
+    with pytest.raises(ValueError, match="cannot follow secure_boot"):
         _measurement(tmp_path, entry)
 
 

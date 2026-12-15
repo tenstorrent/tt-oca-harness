@@ -25,7 +25,7 @@ expect_counts = {{ "{{measurement_golden}}" = 1 }}
 preloaded_test_programs = ["warm_jump"]
 init_writes = [{{ address = 0x10802038, value = 0xC0030000 }}]
 efuse = {{ class_key = [1, 2, 3, 4, 0, 0, 0, 0] }}
-measurement_golden = {{ slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }}
+measurement_golden = {{ slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }}
 {extra}
 """
 

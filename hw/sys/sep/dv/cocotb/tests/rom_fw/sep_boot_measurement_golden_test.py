@@ -99,6 +99,7 @@ class sep_boot_measurement_golden_test(sep_rom_ot_secure_boot_test):
             secure_boot=1,
             sboot_dis=self._sboot_dis,
             demotion_decision=_DEMOTE_PROD_NO_FLAG,
+            sig_classes=mg.SIG_CLASS_CLASSIC,
         )
 
 

@@ -89,7 +89,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "At PROD_END the ROM reads no demotion_control bit; the planted input only proves the branch ignores it.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -185,7 +185,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x3, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x3, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -280,7 +280,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x4, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x4, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "DEMOTE_1 left unwritten is shown by DEMOTE_NOT_LOCKED and the clear lock bit in the boot-state PCR.",
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
@@ -376,7 +376,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -472,7 +472,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -568,7 +568,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x7, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x7, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -658,7 +658,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "At PROD_END the ROM reads no demotion_control bit; the planted input only proves the branch ignores it.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -748,7 +748,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "At PROD_END the ROM reads no demotion_control bit; the planted input only proves the branch ignores it.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -838,7 +838,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "At PROD_END the ROM reads no demotion_control bit; the planted input only proves the branch ignores it.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -934,7 +934,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x6, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x6, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -1024,7 +1024,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x8, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "At PROD_END the ROM reads no demotion_control bit; the planted input only proves the branch ignores it.",
   "The stimulus is the DV member's signed demotion_control input.",
@@ -1116,7 +1116,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "The stimulus is the DV member's signed demotion_control input.",
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
@@ -1206,7 +1206,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x2, secure_boot = 1, sboot_dis = 0, sig_classes = 0x1 }
 markers = [
   "DEMOTE_1, DEMOTE_2 and FEAT_CTRL are not read back; the decision is shown by the console and the boot-state PCR only.",
 ]
@@ -1300,7 +1300,7 @@ spi_reads = [
   { name = "beyond", range = [0x80000, 0x1000000], exact = 0 },
 ]
 spi_read_order = ["primary_manifest", "primary_payload"]
-measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x4, secure_boot = 0, sboot_dis = 1 }
+measurement_golden = { slot = "primary", lc_state = 0x1, demotion_decision = 0x4, secure_boot = 0, sboot_dis = 1, sig_classes = 0x0 }
 markers = [
   "DEMOTE_1 left unwritten is shown by DEMOTE_NOT_LOCKED and the clear lock bit in the boot-state PCR.",
   "Secure boot is off through the sboot_dis fuse plus an unsigned primary; without the fuse PROD refuses the primary and fails over to the backup, which MANIFEST_BACKUP and the backup exact-0 span forbid.",

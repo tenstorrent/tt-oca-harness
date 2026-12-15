@@ -59,7 +59,7 @@ spi_read_order = ["primary_manifest", "primary_payload"]
 markers = [
   "PQC-only manifest (secure_boot_control 0x05) anchored on ROM PQC slot 8: the ML-DSA-87 path runs and OTBN does not, so every RSA_* token is forbidden.",
   "INFO 0x0091 is SEP_MSG_SIGNATURE_VALIDATED and its INFO_EXT 0x0002 is sig_classes for PQC; the pair is matched in order, not adjacency.",
-  "The measurement golden is checked in DV; boot_measurement_golden does not model sig_classes yet.",
+  "The measurement golden is checked in DV; boot_measurement_golden reads manifest_hash at the OCA-classic offset only.",
 ]
 
 [[testcase]]
