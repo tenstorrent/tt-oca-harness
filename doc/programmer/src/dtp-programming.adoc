@@ -453,7 +453,19 @@ Each IC_RESET port has an active-low `reset_control` value and a `reset_enable`
 select that is also active low: writing 0 hands the port to `reset_control`.
 Consumers select between the functional reset and `reset_control` with a
 hazard-free multiplexer, which holds its output only while the select moves
-alone. To assert an override:
+alone.
+
+[CAUTION]
+====
+The SMC fuse and warm overrides reset the SMC CPU cluster without the drain of
+its AXI boundary. Before you assert one of them, stop the SMC CPU accesses, for
+example with the uncore reset of `CPU_CTRL.RESET_CTRL`, which drains the
+boundary. Otherwise, a response to an earlier access can reach the restarted
+cluster and complete a later access with the wrong data. Alternatively, assert
+the cool or cold override before you release the fuse or warm override.
+====
+
+To assert an override:
 
 . Shift IC_RESET into the instruction register with an IR scan.
 . Write the port's `reset_control` with a DR scan, leaving `reset_enable` at 1.

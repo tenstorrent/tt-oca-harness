@@ -458,7 +458,13 @@ class SmcDualHarness:
             target &= ~(1 << STRAP_BITS["BOOT_RECOVERY"])
             target |= int(dut_recovery) << STRAP_BITS["BOOT_RECOVERY"]
 
-        self.addr_sel = random.randint(0, 0xF)
+        # +occp_addr_sel=<n> pins the ADDR_SEL straps; without it they are drawn from the seed.
+        pinned = cocotb.plusargs.get("occp_addr_sel")
+        if pinned is None:
+            self.addr_sel = random.randint(0, 0xF)
+        else:
+            self.addr_sel = int(str(pinned), 0)
+            assert 0 <= self.addr_sel <= 0xF, f"+occp_addr_sel={pinned} is not a 4-bit value"
         target |= addr_sel_straps(self.addr_sel)
         self.log.info("ADDR_SEL straps: %#x", self.addr_sel)
 
@@ -551,12 +557,28 @@ class SmcDualHarness:
             self.published_i3c_addr,
             "0: the controller runs ENTDAA"
             if not self.published_i3c_addr
+            else f"strap fallback, ADDR_SEL straps {self.addr_sel:#x}, I3C slots unprogrammed"
+            if self.efuse.i3c_static_addr is None
             else f"eFuse I3C slots hold {self.efuse.i3c_static_addr:#04x}",
         )
 
     def _i3c_address_to_publish(self) -> int:
         addr = self.efuse.i3c_static_addr
         wrong = cocotb.plusargs.get("occp_i3c_wrong_static_addr") is not None
+        if cocotb.plusargs.get("occp_i3c_strap_static_addr") is not None:
+            from smc_occp_dual_defs import occp_i3c_fallback_address
+
+            if addr is not None or wrong:
+                raise AssertionError(
+                    "+occp_i3c_strap_static_addr publishes the strap fallback address of "
+                    "unprogrammed I3C slots; it excludes +fuse_i3c_static_addr and "
+                    "+occp_i3c_wrong_static_addr"
+                )
+            # +occp_i3c_other_addr_sel=<n> publishes the fallback address of another die.
+            other = cocotb.plusargs.get("occp_i3c_other_addr_sel")
+            sel = self.addr_sel if other is None else int(str(other), 0)
+            assert 0 <= sel <= 0xF, f"+occp_i3c_other_addr_sel={other} is not a 4-bit value"
+            return occp_i3c_fallback_address(sel)
         if addr is None:
             if wrong:
                 raise AssertionError(

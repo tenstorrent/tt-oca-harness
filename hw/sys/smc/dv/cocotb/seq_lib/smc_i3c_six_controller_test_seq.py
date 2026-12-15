@@ -14,9 +14,19 @@ controller and has every one of them on its bus at once:
   with the same checks on the response, the DCT and the targets.
 
 `tb_i3c_scl_dut_low_all` and `tb_i3c_sda_dut_low_all` carry every instance's
-open-drain pull at the pad boundary. From them the leaf takes, per instance,
-the span from the first to the last peripheral clock with SCL pulled low and
-the first address header the controller put on its own bus.
+open-drain pull at the wrapper outputs, in front of the pad ring. From them the
+leaf takes, per instance, the span from the first to the last peripheral clock
+with SCL pulled low and the first address header the controller put on its own
+bus.
+
+The same decode runs a second time on the harness GPIO bus bits of the twelve
+I3C pads (`tb_lsio_interface_select`, `tb_core2pad_en_o`, `tb_core2pad_o`), at
+the pad numbers `doc/integrator/meta/ocah_gpio_table.csv` gives `I3C[n] SCL`
+and `I3C[n] SDA`. `hw/ip/gpio/doc/architecture.adoc`, "SMC Pad Ring": the LSIO
+pad map assigns the I3C functions to fixed pads and drives the LSIO plane of
+each controller; "Data and Direction Ownership": a hardware LSIO request gives
+the pad the LSIO data and direction. A pad pulls low on a sample with its
+driver enable 1 and its data 0.
 
 What must hold:
 
@@ -28,7 +38,12 @@ What must hold:
 * the only header on each of the I3C1 to I3C5 buses is that instance's own
   address with RnW = 0, each of those five buses carries exactly the ten SCL
   low phases of one unanswered header, and each response is an address NACK
-  with that instance's own TID.
+  with that instance's own TID;
+* the twelve I3C pads are LSIO selected on every sample; the headers decoded
+  from the pad bus bits of I3C1 to I3C5 are each that instance's own header
+  with ten SCL low phases; the pad bus bits of I3C0 open with the broadcast
+  header 0x7E, RnW = 0, and carry the header list and the SCL low phase count
+  the wrapper outputs of I3C0 carry.
 
 The slow clock is a stimulus choice within the 20-bit timing registers; it
 makes the overlap independent of how long the CSR writes that queue the six
@@ -48,6 +63,7 @@ from .smc_i3c_entdaa_multi_target_test_seq import (
 )
 from .smc_i3c_irq_route_test_seq import NUM_I3C
 from .smc_i3c_private_write_test_seq import ERR_NACK, TIMING, _immediate_write
+from .smc_pad_table import pad_index
 
 #: Open-drain SCL high and low time of I3C1 to I3C5, in core clocks.
 SLOW_OD_CLOCKS = 1000
@@ -67,6 +83,13 @@ WRITE_BYTE_BASE = 0xB0
 #: low before SCL and then SDA rise. Nine plus one.
 HEADER_BITS = 9
 HEADER_SCL_LOW_PHASES = HEADER_BITS + 1
+#: (SCL pad, SDA pad) of each instance, from the integrator pad table.
+I3C_PADS = tuple(
+    (pad_index(f"I3C[{inst}] SCL"), pad_index(f"I3C[{inst}] SDA")) for inst in range(NUM_I3C)
+)
+assert len({pad for pair in I3C_PADS for pad in pair}) == 2 * NUM_I3C, I3C_PADS
+#: The I3C broadcast address 0x7E with RnW = 0, the header that opens an ENTDAA frame.
+BROADCAST_WRITE_HEADER = 0x7E << 1
 
 
 def write_addr(inst: int) -> int:
@@ -100,19 +123,23 @@ class I3cPadSpans:
         self._stop = True
         await self._task
 
+    def _pulls(self, dut) -> tuple[int, int]:
+        """Per-instance SCL and SDA pulls of this sample, bit i for instance i."""
+        scl_low_v, sda_low_v = (
+            dut.tb_i3c_scl_dut_low_all.value,
+            dut.tb_i3c_sda_dut_low_all.value,
+        )
+        assert scl_low_v.is_resolvable and sda_low_v.is_resolvable, (
+            f"I3C pad pulls are not resolvable: SCL {scl_low_v}, SDA {sda_low_v}"
+        )
+        return int(scl_low_v), int(sda_low_v)
+
     async def _run(self) -> None:
         dut = cocotb.top
         everyone = (1 << self.instances) - 1
         while not self._stop:
             await RisingEdge(dut.clk_periph_i)
-            scl_low_v, sda_low_v = (
-                dut.tb_i3c_scl_dut_low_all.value,
-                dut.tb_i3c_sda_dut_low_all.value,
-            )
-            assert scl_low_v.is_resolvable and sda_low_v.is_resolvable, (
-                f"I3C pad pulls are not resolvable: SCL {scl_low_v}, SDA {sda_low_v}"
-            )
-            scl_low, sda_low = int(scl_low_v), int(sda_low_v)
+            scl_low, sda_low = self._pulls(dut)
             self.sample += 1
             self.all_low_samples += int(scl_low == everyone)
             for i in range(self.instances):
@@ -140,12 +167,41 @@ class I3cPadSpans:
         return max(self.first_low), min(self.last_low)
 
 
+class I3cPadBusSpans(I3cPadSpans):
+    """The same decode on the harness GPIO bus bits of the I3C pads."""
+
+    def __init__(self, pads: tuple[tuple[int, int], ...]) -> None:
+        super().__init__(len(pads))
+        self.pads = pads
+        #: Samples on which a pad's hardware LSIO select read 0, per pad.
+        self.unselected: dict[int, int] = {pad: 0 for pair in pads for pad in pair}
+
+    def _pulls(self, dut) -> tuple[int, int]:
+        select_v, enable_v, data_v = (
+            dut.tb_lsio_interface_select.value,
+            dut.tb_core2pad_en_o.value,
+            dut.tb_core2pad_o.value,
+        )
+        assert select_v.is_resolvable and enable_v.is_resolvable and data_v.is_resolvable, (
+            f"pad bus bits are not resolvable: select {select_v}, enable {enable_v}, data {data_v}"
+        )
+        select, pull = int(select_v), int(enable_v) & ~int(data_v)
+        for pad in self.unselected:
+            self.unselected[pad] += 1 - ((select >> pad) & 1)
+        scl_low = sda_low = 0
+        for inst, (scl_pad, sda_pad) in enumerate(self.pads):
+            scl_low |= ((pull >> scl_pad) & 1) << inst
+            sda_low |= ((pull >> sda_pad) & 1) << inst
+        return scl_low, sda_low
+
+
 class smc_i3c_six_controller_test_seq(smc_i3c_entdaa_multi_target_test_seq):
     """Run ENTDAA on I3C0 while I3C1 to I3C5 each have a write on their bus."""
 
     def __init__(self, name: str = "smc_i3c_six_controller_test_seq") -> None:
         super().__init__(name)
         self.spans = I3cPadSpans(NUM_I3C)
+        self.pad_bus = I3cPadBusSpans(I3C_PADS)
         self.responses: dict[int, int] = {}
 
     async def body(self) -> None:
@@ -155,12 +211,14 @@ class smc_i3c_six_controller_test_seq(smc_i3c_entdaa_multi_target_test_seq):
         await self.bring_up(0)
         self.model.start()
         self.spans.start()
+        self.pad_bus.start()
         for inst in OTHERS:
             await self.queue(inst, "WR", _immediate_write(0, inst + 1, WRITE_BYTE_BASE + inst))
         await self.assign()
         for inst in OTHERS:
             self.responses[inst] = await self.response(inst, "WR")
         await self.spans.stop()
+        await self.pad_bus.stop()
         await self.model.stop()
 
         spans = self.spans
@@ -228,6 +286,53 @@ class smc_i3c_six_controller_test_seq(smc_i3c_entdaa_multi_target_test_seq):
             phases[0],
             " ".join(f"0x{self.responses[i]:08x}" for i in OTHERS),
         )
+        self._check_pad_bus()
         for inst in OTHERS:
             await self.restore(inst, 1)
         await self.restore(0, UNASSIGNED_ENTRY + 1)
+
+    def _check_pad_bus(self) -> None:
+        spans, bus = self.spans, self.pad_bus
+        assert bus.sample > 0 and not any(bus.unselected.values()), (
+            f"pads with lsio_interface_select 0, and on how many of {bus.sample} samples: "
+            f"{ {pad: n for pad, n in bus.unselected.items() if n} }; the LSIO pad map requests "
+            f"every I3C pad {I3C_PADS}"
+        )
+        for inst in OTHERS:
+            scl_pad, sda_pad = I3C_PADS[inst]
+            assert bus.headers[inst] == [write_addr(inst) << 1], (
+                f"I3C{inst}: the headers on pad bus bits {scl_pad} (SCL) and {sda_pad} (SDA) were "
+                f"{[f'0x{h:02x}' for h in bus.headers[inst]]}; the pad table gives these pads to "
+                f"I3C[{inst}], whose one header is 0x{write_addr(inst) << 1:02x}"
+            )
+            assert bus.low_phases[inst] == HEADER_SCL_LOW_PHASES, (
+                f"I3C{inst}: pad bus bit {scl_pad} pulled SCL low {bus.low_phases[inst]} times; "
+                f"one unanswered header takes {HEADER_SCL_LOW_PHASES}"
+            )
+        scl_pad, sda_pad = I3C_PADS[0]
+        assert bus.headers[0][:1] == [BROADCAST_WRITE_HEADER], (
+            f"I3C0: the headers on pad bus bits {scl_pad} (SCL) and {sda_pad} (SDA) were "
+            f"{[f'0x{h:02x}' for h in bus.headers[0]]}; its ENTDAA opens with the broadcast "
+            f"header 0x{BROADCAST_WRITE_HEADER:02x}"
+        )
+        assert (bus.headers[0], bus.low_phases[0]) == (spans.headers[0], spans.low_phases[0]), (
+            f"I3C0: pad bus bits {scl_pad} and {sda_pad} carried headers "
+            f"{[f'0x{h:02x}' for h in bus.headers[0]]} and {bus.low_phases[0]} SCL low phases; "
+            f"the wrapper outputs of I3C0 carried {[f'0x{h:02x}' for h in spans.headers[0]]} and "
+            f"{spans.low_phases[0]}"
+        )
+        cocotb.log.info(
+            "CHK-I3C-SIX-PADBUS-BITS: on %d peripheral clock samples the twelve I3C pads %s were "
+            "LSIO selected; pad bus bits of I3C1 to I3C5 carried each instance's own header (%s) "
+            "with %d SCL low phases; pad bus bits %d and %d of I3C0 carried %d headers, the first "
+            "0x%02x, and %d SCL low phases, as its wrapper outputs did",
+            bus.sample,
+            list(I3C_PADS),
+            " ".join(f"0x{bus.headers[i][0]:02x}" for i in OTHERS),
+            HEADER_SCL_LOW_PHASES,
+            scl_pad,
+            sda_pad,
+            len(bus.headers[0]),
+            bus.headers[0][0],
+            bus.low_phases[0],
+        )

@@ -708,8 +708,8 @@ module sep_system_csr (
   assign timeout_mode_rsvd   = sep_cpu_ctrl_hwif_out.TIMEOUT_MODE.reserved.value;
 
   // Address/Size
-  assign sep_global_base_addr_o   = sep_cpu_ctrl_hwif_out.SEP_GLOBAL_BASE_ADDR.addr.value;
-  assign sep_local_base_addr_o    = sep_cpu_ctrl_hwif_out.SEP_LOCAL_BASE_ADDR.addr.value;
+  assign sep_global_base_addr_o   = {sep_cpu_ctrl_hwif_out.SEP_GLOBAL_BASE_ADDR.addr.value, 12'h0};
+  assign sep_local_base_addr_o    = {sep_cpu_ctrl_hwif_out.SEP_LOCAL_BASE_ADDR.addr.value, 12'h0};
   assign sep_region_size_o        = 56'(sep_cpu_ctrl_hwif_out.SEP_REGION_SIZE.size.value);
   assign smu_global_base_addr_o   = sep_cpu_ctrl_hwif_out.SMU_GLOBAL_BASE_ADDR.addr.value;
   assign smu_region_size_o        = 56'(sep_cpu_ctrl_hwif_out.SMU_REGION_SIZE.size.value);

@@ -8,7 +8,7 @@ past its registers, across the 4 KiB boundary into the GPIO interface page. Each
 (one B, or AxLEN+1 R beats with RLAST last), registers outside its footprint
 must keep their values, and the port must answer a fresh legal read afterwards.
 The single-beat write codes of the crossing burst's beat addresses are compared with the
-declared codes; the merged burst responses are recorded.
+declared codes; the burst response codes are recorded.
 
 Requires +smc_axi_wrap_len1_inject (the SEP_IN and SYS_IN checkers and the
 checkers of the two fabric links the requests are forwarded on see each

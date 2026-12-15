@@ -6,10 +6,18 @@ Sources: hw/ip/avsbus_controller/doc/{architecture,interface}.adoc, regs/avsbus_
 
 No AVS_CMD traffic runs except the one command that proves the bus returned to service after
 RESYNC_INTERVAL 0. The FSM probe is sampled on every clk_periph_i edge; a state counts once it
-holds over two consecutive samples. The interval after a RESYNC_INTERVAL write is measured from
-the second resync on, so the value in force is the written one whenever the register domain
-picks it up. The second-request outcome, interval rule, edge mapping and AVS_RESET restart are
-not specified and are measured and printed.
+holds over two consecutive samples, and a span between two probe events is counted in probe
+samples, which is a count of clk_periph_i cycles. The probe is a copy of the FSM state register
+that the SMC takes once per handshake round between the peripheral and SMC clock domains, so a
+probe event trails the state register by a varying part of one round; every compare of a time
+between two probe events carries PROBE_TOL_AVS_PERIODS of tolerance for it, and a flag poll is
+graded only PROBE_LAG_AVS_PERIODS away from a probe event. The interval after a RESYNC_INTERVAL write is
+measured from the second resync on, so the value in force over the whole measured interval is
+the written one. The interval is graded against the AVSBus Protocol Timing table of
+interface.adoc. A rewrite inside a running interval is read back, and the interval after the
+first resync that follows it is graded against the rewritten value. The second-request outcome,
+the length of the interval a rewrite lands in, the flag edge mapping and the AVS_RESET restart
+are not specified and are measured and printed.
 """
 
 from __future__ import annotations
@@ -54,20 +62,28 @@ IN_RESYNC_BM = avs_field("AVSBUS_CONTROLLER__AVS_NORMAL_STATUS__AVS_SLAVE_IS_IN_
 INTERVAL_RESET = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_reset")
 CLK_DIV_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bm")
 CLK_DIV_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bp")
-PREMUX_OFF_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_bm")
-# The drawn divider: even and at least 2 (the field takes a lower value as 2 and
-# 0 as the hardware default), up to the field's top even value.
-DIVIDER_MIN = 2
-DIVIDER_MAX = (CLK_DIV_BM >> CLK_DIV_BP) - 1
-#: architecture.adoc, Clock Generation and Management: "Out of reset the controller runs on
-#: `clk_ref_i` divided by 4"; the ratio of the period S3 measures on the reset divider.
-RESET_DIVIDER = 4
-# Edges after the gated restart skipped before the divided period is measured.
-RESTART_EDGES = 4
+DIVIDER_MAX = CLK_DIV_BM >> CLK_DIV_BP
+#: interface.adoc, Clock Architecture: "Out of reset the AVS clock is `clk_reg_i` divided by 8";
+#: the ratio of the period S3 measures on the reset divider is the field's reset value.
+RESET_DIVIDER = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_reset")
 INTERVAL_SMALL = 0x0040
 INTERVAL_MID = 0x0400
+#: interface.adoc, AVSBus Protocol Timing: "35 AVS clock cycles in `AVS_SLAVE_RESYNC`".
 RESYNC_CYCLES = 35
-SYNC_STAGES = 3
+#: interface.adoc, AVSBus Protocol Timing, Resync interval: "plus one `clk_reg_i` cycle to
+#: register the request".
+REQUEST_CYCLES = 1
+#: Bound on the variation of the probe's delay between two probe events, in avs_clock_o periods
+#: at the reset divider: one handshake round of the probe's clock-domain crossing is shorter.
+PROBE_TOL_AVS_PERIODS = 1
+#: Distance from a probe event, in avs_clock_o periods at the reset divider, past which the
+#: probe and the state register agree: the handshake round plus the two-sample hold.
+PROBE_LAG_AVS_PERIODS = 3
+#: The drawn divider: above the reset value, up to the field's top value. With RESYNC_INTERVAL
+#: 0 the FSM is in AVS_IDLE for as little as one AVS clock period between two resyncs, and the
+#: probe shows a state only when it lasts a handshake round, so a period shorter than the one
+#: at the reset divider is not drawn.
+DIVIDER_MIN = PROBE_TOL_AVS_PERIODS * RESET_DIVIDER + 1
 
 CMD_AFTER_ZERO = build_avs_cmd(CMD_TYPE_READ, 0, 0x0, 0x1, READ_CMD_DATA)
 
@@ -185,6 +201,9 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self.t_avs_ns = 0.0
         self.t_avs_reset_ns = 0.0
         self.t_reg_ns = 0.0
+        self.avs_cycles = 0
+        self.probe_tol_ns = 0.0
+        self.probe_tol_cycles = 0
 
     async def _dispatch_reset_item(self, item) -> None:
         await self.dispatch_reset(item)
@@ -229,8 +248,50 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await self._wait_probe(name, lambda: self._complete(index))
         return index
 
+    def _cycles(self, from_ps: int, to_ps: int) -> int:
+        """clk_periph_i cycles between two probe event times: the probe samples between them."""
+        return bisect.bisect_left(self.probes.t_ps, to_ps) - bisect.bisect_left(
+            self.probes.t_ps, from_ps
+        )
+
+    def _interval_residual(self, label: str, interval: int, first: int) -> int:
+        """Cycles past interval + REQUEST_CYCLES from the end of episode first to the next start.
+
+        interface.adoc, AVSBus Protocol Timing, Resync interval: RESYNC_INTERVAL clk_reg_i
+        cycles from the end of the previous resync, plus one to register the request, then up
+        to one AVS clock period with no frame in flight. The residual is inside 0 to one AVS
+        clock period, in clk_reg_i cycles, within the probe tolerance at either end.
+        """
+        episodes = self.probes.episodes
+        cycles = self._cycles(episodes[first][1], episodes[first + 1][0])
+        residual = cycles - (interval + REQUEST_CYCLES)
+        tol = self.probe_tol_cycles
+        assert -tol <= residual <= self.avs_cycles + tol, (
+            f"{label}: {cycles} clk_reg_i cycles from the end of one resync to the start of the "
+            f"next with RESYNC_INTERVAL 0x{interval:04x}; {interval} + {REQUEST_CYCLES} + "
+            f"0..{self.avs_cycles} (one AVS clock period) expected within {tol} cycles of probe "
+            f"tolerance, residual {residual}"
+        )
+        return residual
+
+    def _span_error_ns(self, label: str, index: int) -> float:
+        """Span of resync episode index minus RESYNC_CYCLES avs_clock_o periods, in ns.
+
+        interface.adoc, AVSBus Protocol Timing: "35 AVS clock cycles in `AVS_SLAVE_RESYNC`",
+        counted at the state register; the probe span equals it within the probe tolerance.
+        """
+        enter_ps, exit_ps = self.probes.episodes[index]
+        span_ns = (exit_ps - enter_ps) / 1000
+        error_ns = span_ns - RESYNC_CYCLES * self.t_avs_ns
+        assert abs(error_ns) <= self.probe_tol_ns, (
+            f"{label}: resync span {span_ns:.1f} ns is {error_ns:+.1f} ns off {RESYNC_CYCLES} "
+            f"avs_clock_o periods of {self.t_avs_ns:.2f} ns, probe tolerance "
+            f"{self.probe_tol_ns:.1f} ns"
+        )
+        return error_ns
+
     async def _period_after(self, label: str, discard: bool) -> tuple[float, int]:
-        """Time in ns from the end of one resync to the start of the next, and the first index."""
+        """Time in ps from the end of one resync to the start of the next, and the first index."""
         if discard:
             first = await self._fresh_episode(f"{label}_DISCARD_EPISODE")
         else:
@@ -300,29 +361,23 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await self.csr_read(f"AVS_CFG_0_{label}_RB", AVS_CFG_0, expected=word)
 
     async def _write_divider(self, divider: int) -> int:
-        """Gate both source clocks, write the divider under the gate, ungate; return AVS_CFG_1."""
+        """Write the divider field alone and read it back; return AVS_CFG_1."""
         cfg1 = await self.csr_read("AVS_CFG_1_BEFORE_DIVIDER", AVS_CFG_1)
-        gated = cfg1 | PREMUX_OFF_BM
-        await self._timed_write("AVS_CFG_1_GATE", AVS_CFG_1, gated)
-        divided = (gated & ~CLK_DIV_BM) | (divider << CLK_DIV_BP)
+        divided = (cfg1 & ~CLK_DIV_BM) | (divider << CLK_DIV_BP)
         await self._timed_write("AVS_CFG_1_DIVIDER", AVS_CFG_1, divided)
-        ungated = divided & ~PREMUX_OFF_BM
-        await self._timed_write("AVS_CFG_1_UNGATE", AVS_CFG_1, ungated)
-        await self.csr_read("AVS_CFG_1_DIVIDER_RB", AVS_CFG_1, expected=ungated)
-        return ungated
+        await self.csr_read("AVS_CFG_1_DIVIDER_RB", AVS_CFG_1, expected=divided)
+        return divided
 
     async def body(self) -> None:
         dut = cocotb.top
         rng = random.Random(self.seed)
         # Never the reset divider: a drawn period equal to the default would also pass
         # when the written divider never reaches avs_clock_o.
-        divider = rng.choice(
-            [d for d in range(DIVIDER_MIN, DIVIDER_MAX + 1, 2) if d != RESET_DIVIDER]
-        )
+        divider = rng.randint(DIVIDER_MIN, DIVIDER_MAX)
         cocotb.log.info(
-            "RAND-SEED: %d; RAND-DRAW: CLK_DIVIDER_VALUE %d (even, %d..%d, never the reset "
-            "divider %d); the S8 resync point is drawn once the SEP_IN write time of this run "
-            "is measured",
+            "RAND-SEED: %d; RAND-DRAW: CLK_DIVIDER_VALUE %d (%d..%d, above the reset divider "
+            "%d); the S8 resync point is drawn once the SEP_IN write time of this run is "
+            "measured",
             self.seed,
             divider,
             DIVIDER_MIN,
@@ -337,10 +392,10 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         ):
             assert hasattr(dut, sig), f"{sig} is not visible on the bench top"
         probes = self.probes
-        # The reference the divider works on (architecture.adoc, Clock Generation and
-        # Management: the AVS clock is the selected source through the divider), measured
-        # once; the ratio compare of S6 is against this period.
-        t_ref_ns = await measure_clock_period_ns(dut.clk_ref_i)
+        # The clock the divider works on (interface.adoc, Clock Architecture: "The AVS clock
+        # is `clk_reg_i` divided by `AVS_CFG_1.CLK_DIVIDER_VALUE`"), which is the peripheral
+        # clock the bench drives, measured once; the ratio compares are against this period.
+        t_periph_ns = await measure_clock_period_ns(dut.clk_periph_i)
 
         # S1: SETUP
         set_avs_sdata(0)
@@ -421,10 +476,13 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         edge_ps = probes.edges_ps
         assert len(edge_ps) > 8, f"only {len(edge_ps)} avs_clock_o edges seen"
         self.t_avs_ns = statistics.median(b - a for a, b in zip(edge_ps, edge_ps[1:])) / 1000
+        self.probe_tol_ns = PROBE_TOL_AVS_PERIODS * self.t_avs_ns
+        self.probe_tol_cycles = math.ceil(self.probe_tol_ns / self.t_reg_ns)
         enter_ps, exit_ps = probes.episodes[base_ep]
         first_i, last_i = self._span_samples(enter_ps, exit_ps)
         span_ns = (exit_ps - enter_ps) / 1000
         periods = span_ns / self.t_avs_ns
+        span_error_ns = self._span_error_ns("S3", base_ep)
         low = [
             k
             for k in range(first_i, last_i + 1)
@@ -432,10 +490,6 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         ]
         in_span = sum(1 for k in range(first_i, last_i + 1) if probes.codes[k] == RESYNC_CODE)
         assert not low, f"avs_mdata low at {len(low)} of {in_span} samples inside the resync span"
-        assert RESYNC_CYCLES - 1 <= periods <= RESYNC_CYCLES + 1, (
-            f"resync span {span_ns:.1f} ns = {periods:.2f} avs_clock_o periods of "
-            f"{self.t_avs_ns:.2f} ns, outside 34 to 36"
-        )
         lo_i = first_i
         while lo_i > 0 and probes.mdata[lo_i - 1] == 1:
             lo_i -= 1
@@ -457,7 +511,8 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "CHK-AVS-RESYNC-LEN35",
             f"first resync after the cold reset: avs_mdata 1 at all {in_span} probe samples "
             f"inside the span; span {span_ns:.1f} ns = {periods:.2f} avs_clock_o periods "
-            f"({self.t_avs_ns:.2f} ns each), 35 expected within 1 (not specified, measured)",
+            f"({self.t_avs_ns:.2f} ns each), {span_error_ns:+.1f} ns off {RESYNC_CYCLES} periods, "
+            f"probe tolerance {self.probe_tol_ns:.1f} ns, compared",
         )
         self._chk(
             "S3",
@@ -487,7 +542,10 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             )
         self.waits.append(("S4_FLAG_POLL", FLAG_POLL_LIMIT, self._last()))
         enter4, exit4 = probes.episodes[base_ep4]
-        margin_ps = SYNC_STAGES * self.t_avs_ns * 1000
+        # The flags follow the FSM state register and the probe trails it, so a read is deep
+        # in a state once the probe shows that state alone from PROBE_LAG_AVS_PERIODS before
+        # the read to as long after it.
+        margin_ps = PROBE_LAG_AVS_PERIODS * self.t_avs_ns * 1000
         deep_span: list[tuple[int, int, int]] = []
         deep_idle_before: list[tuple[int, int, int]] = []
         deep_idle_after: list[tuple[int, int, int]] = []
@@ -551,10 +609,9 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "S4",
             "CHK-AVS-RESYNC-FLAG",
             f"AVS_SLAVE_IS_IN_RESYNC read 1 at every poll deep inside the bit-1 span and 0 at "
-            f"every poll deep in AVS_IDLE ({counts}; lag window 3 avs_clock_o periods = "
-            f"{margin_ps / 1000:.0f} ns, not specified, measured); polls near an edge, offset from "
-            f"the "
-            f"probe "
+            f"every poll deep in AVS_IDLE ({counts}; a poll is deep once the probe shows one "
+            f"state from {PROBE_LAG_AVS_PERIODS} avs_clock_o periods = {margin_ps / 1000:.0f} ns "
+            f"before the read to as long after it); polls near an edge, offset from the probe "
             f"entry: {edges_text}",
         )
         cocotb.log.info(
@@ -599,46 +656,45 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"AVS_RESET (counted), 0 violations out of reset",
         )
 
-        # Between S5 and S6: the drawn divider, written under the premux gate. The
-        # restart of the gated AVS clock begins with a slave resync, the episode
-        # S6 discards before it measures.
-        edge_mark = len(probes.edges_ps)
+        # Between S5 and S6: the drawn divider, one write to the field. The value is in
+        # force from the start of the next AVS clock period, so the period is measured on the
+        # edges after the read-back and S6 discards one resync episode before it measures.
         cfg1_divided = await self._write_divider(divider)
+        edge_mark = len(probes.edges_ps)
         self.t_avs_reset_ns = t_avs_reset = self.t_avs_ns
         # The period S3 measured on the reset divider is the control for the drawn ratio:
-        # clk_ref_i divided by RESET_DIVIDER within half a reference period.
-        assert abs(t_avs_reset - RESET_DIVIDER * t_ref_ns) < t_ref_ns / 2, (
+        # clk_periph_i divided by RESET_DIVIDER within half a clk_periph_i period.
+        assert abs(t_avs_reset - RESET_DIVIDER * t_periph_ns) < t_periph_ns / 2, (
             f"avs_clock_o period {t_avs_reset:.2f} ns on the reset divider is not "
-            f"{RESET_DIVIDER} x {t_ref_ns:.2f} ns clk_ref_i within half a clk_ref_i period "
-            f"({t_ref_ns / 2:.2f} ns)"
+            f"{RESET_DIVIDER} x {t_periph_ns:.2f} ns clk_periph_i within half a clk_periph_i "
+            f"period ({t_periph_ns / 2:.2f} ns)"
         )
 
         # S6: interval for the default, a small and a mid value, under the drawn divider
         results: list[tuple[int, float]] = []
-        period_ns, _ = await self._period_after("S6_DEFAULT", discard=True)
-        steady = probes.edges_ps[edge_mark + RESTART_EDGES :]
+        period_ns, first = await self._period_after("S6_DEFAULT", discard=True)
+        steady = probes.edges_ps[edge_mark:]
         assert len(steady) > 8, f"only {len(steady)} avs_clock_o edges under the divider"
         self.t_avs_ns = statistics.median(b - a for a, b in zip(steady, steady[1:])) / 1000
-        # CLK_DIVIDER_VALUE is the divisor of the selected source (avsbus_controller.rdl):
-        # the avs_clock_o edges are clk_ref_i-synchronous, so the median period under the
-        # drawn divider is divider times the reference period, within half a reference
-        # period (a divider off by one is outside it).
-        assert abs(self.t_avs_ns - divider * t_ref_ns) < t_ref_ns / 2, (
-            f"avs_clock_o period {self.t_avs_ns:.2f} ns under divider {divider} is not "
-            f"{divider} x {t_ref_ns:.2f} ns clk_ref_i within half a clk_ref_i period "
-            f"({t_ref_ns / 2:.2f} ns)"
+        # CLK_DIVIDER_VALUE is the divisor applied to the APB clock (avsbus_controller.rdl):
+        # the avs_clock_o edges are clk_periph_i-synchronous, so the median period under the
+        # drawn divider is the division ratio times the peripheral clock period, within half
+        # a peripheral clock period (a ratio off by one is outside it).
+        assert abs(self.t_avs_ns - divider * t_periph_ns) < t_periph_ns / 2, (
+            f"avs_clock_o period {self.t_avs_ns:.2f} ns under CLK_DIVIDER_VALUE {divider} is "
+            f"not {divider} x {t_periph_ns:.2f} ns clk_periph_i within half a clk_periph_i "
+            f"period ({t_periph_ns / 2:.2f} ns)"
         )
+        self.avs_cycles = divider
         results.append((INTERVAL_RESET, period_ns))
+        residuals = [self._interval_residual("S6_DEFAULT", INTERVAL_RESET, first)]
+        span_errors = [self._span_error_ns("S6_DEFAULT", first)]
         for label, value in (("SMALL", INTERVAL_SMALL), ("MID", INTERVAL_MID)):
             await self._write_interval(f"S6_{label}", cfg0, value)
-            period_ns, _ = await self._period_after(f"S6_{label}", discard=True)
+            period_ns, first = await self._period_after(f"S6_{label}", discard=True)
             results.append((value, period_ns))
-        t_avs_reg = self.t_avs_ns / self.t_reg_ns
-        residuals = []
-        for value, period in results:
-            cycles = period / 1000 / self.t_reg_ns
-            residuals.append(cycles - (value + 1) - SYNC_STAGES * t_avs_reg)
-        assert all(r >= 0 for r in residuals), f"negative residual L {residuals} clk_reg_i cycles"
+            residuals.append(self._interval_residual(f"S6_{label}", value, first))
+            span_errors.append(self._span_error_ns(f"S6_{label}", first))
         periods_only = [p for _, p in results]
         assert periods_only[1] < periods_only[2] < periods_only[0], (
             f"period does not grow with the interval: {periods_only}"
@@ -648,28 +704,31 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await ClockCycles(dut.clk_smc_i, 1)
         self._stamp("S6")
         shown = " ".join(
-            f"0x{v:04x}:period={p / 1000:.1f}ns({p / 1000 / self.t_reg_ns:.1f} clk_reg_i) L={r:.2f}"
+            f"0x{v:04x}:period={p / 1000:.1f}ns({v + REQUEST_CYCLES + r} clk_reg_i) L={r}"
             for (v, p), r in zip(results, residuals)
         )
         self._chk(
             "S6",
             "CHK-AVS-RESYNC-INTERVAL",
-            f"under the drawn divider {divider} (AVS_CFG_1=0x{cfg1_divided:08x}, avs_clock_o "
-            f"period {self.t_avs_ns:.1f} ns measured = {divider} x clk_ref_i {t_ref_ns:.1f} ns "
-            f"within half a clk_ref_i period ({t_ref_ns / 2:.1f} ns), compared; "
-            f"{t_avs_reset:.1f} ns on the reset divider = {RESET_DIVIDER} x clk_ref_i within "
-            f"the same half period, compared): end of one resync to the start of the next with "
-            f"no frame in flight: "
-            f"{shown}; L = period - (interval + 1) - 3 * {t_avs_reg:.1f} clk_reg_i cycles, all "
-            f">= 0, period grows with the interval; L across intervals {residuals[0]:.2f} / "
-            f"{residuals[1]:.2f} / {residuals[2]:.2f} clk_reg_i cycles, constancy is "
-            f"not specified, measured (printed, not asserted); drawn=seed {self.seed} "
-            f"divider {divider}",
+            f"under the drawn CLK_DIVIDER_VALUE {divider} "
+            f"(AVS_CFG_1=0x{cfg1_divided:08x}, avs_clock_o period {self.t_avs_ns:.1f} ns "
+            f"measured = {divider} x clk_periph_i {t_periph_ns:.1f} ns within half a "
+            f"clk_periph_i period ({t_periph_ns / 2:.1f} ns), compared; {t_avs_reset:.1f} ns on "
+            f"the reset divider = {RESET_DIVIDER} x clk_periph_i within the same half period, "
+            f"compared): end of one resync to the start of the next with no frame in flight: "
+            f"{shown}; L = period - (interval + {REQUEST_CYCLES}) clk_reg_i cycles, each inside "
+            f"0 to one AVS clock period = {divider} clk_reg_i cycles within "
+            f"{self.probe_tol_cycles} cycles of probe tolerance, compared; period grows with "
+            f"the interval; resync spans under the divider "
+            f"{' / '.join(f'{e:+.1f}' for e in span_errors)} ns off {RESYNC_CYCLES} periods, "
+            f"each within the probe tolerance {self.probe_tol_ns:.1f} ns, compared; "
+            f"drawn=seed {self.seed} divider {divider}",
         )
 
         # S7: interval 0
         await self._write_interval("S7_ZERO", cfg0, 0)
-        period_zero, _ = await self._period_after("S7_ZERO", discard=True)
+        period_zero, first = await self._period_after("S7_ZERO", discard=True)
+        residual_zero = self._interval_residual("S7_ZERO", 0, first)
         base_sf = probes.samples
         await self.csr_write("S7_CMD", AVS_CMD, CMD_AFTER_ZERO)
         occupied = await self._await_reply("S7_REPLY_WAIT")
@@ -680,10 +739,12 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "S7",
             "CHK-AVS-RESYNC-INTERVAL-ZERO",
             f"RESYNC_INTERVAL 0: measured period from the end of one resync to the start of the "
-            f"next {period_zero / 1000:.1f} ns ({period_zero / 1000 / self.t_reg_ns:.1f} clk_reg_i "
-            f"cycles); a command queued afterwards was answered ({occupied} reply, {drained} "
-            f"read back within {probes.samples - base_sf} probe samples); not specified, value "
-            f"printed only",
+            f"next {period_zero / 1000:.1f} ns ({REQUEST_CYCLES + residual_zero} clk_reg_i "
+            f"cycles = 0 + {REQUEST_CYCLES} + L {residual_zero}, L inside 0 to one AVS clock "
+            f"period = {self.avs_cycles} clk_reg_i cycles within {self.probe_tol_cycles} cycles "
+            f"of probe tolerance, compared); a command queued "
+            f"afterwards was answered ({occupied} reply, {drained} read back within "
+            f"{probes.samples - base_sf} probe samples)",
         )
 
         # S8: rewrite at a drawn point inside the running interval. The point leaves
@@ -709,6 +770,7 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert len(probes.episodes) == idx + 1, (
             f"S8: a resync began before the rewrite completed; {self._last()}"
         )
+        rewritten = await self.csr_read("AVS_CFG_0_S8_REWRITE_RB", AVS_CFG_0, expected=word)
         await self._wait_probe("S8_NEXT_RESYNC", lambda: len(probes.episodes) > idx + 1)
         await self._wait_probe("S8_FOLLOWING_RESYNC", lambda: len(probes.episodes) > idx + 2)
         first_ps = probes.episodes[idx + 1][0]
@@ -718,13 +780,18 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         since_end = first_ps - t_end
         since_write = first_ps - t_write
         following = second_ps - first_end
+        # The interval after the first post-rewrite resync runs wholly under the rewritten
+        # value, so it carries the residual of that value and not of the one it replaced.
+        residual_rewrite = self._interval_residual("S8_FOLLOWING", INTERVAL_SMALL, idx + 1)
         await self._write_interval("S8_FINAL_RESTORE", cfg0, INTERVAL_RESET)
         await ClockCycles(dut.clk_smc_i, 1)
         self._stamp("S8")
         self._chk(
             "S8",
             "CHK-AVS-RESYNC-REWRITE",
-            f"0x{INTERVAL_SMALL:04x} written {(t_write - t_end) / 1000:.1f} ns after a resync "
+            f"AVS_CFG_0 read back 0x{rewritten:08x} (RESYNC_INTERVAL "
+            f"0x{rewritten & RESYNC_INTERVAL_BM:04x}) after the write "
+            f"{(t_write - t_end) / 1000:.1f} ns after a resync "
             f"ended (drawn point {point} of 0x{INTERVAL_RESET:04x} clk_reg_i cycles = "
             f"{point_ps / 1000:.1f} ns, margin {margin} cycles): next resync "
             f"{since_end / 1000:.1f} ns after that end and {since_write / 1000:.1f} ns after the "
@@ -732,8 +799,11 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"{following / 1000:.1f} ns after the end of the first (new interval period "
             f"{period_small / 1000:.1f} ns); since_end {since_end / 1000:.1f} ns, since_write "
             f"{since_write / 1000:.1f} ns, following {following / 1000:.1f} ns, period_default "
-            f"{period_default / 1000:.1f} ns, period_small {period_small / 1000:.1f} ns; rule "
-            "not specified, crossing term likewise, measured only",
+            f"{period_default / 1000:.1f} ns, period_small {period_small / 1000:.1f} ns; the "
+            f"following interval is {INTERVAL_SMALL} + {REQUEST_CYCLES} + L {residual_rewrite} "
+            f"clk_reg_i cycles, L inside 0 to one AVS clock period = {self.avs_cycles} cycles "
+            f"within {self.probe_tol_cycles} cycles of probe tolerance, compared; the interval "
+            "the rewrite lands in has no specified rule and is measured only",
         )
 
         # S9: timeouts and fence

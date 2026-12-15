@@ -626,7 +626,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
-            "read of LC_STATE completes with SUCCESS and returns 0x78",
+            "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
+            "SUCCESS and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "another word",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
@@ -1256,10 +1258,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the drawn broken pair the SMC OTP read of SPARE[0] is refused with 0xBADCAB1E, the "
             "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with 0xBADCAB1E; the "
             "three refusals "
-            "are the integrity error's under an n-rail flip and under a p-rail flip of bit 2 or 3 "
-            "(a nibble outside the state table, PROD_END: Other States, all three accesses "
-            "allowed), and the identity read's refusal is the integrity error's under a p-rail "
-            "flip of bit 0 or 1 (PROD, RMA_SIP_0)",
+            "are the integrity error's under an n-rail flip, and the identity read's refusal is "
+            "the integrity error's under a p-rail flip (PROD, RMA_SIP_0, a nibble outside the "
+            "state table, PROD_END: restricted states that still admit that read)",
         ),
         (
             "CHK-LC-SIGINT-SEP-OTP-OPEN",
@@ -2126,7 +2127,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-CPU-REG-GATE-OPEN",
             "the SMC J2A gate reads 0 and SMC_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-JTAG2AXI-RW", "JTAG2AXI_RW_OK", "SCRATCH_15 two-pattern R/W"),
+        (
+            "CHK-JTAG2AXI-RW",
+            "JTAG2AXI_RW_OK",
+            "per pattern, SCRATCH_15 reads the pattern and SCRATCH_14 its complement, each "
+            "with one R handshake and RRESP OKAY at the bridge's port into the SMC",
+        ),
         ("CHK-CPU-REG-STALL", "CPU_REG_STALL", "DEBUG_CONTROL boot_stall hold"),
     ],
     "smu_dtp_jtag_smoke_test": [
@@ -2174,11 +2180,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-SMC-MAP-DTMCS",
             "SMC_OTP_DTMCS reads the expected DTMCS value",
         ),
-        ("CHK-OTP-SMC-MAP-RW", "CHK-OTP-SMC-MAP-RW", "SMC OTP MAP SPARE[0] R/W"),
+        (
+            "CHK-OTP-SMC-MAP-RW",
+            "CHK-OTP-SMC-MAP-RW",
+            "SPARE[0] reads PATTERN_A and SPARE[1] its complement after both are written",
+        ),
         (
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
             "CHK-OTP-SMC-MAP-ALLOW-PATH",
-            "the allowed-path readback equals the written pattern",
+            "SPARE[0] reads PATTERN_C and SPARE[1] its complement after both are rewritten",
         ),
     ],
     "smu_dtp_smc_stap_smoke_test": [
@@ -3128,9 +3138,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-APERTURE-WALK",
             "CHK-SEP-SBA-APERTURE-WALK",
-            "every SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows clear of "
-            "the SMC window while SEP_REGION_SIZE, written twice at each base, stays at its reset "
-            "value, each step on the ports and by readback",
+            "every read-write SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows "
+            "clear of the SMC window, bits [11:0] reading zero, while SEP_REGION_SIZE, written "
+            "twice at each base, stays at its reset value, each step on the ports and by readback",
         ),
         (
             "CHK-SEP-SBA-DEMOTE-COLD-RESET",
@@ -3579,39 +3589,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the open-posture control is smu_sep_dbg_gating_test_dev_test",
         ),
         (
-            "CHK-OTP-SMC-RW-WHILE-BLOCKED",
-            "CHK-OTP-SMC-RW-WHILE-BLOCKED",
-            "SMC OTP JTAG2AXI write and readback of SMC eFuse MAP SPARE[0] both "
-            "complete with SUCCESS in the same blocked-fabric state",
+            "CHK-OTP-SMC-POLICY-WHILE-BLOCKED",
+            "CHK-OTP-SMC-POLICY-WHILE-BLOCKED",
+            "in the blocked-fabric PROD_END state an SMC OTP JTAG2AXI read of SMC eFuse MAP "
+            "SPARE[0] is refused with 0xBADCAB1E, a write of it is refused, a write of "
+            "JTAG_PUBLIC_IDENTITY word 0 is refused, and a read of JTAG_PUBLIC_IDENTITY word 0 "
+            "returns SUCCESS with the word the SMC shadow image holds",
         ),
         (
-            "CHK-OTP-SEP-LC-READ-WHILE-BLOCKED",
-            "CHK-OTP-SEP-LC-READ-WHILE-BLOCKED",
-            "SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE returns the "
-            "{~raw, raw} word the shadow image programmed",
+            "CHK-OTP-SEP-POLICY-WHILE-BLOCKED",
+            "CHK-OTP-SEP-POLICY-WHILE-BLOCKED",
+            "in the same state a SEP OTP JTAG2AXI read of SEP eFuse MAP LC_STATE is refused "
+            "with 0xBADCAB1E, a write of MAP SPARE0 is refused, a write of 0x3CA55AC3 to "
+            "SEC_DISABLE_TOKEN_I[0] returns SUCCESS, a read of MAP SPARE0 is refused with "
+            "0xBADCAB1E, the read back of SEC_DISABLE_TOKEN_I[0] returns SUCCESS with "
+            "0x3CA55AC3, and a write of 0 to it returns SUCCESS",
         ),
         (
-            "CHK-OTP-SEP-RW-WHILE-BLOCKED",
-            "CHK-OTP-SEP-RW-WHILE-BLOCKED",
-            "SEP OTP JTAG2AXI write and readback of SEP eFuse MAP SPARE0 both "
-            "complete with SUCCESS in the same blocked-fabric state",
-        ),
-        (
-            "CHK-OTP-SEP-BANK-CTRL-READ",
-            "CHK-OTP-SEP-BANK-CTRL-READ",
-            "a SEP OTP JTAG2AXI read of the shim window leaves the SEP on the "
-            "eFuse bank-control port and returns EFUSE_BANK_INIT_TIME's RDL reset",
-        ),
-        (
-            "CHK-OTP-SEP-BANK-CTRL-WRITE",
-            "CHK-OTP-SEP-BANK-CTRL-WRITE",
-            "the same port takes a written EFUSE_BANK_INIT_TIME value and reads it back",
+            "CHK-OTP-SEP-BANK-CTRL-REFUSED",
+            "CHK-OTP-SEP-BANK-CTRL-REFUSED",
+            "a SEP OTP JTAG2AXI read of the shim window's EFUSE_BANK_INIT_TIME is refused with "
+            "0xBADCAB1E and a write of it is refused",
         ),
         (
             "CHK-OTP-DBG-POSTURE-HELD",
             "CHK-OTP-DBG-POSTURE-HELD",
             "dbg_disable.smc_jtag2axi is still asserted after all OTP traffic, so the "
-            "completions above are attributable to the blocked-fabric state",
+            "answers above are attributable to the blocked-fabric state",
         ),
     ],
     "smu_otp_vs_fabric_map_race_test": [
@@ -3926,8 +3930,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-REQUEST-S4",
             "NDM_REQUEST_S4",
-            "NDMRESET_REQUEST reads 0 with all request pins low after a cold reset and follows "
-            "request pin 0 high again",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_REQUEST reads 0 with all request pins low after that cold reset and "
+            "follows request pin 0 high again",
         ),
         (
             "CHK-NDM-PROCESS-S1",
@@ -3942,7 +3947,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-NDM-PROCESS-S3",
             "NDM_PROCESS_S3",
-            "NDMRESET_PROCESS and the process port read 0 after a cold reset",
+            "rst_cold_n_o and obs_smc_rst_n_o read 0 while rst_cold_ni is held low; "
+            "NDMRESET_PROCESS and the process port read 0 after that cold reset",
         ),
     ],
     "smu_remap_cfg_register_map_test": [
@@ -4255,8 +4261,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "outbound-0 STATUS reads idle (EMPTY set, FULL and thresholds clear)",
         ),
         ("CHK-MBX-ERR-FLAGS", "CHK-MBX-ERR-FLAGS", "outbound-0 ERROR_FLAGS reads 0"),
-        ("CHK-MBX-IRQEN", "SMC_MBX_CSR_OK", "outbound-0 IRQEN write/readback"),
-        ("CHK-MBX-IRQEN-CLR", "CHK-MBX-IRQEN-CLR", "outbound-0 IRQEN reads 0 after the clear"),
+        (
+            "CHK-MBX-IRQEN",
+            "SMC_MBX_CSR_OK",
+            "outbound-0 IRQEN write/readback; in the cocotb view the read-back has exactly one R "
+            "handshake and RRESP OKAY at the bridge's port into the SMC and follows a compare of "
+            "STATUS at its idle value, which carries no mapped evidence token (the scoreboard "
+            "logs only a token derived from that compare's own name)",
+        ),
+        (
+            "CHK-MBX-IRQEN-CLR",
+            "CHK-MBX-IRQEN-CLR",
+            "outbound-0 IRQEN reads 0 after the clear; in the cocotb view the read-back has "
+            "exactly one R handshake and RRESP OKAY at the bridge's port into the SMC and "
+            "follows a compare of STATUS at its idle value, which carries no mapped evidence "
+            "token (the scoreboard logs only a token derived from that compare's own name)",
+        ),
     ],
     "smu_smc_mailbox_status_error_test": [
         (
@@ -4703,8 +4723,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-COMP-SS-CONFIG-ALL-ONES-ZERO",
             "COMP_SS_CONFIG_ALL_ONES_ZERO",
-            "all-ones then all-zeros writes drive ss_config_o to the same value and SS_CONFIG "
-            "reads 0",
+            "all-ones then all-zeros writes drive ss_config_o to the same value",
+        ),
+        (
+            "CHK-COMP-SS-CONFIG-READBACK",
+            "COMP_SS_CONFIG_READBACK",
+            "SS_CONFIG reads 0xFFFF_FFFF after the all-ones write and 0 after the zero write; "
+            "before each of those reads another reset unit register reads its RDL reset value, "
+            "which differs from the written word (SS_CONFIG_LOCK 0, SS_WARM_RESET_N "
+            "0xFFFF_FFFF); each of the four reads has exactly one R handshake and RRESP OKAY at "
+            "the bridge's port into the SMC",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -4753,6 +4781,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the WDT returns OKAY under the wide window",
         ),
         (
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "CHK-FILTER-SHRINK-WIDE-ABOVE",
+            "the ABOVE probe, in the first populated page above the narrow window, returns OKAY "
+            "under the wide window within the poll bound",
+        ),
+        (
             "CHK-FILTER-SHRINK-NARROW-VER",
             "CHK-FILTER-SHRINK-NARROW-VER",
             "VERSION_LO still returns OKAY under the narrow window",
@@ -4761,6 +4795,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "CHK-FILTER-SHRINK-NARROW-WDT",
             "the WDT returns DECERR under the narrow window",
+        ),
+        (
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "CHK-FILTER-SHRINK-NARROW-ABOVE",
+            "the ABOVE probe returns DECERR under the narrow window within the poll bound",
         ),
         ("CHK-AXI-FILTER-OKAY", "AXI_FILTER_OKAY", "shrink restores BLOCK_BY_DEFAULT"),
     ],
@@ -5367,7 +5406,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-NOALIGN",
             "CHK-SEP-NOALIGN",
-            "at base 0x0400_0040 SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
+            "0x0400_FFFF written to SEP_GLOBAL_BASE_ADDR reads back and reaches the port as "
+            "0x0400_F000; at that base SEP_REGION_SIZE and sep_xbar_region_size_o keep 0x0100_0000 "
             "after 0x1000_0840 is offered, E-8 is counted at sep_in, E moves no counter and the "
             "word 8 bytes below the offered end answers DECERR with no counter moving; with base "
             "0x0400_1000 the word written at the base is at SEP-local SRAM 0x1000_0000; "
@@ -5376,8 +5416,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-PAST-END",
             "CHK-SEP-PAST-END",
-            "INCR read and write of 8 beats from E-16: one AR / AW at sep_in, 8 beats with RLAST "
-            "last, 8 W and one B, IDs echoed, no other counter; OBS-PAST-END-SEP-RESP",
+            "INCR read and write of 8 beats from E-64, ending on E: one AR / AW at sep_in, 8 beats "
+            "with RLAST last, 8 W and one B, IDs echoed, no other counter; OBS-PAST-END-SEP-RESP",
         ),
         (
             "CHK-WRAP-FIXED",
@@ -5655,7 +5695,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CTP-RESET-MID-REQUEST",
             "CHK-CTP-RESET-MID-REQUEST",
-            "xtrig_ctp_req_out_dout_o[1] is low within 16 clk_smu of the reset and stays low, "
+            "xtrig_ctp_req_out_dout_o[1] is 1 on every traced edge before the DTP reset asserts "
+            "in the REQ_ASSERTED leg, is low within 16 clk_smu of the reset and stays low, "
             "CTP[1].STATUS reads 0 (only ACK_IN while the acknowledge is still held), from "
             "REQ_ASSERTED and WAIT_ACK_DEASSERT",
         ),

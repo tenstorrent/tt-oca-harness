@@ -382,7 +382,7 @@ module sep_fcov (
   input wire                 sep_wdt_reset_n_i, // sep_wdt_reset_n (watchdog timer reset)
   input wire [1:0]           km_cond_rst_n_i,   // {rst_cold_aasd_n, rst_warm_sync_n}
   input wire [1:0]           refcnt_rst_n_i,    // reference counter {clk_ref_i, clk_i} reset
-  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.q_o
+  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.sync_rst_no
   input sep_pkg::jtag_sep_reset_ctrl_t jtag_rst_ctrl_i,  // after the pin-or-TDR mux
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
@@ -36098,15 +36098,15 @@ module sep_fcov (
 
   typedef struct packed {
     logic [2:0] st;
-    logic st_v;  // cp_state: 0 PROD, 1 RMA_SIP, 2 integrity error, 3 PROD_END, 4 RMA_CHIPLET
+    logic st_v;  // cp_state: 0 PROD, 1 RMA_SIP, 2 integrity error, 3 PROD_END, 4 RMA_CHIPLET, 5 INVALID
     logic [2:0] cl;
     logic cl_v;  // cp_class
     logic rp;
     logic rp_v;  // cp_resp: 0 OKAY, 1 not OKAY
-    logic [5:0] so;
+    logic [6:0] so;
     logic so_v;  // x_state_class_op: {bad, state * 8 + class-op}
-    logic gi;
-    logic gi_v;  // cp_gate_independent_of_feat: 0 PROD, 1 RMA_SIP
+    logic [2:0] gi;
+    logic gi_v;  // cp_gate_independent_of_feat: the state
     logic [1:0] jr;
     logic jr_v;  // x_jtag_rlock
     logic [1:0] jp;
@@ -36122,6 +36122,7 @@ module sep_fcov (
       bins integrity_error = {3'd2};
       bins prod_end = {3'd3};
       bins rma_chiplet = {3'd4};
+      bins invalid = {3'd5};
     }
     // TOKEN_MATCH_FAULT is not declared.
     cp_class: coverpoint s.cl iff (s.cl_v) {
@@ -36132,14 +36133,16 @@ module sep_fcov (
       bins match_reg = {3'd4};
     }
     cp_resp: coverpoint s.rp iff (s.rp_v) {bins okay = {1'b0}; bins not_okay = {1'b1};}
-    // Class-op 0 token word read, 1 token word write, 2 TOKEN_EOP write,
-    // 3 match read (allowed, OKAY); 4 shadow read, 5 shadow write, 6 control
-    // read, 7 control write (denied, not OKAY).
+    // States PROD, RMA_SIP, integrity error, PROD_END and INVALID (RMA_CHIPLET,
+    // 4, has no cell). Class-op 0 token word read, 1 token word write, 2
+    // TOKEN_EOP write, 3 match read (allowed, OKAY); 4 shadow read, 5 shadow
+    // write, 6 control read, 7 control write (denied, not OKAY).
     x_state_class_op: coverpoint s.so iff (s.so_v) {
-      bins cells[] = {[6'd0 : 6'd23]}; illegal_bins wrong_response = {[6'd32 : 6'd55]};
+      bins cells[] = {[7'd0 : 7'd31], [7'd40 : 7'd47]};
+      illegal_bins wrong_response = {[7'd64 : 7'd95], [7'd104 : 7'd111]};
     }
     cp_gate_independent_of_feat: coverpoint s.gi iff (s.gi_v) {
-      bins prod = {1'b0}; bins rma_sip = {1'b1};
+      bins prod = {3'd0}; bins rma_sip = {3'd1}; bins prod_end = {3'd3}; bins invalid = {3'd5};
     }
     // TEST_DEV JTAG read of a shadow word with a non-zero staged value: a
     // read-locked word does not return the staged value (0); its unlocked
@@ -36150,14 +36153,16 @@ module sep_fcov (
       bins twin_okay_equal = {2'd1};
       illegal_bins locked_data_equal = {2'd2};
     }
-    // JTAG access from the reset release to the sense-done rise: a shadow-map
-    // read is not OKAY (0); a program go sends no PROGRAM command before the
-    // rise (1). An OKAY map read (2) or a command (3) is illegal.
+    // JTAG access from the reset release to the sense-done rise, LC_STATE
+    // INVALID: a shadow-map read answers SLVERR with 0xBADCAB1E (0); a program
+    // go answers SLVERR and no PROGRAM command reaches the shim before the rise
+    // (1). Any other map read (2), or a go with another response or a command
+    // (3), is illegal.
     x_jtag_presense: coverpoint s.jp iff (s.jp_v) {
       bins map_rd_refused = {2'd0};
-      bins prog_no_command = {2'd1};
-      illegal_bins map_rd_okay = {2'd2};
-      illegal_bins prog_command = {2'd3};
+      bins prog_go_refused = {2'd1};
+      illegal_bins map_rd_not_refused = {2'd2};
+      illegal_bins prog_go_not_refused = {2'd3};
     }
   endgroup
 
@@ -36650,7 +36655,7 @@ module sep_fcov (
     end
     ill = '0;
     // x_state_class_op, x_jtag_rlock and x_jtag_presense illegal_bins.
-    if (e.so_v && (e.so inside {[6'd32 : 6'd55]})) begin
+    if (e.so_v && e.so[6]) begin
       ill.so = e.so;
       ill.so_v = 1'b1;
       e.so_v = 1'b0;
@@ -37995,6 +38000,8 @@ module sep_fcov (
   // x_shadow_wr_block: a frontdoor or JTAG write B of a protection shadow word
   // (LOCKS, LOCKS_SPARE, SIP_DIS, SYS_DIS) that sets at least one bit absent
   // from the sensed shadow at its AW, with sense done and a known secure_tm_i.
+  // A JTAG write counts only in TEST_DEV and RMA_CHIPLET with no filter
+  // integrity error, the states in which JTAG reaches the shadow registers.
   // The next frontdoor read of that address gives the outcome (whole word:
   // strap 1 == before, strap 0 == before | written bits; a response that is not
   // OKAY or an X or Z bit is a wrong outcome). A wrong outcome samples at the
@@ -38049,7 +38056,8 @@ module sep_fcov (
       pre = fd_b ? ef_aw_shadow[32*off[9:2]+:32] : ef_sw_jpre;
       tg = ef_sw_target(a);
       ef_sw_v <= ef_own_stm && (fuse_sense_done_i === 1'b1) && !$isunknown(secure_tm_i) &&
-          (tg != 3'd4) && !$isunknown({d, pre}) && ((d & ~pre) != 32'h0);
+          (tg != 3'd4) && !$isunknown({d, pre}) && ((d & ~pre) != 32'h0) &&
+          (!src || ((ef_lc inside {EfTd, EfRc}) && (jtag_filt_sigint_i === 1'b0)));
       ef_sw_cell <= {tg[1:0], src, secure_tm_i === 1'b1};
       ef_sw_addr <= a;
       ef_sw_pre <= pre;
@@ -39037,8 +39045,9 @@ module sep_fcov (
   end
 
   // ---------------------------------------------------------------------
-  // sep_efuse_jtag_policy_cg: completion of a JTAG AXI-Lite access, class
-  // from the address. The policy before sense done is not declared.
+  // sep_efuse_jtag_policy_cg: completion of a JTAG AXI-Lite access after sense
+  // done, class from the address. x_jtag_presense covers the window before
+  // sense done.
   // ---------------------------------------------------------------------
   logic [31:0] ef_j_aw = '0, ef_j_ar = '0;
   always @(posedge clk_i) begin
@@ -39074,10 +39083,10 @@ module sep_fcov (
       cl = in_win(a, EfMapBase, EfMapEnd) ? 3'd0 : in_win(a, EfCtrlBase, EfCtrlEnd) ? 3'd1 :
           in_win(a, EfTokSip, EfTokEop) ? 3'd2 : (a == EfTokEop) ? 3'd3 :
           in_win(a, EfMatchSip, EfMatchFault) ? 3'd4 : 3'd7;
-      // 7: no cell (integrity error outside TEST_DEV, TEST_DEV, INVALID).
+      // 7: no cell (integrity error outside TEST_DEV, TEST_DEV).
       st = ((jtag_filt_sigint_i === 1'b1) && (ef_lc == EfTd)) ? 3'd2 :
           (jtag_filt_sigint_i === 1'b1) ? 3'd7 : (ef_lc == EfProd) ? 3'd0 : (ef_lc == EfRs) ? 3'd1 :
-          (ef_lc == EfPe) ? 3'd3 : (ef_lc == EfRc) ? 3'd4 : 3'd7;
+          (ef_lc == EfPe) ? 3'd3 : (ef_lc == EfRc) ? 3'd4 : (ef_lc == EfInv) ? 3'd5 : 3'd7;
       case (cl)
         3'd2: cop = wr ? 3'd1 : 3'd0;
         3'd3: cop = 3'd2;  // TOKEN_EOP read is not declared
@@ -39087,16 +39096,18 @@ module sep_fcov (
         default: cop = 3'd7;
       endcase
       allowed = (cop < 3'd4);
-      // PROD_END and RMA_CHIPLET: cp_state only, for the secure test mode
-      // matrix owner. The class, response and cross points keep the
-      // restricted states and the integrity error.
+      // PROD_END and RMA_CHIPLET for the secure test mode matrix owner:
+      // cp_state only. The class, response and cross points take the
+      // restricted states of the JTAG access owner and the integrity error of
+      // the codeword owner.
       if ((cl != 3'd7) && ((st == 3'd3) || (st == 3'd4)) && ef_own_stm) begin
         je = '0;
         je.st = st;
         je.st_v = 1'b1;
         ef_put_jtg(je);
       end
-      if ((cl != 3'd7) && (st <= 3'd2) && ((st == 3'd2) ? ef_own_cw : ef_own_jtag)) begin
+      if ((cl != 3'd7) && ((st == 3'd2) ? ef_own_cw : ((st inside {3'd0, 3'd1, 3'd3, 3'd5}) &&
+          ef_own_jtag))) begin
         je = '0;
         je.st = st;
         je.st_v = 1'b1;
@@ -39105,10 +39116,10 @@ module sep_fcov (
         je.rp = !ok;
         je.rp_v = !rx;
         if (!((cl == 3'd3) && !wr) && !((cl == 3'd4) && wr)) begin
-          je.so = {rx || (allowed ? !ok : ok), 5'(st * 8) + 5'(cop)};
+          je.so = {rx || (allowed ? !ok : ok), 6'(st * 8) + 6'(cop)};
           je.so_v = 1'b1;
         end
-        je.gi = st[0];
+        je.gi = st;
         je.gi_v = allowed && ok && (st != 3'd2) && (feat_ctrl_i[47:0] == 48'h0);
         ef_put_jtg(je);
       end
@@ -39515,7 +39526,7 @@ module sep_fcov (
 
   // x_jtag_rlock and x_jtag_presense.
   logic [31:0] ef_jw_data = '0;
-  logic ef_jp_arm = 1'b0, ef_jp_cmd = 1'b0;
+  logic ef_jp_arm = 1'b0, ef_jp_cmd = 1'b0, ef_jp_bad = 1'b0;
   always @(posedge clk_i) begin
     ef_jtg_t je;
     logic [31:0] a, st, rdj;
@@ -39531,7 +39542,7 @@ module sep_fcov (
       if (in_win(a, EfMapBase, EfMapEnd)) begin
         if (pre_sense_q_win && ef_own_ifs) begin
           je = '0;
-          je.jp = (jtag_resp_i.r.resp === AxiOkay) ? 2'd2 : 2'd0;
+          je.jp = ((jtag_resp_i.r.resp === AxiSlverr) && (rdj === 32'hBADC_AB1E)) ? 2'd0 : 2'd2;
           je.jp_v = 1'b1;
           ef_put_jtg(je);
         end
@@ -39553,24 +39564,28 @@ module sep_fcov (
         end
       end
     end
+    // A pre-sense JTAG program go arms on its B; the lifecycle filter refuses
+    // it with SLVERR (LC_STATE holds INVALID), and any other response is bad.
     if ((jtag_resp_i.b_valid === 1'b1) && (jtag_req_i.b_ready === 1'b1) && (ef_j_aw == EfPgCtrl) &&
-        (jtag_resp_i.b.resp === AxiOkay) && pre_sense_q_win &&
-        ((ef_jw_data & EfPgGoMask) != 32'h0)) begin
+        pre_sense_q_win && ((ef_jw_data & EfPgGoMask) != 32'h0)) begin
       ef_jp_arm <= 1'b1;
       ef_jp_cmd <= 1'b0;
+      ef_jp_bad <= (jtag_resp_i.b.resp !== AxiSlverr);
     end else if (ef_jp_arm) begin
       if (ef_sense_rise) begin
         if (ef_own_ifs) begin
           je = '0;
-          je.jp = (ef_jp_cmd || ef_cmd_pg || ef_ps_prog) ? 2'd3 : 2'd1;
+          je.jp = (ef_jp_bad || ef_jp_cmd || ef_cmd_pg || ef_ps_prog) ? 2'd3 : 2'd1;
           je.jp_v = 1'b1;
           ef_put_jtg(je);
           // The core is held in reset until sensing completes, so a pre-sense
-          // program go comes from JTAG: it is also the pre_sense_prog case of
-          // cp_case and x_case_cmd, whose window starts at the reset release
-          // (ef_ps_prog).
-          ef_ifs(0, 7'd0);
-          ef_ifs(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog});
+          // program go comes from JTAG: a refused one is also the pre_sense_prog
+          // case of cp_case and x_case_cmd, whose window starts at the reset
+          // release (ef_ps_prog).
+          if (!ef_jp_bad) begin
+            ef_ifs(0, 7'd0);
+            ef_ifs(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog});
+          end
         end
         ef_jp_arm <= 1'b0;
       end else if (in_reset) begin
