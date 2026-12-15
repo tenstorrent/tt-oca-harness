@@ -165,6 +165,24 @@ class WindowSizerTest(unittest.TestCase):
             ],
         )
 
+    def test_an_adopter_wrapper_child_states_no_window(self) -> None:
+        adopter = f"low->ocah_hole_resp = {ADOPTER_RDL};"
+        body = (
+            "addrmap wrap {{ vendored low @0x0; small high @0x800; {} }};"
+            "addrmap top {{ wrap shared @0x0; }};"
+        )
+        _, sized, errors = _size(body.format(_stated(adopter)))
+        self.assertEqual(errors, [])
+        self.assertNotIn("top.shared.low", sized["windows"])
+        _, _, errors = _size(body.format(_stated(f"{adopter}\nlow->ocah_aperture_size = 0x400;")))
+        self.assertEqual(
+            errors,
+            [
+                "top.shared.low: states ocah_aperture_size inside shared; an adopter unit "
+                "states one only in a page top"
+            ],
+        )
+
     def test_last_child_of_an_array_element_owns_the_rest_of_the_element(self) -> None:
         _, sized, errors = _size(
             "addrmap element { small low @0x0; small high @0x80; };"

@@ -49,7 +49,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
-from seq_lib.smu_addr_map import smc_addr
+from seq_lib.smu_addr_map import smc_addr, smc_window_size
 from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_jtag_helpers import (
     J2A_OP_READ,
@@ -70,9 +70,8 @@ from smu_base_test import smu_base_test
 
 SCRATCH = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 EXT_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_BASE_ADDR")
-# 4 MiB, smc_top_window_pkg's SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE: the decoded window, not just
-# what smc_external allocates.
-EXT_SIZE = 0x40_0000
+# The decoded window, not just what smc_external allocates.
+EXT_SIZE = smc_window_size("smc_external")
 DTP_BASE = smc_addr("SMC_TOP_DTP_CTRL_REG_BASE_ADDR")
 DTP_SIZE = smc_addr("SMC_TOP_DTP_CTRL_REG_SIZE")
 SEP_APERTURE_ADDR = 0x1000

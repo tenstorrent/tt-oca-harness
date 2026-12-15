@@ -203,7 +203,13 @@ class WindowSizer:
                 )
             elif name in self.regblocks or name in self.wrappers:
                 self._visit(child, end - base, following is not None or element)
-            elif not child.is_array and not _answers_as(child, "FORWARD", "ADOPTER"):
+            elif _answers_as(child, "ADOPTER"):
+                if child.get_property("ocah_aperture_size", default=None) is not None:
+                    self.errors.append(
+                        f"{_path(child)}: states ocah_aperture_size inside "
+                        f"{wrapper.inst_name}; an adopter unit states one only in a page top"
+                    )
+            elif not child.is_array and not _answers_as(child, "FORWARD"):
                 self._record(child, end - base, False)
 
     def _visit(self, node: Node, room: int, owns_room: bool) -> None:
