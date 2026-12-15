@@ -219,7 +219,9 @@ _FORWARDED_PAST = tuple(
     if row["past_response"] is not None
     and row["past_response"]["bresp"] not in ("SLVERR", "DECERR")
 )
-assert _FORWARDED_PAST == ("dtp_ctrl_reg",), f"rows without an SMC past response: {_FORWARDED_PAST}"
+assert _FORWARDED_PAST == ("dtp_ctrl_reg", "smc_external"), (
+    f"rows without an SMC past response: {_FORWARDED_PAST}"
+)
 
 
 def _xbar(unit: str) -> str:
@@ -252,7 +254,7 @@ def build_probes() -> list[_Probe]:
         xbar = _xbar(unit)
         note = _GATED_NOTE if row["base"] >= reach_end else ""
         past = row["past_response"]
-        # A `Forwarded` row is passed on undecoded and answered outside the SMC
+        # A `Forwarded` or `Adopter-defined` row is answered outside the SMC
         # (doc/trm/src/memory_map.adoc, Decode Response Codes): it declares no SMC response.
         if past is not None and past["bresp"] in ("SLVERR", "DECERR"):
             first_past = row["base"] + row["occupied_size"]

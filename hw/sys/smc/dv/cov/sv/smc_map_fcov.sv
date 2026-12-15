@@ -836,7 +836,8 @@ module smc_map_fcov (
       I3cHi,
       SpmHi,
       ClaHi,
-      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase) + 32'(SMC_TOP_SMC_EXTERNAL_SIZE) - 32'd1,
+      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase)
+          + 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 32'd1,
       32'(SMC_TOP_XVISOR_REGION_BASE_ADDR - LocalBase) + 32'(SMC_TOP_XVISOR_REGION_SIZE) - 32'd1
   };
 

@@ -14,10 +14,12 @@
 // The decode is a table of the generated component map: every row's base and
 // decoded extent are the smc_top_addrmap_pkg symbols, the aperture end of a
 // row is the next row's base less one or, where the decoded extent fills the
-// aperture, base plus extent less one. Two rows are followed by a gap and
-// their aperture size has no generated SV symbol: it is the RDL property
+// aperture, base plus extent less one. Three rows are followed by a gap and
+// own an aperture wider than their decoded extent. For the eFuse and misc
+// wrappers it has no generated SV symbol: it is the RDL property
 // ocah_aperture_size of hw/sys/smc/regs/include/smc_memory_map.rdl, kept as
-// a localparam below. The window edge BASE + REGION_SIZE is the DUT's
+// a localparam below. The external window's is smc_top_window_pkg's
+// SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE. The window edge BASE + REGION_SIZE is the DUT's
 // smc_region_size_o, cross-checked against the register's reset word.
 //
 // The group counts only inside the owner's graded window (tb_fcov_gate) and
@@ -223,7 +225,7 @@ module smc_map_row_fcov (
   };
   // The last address of each aperture: the next row's base less one where
   // the rows abut, base plus extent less one where the extent fills the
-  // aperture, base plus the RDL aperture size less one for the two rows a
+  // aperture, base plus the RDL aperture size less one for the three rows a
   // gap follows.
   localparam logic [55:0] RowLast[NumRows] = '{
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR) - 56'd1,
@@ -254,7 +256,8 @@ module smc_map_row_fcov (
       56'(SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR) + 56'(SMC_TOP_SPM_ROM_MEMORY_SIZE) - 56'd1,
       56'(SMC_TOP_SPM_MEMORY_BASE_ADDR) + 56'(SMC_TOP_SPM_MEMORY_SIZE) - 56'd1,
       56'(SMC_TOP_SMC_CLA_BASE_ADDR) + 56'(SMC_TOP_SMC_CLA_SIZE) - 56'd1,
-      56'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR) + 56'(SMC_TOP_SMC_EXTERNAL_SIZE) - 56'd1,
+      56'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR)
+          + 56'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 56'd1,
       56'(SMC_TOP_MMODE_REGION_BASE_ADDR) + 56'(SMC_TOP_MMODE_REGION_SIZE) - 56'd1,
       56'(SMC_TOP_XVISOR_REGION_BASE_ADDR) + 56'(SMC_TOP_XVISOR_REGION_SIZE) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_CLINT_BASE_ADDR) - 56'd1,
