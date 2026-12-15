@@ -43,7 +43,11 @@ Ordering is what makes it a measurement rather than a coincidence:
    which the bench set to a marker before the release and the image zeroed
    before enabling the source, must read 0. SCRATCH_0 alone cannot show this:
    the image writes it only at the arm word and at the verdict, so a claim of
-   source 1 inside the window leaves it unchanged.
+   source 1 inside the window leaves it unchanged. The count is the source 1
+   handler's: a claim of another source in the window goes to
+   `__metal_plic0_default_handler` (`metal_shutdown(300)`), is not counted, and
+   is not what this compare excludes; the first-claim poll of step 3 is what
+   then fails the leaf.
 3. Only then do the pins rise, and the claim count must reach 1 or more within
    a bounded wait. Source 1 is claimed, completed and re-delivered
    alone; the firmware then enables sources 2-17 against the pins already high
@@ -93,7 +97,7 @@ POLL_ITERATIONS = 6_000
 
 
 class smc_fw_plic_claim_test_seq(SmcCsrSeq):
-    """Arm the firmware, require no claim with the pins low, then raise the pins."""
+    """Arm the firmware, require a source 1 claim count of 0 with the pins low, then raise them."""
 
     def __init__(self, name: str = "smc_fw_plic_claim_test_seq") -> None:
         super().__init__(name)
