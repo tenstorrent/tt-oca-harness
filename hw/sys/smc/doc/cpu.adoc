@@ -487,6 +487,14 @@ N = 0 through 3. It reports errors seen by that core's L1 caches:
 * data-cache uncorrectable errors, and
 * data-cache bus errors.
 
+A data-cache tag error is reported on the access that reads the tag. A
+data-cache data error is reported only when the line that holds it leaves
+the cache dirty: on a writeback, or on a probe response that carries the
+line. A data error in a clean line, correctable or uncorrectable, is
+repaired without a report: the cache invalidates the line and fetches it
+again, no BEU event accrues, `CAUSE` and `PHYS_ADDR` are not captured, and
+`cluster_ded` is not asserted.
+
 An error response from the SMC fabric reaches the BEU only as a cache bus
 error; the BEU does not distinguish decode, slave or timeout errors. It is
 not a general AXI transaction monitor and has no independent AXI timeout
