@@ -4698,7 +4698,7 @@ against a vacuous pass.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: Not claimed: the Force-closed OTP gate; the SEP OTP bridge. The bench has no response pins on the OTP bridge's port, so the AXI read is not counted at the port: the read is shown by the data alone, and a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Only the low 4 bytes of SPARE[0] and SPARE[1] are accessed; the other words of the map are not read, so a write that also changes one of them passes. No leaf grades the side effects of a SPARE[0] write; `smu_dtp_otp_smc_complete_rw_test` shows only that a rewrite of SPARE[1] leaves SPARE[2] and SPARE_TAIL[0] unchanged.
+*Scope limit*: Not claimed: the Force-closed OTP gate; the SEP OTP bridge. The bench has no response pins on the OTP bridge's port, so the AXI read is not counted at the port: the read is shown by the data alone, and a bridge that takes the read data from a place other than the port's R channel, and still returns the word each register holds, passes. Only the low 4 bytes of SPARE[0] and SPARE[1] are accessed; the other words of the map are not read, so a write that also changes one of them passes. No leaf reads SPARE[1], SPARE[2] or SPARE_TAIL after a SPARE[0] write; the only other map word a leaf reads after one is JTAG_PUBLIC_IDENTITY word 0 (`smu_lc_sigint_fail_closed_test`). `smu_dtp_otp_smc_complete_rw_test` shows only that a rewrite of SPARE[1] leaves SPARE[2] and SPARE_TAIL[0] unchanged.
 
 '''''
 
