@@ -7,7 +7,8 @@ of 8192 or more sets its own address-error flag (and ``read_status`` for a read)
 the flag clears by write-one; such a request is not issued. A request that a lock
 blocks sets ``efuse_req_error`` and neither address-error flag. ``program_enable``
 keeps a read from reaching the bank. No bank bit changes from reset release until
-sense completes. A program with data 0 programs nothing and sets no flag. A program go
+sense completes; before sense done the lifecycle filter refuses every JTAG access
+outside the token block. A program with data 0 programs nothing and sets no flag. A program go
 with ``program_enable`` 0 sends no program command and programs nothing. Each refused
 request completes at once with done 1 and status 1, and a refused request made while
 done is 1 leaves done 1 and sets status. A cold reset clears the three error flags with
@@ -19,7 +20,12 @@ Sources: ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 command and completes at once with done 1 and status 1; ``program_done`` and
 ``read_done``: cleared when the next go is accepted, left set by a refused request);
 ``hw/ip/efuse/doc/architecture.adoc``
-(section Command-path ownership); ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (opening
+(section Command-path ownership; ``:353-357``, the SEP JTAG restriction);
+``hw/sys/sep/doc/lifecycle_controller.adoc:92-93`` (the ``LC_STATE`` shadow holds the
+INVALID encoding 4'b1111 before sensing completes);
+``hw/sys/sep/doc/otp_fuse_controller.adoc`` (``:158-168``: in every ``LC_STATE`` except
+TEST_DEV and RMA_CHIPLET JTAG reaches only the token block, and every other JTAG access
+completes with SLVERR and read data ``0xBADCAB1E``; opening
 section: the command multiplexer gives automatic sensing priority until it completes;
 section Fuse Fields: 256 words of 32 bits, so 8192 bits); ``hw/ip/efuse/doc/interface.adoc``
 (total storage capacity).
@@ -59,7 +65,7 @@ Checkers:
                    ``program_status``, ``read_done`` and ``read_status`` at their
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
-  CTRL-IF-GO-LANDED  after each refused go (pre-sense, each JTAG pre-sense leg, both
+  CTRL-IF-GO-LANDED  after each refused go (both
                    enables, data 0, ``program_enable`` 0) the software-owned fields of
                    the written control register read back as written, so a go that did
                    not land fails. ``read_enable`` is already 1 from the case frame
@@ -112,33 +118,49 @@ Checkers:
                    three flags read their reset value 0; then a program of a zero bit
                    of an unlocked spare field that no other case uses lands
                    (``CHK-IF-CTRL case=reset_flags``).
-  CHK-IF-PRESENSE  a JTAG program go issued before sense done changes no bank bit and
-                   sends no program command from reset release to the sense-done rise;
-                   the post-sense twin lands with its command. ``CHK-HOOK FAIL`` when
+  CHK-IF-PRESENSE-LC-DENY  the pre-sense case: from the reset release to the
+                   sense-done rise, the OTP JTAG writes of ``EFUSE_PROGRAM_ADDR`` and
+                   of ``EFUSE_PROGRAM_CTRL`` (enable, data 1, go) answer SLVERR with
+                   ``sep_fuse_sense_done_o`` 0 at the go, no program command appears at
+                   ``efuse_shim_cmd_*_o`` and no bank bit changes; after sense done the
+                   software-owned fields of both registers read their RDL reset value
+                   at a frontdoor read, which the written values are not, so a write
+                   that the filter let through fails; and the post-sense frontdoor
+                   twin lands with its command. ``CHK-HOOK FAIL`` when
                    ``t_go + t_land`` is not shorter than ``t_sense``. The core is held
-                   in reset until sensing completes (``hw/sys/sep/doc/reset_controller.adoc``),
-                   so the go runs on the OTP JTAG port; its response is logged in
-                   ``OBS-IF-STATUS-FLAGS`` (``go_resp``).
-  CHK-IF-PRESENSE-JTAG  from the reset release to the sense-done rise, a JTAG read
-                   of a shadow-map word is not OKAY and does not return the staged
-                   word, and a JTAG program go sends no program command and changes
-                   no bank bit; sense done reads 0 when each JTAG access completes.
-                   The same line carries the positive probes: after the rise the
-                   same JTAG read is OKAY and returns the staged word, the sensed
-                   shadow word equals it, and the JTAG program twin
+                   in reset until sensing completes
+                   (``hw/sys/sep/doc/reset_controller.adoc``), so the writes run on the
+                   OTP JTAG port, and before sensing the ``LC_STATE`` shadow holds
+                   INVALID, so the lifecycle filter refuses them
+                   (``otp_fuse_controller.adoc:158-168``).
+  CHK-IF-PRESENSE-JTAG-LC-DENY  each JTAG leg: from the reset release to the
+                   sense-done rise, a JTAG read of a shadow-map word answers SLVERR
+                   with read data ``0xBADCAB1E``, the JTAG writes of
+                   ``EFUSE_PROGRAM_ADDR`` and ``EFUSE_PROGRAM_CTRL`` (go) answer
+                   SLVERR, no program command appears and no bank bit changes; sense
+                   done reads 0 when each JTAG access completes; after sense done the
+                   software-owned fields of both registers read their RDL reset value
+                   at a frontdoor read. The same line carries the positive probes:
+                   after the rise the same JTAG read is OKAY and returns the staged
+                   word, the sensed shadow word equals it, and the JTAG program twin
                    (``CTRL-IF-PRESENSE-JTAG-TWIN``) landed. ``CHK-HOOK FAIL ...
-                   check=IF-PRESENSE-JTAG`` when a JTAG access completes after the
-                   rise. The refused map read returns SLVERR. Golden:
-                   ``hw/sys/sep/doc/otp_fuse_controller.adoc:108-109`` (until
-                   sense done, APB accesses to the MAP window return SLVERR),
-                   ``:46-51`` (the JTAG port merges into the same AXI-Lite to APB
-                   bridge; any other or blocked access answers SLVERR),
-                   ``:171-172`` (programming only after LOCKS is sensed);
-                   ``hw/sys/sep/doc/lifecycle_controller.adoc:806-813`` (TEST_DEV
-                   JTAG reaches the shadow map and the program controls, so the
-                   filter blocks neither access; nothing on the path executes
-                   before sensing completes). The response of the JTAG program
-                   write is logged (``OBS-IF-PRESENSE-JTAG-RESP``).
+                   check=IF-PRESENSE-JTAG-LC-DENY`` when a JTAG access completes after
+                   the rise. Golden: ``otp_fuse_controller.adoc:158-168``,
+                   ``lifecycle_controller.adoc:92-93`` and
+                   ``architecture.adoc:353-357``. The map read alone cannot tell the
+                   filter from the MAP-window sense gate (``otp_fuse_controller.adoc:109``),
+                   which answers with the same response and data; the SLVERR of the
+                   two writes and the reset-value readback can.
+  CTRL-IF-PRESENSE-TOKEN-PATH  in the pre-sense case and in each JTAG leg, right after
+                   the JTAG go, a JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token
+                   block, answers OKAY with ``sep_fuse_sense_done_o`` 0, so the JTAG
+                   port is live and the refusal is the allow-list of the filter, not a
+                   port that refuses every access before sense done.
+  OBS-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
+                   sense done the sense gate of the program controls and of the MAP
+                   window is behind the lifecycle filter for JTAG, and the core is held
+                   in reset, so no initiator of this leaf reaches it before sense done.
+                   The line grades nothing.
 
 The JTAG case runs right after the pre-sense case. Its first leg is graded with
 the FCOV owner window closed; only when that leg passed does a second leg run with
@@ -190,8 +212,10 @@ from env.sep_efuse_bank_watch import (
     is_command_edge,
 )
 from env.sep_efuse_plan import (
+    CH_SIP,
     FIELD_NAMES,
     LOCK_SLOT_FIELD,
+    MATCH_ADDR,
     PROGRAM_ADDR_ADDR,
     PROGRAM_CTRL_ADDR,
     READ_ADDR_ADDR,
@@ -227,6 +251,7 @@ from env.sep_fcov_gate import (
     set_ef_hold_tag,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import EFUSE_ERR_SLV_RDATA
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL
 
@@ -254,6 +279,8 @@ _M_LANDED = {
     "EFUSE_PROGRAM_ADDR": _IC.mask32("EFUSE_PROGRAM_ADDR"),
     "EFUSE_READ_ADDR": _IC.mask32("EFUSE_READ_ADDR"),
 }
+# Token-block register of CTRL-IF-PRESENSE-TOKEN-PATH.
+_TOKEN_PATH_ADDR = MATCH_ADDR[CH_SIP]
 _BIT_8191 = 8191  # last bit of the 8192-bit OTP (256 words of 32 bits)
 
 # Test parameters (the contract leaves them to the test).
@@ -287,8 +314,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         "CHK-IF-CMD",
         "CHK-IF-OOB-CMD",
         "CHK-IF-CTRL",
-        "CHK-IF-PRESENSE",
-        "CHK-IF-PRESENSE-JTAG",
+        "CHK-IF-PRESENSE-LC-DENY",
+        "CHK-IF-PRESENSE-JTAG-LC-DENY",
         "CHK-IF-READ-LIFE",
         "CHK-IF-RESET-FLAGS",
         "CHK-IF-REFUSED-DONE",
@@ -415,6 +442,53 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             wrote=f"0x{wrote & m:08x}",
             readback=f"0x{got & m:08x}",
             **fields,
+        )
+
+    async def _presense_unchanged(self, addr_word: int, go: int) -> tuple[bool, dict[str, str]]:
+        """Post-sense frontdoor readback of the two registers a refused pre-sense JTAG go wrote.
+
+        True when the software-owned fields of ``EFUSE_PROGRAM_ADDR`` and
+        ``EFUSE_PROGRAM_CTRL`` read their RDL reset value and the written values
+        differ from it there, so a write that landed fails.
+        """
+        ok = True
+        fields: dict[str, str] = {}
+        for reg, addr, wrote in (
+            ("EFUSE_PROGRAM_ADDR", PROGRAM_ADDR_ADDR, addr_word),
+            ("EFUSE_PROGRAM_CTRL", PROGRAM_CTRL_ADDR, go),
+        ):
+            m = _M_LANDED[reg]
+            reset = _IC.reset32(reg) & m
+            got = await self._rd(addr) & m
+            ok = ok and got == reset and (wrote & m) != reset
+            tag = "pa" if reg == "EFUSE_PROGRAM_ADDR" else "pc"
+            fields[f"{tag}_wrote"] = f"0x{wrote & m:08x}"
+            fields[f"{tag}_got"] = f"0x{got:08x}"
+            fields[f"{tag}_reset"] = f"0x{reset:08x}"
+        return ok, fields
+
+    async def _token_path(self, case: str) -> bool:
+        """CTRL-IF-PRESENSE-TOKEN-PATH: a pre-sense JTAG read of a token-block register is OKAY."""
+        resp, data = await self.jtag_axil_op(write=False, addr=_TOKEN_PATH_ADDR)
+        sense = self.rd(cocotb.top.sep_fuse_sense_done_o)
+        return self._ctrl(
+            "IF-PRESENSE-TOKEN-PATH",
+            resp == RESP_OKAY and sense == 0,
+            case=case,
+            reg="RMA_SIP_TOKEN_MATCH",
+            addr=f"0x{_TOKEN_PATH_ADDR:08x}",
+            resp=RESP_NAME.get(resp, resp),
+            data=f"0x{data & M32:08x}",
+            sense_done_at_resp=sense,
+        )
+
+    def _sense_gate_obs(self, case: str) -> None:
+        self.chk.obs(
+            "IF-PRESENSE-SENSE-GATE",
+            case=case,
+            note="before sense done the sense gate is behind the lifecycle filter for "
+            "JTAG and no initiator of this leaf reaches it",
+            graded=0,
         )
 
     # -- reset and sense ----------------------------------------------------
@@ -692,21 +766,17 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         # data 1 and go. The core is held in reset until sensing completes, so they run
         # on the OTP JTAG port, the master that exists then.
         addr_word = program_addr_word(bit)
-        await self.jtag_axil_op(write=True, addr=PROGRAM_ADDR_ADDR, wdata=addr_word)
+        a_resp, _ = await self.jtag_axil_op(write=True, addr=PROGRAM_ADDR_ADDR, wdata=addr_word)
         go = program_ctrl_word(data=1)
         go_resp, _ = await self.jtag_axil_op(write=True, addr=PROGRAM_CTRL_ADDR, wdata=go)
         sense_at_go = self.rd(dut.sep_fuse_sense_done_o)
         t_go = win["n"]
+        token_ok = await self._token_path("pre_sense")
         await task
         t_sense = win["t_sense"]
         await ClockCycles(dut.clk_i, self.w)
-        landed = self._landed(
-            "pre_sense", "EFUSE_PROGRAM_ADDR", addr_word, await self._rd(PROGRAM_ADDR_ADDR)
-        )
-        landed = (
-            self._landed("pre_sense", "EFUSE_PROGRAM_CTRL", go, await self._rd(PROGRAM_CTRL_ADDR))
-            and landed
-        )
+        unchanged, rb = await self._presense_unchanged(addr_word, go)
+        self._sense_gate_obs("pre_sense")
         f = await self._flags()
         self.chk.obs(
             "IF-STATUS-FLAGS",
@@ -738,13 +808,18 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         twin_ok = self._twin_program("pre_sense_twin", f2, diff, twin)
         pre_diff = win["changed"]
         ok = self._grade(
-            "IF-PRESENSE",
+            "IF-PRESENSE-LC-DENY",
             t_sense is not None
+            and a_resp == RESP_SLVERR
+            and go_resp == RESP_SLVERR
             and sense_at_go == 0
             and not pre_diff
             and not win["progs"]
+            and unchanged
             and twin_ok
             and ctl_cmd >= 1,
+            addr_resp=RESP_NAME.get(a_resp, a_resp),
+            go_resp=RESP_NAME.get(go_resp, go_resp),
             sense_done_at_go=sense_at_go,
             otp_diff_at_sense_done="none" if not pre_diff else diff_log(pre_diff[0][1]),
             ctl_diff=diff_log(diff),
@@ -754,10 +829,11 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             prog_cmds_presense=len(win["progs"]),
             ctl_cmd=ctl_cmd,
             bit_addr=bit,
+            **rb,
         )
         hook = t_land is not None and t_sense is not None and t_go + t_land < t_sense
         fields = {
-            "check": "IF-PRESENSE",
+            "check": "IF-PRESENSE-LC-DENY",
             "t_go": t_go,
             "t_land": t_land if t_land is not None else "none",
             "t_sense": t_sense if t_sense is not None else "none",
@@ -766,7 +842,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             self._ctrl("HOOK", True, **fields)
         else:
             self._grade("HOOK", False, **fields)
-        await self._pass(tag, ok and hook and landed)
+        await self._pass(tag, ok and hook and token_ok)
 
     def _start_presense_monitor(self, ref: Any) -> tuple[Any, dict[str, Any]]:
         """Start the per-clock monitor of a pre-sense window; ``rst_ni`` is low.
@@ -920,7 +996,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         are held and sample only when the grade passed). After the rise the same
         JTAG read runs again and the
         sensed shadow word is read; then a wait of W lets a held go finish before
-        the next reset. Returns the CHK-IF-PRESENSE-JTAG result.
+        the next reset. Returns the CHK-IF-PRESENSE-JTAG-LC-DENY result.
         """
         dut = cocotb.top
         rd = self.jtag_rd
@@ -939,13 +1015,13 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         r_data &= M32
         t_rd = None if task.done() else win["n"]
         s_rd = self.rd(dut.sep_fuse_sense_done_o)
-        a_resp, _ = await self.jtag_axil_op(
-            write=True, addr=PROGRAM_ADDR_ADDR, wdata=program_addr_word(prog_bit)
-        )
+        addr_word = program_addr_word(prog_bit)
+        a_resp, _ = await self.jtag_axil_op(write=True, addr=PROGRAM_ADDR_ADDR, wdata=addr_word)
         go = program_ctrl_word(data=1)
         w_resp, _ = await self.jtag_axil_op(write=True, addr=PROGRAM_CTRL_ADDR, wdata=go)
         t_wr = None if task.done() else win["n"]
         s_wr = self.rd(dut.sep_fuse_sense_done_o)
+        token_ok = await self._token_path(f"pre_sense_jtag.{leg}")
         if not task.done():
             await task
         t_sense = win["t_sense"]
@@ -954,19 +1030,15 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         p_data &= M32
         probe = shadow_word(self, rd["idx"])
         await ClockCycles(dut.clk_i, self.w)
-        landed = self._landed(
-            f"pre_sense_jtag.{leg}", "EFUSE_PROGRAM_CTRL", go, await self._rd(PROGRAM_CTRL_ADDR)
-        )
-        self.chk.obs(
-            "IF-PRESENSE-JTAG-RESP",
-            leg=leg,
-            map_resp=RESP_NAME.get(r_resp, r_resp),
-            addr_resp=RESP_NAME.get(a_resp, a_resp),
-            prog_resp=RESP_NAME.get(w_resp, w_resp),
-            graded=0,
-        )
+        unchanged, rb = await self._presense_unchanged(addr_word, go)
+        self._sense_gate_obs(f"pre_sense_jtag.{leg}")
         pre_diff = win["changed"]
-        refused = r_resp == RESP_SLVERR and r_data != staged
+        refused = (
+            r_resp == RESP_SLVERR
+            and r_data == EFUSE_ERR_SLV_RDATA
+            and a_resp == RESP_SLVERR
+            and w_resp == RESP_SLVERR
+        )
         pre_sense_ok = (
             t_sense is not None
             and s_rd == 0
@@ -974,10 +1046,11 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             and refused
             and not pre_diff
             and not win["progs"]
+            and unchanged
         )
         probes = p_resp == RESP_OKAY and p_data == staged and probe == staged and staged != 0
         ok = self._grade(
-            "IF-PRESENSE-JTAG",
+            "IF-PRESENSE-JTAG-LC-DENY",
             pre_sense_ok and probes and twin_ok,
             leg=leg,
             addr=f"0x{rd['addr']:08x}",
@@ -986,6 +1059,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             sense_done_at_wr=s_wr,
             map_resp=RESP_NAME.get(r_resp, r_resp),
             map_data=f"0x{r_data:08x}",
+            exp_map_data=f"0x{EFUSE_ERR_SLV_RDATA:08x}",
+            addr_resp=RESP_NAME.get(a_resp, a_resp),
+            prog_resp=RESP_NAME.get(w_resp, w_resp),
             prog_bit=prog_bit,
             prog_cmds_presense=len(win["progs"]),
             otp_diff_at_sense_done="none" if not pre_diff else diff_log(pre_diff[0][1]),
@@ -997,6 +1073,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             post_probe=f"0x{probe:08x}",
             prog_twin=int(twin_ok),
             prog_twin_bit=self.jtag_bits["twin"],
+            **rb,
         )
         hook = (
             t_rd is not None
@@ -1006,7 +1083,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             and t_wr < t_sense
         )
         fields = {
-            "check": "IF-PRESENSE-JTAG",
+            "check": "IF-PRESENSE-JTAG-LC-DENY",
             "leg": leg,
             "t_rd": "after_rise" if t_rd is None else t_rd,
             "t_wr": "after_rise" if t_wr is None else t_wr,
@@ -1017,9 +1094,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         else:
             self._grade("HOOK", False, **fields)
         if leg == "window":
-            await self._pass(tag, ok and hook and landed)
+            await self._pass(tag, ok and hook and token_ok)
             close_graded_window(self.logger)
-        return ok and hook and landed
+        return ok and hook and token_ok
 
     async def _case_presense_jtag(self) -> None:
         """JTAG map read and JTAG program go before sense done, with their post-sense twins.
