@@ -13,8 +13,9 @@ On an active Debug Module:
                  a write.
   dmstatus       version reads 2 and authenticated 1. The one hart is
                  unavailable: allunavail and anyunavail read 1, and the
-                 halted, running and nonexistent fields read 0. A write
-                 changes neither dmstatus nor hartinfo.
+                 halted, running and nonexistent fields read 0. hartinfo
+                 gives a datasize of 12 or less. A write changes neither
+                 dmstatus nor hartinfo.
   haltsum0 to    Read 0 after a write: no hart halts, and each bridge has one
   haltsum3,      Debug Module.
   nextdm
@@ -71,8 +72,8 @@ DM_CMD_CHECK_ID = "CHK-J2A-DM-CMD"
 # The values an active Debug Module fixes: 0 from the data and progbuf words
 # above the reported counts, haltsum0 to haltsum3, nextdm, command and sbcs
 # bits 28:23, and from sbaddress1 and sbdata1 where the bridge's widths leave
-# them out; the dmstatus fields of the one unavailable hart; and dmstatus and
-# hartinfo, which a write leaves unchanged.
+# them out; the dmstatus fields of the one unavailable hart; the hartinfo
+# datasize bound; and dmstatus and hartinfo, which a write leaves unchanged.
 DM_RO_CHECK_ID = "CHK-J2A-DM-RO"
 # Each knob flips bit 0 of every value its check expects, so the run must fail.
 NEGATIVE_KNOBS = {
@@ -112,6 +113,9 @@ DMSTATUS_FIXED_MASK = 0xFF80_0000 | (0x3 << 20) | (0xFF << 8) | (0x3 << 6) | 0xF
 DMSTATUS_FIXED = (0x3 << 12) | (1 << 7) | 0x2
 # sbcs bits 28:23 read 0.
 SBCS_ZERO_FIELD = 0x3F << 23
+# hartinfo datasize in bits 15:12, at most DATA_WORDS_MAX.
+HARTINFO_DATASIZE_LSB = 12
+HARTINFO_DATASIZE_MASK = 0xF
 SWEEP_CASE_PLUSARG = "DTP_J2A_DM_SWEEP_CASE"
 REGISTERS_CASE = "registers"
 SBCS_ZERO_FIELD_CASE = "sbcs_zero_field"
@@ -384,8 +388,8 @@ class dtp_jtag2axi_dm_csr_sweep_test_seq(dtp_jtag2axi_base_test_seq):
             self.check_dm_value(DM_RO_CHECK_ID, target, value, 0, context=f"{ctx}.0x{address:02x}")
 
     async def status_case(self, target: str, rng: random.Random) -> None:
-        """dmstatus reads the fields the bridge fixes, and a write of a seeded word changes
-        neither dmstatus nor hartinfo."""
+        """dmstatus reads the fields the bridge fixes, hartinfo a datasize of 12 or less, and
+        a write of a seeded word changes neither dmstatus nor hartinfo."""
         ctx = f"{target}.status"
         addresses = [DtpDmReg.DMSTATUS, DtpDmReg.HARTINFO]
         reads_before = await self.read_words(target, addresses, context=ctx)
@@ -395,6 +399,14 @@ class dtp_jtag2axi_dm_csr_sweep_test_seq(dtp_jtag2axi_base_test_seq):
             reads_before[0] & DMSTATUS_FIXED_MASK,
             DMSTATUS_FIXED,
             context=f"{ctx}.dmstatus_fixed",
+        )
+        datasize = (reads_before[1] >> HARTINFO_DATASIZE_LSB) & HARTINFO_DATASIZE_MASK
+        self.check_dm_value(
+            DM_RO_CHECK_ID,
+            target,
+            int(datasize <= DATA_WORDS_MAX),
+            1,
+            context=f"{ctx}.hartinfo_datasize datasize={datasize} max={DATA_WORDS_MAX}",
         )
         words = {address: rng.getrandbits(DMI_DATA_WIDTH) for address in addresses}
         await self.write_words(target, words, context=ctx)

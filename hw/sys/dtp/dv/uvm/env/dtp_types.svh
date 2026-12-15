@@ -395,8 +395,8 @@ localparam string DtpJ2aDmCmdCheckId = "CHK-J2A-DM-CMD";
 // The values an active Debug Module fixes: 0 from the data and progbuf words
 // above the reported counts, haltsum0 to haltsum3, nextdm, command and sbcs
 // bits 28:23, and from sbaddress1 and sbdata1 where the bridge's widths leave
-// them out; the dmstatus fields of the one unavailable hart; and dmstatus and
-// hartinfo, which a write leaves unchanged.
+// them out; the dmstatus fields of the one unavailable hart; the hartinfo
+// datasize bound; and dmstatus and hartinfo, which a write leaves unchanged.
 localparam string DtpJ2aDmRoCheckId = "CHK-J2A-DM-RO";
 // The sbaddress value after accesses with sbautoincrement.
 localparam string DtpJ2aAutoincCheckId = "CHK-J2A-AUTOINC";

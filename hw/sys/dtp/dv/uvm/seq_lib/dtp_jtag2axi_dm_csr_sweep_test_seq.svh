@@ -13,8 +13,9 @@
 //                  counts read 0 after a write.
 //   dmstatus       version reads 2 and authenticated 1. The one hart is
 //                  unavailable: allunavail and anyunavail read 1, and the
-//                  halted, running and nonexistent fields read 0. A write
-//                  changes neither dmstatus nor hartinfo.
+//                  halted, running and nonexistent fields read 0. hartinfo
+//                  gives a datasize of 12 or less. A write changes neither
+//                  dmstatus nor hartinfo.
 //   haltsum0 to    Read 0 after a write: no hart halts, and each bridge has
 //   haltsum3,      one Debug Module.
 //   nextdm
@@ -68,6 +69,8 @@ class dtp_jtag2axi_dm_csr_sweep_test_seq extends dtp_jtag2axi_base_test_seq;
   localparam bit [31:0] DmstatusFixed = 32'h0000_3082;
   // sbcs bits 28:23 read 0.
   localparam bit [31:0] SbcsZeroField = 32'h1F80_0000;
+  // hartinfo datasize in bits 15:12, at most DataWordsMax.
+  localparam int unsigned HartinfoDatasizeLsb = 12;
   localparam string RegistersCase = "registers";
   localparam string SbcsZeroFieldCase = "sbcs_zero_field";
   localparam string Sbdata1AbsentCase = "sbdata1_absent";
@@ -339,19 +342,25 @@ class dtp_jtag2axi_dm_csr_sweep_test_seq extends dtp_jtag2axi_base_test_seq;
     end
   endtask
 
-  // dmstatus reads the fields the bridge fixes, and a write of a seeded word
-  // changes neither dmstatus nor hartinfo.
+  // dmstatus reads the fields the bridge fixes, hartinfo a datasize of 12 or
+  // less, and a write of a seeded word changes neither dmstatus nor hartinfo.
   task status_case(dtp_j2a_target_t t);
     string                  ctx = {t.name, ".status"};
     string                  fixed_ctx = {ctx, ".dmstatus_fixed"};
+    string                  datasize_ctx;
     bit               [6:0] addresses[$] = '{DTP_DM_DMSTATUS, DTP_DM_HARTINFO};
     bit              [31:0] words[$];
     bit              [31:0] reads_before[$];
     bit              [31:0] reads_after[$];
     bit              [31:0] dmstatus_fixed;
+    bit               [3:0] datasize;
     read_words(t, addresses, ctx, reads_before);
     dmstatus_fixed = reads_before[0] & DmstatusFixedMask;
     check_dm_value(DtpJ2aDmRoCheckId, t, dmstatus_fixed, DmstatusFixed, fixed_ctx);
+    datasize = reads_before[1][HartinfoDatasizeLsb+:4];
+    datasize_ctx = $sformatf("%s.hartinfo_datasize datasize=%0d max=%0d", ctx, datasize,
+                             DataWordsMax);
+    check_dm_value(DtpJ2aDmRoCheckId, t, 32'(datasize <= DataWordsMax), 32'h1, datasize_ctx);
     foreach (addresses[i]) words.push_back($urandom());
     write_words(t, addresses, words, ctx);
     read_words(t, addresses, ctx, reads_after);
