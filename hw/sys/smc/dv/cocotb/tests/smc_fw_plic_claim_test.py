@@ -43,6 +43,6 @@ class smc_fw_plic_claim_test(smc_base_test):
         # that a check ran at all, and that the negative control actually
         # executed rather than being skipped over.
         assert seq.boot.get("boot_checked") is True, f"firmware boot was not checked: {seq.boot}"
-        assert seq.quiet_ok, (
-            "the quiet window never ran, so the PASS was not shown to depend on ext_interrupts_i[0]"
-        )
+        assert seq.quiet_ok, "the quiet window never ran"
+        assert seq.first_claim_ok, "the first claim after the pins rose was not observed"
+        assert seq.total_ok, "the claim count after PASS was not compared"
