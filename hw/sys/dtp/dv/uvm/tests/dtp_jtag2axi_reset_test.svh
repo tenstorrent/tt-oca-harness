@@ -3,7 +3,8 @@
 //
 // dtp_jtag2axi_reset_test: a TAP reset leaves every bridge, its sticky status
 // and an access it holds unchanged; the bridge reset in any phase of an
-// access, during scans and in test mode returns every bridge to its reset
+// access, during scans, in test mode and asserted again at any offset after
+// a release, with either clock the faster, returns every bridge to its reset
 // state, and its release reaches each clock after the synchronizer's depth of
 // edges. Every bridge records its own evidence, so a bridge the pass skipped
 // fails at finalization.

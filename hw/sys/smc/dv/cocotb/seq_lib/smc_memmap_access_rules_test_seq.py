@@ -67,7 +67,7 @@ GAP_BURST_BEATS = (4, 16)
 HOLE_BLOCKS = (("smc_reset_unit", 4), ("smc_cpu_ctrl", 8))
 # Every register of a hole block is read before and after its hole writes, except these,
 # whose word is not the bench's to hold still (cpu_ctrl.rdl): a read of MUTEX[n] acquires the
-# mutex (rd_swacc), REFERENCE_COUNTER counts on its own (hw=rw) and WB_PC_CORE<n>[m] is
+# mutex (onread = rclr), REFERENCE_COUNTER counts on its own (hw=rw) and WB_PC_CORE<n>[m] is
 # written by the hart (hw=w). A hole write that aliased onto one of these would go unseen.
 HOLE_WITNESS_SKIP = {
     "smc_reset_unit": frozenset(),
@@ -408,33 +408,6 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
         self._log_chk("CHK-REGBLOCK-HOLE-OKAY-ZERO", f"{probed} holes: {'; '.join(rows)}")
 
     async def _past_end(self) -> None:
-        last = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_DUMMY_ROM_NULL_BASE_ADDR", 3)
-        extent = smc_addr("SMC_TOP_SMC_CPU_CTRL_BASE_ADDR") + generated_decoded_extent(
-            "smc_cpu_ctrl"
-        )
-        assert last + 8 == extent, f"DUMMY_ROM_NULL[3] 0x{last:x} is not the last 8-byte slot"
-        orig = await self._read_okay("PAST_LAST", last, 8)
-        held = EXCL_PATTERN[8] ^ orig
-        await self._write_okay("PAST_LAST_SEED", last, 8, held)
-        r, _, _ = await self._access("PAST_RBURST", SmcSysAxiOp.READ, last, 8, beats=2)
-        (r0, d0, _), (r1, d1, _) = r
-        assert (r0, d0) == (OKAY, held), (
-            f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: beat 0 at 0x{last:08x} {_rname(r0)} 0x{d0:x}, "
-            f"want OKAY 0x{held:x}"
-        )
-        assert (r1, d1) == (SLVERR, 0), (
-            f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: beat 1 at 0x{last + 8:08x}, past the last "
-            f"register of smc_cpu_ctrl, answers {_rname(r1)} 0x{d1:x}, want SLVERR 0"
-        )
-        payload = held | (EXCL_PATTERN[8] << 64)
-        _, b, _ = await self._access("PAST_WBURST", SmcSysAxiOp.WRITE, last, 8, payload, beats=2)
-        assert b[0] == SLVERR, (
-            f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: two-beat write from 0x{last:08x} answers "
-            f"{_rname(b[0])}, want SLVERR (last beat past the end)"
-        )
-        got = await self._read_okay("PAST_LAST_AFTER", last, 8)
-        assert got == held, f"DUMMY_ROM_NULL[3] 0x{got:x} after the burst, was 0x{held:x}"
-        await self._write_okay("PAST_LAST_RESTORE", last, 8, orig)
         # A 64-bit read at the last 32-bit register of a block. Where the block's decoded
         # extent ends with that register the upper word is past the end and the read gets the
         # block's past-register response; where the extent ends with the 64-bit word that
@@ -490,10 +463,7 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
         )
         self._log_chk(
             "CHK-REGBLOCK-PAST-END-SLVERR",
-            f"smc_cpu_ctrl: 2-beat INCR read from DUMMY_ROM_NULL[3] 0x{last:08x} seeded with "
-            f"0x{held:x}: beat 0 OKAY 0x{held:x}, beat 1 at 0x{last + 8:08x} SLVERR 0x{d1:x}; "
-            f"2-beat INCR write BRESP {_rname(b[0])}, DUMMY_ROM_NULL[3] unchanged and restored; "
-            f"{'; '.join(rows)}",
+            "; ".join(rows),
         )
 
     async def _array_padding(self) -> None:

@@ -574,6 +574,7 @@ module smu #(
     .JTAG_HIGHZ_ENABLE        (CFG.JTAG_HIGHZ_ENABLE),
     .JTAG_RUNBIST_ENABLE      (CFG.JTAG_RUNBIST_ENABLE),
     .JTAG_TMP_ENABLE          (CFG.JTAG_TMP_ENABLE),
+    .JTAG_TEST_RST_BYPASS_ENABLE (CFG.JTAG_TEST_RST_BYPASS_ENABLE),
     // The SMC / SEP IC_RESET slices are always enabled; the external slice follows the SMU
     // `JTAG_IC_RESET_ENABLE` CFG bit.
     .JTAG_IC_RESET_SMC_ENABLE (1'b1),
@@ -711,7 +712,8 @@ module smu #(
     .l1_dcache_data_rsp_t(smc_l1_dcache_data_rsp_t),
     .EFUSE_SHIM_SIZE(CFG.SMC_EFUSE_SHIM_SIZE),
     .CHIPLET_TYPE(CFG.SMC_CHIPLET_TYPE),
-    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE)
+    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE),
+    .DM_TEST_RST_BYPASS_ENABLE(CFG.SMC_DM_TEST_RST_BYPASS_ENABLE)
   ) u_smc (
     .clk_smc_i                           (clk_smu_i),
     .clk_ref_i                           (clk_ref_i),

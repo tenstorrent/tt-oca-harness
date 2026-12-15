@@ -6,8 +6,7 @@
 #
 # Clock periods, generated clocks, clock groups, and I/O delays for every
 # `smc` top-level port, validated against the `smc` top-level port list
-# (hw/sys/smc/rtl/smc.sv) and the AVS clock-mux/divider hierarchy
-# (hw/ip/avsbus_controller/rtl/avsbus_controller.sv).
+# (hw/sys/smc/rtl/smc.sv).
 #
 # This file composes the sourced sections; the constraints themselves live in
 # the sibling files and in flows/synth/constraints, and every one of them is
@@ -17,12 +16,6 @@
 # Caveats, called out explicitly:
 #   - `rst_primary_periph_clk_no` is a real `smc` top-level port; its I/O
 #     delay is modeled on its sibling reset outputs.
-#   - The `AVS_DIV_CLK_Q_FROM_*` generated clocks target the `div_clk`
-#     register inside `prim_prog_clk_div_posedge` by name. In this RTL that
-#     register is a plain `always_ff`-inferred flop (no discrete primitive
-#     instance called `div_clk`), so the pin only resolves post-synthesis
-#     once technology mapping assigns it a cell name; it will not resolve
-#     against the elaborated RTL.
 #   - CDC crossings are bounded in two layers, both included from this file.
 #     smc_clock_groups.sdc declares the asynchronous groups with
 #     `-allow_paths` and applies a loose default max_delay per inter-group

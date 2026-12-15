@@ -4771,3 +4771,35 @@ args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
 ]
+
+[[tests]]
+# HOFF-020: a normal boot returns from rom_main with sp at __stack_top, passes the stub's
+# compare before HANDOFF_CHECK and rom_handoff_bl1, and reaches BL1.
+name = "sep_rom_stack_top_pass_test"
+module = "rom_fw.sep_rom_stack_top_pass_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "stack", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-020: after the four gate-ledger stamps, the fourth stamp jumps to the hand-off entry
+# with rom_main's frame still on the stack; the stub halts with 0xF00A before any [S29] status.
+name = "sep_rom_stack_top_mismatch_test"
+module = "rom_fw.sep_rom_stack_top_mismatch_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "stack", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
