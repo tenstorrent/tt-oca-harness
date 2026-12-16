@@ -14,7 +14,7 @@ Two CPUs contend at the SEP eFuse AXI-lite mux ``u_km_efuse_axi_lite_mux``:
   * the KM PicoRV32 boots ``km_rom_coexist`` (``+km_rom_hex``) and free-runs
     eFuse MMR writes through the same mux.
 
-Two independent verdicts are required:
+Two verdicts on the same EL2-computed counters are required:
   1. the EL2 firmware self-check (PASS/FAIL magic + banner, gated by
      ``SepBootScoreboard``); and
   2. a read-only observer of the summary the EL2 publishes in the SEP scratch-cold

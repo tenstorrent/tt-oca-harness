@@ -1799,7 +1799,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |<<sep_efuse_km_axil_cpu_mux_coexist_test,`sep_efuse_km_axil_cpu_mux_coexist_test`>>
 |1
 |cpu, real fuse sense
-|ocah_axi_vip, CPU FW
+|CPU FW (EL2 and Key Manager ROM), `scratch_cold_probe_o` (read-only tap)
 |Proves that the eFuse AXI-Lite mux serves the CPU and the Key Manager at the same time: the chiplet identifier reads its known value on every CPU iteration, the Key Manager's ownership tags stay intact, and its register payload keeps advancing.
 |<<sep_efuse_lcc_lc_state_stitch_test,`sep_efuse_lcc_lc_state_stitch_test`>>
 |1

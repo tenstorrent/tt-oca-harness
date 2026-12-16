@@ -90,7 +90,7 @@ guard is proven.
 
 *Source Module*: `sep_efuse_km_axil_cpu_mux_coexist_test`
 
-*BFM / Model*: ocah_axi_vip, CPU FW, `tb/sep_outbound_mbx.sv` (console + verdict mailbox; OKAY / zero read data for any address)
+*BFM / Model*: CPU FW: `fw/tests/km_efuse_coexist/km_efuse_coexist.c` on the EL2 and `cocotb/tests/km_fw/km_rom_coexist.S` on the Key Manager (`+km_rom_hex`); `tb/sep_outbound_mbx.sv` (console + verdict mailbox; OKAY / zero read data for any address); the read-only `scratch_cold_probe_o` tap of the cold scratch registers in `tb/tb_top.sv`. No AXI master runs: the EL2 owns the LSU bus.
 
 *Objective*: Proves that the eFuse AXI-Lite mux serves the CPU and the Key Manager at the same time: the chiplet identifier reads its known value on every CPU iteration, the Key Manager's ownership tags stay intact, and its register payload keeps advancing.
 
@@ -103,7 +103,7 @@ guard is proven.
 . Release the Key Manager from software reset.
 . Handshake over the mailbox — receive the ready token, send the go token.
 . Loop exactly 512 times: read the chiplet identifier, sample the Key Manager's register payload and ownership tags, publish a counter to cold scratch.
-. Stop on the done token.
+. Publish the summary counters to cold scratch and end with the PASS or FAIL magic. The host reads the counters through `scratch_cold_probe_o`.
 
 *Checkers*:
 
@@ -118,11 +118,13 @@ guard is proven.
 
 *Evidence*: one aggregate record, `CHK-COEXIST` (`cocotb/tests/km/sep_efuse_km_axil_cpu_mux_coexist_test.py`), is printed only after the ready marker, the iteration count (512), the payload-change floor (256), `bad_uid == 0`, `backward == 0` and `bad_tag == 0` all pass.
 
-*Anti-vacuity*: this entry is double-gated and the two gates are independent. The
-Key Manager firmware counts its own errors and converts them into the pass/fail
-magic the boot scoreboard asserts on; separately the host reads the six values
-the firmware published to cold scratch and asserts each one in its own statement,
-so a fake pass would have to survive both verdicts. Progress is held to a floor
+*Anti-vacuity*: this entry is double-gated. The EL2 firmware computes the
+counters, converts any error into the FAIL magic, and the boot scoreboard asserts
+the PASS magic and banner. The host then reads the six values the EL2 firmware
+published to cold scratch and asserts each one in its own statement. Both gates
+grade the same EL2-computed counters, so they are not independent: the host gate
+re-checks the published values and adds the exact iteration count and the
+payload-change floor, which the firmware does not check. Progress is held to a floor
 rather than merely non-zero: the host requires the Key Manager's payload to have
 advanced at least 256 times across the 512 host iterations, so a multiplexer that
 starved it to a handful of writes fails.
