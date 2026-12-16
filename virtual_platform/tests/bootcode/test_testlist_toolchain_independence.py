@@ -147,9 +147,15 @@ def test_the_testcase_holds_for_a_longer_bl1(testcase, grown, tmp_path, monkeypa
     if built is not None:
         moved["image"] = _moved(built, grown_image)
     if testcase.smc_sram_image is not None:
-        moved["smc"] = _moved(
-            paths.OCA_IMAGE_PATHS[testcase.smc_sram_image], images[testcase.smc_sram_image]
+        built_smc = boot_images.materialize_boot_image(
+            testcase.smc_sram_image, paths.OCA_IMAGE_PATHS, tmp_path / "built_smc"
         )
+        with monkeypatch.context() as patch:
+            patch.setattr(paths, "BOOTCODE_CONFIGS", configs)
+            grown_smc = boot_images.materialize_boot_image(
+                testcase.smc_sram_image, images, tmp_path / "grown_smc"
+            )
+        moved["smc"] = _moved(built_smc, grown_smc)
     pinned = [
         f"{where} states 0x{value:x}, which is {moved[source][value]} of this build"
         for value, where, source in _literals(testcase)

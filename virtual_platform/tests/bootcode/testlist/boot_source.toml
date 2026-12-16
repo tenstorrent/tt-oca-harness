@@ -158,3 +158,69 @@ markers = [
   "Forbidding the OTBN engine failures and every key-selection refusal places the rejection in the PKCS#1 comparison after a completed modexp.",
   "The signature is checked inside oca_validate_manifest, so neither payload is read; both payload spans are exact 0.",
 ]
+
+[[testcase]]
+name = "sep_mldsa87_rotate_update_backup_bad_signature_test"
+family = "boot_source"
+classification = "vp-equivalent"
+image = "backup_mldsa87_bad_signature"
+base_ini = "secure"
+boot = "primary"
+rotate_update = true
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x4295f, 0x42960], differs_from = "mldsa87" },
+  { range = [0x0, 0x4295f], same_as = "mldsa87" },
+  { range = [0x42960, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "STRAPS_LO=0x02000000",
+  "STRAPS_HI=0x04000000",
+  "rotate=1",
+  "BOOT_SPI",
+  "SPI_ROTATE=1",
+  "SPI_INIT_OK",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "OCA_BODY=0x00009000",
+  "PUBK_AUTHORIZED",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "BL1_JUMP=0xc0000000",
+  "GO!",
+]
+forbid = [
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SPI_ROTATE=0",
+  "rotate=0",
+  "RSA_EXEC",
+  "BOOT_RECOVERY",
+  "BOOT_SECONDARY",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+expect_counts = { "MANIFEST_BACKUP" = 1, "MANIFEST_PRIMARY" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x0023", "INFO 0x0090", "INFO_EXT 0x0001", "INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "descriptor", range = [0x0, 0x1000], exact = 0 },
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", "primary.payload_end"], min = 1 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", 0x80000], exact = 0 },
+]
+spi_read_order = ["backup_manifest", "primary_manifest", "primary_payload"]
+markers = [
+  "rotate_update makes the backup the first attempt; its ML-DSA-87 signature has one bit flipped, so it is refused before its payload is read and the primary, tried second, boots.",
+  "The OCA ROM labels the attempt by slot, so the rotated first attempt prints MANIFEST_BACKUP and the second MANIFEST_PRIMARY.",
+]

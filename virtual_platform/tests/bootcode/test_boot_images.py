@@ -346,17 +346,19 @@ def test_the_smc_window_must_hold_a_manifest_where_the_case_says(golden, tmp_pat
         boot_images.materialize_smc_sram_image(_smc_case(0x1000), _IMAGES, tmp_path)
 
 
-def test_the_smc_window_must_come_from_a_base_image(golden, tmp_path, specs):
+def test_the_smc_window_is_cut_from_a_generated_image(golden, tmp_path, specs):
     specs(flip=f'base = "signed"\npatch = [{{ offset = {_SIGNED_BYTE}, xor = 0x01 }}]\n')
     case = _case(
         boot="secondary",
         smc_sram_image="flip",
-        smc_sram_source=(0, 0x1000),
+        smc_sram_source=(L.PRIMARY_OFFSET, L.BACKUP_OFFSET),
         smc_sram_offset=0,
         smc_sram_manifest_at=0,
     )
-    with pytest.raises(ValueError, match="base"):
-        boot_images.materialize_smc_sram_image(case, _IMAGES, tmp_path)
+    out = boot_images.materialize_smc_sram_image(case, _IMAGES, tmp_path)
+    want = bytearray(golden[L.PRIMARY_OFFSET : L.BACKUP_OFFSET])
+    want[_SIGNED_BYTE - L.PRIMARY_OFFSET] ^= 0x01
+    assert out.read_bytes() == bytes(want)
 
 
 def test_no_smc_window_when_the_case_declares_none(tmp_path, specs):

@@ -358,18 +358,13 @@ def materialize_smc_sram_image(
 ) -> Path | None:
     """Cut the bytes the emulated SMC leaves in its SRAM window, or None if unused.
 
-    The VP models no SMC, so a testcase names a prebuilt image and the byte range to
-    take from it; the platform publishes the destination offset as MANIFEST_ADDR.
+    The VP models no SMC, so a testcase names an image, prebuilt or generated, and the
+    byte range to take from it; the platform publishes the destination offset as
+    MANIFEST_ADDR.
     """
     if testcase.smc_sram_image is None:
         return None
-    if testcase.smc_sram_image not in paths.OCA_IMAGE_PATHS:
-        raise ValueError(
-            f"testcase {testcase.name!r} smc_sram_image {testcase.smc_sram_image!r} is not "
-            f"a prebuilt base image ({sorted(paths.OCA_IMAGE_PATHS)}); staging a "
-            "generated variant into the SMC window is not supported"
-        )
-    data = Path(oca_images[testcase.smc_sram_image]).read_bytes()
+    data = materialize_boot_image(testcase.smc_sram_image, oca_images, output_dir).read_bytes()
     low, high = testcase.smc_sram_source
     if type(low) is not int or type(high) is not int:
         raise ValueError(
@@ -388,17 +383,20 @@ def materialize_smc_sram_image(
     return output
 
 
+_OCA_MAGICS = (L.OCAC_MAGIC, L.OCAP_MAGIC)
+
+
 def _check_smc_sram_manifest(testcase: RomTestCase, staged: bytes) -> None:
     """Separate a mispointed MANIFEST_ADDR from an empty window; both read as BAD_MAGIC."""
     at = testcase.smc_sram_manifest_at
     found = staged[at : at + len(L.OCAC_MAGIC)]
-    if found != L.OCAC_MAGIC:
+    if found not in _OCA_MAGICS:
         raise AssertionError(
-            f"{testcase.name} smc_sram_manifest_at 0x{at:x} holds {found!r}, not "
-            f"{L.OCAC_MAGIC!r}; the staged window does not carry the manifest this "
+            f"{testcase.name} smc_sram_manifest_at 0x{at:x} holds {found!r}, not one of "
+            f"{_OCA_MAGICS}; the staged window does not carry the manifest this "
             "testcase says it does"
         )
-    if at != 0 and staged[: len(L.OCAC_MAGIC)] == L.OCAC_MAGIC:
+    if at != 0 and staged[: len(L.OCAC_MAGIC)] in _OCA_MAGICS:
         raise AssertionError(
             f"{testcase.name} says the ROM is pointed 0x{at:x} short of the manifest, "
             "but offset 0 of the staged window is a manifest too, so the published "

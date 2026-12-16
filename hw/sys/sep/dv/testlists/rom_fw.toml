@@ -3503,6 +3503,23 @@ args = [
 ]
 
 [[tests]]
+# Secondary chiplet, PROD: the testcase writes oca_mldsa87_boot.bin into SMC SRAM; one attempt
+# verifies the ML-DSA-87 signature and boots, with the SPI boot's SIGNATURE_VALIDATED words.
+name = "sep_mldsa87_smc_sram_boot_test"
+module = "rom_fw.sep_mldsa87_smc_sram_boot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "secondary", "secure", "crypto", "pqc", "manifest", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  # DV shortcut: ring oscillators do not oscillate in simulation, so force the ESRC noise input.
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # Secondary chiplet secure boot: each seed grades one {PROD, PROD_END} x {signed, unsigned,
 # corrupt_signature} cell from the SMC-SRAM image the testcase writes.
 name = "sep_secondary_secure_boot_rand_test"

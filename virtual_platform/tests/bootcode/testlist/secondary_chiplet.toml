@@ -173,3 +173,212 @@ markers = [
   "OCA_BODY= and MFST_VER= are forbidden: the refusal is at the 20-byte peek, before the body is copied.",
   "The flash holds the bootable signed image and the device serves zero reads, so the ROM does not fall back to flash after the SMC manifest is refused.",
 ]
+
+[[testcase]]
+name = "sep_mldsa87_secondary_chiplet_boot_test"
+family = "secondary_chiplet"
+classification = "vp-equivalent"
+image = "signed"
+base_ini = "secure"
+boot = "secondary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+smc_sram_image = "mldsa87"
+smc_sram_source = [0x1000, 0x41000]
+smc_sram_offset = 0x2000
+smc_sram_manifest_at = 0x0
+expect = [
+  "STRAPS_LO=0x00000000",
+  "STRAP primary=0",
+  "LC=PROD",
+  "FUSE: SBOOT_DIS: 0",
+  "BOOT_SECONDARY",
+  "SMC_STATUS_TO_SEP=0x0000000f",
+  "MANIFEST_OFF=0x00002000",
+  "SMC_MANIFEST_ADDR=0x40062000",
+  "WAIT_SMC_MANIFEST",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x40062000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "FUSE_SECRETS_LOCKED",
+  "BL1_COPIED",
+  "BL1_JUMP=0xc0000000",
+  "BL1",
+  "FUSE_CHK",
+  "GO!",
+]
+forbid = [
+  "BOOT_SPI",
+  "BOOT_RECOVERY",
+  "STRAP primary=1",
+  ">>SPI_INIT",
+  "SPI_INIT_OK",
+  "SMC_COORD_NOT_READY",
+  "SMC_MANIFEST_OFF_INVALID",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00001000",
+  "MANIFEST_SRC=0x00041000",
+  "MANIFEST_ERR=",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_SRC=0x40062000" = 1, "PUBK_AUTHORIZED" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1, "GO!" = 1 }
+expect_status = ["INFO 0x0212", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["ERROR 0x0213"]
+spi_reads = [
+  { name = "whole_flash", range = [0x0, 0x1000000], exact = 0 },
+]
+markers = [
+  "The staged window is the primary slot of the named image, manifest at offset 0 and payload at its payload_offset; rom_manifest_boot sets num_retries = 0 off SPI, so MANIFEST_BACKUP is unreachable and forbidden.",
+  "The PQC-only manifest is verified on Adams Bridge from SMC SRAM and reports the SPI boot's SIGNATURE_VALIDATED and sig_classes 0x02.",
+]
+
+[[testcase]]
+name = "sep_hybrid_secondary_chiplet_boot_test"
+family = "secondary_chiplet"
+classification = "vp-equivalent"
+image = "signed"
+base_ini = "secure"
+boot = "secondary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+smc_sram_image = "hybrid"
+smc_sram_source = [0x1000, 0x41000]
+smc_sram_offset = 0x2000
+smc_sram_manifest_at = 0x0
+expect = [
+  "STRAPS_LO=0x00000000",
+  "STRAP primary=0",
+  "LC=PROD",
+  "FUSE: SBOOT_DIS: 0",
+  "BOOT_SECONDARY",
+  "SMC_STATUS_TO_SEP=0x0000000f",
+  "MANIFEST_OFF=0x00002000",
+  "SMC_MANIFEST_ADDR=0x40062000",
+  "WAIT_SMC_MANIFEST",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x40062000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "FUSE_SECRETS_LOCKED",
+  "BL1_COPIED",
+  "BL1_JUMP=0xc0000000",
+  "BL1",
+  "FUSE_CHK",
+  "GO!",
+]
+forbid = [
+  "BOOT_SPI",
+  "BOOT_RECOVERY",
+  "STRAP primary=1",
+  ">>SPI_INIT",
+  "SPI_INIT_OK",
+  "SMC_COORD_NOT_READY",
+  "SMC_MANIFEST_OFF_INVALID",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00001000",
+  "MANIFEST_SRC=0x00041000",
+  "MANIFEST_ERR=",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "RSA_PKCS1_FAIL",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_SRC=0x40062000" = 1, "PUBK_AUTHORIZED" = 2, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1, "GO!" = 1 }
+expect_status = ["INFO 0x0212", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["ERROR 0x0213"]
+spi_reads = [
+  { name = "whole_flash", range = [0x0, 0x1000000], exact = 0 },
+]
+markers = [
+  "The staged window is the primary slot of the named image, manifest at offset 0 and payload at its payload_offset; rom_manifest_boot sets num_retries = 0 off SPI, so MANIFEST_BACKUP is unreachable and forbidden.",
+  "Both classes are verified from SMC SRAM, RSA-3072 then ML-DSA-87, and the ROM reports sig_classes 0x03 as on SPI.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_secondary_chiplet_bad_signature_test"
+family = "secondary_chiplet"
+classification = "vp-equivalent"
+image = "signed"
+base_ini = "secure"
+boot = "secondary"
+observation = "complete"
+timeout = 240
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+smc_sram_image = "primary_mldsa87_bad_signature"
+smc_sram_source = [0x1000, 0x41000]
+smc_sram_offset = 0x2000
+smc_sram_manifest_at = 0x0
+expect = [
+  "STRAPS_LO=0x00000000",
+  "STRAP primary=0",
+  "LC=PROD",
+  "FUSE: SBOOT_DIS: 0",
+  "BOOT_SECONDARY",
+  "SMC_STATUS_TO_SEP=0x0000000f",
+  "MANIFEST_OFF=0x00002000",
+  "SMC_MANIFEST_ADDR=0x40062000",
+  "WAIT_SMC_MANIFEST",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x40062000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x0003000e",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "BOOT_SPI",
+  "BOOT_RECOVERY",
+  "STRAP primary=1",
+  ">>SPI_INIT",
+  "SPI_INIT_OK",
+  "SMC_COORD_NOT_READY",
+  "SMC_MANIFEST_OFF_INVALID",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00001000",
+  "MANIFEST_SRC=0x00041000",
+  "MLDSA_VERIFY_OK",
+  "RSA_EXEC",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "SBOOT_OFF",
+  "BL1_COPIED",
+  "BL1_JUMP=",
+  "GO!",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_SRC=0x40062000" = 1, "MANIFEST_ERR=0x0003000e" = 1, "MANIFEST_ALL_FAILED" = 1, "MANIFEST_BOOT_FAIL=0x0003000e" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x0003000e"
+expect_status = ["INFO 0x0212", "INFO 0x004c", "WARN 0x000e", "ERROR 0x000e", "ERROR 0x0213"]
+forbid_status = ["INFO 0x0053", "INFO 0x0055", "INFO 0x0091"]
+spi_reads = [
+  { name = "whole_flash", range = [0x0, 0x1000000], exact = 0 },
+]
+markers = [
+  "The staged window is the primary slot of the named image, manifest at offset 0 and payload at its payload_offset; rom_manifest_boot sets num_retries = 0 off SPI, so MANIFEST_BACKUP is unreachable and forbidden.",
+  "The single SMC attempt carries a primary whose ML-DSA-87 signature has one bit flipped; the refusal is terminal, with no second attempt.",
+]

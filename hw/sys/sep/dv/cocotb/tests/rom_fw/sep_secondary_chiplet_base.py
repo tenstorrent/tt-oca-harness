@@ -72,6 +72,7 @@ class sep_secondary_chiplet_base(sep_base_test):
     published_offset_in_image: bool = True
     extra_required: tuple[str, ...] = ()
     extra_forbidden: tuple[str, ...] = ()
+    max_run_cycles: int = _MAX_RUN_CYCLES
 
     def __init_subclass__(cls, **kwargs) -> None:
         super().__init_subclass__(**kwargs)
@@ -269,7 +270,7 @@ class sep_secondary_chiplet_base(sep_base_test):
             await self.bring_up_cpu_boot(_ROM_BASE >> 1, run_pulse_cycles=40)
             last_move = 0
             last_lines = 0
-            for cycle in range(_MAX_RUN_CYCLES):
+            for cycle in range(self.max_run_cycles):
                 await RisingEdge(dut.clk_i)
                 probe = self.rd(dut.scratch_cold_probe_o)
                 status = (probe >> 32) & 0xFFFF_FFFF

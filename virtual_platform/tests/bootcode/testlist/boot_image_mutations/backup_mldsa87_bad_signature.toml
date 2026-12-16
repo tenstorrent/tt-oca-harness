@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Flips one bit of the backup ML-DSA-87 manifest's PQC signature.
+base = "mldsa87"
+patch = [
+  { field = "OFF_SIGNATURE_PQC", slot = "backup", xor = 0x01 },
+]
