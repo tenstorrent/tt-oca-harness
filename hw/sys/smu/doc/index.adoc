@@ -39,8 +39,21 @@ ifdef::backend-pdf[]
 * *Debug and Test Ports (DTP)* — {smu-dtp-desc} See <<debug-test-ports>>.
 endif::backend-pdf[]
 
+[[smu-primary-reset-release]]
 These three subsystems share a single primary clock domain (`clk_smu_i`) and
-are released from reset by the SMC's reset unit in a controlled sequence.
+one primary reset, `rst_primary_smc_clk_no`, which the SMC's reset unit
+generates. The SMC primary domain, the DTP, the SEP and the SMU AXI crossbar
+leave that reset together, on the same `clk_smu_i` edge. The SEP processor and
+the SMC cores then each stay in reset until their own release conditions hold,
+so the two processors start at independent times. <<smu-clocks-and-resets>>
+shows the reset distribution, and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smu-boot-hardware[SMU Boot Specification]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smu-boot-hardware[SMU Boot Specification]
+endif::backend-pdf[]
+gives each processor's release conditions.
 Platform-wide clock, power and reset behaviour is described in the
 ifdef::backend-html5[]
 xref:ROOT:clock_domains.adoc[Clock Domains] chapter.
