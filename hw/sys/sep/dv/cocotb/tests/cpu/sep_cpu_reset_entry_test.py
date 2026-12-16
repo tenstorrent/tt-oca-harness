@@ -2058,7 +2058,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             self.rd(dut.jtag_tck_i),
             self.rd(dut.jtag_tms_i),
         )
-        await self._sense_done_before_cold2()
+        await self._sense_done_after_first_boot()
         ep, mark = await self._cold_pulse()
         await self._run_req_leg(ep, mark, 0, "cold2")
         # A cold reset from a sensed state drops fuse-sense done (real sense).
@@ -2159,7 +2159,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if not opened:
             raise AssertionError(f"SEP core debug is not permitted with this fuse image: {line}")
 
-    async def _sense_done_before_cold2(self) -> None:
+    async def _sense_done_after_first_boot(self) -> None:
         """Fuse-sense done reads 1 after the first boot, then the shadow matches."""
         dut = cocotb.top
         await RisingEdge(dut.clk_i)
@@ -2169,10 +2169,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if sense != 1:
             raise AssertionError(
                 f"real fuse sense did not complete: sep_fuse_sense_done_o={sense} after the "
-                "first boot, so the TAP reset scope cannot grade it"
+                "first boot"
             )
         self._check_efuse_shadow_after_sense()
-        self.logger.info("CTRL-SENSE-DONE: sep_fuse_sense_done_o=1 before cold2 (real sense)")
+        self.logger.info(
+            "CTRL-SENSE-DONE: sep_fuse_sense_done_o=1 after the first boot (real sense)"
+        )
 
     def _make_dmi(self) -> None:
         """The core TAP driver and the DMI on it; TDO samples go through the TDO-enable tally."""

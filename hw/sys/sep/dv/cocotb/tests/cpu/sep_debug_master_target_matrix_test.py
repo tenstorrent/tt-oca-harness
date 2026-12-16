@@ -50,7 +50,9 @@ Checks:
                   in reset while SEP core debug is disabled (cpu.adoc Reset
                   Vector; dtp-programming.adoc, SEP Reset Vector Redirect), so
                   no scan reaches Shift-IR or Shift-DR, the only states in
-                  which TDO is enabled (port_table.adoc:33). Control: the
+                  which TDO is enabled (IEEE 1149.1, listed at
+                  doc/trm/src/referenced-documents.adoc:75;
+                  port_table.adoc:33). Control: the
                   ``_sepdbg_open`` entry, with debug open, passes CHK-DTMCS.
   CHK-DTMCS     : the first ``dtmcs`` read after the TAP reset is 0x0000_0071:
                   version 1, abits 7, dmistat 0, idle 0 (EL2 Programmer's
@@ -305,7 +307,7 @@ Checks:
                   one AR at the register for the debug-master read and
                   PR-LSU-XBAR one AR at the register for the LSU read after it.
   CHK-DBGID-POOL-WR: (entry S, initiator-mix leg) with one inbound filter
-                  entry admitting the 8 bytes of the entropy-pool ``STATUS``
+                  entry programmed to admit the 8 bytes of the entropy-pool ``STATUS``
                   (read and write allowed, ``allow_ns`` 0, AxPROT 0), 64-bit
                   writes of drawn words to ``STATUS`` by the debug master, the
                   bench LSU master, the SMN-inbound master and the bench LSU
@@ -313,11 +315,15 @@ Checks:
                   SLVERR and the debug-master write ends with ``sberror`` not 0
                   (``hw/sys/sep/doc/entropy_pool.adoc:38-39``; ``sberror`` as
                   for CHK-DBG-POOL-WR), the SMN-inbound write shows one AW at
-                  ``STATUS`` on PR-XEXT (it passed the filter into the local
-                  crossbar, ``hw/sys/sep/doc/fabric.adoc:66-77``;
+                  ``STATUS`` on PR-XEXT (it reached the local crossbar,
+                  ``hw/sys/sep/doc/fabric.adoc:66-77``;
                   ``sep_axi_connectivity.svg:146-151``), and the bench LSU
                   reads of ``STATUS`` before and after the writes agree on the
                   fields. Each word differs from the first read on the fields.
+                  Entry S preloads the TEST_DEV shadow, in which
+                  ``feat_ctrl.sep_debug`` is 1, so the inbound filter is
+                  skipped (``hw/sys/sep/rtl/sep.sv:1080``) and no term grades
+                  the filter entry.
   CHK-DBGID-POOL-RD: (entry S, initiator-mix leg) an SMN-inbound 64-bit read of
                   ``STATUS`` shows one AR at ``STATUS`` on PR-XEXT and returns
                   the ``STATUS`` fields of the bench LSU reads before and after
@@ -3096,7 +3102,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         debug is disabled (hw/sys/sep/doc/cpu.adoc, Reset Vector;
         doc/programmer/src/dtp-programming.adoc, SEP Reset Vector Redirect).
         A TAP in reset stays in Test-Logic-Reset, so ``jtag_tdoEn_o``, which is
-        1 only in Shift-DR and Shift-IR (port_table.adoc:33), reads 0 over five
+        1 only in Shift-DR and Shift-IR (IEEE 1149.1, listed at
+        doc/trm/src/referenced-documents.adoc:75; port_table.adoc:33), reads 0 over five
         TMS-high clocks, an IR scan of the ``dtmcs`` instruction and a 32-bit DR
         scan. The captured DR bits are logged only.
         """

@@ -383,7 +383,10 @@ Observation probe groups:
   drives nothing and adds no force. It is in the `jtag_tck_i` domain; a leaf
   samples it at the TDO sample point of its JTAG driver (TCK low phase,
   read-only). The CPU stub drives it to 0. Owner: `sep_cpu_reset_entry_test`
-  (CHK-TDOEN-SHIFT; INFO-TDOEN-IDLE logged).
+  (CHK-TDOEN-SHIFT; INFO-TDOEN-IDLE logged). User:
+  `sep_debug_master_target_matrix_test`, entry `_sba_sepdbg_closed`, which
+  samples it on every `clk_i` rising edge (read-only) while it drives the TAP
+  (CHK-TAP-HELD).
 * Test-pin walk (read-only): the leaf reads, through the cocotb hierarchy
   handle, the `test_en_i` input of every clock gater below `u_dut`: the
   entropy-source health-test gate

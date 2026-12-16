@@ -49,7 +49,11 @@ Checks:
                         the marker is ``M_ROM``: a vector written in an earlier
                         debug session does not redirect a CPU whose debug
                         access is disabled. CTRL-DBG-CLOSED and
-                        CTRL-TDR-CLEARED are terms of this check.
+                        CTRL-TDR-CLEARED are terms of this check. The cold
+                        reset also resets the TDR (CTRL-TDR-CLEARED), so the
+                        check does not tell the rule that the CPU uses the
+                        TDR value only while debug is permitted from that
+                        TDR reset.
 
 cpu run mode (real core), real fuse sense of the PROD image.
 """
@@ -226,7 +230,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         close_graded_window(self.logger)
         pc, marker, _ = await self._entry(ep, mark, "boot1")
         dut.jtag_trst_n_i.value = 1
-        await self._sense_done_before_cold2()
+        await self._sense_done_after_first_boot()
         await self._quiet_point()
         await ReadOnly()
         dis_open = self._dis()
