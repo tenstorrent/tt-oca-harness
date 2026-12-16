@@ -85,7 +85,16 @@ bit-by-bit responder of ``smc_avsbus_slave_reply_test``, with
 * with ``MAX_RETRIES`` at 2 the same two rejected replies followed by an
   accepted one cost exactly two retries: three identical master subframes,
   ``TOTAL_RETRIES`` up by 2, ``MAX_RETRIES_ATTEMPTED_INT`` (cleared before)
-  still 0, and the latch reads the accepted reply.
+  still 0, the latch reads the accepted reply, ``AVS_SLAVE_STATUS`` reads 0
+  (the accepted reply carries SlaveAck 0 and StatusResponse 0, the two fields
+  the register description gives it; the register is read before the command
+  and must not already be 0), and the one readback entry equals the accepted
+  reply on the five ``AVS_READBACK`` fields ``SLAVE_ACK``, ``CONST0``,
+  ``STATUS_RESPONSE``, ``CMD_DATA`` and ``CRC``: ``architecture.adoc`` pushes
+  "A reply that is valid and passes CRC" into the readback FIFO, ``CONST0``
+  (bit 29) is 0 in a valid frame, and the two rejected replies differ from the
+  accepted one in the CRC field. Bits 7:3 of the entry have no field and are
+  not compared.
 """
 
 from __future__ import annotations
@@ -208,6 +217,10 @@ READBACK_FIELDS = (
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CMD_DATA_bm")
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CRC_bm")
 )
+# Every field of AVS_READBACK. The two-retry leg compares on all five: its
+# accepted reply is a valid frame, where the register description gives CONST0
+# (bit 29) as 0. Bits 7:3 have no field.
+READBACK_ALL_FIELDS = READBACK_FIELDS | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CONST0_bm")
 INTR_SOURCES = (
     "AVS_SLAVE_ISSUED_INTERRUPT",
     "CMD_FIFO_FULL_INT",
@@ -251,6 +264,9 @@ STATUS_ZERO_REPLY = reply(0, 0b00000, 0xFFFF)
 SLAVE_STATUS_BIT1 = STATUS_BIT1 << avs_field(
     "AVSBUS_CONTROLLER__AVS_SLAVE_STATUS__AVS_SLAVE_STATUS_RESPONSE_bp"
 )
+# AVS_SLAVE_STATUS after an accepted STATUS_ZERO_REPLY: the register description gives it the
+# SlaveAck and the StatusResponse of the most recent slave subframe, and both are 0 in that reply.
+SLAVE_STATUS_ZERO = 0
 CRC_CODES = 8
 CRC3_MASK = 0x7
 
@@ -1090,6 +1106,11 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
         assert latest_before != accepted_reply, (
             f"S6C: LATEST already held 0x{accepted_reply:08x} before S6C"
         )
+        status_before = await self.csr_read("S6C_SLAVE_STATUS_BEFORE", AVS_SLAVE_STATUS)
+        assert status_before != SLAVE_STATUS_ZERO, (
+            f"S6C: AVS_SLAVE_STATUS already read 0x{SLAVE_STATUS_ZERO:08x} before S6C, so the "
+            f"compare after the accepted reply could not tell an update from no update"
+        )
         mon = AvsMdataMonitor()
         mon.start()
         self.driver.replies.extend((*rejected, accepted_reply))
@@ -1123,13 +1144,18 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             f"S6C: LATEST 0x{latest:08x} after the accepted second retry, expected "
             f"0x{accepted_reply:08x}"
         )
-        assert status == cleared_status, (
-            f"S6C: AVS_SLAVE_STATUS 0x{status:08x} after the accepted status-0 reply, expected "
-            f"0x{cleared_status:08x} as in S5"
+        assert status == SLAVE_STATUS_ZERO, (
+            f"S6C: AVS_SLAVE_STATUS 0x{status:08x} after the accepted reply, which carries "
+            f"SlaveAck 0 and StatusResponse 0; expected 0x{SLAVE_STATUS_ZERO:08x}"
         )
         assert len(popped_c) == 1, (
             f"S6C: {len(popped_c)} readback entries for one command, expected 1: "
             f"{[f'0x{w:08x}' for w in popped_c]}"
+        )
+        assert popped_c[0] & READBACK_ALL_FIELDS == accepted_reply & READBACK_ALL_FIELDS, (
+            f"S6C: readback entry 0x{popped_c[0]:08x} is not the accepted reply "
+            f"0x{accepted_reply:08x} on the five AVS_READBACK fields "
+            f"0x{READBACK_ALL_FIELDS:08x}"
         )
         self._chk(
             "AVS_BAD_CRC_TWO_RETRIES",
