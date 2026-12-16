@@ -36,6 +36,21 @@ async def capture_addr_handshake(channel: str, prefix: str = "s_axi") -> dict[st
             return {f: int(sig[f].value) for f in ("addr", "len", "size", "burst")}
 
 
+async def capture_w_handshake(prefix: str = "s_axi") -> dict[str, int]:
+    """WSTRB / WLAST of the next W handshake on a TB port.
+
+    Start it with ``cocotb.start_soon`` before the access and read it with
+    :func:`take_handshake` after it. Like :func:`capture_addr_handshake`, it shows
+    what the master presented, not what the DUT did with it.
+    """
+    dut = cocotb.top
+    sig = {f: getattr(dut, f"{prefix}_w{f}") for f in ("valid", "ready", "strb", "last")}
+    while True:
+        await RisingEdge(dut.clk_i)
+        if sig["valid"].value == 1 and sig["ready"].value == 1:
+            return {f: int(sig[f].value) for f in ("strb", "last")}
+
+
 async def capture_resp_handshake(channel: str, prefix: str = "s_axi") -> int:
     """Simulation time (ps) of the next B handshake, or of the R handshake with RLAST.
 

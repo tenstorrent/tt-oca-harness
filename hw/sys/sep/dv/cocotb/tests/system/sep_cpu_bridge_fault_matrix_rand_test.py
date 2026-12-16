@@ -31,10 +31,13 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   AES or watchdog register answers SLVERR and latches that block's bit alone
   (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
-* an 8-byte write (AxSIZE 3) that strobes only the low word of an AES or
-  watchdog register pair sends the high word with no byte strobe; the bridge
-  answers it OKAY with no store and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto
-  Register-Bridge Faults; ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface);
+* an 8-byte write (AxSIZE 3) that strobes only the low word of a register
+  pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
+  watchdog and Secure DMA register bridges each answer it OKAY with no store
+  and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto Register-Bridge Faults;
+  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc``;
+  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, ``PERIPH_BUS_ERR_STATUS``
+  and ``DMA_BUS_ERR_STATUS.reg_path_err``);
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
   source ``i + 1``"; the rows of sources 41 at ``:237-243``, 42 at
@@ -105,13 +108,18 @@ Checkers:
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
   CHK-PARTIAL-CLR a write of that block's PERIPH_BUS_ERR_CLEAR bit returns the
                   status to 0 and vector bit 42 to 0.
-  CHK-ZERO-STROBE an 8-byte write of 0 at ``AES.TRIGGER`` (0x80) or
-                  ``WDT_TIMER.WDOG_BARK_THOLD`` (0x20) that strobes only that
-                  low word (WSTRB 0x0F) answers OKAY; the high word
-                  (``AES.STATUS``, ``WDOG_BITE_THOLD``), which the downsizer
-                  sends with no byte strobe, reads the same before and after;
-                  PERIPH_BUS_ERR_STATUS and vector bit 42 read 0; and the
-                  pulse probe shows no fault pulse of that block.
+  CHK-ZERO-STROBE per block of ``ZERO_STROBE_REG`` (aes, hmac, kmac, otbn,
+                  wdt, dma_reg), an 8-byte write of 0 that strobes only the
+                  low word of a read-write pair (WSTRB 0x0F) answers OKAY;
+                  the high word, which the downsizer sends with no byte
+                  strobe and which holds a drawn non-zero value, reads that
+                  value after the write; PERIPH_BUS_ERR_STATUS and
+                  DMA_BUS_ERR_STATUS read 0; vector bits 40 and 42 read 0;
+                  and the pulse probe shows no fault pulse of that block.
+                  CTRL-ZERO-STROBE-HOLD: the high word reads the drawn value
+                  before the write. CTRL-ZERO-STROBE-BEAT: the s_axi AW
+                  handshake carried that address with AWSIZE 3 and AWLEN 0,
+                  and the W handshake carried WSTRB 0x0F.
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
                   (``interrupts.adoc:22-23``; source rows ``:237-243``,
@@ -336,7 +344,12 @@ from sep_reg_meta import (
     sym,
 )
 from sep_reg_meta import sep_reg as _sep_reg
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_axi_access_seq import (
+    SepAxiAccessSeq,
+    capture_addr_handshake,
+    capture_w_handshake,
+    take_handshake,
+)
 from seq_lib.sep_dma_ops import (
     _D,
     ST_BUSY,
@@ -433,9 +446,26 @@ LABEL_CLK = 2  # clocks after a pass-label write before the next bus access
 # golden of the register value is its RDL reset.
 PARTIAL_REG = {"aes": (AES, "CTRL_AUX_REGWEN"), "wdt": (WDT_TIMER, "WDOG_BARK_THOLD")}
 PARTIAL_BLOCKS = tuple(PARTIAL_REG)
-# Zero-strobe legs: a register in the low word of its 8-byte pair, written with
-# 0, which neither register acts on, so the high word gets the beat's unstrobed half.
-ZERO_STROBE_REG = {"aes": (AES, "TRIGGER"), "wdt": (WDT_TIMER, "WDOG_BARK_THOLD")}
+# Zero-strobe legs, one per bridge that acknowledges a zero-strobe write:
+# (block, low word, high word, bits the high word holds across the write). The
+# low word of each 8-byte pair is written with 0 and strobe 0x0F, so the high
+# word gets the unstrobed half. Both words are read-write and start nothing; the
+# HMAC and OTBN high words are INTR_ENABLE, held on event-type bits only, so no
+# interrupt rises while they are set.
+ZERO_STROBE_REG = {
+    "aes": (AES, "IV_1_", "IV_2_", AES.mask32("IV_2_")),
+    "hmac": (
+        HMAC,
+        "INTR_STATE",
+        "INTR_ENABLE",
+        HMAC.field_mask("INTR_ENABLE", "hmac_done") | HMAC.field_mask("INTR_ENABLE", "hmac_err"),
+    ),
+    "kmac": (KMAC, "PREFIX_1_", "PREFIX_2_", KMAC.mask32("PREFIX_2_")),
+    "otbn": (OTBN, "INTR_STATE", "INTR_ENABLE", OTBN.field_mask("INTR_ENABLE", "done")),
+    "wdt": (WDT_TIMER, "WDOG_BARK_THOLD", "WDOG_BITE_THOLD", WDT_TIMER.mask32("WDOG_BITE_THOLD")),
+    "dma_reg": (_D, "SRC_ADDR_LO", "SRC_ADDR_HI", _D.mask32("SRC_ADDR_HI")),
+}
+ZERO_STROBE_WSTRB = 0x0F
 # Watchdog clock in core periods for this leaf (sim-timing knob, as in the
 # watchdog register leaves): the full-strobe write of WDOG_BARK_THOLD crosses
 # the register clock domain crossing and completes in a few watchdog clocks.
@@ -579,6 +609,16 @@ class _Cfg:
             self.other[name] = (kind, words[rng.randrange(len(words))])
         lo, hi = HOLE_RANGE["hmac"]
         self.si_hole = lo + 4 * rng.randrange((hi - lo) // 4)
+        # Zero-strobe legs (drawn after every earlier draw): the block order,
+        # then per block the non-zero value its high word holds.
+        self.zero_order = list(ZERO_STROBE_REG)
+        rng.shuffle(self.zero_order)
+        self.zero_hold: dict[str, int] = {}
+        for b, (_, _, _, keep) in ZERO_STROBE_REG.items():
+            v = 0
+            while not v:
+                v = rng.getrandbits(32) & keep
+            self.zero_hold[b] = v
 
     def planned_faults(self) -> tuple[int, int]:
         """(hole writes, spi ALERT_TEST writes) the plan drives outside the race legs.
@@ -635,6 +675,10 @@ class _Cfg:
             "other="
             + ",".join(f"{b}:{k}:0x{a:08x}" for b, (k, a) in self.other.items())
             + f" si_hole=0x{self.si_hole:08x}",
+            "zero_order="
+            + ",".join(self.zero_order)
+            + " zero_hold="
+            + ",".join(f"{b}:0x{v:08x}" for b, v in self.zero_hold.items()),
         ]
 
 
@@ -868,7 +912,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CTRL": 1,
             "CHK-PARTIAL-WR": len(PARTIAL_BLOCKS),
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
-            "CHK-ZERO-STROBE": len(PARTIAL_BLOCKS),
+            "CHK-ZERO-STROBE": len(ZERO_STROBE_REG),
             "CHK-RESP": n_wr + self.race_wr_faults,
             "CTRL-SPI-ALERT-TX": n_spi,
             "CTRL-SPI-ALERT-NO-BRIDGE-ERR": n_spi,
@@ -1191,7 +1235,6 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.logger.info("CTRL-FULL-STROBE LOG seed=%d %s", c.seed, ctl)
         if resp_c != RESP_OKAY or st0 & PERIPH_MASK or st1 & PERIPH_MASK or self._b(vec_c, 42):
             self._ctrl_missing(f"CTRL-FULL-STROBE {ctl} expect=OKAY,status=0,vec42=0")
-        await self._zero_strobe(b)
         # The graded partial write.
         await self._open()
         mk = self.pulses.mark()
@@ -1253,34 +1296,72 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
 
     async def _zero_strobe(self, b: str) -> None:
         """8-byte beat that strobes only the low word: OKAY, high word kept, no latch."""
-        blk, reg = ZERO_STROBE_REG[b]
-        addr = blk.addr(reg)
-        if addr % 8:
-            raise AssertionError(f"{b}.{reg} 0x{addr:08x} is not the low word of an 8-byte pair")
-        nb = addr + 4
-        nb_pre = await self._rd_ok(nb)
+        blk, lo_reg, hi_reg, _ = ZERO_STROBE_REG[b]
+        lo, hi = blk.addr(lo_reg), blk.addr(hi_reg)
+        if lo % 8 or hi != lo + 4:
+            raise AssertionError(f"{b}.{lo_reg}/{hi_reg} 0x{lo:08x} is not an 8-byte pair")
+        hold = self.c.zero_hold[b]
+        rst = blk.reset32(hi_reg)
+        await self._wr_hold(hi, hold)
+        pre = await self._rd_ok(hi)
+        if pre != hold:
+            self._ctrl_missing(
+                f"CTRL-ZERO-STROBE-HOLD block={b} reg={hi_reg} wrote=0x{hold:08x} read=0x{pre:08x}"
+            )
         mk = self.pulses.mark()
-        resp, _ = await self._acc(SepAxiOp.WRITE, addr, 0, size=3)
+        aw = cocotb.start_soon(capture_addr_handshake("aw"))
+        w = cocotb.start_soon(capture_w_handshake())
+        resp, _ = await self._acc(SepAxiOp.WRITE, lo, 0, size=3)
+        aw_seen, w_seen = take_handshake(aw), take_handshake(w)
         st = await self._periph()
+        d = await self._dma()
         vec = await self._vec()
-        nb_post = await self._rd_ok(nb)
+        post = await self._rd_ok(hi)
         pulses = self.pulses.clocks(mk, PROBE_SET[b])
+        beat = (
+            f"aw={aw_seen and {k: hex(v) for k, v in aw_seen.items()}} "
+            f"wstrb={w_seen and hex(w_seen['strb'])}"
+        )
+        if (
+            not aw_seen
+            or not w_seen
+            or (aw_seen["addr"], aw_seen["size"], aw_seen["len"]) != (lo, 3, 0)
+            or w_seen["strb"] != ZERO_STROBE_WSTRB
+        ):
+            self._ctrl_missing(f"CTRL-ZERO-STROBE-BEAT block={b} {beat}")
+        self.logger.info("CTRL-ZERO-STROBE-BEAT LOG seed=%d block=%s %s", self.c.seed, b, beat)
         line = (
-            f"block={b} reg={reg} addr=0x{addr:08x} awsize=3 strobe=0x0f wdata=0x0 "
-            f"resp={RESP_NAME.get(resp, resp)} zero_strobe_word=0x{nb:08x} "
-            f"pre=0x{nb_pre:08x} post=0x{nb_post:08x} status=0x{st & PERIPH_MASK:02x} "
-            f"vec42={self._b(vec, 42)} fault_pulse_clks={pulses}"
+            f"block={b} lo={lo_reg} hi={hi_reg} addr=0x{lo:08x} {beat} wdata=0x0 "
+            f"resp={RESP_NAME.get(resp, resp)} zero_strobe_word=0x{hi:08x} "
+            f"hold=0x{hold:08x} post=0x{post:08x} periph=0x{st & PERIPH_MASK:02x} "
+            f"dma=0x{d & DMA_MASK:x} vec40={self._b(vec, 40)} vec42={self._b(vec, 42)} "
+            f"fault_pulse_clks={pulses}"
         )
         ok = (
             resp == RESP_OKAY
-            and nb_post == nb_pre
+            and post == hold
             and not st & PERIPH_MASK
+            and not d & DMA_MASK
+            and not self._b(vec, 40)
             and not self._b(vec, 42)
             and not pulses
         )
         if not ok:
             self._fail("CHK-ZERO-STROBE", line)
         self._pass("CHK-ZERO-STROBE", line)
+        await self._wr_hold(hi, rst)
+
+    async def _wr_hold(self, addr: int, v: int) -> None:
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
+        if resp != RESP_OKAY:
+            self._ctrl_missing(f"CTRL-ZERO-STROBE-HOLD write 0x{addr:08x}=0x{v:08x} answered {resp}")
+
+    async def _leg_zero_strobe(self) -> None:
+        """Outside the owner window: a zero-strobe write latches nothing to sample."""
+        close_graded_window(self.logger)
+        for b in self.c.zero_order:
+            await self._zero_strobe(b)
+        await self._open()
 
     async def _leg_partial(self) -> None:
         for b in self.c.partial_order:
@@ -2333,6 +2414,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         await self._open()
         await self._leg_ctrl()
         await self._leg_partial()
+        await self._leg_zero_strobe()
         await self._leg_latch()
         await self._leg_other_holes()
         await self._leg_dma_reg()
