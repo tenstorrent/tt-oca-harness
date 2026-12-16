@@ -93,7 +93,8 @@ wrapper default is 3. It is not a reorder-buffer entry count.
 |===
 
 All DMA reads share one AXI ID. The DMA keeps at most `DMA_MST_MAX_TXNS` (32)
-read transactions outstanding at the SMC system AXI output.
+read transactions outstanding at the SMC system AXI output, and reaches 32
+while read data is held back and at least 32 read bursts remain to issue.
 
 ifdef::backend-html5[]
 The parameters of `idma_wrapper` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/ip/idma_wrapper/idma_wrapper.adoc[idma_wrapper].
@@ -328,10 +329,12 @@ that every command retired.
 
 `NEXT_ID_0` resets to 2 and wraps the same way, but it advances by one per
 command. The ID a read returns therefore equals the `DONE_0` value after that
-command retires only while every earlier command retired once. A zero-length
-command with N repetitions leaves `DONE_0` N - 1 counts ahead of the returned
-IDs from then on, so a later command's ID can equal `DONE_0` before that
-command has retired.
+command retires only while every earlier command retired once and no later
+command retired before it. A zero-length command with N repetitions leaves
+`DONE_0` N - 1 counts ahead of the returned IDs from then on, and a command
+with `ENABLED_ND` non-zero and zero repetitions can retire before earlier
+commands. In either case a command's ID can equal `DONE_0` before that command
+retires; after launching either, count retirements instead of comparing IDs.
 
 == Memory Map and Register Reference
 

@@ -2006,8 +2006,11 @@ To run a transfer:
   leave an equality test on an earlier ID waiting forever. IDs start at 2
   (`DONE_0` resets to 1) and wrap as `DONE_0` does, so comparisons must be
   wrap-aware. A zero-length command with N repetitions leaves `DONE_0` N - 1
-  counts ahead of the returned IDs from then on; count retirements instead of
-  comparing IDs once one has been submitted.
+  counts ahead of the returned IDs from then on, and a command with
+  `ENABLED_ND` non-zero and zero repetitions can retire before earlier
+  commands, so `DONE_0` can reach an earlier command's ID before that command
+  retires. Once either has been submitted, count retirements instead of
+  comparing IDs.
 . Apply the platform's completion-ordering and cache rules before consuming the
   destination. Treat a timeout as a recovery decision: there is no abort
   register.
@@ -2020,13 +2023,14 @@ poll `DONE_0`.
 
 Commands run and retire in submission order, and their rows never
 interleave; a command with `ENABLED_ND` non-zero and zero repetitions retires
-as soon as it reaches the head of the queue. Submission order does not order
+as soon as it reaches the head of the queue, possibly before earlier commands.
+Submission order does not order
 a later command's reads after an earlier command's writes, so before copying
 data that an earlier command writes, wait for that command to retire. Where
 the destination rows of a 2D copy overlap, including with a `DST_STRIDE` of
 0, the later row's bytes remain. A read beat answered with an AXI error is
 still written to the destination with the data the responder returned, and
-no register reports it.
+no DMA register reports it.
 
 .DMA example C definitions.
 [source,sourceCode,c]
