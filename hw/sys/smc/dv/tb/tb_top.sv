@@ -3919,7 +3919,16 @@ module smc_uvm_top
 
     // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the
     // cpu_ctrl register block, and the read spacing of each MUTEX[i] (smc_mutex_fcov.sv) with the
-    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port.
+    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port. A read of MUTEX[i] is
+    // counted in the cycle the register block decodes it, the cycle in which a read of a free
+    // MUTEX[i] takes it.
+`define SMC_MUTEX_REG `SMC_RST_SVA_CTRL.u_cpu_ctrl_reg
+    wire [3:0] tb_mutex_rd_dec;
+    for (genvar i = 0; i < 4; i++) begin : gen_tb_mutex_rd_dec
+        assign tb_mutex_rd_dec[i] = `SMC_MUTEX_REG.decoded_reg_strb.MUTEX[i]
+                                    && !`SMC_MUTEX_REG.decoded_req_is_wr;
+    end
+`undef SMC_MUTEX_REG
 `define SMC_MUTEX_LXBAR \
     u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_req[5]
 `define SMC_MUTEX_LXBAR_RSP \
@@ -3943,7 +3952,7 @@ module smc_uvm_top
     smc_mutex_fcov u_smc_mutex_fcov (
         .clk_smc_i      (clk_smc),
         .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
-        .rd_swacc_i     (`SMC_RST_SVA_CTRL.mutex_rd_swacc),
+        .rd_dec_i       (tb_mutex_rd_dec),
         .ar_valid_i     (`SMC_MUTEX_LXBAR.ar_valid),
         .ar_ready_i     (`SMC_MUTEX_LXBAR_RSP.ar_ready),
         .ar_id_i        (`SMC_MUTEX_LXBAR.ar.id),
@@ -5995,6 +6004,40 @@ module smc_uvm_top
     assign tb_dut_scratch_peek_ecc  = peek_word[71:64];
 
 `endif  // SMC_DUAL
+
+    // Reset-epoch rule of the cluster's MMIO port (smc_cpu_mmio_epoch_sva.sv),
+    // in every smc_4core_cpu of either shape. Port expressions are elaborated
+    // in smc_4core_cpu's scope: the cluster side of u_mmio_axi_isolate. A leaf
+    // with no cluster MMIO traffic leaves the rule with nothing to judge.
+    bind smc_4core_cpu smc_cpu_mmio_epoch_sva #(
+        .ID_WIDTH(smc_pkg::SmcCpuMmioAxiIdWidth)
+    ) u_smc_cpu_mmio_epoch_sva (
+        .clk_i           (clk_i),
+        .rst_isolate_ni  (rst_isolate_ni),
+        .rst_uncore_ni   (rst_uncore_ni),
+        .isolate_flush_i (isolate_flush_i),
+        .ar_valid_i      (mmio_axi_cpu_req.ar_valid),
+        .ar_ready_i      (mmio_axi_cpu_resp.ar_ready),
+        .ar_id_i         (mmio_axi_cpu_req.ar.id),
+        .r_valid_i       (mmio_axi_cpu_resp.r_valid),
+        .r_ready_i       (mmio_axi_cpu_req.r_ready),
+        .r_id_i          (mmio_axi_cpu_resp.r.id),
+        .r_last_i        (mmio_axi_cpu_resp.r.last),
+        .aw_valid_i      (mmio_axi_cpu_req.aw_valid),
+        .aw_ready_i      (mmio_axi_cpu_resp.aw_ready),
+        .aw_id_i         (mmio_axi_cpu_req.aw.id),
+        .b_valid_i       (mmio_axi_cpu_resp.b_valid),
+        .b_ready_i       (mmio_axi_cpu_req.b_ready),
+        .b_id_i          (mmio_axi_cpu_resp.b.id),
+        .cluster_rst_e_o (),
+        .rd_inflight_o   (),
+        .wr_inflight_o   (),
+        .rd_answered_e_o (),
+        .wr_answered_e_o (),
+        .rd_cleared_e_o  (),
+        .wr_cleared_e_o  (),
+        .cleared_by_o    ()
+    );
 
     assign clk_smc_o    = clk_smc;
     assign clk_ref_o    = clk_ref;

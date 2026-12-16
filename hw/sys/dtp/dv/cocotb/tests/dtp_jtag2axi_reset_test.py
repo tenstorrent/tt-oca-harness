@@ -13,8 +13,9 @@ from seq_lib.dtp_jtag2axi_reset_test_seq import dtp_jtag2axi_reset_test_seq
 class dtp_jtag2axi_reset_test(dtp_base_test):
     """A TAP reset leaves every bridge, its sticky status and an access it holds unchanged;
     the bridge reset in any phase of an access, with a response held past the poll bound,
-    during scans and in test mode returns every bridge to its reset state, and its release
-    reaches each clock after the synchronizer's depth of edges."""
+    during scans, in test mode and asserted again at any offset after a release, with either
+    clock the faster, returns every bridge to its reset state, and its release reaches each
+    clock after the synchronizer's depth of edges."""
 
     use_axi_scoreboard = True
     axi_checker_required_ids = (

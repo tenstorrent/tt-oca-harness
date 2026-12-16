@@ -27,6 +27,9 @@ module dtp
   parameter bit  JTAG_RUNBIST_ENABLE      = 1,  // Enable optional JTAG RUNBIST instruction.
   parameter bit  JTAG_TMP_ENABLE          = 1,  // Enable TMP controller functionality and
                                                 // instructions.
+  parameter bit  JTAG_TEST_RST_BYPASS_ENABLE = 0,  // Let test_en_i select the combined TRST
+                                                   // for the PTAP scan-control resets rst_n
+                                                   // and chrst_n.
   parameter bit  JTAG_IC_RESET_SMC_ENABLE = 1,  // Enable the SMC slice of the IC_RESET TDR.
   parameter bit  JTAG_IC_RESET_EXT_ENABLE = 1,  // Enable the external slice of the IC_RESET TDR.
   parameter bit  JTAG_SMC_DBG_ENABLE      = 1,  // Enable optional JTAG2AXI ports for the SMC debug
@@ -222,7 +225,9 @@ module dtp
   output logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_en_o,  // CTP ack-out pad input enable.
 
   input  logic  test_en_i,                      // DFT test-mode enable, active-high, for the
-                                                // JTAG2AXI bridges.
+                                                // JTAG2AXI bridges; with
+                                                // JTAG_TEST_RST_BYPASS_ENABLE, also selects the
+                                                // combined TRST for the PTAP scan-control resets.
   input  logic  scan_rst_ni                     // DFT scan reset, active-low; resets the JTAG2AXI
                                                 // bridges while test_en_i is high. No other DTP
                                                 // logic has a reset synchronizer, so rst_n_i
@@ -248,6 +253,7 @@ module dtp
     .HIGHZ_ENABLE        (JTAG_HIGHZ_ENABLE),
     .RUNBIST_ENABLE      (JTAG_RUNBIST_ENABLE),
     .TMP_ENABLE          (JTAG_TMP_ENABLE),
+    .TEST_RST_BYPASS_ENABLE (JTAG_TEST_RST_BYPASS_ENABLE),
     .IC_RESET_SMC_ENABLE (JTAG_IC_RESET_SMC_ENABLE),
     .IC_RESET_SEP_ENABLE (JTAG_IC_RESET_SEP_ENABLE),
     .IC_RESET_EXT_ENABLE (JTAG_IC_RESET_EXT_ENABLE),

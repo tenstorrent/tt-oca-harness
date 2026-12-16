@@ -700,6 +700,21 @@ class smc_i2c_target_instance_pair_test_seq(SmcCsrSeq):
                 "I2C0_TTC_PROG", _reg("TARGET_TIMEOUT_CTRL", 0)
             ),
         }
+        # The words compared across the gate are the words written, not only
+        # whatever the registers happened to read before it.
+        written = {
+            "TARGET_ID": _pack_target_id(SAME_ADDR, 0x7F, 0, 0),
+            "CTRL": programmed,
+            "TARGET_TIMEOUT_CTRL": self.timeout_pattern,
+        }
+        assert self.programmed == written, (
+            "I2C0 registers do not read the words written before the clock gate: "
+            + ", ".join(
+                f"{n}=0x{self.programmed[n]:08x} (written 0x{written[n]:08x})"
+                for n in written
+                if self.programmed[n] != written[n]
+            )
+        )
         await self._set_gate(True)
         reads = []
         windows = [(f"I2C{i}_CTRL", _reg("CTRL", i)) for i in INSTANCES]
@@ -758,7 +773,14 @@ class smc_i2c_target_instance_pair_test_seq(SmcCsrSeq):
         await self._enable_target(0, SAME_ADDR)
         await self._wait_bus_released("s9_bus_released_pre")
         vip = self._new_vip("smc_i2c_pair_midxfer")
-        await self._vip_run("s9_park_vip", drive_to_slot(vip, SAME_ADDR, RECOVERY_BYTE, "data", 4))
+        park_acks = await self._vip_run(
+            "s9_park_vip", drive_to_slot(vip, SAME_ADDR, RECOVERY_BYTE, "data", 4)
+        )
+        assert park_acks == [0], (
+            f"the parked write to 0x{SAME_ADDR:02x} has acknowledge bits {park_acks}: the "
+            f"target did not acknowledge its address, so the gate is not applied to an open "
+            f"transaction"
+        )
         parked = (self._bit(dut.tb_i2c0_scl, "scl"), self._bit(dut.tb_i2c0_sda, "sda"))
         await self._set_gate(True)
         gated_start = (self._bit(dut.tb_i2c0_scl, "scl"), self._bit(dut.tb_i2c0_sda, "sda"))
@@ -805,7 +827,8 @@ class smc_i2c_target_instance_pair_test_seq(SmcCsrSeq):
         low_sda = sum(1 for _, d in samples if d == 0)
         self._chk(
             "CHK-I2C-TGT-CG-MIDXFER",
-            f"parked scl/sda={parked}; gate set tb_i2c_cg_en={cg_level} scl/sda={gated_start}; "
+            f"parked after address ACK {park_acks} scl/sda={parked}; "
+            f"gate set tb_i2c_cg_en={cg_level} scl/sda={gated_start}; "
             f"after release {GATED_DWELL_CHUNKS}x{GATED_DWELL_CYCLES} cycles: scl low in "
             f"{low_scl} samples, sda low in {low_sda}, last {samples[-1]}; after ungate "
             f"{after_ungate}; recovery write acks={acks} entries {_fmt(entries)} "

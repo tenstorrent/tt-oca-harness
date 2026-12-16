@@ -296,8 +296,6 @@ module smc_cpu_ctrl_wrap #(
   logic      [63:0] external_wr_bit_mask;
   logic             reset_ctrl_wr_en;
   logic      [63:0] reset_ctrl_rd_data;
-  logic      [3:0]  mutex;
-  logic [3:0] mutex_wr_swacc, mutex_rd_swacc;
   logic [3:0][15:0] sema;
   logic      [3:0]  sema_wr_en;
 
@@ -363,12 +361,6 @@ module smc_cpu_ctrl_wrap #(
     assign hwif_in.WB_PC_CORE1[i].pc.next = int_wb_reg_pc_sr[1][i];
     assign hwif_in.WB_PC_CORE2[i].pc.next = int_wb_reg_pc_sr[2][i];
     assign hwif_in.WB_PC_CORE3[i].pc.next = int_wb_reg_pc_sr[3][i];
-  end
-
-  for (genvar i = 0; i < 4; i++) begin : gen_mutex
-    assign hwif_in.MUTEX[i].mutex.next = mutex[i];
-    assign mutex_wr_swacc[i] = hwif_out.MUTEX[i].mutex.wr_swacc;
-    assign mutex_rd_swacc[i] = hwif_out.MUTEX[i].mutex.rd_swacc;
   end
 
   for (genvar i = 0; i < MaxCPUCores; i++) begin : gen_reset_vector
@@ -557,30 +549,10 @@ module smc_cpu_ctrl_wrap #(
     reset_ctrl_reg_value_n0_scan
   };
 
-  /////////////////////////////
-  // Mutex & Semaphore Logic //
-  /////////////////////////////
+  /////////////////////
+  // Semaphore Logic //
+  /////////////////////
 
-  // mutex lock
-  // - if 1, it means it's available
-  // - if 0, it means it's not available
-  always_ff @(posedge clk_smc_i) begin
-    if (~rst_primary_ni) begin
-      for (int i = 0; i < 4; i++) begin
-        mutex[i] <= 1'b1;
-      end
-    end else begin
-      for (int i = 0; i < 4; i++) begin
-        if (mutex_wr_swacc[i]) begin
-          mutex[i] <= 1'b1;
-        end else if (mutex_rd_swacc[i]) begin
-          mutex[i] <= 1'b0;
-        end
-      end
-    end
-  end
-
-  // semaphore
   always_ff @(posedge clk_smc_i) begin
     if (~rst_primary_ni) begin
       for (int i = 0; i < 4; i++) begin

@@ -35,15 +35,15 @@ Global rules:
 | `SRAM_RETRY_CLR_FAIL` | `rom_clear_sram_for_retry` | The clear between SPI slots failed; no further slot is staged |
 | `MANIFEST_ALL_FAILED` | `rom_manifest_boot` | Not printed when the search ends on `SRAM_RETRY_CLR_FAIL` |
 | `MANIFEST_ERR=` | `rom_manifest_boot` | Codes in table 2 |
-| `MANIFEST_BOOT_FAIL=` | `rom_manifest_validate_handoff` | Codes in table 2 |
+| `MANIFEST_BOOT_FAIL=` | `rom_manifest_validate_lock` | Codes in table 2 |
 | `OCA_BODY=` `MFST_VER=` | `try_manifest_slot` | `MFST_VER=` is the low 32 bits of the 16 B flag field, printed for every slot |
 | `MANIFEST_OK` `PAYLOAD_OK` | `try_manifest_slot` | See the global rules |
 | `PAYLOAD_LOC_FAIL` `FLASH_READ_OOB` | `try_manifest_slot`, `manifest_src_read` | `PAYLOAD_LOC_FAIL` with `0x0003001b`, or `FLASH_READ_OOB` with `0x00030106` |
-| `DEMOTE: PROD_END lock` `DEMOTE: BL2 deferred, unlocked` `DEMOTE: BL2 deferred, lock non-demoted` | `rom_manifest_validate_handoff` | |
-| `BL1_DEMOTE=` `BL2_DEMOTE_DEC=` `DEMOTE_LOCKED` `DEMOTE_NOT_LOCKED` | `rom_manifest_validate_handoff` | |
-| `SBOOT_OFF` | `rom_manifest_validate_handoff` | Printed once, after a slot succeeds |
+| `DEMOTE: PROD_END lock` `DEMOTE: BL2 deferred, unlocked` `DEMOTE: BL2 deferred, lock non-demoted` | `rom_manifest_validate_lock` | |
+| `BL1_DEMOTE=` `BL2_DEMOTE_DEC=` `DEMOTE_LOCKED` `DEMOTE_NOT_LOCKED` | `rom_manifest_validate_lock` | |
+| `SBOOT_OFF` | `rom_manifest_validate_lock` | Printed once, after a slot succeeds |
 | `FUSE_SECRETS_LOCKED` `FUSE_SECRETS_NOT_LOCKED` `LOCKS_LO=` | `check_fuse_secrets_locked` | The fuse lock runs after the measurement |
-| `MEAS_BOOT_STATE_OK` `ROM_HASH_VERIFIED` | `rom_manifest_validate_handoff`, `measurement_enroll_rom_hash` | The measurement uses two soft-PCR slots |
+| `MEAS_BOOT_STATE_OK` `ROM_HASH_VERIFIED` | `rom_manifest_validate_lock`, `measurement_enroll_rom_hash` | The measurement uses two soft-PCR slots |
 | `PUBK_SEL=` | `plat_is_key_authorized` | One bitmap slot number; `0x06` prints before `PUBK_SLOT_RESERVED` |
 | `PUBK_AUTHORIZED` `PUBK_UNAUTHORIZED` | `plat_is_key_authorized` | `PUBK_AUTHORIZED` prints before `RSA_EXEC`; `PUBK_UNAUTHORIZED` with `0x00030023` |
 | `PUBK_SLOT_RESERVED` `PUBK_SLOT_PQC_UNSUPPORTED` `PUBK_SLOT_UNPROVISIONED` | `plat_is_key_authorized` | |
