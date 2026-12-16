@@ -150,11 +150,20 @@ Checks:
                        firmware start-up sets it). One line per
                        access (watchdog.adoc Bus Interface: the 64-bit port is
                        narrowed to the 32-bit ``aon_timer`` register block).
-                       The (a) read-back is graded on the bus: an AR of size 8
-                       to the pair after the write's B, and an R beat that
-                       carries the written value. No TT text states the BRESP
-                       or RRESP code of these accesses, so the codes are logged
-                       (INFO-WDT-STORE-RESP) and not graded.
+                       The (a) read-back is two 32-bit system-bus reads, one
+                       per word of the pair, graded on the bus: each an AR of
+                       size 4 to its word after the write's B, and an R beat
+                       whose lanes of that word carry the written word. The
+                       spec does not settle the result of a 64-bit debug
+                       system-bus read of the WDT: watchdog.adoc:19 narrows the
+                       64-bit port through an ``axi_dw_converter``, and
+                       otbn.adoc:53-55 says the AXI-to-AXI-Lite converter
+                       rejects non-modifiable accesses, which debug system-bus
+                       reads are (AxCACHE ``0b0000``, cpu.adoc:122-123). One
+                       64-bit read of the first pair is logged
+                       (OBS-WDT-SB64-READ) and not graded.
+                       ``sberror`` of the write and of each read must be 0. The
+                       BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP).
                        Graded only in the ``_wdt_store`` entries.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
@@ -169,8 +178,9 @@ Checks:
                        AxBURST 0b01, AxLOCK 0, AxQOS 0b0000, AWCACHE 0b1111 and
                        ARCACHE 0b0000. Read on the PR-DBG-IN-ATTR tap (the
                        debug master before the fabric): one line per beat and a
-                       summary per field and channel; a channel whose beat
-                       count differs from the number of (a) accesses fails.
+                       summary per field and channel; an AW count other than
+                       one per pair, or an AR count other than two per pair
+                       plus the logged 64-bit read, fails.
   CHK-TDOEN-SHIFT    : ``jtag_tdoEn_o`` reads 1 at every TDO sample that the
                        JTAG driver takes in Shift-DR and in Shift-IR, over every
                        scan of the leaf (port_table.adoc:33: JTAG test data out
@@ -1854,7 +1864,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
                             exp,
                             width,
                             DBG_ATTR_CITE,
-                            expect_count=len(SBA_ACCESSES),
+                            expect_count=len(SBA_ACCESSES)
+                            if ch == "aw"
+                            else 2 * len(SBA_ACCESSES) + 1,
                         )
                     except AssertionError as exc:
                         fails = [f"{chk} FAIL: master=debug ch={ch} field={fld} {exc}"]
@@ -2282,13 +2294,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
             )
 
     async def _sba_store_leg(self) -> None:
-        """(a): one full-strobe 64-bit system-bus write per pair, read back the same way.
+        """(a): one full-strobe 64-bit system-bus write per pair, read back as two 32-bit words.
 
         All writes go first, then the reads in the same order, so before each
-        read ``sbdata1``/``sbdata0`` hold another pair's value and not the one
-        the read must capture.
+        read ``sbdata0`` holds another word and not the one the read must
+        capture. One 64-bit read of the first pair follows; its response is
+        logged only.
         """
-        from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DM_SBDATA1, DMCONTROL_DMACTIVE
+        from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DMCONTROL_DMACTIVE
 
         dut = cocotb.top
         dut.dmi_core_enable_i.value = 1
@@ -2302,12 +2315,21 @@ class sep_cpu_reset_entry_test(sep_base_test):
         res = []
         for (reg, val), werr in zip(SBA_ACCESSES, werrs, strict=True):
             addr = _WDT.addr(reg)
-            pre = (await self.dmi.dmi_read(DM_SBDATA1)) << 32 | await self.dmi.dmi_read(DM_SBDATA0)
-            self.logger.info(
-                "INFO-WDT-SBDATA-PRE reg=%s sbdata=0x%016x expect=0x%016x", reg, pre, val
-            )
-            rd, rerr = await self.dmi.sba_read(addr, size=8)
-            res.append((reg, addr, val, werr, rd, rerr, pre))
+            words = []
+            for raddr in (addr, addr + 4):
+                exp = val >> (32 * (raddr % 8 // 4)) & 0xFFFF_FFFF
+                pre = await self.dmi.dmi_read(DM_SBDATA0)
+                self.logger.info(
+                    "INFO-WDT-SBDATA-PRE reg=%s addr=0x%08x sbdata0=0x%08x expect=0x%08x",
+                    reg,
+                    raddr,
+                    pre,
+                    exp,
+                )
+                rd, rerr = await self.dmi.sba_read(raddr, size=4)
+                words.append({"addr": raddr, "exp": exp, "rd": rd, "rerr": rerr, "pre": pre})
+            res.append((reg, addr, val, werr, words))
+        rd64, rerr64 = await self.dmi.sba_read(_WDT.addr(SBA_ACCESSES[0][0]), size=8)
         await ClockCycles(dut.clk_i, QUIET)
         self._tap_live(tap)
         self._tap_live(self.attr_tap)
@@ -2320,9 +2342,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         wdt_rd = [
             x for x in self._reads(tap) if x[0].addr is not None and WDT_LO <= x[0].addr < WDT_HI
         ]
-        for i, (reg, addr, val, werr, rd, rerr, pre) in enumerate(res):
+        for i, (reg, addr, val, werr, words) in enumerate(res):
             aw, w, b = wdt[i] if i < len(wdt) else (None, None, None)
-            ar, r = wdt_rd[i] if i < len(wdt_rd) else (None, None)
+            for k, word in enumerate(words):
+                j = 2 * i + k
+                word["ar"], word["r"] = wdt_rd[j] if j < len(wdt_rd) else (None, None)
+            rd = words[0]["rd"] | words[1]["rd"] << 32
             self.st_rows.append(
                 {
                     "kind": "a",
@@ -2334,31 +2359,58 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     "b": b,
                     "exp": val,
                     "rd": rd,
-                    "ar": ar,
-                    "r": r,
+                    "words": words,
                     "nmi": [],
-                    "sberr": (werr, rerr),
-                    "sbdata_pre": pre,
+                    "sberr": (werr, max(x["rerr"] for x in words)),
                 }
             )
+        n_rd = 2 * len(SBA_ACCESSES) + 1
+        ar64, r64 = wdt_rd[-1] if len(wdt_rd) == n_rd else (None, None)
+        self.logger.info(
+            "OBS-WDT-SB64-READ reg=%s ar_size=%s ar_len=%s rresp=%s rdata=%s sberror=%d "
+            "data=0x%016x (not settled: watchdog.adoc:19, otbn.adoc:53-55)",
+            SBA_ACCESSES[0][0],
+            "X" if ar64 is None else ar64.size,
+            "X" if ar64 is None else ar64.len,
+            "X" if r64 is None or r64.resp is None else r64.resp,
+            "X" if r64 is None or r64.data is None else f"0x{r64.data:016x}",
+            rerr64,
+            rd64,
+        )
         if len(wdt) != len(SBA_ACCESSES):
             self.st_errors.append(
                 f"{len(wdt)} WDT writes on PR-DBG-SB, expected {len(SBA_ACCESSES)}"
             )
-        if len(wdt_rd) != len(SBA_ACCESSES):
-            self.st_errors.append(
-                f"{len(wdt_rd)} WDT reads on PR-DBG-SB, expected {len(SBA_ACCESSES)}"
-            )
+        if len(wdt_rd) != n_rd:
+            self.st_errors.append(f"{len(wdt_rd)} WDT reads on PR-DBG-SB, expected {n_rd}")
 
     def _grade_store_resp(self) -> None:
         """One CHK-WDT-STORE-RESP line per access: the access reaches the port and the value reads back.
 
-        An (a) read-back counts only from the bus: an AR to the pair after the
-        write's B, size 8, and an R beat whose data is the written value and is
-        what ``sbdata1``/``sbdata0`` return. ``sbdata`` must hold another value
-        before the read, so the read is what put the written value there. The
-        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP), not graded.
+        An (a) read-back counts only from the bus: per word of the pair, an AR
+        of size 4 to the word after the write's B, and an R beat whose lanes of
+        that word carry the written word, which is also what ``sbdata0``
+        returns. ``sbdata0`` must hold another value before each read, so the
+        read is what put the written word there. ``sberror`` of the write and
+        of both reads must be 0. The BRESP and RRESP codes are logged
+        (INFO-WDT-STORE-RESP).
         """
+
+        def word_ok(x, b) -> bool:
+            ar, r = x["ar"], x["r"]
+            lanes = 32 * (x["addr"] % 8 // 4)
+            return (
+                ar is not None
+                and r is not None
+                and b is not None
+                and ar.seq > b.seq
+                and ar.addr == x["addr"]
+                and ar.size == 2
+                and r.data is not None
+                and r.data >> lanes & 0xFFFF_FFFF == x["exp"]
+                and x["rd"] == x["exp"]
+                and x["pre"] != x["exp"]
+            )
 
         def h(v, width=8):
             return "X" if v is None else f"0x{v:0{width}x}"
@@ -2381,19 +2433,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 and (row["sberr"] is None or row["sberr"] == (0, 0))
             )
             if row["kind"] == "a":
-                ar, r = row["ar"], row["r"]
-                ok = (
-                    ok
-                    and w.data == row["exp"]
-                    and b is not None
-                    and ar is not None
-                    and r is not None
-                    and ar.seq > b.seq
-                    and ar.addr == row["addr"]
-                    and ar.size == 3
-                    and r.data == row["exp"]
-                    and row["sbdata_pre"] != row["exp"]
-                )
+                ok = ok and w.data == row["exp"] and all(word_ok(x, b) for x in row["words"])
             width = 16 if row["kind"] == "a" else 8
             text = (
                 f"access=({row['kind']}) master={row['master']} reg={row['reg']} "
@@ -2406,26 +2446,30 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 text += " nmi_mcause=" + ",".join(f"0x{c:08x}" for c in row["nmi"])
             if row["sberr"] is not None:
                 text += f" sberror_wr={row['sberr'][0]} sberror_rd={row['sberr'][1]}"
+            rresp = "na"
             if row["kind"] == "a":
-                ar, r = row["ar"], row["r"]
-                text += (
-                    f" wdata={h(None if w is None else w.data, 16)}"
-                    f" ar_addr={h(None if ar is None else ar.addr)}"
-                    f" ar_size={'X' if ar is None else ar.size}"
-                    f" ar_after_b={int(ar is not None and b is not None and ar.seq > b.seq)}"
-                    f" rresp={'X' if r is None or r.resp is None else r.resp}"
-                    f" rdata={h(None if r is None else r.data, 16)}"
-                    f" sbdata_pre={h(row['sbdata_pre'], 16)}"
+                text += f" wdata={h(None if w is None else w.data, 16)}"
+                for x in row["words"]:
+                    ar, r = x["ar"], x["r"]
+                    text += (
+                        f" rd[{h(x['addr'])}]:"
+                        f"ar_addr={h(None if ar is None else ar.addr)}"
+                        f",ar_size={'X' if ar is None else ar.size}"
+                        f",ar_after_b={int(ar is not None and b is not None and ar.seq > b.seq)}"
+                        f",rresp={'X' if r is None or r.resp is None else r.resp}"
+                        f",rdata={h(None if r is None else r.data, 16)}"
+                        f",expect={h(x['exp'])},sbdata0_pre={h(x['pre'])}"
+                    )
+                rresp = ",".join(
+                    "X" if x["r"] is None or x["r"].resp is None else str(x["r"].resp)
+                    for x in row["words"]
                 )
-            rresp = None
-            if row["kind"] == "a" and row["r"] is not None:
-                rresp = row["r"].resp
             self.logger.info(
                 "INFO-WDT-STORE-RESP access=(%s) reg=%s bresp=%s rresp=%s",
                 row["kind"],
                 row["reg"],
                 "X" if resp is None else resp,
-                "na" if row["kind"] != "a" else ("X" if rresp is None else rresp),
+                rresp,
             )
             self._grade("CHK-WDT-STORE-RESP", ok, text)
 
