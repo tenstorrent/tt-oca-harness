@@ -592,8 +592,8 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_gpio_pad_output_test` |smu |3 |Every GPIO pad driven from its own DATA_CTRL, with a code no other pad shares, follows CORE2PAD and loops it back to its own interrupt lane, and transmit alone drives the pad with its interrupt lane low
 |`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
 |`smu_smc_boundary_lane_sweep_mbx_test` |smu |3 |Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates.
-|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
-|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
 |`smu_smc_efuse_shadow_sense_reset_test` |smu |3 |After a real SMC fuse sense, `smc_shadow_regs_o` carries the sensed eFuse image at every register offset `smc_addr.h` gives the map, and it reads the zero every `smc_efuse_map.rdl` field resets to while `rst_cold_ni` is held; the image programs every fuse bit, so both samples are taken on the full width of the port.
 |`smu_telemetry_atb_capture_test` |smu |2 |One complete ATB telemetry message entered at the wrapper pins is captured by each receiver and read back, the ATB flush handshake completes at the pins, and the port applies backpressure when its receiver stops.
 |`smu_smc_peripheral_irq_test` |smu |2 |The raw GPIO and UART interrupt vectors `port_table.adoc` brings out of the wrapper follow their sources both ways.
@@ -12585,13 +12585,14 @@ grade.
 
 *Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
 
-*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
 
 *Test Coverage*:
 
 * `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the lower half; `smu_smc_boundary_lane_sweep_gpio_hi_test` takes the other, so every pad is covered by exactly one of the two.
 * The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
-* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+* Each pad of the half carries the binary code of its index across the bit patterns and their complements, so a lane that carries another pad of the half, or that sticks, differs from the driven pattern in at least one step.
+* Each `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked. The two sweeps run with the half all high and all low, so a mirror that sticks or inverts fails; a mirror that reads another pad of the half is not detected by this leaf, because only the `gpio_interrupt_o` compare runs the bit patterns (a `PAD2CORE` sweep per pattern does not fit the timeout).
 
 *Test Procedure*:
 
@@ -12599,6 +12600,7 @@ grade.
 . Require all of `gpio_interrupt_o` low before any pad is armed.
 . Arm every GPIO interface of the lower half away from its LSIO owner as an active-high level and read the first one back.
 . Drive every pad of the lower half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. For each bit `k` of a pad's index in the half (six bits for up to 64 pads), drive the pads whose index has bit `k` set, then those whose index has it clear; each time require `gpio_interrupt_o` to equal the driven pads' lanes on all lanes.
 . Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
 
 *Checkers*:
@@ -12606,7 +12608,7 @@ grade.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMU-LANE-GPIO` |with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|`CHK-SMU-LANE-GPIO` |with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, each bit pattern of the pads' index in the half and its complement raises exactly the driven pads' gpio_interrupt_o lanes, and both follow the pads back down
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
@@ -12630,13 +12632,14 @@ grade.
 
 *Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
 
-*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
 
 *Test Coverage*:
 
 * `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; the 67 GPIO pads are split into two halves (the lower `ceil(N/2)` and the upper rest of the `N` that `SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM` enumerates), one per leaf, so each fits its timeout. This leaf takes the upper half; `smu_smc_boundary_lane_sweep_gpio_lo_test` takes the other, so every pad is covered by exactly one of the two.
 * The bench-side width of `gpio_interrupt_o` and the pad bus is required to match `N` before any pad is driven, and `gpio_interrupt_o` is compared on all `N` lanes, so a lane of the other half that moves with this half fails the compare.
-* The `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked.
+* Each pad of the half carries the binary code of its index across the bit patterns and their complements, so a lane that carries another pad of the half, or that sticks, differs from the driven pattern in at least one step.
+* Each `DATA_CTRL.PAD2CORE` sweep reads exactly one `DATA_CTRL` per pad of the half, and the read count is checked. The two sweeps run with the half all high and all low, so a mirror that sticks or inverts fails; a mirror that reads another pad of the half is not detected by this leaf, because only the `gpio_interrupt_o` compare runs the bit patterns (a `PAD2CORE` sweep per pattern does not fit the timeout).
 
 *Test Procedure*:
 
@@ -12644,6 +12647,7 @@ grade.
 . Require all of `gpio_interrupt_o` low before any pad is armed.
 . Arm every GPIO interface of the upper half away from its LSIO owner as an active-high level and read the first one back.
 . Drive every pad of the upper half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
+. For each bit `k` of a pad's index in the half (six bits for up to 64 pads), drive the pads whose index has bit `k` set, then those whose index has it clear; each time require `gpio_interrupt_o` to equal the driven pads' lanes on all lanes.
 . Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
 
 *Checkers*:
@@ -12651,7 +12655,7 @@ grade.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMU-LANE-GPIO` |with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, and both follow the pads back down
+|`CHK-SMU-LANE-GPIO` |with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, each bit pattern of the pads' index in the half and its complement raises exactly the driven pads' gpio_interrupt_o lanes, and both follow the pads back down
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
