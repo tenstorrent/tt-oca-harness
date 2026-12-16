@@ -105,10 +105,9 @@ _ACCESSES_PER_GRANULE_CYCLE = 12
 _ACCESSES_PER_DL_LEG = 18
 _ACCESSES_PER_PULSE_LEG = 5
 _ACCESSES_PER_LOG_CTRL_ELEMENT = 2
-# LOG_CTRL elements of one log engine the generated map gives today. The literal access floor of
+# LOG_CTRL elements of one log engine the generated map declares. The literal access floor of
 # the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
-# fails earlier, before the sweep is counted, and names the number of registers. A larger map
-# passes.
+# fails before the sweep is counted and names the number of registers. A larger map passes.
 _MIN_LOG_CTRL_ELEMENTS = 16
 
 

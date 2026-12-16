@@ -565,6 +565,29 @@ class SmcHeaderPaths(unittest.TestCase):
             {path.split("/", 1)[0] for path in differ}, set(self.regmap._FILE_SPELLING)
         )
 
+    def test_a_spelling_entry_no_register_uses_raises(self):
+        # One planted entry in each table, on a unit and a name no register has.
+        tables = (
+            ("_FILE_SPELLING", self.regmap._FILE_SPELLING, "smc_alias_remap_wrap", "NO_FILE"),
+            ("_REG_SPELLING", self.regmap._REG_SPELLING, "smc_alias_remap_wrap", "NO_REG"),
+        )
+        for name, table, unit, base in tables:
+            saved = table[unit]
+            table[unit] = {**saved, base: base.lower()}
+            self.regmap._header_paths.cache_clear()
+            try:
+                with self.assertRaises(RuntimeError) as caught:
+                    self.regmap._header_paths()
+            finally:
+                table[unit] = saved
+                self.regmap._header_paths.cache_clear()
+            self.assertEqual(self.regmap._header_paths(), self.rows)
+            message = str(caught.exception)
+            self.assertIn("1 register path(s) cannot be rebuilt", message)
+            self.assertIn(
+                f"{name}[{unit!r}][{base!r}]: no register of the header uses this entry", message
+            )
+
     def test_every_spelling_entry_has_a_spelled_path(self):
         listed = {
             (kind, unit, name)
