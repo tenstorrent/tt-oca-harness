@@ -87,6 +87,11 @@ seed = 1
 timeout_sec = 900
 tags = ["efuse", "jtag", "mux", "cpu", "subsystem"]
 run_modes = ["cpu"]
+args = [
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # EL2 firmware reads one OTP word through the eFuse read interface, submits a
@@ -101,6 +106,9 @@ tags = ["efuse", "token", "mux", "cpu", "subsystem"]
 run_modes = ["cpu"]
 args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_el2_fw_mmio.toml",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
 ]
 
 [[tests]]

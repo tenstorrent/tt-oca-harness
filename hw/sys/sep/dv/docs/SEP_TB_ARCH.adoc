@@ -2367,7 +2367,9 @@ cocotb leaf before the simulator starts: the image `+sep_boot_rom_image=<path>`
 selects (a relative path resolves against the sim directory), or the committed
 stub `cocotb/tests/sep_boot_rom.hex` when the test selects none, expanded under
 `$readmemh` rules and padded to the ROM depth with zero data words of valid parity. A selector that names no
-readable file fails the stage. The hook records the source and staged sha256 in
+readable file fails the stage. A CPU leaf whose sensed life-cycle state disables SEP core debug starts at the
+Boot ROM base, so its entry selects `cocotb/tests/sep_boot_rom_iccm_jump.hex`, whose
+first word jumps to the ICCM base. The hook records the source and staged sha256 in
 `sep_boot_rom_init.sha256`, which the leaf log repeats as `RUN-IDENTITY-BOOT-ROM`.
 The bench ends a run at time 0 when the init file is absent or when the retired
 `+sep_boot_rom_hex` plusarg is present. The SV-UVM shape sets no init file, since no

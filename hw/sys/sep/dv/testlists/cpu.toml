@@ -336,6 +336,11 @@ reseed = 1
 timeout_sec = 1200
 tags = ["pic", "fabric", "filter", "cpu", "subsystem"]
 run_modes = ["cpu"]
+args = [
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # PIC delivery gates, the delivery order by effective priority in both orders with a tie at the top in every run, the never value, the order flip, the idle timer and software paths, the meipt threshold, nesting through meicurpl and both internal timers. The host patches the seeded rounds and legs into the firmware parameter block.
