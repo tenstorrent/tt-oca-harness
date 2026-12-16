@@ -54,10 +54,10 @@ from .smc_dfd_trace_accumulator_fill_test_seq import pack_fields
 from .smc_rdl_regmap import RdlReg
 
 _BLOCK = "smc_cla/cla"
-# CLA MMR registers with and without a software-writable field the generated map gives today. The
+# CLA MMR registers with and without a software-writable field the generated map declares. The
 # literal access floor of the test file (``min_csr_accesses``) already fails a run on a map that
-# lost one; this floor fails earlier, before the sweep is counted, and names the number of
-# registers. A larger map passes. The count of registers without a software-writable field is the
+# lost one; this floor fails before the sweep is counted and names the number of registers. A
+# larger map passes. The count of registers without a software-writable field is the
 # one loss no other floor of this leaf sees: the sweep does not access them.
 _MIN_WRITABLE = 78
 _MIN_HW_STATUS = 35

@@ -56,9 +56,9 @@ _MUTEX = "smc_cpu_ctrl/MUTEX"
 # held, a full write carrying a one, a full-width release, two half writes while
 # free, and the last full-width release.
 _ACCESSES_PER_MUTEX = 13
-# CPU_CTRL mutexes the generated map gives today. The literal access floor of the test file
-# (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails earlier,
-# before the sweep is counted, and names the number of registers. A larger map passes.
+# CPU_CTRL mutexes the generated map declares. The literal access floor of the test file
+# (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails before
+# the sweep is counted and names the number of registers. A larger map passes.
 _MIN_MUTEXES = 4
 
 
