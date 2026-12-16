@@ -35,7 +35,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
   watchdog and Secure DMA register bridges each store the low word and answer
   the high word OKAY with no store and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto Register-Bridge Faults;
-  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc``;
+  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc:61``;
   ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, ``PERIPH_BUS_ERR_STATUS``
   and ``DMA_BUS_ERR_STATUS.reg_path_err``);
 * the vector bit of each of sources 41, 42 and 43 rises in the run
@@ -79,7 +79,8 @@ fixed outbound window and the copy size; then the order of the AES and
 watchdog partial writes and, for each, the byte range of the strobe (1 to 3
 contiguous lanes of the register word that miss a byte the register owns) and
 the non-zero data of each strobed byte. Both partial-write legs run in every
-seed.
+seed. The zero-strobe legs then draw the bridge order, the non-zero value held
+in each high word and the non-zero value written to each low word.
 
 The watchdog clock runs at ``WDT_CLK_RATIO`` core periods so that the
 full-strobe write of the watchdog register, which crosses the register clock
