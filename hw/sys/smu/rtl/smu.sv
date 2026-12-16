@@ -130,7 +130,8 @@ module smu #(
 
   output ic_reset_ext_t  jtag_ic_reset_ext_o,   // External IC_RESET TDR slice toward the
                                                 // integrator, a typed packed struct with .ovrd and
-                                                // .val halves.
+                                                // .val halves. Each .ovrd bit is 0 while a level
+                                                // of CFG.JTAG_IC_RESET_EXT_GATE is closed.
 
   input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop from an external
                                                 // JTAG block, TCK domain. Each jtag_* input of
@@ -149,11 +150,13 @@ module smu #(
                                                 // for each CFG.JTAG_ENABLE.
   input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i,       // SMC IC_RESET slice
                                                                     // (.ovrd/.val), TCK
-                                                                    // domain.
+                                                                    // domain. smu gates it as
+                                                                    // the DTP SMC slice.
   input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i,       // SEP IC_RESET slice
                                                                     // (.ovrd/.val), TCK
                                                                     // domain; ignored when
-                                                                    // CFG.SEP is 0.
+                                                                    // CFG.SEP is 0. smu gates
+                                                                    // it as the DTP SEP slice.
   input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR;
                                                                 // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
@@ -549,8 +552,10 @@ module smu #(
   logic  dtp_sep_stap_tdo_oen;
   logic  sep_stap_tdo_to_dtp;
 
-  // JTAG SEP Reset Control Overrides (driven by DTP's SEP slice of the IC_RESET TDR).
+  // JTAG SEP Reset Control Overrides (driven by DTP's SEP slice of the IC_RESET TDR), before
+  // and after the IC_RESET override gate.
   sep_pkg::jtag_sep_reset_ctrl_t jtag_sep_reset_ctrl;
+  sep_pkg::jtag_sep_reset_ctrl_t jtag_sep_reset_ctrl_ungated;
   sep_pkg::jtag_sep_reset_ctrl_t jiu_ic_reset_sep;
 
   // CLA custom actions map to SEP CPU debug controls
@@ -642,9 +647,14 @@ module smu #(
   // combined debug bus to SMC
   logic [511:0] ext_debug_bus;
 
-  // JTAG SMC Reset Control Overrides (driven by DTP's SMC slice of the IC_RESET TDR)
+  // JTAG SMC Reset Control Overrides (driven by DTP's SMC slice of the IC_RESET TDR), before
+  // and after the IC_RESET override gate.
   smc_pkg::jtag_smc_reset_ctrl_t jtag_smc_reset_ctrl;
+  smc_pkg::jtag_smc_reset_ctrl_t jtag_smc_reset_ctrl_ungated;
   smc_pkg::jtag_smc_reset_ctrl_t jiu_ic_reset_smc;
+
+  // External IC_RESET slice of the DTP, before the IC_RESET override gate.
+  ic_reset_ext_t jiu_ic_reset_ext;
 
   //--------------------------------------------------------------------------
   // DTP Instantiation
@@ -745,7 +755,7 @@ module smu #(
     // IC_RESET TDR typed struct slices
     .jtag_ic_reset_smc_o            (jiu_ic_reset_smc),
     .jtag_ic_reset_sep_o            (jiu_ic_reset_sep),
-    .jtag_ic_reset_ext_o            (jtag_ic_reset_ext_o),
+    .jtag_ic_reset_ext_o            (jiu_ic_reset_ext),
 
     .jtag_ptap_state_o              (jtag_ptap_state_o),
     .jtag_ptap_inst_decoded_o       (jtag_ptap_inst_decoded_o),
@@ -794,8 +804,8 @@ module smu #(
     assign dtp_smc_stap_tdo          = jiu_smc_stap_tdo;
     assign dtp_sep_stap_tap_ctrl     = jiu_sep_stap_tap_ctrl;
     assign dtp_sep_stap_tdo          = jiu_sep_stap_tdo;
-    assign jtag_smc_reset_ctrl       = jiu_ic_reset_smc;
-    assign jtag_sep_reset_ctrl       = jiu_ic_reset_sep;
+    assign jtag_smc_reset_ctrl_ungated = jiu_ic_reset_smc;
+    assign jtag_sep_reset_ctrl_ungated = jiu_ic_reset_sep;
     assign boot_stall_jtag_ovrd      = jiu_boot_stall_ovrd;
     assign boot_stall_jtag_val       = jiu_boot_stall;
     assign dtp_cla_clock_stop_en     = jiu_cla_clock_stop_en;
@@ -812,8 +822,8 @@ module smu #(
     assign dtp_smc_stap_tdo          = jtag_smc_cpu_client_tdi_i;
     assign dtp_sep_stap_tap_ctrl     = jtag_sep_cpu_client_tap_ctrl_i;
     assign dtp_sep_stap_tdo          = jtag_sep_cpu_client_tdi_i;
-    assign jtag_smc_reset_ctrl       = jtag_ic_reset_smc_i;
-    assign jtag_sep_reset_ctrl       = jtag_ic_reset_sep_i;
+    assign jtag_smc_reset_ctrl_ungated = jtag_ic_reset_smc_i;
+    assign jtag_sep_reset_ctrl_ungated = jtag_ic_reset_sep_i;
     assign boot_stall_jtag_ovrd      = jtag_boot_stall_ovrd_i;
     assign boot_stall_jtag_val       = jtag_boot_stall_i;
     assign dtp_cla_clock_stop_en     = jtag_cla_clock_stop_en_i;
@@ -830,6 +840,51 @@ module smu #(
   // rst_primary_smc_clk_no resets to disabled, so the levels need no second register here.
   assign sep_dbg_disable_o  = sep_dbg_disable;
   assign powergood_stable_o = powergood_stable;
+
+  // IC_RESET override gate, the same in both builds. While its level is 1 (closed), the gate
+  // holds a gated .ovrd bit at 0, so the reset multiplexer selects the functional reset. It
+  // does not change .val, the TDR or its capture: a pair in the TDR acts again when the level
+  // opens. The SMC fuse, warm and subsystem overrides take stap_smc, each SEP override takes
+  // stap_sep, and the external slice takes the levels of CFG.JTAG_IC_RESET_EXT_GATE. The cold
+  // and cool overrides have no gate: they assert the primary reset, which closes each level, so
+  // a gate would release and apply them again in a loop.
+  //
+  // Each level comes from an off-scan flop of sep_lifecycle_ctrl on clk_smu_i, which
+  // rst_primary_smc_clk_no sets to closed with no clock edge. The gate adds no flop and no
+  // synchronizer: the SMC overrides must act while a debug clock stop holds the PLL clocks.
+  // Each gated bit is the AND of one TCK bit and one inverted level, so it changes once for
+  // each change of one input, and the multiplexer select changes while .val is settled. With
+  // CFG.SEP at 0, each level is 0 and the gate is open.
+  localparam smc_pkg::jtag_smc_reset_ctrl_ovrd_t IcResetSmcGateMask = '{
+      ss_warm_reset_n_ovrd: '1,
+      ss_cold_reset_n_ovrd: '1,
+      cold_reset_n_ovrd: 1'b0,
+      cool_reset_n_ovrd: 1'b0,
+      warm_reset_n_ovrd: 1'b1,
+      fuse_reset_n_ovrd: 1'b1
+  };
+
+  logic                                ic_reset_smc_closed;
+  logic                                ic_reset_sep_closed;
+  logic                                ic_reset_ext_closed;
+  smc_pkg::jtag_smc_reset_ctrl_ovrd_t  ic_reset_smc_off;
+
+  assign ic_reset_smc_closed = sep_dbg_disable.stap_smc;
+  assign ic_reset_sep_closed = sep_dbg_disable.stap_sep;
+  assign ic_reset_ext_closed = |(sep_dbg_disable & CFG.JTAG_IC_RESET_EXT_GATE);
+  assign ic_reset_smc_off    = IcResetSmcGateMask &
+                               {$bits(IcResetSmcGateMask){ic_reset_smc_closed}};
+
+  always_comb begin
+    jtag_smc_reset_ctrl      = jtag_smc_reset_ctrl_ungated;
+    jtag_smc_reset_ctrl.ovrd = jtag_smc_reset_ctrl_ungated.ovrd & ~ic_reset_smc_off;
+    jtag_sep_reset_ctrl      = jtag_sep_reset_ctrl_ungated;
+    jtag_sep_reset_ctrl.ovrd = jtag_sep_reset_ctrl_ungated.ovrd &
+                               ~{$bits(jtag_sep_reset_ctrl.ovrd){ic_reset_sep_closed}};
+    jtag_ic_reset_ext_o      = jiu_ic_reset_ext;
+    jtag_ic_reset_ext_o.ovrd = jiu_ic_reset_ext.ovrd &
+                               ~{$bits(jtag_ic_reset_ext_o.ovrd){ic_reset_ext_closed}};
+  end
 
   // Without the DTP TAP, the SEP DMI reaches the SEP core only while stap_sep is open. This
   // adds to the stap_sep gate of the external JTAG block and does not replace it.
