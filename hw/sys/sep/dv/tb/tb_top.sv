@@ -471,28 +471,35 @@ module sep_uvm_top
 
     // The core takes its reset vector from the reset-vector TDR (IR 0x18), and only
     // while SEP core debug is permitted. While dbg_disable_o.stap_sep is 1 the TAP is
-    // held in reset and the core starts at the Boot ROM base (hw/sys/sep/doc/cpu.adoc,
-    // Reset Vector). The one-shot shifts rst_vec_i into the TDR on the first clock
-    // where stap_sep reads 0 and sep_cpu_reset_n still reads 0: SEP core debug opens
-    // one clk_i edge after fuse sensing completes, the CPU reset releases at least
-    // four edges after it, and the shift takes no clk_i time. A life-cycle state that
-    // keeps SEP core debug disabled leaves the TDR at its reset value; the one-shot
-    // then logs that it did not shift. It polls on the clock edge rather than a bare
-    // level `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably
-    // re-trigger a `wait` under Verilator.
+    // held in reset and the core starts at the Boot ROM base, and a SEP cold reset
+    // clears the TDR (hw/sys/sep/doc/cpu.adoc, Reset Vector). After each rst_ni
+    // assertion this block shifts rst_vec_i into the TDR on the first clock where
+    // stap_sep reads 0 and sep_cpu_reset_n still reads 0: SEP core debug opens one
+    // clk_i edge after fuse sensing completes, the CPU reset releases at least four
+    // edges after it, and the shift takes no clk_i time. A life-cycle state that
+    // keeps SEP core debug disabled leaves the TDR at its reset value; the block then
+    // logs that it did not shift. It polls on the clock edge rather than a bare level
+    // `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably re-trigger a
+    // `wait` under Verilator.
     initial begin : init_reset_vector_tdr
         if ($test$plusargs("cpu_boot")) begin
             forever begin
                 @(posedge clk_i);
-                if ($isunknown(rst_vec_i) || (rst_vec_i === '0)) continue;
-                if (sep_cpu_reset_n_o === 1'b1) begin
-                    $display("[SEP OSS DV] Reset-vector TDR not programmed: stap_sep=%b %s",
-                             dbg_disable_stap_sep_o, "at the CPU reset release");
-                    break;
-                end
-                if ((rst_ni === 1'b1) && (dbg_disable_stap_sep_o === 1'b0)) begin
-                    program_reset_vector_tdr({rst_vec_i, 1'b0});
-                    break;
+                if (rst_ni !== 1'b0) continue;
+                forever begin
+                    @(posedge clk_i);
+                    if (sep_cpu_reset_n_o === 1'b1) begin
+                        if (!$isunknown(rst_vec_i) && (rst_vec_i !== '0))
+                            $display("[SEP OSS DV] Reset-vector TDR not programmed: %s=%b %s",
+                                     "stap_sep", dbg_disable_stap_sep_o,
+                                     "at the CPU reset release");
+                        break;
+                    end
+                    if ($isunknown(rst_vec_i) || (rst_vec_i === '0)) continue;
+                    if ((rst_ni === 1'b1) && (dbg_disable_stap_sep_o === 1'b0)) begin
+                        program_reset_vector_tdr({rst_vec_i, 1'b0});
+                        break;
+                    end
                 end
             end
         end

@@ -482,7 +482,9 @@ regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
 observation entries, which sense their preload image and compare the sensed
-shadow to it (CHK-SENSE-BACKDOOR). The leaf fails on a build without the full
+shadow to it (CHK-SENSE-BACKDOOR). The main entry also preloads the shadow with
+the TEST_DEV image (``+sep_shadow_reg_preload``): the core debug TAP is held in
+reset while SEP core debug is disabled, as it is at the skip-sense reset decode. The leaf fails on a build without the full
 ``sep_cpu``.
 """
 

@@ -4,10 +4,11 @@
 schema_version = 1
 
 # A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
-# TDR also preloads the eFuse shadow with tb/efuse_preloads/sep_efuse_lc_test_dev.hex
-# (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
-# permits SEP core debug; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
-# not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
+# TDR, or drives the core debug TAP, also preloads the eFuse shadow with
+# tb/efuse_preloads/sep_efuse_lc_test_dev.hex (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
+# permits SEP core debug, and the TAP is held in reset while it does not; TEST_DEV permits
+# it, the skip-sense reset decode (INVALID) does not. See docs/SEP_TB_ARCH.adoc,
+# sep-standin-skip-fuse-sense.
 
 # Production Boot ROM firmware tests live in rom_fw.toml and run in the `rom_fw`
 # group only (see all.toml).
@@ -476,7 +477,10 @@ timeout_sec = 1800
 tags = ["debug", "jtag", "dmi", "cpu", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 tools = ["vcs"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+]
 
 [[tests]]
 # RV32 M, Zba, Zbb and Zbc results match the ISA model, a Zbs instruction is illegal, a
