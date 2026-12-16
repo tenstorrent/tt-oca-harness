@@ -157,7 +157,7 @@ Toggle el2_veer_wrapper_dccm_write_readback_error "logic el2_veer_wrapper_dccm_w
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:758 and :781 tie the system-bus AWID/ARID to 0; sep_cpu.sv:379 and :400 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
+ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:797 and :820 tie the system-bus AWID/ARID to 0; sep_cpu.sv:379 and :400 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
 Toggle sb_axi_awid_raw "logic sb_axi_awid_raw[0:0]"
 Toggle sb_axi_arid_raw "logic sb_axi_arid_raw[0:0]"
 
@@ -258,7 +258,7 @@ Toggle slv_req_i.w.user "logic slv_req_i.w.user[11:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_dbg_local_alias_remap
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:529-531 and :536 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:536) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:797-833 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:529-531 and :536 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:536) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
 Toggle slv_req_i.aw.cache "logic slv_req_i.aw.cache[3:0]"
