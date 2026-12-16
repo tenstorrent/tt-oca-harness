@@ -161,7 +161,11 @@ ifdef::backend-pdf[]
 endif::backend-pdf[]
 
 After its alias remap, the SEP sends a request for the SMC aperture to the SMC
-over its dedicated SEP-to-SMC port, not `sep_out`. An AP or STEE output remap
+over its dedicated SEP-to-SMC port, not `sep_out`. The SEP compares an address
+with the SMC aperture in 56 bits, so when the aperture ends at the top of the
+56-bit address space, as it does at a global base of `0xFF_FFFF_FF00_0000`, the
+SEP matches no request to it and the request leaves on `sep_out` instead. The
+crossbar then routes it to `smc_in`. An AP or STEE output remap
 region whose offset lies in the SMC aperture gives the request an address in the
 SMC aperture. If the SEP outbound filter passes the request, it leaves on
 `sep_out` and the crossbar routes it to `smc_in`. See
