@@ -338,9 +338,10 @@ Set the Tcl variables `smu_jtag_enable` (for the SMU constraints) or
 `dtp_jtag_enable` (for the DTP constraints) to 0 for this build. One clock,
 `JTAG_TCK`, then goes on the TCK of the three `jtag_*_dmi_tdr_i` ports and of
 the two `jtag_*_cpu_client_tap_ctrl_i` ports, and the TCK passthroughs to the
-JTAG pin outputs do not exist. `sep_dbg_disable_o`, `powergood_stable_o` and
-`dtp_cla_clock_stop_o` are false paths at the SMU boundary; the external JTAG
-block synchronizes them.
+JTAG pin outputs do not exist. `sep_dbg_disable_o` (SMU clock),
+`powergood_stable_o` (reference clock) and `dtp_cla_clock_stop_o`
+(feedthrough) have output delays in both builds, and the external JTAG block
+synchronizes them.
 
 == DTP Port Interface
 
