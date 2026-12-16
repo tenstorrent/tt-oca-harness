@@ -17977,8 +17977,7 @@ module sep_fcov (
     // (hw/sys/sep/doc/cpu.adoc, Reset Vector), so no start after an rst_ni
     // fall is at a programmed vector.
     cp_rstvec_persist: coverpoint s.rp iff (s.rp_v) {
-      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1};
-      ignore_bins rst_ni = {2'd2};
+      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; ignore_bins rst_ni = {2'd2};
     }
   endgroup
 
