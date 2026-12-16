@@ -20,51 +20,28 @@ manifest when ``CRYPTO_HW_FAULT`` is reported.
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import cocotb
 import pyuvm
 from env import sep_mem_backdoor as mem
 from rom_fw.sep_fuse_lock_base import FUSE_SECRET_READ_LOCK_MASK
 from rom_fw.sep_mldsa87_boot_base import (
     BACKUP_SRC,
+    abr_fault_sequence,
+    c_value,
     msg,
     sep_mldsa87_boot_base,
     status_word,
 )
 from sep_reg_meta import sym
 
-_INCLUDE = Path(__file__).resolve().parents[4] / "bootrom" / "prod" / "include"
 # efuse_shadow_probe_o puts OTP word i at bits 32*i; LOCKS[31:0] is word 0.
 _LOCKS_WORD = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET") // 4
 _MAX_REPORT = 8
 
 
-def _c_value(header: str, name: str) -> int:
-    """An enumerator or a ``#define`` with an integer value, by name."""
-    text = (_INCLUDE / header).read_text()
-    m = re.search(
-        rf"^\s*(?:#define\s+{name}\s+|{name}\s*=\s*)\(?\s*(-?(?:0[xX][0-9a-fA-F]+|\d+))u?\s*\)?",
-        text,
-        re.M,
-    )
-    assert m is not None, f"{header} does not define {name}"
-    return int(m.group(1), 0)
-
-
-_ENGINE_ABR = _c_value("errors.h", "ROM_ENGINE_ABR")
-_ERR_STATE = _c_value("abr_driver.h", "ABR_DRV_ERR_STATE")
-_TERMINAL = _c_value("errors.h", "ROM_ERR_CRYPTO_HW_FAULT_ABR")
-
 _CHECK_HASH = status_word("INFO", msg("CHECK_MANIFEST_HASH"))
 _HW_FAULT = status_word("ERROR", msg("CRYPTO_HW_FAULT"))
-_FAULT_SEQUENCE = [
-    _HW_FAULT,
-    status_word("INFO_EXT", _ENGINE_ABR),
-    status_word("INFO_EXT", _ERR_STATE & 0xFFFF),
-    status_word("ERROR", _TERMINAL),
-]
+_FAULT_SEQUENCE = abr_fault_sequence(c_value("abr_driver.h", "ABR_DRV_ERR_STATE"))
 
 
 @pyuvm.test()

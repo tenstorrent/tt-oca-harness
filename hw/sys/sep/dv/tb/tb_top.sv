@@ -4190,6 +4190,29 @@ module sep_uvm_top
         if (abr_cmd_drop_on) force `ABR_MLDSA_CMD = abr_params_pkg::MLDSA_NONE;
     end
 `undef ABR_MLDSA_CMD
+
+    // +sep_abr_identity_corrupt -- fault injection, off by default. Makes the first
+    // MLDSA_NAME word read back inverted, so the accelerator no longer reports the
+    // name the ML-DSA verify driver checks before it uses the engine. MLDSA_NAME is
+    // a hardware-written constant; the force replaces the value abr_ctrl drives
+    // into the register block.
+    logic abr_identity_corrupt_on;
+    initial begin
+        abr_identity_corrupt_on = $test$plusargs("sep_abr_identity_corrupt");
+        if (abr_identity_corrupt_on) begin
+            $display("[tb] *** FAULT INJECTION: +sep_abr_identity_corrupt -- Adams Bridge");
+            $display("[tb] *** MLDSA_NAME[0] reads back inverted.");
+        end
+    end
+
+`define ABR_CTRL \
+    `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst
+    always @(posedge clk_i) begin
+        if (abr_identity_corrupt_on)
+            force `ABR_CTRL.abr_reg_hwif_in.MLDSA_NAME[0].NAME.next =
+                ~abr_params_pkg::MLDSA_CORE_NAME[31:0];
+    end
+`undef ABR_CTRL
 `endif
 
     // +sep_otbn_intg_flip -- error injection, off by default

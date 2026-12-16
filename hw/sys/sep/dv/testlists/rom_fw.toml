@@ -585,6 +585,26 @@ args = [
 ]
 
 [[tests]]
+# Adams Bridge reports the wrong ML-DSA name (+sep_abr_identity_corrupt): the driver refuses the engine
+# before any verify, and the ROM halts on CRYPTO_HW_FAULT (ABR) without trying the backup.
+name = "sep_mldsa87_abr_identity_test"
+module = "rom_fw.sep_mldsa87_abr_identity_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+# One slot, halted at the identity check before any ML-DSA operation.
+timeout_sec = 10800
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+  "+sep_abr_identity_corrupt",
+]
+
+[[tests]]
 # Primary ML-DSA-87 hint count past omega: WARN INVALID_SIGNATURE, never CRYPTO_HW_FAULT; the backup boots.
 name = "sep_mldsa87_malformed_sig_test_hint"
 module = "rom_fw.sep_mldsa87_malformed_sig_test"

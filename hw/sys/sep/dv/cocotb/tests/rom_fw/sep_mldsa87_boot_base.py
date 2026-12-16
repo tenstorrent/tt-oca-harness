@@ -20,6 +20,7 @@ out before the sequence is checked.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -36,8 +37,9 @@ from sep_reg_meta import sym
 
 _SEP_ROOT = Path(__file__).resolve().parents[4]
 _FW_DIR = _SEP_ROOT / "bootrom" / "prod" / "build"
-_STATUS_VALUES_H = _SEP_ROOT / "bootrom" / "prod" / "include" / "status_values.h"
-_ERRORS_H = _SEP_ROOT / "bootrom" / "prod" / "include" / "errors.h"
+_INCLUDE = _SEP_ROOT / "bootrom" / "prod" / "include"
+_STATUS_VALUES_H = _INCLUDE / "status_values.h"
+_ERRORS_H = _INCLUDE / "errors.h"
 _ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 
 MLDSA87_IMAGE = _FW_DIR / "oca_mldsa87_boot.bin"
@@ -68,6 +70,28 @@ def msg(name: str) -> int:
 def warn_for(result_name: str) -> int:
     """The WARN word status_for_result() reports for a refused slot."""
     return status_word("WARN", mm.rom_status_for_result(mm.boot_err(result_name)))
+
+
+def c_value(header: str, name: str) -> int:
+    """An enumerator or a ``#define`` with an integer value in a ROM header, by name."""
+    text = (_INCLUDE / header).read_text()
+    m = re.search(
+        rf"^\s*(?:#define\s+{name}\s+|{name}\s*=\s*)\(?\s*(-?(?:0[xX][0-9a-fA-F]+|\d+))u?\s*\)?",
+        text,
+        re.M,
+    )
+    assert m is not None, f"{header} does not define {name}"
+    return int(m.group(1), 0)
+
+
+def abr_fault_sequence(raw: int) -> list[int]:
+    """The status words of an Adams Bridge fault halt reporting the driver value ``raw``."""
+    return [
+        status_word("ERROR", msg("CRYPTO_HW_FAULT")),
+        status_word("INFO_EXT", c_value("errors.h", "ROM_ENGINE_ABR")),
+        status_word("INFO_EXT", raw),
+        status_word("ERROR", c_value("errors.h", "ROM_ERR_CRYPTO_HW_FAULT_ABR")),
+    ]
 
 
 _RING_INVALID = status_word("ERROR", msg("STATUS_REPORTING_INVALID"))
