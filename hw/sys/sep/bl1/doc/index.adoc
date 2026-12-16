@@ -262,9 +262,9 @@ change the image while it is staged:
   hart 0's outstanding transactions. While the tile is held it accepts and drops their
   responses, so a hold keeps them from reaching a running hart 0, where a short pulse can let
   them return after the reset ends.
-. Finally it waits, within the same limit, until no channel of the SMC data accelerator has a
-  command queued: bit 8 of every `STATUS` register reads 0. Bits [7:0] report that a channel
-  can accept a command, so they read 1 on an idle channel and are not checked.
+. Finally it waits, up to `SMU_BL1_DMA_IDLE_TIMEOUT_US`, until no channel of the SMC data
+  accelerator has a command queued: bit 8 of every `STATUS` register reads 0. Bits [7:0] report
+  that a channel can accept a command, so they read 1 on an idle channel and are not checked.
 
 A park failure is `ERR_PARK`, with the detail naming the sub-step: 1 `RESET_CTRL` not idle,
 2 `RESET_CTRL` did not read the forced park's hold, 3 the data accelerator stayed busy.
@@ -383,8 +383,9 @@ The warm-reset entry sets the stack and a trap vector that stops the hart, then:
 * reports `ERR_WARM_RESET` with the interrupted step's status value as detail;
 * stops with the FAIL verdict.
 
-The entry stays armed after `DONE`: a later SEP warm reset holds a healthy hart 0 and reports
-`ERR_WARM_RESET` with `DONE` as the step. A later stage that allows SEP warm resets must write
+The entry stays armed after `DONE`. The release was issued, so a later SEP warm reset contains
+a healthy hart 0 as <<sep-bl1-containment>> describes, extending a kind 2 record into slot 2,
+and reports `ERR_WARM_RESET` with `DONE` as the step. A later stage that allows SEP warm resets must write
 its own entry to `cold_scratch[7]`, or clear it, before it runs.
 
 [[sep-bl1-status]]

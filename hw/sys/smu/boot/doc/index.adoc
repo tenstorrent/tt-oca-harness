@@ -511,7 +511,8 @@ verification environment bounds each one with its own watchdog and classifies th
 last status in SEP `cold_scratch[1]`, which the table gives. A hang with any other last status,
 or a timeout with no status check, is a different failure. SMU-BOOT-WAIT-020 is shown by the absence of
 any fuse-shadow read while sensing is incomplete, followed by a read once it completes; the
-status alone does not show it. The contract's <<smu-bl1-time-limits>> gives the SEP BL1 bounds.
+status alone does not show it. The contract's <<smu-bl1-time-limits>> gives the SEP BL1 bounds. It
+also bounds each CSRNG command, a wait inside the SEP and so not in the table.
 
 [[smu-boot-observables]]
 == Observables
