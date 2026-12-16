@@ -221,10 +221,9 @@ own paths. The external JTAG block must:
 . Put each level that it uses through a synchronizer of two or more flops in
   the clock domain of its gate, with the reset value closed and
   `powergood_stable_o` as reset. Keep these flops and the gates off each scan
-  chain, and give no test mode a bypass of them. A gate of a reset override of
-  its own IC_RESET slice or of a clock-stop control acts from the level, also
-  when TCK does not run: a synchronizer on TCK only is not sufficient for these
-  gates.
+  chain, and give no test mode a bypass of them. A gate of a reset override or
+  of a clock-stop control acts from the level, also when TCK does not run:
+  a synchronizer on TCK only is not sufficient for these gates.
 . Not gate the two OTP bridge TDR ports (`jtag_smc_otp_dmi_tdr_*`,
   `jtag_sep_otp_dmi_tdr_*`) with a level. Their TAP instructions and TDRs stay
   operative in each lifecycle state.
@@ -262,14 +261,12 @@ A pair that the external JTAG block holds acts again when its level opens. The
 cold and cool overrides assert the primary reset, which closes each level, so
 they have no gate.
 
-The IC_RESET slice of adopter resets in the external JTAG block does not go
-through the SMU, and the SMU does not gate it. `jtag_ic_reset_ext_o` is
-constant in this build, and `CFG.JTAG_IC_RESET_EXT_GATE` has no effect.
+The IC_RESET slice of the external JTAG block does not enter the harness; the
+integrator gates it.
 
 The adopter must gate these functions, in the external JTAG block or in the
 module that instantiates `smu`:
 
-* Each reset override of the IC_RESET slice of the external JTAG block.
 * The DEBUG_CONTROL clock stop: `jtag_clock_stop_i` and
   `jtag_cla_clock_stop_en_i`.
 * The boot stall: `jtag_boot_stall_ovrd_i`, with `jtag_boot_stall_i`.
@@ -284,10 +281,7 @@ synchronizer on TCK only is not sufficient for these gates. The synchronizer,
 reset and scan rules above also apply to these gates. The SMC loads the boot
 stall only while the primary reset is asserted, and each of these levels is
 closed in that time.
-Thus a level gate on the boot stall prevents a boot stall from JTAG. Do not
-gate an override of the external slice that asserts the primary reset with a
-level: the primary reset closes each level, so a level gate releases and
-applies it again in a loop.
+Thus a level gate on the boot stall prevents a boot stall from JTAG.
 
 With `CFG.SEP = 0`, each level is 0 (open): no lifecycle level gates a debug or
 test path of the external JTAG block, and the SMU gate of the IC_RESET
