@@ -160,12 +160,12 @@ _MCR_OUTPUTS = MCR_DTR | MCR_RTS | MCR_OUT1 | MCR_OUT2
 # even if the CSR port delivers a write every few cycles.
 _TX_FIFO_DEPTH = 32
 _TX_BURST = tuple(range(64))
-# uart_16550_dl.rdl: "baud_rate = system_clock_frequency / (16 * (divisor +
-# 1))". `arm_uart` uses the fastest divisor the RDL allows; the burst leg wants
-# the transmitter slow relative to the CSR port so the FIFO fills, and this
-# divisor makes a character five times longer than that.
+# uart_16550_dl.rdl: "baud_rate = system_clock_frequency / (16 * divisor)".
+# `arm_uart` uses the fastest divisor the RDL allows; the burst leg wants the
+# transmitter slow relative to the CSR port so the FIFO fills, and this divisor
+# makes a character four times longer than that.
 _BURST_DIVISOR = 4
-# Divisor of the timed reception-timeout leg: a bit is 16 x (15 + 1) = 256
+# Divisor of the timed reception-timeout leg: a bit is 16 x 15 = 240
 # peripheral clocks, so the CSR write that queues the character and the LSR
 # polls are a small fraction of a bit time and the timing compare below has
 # the resolution it needs.
@@ -271,8 +271,8 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         await self.csr_write(f"WRAP{wrap}_FCR_{label}", uart_base(wrap) + FCR_OFFSET, value)
 
     def _frame_ns(self, divisor: int) -> int:
-        """One 8N1 frame at ``divisor`` in ns (uart_16550_dl.rdl: 16 x (divisor + 1) per bit)."""
-        return _CHAR_BITS_8N1 * _TICKS_PER_BIT * (divisor + 1) * self.cfg.periph_clk_period_ns
+        """One 8N1 frame at ``divisor`` in ns (uart_16550_dl.rdl: 16 x divisor per bit)."""
+        return _CHAR_BITS_8N1 * _TICKS_PER_BIT * divisor * self.cfg.periph_clk_period_ns
 
     async def _watch_irq_rise(self, wrap: int, bound_ns: int) -> int | None:
         """Simulation time in ns of the first rise of ``tb_uart_irq_raw[wrap]``, or None."""

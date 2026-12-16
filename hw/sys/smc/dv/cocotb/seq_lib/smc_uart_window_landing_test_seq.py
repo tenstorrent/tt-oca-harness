@@ -21,11 +21,11 @@ falling give the path's length. Both events are then placed from an anchor
 the bench controls or sees:
 
 * The FIFO empties when the second of two queued bytes moves to the
-  transmitter, 288 clocks after the first byte's start bit reaches the pad
-  (divisor 1, 8N1: nine bit times of 32 clocks), so the third byte's write is
+  transmitter, 144 clocks after the first byte's start bit reaches the pad
+  (divisor 1, 8N1: nine bit times of 16 clocks), so the third byte's write is
   called that many clocks after the pad falls, less the path's length.
 * The bench drives a byte on the RX pad from a clock edge it chooses. The
-  timeout count reaches its limit of 40 bit ticks 1589 clocks after the
+  timeout count reaches its limit of 40 bit ticks 797 clocks after the
   start bit begins, so the FCR write is called that many clocks after the
   start bit, less the path's length.
 
@@ -54,17 +54,17 @@ from .smc_uart_rbr_error_path_test_seq import (
 )
 
 UART = 0
-#: Divisor 1: one bit is 16 * (1 + 1) UART clocks.
+#: Divisor 1: one bit is 16 UART clocks.
 DIVISOR = 1
-BIT_CYCLES = 32
+BIT_CYCLES = 16
 LCR_BREAK = 1 << 6
 FCR_RESETS = 0x6
 #: Clocks from the first byte's start bit on the TX pad to the transmit FIFO
 #: going empty as the second byte moves to the transmitter.
-EMPTY_AFTER_START = 288
+EMPTY_AFTER_START = 9 * BIT_CYCLES
 #: Clocks from the start of a bench-driven start bit to the cycle the receive
 #: timeout count equals its limit.
-TIMEOUT_AFTER_START = 1589
+TIMEOUT_AFTER_START = 797
 OFFSETS = (-2, -1, 0, 1, 2)
 TX_BYTES = (0x11, 0x22, 0x33)
 RX_BYTE = 0x3C

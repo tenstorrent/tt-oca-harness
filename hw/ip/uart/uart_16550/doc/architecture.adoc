@@ -50,8 +50,8 @@ endif::backend-html5[]
 `LCR.DLAB` selects DLL/DLM at offsets `0x00` and `0x04` for divisor programming.
 With DLAB clear, these offsets select RBR/THR and IER. Other offsets retain their
 normal meaning. Serial operation is disabled when the combined divisor is zero;
-otherwise baud rate is `clk_i_frequency / (16 * (divisor + 1))`.
-The smallest usable divisor, 1, gives a maximum baud rate of `clk_i_frequency/32`.
+otherwise baud rate is `clk_i_frequency / (16 * divisor)`.
+The smallest usable divisor, 1, gives a maximum baud rate of `clk_i_frequency/16`.
 
 === FIFO Protection and Line Errors
 

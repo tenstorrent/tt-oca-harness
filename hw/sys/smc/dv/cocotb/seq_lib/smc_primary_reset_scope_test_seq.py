@@ -88,7 +88,7 @@ UART_EN = 0x1
 LCR_DLAB = 0x80
 LCR_8N1 = 0x03
 # The slowest divisor the 16550 baud generator takes keeps the start bit low
-# for 16 * (DIVISOR + 1) peripheral clocks, long enough to land the reset
+# for 16 * DIVISOR peripheral clocks, long enough to land the reset
 # assertion (32 clk_ref_i de-glitch samples) inside the frame.
 UART_DIVISOR = 0x00FF
 # A byte of zeros keeps TX low for the start bit and all eight data bits.
@@ -105,7 +105,7 @@ HOLD_WINDOW_REF_CYCLES = 96
 # every sample after them.
 PAD_SETTLE_REF_CYCLES = 16
 # The transmitter starts the frame on a baud-tick boundary, so the start bit
-# may begin up to one bit time (16 x (DIVISOR + 1) peripheral clocks) after
+# may begin up to one bit time (16 x DIVISOR peripheral clocks) after
 # THR is written; the bound is three bit times, converted to clk_smc_i cycles
 # from the run's clock periods.
 TX_START_BOUND_BIT_TIMES = 3
@@ -202,7 +202,7 @@ class smc_primary_reset_scope_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await self.csr_write("UART0_DLM", UART0_IER, (UART_DIVISOR >> 8) & 0xFF)
         await self.csr_write("UART0_LCR_8N1", UART0_LCR, LCR_8N1)
         bit_smc_cycles = int(
-            16 * (UART_DIVISOR + 1) * self.cfg.periph_clk_period_ns / self.cfg.smc_clk_period_ns
+            16 * UART_DIVISOR * self.cfg.periph_clk_period_ns / self.cfg.smc_clk_period_ns
         )
         # Divisor reload settle, as smc_uart_loopback_test_seq does before THR.
         await ClockCycles(dut.clk_smc_i, max(64, UART_DIVISOR * 16))
