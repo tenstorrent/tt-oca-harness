@@ -7,7 +7,8 @@ to ``DEMOTE_1.demote`` and ``DEMOTE_2.demote`` before its marker, which opens
 SEP debug in PROD (``sep_lifecycle_ctrl``: both demotions release the debug
 bits that no fuse disables). While ``dbg_disable_stap_sep_o`` reads 0 the leaf
 shifts ``A1`` into the reset-vector TDR (IR 0x18) under a CPU reset and sees
-the redirect. An ``rst_ni`` cold reset then clears the demotions; the TAP gets
+the redirect at that CPU reset and at one more with no TCK edge. An ``rst_ni``
+cold reset then clears the demotions; the TAP gets
 no TRST and no TCK edge, so nothing but the cold reset closes the session. The
 ROM code then sets both demotions again, and a second CPU reset shows that the
 cold reset also reset the TDR (cpu.adoc Reset Vector: a SEP cold reset and a
@@ -25,6 +26,13 @@ Checks:
                         CPU reset, the first retired PC is ``A1`` and the marker
                         is ``M1``; ``dbg_disable_stap_sep_o`` reads 0 at the
                         ``sep_cpu_reset_n`` rise and still reads 0 after it.
+  CTRL-TDR-HELD       : one more ``wdt_rst_ni`` CPU reset with debug open and no
+                        TCK edge or TRST since the CPU reset of CTRL-TDR-ARM:
+                        the first fetch covers ``A1``, the first retired PC is
+                        ``A1``, the marker is ``M1`` and
+                        ``dbg_disable_stap_sep_o`` reads 0 at the
+                        ``sep_cpu_reset_n`` rise and after it. So the TDR holds
+                        ``A1`` up to the cold reset.
   CTRL-DBG-CLOSED     : from the cold reset assertion to the first retirement
                         after it, ``dbg_disable_stap_sep_o`` reads 1 on every
                         sample, ``jtag_trst_n_i`` reads 1 on every sample and
@@ -86,12 +94,17 @@ from cpu.sep_cpu_reset_entry_test import (
 )
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window
-from sep_reg_meta import sym
+from sep_reg_meta import SEP_LIFECYCLE_CTRL, sym
 
 TEST = "sep_cpu_rstvec_dbg_closed_test"
 
 DEMOTE_1 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_1_REG_ADDR")
 DEMOTE_2 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR")
+# The store value that sets the one-bit ``demote`` field of each DEMOTE register.
+DEMOTE_SET = {
+    addr: SEP_LIFECYCLE_CTRL.field_mask(name, "demote")
+    for name, addr in (("DEMOTE_1", DEMOTE_1), ("DEMOTE_2", DEMOTE_2))
+}
 
 
 def rom_demote_words() -> list[int]:
@@ -104,8 +117,8 @@ def rom_demote_words() -> list[int]:
     if head + tail != base:
         raise AssertionError("entry_words layout changed; rebuild rom_demote_words")
     demote = []
-    for addr in (DEMOTE_1, DEMOTE_2):
-        demote += _li(T1, addr) + _li(T2, 1) + [_sw(T2, T1, 0)]
+    for addr, value in DEMOTE_SET.items():
+        demote += _li(T1, addr) + _li(T2, value) + [_sw(T2, T1, 0)]
     return head + demote + tail
 
 
@@ -299,6 +312,36 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         )
         if not armed:
             raise AssertionError("the TDR write in the open debug session did not redirect the CPU")
+
+        # One more CPU reset, debug open, no TCK edge: the TDR holds A1 up to the cold reset.
+        ep, mark = await self._cpu_reset()
+        pc, marker, _ = await self._entry(ep, mark, "held (debug open)")
+        await self._quiet_point()
+        await ReadOnly()
+        dis_held = self._dis()
+        await RisingEdge(dut.clk_i)
+        held = (
+            (ep.kind, pc, marker, dis_held, ep.dis_at_rise) == ("cpu", self.a1, "M1", 0, 0)
+            and self._fetch_covers(ep, self.a1)
+            and pw.trst_not1 == 0
+            and pw.tck_rises == 0
+        )
+        self.logger.info(
+            "%s: vector=0x%08x kind=%s %s first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s "
+            "dbg_disable_stap_sep_o_at_release=%s jtag_trst_n_not1=%d tck_rises=%d",
+            "CTRL-TDR-HELD" if held else "CTRL-MISSING TDR-HELD",
+            self.a1,
+            ep.kind,
+            self._fetch_text(ep),
+            pc,
+            marker,
+            dis_held,
+            ep.dis_at_rise,
+            pw.trst_not1,
+            pw.tck_rises,
+        )
+        if not held:
+            raise AssertionError("the TDR did not hold A1 at a CPU reset before the cold reset")
 
         # Cold reset: no TRST, no TCK. The demotions clear, SEP debug closes.
         cw = _ClosedWatch(len(self.epochs))
