@@ -93,6 +93,7 @@ module smc_map_row_fcov (
 );
 
   import smc_top_addrmap_pkg::*;
+  import smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE;
   import filter_ctrl_addrmap_pkg::FILTER_CTRL_FILTER_CONFIG_BASE_ADDR;
   import filter_ctrl_addrmap_pkg::FILTER_CTRL_START_ADDR_BASE_ADDR;
   import filter_ctrl_addrmap_pkg::FILTER_CTRL_END_ADDR_BASE_ADDR;
@@ -256,8 +257,7 @@ module smc_map_row_fcov (
       56'(SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR) + 56'(SMC_TOP_SPM_ROM_MEMORY_SIZE) - 56'd1,
       56'(SMC_TOP_SPM_MEMORY_BASE_ADDR) + 56'(SMC_TOP_SPM_MEMORY_SIZE) - 56'd1,
       56'(SMC_TOP_SMC_CLA_BASE_ADDR) + 56'(SMC_TOP_SMC_CLA_SIZE) - 56'd1,
-      56'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR)
-          + 56'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 56'd1,
+      56'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR) + 56'(SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 56'd1,
       56'(SMC_TOP_MMODE_REGION_BASE_ADDR) + 56'(SMC_TOP_MMODE_REGION_SIZE) - 56'd1,
       56'(SMC_TOP_XVISOR_REGION_BASE_ADDR) + 56'(SMC_TOP_XVISOR_REGION_SIZE) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_CLINT_BASE_ADDR) - 56'd1,
