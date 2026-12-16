@@ -458,10 +458,10 @@ PARTIAL_BLOCKS = tuple(PARTIAL_REG)
 # holds a drawn non-zero value that a stored 0 would change. The AES low word is
 # shadowed, so its leg writes it twice; the AES high word is CTRL_AUX_REGWEN
 # (rw0c, reset 1). The AES IV registers ignore writes while AES is not idle. The
-# HMAC digest words take software writes while HMAC is idle
-# (``vendor/lowRISC/opentitan/upstream/hw/ip/hmac/doc/registers.md`` DIGEST), and
-# OTBN DMEM takes bus writes while OTBN is idle. A word with no RDL reset (the
-# digest words, DMEM) keeps the drawn value after the leg.
+# HMAC low word is INTR_STATE (rw1c): INTR_TEST first sets hmac_done, and the
+# write of that bit clears it; the HMAC high word INTR_ENABLE holds hmac_err
+# only, so no HMAC interrupt rises. OTBN DMEM takes bus writes while OTBN is
+# idle. A word with no RDL reset (DMEM) keeps the drawn value after the leg.
 @dataclass(frozen=True)
 class ZeroPair:
     lo: int
@@ -472,6 +472,8 @@ class ZeroPair:
     lo_reset: int | None
     hi_reset: int | None
     lo_writes: int = 1
+    # rw1c low word: (INTR_TEST address) that sets the bits the write clears.
+    w1c_set: int | None = None
 
 
 def _zero_pair(blk, lo: str, hi: str, lo_writes: int = 1) -> ZeroPair:
@@ -493,7 +495,16 @@ def _zero_pair(blk, lo: str, hi: str, lo_writes: int = 1) -> ZeroPair:
 _OTBN_DMEM = sym("OTBN_DMEM_MEM_BASE_ADDR")
 ZERO_STROBE_REG = {
     "aes": _zero_pair(AES, "CTRL_AUX_SHADOWED", "CTRL_AUX_REGWEN", lo_writes=2),
-    "hmac": _zero_pair(HMAC, "DIGEST_1_", "DIGEST_2_"),
+    "hmac": ZeroPair(
+        HMAC.addr("INTR_STATE"),
+        HMAC.addr("INTR_ENABLE"),
+        "INTR_STATE/INTR_ENABLE",
+        HMAC.field_mask("INTR_STATE", "hmac_done"),
+        HMAC.field_mask("INTR_ENABLE", "hmac_err"),
+        None,
+        HMAC.reset32("INTR_ENABLE"),
+        w1c_set=HMAC.addr("INTR_TEST"),
+    ),
     "kmac": _zero_pair(KMAC, "PREFIX_1_", "PREFIX_2_"),
     "otbn": ZeroPair(
         _OTBN_DMEM, _OTBN_DMEM + 4, "DMEM[0]/DMEM[1]", 0xFFFF_FFFF, 0xFFFF_FFFF, None, None
@@ -1351,7 +1362,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._ctrl_missing(
                 f"CTRL-ZERO-STROBE-HOLD block={b} {zp.names} wrote=0x{hold:08x} read=0x{pre:08x}"
             )
+        if zp.w1c_set is not None:
+            await self._wr_hold(zp.w1c_set, val)
         lo_pre = await self._rd_ok(zp.lo)
+        lo_want = lo_pre & ~val if zp.w1c_set is not None else val
+        if zp.w1c_set is not None and lo_pre & val != val:
+            self._ctrl_missing(
+                f"CTRL-ZERO-STROBE-HOLD block={b} {zp.names} set=0x{val:08x} read=0x{lo_pre:08x}"
+            )
         mk = self.pulses.mark()
         resps, beats = [], []
         for _ in range(zp.lo_writes):
@@ -1383,13 +1401,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             f"block={b} pair={zp.names} addr=0x{zp.lo:08x} {beat} writes={zp.lo_writes} "
             f"resp={','.join(RESP_NAME.get(r, str(r)) for r in resps)} "
             f"lo_pre=0x{lo_pre:08x} lo_wdata=0x{val:08x} lo_post=0x{lo_post:08x} "
+            f"lo_want=0x{lo_want:08x} "
             f"zero_strobe_word=0x{zp.hi:08x} hold=0x{hold:08x} post=0x{post:08x} "
             f"periph=0x{st & PERIPH_MASK:02x} dma=0x{d & DMA_MASK:x} "
             f"vec40={self._b(vec, 40)} vec42={self._b(vec, 42)} fault_pulse_clks={pulses}"
         )
         ok = (
             all(r == RESP_OKAY for r in resps)
-            and lo_post == val
+            and lo_post == lo_want
             and post == hold
             and not st & PERIPH_MASK
             and not d & DMA_MASK
