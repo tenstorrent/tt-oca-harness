@@ -71,7 +71,7 @@ ELF := $(OUT_DIR)/$(NAME).elf
 BIN := $(OUT_DIR)/$(NAME).bin
 DIS := $(OUT_DIR)/$(NAME).dis
 
-.PHONY: all toolchain-images toolchain-images-build check-multilib clean
+.PHONY: all toolchain-images toolchain-images-build check-multilib clean FORCE
 all: toolchain-images
 
 toolchain-images:
