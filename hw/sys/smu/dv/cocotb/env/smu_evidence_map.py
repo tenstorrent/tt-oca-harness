@@ -4428,16 +4428,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the others 0, and each keeps its level under core2pad 1 and 0",
         ),
         (
-            "CHK-DBG-GPIO-SPI-HOST-OFF",
-            "DBG_GPIO_SPI_HOST_OFF",
-            "after the write of SPIEN alone that clears OUTPUT_EN, CONTROL reads SPIEN 1 and "
-            "OUTPUT_EN 0 and pad 8 reads 0 again",
-        ),
-        (
             "CHK-DBG-GPIO-SPI-DISABLE",
             "DBG_GPIO_SPI_DISABLE",
-            "with the SPI host outputs off again, lsio_disable clears lsio_enable on pads 0, 8 "
-            "and 9 and the pad follows core2pad",
+            "with the SPI host outputs on, lsio_disable clears lsio_enable on pads 0, 8 and 9 "
+            "and the pad follows core2pad: 0 on pad 8 against the chip select at 1, 1 on pad 9 "
+            "against the clock at 0",
+        ),
+        (
+            "CHK-DBG-GPIO-SPI-HOST-OFF",
+            "DBG_GPIO_SPI_HOST_OFF",
+            "with DATA_CTRL of pads 0, 8 and 9 cleared lsio_enable reads 1 again and pad 8 reads "
+            "1; after the write of SPIEN alone that clears OUTPUT_EN, CONTROL reads SPIEN 1 and "
+            "OUTPUT_EN 0 and pad 8 reads 0",
+        ),
+        (
+            "CHK-DBG-GPIO-SPI-DISABLE-HOST-OFF",
+            "DBG_GPIO_SPI_DISABLE_HOST_OFF",
+            "with the SPI host outputs off, lsio_disable clears lsio_enable on pads 0, 8 and 9 "
+            "and the pad follows core2pad with the host's output enables released",
         ),
         (
             "CHK-DBG-GPIO-SPI-UNDRIVEN",
@@ -4448,7 +4456,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-GPIO-SPI-PRIORITY",
             "DBG_GPIO_SPI_PRIORITY",
-            "the same register write is ignored with lsio_disable clear and obeyed with it set",
+            "with the SPI host outputs on, the same register write is ignored with lsio_disable "
+            "clear and obeyed with it set",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded J2A/AXI/settle waits with last state"),
         ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<S1A<S1B<...<S6<PASS"),

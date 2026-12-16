@@ -28,10 +28,15 @@ them (SCK is low when idle at the reset CPOL, spi_host.hjson CONFIGOPTS; a data 
 only while chip select is asserted, smu-sep.adoc), so no compare of this leaf shows them
 following the host. A register that wrongly takes a pad shows only on the core2pad write whose
 value differs from the pad level, one polarity per host state: core2pad 1 in S1A and on pads 0-3
-and 9, core2pad 0 on pad 8 in S2. Step S2B writes SPIEN alone again, which clears OUTPUT_EN,
-reads CONTROL back and requires pad 8 back at 0, so the lsio_disable legs of S3 and S4 run with
-the host outputs off: with the host's chip select and clock enables asserted, a pad 8 or 9 that
-took the register's data under lsio_disable but kept the host's output enable would pass S3.
+and 9, core2pad 0 on pad 8 in S2. Step S3 runs the lsio_disable legs on pads 0, 8 and 9 with
+the host outputs still on: a host that keeps a pad it drives under lsio_disable fails on pad 8
+(core2pad 0 against the chip select at 1) and on pad 9 (core2pad 1 against the clock at 0). Step
+S3B clears DATA_CTRL of the three pads, requires lsio_enable back at 1 and pad 8 back at 1, then
+writes SPIEN alone, which clears OUTPUT_EN, reads CONTROL back and requires pad 8 at 0. Step S3C
+runs the same lsio_disable legs with the host outputs off: with the host's chip select and clock
+enables asserted, a pad 8 or 9 that took the register's data under lsio_disable but kept the
+host's output enable passes S3, and with them released it is not driven and fails core2pad 1.
+S4 runs with the host outputs off.
 """
 
 from __future__ import annotations
@@ -117,10 +122,16 @@ AXI_RESP_BOUND_CLK = 256
 J2A_POLL_LIMIT = 128
 J2A_WRITE_FLOOR = 4
 J2A_SITE_COUNT = J2A_WRITE_FLOOR + 1
-HOLD_SITE_COUNT = 3 + len(HOST_PADS) * 2 + len(DISABLE_PADS) + len(UNDRIVEN_PADS) * 3
-WAIT_SITE_COUNT = len(DISABLE_PADS) * 4 + len(UNDRIVEN_PADS) * 2 + 2
+# The lsio_disable legs run twice (S3 host outputs on, S3C off): one hold and four waits per
+# pad and pass. S3B adds two waits on pad 8 (back at 1, then at 0).
+HOLD_SITE_COUNT = 3 + len(HOST_PADS) * 2 + len(DISABLE_PADS) * 2 + len(UNDRIVEN_PADS) * 3
+WAIT_SITE_COUNT = len(DISABLE_PADS) * 8 + len(UNDRIVEN_PADS) * 2 + 3
 AXI_ACCESS_FLOOR = (
-    len(UNDRIVEN_PADS) * 1 + 5 + len(HOST_PADS) * 3 + len(DISABLE_PADS) * 7 + len(UNDRIVEN_PADS) * 5
+    len(UNDRIVEN_PADS) * 1
+    + 5
+    + len(HOST_PADS) * 3
+    + len(DISABLE_PADS) * (7 + 2 + 7)
+    + len(UNDRIVEN_PADS) * 5
 )
 
 
@@ -433,66 +444,91 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
             evidence="DBG_GPIO_SPI_OWNED",
         )
 
-    async def _s2b(self, sb) -> None:
-        """Clear the SPI host's OUTPUT_EN, SPIEN kept, so S3 and S4 run with the outputs off."""
+    async def _s3b(self, sb) -> None:
+        """Hand pads 0, 8, 9 back to the host, then clear the host's OUTPUT_EN, SPIEN kept."""
+        back = []
+        for pad in DISABLE_PADS:
+            await self._wr(pad, 0, f"pad{pad}_rel_clear")
+            dc = await self._rd(pad, f"pad{pad}_rel_dc")
+            back.append(int(bool(dc & LSIO_ENABLE)))
+            self.dc_before[pad] = back[-1]
+        cs_back = await self._await("spi_cs_after_lsio_disable_clear", self._level_of(CS_PAD), 1)
         helper = self.sb_helper
         jtag = helper.jtag
         await helper._sb_ok(jtag, SPI_CONTROL, 2, SPI_SPIEN)
         err, ctrl = await helper._sb(jtag, SPI_CONTROL, 2)
         cs = await self._await("spi_cs_after_output_en_clear", self._level_of(CS_PAD), 0)
-        self._log(f"CELL spi_host_output_en_clear control=0x{ctrl:08x} pad_{CS_PAD}={cs}")
-        obs = (err, ctrl & SPI_HOST_ON, cs)
+        self._log(
+            f"CELL spi_host_output_en_clear lsio_enable_back={tuple(back)} "
+            f"pad_{CS_PAD}_back={cs_back} control=0x{ctrl:08x} pad_{CS_PAD}={cs}"
+        )
+        obs = (tuple(back), cs_back, err, ctrl & SPI_HOST_ON, cs)
         sb.expect_eq(
-            "CHK-DBG-GPIO-SPI-HOST-OFF (sberror, CONTROL SPIEN and OUTPUT_EN, pad 8 level) after "
-            f"the write of SPIEN alone that clears OUTPUT_EN={obs}",
+            "CHK-DBG-GPIO-SPI-HOST-OFF (lsio_enable of pads 0, 8, 9 and pad 8 level after "
+            "DATA_CTRL is cleared with the host outputs on; sberror, CONTROL SPIEN and OUTPUT_EN, "
+            f"pad 8 level after the write of SPIEN alone that clears OUTPUT_EN)={obs}",
             obs,
-            (0, SPI_SPIEN, 0),
+            ((1,) * len(DISABLE_PADS), 1, 0, SPI_SPIEN, 0),
             evidence="DBG_GPIO_SPI_HOST_OFF",
         )
 
-    async def _s3(self, sb) -> None:
+    async def _s3(self, sb, tag: str = "dis") -> None:
+        """The lsio_disable legs of pads 0, 8, 9: tag dis with the host outputs on, off with off."""
         self._log("CELL core2pad_en/pad2core_en level unobservable (no bench tap)")
         obs = []
-        self.disabled = {}
+        levels = {}
         for pad in DISABLE_PADS:
             lvl = self._level_of(pad)
             irq = self._irq_of(pad)
             word = LSIO_DISABLE | INTERFACE_ENABLE | RX_TX
-            await self._wr(pad, word, f"pad{pad}_dis_set")
-            dc = await self._rd(pad, f"pad{pad}_dis_dc")
+            await self._wr(pad, word, f"pad{pad}_{tag}_set")
+            dc = await self._rd(pad, f"pad{pad}_{tag}_dc")
             lsio_after = int(bool(dc & LSIO_ENABLE))
-            await self._wr(pad, word | CORE2PAD, f"pad{pad}_dis_c2p1")
-            level1 = await self._await(f"pad{pad}_dis_c2p1_level", lvl, 1)
-            await self._wr(pad, word, f"pad{pad}_dis_c2p0")
-            level0 = await self._await(f"pad{pad}_dis_c2p0_level", lvl, 0)
+            await self._wr(pad, word | CORE2PAD, f"pad{pad}_{tag}_c2p1")
+            level1 = await self._await(f"pad{pad}_{tag}_c2p1_level", lvl, 1)
+            await self._wr(pad, word, f"pad{pad}_{tag}_c2p0")
+            level0 = await self._await(f"pad{pad}_{tag}_c2p0_level", lvl, 0)
             base = LSIO_DISABLE | INTERFACE_ENABLE
-            await self._wr(pad, base | TX_ONLY | CORE2PAD, f"pad{pad}_dis_tx")
-            tx_high = await self._await(f"pad{pad}_dis_tx_level", lvl, 1)
+            await self._wr(pad, base | TX_ONLY | CORE2PAD, f"pad{pad}_{tag}_tx")
+            tx_high = await self._await(f"pad{pad}_{tag}_tx_level", lvl, 1)
             en_before, val_before = self._drive_pad(pad, True)
             try:
-                await self._wr(pad, base | RX_ONLY | INTERRUPT_ENABLE, f"pad{pad}_dis_rx")
-                rx_irq = await self._await(f"pad{pad}_dis_rx_irq", irq, 1)
-                await self._wr(pad, base | INTERRUPT_ENABLE, f"pad{pad}_dis_none")
-                none_irq = await self._hold(f"pad{pad}_dis_none_irq", irq, 0)
+                await self._wr(pad, base | RX_ONLY | INTERRUPT_ENABLE, f"pad{pad}_{tag}_rx")
+                rx_irq = await self._await(f"pad{pad}_{tag}_rx_irq", irq, 1)
+                await self._wr(pad, base | INTERRUPT_ENABLE, f"pad{pad}_{tag}_none")
+                none_irq = await self._hold(f"pad{pad}_{tag}_none_irq", irq, 0)
             finally:
                 self.dut.tb_gpio_drive_en.value = en_before
                 self.dut.tb_gpio_drive_val.value = val_before
             self._log(
-                f"CELL pad_{pad} lsio_enable_before={self.dc_before[pad]} "
+                f"CELL pad_{pad} {tag} lsio_enable_before={self.dc_before[pad]} "
                 f"lsio_enable_after={lsio_after} level_c2p1={level1} level_c2p0={level0} "
                 f"tx_only_level={tx_high} rx_only_irq={rx_irq} rx_none_irq={none_irq}"
             )
-            self.disabled[pad] = (level1, level0)
+            levels[pad] = (level1, level0)
             obs.append(
                 (pad, self.dc_before[pad], lsio_after, level1, level0, tx_high, rx_irq, none_irq)
             )
-        sb.expect_eq(
-            "CHK-DBG-GPIO-SPI-DISABLE (pad, lsio_enable before, after, level c2p1, level c2p0, "
-            f"tx-only level, rx-only irq, no-enable irq)={obs}",
-            obs,
-            [(p, 1, 0, 1, 0, 1, 1, 0) for p in DISABLE_PADS],
-            evidence="DBG_GPIO_SPI_DISABLE",
+        want = [(p, 1, 0, 1, 0, 1, 1, 0) for p in DISABLE_PADS]
+        fields = (
+            "(pad, lsio_enable before, after, level c2p1, level c2p0, tx-only level, rx-only "
+            "irq, no-enable irq)"
         )
+        if tag == "dis":
+            self.disabled = levels
+            sb.expect_eq(
+                f"CHK-DBG-GPIO-SPI-DISABLE {fields} with the host outputs on={obs}",
+                obs,
+                want,
+                evidence="DBG_GPIO_SPI_DISABLE",
+            )
+        else:
+            sb.expect_eq(
+                f"CHK-DBG-GPIO-SPI-DISABLE-HOST-OFF {fields} with the host outputs off={obs}",
+                obs,
+                want,
+                evidence="DBG_GPIO_SPI_DISABLE_HOST_OFF",
+            )
 
     async def _undriven_pass(self, pad: int, disable: int) -> tuple[int, int]:
         """Transmit leg then receive leg of one pad; returns (pad level after tx, irq lane)."""
@@ -604,18 +640,20 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
         await self._s1b(sb)
         await self._mark("S2", "SPI-host pads ignore core2pad with lsio_disable clear")
         await self._s2(sb)
-        await self._mark("S2B", "SPI host OUTPUT_EN cleared, pad 8 back at 0")
-        await self._s2b(sb)
-        await self._mark("S3", "lsio_disable returns pads 0, 8, 9 to register control")
-        await self._s3(sb)
+        await self._mark("S3", "lsio_disable takes pads 0, 8, 9 from the host, outputs on")
+        await self._s3(sb, "dis")
+        await self._mark("S3B", "pads 0, 8, 9 back to the host, then OUTPUT_EN cleared")
+        await self._s3b(sb)
+        await self._mark("S3C", "lsio_disable returns pads 0, 8, 9 to the register, outputs off")
+        await self._s3(sb, "off")
         await self._mark("S4", "pads 4-7, 10, 54 answer to the register only with lsio_disable set")
         await self._s4(sb)
-        await self._mark("S5", "priority table from the S2 and S3 records")
+        await self._mark("S5", "priority table from the S2 and S3 records, host outputs on")
         self._s5(sb)
         await self._mark("S6", "TIMEOUT: bounded waits and last state")
         self._s6(sb)
         await self._mark("PASS", "fence end")
-        order = ["S1", "S1A", "S1B", "S2", "S2B", "S3", "S4", "S5", "S6", "PASS"]
+        order = ["S1", "S1A", "S1B", "S2", "S3", "S3B", "S3C", "S4", "S5", "S6", "PASS"]
         for a, b in zip(order, order[1:]):
             if self.step_ts[a] >= self.step_ts[b]:
                 raise AssertionError(f"CHK-NONVAC order fail: {a} not before {b}")
