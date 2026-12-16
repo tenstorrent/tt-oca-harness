@@ -167,7 +167,7 @@ Checkers:
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
-                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:33``, the HMAC
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:29``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
                   ``hw/sys/sep/doc/memory_map.adoc:69-72``). The read runs with

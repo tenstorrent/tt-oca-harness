@@ -35,7 +35,7 @@ paths drain before the Key Manager or the destination enters software reset);
 ``hw/sys/sep/doc/clk_rst.adoc`` (Reset
 Architecture); ``hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc``
 (``SW_RESET_N``, bits 63:7 with Access "-"); ``hw/sys/sep/regs/sep.rdl:95`` and
-``hw/sys/sep/regs/include/sep_memory_map.rdl:41-42`` (external TRNG window);
+``hw/sys/sep/regs/include/sep_memory_map.rdl:35-36`` (external TRNG window);
 ``hw/ip/key_manager/regs/key_manager.rdl:210,232`` (every other address answers
 DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
 ``hw/ip/key_manager/doc/architecture.adoc:621-622`` (an error sets

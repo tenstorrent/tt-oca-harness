@@ -152,6 +152,19 @@ class sep_trng_reset_recovery_test(sep_base_test):
             if not val.is_resolvable or int(val) != 0:
                 self._seed_high += 1
 
+    async def _seed_at_reset_fall(self) -> int | None:
+        """``drbg_seed_valid_o`` on the last clk_i edge before the TRNG gated reset
+        falls: 1 pending, 0 not pending, None unresolvable (X counts as not pending)."""
+        top = cocotb.top
+        last: int | None = None
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if int(top.trng_gated_rst_n_probe_o.value) == 0:
+                return last
+            val = top.drbg_seed_valid_o.value
+            last = int(val) if val.is_resolvable else None
+
     async def _watch_drain_stages(self) -> None:
         """Record per TRNG host isolate stage the clk_i cycles of its request, AR and R handshakes.
 
@@ -373,6 +386,16 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "queued word(s) remain for the TRNG reset to scrub; expected level >= 2",
         )
 
+        # CHK-TRNG-NO-EARLY-SEED covers a seed queue that keeps its seed through
+        # the reset, so a seed is pending toward CSRNG when the reset asserts.
+        # EDN is disabled, so no reseed command consumes it.
+        if not await self.wait_seed_ready():
+            msg = (
+                "CTRL-MISSING TRNG-SEED-PENDING: drbg_seed_valid_o did not rise before "
+                "the TRNG reset"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
         set_trng_drain_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
@@ -434,6 +457,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"packer depth was {depth_before}, not 1, immediately before the TRNG reset; "
             "CHK-TRNG-PACKER requires a parked half-packed word"
         )
+        seed_at_fall = cocotb.start_soon(self._seed_at_reset_fall())
         reset_task = cocotb.start_soon(resets.park("trng"))
 
         async def _issue_late() -> None:
@@ -480,6 +504,15 @@ class sep_trng_reset_recovery_test(sep_base_test):
             await Timer(1, units="ps")
         else:
             raise AssertionError("coordinated TRNG reset did not assert")
+        pending = await seed_at_fall
+        if pending != 1:
+            msg = (
+                f"CTRL-MISSING TRNG-SEED-PENDING: seed_valid={pending} on the last clk_i edge "
+                "before the TRNG reset fall, expected 1"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall")
 
         # A 2-flop synchronizer samples the inverted TRNG reset and drives
         # trng_reset_active (hw/sys/sep/doc/crypto.adoc:110-111). Edge 0 is the

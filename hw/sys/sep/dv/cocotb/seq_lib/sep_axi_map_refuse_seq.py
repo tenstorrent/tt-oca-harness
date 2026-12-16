@@ -25,9 +25,11 @@ from dataclasses import dataclass
 
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_decode_map import (
+    _LOGICAL,
     _SYS_ROWS,
     _aperture,
     _block_span,
+    _gen_span,
     _map_label_span,
     may_complete,
     region_of,
@@ -75,16 +77,19 @@ LIVE_DATA_ADDRS: tuple[tuple[int, str], ...] = (
 _PROBE_EXCLUDE: dict[tuple[int, int], str] = {
     # Reading the CPU TCM aperture with the core held off drives the LSU stub
     # rather than the fabric, so the response says nothing about decode.
-    (0xC000_0000, 0xCFFF_FFFF): "CPU TCM aperture, not fabric-decoded here",
-    # The external chiplet and SMU apertures leave SEP entirely; the responder
-    # is the testbench, so a refusal there is a TB property.
-    (0x0000_0000, 0x0FFF_FFFF): "external chiplet aperture, TB-terminated",
-    (0x4000_0000, 0xBFFF_FFFF): "external SMU aperture, TB-terminated",
+    _gen_span("logical:sep_cpu_resources", _LOGICAL): "CPU TCM aperture, not fabric-decoded here",
+    # The external chiplet, SMC and SMU apertures leave SEP entirely; the
+    # responder is the testbench, so a refusal there is a TB property.
+    _gen_span("logical:external_region", _LOGICAL): "external chiplet aperture, TB-terminated",
+    (
+        _gen_span("logical:smc", _LOGICAL)[0],
+        _gen_span("logical:smu", _LOGICAL)[1],
+    ): "external SMC and SMU apertures, TB-terminated",
     # The system-bus reserved span is graded for refusal and for its sep.rdl
     # code by sep_unmapped_access_policy_test.
     (0x10A4_0000, 0x10A5_FFFF): "reserved SYS gap, graded by sep_unmapped_access_policy_test",
     # SEP External: memory_map.adoc gives an adopter-defined response.
-    (0x2000_0000, 0x3FFF_FFFF): "SEP External window, adopter-defined",
+    _gen_span("logical:sep_external", _LOGICAL): "SEP External window, adopter-defined",
 }
 
 

@@ -305,7 +305,9 @@ which differs from the word before. The targets are a DMA and a watchdog
 register, the SPI host ``CSID``, a crypto register and the eFuse shim
 ``EFUSE_BANK_INIT_TIME`` (``hw/sys/sep/doc/memory_map.adoc:160-165``). The SI
 read after each write is graded by CHK-ROW. CTRL-ROW-ATTR: the SI handshake
-carried the set.
+carried the set. CTRL-ROW-TGT-NONZERO: for a row whose live word must read
+non-zero, at least one graded target-leg read of each register expects a
+non-zero value.
 
 CHK-ROW-TGT-CRYPTO-BURST: WRAP and FIXED SI bursts with each set to a crypto
 register answer DECERR on B or on every R beat, and no snapshot register moves
@@ -2629,6 +2631,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         axi_id: int | None = None,
         rng: SepSeededRng | None = None,
         lsu_shape: bool = False,
+        kind: str = "live",
     ) -> bool:
         """SI read of a register word with ``drawn`` attributes between two LSU reads.
 
@@ -2637,7 +2640,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         moves while the pool fills). ``word``: the 32-bit word of ``reg`` that is
         read, its first word when None. ``graded``: the word is a live row cell, and
         CHK-ROW grades the read against the table as at its default-attribute
-        read; otherwise the read is logged (INFO-ROW-ATTR)."""
+        read; otherwise the read is logged (INFO-ROW-ATTR). ``kind``: ``live`` is
+        the row's live word, so a row in ``NONZERO_LIVE`` also needs a non-zero
+        expected value; ``target`` and ``page`` are graded at the value their leg
+        wrote, and ``_tgt_nonzero`` controls that a target leg reads a non-zero
+        value of the register."""
         if reg is None:
             a, size, mask = addr, 3, (1 << 64) - 1
             lsu_b = lsu_a = None
@@ -2655,7 +2662,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         if graded:
             exp = self._expect_reg(a) & mask
             got = s.rdata & 0xFFFF_FFFF
-            nonzero_ok = row not in rr.NONZERO_LIVE or exp != 0
+            nonzero_ok = kind != "live" or row not in rr.NONZERO_LIVE or exp != 0
             ok = (
                 s.resp_code == OKAY
                 and (got & mask) == exp
@@ -2665,10 +2672,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             )
             self._row_line(
                 ok,
-                f"row={row} kind=live init=SI dir=R size=2 addr=0x{a:08x} wdata=na "
+                f"row={row} kind={kind} init=SI dir=R size=2 "
+                f"addr=0x{a:08x} wdata=na "
                 f"resp={_RN.get(s.resp_code)} rdata=0x{got & mask:08x} expect=OKAY/0x{exp:08x} "
                 f"field_mask=0x{mask:08x} lsu_before=0x{lsu_b:08x} lsu_after=0x{lsu_a:08x} "
-                f"rsvd=0x{got & ~mask & 0xFFFF_FFFF:08x} reg={reg.name} attrs=[{_attr_txt(drawn)}]",
+                f"rsvd=0x{got & ~mask & 0xFFFF_FFFF:08x} reg={reg.name} "
+                f"attrs=[{_attr_txt(drawn)}]",
             )
             return ctrl and ok
         self.logger.info(
@@ -3211,7 +3220,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         legs = (base, self._page_flip(base, write=False))
         model = self._expect_reg(SPI_CSID)
         for k in range(ATTR_ROUNDS):
-            await self._attr_read("spi_host", reg, legs[k % 2], graded=True)
+            await self._attr_read("spi_host", reg, legs[k % 2], graded=True, kind="page")
             self.page_counts["attr_read"] += 1
         self.regval[SPI_CSID] = model
 
@@ -3634,9 +3643,23 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             drawn, _w, aid = legs[k % 2]
             if self._tgt_admit(addr, False, drawn) is not None:
                 raise RuntimeError(f"{row}: the leg's entries do not admit 0x{addr:08x}")
-            await self._attr_read(row, reg, drawn, graded=True, axi_id=aid)
+            await self._attr_read(row, reg, drawn, graded=True, axi_id=aid, kind="target")
             self.page_counts["tgt_read"] += 1
+        self._tgt_nonzero(row, reg, [model & reg.word_mask(addr)] * ATTR_ROUNDS)
         self.regval[addr] = model
+
+    def _tgt_nonzero(self, row: str, reg: rr.Reg, expects: list[int]) -> None:
+        """CTRL-ROW-TGT-NONZERO: for a row in ``NONZERO_LIVE``, at least one graded
+        target-leg SI read of ``reg`` expects a non-zero value, so a read decoded
+        onto a word that reads 0 fails its CHK-ROW line."""
+        if row not in rr.NONZERO_LIVE:
+            return
+        line = (
+            f"row={row} reg={reg.name} addr=0x{reg.addr:08x} reads={len(expects)} "
+            f"nonzero={sum(1 for e in expects if e)} "
+            f"expects={','.join(f'0x{e:08x}' for e in expects)}"
+        )
+        self._ctrl("ROW-TGT-NONZERO", any(expects), line)
 
     async def _tgt_reg_leg(self) -> None:
         """Register writes and reads with drawn attributes on every target that has
@@ -3926,6 +3949,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         _r, first = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
         first &= 0xFFFF_FFFF
         self.regval[a] = first
+        expects: list[int] = []
         for i, v in enumerate(vecs):
             cur = self.regval[a]
             wd = (~cur) & 0xFFFF_FFFF
@@ -3953,7 +3977,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 self.logger.info("CHK-ROW-TGT-W PASS: %s", line)
             else:
                 self._fail("CHK-ROW-TGT-W", line)
-            await self._attr_read(key, reg, drawn, graded=True, rng=self.tgt_rng, lsu_shape=True)
+            await self._attr_read(
+                key, reg, drawn, graded=True, rng=self.tgt_rng, lsu_shape=True, kind="target"
+            )
+            expects.append(exp & mask)
+        self._tgt_nonzero(key, reg, expects)
         await self._lsu_write_reg(a, first, f"{key} {reg.name} restore", lsu_shape=True)
 
     async def _tgt_bursts(

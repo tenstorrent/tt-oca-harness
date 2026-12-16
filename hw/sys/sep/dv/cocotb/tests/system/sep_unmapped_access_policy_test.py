@@ -110,15 +110,15 @@ two SEP CPU control registers on each bus lane, are read, written and read
 again. The mailbox word answers the gap response of the mailbox wrapper
 (ocah_gap_resp, hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
 SLVERR, 0x0) and the SEP CPU control word the SEP hole response (ocah_hole_resp,
-hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second read
+hw/sys/sep/regs/include/sep_memory_map.rdl:16, OKAY, 0x0), so the second read
 shows the write was discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
 register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
 walks the leaf reads it on m_axi, writes PROBE_WDATA and reads it again: each access
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
-response, hw/sys/sep/regs/include/sep_memory_map.rdl:13 (OKAY, 0x0 / OKAY,
-defined at :8), and doc/trm/src/memory_map.adoc:171-172 (the Hole in Extent
+response, hw/sys/sep/regs/include/sep_memory_map.rdl:16 (OKAY, 0x0 / OKAY,
+defined at :11), and doc/trm/src/memory_map.adoc:171-172 (the Hole in Extent
 column covers an unbacked offset inside the decoded extent) with :83-84 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
@@ -556,7 +556,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
 
         ``ext`` issues the accesses on the SMN inbound master. The golden is the
         hole response the SEP memory map states for this offset
-        (hw/sys/sep/regs/include/sep_memory_map.rdl:13: OKAY with read data
+        (hw/sys/sep/regs/include/sep_memory_map.rdl:16: OKAY with read data
         0x0, write OKAY). A write to a hole has no effect, so the re-read
         returns the same data and every live word still matches the snapshot.
         It runs after the FCOV window closed and after every count the other

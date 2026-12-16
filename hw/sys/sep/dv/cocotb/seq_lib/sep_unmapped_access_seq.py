@@ -711,7 +711,7 @@ class SepUnmappedCfg:
         # gap response (ocah_gap_resp,
         # hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
         # SLVERR, 0x0 / SLVERR). The SEP CPU control word answers the SEP hole
-        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:13,
+        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:16,
         # OKAY, 0x0 / OKAY). Each word is read, written with PROBE_WDATA and
         # read again; the second read shows the write was discarded. Each unit
         # is probed on both 32-bit lanes of the bus.
@@ -731,7 +731,7 @@ class SepUnmappedCfg:
             for op in ("r", "w", "r"):
                 self.probes.append(Probe(g, addr, op, note))
         # Offset 0 of SEP CPU control lies below its first register,
-        # CLOCK_GATE_CTRL. hw/sys/sep/regs/include/sep_memory_map.rdl:13
+        # CLOCK_GATE_CTRL. hw/sys/sep/regs/include/sep_memory_map.rdl:16
         # states the hole response (OKAY, 0x0 / OKAY). The leaf grades it as
         # CHK-CPU-CTRL-BASE-CODE outside the graded walk.
         self.cpu_ctrl_base = sym("SEP_CPU_CTRL_REG_MAP_BASE_ADDR")
