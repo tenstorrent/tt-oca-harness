@@ -56816,10 +56816,6 @@ ordered by area.
 |Which reset defines the core-awake condition. Source: `hw/sys/smc/regs/blocks/wdt/wdt.rdl` (`CTRL.wdogcoreawake`); `hw/sys/smc/doc/cpu.adoc` (Watchdog Interface).
 |`smc_wdt_count_feed_test` uses the core 1 level reset through `RESET_CTRL` and requires counting before and after it; no other reset is tried.
 |<<smc-vplan-area-power,POWER>>
-|A scaled watchdog value wider than `SCALED_COUNT.wdogs`.
-|Whether a scaled value wider than the 16-bit field truncates or saturates. Source: `hw/sys/smc/regs/blocks/wdt/wdt.rdl` (`SCALED_COUNT.wdogs`).
-|`smc_wdt_scale_zerocmp_test` logs `SCALED_COUNT` after `COUNT` 0x0001_2345 at scale 0 and 0x0002_4690 at scale 1 next to the shifted `COUNT` and compares nothing.
-|<<smc-vplan-area-power,POWER>>
 |After a watchdog warm reset the drawn core's watchdog `CTRL`, `COUNT` and `CMP` and
 `CPU_CTRL.WDT_TIMEOUT` read with every bit resolved to 0 or 1.
 |The X-resolution leg: an unknown bit in those reads is observable only on a four-state simulator,

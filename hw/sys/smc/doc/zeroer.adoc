@@ -90,7 +90,9 @@ both windows and stays 1 across back-to-back clears, and the completion interrup
 pulses once, for one clock cycle, when `STATUS` falls to 0 with `CTRL_STATUS.INT_EN`
 set. `INT_EN` is sampled in the first cycle `STATUS` reads 0: clearing it before
 that cycle suppresses the pulse, and clearing it afterwards leaves the pulse one
-cycle wide. Software waits for `STATUS` to read 0 before writing `CTRL_STATUS` again.
+cycle wide. Changing `INT_EN` is itself a `CTRL_STATUS` write, so it starts a new clear
+unless `SIZE` is 0; software writes `SIZE` to 0 before it clears `INT_EN` while `STATUS`
+reads 1. Otherwise software waits for `STATUS` to read 0 before writing `CTRL_STATUS` again.
 
 === Operation Flow
 
