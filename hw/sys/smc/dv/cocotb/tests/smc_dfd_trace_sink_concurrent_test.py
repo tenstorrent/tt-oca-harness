@@ -55,6 +55,9 @@ from smc_base_test import smc_base_test
 #     the memory-mode write + readback, 2 x (window write, read, restore
 #     write), a sink arm (9), the limit read, DST control write + readback,
 #     8 held action writes, one pointer poll                                 38
+#   limit from memory mode: a sink arm with the memory-mode write + readback
+#     (11), the limit read, DST control write + readback, and 2 x (an action
+#     write and a write-pointer read) for the wrap                           18
 #   one-line window: DST control write + readback, a sink arm (9), the limit
 #     read, 8 held writes                                                     20
 #   memory mode: a sink arm (9), DST control write + readback, 100 held
@@ -78,8 +81,8 @@ from smc_base_test import smc_base_test
 #   restore: DST control, DST impl, frame config, EAP, CLA control, CLA
 #     mux, funnel, sink control, DEBUG_BUS_MUX, DEBUG_CTRL                   10
 #                                                                         ------
-#                                                                          1785
-TRACE_SINK_CONCURRENT_MIN_CSR_ACCESSES = 1785
+#                                                                          1803
+TRACE_SINK_CONCURRENT_MIN_CSR_ACCESSES = 1803
 
 
 @pyuvm.test()
@@ -93,13 +96,14 @@ class smc_dfd_trace_sink_concurrent_test(smc_base_test):
         "CHK-DST-CONCURRENT-IDLE",
         "CHK-DST-CONCURRENT-MEMORY",
         "CHK-DST-CONCURRENT-MODE",
+        "CHK-DST-CONCURRENT-MODEORDER",
         "CHK-DST-CONCURRENT-ODDBYTES",
         "CHK-DST-CONCURRENT-RAMBOUND",
         "CHK-DST-CONCURRENT-STOP",
         "CHK-DST-CONCURRENT-STOPWRAP",
         "CHK-DST-CONCURRENT-SYNCWALK",
     )
-    min_evidence = 11
+    min_evidence = 12
 
     auto_protocol_vip = False
 

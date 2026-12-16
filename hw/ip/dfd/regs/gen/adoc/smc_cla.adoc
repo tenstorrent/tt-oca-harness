@@ -188,7 +188,7 @@ Composite debug (DFD) MMR aperture mapping the DST sink, funnel, CLA, and DST bl
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:2 | `Trdstramstartlow` | RW | 0x0 a| Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.
+| 31:2 | `Trdstramstartlow` | RW | 0x0 a| Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
 | 1:0 | `Rsvd10` | R | 0x0 a| -
 |===
 
@@ -207,7 +207,7 @@ Composite debug (DFD) MMR aperture mapping the DST sink, funnel, CLA, and DST bl
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:2 | `Trdstramlimitlow` | RW | 0x0 a| Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size.
+| 31:2 | `Trdstramlimitlow` | RW | 0x0 a| Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
 | 1:0 | `Rsvd10` | R | 0x0 a| -
 |===
 

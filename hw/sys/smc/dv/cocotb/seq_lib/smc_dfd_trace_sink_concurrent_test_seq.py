@@ -137,6 +137,9 @@ _PAST_RAM_BYTES = 2 * _RAM_BYTES
 # one sync-mode value does not carry the write pointer a whole lap, so a pointer
 # that reads the same before and after a value did not move.
 _SYNC_WINDOW_BYTES = _RAM_BYTES
+# Held action writes, each followed by a write-pointer read, allowed for the
+# pointer to cross a 0x400-byte window and wrap: several times what it needs.
+_LAP_WRITES = 64
 # Write-pointer reads, each after a write of the restarting action, that have to
 # advance one after another immediately before the software stop.
 _ADVANCE_SAMPLES = 4
@@ -195,6 +198,7 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
         self.odd_pointer = (0, 0)
         self.memory_exit_pointer = 0
         self.past_pointer = 0
+        self.order_pointers: list[int] = []
         self.frame_off_empty_poll = 0
 
     # -- register helpers -------------------------------------------------
@@ -244,9 +248,12 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
         window: int = _SINK_WINDOW_BYTES,
         stop_on_wrap: int = 0,
         start: int = 0,
+        window_mode: int = 0,
     ) -> None:
         control = sink_register("Trdstramcontrol")
         await self._write(control, control.reset_word, f"{label}_off")
+        if window_mode:
+            await self._write_check(control, {"Trdstrammode": window_mode}, f"{label}_window")
         for name, value in (
             ("Trdstramstartlow", start),
             ("Trdstramstarthigh", 0),
@@ -662,6 +669,64 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
             _PAST_RAM_BYTES,
             start,
             self.past_pointer,
+        )
+
+    async def _limit_from_memory_mode(self, logical_op: int) -> None:
+        """Run the trace in RAM mode on a limit written past the RAM in memory mode.
+
+        Memory mode stores the limit as written, and the register keeps it when
+        the sink returns to RAM mode. The ``dfd_dst_sink.rdl`` description of the
+        limit states that RAM mode uses at most the RAM size, so the held trace
+        has to wrap the write pointer back to the start at the RAM end.
+        """
+        limit = sink_register("Trdstramlimitlow")
+        limit_field = reg_field(limit, "Trdstramlimitlow")
+        wp = sink_register("Trdstramwplow")
+        pointer = reg_field(wp, "Trdstramwplow")
+        eap = cla_register("CDbgNode0Eap0")
+        hold = pack_fields(
+            eap, {"LogicalOp": logical_op, "DestNode": 0, "Action0": self.odd_start_action}
+        )
+        start = _RAM_BYTES - _SINK_WINDOW_BYTES
+        await self._open_sink(
+            0, "order", window=_PAST_RAM_BYTES - start, start=start, window_mode=1
+        )
+        stored = await self._read(limit, "order_limit") & limit_field.mask
+        assert stored == _PAST_RAM_BYTES, (
+            f"Trdstramlimitlow reads 0x{stored:x} in RAM mode after 0x{_PAST_RAM_BYTES:x} was "
+            f"written in memory mode, which stores what is written"
+        )
+        await self._write_check(
+            dst_register("Trdstcontrol"),
+            {"Trdstactive": 1, "Trdstenable": 1, "Trdstformat": _DST_FORMAT_NONE},
+            "order",
+        )
+        for step in range(_LAP_WRITES):
+            await self._write(eap, hold, f"order{step}")
+            await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
+            self.order_pointers.append(await self._read(wp, f"order{step}") & pointer.mask)
+            assert self.order_pointers[-1] <= _RAM_BYTES, (
+                f"the write pointer read {', '.join(hex(w) for w in self.order_pointers)} in "
+                f"RAM mode with the limit 0x{_PAST_RAM_BYTES:x} written in memory mode; it has "
+                f"to wrap to the 0x{start:x} start at the end of the 0x{_RAM_BYTES:x}-byte RAM"
+            )
+            if len(self.order_pointers) > 1 and self.order_pointers[-1] < self.order_pointers[-2]:
+                break
+        else:
+            raise AssertionError(
+                f"the write pointer read {', '.join(hex(w) for w in self.order_pointers)} over "
+                f"{_LAP_WRITES} held action writes and never wrapped to the 0x{start:x} start"
+            )
+        self.value_checks += 2
+        cocotb.log.info(
+            "CHK-DST-CONCURRENT-MODEORDER: Trdstramlimitlow written 0x%x in memory mode reads "
+            "0x%x in RAM mode, and the held trace moved the write pointer from 0x%x through "
+            "%s, wrapping at the end of the 0x%x-byte RAM",
+            _PAST_RAM_BYTES,
+            stored,
+            start,
+            ", ".join(hex(w) for w in self.order_pointers),
+            _RAM_BYTES,
         )
 
     async def _window_edges(self, logical_op: int) -> None:
@@ -1225,6 +1290,7 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
         await self._stop_on_wrap(logical_op)
         await self._walk_sync_modes(logical_op)
         await self._ram_bounds(logical_op)
+        await self._limit_from_memory_mode(logical_op)
         await self._window_edges(logical_op)
         # A software stop after memory mode does not empty the packetizer, so
         # nothing may follow that needs it to.
