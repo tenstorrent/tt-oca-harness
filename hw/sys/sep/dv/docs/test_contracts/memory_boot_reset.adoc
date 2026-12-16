@@ -3063,6 +3063,8 @@ A write is in progress at the core from its AW handshake to its B response, a re
 |Logged, not graded. In each leg, the rising clock and the high clocks of each halt request, and in leg H the requests of the `haltreq` and `ndmreset` write. No allowed source states the width of the halt request or whether a `haltreq` written with `ndmreset` gives one request or two (spec question).
 |CTRL-NDM-INFLIGHT
 |Control, not a check. In each leg a store is in progress at the core when `ndmreset` is written, in leg R also a load, and in leg Q the outbound port has more AW than W handshakes. Otherwise the leaf fails with `CTRL-MISSING CTRL-NDM-INFLIGHT`.
+|CTRL-NDM-DRAINED
+|Control, not a check. Before each leg sets its stall or hold, the core has no write in progress within the drain bound, so the store the leg catches is a new one. Otherwise the leaf fails with `CTRL-MISSING CTRL-NDM-DRAINED`.
 |CTRL-NDM-HAVERESET-ACK
 |Control, not a check. Before leg Q, `allhavereset` and `anyhavereset` read 0 after the acknowledge, so a 1 in CHK-NDM-HAVERESET comes from the `ndmreset`. Otherwise the leaf fails with `CTRL-MISSING CTRL-NDM-HAVERESET-ACK`.
 |CTRL-NDM-CPU-RESET-WAIT

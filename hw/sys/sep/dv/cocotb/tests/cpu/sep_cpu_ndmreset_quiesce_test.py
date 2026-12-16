@@ -157,7 +157,9 @@ Checks:
                      one clock, so no cut access is left open.
 Control: CTRL-NDM-INFLIGHT (in each leg a store, and in leg R also a load, is
 in flight at the core when ``ndmreset`` is written, and in leg Q its W is not
-accepted by the outbound responder); CTRL-NDM-HAVERESET-ACK (``allhavereset``
+accepted by the outbound responder); CTRL-NDM-DRAINED (before each leg sets
+its stall or hold, the core has no write in flight within ``INFLIGHT_BOUND``
+clocks); CTRL-NDM-HAVERESET-ACK (``allhavereset``
 reads 0 after the acknowledge before leg Q); CTRL-NDM-CPU-RESET-WAIT (legs W
 and WL: the CPU reset asserts the core reset after the ``ndmreset`` strobe, with
 no core reset and no halt between them); CTRL-NDM-WINDOW (leg W2: the core
@@ -520,9 +522,14 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             lambda: self.mbx.find(OFF_CNT, after=boot.seq + 1) is not None, CNT_BOUND
         )
 
-    async def _drained(self) -> bool:
-        """The core has no write in flight (bounded)."""
-        return await self._clocks_until(lambda: self.core.inflight() == 0, INFLIGHT_BOUND)
+    async def _drained(self) -> None:
+        """Fail the leaf unless the core drains its writes within the bound."""
+        ok = await self._clocks_until(lambda: self.core.inflight() == 0, INFLIGHT_BOUND)
+        self._ctrl(
+            "CTRL-NDM-DRAINED",
+            ok,
+            f"leg={self.leg} inflight={self.core.inflight()} bound={INFLIGHT_BOUND}",
+        )
 
     async def _in_flight(self, reads: bool = False) -> tuple[int, ...]:
         """Wait until a store (and with ``reads`` an LSU load) is in flight at the core."""
