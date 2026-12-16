@@ -113,12 +113,21 @@ class sep_mldsa87_boot_base(sep_base_test):
     # ML-DSA commands decoded when MANIFEST_BACKUP printed (None: no failover), and in all.
     abr_cmds_before_backup: int | None = None
     abr_cmds_total: int = 1
+    # True for a member whose boot must end in a ROM halt with a FAIL verdict
+    # instead of a BL1 handoff; check_halt() then replaces check_boot().
+    halts: bool = False
 
     def mutate_flash_image(self, buf: bytearray) -> bytearray:
         return buf
 
+    def on_status(self, status: int) -> None:
+        """Hook called on every new cold_scratch[1] word, at the clock it appears."""
+
     def check_boot(self, console: list[str]) -> None:
         """Hook for checks on a completed boot. Default is a no-op."""
+
+    def check_halt(self, console: list[str]) -> None:
+        """Hook for checks after a ROM halt. Default is a no-op."""
 
     @classmethod
     def check_contract(cls) -> None:
@@ -201,6 +210,7 @@ class sep_mldsa87_boot_base(sep_base_test):
                 if status != last_status:
                     last_status = status
                     status_seq.append(status)
+                    self.on_status(status)
                 count = self.rd(dut.abr_mldsa_cmd_count_o)
                 if count != cmds:
                     cmds = count
@@ -248,7 +258,10 @@ class sep_mldsa87_boot_base(sep_base_test):
 
         assert retired, "core retired no instructions; the ROM never ran"
         assert fw_done, f"no verdict within {_MAX_RUN_CYCLES} cycles; status {status_hex}"
-        assert fw_pass, f"ROM or BL1 reported FAIL. Console: {console}"
+        if self.halts:
+            assert not fw_pass, f"the ROM reported PASS; it must halt. Console: {console}"
+        else:
+            assert fw_pass, f"ROM or BL1 reported FAIL. Console: {console}"
 
         # CHK-MLDSA-CONSOLE: the slots took the intended paths.
         for marker in self.required_markers:
@@ -287,6 +300,11 @@ class sep_mldsa87_boot_base(sep_base_test):
         self.logger.info(
             "CHK-MLDSA-ABR-CMD PASS: %d before the backup, %d in all", cmds_at_backup or 0, cmds
         )
+
+        if self.halts:
+            assert handoff_cycle is None, f"the ROM printed {_HANDOFF}. Console: {console}"
+            self.check_halt(console)
+            return
 
         # CHK-MLDSA-ZEROIZE: the engine was zeroized after its last command and before
         # BL1 took over, so no key, signature or message state outlives the ROM.
