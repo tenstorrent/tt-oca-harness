@@ -187,9 +187,9 @@ on `jtag_ic_reset_ext_o`. Connect the pins to the external JTAG block.
 
 === Tie-off values
 
-All zeros is the closed value of each new input. The inputs have declared
-defaults of 0, but a production wrapper connects each input that the external
-JTAG block drives and ties each other input to its value below.
+All zeros is the closed value of each new input. The inputs have no declared
+default. A wrapper connects each input that the external JTAG block drives and
+ties each other input to its value below.
 
 [cols="<35%,<15%,<50%",options="header"]
 |===
