@@ -17,7 +17,7 @@ minor release it updates.
   gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
   subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
   now runs faster (twice as fast at DL = 1). DL = 0 still disables the
-  transmitter and the receiver (#<PR>).
+  transmitter and the receiver (#4475).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
