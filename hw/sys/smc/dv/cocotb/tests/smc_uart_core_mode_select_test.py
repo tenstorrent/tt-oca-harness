@@ -56,7 +56,7 @@ class smc_uart_core_mode_select_test(smc_base_test):
         "CHK-UART-RBR-PATH",
         "CHK-UART-RX-TIMEOUT",
         "CHK-UART-RX-TIMEOUT-4CHAR",
-        "CHK-UART-RX-TIMEOUT-IER-INDEPENDENT",
+        "CHK-UART-RX-TIMEOUT-ERBFI-MASK",
     )
     min_evidence = 7
 
