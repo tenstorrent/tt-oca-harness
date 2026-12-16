@@ -146,6 +146,30 @@ goes, as <<smu-axi-crossbar-routing-table>> shows.
 The crossbar generates each `DECERR` response itself; the request reaches no
 subordinate.
 
+An SMC request for an address in the SMC window, at the local or the global
+base, is served inside the SMC as issued and does not leave on `smc_out`. The
+SMC output remaps translate a request after that decision, so an M-mode or
+Xvisor remap region whose offset lies in the SMC aperture sends the request on
+`smc_out` with an address in the SMC aperture, if the SMC outbound filter
+passes it, and the crossbar answers it with `DECERR`. See
+ifdef::backend-html5[]
+xref:smc:fabric.adoc#smc-fabric-privilege-controlled-remapping[SMC Output Remapping].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-fabric-privilege-controlled-remapping,SMC Output Remapping>>.
+endif::backend-pdf[]
+
+The SEP sends a request for the SMC aperture to the SMC over its dedicated
+SEP-to-SMC port, not `sep_out`. An AP or STEE output remap region whose offset
+lies in the SMC aperture sends the request on `sep_out`, if the SEP outbound
+filter admits it, and the crossbar routes it to `smc_in`. See
+ifdef::backend-html5[]
+xref:sep:fabric.adoc#sep-output-fabric-diagram[SEP output fabric].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-output-fabric-diagram,SEP output fabric>>.
+endif::backend-pdf[]
+
 The crossbar routes a burst by its start address and does not check its
 encoding. An illegal AXI4 burst on `ext_in` -- a WRAP burst with `AxLEN` 0, the
 reserved `AxBURST` encoding, or an INCR burst that crosses a 4 KiB boundary --

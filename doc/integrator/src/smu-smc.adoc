@@ -113,7 +113,8 @@ three of the SMC base configuration registers:
 * `GLOBAL_BASE` (read-write, defaults to `0x4000_0000`): The
   system-level base address. Firmware must program this during early boot
   to match the adopter's system address assignment, enabling the SMC to
-  issue outbound transactions using global system addresses.
+  issue outbound transactions using global system addresses outside the SMC
+  window.
 * `REGION_SIZE` (read-only, `0x0100_0000` / 16 MiB): The size of both the
   local alias window and the global aperture, used by the SMC input fabric's
   local/global split, SMU-level routing and SEP-to-SMC decode. An access from
