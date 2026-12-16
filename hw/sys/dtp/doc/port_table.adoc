@@ -120,13 +120,13 @@ endif::backend-html5[]
 |`xtrig_ctp_ack_out_din_i` |`logic` |In |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out data input. Default: tie to '0 if unused. |GPIO pad ring
 |`xtrig_ctp_ack_out_din_en_o` |`logic` |Out |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out input enable. |GPIO pad ring
 
-|`jtag_clock_stop_i` |`logic` |In |1 |DEBUG_CONTROL clock stop from an external JTAG block, in its TCK domain. Read only when `JTAG_ENABLE = 0`. Default: '0 (declared port default). |External JTAG block
+|`jtag_clock_stop_i` |`logic` |In |1 |DEBUG_CONTROL clock stop from an external JTAG block, in its TCK domain. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
 |`cla_clock_stop_o` |`logic` |Out |1 |OR of the clock-stop request lanes, combinational. Synchronize it to TCK before a DEBUG_CONTROL capture. Driven in both builds. |External JTAG block
-|`jtag_smc_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC fabric JTAG2AXI DMI TDR I/O: `.tck`, `.capture`, `.update` and the 41-bit update value `.tdr`. Read only when `JTAG_ENABLE = 0`. Default: '0 (declared port default). |External JTAG block
+|`jtag_smc_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC fabric JTAG2AXI DMI TDR I/O: `.tck`, `.capture`, `.update` and the 41-bit update value `.tdr`. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
 |`jtag_smc_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SMC fabric JTAG2AXI DMI capture value, in the TCK domain of `jtag_smc_dmi_tdr_i`. 0 when `JTAG_ENABLE = 1`. |External JTAG block
-|`jtag_smc_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Default: '0. |External JTAG block
+|`jtag_smc_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Tie-off: '0. |External JTAG block
 |`jtag_smc_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SMC OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block
-|`jtag_sep_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SEP OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Default: '0. |External JTAG block
+|`jtag_sep_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SEP OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Tie-off: '0. |External JTAG block
 |`jtag_sep_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SEP OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block
 
 |`test_en_i` |`logic` |In |1 |DFT test-mode enable (active high) for the JTAG2AXI bridges. With `JTAG_TEST_RST_BYPASS_ENABLE=1`, also selects the combined TRST for the PTAP scan-control resets `rst_n` and `chrst_n`. Default: 0 in functional mode. |DFT controller
