@@ -5,7 +5,10 @@
 
 #include "bl1_result.h"
 #include "bl1_ring.h"
+#include "bl1_status.h"
 #include "fake_bus.h"
+#include "sep_addr.h"
+#include "sep_bl1_status.h"
 #include "smu_bl1_contract.h"
 #include "unit.h"
 
@@ -170,6 +173,23 @@ static void detach(void) {
     CHECK_EQ(ring_mem->writes, before);
 }
 
+// SEP BL1 reads RESET_CTRL to learn whether the SMC uncore is out of reset, so the status it
+// posts before a CPU_CTRL access must not write the ring in SMC SRAM.
+static void cpu_ctrl_post_off_ring(void) {
+    static uint32_t cold[4 * 2];
+    setup(SEP_RING, ROM_ENTRIES, 0, 0);
+    memset(cold, 0, sizeof cold);
+    fake_bus_map_mem(SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0), cold, sizeof cold);
+    CHECK_EQ(bl1_ring_attach(), 0u);
+    bl1_post_cpu_ctrl(0x12345678u);
+    CHECK_EQ(ring_mem->writes, 0u);
+    CHECK_EQ(cold[2 * SEP_BL1_SCRATCH_DETAIL], 0x12345678u);
+    CHECK_EQ(cold[2 * SEP_BL1_SCRATCH_STATUS],
+             (BL1_STATUS_INFO << 24) | (BL1_FW_ID << 16) | SEP_BL1_CPU_CTRL_ACCESS);
+    bl1_post(BL1_STATUS_INFO, SEP_BL1_CPU_CTRL_ACCESS);
+    CHECK_EQ(*ring_word(SEP_RING, ENTRY(0)), cold[2 * SEP_BL1_SCRATCH_STATUS]);
+}
+
 void test_ring(void) {
     positive();
     bad_rings();
@@ -178,4 +198,5 @@ void test_ring(void) {
     suspend_flush();
     hold_overflow();
     detach();
+    cpu_ctrl_post_off_ring();
 }

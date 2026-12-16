@@ -3,19 +3,23 @@
 
 #include "bl1_status.h"
 
+#include "bl1_mmio.h"
 #include "bl1_ring.h"
 #include "bl1_state.h"
 #include "sep_addr.h"
 #include "sep_bl1_status.h"
 #include "status_ring.h"
 
-#define COLD_SCRATCH(idx) \
-    ((volatile uint32_t *)(uintptr_t)SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(idx))
+#define COLD_SCRATCH(idx) SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(idx)
+
+static uint32_t post_scratch(uint32_t type, uint32_t value) {
+    const uint32_t word = (type << 24) | (BL1_FW_ID << 16) | (value & 0xFFFFu);
+    bl1_write32(COLD_SCRATCH(SEP_BL1_SCRATCH_STATUS), word);
+    return word;
+}
 
 void bl1_post(uint32_t type, uint32_t value) {
-    const uint32_t word = (type << 24) | (BL1_FW_ID << 16) | (value & 0xFFFFu);
-    *COLD_SCRATCH(SEP_BL1_SCRATCH_STATUS) = word;
-    bl1_ring_put(word);
+    bl1_ring_put(post_scratch(type, value));
 }
 
 // The reused SEP ROM drivers report through the ROM's ring writer; in BL1 that is BL1's ring.
@@ -24,11 +28,11 @@ void status_ring_buffer_insert(uint32_t value) {
 }
 
 void bl1_post_detail(uint32_t detail) {
-    *COLD_SCRATCH(SEP_BL1_SCRATCH_DETAIL) = detail;
+    bl1_write32(COLD_SCRATCH(SEP_BL1_SCRATCH_DETAIL), detail);
 }
 
 void bl1_verdict(uint32_t code) {
-    *COLD_SCRATCH(SEP_BL1_SCRATCH_VERDICT) = code;
+    bl1_write32(COLD_SCRATCH(SEP_BL1_SCRATCH_VERDICT), code);
 }
 
 void bl1_step(uint32_t value) {
@@ -41,9 +45,11 @@ uint32_t bl1_last_step(void) {
     return token == BL1_STEP_TOKEN(token >> 16) ? token >> 16 : 0u;
 }
 
+// Not on the ring: CPU_CTRL is how SEP BL1 checks the SMC uncore, and a ring write to SMC SRAM
+// with the uncore in reset can stall.
 void bl1_post_cpu_ctrl(uint32_t reg) {
     bl1_post_detail(reg);
-    bl1_post(BL1_STATUS_INFO, SEP_BL1_CPU_CTRL_ACCESS);
+    (void)post_scratch(BL1_STATUS_INFO, SEP_BL1_CPU_CTRL_ACCESS);
 }
 
 #ifdef DEBUG
@@ -54,7 +60,7 @@ static uint32_t g_console_last;
 
 static void console_word(uint32_t word) {
     if (word == g_console_last) word ^= 1u;
-    *COLD_SCRATCH(SEP_BL1_SCRATCH_CONSOLE) = word;
+    bl1_write32(COLD_SCRATCH(SEP_BL1_SCRATCH_CONSOLE), word);
     g_console_last = word;
 }
 

@@ -227,10 +227,10 @@ int main(void) {
     bl1_step(SEP_BL1_IMAGE_LOCATED);
 
     // From here until the re-hash, no status goes to SMC SRAM.
+    bl1_ring_suspend();
     const uint32_t before_park = st->warnings;
     require(bl1_smc_park(&detail, &st->warnings), detail);
     post_warnings(before_park);
-    bl1_ring_suspend();
     bl1_step(SEP_BL1_SMC_PARKED);
 
     uint8_t digest[BL1_DIGEST_BYTES];

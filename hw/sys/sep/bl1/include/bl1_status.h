@@ -3,7 +3,8 @@
 
 // SEP BL1 reporting on the SEP cold scratch registers: status words under firmware ID 0x02,
 // the error detail word, the final verdict, and, in debug builds only, the virtual console.
-// Every status word also goes to the SEP status ring once bl1_ring_attach() has accepted it.
+// Every status word except CPU_CTRL_ACCESS also goes to the SEP status ring once
+// bl1_ring_attach() has accepted it.
 
 #pragma once
 
@@ -28,8 +29,8 @@ void bl1_step(uint32_t value);
 // The status value bl1_state.step names, or 0 when the token is not well formed.
 uint32_t bl1_last_step(void);
 
-// Posted before an access to SMC CPU_CTRL, with the register's SEP-view address as detail, so
-// an access that never completes can be attributed.
+// Posted to cold scratch only, before an access to SMC CPU_CTRL, with the register's SEP-view
+// address as detail, so an access that never completes can be attributed.
 void bl1_post_cpu_ctrl(uint32_t reg);
 
 #ifdef DEBUG

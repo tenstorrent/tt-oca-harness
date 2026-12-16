@@ -29,7 +29,7 @@ TEST_SRCS  := $(addprefix $(TEST_DIR)/,run_all.c host_sha256.c test_zones.c test
 	test_secure_state.c test_record.c test_handoff.c test_csrng.c test_ring.c test_dma_guard.c \
 	fake_bus.c)
 LOGIC_SRCS := $(addprefix $(SEP_BL1)/src/,zones.c message.c secure_state_cmp.c measure.c \
-	handoff.c csrng.c ring.c dma_guard.c)
+	handoff.c csrng.c ring.c dma_guard.c status.c)
 
 OBJS := $(patsubst $(TEST_DIR)/%.c,$(BUILD_DIR)/test/%.o,$(TEST_SRCS)) \
 	$(patsubst $(SEP_BL1)/src/%.c,$(BUILD_DIR)/logic/%.o,$(LOGIC_SRCS)) \
