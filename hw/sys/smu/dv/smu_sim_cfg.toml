@@ -666,10 +666,17 @@ build_dir = "hw/sys/smu/dv/build/cocotb_wrapper"
 defines = [
 ]
 
-# Same flags as the default target, for the same reasons.
+# Same flags as the default target, for the same reasons. PRINTF_COND=0 turns off the one
+# printf gated by it in the SMC Rocket cluster: the per-instruction retirement trace, which
+# writes every retired instruction of all four harts to the leaf log (hundreds of thousands to
+# millions of lines on a leaf whose SMC images are elaboration fills). No check reads those
+# lines; smc_cpu_trace_monitor samples the trace signals, which this define does not gate.
+# The trace is off for every leaf of this target. To turn it back on for one debug run, add
+# --define PRINTF_COND=1 to the run_dv.py command line; the runner appends it after these flags.
 [targets.compile_smu_chiplet.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
+  "+define+PRINTF_COND=0",
   "-Werror-COVERIGN",
   "+define+VERILATOR",
   "+define+ASSERTS_OFF",
