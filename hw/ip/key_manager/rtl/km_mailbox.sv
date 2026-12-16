@@ -22,6 +22,8 @@
 // write-space-available (level) plus sticky overflow / underflow / flushed-by-peer events,
 // each masked by that side's IRQ_ENABLE.
 
+`include "ocah_registers.svh"
+
 module km_mailbox #(
   parameter int unsigned MAILBOX_DEPTH = 16,  // Words per FIFO direction.
 
@@ -170,16 +172,20 @@ module km_mailbox #(
   //-------------------------------------------------------------------------
   // SEP Write Channel State Machine (for FIFO writes)
   //-------------------------------------------------------------------------
-  // Proper AXI-Lite: accept AW and W independently, respond with B after both
+  // AXI-Lite: W comes with its AW or later, B after both. W goes to the path that
+  // accepted its AW; no new AW is accepted until that W arrives.
 
-  logic sep_fifo_aw_pending_q;  // AW handshake done, waiting for W
+  logic sep_fifo_aw_pending_q;  // FIFO AW handshake done, waiting for W
+  logic sep_reg_aw_pending_q;   // Register-block AW handshake done, waiting for W
   logic sep_fifo_b_valid_q;     // B response pending
   logic sep_fifo_b_resp_q;      // B response: 0=OKAY, 1=SLVERR
 
+  logic sep_aw_open;  // AW valid and no accepted AW waits for its W
+  assign sep_aw_open = sep_axil_req_i.aw_valid && !sep_fifo_aw_pending_q && !sep_reg_aw_pending_q;
+
   // Handshake signals for FIFO write path
   logic sep_fifo_aw_handshake, sep_fifo_w_handshake;
-  assign sep_fifo_aw_handshake = sep_axil_req_i.aw_valid && sep_aw_is_write_data &&
-                                   !sep_fifo_aw_pending_q && !sep_fifo_b_valid_q;
+  assign sep_fifo_aw_handshake = sep_aw_open && sep_aw_is_write_data && !sep_fifo_b_valid_q;
   assign sep_fifo_w_handshake = sep_axil_req_i.w_valid &&
                                   (sep_fifo_aw_pending_q || sep_fifo_aw_handshake) &&
                                   !sep_fifo_b_valid_q;
@@ -276,11 +282,18 @@ module km_mailbox #(
   logic [31:0] sep_reg_rdata;
   logic [1:0] sep_reg_rresp;
 
+  logic sep_w_to_reg;  // W belongs to a register-block write
+  logic sep_reg_aw_pending_d;
+  assign sep_w_to_reg = sep_reg_aw_pending_q || sep_reg_awvalid;
+  assign sep_reg_aw_pending_d = (sep_reg_aw_pending_q || (sep_reg_awvalid && sep_reg_awready)) &&
+                                !(sep_reg_wvalid && sep_reg_wready);
+  `OCAH_FF(sep_reg_aw_pending_q, sep_reg_aw_pending_d, 1'b0, clk_i, cold_rst_ni)
+
   // Route to register block only for register addresses
-  assign sep_reg_awvalid = sep_axil_req_i.aw_valid && sep_aw_is_reg_block;
+  assign sep_reg_awvalid = sep_aw_open && sep_aw_is_reg_block;
   assign sep_reg_awaddr  = sep_axil_req_i.aw.addr[km_mailbox_sep_reg_pkg::KM_MAILBOX_SEP_REG_MIN_ADDR_WIDTH-1:0];
   assign sep_reg_awprot  = sep_axil_req_i.aw.prot;
-  assign sep_reg_wvalid  = sep_axil_req_i.w_valid && sep_aw_is_reg_block;
+  assign sep_reg_wvalid  = sep_axil_req_i.w_valid && sep_w_to_reg;
   assign sep_reg_wdata   = sep_axil_req_i.w.data;
   assign sep_reg_wstrb   = sep_axil_req_i.w.strb;
   assign sep_reg_bready  = sep_axil_req_i.b_ready;
@@ -322,12 +335,11 @@ module km_mailbox #(
   // Mux between register block and FIFO state machines
 
   // Write address channel
-  assign sep_axil_resp_o.aw_ready = sep_aw_is_reg_block ? sep_reg_awready :
+  assign sep_axil_resp_o.aw_ready = sep_aw_is_reg_block ? sep_reg_awvalid && sep_reg_awready :
                                       sep_aw_is_write_data ? sep_fifo_aw_handshake : 1'b0;
 
   // Write data channel
-  assign sep_axil_resp_o.w_ready = sep_aw_is_reg_block ? sep_reg_wready :
-                                     sep_fifo_w_handshake;
+  assign sep_axil_resp_o.w_ready = sep_w_to_reg ? sep_reg_wready : sep_fifo_w_handshake;
 
   // Write response channel
   assign sep_axil_resp_o.b_valid = sep_reg_bvalid || sep_fifo_b_valid_q;
@@ -423,17 +435,21 @@ module km_mailbox #(
   //-------------------------------------------------------------------------
   // KM Write Channel State Machine (for FIFO writes)
   //-------------------------------------------------------------------------
-  // Proper AXI-Lite: accept AW and W independently, respond with B after both
+  // AXI-Lite: W comes with its AW or later, B after both. W goes to the path that
+  // accepted its AW; no new AW is accepted until that W arrives.
 
-  logic km_fifo_aw_pending_q;  // AW handshake done, waiting for W
+  logic km_fifo_aw_pending_q;  // FIFO AW handshake done, waiting for W
+  logic km_reg_aw_pending_q;   // Register-block AW handshake done, waiting for W
   logic km_fifo_w_pending_q;   // W handshake done, waiting for AW
   logic km_fifo_b_valid_q;     // B response pending
   logic km_fifo_b_resp_q;      // B response: 0=OKAY, 1=SLVERR
 
+  logic km_aw_open;  // AW valid and no accepted AW waits for its W
+  assign km_aw_open = km_axil_req_i.aw_valid && !km_fifo_aw_pending_q && !km_reg_aw_pending_q;
+
   // Handshake signals for FIFO write path
   logic km_fifo_aw_handshake, km_fifo_w_handshake;
-  assign km_fifo_aw_handshake = km_axil_req_i.aw_valid && km_aw_is_write_data &&
-                                  !km_fifo_aw_pending_q && !km_fifo_b_valid_q;
+  assign km_fifo_aw_handshake = km_aw_open && km_aw_is_write_data && !km_fifo_b_valid_q;
   assign km_fifo_w_handshake = km_axil_req_i.w_valid &&
                                  (km_fifo_aw_pending_q || km_fifo_aw_handshake) &&
                                  !km_fifo_w_pending_q && !km_fifo_b_valid_q;
@@ -598,11 +614,19 @@ module km_mailbox #(
   logic [31:0] km_reg_rdata;
   logic [1:0] km_reg_rresp;
 
+  logic km_w_to_reg;  // W belongs to a register-block write
+  logic km_reg_aw_pending_d;
+  assign km_w_to_reg = km_reg_aw_pending_q || km_reg_awvalid;
+  assign km_reg_aw_pending_d = warm_rst_ni &&
+                               (km_reg_aw_pending_q || (km_reg_awvalid && km_reg_awready)) &&
+                               !(km_reg_wvalid && km_reg_wready);
+  `OCAH_FF(km_reg_aw_pending_q, km_reg_aw_pending_d, 1'b0, clk_i, cold_rst_ni)
+
   // Route to register block only for register addresses
-  assign km_reg_awvalid = km_axil_req_i.aw_valid && km_aw_is_reg_block;
+  assign km_reg_awvalid = km_aw_open && km_aw_is_reg_block;
   assign km_reg_awaddr  = km_axil_req_i.aw.addr[KmRegAddrW-1:0];
   assign km_reg_awprot  = km_axil_req_i.aw.prot;
-  assign km_reg_wvalid  = km_axil_req_i.w_valid && km_aw_is_reg_block;
+  assign km_reg_wvalid  = km_axil_req_i.w_valid && km_w_to_reg;
   assign km_reg_wdata   = km_axil_req_i.w.data;
   assign km_reg_wstrb   = km_axil_req_i.w.strb;
   assign km_reg_bready  = km_axil_req_i.b_ready;
@@ -656,12 +680,11 @@ module km_mailbox #(
   // Mux between register block and FIFO state machines
 
   // Write address channel
-  assign km_axil_resp_o.aw_ready = km_aw_is_reg_block ? km_reg_awready :
+  assign km_axil_resp_o.aw_ready = km_aw_is_reg_block ? km_reg_awvalid && km_reg_awready :
                                      km_aw_is_write_data ? km_fifo_aw_handshake : 1'b0;
 
   // Write data channel
-  assign km_axil_resp_o.w_ready = km_aw_is_reg_block ? km_reg_wready :
-                                    km_fifo_w_handshake;
+  assign km_axil_resp_o.w_ready = km_w_to_reg ? km_reg_wready : km_fifo_w_handshake;
 
   // Write response channel
   assign km_axil_resp_o.b_valid = km_reg_bvalid || km_fifo_b_valid_q;

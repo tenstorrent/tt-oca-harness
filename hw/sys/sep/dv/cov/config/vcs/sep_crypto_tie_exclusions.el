@@ -134,7 +134,7 @@ Toggle axi_lite_rsp_o.r.resp [0] "logic axi_lite_rsp_o.r.resp[1:0]"
 Toggle axi_lite_rsp_o.b.resp [0] "logic axi_lite_rsp_o.b.resp[1:0]"
 
 CHECKSUM: "1039206089 2341391165"
-ANNOTATION: "SEP-MBOX-HWIF-TIE: km_mailbox ties the .next input of every hwset-only overflow/underflow/flushed_by_km field of the SEP-port regblock to 1'b0. hw/ip/key_manager/rtl/km_mailbox.sv:569-581"
+ANNOTATION: "SEP-MBOX-HWIF-TIE: km_mailbox ties the .next input of every hwset-only overflow/underflow/flushed_by_km field of the SEP-port regblock to 1'b0. hw/ip/key_manager/rtl/km_mailbox.sv:585-597"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_STATUS.inbound_overflow.next "logic hwif_in.SEP_STATUS.inbound_overflow.next"
 Toggle hwif_in.SEP_STATUS.inbound_underflow.next "logic hwif_in.SEP_STATUS.inbound_underflow.next"
@@ -145,7 +145,7 @@ Toggle hwif_in.SEP_IRQ_STATUS.outbound_underflow.next "logic hwif_in.SEP_IRQ_STA
 Toggle hwif_in.SEP_IRQ_STATUS.flushed_by_km.next "logic hwif_in.SEP_IRQ_STATUS.flushed_by_km.next"
 
 CHECKSUM: "1039206089 2341391165"
-ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:26,72,407-408; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:976 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:432"
+ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:28,74,419-420; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:976 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:432"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_STATUS.inbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.inbound_depth.next[7:0]"
 Toggle hwif_in.SEP_STATUS.outbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.outbound_depth.next[7:0]"
@@ -1693,7 +1693,7 @@ Toggle lifecycle_axi_resp_o.r.user "logic lifecycle_axi_resp_o.r.user[11:0]"
 
 CHECKSUM: "3632015167 2788492260"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle kpv_resp.r.resp [0] "logic kpv_resp.r.resp[1:0]"
 Toggle kmcsr_resp.r.resp [0] "logic kmcsr_resp.r.resp[1:0]"
 Toggle mbox_resp.r.resp [0] "logic mbox_resp.r.resp[1:0]"
@@ -1715,7 +1715,7 @@ Toggle abr_resp_i.b.resp [0] "logic abr_resp_i.b.resp[1:0]"
 
 CHECKSUM: "267519818 598935605"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle xbar_mst_resp[0].r.resp [0] "logic xbar_mst_resp[0].r.resp[1:0]"
 Toggle xbar_mst_resp[1].r.resp [0] "logic xbar_mst_resp[1].r.resp[1:0]"
 Toggle xbar_mst_resp[2].r.resp [0] "logic xbar_mst_resp[2].r.resp[1:0]"
@@ -1737,7 +1737,7 @@ Toggle xbar_mst_resp[9].b.resp [0] "logic xbar_mst_resp[9].b.resp[1:0]"
 
 CHECKSUM: "2643329316 2173378080"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle km_axil_resp_o.r.resp [0] "logic km_axil_resp_o.r.resp[1:0]"
 Toggle km_axil_resp_o.b.resp [0] "logic km_axil_resp_o.b.resp[1:0]"
 Toggle km_reg_bresp [0] "logic km_reg_bresp[1:0]"
@@ -1745,7 +1745,7 @@ Toggle km_reg_rresp [0] "logic km_reg_rresp[1:0]"
 
 CHECKSUM: "1159941501 3447009668"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle km_axil_resp_o.r.resp [0] "logic km_axil_resp_o.r.resp[1:0]"
 Toggle km_axil_resp_o.b.resp [0] "logic km_axil_resp_o.b.resp[1:0]"
 Toggle km_reg_bresp [0] "logic km_reg_bresp[1:0]"
@@ -1753,7 +1753,7 @@ Toggle km_reg_rresp [0] "logic km_reg_rresp[1:0]"
 
 CHECKSUM: "2062078294 3042067072"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle slot_rresp [0] "logic slot_rresp[1:0]"
 Toggle data_read_rresp [0] "logic data_read_rresp[1:0]"
 Toggle reg_bresp [0] "logic reg_bresp[1:0]"
@@ -1761,43 +1761,43 @@ Toggle reg_rresp [0] "logic reg_rresp[1:0]"
 
 CHECKSUM: "1452920855 423229379"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "3179974736 4110010268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "1136460664 47713360"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "4184193733 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "2576973593 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 CHECKSUM: "374592714 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:668-669,678-679), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-478,487-489; hw/ip/key_manager/rtl/km_mailbox.sv:691-692,701-702), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:126-152,343-393), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-742). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
@@ -1895,7 +1895,7 @@ Toggle xbar_mst_resp[7].r.data [1] "logic xbar_mst_resp[7].r.data[31:0]"
 
 CHECKSUM: "1159941501 3447009668"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle km_hwif_in.KM_STATUS.inbound_depth.next [7:5] "logic km_hwif_in.KM_STATUS.inbound_depth.next[7:0]"
 Toggle km_hwif_in.KM_STATUS.outbound_depth.next [7:5] "logic km_hwif_in.KM_STATUS.outbound_depth.next[7:0]"
 Toggle sep_hwif_in.SEP_STATUS.inbound_depth.next [7:5] "logic sep_hwif_in.SEP_STATUS.inbound_depth.next[7:0]"
@@ -1903,13 +1903,13 @@ Toggle sep_hwif_in.SEP_STATUS.outbound_depth.next [7:5] "logic sep_hwif_in.SEP_S
 
 CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle s_axil_rdata [19:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [11:9] "logic s_axil_rdata[31:0]"
 
 CHECKSUM: "1039206089 2341391165"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle s_axil_rdata [19:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [11:9] "logic s_axil_rdata[31:0]"
 
@@ -2887,7 +2887,7 @@ ANNOTATION: "SEP-KM-SCRAMBLER-TIE: the instance ties these scrambler inputs to '
 Toggle byte_mask_i "logic byte_mask_i[3:0]"
 
 CHECKSUM: "351320961 1249608079"
-ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:553-581 assigns every KM_STATUS stickybit .next to 1'b0, so the generated '// stickybit' arm (if(hwif_in.<field>.next) next_c='1) never takes. NOT waived: the SW write-1-clear arm and the hwset arm of the same fields, which stay graded."
+ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:569-597 assigns every KM_STATUS stickybit .next to 1'b0, so the generated '// stickybit' arm (if(hwif_in.<field>.next) next_c='1) never takes. NOT waived: the SW write-1-clear arm and the hwset arm of the same fields, which stay graded."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Block 90 "3354313406" "next_c = '1;"
 Block 103 "326550703" "next_c = '1;"
@@ -2912,7 +2912,7 @@ Toggle hwif_in.KM_STATUS.outbound_overflow.next "logic hwif_in.KM_STATUS.outboun
 Toggle hwif_in.KM_STATUS.inbound_overflow.next "logic hwif_in.KM_STATUS.inbound_overflow.next"
 
 CHECKSUM: "1039206089 556715878"
-ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:553-581 assigns every SEP_STATUS stickybit .next to 1'b0, so the generated '// stickybit' arm (if(hwif_in.<field>.next) next_c='1) never takes. NOT waived: the SW write-1-clear arm and the hwset arm of the same fields, which stay graded."
+ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:569-597 assigns every SEP_STATUS stickybit .next to 1'b0, so the generated '// stickybit' arm (if(hwif_in.<field>.next) next_c='1) never takes. NOT waived: the SW write-1-clear arm and the hwset arm of the same fields, which stay graded."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Block 90 "2872950137" "next_c = '1;"
 Block 103 "885050361" "next_c = '1;"
@@ -3007,7 +3007,7 @@ Toggle hwif_in.STATUS.stream_err.next "logic hwif_in.STATUS.stream_err.next"
 Toggle hwif_in.STATUS.timeout_err.next "logic hwif_in.STATUS.timeout_err.next"
 
 CHECKSUM: "1159941501 3447009668"
-ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:553-581 assign every KM_STATUS/SEP_STATUS stickybit .next to 1'b0; the net holds 0. NOT waived: the hwset nets."
+ANNOTATION: "SEP-KM-STICKY-NEXT0: hw/ip/key_manager/rtl/km_mailbox.sv:569-597 assign every KM_STATUS/SEP_STATUS stickybit .next to 1'b0; the net holds 0. NOT waived: the hwset nets."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_in.SEP_IRQ_STATUS.flushed_by_km.next "logic sep_hwif_in.SEP_IRQ_STATUS.flushed_by_km.next"
 Toggle sep_hwif_in.SEP_IRQ_STATUS.outbound_underflow.next "logic sep_hwif_in.SEP_IRQ_STATUS.outbound_underflow.next"
@@ -3056,7 +3056,7 @@ Toggle hwif_in.IRQ_STATUS.sram_parity_err.next "logic hwif_in.IRQ_STATUS.sram_pa
 Toggle hwif_in.IRQ_STATUS.rom_parity_err.next "logic hwif_in.IRQ_STATUS.rom_parity_err.next"
 
 CHECKSUM: "351320961 937785337"
-ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:364-367 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:438-448 load KM_WRITE_DATA only on that decode. NOT waived: the SEP-side WRITE_DATA logic, which an unaligned SEP access reaches."
+ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:376-379 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:438-448 load KM_WRITE_DATA only on that decode. NOT waived: the SEP-side WRITE_DATA logic, which an unaligned SEP access reaches."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Toggle field_combo.KM_WRITE_DATA.data.load_next "logic field_combo.KM_WRITE_DATA.data.load_next"
 Block 70 "2375332058" "next_c = ((field_storage.KM_WRITE_DATA.data.value & (~decoded_wr_biten[31:0])) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]));"
@@ -3078,7 +3078,7 @@ Toggle field_combo.KM_WRITE_DATA.data.next [31:0] "logic field_combo.KM_WRITE_DA
 Toggle field_storage.KM_WRITE_DATA.data.value [31:0] "logic field_storage.KM_WRITE_DATA.data.value[31:0]"
 
 CHECKSUM: "267519818 598935605"
-ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:334-345,668-679, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
+ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:346-357,691-702, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
 Toggle kpv_resp_i.r.resp [0] "logic kpv_resp_i.r.resp[1:0]"
 Toggle kpv_resp_i.b.resp [0] "logic kpv_resp_i.b.resp[1:0]"
@@ -3100,7 +3100,7 @@ Toggle abr_resp_i.r.resp [0] "logic abr_resp_i.r.resp[1:0]"
 Toggle abr_resp_i.b.resp [0] "logic abr_resp_i.b.resp[1:0]"
 
 CHECKSUM: "1159941501 3447009668"
-ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:334-345,668-679, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
+ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:346-357,691-702, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_axil_resp_o.r.resp [0] "logic sep_axil_resp_o.r.resp[1:0]"
 Toggle sep_axil_resp_o.b.resp [0] "logic sep_axil_resp_o.b.resp[1:0]"
@@ -3108,19 +3108,19 @@ Toggle sep_reg_bresp [0] "logic sep_reg_bresp[1:0]"
 Toggle sep_reg_rresp [0] "logic sep_reg_rresp[1:0]"
 
 CHECKSUM: "2062078294 3042067072"
-ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:334-345,668-679, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
+ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:346-357,691-702, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 Toggle axil_resp_o.r.resp [0] "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.b.resp [0] "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "3632015167 2788492260"
-ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:334-345,668-679, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
+ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:346-357,691-702, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
 Toggle mbox_sep_resp_o.r.resp [0] "logic mbox_sep_resp_o.r.resp[1:0]"
 Toggle mbox_sep_resp_o.b.resp [0] "logic mbox_sep_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1482459290 959660505"
-ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:334-345,668-679, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
+ANNOTATION: "SEP-KM-RESP-BIT0: KM-internal slaves answer only OKAY (2'b00) or SLVERR (2'b10): the generated s_axil_*resp (hw/ip/key_manager/regs/gen/sv/*_reg.sv:210-214), the wrapper overrides (hw/ip/key_manager/rtl/km_kpv.sv:476-489, hw/ip/key_manager/rtl/km_mailbox.sv:346-357,691-702, hw/ip/key_manager/rtl/km_drbg_sampler.sv:110-114,386,393) and the key-path isolation slave (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166-170), so resp[0] holds 0. NOT waived: resp[1], which carries SLVERR, and the eFuse pass-through response (xbar index 8)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr
 Toggle axil_resp_o.r.resp [0] "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.b.resp [0] "logic axil_resp_o.b.resp[1:0]"
@@ -3157,7 +3157,7 @@ Toggle hwif_in.VUART_RX.rx_byte.next [7:0] "logic hwif_in.VUART_RX.rx_byte.next[
 Toggle hwif_in.VUART_TX.data_valid.next "logic hwif_in.VUART_TX.data_valid.next"
 
 CHECKSUM: "351320961 937785337"
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Toggle hwif_in.KM_STATUS.outbound_depth.next [7:5] "logic hwif_in.KM_STATUS.outbound_depth.next[7:0]"
 Toggle hwif_in.KM_STATUS.inbound_depth.next [7:5] "logic hwif_in.KM_STATUS.inbound_depth.next[7:0]"
@@ -3169,7 +3169,7 @@ Toggle readback_data [19:17] "logic readback_data[31:0]"
 Toggle readback_data [31:26] "logic readback_data[31:0]"
 
 CHECKSUM: "1039206089 2341391165"
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle cpuif_rd_data [11:9] "logic cpuif_rd_data[31:0]"
 Toggle cpuif_rd_data [19:17] "logic cpuif_rd_data[31:0]"
@@ -3179,7 +3179,7 @@ Toggle readback_data [19:17] "logic readback_data[31:0]"
 Toggle readback_data [31:26] "logic readback_data[31:0]"
 
 CHECKSUM: "1159941501 3447009668"
-ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:72), and hw/ip/key_manager/rtl/km_mailbox.sv:390-391,407-408 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
+ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: MAILBOX_DEPTH=16 (hw/sys/sep/rtl/sep_crypto.sv:976) gives FifoDepthW=$clog2(17)=5 (hw/ip/key_manager/rtl/km_mailbox.sv:74), and hw/ip/key_manager/rtl/km_mailbox.sv:402-403,419-420 zero-pad the depth fields, so STATUS bits [11:9] and [19:17] and depth .next[7:5] hold 0; bits [31:26] are literal 0 in every readback arm (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:900,903,918,926,934,940, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:900,903,918,926,934,940). NOT waived: depth bits [4:0] of each FIFO, every status flag, and KM_STATUS bit 23 (outbound_underflow), which a SEP read of an empty outbound FIFO sets."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_reg_rdata [11:9] "logic sep_reg_rdata[31:0]"
 Toggle sep_reg_rdata [19:17] "logic sep_reg_rdata[31:0]"
@@ -3222,12 +3222,12 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 Toggle eoi_vector [0] "logic eoi_vector[31:0]"
 
 CHECKSUM: "1159941501 3447009668"
-ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:364-367 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; the KM DRBG sampler likewise takes DATA reads in its wrapper (hw/ip/key_manager/rtl/km_drbg_sampler.sv:90), so its regblock DATA strobe (hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:249) never asserts. NOT waived: the aligned READ_DATA write (error response), the masked-request terms, and every SEP-side item."
+ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:376-379 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; the KM DRBG sampler likewise takes DATA reads in its wrapper (hw/ip/key_manager/rtl/km_drbg_sampler.sv:90), so its regblock DATA strobe (hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:249) never asserts. NOT waived: the aligned READ_DATA write (error response), the masked-request terms, and every SEP-side item."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle km_hwif_out.KM_WRITE_DATA.data.value [31:0] "logic km_hwif_out.KM_WRITE_DATA.data.value[31:0]"
 
 CHECKSUM: "1136460664 47713360"
-ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:364-367 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; the KM DRBG sampler likewise takes DATA reads in its wrapper (hw/ip/key_manager/rtl/km_drbg_sampler.sv:90), so its regblock DATA strobe (hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:249) never asserts. NOT waived: the aligned READ_DATA write (error response), the masked-request terms, and every SEP-side item."
+ANNOTATION: "SEP-KM-MBOX-KM-WORD-ADDR: PicoRV32 issues only word addresses (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431 mem_la_addr = {...[31:2], 2'b00}, through hw/ip/key_manager/rtl/picorv32_wrapper.sv:454,673,689 to the KM xbar, whose only master it is), and hw/ip/key_manager/rtl/km_mailbox.sv:376-379 steers the WRITE_DATA/READ_DATA word addresses to the FIFO by a full-address compare, so the regblock never decodes a KM access at offset 0x0 or 0x8; the KM DRBG sampler likewise takes DATA reads in its wrapper (hw/ip/key_manager/rtl/km_drbg_sampler.sv:90), so its regblock DATA strobe (hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:249) never asserts. NOT waived: the aligned READ_DATA write (error response), the masked-request terms, and every SEP-side item."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
 Toggle decoded_reg_strb.DATA "logic decoded_reg_strb.DATA"
 
@@ -3737,13 +3737,13 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 Condition 24 "1336321809" "(is_sram_addr && sram_mem_ready) 1 -1" (1 "01")
 
 CHECKSUM: "1159941501 1854924430"
-ANNOTATION: "SEP-KM-MBOX-W-PENDING: km_fifo_w_pending_q is declared at hw/ip/key_manager/rtl/km_mailbox.sv:429 and assigned only 1'b0, at cold reset (:444) and warm reset (:449); the file has no other assignment. It never toggles, and its negation in the condition at :437-439 is always 1. NOT waived: the other rows of :435, :437 and :454."
+ANNOTATION: "SEP-KM-MBOX-W-PENDING: km_fifo_w_pending_q is declared at hw/ip/key_manager/rtl/km_mailbox.sv:443 and assigned only 1'b0, at cold reset (:460) and warm reset (:465); the file has no other assignment. It never toggles, and its negation in the condition at :453-455 is always 1. NOT waived: the other rows of :452, :453 and :470."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Condition 51 "3453700434" "(km_axil_req_i.w_valid && (km_fifo_aw_pending_q || km_fifo_aw_handshake) && ((!km_fifo_w_pending_q)) && ((!km_fifo_b_valid_q))) 1 -1" (3 "1101")
 Toggle km_fifo_w_pending_q "logic km_fifo_w_pending_q"
 
 CHECKSUM: "1159941501 4097361296"
-ANNOTATION: "SEP-KM-MBOX-RESP-MUX: km_aw_is_reg_block = !km_aw_is_write_data and km_ar_is_reg_block = !km_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:369-370). The response muxes select reg_block ? ... : (write_data ? ... : 1'b0) (:659-660, :672-673); when reg_block is 0 the inner select is 1, so its 1'b0 arm and its select value 0 never occur. NOT waived: the km_reg_wready and km_reg_arready toggles."
+ANNOTATION: "SEP-KM-MBOX-RESP-MUX: km_aw_is_reg_block = !km_aw_is_write_data and km_ar_is_reg_block = !km_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:381-382). The response muxes select reg_block ? ... : (write_data ? ... : 1'b0) (:683-684, :695-696); when reg_block is 0 the inner select is 1, so its 1'b0 arm and its select value 0 never occur. NOT waived: the km_reg_wready and km_reg_arready toggles."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Branch 10 "2379133151" "km_aw_is_reg_block" (2) "km_aw_is_reg_block 0,0"
 Branch 13 "1357173227" "km_ar_is_reg_block" (2) "km_ar_is_reg_block 0,0"
@@ -3751,7 +3751,7 @@ Condition 64 "3815919976" "(km_aw_is_write_data ? km_fifo_aw_handshake : 1'b0) 1
 Condition 70 "823308720" "(km_ar_is_read_data ? km_fifo_ar_ready : 1'b0) 1 -1" (1 "0")
 
 CHECKSUM: "1159941501 1854924430"
-ANNOTATION: "SEP-KM-MBOX-POP-RVALID: inbound_rready = km_fifo_ar_handshake && !inbound_empty, with inbound_empty = (inbound_depth == 0) (hw/ip/key_manager/rtl/km_mailbox.sv:109,523), on a prim_fifo_sync with Pass 1'b0 (:92,101-105). There rvalid_o = ~fifo_empty (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:176-178,199-202), and depth is 0 only when the pointers are equal, which is empty (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv:61,63,70-72). So rready 1 implies rvalid 1. NOT waived: the write handshake rows at :394 and :411."
+ANNOTATION: "SEP-KM-MBOX-POP-RVALID: inbound_rready = km_fifo_ar_handshake && !inbound_empty, with inbound_empty = (inbound_depth == 0) (hw/ip/key_manager/rtl/km_mailbox.sv:111,539), on a prim_fifo_sync with Pass 1'b0 (:94,103-107). There rvalid_o = ~fifo_empty (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:176-178,199-202), and depth is 0 only when the pointers are equal, which is empty (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv:61,63,70-72). So rready 1 implies rvalid 1. NOT waived: the write handshake rows at :394 and :411."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Condition 58 "1282812127" "(inbound_rvalid && inbound_rready) 1 -1" (1 "01")
 
@@ -3818,7 +3818,7 @@ Toggle esrc_axil_isolated_resp.b.resp [0] "logic esrc_axil_isolated_resp.b.resp[
 
 CHECKSUM: "3424552452 3281994511"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect
-ANNOTATION: "SEP-CRYPTO-KMMBOX-RESP0-CONST: resp[0] on the KM mailbox leg. km_mailbox_sep_reg answers 2'b10 or 2'b00 only (km_mailbox_sep_reg.sv:210-214); km_mailbox.sv:334-335,344-345 selects that response or a literal SLVERR/OKAY; key_manager.sv:447 and sep_crypto.sv:431,989 carry it to u_km_axi_to_axi_lite, which reflects it and adds only SLVERR. NOT waived: resp[1], sep_crypto_axi_resps[7] (downsizer slave side), the km_axi32_resp id bits and ar_ready."
+ANNOTATION: "SEP-CRYPTO-KMMBOX-RESP0-CONST: resp[0] on the KM mailbox leg. km_mailbox_sep_reg answers 2'b10 or 2'b00 only (km_mailbox_sep_reg.sv:210-214); km_mailbox.sv:346-347,356-357 selects that response or a literal SLVERR/OKAY; key_manager.sv:447 and sep_crypto.sv:431,989 carry it to u_km_axi_to_axi_lite, which reflects it and adds only SLVERR. NOT waived: resp[1], sep_crypto_axi_resps[7] (downsizer slave side), the km_axi32_resp id bits and ar_ready."
 Toggle km_mbox_axil_resp_i.r.resp [0] "logic km_mbox_axil_resp_i.r.resp[1:0]"
 Toggle km_mbox_axil_resp_i.b.resp [0] "logic km_mbox_axil_resp_i.b.resp[1:0]"
 Toggle km_axi32_resp.r.resp [0] "logic km_axi32_resp.r.resp[1:0]"
@@ -3826,7 +3826,7 @@ Toggle km_axi32_resp.b.resp [0] "logic km_axi32_resp.b.resp[1:0]"
 
 CHECKSUM: "3996545397 2005163953"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
-ANNOTATION: "SEP-CRYPTO-KMMBOX-RESP0-CONST: resp[0] on the KM mailbox leg. km_mailbox_sep_reg answers 2'b10 or 2'b00 only (km_mailbox_sep_reg.sv:210-214); km_mailbox.sv:334-335,344-345 selects that response or a literal SLVERR/OKAY; key_manager.sv:447 and sep_crypto.sv:431,989 carry it to u_km_axi_to_axi_lite, which reflects it and adds only SLVERR. NOT waived: resp[1], sep_crypto_axi_resps[7] (downsizer slave side), the km_axi32_resp id bits and ar_ready."
+ANNOTATION: "SEP-CRYPTO-KMMBOX-RESP0-CONST: resp[0] on the KM mailbox leg. km_mailbox_sep_reg answers 2'b10 or 2'b00 only (km_mailbox_sep_reg.sv:210-214); km_mailbox.sv:346-347,356-357 selects that response or a literal SLVERR/OKAY; key_manager.sv:447 and sep_crypto.sv:431,989 carry it to u_km_axi_to_axi_lite, which reflects it and adds only SLVERR. NOT waived: resp[1], sep_crypto_axi_resps[7] (downsizer slave side), the km_axi32_resp id bits and ar_ready."
 Toggle km_mbox_axil_resp.r.resp [0] "logic km_mbox_axil_resp.r.resp[1:0]"
 Toggle km_mbox_axil_resp.b.resp [0] "logic km_mbox_axil_resp.b.resp[1:0]"
 
