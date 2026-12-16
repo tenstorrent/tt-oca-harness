@@ -605,6 +605,91 @@ args = [
 ]
 
 [[tests]]
+# Hybrid primary (RSA-3072 and ML-DSA-87): both verify, SIGNATURE_VALIDATED with sig_classes 0x03.
+name = "sep_hybrid_boot_test"
+module = "rom_fw.sep_hybrid_boot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "rsa", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Hybrid primary with a bad RSA-3072 signature: WARN INVALID_SIGNATURE before any ML-DSA verify; the backup boots.
+name = "sep_hybrid_classical_invalid_test"
+module = "rom_fw.sep_hybrid_classical_invalid_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 28800
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "rsa", "cpu", "subsystem", "error"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Hybrid primary with a bad ML-DSA-87 signature and a good RSA-3072 one: WARN INVALID_SIGNATURE; the backup boots.
+name = "sep_hybrid_pqc_invalid_test"
+module = "rom_fw.sep_hybrid_pqc_invalid_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 28800
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "rsa", "cpu", "subsystem", "error"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Hybrid image whose classical key is not anchored in either slot: WARN INVALID_KEY_HASH twice, then the final ERROR.
+name = "sep_hybrid_classical_key_untrusted_test"
+module = "rom_fw.sep_hybrid_classical_key_untrusted_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "rsa", "cpu", "subsystem", "error"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Hybrid image whose ML-DSA-87 key is not anchored in either slot: WARN INVALID_KEY_HASH twice, then the final ERROR.
+name = "sep_hybrid_pqc_key_untrusted_test"
+module = "rom_fw.sep_hybrid_pqc_key_untrusted_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "rsa", "cpu", "subsystem", "error"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # Primary ML-DSA-87 hint count past omega: WARN INVALID_SIGNATURE, never CRYPTO_HW_FAULT; the backup boots.
 name = "sep_mldsa87_malformed_sig_test_hint"
 module = "rom_fw.sep_mldsa87_malformed_sig_test"

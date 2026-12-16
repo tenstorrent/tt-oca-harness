@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Shared scenario for the ML-DSA-87 (PQC-only) SPI boots.
+"""Shared scenario for the SPI boots of OCA-PQC manifests verified on Adams Bridge.
 
-The image is ``oca_mldsa87_boot.bin``: both slots carry an OCA-PQC manifest whose
-``secure_boot_control`` enforces the PQC class only (0x05) and whose ML-DSA-87 key is
-anchored on ROM PQC slot 8. LC=PROD keeps secure boot in force. Each member mutates
+The default image is ``oca_mldsa87_boot.bin``: both slots carry an OCA-PQC manifest
+whose ``secure_boot_control`` enforces the PQC class only (0x05) and whose ML-DSA-87
+key is anchored on ROM PQC slot 8. A member can boot ``oca_hybrid_boot.bin`` instead,
+which also enforces RSA-3072 (0x07) under ROM classical slot 0. LC=PROD keeps secure
+boot in force. Each member mutates
 the image, names the console markers, their counts and the status words it expects,
 and states how many ML-DSA commands the accelerator must decode before the backup
 slot is tried and in all.
@@ -43,6 +45,10 @@ _ERRORS_H = _INCLUDE / "errors.h"
 _ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 
 MLDSA87_IMAGE = _FW_DIR / "oca_mldsa87_boot.bin"
+# Both classes enforced: RSA-3072 on ROM classical slot 0 and ML-DSA-87 on ROM PQC slot 8.
+HYBRID_IMAGE = _FW_DIR / "oca_hybrid_boot.bin"
+# As HYBRID_IMAGE, with both slots' ML-DSA-87 half signed by a key no anchor names.
+HYBRID_PQC_UNTRUSTED_IMAGE = _FW_DIR / "oca_hybrid_pqc_untrusted_boot.bin"
 EFUSE_PROD = (
     Path(__file__).resolve().parents[3]
     / "tb"
@@ -104,6 +110,9 @@ PQC_ACCEPTED = [
     status_word("INFO", msg("SIGNATURE_VALIDATED")),
     status_word("INFO_EXT", 0x0002),
 ]
+
+# An accepted hybrid boot: as PQC_ACCEPTED, with sig_classes 0x03.
+HYBRID_ACCEPTED = [*PQC_ACCEPTED[:-1], status_word("INFO_EXT", 0x0003)]
 
 BACKUP_SRC = f"MANIFEST_SRC=0x{mm.BACKUP_MANIFEST_OFFSET:08x}"
 SUCCESS_MARKERS = ("PUBK_AUTHORIZED", "MLDSA_VERIFY_OK", "MANIFEST_OK", "PAYLOAD_OK", "BL1_JUMP=")
