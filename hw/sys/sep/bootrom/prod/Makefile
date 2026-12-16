@@ -423,6 +423,8 @@ OCA_IMAGES := \
 	pqc_boot \
 	mldsa87_boot \
 	mldsa87_untrusted_boot \
+	hybrid_boot \
+	hybrid_pqc_untrusted_boot \
 	ecdsa_boot \
 	der_boot \
 	multi_image_boot \

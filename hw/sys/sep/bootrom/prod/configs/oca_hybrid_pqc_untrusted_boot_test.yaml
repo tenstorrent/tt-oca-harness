@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# OCA-PQC boot image for the SEP boot ROM with both signature classes,
+# signed with RSA-3072 on ROM slot 0 and an ML-DSA-87 key no ROM or OTP slot anchors.
+#
+# Paths are relative to hw/sys/sep/bootrom/prod. secure_boot_classic and
+# secure_boot_pqc both 1 give secure_boot_control 0x07: the manifest boots only
+# when both signatures verify. Each public_key_select is a slot bitmap, so 0x01
+# selects ROM classical slot 0 and 0x100 ROM PQC slot 8. Both encodings are RAW
+# (0x02), the only one the ROM accepts. ML-DSA signing is hedged: its signature
+# differs between builds and every other byte is reproducible.
+manifest_format: oca-pqc
+manifest_identifier: "OCAHHYBU"
+description: "OCAH SEP boot ROM OCA-PQC body signed with RSA-3072 on ROM slot 0 and an ML-DSA-87 key no ROM or OTP slot anchors"
+
+secure_boot: 1
+secure_boot_classic: 1
+secure_boot_pqc: 1
+
+signature_type: 0x01                 # RSA-3072 PKCS#1 v1.5 / SHA-256
+signing_authority: local
+signing_key_name: "test_rom_key_0"
+signing_key_file: "tests/signing_keys/rsa_private_key.rom_key0.pem"
+public_key_select_classic: 0x01      # ROM classical slot 0
+public_key_encoding: 0x02            # RAW (388 B: 384-byte modulus + 4-byte exponent)
+signature_encoding: 0x02             # RAW (384 B, big-endian)
+
+signature_type_pqc: 0x33             # FIPS 204 ML-DSA-87
+signing_authority_pqc: local
+signing_key_name_pqc: "untrusted_pqc_key"
+signing_key_file_pqc: "tests/signing_keys/mldsa87_untrusted_private_key.pem"
+public_key_select_pqc: 0x100         # ROM PQC slot 8
+
+timestamp: 1764633600
+manifest_content_version:
+  major: 1
+  minor: 0
+  patch: 0
+payload_images:
+  - type: "OCAHSEP BLSTAGE1"
+    path: "../../dv/fw/tests/bl1_pass_test/build/bl1_pass_test.bin"
+    # bl1_pass_test links .text at ORIGIN(iccm), so it runs only when loaded there.
+    load_addr: 0xC0000000
