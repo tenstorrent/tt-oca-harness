@@ -186,6 +186,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_kmac_golden import kmac_family_words
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import ot_rdl_named_codes
 from env.sep_trial_wait import TrialTimeout, wait_until
 from sep_base_test import sep_base_test
 from sep_monitor_life import MonitorLife
@@ -266,12 +267,14 @@ AES_ST_FIELDS = AES.mask32("STATUS")
 A_AUX = 0  # KEY_TOUCH_FORCES_RESEED = 0, FORCE_MASKS = 0 (differs from the reset value 0x1)
 B_AUX = AES_AUX_KTFR  # KEY_TOUCH_FORCES_RESEED = 1, FORCE_MASKS = 0
 
-# CTRL_SHADOWED.MODE AES_GCM and the CTRL_GCM_SHADOWED.PHASE codes: the enum lists
-# of vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson. Each code must be
-# one-hot in its RDL field width, so a parse of the wrong field fails at import.
+# CTRL_SHADOWED.MODE AES_GCM and the CTRL_GCM_SHADOWED.PHASE codes other than
+# GCM_INIT: the enum lists of vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson.
+# Each code must be one-hot in its RDL field width, so a parse of the wrong field
+# fails at import. GCM_INIT: the CTRL_GCM_SHADOWED.PHASE text of
+# vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl.
 AES_MODE_GCM = aes_hjson_enum("CTRL_SHADOWED", "MODE")["AES_GCM"]
 _GCM_PHASE = aes_hjson_enum("CTRL_GCM_SHADOWED", "PHASE")
-GCM_INIT = _GCM_PHASE["GCM_INIT"]
+GCM_INIT = ot_rdl_named_codes("aes", "CTRL_GCM_SHADOWED")["GCM_INIT"]
 # The legal next phases after GCM_INIT (aes.hjson:1053).
 GCM_NEXT = tuple(_GCM_PHASE[n] for n in ("GCM_RESTORE", "GCM_AAD", "GCM_TEXT", "GCM_TAG"))
 for _reg, _fld, _code in [("CTRL_SHADOWED", "mode", AES_MODE_GCM)] + [

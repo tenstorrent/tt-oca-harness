@@ -892,8 +892,8 @@ Observation probe groups:
 * ESRC health-test window tap (`esrc_window_wrap_o`): `window_wrap_pulse` of
   `entropy_source`, 1 for the `clk_i` cycle that ends a health-test window.
   It holds no state; a TRNG reset clears the window counter that drives it.
-  Read-only. Users: the ESRC health-pattern entry of the crypto and entropy
-  area.
+  Read-only. Users: the ESRC health-pattern and persistent-alert entries of
+  the crypto and entropy area.
 * ESRC noise-bit readback (`esrc_noise_bit_o`): bit i is `u_generator.noise_bit`
   of lane i, the synchronized noise-source bit that the noise observe FIFO
   samples. It shows that the ESRC noise-source stuck-at inject reached the

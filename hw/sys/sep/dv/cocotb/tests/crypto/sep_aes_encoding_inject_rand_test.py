@@ -74,6 +74,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_crypto_kat_rows import AES_KEY_ROWS, KMAC_SAMPLE_KEY_ROW
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import ot_rdl_named_codes
 from env.sep_trial_wait import TrialTimeout, poll_until, wait_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES
@@ -90,7 +91,6 @@ from seq_lib.sep_aes_seq import (
     AES_TRIGGER,
     AES_TRIGGER_DATA_OUT_CLEAR,
     SepAes,
-    aes_hjson_enum,
     build_aes_ctrl,
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -103,7 +103,7 @@ KEY_ROWS = AES_KEY_ROWS[256] + (KMAC_SAMPLE_KEY_ROW,)
 
 KEYLEN_MULTI = (0b011, 0b101, 0b110, 0b111)
 OP_MULTI = 0b11
-MODE_NONE = aes_hjson_enum("CTRL_SHADOWED", "MODE")["AES_NONE"]
+MODE_NONE = ot_rdl_named_codes("aes", "CTRL_SHADOWED")["AES_NONE"]
 CELLS = tuple((f, k) for f in ("keylen", "op", "mode") for k in ("zero", "multi"))
 
 ST_IDLE = AES.field_mask("STATUS", "idle")
@@ -139,7 +139,7 @@ def _ctrl_fields(word: int) -> dict[str, int]:
 
 
 def _invalid_code(field: str, value: int) -> bool:
-    """aes.hjson CTRL_SHADOWED: the codes are one-hot; MODE also has AES_NONE."""
+    """aes.hjson CTRL_SHADOWED codes are one-hot; aes.rdl MODE also names AES_NONE."""
     return bin(value).count("1") != 1 and not (field == "mode" and value == MODE_NONE)
 
 

@@ -1043,7 +1043,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         self.trace.begin()
         await self._clocks(DRAIN_WINDOW)
         rows = self.trace.end()
-        level1 = pool_level(await self.pool.status())
+        level1, settle_after = await self._status_settled()
         seq = await self.pool.access(POOL_POP, allow_timeout=True)
         await self._sel(old)
         want = RESP_SLVERR if level1 == 0 else RESP_OKAY
@@ -1073,13 +1073,13 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "level_after": level1,
             "port_xfers": xfers,
             "pool_acks": acks,
-            "settle_reads": settle_reads,
+            "settle_reads": [settle_reads, settle_after],
         }
-        if settle_reads < 0:
+        if min(settle_reads, settle_after) < 0:
             fields["reason"] = "timeout:settle"
         self.chk.ok(
             "EXT-NOSRC-LEVEL",
-            settle_reads > 0 and level1 == level0 and xfers == 0 and acks == 0,
+            min(settle_reads, settle_after) > 0 and level1 == level0 and xfers == 0 and acks == 0,
             **fields,
         )
         self.chk.info(
@@ -1181,7 +1181,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
                     break
                 await self._pop()
         reason = ""
-        level0 = pool_level(await self.pool.status()) if i == 2 else 0
+        level0, settle0 = await self._status_settled() if i == 2 else (0, 0)
         n = await self._until(lambda: _bit(_known(dut.drbg_int_tvalid_o), i) == 1, SETTLE_CAP)
         self._open()
         changes = 0
@@ -1231,7 +1231,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "sel_all": f"0x{sel_all:x}",
             "reselect": f"0x{got:x}",
             "pool_level_before_hold": level0 if i == 2 else "na",
+            "settle_reads": settle0 if i == 2 else "na",
         }
+        if not reason and settle0 < 0:
+            reason = "timeout:settle"
         if reason:
             fields["reason"] = reason
         self._grade(
