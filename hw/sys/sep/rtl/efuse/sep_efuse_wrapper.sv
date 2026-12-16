@@ -462,20 +462,11 @@ module sep_efuse_wrapper #(
         (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) < int'(sep_efuse_pkg::NumEfuseFields - 1)))
   end
 
-  // A policy slot outside the lock vector would leave its fuse lock pair sensed.
-  function automatic bit lock_slot_mapped(int unsigned slot);
-    if (slot >= sep_efuse_pkg::NumEfuseFields - 1) return 1'b0;
-    for (int i = 0; i < sep_efuse_pkg::NumEfuseFields; i++) begin
-      if ((sep_efuse_pkg::EfuseFieldMap[i].idx != '1) &&
-          (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) == int'(slot))) begin
-        return 1'b1;
-      end
-    end
-    return 1'b0;
-  endfunction
-
-  for (genvar i = 0; i < $size(sep_efuse_pkg::PolicyLockSlots); i++) begin : gen_policy_lock_slot
-    `OCAH_ASSERT_STATIC(PolicyLockSlotMapped_A, lock_slot_mapped(sep_efuse_pkg::PolicyLockSlots[i]))
+  // A policy field with no locked EfuseFieldMap entry at its offset gets no mask bits, so its
+  // fuse lock pair would be sensed.
+  for (genvar i = 0; i < $size(sep_efuse_pkg::PolicyFieldOffsets); i++) begin : gen_policy_lock_slot
+    `OCAH_ASSERT_STATIC(PolicyLockSlotMapped_A, sep_efuse_pkg::lock_slot_of(
+                        sep_efuse_pkg::PolicyFieldOffsets[i]) < sep_efuse_pkg::NoLockSlot)
   end
 
   // A shadow-writable slot is also a policy slot, so its write lock senses as 0.

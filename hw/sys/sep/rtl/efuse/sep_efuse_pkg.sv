@@ -1161,25 +1161,61 @@ package sep_efuse_pkg;
       }
   };
 
-  // Lock slots of the signing-policy fields: PUBK_REVOKE, REQUIRED_SIGNERS, REQUIRED_ALGS,
-  // SIGNATURE_REVOKE, VERIFIER_REVOKE and VERIFIER_VERSION. Their fuse lock bits are not loaded:
-  // the read locks never apply, and the write locks hold only what firmware sets this boot.
-  localparam int unsigned PolicyLockSlots[6] = '{8, 21, 22, 32, 41, 42};
-  // Policy slots whose shadow stays writable while the write lock is set.
-  localparam int unsigned ShadowWritableLockSlots[2] = '{21, 22};
+  // The signing-policy fields, by offset. Their fuse lock bits are not loaded: the read locks
+  // never apply, and the write locks hold only what firmware sets this boot.
+  localparam int unsigned PolicyFieldOffsets[6] = '{
+      efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_BASE_ADDR),
+      efuse_offset
+      (
+          sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_BASE_ADDR
+      ),
+      efuse_offset
+      (
+          sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR
+      ),
+      SignatureRevokeOffset,
+      VerifierRevokeOffset,
+      VerifierVersionOffset
+  };
+  // Policy fields whose shadow stays writable while the write lock is set.
+  localparam int unsigned ShadowWritableFieldOffsets[2] = '{
+      efuse_offset
+      (
+          sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_BASE_ADDR
+      ),
+      efuse_offset
+      (
+          sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR
+      )
+  };
 
   localparam int unsigned FieldLockBits = 2 * (NumEfuseFields - 1);
+  // Returned by lock_slot_of for an offset that starts no locked EfuseFieldMap entry.
+  localparam int unsigned NoLockSlot = FieldLockBits / 2;
+
+  function automatic int unsigned lock_slot_of(input int unsigned offset);
+    for (int i = 0; i < NumEfuseFields; i++) begin
+      if ((EfuseFieldMap[i].idx != '1) && (int'(EfuseFieldMap[i].start_addr) == int'(offset))) begin
+        return int'(EfuseFieldMap[i].idx);
+      end
+    end
+    return NoLockSlot;
+  endfunction
 
   function automatic logic [FieldLockBits-1:0] policy_lock_bits(input bit read);
     logic [FieldLockBits-1:0] bits = '0;
-    for (int i = 0; i < $size(PolicyLockSlots); i++) bits[2*PolicyLockSlots[i]+int'(read)] = 1'b1;
+    for (int i = 0; i < $size(PolicyFieldOffsets); i++) begin
+      int unsigned slot = lock_slot_of(PolicyFieldOffsets[i]);
+      if (slot < NoLockSlot) bits[2*slot+int'(read)] = 1'b1;
+    end
     return bits;
   endfunction
 
   function automatic logic [FieldLockBits-1:0] shadow_writable_lock_bits();
     logic [FieldLockBits-1:0] bits = '0;
-    for (int i = 0; i < $size(ShadowWritableLockSlots); i++) begin
-      bits[2*ShadowWritableLockSlots[i]] = 1'b1;
+    for (int i = 0; i < $size(ShadowWritableFieldOffsets); i++) begin
+      int unsigned slot = lock_slot_of(ShadowWritableFieldOffsets[i]);
+      if (slot < NoLockSlot) bits[2*slot] = 1'b1;
     end
     return bits;
   endfunction
