@@ -44576,7 +44576,10 @@ failed when its force text is "Enables the corresponding interrupt bit ..." or i
 three threshold statuses of issue #4429 (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`), so the
 latch and the clear of those fields are graded only where they set, and the three are not graded
 until that issue is ruled; the threshold-0 repeat of their force is printed, not compared, and its
-two bench guards (status clear, thresholds as found) are not a claim about the DUT; the fields the RDL describes
+two bench guards (status clear, thresholds as found) are not a claim about the DUT. The
+status-clear guard writes 1 to every set bit of `INTERRUPT_STATUS` and requires 0, so it fails the
+leaf if issue #4429 is ruled toward an RTL that sets a threshold status from the level; the guard
+is reworked with that ruling. The fields the RDL describes
 as not implemented are driven and printed, not asserted. The force is written with the status
 enable set: whether the enable gates the force is not graded. `SOC_PAD_CONF` and `SOC_PAD_ATTR` are accessed as
 registers only and their effect on any pad is not observed. The TTI queue ports and the recovery
@@ -51028,7 +51031,7 @@ draws nothing from the seed.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
 * With `MAX_RETRIES` at 1 a rejected code followed by the accepted one costs one retry of the same subframe, and the status latch reads the retry reply afterwards. This leg does not show that the rejected first reply stayed out of the latch: `AVS_LATEST_SLAVE_SUBFRAME` is compared only once it equals the retry reply. The `MAX_RETRIES` 0 legs are the ones that show a rejected code leaves the latch at its prior value.
 * With `MAX_RETRIES` still at 1, two replies with StatusResponse 0 and a rejected CRC-3 code each answer one broadcast commit write. `interface.adoc` (`MAX_RETRIES_ATTEMPTED_INT`) gives "`MAX_RETRIES` + 1 attempts in all" and `architecture.adoc` "Error Handling and Diagnostics" delivers the failing response and raises the interrupt, so two identical master subframes go out, `TOTAL_RETRIES` rises by 1, `MAX_RETRIES_ATTEMPTED_INT` reads 1 after reading 0 behind its clear, one readback entry arrives, and `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS` keep the StatusResponse-bit-1 values they held. The rejected replies differ from the latched one, so this leg is the retry-path counterpart of the `MAX_RETRIES` 0 legs; the latch is read once the bus is idle, not during the retry.
-* With `MAX_RETRIES` at 2 the same two rejected replies and then the accepted StatusResponse-0 reply cost two retries: three identical master subframes, `TOTAL_RETRIES` up by 2, `MAX_RETRIES_ATTEMPTED_INT` still 0 behind its clear, and the latch reads the accepted reply. The two budget legs together show the number of attempts follows `MAX_RETRIES` and the number of rejected replies, which one rejected reply at budget 1 does not.
+* With `MAX_RETRIES` at 2 the same two rejected replies and then the accepted StatusResponse-0 reply cost two retries: three identical master subframes, `TOTAL_RETRIES` up by 2, `MAX_RETRIES_ATTEMPTED_INT` still 0 behind its clear, the latch reads the accepted reply, `AVS_SLAVE_STATUS` reads 0 (the accepted reply carries SlaveAck 0 and StatusResponse 0, the two fields the register description gives that register; the register is read before the command and must not already be 0), and the one readback entry equals the accepted reply on the five `AVS_READBACK` fields `SLAVE_ACK`, `CONST0`, `STATUS_RESPONSE`, `CMD_DATA` and `CRC` (`architecture.adoc` "Data Flow and Control Path": "A reply that is valid and passes CRC" is pushed into the readback FIFO, and `CONST0`, bit 29, is 0 in a valid frame); the two rejected replies differ from the accepted one in the CRC field, so an entry that held one of them fails the compare. The two budget legs together show the number of attempts follows `MAX_RETRIES` and the number of rejected replies, which one rejected reply at budget 1 does not.
 * Every wait is a bounded poll of `AVS_FIFOS_STATUS`, `AVS_NORMAL_STATUS` or `AVS_LATEST_SLAVE_SUBFRAME` that fails with its last observed value.
 
 *Test Procedure*:
@@ -51056,7 +51059,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code of the MAX_RETRIES = 0 legs leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
 |`CHK-AVS-BAD-CRC-EXHAUST` |With MAX_RETRIES = 1, two rejected replies in a row: exactly two identical master subframes, TOTAL_RETRIES + 1, MAX_RETRIES_ATTEMPTED_INT 0 before the command and 1 after it, one readback entry (its content is logged, not compared), AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS unchanged
-|`CHK-AVS-BAD-CRC-TWO-RETRIES` |With MAX_RETRIES = 2, the same two rejected replies and then an accepted one: exactly three identical master subframes, TOTAL_RETRIES + 2, MAX_RETRIES_ATTEMPTED_INT 0 before and after, one readback entry, AVS_LATEST_SLAVE_SUBFRAME equal to the accepted reply and AVS_SLAVE_STATUS as after the accepted StatusResponse-0 reply of the sweep
+|`CHK-AVS-BAD-CRC-TWO-RETRIES` |With MAX_RETRIES = 2, the same two rejected replies and then an accepted one: exactly three identical master subframes, TOTAL_RETRIES + 2, MAX_RETRIES_ATTEMPTED_INT 0 before and after, one readback entry equal to the accepted reply on the five AVS_READBACK fields SLAVE_ACK, CONST0, STATUS_RESPONSE, CMD_DATA and CRC, AVS_LATEST_SLAVE_SUBFRAME equal to the accepted reply and AVS_SLAVE_STATUS 0x00000000
 |`CHK-AVS-SLAVE-INT-OBS` |AVS_INTERRUPT.AVS_SLAVE_ISSUED_INTERRUPT after the accepted StatusResponse-bit-1 reply and after AVS_INTERRUPT_CLEAR = 0x1 is logged, not compared
 |`CHK-TIMEOUT-PATHS` |Every bounded wait of the subframe and status legs is listed with its bound in `clk_smc_i` cycles and its last observed state; each fails the test on expiry
 |`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC < AVS_BAD_CRC_EXHAUST < AVS_BAD_CRC_TWO_RETRIES follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
@@ -51071,8 +51074,10 @@ register reads 0 both for the all-zero subframe and for an empty FIFO. The hardw
 master subframe is excluded from the frame compare and graded on its own against the x^3 + x + 1
 model. The restart of a gated clock through a slave resync is graded by the main-path checker.
 The two retry-budget legs use a rejected CRC-3 code as the only failure cause and budgets 1 and 2;
-the readback entry of the exhausted command is counted and its content is not compared; the
-interrupt line is not sampled (`smc_avsbus_retry_exhaust_test` grades the line and the slave
+the readback entry of the exhausted command is counted and its content is not compared, because
+no cited document says which of the failing replies that entry carries; bits 7:3 of a readback
+entry have no field and are not compared in the two-retry leg; the interrupt line is not
+sampled (`smc_avsbus_retry_exhaust_test` grades the line and the slave
 acknowledgment causes).
 
 '''''

@@ -4531,7 +4531,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO "
             "owners and armed as active-high levels, driving that half raises "
             "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
-            "of its interfaces, and both follow the pads back down",
+            "of its interfaces, each bit pattern of the pads' index in the half and its "
+            "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
+            "follow the pads back down",
         ),
     ],
     "smu_smc_boundary_lane_sweep_gpio_hi_test": [
@@ -4541,7 +4543,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO "
             "owners and armed as active-high levels, driving that half raises "
             "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
-            "of its interfaces, and both follow the pads back down",
+            "of its interfaces, each bit pattern of the pads' index in the half and its "
+            "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
+            "follow the pads back down",
         ),
     ],
     "smu_smc_peripheral_irq_test": [

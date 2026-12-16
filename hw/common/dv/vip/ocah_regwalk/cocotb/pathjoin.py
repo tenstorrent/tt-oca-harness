@@ -8,7 +8,8 @@ the RDL hierarchy does (``smc_cla/CDbgAnyChangeHi``, ``wrap/i2c/CTRL``). A walk
 that takes such paths, and their order, from a path-keyed export (IP-XACT) and
 every field property from the model joins the two with ``join_paths``: the
 address is the key, so no caller rebuilds a symbol name from a path. The SMC
-walks no longer do: ``smc_rdl_regmap.py`` rebuilds its paths from the header.
+walks do not use the join: ``smc_rdl_regmap.py`` rebuilds its paths from the
+header.
 
 The join is total in both directions. A path with no model register at its
 address, a model register no path reaches, a width that differs, and an address

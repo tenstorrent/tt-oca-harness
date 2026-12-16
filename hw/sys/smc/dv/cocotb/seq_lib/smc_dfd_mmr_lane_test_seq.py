@@ -47,12 +47,13 @@ _CLA_ADDRMAP = "smc_cla"
 _BLOCKS = ("dst", "dst_sink", "funnel")
 # Registers of the three blocks the byte sweep leaves out: the sink's RAM data
 # port, whose read has a side effect on the RAM read side. Everything else the
-# generated map declares in the three blocks is swept.
+# generated map declares in the three blocks is swept. Each name has to be a
+# register of one of the three blocks: a name the map does not have would leave
+# nothing out, and the register it once meant would be swept.
 _NOT_SWEPT = ("Trdstramdata",)
-# Swept DST, DST-sink and funnel registers the generated map gives today. The literal access floor
+# Swept DST, DST-sink and funnel registers the generated map declares. The literal access floor
 # of the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
-# fails earlier, before the sweep is counted, and names the number of registers. A larger map
-# passes.
+# fails before the sweep is counted and names the number of registers. A larger map passes.
 _MIN_SWEPT = 23
 # Unmapped offsets, relative to each block's first register: inside the hole
 # between the DST's last low register and its trace configuration register,
@@ -105,6 +106,12 @@ def _block_registers() -> dict[str, tuple[RdlReg, ...]]:
 
 @lru_cache(maxsize=1)
 def _swept() -> tuple[RdlReg, ...]:
+    declared = {r.path.rsplit("/", 1)[1] for b in _BLOCKS for r in _block_registers()[b]}
+    stale = sorted(set(_NOT_SWEPT) - declared)
+    assert not stale, (
+        f"registers named as not swept that the generated map does not declare in "
+        f"{list(_BLOCKS)}: {', '.join(stale)}"
+    )
     regs = tuple(
         r
         for b in _BLOCKS
