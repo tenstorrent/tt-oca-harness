@@ -6,9 +6,15 @@ A FIXED burst repeats one address on every beat, so every beat drives the
 byte lanes of that address (IHI 0022 A3.4.1, A3.4.3). ``cocotbext-axi``
 0.1.28 advances the lane offset on every beat of every burst type, so a
 FIXED burst narrower than the bus drives beats 1..N on the wrong lanes and
-unpacks read beats from them. ``OcahAxiMasterWrite`` and
-``OcahAxiMasterRead`` carry the 0.1.28 write and read-unpack loops with the
-lane offset held for FIXED bursts; ``OcahAxiMaster`` composes them the way
+unpacks read beats from them. It also splits every burst type where its
+linear span crosses 4 KiB. A burst must not cross a 4 KiB boundary (IHI 0022
+A3.4.1), and only an INCR burst can: a WRAP burst stays inside its aligned
+container and a FIXED burst repeats one address. A split of a WRAP or FIXED
+burst sends the wrong burst shape and can give a WRAP burst an illegal
+length. ``OcahAxiMasterWrite`` and ``OcahAxiMasterRead``
+carry the 0.1.28 write and read-unpack loops with the lane offset held for
+FIXED bursts and the 4 KiB split applied to INCR bursts only;
+``OcahAxiMaster`` composes them the way
 ``cocotbext.axi.AxiMaster`` does. Re-check both loops against the backend
 whenever the pinned ``cocotbext-axi`` version changes.
 """
@@ -116,10 +122,12 @@ class OcahAxiMasterWrite(AxiMasterWrite):
 
                     # split on burst length
                     burst_length = min(cycles - k, min(max(self.max_burst_len, 1), 256))
-                    # split on 4k address boundary
-                    burst_length = (
-                        min(burst_length * num_bytes, 0x1000 - (cur_addr & 0xFFF)) + num_bytes - 1
-                    ) // num_bytes
+                    if cmd.burst == AxiBurstType.INCR:
+                        burst_length = (
+                            min(burst_length * num_bytes, 0x1000 - (cur_addr & 0xFFF))
+                            + num_bytes
+                            - 1
+                        ) // num_bytes
 
                     burst_list.append(burst_length)
 
@@ -228,10 +236,12 @@ class OcahAxiMasterRead(AxiMasterRead):
 
                     # split on burst length
                     burst_length = min(cycles - k, min(max(self.max_burst_len, 1), 256))
-                    # split on 4k address boundary
-                    burst_length = (
-                        min(burst_length * num_bytes, 0x1000 - (cur_addr & 0xFFF)) + num_bytes - 1
-                    ) // num_bytes
+                    if cmd.burst == AxiBurstType.INCR:
+                        burst_length = (
+                            min(burst_length * num_bytes, 0x1000 - (cur_addr & 0xFFF))
+                            + num_bytes
+                            - 1
+                        ) // num_bytes
 
                     burst_list.append(burst_length)
 

@@ -38,6 +38,11 @@ class dtp_test_cfg extends ocah_test_cfg;
   // matrix.
   int unsigned scan_matrix_multi_hot_rows = 6;
 
+  // +DTP_J2A_DM_SWEEP_CASE=<case>: the reproducer of a Debug Module field
+  // fixed at 0 that dtp_jtag2axi_dm_csr_sweep_test runs in place of its
+  // register sweep (sbcs_zero_field or sbdata1_absent).
+  string j2a_dm_sweep_case = "registers";
+
   // --- negative-validation switches (must FAIL the run when set) ----------
   bit family_checker_negative;   // +DTP_JTAG_FAMILY_CHECKER_NEGATIVE
   bit tap_checker_negative;      // +DTP_JTAG_TAP_CHECKER_NEGATIVE
@@ -51,6 +56,9 @@ class dtp_test_cfg extends ocah_test_cfg;
   bit j2a_fault_status_negative;  // +DTP_J2A_FAULT_STATUS_NEGATIVE
   bit j2a_dtm_capture_negative;  // +DTP_J2A_DTM_CAPTURE_NEGATIVE
   bit j2a_dm_active_negative;  // +DTP_J2A_DM_ACTIVE_NEGATIVE
+  bit j2a_dm_rw_negative;  // +DTP_J2A_DM_RW_NEGATIVE
+  bit j2a_dm_cmd_negative;  // +DTP_J2A_DM_CMD_NEGATIVE
+  bit j2a_dm_ro_negative;  // +DTP_J2A_DM_RO_NEGATIVE
   bit j2a_autoinc_negative;  // +DTP_J2A_AUTOINC_NEGATIVE
   bit j2a_sba_error_negative;  // +DTP_J2A_SBA_ERROR_NEGATIVE
   bit j2a_axi_attr_negative;  // +DTP_J2A_AXI_ATTR_NEGATIVE
@@ -91,8 +99,10 @@ class dtp_test_cfg extends ocah_test_cfg;
     require_feature(DtpFeatureIrDecode);
   endfunction
 
-  // Fill the knob-derived controls through the one knob accessor.
+  // Fill the knob-derived controls through the one knob accessor; the sweep
+  // case is a string, which that accessor does not read.
   function void read_knobs();
+    void'($value$plusargs("DTP_J2A_DM_SWEEP_CASE=%s", j2a_dm_sweep_case));
     idcode_reads_per_loop = ocah_knobs::get_int_min("DTP_IDCODE_READS_PER_LOOP", 4, 1);
     rand_walks            = ocah_knobs::get_int_min("DTP_RAND_WALKS", 16, 1);
     scan_matrix_multi_hot_rows =
@@ -106,6 +116,9 @@ class dtp_test_cfg extends ocah_test_cfg;
     j2a_fault_status_negative = ocah_knobs::is_set("DTP_J2A_FAULT_STATUS_NEGATIVE");
     j2a_dtm_capture_negative = ocah_knobs::is_set("DTP_J2A_DTM_CAPTURE_NEGATIVE");
     j2a_dm_active_negative = ocah_knobs::is_set("DTP_J2A_DM_ACTIVE_NEGATIVE");
+    j2a_dm_rw_negative = ocah_knobs::is_set("DTP_J2A_DM_RW_NEGATIVE");
+    j2a_dm_cmd_negative = ocah_knobs::is_set("DTP_J2A_DM_CMD_NEGATIVE");
+    j2a_dm_ro_negative = ocah_knobs::is_set("DTP_J2A_DM_RO_NEGATIVE");
     j2a_autoinc_negative = ocah_knobs::is_set("DTP_J2A_AUTOINC_NEGATIVE");
     j2a_sba_error_negative = ocah_knobs::is_set("DTP_J2A_SBA_ERROR_NEGATIVE");
     j2a_axi_attr_negative = ocah_knobs::is_set("DTP_J2A_AXI_ATTR_NEGATIVE");

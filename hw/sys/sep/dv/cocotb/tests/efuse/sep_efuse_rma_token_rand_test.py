@@ -609,8 +609,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             fault,
         )
 
-        # LC is RMA_CHIP_1: the PROD/RMA_SIP JTAG window is off, so the fault
-        # CSR is a legal JTAG read. Do not treat a PROD OKAY as coverage.
+        # LC is RMA_CHIP_1, where JTAG reaches the whole fuse block, so the fault
+        # CSR, outside the token block, is a legal JTAG read. Do not treat a PROD
+        # OKAY as coverage.
         jtag_resp, jtag_data = await self.jtag_axil_op(write=False, addr=TOKEN_MATCH_FAULT)
         assert jtag_resp == 0, f"JTAG TOKEN_MATCH_FAULT at RMA_CHIP must be OKAY, resp={jtag_resp}"
         assert jtag_data == fault, f"JTAG TOKEN_MATCH_FAULT 0x{jtag_data:x} != AXI 0x{fault:x}"

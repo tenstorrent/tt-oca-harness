@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 330
+expected_count = 332
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -141,8 +141,9 @@ tests = [
     "sep_cpu_reset_entry_test_wdt_store",
     "sep_abr_command_matrix_rand_test",
     "sep_km_fault_inject_rand_test",
-    "sep_cpu_reset_entry_test_real_sense",
-    "sep_cpu_reset_entry_test_real_sense_wdt_store",
+    "sep_cpu_reset_entry_test_rma_sip",
+    "sep_cpu_rstvec_dbg_closed_test",
+    "sep_cpu_reset_entry_test_rma_sip_wdt_store",
     "sep_timer_clock_contract_test",
     "sep_esrc_health_pattern_rand_test_shard2",
     "sep_timer_clock_contract_test_dbg",
@@ -401,6 +402,7 @@ tests = [
     "sep_otbn_mem_smoke_test",
     "sep_mailbox_peer_rx_rirqt_test",
     "sep_lcc_lc_state_w1s_rma_sip_test",
+    "sep_fabric_filter_lock_window_test",
     "sep_axi_smoke_test",
     "sep_km_mem_smoke_test",
     "sep_sram_smoke_test",
@@ -462,8 +464,9 @@ tests = [
     "sep_nmi_vector_bark_rand_test",
     "sep_cpu_reset_entry_test",
     "sep_cpu_reset_entry_test_wdt_store",
-    "sep_cpu_reset_entry_test_real_sense",
-    "sep_cpu_reset_entry_test_real_sense_wdt_store",
+    "sep_cpu_reset_entry_test_rma_sip",
+    "sep_cpu_reset_entry_test_rma_sip_wdt_store",
+    "sep_cpu_rstvec_dbg_closed_test",
     "sep_debug_master_target_matrix_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
@@ -517,6 +520,7 @@ tests = [
     "sep_fabric_remap_filter_csr_bank_test",
     "sep_fabric_slot_csr_strobe_rand_test",
     "sep_fabric_slot_csr_strobe_rand_test_lockrace",
+    "sep_fabric_filter_lock_window_test",
     "sep_wdt_aon_timer_internals_test",
     "sep_axil_mailbox_iface_rand_test",
     "sep_mailbox_peer_rx_rirqt_test",
@@ -1066,6 +1070,8 @@ tests = [
     "sep_rom_selfcheck_token_jump_test",
     "sep_rom_selfcheck_ret_skip_test",
     "sep_rom_selfcheck_compare_forced_test",
+    "sep_rom_stack_top_pass_test",
+    "sep_rom_stack_top_mismatch_test",
 ]
 
 [[groups]]
@@ -1139,7 +1145,7 @@ tests = [
 # entries, sep_tcm_dma_aperture_ecc_test and the
 # sep_debug_master_target_matrix_test_sba entries).
 name = "phase3_memory_boot_reset"
-expected_count = 34
+expected_count = 35
 tests = [
     "sep_boot_release_terms_test",
     "sep_boot_release_terms_test_smc_hold",
@@ -1154,8 +1160,9 @@ tests = [
     "sep_test_en_pin_reach_test",
     "sep_cpu_reset_entry_test",
     "sep_cpu_reset_entry_test_wdt_store",
-    "sep_cpu_reset_entry_test_real_sense",
-    "sep_cpu_reset_entry_test_real_sense_wdt_store",
+    "sep_cpu_reset_entry_test_rma_sip",
+    "sep_cpu_reset_entry_test_rma_sip_wdt_store",
+    "sep_cpu_rstvec_dbg_closed_test",
     "sep_secure_tm_strap_sampling_test",
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",

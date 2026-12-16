@@ -19931,12 +19931,13 @@ SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_REG_FIELD_ACCESS = (
 
 SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_REG_WIDTH = 64
 SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_REG_FIELDS = (
-    ('addr', 0, 55, 'rw', 'r', '', '', False, False, 0),
+    ('addr', 12, 55, 'rw', 'r', '', '', False, False, 0),
 )
 
 class SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_reg_t(Structure):
     _fields_ = [
-        ('addr', c_uint64, 56),
+        ('rsvd_0', c_uint64, 12),
+        ('addr', c_uint64, 44),
     ]
 
 SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_REG_DEFAULT = 0x0000000000000000
@@ -19968,12 +19969,13 @@ SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_FIELD_ACCESS = (
 
 SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_WIDTH = 64
 SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_FIELDS = (
-    ('addr', 0, 55, 'rw', 'r', '', '', False, False, 3489660928),
+    ('addr', 12, 55, 'rw', 'r', '', '', False, False, 851968),
 )
 
 class SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_reg_t(Structure):
     _fields_ = [
-        ('addr', c_uint64, 56),
+        ('rsvd_0', c_uint64, 12),
+        ('addr', c_uint64, 44),
     ]
 
 SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_DEFAULT = 0x00000000D0000000

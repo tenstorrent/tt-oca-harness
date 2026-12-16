@@ -46,6 +46,7 @@ import dtp_seq_lib_pkg::*;
 `include "dtp_jtag2axi_sep_otp_axi_single_write_read_test.svh"
 `include "dtp_jtag2axi_dmi_status_test.svh"
 `include "dtp_jtag2axi_dm_regs_test.svh"
+`include "dtp_jtag2axi_dm_csr_sweep_test.svh"
 `include "dtp_jtag2axi_sba_sizes_test.svh"
 `include "dtp_jtag2axi_sba_errors_test.svh"
 `include "dtp_jtag2axi_backpressure_test.svh"

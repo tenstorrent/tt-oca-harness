@@ -634,7 +634,7 @@ Enrolled names outside this catalog:
 |No body; feature-control policy depth belongs to the DTP TB. The wrapper's lifecycle decode is `smu_sep_lcc_flow_test` (TEST_DEV, a delta off the pre-sense word) and the `smu_sep_lcc_state_*` leaves, and `smu_sep_dbg_gating_test_dev_test` observes the JTAG2AXI launch on the debug AXI port.
 |smu_dtp_otp_sep_map_rw_test
 |waived
-|No body; the SEP OTP bridge is walked by `smu_dtp_jtag2axi_address_walk_test` (`CHK-J2A-WALK-SEP-OTP`) and written and read back by `smu_otp_bridges_under_dbg_disable_test`; the SMC eFuse map read and write is `smu_dtp_otp_smc_map_rw_test`.
+|No body; the SEP OTP bridge is walked by `smu_dtp_jtag2axi_address_walk_test` (`CHK-J2A-WALK-SEP-OTP`) and written and read back by `smu_lc_sigint_fail_closed_test` (`CHK-LC-SIGINT-LEGAL-PAIR`), the word of the image read by `smu_lc_export_test_dev_test`; the SMC eFuse map read and write is `smu_dtp_otp_smc_map_rw_test`.
 |smu_dtp_otp_sep_series_error_test
 |waived
 |No body; a bridge has no series operation (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "AXI Transfers"). The SEP OTP bridge refusals are carded in `smu_otp_prod_error_resp_test` S2.
@@ -649,7 +649,7 @@ Enrolled names outside this catalog:
 |No body; `smu_dtp_sep_dm_dmi_test` selects the SEP STAP through TAP_3DCR and scans the SEP TAP's `dmi` register through the spliced network.
 |smu_gpio_interrupts_undriven_test
 |waived
-|No body; `smu_smc_boundary_lane_sweep_test` (`CHK-SMU-LANE-GPIO`) checks every `gpio_interrupt_o` lane up and back down, and `smu_smc_gpio_pad_output_test` checks each pad against its own lane.
+|No body; `smu_smc_boundary_lane_sweep_gpio_lo_test` and `smu_smc_boundary_lane_sweep_gpio_hi_test` (`CHK-SMU-LANE-GPIO`, one half of the pads each) check every `gpio_interrupt_o` lane up and back down, and `smu_smc_gpio_pad_output_test` checks each pad against its own lane.
 |smu_ras_wdt_timeout_outs_test
 |waived
 |No body; no enrolled wrapper leaf observes `sep_lockstep_status_o`, the chip-level RAS aggregation output. The watchdog timeout outputs are covered by `smu_smc_wdt_boundary_timeout_test` (`CHK-SMU-WDT-SECOND`).

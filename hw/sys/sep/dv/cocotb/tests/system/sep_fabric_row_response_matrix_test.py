@@ -450,6 +450,7 @@ from env.sep_fabric_common import (
     RESP_OKAY,
     RESP_SLVERR,
     SEP_SOURCE_ID,
+    granule8,
     lsu_attrs,
 )
 from env.sep_fabric_common import RESP_NAME as _RN
@@ -560,6 +561,7 @@ KM_IN_DEPTH = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_depth")
 KM_IN_DEPTH_LSB = KM_MAILBOX_SEP.field_lsb("SEP_STATUS", "inbound_depth")
 KM_FLUSH = KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
 KM_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "km_sw_rst_n")
+HMAC_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
 KM_FLUSH_POLLS = 32
 AXI_INCR = 1
@@ -573,6 +575,8 @@ AX_ATTRS = ("prot", "user", "cache", "qos", "region", "lock")
 _ATTR_SALT = 0x524F_5741
 # Separates the straddle-cell write data from the cell walk and open-value streams.
 _STRADDLE_SALT = 0x5354_5244
+# Separates the staged live-word values from the other streams of the seed.
+_LIVE_STAGE_SALT = 0x4C56_5354
 # Separates the WRAP-burst draws from the cell walk, so the cells keep their seed mapping.
 _WRAP_SALT = 0x5752_4150
 # Straddle cells: an AxSIZE 3 access at the last 32-bit register of a block whose
@@ -917,6 +921,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-OTBN-IMEM-SUBWORD-CRC",
         "CHK-ROW-SIZE3",
         "CHK-REG-SUBWORD-KEEP",
+        "CHK-REG-SUBWORD-WDT",
         "CHK-ROW-ATTR-WRITE",
         "CHK-ROW-REGPAGE-BURST-PROTO",
         "CHK-ROW-ATTR-CELL",
@@ -1179,6 +1184,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         # the image, not from the DUT.
         feat = feat_ctrl_expected(LC_PROD, _SIP_DIS, _SYS_DIS, demote_1=0, sec_dis=0)
         self.feat_golden = feat
+        self.regval[rr.LC_LIVE] = feat >> 32
         ctl = SepLccFeatCtrlCheckSeq(feat)
         await self.start_seq(ctl)
         self.logger.info(
@@ -1280,7 +1286,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         # Step 5: the reset-control control, before the no-alias draws, so a
         # reference that cannot change fails before any no-alias sample is held.
         # In-extent writes change the read.
-        for value in (0x76, rr.SW_RESET_N_REF):
+        for value in (rr.SW_RESET_N_REF & ~HMAC_SW_RST_N, rr.SW_RESET_N_REF):
             await self._begin()
             await self._lsu(SepAxiOp.WRITE, rr.SW_RESET_N, wdata=value)
             _r, back = await self._lsu(SepAxiOp.READ, rr.SW_RESET_N)
@@ -1514,13 +1520,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     await self._release()
                 s = await self._si(op, word, size=3, wdata=(comp << 32) | comp)
                 self._log_size3(unit, "hole", s.resp_code, s.rdata, d)
-                if unit in STRADDLE_GRADED and op is SepAxiOp.READ:
+                if unit in STRADDLE_GRADED:
                     # Both halves are holes, so the beat answers OKAY: the SLVERR of
                     # the straddle cell then comes from the past-extent half.
-                    self.size3_hole_ok[unit] = self._ctrl(
+                    self.size3_hole_ok[(unit, d)] = self._ctrl(
                         "ROW-SIZE3",
                         s.resp_code == RESP_OKAY,
-                        f"row={unit} kind=hole init=SI dir=R size=3 addr=0x{word:08x} "
+                        f"row={unit} kind=hole init=SI dir={d} size=3 addr=0x{word:08x} "
                         f"resp={_RN.get(s.resp_code)} expect=OKAY",
                     )
             self._close()
@@ -1566,9 +1572,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     s = await self._si(op, w8, size=3, wdata=self.rng.getrandbits(64))
                     self._log_size3(key, "past", s.resp_code, s.rdata, d)
 
-    async def _live_word(self, key: str, reg: rr.Reg) -> bool:
-        """SI read of a live word between two LSU reads; True when CHK-ROW passed."""
-        a = reg.addr
+    async def _live_word(self, key: str, reg: rr.Reg, a: int | None = None) -> bool:
+        """SI read of the word ``a`` of ``reg`` (its first word when None) between
+        two LSU reads; True when CHK-ROW passed."""
+        a = reg.addr if a is None else a
         mask = reg.word_mask(a)
         exp = self._expect_reg(a)
         _r, lsu_b = await self._lsu(SepAxiOp.READ, a)
@@ -1588,7 +1595,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         if drawn == default:
             # The drawn read differs from this read on at least one attribute.
             drawn["prot"] ^= 1 << 2
-        self.live_draw[key] = (reg, drawn)
+        self.live_draw[key] = (reg, a, drawn)
         got = s.rdata & 0xFFFF_FFFF
         pre_ok = (lsu_b & mask) == (exp & mask) and (lsu_a & mask) == (exp & mask)
         nonzero_ok = key not in rr.NONZERO_LIVE or (exp & mask) != 0
@@ -1604,14 +1611,53 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         self._walk(key, "live", "R", "SI")
         return ok
 
+    async def _stage_live(self, key: str) -> int | None:
+        """Write a drawn non-zero value into the ``LIVE_STAGE`` bits of the live
+        word of ``key`` and read it back; returns the value to restore, or None
+        for a row with no staged word."""
+        if key not in rr.LIVE_STAGE:
+            return None
+        addr, bits = rr.LIVE_STAGE[key]
+        before = self._expect_reg(addr)
+        staged = 0
+        while not staged:
+            staged = self.stage_rng.getrandbits(32) & bits
+        await self._lsu_write_reg(addr, (before & ~bits) | staged, f"{key} live-word value")
+        return before
+
+    async def _restore_live(self, key: str, before: int | None) -> None:
+        """Write the value from before ``_stage_live`` back and read it back."""
+        if before is None:
+            return
+        addr = rr.LIVE_STAGE[key][0]
+        staged = self._expect_reg(addr)
+        await self._lsu_write_reg(addr, before, f"{key} live-word restore")
+        self.logger.info(
+            "INFO-ROW-RAND LOG: %s live word 0x%08x staged 0x%08x restored 0x%08x",
+            key,
+            addr,
+            staged,
+            before,
+        )
+
     async def _live_leg(self) -> None:
         """Step 14: the live word of each row except reset control and ABR."""
         rows = [k for k in rr.LIVE_SI_ROWS if k != "abr"]
         self.rng.shuffle(rows)
         for key in rows:
+            staged = key in rr.LIVE_STAGE
+            # The staging and restore accesses run with the window closed.
+            if staged:
+                self._close()
+                before = await self._stage_live(key)
+                self._open()
             await self._begin()
-            if await self._live_word(key, rr.live_word(key)):
+            if await self._live_word(key, rr.live_word(key), rr.live_addr(key)):
                 await self._release()
+            if staged:
+                self._close()
+                await self._restore_live(key, before)
+                self._open()
 
     @staticmethod
     def _straddle_addr(key: str) -> int:
@@ -1639,12 +1685,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self._log_size3(key, "straddle", s.resp_code, s.rdata, "R")
         for key in STRADDLE_GRADED:
             a = self._straddle_addr(key)
-            if key not in self.size3_hole_ok:
-                self._ctrl(
-                    "ROW-SIZE3", False, f"row={key} no hole AxSIZE 3 read before the straddle"
-                )
             for op in (SepAxiOp.READ, SepAxiOp.WRITE):
                 d = "R" if op is SepAxiOp.READ else "W"
+                if (key, d) not in self.size3_hole_ok:
+                    self._ctrl(
+                        "ROW-SIZE3",
+                        False,
+                        f"row={key} dir={d} no hole AxSIZE 3 access before the straddle",
+                    )
                 wd = rng.getrandbits(64) if op is SepAxiOp.WRITE else 0
                 s = await self._si(op, a, size=3, wdata=wd)
                 if op is SepAxiOp.READ:
@@ -2471,6 +2519,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         drawn: dict[str, int],
         *,
         addr: int = 0,
+        word: int | None = None,
         graded: bool = False,
         axi_id: int | None = None,
         rng: SepSeededRng | None = None,
@@ -2480,14 +2529,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
         ``reg`` None: one 64-bit SI read of the pool ``STATUS`` at ``addr``, the
         only pool access shape the pool states, with no LSU reads (``fifo_level``
-        moves while the pool fills). ``graded``: the word is a live row cell, and
+        moves while the pool fills). ``word``: the 32-bit word of ``reg`` that is
+        read, its first word when None. ``graded``: the word is a live row cell, and
         CHK-ROW grades the read against the table as at its default-attribute
         read; otherwise the read is logged (INFO-ROW-ATTR)."""
         if reg is None:
             a, size, mask = addr, 3, (1 << 64) - 1
             lsu_b = lsu_a = None
         else:
-            a, size, mask = reg.addr, 2, reg.word_mask(reg.addr)
+            a = reg.addr if word is None else word
+            size, mask = 2, reg.word_mask(a)
             lsu_b = (await self._lsu(SepAxiOp.READ, a, lsu_shape=lsu_shape))[1] & mask
         s, seen = await self._si_attrs(SepAxiOp.READ, a, drawn, size=size, axi_id=axi_id, rng=rng)
         want = {**drawn, "addr": a, "size": size}
@@ -2538,14 +2589,17 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             not missing,
             f"rows={len(self.live_draw)} live_rows={len(rr.LIVE_SI_ROWS)} missing={missing}",
         )
-        for key, (reg, drawn) in self.live_draw.items():
-            # ABR is graded at the control value, as at its default-attribute read.
-            restore = self._expect_reg(reg.addr) if key == "abr" else None
+        for key, (reg, a, drawn) in self.live_draw.items():
+            # ABR is graded at the control value and the staged rows at a drawn
+            # value, as at their default-attribute read.
+            restore = self._expect_reg(a) if key == "abr" else None
             if restore is not None:
-                await self._lsu_write_reg(reg.addr, ~restore & 0xFFFF_FFFF, "abr live-word value")
-            ok = await self._attr_read(key, reg, drawn, graded=True) and ok
+                await self._lsu_write_reg(a, ~restore & 0xFFFF_FFFF, "abr live-word value")
+            before = await self._stage_live(key)
+            ok = await self._attr_read(key, reg, drawn, word=a, graded=True) and ok
+            await self._restore_live(key, before)
             if restore is not None:
-                await self._lsu_write_reg(reg.addr, restore, "abr neighbour restore")
+                await self._lsu_write_reg(a, restore, "abr neighbour restore")
         await self._leg_cov("row_attr_drawn_read", ok)
 
     async def _attr_cell_leg(self) -> None:
@@ -2860,8 +2914,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         (``INFO-ROW-FABRIC-CSR``): ``memory_map.adoc`` lists the AP/STEE remap
         regions as unreachable from the inbound port.
         """
+        start_mask, _ = granule8(0xFFFF_FFFF)
         targets = (
-            ("infilt_start", INFILT_BASE + FILTER_STRIDE + FILTER_START_ADDR, 0xFFFF_FFF8),
+            ("infilt_start", INFILT_BASE + FILTER_STRIDE + FILTER_START_ADDR, start_mask),
             ("alias_start", ALIAS_BASE + ALIAS_STRIDE + ALIAS_START, ALIAS_START_MASK),
             ("ap_attrs", AP_BASE + REMAP_STRIDE + REMAP_ATTRS, REMAP_OFFSET_LO_MASK),
             ("stee_attrs", STEE_BASE + REMAP_ATTRS, REMAP_OFFSET_LO_MASK),
@@ -2892,7 +2947,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 # non-zero staged value makes a refused read that returns zero
                 # data fail the data terms.
                 _r, src_cur = await self._lsu(SepAxiOp.READ, src_addr)
-                src_staged = self.rng.randrange(1, 1 << 29) << 3
+                src_staged = self.rng.randrange(1, (start_mask >> 3) + 1) << 3
                 await self._lsu(SepAxiOp.WRITE, src_addr, wdata=src_staged)
                 _r, ref = await self._lsu(SepAxiOp.READ, src_addr)
                 ref &= 0xFFFF_FFFF
@@ -4694,7 +4749,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     async def run_scenario(self) -> None:
         self.rng = SepSeededRng(self.random_seed())
         self.walked: set[tuple[str, str, str, str]] = set()
-        self.size3_hole_ok: dict[str, bool] = {}
+        self.size3_hole_ok: dict[tuple[str, str], bool] = {}
         self.fails: list[str] = []
         self.released = 0
         self.si_id_ok = 0
@@ -4702,7 +4757,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         self.regval: dict[int, int] = {}
         self.noalias_draws: Counter = Counter()
         self.noalias_ctl: set[str] = set()
-        self.live_draw: dict[str, tuple[rr.Reg, dict[str, int]]] = {}
+        self.live_draw: dict[str, tuple[rr.Reg, int, dict[str, int]]] = {}
+        self.stage_rng = SepSeededRng(self.random_seed() ^ _LIVE_STAGE_SALT)
         self.leg_rng = SepSeededRng(self.random_seed() ^ _ATTR_SALT)
         self.page_rng = SepSeededRng(self.random_seed() ^ _REGPAGE_SALT)
         self.page_counts: Counter = Counter()
@@ -4716,7 +4772,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self.random_seed(),
             len(inventory),
             " ".join(
-                f"{k}=0x{rr.live_word(k).addr:08x}({rr.live_word(k).name})"
+                f"{k}=0x{rr.live_addr(k):08x}({rr.live_word(k).name})"
                 for k in rr.ROW_BASE
                 if rr.live_word(k) is not None
             ),

@@ -56,7 +56,6 @@
 -module AXI_LITE_DV
 -module AXI_STREAM_BUS
 -module AXI_STREAM_BUS_DV
--module REG_BUS
 -module apb_cdc
 -module apb_cdc_intf
 -module apb_demux
@@ -184,7 +183,6 @@
 -module axi_to_mem_intf
 -module axi_to_mem_split
 -module axi_to_mem_split_intf
--module axi_to_reg_v2
 -module axi_xbar
 -module axi_xbar_intf
 -module axi_xbar_unmuxed
@@ -192,9 +190,6 @@
 -module axi_xp_intf
 -module axi_zero_mem
 -module mem_stream_to_banks_detailed
--module periph_to_reg
--module reg_demux
--module reg_mux
 -module stream_fifo_delay_dyn
 
 // library cells
@@ -364,6 +359,7 @@
 -module prim_axi_user_override
 -module prim_axi_user_override_struct
 -module prim_axil_access_gate
+-module prim_axil_addr_demux
 -module prim_axil_addr_fixer
 -module prim_axil_prot_filter
 -module prim_bin2gray
@@ -522,6 +518,7 @@ begin line+cond+fsm+branch+tgl
   -module smu_ext_fcov
   -module smu_filter_fcov
   -module smu_lc_fcov
+  -module smu_lifecycle_fcov
   -module smu_remap_fcov
   -module smu_rst_fcov
   -module smu_xbar_fcov

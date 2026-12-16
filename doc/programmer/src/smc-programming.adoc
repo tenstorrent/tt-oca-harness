@@ -234,7 +234,9 @@ either the `SRAM_AUTO_ZERO_DISABLE` strap or the eFuse
 Memory Zeroer is used by the production ROM.
 
 [[smc-zeroer-general-use]]
-The same sequence clears any other region the zeroer can reach. Before
+The same sequence clears any other memory the zeroer can reach. Do not point
+the zeroer at a register region: it issues bursts, and register regions accept
+single-beat accesses only. Before
 starting, validate the destination address, the length, the access permissions
 of the target and the address arithmetic: the zeroer performs no such checks.
 Program `DEST_ADDR[63:56]` as zero: the zeroer truncates the address to its
@@ -1967,6 +1969,12 @@ that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
 `COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
 0; SMC implements no compute operation.
 
+Register regions accept single-beat accesses only. For a source in a register
+region, set `CONFIG.SRC_REDUCE_LEN` to 1 and `CONFIG.SRC_MAX_LLEN` to 0; for a
+destination in one, set `CONFIG.DST_REDUCE_LEN` to 1 and `CONFIG.DST_MAX_LLEN`
+to 0. Each DMA read takes a whole aligned 8-byte slot, so a read from a register
+region also reads any other register in that slot.
+
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
 command retires once, except that a command with `ENABLED_ND` non-zero, a
 length of 0 and N repetitions (N of 1 or more) retires N times, still without
@@ -1988,6 +1996,9 @@ To run a transfer:
   record the returned transfer ID. The read completes at once; the command then
   waits for room in the request FIFO. A read made while the previous command is
   still waiting submits nothing and returns that command's ID.
+  The request FIFO holds four commands, counting the one still issuing rows,
+  so readiness falls once three commands wait behind a command whose rows are
+  stalled.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -1995,8 +2006,11 @@ To run a transfer:
   leave an equality test on an earlier ID waiting forever. IDs start at 2
   (`DONE_0` resets to 1) and wrap as `DONE_0` does, so comparisons must be
   wrap-aware. A zero-length command with N repetitions leaves `DONE_0` N - 1
-  counts ahead of the returned IDs from then on; count retirements instead of
-  comparing IDs once one has been submitted.
+  counts ahead of the returned IDs from then on, and a command with
+  `ENABLED_ND` non-zero and zero repetitions can retire before earlier
+  commands, so `DONE_0` can reach an earlier command's ID before that command
+  retires. Once either has been submitted, count retirements instead of
+  comparing IDs.
 . Apply the platform's completion-ordering and cache rules before consuming the
   destination. Treat a timeout as a recovery decision: there is no abort
   register.
@@ -2006,6 +2020,17 @@ completion. `STATUS_0[8]` falls when the backend accepts the last row, which
 can be before the command retires. The DMA interrupt (PLIC ID 323) is a pulse on the falling edge of
 the engine's busy state, not one interrupt per transfer; use it as a hint to
 poll `DONE_0`.
+
+Commands run and retire in submission order, and their rows never
+interleave; a command with `ENABLED_ND` non-zero and zero repetitions retires
+as soon as it reaches the head of the queue, possibly before earlier commands.
+Submission order does not order
+a later command's reads after an earlier command's writes, so before copying
+data that an earlier command writes, wait for that command to retire. Where
+the destination rows of a 2D copy overlap, including with a `DST_STRIDE` of
+0, the later row's bytes remain. A read beat answered with an AXI error is
+still written to the destination with the data the responder returned, and
+no DMA register reports it.
 
 .DMA example C definitions.
 [source,sourceCode,c]
@@ -2656,14 +2681,15 @@ alone does not acknowledge this sticky interrupt.
 [[smc-avsbus]]
 ==== AVSBus Controller
 
-The controller starts issuing slave resync operations as soon as its resets
-are released, using a divide-by-4 AVS clock, so configuration adjusts defaults
-rather than enabling the block:
+The controller starts issuing slave resync operations as soon as its reset
+is released, with the AVS clock at the peripheral clock divided by 8, so
+configuration adjusts defaults rather than enabling the block:
 
-. If the default AVS clock is not wanted, set
-  `AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS`, write `AVS_CLOCK_SELECT`,
-  `CLK_DIVIDER_VALUE` and `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`, then clear
-  `TURN_OFF_ALL_PREMUX_CLOCKS`.
+. If the default AVS clock is not wanted, write
+  `AVS_CFG_1.CLK_DIVIDER_VALUE` and `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`. A new
+  setting takes effect at the start of the next AVS clock period. The AVS GPIOs
+  are timed for an AVS clock of at most 50 MHz, so keep `CLK_DIVIDER_VALUE` at
+  or above the peripheral clock frequency divided by 50 MHz: 4 at 200 MHz.
 . Set `AVS_CFG_0.MAX_RETRIES` and `AVS_CFG_0.RESYNC_INTERVAL`.
 . Clear the `AVS_INTERRUPT_MASK` bits for the sources of interest. The register
   is a disable mask and resets to all ones, so every source starts masked.

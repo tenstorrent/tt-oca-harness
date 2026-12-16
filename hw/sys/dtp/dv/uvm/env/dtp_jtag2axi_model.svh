@@ -28,6 +28,8 @@
 //   dmcontrol    While dmactive is 0 the Debug Module holds sbcs at its reset
 //                value (sbaccess 2, sbversion and sbasize 0) and sbaddress and
 //                sbdata at 0, and no System Bus Access starts.
+//   hartinfo     Bits 31:24 and 19:17 read 0. The other fields are
+//                implementation-specific and carry no contract.
 //   sbcs         A write sets sbreadonaddr, sbaccess, sbautoincrement and
 //                sbreadondata and clears sbbusyerror and sberror where it
 //                writes 1. sbversion, sbasize and the sbaccess* bits publish
@@ -171,6 +173,8 @@ class dtp_jtag2axi_model;
   localparam bit [2:0] SberrorAlign = 3'd3;
   localparam bit [2:0] SberrorSize = 3'd4;
   localparam bit [2:0] SbcsResetSbaccess = 3'd2;
+  // Debug specification 0.13.2: hartinfo bits 31:24 and 19:17 read 0.
+  localparam bit [31:0] HartinfoZeroFields = 32'hFF0E_0000;
 
   // Leaves the status at 0 where a capture or update finds an operation in
   // progress, so the captures that follow must disagree with the bridge.
@@ -608,6 +612,7 @@ class dtp_jtag2axi_model;
         rsp.data      = {30'd0, m_bridge[n].ndmreset, m_bridge[n].dmactive};
         rsp.data_mask = 32'h3;
       end
+      DTP_DM_HARTINFO: rsp.data_mask = HartinfoZeroFields;
       DTP_DM_SBCS: begin
         rsp.data      = sbcs_value(t);
         rsp.data_mask = '1;
@@ -621,6 +626,11 @@ class dtp_jtag2axi_model;
       DTP_DM_SBDATA0, DTP_DM_SBDATA1: begin
         int unsigned shift = (address == DTP_DM_SBDATA0) ? 0 : 32;
         if (sba_blocked(t, address, held, rsp)) return rsp;
+        // sbdata1 exists only with 64-bit data, and an absent register reads 0.
+        if (address == DTP_DM_SBDATA1 && t.data_width < 64) begin
+          rsp.data_mask = '1;
+          return rsp;
+        end
         rsp.data      = 32'(m_bridge[n].sbdata >> shift);
         rsp.data_mask = 32'(m_bridge[n].sbdata_mask >> shift);
         if (address == DTP_DM_SBDATA0 && m_bridge[n].ctrl.sbreadondata &&
@@ -677,7 +687,8 @@ class dtp_jtag2axi_model;
         shift = (address == DTP_DM_SBDATA0) ? 0 : 32;
         if (m_bridge[n].dmactive) begin
           m_bridge[n].sbdata =
-              (m_bridge[n].sbdata & ~(64'hFFFF_FFFF << shift)) | (64'(data) << shift);
+              ((m_bridge[n].sbdata & ~(64'hFFFF_FFFF << shift)) | (64'(data) << shift)) &
+              ocah_rng::bit_mask((t.data_width > 32) ? t.data_width : 32);
           m_bridge[n].sbdata_mask |= 64'hFFFF_FFFF << shift;
           if (address == DTP_DM_SBDATA0 && m_bridge[n].ctrl.sberror == 0)
             launched = launch(t, 1'b0, gated, race);

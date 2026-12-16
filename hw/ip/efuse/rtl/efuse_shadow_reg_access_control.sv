@@ -91,8 +91,12 @@ module efuse_shadow_reg_access_control #(
   logic                                        hw_write_locked;
   logic                                        hw_read_locked;
 
-  assign field_index  = find_efuse_field_index(efuse_addr_t'(addr_i));
-  assign sw_lock_bits = find_efuse_sw_lock(efuse_addr_t'(addr_i));
+  // always_comb, not assign: the helper functions read efuse_field_map_i from module scope, and
+  // only always_comb is sensitive to signals a called function reads.
+  always_comb begin
+    field_index  = find_efuse_field_index(efuse_addr_t'(addr_i));
+    sw_lock_bits = find_efuse_sw_lock(efuse_addr_t'(addr_i));
+  end
 
   // The lifecycle-state field's locks are applied by efuse_shadow_regs.
   assign lc_state_access_o = HAS_LC_STATE && (field_index == '0);

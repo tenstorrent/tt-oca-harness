@@ -15,6 +15,12 @@ maintaining consistent security characteristics and software interfaces.
 The eFuse Interface Controller (efuse_interface_controller.sv) provides
 dual-path access control with security policy enforcement.
 
+`reset_n_o` releases two `clk_i` cycles after fuse sense completes,
+`ext_boot_seq_done_i` is set and `rst_ni` is released. While `test_en_i` is
+high, `scan_rst_ni` replaces `reset_n_o` and also resets the two synchronizer
+flops; `test_en_i` changes only while `scan_rst_ni` is low and the functional
+resets are stable.
+
 === Access Paths
 
 * *SMC AXI4-Lite Interface*: Functional access for normal system
@@ -368,15 +374,15 @@ controller.
 *JTAG Access Control Based on LC_STATE:*
 
 JTAG access policies differ between SMC and SEP variants. The table below describes
-the SMC variant policy, which restricts JTAG access in production and RMA states.
-SEP applies a different policy: in restricted states (PROD or RMA_SIP), JTAG
-accesses to the MMR (token register) space remain allowed for token programming;
-accesses outside the MMR space are blocked with an SLVERR response.
+the SMC variant policy. Both variants restrict JTAG in every lifecycle state except
+TEST_DEV and RMA_CHIPLET. SEP applies a different restriction: in a restricted state,
+JTAG accesses to the MMR (token register) space remain allowed for token
+programming; accesses outside the MMR space are blocked with an SLVERR response.
 
 *SMC JTAG Policy:*
 
-When lifecycle state is PROD (0x1) or RMA_SIP (0x2, 0x3), JTAG writes to eFuse
-registers are blocked and JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY.
+In a restricted state, JTAG writes to eFuse registers are blocked and JTAG reads
+are blocked except for JTAG_PUBLIC_IDENTITY.
 When the lifecycle state fails its integrity check, every JTAG write and read is
 blocked, JTAG_PUBLIC_IDENTITY included
 (<<efuse-lifecycle-based-jtag-permissions-table>>).
@@ -385,7 +391,7 @@ blocked, JTAG_PUBLIC_IDENTITY included
 [width="100%",cols="28%,30%,24%,18%",options="header",]
 .eFuse JTAG permissions (SMC)
 |=====================================================================================
-|Access Type |PROD/RMA_SIP State |LC_STATE Integrity Error |Other States
+|Access Type |Other States |LC_STATE Integrity Error |TEST_DEV, RMA_CHIPLET
 |JTAG Write |*Blocked* (SLVERR response) |*Blocked* (SLVERR response) |Allowed
 |JTAG Read |*Blocked* except JTAG_PUBLIC_IDENTITY |*Blocked* |Allowed
 |JTAG Read JTAG_PUBLIC_IDENTITY |Allowed |*Blocked* |Allowed
@@ -397,7 +403,7 @@ returns an SLVERR response with data value `0xBADCAB1E`.
 
 *SMC exception for JTAG_PUBLIC_IDENTITY:*
 
-Even in PROD or RMA_SIP states, JTAG read access to the JTAG_PUBLIC_IDENTITY
+Even in a restricted state, JTAG read access to the JTAG_PUBLIC_IDENTITY
 register is permitted. The exception does not apply when the lifecycle state
 fails its integrity check. This allows identification of the chip for manufacturing
 and field returns without exposing sensitive eFuse contents.
