@@ -16,7 +16,7 @@ minor release it updates.
   `JTAG_ENABLE` (default 1). With 0 (presets `ExtJtagCfg` at `CFG_IDX` 2 and
   `ExtJtagNoSepCfg` at `CFG_IDX` 3), the DTP holds no TAP, STAP, SIB or TDR, and
   keeps the cross-trigger network and the three JTAG2AXI bridge cores. 21 new
-  `smu` ports and 8 new `dtp` ports carry the DEBUG_CONTROL controls, the
+  `smu` ports and 20 new `dtp` ports carry the DEBUG_CONTROL controls, the
   IC_RESET overrides, the DMI TDR I/O of the bridges, the SMC and SEP CPU debug
   TAPs, `sep_dbg_disable_o` (from flops that reset to closed) and
   `powergood_stable_o`. The new inputs have no declared default. Their closed
@@ -34,12 +34,16 @@ minor release it updates.
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
   `security_select_q_n0_scan`.
-- The SMU gates the JTAG IC_RESET overrides with the lifecycle debug levels, in
-  both builds. `stap_smc` gates the SMC fuse, warm and subsystem cold and warm
-  overrides, and `stap_sep` gates each SEP override. The new field
-  `smu_cfg_t.JTAG_IC_RESET_EXT_GATE` selects the levels that gate the external
-  slice: `stap_smc` in each preset. The SMC cold and cool
-  overrides stay open in each lifecycle state. While a level is closed, the
+- The DTP gates the JTAG IC_RESET overrides with the lifecycle debug levels of
+  `dbg_disable_i`, after the select of the external JTAG block inputs, in both
+  builds. `stap_smc` gates the SMC fuse, warm and subsystem cold and warm
+  overrides (new `dtp` parameter `JTAG_IC_RESET_SMC_GATE`), and `stap_sep`
+  gates each SEP override. The new field `smu_cfg_t.JTAG_IC_RESET_EXT_GATE`,
+  which `smu` passes to the new `dtp` parameter `JTAG_IC_RESET_EXT_GATE`,
+  selects the levels that gate the external slice: `stap_smc` in each preset.
+  The IC_RESET outputs of `dtp` are thus gated also when `dtp` is used alone;
+  its default `JTAG_IC_RESET_SMC_GATE` gates no SMC override. The SMC cold and
+  cool overrides stay open in each lifecycle state. While a level is closed, the
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
   token before the `sep_reset_n` override can act.

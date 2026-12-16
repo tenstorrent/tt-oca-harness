@@ -142,6 +142,19 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_ctp_primary_outputs} \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
 #=======================================================================================================================
+# CDC_UNSYNC_NOSCHEME : IC_RESET override gate, dbg_disable_i levels to the TCK-domain IC_RESET slice outputs
+#=======================================================================================================================
+# Each gated .ovrd bit of jtag_ic_reset_{smc,sep,ext}_o is the IC_RESET .ovrd bit (TCK) AND NOT one
+# dbg_disable_i level: stap_smc for the SMC slice and for the external slice with the default
+# JTAG_IC_RESET_EXT_GATE, stap_sep for the SEP slice. The gate has no synchronizer by design: an
+# override must act while a debug clock stop holds the clocks. Only these level bits are waived.
+#=======================================================================================================================
+waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_ic_reset_gate} \
+    -comment {Each gated .ovrd bit of jtag_ic_reset_smc_o and jtag_ic_reset_ext_o is the IC_RESET .ovrd bit (TCK) AND NOT the stap_smc level (for jtag_ic_reset_smc_o the bits that JTAG_IC_RESET_SMC_GATE selects, for jtag_ic_reset_ext_o the default JTAG_IC_RESET_EXT_GATE), and each .ovrd bit of jtag_ic_reset_sep_o is the TDR bit AND NOT the stap_sep level. The integrator drives each level from an off-scan flop that the primary reset sets to 1 (closed) with no clock. A level change moves the output only to 0 (close) or back to the TDR value (open). A level change at the time of a TDR update, or a primary reset while .val moves, can change the select while .val moves, so a runt pulse is possible on that reset, only while its override is in effect. The gate adds no flop, so the override still acts with TCK only while a debug clock stop holds the system clocks. The consumer must use each output as a quasi-static asynchronous select in front of a reset synchronizer, or synchronize it. A JTAG_IC_RESET_EXT_GATE that selects another level gets no waiver here and needs its own review.} \
+    -filter [apply_modprefix [apply_prefix {(((SrcObject == "${PREFIX}dbg_disable_i.stap_smc") AND ((DestObject =~ "${PREFIX}jtag_ic_reset_smc_o.ovrd*") OR (DestObject =~ "${PREFIX}jtag_ic_reset_ext_o.ovrd*"))) OR ((SrcObject == "${PREFIX}dbg_disable_i.stap_sep") AND (DestObject =~ "${PREFIX}jtag_ic_reset_sep_o.ovrd*"))) AND (Module == "${MODPREFIX}dtp")}]] \
+    -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 16-12-2026 12:00:00 }
+
+#=======================================================================================================================
 # RULE INFO:
 #=======================================================================================================================
 # INTEGRITY_ASYNCRESET_COMBO_MUX : JTAG TAP async resets gated by prim_and2 / prim_or2

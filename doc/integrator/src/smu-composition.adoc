@@ -329,8 +329,8 @@ Reference Manual.
 [[smu-ic-reset-gate]]
 === Lifecycle gate of the overrides
 
-The SMU gates the overrides with the debug levels of the SEP lifecycle
-controller (`sep_dbg_disable`). The "Level" columns below give the level of
+The DTP of the SMU gates the overrides with the debug levels of the SEP
+lifecycle controller (`sep_dbg_disable`). The "Level" columns below give the level of
 each port. "None" means that the override acts in each lifecycle state. While
 the level is 1 (closed), the SMU holds the `.ovrd` bit of the port at 0, and
 the reset follows its functional source. Thus a level that closes also releases
@@ -340,8 +340,9 @@ also a pair that a debugger wrote while the level was closed: it acts at the
 edge at which the level opens. Thus a debugger writes the TDR after it opens
 the level.
 
-The gate is in the SMU, after the DTP. It is the same with `CFG.JTAG_ENABLE`
-at 1 and at 0. It is an AND of each `.ovrd` bit and the inverse of its level.
+The gate is in the DTP, after the select between the IC_RESET TDR of the DTP
+and the slices of an external JTAG block. It is the same with
+`CFG.JTAG_ENABLE` at 1 and at 0. It is an AND of each `.ovrd` bit and the inverse of its level.
 It has no flop and no synchronizer, so an SMC override still acts while a debug
 clock stop holds the PLL clocks.
 
@@ -406,7 +407,7 @@ Each preset selects `stap_smc`, the level of the SMC subsystem overrides. The
 field applies to all ports of the slice. The two OTP bridge levels are always
 0, so they do not close the gate. An all-zero field turns the gate off. The integrator then gates these
 overrides. When
-the field selects no level other than these two, `smu` gives a build warning in
+the field selects no level other than these two, `dtp` gives a build warning in
 Verilator and in each tool that does not define `SYNTHESIS`. A field that selects only a Case 1 level gives a weaker gate than
 `stap_smc`. The gate does not change the duty of the consumer to synchronize
 the override and to bypass it in test mode.
@@ -437,7 +438,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_TMP_ENABLE` |1 |Yes |
 |`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
-|`JTAG_IC_RESET_EXT_GATE` |`stap_smc` |No |Lifecycle levels (`sep_lifecycle_ctrl_pkg::dbg_disable_t`) that gate the `.ovrd` bits of `jtag_ic_reset_ext_o` in the SMU; `stap_smc` in each preset (see <<smu-ic-reset-gate>>)
+|`JTAG_IC_RESET_EXT_GATE` |`stap_smc` |Yes |Lifecycle levels (`sep_lifecycle_ctrl_pkg::dbg_disable_t`) that gate the `.ovrd` bits of `jtag_ic_reset_ext_o` in the DTP; `stap_smc` in each preset (see <<smu-ic-reset-gate>>)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
 |`JTAG_STAP_IO_ENABLE` |1 |Yes |
@@ -1078,7 +1079,7 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o`, or `jtag_ic_reset_smc_i` with `CFG.JTAG_ENABLE=0`, after the lifecycle gate (packed struct with `.ovrd` override enables and `.val` active-low override values); the fuse, warm and subsystem `.ovrd` bits are 0 while `stap_smc` is closed
+|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o`: the SMC slice of the DTP TDR, or `jtag_ic_reset_smc_i` with `CFG.JTAG_ENABLE=0`, after the lifecycle gate of the DTP (packed struct with `.ovrd` override enables and `.val` active-low override values); the fuse, warm and subsystem `.ovrd` bits are 0 while `stap_smc` is closed
 |===
 
 === DFD Signals
