@@ -228,7 +228,13 @@ follows:
   lanes than the register's access width. It acts only on the field bits in
   the strobed lanes, each with its field's write behaviour, and leaves the
   bits in the other lanes unchanged. A 32-bit write to one half of a 64-bit
-  register therefore changes only that half.
+  register therefore changes only that half. The exceptions are in
+  `smc_cpu_ctrl`. Any write to `MUTEX` releases it, whatever the byte strobes.
+  A write to the 16-bit `SEMA` adds its strobed bytes to the count with the
+  other byte taken as 0, so a write to the low byte alone is not
+  sign-extended, and its carry can change the high byte. Any write to
+  `REFERENCE_COUNTER` reloads the counter, and the bytes it does not strobe
+  take the count as last sampled.
 * A write to a read-only register, or to the read-only fields of a register,
   answers `OKAY` and has no effect on those bits. It sets no error flag and
   raises no interrupt.
@@ -244,8 +250,9 @@ follows:
 
 The alias, M-mode and Xvisor remap tables use each write to a region as soon
 as it lands, a narrow write included. Program a region while its `valid` bit
-is clear and set `valid` with the last write, or change an enabled region only
-with one 64-bit write to one register.
+is clear and set `valid` with the last write. Change an enabled region only
+with 64-bit writes; to change more than one of its registers, clear `valid`
+first.
 
 Other units, such as the mailbox and the watchdog, state their own responses
 and write rules.
