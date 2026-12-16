@@ -33,7 +33,10 @@ SPEC_PER_PAD_STRIDE = 0x20
 SPEC_PER_PAD_INSTANCES = 67
 # The word the reference integration's window terminator returns with its
 # DECERR, shared by every error slave in the design; another word means a
-# live responder answered where only the terminator should.
+# live responder answered where only the terminator should. A bench golden:
+# memmap.adoc (AXI-Lite External Window) gives the reference integration's DECERR
+# for an unclaimed access, "one integration choice, not a requirement", and no
+# read data.
 TERMINATOR_RDATA = SmcDecodeProbeSeq.ERR_SLAVE_SIGNATURE
 
 _CONTROL_BLOCKS = (
@@ -50,7 +53,7 @@ def _ext(block: str) -> int:
 
 
 class smc_external_window_pad_ctrl_decode_test_seq(SmcDecodeProbeSeq):
-    """Route every external-window control block and the per-pad first/last instance."""
+    """Route three supplementary control blocks and per-pad instances 0, 1 and 66."""
 
     def __init__(self, name: str = "smc_external_window_pad_ctrl_decode_test_seq") -> None:
         super().__init__(name)

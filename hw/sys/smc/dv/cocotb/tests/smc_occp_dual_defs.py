@@ -98,6 +98,10 @@ SCRATCH_SEP_RB_SECOND = SMC_CPU_CTRL_SCRATCH_6__REG_ADDR
 # makes the controller run ENTDAA instead of SETDASA).
 SCRATCH_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
 SCRATCH_I3C_STATIC_ADDR_SHIFT = 16
+# Controller only, read by the occp_i2c_addr_probe image: four probe slots per word, one per
+# byte, bit 7 the valid flag and bits 6:0 the 7-bit I2C address of one write transfer.
+SCRATCH_I2C_PROBE_SLOTS = (SMC_CPU_CTRL_SCRATCH_5__REG_ADDR, SMC_CPU_CTRL_SCRATCH_6__REG_ADDR)
+I2C_PROBE_SLOT_VALID = 0x80
 
 # Target side: write the entry offset first; the controller proceeds once the base is non-zero.
 SCRATCH_JUMP_BASE = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
@@ -212,6 +216,25 @@ def occp_i2c_address(addr_sel: int, chiplet_type: int = 0) -> int:
     if addr < I2C_ADDR_MIN or addr > I2C_ADDR_MAX:
         return I2C_ADDR_FALLBACK
     return addr
+
+
+def occp_i2c_static_addresses(chiplet_type: int = 0) -> tuple[int, ...]:
+    """The fallback address of every ADDR_SEL value, each listed once."""
+    return tuple(sorted({occp_i2c_address(sel, chiplet_type) for sel in range(16)}))
+
+
+# interfaces.adoc, Address selection: {CHIPLET_TYPE[1:0], 1'b0, ADDR_SEL[3:0]}. Valid only while
+# the target's eFuse I3C slots are unprogrammed; I3C has no 0x55 replacement.
+def occp_i3c_fallback_address(addr_sel: int, chiplet_type: int = 0) -> int:
+    return (addr_sel & 0xF) | ((chiplet_type & 0x3) << 5)
+
+
+def addr_sel_from_straps_lo(straps_lo: int) -> int:
+    value = 0
+    for bit, gpio in enumerate(STRAP_ADDR_SEL_BITS):
+        if (straps_lo >> gpio) & 1:
+            value |= 1 << bit
+    return value
 
 
 STRAPS_LO_ADDR = SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_LO_REG_ADDR

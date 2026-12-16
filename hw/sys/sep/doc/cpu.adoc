@@ -59,7 +59,9 @@ interrupt and the other halt and run requests itself.
 Firmware can move the alias window by writing `SEP_LOCAL_BASE_ADDR`; keeping
 its reset value, `0xD000_0000`, is recommended. The legal values are
 `0xD000_0000` to `0xFFFF_FFFF`; a value outside that range makes the window
-overlap a fixed SEP region and is not supported. The remaps use bits [31:0] of
+overlap a fixed SEP region and is not supported. `SEP_LOCAL_BASE_ADDR` is a
+multiple of 4 KiB, the same rule as `SEP_GLOBAL_BASE_ADDR`; bits [11:0] read as
+zero and a written value is rounded down. The remaps use bits [31:0] of
 the register and ignore bits [55:32]. The window starts at
 `SEP_LOCAL_BASE_ADDR` and ends at `0xFFFF_FFFF`; it does not wrap to
 `0x0000_0000`. A base above `0xD000_0000` therefore shortens the window, and
@@ -247,7 +249,11 @@ code.
 
 An alternate address shifted into the TDR while the SEP CPU is held in reset
 redirects the first instruction fetch, which supports bring-up and failure
-analysis flows that execute from a memory other than the Boot ROM. The TDR
+analysis flows that execute from a memory other than the Boot ROM. The CPU
+uses the TDR value only while SEP core debug is permitted, that is while
+`dbg_disable_o.stap_sep` of the Life Cycle Controller is 0. While it is 1,
+which includes the time before fuse sensing completes, the CPU starts at the
+Boot ROM base whatever the TDR holds. The TDR
 stores address bits [31:1]; bit 0 is zero. The programmed value persists until
 it is rewritten or the TAP is reset; CPU reset alone does not restore the
 default. The Programmer's Guide gives the

@@ -562,30 +562,51 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
 
 
 def graded_bits(info: RegInfo) -> int:
-    """Bits of the row's word whose read value the register description states.
+    """Bits of the row's word that the write checks grade.
 
-    Every bit of word 0. In an upper word, only the bits a field holds: the
-    register description gives the bits of an upper word that no field holds
-    no read value (Access "-"). A hand-built row with no model instance uses
-    its storage mask.
+    Every bit of word 0; ``reset_compare_mask`` leaves out the word-0 bits
+    that no field holds (``nofield_bits``), whose reset value no source
+    states. In an upper word, only the bits a field holds: the register
+    description gives the bits of an upper word that no field holds no read
+    value (Access "-"). A hand-built row with no model instance uses its
+    storage mask.
     """
     if info.word == 0:
         return 0xFFFF_FFFF
     if info.inst is None:
         return info.mask_all
+    return _field_bits(info)
+
+
+def _field_bits(info: RegInfo) -> int:
+    """Bits of the row's word that a field of the model instance holds."""
     bits = 0
     for field in info.inst.fields:
         bits |= field.mask
     return (bits >> (32 * info.word)) & 0xFFFF_FFFF
 
 
-def reset_compare_mask(info: RegInfo) -> int:
-    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits.
+def nofield_bits(info: RegInfo) -> int:
+    """Word-0 bits of a model row that no field holds.
 
-    Reserved bits stay in the compare (they read 0). Fields with no RDL reset
+    No source states their reset value, so ``reset_compare_mask`` leaves them
+    out and ``check_reset`` logs their value as ``INFO-RESET-NOFIELD``. They
+    stay in ``graded_bits``: CHK-RO and CHK-BLOCK-TOUCH grade them as unchanged
+    by a write. A hand-built row carries no instance and has none.
+    """
+    if info.word != 0 or info.inst is None:
+        return 0
+    return ~_field_bits(info) & 0xFFFF_FFFF
+
+
+def reset_compare_mask(info: RegInfo) -> int:
+    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits
+    and word-0 bits no field holds.
+
+    Reserved fields stay in the compare (they read 0). Fields with no RDL reset
     leave it, because ``info.reset`` holds a generator placeholder for them.
     """
-    return graded_bits(info) & ~info.unreset & 0xFFFF_FFFF
+    return graded_bits(info) & ~info.unreset & ~nofield_bits(info) & 0xFFFF_FFFF
 
 
 # Entropy-source sample-clock registers. Software changes a lane's clock source
@@ -871,7 +892,7 @@ class SepRegBitBash:
             return
         en = self.gen_enable
         wr = await self._wr(en.addr, 0, name=f"gen_off_{info.name}")
-        assert wr == 0, f"{en.block}.{en.name} disable write resp={wr}"
+        assert wr == 0, f"CTRL-MISSING GEN-OFF: {en.block}.{en.name} disable write resp={wr}"
         rd, off = await self._rd(en.addr, name=f"gen_off_{info.name}")
         assert rd == 0 and off & en.mask == 0, (
             f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{off:08x} resp={rd} "
@@ -881,7 +902,7 @@ class SepRegBitBash:
             yield
         finally:
             wr = await self._wr(en.addr, en.reset, name=f"gen_on_{info.name}")
-            assert wr == 0, f"{en.block}.{en.name} enable restore resp={wr}"
+            assert wr == 0, f"CTRL-MISSING GEN-OFF: {en.block}.{en.name} enable restore resp={wr}"
             rd, on = await self._rd(en.addr, name=f"gen_on_{info.name}")
             assert rd == 0 and on & en.mask == en.reset & en.mask, (
                 f"CTRL-MISSING GEN-OFF: {info.name}: {en.name} read 0x{on:08x} resp={rd} "
@@ -910,12 +931,13 @@ class SepRegBitBash:
                 f"read 0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{keep:08x}"
             )
         self.reset_ok += 1
+        nofield = nofield_bits(info)
         if keep != 0xFFFF_FFFF:
             self.reset_masked += 1
             self.log.info(
-                "CHK-RESET masked: %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
-                "mask 0x%08x (unreset-field bits 0x%08x and upper-word bits with no "
-                "field 0x%08x not graded)",
+                "INFO-RESET-MASKED %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
+                "mask 0x%08x (unreset-field bits 0x%08x and bits with no "
+                "field 0x%08x not graded) chk=CHK-RESET",
                 info.block,
                 info.label,
                 info.addr,
@@ -923,14 +945,24 @@ class SepRegBitBash:
                 info.reset,
                 keep,
                 info.unreset,
-                ~graded_bits(info) & 0xFFFF_FFFF,
+                (~graded_bits(info) | nofield) & 0xFFFF_FFFF,
+            )
+        if nofield:
+            self.log.info(
+                "INFO-RESET-NOFIELD %s.%s bits=0x%08x value=0x%08x",
+                info.block,
+                info.label,
+                nofield,
+                got & nofield,
             )
         return None
 
     async def bash_write(self, info: RegInfo, *, ones_first: bool) -> None:
         tag = f"{info.block}_{info.label}"
         resp, before = await self._rd(info.addr, name=tag)
-        assert resp == 0, f"{info.block}.{info.label} @0x{info.addr:08x} resp={resp} before write"
+        assert resp == 0, (
+            f"CHK-WRITE FAIL: {info.block}.{info.label} @0x{info.addr:08x} resp={resp} before write"
+        )
         inbound = _is_inbound_addr(info)
         mask = write_mask(info)
         # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
@@ -952,9 +984,9 @@ class SepRegBitBash:
         async def do_complement(entry: int) -> int:
             pat = (~entry) & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_comp")
-            assert wr == 0, f"{info.block}.{info.label} complement write resp={wr}"
+            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} complement write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_comp")
-            assert rd == 0, f"{info.block}.{info.label} complement read resp={rd}"
+            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} complement read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
@@ -1004,9 +1036,13 @@ class SepRegBitBash:
                     return entry
                 pat = entry & ~mask & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
-            assert wr == 0, f"{info.block}.{info.label} pre-ones clear write resp={wr}"
+            assert wr == 0, (
+                f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear write resp={wr}"
+            )
             rd, got = await self._rd(info.addr, name=f"{tag}_clear")
-            assert rd == 0, f"{info.block}.{info.label} pre-ones clear read resp={rd}"
+            assert rd == 0, (
+                f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear read resp={rd}"
+            )
             if inbound:
                 assert got == expected, (
                     f"CHK-WRITE FAIL: {info.block}.{info.label} pre-ones clear read "
@@ -1024,9 +1060,9 @@ class SepRegBitBash:
             pat = 0xFFFF_FFFF
             entry = await clear_before_ones(entry)
             wr = await self._wr(info.addr, pat, name=f"{tag}_ones")
-            assert wr == 0, f"{info.block}.{info.label} all-ones write resp={wr}"
+            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} all-ones write resp={wr}"
             rd, after = await self._rd(info.addr, name=f"{tag}_ones")
-            assert rd == 0, f"{info.block}.{info.label} all-ones read resp={rd}"
+            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} all-ones read resp={rd}"
             if inbound:
                 expected = inbound_addr_expected(info.name, pat)
                 assert after == expected, (
@@ -1212,7 +1248,7 @@ def _selftest() -> None:
 
     # Unreset fields. A word made only of fields with no RDL reset is skipped;
     # a word with some is a reset row compared under a mask that drops those
-    # bits and keeps reserved bits.
+    # bits and the bits no field holds.
     def unreset_probe(unreset: int, mask_all: int) -> RegInfo:
         row = {"reset": 0x4100, "mask": mask_all, "mask_all": mask_all, "unreset": unreset}
         if unreset == mask_all:
@@ -1375,7 +1411,7 @@ def _selftest() -> None:
     assert must_refuse_violations((lock,)) == [
         row for row in must_refuse_violations(()) if not row.startswith("FIPS_LOCK ")
     ]
-    assert reset_compare_mask(part_unreset) == 0xFFFF_FFFC
+    assert reset_compare_mask(part_unreset) == 0x00FF_FF00
     assert reset_compare_mask(scratch) == 0xFFFF_FFFF
     # An upper word grades only the bits a field holds: alias-remap
     # REGION_ATTRS word 1 has cacheable [59:56] and valid [63], so bits 28-30
@@ -1396,7 +1432,12 @@ def _selftest() -> None:
         ),
     )
     assert reset_compare_mask(word_row(attrs, 1, 0x8FFF_FFFF)) == 0x8FFF_FFFF
-    assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    # Word 0 bits 0-11 hold no field: out of the reset compare, still graded
+    # for a write.
+    assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_F000
+    assert nofield_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0x0000_0FFF
+    assert graded_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    assert nofield_bits(word_row(attrs, 1, 0x8FFF_FFFF)) == 0
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
     assert touch_reason(scratch) is None
 

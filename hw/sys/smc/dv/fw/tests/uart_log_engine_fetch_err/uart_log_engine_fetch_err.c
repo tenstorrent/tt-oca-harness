@@ -149,10 +149,19 @@ static void setup_uart_for_log_writes(void) {
 }
 
 /* Show that the engine recovers after a failed fetch: a 16-byte transfer
- * from SPM must complete, which hardware reports by clearing the entry length.
+ * from SPM must complete, which hardware reports by clearing the entry length,
+ * and must raise no fetch error. A cleared length alone does not show that:
+ * the engine advances on error responses, so an entry whose every fetch fails
+ * clears its length too. The status is read clear before the entry is armed
+ * and read again after the length clears, before anything writes it.
  * Expiry of the bound fails the test. */
 static void retire_fetch_err(void) {
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
+    uint32_t before = read_reg(WRAP0_LE_BASE + LE_INTR_STATUS_OFF) & BIT_FETCH_ERR;
+    if (before != 0u) {
+        info_msg_hex32_s(0, "FAIL: LOG_FETCH_ERR set before the good fetch, status=", before);
+        test_fail(0);
+    }
     write_reg(WRAP0_LE_BASE + LE_REGION_SIZE_OFF, GOOD_REGION_SIZE);
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF, LOG_BUF_BASE);
     write_reg(WRAP0_LE_BASE + LE_REGION_ADDR_OFF + 4, 0u);
@@ -169,8 +178,14 @@ static void retire_fetch_err(void) {
                          read_reg(WRAP0_LE_BASE + LE_LOG_CTRL0_OFF) & LOG_LEN_MASK);
         test_fail(0);
     }
-    chk_ok("CHK-GOOD-FETCH-COMPLETES: LOG_CTRL[0] hwclr observed 0x0 "
-           "(expected 0x0 per LOG_CTRL.LOG_LEN hwclr)");
+    uint32_t after = read_reg(WRAP0_LE_BASE + LE_INTR_STATUS_OFF) & BIT_FETCH_ERR;
+    if (after != 0u) {
+        info_msg_hex32_s(0, "FAIL: the good fetch raised LOG_FETCH_ERR, status=", after);
+        test_fail(0);
+    }
+    chk_ok("CHK-GOOD-FETCH-COMPLETES: LOG_CTRL[0] hwclr observed 0x0 and "
+           "INTR_STATUS.LOG_FETCH_ERR observed 0x0 before and after the entry "
+           "(expected 0x0 per LOG_CTRL.LOG_LEN hwclr, and no fetch error)");
     write_reg(WRAP0_LE_BASE + LE_CTRL_OFF, 0u);
 }
 
