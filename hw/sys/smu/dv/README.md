@@ -400,7 +400,7 @@ python3 tools/dv/run_dv.py --dut smu --items smu_sep_smoke_test \
 The `secure_boot` group boots the production SEP and SMC Boot ROMs together, then SEP BL1
 and SMC BL1 (`hw/sys/smu/bl1`), from an image the bench stages in SMC SRAM. Its
 `smu_bl1_boot` firmware stage (`fw/build_bl1_boot.sh`) builds both ROMs, the boot images for
-this bench (`make -C hw/sys/smu/bl1 BL1_PLATFORM=rtl toolchain-images images`) and the PROD and
+this bench (`make -C hw/sys/smu/bl1 toolchain-images images`) and the PROD and
 TEST_DEV SEP eFuse images. The tests are long: run them one at a time.
 
 ```bash

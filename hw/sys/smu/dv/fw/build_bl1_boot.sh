@@ -4,9 +4,9 @@
 #
 # Builds what the SMU first-stage boot tests load:
 #   - the SEP production Boot ROM (boot_rom.vmem);
-#   - the SMC production Boot ROM with the OCA I3C core (release_hci/hex/prod_rom.bin64);
-#   - the SEP BL1 and SMC BL1 boot images for the RTL bench, and the park-loop address of that
-#     SMC ROM the checks read, so the ROM is built first;
+#   - the SMC production Boot ROM with the OCA I3C core (release_hci/hex/prod_rom.bin64), and
+#     the disassembly in which the checks find its park loop;
+#   - the SEP BL1 and SMC BL1 boot images;
 #   - the PROD and TEST_DEV SEP eFuse images and the default SMC eFuse image.
 # Each Makefile picks its own toolchain: RISCV_TOOLCHAIN when its gcc has picolibc, otherwise the
 # toolchain container. The eFuse generators need Python 3.11 (tomllib), run through uv.
@@ -22,7 +22,7 @@ fi
 
 make -C hw/sys/sep/bootrom/prod toolchain-images
 make -C hw/sys/smc/bootrom/prod I3C_CORE=chipsalliance ENABLE_RELEASE_PRINTS=1
-make -C hw/sys/smu/bl1 BL1_PLATFORM=rtl toolchain-images images
+make -C hw/sys/smu/bl1 toolchain-images images
 
 out=hw/sys/smu/dv/build/firmware/bl1_boot
 mkdir -p "$out"

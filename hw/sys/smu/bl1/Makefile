@@ -10,18 +10,6 @@ SEP_BL1_DIR := $(abspath $(BL1_SMU_DIR)/../../sep/bl1)
 BUILD_TYPE  ?= debug
 BUILD_DIR   ?= $(BL1_SMU_DIR)/build
 
-# The platform the images boot on, each in its own build tree: the virtual platform or the SMU
-# RTL testbench.
-BL1_PLATFORM ?= vp
-ifeq ($(BL1_PLATFORM),vp)
-  PLATFORM_DIR  := $(BUILD_TYPE)
-else ifeq ($(BL1_PLATFORM),rtl)
-  PLATFORM_DIR  := rtl/$(BUILD_TYPE)
-else
-  $(error BL1_PLATFORM must be vp or rtl, not $(BL1_PLATFORM))
-endif
-SEP_BL1_ARGS := BUILD_TYPE=$(BUILD_TYPE) OUT_DIR=$(SEP_BL1_DIR)/build/$(PLATFORM_DIR)
-
 # SMC BL1 variants that misbehave on purpose, for the SEP BL1's negative scenarios.
 FIXTURES := silent bad_tag wrong_challenge self_modify
 
@@ -60,11 +48,11 @@ SEP_BL1_VARIANTS := confirm_short=-DSMU_BL1_CONFIRM_TIMEOUT_US=200 \
 	park_short=-DSMU_BL1_PARK_TIMEOUT_US=200
 
 toolchain-images:
-	$(MAKE) -C $(SEP_BL1_DIR) $(SEP_BL1_ARGS) toolchain-images
+	$(MAKE) -C $(SEP_BL1_DIR) BUILD_TYPE=$(BUILD_TYPE) toolchain-images
 	$(MAKE) -C $(SMC_BL1_DIR) BUILD_TYPE=$(BUILD_TYPE) toolchain-images
 ifneq ($(BUILD_TYPE),release)
 	@for v in $(SEP_BL1_VARIANTS); do \
-	  $(MAKE) -C $(SEP_BL1_DIR) $(SEP_BL1_ARGS) NAME=sep_bl1_$${v%%=*} \
+	  $(MAKE) -C $(SEP_BL1_DIR) BUILD_TYPE=$(BUILD_TYPE) NAME=sep_bl1_$${v%%=*} \
 	    EXTRA_DEFINES="$${v#*=}" toolchain-images || exit 1; \
 	done
 	$(MAKE) -f $(BL1_SMU_DIR)/Makefile BUILD_TYPE=$(BUILD_TYPE) fixtures
@@ -74,7 +62,7 @@ endif
 # paths relative to this directory; a variant's configs are the committed ones with the two
 # image paths replaced. Each also gets an ECC hex at the SMC SRAM offset the image is staged
 # at, for the RTL bench's backdoor.
-SEP_BIN := ../../sep/bl1/build/$(PLATFORM_DIR)
+SEP_BIN := ../../sep/bl1/build/$(BUILD_TYPE)
 SMC_BIN := ../../smc/bl1/build/$(BUILD_TYPE)
 FIX_BIN := build/$(BUILD_TYPE)/fixtures
 BOOT_IMAGES := \
@@ -88,7 +76,7 @@ BOOT_IMAGES := \
 	smu_bl1_silent_non_secure_image:non_secure:$(SEP_BIN)/sep_bl1_confirm_short.bin:$(FIX_BIN)/smc_bl1_silent.bin \
 	smu_bl1_park_short_non_secure_image:non_secure:$(SEP_BIN)/sep_bl1_park_short.bin:$(SMC_BIN)/smc_bl1.bin
 
-IMAGE_DIR := $(BUILD_DIR)/$(PLATFORM_DIR)/images
+IMAGE_DIR := $(BUILD_DIR)/$(BUILD_TYPE)/images
 ECC_HEX_ORIGIN := 2000
 BIN_TO_VERILOG := $(OCAH_ROOT)/hw/sys/smc/dv/fw/scripts/bin_to_verilog.py
 

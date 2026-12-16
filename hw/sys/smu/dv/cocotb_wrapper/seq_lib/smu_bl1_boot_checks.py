@@ -12,11 +12,12 @@ observation outputs (tb_wrapper_top.sv, "SMU first-stage boot"):
 * the verdict in cold_scratch[0], the SMC BL1 POST word in SMC scratch 1, and RESET_CTRL;
 * each hart 0 reset pulse RESET_CTRL starts;
 * the first words through each port of SEP mailbox 0;
-* the PC each SMC hart last retired;
+* the PC each SMC hart last retired, harts 1 to 3 against the SMC Boot ROM's park loop, found
+  in the disassembly of the ROM the bench runs;
 * bl1_state and bl0_state, read back from DCCM after the run.
 
 The images, their payload configurations and scenario_addrs.txt come from
-`make -C hw/sys/smu/bl1 BL1_PLATFORM=rtl toolchain-images images`.
+`make -C hw/sys/smu/bl1 toolchain-images images`.
 """
 
 from __future__ import annotations
@@ -35,9 +36,9 @@ from seq_lib.esrc_noise import SmuEsrcNoiseDriver
 REPO_ROOT = Path(__file__).resolve().parents[6]
 SEP_BL1_INCLUDE = REPO_ROOT / "hw/sys/sep/bl1/include"
 SMC_BL1_INCLUDE = REPO_ROOT / "hw/sys/smc/bl1/include"
-SMC_ROM_PARK_H = REPO_ROOT / "hw/sys/sep/bl1/build/rtl/debug/gen/smc_rom_park.h"
+SMC_ROM_DIS = REPO_ROOT / "hw/sys/smc/bootrom/prod/build/release_hci/disasm/prod_rom.dis"
 SMU_BL1_DIR = REPO_ROOT / "hw/sys/smu/bl1"
-IMAGE_DIR = SMU_BL1_DIR / "build/rtl/debug/images"
+IMAGE_DIR = SMU_BL1_DIR / "build/debug/images"
 
 BL1_FW_ID = 0x02
 SMC_BL1_TYPE = b"OCAHSMC BLSTAGE1"
@@ -72,6 +73,9 @@ BOOT_STATUSES = (
     "DONE",
 )
 
+# objdump -d instruction lines: "<addr>:\t<raw bytes>\t<mnemonic>[\t<operands>]".
+_INSN_RE = re.compile(r"^\s*([0-9a-f]+):\t[^\t]*\t(\S+)\s*(\S*)")
+_SYMBOL_RE = re.compile(r"^[0-9a-f]+ <([^>]+)>:\s*$")
 _DEFINE_RE = re.compile(r"^#define\s+(?P<name>\w+)\s+\(?(?P<value>0x[0-9a-fA-F]+|\d+)u?\)?\b")
 
 
@@ -83,6 +87,21 @@ def header_defines(path: Path, prefix: str) -> dict[str, int]:
         if match and match.group("name").startswith(prefix):
             values[match.group("name")[len(prefix) :]] = int(match.group("value"), 0)
     return values
+
+
+def rom_park_loop(dis: Path) -> int:
+    """Address of the `wfi; j` loop in the SMC Boot ROM's secondary_main, where harts 1 to 3
+    wait. The loop has no symbol of its own."""
+    insns, function = [], None
+    for line in dis.read_text(errors="replace").splitlines():
+        if symbol := _SYMBOL_RE.match(line):
+            function = symbol.group(1)
+        elif function == "secondary_main" and (insn := _INSN_RE.match(line)):
+            insns.append((int(insn.group(1), 16), insn.group(2), insn.group(3)))
+    for (addr, op, _), (_, op2, target) in zip(insns, insns[1:]):
+        if op == "wfi" and op2 == "j" and target == f"{addr:x}":
+            return addr
+    raise AssertionError(f"{dis}: secondary_main has no `wfi; j` park loop")
 
 
 def read_addresses(path: Path) -> dict[str, int]:
@@ -149,7 +168,7 @@ class SmuBl1Boot:
         self.detail = header_defines(SEP_BL1_INCLUDE / "bl1_detail.h", "BL1_DETAIL_")
         self.smc_post = header_defines(SMC_BL1_INCLUDE / "smc_bl1_status.h", "SMC_BL1_")
         self.addr = read_addresses(IMAGE_DIR / "scenario_addrs.txt")
-        self.rom_park = header_defines(SMC_ROM_PARK_H, "SMU_BL1_")["SMC_ROM_PARK"]
+        self.rom_park = rom_park_loop(SMC_ROM_DIS)
         self.words: list[int] = []
         self.pulses = 0
         self.errors: list[str] = []
