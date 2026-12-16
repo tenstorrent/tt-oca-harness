@@ -197,7 +197,7 @@ DMSTATUS_ANYUNAVAIL = 1 << 12
 P_CORE_RST_L, P_HALTED, P_AWV, P_AWR, P_WV, P_WR, P_BV = 6, 5, 4, 3, 2, 1, 0
 
 # el2_dbg parameter NDMRESET_HALT_CYCLES at its default (vendor/chipsalliance/
-# Cores-VeeR-EL2/patches/0001-dbg_ndmreset_halt_before_reset.patch).
+# Cores-VeeR-EL2/patches/0002-dbg_ndmreset_halt_before_reset.patch).
 NDMRESET_HALT_CYCLES = 65536
 
 # Environment choices (logged).

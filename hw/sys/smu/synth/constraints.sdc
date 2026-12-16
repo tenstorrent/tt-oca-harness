@@ -21,8 +21,7 @@
 # Subcomponent hierarchy mode: this file supports a `smu_sam_flow` switch,
 # shared by synth / CDC / RDC signoff.
 #   smu_sam_flow == 0 (default, synth): SMC/DTP/SEP RTL is fully present, so
-#     constraints reaching INTO subcomponent hierarchy (the AVS clock-mux /
-#     divider pins inside u_smc/...) are applied. This is the mode relevant
+#     constraints reaching INTO subcomponent hierarchy are applied. This is the mode relevant
 #     to the current RTL-only flow in this repo.
 #   smu_sam_flow == 1 (CDC/RDC): subcomponents are blackboxed and replaced by
 #     signoff abstract models (SAM); those into-hierarchy pins do not exist,
@@ -47,13 +46,6 @@
 #   - SPI takes no protocol timing here. The SPI sections of SMC's GPIO file
 #     need `spi_clk_i` and the `spi_rxd_o` / `spi_rxds_o` read ports, none of
 #     which `smu` exposes, so those pads keep the generic feedthrough model.
-#   - The `AVS_DIV_CLK_Q_FROM_*` generated clocks below target the `div_clk`
-#     register inside `prim_prog_clk_div_posedge` (reached via
-#     `u_smc/u_smc_peripherals/u_avsbus_controller/...`) by name. In this RTL
-#     that register is a plain `always_ff`-inferred flop (no discrete
-#     primitive instance called `div_clk`), so the pin only resolves
-#     post-synthesis once technology mapping assigns it a cell name; it will
-#     not resolve against the elaborated RTL.
 #   - CDC crossings are bounded in two layers, both included from this file.
 #     `set_async_clock_groups` below declares the asynchronous groups with
 #     `-allow_paths` and applies a loose default max_delay per inter-group
@@ -74,8 +66,6 @@
 #     only when the block is reconfigured such that the set of CDC elements
 #     changes: the file then goes stale silently, since no prefix can supply
 #     constraints for elements it never listed.
-#     It is a full-hierarchy enumeration: under the SAM flow the AVS clocks do
-#     not exist, and the calls naming them warn and are skipped.
 #     See "CDC Timing Constraints" in the Integrator Guide.
 #-----------------------------------------------------------------------------
 

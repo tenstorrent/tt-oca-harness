@@ -16,8 +16,8 @@
 // CTPs, 8 exposed internal CT lanes, 8 exposed clock-stop requests, all lanes in wire-OR
 // mode, 256 SMC interrupts, two outstanding SMC AXI-Lite transactions,
 // 4-byte eFuse shim windows and SMC chiplet type 0 (memory). It includes the SEP with a zero
-// secure-disable token, three external TRNG streams, Adams Bridge masking on and a one-cycle
-// Adams Bridge SRAM latency.
+// secure-disable token, accepted only through SEP_SEC_DISABLE_TOKEN_INSECURE_OK, three
+// external TRNG streams, Adams Bridge masking on and a one-cycle Adams Bridge SRAM latency.
 
 package smu_pkg;
 
@@ -47,6 +47,11 @@ package smu_pkg;
                                    // bit, and HIGHZ decodes either way.
     bit JTAG_RUNBIST_ENABLE;       // Enables the optional RUNBIST instruction.
     bit JTAG_TMP_ENABLE;           // Enables the TMP controller and its instructions.
+    bit JTAG_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select the combined TRST for the DTP
+                                      // PTAP scan-control resets rst_n and chrst_n, so that scan
+                                      // can control and load the TAP registers in test mode. Set
+                                      // it only when the test mode and scan access are qualified
+                                      // by the life-cycle state.
     bit JTAG_IC_RESET_ENABLE;      // Enables the external slice of the IC_RESET TDR; drives the
                                    // DTP JTAG_IC_RESET_EXT_ENABLE. The SMC slice is always on,
                                    // and the SEP slice follows SEP.
@@ -105,6 +110,14 @@ package smu_pkg;
     // see smc_efuse_pkg::supplementary_fuse_cfg_t
     // for the constraints. Forwarded to
     // the SMC SUPPLEMENTARY_FUSE.
+    bit SMC_DM_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select scan_rst_ni for the SMC CPU
+                                        // debug-module reset, which then leaves reset in test
+                                        // mode without a RESET_CTRL write. Set it only when the
+                                        // test mode and scan access are qualified by the
+                                        // life-cycle state. With SEP = 0 the SMC STAP
+                                        // disable is constant 0: keep this field 0, or set
+                                        // JTAG_SMC_DBG_ENABLE = 0.
+                                        // Forwarded to the SMC DM_TEST_RST_BYPASS_ENABLE.
 
     // SEP
     bit          SEP;                    // 1 includes the Secure Execution Processor and the
@@ -118,10 +131,16 @@ package smu_pkg;
                                          // execute-in-place window; it should cover the shim
                                          // CSR block. Forwarded to the SEP EFUSE_SHIM_SIZE and
                                          // unused when SEP is 0.
-    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest, any
-                                         // value. Each bit selects the tap of one revision
+    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest; a
+                                         // product build must not leave it all zeros or all
+                                         // ones. Each bit selects the tap of one revision
                                          // cell, so a metal ECO can change the digest.
                                          // Forwarded to the SEP and unused when SEP is 0.
+    bit          SEP_SEC_DISABLE_TOKEN_INSECURE_OK;  // 1 accepts an all-zeros or all-ones
+                                                     // SEP_SEC_DISABLE_TOKEN, for reference
+                                                     // and verification builds only; 0 makes
+                                                     // such a digest an elaboration error.
+                                                     // Unused when SEP is 0.
     int unsigned EXT_TRNG_NUM_AXIS;      // External TRNG AXI-stream count, one per SEP entropy
                                          // mux leg; must equal
                                          // sep_crypto_pkg::SepCryptoEdnEndpointCount (3).
@@ -166,6 +185,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
@@ -182,9 +202,11 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b1,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK: 1'b1,
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,
@@ -203,6 +225,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
@@ -219,9 +242,11 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b0,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK: 1'b1,
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,

@@ -8,9 +8,9 @@
 Every address, reset value, field position and software-access type below comes
 from the generated register map through :mod:`seq_lib.smc_rdl_regmap`, which
 takes every field record from ``smc_reg.py`` (the shared ``ocah_regwalk``
-model) and the register paths from the PeakRDL IP-XACT export, joins the two by
-address, and cross-checks each address against the matching ``smc_reg.py``
-symbol. Nothing here is a hand-transcribed address, mask
+model), rebuilds the register paths from the same header, and holds each path
+to the ``smc_reg.py`` symbol it was rebuilt from. Nothing here is a
+hand-transcribed address, mask
 or reset word.
 
 Each swept register is driven through one cycle and put back:
@@ -91,7 +91,7 @@ _BLOCKS: tuple[str, ...] = (
     "smc_cpu_ctrl",
 )
 
-# Registers driven through the generic cycle, by IP-XACT path. A path with no
+# Registers driven through the generic cycle, by RDL hierarchy path. A path with no
 # index is a register array and is expanded over every element.
 #
 # CLOCK_GATE_CONTROL is last: its ones leg enables the activity clock gates of

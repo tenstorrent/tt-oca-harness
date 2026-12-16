@@ -176,7 +176,7 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
     def _check_probe(block: str, path: str) -> tuple[int, int]:
         # Instance 0 of every block. Several blocks are instantiated more than
         # once and have no unindexed address symbol, so the contract and the
-        # instance-0 address both come from the IP-XACT view; the sweeps that
+        # instance-0 address both come from the declaration path; the sweeps that
         # drive these blocks already hold that instance against the indexed map.
         reg = rdl_contract(path)
         for field in reg.fields:

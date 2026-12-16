@@ -187,8 +187,10 @@ module dtp_scan_fcov (
     1'b0
   };
   localparam logic [3*HoldRegs-1:0] TdcrReset = {{(HoldRegs - 1) {3'b001}}, 3'b000};
+  // The initializer is the snapshot before the first capture. VCS rejects an
+  // initializer on an always_ff variable, so this block is a plain always.
   logic [3*HoldRegs-1:0] tdcr_snap_q = TdcrReset;
-  always_ff @(posedge tck_i) begin
+  always @(posedge tck_i) begin
     if (!in_reset) tdcr_snap_q <= tdcr_image;
   end
   wire [3*HoldRegs-1:0] tdcr_before = tdcr_snap_q;

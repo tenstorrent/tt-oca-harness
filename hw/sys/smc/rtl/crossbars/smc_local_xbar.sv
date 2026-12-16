@@ -443,9 +443,6 @@ module smc_local_xbar
   // Output: cpu_ctrl (AXI4_LITE, 64-bit)
   // ---------------------------------------------------------------------------
   // Conversion chain: axi_to_axi_lite
-  // Two outstanding transactions per direction make a second read on one AXI ID wait for
-  // the first to return. The CPU control MUTEX registers need that spacing: a read that
-  // follows another in the next cycle still reads the lock as free.
   axi_to_axi_lite #(
     .AxiAddrWidth    (32),
     .AxiDataWidth    (64),

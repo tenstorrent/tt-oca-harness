@@ -856,11 +856,11 @@ module cpu_ctrl_reg (
             automatic logic load_next_c;
             next_c = field_storage.MUTEX[i0].mutex.value;
             load_next_c = '0;
-            if(decoded_reg_strb.MUTEX[i0] && decoded_req_is_wr) begin // SW write
-                next_c = (field_storage.MUTEX[i0].mutex.value & ~decoded_wr_biten[0:0]) | (decoded_wr_data[0:0] & decoded_wr_biten[0:0]);
+            if(decoded_reg_strb.MUTEX[i0] && !decoded_req_is_wr) begin // SW clear on read
+                next_c = '0;
                 load_next_c = '1;
-            end else begin // HW Write
-                next_c = hwif_in.MUTEX[i0].mutex.next;
+            end else if(decoded_reg_strb.MUTEX[i0] && decoded_req_is_wr) begin // SW write set
+                next_c = '1;
                 load_next_c = '1;
             end
             field_combo.MUTEX[i0].mutex.next = next_c;
@@ -875,8 +875,6 @@ module cpu_ctrl_reg (
                 end
             end
         end
-        assign hwif_out.MUTEX[i0].mutex.rd_swacc = decoded_reg_strb.MUTEX[i0] && !decoded_req_is_wr;
-        assign hwif_out.MUTEX[i0].mutex.wr_swacc = decoded_reg_strb.MUTEX[i0] && decoded_req_is_wr;
     end
     for(genvar i0=0; i0<4; i0++) begin
         // External register: cpu_ctrl.SEMA[]

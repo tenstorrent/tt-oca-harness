@@ -8,7 +8,8 @@ generated map (the first 4 KB boundary past the WDT cluster, checked at
 compile time to lie before the reset unit), and on wrap 0 runs: the INTR_TEST
 self-test for both bits, INTR_STATUS capture while INTR_ENABLE masks irq_o, a
 fetch from the unmapped region that must latch LOG_FETCH_ERR and clear on W1C
-once the engine is stopped, a good fetch proving the engine recovers, a
+once the engine is stopped, a good fetch that must run to its end with
+LOG_FETCH_ERR read clear before and after it, a
 sustained DECERR over a 4 KB region whose entry must still be pending with its
 whole length at the first error and then run to its end (LOG_CTRL hwclr) with
 LOG_FETCH_ERR still latched, the same fault with WRITE_ERR unmasked, and the

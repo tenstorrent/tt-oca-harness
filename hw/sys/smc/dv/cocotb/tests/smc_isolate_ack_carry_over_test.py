@@ -13,8 +13,9 @@ from env.smc_protocol_vip_item import SmcProtocolVipKind
 from seq_lib.smc_isolate_ack_carry_over_test_seq import smc_isolate_ack_carry_over_test_seq
 from smc_base_test import smc_base_test
 
-#: Isolation sequences of the leaf: two pairs, the re-drive leg and the held leg.
-LEGS = 6
+#: Isolation sequences of the leaf: two pairs, the re-drive leg and the held leg, and the
+#: pair of a timed-out sequence whose acknowledges rise in its hold and the held leg after it.
+LEGS = 8
 # Directed stimulus floor:
 #   idle reads of ISOLATE_REQ_PINEN_REG, ISOLATE_REQ_SMC_REG, ISOLATE_REQ_VIS and
 #   ISOLATE_REQ_ACK_CAPTURE                                                   4

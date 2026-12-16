@@ -24,10 +24,12 @@ from `reset_reason` on the walked instance before any hand table. The SMC RDL
 sweeps (`hw/sys/smc/dv/cocotb/seq_lib/smc_rdl_regmap.py`) read every field
 contract from the model and decide a plain read-write field with `is_plain_rw`;
 the field sweep accounts for the registers it leaves alone through
-`write_reason` and `ExclusionSet`. The SMC register paths and their order still
-come from the IP-XACT export, joined to the model by address (`join_paths`),
-because the header carries no instance-path table. It is promoted when both
-source their inventory from it and their regressions gate it.
+`write_reason` and `ExclusionSet`. The SMC register paths and their order are
+rebuilt from the same header (its symbol order, its window symbols and
+`_REG_TYPE`), with a short spelling table for the instance names whose case the
+header does not carry; no SMC walk reads the IP-XACT export. `join_paths` stays
+for a walk that takes its paths from another path-keyed export. It is promoted
+when both source their inventory from it and their regressions gate it.
 
 ## Public API
 
