@@ -191,7 +191,7 @@ remapped routes to the error slave and never executes.
 |CHK-READ-ALLOWED
 |The read-allowed bit gates the matched read in both directions. With `read_allowed=0`, the read of the window address returns DECERR *and* read data that is not the staged value, so the blocked access did not reach the target. `hw/ip/axi_filter/doc/index.adoc` (Blocked Transactions) names DECERR and no read data, so no exact deny payload is graded. Evidence: `CHK-READ-ALLOWED PASS: read_allowed=0 ext read 0x<a> -> DECERR, rdata=0x<d> != staged 0x<v>`.
 |CHK-WRITE-ALLOWED
-|The write-allowed bit gates the matched write in both directions, and the allowed write lands (confirmed by a CPU-side readback).
+|The write-allowed bit gates the matched write in both directions, and the allowed write lands (confirmed by a CPU-side readback). With write_allowed 0 the matched write of data that differs from the staged value answers DECERR, and a CPU-side readback right after it returns the staged value, so a filter that answers DECERR but forwards the write fails.
 |CHK-OWNERSHIP
 |The CPU-LSU reads inbound CFG, outbound CFG[0], alias/AP/STEE remap bases, `SEP_GLOBAL_BASE_ADDR`, and `SEP_REGION_SIZE`. The external master completes DECERR on read and write of each address, and the denied write does not land. `SEP_REGION_SIZE` is read-only (`sep_cpu_ctrl.rdl`, `sw = r`), so it reads its RDL reset value `0x0100_0000` before and after the write. Those CSRs stay outside every allow window (firmware must not allow-list them). `SEP_GLOBAL_BASE_ADDR` and `SEP_REGION_SIZE` share the window-0 (`SEP_SW_DEBUG`) 4 KB page, so they also prove the live window is START/END, not the page.
 |CTRL-FILTER-ACTIVE
@@ -293,7 +293,7 @@ filter only ever sees `tx_len==0`.
 |CHK-BANK-INDEP
 |Every R/W word of every bank entry holds its own distinct pattern: 224 words across 16 alias regions (`REGION_START` lo+hi, `REGION_END`, `REGION_ATTRS` lo+hi) and 48 filter entries (`FILTER_CONFIG`, `START_ADDR`, `END_ADDR`) are each written a value carrying their bank number, entry index and word number, then all are read back and required to match through the same mask the write used. The bank term matters because the two filter banks are instances of one RDL array type and share stride and word list: without it, inbound entry *k* and outbound entry *k* would carry the same pattern and a decode that aliased one onto the other would still read back what it wrote. A bank that decodes two entries to one storage, or that implements fewer entries than the address map declares, fails here and the message names the entry and word; the walked word count is asserted against 224 so a short walk cannot pass on whatever it reached, and every entry count comes from the register export rather than a sequence literal. The per-group field sweep above picks one random entry per seed, so this is the only leg that shows the other entries exist and are distinct. Deterministic: the same words are covered on every seed. `FILTER_CONFIG`'s hi word is not walked -- its only field above bit 31 is `locked[63]`, which `CHK-WOSET` owns; the read-only `data_bus_width` is masked out here and graded by `CHK-RO`.
 |CHK-RO
-|The data-bus-width field reads its fixed value and ignores writes of the inverse pattern, on both filters. On each filter the field reads 3 (`filter_ctrl.adoc`, `data_bus_width` R 0x3) before and after a write of the inverted field (4) with the other fields unchanged. The write is made twice: first with the coverage window closed, then, after that instance passed, inside owner window 762 (`sep_filter_range_granule_cg.cp_dbw_ro`).
+|The data-bus-width field reads its fixed value and ignores writes of the inverse pattern, on both filters. On each filter the field reads 3 (`filter_ctrl.adoc`, `data_bus_width` R 0x3) before and after a write of the inverted field (4) that also inverts the R/W `group_id` field, with the other fields unchanged; `group_id` must read back inverted, so a write that does not land fails. The write is made twice, so the second pass restores `group_id`: first with the coverage window closed, then, after that instance passed, inside owner window 762 (`sep_filter_range_granule_cg.cp_dbw_ro`).
 |CHK-VALID-RW
 |The region valid bit is read/write in both directions.
 |CHK-WOSET
@@ -411,7 +411,7 @@ and STEE output-remap banks.
 
 [arabic]
 . Program one region to `0x8000_0000` and allow-list the remapped beat. CPU-LSU read of the window is OKAY.
-. Disable the outbound allow entry and repeat the read of the programmed window. It returns DECERR. Enable the entry again.
+. Disable the outbound allow entry and repeat the read of the programmed window. It returns DECERR. Enable the entry again, read `FILTER_CONFIG` back and repeat the read of the programmed window.
 . A second region, left invalid so its beat passes through untranslated, returns DECERR.
 
 *Checkers*:
@@ -425,6 +425,8 @@ and STEE output-remap banks.
 |A beat outside the remapped allow set is DECERR. One probe is the other region, left invalid, whose beat passes through untranslated. A second probe is the next beat of the allowed region, which translates to a non-zero address outside the one-beat allow entry.
 |CHK-FILTER-DISABLE
 |With the outbound allow entry disabled, the same remapped read that completed OKAY under CHK-REMAP-TRANSLATE returns DECERR. The target and the translation do not change, so the OKAY comes from the allow entry and not from the target.
+|CHK-FILTER-REENABLE
+|After the write that enables the allow entry again, `FILTER_CONFIG` reads back with `entry_enabled` set and the same remapped read completes OKAY, before the CHK-FILTER-DROP probes. A DECERR on those probes therefore comes from the address, not from an entry that stayed disabled.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
@@ -4098,7 +4100,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 [arabic]
 . Before the legs of the open test, for each region of the alias, AP and STEE banks: read the `REGION_ATTRS` lo word, write the drawn word, read 1 byte at byte offset 1 (AxSIZE 0, LSU attributes), read the word, write the pre-write value back and read it (CHK-REMAP-BYTE).
-. After the filter field sweep of the open test, write inbound entry 0 `FILTER_CONFIG` lo with its RW fields kept and src_id bit 1 set, read it, write it with src_id bit 1 clear, read it (CHK-INFILT-SRCID).
+. After the filter field sweep of the open test, write inbound entry 0 `FILTER_CONFIG` lo with its RW fields kept and src_id bit 1 set, read it, write it with src_id bit 1 clear, read it (CHK-INFILT-SRCID). When src_id bit 1 already reads 1, a write that clears it and its read come first, so every write changes the bit.
 
 *Checkers*:
 
@@ -4109,7 +4111,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |Each 1-byte read returns byte 1 of the written word, the 32-bit readback returns the word, and the restore readback returns the pre-write value. Byte 1 differs from byte 0, so a read that drops the byte offset returns the wrong byte. Evidence: `CHK-REMAP-BYTE PASS: <bank> r<i> ATTRS_lo=0x<..> byte1=0x<..> word=0x<..> restored=0x<..>`, 48 lines.
 |`alias_remap.rdl`, `output_remap.rdl` (`REGION_ATTRS`); AMBA IHI 0022, narrow transfers
 |CHK-INFILT-SRCID
-|Each readback returns the written RW fields, src_id bit 1 at 1 and then at 0. Evidence: `CHK-INFILT-SRCID PASS: e0 step=<0\|1> wrote=0x<..> read=0x<..> src_id[1]=<1\|0>`.
+|Each write changes src_id bit 1 from the value read before it, and each readback returns the written RW fields, src_id bit 1 at 1 and then at 0. Evidence: `CHK-INFILT-SRCID PASS: e0 step=<n> before=0x<..> wrote=0x<..> read=0x<..> src_id[1]=<1\|0>`.
 |`filter_ctrl.rdl` (`FILTER_CONFIG.src_id`)
 |===
 
@@ -4134,7 +4136,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Randomization*: RANDCFG, as the open test. The seed draws the high-address entry and the `FILTER_CONFIG` patterns, after every draw of the open legs, so no open draw moves. Every address bit and every entry runs on every seed.
 
-*Objective*: The SMN inbound port forwards only addresses below 0x4000_0000; an address above it that an inbound entry admits receives an error response and reaches no SEP register (`hw/sys/sep/doc/memory_map.adoc:109-113`). The inbound filter registers store `FILTER_CONFIG` the same under any AxPROT (`filter_ctrl.rdl`, sw = rw).
+*Objective*: The SMN inbound port forwards only addresses below 0x4000_0000; an address above it that an inbound entry admits receives an error response and reaches no SEP register (`hw/sys/sep/doc/memory_map.adoc:114-117`). The inbound filter registers store `FILTER_CONFIG` the same under any AxPROT (`filter_ctrl.rdl`, sw = rw).
 
 *Test Coverage*: One drawn entry with the window from the granule of `SEP_SW_DEBUG` (X) to the top of the 56-bit range; for each address bit k in [32, 55] one external read and one external write of `(1 << k) | X`; reads of X before and after, and one external write of X. Every entry: one `FILTER_CONFIG` write and read with AxPROT 0b001, then with AxPROT 0b010.
 
@@ -4156,10 +4158,10 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |Checker |Contract |Source
 |CHK-WALK-HIGH
 |Each read and write of `(1 << k) \| X`, k = 32 to 55, through the enabled entry answers a code other than OKAY, and no read returns the staged value. The text states "error responses" without a code, so the code itself is logged (OBS-WALK-HIGH-RESP). Evidence: `CHK-WALK-HIGH PASS: 24 reads and 24 writes at (1 << k) \| 0x<X>, k=32..55, answered an error response; no read returned 0x<staged>`; failure: `CHK-WALK-HIGH FAIL k=<k> addr=0x<a> rd resp=<r> ...; want an error response`.
-|`hw/sys/sep/doc/memory_map.adoc:109-113`
+|`hw/sys/sep/doc/memory_map.adoc:114-117`
 |CHK-WALK-HIGH-NOALIAS
 |After the 24 high writes, whose low 32 bits are X, an `m_axi` read of X answers OKAY with the staged value. Evidence: `CHK-WALK-HIGH-NOALIAS PASS read 0x<X> after 24 high writes ...`.
-|`hw/sys/sep/doc/memory_map.adoc:109-113`
+|`hw/sys/sep/doc/memory_map.adoc:114-117`
 |CHK-WALK-PROT
 |Each `FILTER_CONFIG` write answers OKAY and the read after it answers OKAY with every RW field of the `FILTER_CONFIG` low word as written and the read-only `data_bus_width` at its RDL reset value (`filter_ctrl.rdl`), under AxPROT 0b001 and under 0b010, on every entry. The 0b010 pattern differs from the 0b001 pattern in at least one RW field bit, so a dropped write fails. Reserved bits are written with drawn values and are not graded. Evidence: `CHK-WALK-PROT PASS entry=<e> prot=0b<p> pre=0x<v> prev=<v> wrote=0x<v> ... read=0x<v> ...`, 32 lines.
 |`hw/ip/axi_filter/regs/filter_ctrl.rdl:15-86` (FILTER_CONFIG fields, sw = rw)

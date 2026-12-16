@@ -1285,7 +1285,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |4
 |no_cpu, real PROD fuse sense
 |ocah_axi_vip (SMN inbound master and LSU master), handshake watches on the m_axi and s_axi pins
-|Proves that SMN inbound reads and writes above 0x4000_0000 that an inbound entry admits answer an error response and reach no SEP register (`CHK-WALK-HIGH`, `CHK-WALK-HIGH-NOALIAS`; `memory_map.adoc:109-113`), and that every inbound entry stores `FILTER_CONFIG` the same under LSU AxPROT 0b001 and 0b010 (`CHK-WALK-PROT`).
+|Proves that SMN inbound reads and writes above 0x4000_0000 that an inbound entry admits answer an error response and reach no SEP register (`CHK-WALK-HIGH`, `CHK-WALK-HIGH-NOALIAS`; `memory_map.adoc:114-117`), and that every inbound entry stores `FILTER_CONFIG` the same under LSU AxPROT 0b001 and 0b010 (`CHK-WALK-PROT`).
 
 |<<sep_cpu_lsu_alias_window_twin_test_p4_leg,`sep_cpu_lsu_alias_window_twin_test`>> (extension leg)
 |4

@@ -310,6 +310,16 @@ class Access:
     nbytes: int
 
 
+def word_access(f: FieldMeta) -> Access:
+    """The 32-bit word of a 64-bit register that holds field ``f``."""
+    return Access(4 * (f.lsb // 32), 4)
+
+
+def word_data(value: int, acc: Access) -> int:
+    """The bytes of a 64-bit ``value`` on the lanes of ``acc``."""
+    return (value >> (8 * acc.offset)) & ((1 << (8 * acc.nbytes)) - 1)
+
+
 def random_access(rng: SepSeededRng) -> Access:
     nbytes = rng.choice((1, 2, 4, 8))
     return Access(rng.randrange(0, 8, nbytes), nbytes)
@@ -1131,13 +1141,16 @@ class SepFabricSlotCsrStrobe:
         entries still admit.
         """
         cfg, start = slot.regs["FILTER_CONFIG"], slot.regs["START_ADDR"]
-        lock_acc = Access(4, 4)
-        lock_data = (cfg.value | cfg.field("locked").mask) >> 32
+        lock = cfg.field("locked")
+        lock_acc = word_access(lock)
+        lock_data = word_data(cfg.value | lock.mask, lock_acc)
         grp = cfg.field("group_id")
         cur = cfg.field_value("group_id")
         new = (cur + 1 + self.race_rng.randrange((grp.mask >> grp.lsb) - 1)) & (grp.mask >> grp.lsb)
-        cfg_acc = Access(0, 4)
-        cfg_data = ((cfg.value & ~grp.mask) | (new << grp.lsb)) & 0xFFFF_FFFF
+        cfg_acc = word_access(grp)
+        cfg_data = word_data((cfg.value & ~grp.mask) | (new << grp.lsb), cfg_acc)
+        if cfg_acc == lock_acc:
+            raise AssertionError(f"{cfg.tag}: locked and group_id share one 32-bit word")
         acc, data = self._refused_access(slot, start, self.race_rng)
         queued = ((cfg, cfg_acc, cfg_data), (start, acc, data))
         hold = self.race_rng.randrange(RACE_W_HOLD[0], RACE_W_HOLD[1] + 1)

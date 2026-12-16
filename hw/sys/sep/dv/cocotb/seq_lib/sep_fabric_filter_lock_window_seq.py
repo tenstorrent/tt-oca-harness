@@ -33,6 +33,8 @@ from seq_lib.sep_fabric_slot_csr_strobe_seq import (
     RegModel,
     SlotModel,
     build_slots,
+    word_access,
+    word_data,
 )
 
 # Clocks the lock write's W is held after its AW is valid on s_axi.
@@ -136,10 +138,11 @@ class SepFabricFilterLockWindow:
     def _writes(self, slot: SlotModel, kind: str) -> tuple[EntryWrite, tuple[EntryWrite, ...]]:
         cfg, start, end = (slot.regs[n] for n in ("FILTER_CONFIG", "START_ADDR", "END_ADDR"))
         if kind == ISSUE_LEG:
-            grp = cfg.field("group_id")
-            config_lo = (cfg.reset & ~grp.mask) | (ISSUE_GROUP_ID << grp.lsb)
-            return EntryWrite(cfg, Access(4, 4), cfg.field("locked").mask >> 32), (
-                EntryWrite(cfg, Access(0, 4), config_lo & 0xFFFF_FFFF),
+            lock, grp = cfg.field("locked"), cfg.field("group_id")
+            lock_acc, grp_acc = word_access(lock), word_access(grp)
+            config = (cfg.reset & ~grp.mask) | (ISSUE_GROUP_ID << grp.lsb)
+            return EntryWrite(cfg, lock_acc, word_data(lock.mask, lock_acc)), (
+                EntryWrite(cfg, grp_acc, word_data(config, grp_acc)),
                 EntryWrite(start, Access(4, 2), ISSUE_START_ADDR_HI_DATA),
             )
         start_mask = start.field("start_addr").mask

@@ -83,6 +83,8 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     DBW_LSB,
     DBW_MASK,
     DBW_RO_VAL,
+    F_GROUP_ID_LSB,
+    F_GROUP_ID_WIDTH,
     F_SRC_ID_LSB,
     FILTER_CFG_LO_FIELDS,
     FILTER_CONFIG,
@@ -223,18 +225,27 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         assert n == ALIAS_REGIONS + 2 * REMAP_REGIONS, f"CHK-REMAP-BYTE FAIL: {n} regions read"
 
     async def _chk_infilt_srcid(self) -> None:
-        """CHK-INFILT-SRCID: inbound entry 0 FILTER_CONFIG src_id bit 1 written 1, then 0."""
+        """CHK-INFILT-SRCID: inbound entry 0 FILTER_CONFIG src_id bit 1 written 1, then 0.
+
+        Each write changes the bit from the value read before it, so a dropped
+        write fails. When the bit already reads 1, a write that clears it comes
+        first.
+        """
         addr = INFILT_BASE + FILTER_CONFIG
         bit = 1 << (F_SRC_ID_LSB + 1)
         pre = await self.fab.read32(addr) & FILTER_CFG_LO_FIELDS
-        for step, w in enumerate((pre | bit, pre & ~bit)):
+        writes = ([pre & ~bit] if pre & bit else []) + [pre | bit, pre & ~bit]
+        prev = pre
+        for step, w in enumerate(writes):
             await self.fab._wr(addr, w)
             open_graded_window(TEST, self.logger)
             rb = await self.fab.read32(addr)
             close_graded_window(self.logger)
-            line = f"e0 step={step} wrote=0x{w:08x} read=0x{rb:08x}"
+            line = f"e0 step={step} before=0x{prev:08x} wrote=0x{w:08x} read=0x{rb:08x}"
+            assert (prev ^ w) & bit, f"CHK-INFILT-SRCID FAIL: {line} does not change src_id[1]"
             assert rb & FILTER_RW_MASK == w, f"CHK-INFILT-SRCID FAIL: {line}"
             self.logger.info("CHK-INFILT-SRCID PASS: %s src_id[1]=%d", line, (rb & bit) != 0)
+            prev = rb & FILTER_RW_MASK
 
     async def _chk_bank_independence(self) -> None:
         """CHK-BANK-INDEP over every R/W word of every alias and filter entry.
@@ -445,8 +456,9 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
     async def _chk_ro(self, name: str, entry: int, cfg_lo: int) -> None:
         """CHK-RO: data_bus_width reads 3 before and after a write of another value.
 
-        Two passes of the same write. The first runs with the coverage window
-        closed. The second runs only after the first passed; its window is open
+        The same write inverts the R/W group_id field, which must read back
+        inverted, so a write that does not land fails. Two passes of the same
+        write. The first runs with the coverage window closed. The second runs only after the first passed; its window is open
         only over the write of the inverted field and the read after it.
         """
         for graded in (False, True):
@@ -461,7 +473,8 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                 f"CHK-RO FAIL: {name} e{entry} pass={tag} data_bus_width read {orig} "
                 f"before the write, expected {DBW_RO_VAL} (FILTER_CONFIG 0x{before:08x})"
             )
-        wrote = before ^ (DBW_MASK << DBW_LSB)
+        grp_mask = ((1 << F_GROUP_ID_WIDTH) - 1) << F_GROUP_ID_LSB
+        wrote = before ^ (DBW_MASK << DBW_LSB) ^ grp_mask
         if graded:
             open_graded_window(TEST, self.logger)
         try:
@@ -474,12 +487,19 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                     f"after a write of {(wrote >> DBW_LSB) & DBW_MASK}, expected "
                     f"{DBW_RO_VAL} (wrote 0x{wrote:08x}, read 0x{word:08x})"
                 )
+            if word & grp_mask != wrote & grp_mask:
+                raise AssertionError(
+                    f"CHK-RO FAIL: {name} e{entry} pass={tag} group_id read "
+                    f"{(word & grp_mask) >> F_GROUP_ID_LSB} after the write, expected the written "
+                    f"{(wrote & grp_mask) >> F_GROUP_ID_LSB} (wrote 0x{wrote:08x}, "
+                    f"read 0x{word:08x})"
+                )
         finally:
             if graded:
                 close_graded_window(self.logger)
         self.logger.info(
             "CHK-RO PASS: %s e%d pass=%s data_bus_width %d before, wrote %d (FILTER_CONFIG "
-            "0x%08x), read %d (FILTER_CONFIG 0x%08x)",
+            "0x%08x), read %d (FILTER_CONFIG 0x%08x); group_id %d before, read %d as written",
             name,
             entry,
             tag,
@@ -488,6 +508,8 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             wrote,
             after,
             word,
+            (before & grp_mask) >> F_GROUP_ID_LSB,
+            (word & grp_mask) >> F_GROUP_ID_LSB,
         )
 
     async def _chk_woset(self) -> None:

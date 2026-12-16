@@ -1312,12 +1312,16 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     )
                     await self.filt.stage_target(addr, val)
                 else:
-                    resp = await self._ext_write(addr, 0x5555_AAAA, user=axi_user)
+                    blocked = val ^ 0x5555_AAAA
+                    resp = await self._ext_write(addr, blocked, user=axi_user)
+                    kept = await self.filt.read_cpu(addr)
                     self._require(
                         "CHK-WRITE-ALLOWED",
-                        resp == RESP_DECERR,
+                        resp == RESP_DECERR and kept == val,
                         f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"write_allowed=0 ext write 0x{addr:08x} resp={resp}, expected DECERR",
+                        f"write_allowed=0 ext write of 0x{blocked:08x} to 0x{addr:08x} "
+                        f"resp={resp}, CPU read-back 0x{kept:08x}; expected DECERR and the "
+                        f"staged 0x{val:08x}",
                     )
                 if src_class == "match" and not src_match_logged:
                     self.logger.info(
@@ -1348,7 +1352,9 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             if expect_hit and mode == "r":
                 self.logger.info(
                     "CHK-WRITE-ALLOWED PASS: write_allowed gates the matched ext write "
-                    "(DECERR) entry=%d window=%d src=%s",
+                    "(DECERR, CPU read-back 0x%08x == staged 0x%08x) entry=%d window=%d src=%s",
+                    kept,
+                    val,
                     entry,
                     widx,
                     src_class,
