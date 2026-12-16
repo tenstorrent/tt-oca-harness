@@ -24,12 +24,12 @@ module smu_axi_xbar
 
   input  wire logic [55:0] sep_global_base_addr_i,  // SEP aperture base address; synchronous to
                                                     // clk_i. In smu, driven from the SEP CSRs.
-  input  wire logic [31:0] sep_region_size_i,   // SEP aperture size in bytes.
+  input  wire logic [31:0] sep_region_size_i,   // SEP aperture size in bytes; non-zero.
                                                 // Synchronous to clk_i. In smu, driven from
                                                 // the SEP CSRs.
   input  wire logic [55:0] smc_global_base_addr_i,  // SMC aperture base address; synchronous to
                                                     // clk_i. In smu, driven from the SMC CSRs.
-  input  wire logic [31:0] smc_region_size_i,   // SMC aperture size in bytes.
+  input  wire logic [31:0] smc_region_size_i,   // SMC aperture size in bytes; non-zero.
                                                 // Synchronous to clk_i. In smu, driven from
                                                 // the SMC CSRs.
 
@@ -148,8 +148,16 @@ module smu_axi_xbar
   assign xbar_mst_resp[2]  = ext_out_resp_i;
 
 `ifdef OCAH_DEBUG_LIVE
+  // SVA: Both apertures have a non-zero size. The decoder reads an end address of 0 as the top of
+  // the address space, so a zero-size rule at base 0 captures every address.
+  sep_smc_size_nonzero_a :
+  assert property (
+        @(posedge clk_i) disable iff (!rst_ni)
+        (sep_region_size_i != '0) && (smc_region_size_i != '0)
+    )
+  else $error("smu_axi_xbar: SEP or SMC aperture size is zero");
+
   // SVA: SEP and SMC apertures must not overlap once programmed.
-  // Ignore the trivial case where either aperture size is zero.
   logic [56:0] sep_end;
   logic [56:0] smc_end;
   assign sep_end = 57'(sep_global_base_addr_i) + 57'(sep_region_size_i);
@@ -158,7 +166,6 @@ module smu_axi_xbar
   sep_smc_no_overlap_a:
   assert property (
         @(posedge clk_i) disable iff (!rst_ni)
-        (sep_region_size_i == '0) || (smc_region_size_i == '0) ||
         (sep_end <= 57'(smc_global_base_addr_i)) ||
         (smc_end <= 57'(sep_global_base_addr_i))
     )
