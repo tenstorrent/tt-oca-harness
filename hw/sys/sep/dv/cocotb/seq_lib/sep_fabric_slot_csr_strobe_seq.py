@@ -62,8 +62,9 @@ the read returns the model value of the half the write does not strobe, and
 the register then reads its model value whole.
 
 The lock race runs on the SMN-inbound master (``m_axi``), through two inbound
-entries that admit the filter registers. Per entry, a write to ``END_ADDR``
-that changes the entry lands while the entry is unlocked. Then a write that
+entries that admit the filter registers. Per entry other than the two
+admitting entries, a write to ``END_ADDR`` that changes the entry lands while
+the entry is unlocked. Then a write that
 sets ``locked`` and, on the same AXI ID, a write of the ``FILTER_CONFIG`` low
 word and a write that would move ``START_ADDR`` are issued together, with the
 lock write's W held until both later AWs have been accepted. Same-ID writes

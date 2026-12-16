@@ -458,8 +458,9 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
 
         The same write inverts the R/W group_id field, which must read back
         inverted, so a write that does not land fails. Two passes of the same
-        write. The first runs with the coverage window closed. The second runs only after the first passed; its window is open
-        only over the write of the inverted field and the read after it.
+        write. The first runs with the coverage window closed. The second runs
+        only after the first passed; its window is open only over the write of
+        the inverted field and the read after it.
         """
         for graded in (False, True):
             await self._ro_pass(name, entry, cfg_lo, graded=graded)
