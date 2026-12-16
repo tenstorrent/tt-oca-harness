@@ -42,9 +42,6 @@ The widths below are those of the four-core configuration.
 |`rom_rsp_t.rdata` |63:0 |64 |One 64-bit ROM word
 |=======================================================================
 
-A ROM reads only `clk`, `en` and `addr` and leaves the other request members
-unconnected.
-
 ifdef::backend-html5[]
 ++++
 <span id="rom-hardware-configuration"></span>

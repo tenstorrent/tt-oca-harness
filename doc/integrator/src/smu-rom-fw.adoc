@@ -64,15 +64,15 @@ one 64-bit word. This is a direct memory interface, not AXI-Lite. The 128 KiB
 ROM FW image must be present before the first boot; its build is under
 `hw/sys/smc/bootrom/prod/`.
 
-The request also carries `wdata`, `wmode` and `wmask`. The SMC holds them at
-zero (read mode), and a ROM leaves them unconnected. The
+Leave the request's `wdata`, `wmode` and `wmask` members unconnected at the
+ROM. The
 ifdef::backend-html5[]
 xref:ocah-docs:smc:rom.adoc#smc-rom-request-members[SMC ROM request and response members]
 endif::backend-html5[]
 ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/rom.html#smc-rom-request-members[SMC ROM request and response members]
 endif::backend-pdf[]
-table in the TRM gives the bit position of each member.
+table in the TRM gives the bit position and value of each member.
 
 The ROM macro's configuration, test, repair and power pins are not ports of
 `smc` or `smu`. The adopter's ROM implementation, below the
