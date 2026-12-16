@@ -1150,6 +1150,7 @@ the reason.
 |`sep_efuse_jtag_window_allow_test`, `sep_efuse_jtag_axil_el2_cpu_mux_test` |No bin: the JTAG AXI-Lite port is not a sampler input. The deny leg is an error path (Phase 2)
 |`sep_efuse_km_axil_cpu_mux_coexist_test` |No bin: same-cycle requests at the KM/EL2 eFuse mux need a mux probe
 |`sep_lcc_uvm_inbound_filter_gating_test` |No bin: no group samples an inbound OKAY with the filter skipped (`FEAT_CTRL.sep_debug` = 1)
+|`sep_fabric_filter_lock_window_test` |No Phase 1 bin: no group samples a write accepted behind a lock write; `sep_filter_match_cg.cp_locked_range_write` is Phase 2 and samples only in its owner's window. Fills `sep_axi_decode_cg.cp_block` in passing
 |`sep_trng_reset_recovery_test` |No Phase 1 bin: the Phase 2 `sep_crypto_reset_cg.cp_trng_reinit` samples the fresh seed, the restored `FIPS_LOCK` and the OKAY pool pop after a TRNG domain reset
 |`sep_drbg_gen_segmentation_test` |No bin: the leaf issues one `glen`, so a length coverpoint would be half empty by construction (Phase 2 `sep_csrng_cmd_cg`)
 |`sep_efuse_rma_token_rand_test` |No bin: token match and mismatch per channel need the token-status decode (Phase 2 `sep_token_channel_cg`)

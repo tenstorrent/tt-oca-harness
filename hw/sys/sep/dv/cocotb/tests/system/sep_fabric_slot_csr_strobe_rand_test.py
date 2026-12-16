@@ -105,11 +105,12 @@ Lock-race leaf (+sep_slot_leg=lockrace) runs only this leg, on a fresh
 bring-up with every slot at reset:
   CHK-SLOT-LOCKRACE on the SMN-inbound master (m_axi), through two drawn
                    inbound entries that admit the filter registers. Per
-                   filter entry, a write to END_ADDR that changes the entry
-                   completes OKAY and lands. Then a 32-bit write that sets
-                   FILTER_CONFIG.locked and, on the same AXI ID, a write of the
-                   FILTER_CONFIG low word that moves group_id (the locked lane
-                   not strobed) and a write that would move START_ADDR: the
+                   filter entry other than the two admitting entries, a write
+                   to END_ADDR that changes the entry completes OKAY and
+                   lands. Then a 32-bit write that sets FILTER_CONFIG.locked
+                   and, on the same AXI ID, a write of the FILTER_CONFIG low
+                   word that moves group_id (the locked lane not strobed) and
+                   a write that would move START_ADDR: the
                    lock write's W is held a drawn number of cycles, and the
                    m_axi pins show both later AWs accepted before it. The lock
                    write completes OKAY. Same-ID writes take effect in issue
