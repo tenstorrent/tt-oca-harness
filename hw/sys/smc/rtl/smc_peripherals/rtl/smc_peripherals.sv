@@ -1149,6 +1149,31 @@ module smc_peripherals #(
     .clk_o(gated_clk_periph_uart)
   );
 
+  // The log-fetch master is on gated_clk_periph_uart but its CDC source side is on clk_periph_i,
+  // so every handshake is held while the gate is closed. The hold uses the flop the ICG latches,
+  // so the hold and the gated clock change on the same edge.
+  smc_pkg::smc_axil_56_64_req_t  axil_log_fetch_req_uart;
+  smc_pkg::smc_axil_56_64_resp_t axil_log_fetch_resp_uart;
+  logic                          uart_fetch_hold;
+
+  assign uart_fetch_hold = uart_cg_en_periph_clk & ~test_en_i;
+
+  always_comb begin
+    axil_log_engine_req_periph_clk          = axil_log_fetch_req_uart;
+    axil_log_engine_req_periph_clk.aw_valid = axil_log_fetch_req_uart.aw_valid & ~uart_fetch_hold;
+    axil_log_engine_req_periph_clk.w_valid  = axil_log_fetch_req_uart.w_valid & ~uart_fetch_hold;
+    axil_log_engine_req_periph_clk.b_ready  = axil_log_fetch_req_uart.b_ready & ~uart_fetch_hold;
+    axil_log_engine_req_periph_clk.ar_valid = axil_log_fetch_req_uart.ar_valid & ~uart_fetch_hold;
+    axil_log_engine_req_periph_clk.r_ready  = axil_log_fetch_req_uart.r_ready & ~uart_fetch_hold;
+
+    axil_log_fetch_resp_uart          = axil_log_engine_resp_periph_clk;
+    axil_log_fetch_resp_uart.aw_ready = axil_log_engine_resp_periph_clk.aw_ready & ~uart_fetch_hold;
+    axil_log_fetch_resp_uart.w_ready  = axil_log_engine_resp_periph_clk.w_ready & ~uart_fetch_hold;
+    axil_log_fetch_resp_uart.b_valid  = axil_log_engine_resp_periph_clk.b_valid & ~uart_fetch_hold;
+    axil_log_fetch_resp_uart.ar_ready = axil_log_engine_resp_periph_clk.ar_ready & ~uart_fetch_hold;
+    axil_log_fetch_resp_uart.r_valid  = axil_log_engine_resp_periph_clk.r_valid & ~uart_fetch_hold;
+  end
+
   `OCAH_ASSERT_STATIC(UartLogEngineWrapBaseFits_A,
                       smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_BASE_ADDR(0
                       ) < (64'd1 << uart_wrap_pkg::RegAddrWidth))
@@ -1195,8 +1220,8 @@ module smc_peripherals #(
     .rst_ni                 (rst_primary_periph_clk_n),
     .csr_axil_req_i         (axil_uart_req_periph_clk),
     .csr_axil_resp_o        (axil_uart_resp_periph_clk),
-    .log_fetch_axil_req_o   (axil_log_engine_req_periph_clk),
-    .log_fetch_axil_resp_i  (axil_log_engine_resp_periph_clk),
+    .log_fetch_axil_req_o   (axil_log_fetch_req_uart),
+    .log_fetch_axil_resp_i  (axil_log_fetch_resp_uart),
 
     .uart_en_o              (uart_enable_periph_clk),
 
