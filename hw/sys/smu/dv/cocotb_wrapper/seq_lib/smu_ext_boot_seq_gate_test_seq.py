@@ -16,8 +16,16 @@ The pin is qualified inside the SMC and fanned to the SEP (hw/sys/smu/doc/port_t
 its reset release with ``ext_boot_seq_done_i`` asserted (hw/sys/sep/doc/clk_rst.adoc, the OTP
 controller release; hw/sys/sep/doc/port_table.adoc ``ext_boot_seq_done_i``). With the pin low
 ``sep_reset_n_o`` reads 0 on every gated sample, and it rises only after the pin, in S4
-and again across the S6 cold reset (CHK-BOOT-SEQ-GATE-SEP). The sense-done level during
-the gated window is logged: this leaf runs with the sense skipped.
+and again across the S6 cold reset (CHK-BOOT-SEQ-GATE-SEP).
+
+The fuse reset releases once fuse sensing completes, the qualified pin is set and any boot
+stall ends (hw/sys/smc/doc/clk_rst.adoc, Reset Architecture). ``smc_fuse_sense_done_o``
+therefore has to read 1 on every sample of the S2 gated window (CHK-BOOT-SEQ-GATE): a fuse
+reset that an unfinished sense holds low would otherwise read as held by the pin. This leaf
+runs with the sense skipped, which supplies the completion: the term is a precondition of
+the window, not a graded sense. The primary reset clears the sense-done flop
+(hw/ip/efuse/rtl/efuse_shadow_regs.sv), so the term also holds the primary reset released
+on every sample of that window.
 """
 
 from __future__ import annotations
@@ -222,12 +230,15 @@ class smu_ext_boot_seq_gate_test_seq:
         )
         self._log(
             f"CHK-BOOT-SEQ-GATE observed gated_samples={gated_samples} of "
-            f">={self.GATED_SAMPLES} and smc_fuse_reset_n_delayed_o={released} after the ungate"
+            f">={self.GATED_SAMPLES}, smc_fuse_sense_done_o=1 on {sense_done_gated} of them, "
+            f"and smc_fuse_reset_n_delayed_o={released} after the ungate"
         )
         sb.expect_eq(
-            "CHK-BOOT-SEQ-GATE fuse_reset released after ungate",
-            released,
-            1,
+            "CHK-BOOT-SEQ-GATE (gated samples with smc_fuse_sense_done_o at 1, fuse reset level "
+            "after the ungate): the sense is done on every gated sample and the fuse reset "
+            "releases after the ungate",
+            (sense_done_gated, released),
+            (self.GATED_SAMPLES, 1),
             evidence="CHK-BOOT-SEQ-GATE",
         )
         sep_released = await self._wait_eq(
@@ -239,10 +250,6 @@ class smu_ext_boot_seq_gate_test_seq:
             first_high=self.SEP,
         )
         t_sep = self._first_high_ns[self.SEP]
-        self._log(
-            f"OBS smc_fuse_sense_done_o=1 on {sense_done_gated}/{gated_samples} gated samples "
-            "(supplied by the skipped sense, logged only)"
-        )
         self._log(
             f"CHK-BOOT-SEQ-GATE-SEP sep_reset_n_o low on {sep_low_gated}/{gated_samples} gated "
             f"samples; sep_reset_n_o={sep_released} after the ungate, first rise {t_sep}ns, "

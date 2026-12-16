@@ -28,7 +28,10 @@ them (SCK is low when idle at the reset CPOL, spi_host.hjson CONFIGOPTS; a data 
 only while chip select is asserted, smu-sep.adoc), so no compare of this leaf shows them
 following the host. A register that wrongly takes a pad shows only on the core2pad write whose
 value differs from the pad level, one polarity per host state: core2pad 1 in S1A and on pads 0-3
-and 9, core2pad 0 on pad 8 in S2.
+and 9, core2pad 0 on pad 8 in S2. Step S2B writes SPIEN alone again, which clears OUTPUT_EN,
+reads CONTROL back and requires pad 8 back at 0, so the lsio_disable legs of S3 and S4 run with
+the host outputs off: with the host's chip select and clock enables asserted, a pad 8 or 9 that
+took the register's data under lsio_disable but kept the host's output enable would pass S3.
 """
 
 from __future__ import annotations
@@ -115,7 +118,7 @@ J2A_POLL_LIMIT = 128
 J2A_WRITE_FLOOR = 4
 J2A_SITE_COUNT = J2A_WRITE_FLOOR + 1
 HOLD_SITE_COUNT = 3 + len(HOST_PADS) * 2 + len(DISABLE_PADS) + len(UNDRIVEN_PADS) * 3
-WAIT_SITE_COUNT = len(DISABLE_PADS) * 4 + len(UNDRIVEN_PADS) * 2 + 1
+WAIT_SITE_COUNT = len(DISABLE_PADS) * 4 + len(UNDRIVEN_PADS) * 2 + 2
 AXI_ACCESS_FLOOR = (
     len(UNDRIVEN_PADS) * 1 + 5 + len(HOST_PADS) * 3 + len(DISABLE_PADS) * 7 + len(UNDRIVEN_PADS) * 5
 )
@@ -136,6 +139,7 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
         self.dc_before: dict[int, int] = {}
         self.undriven_before = 0
         self.leg_dc = 0
+        self.sb_helper = None
         self.axi_timeout_ns = math.ceil(AXI_RESP_BOUND_CLK * self.cfg.smu_clk_period_ns)
 
     def _log(self, msg: str) -> None:
@@ -332,6 +336,7 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
         """Set the SPI host's SPIEN, then SPIEN and OUTPUT_EN, over the SEP system bus."""
         helper = smu_sep_sba_fabric_sweep_test_seq(self.test)
         await smu_dtp_sep_dm_dmi_test_seq.run(helper)
+        self.sb_helper = helper
         jtag = helper.jtag
         err0, ctrl0 = await helper._sb(jtag, SPI_CONTROL, 2)
         cs_before = self._level(CS_PAD)
@@ -426,6 +431,23 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
             obs,
             [(p, 1, int(p == CS_PAD), True, True) for p in HOST_PADS],
             evidence="DBG_GPIO_SPI_OWNED",
+        )
+
+    async def _s2b(self, sb) -> None:
+        """Clear the SPI host's OUTPUT_EN, SPIEN kept, so S3 and S4 run with the outputs off."""
+        helper = self.sb_helper
+        jtag = helper.jtag
+        await helper._sb_ok(jtag, SPI_CONTROL, 2, SPI_SPIEN)
+        err, ctrl = await helper._sb(jtag, SPI_CONTROL, 2)
+        cs = await self._await("spi_cs_after_output_en_clear", self._level_of(CS_PAD), 0)
+        self._log(f"CELL spi_host_output_en_clear control=0x{ctrl:08x} pad_{CS_PAD}={cs}")
+        obs = (err, ctrl & SPI_HOST_ON, cs)
+        sb.expect_eq(
+            "CHK-DBG-GPIO-SPI-HOST-OFF (sberror, CONTROL SPIEN and OUTPUT_EN, pad 8 level) after "
+            f"the write of SPIEN alone that clears OUTPUT_EN={obs}",
+            obs,
+            (0, SPI_SPIEN, 0),
+            evidence="DBG_GPIO_SPI_HOST_OFF",
         )
 
     async def _s3(self, sb) -> None:
@@ -582,6 +604,8 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
         await self._s1b(sb)
         await self._mark("S2", "SPI-host pads ignore core2pad with lsio_disable clear")
         await self._s2(sb)
+        await self._mark("S2B", "SPI host OUTPUT_EN cleared, pad 8 back at 0")
+        await self._s2b(sb)
         await self._mark("S3", "lsio_disable returns pads 0, 8, 9 to register control")
         await self._s3(sb)
         await self._mark("S4", "pads 4-7, 10, 54 answer to the register only with lsio_disable set")
@@ -591,7 +615,7 @@ class smu_smc_gpio_spi_pad_ownership_test_seq:
         await self._mark("S6", "TIMEOUT: bounded waits and last state")
         self._s6(sb)
         await self._mark("PASS", "fence end")
-        order = ["S1", "S1A", "S1B", "S2", "S3", "S4", "S5", "S6", "PASS"]
+        order = ["S1", "S1A", "S1B", "S2", "S2B", "S3", "S4", "S5", "S6", "PASS"]
         for a, b in zip(order, order[1:]):
             if self.step_ts[a] >= self.step_ts[b]:
                 raise AssertionError(f"CHK-NONVAC order fail: {a} not before {b}")
