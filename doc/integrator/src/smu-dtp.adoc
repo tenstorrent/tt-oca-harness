@@ -161,6 +161,11 @@ and applies the security gates of the duty list. `hw/top/smu_wrapper.sv` ties
 each of these SMU inputs to its tie-off value in each build, so with
 `CFG_IDX = 2` or `3` it has no JTAG access.
 
+`ExtJtagCfg` and `ExtJtagNoSepCfg` are reference configurations. A product
+sets its own SEC_DIS token digest and `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0,
+as the xref:checklist.adoc#soc-integration-checklist[SoC Integration Checklist]
+requires.
+
 === Ports
 
 The SMU port table lists the ports. They are in these groups:
