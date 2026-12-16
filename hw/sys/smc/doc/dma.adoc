@@ -92,6 +92,9 @@ wrapper default is 3. It is not a reorder-buffer entry count.
 |`CG_HYSTERESIS_W` |6 |Width of the runtime clock-gating hysteresis input.
 |===
 
+All DMA reads share one AXI ID. The DMA keeps at most `DMA_MST_MAX_TXNS` (32)
+read transactions outstanding at the SMC system AXI output.
+
 ifdef::backend-html5[]
 The parameters of `idma_wrapper` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/ip/idma_wrapper/idma_wrapper.adoc[idma_wrapper].
 endif::backend-html5[]
@@ -171,6 +174,12 @@ repetition count is forced to one, so the command copies one row whatever
 source/destination strides and a repetition count. Strides can gather or
 scatter evenly spaced rows; there is no linked-list walker.
 
+Rows are issued in order and every DMA write carries the same AXI ID, so
+where the destinations of two rows overlap, including with a `DST_STRIDE` of
+0, the overlapped bytes hold the later row's data. Reads are not ordered
+after earlier writes: a row whose source overlaps an earlier row's
+destination can read the old or the new bytes.
+
 A read of `NEXT_ID_0` completes at once and latches the shared registers as
 they stand, including their reset values, as one command. The latched command
 waits for room in the request FIFO; until the FIFO accepts it, a further read
@@ -196,15 +205,39 @@ The control aperture does not expose the error payload, so a retirement alone
 is not proof that valid data was copied. <<smc-dma-retirement-counting>> gives
 the count for every command.
 
+The request FIFO holds four commands, counting the one being expanded into
+rows, which keeps its slot until the backend accepts its last row. Behind a
+command whose rows are stalled, three more commands fit; `STATUS_0[7:0]` then
+reads 0, and one further launch waits, latched, for room.
+
+Commands run in the order their `NEXT_ID_0` reads launched them. The engine
+issues every row of a command before the first row of the next, so rows of
+different commands never interleave, and commands retire in that order. The
+exception is a command with `ENABLED_ND` non-zero and zero repetitions, which
+retires as soon as it reaches the head of the request FIFO, possibly before
+earlier commands. Launch order does not order a later command's reads after
+an earlier command's writes: before copying data that an earlier command
+writes, wait for that command to retire.
+
 The names above follow the published register map. The RTL frontend calls the
 configuration `conf`, the ND-enable field `enable_nd`, and the repetition pair
 `dim[0].reps`; these refer to the same fields.
 
-The frontend requests incrementing AXI bursts and sets the cache attribute to
-modifiable. `CONFIG` supplies decoupling, maximum burst-length and length-reduction
+The frontend requests incrementing AXI bursts. `CONFIG` supplies decoupling,
+maximum burst-length and length-reduction
 options; the `CONFIG` register description gives each field's effect. The backend
 handles alignment and burst splitting; these mechanisms do not grant permission
 to access a filtered or otherwise invalid address.
+
+Every DMA read and write carries AxCACHE `0b0010` (Normal Non-cacheable
+Non-bufferable). A transaction that hits an alias remap region leaves SMC
+with that region's AxCACHE instead
+ifdef::backend-html5[]
+(xref:smc:fabric.adoc#smc-fabric-alias-remapping[Alias Remapping]).
+endif::backend-html5[]
+ifdef::backend-pdf[]
+(<<smc-fabric-alias-remapping>>).
+endif::backend-pdf[]
 
 For a source in an SMC register region, set `CONFIG.SRC_REDUCE_LEN` to 1 and
 `CONFIG.SRC_MAX_LLEN` to 0; for a destination in one, set
@@ -281,6 +314,9 @@ depends only on its descriptor, taken at the effective widths in
 |===
 
 A command whose bursts receive an AXI error response still retires once.
+The engine does not stop on an error: a read beat answered SLVERR or DECERR
+is written to the destination with the read data the responder returned
+with it, and the rest of the command proceeds.
 
 The counter cycles through 2^32^ - 2 counts and never reads 0. When it reaches
 `0xFFFFFFFF` it reads 1 from the next cycle without a retirement, so
