@@ -186,13 +186,14 @@ module smu #(
   output sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_o,  // Per-path debug/test
                                                                     // disables from the SEP
                                                                     // lifecycle controller,
-                                                                    // active-high, from flops
-                                                                    // in clk_smu_i that reset
-                                                                    // to disabled; with CFG.SEP
-                                                                    // at 0, all 0 from the
-                                                                    // first clk_smu_i edge
-                                                                    // after the reset. Driven
-                                                                    // for each CFG.JTAG_ENABLE.
+                                                                    // active-high, from its
+                                                                    // off-scan flops in
+                                                                    // clk_smu_i that reset to
+                                                                    // disabled (the two OTP
+                                                                    // bridge fields are 0);
+                                                                    // all 0 with CFG.SEP at 0.
+                                                                    // Driven for each
+                                                                    // CFG.JTAG_ENABLE.
   output logic  powergood_stable_o,             // Stretched power good, the power-on reset of
                                                 // the JTAG logic. Driven for each
                                                 // CFG.JTAG_ENABLE.
@@ -563,8 +564,7 @@ module smu #(
   sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable;
   logic [sep_pkg::NumMailboxes-1:0]  sep_mailbox_interrupts;
 
-  // Registered dbg_disable levels for an external JTAG block and the SEP DMI core enable
-  sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_q_n0_scan;
+  // SEP DMI core enable
   logic                                  sep_dmi_core_enable;
 
   // SEP security disable
@@ -824,33 +824,16 @@ module smu #(
                           jiu_boot_stall_ovrd, jiu_boot_stall, jiu_cla_clock_stop_en};
   end
 
-  // These flops are downstream of the lifecycle state and gate debug access in an external
-  // external JTAG block, so they stay outside scan. They reset to disabled, except the two OTP
-  // bridge fields, which the lifecycle controller holds at 0.
-  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t SepDbgDisableReset = '{
-      smc_otp_jtag2axi: 1'b0,
-      sep_otp_jtag2axi: 1'b0,
-      default: 1'b1
-  };
-
-  prim_flop #(
-    .Width      ($bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)),
-    .ResetValue (SepDbgDisableReset)
-  ) u_sep_dbg_disable_q_n0_scan (
-    .clk_i  (clk_smu_i),
-    .rst_ni (rst_primary_smc_clk_no),
-    .d_i    (sep_dbg_disable),
-    .q_o    (sep_dbg_disable_q_n0_scan)
-  );
-
-  assign sep_dbg_disable_o  = sep_dbg_disable_q_n0_scan;
+  // sep_lifecycle_ctrl drives each level from an off-scan flop in clk_smu_i that
+  // rst_primary_smc_clk_no resets to disabled, so the levels need no second register here.
+  assign sep_dbg_disable_o  = sep_dbg_disable;
   assign powergood_stable_o = powergood_stable;
 
   // Without the DTP TAP, the SEP DMI reaches the SEP core only while stap_sep is open. This
   // adds to the stap_sep gate of the external JTAG block and does not replace it.
   // With CFG.SEP and CFG.JTAG_ENABLE both 0, each level is 0: no lifecycle level gates the
   // external JTAG block.
-  assign sep_dmi_core_enable = CFG.JTAG_ENABLE || !sep_dbg_disable_q_n0_scan.stap_sep;
+  assign sep_dmi_core_enable = CFG.JTAG_ENABLE || !sep_dbg_disable.stap_sep;
 
   // Build warning for that configuration, from Verilator and from tools that do not define
   // SYNTHESIS. yosys-slang defines SYNTHESIS and cannot elaborate $warning.
