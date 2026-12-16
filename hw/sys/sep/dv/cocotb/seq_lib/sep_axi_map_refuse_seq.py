@@ -113,11 +113,11 @@ SHORT_ROW_LIMIT = 5
 
 # Anchors that survive the exclude list. A drop here does not move
 # short_regions, so the count is held on its own.
-ANCHOR_KEPT = 10
+ANCHOR_KEPT = 11
 
 # Reserved gaps walked on every seed: one address just past the end of a live
-# block, from the generated register and memory-map exports. One sits in the
-# excluded system-bus span and is dropped, so ten survive.
+# block, from the generated register and memory-map exports. All eleven lie
+# outside the probe exclude list.
 _RESET_CTRL_PAST = _block_span("SEP_RESET_CTRL")[1] + 1
 # The EDN row's Past Extent note gives a span the EDN answers itself; the first
 # address past it is the refused one.

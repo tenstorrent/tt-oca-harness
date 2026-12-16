@@ -941,14 +941,16 @@ async def _feed_ext_reply(channel: str, codes: list[int]) -> None:
 
     The responder samples ``ext_port_rsp_bresp_i`` or ``ext_port_rsp_rresp_i`` at
     the port handshake (SEP_TB_ARCH, AXI Extension port responder), so the next
-    code goes in on the rising edge that completes the handshake. After the last
-    handshake the reply returns to OKAY."""
+    code goes in on the rising edge that completes the handshake. R beat k takes
+    lane ``[2k +: 2]`` of the 16-bit RRESP input and beat 8 wraps to lane 0, so a
+    read code fills all eight lanes and every beat of the burst carries it. After
+    the last handshake the reply returns to OKAY."""
     top = cocotb.top
     valid = getattr(top, f"pr_ext_{channel}valid_o")
     ready = getattr(top, f"pr_ext_{channel}ready_o")
     reply = top.ext_port_rsp_bresp_i if channel == "aw" else top.ext_port_rsp_rresp_i
     for code in codes:
-        reply.value = code
+        reply.value = code if channel == "aw" else code * 0x5555
         while True:
             await FallingEdge(top.clk_i)
             await ReadOnly()
