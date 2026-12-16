@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 330
+expected_count = 331
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -401,6 +401,7 @@ tests = [
     "sep_otbn_mem_smoke_test",
     "sep_mailbox_peer_rx_rirqt_test",
     "sep_lcc_lc_state_w1s_rma_sip_test",
+    "sep_fabric_filter_lock_window_test",
     "sep_axi_smoke_test",
     "sep_km_mem_smoke_test",
     "sep_sram_smoke_test",
@@ -518,6 +519,7 @@ tests = [
     "sep_fabric_remap_filter_csr_bank_test",
     "sep_fabric_slot_csr_strobe_rand_test",
     "sep_fabric_slot_csr_strobe_rand_test_lockrace",
+    "sep_fabric_filter_lock_window_test",
     "sep_wdt_aon_timer_internals_test",
     "sep_axil_mailbox_iface_rand_test",
     "sep_mailbox_peer_rx_rirqt_test",

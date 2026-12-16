@@ -4547,3 +4547,56 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 *Scope limit*: The leg does not observe READY inside `sep_crypto`, and it never puts two write responses in the eFuse wrapper multiplexer B spill: the system-peripherals crossbar demultiplexer stops every AW once one AxID has four writes outstanding (`hw/sys/sep/rtl/crossbars/sep_system_peripherals_xbar_pkg.sv:206`; `vendor/pulp-platform/axi/upstream/src/axi_demux_id_counters.sv:69`), so later AWs wait above it and the buffers below it take the responses. No RREADY hold is sent to the eFuse registers: the eFuse downsizer keeps one read per AxID in flight and takes the next only after its R beat left, so no read response waits inside the eFuse wrapper. No read burst is sent to the shim word here.
 
 '''''
+
+[[sep_fabric_filter_lock_window_test]]
+===== 2.56 `sep_fabric_filter_lock_window_test`
+
+*Phase*: 2
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`
+
+*Source Module*: `sep_fabric_filter_lock_window_test`
+
+*BFM / Model*: ocah_axi_vip (CPU-LSU master on `s_axi`, its timing profile for the W hold); register model from the generated register header (`sep_reg_meta.register_fields`); AW and W handshake watch on the `s_axi` pins
+
+*Randomization*: None; directed. The run seed is logged only.
+
+*Objective*: A write to a filter entry issued on the same AXI ID after the write that sets `FILTER_CONFIG.locked` is subsequent to it (AMBA IHI 0022, A6 transaction ordering), even when its AW reaches the fabric before the lock write's W. It answers SLVERR and leaves the entry unchanged (`hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84`, `locked`: "every subsequent write to this filter entry's FILTER_CONFIG, START_ADDR and END_ADDR registers terminates with SLVERR and leaves the register unchanged"; `hw/ip/axi_filter/doc/index.adoc:155-162`).
+
+*Test Coverage*: Outbound filter entries 0 and 1 and inbound filter entries 0 and 1, one leg each; 2-, 4- and 8-byte writes to `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` queued behind a 4-byte and an 8-byte lock write.
+
+*Test Procedure*:
+
+[arabic]
+. Bring up with the CPU stubbed. Per leg, in the order outbound entry 0, inbound entry 0, outbound entry 1, inbound entry 1: read `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` as 8-byte reads, and require `locked` and `entry_enabled` clear. Load the register model with the values read, and apply the lock write to it alone.
+. Arm the `s_axi` master to hold W 20 clocks after the first AW is valid. Start three writes together on AXI ID 1, the lock write first:
+.. entry 0: a 4-byte write of 0x8000_0000 to the `FILTER_CONFIG` high word; a 4-byte write of 0x0080_3000 to the `FILTER_CONFIG` low word (`group_id` 8 over the `data_bus_width` reset); a 2-byte write of 0x60d2 to `START_ADDR` bits [47:32];
+.. entry 1: an 8-byte write of `FILTER_CONFIG` as read with `locked` set; 8-byte writes of the complement of `START_ADDR` and of `END_ADDR` as read, within `start_addr` and `end_addr`.
+. Await the three responses, then return the master to the default timing. Read `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` as 8-byte reads.
+
+`entry_enabled` stays clear in every write, so no traffic is filtered by the entries. Every leg runs and is graded; the leaf fails at the end if any leg failed.
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CTRL-FILTER-LOCK-WINDOW-MOVES
+|Per leg, on the register model with the lock applied, each queued write alone would change the entry if it were taken, else the leaf fails (`CTRL-MISSING`).
+|CTRL-FILTER-LOCK-WINDOW-QUEUED
+|Per leg, on the `s_axi` pins, AWVALID was high on AXI ID 1 with the address of each queued write at a clock before the lock write's W handshake (the first W handshake after the lock write's AW), else the leaf fails. This grades that the queued writes were issued before the lock write's data, not that the fabric accepted them before it.
+|CHK-FILTER-LOCK-WINDOW
+|Per leg, the lock write answers OKAY and both queued writes answer SLVERR (`hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84`; `hw/ip/axi_filter/doc/index.adoc:155-162`). A DUT that takes a queued write, or answers it OKAY or DECERR, fails.
+|CHK-FILTER-LOCK-WINDOW-KEPT
+|Per leg, `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` read back whole equal the model: the values read before the leg with only the lock write applied, so `locked` reads 1 and nothing a queued write carried is held.
+|INFO-FILTER-LOCK-WINDOW-TIMING
+|Logged only, no pass or fail. Per leg, the `s_axi` AW handshake cycles and addresses and the cycle of the lock write's W handshake.
+|===
+
+*Pass Criteria*: Every named checker PASSes on all four legs. UVM_ERROR == 0.
+
+*Scope limit*: CSR layer only, on the CPU-LSU master. Writes on different AXI IDs, and writes to the unused word of the slot, are not issued behind the lock write here.
+
+'''''
