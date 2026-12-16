@@ -1814,6 +1814,12 @@ that exceeds its timeout, sets only the command's status bit. A program or read
 issued while its enable is 0, or a program with `efuse_data` 0, also sets only
 the status bit.
 
+A timeout ends the wait of the controller, not the command in the eFuse macro
+interface. The command can still complete there, so after a program timeout
+read the bit back before treating it as unprogrammed. A later command waits
+until the interface is idle again. If later commands also time out, the
+interface is not responding, and only a reset recovers it.
+
 [[smc-efuse-program-sequence]]
 ===== Program Sequence
 
