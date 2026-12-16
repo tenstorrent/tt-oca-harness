@@ -461,15 +461,16 @@ cycle after the response strobe. After sensing it stays high until
 `fuse_sense_done` moves the arbiter to the firmware path, two cycles after the
 last strobe; do not treat that still-asserted request as a second read.
 * *Withdrawn commands.* The controller withdraws `valid` without waiting for a
-response in the two cases below. The SHIM must then send no response for that
-command, neither `valid` nor `status`: the controller cannot tell which command
-a response belongs to, and takes a late one as the answer to the next command.
-The SHIM decides how to end the macro access. Let it end in the macro's own
-time; do not cut a program short. Start the next command only when the SHIM is
-idle again. `valid` is a level, so a command issued in the meantime waits and is
-not lost. The reference SHIM completes the bank access, sends no response and
-then takes the next command. It reports nothing about a withdrawn program, so
-firmware should read that bit back.
+response in the two cases below. Two rules then bind the SHIM. It must send no
+response for that command, neither `valid` nor `status`: the controller cannot
+tell which command a response belongs to, and takes a late one as the answer to
+the next command. It must run the next command from its start, and only when the
+SHIM is idle again; `valid` is a level, so a command issued in the meantime
+waits and is not lost. How the macro access of the withdrawn command ends is the
+SHIM's choice, and the controller does not depend on it. Prefer to let it end in
+the macro's own time over cutting a program short. The reference SHIM completes
+the bank access, sends no response and then takes the next command. It reports
+nothing about a withdrawn program, so firmware should read that bit back.
 ** a firmware read or program timeout expires{asterisk}
 ** firmware changes the read or program enable, where program takes priority
 over read{asterisk}
