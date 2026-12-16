@@ -236,22 +236,22 @@ module dtp
   input  logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_i,  // CTP ack-out pad input.
   output logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_en_o,  // CTP ack-out pad input enable.
 
-  input  logic  jtag_clock_stop_i = 1'b0,       // DEBUG_CONTROL clock stop from an external JTAG
+  input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop from an external JTAG
                                                 // block, TCK domain; read only when JTAG_ENABLE
                                                 // is 0.
   output logic  cla_clock_stop_o,               // OR of the clock-stop request lanes,
                                                 // combinational; synchronize it to TCK.
 
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i = '0,  // SMC fabric JTAG2AXI DMI TDR
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR
                                                                 // from an external JTAG block; read
                                                                 // only when JTAG_ENABLE is 0.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
                                                            // value; 0 when JTAG_ENABLE is 1.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i = '0,  // SMC OTP JTAG2AXI DMI TDR, as
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i,       // SMC OTP JTAG2AXI DMI TDR, as
                                                                     // jtag_smc_dmi_tdr_i.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,  // SMC OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i = '0,  // SEP OTP JTAG2AXI DMI TDR, as
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i,       // SEP OTP JTAG2AXI DMI TDR, as
                                                                     // jtag_smc_dmi_tdr_i.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,  // SEP OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.

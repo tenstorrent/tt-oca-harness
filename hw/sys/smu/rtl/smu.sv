@@ -132,54 +132,55 @@ module smu #(
                                                 // integrator, a typed packed struct with .ovrd and
                                                 // .val halves.
 
-  input  logic  jtag_clock_stop_i = 1'b0,       // DEBUG_CONTROL clock stop from an external
-                                                // external JTAG block, TCK domain. Each jtag_*
-                                                // input of the external JTAG block is read only
-                                                // when CFG.JTAG_ENABLE is 0, and 0 is its closed
-                                                // value.
-  input  logic  jtag_cla_clock_stop_en_i = 1'b0,  // DEBUG_CONTROL CLA clock-stop enable, TCK
+  input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop from an external
+                                                // JTAG block, TCK domain. Each jtag_* input of
+                                                // the external JTAG block is read only when
+                                                // CFG.JTAG_ENABLE is 0. Its closed value is 0,
+                                                // except the .val half of the two IC_RESET
+                                                // slices, which is all ones.
+  input  logic  jtag_cla_clock_stop_en_i,         // DEBUG_CONTROL CLA clock-stop enable, TCK
                                                   // domain.
-  input  logic  jtag_boot_stall_ovrd_i = 1'b0,  // DEBUG_CONTROL boot-stall override, TCK
+  input  logic  jtag_boot_stall_ovrd_i,         // DEBUG_CONTROL boot-stall override, TCK
                                                 // domain.
-  input  logic  jtag_boot_stall_i = 1'b0,       // DEBUG_CONTROL boot stall, applied while
+  input  logic  jtag_boot_stall_i,              // DEBUG_CONTROL boot stall, applied while
                                                 // jtag_boot_stall_ovrd_i is high; TCK domain.
   output logic  dtp_cla_clock_stop_o,           // OR of the DTP clock-stop request lanes,
                                                 // combinational; synchronize it to TCK. Driven
                                                 // for each CFG.JTAG_ENABLE.
-  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i = '0,  // SMC IC_RESET slice
+  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i,       // SMC IC_RESET slice
                                                                     // (.ovrd/.val), TCK
                                                                     // domain.
-  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i = '0,  // SEP IC_RESET slice
+  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i,       // SEP IC_RESET slice
                                                                     // (.ovrd/.val), TCK
                                                                     // domain; ignored when
                                                                     // CFG.SEP is 0.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i = '0,  // SMC fabric JTAG2AXI DMI TDR;
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR;
                                                                 // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
                                                            // value; 0 when CFG.JTAG_ENABLE
                                                            // is 1.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i = '0,  // SMC OTP JTAG2AXI DMI TDR;
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i,       // SMC OTP JTAG2AXI DMI TDR;
                                                                     // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,  // SMC OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i = '0,  // SEP OTP JTAG2AXI DMI TDR;
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i,       // SEP OTP JTAG2AXI DMI TDR;
                                                                     // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,  // SEP OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i = '0,  // SMC CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i,       // SMC CPU debug
                                                                                // TAP control;
                                                                                // its tck is a
                                                                                // clock root.
-  input  logic  jtag_smc_cpu_client_tdi_i = 1'b0,  // SMC CPU debug TAP TDI.
+  input  logic  jtag_smc_cpu_client_tdi_i,         // SMC CPU debug TAP TDI.
   output logic  jtag_smc_cpu_client_tdo_o,         // SMC CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i = '0,  // SEP CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i,       // SEP CPU debug
                                                                                // TAP control;
                                                                                // its tck is a
                                                                                // clock root.
                                                                                // Ignored when
                                                                                // CFG.SEP is 0.
-  input  logic  jtag_sep_cpu_client_tdi_i = 1'b0,  // SEP CPU debug TAP TDI.
+  input  logic  jtag_sep_cpu_client_tdi_i,         // SEP CPU debug TAP TDI.
   output logic  jtag_sep_cpu_client_tdo_o,         // SEP CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1 or CFG.SEP is 0.
   output sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_o,  // Per-path debug/test
