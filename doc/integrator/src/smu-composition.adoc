@@ -335,7 +335,10 @@ each port. "None" means that the override acts in each lifecycle state. While
 the level is 1 (closed), the SMU holds the `.ovrd` bit of the port at 0, and
 the reset follows its functional source. Thus a level that closes also releases
 an override that is in effect. The gate does not change `.val`, the TDR or the
-IC_RESET capture. A pair that the TDR holds acts again when the level opens.
+IC_RESET capture. A pair that the TDR holds acts again when the level opens,
+also a pair that a debugger wrote while the level was closed: it acts at the
+edge at which the level opens. Thus a debugger writes the TDR after it opens
+the level.
 
 The gate is in the SMU, after the DTP. It is the same with `CFG.JTAG_ENABLE`
 at 1 and at 0. It is an AND of each `.ovrd` bit and the inverse of its level.

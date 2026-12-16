@@ -850,9 +850,11 @@ module smu #(
   // Each level comes from an off-scan flop of sep_lifecycle_ctrl on clk_smu_i, which
   // rst_primary_smc_clk_no sets to closed with no clock edge. The gate adds no flop and no
   // synchronizer: the SMC overrides must act while a debug clock stop holds the PLL clocks.
-  // Each gated bit is the AND of one TCK bit and one inverted level, so it changes once for
-  // each change of one input, and the multiplexer select changes while .val is settled. With
-  // CFG.SEP at 0, each level is 0 and the gate is open.
+  // Each gated bit is the AND of one TCK bit and one inverted level, so a change of one input
+  // changes it once. A level change at the time of a TDR update, or a primary reset while .val
+  // moves, can change the select while .val moves: a runt pulse is then possible on that reset,
+  // only while its override is in effect. With CFG.SEP at 0, each level is 0 and the gate is
+  // open.
   localparam smc_pkg::jtag_smc_reset_ctrl_ovrd_t IcResetSmcGateMask = '{
       ss_warm_reset_n_ovrd: '1,
       ss_cold_reset_n_ovrd: '1,
