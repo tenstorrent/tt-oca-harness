@@ -34,6 +34,10 @@ create_reset -name SEP_CPU_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_cpu_reset_no"
 # LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
 create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/ndmreset_core_rst_ff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
 
+# SEP core debug hold (dbg_disable stap_sep flop, clk_i, active high): resets the SEP CPU debug TAP
+# through the TCK reset synchronizer u_sep_core_tap_dbg_rst_sync in sep.sv.
+create_reset -name SEP_CORE_TAP_DBG_HOLD [cdc_inst "u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep/Q"] -async -type reset -value high -disable_assertions_db
+
 # SEP's watchdog timer reset = wdt_rst_ni after a 2-flop sync on clk_i (flops reset by rst_ni)
 create_reset -name SEP_WDT_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_wdt_reset_no"] -both -type reset -value low -disable_assertions_db
 
