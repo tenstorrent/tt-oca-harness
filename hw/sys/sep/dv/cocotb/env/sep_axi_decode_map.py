@@ -89,6 +89,9 @@ def _map_label_span(label: str) -> tuple[int, int]:
     return rows[0].base, rows[0].end
 
 
+_LOGICAL = "sep-cpu-logical"
+
+
 def _gen_span(key: str, view: str = "sep-components") -> tuple[int, int]:
     """(base, end_inclusive) of the row ``key`` in a view of the generated memory map."""
     rows = [r for r in sep_memory_map.VIEWS[view]["rows"] if r["key"] == key]
@@ -187,21 +190,36 @@ _SYS_ROWS = _rdl_window_rows(
 # Reserved rows use _RSV_.
 # (base, end_inclusive, unit, desc)
 _MAP_ROWS = (
-    # Coarse CPU view.
-    (0x0000_0000, 0x0FFF_FFFF, "External", "External to chiplet, but not in SMU (SMC, DTP, etc)."),
-    (0x1000_0000, 0x1FFF_FFFF, "SEP Local", "SEP Local resources (DMA, Crypto, etc)"),
+    # Coarse CPU view, from the sep-cpu-logical view of the generated map.
+    (
+        *_gen_span("logical:external_region", _LOGICAL),
+        "External",
+        "External to chiplet, but not in SMU (SMC, DTP, etc).",
+    ),
+    (
+        *_gen_span("logical:sep_local", _LOGICAL),
+        "SEP Local",
+        "SEP Local resources (DMA, Crypto, etc)",
+    ),
     # memory_map.adoc gives SEP External an adopter-defined response, so the map
     # does not require a refusal there.
     (
-        0x2000_0000,
-        0x3FFF_FFFF,
+        *_gen_span("logical:sep_external", _LOGICAL),
         "SEP External",
         "SEP external address map (eFuse SHIM control and execute-in-place window)",
     ),
-    (0x4000_0000, 0x7FFF_FFFF, "SMC", "SMC Resources"),
-    (0x8000_0000, 0xBFFF_FFFF, "SMU", "SMU Resources (DTP, etc)"),
-    (0xC000_0000, 0xCFFF_FFFF, "SEP CPU Resources", "EL2 Veer Resources (DCCM, ICCM, PIC)"),
-    (0xD000_0000, 0xFFFF_FFFF, "SEP Local Alias", "Corresponds to 0x1000_0000 - 0x4000_0000"),
+    (*_gen_span("logical:smc", _LOGICAL), "SMC", "SMC Resources"),
+    (*_gen_span("logical:smu", _LOGICAL), "SMU", "SMU Resources (DTP, etc)"),
+    (
+        *_gen_span("logical:sep_cpu_resources", _LOGICAL),
+        "SEP CPU Resources",
+        "EL2 Veer Resources (DCCM, ICCM, PIC)",
+    ),
+    (
+        *_gen_span("logical:sep_local_alias", _LOGICAL),
+        "SEP Local Alias",
+        "Corresponds to 0x1000_0000 - 0x4000_0000",
+    ),
     # CPU TCM detail.
     (*_mem_span("SEP_ICCM"), "ICCM", "Tightly Coupled Instruction SRAM"),
     (*_mem_span("SEP_DCCM"), "DCCM", "Tightly Coupled Data SRAM"),

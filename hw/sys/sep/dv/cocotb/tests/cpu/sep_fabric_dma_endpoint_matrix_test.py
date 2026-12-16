@@ -23,9 +23,9 @@ model of the staged data and the fabric taps:
                   write only at a non-zero source ID with NS 1, and its
                   permission flip admits it; every DMA beat on PR-OUT carries
                   the routed address and the source ID of its path: OTHERS
-                  (AxUSER 0, all 12 bits) on the AP path; on the SMU path a value that is not OTHERS,
-                  the same on every DMA beat and on the CPU store, with
-                  AxUSER[11:4] 0.
+                  (AxUSER 0, all 12 bits) on the AP path; on the SMU path
+                  AxUSER[3:0] equal to SEP's ID, 0xF, the same on every DMA
+                  beat and on the CPU store, with AxUSER[11:4] 0.
 * CHK-CPU-SRC-ID  AxUSER[3:0] of those SMU-path DMA beats and of the CPU store
                   equals SEP's ID, 0xF (``doc/integrator/src/smu-composition.adoc``,
                   SEP row), and AxUSER[11:4] is 0 (reserved, driven as 0 on
@@ -1255,7 +1255,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             aws = [b for b in self._beats("PR-OUT", leg_i, "aw") if b.addr != STDOUT]
             if path == "smu":
                 bad = [f"{b.fmt()} ({why})" for b in aws if (why := grade.note(b.user, dma_issued))]
-                want = "not OTHERS"
+                want = f"[3:0]=0x{SEP_SOURCE_ID:x} (SEP's ID), [11:4]=0"
             else:
                 want = f"0x{outbound_user(path):03x}"
                 bad = [b.fmt() for b in aws if b.user is None or b.user != outbound_user(path)]

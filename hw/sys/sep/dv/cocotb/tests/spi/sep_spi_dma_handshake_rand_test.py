@@ -786,7 +786,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         self.wire.monitor.clear_history()
         sb = SepSpiScoreboard(self.wire, self.flash, self.logger, seed=self.cfg_.seed)
         self.sess = _Session(tag, sum(self.wire.tally.values()), sb)
-        # MUTATION hook (step 14, item 7): skip the next line for one tag; the
+        # Negative-control hook: skip the next line for one tag; the
         # zero-frame rule of CHK-SPI-SESSION-FRAMES fails.
         await self.wire.monitor.start()
 
@@ -1217,7 +1217,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         w = cfg.eq_wm
         await self._cold_reset("trigger")
         # Spec rule: trigger = RXQD >= RX_WATERMARK (TX_WATERMARK 0 keeps the TX term low).
-        # MUTATION hook (step 14, item 5): set ``rule_wm = w + 1``; the level
+        # Negative-control hook: set ``rule_wm = w + 1``; the level
         # expected at RXQD == W turns 0 and CHK-HS-TRIG-EQ fails.
         rule_wm = w
         exp_below = int(w - 1 >= rule_wm)
@@ -1933,7 +1933,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             if delivered != data:
                 self._fail("CHK-HS-LANE-RX", line)
             self._pass("CHK-HS-LANE-RX", line)
-            # MUTATION hook (step 14, item 11d): for lanes == 2 register
+            # Negative-control hook: for lanes == 2 register
             # ``delivered`` with one byte flipped (XOR 0xFF); the byte count
             # stays the same, so CHK-SPI-SB-RX fails on the x2 byte compare.
             self._expect_rx(
@@ -2218,7 +2218,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         # Golden of CHK-HS-DATA: the flash bytes at address 0, in stream order.
         fb = cfg.flash_bytes()
         golden = fb[: 4 * nw]
-        # MUTATION hook (step 14, item 2): reverse the chunk order of ``golden``
+        # Negative-control hook: reverse the chunk order of ``golden``
         # (chunks of cfg.chunk bytes); CHK-HS-DATA fails.
         ref_img = word_image(ref[:nw], self.order.order)
         ref_match = sum(1 for i in range(0, 4 * nw, 4) if ref_img[i : i + 4] == golden[i : i + 4])

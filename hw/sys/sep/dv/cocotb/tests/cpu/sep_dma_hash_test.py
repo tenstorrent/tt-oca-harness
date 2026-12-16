@@ -184,10 +184,7 @@ class sep_dma_hash_test(sep_base_test):
                 f"{chk} FAIL: firmware console has no {needle!r} line, so {what} did "
                 f"not run or did not pass. Console was:\n{console}"
             )
-        self.logger.info(
-            "CHK-SHA384 / CHK-MULTICHUNK / CHK-DIGEST-SWAP PASS: all three hash "
-            "legs reported passing in the firmware console"
-        )
+            self.logger.info("%s PASS: firmware reported %s", chk, what)
 
         # The SHA-256 pass legs are scored the same way: each prints the line the
         # VPLAN checker names, so a leg that did not run loses its line here

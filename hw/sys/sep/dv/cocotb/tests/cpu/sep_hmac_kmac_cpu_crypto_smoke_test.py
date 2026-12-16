@@ -117,8 +117,4 @@ class sep_hmac_kmac_cpu_crypto_smoke_test(sep_base_test):
                 f"firmware console has no '[PASS] {chk}' line, so {what} did not "
                 f"run or did not pass. Console was:\n{console}"
             )
-        self.logger.info(
-            "CHK-HMAC-EMPTY / CHK-HMAC-SHORT / CHK-HMAC-MULTI / CHK-RW1C / "
-            "CHK-KMAC-LIVE / CHK-CPU-AES-ENC / CHK-CPU-AES-RT PASS: every named "
-            "checker reported passing in the firmware console"
-        )
+            self.logger.info("%s PASS: firmware reported %s", chk, what)
