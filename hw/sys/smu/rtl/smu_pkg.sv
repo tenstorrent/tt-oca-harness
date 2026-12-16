@@ -63,6 +63,13 @@ package smu_pkg;
     bit JTAG_IC_RESET_ENABLE;      // Enables the external slice of the IC_RESET TDR; drives the
                                    // DTP JTAG_IC_RESET_EXT_ENABLE. The SMC slice is always on,
                                    // and the SEP slice follows SEP.
+    sep_lifecycle_ctrl_pkg::dbg_disable_t JTAG_IC_RESET_EXT_GATE;  // Lifecycle levels that gate the
+                                                                   // .ovrd bits of
+                                                                   // jtag_ic_reset_ext_o: while one
+                                                                   // selected level is 1 (closed),
+                                                                   // smu holds each of these bits
+                                                                   // at 0. '0 removes the gate. Not
+                                                                   // forwarded to the DTP.
     bit JTAG_SMC_DBG_ENABLE;       // Enables the JTAG2AXI bridge to the SMC debug interface.
     bit JTAG_STAP_IO_ENABLE;       // Enables the I/O STAP for chiplet-to-chiplet connectivity.
 
@@ -196,6 +203,7 @@ package smu_pkg;
       JTAG_TMP_ENABLE: 1'b1,
       JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_IC_RESET_EXT_GATE: '{stap_smc: 1'b1, default: 1'b0},
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
       JTAG_NUM_EXTRA_STAPS: 32'd1,
@@ -237,6 +245,7 @@ package smu_pkg;
       JTAG_TMP_ENABLE: 1'b1,
       JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_IC_RESET_EXT_GATE: '{stap_smc: 1'b1, default: 1'b0},
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
       JTAG_NUM_EXTRA_STAPS: 32'd1,
@@ -278,6 +287,7 @@ package smu_pkg;
       JTAG_TMP_ENABLE: 1'b1,
       JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_IC_RESET_EXT_GATE: '{stap_smc: 1'b1, default: 1'b0},
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
       JTAG_NUM_EXTRA_STAPS: 32'd1,
@@ -319,6 +329,7 @@ package smu_pkg;
       JTAG_TMP_ENABLE: 1'b1,
       JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_IC_RESET_EXT_GATE: '{stap_smc: 1'b1, default: 1'b0},
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
       JTAG_NUM_EXTRA_STAPS: 32'd1,
