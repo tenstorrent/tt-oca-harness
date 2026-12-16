@@ -1,27 +1,33 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A debugger ndmreset with a CPU store in flight: halt first, then reset; or reset after the wait.
+"""A debugger ndmreset with a CPU access in flight: halt first, then reset; or reset after the wait.
 
 ``hw/sys/sep/doc/cpu.adoc`` (Debug): a write of ``dmcontrol.ndmreset`` = 1 first
-halts the core, and the core reset asserts when the core is halted, so it cuts
-no AXI access of the core; a core that does not halt within the bounded wait is
-reset anyway. The core reset resets the LSU and IFU AXI masters, while the SEP
-fabric behind them keeps its state.
+halts the core, and the core reset asserts when the core is halted, which occurs
+only after the LSU and the IFU have no AXI access in progress; a core that does
+not halt within 65536 clocks of the last halt request is reset anyway. A CPU
+reset in the wait makes the debug module request the halt again. A write of
+``dmactive`` = 0 or a ``dbg_rstb_i`` pulse clears a pending request without a
+core reset, and the core then halts and stays halted. The core reset resets the
+LSU and IFU AXI masters, while the SEP fabric behind them keeps its state.
 
 The bench stages a boot ROM stub that jumps to a routine in the SEP SRAM
 (``env/sep_rv32_asm``, written by backdoor). The routine sets ``mrac`` to the
 SEP firmware start-up value with the outbound mailbox region neither cacheable
 nor side-effect, so the core posts several 4-byte writes to the mailbox without
 waiting for their responses. It opens the outbound filter window, stores marker
-``BOOT`` to the mailbox and then stores an incrementing count to two mailbox
-words in turn, in a loop.
+``BOOT`` to the mailbox and then, in a loop, stores an incrementing count to a
+mailbox word, loads the ``BOOT`` word and stores the count to a second word.
 Every run of the routine after a core reset stores ``BOOT`` again.
 
 The leaf reads the core side of the reset on ``cpu_ndmreset_probe_o`` on every
-``clk_i`` rising edge: ``core_rst_l``, ``dec_tlu_dbg_halted`` and the AW, W and
-B handshakes of the LSU master at the core. A write is in flight at the core
-from its AW handshake to its B handshake. It drives the core TAP through
-``env/sep_jtag_dmi`` with ``dmi_core_enable_i`` = 1.
+``clk_i`` rising edge: ``core_rst_l``, ``dec_tlu_dbg_halted``, the debug-module
+halt request to the core, the AW, W and B handshakes and the AR and R
+handshakes of the LSU master, the AR and R handshakes of the IFU master, and
+the IDs of each request and response. A write is in flight at the core from its
+AW handshake to its B handshake, a read from its AR handshake to its last R
+beat. It drives the core TAP through ``env/sep_jtag_dmi`` with
+``dmi_core_enable_i`` = 1.
 
 Leg Q (quiesce). The bench holds W READY of the outbound responder low
 (``smn_outbound_ready_stall_i`` bit 1) until a count store is in flight at the
@@ -30,17 +36,21 @@ stall for ``Q_HOLD`` clocks after the DTM write strobe, reads ``dmstatus``,
 releases the stall, waits for the core reset, writes ``dmcontrol`` =
 ``dmactive`` and waits for the restart.
 
+Leg R (read quiesce). As leg Q, but the bench holds the B and R responses of
+the outbound responder (``smn_outbound_resp_hold_i``) until a store and a load
+are in flight at the core, and releases the hold before the bounded wait ends.
+
 Leg E (early clear). As leg Q, but the bench writes ``dmcontrol`` =
-``dmactive`` right after the ``ndmreset`` write and releases the stall after
-that clear, so the stores that the core had in flight complete after the
-debugger has released the reset.
+``dmactive`` right after the ``ndmreset`` write, reads ``dmstatus`` and then
+releases the stall, so the stores that the core had in flight complete after
+the debugger has released the reset.
 
 Leg T (bounded wait). The bench holds the B and R responses of the outbound
-responder (``smn_outbound_resp_hold_i``) until a count store is in flight at
-the core, so the core cannot halt, and writes ``dmcontrol`` = ``dmactive`` |
-``ndmreset``. It releases the hold once the core reset has asserted, so the
-held B responses reach the core while it is in reset, then writes ``dmcontrol``
-= ``dmactive`` and waits for the restart.
+responder until a count store is in flight at the core, so the core cannot
+halt, and writes ``dmcontrol`` = ``dmactive`` | ``ndmreset``. It releases the
+hold once the core reset has asserted, so the held responses reach the core
+while it is in reset, then writes ``dmcontrol`` = ``dmactive`` and waits for the
+restart.
 
 Leg W (CPU reset during the wait). As leg Q up to the ``ndmreset`` write; ``W_WAIT``
 clocks after the strobe the bench asserts the CPU reset (``wdt_rst_ni`` = 0).
@@ -68,38 +78,64 @@ Leg H (haltreq with ndmreset). As leg Q, but one ``dmcontrol`` write sets
 ``W_WAIT`` clocks after the write and waits for the core reset. The clear
 write of the restart clears ``haltreq`` and ``ndmreset`` together.
 
+Legs DA and DR (request cleared by a debug-module reset). As leg Q up to the
+``ndmreset`` write; then the bench writes ``dmcontrol`` = 0 (leg DA) or drives
+``dbg_rstb_i`` = 0 for ``DBG_PULSE`` clocks (leg DR), releases the stall,
+watches the core for ``Q_HOLD`` clocks, writes ``dmcontrol`` = ``dmactive`` and
+reads ``dmstatus``. It then writes ``dmactive`` | ``ndmreset`` to reset the
+halted core, writes ``dmcontrol`` = ``dmactive`` and waits for the restart.
+
 After each restart the debug-module system bus writes one word to the mailbox.
 
 Checks:
-  CHK-NDM-HOLD     : leg Q, ``core_rst_l`` stays 1 from the ``ndmreset`` write
-                     strobe to the stall release, while the store is in flight
+  CHK-NDM-HOLD     : legs Q and R, ``core_rst_l`` stays 1 from the ``ndmreset``
+                     write strobe to the release, while the access is in flight
                      at the core; ``dmstatus`` read in that window shows
                      ``allunavail`` and ``anyunavail`` 1.
-  CHK-NDM-QUIESCE  : leg Q, after the release the core reset asserts within
-                     ``FALL_BOUND`` clocks; at the clock it asserts no write is
-                     in flight at the core, ``dec_tlu_dbg_halted`` read 1 on
-                     an earlier clock after the release, and no AW or W VALID
-                     at the core fell without its handshake in the leg.
+  CHK-NDM-QUIESCE  : legs Q and R, after the release the core reset asserts
+                     within ``FALL_BOUND`` clocks; at the clock it asserts no
+                     write, LSU read or IFU read is in flight at the core,
+                     ``dec_tlu_dbg_halted`` read 1 on an earlier clock after
+                     the release, and no AW, W or AR VALID at the core fell
+                     without its handshake in the leg.
   CHK-NDM-TIMEOUT  : leg T, the core reset asserts ``NDMRESET_HALT_CYCLES`` to
                      ``NDMRESET_HALT_CYCLES`` + ``T_SLACK`` clocks after the
-                     ``ndmreset`` write strobe, and ``dec_tlu_dbg_halted``
-                     reads 0 on every clock of that wait. The in-flight count
-                     at the reset is logged (INFO-NDM-TIMEOUT-INFLIGHT): the
-                     forced reset cuts the held store.
-  CHK-NDM-EARLY-CLEAR: leg E, the core reset falls after the core halted and
-                     with no write in flight at the core, although
-                     ``ndmreset`` was cleared before the halt.
+                     ``ndmreset`` write strobe and after the last halt request,
+                     and ``dec_tlu_dbg_halted`` reads 0 on every clock of that
+                     wait. The accesses in flight at the reset are logged
+                     (INFO-NDM-TIMEOUT-INFLIGHT): the forced reset cuts them.
+  CHK-NDM-EARLY-CLEAR: leg E, ``dmstatus`` read after the ``ndmreset`` clear
+                     shows ``allunavail`` and ``anyunavail`` 1; the core reset
+                     does not fall before the stall release, and falls after
+                     the core halted, with nothing in flight at the core and
+                     no VALID dropped.
   CHK-NDM-CPU-RESET: legs W, W2 and WL, after the CPU reset releases the core
                      halts, and the ``ndmreset`` core reset asserts after the
                      halt, within ``FALL_BOUND`` clocks of the release. From
                      the release to the halt no instruction retires (CPU trace
                      port); from the release to the ``ndmreset`` core reset the
-                     core issues no AW, and at that reset no write is in
-                     flight at the core.
+                     core issues no AW and drops no VALID, and at that reset
+                     nothing is in flight at the core.
   CHK-NDM-HALTREQ  : leg H, ``core_rst_l`` stays 1 from the write strobe to the
                      stall release, then falls within ``FALL_BOUND`` clocks,
-                     after ``dec_tlu_dbg_halted`` read 1, with no write in
-                     flight at the core.
+                     after ``dec_tlu_dbg_halted`` read 1, with nothing in
+                     flight at the core and no VALID dropped.
+  CHK-NDM-HALT-PULSE: legs Q, R, E, T, DA and DR, one halt request (rising
+                     edge of the debug-module halt request) from the
+                     ``ndmreset`` write strobe to the core reset (to the end
+                     of the watch in legs DA and DR); legs W and WL, one from
+                     the strobe to the CPU reset and one from the CPU reset
+                     release to the ``ndmreset`` core reset; leg W2, at most
+                     one before and one after the CPU reset release. The
+                     width of each request and the requests of leg H are
+                     logged (OBS-NDM-HALT-PULSE).
+  CHK-NDM-DM-CLEAR : legs DA and DR, the core reset does not fall from the
+                     ``ndmreset`` write to the end of the watch; the core does
+                     not halt before the stall release, halts after it with
+                     nothing in flight, stays halted with no instruction
+                     retired and no VALID dropped, and ``dmstatus`` reads
+                     ``allhalted`` and ``anyhalted`` 1 and ``allunavail`` and
+                     ``anyunavail`` 0.
   CHK-NDM-RESTART  : in each leg, after the ``ndmreset`` clear the core reset
                      releases and the routine stores ``BOOT`` and a count.
   CHK-NDM-HAVERESET: in each leg, ``dmstatus.allhavereset`` and
@@ -111,20 +147,25 @@ Checks:
                      write of a drawn word to the mailbox returns ``sberror``
                      0, and the mailbox records that word at its offset.
   CHK-NDM-NO-STALE : in each leg, from the core reset release to the end of
-                     the leg, the core takes no B response for a write it did
-                     not issue after the release.
+                     the leg, every B response, LSU R response and IFU R
+                     response at the core answers a request of the same ID
+                     that the core issued after the release and that has no
+                     response yet.
   CHK-NDM-BALANCE  : after leg T, within ``DRAIN_BOUND`` clocks, the outbound
                      port shows as many W beats and B responses as AW
-                     handshakes on one clock, so no cut write is left open.
-Control: CTRL-NDM-INFLIGHT (in each leg a store is in flight at the core when
-``ndmreset`` is written, and in leg Q its W is not accepted by the outbound
-responder); CTRL-NDM-HAVERESET-ACK (``allhavereset`` reads 0 after the
-acknowledge before leg Q); CTRL-NDM-CPU-RESET-WAIT (legs W and WL: the CPU reset
-asserts the core reset after the ``ndmreset`` strobe, with no core reset and
-no halt between them); CTRL-NDM-WINDOW (leg W2: the core reset asserts on the
-clock after the strobe); CTRL-NDM-LONG-CPU-RESET (leg WL: at the core reset
-release, fewer clocks are left until ``NDMRESET_HALT_CYCLES`` clocks from the
-strobe than the core took to halt after the release in leg W).
+                     handshakes, and as many last R beats as AR handshakes, on
+                     one clock, so no cut access is left open.
+Control: CTRL-NDM-INFLIGHT (in each leg a store, and in leg R also a load, is
+in flight at the core when ``ndmreset`` is written, and in leg Q its W is not
+accepted by the outbound responder); CTRL-NDM-HAVERESET-ACK (``allhavereset``
+reads 0 after the acknowledge before leg Q); CTRL-NDM-CPU-RESET-WAIT (legs W
+and WL: the CPU reset asserts the core reset after the ``ndmreset`` strobe, with
+no core reset and no halt between them); CTRL-NDM-WINDOW (leg W2: the core
+reset asserts on the clock after the strobe); CTRL-NDM-LONG-CPU-RESET (leg WL:
+at the core reset release, fewer clocks are left until ``NDMRESET_HALT_CYCLES``
+clocks from the strobe than the core took to halt after the release in leg W);
+CTRL-NDM-DM-CLEAR-RESET (legs DA and DR: an ``ndmreset`` of the halted core
+resets it within ``FALL_BOUND`` clocks).
 
 cpu run mode (real core), real fuse sense of the +sep_efuse_preload image, which
 must permit SEP core debug: otherwise the core debug TAP stays in reset and the
@@ -151,7 +192,7 @@ from env.sep_jtag_dmi import (
 from env.sep_mbx_words import SepMbxWords
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
 from env.sep_rom_image import rom_word_with_parity
-from env.sep_rv32_asm import FENCE, GP, S0, T0, T1, T2, ZERO, Asm, addi, csrw, jalr, li, sw
+from env.sep_rv32_asm import FENCE, GP, S0, T0, T1, T2, ZERO, Asm, addi, csrw, jalr, li, lw, sw
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym
@@ -191,15 +232,32 @@ DTM_DMCONTROL_WR = (1 << 8) | (1 << 7) | 0x10
 DMCONTROL_ACKHAVERESET = 1 << 28
 DMSTATUS_ALLHAVERESET = 1 << 19
 DMSTATUS_ANYHAVERESET = 1 << 18
-DMSTATUS_ALLRUNNING = 1 << 11
 DMSTATUS_ALLUNAVAIL = 1 << 13
 DMSTATUS_ANYUNAVAIL = 1 << 12
+DMSTATUS_ALLRUNNING = 1 << 11
+DMSTATUS_ALLHALTED = 1 << 9
+DMSTATUS_ANYHALTED = 1 << 8
+UNAVAIL = DMSTATUS_ALLUNAVAIL | DMSTATUS_ANYUNAVAIL
+HALTED = DMSTATUS_ALLHALTED | DMSTATUS_ANYHALTED
 
 # cpu_ndmreset_probe_o bits.
 P_CORE_RST_L, P_HALTED, P_AWV, P_AWR, P_WV, P_WR, P_BV = 6, 5, 4, 3, 2, 1, 0
+P_HALTREQ = 7
+P_LARV, P_LARR, P_LRV, P_LRL = 8, 9, 10, 11
+P_IARV, P_IARR, P_IRV, P_IRL = 12, 13, 14, 15
+P_AWID, P_BID, P_LARID, P_LRID, P_IARID, P_IRID = 16, 19, 22, 25, 28, 31
+N_IDS = 8
+# VALID / READY bit pairs whose VALID must not fall before its handshake.
+VALID_READY = {
+    "aw": (P_AWV, P_AWR),
+    "w": (P_WV, P_WR),
+    "ar": (P_LARV, P_LARR),
+    "ifu_ar": (P_IARV, P_IARR),
+}
+NOTHING_IN_FLIGHT = (0, 0, 0, 0, 0)
 
-# el2_dbg parameter NDMRESET_HALT_CYCLES at its default (vendor/chipsalliance/
-# Cores-VeeR-EL2/patches/0002-dbg_ndmreset_halt_before_reset.patch).
+# hw/sys/sep/doc/cpu.adoc:313-316: the debug module resets the core anyway if it does
+# not halt within 65536 clock cycles of the last halt request.
 NDMRESET_HALT_CYCLES = 65536
 
 # Environment choices (logged).
@@ -216,41 +274,75 @@ W_WAIT = 256  # clk_i cycles from the ndmreset write strobe to the CPU reset (le
 CPU_FALL_BOUND = 64  # clk_i cycles from wdt_rst_ni = 0 to the core reset
 WDT_HOLD = 20  # clk_i cycles of wdt_rst_ni = 0 after the stores in flight drain
 WL_LEFT = 4  # clk_i cycles left of NDMRESET_HALT_CYCLES from the strobe at the release (leg WL)
+DBG_PULSE = 8  # clk_i cycles of dbg_rstb_i = 0 (leg DR)
 SBA_BOUND = 20_000  # clk_i cycles for the system-bus word to reach the mailbox
 TCK_NS = 40
 
 
 @dataclass
 class _Core:
-    """Core-side counts of the LSU write channels, the reset and the halt."""
+    """Core-side counts of the LSU and IFU channels, the reset, the halt and the halt request."""
 
     aw: int = 0
     w: int = 0
     b: int = 0
-    prev_awv: int = 0
-    prev_awr: int = 0
-    prev_wv: int = 0
-    prev_wr: int = 0
+    lar: int = 0
+    lr: int = 0
+    iar: int = 0
+    ir: int = 0
+    prev: dict[int, int] = field(default_factory=dict)
     prev_rst: int = 0
+    prev_halted: int = 0
+    prev_hr: int = 0
     drops: list[tuple[int, str]] = field(default_factory=list)
     falls: list[int] = field(default_factory=list)
     rises: list[int] = field(default_factory=list)
     halted: list[int] = field(default_factory=list)
+    halt_rises: list[int] = field(default_factory=list)
     retired: list[int] = field(default_factory=list)
-    inflight_at_fall: list[tuple[int, int, int]] = field(default_factory=list)
-    # From the last reset release: writes issued and responses taken, and the
-    # first B response that answered no write of the restarted core.
+    inflight_at_fall: list[tuple[int, ...]] = field(default_factory=list)
+    inflight_at_halt: list[tuple[int, ...]] = field(default_factory=list)
+    # Rising edges of the debug-module halt request and the clocks each stayed high.
+    hr_rises: list[int] = field(default_factory=list)
+    hr_widths: list[int] = field(default_factory=list)
+    # From the last reset release: AW handshakes, and per ID the writes, LSU reads and
+    # IFU reads issued and not yet answered. A response with no such request of its ID
+    # is stale: (clk, channel, id).
     aw_since: int = 0
-    b_since: int = 0
-    stale: list[int] = field(default_factory=list)
+    open_ids: dict[str, list[int]] = field(default_factory=dict)
+    stale: list[tuple[int, str, int]] = field(default_factory=list)
 
     def inflight(self) -> int:
         return self.aw - self.b
 
+    def snap(self) -> tuple[int, ...]:
+        """(AW without W, W without B, writes, LSU reads, IFU reads) in flight."""
+        return (
+            self.aw - self.w,
+            self.w - self.b,
+            self.aw - self.b,
+            self.lar - self.lr,
+            self.iar - self.ir,
+        )
+
+    def release(self) -> None:
+        self.aw_since = 0
+        self.open_ids = {ch: [0] * N_IDS for ch in ("b", "r", "ifu_r")}
+
+    def request(self, ch: str, ident: int) -> None:
+        if self.open_ids:
+            self.open_ids[ch][ident] += 1
+
+    def response(self, clk: int, ch: str, ident: int) -> None:
+        if self.open_ids[ch][ident]:
+            self.open_ids[ch][ident] -= 1
+        else:
+            self.stale.append((clk, ch, ident))
+
 
 @pyuvm.test()
 class sep_cpu_ndmreset_quiesce_test(sep_base_test):
-    """ndmreset with a CPU store in flight: halt, then reset; forced reset after the wait."""
+    """ndmreset with a CPU access in flight: halt, then reset; forced reset after the wait."""
 
     build_env = False
     required_evidence = (
@@ -260,6 +352,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         "CHK-NDM-EARLY-CLEAR",
         "CHK-NDM-CPU-RESET",
         "CHK-NDM-HALTREQ",
+        "CHK-NDM-HALT-PULSE",
+        "CHK-NDM-DM-CLEAR",
         "CHK-NDM-RESTART",
         "CHK-NDM-HAVERESET",
         "CHK-NDM-SBA",
@@ -296,7 +390,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             a.li(T1, _OUTF.addr(reg)).li(T2, val & 0xFFFF_FFFF).op(sw(T2, T1, 0))
             a.li(T2, val >> 32).op(sw(T2, T1, 4))
         a.op(FENCE).li(T2, BOOT).op(sw(T2, GP, OFF_BOOT), FENCE, addi(S0, ZERO, 0))
-        a.label("loop").op(addi(S0, S0, 1), sw(S0, GP, OFF_CNT), sw(S0, GP, OFF_CNT2)).j("loop")
+        a.label("loop").op(addi(S0, S0, 1), sw(S0, GP, OFF_CNT), lw(T1, GP, OFF_BOOT))
+        a.op(sw(S0, GP, OFF_CNT2)).j("loop")
         return a
 
     def _stage_rom(self) -> None:
@@ -319,7 +414,6 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
     # ---------------------------------------------------------------- sampler
     async def _sampler(self) -> None:
         dut = cocotb.top
-        c = self.core
         while not self._stop:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
@@ -327,37 +421,71 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             if self.rd(dut.rst_ni, allow_unknown=True) == 0:
                 continue
             p = self.rd(dut.cpu_ndmreset_probe_o)
-            bit = lambda n: (p >> n) & 1  # noqa: E731
-            rst, halted = bit(P_CORE_RST_L), bit(P_HALTED)
-            awv, awr, wv, wr, bv = bit(P_AWV), bit(P_AWR), bit(P_WV), bit(P_WR), bit(P_BV)
-            if c.prev_awv and not c.prev_awr and not awv:
-                c.drops.append((self.clk, "aw"))
-            if c.prev_wv and not c.prev_wr and not wv:
-                c.drops.append((self.clk, "w"))
-            if c.prev_rst and not rst:
-                c.falls.append(self.clk)
-                c.inflight_at_fall.append((c.aw - c.w, c.w - c.b, c.inflight()))
-            if not c.prev_rst and rst:
-                c.rises.append(self.clk)
-                c.aw_since = c.b_since = 0
-            if halted:
-                c.halted.append(self.clk)
-            if self.rd(dut.cpu_trace_valid_o):
-                c.retired.append(self.clk)
-            if awv and awr:
-                c.aw += 1
-                c.aw_since += rst
-            if wv and wr:
-                c.w += 1
-            if bv:
-                c.b += 1
-                if c.rises and rst and c.rises[-1] <= self.clk:
-                    c.b_since += 1
-                    if c.b_since > c.aw_since:
-                        c.stale.append(self.clk)
-            c.prev_awv, c.prev_awr, c.prev_wv, c.prev_wr, c.prev_rst = awv, awr, wv, wr, rst
-            if self.rd(dut.dmi_req_probe_o) == DTM_DMCONTROL_WR:
-                self.strobes.append(self.clk)
+            self._sample(p, self.rd(dut.cpu_trace_valid_o), self.rd(dut.dmi_req_probe_o))
+
+    def _sample(self, p: int, retired: int, dmi_req: int) -> None:
+        c = self.core
+        clk = self.clk
+
+        def bit(n: int) -> int:
+            return (p >> n) & 1
+
+        def ident(n: int) -> int:
+            return (p >> n) & (N_IDS - 1)
+
+        rst, halted, hr = bit(P_CORE_RST_L), bit(P_HALTED), bit(P_HALTREQ)
+        for name, (vb, rb) in VALID_READY.items():
+            if c.prev.get(vb) and not c.prev.get(rb) and not bit(vb):
+                c.drops.append((clk, name))
+            c.prev[vb], c.prev[rb] = bit(vb), bit(rb)
+        if hr and not c.prev_hr:
+            c.hr_rises.append(clk)
+            c.hr_widths.append(0)
+        if hr:
+            c.hr_widths[-1] += 1
+        if c.prev_rst and not rst:
+            c.falls.append(clk)
+            c.inflight_at_fall.append(c.snap())
+        if not c.prev_rst and rst:
+            c.rises.append(clk)
+            c.release()
+        if halted:
+            c.halted.append(clk)
+            if not c.prev_halted:
+                c.halt_rises.append(clk)
+                c.inflight_at_halt.append(c.snap())
+        if retired:
+            c.retired.append(clk)
+        if bit(P_AWV) and bit(P_AWR):
+            c.aw += 1
+            if rst:
+                c.aw_since += 1
+                c.request("b", ident(P_AWID))
+        if bit(P_WV) and bit(P_WR):
+            c.w += 1
+        if bit(P_BV):
+            c.b += 1
+            if rst and c.open_ids:
+                c.response(clk, "b", ident(P_BID))
+        if bit(P_LARV) and bit(P_LARR):
+            c.lar += 1
+            if rst:
+                c.request("r", ident(P_LARID))
+        if bit(P_LRV) and bit(P_LRL):
+            c.lr += 1
+            if rst and c.open_ids:
+                c.response(clk, "r", ident(P_LRID))
+        if bit(P_IARV) and bit(P_IARR):
+            c.iar += 1
+            if rst:
+                c.request("ifu_r", ident(P_IARID))
+        if bit(P_IRV) and bit(P_IRL):
+            c.ir += 1
+            if rst and c.open_ids:
+                c.response(clk, "ifu_r", ident(P_IRID))
+        c.prev_rst, c.prev_halted, c.prev_hr = rst, halted, hr
+        if dmi_req == DTM_DMCONTROL_WR:
+            self.strobes.append(clk)
 
     async def _clocks_until(self, cond, bound: int) -> bool:
         """Sample ``cond`` after each ``clk_i`` edge; return on the next edge, so a write lands there."""
@@ -396,19 +524,49 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         """The core has no write in flight (bounded)."""
         return await self._clocks_until(lambda: self.core.inflight() == 0, INFLIGHT_BOUND)
 
-    async def _in_flight(self) -> tuple[int, int, int]:
+    async def _in_flight(self, reads: bool = False) -> tuple[int, ...]:
+        """Wait until a store (and with ``reads`` an LSU load) is in flight at the core."""
         c = self.core
-        ok = await self._clocks_until(lambda: c.inflight() > 0, INFLIGHT_BOUND)
+        if reads:
+            ok = await self._clocks_until(lambda: c.inflight() > 0 and c.lar > c.lr, INFLIGHT_BOUND)
+        else:
+            ok = await self._clocks_until(lambda: c.inflight() > 0, INFLIGHT_BOUND)
         await ClockCycles(cocotb.top.clk_i, INFLIGHT_SETTLE)
         await ReadOnly()
-        snap = (c.aw - c.w, c.w - c.b, c.inflight())
+        snap = c.snap()
         self._ctrl(
             "CTRL-NDM-INFLIGHT",
-            ok and snap[2] > 0,
-            f"leg={self.leg} core aw_no_w={snap[0]} w_no_b={snap[1]} in_flight={snap[2]}",
+            ok and snap[2] > 0 and (snap[3] > 0 or not reads),
+            f"leg={self.leg} core aw_no_w={snap[0]} w_no_b={snap[1]} writes={snap[2]} "
+            f"lsu_reads={snap[3]} ifu_reads={snap[4]}",
         )
         await RisingEdge(cocotb.top.clk_i)
         return snap
+
+    def _drops(self, lo: int, hi: int) -> list[tuple[int, str]]:
+        return [d for d in self.core.drops if lo <= d[0] <= hi]
+
+    def _halt_pulses(self, label: str, windows: list[tuple[str, int, int, bool]]) -> None:
+        """Grade the halt requests in each window: one, or at most one where marked."""
+        c = self.core
+        ok, parts = True, []
+        for name, lo, hi, at_most in windows:
+            got = [t for t in c.hr_rises if lo <= t < hi]
+            ok = ok and (len(got) <= 1 if at_most else len(got) == 1)
+            parts.append(f"{name}[{lo},{hi})={got[:4]}{'<=1' if at_most else '==1'}")
+        self._grade("CHK-NDM-HALT-PULSE", ok, f"leg={label} halt_requests " + " ".join(parts))
+        self._log_pulse_width(label, windows[0][1], windows[-1][2])
+
+    def _log_pulse_width(self, label: str, lo: int, hi: int) -> None:
+        c = self.core
+        pulses = [(t, w) for t, w in zip(c.hr_rises, c.hr_widths) if lo <= t < hi]
+        self.logger.info(
+            "OBS-NDM-HALT-PULSE leg=%s halt_request(rise_clk, high_clocks)=%s (logged; no spec "
+            "states the width of the halt request or how a haltreq written with ndmreset "
+            "combines with it)",
+            label,
+            pulses[:6],
+        )
 
     async def _havereset(self, label: str) -> None:
         st = await self.dmi.dmi_read(DM_DMSTATUS)
@@ -423,12 +581,12 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         )
 
     async def _restart_and_sba(self, label: str, mark: int, after_clear=None) -> None:
-        """Clear ndmreset; grade the restart, havereset, the system-bus write and stale B."""
+        """Clear ndmreset; grade the restart, havereset, the system-bus write and stale responses."""
         c = self.core
         n_rise = len(c.rises)
         clr = await self._dmcontrol(DMCONTROL_DMACTIVE)
         if after_clear:
-            after_clear()
+            await after_clear()
         rose = await self._clocks_until(lambda: len(c.rises) > n_rise, RISE_BOUND)
         booted = rose and await self._boot(mark, f"leg {label} restart")
         self._grade(
@@ -454,85 +612,115 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"mailbox_record={int(got)}",
         )
         await ReadOnly()
+        stale = [s for s in c.stale if rose and s[0] >= c.rises[-1]]
         self._grade(
             "CHK-NDM-NO-STALE",
-            rose and not [t for t in c.stale if t >= c.rises[-1]],
-            f"leg={label} since_release aw={c.aw_since} b={c.b_since} "
-            f"stale_b_clk={[t for t in c.stale if rose and t >= c.rises[-1]][:4]}",
+            rose and not stale,
+            f"leg={label} since_release aw={c.aw_since} open(b,r,ifu_r)="
+            f"{[sum(v) for v in c.open_ids.values()]} stale(clk,ch,id)={stale[:4]}",
         )
         await RisingEdge(cocotb.top.clk_i)
 
-    async def _leg_quiesce(self) -> None:
+    async def _leg_quiesce(self, label: str) -> None:
+        """Leg Q holds W READY, leg R holds the B and R responses; release before the bound."""
         dut = cocotb.top
         c = self.core
-        self.leg = "Q"
+        self.leg = label
+        reads = label == "R"
+        leg_clk = self.clk
         await self._drained()
         out_mark = self.out.mark()
-        dut.smn_outbound_ready_stall_i.value = 0b010
-        await self._in_flight()
-        n_aw, n_w = self.out.count(0, "aw"), self.out.count(0, "w")
-        self._ctrl(
-            "CTRL-NDM-INFLIGHT",
-            n_aw > n_w,
-            f"leg=Q outbound aw={n_aw} w={n_w} since_stall aw={self.out.count(out_mark, 'aw')} "
-            "(W READY held)",
-        )
+        if reads:
+            dut.smn_outbound_resp_hold_i.value = 1
+        else:
+            dut.smn_outbound_ready_stall_i.value = 0b010
+        await self._in_flight(reads=reads)
+        if not reads:
+            n_aw, n_w = self.out.count(0, "aw"), self.out.count(0, "w")
+            self._ctrl(
+                "CTRL-NDM-INFLIGHT",
+                n_aw > n_w,
+                f"leg=Q outbound aw={n_aw} w={n_w} since_stall aw={self.out.count(out_mark, 'aw')} "
+                "(W READY held)",
+            )
         mark = self.mbx.mark()
-        n_fall, n_drop = len(c.falls), len(c.drops)
+        n_fall = len(c.falls)
         set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
         await self._clocks_until(lambda: self.clk >= set_clk + Q_HOLD, Q_HOLD + 1)
         st = await self.dmi.dmi_read(DM_DMSTATUS)
         await RisingEdge(dut.clk_i)
         release_clk = self.clk
         held_falls = c.falls[n_fall:]
-        unavail = DMSTATUS_ALLUNAVAIL | DMSTATUS_ANYUNAVAIL
         self._grade(
             "CHK-NDM-HOLD",
-            set_clk > 0 and not held_falls and st & unavail == unavail,
-            f"set_strobe_clk={set_clk} release_clk={release_clk} hold_clk="
+            set_clk > 0 and not held_falls and st & UNAVAIL == UNAVAIL,
+            f"leg={label} set_strobe_clk={set_clk} release_clk={release_clk} hold_clk="
             f"{release_clk - set_clk} core_rst_falls_in_hold={held_falls[:4]} "
-            f"in_flight_at_release={c.inflight()} dmstatus=0x{st:08x} expect falls=[] unavail=1/1",
+            f"in_flight_at_release={c.snap()} dmstatus=0x{st:08x} expect falls=[] unavail=1/1",
         )
         dut.smn_outbound_ready_stall_i.value = 0
+        dut.smn_outbound_resp_hold_i.value = 0
         fell = await self._clocks_until(lambda: len(c.falls) > n_fall, FALL_BOUND)
         fall = c.falls[n_fall] if fell else None
         inflight = c.inflight_at_fall[n_fall] if fell else None
         halted_before = fell and any(release_clk <= t < fall for t in c.halted)
-        drops = c.drops[n_drop:]
+        drops = self._drops(leg_clk, fall or self.clk)
         self._grade(
             "CHK-NDM-QUIESCE",
-            fell and inflight == (0, 0, 0) and halted_before and not drops and not held_falls,
-            f"release_clk={release_clk} core_rst_fall_clk={fall} in_flight_at_fall(aw_no_w,"
-            f"w_no_b,total)={inflight} halted_before_fall={int(bool(halted_before))} "
-            f"valid_drops={drops[:4]} expect in_flight=(0, 0, 0) halted=1 drops=[]",
+            fell
+            and inflight == NOTHING_IN_FLIGHT
+            and halted_before
+            and not drops
+            and not held_falls,
+            f"leg={label} release_clk={release_clk} core_rst_fall_clk={fall} in_flight_at_fall("
+            f"aw_no_w,w_no_b,writes,lsu_reads,ifu_reads)={inflight} halted_before_fall="
+            f"{int(bool(halted_before))} valid_drops={drops[:4]} expect in_flight="
+            f"{NOTHING_IN_FLIGHT} halted=1 drops=[]",
         )
-        await self._restart_and_sba("Q", mark)
+        self._halt_pulses(label, [("request", set_clk, fall or self.clk, False)])
+        await self._restart_and_sba(label, mark)
 
     async def _leg_early_clear(self) -> None:
         dut = cocotb.top
         c = self.core
         self.leg = "E"
+        leg_clk = self.clk
         await self._drained()
         dut.smn_outbound_ready_stall_i.value = 0b010
         await self._in_flight()
         mark = self.mbx.mark()
         n_fall = len(c.falls)
         set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
+        seen: dict[str, int] = {}
 
-        def release() -> None:
+        async def release() -> None:
+            seen["dmstatus"] = await self.dmi.dmi_read(DM_DMSTATUS)
+            await RisingEdge(dut.clk_i)
+            seen["release_clk"] = self.clk
             dut.smn_outbound_ready_stall_i.value = 0
 
         await self._restart_and_sba("E", mark, after_clear=release)
         fall = c.falls[n_fall] if len(c.falls) > n_fall else None
         inflight = c.inflight_at_fall[n_fall] if fall is not None else None
-        halted_before = fall is not None and any(set_clk <= t < fall for t in c.halted)
+        rel = seen["release_clk"]
+        halted_before = fall is not None and any(rel <= t < fall for t in c.halted)
+        early = [t for t in c.falls[n_fall:] if t < rel]
+        drops = self._drops(leg_clk, fall or self.clk)
+        st = seen["dmstatus"]
         self._grade(
             "CHK-NDM-EARLY-CLEAR",
-            inflight == (0, 0, 0) and halted_before,
-            f"set_strobe_clk={set_clk} core_rst_fall_clk={fall} in_flight_at_fall(aw_no_w,"
-            f"w_no_b,total)={inflight} halted_before_fall={int(bool(halted_before))} "
-            "expect in_flight=(0, 0, 0) halted=1",
+            inflight == NOTHING_IN_FLIGHT
+            and halted_before
+            and not early
+            and not drops
+            and st & UNAVAIL == UNAVAIL,
+            f"set_strobe_clk={set_clk} release_clk={rel} dmstatus_after_clear=0x{st:08x} "
+            f"core_rst_falls_before_release={early[:4]} core_rst_fall_clk={fall} in_flight_at_fall("
+            f"aw_no_w,w_no_b,writes,lsu_reads,ifu_reads)={inflight} halted_before_fall="
+            f"{int(bool(halted_before))} valid_drops={drops[:4]} expect unavail=1/1 falls=[] "
+            f"in_flight={NOTHING_IN_FLIGHT} halted=1 drops=[]",
         )
+        self._halt_pulses("E", [("request", set_clk, fall or self.clk, False)])
 
     async def _leg_cpu_reset(self, label: str) -> None:
         dut = cocotb.top
@@ -563,7 +751,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             self._ctrl(
                 "CTRL-NDM-WINDOW",
                 fell and cpu_fall == set_clk + 1,
-                f"set_strobe_clk={set_clk} core_rst_fall_clk={cpu_fall} expect set_strobe_clk + 1",
+                f"set_strobe_clk={set_clk} core_rst_fall_clk={cpu_fall} strobe_lat="
+                f"{set_clk - start} leg_W_strobe_lat={self.strobe_lat} expect set_strobe_clk + 1",
             )
         else:
             self.cpu_rst_lat = cpu_fall - wdt_clk if fell else 0
@@ -606,9 +795,11 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             lambda: len(c.falls) > n_fall + 1, NDMRESET_HALT_CYCLES + 4 * Q_HOLD
         )
         fall = c.falls[n_fall + 1] if fell else None
+        inflight = c.inflight_at_fall[n_fall + 1] if fell else None
         aw_since = c.aw_since
         halt = next((t for t in c.halted if rise <= t < fall), None) if fell else None
         retired = [t for t in c.retired if rise <= t < (halt or fall or self.clk)] if rose else []
+        drops = self._drops(rise, fall or self.clk) if rose else []
         if label == "W":
             self.cpu_rel_lat = rise - rel_clk if rose else 0
             self.halt_lat = halt - rise if halt is not None else 0
@@ -618,19 +809,31 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             and fall - rise <= FALL_BOUND
             and not retired
             and aw_since == 0
-            and c.inflight_at_fall[n_fall + 1] == (0, 0, 0),
+            and not drops
+            and inflight == NOTHING_IN_FLIGHT,
             f"leg={label} set_strobe_clk={set_clk} cpu_rst_fall_clk={cpu_fall} "
             f"cpu_rst_release_clk={rise} halt_clk={halt} core_rst_fall_clk={fall} "
-            f"retired_before_halt={len(retired)} aw_before_fall={aw_since} in_flight_at_fall="
-            f"{c.inflight_at_fall[n_fall + 1] if fell else None} expect halt, fall within "
-            f"{FALL_BOUND} clk of the release, retired=0 aw=0 in_flight=(0, 0, 0)",
+            f"retired_before_halt={len(retired)} aw_before_fall={aw_since} valid_drops={drops[:4]} "
+            f"in_flight_at_fall={inflight} expect halt, fall within {FALL_BOUND} clk of the "
+            f"release, retired=0 aw=0 drops=[] in_flight={NOTHING_IN_FLIGHT}",
         )
+        if rose:
+            self._halt_pulses(
+                label,
+                [
+                    ("request", set_clk, rise if window else cpu_fall or rise, window),
+                    ("after_cpu_reset", rise, fall or self.clk, False),
+                ],
+            )
+        else:
+            self._grade("CHK-NDM-HALT-PULSE", False, f"leg={label} no CPU reset release")
         await self._restart_and_sba(label, mark)
 
     async def _leg_haltreq(self) -> None:
         dut = cocotb.top
         c = self.core
         self.leg = "H"
+        leg_clk = self.clk
         await self._drained()
         dut.smn_outbound_ready_stall_i.value = 0b010
         await self._in_flight()
@@ -645,15 +848,89 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         fall = c.falls[n_fall] if fell else None
         inflight = c.inflight_at_fall[n_fall] if fell else None
         halted_before = fell and any(set_clk <= t < fall for t in c.halted)
+        drops = self._drops(leg_clk, fall or self.clk)
         self._grade(
             "CHK-NDM-HALTREQ",
-            set_clk > 0 and not held_falls and inflight == (0, 0, 0) and halted_before,
+            set_clk > 0
+            and not held_falls
+            and inflight == NOTHING_IN_FLIGHT
+            and halted_before
+            and not drops,
             f"set_strobe_clk={set_clk} release_clk={release_clk} core_rst_falls_in_hold="
-            f"{held_falls[:4]} core_rst_fall_clk={fall} in_flight_at_fall(aw_no_w,w_no_b,total)="
-            f"{inflight} halted_before_fall={int(bool(halted_before))} expect falls=[] "
-            "in_flight=(0, 0, 0) halted=1",
+            f"{held_falls[:4]} core_rst_fall_clk={fall} in_flight_at_fall(aw_no_w,w_no_b,writes,"
+            f"lsu_reads,ifu_reads)={inflight} halted_before_fall={int(bool(halted_before))} "
+            f"valid_drops={drops[:4]} expect falls=[] in_flight={NOTHING_IN_FLIGHT} halted=1 "
+            "drops=[]",
         )
+        self._log_pulse_width("H", set_clk, fall or self.clk)
         await self._restart_and_sba("H", mark)
+
+    async def _leg_dm_clear(self, label: str) -> None:
+        """Leg DA clears a pending request with dmactive = 0, leg DR with a dbg_rstb_i pulse."""
+        dut = cocotb.top
+        c = self.core
+        self.leg = label
+        leg_clk = self.clk
+        await self._drained()
+        dut.smn_outbound_ready_stall_i.value = 0b010
+        await self._in_flight()
+        mark = self.mbx.mark()
+        n_fall, n_halt = len(c.falls), len(c.halt_rises)
+        set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
+        if label == "DA":
+            clr_clk = await self._dmcontrol(0)
+        else:
+            clr_clk = self.clk
+            dut.dbg_rstb_i.value = 0
+            await ClockCycles(dut.clk_i, DBG_PULSE)
+            dut.dbg_rstb_i.value = 1
+            await RisingEdge(dut.clk_i)
+        held_halts = c.halt_rises[n_halt:]
+        release_clk = self.clk
+        dut.smn_outbound_ready_stall_i.value = 0
+        halt_ok = await self._clocks_until(lambda: len(c.halt_rises) > n_halt, FALL_BOUND)
+        halt = c.halt_rises[n_halt] if halt_ok else None
+        await ClockCycles(dut.clk_i, Q_HOLD)
+        await ReadOnly()
+        end_clk = self.clk
+        falls = c.falls[n_fall:]
+        inflight = c.inflight_at_halt[n_halt] if halt_ok else None
+        retired = [t for t in c.retired if halt is not None and t > halt]
+        halted_clks = len([t for t in c.halted if halt is not None and halt <= t <= end_clk])
+        stayed = halt is not None and halted_clks == end_clk - halt + 1
+        drops = self._drops(leg_clk, end_clk)
+        await RisingEdge(dut.clk_i)
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        st = await self.dmi.dmi_read(DM_DMSTATUS)
+        self._grade(
+            "CHK-NDM-DM-CLEAR",
+            set_clk > 0
+            and not falls
+            and not held_halts
+            and inflight == NOTHING_IN_FLIGHT
+            and stayed
+            and not retired
+            and not drops
+            and st & HALTED == HALTED
+            and not st & UNAVAIL,
+            f"leg={label} set_strobe_clk={set_clk} clear_clk={clr_clk} release_clk={release_clk} "
+            f"halt_clk={halt} end_clk={end_clk} core_rst_falls={falls[:4]} halts_before_release="
+            f"{held_halts[:4]} in_flight_at_halt(aw_no_w,w_no_b,writes,lsu_reads,ifu_reads)="
+            f"{inflight} halted_to_end={int(stayed)} retired_after_halt={len(retired)} "
+            f"valid_drops={drops[:4]} dmstatus=0x{st:08x} expect falls=[] in_flight="
+            f"{NOTHING_IN_FLIGHT} halted_to_end=1 retired=0 drops=[] halted=1/1 unavail=0/0",
+        )
+        self._halt_pulses(label, [("request", set_clk, end_clk + 1, False)])
+        n_fall = len(c.falls)
+        rec_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
+        fell = await self._clocks_until(lambda: len(c.falls) > n_fall, FALL_BOUND)
+        self._ctrl(
+            "CTRL-NDM-DM-CLEAR-RESET",
+            fell,
+            f"leg={label} ndmreset of the halted core: set_strobe_clk={rec_clk} "
+            f"core_rst_fall_clk={c.falls[n_fall] if fell else None}",
+        )
+        await self._restart_and_sba(label, mark)
 
     async def _leg_timeout(self) -> None:
         dut = cocotb.top
@@ -670,25 +947,32 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         )
         fall = c.falls[n_fall] if fell else None
         wait = None if fall is None or set_clk < 0 else fall - set_clk
+        reqs = [t for t in c.hr_rises if set_clk <= t < (fall or self.clk)]
+        from_req = fall - reqs[-1] if fell and reqs else None
         halted = [t for t in c.halted if set_clk <= t < (fall or self.clk)]
         self._grade(
             "CHK-NDM-TIMEOUT",
             wait is not None
             and NDMRESET_HALT_CYCLES <= wait <= NDMRESET_HALT_CYCLES + T_SLACK
+            and from_req is not None
+            and NDMRESET_HALT_CYCLES <= from_req <= NDMRESET_HALT_CYCLES + T_SLACK
             and not halted,
-            f"set_strobe_clk={set_clk} core_rst_fall_clk={fall} wait={wait} expect "
+            f"set_strobe_clk={set_clk} last_halt_request_clk={reqs[-1] if reqs else None} "
+            f"core_rst_fall_clk={fall} wait={wait} from_last_request={from_req} expect both "
             f"{NDMRESET_HALT_CYCLES}..{NDMRESET_HALT_CYCLES + T_SLACK} halted_clk={halted[:4]}",
         )
+        self._halt_pulses("T", [("request", set_clk, fall or self.clk, False)])
         self.logger.info(
-            "INFO-NDM-TIMEOUT-INFLIGHT in_flight_at_fall(aw_no_w,w_no_b,total)=%s (logged)",
+            "INFO-NDM-TIMEOUT-INFLIGHT in_flight_at_fall(aw_no_w,w_no_b,writes,lsu_reads,"
+            "ifu_reads)=%s (logged)",
             c.inflight_at_fall[n_fall] if fell else None,
         )
         dut.smn_outbound_resp_hold_i.value = 0
-        drained = await self._clocks_until(lambda: c.inflight() == 0, DRAIN_BOUND)
+        drained = await self._clocks_until(lambda: c.inflight() == 0 and c.lar == c.lr, DRAIN_BOUND)
         self.logger.info(
-            "INFO-NDM-TIMEOUT-DRAIN held B responses taken in reset=%d in_flight=%d",
+            "INFO-NDM-TIMEOUT-DRAIN held responses taken in reset=%d in_flight=%s",
             int(drained),
-            c.inflight(),
+            c.snap(),
         )
         await RisingEdge(dut.clk_i)
         await self._restart_and_sba("T", mark)
@@ -706,7 +990,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         self.leg = "-"
         self.logger.info(
             "ENV boot_bound=%d inflight_settle=%d q_hold=%d fall_bound=%d t_slack=%d "
-            "w_wait=%d wdt_hold=%d wl_left=%d ndmreset_halt_cycles=%d tck_ns=%d",
+            "w_wait=%d wdt_hold=%d wl_left=%d dbg_pulse=%d ndmreset_halt_cycles=%d tck_ns=%d",
             BOOT_BOUND,
             INFLIGHT_SETTLE,
             Q_HOLD,
@@ -715,6 +999,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             W_WAIT,
             WDT_HOLD,
             WL_LEFT,
+            DBG_PULSE,
             NDMRESET_HALT_CYCLES,
             TCK_NS,
         )
@@ -753,24 +1038,33 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
                 not st & (DMSTATUS_ALLHAVERESET | DMSTATUS_ANYHAVERESET),
                 f"dmstatus=0x{st:08x}",
             )
-            await self._leg_quiesce()
+            await self._leg_quiesce("Q")
+            await self._leg_quiesce("R")
             await self._leg_early_clear()
             await self._leg_cpu_reset("W")
             await self._leg_cpu_reset("W2")
             await self._leg_cpu_reset("WL")
             await self._leg_haltreq()
+            await self._leg_dm_clear("DA")
+            await self._leg_dm_clear("DR")
             await self._leg_timeout()
+            r_last = lambda: sum(1 for b in self.rsp.since(0, "r") if b.fields.get("last"))  # noqa: E731
             counts = lambda: (  # noqa: E731
                 self.out.count(0, "aw"),
                 self.out.count(0, "w"),
                 self.rsp.count(0, "b"),
+                self.out.count(0, "ar"),
+                r_last(),
             )
-            balanced = await self._clocks_until(lambda: len(set(counts())) == 1, DRAIN_BOUND)
-            n_aw, n_w, n_b = counts()
+            balanced = await self._clocks_until(
+                lambda: len(set(counts()[:3])) == 1 and counts()[3] == counts()[4], DRAIN_BOUND
+            )
+            n_aw, n_w, n_b, n_ar, n_r = counts()
             self._grade(
                 "CHK-NDM-BALANCE",
-                balanced,
-                f"outbound aw={n_aw} w={n_w} b={n_b} expect equal within {DRAIN_BOUND} clk_i cycles",
+                balanced and n_ar > 0,
+                f"outbound aw={n_aw} w={n_w} b={n_b} ar={n_ar} r_last={n_r} expect aw=w=b and "
+                f"ar=r_last>0 on one clock within {DRAIN_BOUND} clk_i cycles",
             )
         finally:
             self._stop = True
