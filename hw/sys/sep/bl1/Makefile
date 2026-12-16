@@ -62,11 +62,6 @@ INCLUDES := -I$(SEP_BL1_DIR)/include -I$(SMU_BL1_DIR)/include -I$(SEP_ROM_DIR)/i
 SMC_BASE_CONFIG_H := $(firstword $(wildcard $(addsuffix /smc_base_config.h,$(patsubst -I%,%,$(REG_INCLUDE_DIRS)))))
 SMC_LOCAL_BASE_H := $(GEN_DIR)/smc_local_base.h
 
-# A forced park restarts SMC hart 0 in the SMC Boot ROM's park loop, whose address comes from
-# the disassembly of the ROM the part runs. The virtual platform runs the debug ROM.
-SMC_ROM_DIS ?= $(OCAH_ROOT)/hw/sys/smc/bootrom/prod/build/debug/disasm/prod_rom.dis
-SMC_ROM_PARK_H := $(GEN_DIR)/smc_rom_park.h
-
 CFLAGS := -std=c11 -Os -g $(ARCHFLAGS) $(BUILD_DEFINES) $(EXTRA_DEFINES) $(INCLUDES) \
 	-ffreestanding -fno-builtin -fno-common -ffunction-sections -fdata-sections \
 	-Wall -Wextra -Werror --specs=$(PICOLIBC_SPECS) -MMD -MP
@@ -99,7 +94,7 @@ vpath %.c $(sort $(dir $(SRCS)))
 vpath %.S $(SEP_BL1_DIR)/src
 
 .PHONY: all toolchain-images toolchain-images-build check-consts check-release-override \
-	check-release-override-build clean
+	check-release-override-build clean FORCE
 all: toolchain-images
 
 # Runs target $(1) with RISCV_TOOLCHAIN when it is set, otherwise in the toolchain container.
@@ -128,15 +123,7 @@ $(SMC_LOCAL_BASE_H): $(SMC_BASE_CONFIG_H)
 	@mkdir -p $(@D)
 	grep -E '^#define SMC_BASE_CONFIG__LOCAL_BASE__BASE_reset 0x[0-9a-fA-F]+$$' "$<" > "$@"
 
-$(SMC_ROM_PARK_H): $(SMC_ROM_DIS) $(SMU_BL1_DIR)/test/park_addr.py
-	@mkdir -p $(@D)
-	python3 $(SMU_BL1_DIR)/test/park_addr.py --dis "$<" --out "$@"
-
-$(SMC_ROM_DIS):
-	@echo "error: $@ is missing; build the SMC Boot ROM first:" \
-	  "make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug" >&2; exit 1
-
-$(OBJS): $(SMC_LOCAL_BASE_H) $(SMC_ROM_PARK_H)
+$(OBJS): $(SMC_LOCAL_BASE_H)
 
 # Objects also depend on the compiler and the flags, which Make does not track by itself. The
 # stamp is rewritten only when either changes.

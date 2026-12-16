@@ -484,11 +484,6 @@ address and the reserve.
 console. The build runs in the OCAH toolchain container unless `RISCV_TOOLCHAIN` names a
 toolchain `bin` directory.
 
-The build reads the SMC Boot ROM's park-loop address from that ROM's disassembly
-(`SMC_ROM_DIS`, by default the debug SMC Boot ROM that the virtual platform runs) into
-`gen/smc_rom_park.h`, which the bench checks use to find harts 1 to 3 parked. Build the SMC Boot
-ROM first, and point `SMC_ROM_DIS` at the ROM the part runs.
-
 SEP BL1 reuses three SEP Boot ROM drivers unchanged: SHA-256, the secure DMA and the entropy
 bring-up.
 
