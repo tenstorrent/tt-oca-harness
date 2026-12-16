@@ -192,7 +192,7 @@ Toggle otbn_axil_resp_o.r.resp [0] "logic otbn_axil_resp_o.r.resp[1:0]"
 Toggle otbn_axil_resp_o.b.resp [0] "logic otbn_axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "3739219035 3773919392"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:137,146"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:137,147"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle otbn_key_axil_resp_o.r.resp [0] "logic otbn_key_axil_resp_o.r.resp[1:0]"
 Toggle otbn_key_axil_resp_o.b.resp [0] "logic otbn_key_axil_resp_o.b.resp[1:0]"
@@ -429,7 +429,7 @@ Toggle otbn_axil_isolated_resp.r.resp [0] "logic otbn_axil_isolated_resp.r.resp[
 Toggle otbn_axil_isolated_resp.b.resp [0] "logic otbn_axil_isolated_resp.b.resp[1:0]"
 
 CHECKSUM: "3996545397 2005163953"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:259,271 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:137,146, into hw/sys/sep/rtl/sep_crypto.sv:637 (abr_key) and :524 (otbn_key)"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:259,271 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:137,147, into hw/sys/sep/rtl/sep_crypto.sv:637 (abr_key) and :524 (otbn_key)"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_key_axil_isolated_resp.r.resp [0] "logic otbn_key_axil_isolated_resp.r.resp[1:0]"
 Toggle otbn_key_axil_isolated_resp.b.resp [0] "logic otbn_key_axil_isolated_resp.b.resp[1:0]"
@@ -2626,7 +2626,7 @@ Toggle aes_key_axil_resp_o.r.data [31:1] "logic aes_key_axil_resp_o.r.data[31:0]
 
 CHECKSUM: "433292470 3742948337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/aes_wrapper.sv:164,175, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/aes_wrapper.sv:164,176, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
 Toggle aes_key_axil_resp_o.r.resp [0] "logic aes_key_axil_resp_o.r.resp[1:0]"
 Toggle aes_key_axil_resp_o.b.resp [0] "logic aes_key_axil_resp_o.b.resp[1:0]"
 
@@ -2689,7 +2689,7 @@ Toggle hmac_key_axil_resp_o.r.data [31:1] "logic hmac_key_axil_resp_o.r.data[31:
 
 CHECKSUM: "3510083690 2664031775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/hmac_wrapper.sv:153,164, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/hmac_wrapper.sv:153,165, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
 Toggle hmac_key_axil_resp_o.r.resp [0] "logic hmac_key_axil_resp_o.r.resp[1:0]"
 Toggle hmac_key_axil_resp_o.b.resp [0] "logic hmac_key_axil_resp_o.b.resp[1:0]"
 
@@ -2754,7 +2754,7 @@ Toggle kmac_key_axil_resp_o.r.data [31:1] "logic kmac_key_axil_resp_o.r.data[31:
 
 CHECKSUM: "283586296 3801067883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/kmac_wrapper.sv:163,174, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:209-215), wired out at hw/sys/sep/rtl/kmac_wrapper.sv:163,175, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
 Toggle kmac_key_axil_resp_o.r.resp [0] "logic kmac_key_axil_resp_o.r.resp[1:0]"
 Toggle kmac_key_axil_resp_o.b.resp [0] "logic kmac_key_axil_resp_o.b.resp[1:0]"
 
