@@ -51,5 +51,5 @@ Wait for STATUS to read 0 before writing this register again.
 | 63:33 | `Reserved` | - | - a| Reserved
 | 32 | `STATUS` | R | 0x0 a| Indicates whether the zeroer is busy. 1 means the zeroer is active, has pending work, or is in an error state; 0 means it is idle with no pending or outstanding work, including after completion.
 | 31:1 | `Reserved` | - | - a| Reserved
-| 0 | `INT_EN` | RW | 0x0 a| If enabled, an interrupt will be outputted once zeroer completes.
+| 0 | `INT_EN` | RW | 0x0 a| Completion interrupt enable. When STATUS falls to 0 while this bit is 1, the zeroer raises its completion interrupt for one clock cycle. The bit is sampled in the first cycle STATUS reads 0: clearing it before that cycle suppresses the interrupt, and clearing it afterwards does not lengthen or cut short an interrupt already raised.
 |===

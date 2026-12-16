@@ -50,7 +50,7 @@ addrmap zeroer_ctrl {
             sw = rw;
             hw = r;
             wr_swacc = true;
-            desc = "If enabled, an interrupt will be outputted once zeroer completes.";
+            desc = "Completion interrupt enable. When STATUS falls to 0 while this bit is 1, the zeroer raises its completion interrupt for one clock cycle. The bit is sampled in the first cycle STATUS reads 0: clearing it before that cycle suppresses the interrupt, and clearing it afterwards does not lengthen or cut short an interrupt already raised.";
         } INT_EN[0:0] = 0x0;
 
         field {

@@ -32,6 +32,6 @@
 <tr><td>63:33</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>32</td><td>STATUS</td><td>R</td><td>0x0</td><td>Indicates whether the zeroer is busy. 1 means the zeroer is active, has pending work, or is in an error state; 0 means it is idle with no pending or outstanding work, including after completion.</td></tr>
 <tr><td>31:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>0</td><td>INT_EN</td><td>RW</td><td>0x0</td><td>If enabled, an interrupt will be outputted once zeroer completes.</td></tr>
+<tr><td>0</td><td>INT_EN</td><td>RW</td><td>0x0</td><td>Completion interrupt enable. When STATUS falls to 0 while this bit is 1, the zeroer raises its completion interrupt for one clock cycle. The bit is sampled in the first cycle STATUS reads 0: clearing it before that cycle suppresses the interrupt, and clearing it afterwards does not lengthen or cut short an interrupt already raised.</td></tr>
 </table>
 </div>

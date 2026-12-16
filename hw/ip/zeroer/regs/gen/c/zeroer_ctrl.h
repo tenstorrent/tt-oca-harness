@@ -51,7 +51,7 @@ typedef union {
 // responses of the previous clear are outstanding; STATUS then reads 1 across both
 // clears, and the completion interrupt pulses once, when STATUS returns to 0.
 // Wait for STATUS to read 0 before writing this register again.
-// If enabled, an interrupt will be outputted once zeroer completes.
+// Completion interrupt enable. When STATUS falls to 0 while this bit is 1, the zeroer raises its completion interrupt for one clock cycle. The bit is sampled in the first cycle STATUS reads 0: clearing it before that cycle suppresses the interrupt, and clearing it afterwards does not lengthen or cut short an interrupt already raised.
 #define ZEROER_CTRL__CTRL_STATUS__INT_EN_bm 0x1
 #define ZEROER_CTRL__CTRL_STATUS__INT_EN_bp 0
 #define ZEROER_CTRL__CTRL_STATUS__INT_EN_bw 1
@@ -63,7 +63,7 @@ typedef union {
 #define ZEROER_CTRL__CTRL_STATUS__STATUS_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // If enabled, an interrupt will be outputted once zeroer completes.
+        // Completion interrupt enable. When STATUS falls to 0 while this bit is 1, the zeroer raises its completion interrupt for one clock cycle. The bit is sampled in the first cycle STATUS reads 0: clearing it before that cycle suppresses the interrupt, and clearing it afterwards does not lengthen or cut short an interrupt already raised.
         uint64_t INT_EN :1;
         uint64_t :31;
         // Indicates whether the zeroer is busy. 1 means the zeroer is active, has pending work, or is in an error state; 0 means it is idle with no pending or outstanding work, including after completion.

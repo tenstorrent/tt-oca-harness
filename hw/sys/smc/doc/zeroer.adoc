@@ -87,8 +87,10 @@ A `CTRL_STATUS` write is considered only in `ST_IDLE`. While the machine is in
 Once the last burst has been issued the machine is back in `ST_IDLE`, so a write while
 write responses are still outstanding starts a new clear at once. `STATUS` reads 1 in
 both windows and stays 1 across back-to-back clears, and the completion interrupt
-pulses once, when `STATUS` falls to 0. Software waits for `STATUS` to read 0 before
-writing `CTRL_STATUS` again.
+pulses once, for one clock cycle, when `STATUS` falls to 0 with `CTRL_STATUS.INT_EN`
+set. `INT_EN` is sampled in the first cycle `STATUS` reads 0: clearing it before
+that cycle suppresses the pulse, and clearing it afterwards leaves the pulse one
+cycle wide. Software waits for `STATUS` to read 0 before writing `CTRL_STATUS` again.
 
 === Operation Flow
 
@@ -192,7 +194,7 @@ and start a zeroing operation.
 |DEST_ADDR |64-bit byte address for destination memory region
 |SIZE |64-bit byte count for zeroing operation
 |CTRL_STATUS |Control and status register (trigger, busy status)
-|CTRL_STATUS.INT_EN |Enables the completion pulse
+|CTRL_STATUS.INT_EN |Enables the one-cycle completion pulse; sampled when `STATUS` falls to 0
 |===============================================================
 
 ==== Status Features

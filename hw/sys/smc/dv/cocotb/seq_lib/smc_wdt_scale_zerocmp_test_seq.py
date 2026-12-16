@@ -105,6 +105,10 @@ class smc_wdt_scale_zerocmp_test_seq(SmcCsrSeq):
             await self._wr(f"S3_{s}_COUNT", "COUNT", count)
             await self._wr(f"S3_{s}_CTRL", "CTRL", s)
             sc = await self._rd(f"S3_{s}_SC", "SCALED_COUNT")
+            assert sc == (count >> s) & 0xFFFF, (
+                f"scale {s}: SCALED_COUNT 0x{sc:x} after COUNT 0x{count:x}, expected the low 16 "
+                f"bits of COUNT>>s, 0x{(count >> s) & 0xFFFF:x}"
+            )
             wide.append((count, s, sc))
         self._mark_step("S3")
         self._log_chk(
@@ -113,7 +117,7 @@ class smc_wdt_scale_zerocmp_test_seq(SmcCsrSeq):
                 f"COUNT=0x{c:08x} scale {s}: SCALED_COUNT=0x{sc:x} COUNT>>s=0x{c >> s:x}"
                 for c, s, sc in wide
             )
-            + "; the width limit is not specified and is not asserted",
+            + "; each SCALED_COUNT equals the low 16 bits of COUNT>>s",
         )
 
         # S4

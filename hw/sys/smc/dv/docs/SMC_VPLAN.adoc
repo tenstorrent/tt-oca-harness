@@ -1059,7 +1059,7 @@ single-byte writes.
 |`smc_dma_linear_copy_test` |2 |Linear DMA copies match byte for byte across offsets and sizes.
 |`smc_zeroer_busy_outstanding_test` |3 |Zeroer stays busy to the last B; over 32 bursts; AW/W in order.
 |`smc_zeroer_busy_trigger_test` |3 |A `CTRL_STATUS` write in ST_ISSUE_* completes OKAY and starts nothing; in ST_IDLE with responses outstanding it starts a new clear at once, STATUS stays 1 and the completion interrupt pulses once.
-|`smc_zeroer_irq_test` |3 |Zeroer completion pulse comes once, after the last B, only with INT_EN.
+|`smc_zeroer_irq_test` |3 |Zeroer completion pulse comes once, one cycle wide, after the last B, only with INT_EN.
 |`smc_zeroer_job_breadth_test` |3 |Zeroer jobs clear exactly their range: aligned, high, random.
 |`smc_zeroer_resp_unchecked_test` |3 |Zeroer jobs complete despite SLVERR and DECERR write responses.
 |`smc_zeroer_sram_init_test` |3 |Zeroer clears SRAM and egress ranges; odd local targets are probed.
@@ -5678,9 +5678,9 @@ rising.
   lie between the `COUNT` reads taken just before and after it, each shifted right by s (15 of 15),
   so it reads 0 when `COUNT` holds.
 * Wide counts: `SCALED_COUNT` after `COUNT` 0x0001_2345 at scale 0 and `COUNT` 0x0002_4690 at scale
-  1 is printed next to `COUNT` shifted by the scale. The field is 16 bits wide (`wdt.rdl`,
-  `wdogs[15:0]`) and the specification does not state whether a larger value truncates or
-  saturates, so nothing is compared.
+  1 must equal the low 16 bits of `COUNT` shifted by the scale, 0x2345 and 0x2348: the field is the
+  low 16 bits of the shifted count and higher bits are dropped (`wdt.rdl`, `SCALED_COUNT`;
+  `smc-programming.adoc`, watchdog).
 * Running counter: with `CMP` 0xFFFF, `wdogenalways` set and `COUNT` running from 0x0008_0000, after
   `wdogscale` changes to 4 `SCALED_COUNT` lies between the two bracketing `COUNT` reads shifted
   right by 4; every bracket value in the test stays below 0x10000 by construction.
@@ -5704,7 +5704,7 @@ rising.
 . For s = 1 to 15 write `COUNT` 2^s - 1 and `CTRL` s (each after `KEY`), read `COUNT`,
   `SCALED_COUNT` and `COUNT` and compare the bracket.
 . Write `COUNT` 0x0001_2345 with `CTRL` 0 and `COUNT` 0x0002_4690 with `CTRL` 1, reading
-  `SCALED_COUNT` after each, and print both.
+  `SCALED_COUNT` after each, and compare each with the low 16 bits of `COUNT` shifted by the scale.
 . Write `CMP` 0xFFFF, `COUNT` 0x0008_0000, `CTRL` 0x1000 then 0x1004, read `COUNT`, `SCALED_COUNT`,
   `COUNT` and compare the bracket shifted by 4.
 . Write `CMP` 0x40, `COUNT` 0 and `CTRL` 0x1200, take 16 `COUNT` reads, require a drop and `CTRL`
@@ -5724,9 +5724,8 @@ rising.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-WDT-SCALED-COUNT-WIDE` |Prints `SCALED_COUNT` after `COUNT` 0x0001_2345 at scale 0 and
-  0x0002_4690 at scale 1 next to `COUNT` shifted by the scale without comparing; every read must
-  complete
+|`CHK-WDT-SCALED-COUNT-WIDE` |Requires `SCALED_COUNT` after `COUNT` 0x0001_2345 at scale 0 and
+  0x0002_4690 at scale 1 to equal the low 16 bits of `COUNT` shifted by the scale (0x2345, 0x2348)
 |`CHK-WDT-SCALED-COUNT-SHIFT` |`SCALED_COUNT` lies within the shifted `COUNT` bracket for scales 0
   to 15, lies within the shifted `COUNT` bracket for the 2^s - 1 writes, and lies within the bracket
   shifted by 4 on the running counter
@@ -5742,14 +5741,12 @@ rising.
   printed in step order, each after its own step
 |===
 
-*Pass Criteria*: all six checkers hold and every sequence assert holds. The wide `SCALED_COUNT`
-values, the `COUNT` maxima and the reads after `CMP` 0 are reported only. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all six checkers hold and every sequence assert holds. The `COUNT` maxima and the
+reads after `CMP` 0 are reported only. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `SCALED_COUNT` after the wide `COUNT` writes is printed next to the shifted `COUNT`
-and nothing is compared, because the specification does not state whether a value wider than the
-16-bit field truncates or saturates. The maximum `COUNT` read against `CMP` shifted by the scale is
-printed, because the count value at the `wdogzerocmp` clear is not stated by the specification. The
-8 `COUNT` reads after `CMP` 0 are printed without a compare.
+*Scope limit*: The maximum `COUNT` read against `CMP` shifted by the scale is printed, because the
+count value at the `wdogzerocmp` clear is not stated by the specification. The 8 `COUNT` reads after
+`CMP` 0 are printed without a compare.
 
 '''''
 
@@ -7223,7 +7220,8 @@ with its backdoor memory; TB input pin `tb_top.tb_output_axi_resp_hold` driven 0
 responses; passive probes sampled at every `clk_smc_i` rise: `tb_zeroer_intp` (the zeroer completion
 interrupt), `tb_plic_pending_324` (PLIC source 324, raw vector bit 323), `tb_dma_intp`,
 `tb_output_axi_bvalid`, `tb_output_axi_bready`, `tb_zeroer_wvalid`, `tb_zeroer_wready`,
-`tb_zeroer_wlast`, `tb_output_axi_resp_hold`; zeroer registers `DEST_ADDR`, `SIZE` and `CTRL_STATUS`
+`tb_zeroer_wlast`, `tb_output_axi_resp_hold`, `tb_zeroer_int_en` (the live `CTRL_STATUS.INT_EN`);
+zeroer registers `DEST_ADDR`, `SIZE` and `CTRL_STATUS`
 (`INT_EN` bit 0, `STATUS` bit 32)
 
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
@@ -7232,7 +7230,7 @@ interrupt), `tb_plic_pending_324` (PLIC source 324, raw vector bit 323), `tb_dma
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Zeroer completion pulse comes once, after the last B, only with INT_EN.
+*Objective*: Zeroer completion pulse comes once, one cycle wide, after the last B, only with INT_EN.
 
 *Test Coverage*:
 
@@ -7251,16 +7249,21 @@ draws nothing from the seed.
   release the single pulse must rise at or after the last B handshake and not on the last W beat.
 * Two jobs: two back-to-back `INT_EN` jobs must give two pulses.
 * Zero size and the pulse width: a trigger with `SIZE` 0 and `INT_EN` set must raise no pulse over
-  400 rises; the pulse widths of the earlier jobs are measured and printed, and the effect of
-  clearing `INT_EN` while a held job is busy, with the `CTRL_STATUS` words and pulse counts, is
-  measured and printed without comparing it (the specification does not state the value).
+  400 rises; every pulse of the earlier jobs must be one rise wide, and clearing `INT_EN` while a
+  held job is busy must leave that job with no pulse, either while held or after the release
+  (`zeroer_ctrl.rdl` `INT_EN`, `zeroer.adoc`).
+* `INT_EN` cleared after the rise: `INT_EN` is sampled in the first cycle `STATUS` reads 0, and
+  clearing it afterwards leaves the pulse one cycle wide (`zeroer_ctrl.rdl` `INT_EN`,
+  `zeroer.adoc`). An `INT_EN` clear is swept across the busy fall of a held job one cycle at a
+  time, and `tb_zeroer_int_en` sampled at each pulse rise shows the attempt whose clear landed in
+  the cycle after the rise.
 * The PLIC pending probe is the observation point for the PLIC source; the specification does not
   state the value for that observation point.
 
 *Test Procedure*:
 
 [arabic]
-. Require the nine probes to exist and the responder to be bound, program the inbound and outbound
+. Require the ten probes to exist and the responder to be bound, program the inbound and outbound
   filter windows to pass all, write `DEST_ADDR` and `SIZE` (2 KiB) and read both back, read `STATUS`
   (0), start the sampler, wait four cycles and require at least three rises sampled and
   `tb_plic_pending_324` clear.
@@ -7279,7 +7282,15 @@ draws nothing from the seed.
 . Write `SIZE` 0, read it back, write `CTRL_STATUS` with `INT_EN` set, read `STATUS` every eight
   cycles for 400 rises and require no pulse; write `SIZE` 2 KiB, hold B, start a job, write
   `CTRL_STATUS` with `INT_EN` clear once `STATUS` is 1, read the word, release and wait for
-  completion, and print the word, pulses and widths.
+  completion; require every earlier pulse width to be 1 and the held job to raise no pulse.
+. For each offset from +32 down to -32: write `SIZE` 64, hold B, start a job with `INT_EN` set,
+  wait for its last W beat, write `SIZE` 0 so the next write starts nothing, then write
+  `CTRL_STATUS` with `INT_EN` clear that many cycles before the release (positive offsets) or
+  after it (negative), wait for `STATUS` to fall and the quiet window. Require at most one pulse,
+  each pulse one rise wide and `tb_zeroer_intp` low after the attempt. Class the attempt by its
+  pulse: none, cleared in the cycle after the rise (`tb_zeroer_int_en` 0 at the rise) or late
+  (`tb_zeroer_int_en` 1). Stop once one attempt of the second kind and two late ones after it
+  are seen, restore `SIZE` 0 and the hold, and require at least one attempt of each kind.
 . Clear `SIZE` and `DEST_ADDR`, read `SIZE` back, stop the sampler and require the step stamps to
   strictly increase and the checker lines to appear in step order, each after its own compare;
   record the non-vacuity checker.
@@ -7300,22 +7311,22 @@ draws nothing from the seed.
 |`CHK-ZEROER-IRQ-TWO-JOBS` |Two back-to-back jobs with `INT_EN` set raise two pulses and the range
   is zero
 |`CHK-ZEROER-IRQ-ZERO-SIZE-WIDTH` |A `SIZE` 0 trigger with `INT_EN` set raises no pulse over 400
-  rises; the earlier pulse widths and the effect of an `INT_EN` write while a held job is busy are
-  measured and printed without comparing them
-|`CHK-NONVAC` |The six step stamps are strictly increasing and the five checker lines appear in step
-  order, each after its own compare
+  rises, every earlier pulse is one rise wide, and a held job whose `INT_EN` is cleared while busy
+  raises no pulse
+|`CHK-ZEROER-IRQ-INT-EN-CLEAR-AFTER-RISE` |Over the `INT_EN` clear sweep, every attempt raises at
+  most one pulse, each one rise wide, with `tb_zeroer_intp` low afterwards, including an attempt
+  whose `INT_EN` was cleared in the cycle after the rise; the sweep sees attempts with no pulse, with
+  the clear after the rise, and with `INT_EN` still set at the rise
+|`CHK-NONVAC` |The seven step stamps are strictly increasing and the six checker lines appear in
+  step order, each after its own compare
 |===
 
-*Pass Criteria*: all six checkers hold and every sequence assert holds: one pulse per job with
+*Pass Criteria*: all seven checkers hold and every sequence assert holds: one pulse per job with
 `INT_EN` set and never earlier than the last B handshake, none with `INT_EN` clear, none for `SIZE`
-0, and every compared range reads zero. The pulse widths and the `INT_EN` write while busy are
-reported only. Enrolled in: `all`, `hosted`.
+0, every pulse one rise wide, and every compared range reads zero. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The pulse widths of the earlier jobs are measured and printed. The effect of
-clearing `INT_EN` while a held job is busy, with the `CTRL_STATUS` words and pulse counts, is
-measured and printed without comparing it, because the specification does not state the value. The
-PLIC pending probe is the observation point for the PLIC source, for which the specification does
-not state the value.
+*Scope limit*: The PLIC pending probe is the observation point for the PLIC source, for which the
+specification does not state the value.
 
 '''''
 
