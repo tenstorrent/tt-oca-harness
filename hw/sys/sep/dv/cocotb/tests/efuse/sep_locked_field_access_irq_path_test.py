@@ -66,8 +66,8 @@ readback equals the read before the write, and the sensed shadow word
 CTRL-SECTM-LATCH logs ``secure_tm_o`` after each sense and requires 0 before
 the control half and 1 before the deny half. A refused write is a write that a
 lock blocks: secure test mode adds a shadow write lock
-(hw/ip/efuse/doc/architecture.adoc:428-429) on the fields that
-otp_fuse_controller.adoc:221-227 lists. So otp_fuse_controller.adoc:117-120
+(hw/ip/efuse/doc/architecture.adoc:434-435) on the fields that
+otp_fuse_controller.adoc:222-228 lists. So otp_fuse_controller.adoc:117-120
 applies: CHK-LOCK-WR-RESP (``case=sectm``) grades its BRESP as SLVERR, and
 CHK-SECTM-IRQ grades the one-clock pulse of [33]: low at the clock edge before
 each refused write, high at exactly one clock edge of its watched window, and low at every
@@ -320,7 +320,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         for name in SECURE_TM_LOCK_FIELDS:
             await self._sectm_write(drv, cfg, name, blocked=True)
 
-        # otp_fuse_controller.adoc:221-227 lists the fields SECURE_TM blocks and
+        # otp_fuse_controller.adoc:222-228 lists the fields SECURE_TM blocks and
         # lets an implementation block further fields, so no specification
         # sentence states whether a spare takes a write at secure_tm=1. The
         # write tolerates any response and the outcome is logged, not graded.

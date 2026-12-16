@@ -32,17 +32,17 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``security_disable_o`` = 1 and an all-ones ``FEAT_CTRL``.
   CHK-STM-BLOCK-RESP  each strap-1 frontdoor target write completes with SLVERR:
                     secure test mode adds a shadow write lock on the four targets
-                    (``hw/ip/efuse/doc/architecture.adoc:428-429``;
-                    ``otp_fuse_controller.adoc:221-223``), and a shadow write that a
+                    (``hw/ip/efuse/doc/architecture.adoc:434-435``;
+                    ``otp_fuse_controller.adoc:222-224``), and a shadow write that a
                     lock blocks completes with SLVERR
                     (``otp_fuse_controller.adoc:117-120``).
   CHK-STM-LC-WR-BLOCK  a strap-1 frontdoor write of one ``LC_STATE`` lifecycle bit
                     that no token gates leaves the ``LC_STATE`` word unchanged on the
                     frontdoor and at ``efuse_shadow_probe_o``: with SECURE_TM 1 the
                     ``LC_STATE`` shadow is blocked from any update, software included
-                    (``otp_fuse_controller.adoc:221-223``). The bit is bit 0 when the
+                    (``otp_fuse_controller.adoc:222-224``). The bit is bit 0 when the
                     staged state has it clear, else bit 3; with no token, the write
-                    rules set it (``otp_fuse_controller.adoc:285-292``;
+                    rules set it (``otp_fuse_controller.adoc:286-293``;
                     ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:600-608``,
                     ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-ISSUED``):
                     each of the two writes completes with a B response. Control
@@ -59,7 +59,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``program_status`` 1 (Error) in ``EFUSE_PROGRAM_CTRL`` after
                     ``W_prog``: a program start in secure test mode completes with an
                     error without issuing a command
-                    (``hw/ip/efuse/doc/architecture.adoc:421-422``;
+                    (``hw/ip/efuse/doc/architecture.adoc:427-428``;
                     ``efuse_interface_ctrl.rdl:90-91`` ``program_done``,
                     ``:96-97`` ``program_status``). Control
                     (``CTRL-STM-PROG-FRESH``): before that go both bits read their RDL

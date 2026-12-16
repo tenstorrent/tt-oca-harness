@@ -72,7 +72,7 @@ Checkers:
   CHK-LOCK-READ-DONE lock leg and the single-bit image with a read-lock, one line per
                     read-interface request on a read-locked field: after the full W
                     the request reads ``read_done`` 1 and ``read_status`` 1 (Error)
-                    (``hw/ip/efuse/doc/architecture.adoc:255-257``: a locked target
+                    (``hw/ip/efuse/doc/architecture.adoc:261-263``: a locked target
                     completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:127`` ``read_done``, ``:133``
                     ``read_status``). The line prints both values, the expected 1,
@@ -105,7 +105,7 @@ Checkers:
                     (``otp_fuse_controller.adoc:117-120``).
   CHK-LOCK-JTAG-WR  lock leg, two lines (``part=shadow_write``, ``part=program``),
                     TEST_DEV JTAG writes after CHK-LOCK-JTAG-RD
-                    (``otp_fuse_controller.adoc:115-119``, ``:157-161``, ``:171-173``;
+                    (``otp_fuse_controller.adoc:115-119``, ``:157-161``, ``:172-174``;
                     ``lifecycle_controller.adoc:812-819``: in TEST_DEV the JTAG path
                     reaches the shadow map and the program controls, enforcement is
                     per-field ``LOCKS``). Shadow write: a JTAG write of the shadow word
@@ -118,14 +118,14 @@ Checkers:
                     returns it to 0, with no bank bit change, no program command at
                     the post-guard tap and no valid or ``psel`` pulse from the go to the
                     disable write (``efuse_interface_ctrl.rdl:24, 43, 76``;
-                    ``hw/ip/efuse/doc/architecture.adoc:255-257``). The status reads,
+                    ``hw/ip/efuse/doc/architecture.adoc:261-263``). The status reads,
                     the clears and the disable write are frontdoor. When no write-locked
                     shadow-write word has a used 0 bit (``no_wlocked_field``) or no twin
                     word has one (``no_twin_bit``), the leaf logs ``INFO-BLOCKED
                     CHK-LOCK-JTAG-WR part=shadow_write`` and grades the program part.
                     The twin program runs first and ends with ``program_done`` 1 and
                     ``program_status`` 0; the refused program then moves ``program_status`` from 0
-                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:255-257``:
+                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:261-263``:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go). Logged, not
@@ -138,7 +138,7 @@ Checkers:
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
-                    bank word (``otp_fuse_controller.adoc:114-116, 126-127, 285-286``;
+                    bank word (``otp_fuse_controller.adoc:114-116, 126-127, 286-287``;
                     ``efuse_interface_ctrl.rdl:107, 127, 133, 152-158``). Before the go,
                     ``efuse_req_error`` reads 0 and the read-data register holds a value
                     other than the staged word, so a request that captures nothing fails.
@@ -161,7 +161,7 @@ Checkers:
                     the staged bits [31:8] (``LC_STATE`` ignores its assigned lock
                     bits and keeps its transition and token checks,
                     ``otp_fuse_controller.adoc:126-127``; bits 0 and 3 are
-                    set-only with no token, ``:285-286``,
+                    set-only with no token, ``:286-287``,
                     ``lifecycle_controller.adoc:86-92, 119, 127``;
                     ``sep_efuse_map.rdl:603-614``, ``sw = rw; onwrite = woset``).
                     The staged word reads TEST_DEV (CHK-LOCK-EXEMPT), so a refused
@@ -212,7 +212,7 @@ Checkers:
                     ``program_done`` 1 and ``program_status`` 0 (No Error). A
                     read-lock blocks reads and a write-lock blocks programming; the
                     two locks act independently (``otp_fuse_controller.adoc:115-116,
-                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:245-247``;
+                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:251-253``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -392,7 +392,7 @@ _RD_DATA_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_INTERFACE_READ_DATA")
 # A locked target completes the operation with an error: ``read_done`` 1 and
 # ``read_status`` 1 (Error).
 _READ_DONE_CONTRACT = (
-    "efuse/doc/architecture.adoc:255-257(Hardware_vs_Software_Locks),"
+    "efuse/doc/architecture.adoc:261-263(Hardware_vs_Software_Locks),"
     "efuse_interface_ctrl.rdl:127,133(EFUSE_READ_CTRL.read_done,read_status)"
 )
 
@@ -428,7 +428,7 @@ _PIN = {
     "uid_rdlock": (2, "lock_leg", {}),
 }
 # LC_STATE bits a program may set from TEST_DEV and the raw state each one reaches
-# (otp_fuse_controller.adoc:285-286; lifecycle_controller.adoc:118, :126-131).
+# (otp_fuse_controller.adoc:286-287; lifecycle_controller.adoc:118, :126-131).
 _EXEMPT_PROG_RAW = {0: LC_PROD, 3: LC_PROD_END}
 
 
@@ -1388,7 +1388,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     async def _jtag_wlock(self) -> None:
         """JTAG shadow write and JTAG program of a write-locked field, each with a twin
         on a field without a write-lock (``otp_fuse_controller.adoc:115-119``,
-        ``:171-173``; ``lifecycle_controller.adoc:812-819``).
+        ``:172-174``; ``lifecycle_controller.adoc:812-819``).
 
         A layout with no write-locked shadow-write word that has a used 0 bit
         (``no_wlocked_field``) or no twin word that has one (``no_twin_bit``) logs the
@@ -1638,7 +1638,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     async def _exempt_prog(self) -> None:
         """CHK-LOCK-EXEMPT-PROG: program ``LC_STATE`` bit 0 or bit 3 with every lock bit
-        burned, then resense (``otp_fuse_controller.adoc:9-11, 117-118, 277-278``)."""
+        burned, then resense (``otp_fuse_controller.adoc:9-11, 117-118, 278-279``)."""
         p = self.plan
         b = p.draw.choice("exempt_prog_bit", tuple(_EXEMPT_PROG_RAW))
         raw = _EXEMPT_PROG_RAW[b]

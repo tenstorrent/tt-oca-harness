@@ -88,7 +88,7 @@ Checks (anchor):
   CHK-EFW-TM      in secure test mode no fuse command is issued, read and
                   program starts complete without issuing a command, and a
                   blocked read returns all-zero data
-                  (``hw/ip/efuse/doc/architecture.adoc:421-423, 431-432``):
+                  (``hw/ip/efuse/doc/architecture.adoc:427-429, 437-438``):
                   on each path (KM, host) each read go and each program go
                   lands (the path reads EFUSE_PROGRAM_ADDR or EFUSE_READ_ADDR
                   back as written after the go), raises 0 command requests at
@@ -120,7 +120,7 @@ Checks (anchor):
                   read_status = 1: a blocked request is refused, issues no
                   command and completes at once with read_done 1 and
                   read_status 1 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``;
-                  ``hw/ip/efuse/doc/architecture.adoc:421-422``, read starts
+                  ``hw/ip/efuse/doc/architecture.adoc:427-428``, read starts
                   complete with an error). The "default response values (all
                   zeros)" of ``architecture.adoc:431-432`` is read as the read
                   data, which CHK-EFW-TM grades. Control
@@ -164,7 +164,7 @@ write-locked field completes with SLVERR, and that the host readback (class OKAY
 ``efuse_shadow_probe_o`` of that word equal the staged word.
 ``CTRL-EFW-WLOCK-SHADOW`` is its control: the same KM write to a word of an
 unlocked spare field, which is not a plan target (SW writable,
-``otp_fuse_controller.adoc:468-483,572-575``), completes OKAY, and the host
+``otp_fuse_controller.adoc:469-484,572-575``), completes OKAY, and the host
 readback (class OKAY) and the probe equal the written value; a mismatch prints
 ``CTRL-MISSING EFW-WLOCK-SHADOW`` and fails the leaf. ``CTRL-EFW-WLOCK-LOCKABLE``
 is its second control: a KM write of the same rule as the write-locked write
@@ -172,7 +172,7 @@ is its second control: a KM write of the same rule as the write-locked write
 which is not a spare and not a plan target, and whose used bits an unlocked write
 can change, completes OKAY, and the host readback (class OKAY) and the probe
 equal the written value for a writable field and the staged value OR the
-written value for a set-only field (``otp_fuse_controller.adoc:265,324,338,343,
+written value for a set-only field (``otp_fuse_controller.adoc:266,324,338,343,
 471-474``); a mismatch prints ``CTRL-MISSING EFW-WLOCK-LOCKABLE`` and fails the
 leaf. Both controls run before the check.
 """
@@ -979,12 +979,12 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         (``otp_fuse_controller.adoc:115-120``); the KM eFuse path honors the
         same per-field locks (``key_manager/doc/architecture.adoc:921-925``).
         The control writes a SW-writable spare word that is not a plan target
-        (read-write, ``otp_fuse_controller.adoc:468-483,572-575``), so a KM path
+        (read-write, ``otp_fuse_controller.adoc:469-484,572-575``), so a KM path
         that drops every write fails the control first. A second control writes
         a word of an unlocked lockable field of the plan that is not a spare
         and not a plan target, so a KM path that refuses every non-spare write
         also fails a control first. Its expected readback follows the field's
-        SW-writable entry (``otp_fuse_controller.adoc:265,572-575``): the
+        SW-writable entry (``otp_fuse_controller.adoc:266,572-575``): the
         written word for a writable field, the staged word OR the written word
         for a set-only field (``:324,338,343``). The control word comes from the
         write class of the write-locked word (set-only or writable, full or

@@ -16,8 +16,8 @@ Mixed write (``CHK-LOCK-MIXED-WR``). After CHK-OR-MERGE of ``LOCKS`` word 0 and
 word 1, one write carries 0 at the set bit and 1 at one fresh clear bit of the
 word, drawn from a salted ``SepSeededRng`` stream of the seed. The readback is
 the OR of both (``sep_efuse_map.rdl`` ``LOCKS``, ``onwrite = woset``;
-``hw/sys/sep/doc/otp_fuse_controller.adoc:572-575``: set-only fields are
-write-1-to-set, with each row's mode in the field table at ``:261-498``). The
+``hw/sys/sep/doc/otp_fuse_controller.adoc:573-576``: set-only fields are
+write-1-to-set, with each row's mode in the field table at ``:262-499``). The
 LOCK walk is last, so the slot that the fresh bit locks takes no later access.
 
 Real fuse sense. ``SepEfuseSetOnlyCfg`` is the single source of truth
