@@ -551,7 +551,8 @@ external port is that of its consumer.
 The gate masks the override; it does not clear the TDR. The rules for a tool
 that uses a gated port are:
 
-* A pair in the TDR has no effect while the level is closed.
+* A pair in the TDR has no effect while the level is closed. It acts at the
+  edge at which the level opens, so write the pair after the level opens.
 * A pair in the TDR acts again when the level opens. A primary reset closes
   each level but does not reset the TDR, so a held pair acts again when the
   levels open after the reset. To prevent this, write `reset_enable` back to 1
