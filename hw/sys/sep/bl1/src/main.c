@@ -224,10 +224,11 @@ int main(void) {
     struct bl1_image_desc img;
     require(bl1_find_smc_image(handoff.payload, handoff.payload_len, &img), 0);
     require(bl1_check_smc_image(&img), 0);
+    // From here until the re-hash, no status goes to SMC SRAM: the park's first uncore check
+    // follows this step's status.
+    bl1_ring_suspend();
     bl1_step(SEP_BL1_IMAGE_LOCATED);
 
-    // From here until the re-hash, no status goes to SMC SRAM.
-    bl1_ring_suspend();
     const uint32_t before_park = st->warnings;
     require(bl1_smc_park(&detail, &st->warnings), detail);
     post_warnings(before_park);

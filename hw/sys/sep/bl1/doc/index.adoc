@@ -429,9 +429,10 @@ The SMC Boot ROM publishes the SEP status ring in SMC SRAM through scratch 11. S
 only if `BUFFER_READY` is set and the header and every entry lie inside the ROM's ring
 region; otherwise it raises `WARN_STATUS_RING` and reports through `cold_scratch` only. It
 reads the entry count and write index once and keeps them, so a header changed later cannot
-redirect a store. From the start of the park until `REHASH_OK` it writes nothing to SMC SRAM
-beyond the image: it holds up to 32 status entries and writes them, in order, after the re-hash. Entries
-past 32 are dropped, and the flush raises `WARN_STATUS_RING`.
+redirect a store. From `IMAGE_LOCATED`, the status before the park, until `REHASH_OK` it
+writes nothing to SMC SRAM beyond the image: it holds up to 32 status entries and writes them,
+in order, after the re-hash. Entries past 32 are dropped, and the flush raises
+`WARN_STATUS_RING`.
 
 [[sep-bl1-report]]
 === Debug report
