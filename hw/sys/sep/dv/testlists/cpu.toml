@@ -389,7 +389,9 @@ seed = 1
 timeout_sec = 1800
 tags = ["reset", "cpu", "jtag", "debug", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+]
 
 [[tests]]
 # dmi_core_enable_i gates the debug-module core accesses, dmi_uncore_enable_i gates the

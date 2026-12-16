@@ -2997,7 +2997,7 @@ Logged items (not graded; the specification does not state these values under a 
 
 *Area*: Memory, boot, reset, WDT, clock
 
-*Run mode*: `cpu`, `+skip_fuse_sense`, 1 seed per regression, because every run runs every leg and the seed selects only the data of the system-bus write. Tool: Verilator and VCS. Testlist: groups `all`, `cpu` and `phase3_memory_boot_reset`; testlist `cpu.toml`.
+*Run mode*: `cpu`, real fuse sense of the TEST_DEV preload image (`+sep_efuse_preload`), which permits SEP core debug, 1 seed per regression, because every run runs every leg and the seed selects only the data of the system-bus write. Tool: Verilator and VCS. Testlist: groups `all`, `cpu` and `phase3_memory_boot_reset`; testlist `cpu.toml`.
 
 *Source Module*: `sep_cpu_ndmreset_quiesce_test`
 
@@ -3012,7 +3012,7 @@ Logged items (not graded; the specification does not state these values under a 
 *Test Procedure*:
 
 [arabic]
-. Print an `ENV` line with the bounds and N = 65536. Before reset release, stage the ROM stub, reset the TAP and start the taps and the sampler. Boot the CPU and wait for `BOOT` and a count on the mailbox. Write `dmcontrol` = `dmactive`, then `dmactive` | `ackhavereset`, and read `dmstatus` (CTRL-NDM-HAVERESET-ACK).
+. Print an `ENV` line with the bounds and N = 65536. Before reset release, stage the fuse image and the ROM stub, reset the TAP and start the taps and the sampler. Boot the CPU and wait for `BOOT` and a count on the mailbox. Drive five TCK cycles with TMS high, because the core debug TAP leaves reset only on the second TCK rising edge after fuse sensing permits SEP core debug. Write `dmcontrol` = `dmactive`, then `dmactive` | `ackhavereset`, and read `dmstatus` (CTRL-NDM-HAVERESET-ACK).
 . Leg Q. Wait until the core has no write in progress, set bit 1 of `smn_outbound_ready_stall_i` and wait until a store is in progress at the core and the outbound port has an AW without its W (CTRL-NDM-INFLIGHT). Write `dmcontrol` = `dmactive` | `ndmreset` and keep the stall for 4000 clocks after the DTM write strobe. Read `dmstatus` and grade CHK-NDM-HOLD. Release the stall, wait for the core reset and grade CHK-NDM-QUIESCE.
 . Leg E. As leg Q up to the write of `dmcontrol` = `dmactive` | `ndmreset`. Then write `dmcontrol` = `dmactive` at once and release the stall after that write, so the stores in progress complete after the debugger has cleared `ndmreset`. Wait for the reset release and grade CHK-NDM-EARLY-CLEAR after step 9.
 . Leg W. As leg Q up to the write of `dmcontrol` = `dmactive` | `ndmreset`. 256 clocks after the DTM write strobe, set `wdt_rst_ni` to 0 (CTRL-NDM-CPU-RESET-WAIT). When the core reset has asserted, release the stall, wait until the stores in progress have taken their B responses and 20 clocks more, then set `wdt_rst_ni` to 1. Wait for the release of the CPU reset and then for the `ndmreset` core reset, and grade CHK-NDM-CPU-RESET.

@@ -126,7 +126,9 @@ clock after the strobe); CTRL-NDM-LONG-CPU-RESET (leg WL: at the core reset
 release, fewer clocks are left until ``NDMRESET_HALT_CYCLES`` clocks from the
 strobe than the core took to halt after the release in leg W).
 
-cpu run mode (real core), +skip_fuse_sense; Verilator and VCS.
+cpu run mode (real core), real fuse sense of the +sep_efuse_preload image, which
+must permit SEP core debug: otherwise the core debug TAP stays in reset and the
+DTM cannot reach the debug module. Verilator and VCS.
 """
 
 from __future__ import annotations
@@ -716,6 +718,12 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             NDMRESET_HALT_CYCLES,
             TCK_NS,
         )
+        if "skip_fuse_sense" in cocotb.plusargs or "sep_efuse_preload" not in cocotb.plusargs:
+            raise AssertionError(
+                "this leaf needs real fuse sense of a +sep_efuse_preload image that permits "
+                "SEP core debug: otherwise the core debug TAP stays in reset"
+            )
+        self.write_efuse_image(self.select_efuse_image())
         dut = cocotb.top
         self.out = SepFabricTap("PR-OUT")
         self.rsp = SepFabricTap("PR-OUT-RSP")
@@ -724,11 +732,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
 
         async def _pre_reset() -> None:
             self.dmi.take_pins()
-            self._set_pin(dut, "jtag_trst_n_i", 1)
-            await ClockCycles(dut.clk_i, 2)
-            self._set_pin(dut, "jtag_trst_n_i", 0)
-            await ClockCycles(dut.clk_i, 2)
-            self._set_pin(dut, "jtag_trst_n_i", 1)
+            await self.dmi.trst_pulse(tck_cycles=2)
             self._stage_rom()
             self.out.start()
             self.rsp.start()
@@ -740,6 +744,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             if not await self._boot(0, "first boot"):
                 raise AssertionError("the routine did not boot")
             dut.dmi_core_enable_i.value = 1
+            await self.dmi.tlr()
             await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
             await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_ACKHAVERESET)
             st = await self.dmi.dmi_read(DM_DMSTATUS)
