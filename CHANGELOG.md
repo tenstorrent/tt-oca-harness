@@ -23,9 +23,11 @@ minor release it updates.
   `smu` ports and 8 new `dtp` ports carry the DEBUG_CONTROL controls, the
   IC_RESET overrides, the DMI TDR I/O of the bridges, the SMC and SEP CPU debug
   TAPs, `sep_dbg_disable_o` (from flops that reset to closed) and
-  `powergood_stable_o`. The new inputs have the closed value 0 as default.
-  The adopter supplies the external JTAG block for this build; the harness has
-  none. `hw/top/smu_wrapper.sv` ties the new inputs to 0.
+  `powergood_stable_o`. The new inputs have no declared default. Their closed
+  value is 0, except the `.val` half of the two IC_RESET slices, which is all
+  ones. The adopter supplies the external JTAG block for this build; the
+  harness has none. `hw/top/smu_wrapper.sv` ties the new inputs to their closed
+  values.
 - `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
   `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
   (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
@@ -42,6 +44,15 @@ minor release it updates.
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
   `security_select_q_n0_scan`.
+- The SMU gates the JTAG IC_RESET overrides with the lifecycle debug levels, in
+  both builds. `stap_smc` gates the SMC fuse, warm and subsystem cold and warm
+  overrides, and `stap_sep` gates each SEP override. The new field
+  `smu_cfg_t.JTAG_IC_RESET_EXT_GATE` selects the levels that gate the external
+  slice: `stap_smc` in each preset, `'0` for no gate. The SMC cold and cool
+  overrides stay open in each lifecycle state. While a level is closed, the
+  gated override enables are 0. The TDR keeps its value, so a held override
+  acts again when the level opens. The Security Disable Recovery must match the
+  token before the `sep_reset_n` override can act.
 
 ### Fixed
 
