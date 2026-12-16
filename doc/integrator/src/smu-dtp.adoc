@@ -221,9 +221,10 @@ own paths. The external JTAG block must:
 . Put each level that it uses through a synchronizer of two or more flops in
   the clock domain of its gate, with the reset value closed and
   `powergood_stable_o` as reset. Keep these flops and the gates off each scan
-  chain, and give no test mode a bypass of them. A gate of a reset override or
-  of a clock-stop control acts from the level, also when TCK does not run:
-  a synchronizer on TCK only is not sufficient for these gates.
+  chain, and give no test mode a bypass of them. A gate of a reset override of
+  its own IC_RESET slice or of a clock-stop control acts from the level, also
+  when TCK does not run: a synchronizer on TCK only is not sufficient for these
+  gates.
 . Not gate the two OTP bridge TDR ports (`jtag_smc_otp_dmi_tdr_*`,
   `jtag_sep_otp_dmi_tdr_*`) with a level. Their TAP instructions and TDRs stay
   operative in each lifecycle state.
@@ -242,23 +243,41 @@ own paths. The external JTAG block must:
 . Connect no reset override, clock stop or debug TAP port of one die to a
   different die.
 
-The harness does not gate the IC_RESET overrides, the DEBUG_CONTROL clock stop
-or the boot stall in this build. The adopter must gate these functions, in the
-external JTAG block or in the module that instantiates `smu`:
+The SMU gates the overrides of `jtag_ic_reset_smc_i` and `jtag_ic_reset_sep_i`
+with the gate of the build with `CFG.JTAG_ENABLE = 1`
+(xref:smu-composition.adoc#smu-ic-reset-gate[Lifecycle gate of the overrides]):
 
-* The fuse and subsystem reset overrides: the `fuse_reset_n_ovrd`,
-  `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` bits of
-  `jtag_ic_reset_smc_i`, and the external IC_RESET slice of the external JTAG
-  block.
-* The SEP reset overrides: each `.ovrd` bit of `jtag_ic_reset_sep_i`.
+[cols="<60%,<40%",options="header"]
+|===
+|`.ovrd` bits |Level
+|`fuse_reset_n_ovrd`, `warm_reset_n_ovrd`, `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` of `jtag_ic_reset_smc_i` |`stap_smc`
+|Each `.ovrd` bit of `jtag_ic_reset_sep_i` |`stap_sep`
+|`cold_reset_n_ovrd` and `cool_reset_n_ovrd` of `jtag_ic_reset_smc_i` |None: open in each lifecycle state
+|===
+
+While a level is 1 (closed), the SMU holds each `.ovrd` bit that the level
+gates at 0, and the reset follows its functional source. Thus a level that
+closes also releases an override that is held. The gate does not change `.val`.
+A pair that the external JTAG block holds acts again when its level opens. The
+cold and cool overrides assert the primary reset, which closes each level, so
+they have no gate.
+
+The IC_RESET slice of adopter resets in the external JTAG block does not go
+through the SMU, and the SMU does not gate it. `jtag_ic_reset_ext_o` is
+constant in this build, and `CFG.JTAG_IC_RESET_EXT_GATE` has no effect.
+
+The adopter must gate these functions, in the external JTAG block or in the
+module that instantiates `smu`:
+
+* Each reset override of the IC_RESET slice of the external JTAG block.
 * The DEBUG_CONTROL clock stop: `jtag_clock_stop_i` and
   `jtag_cla_clock_stop_en_i`.
 * The boot stall: `jtag_boot_stall_ovrd_i`, with `jtag_boot_stall_i`.
 
-Each gate takes a lifecycle level from `sep_dbg_disable_o`. Each level is
-closed out of reset, except the two OTP bridge levels, which are always 0. The
-security policy of the adopter chooses the level of each gate and any lifecycle
-state condition of the gate. While the chosen level is 1 (closed), hold each
+Each of these gates takes a lifecycle level from `sep_dbg_disable_o`. Each
+level is closed out of reset, except the two OTP bridge levels, which are
+always 0. The security policy of the adopter chooses the level of each gate and
+any lifecycle state condition of the gate. While the chosen level is 1 (closed), hold each
 gated bit at 0. Thus a level that closes also releases an override that is
 held. Each gate acts from the level, also when TCK does not run: a
 synchronizer on TCK only is not sufficient for these gates. The synchronizer,
@@ -266,13 +285,13 @@ reset and scan rules above also apply to these gates. The SMC loads the boot
 stall only while the primary reset is asserted, and each of these levels is
 closed in that time.
 Thus a level gate on the boot stall prevents a boot stall from JTAG. Do not
-gate the `cold_reset_n_ovrd` and `cool_reset_n_ovrd` bits with a level: they
-assert the primary reset, which closes each level, so a level gate releases and
-applies them again in a loop. These two bits and `warm_reset_n_ovrd` stay open
-in each lifecycle state.
+gate an override of the external slice that asserts the primary reset with a
+level: the primary reset closes each level, so a level gate releases and
+applies it again in a loop.
 
-With `CFG.SEP = 0`, each level is 0 (open), and no lifecycle level gates a
-debug or test path of the external JTAG block. This is also true for
+With `CFG.SEP = 0`, each level is 0 (open): no lifecycle level gates a debug or
+test path of the external JTAG block, and the SMU gate of the IC_RESET
+overrides is open. This is also true for
 `ExtJtagNoSepCfg`. For this configuration, `smu` gives an elaboration warning in
 Verilator and in each tool that does not define `SYNTHESIS`.
 
@@ -287,6 +306,8 @@ The SMU keeps these protections in both builds:
   is 0, and this gate is open.
 * The lifecycle filters of the SMC and SEP eFuse wrappers on the two OTP
   bridges, and the eFuse field locks.
+* The lifecycle gate of the SMC and SEP IC_RESET overrides by `stap_smc` and
+  `stap_sep`.
 * The synchronizers and the hazard-free multiplexers of the reset overrides and
   the boot stall, and the reset roots that have no override.
 * The scan exclusion of the `_n0_scan` flops.
@@ -325,12 +346,11 @@ bridge port `jtag_sep_otp_dmi_tdr_i` and the SEP IC_RESET slice
 `hw/top/smu_wrapper.sv` does with `CFG_IDX = 2` or `3`, has token input by SEP
 software only and no Security Disable Recovery.
 
-The token match and the cold reset open `stap_sep`. If the adopter gates the
-SEP reset overrides with a level that the token match opens, for example
-`stap_sep`, the order of the Security Disable Recovery procedure is mandatory.
-Write the `sep_reset_n` override after the cold reset is released and that
-level is open. In the reverse order, the override has no effect while the
-level is closed, and the SEP reset stays asserted.
+The token match and the cold reset open `stap_sep`. The SMU gates the SEP reset
+overrides with `stap_sep`, so the order of the Security Disable Recovery
+procedure is mandatory. Write the `sep_reset_n` override after the cold reset
+is released and `stap_sep` is open. While `stap_sep` is closed, the override
+has no effect, and the SEP reset stays asserted.
 
 === Constraints
 
