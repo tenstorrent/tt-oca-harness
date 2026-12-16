@@ -93,8 +93,8 @@ DIS := $(OUT_DIR)/$(NAME).dis
 vpath %.c $(sort $(dir $(SRCS)))
 vpath %.S $(SEP_BL1_DIR)/src
 
-.PHONY: all toolchain-images toolchain-images-build check-consts check-release-override \
-	check-release-override-build clean FORCE
+.PHONY: all toolchain-images toolchain-images-build check-consts check-release-override FORCE \
+	check-release-override-build clean
 all: toolchain-images
 
 # Runs target $(1) with RISCV_TOOLCHAIN when it is set, otherwise in the toolchain container.
