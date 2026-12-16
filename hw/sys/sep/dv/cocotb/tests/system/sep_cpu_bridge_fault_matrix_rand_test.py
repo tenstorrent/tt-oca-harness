@@ -188,7 +188,7 @@ Checkers:
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
-                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:33``, the HMAC
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:29``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
                   ``hw/sys/sep/doc/memory_map.adoc:69-72``). The read runs with
@@ -380,9 +380,6 @@ from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 
 TEST = "sep_cpu_bridge_fault_matrix_rand_test"
 RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
-# HMAC hole response: SLVERR, read data 0xFFFFFFFF
-# (hw/sys/sep/regs/include/sep_memory_map.rdl:33).
-SI_HOLE_RDATA = 0xFFFF_FFFF
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 # Blocks with a fault/clear pulse pair on sep_cpu_ctrl_err_pulse_probe_o that
@@ -1421,16 +1418,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self._pass("CHK-ZERO-STROBE", line)
         if zp.lo_reset is not None:
             for _ in range(zp.lo_writes):
-                await self._wr_hold(zp.lo, zp.lo_reset)
+                await self._wr_hold(zp.lo, zp.lo_reset, "CTRL-ZERO-STROBE-RESTORE")
         if zp.hi_reset is not None:
-            await self._wr_hold(zp.hi, zp.hi_reset)
+            await self._wr_hold(zp.hi, zp.hi_reset, "CTRL-ZERO-STROBE-RESTORE")
 
-    async def _wr_hold(self, addr: int, v: int) -> None:
+    async def _wr_hold(self, addr: int, v: int, tag: str = "CTRL-ZERO-STROBE-HOLD") -> None:
         resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
         if resp != RESP_OKAY:
-            self._ctrl_missing(
-                f"CTRL-ZERO-STROBE-HOLD write 0x{addr:08x}=0x{v:08x} answered {resp}"
-            )
+            self._ctrl_missing(f"{tag} write 0x{addr:08x}=0x{v:08x} answered {resp}")
 
     async def _leg_zero_strobe(self) -> None:
         """Outside the owner window: a zero-strobe write latches nothing to sample."""
@@ -1599,11 +1594,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             return seq.resp_code, seq.rdata & 0xFFFF_FFFF
 
         resp, rdata = await self._info_hole("si", "hmac", self.c.si_hole, _si)
+        exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect=SLVERR/0x{SI_HOLE_RDATA:08x}"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x}"
         )
-        if (resp, rdata) != (RESP_SLVERR, SI_HOLE_RDATA):
+        if (resp, rdata) != (exp.resp, exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)
         self._pass("CHK-BRIDGE-HOLE-SI", line)
         await ibank.restore_reset(0)
