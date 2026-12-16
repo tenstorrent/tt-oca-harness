@@ -2021,12 +2021,14 @@ direct register reads or SEP top inputs that the testbench drives
 `inbound_filter_skip_i`), relies on the reset decode that `+skip_fuse_sense`
 leaves in place.
 
-A `cpu` run-mode leaf (`run_modes = ["cpu"]`) that starts the CPU through
-the reset-vector TDR, or that drives the core debug TAP, also carries
+A leaf that starts the CPU through the reset-vector TDR, or that drives the
+core debug TAP (`sep_debug_master_target_matrix_test` and its `_sba` entry),
+also carries
 `+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
 The CPU uses the TDR value only while SEP core debug is permitted,
 and the TAP is held in reset while it is disabled (`hw/sys/sep/doc/cpu.adoc`,
-Reset Vector); the reset decode (INVALID) does not permit it. The file is the `--emit` output of
+Reset Vector); the reset decode (INVALID) does not permit it. The file is the
+`--emit` output of
 `cocotb/env/sep_generate_efuse_preload.py` for
 `efuse_configurations/sep_efuse_lc_test_dev.toml`: every shadow word is 0
 except `LC_STATE` 0xF0, so the LC decode is TEST_DEV with no disable bit set,
@@ -2046,8 +2048,8 @@ without the plusarg.
 `+skip_fuse_sense` in its `args` and grades no fuse- or LC-derived value. A
 test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
-A CPU firmware boot leaf in the scope also carries the TEST_DEV shadow
-preload above.
+A leaf in the scope that boots through the TDR or drives the core debug
+TAP also carries the TEST_DEV shadow preload above.
 `sep_efuse_shadow_preload_test` is outside this scope. It also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
 (`hw/ip/efuse/rtl/efuse_shadow_regs.sv:56-57`, `:241-245`) that the path

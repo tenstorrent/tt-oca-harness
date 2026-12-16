@@ -37,9 +37,21 @@ EL2 debug module exists only in the full ``sep_cpu``:
   both accesses completed and ``sbcs.sbbusy`` reads 0. ``INFO-DBG-SEPDBG-GATE``
   logs, per access, ``sberror``, the data, ``dbg_disable_stap_sep_o`` and the raw
   ``FEAT_CTRL``; no check grades the gate result. The SBA matrix and the later
-  legs do not run.
+  legs do not run. In ``_sepdbg_closed`` SEP core debug is disabled, so the TAP
+  is held in reset: after the TRST pulse the leaf grades CHK-TAP-HELD in place
+  of CHK-DTMCS and runs neither steps 2 to 4 nor the two accesses.
 
 Checks:
+  CHK-TAP-HELD  : (``_sepdbg_closed`` only) over five TMS-high TCK cycles, an IR
+                  scan of the ``dtmcs`` instruction and a 32-bit DR scan,
+                  ``jtag_tdoEn_o`` reads 0 and ``dbg_disable_stap_sep_o`` reads
+                  1 on every ``clk_i`` sample, with at least that many
+                  ``jtag_tck_i`` rises: the TAP with the DMI transport is held
+                  in reset while SEP core debug is disabled (cpu.adoc Reset
+                  Vector; dtp-programming.adoc, SEP Reset Vector Redirect), so
+                  no scan reaches Shift-IR or Shift-DR, the only states in
+                  which TDO is enabled (port_table.adoc:33). Control: the
+                  ``_sepdbg_open`` entry, with debug open, passes CHK-DTMCS.
   CHK-DTMCS     : the first ``dtmcs`` read after the TAP reset is 0x0000_0071:
                   version 1, abits 7, dmistat 0, idle 0 (EL2 Programmer's
                   Reference Manual, linked from ``hw/sys/sep/doc/cpu.adoc``,
@@ -482,10 +494,10 @@ regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
 observation entries, which sense their preload image and compare the sensed
-shadow to it (CHK-SENSE-BACKDOOR). The main entry also preloads the shadow with
-the TEST_DEV image (``+sep_shadow_reg_preload``): the core debug TAP is held in
-reset while SEP core debug is disabled, as it is at the skip-sense reset decode. The leaf fails on a build without the full
-``sep_cpu``.
+shadow to it (CHK-SENSE-BACKDOOR). Entries C and S also preload the shadow
+with the TEST_DEV image (``+sep_shadow_reg_preload``): the core debug TAP is
+held in reset while SEP core debug is disabled, as it is at the skip-sense
+reset decode. The leaf fails on a build without the full ``sep_cpu``.
 """
 
 from __future__ import annotations
@@ -530,7 +542,9 @@ from env.sep_jtag_dmi import (
     DMCONTROL_DMACTIVE,
     DMCONTROL_HALTREQ,
     DMCONTROL_RESUMEREQ,
+    DTMCS_BITS,
     IR_DMI,
+    IR_DTMCS,
     IR_WIDTH,
     PIN_MAP,
     SBCS_SBACCESS_LSB,
@@ -938,6 +952,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         # entry C the core owns the LSU.
         self.entry_c = "cpu_boot" in cocotb.plusargs
         self.gate_obs = "sep_dbg_gate_obs" in cocotb.plusargs
+        self.tap_held = False
         self.build_env = not self.entry_c
         super().build_phase()
 
@@ -1257,6 +1272,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         if self.tck_phase_ps:
             await Timer(self.tck_phase_ps, units="ps")
         await self.dmi.trst_pulse(tck_cycles=TRST_TCK)
+        if self.tap_held:
+            await self._tap_held()
+            return
         await tap.goto_state("RUN_TEST_IDLE")
         await tap.shift_ir(IR_DMI, IR_WIDTH, back_to_rti=True)
         dtmcs = await self.dmi.read_dtmcs()
@@ -3071,6 +3089,55 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self.dout_tap.stop()
 
     # ------------------------------------------------ entry S, SEP_DBG observation
+    async def _tap_held(self) -> None:
+        """CHK-TAP-HELD: with SEP core debug disabled no scan reaches Shift-IR or Shift-DR.
+
+        The EL2 debug TAP with the DMI transport is in reset while SEP core
+        debug is disabled (hw/sys/sep/doc/cpu.adoc, Reset Vector;
+        doc/programmer/src/dtp-programming.adoc, SEP Reset Vector Redirect).
+        A TAP in reset stays in Test-Logic-Reset, so ``jtag_tdoEn_o``, which is
+        1 only in Shift-DR and Shift-IR (port_table.adoc:33), reads 0 over five
+        TMS-high clocks, an IR scan of the ``dtmcs`` instruction and a 32-bit DR
+        scan. The captured DR bits are logged only.
+        """
+        dut = cocotb.top
+        tap = self.dmi.tap
+        t = {"samples": 0, "en_not0": 0, "dis_not1": 0, "tck_rises": 0}
+        done = False
+
+        async def _sample() -> None:
+            prev = None
+            while not done:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                t["samples"] += 1
+                t["en_not0"] += str(dut.jtag_tdoEn_o.value) != "0"
+                t["dis_not1"] += str(dut.dbg_disable_stap_sep_o.value) != "1"
+                tck = str(dut.jtag_tck_i.value)
+                t["tck_rises"] += prev == "0" and tck == "1"
+                prev = tck
+
+        cocotb.start_soon(_sample())
+        await self.dmi.tlr()
+        await tap.goto_state("RUN_TEST_IDLE")
+        await tap.shift_ir(IR_DTMCS, IR_WIDTH, back_to_rti=False)
+        cap = await tap.shift_dr(0, DTMCS_BITS, back_to_rti=True)
+        await RisingEdge(dut.clk_i)
+        done = True
+        await RisingEdge(dut.clk_i)
+        min_rises = 5 + IR_WIDTH + DTMCS_BITS
+        self._grade(
+            "CHK-TAP-HELD",
+            t["samples"] > 0
+            and t["en_not0"] == 0
+            and t["dis_not1"] == 0
+            and t["tck_rises"] >= min_rises,
+            f"samples={t['samples']} tdoen_not0={t['en_not0']} "
+            f"dbg_disable_stap_sep_o_not1={t['dis_not1']} tck_rises={t['tck_rises']} "
+            f"expect tdoen_not0=0 dbg_disable_stap_sep_o_not1=0 tck_rises>={min_rises}",
+        )
+        self.logger.info("INFO-TAP-HELD-CAPTURE dtmcs_scan=%s (not graded)", cap)
+
     async def _sepdbg_gate(self) -> None:
         """One debug-master write and read of SRAM word 0 with the sensed SEP_DBG image.
 
@@ -3101,6 +3168,12 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"sip_debug={sip_dbg} chiplet_dbg={chiplet_dbg} sip_dis=0x{sip_dis:016x} "
             f"core_en=1 uncore_en=0 sense_done={done} expect={self.gate_expect}",
         )
+        if self.tap_held:
+            self.logger.info(
+                "INFO-DBG-SEPDBG-GATE image=closed: no debug-master access, the TAP is held "
+                "in reset (CHK-TAP-HELD)"
+            )
+            return
         before = self._probe(4)
         wval = self.rng.getrandbits(32)
         while wval == before:
@@ -3555,12 +3628,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                     f"+sep_dbg_gate_obs needs +sep_dbg_gate_expect=0 or 1, got {expect!r}"
                 )
             self.gate_expect = int(expect)
+            self.tap_held = self.gate_expect == 1
             self.required_evidence = (
-                "CHK-DTMCS",
-                "CHK-DMI-GATE",
-                "CHK-DMI-ACTIVE",
-                "CHK-DMI-ACTIVE-IDLE",
-                "CHK-SENSE-BACKDOOR",
+                ("CHK-TAP-HELD", "CHK-SENSE-BACKDOOR")
+                if self.tap_held
+                else (
+                    "CHK-DTMCS",
+                    "CHK-DMI-GATE",
+                    "CHK-DMI-ACTIVE",
+                    "CHK-DMI-ACTIVE-IDLE",
+                    "CHK-SENSE-BACKDOOR",
+                )
             )
             entry = "S_SEPDBG"
         else:
@@ -3612,7 +3690,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.uncore_never = True
             first = await self._wait_retire(0, "first retirement after the cold reset")
             self.logger.info("CTRL-RETIRE: first retirement seen (count %d)", first)
-        await self._gate()
+        if not self.tap_held:
+            await self._gate()
         if self.entry_c:
             await self._uncore_never()
             ctl = await self._uncore_control()

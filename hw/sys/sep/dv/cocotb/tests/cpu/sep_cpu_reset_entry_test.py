@@ -37,7 +37,7 @@ Checks:
                        that vector and the marker is the one planted there.
                        Probe in the same line, here and in every check below
                        that grades a start at or away from a programmed vector
-                       (CHK-RSTVEC-PERSIST, -PERSIST-DBG, -PERSIST-COLD and
+                       (CHK-RSTVEC-PERSIST, -PERSIST-DBG, CHK-RSTVEC-COLD-CLEAR and
                        CHK-RSTVEC-TAPRST): ``dbg_disable_stap_sep_o`` reads 0 on
                        the sample of the ``sep_cpu_reset_n`` rise, so the CPU
                        takes its vector from the TDR in that reset.
@@ -63,15 +63,23 @@ Checks:
                        PRM cited at cpu.adoc:23, Debug Support, names that
                        specification as the one the core conforms to). The other
                        ``dmcontrol`` bits are logged, not graded.
-  CHK-RSTVEC-PERSIST-COLD: after an ``rst_ni`` cold reset (SRAM images written
-                       again on the falling ``clk_i`` edge after the SRAM reset
-                       zeroing that follows the cold reset) the same three
-                       values hold.
+  CHK-RSTVEC-COLD-CLEAR: after an ``rst_ni`` cold reset with ``A1`` in the TDR
+                       (SRAM images written again on the falling ``clk_i``
+                       edge after the SRAM reset zeroing that follows the cold
+                       reset) the first fetch covers 0x1004_0000, the first
+                       retired PC is 0x1004_0000 and the marker is ``M_ROM``
+                       (cpu.adoc Reset Vector: a SEP cold reset resets the TAP
+                       and the TDR).
                        Positive probes: the reset is a cold epoch, the
                        ``sep_cpu_reset_n`` tap falls, ``jtag_trst_ni`` reads 1
                        on every sample of the leg and
                        ``sep_fuse_sense_done_o`` falls and reads 1 again. The
-                       two legs run in a drawn order after CHK-RSTVEC-PERSIST.
+                       leg then gives five TMS-high TCK cycles and writes
+                       ``A1`` under a CPU reset (CTRL-TDR-REARM: the start is
+                       at ``A1`` with marker ``M1``), as the Programmer's Guide
+                       redirect procedure states after a cold reset. This leg
+                       and the CHK-RSTVEC-PERSIST-DBG leg run in a drawn order
+                       after CHK-RSTVEC-PERSIST.
   CHK-RSTVEC-TAPRST  : after a TAP reset (``jtag_trst_ni`` or Test-Logic-Reset)
                        and a CPU reset the first retired PC is 0x1004_0000 and
                        the marker is ``M_ROM``, with the TDR at its default or
@@ -1628,13 +1636,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await self._persist_passed(ok)
 
     async def _persist_cold_leg(self) -> None:
-        """An rst_ni cold reset at a quiet point; the TDR keeps A1."""
+        """An rst_ni cold reset at a quiet point clears the TDR; then A1 is written again."""
         dut = cocotb.top
         await self._quiet_point()
-        set_rstvec_persist_pass(False, self.logger)
         self.leg = _LegWatch()
         ep, mark = await self._cold_pulse()
-        pc, marker, _ = await self._entry(ep, mark, "persist cold")
+        pc, marker, _ = await self._entry(ep, mark, "cold clear")
         lw, self.leg = self.leg, None
         await ReadOnly()
         sense_after = self._rd_or_none(dut.sep_fuse_sense_done_o)
@@ -1647,20 +1654,47 @@ class sep_cpu_reset_entry_test(sep_base_test):
             and ep.sense_low > 0
             and sense_after == 1
         )
-        ok = self._grade_vector(
-            "CHK-RSTVEC-PERSIST-COLD",
+        self._grade_vector(
+            "CHK-RSTVEC-COLD-CLEAR",
             f"kind={ep.kind} cpu_tap_low={ep.tap_low} trst_low={lw.trst_low} "
-            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} "
+            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} tdr_before=0x{self.a1:08x} "
             f"sense=real sense_done_low={ep.sense_low} sense_done_after={sense_after} ",
             ep,
             pc,
             marker,
-            self.a1,
-            "M1",
+            DEFAULT_RESET_PC,
+            "M_ROM",
             probe_ok,
             tdr_in_use=True,
         )
-        await self._persist_passed(ok)
+        # A cold reset also resets the TAP state and the instruction register:
+        # the debugger initializes the TAP again with five TMS-high TCK cycles
+        # and writes the TDR again (doc/programmer/src/dtp-programming.adoc,
+        # SEP Reset Vector Redirect). The later legs start from A1.
+        await self.dmi.tlr()
+
+        async def _arm_a1() -> None:
+            await self._program(self.a1)
+
+        ep, mark = await self._cpu_reset(_arm_a1)
+        pc, marker, _ = await self._entry(ep, mark, "re-arm A1")
+        armed = (pc, marker, ep.dis_at_rise) == (self.a1, "M1", 0) and self._fetch_covers(
+            ep, self.a1
+        )
+        if not armed:
+            self._fail(
+                f"cold re-arm precondition: {self._fetch_text(ep)} first_pc=0x{pc:08x} "
+                f"marker={marker} dbg_disable_stap_sep_o_at_release={ep.dis_at_rise}, "
+                f"expected 0x{self.a1:08x} M1 0"
+            )
+        self.logger.info(
+            "%s: vector=0x%08x first_pc=0x%08x marker=%s dbg_disable_stap_sep_o_at_release=%s",
+            "CTRL-TDR-REARM" if armed else "CTRL-MISSING TDR-REARM",
+            self.a1,
+            pc,
+            marker,
+            ep.dis_at_rise,
+        )
 
     async def _scope_leg(self, via: str, tdr: str, cur_mark: int) -> int:
         """Step 11 sub-leg: retention across a TAP reset, then the CPU reset."""
@@ -1960,7 +1994,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             "CHK-RSTVEC",
             "CHK-RSTVEC-PERSIST",
             "CHK-RSTVEC-PERSIST-DBG",
-            "CHK-RSTVEC-PERSIST-COLD",
+            "CHK-RSTVEC-COLD-CLEAR",
             "CHK-RSTVEC-TAPRST",
             "CHK-TRST-SCOPE",
             "CHK-NDMRESET-RESTART",

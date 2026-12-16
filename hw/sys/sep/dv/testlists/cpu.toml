@@ -3,12 +3,12 @@
 
 schema_version = 1
 
-# A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
-# TDR, or drives the core debug TAP, also preloads the eFuse shadow with
-# tb/efuse_preloads/sep_efuse_lc_test_dev.hex (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
-# permits SEP core debug, and the TAP is held in reset while it does not; TEST_DEV permits
-# it, the skip-sense reset decode (INVALID) does not. See docs/SEP_TB_ARCH.adoc,
-# sep-standin-skip-fuse-sense.
+# An entry that skips fuse sense and boots firmware through the reset-vector TDR, or drives
+# the core debug TAP, also preloads the eFuse shadow with
+# tb/efuse_preloads/sep_efuse_lc_test_dev.hex (+sep_shadow_reg_preload). The CPU uses the
+# TDR value only while the life-cycle state permits SEP core debug, and the TAP is held in
+# reset while it does not; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
+# not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
 
 # Production Boot ROM firmware tests live in rom_fw.toml and run in the `rom_fw`
 # group only (see all.toml).
@@ -387,9 +387,9 @@ args = [
 
 [[tests]]
 # The first fetch after cold reset is at the boot ROM base unless the reset-vector TDR
-# redirects it. The TDR value persists through CPU resets until a TAP reset. The CPU uses
-# the TDR only while SEP core debug is permitted, so the leaf runs real fuse sense of a
-# life-cycle state that permits it: TEST_DEV here. The TAP resets of the scope leg also
+# redirects it. The TDR value persists through CPU resets until a TAP reset or a SEP cold
+# reset. The CPU uses the TDR only while SEP core debug is permitted, so the leaf runs real
+# fuse sense of a life-cycle state that permits it: TEST_DEV here. The TAP resets of the scope leg also
 # grade sep_fuse_sense_done_o, which the second cold reset drops as the control. Every leg
 # except the WDT CPU stores; the _wdt_store entry grades the WDT store leg.
 name = "sep_cpu_reset_entry_test"

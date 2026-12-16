@@ -3,10 +3,11 @@
 
 schema_version = 1
 
-# A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
-# TDR also preloads the eFuse shadow with tb/efuse_preloads/sep_efuse_lc_test_dev.hex
-# (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
-# permits SEP core debug; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
+# An entry that skips fuse sense and boots firmware through the reset-vector TDR, or drives
+# the core debug TAP, also preloads the eFuse shadow with
+# tb/efuse_preloads/sep_efuse_lc_test_dev.hex (+sep_shadow_reg_preload). The CPU uses the
+# TDR value only while the life-cycle state permits SEP core debug, and the TAP is held in
+# reset while it does not; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
 # not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
 
 # Non-firmware tests for memory-style boundary responders. Firmware-owned DMA
@@ -231,7 +232,11 @@ tags = ["debug", "jtag", "dmi", "sba", "memory", "subsystem", "sep_spec_log", "l
 tools = ["vcs"]
 run_modes = ["no_cpu"]
 target = "default"
-args = ["+skip_fuse_sense", "+sep_ext_port_responder"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+sep_ext_port_responder",
+]
 
 [[tests]]
 # Same module with the core held on the full-CPU model and real fuse sense of a TEST_DEV
@@ -256,9 +261,9 @@ args = [
 
 [[tests]]
 # Same module with the core held on the full-CPU model and real fuse sense of a TEST_DEV
-# image with SIP_DBG and CHIPLET_DBG open and SYS_DIS.sep_debug = 1. With
-# dmi_core_enable_i = 1 and dmi_uncore_enable_i = 0, the debug module writes and reads
-# SEP SRAM word 0 once. The access result is logged, not graded.
+# image with SIP_DBG and CHIPLET_DBG open and SYS_DIS.sep_debug = 1. SEP core debug is
+# disabled, so the core debug TAP is held in reset: no scan reaches Shift-IR or Shift-DR
+# and the debug module is not reached.
 name = "sep_debug_master_target_matrix_test_sba_sepdbg_closed"
 module = "cpu.sep_debug_master_target_matrix_test"
 seed = 1
