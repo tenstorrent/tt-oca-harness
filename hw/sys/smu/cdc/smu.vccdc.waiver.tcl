@@ -64,7 +64,7 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_stap_trst_out} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}jtag_stap_*trst_n") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
-# The lifecycle gate of the external IC_RESET slice in smu. The SMC and SEP slices go to
+# The lifecycle gate of the external IC_RESET slice in the DTP. The SMC and SEP slices go to
 # consumers inside the SMU, whose .ovrd pins the functional scenario sets to 0, so only the
 # SMU port is reported.
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_ic_reset_ext_gate} \

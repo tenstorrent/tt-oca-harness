@@ -27,6 +27,22 @@ package smu_pkg;
   localparam int unsigned XtrigSmcClkStopLanes = 1;
   localparam int unsigned XtrigIntCtModeWidth = 32;
 
+  // SMC IC_RESET overrides that the stap_smc level gates in the DTP (the DTP
+  // JTAG_IC_RESET_SMC_GATE). The cold and cool overrides have no gate: they assert the primary
+  // reset, which closes each level, so a gate would release and apply them again in a loop. The
+  // DTP does not use the .val half.
+  localparam smc_pkg::jtag_smc_reset_ctrl_t IcResetSmcGate = '{
+      ovrd: '{
+          ss_warm_reset_n_ovrd: '1,
+          ss_cold_reset_n_ovrd: '1,
+          cold_reset_n_ovrd: 1'b0,
+          cool_reset_n_ovrd: 1'b0,
+          warm_reset_n_ovrd: 1'b1,
+          fuse_reset_n_ovrd: 1'b1
+      },
+      val: '0
+  };
+
   // Configuration of each SMU-exposed internal cross-trigger lane.
   typedef cross_trigger_port_pkg::ctp_int_cfg_t [XtrigIntCtModeWidth-1:0] xtrig_int_ct_mode_t;
 
@@ -67,12 +83,11 @@ package smu_pkg;
                                                                    // .ovrd bits of
                                                                    // jtag_ic_reset_ext_o: while one
                                                                    // selected level is 1 (closed),
-                                                                   // smu holds each of these bits
-                                                                   // at 0. The two OTP bridge
+                                                                   // the DTP holds each of these
+                                                                   // bits at 0. The two OTP bridge
                                                                    // levels are always 0; with no
-                                                                   // other level, smu gives a build
-                                                                   // warning. Not forwarded to the
-                                                                   // DTP.
+                                                                   // other level, the DTP gives a
+                                                                   // build warning.
     bit JTAG_SMC_DBG_ENABLE;       // Enables the JTAG2AXI bridge to the SMC debug interface.
     bit JTAG_STAP_IO_ENABLE;       // Enables the I/O STAP for chiplet-to-chiplet connectivity.
 

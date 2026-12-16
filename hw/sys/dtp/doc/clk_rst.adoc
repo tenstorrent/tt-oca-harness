@@ -111,10 +111,14 @@ OCAH-defined. The external slice is adopter-defined: its width and fields come
 from the SMU type parameter `ic_reset_ext_t`. The Integrator Guide records the
 SMU-composed port map.
 
-The DTP does not gate the overrides with a lifecycle level. The SMU gates
-them after the DTP outputs: `stap_smc` gates the SMC fuse, warm and subsystem
-overrides, `stap_sep` gates the SEP slice, and an SMU configuration field
-selects the levels of the external slice. The Programmer's Guide gives the
+The DTP gates the overrides with the lifecycle levels of `dbg_disable_i`,
+after the select between its own TDR and the inputs of an external JTAG block,
+so the gate is the same in both builds. `stap_smc` gates the SMC overrides that
+the parameter `JTAG_IC_RESET_SMC_GATE` selects (in the SMU: the fuse, warm and
+subsystem overrides), `stap_sep` gates the SEP slice, and the parameter
+`JTAG_IC_RESET_EXT_GATE` selects the levels of the external slice. While a level
+is 1 (closed), the gated `.ovrd` bits are 0. The gate does not change `.val`,
+and it has no flop and no synchronizer. The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-gated-ports[gated ports].
 endif::backend-html5[]
