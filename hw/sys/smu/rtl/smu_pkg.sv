@@ -68,8 +68,11 @@ package smu_pkg;
                                                                    // jtag_ic_reset_ext_o: while one
                                                                    // selected level is 1 (closed),
                                                                    // smu holds each of these bits
-                                                                   // at 0. '0 removes the gate. Not
-                                                                   // forwarded to the DTP.
+                                                                   // at 0. The two OTP bridge
+                                                                   // levels are always 0; with no
+                                                                   // other level, smu gives a build
+                                                                   // warning. Not forwarded to the
+                                                                   // DTP.
     bit JTAG_SMC_DBG_ENABLE;       // Enables the JTAG2AXI bridge to the SMC debug interface.
     bit JTAG_STAP_IO_ENABLE;       // Enables the I/O STAP for chiplet-to-chiplet connectivity.
 

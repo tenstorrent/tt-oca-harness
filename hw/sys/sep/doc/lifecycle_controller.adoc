@@ -832,8 +832,8 @@ state except TEST_DEV and RMA_CHIPLET it admits no writes at all and only reads 
 |IC_RESET SEP slice: SEP main and per-IP overrides |Case 3 |The `stap_sep`
 level, applied in the SMU to the overrides and not to TDR access.
 
-|IC_RESET external slice |Case 2 |By default. The integrator selects the
-levels; with no level, the adopter gates these overrides.
+|IC_RESET external slice |Case 2 |By default; the integrator selects the
+levels.
 
 |IC_RESET SMC cold and cool overrides |*Ungated* |They assert the primary
 reset, which closes each level. They act in each lifecycle state.
