@@ -8,10 +8,10 @@ ID 1. Each leg reads FILTER_CONFIG, START_ADDR and END_ADDR whole, then issues
 a lock write, whose W is held 20 clocks after its AW, together with two writes
 to the same entry; see ``seq_lib.sep_fabric_filter_lock_window_seq``.
 
-  entry 0 (issue)  4-byte write of 0x8000_0000 to the FILTER_CONFIG high word;
-                   4-byte write of 0x0080_3000 to the FILTER_CONFIG low word,
-                   which moves group_id; 2-byte write of 0x60d2 to START_ADDR
-                   bits [47:32].
+  entry 0 (issue)  4-byte write of the FILTER_CONFIG high word with only
+                   locked set; 4-byte write of the FILTER_CONFIG low word at
+                   its reset value with group_id 8, which moves group_id;
+                   2-byte write of 0x60d2 to START_ADDR bits [47:32].
   entry 1 (wide)   8-byte write of FILTER_CONFIG with locked set; 8-byte writes
                    of the complement of START_ADDR and of END_ADDR.
 
@@ -22,9 +22,11 @@ write applied.
 Checkers:
   CTRL-FILTER-LOCK-WINDOW-MOVES   on the model, each queued write would change
                                   the entry if it were taken.
-  CTRL-FILTER-LOCK-WINDOW-QUEUED  on the s_axi pins, AWVALID was high with the
-                                  address of each queued write at a clock
-                                  before the lock write's W handshake.
+  CTRL-FILTER-LOCK-WINDOW-QUEUED  on the s_axi pins, sampled in the read-only
+                                  phase of each clock, the lock write's AW is
+                                  the first AW handshake, and the AW of each
+                                  queued write handshakes after it and before
+                                  the lock write's W handshake.
   CHK-FILTER-LOCK-WINDOW          the lock write answers OKAY and both queued
                                   writes answer SLVERR
                                   (hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84
@@ -86,9 +88,11 @@ class sep_fabric_filter_lock_window_test(sep_base_test):
             )
             chk.ctrl(
                 "FILTER-LOCK-WINDOW-QUEUED",
-                leg.queued_before_lock_w,
+                leg.queued_in_lock_window,
                 leg=leg.tag,
-                aw_first_valid=[leg.aw_first_valid.get(q.addr) for q in leg.queued_writes],
+                first_aw=f"0x{leg.aw_handshakes[0][1]:08x}" if leg.aw_handshakes else "none",
+                lock_aw=leg.aw_handshake(leg.lock_write),
+                queued_aw=[leg.aw_handshake(q) for q in leg.queued_writes],
                 lock_w=leg.lock_w_handshake,
             )
             chk.info(

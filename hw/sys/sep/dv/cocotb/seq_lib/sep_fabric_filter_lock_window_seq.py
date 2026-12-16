@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import cocotb
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from ocah_axi_vip import AxiTimingProfile
 
@@ -41,11 +41,9 @@ LOCK_WINDOW_W_DELAY_CYCLES = 20
 # do not queue behind background ID-0 reads on s_axi.
 LOCK_WINDOW_WR_ID = 1
 
-# The issue leg's writes: the FILTER_CONFIG high word with only `locked` set,
-# the FILTER_CONFIG low word with group_id 8 over the data_bus_width reset, and
-# the START_ADDR bits [47:32].
-ISSUE_LOCK_HI_DATA = 0x8000_0000
-ISSUE_CONFIG_LO_DATA = 0x0080_3000
+# The issue leg's queued writes: group_id in the FILTER_CONFIG low word, over
+# the register's reset value, and START_ADDR bits [47:32].
+ISSUE_GROUP_ID = 8
 ISSUE_START_ADDR_HI_DATA = 0x60D2
 
 ISSUE_LEG = "issue"
@@ -79,9 +77,8 @@ class LockWindowLeg:
     queued_resps: tuple[int, ...] = ()
     readback: dict[str, int | None] = field(default_factory=dict)
     expected: dict[str, int] = field(default_factory=dict)
-    # s_axi pins: first cycle AWVALID was high per AWADDR, AW handshakes
-    # (cycle, addr), and the cycle of the lock write's W handshake.
-    aw_first_valid: dict[int, int] = field(default_factory=dict)
+    # s_axi pins: AW handshakes (cycle, addr) on LOCK_WINDOW_WR_ID, and the
+    # cycle of the lock write's W handshake.
     aw_handshakes: list[tuple[int, int]] = field(default_factory=list)
     lock_w_handshake: int | None = None
 
@@ -89,14 +86,21 @@ class LockWindowLeg:
     def tag(self) -> str:
         return f"{self.slot.tag}/{self.kind}"
 
+    def aw_handshake(self, write: EntryWrite) -> int | None:
+        """Cycle of the first AW handshake with the address of ``write``."""
+        return next((c for c, a in self.aw_handshakes if a == write.addr), None)
+
     @property
-    def queued_before_lock_w(self) -> bool:
-        if self.lock_w_handshake is None:
+    def queued_in_lock_window(self) -> bool:
+        """The lock write's AW is the first AW handshake, and each queued write's
+        AW handshakes after it and before the lock write's W handshake."""
+        lock_aw = self.aw_handshake(self.lock_write)
+        if lock_aw is None or self.lock_w_handshake is None:
             return False
-        return all(
-            self.aw_first_valid.get(q.addr, self.lock_w_handshake) < self.lock_w_handshake
-            for q in self.queued_writes
-        )
+        if self.aw_handshakes[0][1] != self.lock_write.addr:
+            return False
+        queued = [self.aw_handshake(q) for q in self.queued_writes]
+        return all(c is not None and lock_aw < c < self.lock_w_handshake for c in queued)
 
 
 def _queued_write_moves(slot: SlotModel, write: EntryWrite) -> bool:
@@ -132,8 +136,10 @@ class SepFabricFilterLockWindow:
     def _writes(self, slot: SlotModel, kind: str) -> tuple[EntryWrite, tuple[EntryWrite, ...]]:
         cfg, start, end = (slot.regs[n] for n in ("FILTER_CONFIG", "START_ADDR", "END_ADDR"))
         if kind == ISSUE_LEG:
-            return EntryWrite(cfg, Access(4, 4), ISSUE_LOCK_HI_DATA), (
-                EntryWrite(cfg, Access(0, 4), ISSUE_CONFIG_LO_DATA),
+            grp = cfg.field("group_id")
+            config_lo = (cfg.reset & ~grp.mask) | (ISSUE_GROUP_ID << grp.lsb)
+            return EntryWrite(cfg, Access(4, 4), cfg.field("locked").mask >> 32), (
+                EntryWrite(cfg, Access(0, 4), config_lo & 0xFFFF_FFFF),
                 EntryWrite(start, Access(4, 2), ISSUE_START_ADDR_HI_DATA),
             )
         start_mask = start.field("start_addr").mask
@@ -158,13 +164,16 @@ class SepFabricFilterLockWindow:
         lock_aw_seen = False
         while True:
             await RisingEdge(dut.clk_i)
+            await ReadOnly()
             cycle += 1
-            if dut.s_axi_awvalid.value == 1 and int(dut.s_axi_awid.value) == LOCK_WINDOW_WR_ID:
+            if (
+                dut.s_axi_awvalid.value == 1
+                and dut.s_axi_awready.value == 1
+                and int(dut.s_axi_awid.value) == LOCK_WINDOW_WR_ID
+            ):
                 addr = int(dut.s_axi_awaddr.value)
-                leg.aw_first_valid.setdefault(addr, cycle)
                 lock_aw_seen |= addr == leg.lock_write.addr
-                if dut.s_axi_awready.value == 1:
-                    leg.aw_handshakes.append((cycle, addr))
+                leg.aw_handshakes.append((cycle, addr))
             if (
                 lock_aw_seen
                 and leg.lock_w_handshake is None

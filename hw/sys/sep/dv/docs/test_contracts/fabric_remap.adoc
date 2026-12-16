@@ -4572,7 +4572,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 [arabic]
 . Bring up with the CPU stubbed. Per leg, in the order outbound entry 0, inbound entry 0, outbound entry 1, inbound entry 1: read `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` as 8-byte reads, and require `locked` and `entry_enabled` clear. Load the register model with the values read, and apply the lock write to it alone.
 . Arm the `s_axi` master to hold W 20 clocks after the first AW is valid. Start three writes together on AXI ID 1, the lock write first:
-.. entry 0: a 4-byte write of 0x8000_0000 to the `FILTER_CONFIG` high word; a 4-byte write of 0x0080_3000 to the `FILTER_CONFIG` low word (`group_id` 8 over the `data_bus_width` reset); a 2-byte write of 0x60d2 to `START_ADDR` bits [47:32];
+.. entry 0: a 4-byte write of the `FILTER_CONFIG` high word with only `locked` set; a 4-byte write of the `FILTER_CONFIG` low word at its RDL reset value with `group_id` 8; a 2-byte write of 0x60d2 to `START_ADDR` bits [47:32]. The written values come from the field masks and resets of the register model;
 .. entry 1: an 8-byte write of `FILTER_CONFIG` as read with `locked` set; 8-byte writes of the complement of `START_ADDR` and of `END_ADDR` as read, within `start_addr` and `end_addr`.
 . Await the three responses, then return the master to the default timing. Read `FILTER_CONFIG`, `START_ADDR` and `END_ADDR` as 8-byte reads.
 
@@ -4586,7 +4586,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |CTRL-FILTER-LOCK-WINDOW-MOVES
 |Per leg, on the register model with the lock applied, each queued write alone would change the entry if it were taken, else the leaf fails (`CTRL-MISSING`).
 |CTRL-FILTER-LOCK-WINDOW-QUEUED
-|Per leg, on the `s_axi` pins, AWVALID was high on AXI ID 1 with the address of each queued write at a clock before the lock write's W handshake (the first W handshake after the lock write's AW), else the leaf fails. This grades that the queued writes were issued before the lock write's data, not that the fabric accepted them before it.
+|Per leg, on the `s_axi` pins, sampled in the read-only phase of each clock: the lock write's AW is the first AW handshake on AXI ID 1, and the AW of each queued write handshakes after it and before the lock write's W handshake (the first W handshake after the lock write's AW), else the leaf fails. This grades that `s_axi` accepted the queued writes in issue order behind the lock write and before its data, not where the fabric holds them after `s_axi`.
 |CHK-FILTER-LOCK-WINDOW
 |Per leg, the lock write answers OKAY and both queued writes answer SLVERR (`hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84`; `hw/ip/axi_filter/doc/index.adoc:155-162`). A DUT that takes a queued write, or answers it OKAY or DECERR, fails.
 |CHK-FILTER-LOCK-WINDOW-KEPT
