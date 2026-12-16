@@ -566,7 +566,7 @@ class SmcHeaderPaths(unittest.TestCase):
         )
 
     def test_a_spelling_entry_no_register_uses_raises(self):
-        # One planted entry in each table, on a unit and a name no register has.
+        # One planted entry in each table, on an existing unit, with a name no register has.
         tables = (
             ("_FILE_SPELLING", self.regmap._FILE_SPELLING, "smc_alias_remap_wrap", "NO_FILE"),
             ("_REG_SPELLING", self.regmap._REG_SPELLING, "smc_alias_remap_wrap", "NO_REG"),
