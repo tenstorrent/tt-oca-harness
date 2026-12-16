@@ -341,10 +341,15 @@ Checks:
                   ``sep_axi_connectivity.svg:128-129``). CTRL-DBG-ABR-PRE: the
                   bench LSU master reads the reset value 0 before the write, so
                   the write changes the register.
-  CHK-DBG-ABR-RD: (entry S, ABR leg) a debug-master 32-bit read of the register
-                  shows one AR at the register and one R beat OKAY on
-                  PR-DBG-SB, ``sberror`` reads 0, and the R-beat lane and
-                  ``sbdata`` both carry the drawn word on the field mask.
+  CHK-DBG-ABR-RD: (entry S, ABR leg) the bench LSU master writes a second
+                  drawn word that differs from the first and from the reset
+                  value on the field mask, and ``sbdata0`` read over the DMI
+                  (no read trigger set) still holds the first word. A
+                  debug-master 32-bit read of the register then shows one AR at
+                  the register and one R beat OKAY on PR-DBG-SB, ``sberror``
+                  reads 0, and the R-beat lane and ``sbdata`` both carry the
+                  second word on the field mask, so a read that leaves
+                  ``sbdata`` unchanged fails.
                   CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
                   AR, and PR-LSU-XBAR shows no AR or AW in the ABR aperture over
                   the two debug-master windows, so the debug master issued both
@@ -2434,7 +2439,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         """CHK-DBG-ABR-WR, CHK-DBG-ABR-RD and CTRL-DBG-ABR-REACH on ABR ``global_intr_en_r``.
 
         A debug-master write and read of the register, each in its own tap window;
-        the bench LSU reads before, between and after the windows. The register
+        the bench LSU accesses lie before, between and after the windows. The register
         returns to its reset value whatever the outcome.
         """
         clk = cocotb.top.clk_i
@@ -2443,7 +2448,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         while not wval & ABR_GIE_MASK:
             wval = rng.getrandbits(32)
         want = wval & ABR_GIE_MASK
-        self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x", wval)
+        rval = rng.getrandbits(32)
+        while not (rval ^ wval) & ABR_GIE_MASK or not (rval ^ ABR_GIE_RESET) & ABR_GIE_MASK:
+            rval = rng.getrandbits(32)
+        rwant = rval & ABR_GIE_MASK
+        self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x read_word=0x%08x", wval, rval)
         try:
             pre = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
             self._ctrl(
@@ -2474,6 +2483,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"resp={_h(bresp, 1)} sberror={werr} lsu_rb=0x{lsu_rb:08x} "
                 f"expect=0x{want:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
+            await self._lsu(SepAxiOp.WRITE, ABR_GIE, rval, lsu_shape=True)
+            # sba_write leaves sbreadondata 0, so this DMI read starts no bus read.
+            sb_pre = await self.dmi.dmi_read(DM_SBDATA0)
             sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
             rd, rerr = await self.dmi.sba_read(ABR_GIE, size=4)
             await ClockCycles(clk, SETTLE)
@@ -2492,13 +2504,14 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and rerr == 0
                 and rdata is not None
-                and (rdata ^ want) & ABR_GIE_MASK == 0
-                and (sbdata ^ want) & ABR_GIE_MASK == 0,
+                and (sb_pre ^ rwant) & ABR_GIE_MASK != 0
+                and (rdata ^ rwant) & ABR_GIE_MASK == 0
+                and (sbdata ^ rwant) & ABR_GIE_MASK == 0,
                 f"dbg read addr=0x{ABR_GIE:08x} ar_beats={len(ar)} "
                 f"ar_addr={_h(ar[0].addr if ar else None, 8)} r_beats={len(rr)} "
                 f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
-                f"sbdata=0x{sbdata:08x} lsu_before=0x{lsu_rb:08x} expect=0x{want:08x} "
-                f"field_mask=0x{ABR_GIE_MASK:x}",
+                f"sbdata_pre=0x{sb_pre:08x} sbdata=0x{sbdata:08x} lsu_wr=0x{rval:08x} "
+                f"expect=0x{rwant:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
             lx_ar = self._abr_hits(w_lx + r_lx, "ar")
             lx_aw = self._abr_hits(w_lx + r_lx, "aw")
