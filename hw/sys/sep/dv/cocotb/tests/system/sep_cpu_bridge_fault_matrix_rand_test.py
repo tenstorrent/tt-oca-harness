@@ -1367,6 +1367,15 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._ctrl_missing(
                 f"CTRL-ZERO-STROBE-HOLD block={b} {zp.names} set=0x{val:08x} read=0x{lo_pre:08x}"
             )
+        self.logger.info(
+            "CTRL-ZERO-STROBE-HOLD LOG seed=%d block=%s pair=%s hold=0x%08x pre=0x%08x lo_pre=0x%08x",
+            self.c.seed,
+            b,
+            zp.names,
+            hold,
+            pre,
+            lo_pre,
+        )
         mk = self.pulses.mark()
         resps, beats = [], []
         for _ in range(zp.lo_writes):
@@ -1399,7 +1408,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             f"resp={','.join(RESP_NAME.get(r, str(r)) for r in resps)} "
             f"lo_pre=0x{lo_pre:08x} lo_wdata=0x{val:08x} lo_post=0x{lo_post:08x} "
             f"lo_want=0x{lo_want:08x} "
-            f"zero_strobe_word=0x{zp.hi:08x} hold=0x{hold:08x} post=0x{post:08x} "
+            f"zero_strobe_word=0x{zp.hi:08x} hold=0x{hold:08x} pre=0x{pre:08x} post=0x{post:08x} "
             f"periph=0x{st & PERIPH_MASK:02x} dma=0x{d & DMA_MASK:x} "
             f"vec40={self._b(vec, 40)} vec42={self._b(vec, 42)} fault_pulse_clks={pulses}"
         )
