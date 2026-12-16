@@ -114,14 +114,14 @@ typedef union {
 } dma_ctrl__NEXT_ID_t;
 
 // reg - dma_ctrl::DONE
-// Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+// Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 #define DMA_CTRL__DONE__DATA_bm 0xffffffff
 #define DMA_CTRL__DONE__DATA_bp 0
 #define DMA_CTRL__DONE__DATA_bw 32
 #define DMA_CTRL__DONE__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+        // Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
         uint32_t DATA :32;
     } f;
     uint32_t w;

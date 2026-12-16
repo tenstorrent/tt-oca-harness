@@ -408,7 +408,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_1]
@@ -417,7 +417,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_2]
@@ -426,7 +426,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_3]
@@ -435,7 +435,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_4]
@@ -444,7 +444,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_5]
@@ -453,7 +453,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_6]
@@ -462,7 +462,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_7]
@@ -471,7 +471,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_8]
@@ -480,7 +480,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_9]
@@ -489,7 +489,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_10]
@@ -498,7 +498,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_11]
@@ -507,7 +507,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_12]
@@ -516,7 +516,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_13]
@@ -525,7 +525,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_14]
@@ -534,7 +534,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DONE_15]
@@ -543,7 +543,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+| 31:0 | `DATA` | R | 0x0 a| Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-DST_ADDRESS_LO]
