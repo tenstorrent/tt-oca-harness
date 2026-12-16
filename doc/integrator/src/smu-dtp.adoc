@@ -187,9 +187,10 @@ on `jtag_ic_reset_ext_o`. Connect the pins to the external JTAG block.
 
 === Tie-off values
 
-All zeros is the closed value of each new input. The inputs have no declared
-default. A wrapper connects each input that the external JTAG block drives and
-ties each other input to its value below.
+All zeros is the closed value of each new input, except the `.val` half of the
+two IC_RESET slices, which is all ones. The inputs have no declared default. A
+wrapper connects each input that the external JTAG block drives and ties each
+other input to its value below.
 
 [cols="<35%,<15%,<50%",options="header"]
 |===
@@ -197,7 +198,7 @@ ties each other input to its value below.
 |`jtag_clock_stop_i` |`1'b0` |No clock-stop request.
 |`jtag_cla_clock_stop_en_i` |`1'b0` |The CLA clock stop is not armed.
 |`jtag_boot_stall_ovrd_i`, `jtag_boot_stall_i` |`1'b0` |The boot-stall pad stays the source.
-|`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i` |`'0` |`.ovrd = 0` selects the functional resets.
+|`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i` |`.ovrd = '0`, `.val = '1` |`.ovrd = 0` selects the functional resets. `.val` all ones (reset not asserted) is the reset value of the IC_RESET TDR.
 |`jtag_*_dmi_tdr_i` |`'0` |No TCK edge and no strobe: no DMI operation.
 |`jtag_*_cpu_client_tap_ctrl_i` |`'0` |`trst_n = 0` holds the CPU debug TAP in reset.
 |`jtag_*_cpu_client_tdi_i` |`1'b0` |No data.
@@ -228,6 +229,9 @@ own paths. The external JTAG block must:
   operative in each lifecycle state.
 . Drive each new input from a flop whose reset value is its tie-off value, with
   a TCK and strobes that have no glitch on the TDR ports.
+. Change the `.val` bit of a reset override first, and its `.ovrd` bit in a
+  later update. Never change both in the same update: the override mux
+  (`prim_rst_mux2_hf_n`) has no glitch only while its select changes alone.
 . Implement the DTMCS TDR, and give the `dmireset` update (op 3) with the held
   address and data (`{dmi_tdr_o[40:2], 2'b11}`), as `jtag_dmi_tdr` does.
 . Synchronize `dtp_cla_clock_stop_o` to TCK before its DEBUG_CONTROL capture.

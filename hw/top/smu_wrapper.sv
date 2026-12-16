@@ -399,6 +399,11 @@ module smu_wrapper #(
       CFG
   ) : CFG;
 
+  // Closed values of the IC_RESET slices: no override, and each value at reset not asserted,
+  // the reset value of the IC_RESET TDR.
+  localparam smc_pkg::jtag_smc_reset_ctrl_t JtagIcResetSmcClosed = '{ovrd: '0, val: '1};
+  localparam sep_pkg::jtag_sep_reset_ctrl_t JtagIcResetSepClosed = '{ovrd: '0, val: '1};
+
   smu #(
     .CFG            (SmuCfg),
     .ic_reset_ext_t (ic_reset_ext_t)
@@ -446,8 +451,8 @@ module smu_wrapper #(
     .jtag_boot_stall_ovrd_i         (1'b0),
     .jtag_boot_stall_i              (1'b0),
     .dtp_cla_clock_stop_o           (),
-    .jtag_ic_reset_smc_i            ('0),
-    .jtag_ic_reset_sep_i            ('0),
+    .jtag_ic_reset_smc_i            (JtagIcResetSmcClosed),
+    .jtag_ic_reset_sep_i            (JtagIcResetSepClosed),
     .jtag_smc_dmi_tdr_i             ('0),
     .jtag_smc_dmi_tdr_o             (),
     .jtag_smc_otp_dmi_tdr_i         ('0),
