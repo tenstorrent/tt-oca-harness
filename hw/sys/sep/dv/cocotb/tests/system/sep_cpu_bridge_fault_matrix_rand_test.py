@@ -449,11 +449,12 @@ PARTIAL_BLOCKS = tuple(PARTIAL_REG)
 # Zero-strobe legs, one per bridge that acknowledges a zero-strobe write:
 # (block, low word, high word, bits the high word holds across the write). The
 # low word of each 8-byte pair is written with 0 and strobe 0x0F, so the high
-# word gets the unstrobed half. Both words are read-write and start nothing; the
-# HMAC and OTBN high words are INTR_ENABLE, held on event-type bits only, so no
-# interrupt rises while they are set.
+# word gets the unstrobed half. No high word starts an operation. The AES high
+# word is CTRL_AUX_REGWEN (rw0c, reset 1), which a stored 0 clears; the AES IV
+# registers ignore writes while AES is not idle. The HMAC and OTBN high words are
+# INTR_ENABLE, held on event-type bits only, so no interrupt rises while they are set.
 ZERO_STROBE_REG = {
-    "aes": (AES, "IV_1_", "IV_2_", AES.mask32("IV_2_")),
+    "aes": (AES, "CTRL_AUX_SHADOWED", "CTRL_AUX_REGWEN", AES.mask32("CTRL_AUX_REGWEN")),
     "hmac": (
         HMAC,
         "INTR_STATE",
@@ -1354,7 +1355,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _wr_hold(self, addr: int, v: int) -> None:
         resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
         if resp != RESP_OKAY:
-            self._ctrl_missing(f"CTRL-ZERO-STROBE-HOLD write 0x{addr:08x}=0x{v:08x} answered {resp}")
+            self._ctrl_missing(
+                f"CTRL-ZERO-STROBE-HOLD write 0x{addr:08x}=0x{v:08x} answered {resp}"
+            )
 
     async def _leg_zero_strobe(self) -> None:
         """Outside the owner window: a zero-strobe write latches nothing to sample."""
