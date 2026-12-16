@@ -245,9 +245,11 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       with an invalid width (speed) ... will trigger a
                       ERROR_STATUS.CMDINVAL error event"; :601 "They will also
                       halt the IP until the corresponding bit is cleared".
-                      Neither depends on SPIEN. T is a reference Dummy segment
-                      of the same sck count, run just before on the same
-                      sampler, so a dead sck tap fails that reference.
+                      Neither depends on SPIEN. T is the chip-select window of
+                      a reference Dummy segment of the same sck count;
+                      CHK-SPI-SPIEN, run just before on the same sampler,
+                      grades the sck edge counts, so a dead sck tap fails
+                      there.
                       Control (CTRL-SPI-CMDINVAL-SPIEN1, else CTRL-MISSING):
                       CONTROL reads SPIEN=1 and ERROR_STATUS reads 0 before
                       the reserved COMMAND. Control

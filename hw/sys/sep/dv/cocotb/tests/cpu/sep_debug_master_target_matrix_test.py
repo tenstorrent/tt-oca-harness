@@ -3046,6 +3046,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             await self._inst_close(dbg_sba_bits(*passed) if len(passed) == 2 else 0)
         # The 8-byte granule next to each remapped word matches no enabled
         # outbound filter entry, so the filter blocks a read of it.
+        await self._inst_open(writes=False)
         for path, _csr, _region, local, translated, _w, _pair in classes:
             blk = local ^ 8
             om, rm, sm = out.mark(), rsp.mark(), self.sb_tap.mark()
@@ -3062,6 +3063,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"resp={' '.join(_h(b.resp, 1) for b in sb) or '-'} "
                 f"expect_resp=0x{RESP_DECERR:x} sberror={err}",
             )
+        await self._inst_close(0)
         await out.stop()
         await rsp.stop()
         # Clean-up, outside the windows: regions invalid, filter entries at reset.

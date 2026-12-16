@@ -98,13 +98,13 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         # CSRNG/EDN once entropy is up; OTBN is released later for the transfer.
 
         # Shared entropy bring-up with the STRICT DRBG scoreboard so this test
-        # proves CHK1..CHK4 itself (decorrelator, SHA conditioning and FIFO
-        # transport, seed, CTR_DRBG genbits), not just
+        # proves CHK1..CHK4 itself (decorrelator, SHA conditioning, seed,
+        # CTR_DRBG genbits), not just
         # "entropy alive". score_km="observe": CHK5_km golden-match needs a
         # predictable KM consumption sequence, which real rom_main does not provide;
-        # this mode still requires real post-mux KM tvalid&&tready beats. The FIFO
-        # drain is forked where CHK2 is scored on FIFO_RDATA, so the ESRC FIFO does
-        # not overflow.
+        # this mode still requires real post-mux KM tvalid&&tready beats. The PROD
+        # image leaves ENTROPY_DBG disabled, so CHK2_compress does not run
+        # (INFO-CHK2-FIFO-TRANSPORT) and start_fifo_drain forks no drain.
         # OTBN is released later (release("otbn")) and runs the key-dump; its post-op
         # secure wipe refreshes URND from the crypto EDN leg (entropy_muxed_req[1] ->
         # drbg_axis_edn_adapter -> crypto_edn[3]=OTBN-URND). Score that sink in observe

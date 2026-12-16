@@ -80,9 +80,10 @@ Checks:
                     access order. The crypto-engine drivers use this for
                     key-share writes and shredding." and "produces a uniformly
                     random permutation." (``hw/ip/key_manager/doc/firmware.adoc``
-                    :1471-1475). The offsets come from the generated Key Manager
-                    register header. The order inside a bank is not graded:
-                    whether the shuffle is uniform is a probability.
+                    :1473-1477, "Register Access Shuffling"). The offsets come
+                    from the generated Key Manager register header. The order
+                    inside a bank is not graded: whether the shuffle is uniform
+                    is a probability.
 
 Controls: CTRL-GOLD (the 8, 9 and 16 word rounds equal the golden of the
 leading 8 words), CTRL-REFUSE-Z (the mask Z outside P1 returns -1 with no
@@ -835,7 +836,7 @@ class sep_km_key_transfer_rand_test(sep_base_test):
         self.chk.ok(
             "KM-BUS-PERM",
             perm.ok and self.bus.xz == 0,
-            contract="key_manager/doc/firmware.adoc:1471-1475",
+            contract="key_manager/doc/firmware.adoc:1473-1477",
             leg=leg,
             mask=_h(mask),
             banks=perm.banks,

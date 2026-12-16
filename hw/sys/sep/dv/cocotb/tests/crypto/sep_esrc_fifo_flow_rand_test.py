@@ -29,7 +29,7 @@ Output FIFO):
   * The BIW and raw-noise observe FIFOs use the same FIFO as the main FIFO, with
     the same byte parity and pointer-pair checks, and a parity or pointer error
     in any of the three sets ``INTR_STATUS.FIFO_ERROR`` (architecture.adoc:190-192).
-  * The TRNG reset is a full-IP reset (architecture.adoc:225-228), and
+  * The TRNG reset is a full-IP reset (architecture.adoc:223-224), and
     ``INTR_STATUS`` resets to 0 (entropy_source.rdl:117-123).
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
@@ -119,7 +119,7 @@ Checkers:
   CHK-FIFO-TRNG-RESET    a TRNG reset taken with ENABLE = 1, LEVEL >= H and the producer
                          live gives LEVEL = 0, WPTR = 0, RPTR = 0 (the RDL reset values)
                          at the first FIFO_STATUS read after release
-                         (``hw/ip/entropy_source/doc/architecture.adoc``:221-222, :225-228
+                         (``hw/ip/entropy_source/doc/architecture.adoc``:221-224
                          "This is a full-IP reset"; entropy_source.rdl FIFO_STATUS);
                          one FIFO_RDATA pop before the reset moves RPTR off 0;
                          control: CTRL-FIFO-TRNG-RESET, ENABLE reads 1 and
@@ -131,7 +131,7 @@ Checkers:
   CHK-FIFO-PTR-RESET     after a pointer-copy error whose inject has dropped (the copies
                          stay apart, so FIFO_ERROR reads 1 after its write-one clear), a
                          TRNG reset gives FIFO_ERROR = 0 at the first INTR_STATUS read
-                         after release (architecture.adoc:225-228, entropy_source.rdl
+                         after release (architecture.adoc:223-224, entropy_source.rdl
                          FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
                          pointer trial, and ``fifo=biw`` / ``fifo=noise`` after
                          CHK-FIFO-OBS-PTR. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR

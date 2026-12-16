@@ -48,7 +48,7 @@ Checkers:
                     ``ext_boot_seq_done_i`` rises.
   CHK-SMC-FOLLOW    every 64-bit poll of ``SMC_FUSE_SENSE_STATUS`` reads the
                     bench SMC input level: 0 in the hold leaf, 1 in the normal
-                    leaf; bits 63:1 are masked and logged.
+                    leaf; bits 63:1 are masked.
   CHK-PRESENSE      every window probe (a JTAG read of a shadow-map word)
                     whose R handshake falls while ``sep_fuse_sense_done_o`` is
                     0 answers SLVERR; each epoch has at least one such probe.

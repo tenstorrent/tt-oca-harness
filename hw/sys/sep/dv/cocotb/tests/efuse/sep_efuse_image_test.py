@@ -26,8 +26,8 @@ Checkers:
   CHK-PRE-SENSE-OPEN  FEAT_CTRL reads the fail-closed zero before sense-done and
                       the image golden after it.
   CHK-OTP-DIRECT      the burned bits read 1 in a direct OTP read before the resense.
-  CHK-W1S-NOCLOBBER   programming a second bit in a word keeps the first one set
-                      (the bank ORs, it does not overwrite): both bits read 0
+  CHK-W1S-NOCLOBBER   a second program in a word sets its own bit, the first bit
+                      stays set and no other bit changes: both bits read 0
                       before the programs (no random burn draws them), and the
                       direct OTP read of that word equals the golden word
                       exactly before and after.
@@ -309,15 +309,12 @@ class sep_efuse_image_test(sep_base_test):
             )
         self.logger.info("CHK-OTP-DIRECT PASS: burned bits read 1 directly from OTP pre-resense")
 
-        # CHK-W1S-NOCLOBBER (negative): the bank storage is write-one-to-set (OR-only:
-        # next = value | wr_data), so programming a bit must never clear an already-set
-        # bit in the same word. Program two bits in one UID word in sequence and confirm
-        # a direct OTP read shows BOTH set -- catches a bank that overwrites (=) instead
-        # of OR (|=), which would clear the first bit when the second is programmed.
-        # The whole word must equal the golden word, so a program that sets any
-        # other bit fails too. A direct read before the first program is the
-        # positive probe: both bits read 0 and the word equals the golden, so
-        # each set bit afterwards is the work of its own program.
+        # CHK-W1S-NOCLOBBER: program two bits of one UID word in sequence. The second
+        # program sets its own bit, the first bit stays set, and no other bit changes:
+        # a direct OTP read of the whole word equals the golden word. A direct read
+        # before the first program is the positive probe: both bits read 0 and the
+        # word equals the golden, so each set bit afterwards is the work of its own
+        # program.
         pre = sep_efuse_direct_read_seq(nc_word)
         await self.start_seq(pre)
         pre_got = pre.rdata & 0xFFFF_FFFF

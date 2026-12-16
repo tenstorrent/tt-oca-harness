@@ -34,7 +34,7 @@ Mechanism and Token Submission):
 
   CHK-JTAG          each JTAG access answers as its class requires. The token block
                     (three token arrays, ``TOKEN_EOP``, three match registers)
-                    is reached; in RMA_SIP a token word read returns the word last
+                    is reached; a token word read returns the word last
                     written; a match read of a channel with a go returns the SHA-256
                     golden of its last go (Match 0x15, Mismatch 0x2a). A shadow word or
                     interface-control access answers SLVERR

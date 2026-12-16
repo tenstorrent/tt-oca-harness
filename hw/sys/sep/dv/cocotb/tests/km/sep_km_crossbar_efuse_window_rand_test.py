@@ -2226,13 +2226,12 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 self._km_program(tgt, "tm") if path == "km" else self._host_program(tgt, "tm")
             )
             await ClockCycles(dut.clk_i, 4)
-            r["prog_reqs"] = len(pg_req)
             r["prog_done_rises"] = len(pg_done)
             r["prog_done_tap_before"] = prog_done_before
             r["prog_done_tap"] = self.rd(dut.efuse_program_done_o)
             r["prog_busy_tap"] = self.rd(dut.efuse_program_busy_o)
             r["shim_cmds"] = len(shim.commands_since(shim_mark))
-            rd_mark, rdd_mark, shim_mark = len(rd_req), len(rd_done), shim.mark()
+            rdd_mark, shim_mark = len(rd_done), shim.mark()
             read_done_before = self.rd(dut.efuse_read_done_o)
             otp = await (
                 self._km_otp_read(tgt)
@@ -2245,7 +2244,8 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             otp["done_tap_before"] = read_done_before
             otp["done_tap"] = self.rd(dut.efuse_read_done_o)
             otp["busy_tap"] = self.rd(dut.efuse_read_busy_o)
-            r["read_reqs"] = len(rd_req) - rd_mark
+            r["prog_reqs"] = len(pg_req)
+            r["read_reqs"] = len(rd_req)
             r["otp"] = otp
         finally:
             await shim.stop()

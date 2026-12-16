@@ -192,8 +192,8 @@ from sep_monitor_life import MonitorLife
 from sep_reg_meta import AES, KMAC, RegBlock, sep_addr_define
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
-    AES_DATA_OUT_0,
+    AES_DATA_IN,
+    AES_DATA_OUT,
     AES_KEY_LEN_256,
     AES_KEYLEN_CTRL,
     AES_MODE_CTRL,
@@ -795,9 +795,9 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
             await self.aes._wr(AES_TRIGGER, AES_TRIGGER_DATA_OUT_CLEAR)
             await self._aes_idle("idle_after_clear")
             for i, w in enumerate(_le_words(AES_PT)):
-                await self.aes._wr(AES_DATA_IN_0 + 4 * i, w)
+                await self.aes._wr(AES_DATA_IN[i], w)
             await self._poll(self.aes, AES_STATUS, AES_ST_OV, AES_ST_OV, WAIT_LIMIT, "output_valid")
-            ct = [await self.aes._rd(AES_DATA_OUT_0 + 4 * i) for i in range(4)]
+            ct = [await self.aes._rd(AES_DATA_OUT[i]) for i in range(4)]
             await self._recovery_status("after_block")
         except TrialTimeout as exc:
             reason = f"timeout:{exc.what} bound={exc.bound}"

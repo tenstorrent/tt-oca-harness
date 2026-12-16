@@ -79,8 +79,8 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import AES
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
-    AES_DATA_OUT_0,
+    AES_DATA_IN,
+    AES_DATA_OUT,
     AES_KEY_LEN_128,
     AES_KEY_LEN_256,
     AES_MODE_ECB,
@@ -304,10 +304,10 @@ class sep_aes_encoding_inject_rand_test(sep_base_test):
 
     async def _write_block(self, words: list[int]) -> None:
         for i, w in enumerate(words):
-            await self.aes._wr(AES_DATA_IN_0 + 4 * i, w)
+            await self.aes._wr(AES_DATA_IN[i], w)
 
     async def _read_out(self) -> list[int]:
-        return [await self.aes._rd(AES_DATA_OUT_0 + 4 * i) for i in range(4)]
+        return [await self.aes._rd(AES_DATA_OUT[i]) for i in range(4)]
 
     async def _block(self, words: list[int], bound: int) -> list[int]:
         await self._write_block(words)

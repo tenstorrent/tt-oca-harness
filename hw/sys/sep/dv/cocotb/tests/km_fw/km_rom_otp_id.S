@@ -13,7 +13,7 @@
 #
 #   1. Store 0 to KM SRAM word 0, so a host that waits for the marker after a
 #      second release does not read the marker of the first run. Store
-#      SENTINEL to KM SRAM words 1..50 and 83..86. KM SRAM keeps its content
+#      SENTINEL to KM SRAM words 1..50 and 83..88. KM SRAM keeps its content
 #      over rst_ni, so a store of a later step that does not land leaves
 #      SENTINEL, which differs from every value the host grades there.
 #   2. Copy the 48 KMCSR words OTP_SEP_CHIPLET_ID_VAL_0 .. OTP_SEP_SYS_ID_CPL_7,
@@ -117,8 +117,12 @@ _start:
     addi  x2, x2, 4
     addi  x5, x5, -1
     bnez  x5, 6b
+    # Words 83..86 (the rails), 87 (LIFE_CYCLE) and 88 (OTP_DEMOTION_STATE).
+    .if LIFE_CYCLE != SECRET_RAIL + 4 * SECRET_FIELDS
+    .error "LIFE_CYCLE does not follow the secret rail words"
+    .endif
     li    x2, SECRET_RAIL
-    li    x5, SECRET_FIELDS
+    li    x5, SECRET_FIELDS + 2
 7:  sw    x6, 0(x2)
     addi  x2, x2, 4
     addi  x5, x5, -1

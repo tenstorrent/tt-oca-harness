@@ -915,9 +915,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
 
         Vector bit 38 and the RAS level are counted only on clocks where
         ``pool_error`` reads 0; a clock with ``pool_error`` X or 1 is counted
-        apart, and CTRL-POOL-ERROR fails on it.
+        apart, and CTRL-POOL-ERROR fails on it. Clocks with ``rst_ni`` low are
+        counted apart and not graded. The tap runs from the reset release
+        through the EDN adapter fault legs.
         """
         status = self.pool_status
+        rst_ni = self.dut.rst_ni
         vec = self.dut.sep_internal_interrupts_probe_o
         ras = self.dut.sep_ras_probe_o
         vb, rb = vec_bit(SRC_POOL_ERR), ras_bit(RAS_POOL_ERR)
@@ -925,6 +928,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         while True:
             await RisingEdge(self.dut.clk_i)
             await ReadOnly()
+            rst, rstx = _value_bits(rst_ni)
+            if not rst & ~rstx & 1:
+                pe["rst_low"] += 1
+                continue
             st, sxm = _value_bits(status)
             if sxm & POOL_ERROR:
                 pe["pool_error_x"] += 1
@@ -945,7 +952,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         pe = self.pool_err
         ctrl = (
             f"pool_error0_clk={pe['clk']} pool_error1_clk={pe['pool_error_1']} "
-            f"pool_error_x_clk={pe['pool_error_x']}"
+            f"pool_error_x_clk={pe['pool_error_x']} rst_low_clk={pe['rst_low']}"
         )
         if pe["clk"] == 0 or pe["pool_error_x"] or pe["pool_error_1"]:
             raise AssertionError(f"CTRL-POOL-ERROR FAIL seed={self.wc.seed} {ctrl}")
@@ -2398,7 +2405,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             self.wr.start()
             tasks.append(cocotb.start_soon(self._rd_tap()))
             tasks.append(cocotb.start_soon(self._gwclr_tap()))
-            tasks.append(cocotb.start_soon(self._pool_err_tap()))
+            self.pool_tap = cocotb.start_soon(self._pool_err_tap())
 
         self.sb.expected_line = _BANNER
         self.con = SepFwConsole(self, graded_test=_TEST).start()
@@ -2446,7 +2453,6 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             if not r.name.startswith("CHK-"):
                 self.logger.info("%s (firmware)", r.text)
         self._chk_ras()
-        self._chk_pool_err_idle()
         self._check_params()
         self._chk_base()
         self._chk_vector()
@@ -2520,6 +2526,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
             )
         await self._edn_fault_legs()
+        self.pool_tap.cancel()
+        self._chk_pool_err_idle()
+        if self.ras_chk.fails:
+            raise AssertionError(
+                f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
+            )
         bad = {k: (self.n_pass[k], v) for k, v in want.items() if self.n_pass[k] != v}
         assert not bad, f"CHK-COUNT FAIL (got, want): {bad}"
         self.logger.info("INFO-CHK-COUNT LOG %s", " ".join(f"{k}={v}" for k, v in want.items()))

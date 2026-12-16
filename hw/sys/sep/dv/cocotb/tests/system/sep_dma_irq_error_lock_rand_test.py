@@ -520,7 +520,6 @@ TEST = "sep_dma_irq_error_lock_rand_test"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
-ASID_SEP = asid_word(7, 7)
 
 EVENTS = ("done", "chunk", "error")
 EVENT_BIT = {
@@ -606,8 +605,8 @@ _REGWEN_ALL = REGWEN_MASK >> _REGWEN_LSB
 REGWEN_TRUE = (_D.reset32("RANGE_REGWEN") & REGWEN_MASK) >> _REGWEN_LSB
 REGWEN_FALSE = ~REGWEN_TRUE & _REGWEN_ALL
 UNLOCK_VALUES = (REGWEN_TRUE, _REGWEN_ALL, REGWEN_FALSE, 0)
-# L3 far ranges: the BASE bits that no BASE inside the SEP SRAM sets, drawn and
-# then complemented.
+# L3 far ranges: the BASE bits that the two far ranges draw and then complement;
+# _far_ranges keeps each drawn range outside the SEP SRAM.
 FAR_BASE_MASK = (0xFFF << 18) | (1 << 14)
 RANGE_BASE_RESET = _D.reset32("ENABLED_MEMORY_RANGE_BASE")
 ADDR_HI_ALL = _D.mask32("SRC_ADDR_HI")
@@ -624,6 +623,8 @@ _ASID_CODES = dma_asid_codes()
 ASID_OT = _ASID_CODES["OT_ADDR"]
 ASID_SYS = _ASID_CODES["SYS_ADDR"]
 ASID_CTN = _ASID_CODES["SOC_ADDR"]
+# ADDR_SPACE_ID with OT_ADDR on both sides.
+ASID_SEP = asid_word(ASID_OT, ASID_OT)
 ASID_TIEOFF = (("src", ASID_SYS), ("src", ASID_CTN), ("dst", ASID_SYS), ("dst", ASID_CTN))
 # L5 tied-side address trials of each tied ASID: (side, address, first source
 # word complemented). ``a`` is the drawn address A and ``not_a`` its aligned

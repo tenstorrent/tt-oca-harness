@@ -63,7 +63,8 @@ Checkers (each logs positive evidence):
     write to SW_RESET_N leaves it unchanged on the control bus. The filter is
     not in the path, so the refusal is the fabric's: ``fabric.adoc``
     [[sep-axi-connectivity]] gives the System Interface initiator no path to
-    these units.
+    these units, and ``memory_map.adoc:104-108`` (Units Unreachable from the
+    Inbound Port) states that they answer DECERR to any external access.
 
 FEAT_CTRL is read frontdoor against the 64-bit lifecycle golden. A blocked
 external read must return DECERR; an allowed external read must return the
@@ -331,7 +332,7 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         assert not fails, (
             "CHK-DBG-UNREACHABLE FAIL: with the inbound filter bypassed, the SMN inbound "
             "port must get DECERR at every unit fabric.adoc [[sep-axi-connectivity]] "
-            "does not connect to it: " + "; ".join(fails)
+            "does not connect to it (memory_map.adoc:104-108): " + "; ".join(fails)
         )
         self.logger.info(
             "CHK-DBG-UNREACHABLE PASS: %d external reads and %d writes over %d units "

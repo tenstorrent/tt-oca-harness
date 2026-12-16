@@ -139,8 +139,9 @@ Checkers:
   CHK-HS-STOP     re-trigger leg, GO=1: after the trigger fell, a second Rx
                   segment raises it again and the engine moves at least one more
                   chunk; the moved chunks equal the RX stream (the first segment,
-                  then the second, each from flash address 0, compared order-free
-                  against the flash-model bytes) and the words after them keep
+                  then the second, each from flash address 0, compared word by
+                  word, in the ByteOrder = 1 order, against the flash-model
+                  bytes) and the words after them keep
                   their sentinel. "In response to the assertion of an
                   enabled bit of the `lsio_trigger_i` input, the DMA controller
                   will proceed to transfer an entire chunk of data from the

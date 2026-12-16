@@ -61,14 +61,17 @@ The page bounds are the unit rows of the generated map. The walk must watch
 probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
 their handshake at that port, so a watcher that sees nothing fails.
 
-CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole or reserved-row probe arrives
-at the local crossbar's ext initiator. The peripheral crossbar forwards an
-address outside the mailbox and system CSR windows back to that initiator
-(``hw/sys/sep/doc/fabric.adoc``), so a reserved address the local crossbar sends
-to sep_system_peripherals returns there instead of being refused at its first
-decode. A watched write and read of the first External address, which takes
-that route, must each show their handshake at the ext initiator, so a watcher
-that sees nothing fails.
+CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
+probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
+The peripheral crossbar answers that span itself with DECERR
+(hw/sys/sep/doc/fabric.adoc:146-150), so none of those probes returns there.
+The peripheral crossbar forwards every other address below 0x4000_0000 to the
+ext initiator (fabric.adoc:150-152), and no text states which local-crossbar
+target takes a reserved address above that span, so each such probe's arrival
+or non-arrival is logged as OBS-SYS-RESERVED-ROUTE with that open spec
+question. The walk must grade at least one probe. A watched write and read of
+the first External address, which takes that route, must each show their
+handshake at the ext initiator, so a watcher that sees nothing fails.
 
 CHK-TOKEN-FAULT-EXTENT: TOKEN_MATCH_FAULT, the last register the RDL gives the
 eFuse token MMR, reads OKAY with its RDL reset, and the first word after it is
@@ -170,6 +173,7 @@ from seq_lib.sep_unmapped_access_seq import (
     TOKEN_MATCH_FAULT_RESET,
     SepUnmappedAccess,
     SepUnmappedCfg,
+    loopback_refused,
     reaches_syscsr,
 )
 
@@ -234,6 +238,8 @@ class _Walk:
     n_code: int = 0
     n_watched: int = 0
     n_lite_in: int = 0
+    n_loop_graded: int = 0
+    n_route_obs: int = 0
     n_hole: int = 0
     n_in: int = 0
     n_past: int = 0
@@ -415,6 +421,8 @@ class sep_unmapped_access_policy_test(sep_base_test):
         if w.n_watched == 0:
             w.decode.append("no probe watched the system-CSR AXI-Lite port")
             w.loop.append("no probe watched the local crossbar's ext initiator")
+        if w.n_loop_graded == 0:
+            w.loop.append("no probe in the span the peripheral crossbar refuses was watched")
         verdict["CHK-SYSCSR-HOLE-DECODE"] = w.decode
         verdict["CHK-SYS-RESERVED-NO-LOOPBACK"] = w.loop
         if si.n_in == 0 or si.n_past == 0:
@@ -526,8 +534,10 @@ class sep_unmapped_access_policy_test(sep_base_test):
         )
         counts["CHK-SYS-RESERVED-NO-LOOPBACK"] = (
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
-            f"local crossbar's ext initiator, and none of the {w.n_watched} "
-            f"{' and '.join(LITE_WATCHED)} probe(s) arrived there"
+            f"local crossbar's ext initiator, and none of the {w.n_loop_graded} "
+            f"system-CSR hole and 0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived "
+            f"there ({w.n_route_obs} reserved-row probe(s) above that span logged as "
+            f"OBS-SYS-RESERVED-ROUTE)"
         )
         bad = []
         for chk, fails in verdict.items():
@@ -666,8 +676,19 @@ class sep_unmapped_access_policy_test(sep_base_test):
                         f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
                         "CSR pages"
                     )
-                if r.ext_reached:
-                    w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
+                if loopback_refused(p.group, p.addr):
+                    w.n_loop_graded += 1
+                    if r.ext_reached:
+                        w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
+                else:
+                    w.n_route_obs += 1
+                    self.logger.info(
+                        "OBS-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator; "
+                        "open spec question: which local-crossbar target takes a reserved "
+                        "address above 0x10A4_FFFF (hw/sys/sep/doc/fabric.adoc:146-152)",
+                        where,
+                        "arrived at" if r.ext_reached else "did not arrive at",
+                    )
             if not ext:
                 if r.timed_out:
                     w.lsu.append(f"{where} timed out")

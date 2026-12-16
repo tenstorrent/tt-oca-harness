@@ -52,10 +52,11 @@ Checks:
                       SEP reset asserts in the hold.
   CHK-SPI-OE-CS-HIGH  every traffic sample with chip select high, also the
                       clocks right after chip select rises and the gaps between
-                      commands, reads ``spi_sd_oe_o`` = 0. Control: the count of
-                      traffic samples with chip select low and ``spi_sd_oe_o[0]``
-                      = 1 is above zero, and samples after a chip-select rise
-                      exist. The same samples, from the end of the CONTROL write
+                      commands, reads ``spi_sd_oe_o`` = 0. Control: each traffic
+                      leg shows one chip-select rise per frame (six), the count
+                      of traffic samples with chip select low and
+                      ``spi_sd_oe_o[0]`` = 1 is above zero, and samples after a
+                      chip-select rise exist. The same samples, from the end of the CONTROL write
                       that sets OUTPUT_EN (and the CSID and CONFIGOPTS writes
                       after it), read ``spi_cs_oe_o`` = 1 and ``spi_sck_oe_o`` = 1
                       (``spi_host.hjson:222-224``). Control: the
@@ -451,6 +452,7 @@ class sep_spi_pad_oe_rules_test(sep_base_test):
         oe.mode = "traffic"
         await self._enable(CTRL_SPIEN | CTRL_OUTPUT_EN)
         await self._traffic("a", d.order_a)
+        rises_a = oe.wins["traffic"].cs_rises
         await self._push_tx(d.reset_tx)
         rises0 = oe.sck_rises_cs_low
         await self.ops.issue_command(
@@ -527,9 +529,11 @@ class sep_spi_pad_oe_rules_test(sep_base_test):
 
         win = oe.wins["traffic"]
         off = oe.wins["off"]
+        rises_b = win.cs_rises - rises_a
         line = (
             f"cs_high_samples={win.cs_high} cs_high_after_rise={win.cs_high_after_rise} "
-            f"cs_rises={win.cs_rises} sd_oe_violations={win.cs_high_violations} "
+            f"cs_rises={win.cs_rises} cs_rises_a={rises_a} cs_rises_b={rises_b} "
+            f"expect_cs_rises_per_leg={len(FRAME_KINDS)} sd_oe_violations={win.cs_high_violations} "
             f"cs_sck_samples={win.cs_high_cs_sck} "
             f"expect_cs_sck_oe={EXP_CS_HIGH_CS_SCK} "
             f"cs_sck_oe_violations={win.cs_high_cs_sck_violations} "
@@ -539,7 +543,9 @@ class sep_spi_pad_oe_rules_test(sep_base_test):
             f"xz={win.xz} first={';'.join(win.first) or '-'}"
         )
         if (
-            win.sd0_high_cs_low == 0
+            rises_a != len(FRAME_KINDS)
+            or rises_b != len(FRAME_KINDS)
+            or win.sd0_high_cs_low == 0
             or win.sd31_high_cs_low == 0
             or win.cs_high_after_rise == 0
             or win.cs_high_cs_sck == 0

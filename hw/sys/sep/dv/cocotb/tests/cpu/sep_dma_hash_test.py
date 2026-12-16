@@ -32,9 +32,13 @@ prints:
 * CHK-ICCM-HASH: the SHA-256 pass from SRAM into ICCM ends with the DMA interrupt, the STATUS the
   ISR saved before its clear has DONE=1 and ERROR=0, the saved ERROR_CODE is 0, and the hardware
   digest equals the software SHA-256 of the source.
+* CTRL-ICCM-SRC-SCRUB: before the copy-back, the firmware keeps the 64 hashed words in DCCM and
+  overwrites the SRAM source with their complement; all 64 SRAM words read back changed.
 * CHK-ICCM-HASH-COPY: a DMA copy of the ICCM destination back to the SRAM buffer ends with the
   DMA interrupt, saved STATUS DONE=1 and ERROR=0, saved ERROR_CODE 0, and every buffer word
-  equals its source word. The CPU load/store
+  equals the hashed word kept in DCCM. Because the SRAM source no longer holds those words, a
+  copy that read SRAM in place of ICCM fails. The firmware writes the hashed words back to the
+  SRAM source after the compare. The CPU load/store
   unit cannot read ICCM (``hw/sys/sep/doc/rom.adoc``), so the firmware witnesses the ICCM write
   with this copy. On Verilator the host also reads the ICCM array at the destination address
   (``env/sep_mem_backdoor.py``) and requires every word to equal the source word in the SRAM array;
@@ -92,6 +96,7 @@ _ICCM_DST = re.compile(r"ICCM-HASH-DST iccm_base=0x([0-9a-f]+) dst=0x([0-9a-f]+)
 _ICCM_HASH = re.compile(r"ICCM-HASH done=(\d+) error_code=0x([0-9a-f]+) status=0x([0-9a-f]+)")
 _ICCM_HW = re.compile(r"ICCM-HASH HW = ([0-9a-f]{64})")
 _ICCM_SW = re.compile(r"ICCM-HASH SW = ([0-9a-f]{64})")
+_ICCM_SCRUB = re.compile(r"ICCM-SRC-SCRUB changed=(\d+)/(\d+)")
 _ICCM_COPY = re.compile(
     r"ICCM-HASH-COPY done=(\d+) error_code=0x([0-9a-f]+) status=0x([0-9a-f]+) "
     r"match=(\d+)/(\d+) sentinel_left=(\d+)"
@@ -290,13 +295,20 @@ class sep_dma_hash_test(sep_base_test):
             f"done={done} status=0x{st:x} error_code=0x{err:x} hw=0x{hw} sw=0x{sw}",
         )
 
+        changed, scrub_n = (int(v) for v in _grab(_ICCM_SCRUB, console, "CTRL-ICCM-SRC-SCRUB"))
+        self._grade(
+            "CTRL-ICCM-SRC-SCRUB",
+            scrub_n == _ICCM_WORDS and changed == scrub_n,
+            f"sram_source_changed={changed}/{scrub_n}",
+        )
+
         done, err, st, match, n, left = _grab(_ICCM_COPY, console, "CHK-ICCM-HASH-COPY")
         done, err, st = int(done), int(err, 16), int(st, 16)
         match, n, left = int(match), int(n), int(left)
         self._grade(
             "CHK-ICCM-HASH-COPY",
             done == 1 and _status_clean(st) and err == 0 and n == _ICCM_WORDS and match == n,
-            f"done={done} status=0x{st:x} error_code=0x{err:x} words_equal_source={match}/{n} "
+            f"done={done} status=0x{st:x} error_code=0x{err:x} words_equal_dccm_copy={match}/{n} "
             f"sentinel_left={left}",
         )
         self._grade_iccm_array(iccm_dst)

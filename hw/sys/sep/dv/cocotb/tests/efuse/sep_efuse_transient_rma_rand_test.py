@@ -394,6 +394,10 @@ def _snap_fields(tag: str, got: dict[str, int | None]) -> dict[str, str]:
 class sep_efuse_transient_rma_rand_test(sep_base_test):
     """Transient RMA shadow update, no burn, reset restore and the LC_STATE program gate."""
 
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
+
     required_evidence = ("CHK-TRANSIENT", "CHK-TRANSIENT-NOBURN", "CHK-TRANSIENT-RESET")
 
     # ------------------------------------------------------------------ grading
@@ -487,6 +491,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             probe_feat="x" if got["probe_feat"] is None else f"0x{got['probe_feat']:016x}",
             exp_state=lc_state_class(raw),
             profile=exp_feat.log(),
+            go_to_shadow_clks="none" if self.lc_change_clks is None else self.lc_change_clks,
         )
 
     def _grade_reset(
@@ -494,18 +499,22 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         leg: str,
         codes: dict[str, int | None],
         after: dict[str, int | None],
-        updated: bool,
+        raw_upd: int,
         pre_reset_word: int,
     ) -> bool:
         """CHK-TRANSIENT-RESET: after a cold reset the sense restores the staged state.
 
         Every match of the leg ended with a Mismatch go before the reset; the whole
-        LC_STATE word, its probe, FEAT_CTRL and its probe equal the staged state; and
-        when the leg updated the shadow, the byte before the reset differs from the
+        LC_STATE word read after the last Mismatch go and just before the reset
+        equals the updated golden ``raw_upd``; after the reset the whole LC_STATE
+        word, its probe, FEAT_CTRL and its probe equal the staged state; and when
+        the leg updated the shadow, the byte before the reset differs from the
         staged byte (otp_fuse_controller.adoc:9-11, :238-240).
         """
         p = self.plan
         raw0 = p.lc_raw & _LC_RAW_MASK
+        updated = raw_upd != raw0
+        exp_pre_word = _lc_word(raw_upd)
         exp_word = _lc_word(raw0)
         staged_byte = lc_encode(raw0)
         staged_feat = feat_ctrl_profile(raw0, p.sip_dis, p.sys_dis)
@@ -513,6 +522,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         pre_byte = pre_reset_word & LC_FIELD_MASK
         ok = (
             all(c == CODE_MISMATCH for c in codes.values())
+            and pre_reset_word == exp_pre_word
             and after["word"] == exp_word
             and probe_byte == staged_byte
             and after["feat"] == staged_feat.value
@@ -531,8 +541,14 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             got_feat=f"0x{after['feat']:016x}",
             probe_feat="x" if after["probe_feat"] is None else f"0x{after['probe_feat']:016x}",
             updated=int(updated),
+            exp_pre_reset_word=f"0x{exp_pre_word:08x}",
+            shadow_pre_reset_word=f"0x{pre_reset_word:08x}",
             shadow_pre_reset=f"0x{pre_byte:02x}",
         )
+
+    async def _pre_reset_word(self) -> int:
+        """Frontdoor LC_STATE shadow word after the last Mismatch go of a leg."""
+        return await self.fd.rd(shadow_addr("LC_STATE"))
 
     # ------------------------------------------------------------------ steps
 
@@ -592,9 +608,30 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
                 label=label,
                 code=f"0x{pre:02x}",
             )
+        dut = cocotb.top
+        lc_pre = probe_word(sig_bits(dut.efuse_shadow_probe_o), _LC_WORD)
         await token_go(self.fd.wr, ch)
+        self.lc_change_clks = None
+        self.lc_watch_gen += 1
+        cocotb.start_soon(self._watch_lc_change(lc_pre, self.lc_watch_gen))
         code, _n = await poll_code(self.fd.rd, ch, max_reads=_POLL_READS, until=until)
         return code
+
+    async def _watch_lc_change(self, lc_pre: int | None, gen: int) -> None:
+        """Clocks from the go write to the first change of the LC_STATE shadow probe.
+
+        Bounded by 4 W, and ends at the next go; ``lc_change_clks`` stays None when
+        the word does not change.
+        """
+        dut = cocotb.top
+        for n in range(1, 4 * self.w + 1):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if gen != self.lc_watch_gen:
+                return
+            if probe_word(sig_bits(dut.efuse_shadow_probe_o), _LC_WORD) != lc_pre:
+                self.lc_change_clks = n
+                return
 
     async def _match(self, ch: str, label: str) -> int | None:
         code = await self._present(ch, RIGHT_TOKEN[ch], CODE_MATCH, label)
@@ -807,6 +844,8 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         staged_word = p.image.words[_LC_WORD] & 0xFFFF_FFFF
         staged_byte = lc_encode(raw0)
         self.staging_seen: set[str] = set()
+        self.lc_change_clks: int | None = None
+        self.lc_watch_gen = 0
         self.golden = type(p.image)()
         self.golden.words = list(p.image.words)
 
@@ -897,7 +936,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             raw = _transient_next(raw, ch, en)
             if self._grade_transient(k, ch, code, raw, got):
                 await self._label(TR_PASS_TRANSIENT)
-        shadow_pre_reset = got["word"]
         for ch in (CH_SIP, CH_CHIPLET):
             if await self.fd.match(ch) == CODE_MATCH:
                 pre_reset_codes[_CH_NAME[ch]] = await self._mismatch(ch, f"a.end.{_CH_NAME[ch]}")
@@ -917,9 +955,10 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         # The leg-A reset runs in the window: cp_reset_restore holds the restore
         # at the sense rise, and CHK-TRANSIENT-RESET releases it.
         self._stop_if_held("TRANSIENT-RESET", pre_reset_codes, leg="a")
+        shadow_pre_reset = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("a", pre_reset_codes, after, raw != raw0, shadow_pre_reset):
+        if self._grade_reset("a", pre_reset_codes, after, raw, shadow_pre_reset):
             await self._label(TR_PASS_RESET)
         if en == 1 and start == ST_RMA_SIP and CH_CHIPLET in script:
             await self._chiplet_after_reset(raw0)
@@ -965,9 +1004,10 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             await self._label(TR_PASS_TRANSIENT)
         codes = {_CH_NAME[CH_CHIPLET]: await self._mismatch(CH_CHIPLET, "a_rst.chp_end")}
         self._stop_if_held("TRANSIENT-RESET", codes, leg="a_rst_chp")
+        pre_reset_word = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("a_rst_chp", codes, after, True, got["word"]):
+        if self._grade_reset("a_rst_chp", codes, after, raw, pre_reset_word):
             await self._label(TR_PASS_RESET)
 
     async def _prog_order(self, raw0: int, staged_word: int, leg_b: bool) -> None:
@@ -1184,12 +1224,13 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         got = await self._lc_and_feat()
         if self._grade_transient("simul_twin", CH_SIP, twin, _transient_next(raw0, CH_SIP, 1), got):
             await self._label(TR_PASS_TRANSIENT)
-        pre_reset_word = got["word"]
         codes = {"twin_sip": await self._mismatch(CH_SIP, f"{tag}.sip_end")}
         self._stop_if_held("TRANSIENT-RESET", codes, leg="simul")
+        pre_reset_word = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("simul", codes, after, True, pre_reset_word):
+        raw_twin = _transient_next(raw0, CH_SIP, 1)
+        if self._grade_reset("simul", codes, after, raw_twin, pre_reset_word):
             await self._label(TR_PASS_RESET)
 
     async def _sip_held(self, raw0: int) -> None:

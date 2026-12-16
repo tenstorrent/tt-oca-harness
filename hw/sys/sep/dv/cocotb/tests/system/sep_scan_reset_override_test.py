@@ -29,9 +29,11 @@ Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
   reset also replaces, so they go low with or without the bypass; without it
   they rise only after their 16-flop synchronizer, which the check after the
   release catches. ``efuse_rst_sync`` is the output of the eFuse interface
-  reset synchronizer; the same port row covers it. With ``test_en_i`` low it
-  is high once fuse sense is done, ``ext_boot_seq_done_i`` is high and
-  ``rst_ni`` is high. ``sep_reset_n`` and ``aon_rst_n`` rise before the next
+  reset synchronizer; the same port row covers it, and
+  ``hw/ip/efuse/doc/architecture.adoc:19-21`` states that while ``test_en_i``
+  is high ``scan_rst_ni`` replaces that reset and its synchronizer flops. With
+  ``test_en_i`` low it is high once fuse sense is done, ``ext_boot_seq_done_i``
+  is high and ``rst_ni`` is high. ``sep_reset_n`` and ``aon_rst_n`` rise before the next
   edge of their own clock after the ``scan_rst_ni`` rise (the synchronizer is
   not in the path). With ``test_en_i`` low, ``scan_rst_ni`` has no effect.
 * "Replaces" and "selects" (``reset_controller.adoc:83-85``,

@@ -705,6 +705,24 @@ int main(void) {
         printf("  PASS: SHA-256 into ICCM digest matches the software SHA-256\n");
     }
 
+    // Keep the hashed words in DCCM and replace the SRAM source with their complement,
+    // so the copy-back can match only words the DMA read from ICCM.
+    static uint32_t iccm_ref[TEST_DATA_SIZE / 4];
+    int scrub_changed = 0;
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
+        iccm_ref[i] = iccm_src[i];
+        iccm_src[i] = ~iccm_ref[i];
+    }
+    __asm__ volatile("fence" ::: "memory");
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
+        if (iccm_src[i] == ~iccm_ref[i]) scrub_changed++;
+    }
+    printf("ICCM-SRC-SCRUB changed=%d/%d\n", scrub_changed, TEST_DATA_SIZE / 4);
+    if (scrub_changed != TEST_DATA_SIZE / 4) {
+        printf("  ERROR: the SRAM source of the ICCM pass still holds hashed words\n");
+        errors++;
+    }
+
     dma_irq_arm();
     sep_dma_copy_start(ICCM_HASH_DST, ICCM_READBACK_ADDR, TEST_DATA_SIZE);
     int rb_done = wait_dma_irq();
@@ -717,11 +735,11 @@ int main(void) {
     int rb_match = 0;
     int rb_sentinel = 0;
     for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
-        if (iccm_buf[i] == iccm_src[i]) {
+        if (iccm_buf[i] == iccm_ref[i]) {
             rb_match++;
         } else {
             printf("  ERROR: ICCM copy mismatch at word %d: got 0x%08x want 0x%08x\n", i,
-                   iccm_buf[i], iccm_src[i]);
+                   iccm_buf[i], iccm_ref[i]);
         }
         if (iccm_buf[i] == DST_SENTINEL) rb_sentinel++;
     }
@@ -733,6 +751,9 @@ int main(void) {
     } else {
         printf("  PASS: SHA-256 into ICCM also copied the source to ICCM intact\n");
     }
+    // The host's ICCM array compare reads the source words from the SRAM array.
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) iccm_src[i] = iccm_ref[i];
+    __asm__ volatile("fence" ::: "memory");
 
     printf("\n=== Test Summary ===\n");
 

@@ -18,9 +18,9 @@ coincidence.
 cells run on every seed; the seed varies order, addresses, and data only.
 
   CHK-CSR-LANE   : SEP_SW_DEBUG (64-bit register, one field [31:0]) write ->
-                   two 4-byte readbacks with a
-                   checked RO-register disturb between them; both exact, both
-                   identical. All-zeros and all-ones always run.
+                   two 4-byte readbacks with a checked disturbing read of a
+                   non-zero register this leaf does not write (graded against
+                   its RDL reset) between them; both exact, both identical. All-zeros and all-ones always run.
   CHK-SRAM-SLICE : all 36 contiguous (offset, length) byte-run reads of a
                    primed random 64-bit SRAM word; each read twice around a
                    checked complement-word disturb; exact slice golden.
@@ -234,7 +234,8 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         )
 
     async def _disturb_csr(self) -> None:
-        """Checked disturbing read between repeats (RO register, known value)."""
+        """Checked disturbing read between repeats: a non-zero register this leaf
+        does not write, graded against its RDL reset."""
         got = await self.lane.read(LOCAL_BASE_ADDR_ADDR, 4)
         assert got == LOCAL_BASE_ADDR_EXP, (
             f"disturb read LOCAL_BASE_ADDR 0x{got:08x} != 0x{LOCAL_BASE_ADDR_EXP:08x}"

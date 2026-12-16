@@ -75,8 +75,8 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     under ``jtag_filter_lc_sigint_inject_i``, a JTAG read of a shadow
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
                     a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
-                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:335-336``:
-                    a decode integrity error is a restricted state, ``:355-357``: a SEP
+                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:336``:
+                    a decode integrity error is a restricted state, ``:361-363``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response); the token word
                     writes, the token word read, the go and the match read answer
@@ -881,10 +881,11 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "rd",
             "allow",
             resp,
-            True,
+            data == words[order[0]],
             sip_after,
             addr=f"0x{first:08x}",
             data=f"0x{data:08x}",
+            exp_data=f"0x{words[order[0]]:08x}",
         )
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
         line("eop", "wr", "allow", resp, True, sip_after, addr=f"0x{TOKEN_EOP_ADDR:08x}")

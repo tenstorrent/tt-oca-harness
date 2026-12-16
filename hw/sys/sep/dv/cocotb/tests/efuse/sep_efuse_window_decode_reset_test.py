@@ -138,8 +138,11 @@ a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 cuts sampled.
 
 ``CHK-CSR-DATA``: after the cold reset, before any program,
-``EFUSE_PROGRAM_INTERFACE_READ_DATA`` reads 0, its reset value
-(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``).
+``EFUSE_PROGRAM_INTERFACE_READ_DATA`` answers OKAY and reads 0, its reset value
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``). On a 2-state run
+the line grades the response only and ``INFO-CSR-DATA LOG`` logs the data, and
+the CHK-TOKEN-FAULT line grades ``fault_after`` only and ``INFO-TOKEN-FAULT LOG``
+logs ``fault_before``: an unreset flop reads 0 there.
 ``CHK-TOKEN-FAULT``: ``TOKEN_MATCH_FAULT`` reads 0 after the reset reads and again
 after the token-word writes and reads of step 10: no go starts a comparison, and
 writing the token words alone launches none
@@ -688,16 +691,26 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         # Step 5: the two read-data registers; the program one is graded at reset.
         open_graded_window(TEST, self.logger)
         for name in _DATA_REGS:
-            got, _ok, code = await self._rd(_IC.addr(name), ungraded=True)
+            got, ok, code = await self._rd(_IC.addr(name), ungraded=True)
             if name == _PG_IF_DATA:
-                self.chk.ok(
-                    "CSR-DATA",
-                    got == 0,
-                    reg=name,
-                    resp=_RESP.get(code, code),
-                    rdata=f"0x{got:08x}",
-                    exp="0x00000000",
-                )
+                if four_state:
+                    self.chk.ok(
+                        "CSR-DATA",
+                        ok and got == 0,
+                        reg=name,
+                        resp=_RESP.get(code, code),
+                        rdata=f"0x{got:08x}",
+                        exp="0x00000000",
+                    )
+                else:
+                    self.chk.ok("CSR-DATA", ok, reg=name, resp=_RESP.get(code, code))
+                    self._log(
+                        "INFO-CSR-DATA",
+                        reg=name,
+                        rdata=f"0x{got:08x}",
+                        exp="0x00000000",
+                        reason="zero_reset_row_two_state",
+                    )
             else:
                 self._log(
                     "OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}"
@@ -820,10 +833,18 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         close_graded_window(self.logger)
         fault_after, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
+        before = {"fault_before": f"0x{fault_before:x}"} if four_state else {}
+        if not four_state:
+            self._log(
+                "INFO-TOKEN-FAULT",
+                fault_before=f"0x{fault_before:x}",
+                exp="0x0",
+                reason="zero_reset_row_two_state",
+            )
         self.chk.ok(
             "TOKEN-FAULT",
-            fault_before == 0 and fault_after == 0,
-            fault_before=f"0x{fault_before:x}",
+            (fault_before == 0 or not four_state) and fault_after == 0,
+            **before,
             fault_after=f"0x{fault_after:x}",
             exp="0x0",
             match_logged=",".join(f"0x{v:x}" for v in match_vals),

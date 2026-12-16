@@ -178,7 +178,8 @@ Observation probe groups:
 * KM CPU KMCSR interrupt entries (`km_kmcsr_irq_entry_count_o`), reset with
   the bench reset. It counts the 0-to-1 edges of the KMCSR bit of the KM CPU
   `eoi` vector, which the core sets to the interrupts it serves at handler
-  entry. User: `sep_km_otp_change_irq_test` (CHK-OTP-ENTRY).
+  entry. Users: `sep_km_otp_change_irq_test` (CHK-OTP-ENTRY),
+  `sep_km_command_set_rand_test` (CHK-OTP-CHG-DORMANT).
 * KM CPU ready-mux counters (`km_rom_ready_on_target_count_o`,
   `km_sram_ready_on_target_count_o`, `km_axi_ready_on_target_count_o` and the
   `*_ready_off_target_count_o` twins), reset with the bench reset. Per source
@@ -236,6 +237,19 @@ Observation probe groups:
 * eFuse read and program interface retirement outputs and bank-request valids
   (`sep_efuse_window_decode_reset_test` samples `efuse_program_busy_o` and
   `efuse_program_done_o` before each cold reset, CHK-SHIM-CUT-INFLIGHT);
+  the read-interface outputs `efuse_read_error_o`, `efuse_read_done_o`,
+  `efuse_read_busy_o` and `efuse_read_back_data_o`, assigned from the eFuse
+  read interface, read only, no drive. Users:
+  `sep_efuse_illegal_state_fail_closed_test` (CHK-READ-ALIVE and its
+  read-error checks), `sep_efuse_interface_status_rand_test`
+  (`efuse_read_busy_o` and `efuse_read_done_o` on every clock from before the
+  go to the end of the window, CHK-IF-READ-LIFE) and
+  `sep_efuse_shim_response_fault_test` (`efuse_read_busy_o` and
+  `efuse_read_done_o` per clock for CHK-TMO-LONG-WAIT, `efuse_read_done_o`
+  for CHK-TMO-LONG-NEXT). The frontdoor alternative is the `EFUSE_READ_CTRL`
+  `read_done` / `read_busy` readback, which these tests also read; a polled
+  readback cannot resolve single clocks, and the taps give the per-clock
+  request and done view;
   the eFuse SHIM `efuse_debug_bus_o` (users: `sep_efuse_interface_status_rand_test`,
   INFO-EFUSE-SHIM-DBG; `sep_efuse_window_decode_reset_test`, which samples the
   write-state field, bits 11:8, to time its cold resets and log them as OBS-SHIM-CUT).
@@ -389,6 +403,15 @@ Observation probe groups:
   net readable (`public_flat_rd`). Owners: `sep_rom_selfcheck_ret_skip_test`
   (a0 at the per-check compare) and `sep_rom_selfcheck_compare_forced_test` (a0
   at every per-check compare and both operands of the accumulator compare).
+* eFuse shadow storage read (`u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs`,
+  `hw/ip/efuse/rtl/efuse_shadow_regs.sv`): `shadow_efuse_values`, the
+  storage of the shadow words outside Class 1, and
+  `shadow_efuse_values_n0_scan`, the separately named Class-1 storage that the
+  scan-exclusion flow identifies, read by hierarchy after `ReadOnly()`. No
+  frontdoor shows which storage holds a word: a register read returns the
+  merged shadow view. It is monitor-only: it drives nothing and adds no force.
+  VCS only: the leaf runs on VCS, and `sep_public_scope.vlt` does not expose
+  these nets. Owner: `sep_scan_mode_state_hold_test` (CHK-SCAN-N0-CLASS1).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
   `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`.
@@ -534,7 +557,8 @@ Observation probe groups:
   `sep_efuse_transient_rma_rand_test`, `sep_sec_dis_timing_rand_test`,
   `sep_efuse_lock_slot_matrix_rand_test`, `sep_efuse_shim_response_fault_test`,
   `sep_secure_tm_strap_sampling_test`, `sep_lcc_state_codeword_rand_test`,
-  `sep_efuse_lcc_lc_state_stitch_test`.
+  `sep_efuse_lcc_lc_state_stitch_test`, `sep_pic_external_access_refuse_test`
+  (`lcc_feat_ctrl_probe_o`, CHK-DBG-OFF).
 * JTAG TRST tap (`jtag_trst_probe_o`): the `sep` input `jtag_trst_ni` as the
   DUT receives it, after the core TAP pin select of `tb_top`. No register
   shows it. Read-only. Owner: `sep_cpu_reset_retention_test`
@@ -725,8 +749,9 @@ Observation probe groups:
   (`km_cpu_axi_port_aw_hs_o` and `km_cpu_axi_port_w_hs_o` bit 0, in
   CTRL-KPV-CYCLE-WR, CTRL-KPV-RSVD-WR-LANDED and CTRL-KPV-CTRLW-LANDED),
   `sep_km_mailbox_km_side_rand_test` (`km_cpu_axi_port_aw_hs_o` and
-  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES), `sep_km_fault_inject_rand_test` and
-  `sep_km_kmcsr_reset_rand_test` and `sep_km_command_set_rand_test`
+  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES), `sep_km_fault_inject_rand_test`,
+  `sep_km_kmcsr_reset_rand_test` (`km_cpu_rst_n_o` only, in CHK-HOLD,
+  CHK-RST-WRONG and CTRL-RST-SOFT-WRST) and `sep_km_command_set_rand_test`
   (`km_cpu_rst_n_o` only, in CTRL-BOOT-FETCH-DECODE).
 * Key Manager sampler taps (KM-COV): the KM nets that only the coverage
   sampler `u_sep_fcov` reads, bound by hierarchical reference in the
@@ -1072,6 +1097,8 @@ Observation probe groups:
    VALID, READY, address, ID, AxLEN, AxSIZE; W strobe and last; B and R
    response. Owners:
    `sep_boot_rom_aperture_sweep_test`, `sep_cpu_demux_unmapped_fetch_test`,
+   `sep_boot_rom_lsu_read_test` (PR-LSU-ROM AW, W strobe and B count,
+   CTRL-ROM-WORD-STORE),
    `sep_reset_wdt_sanity_test` (PR-LSU-XBAR B response of its stores),
    `sep_dma_basic_test` (PR-LSU-XBAR AR address of its `DMA_BUS_ERR_STATUS`
    reads),
@@ -1730,7 +1757,8 @@ Exceptions (a closed set):
   `sep_hmac_fifo_stream_rand_test` (HMAC, CHK-HMAC-BACKPRESSURE-HOLD and the
   FIFO-full cells), `sep_kmac_stream_cfg_rand_test` (KMAC, the control of
   CHK-KMAC-FIFO-DONE: a `STATUS` read with message words held in the FIFO; and
-  CHK-KMAC-FIFO-FULL: the fill to `fifo_full`).
+  CHK-KMAC-FIFO-FULL: the fill to `fifo_full`). Approved by the user,
+  2026-12-16.
 * *`tb_backdoor_mem` image init* — power-up / hex load into public macro arrays
   (not runtime pass-faking).
 * *TCM bit-flip* — stored-bit error inject on the ICCM and DCCM macro arrays,
@@ -2156,8 +2184,9 @@ enables ...") on the pins of the committed inventory
 (`cocotb/tests/system/sep_test_en_pin_inventory.py`), not on a set that the
 bench derives from the RTL when it runs. Selection rule (the SEP-owned
 boundary): the clock-gater test inputs that OCAH RTL drives from `test_en_i`.
-`GRADED_PINS` holds the clock-gater instances OCAH RTL instantiates and
-`GRADED_MUBI4_PINS` the Secure DMA `scanmode_i`, looked up by path; `sep_cpu`
+`GRADED_PINS` holds the clock-gater instances OCAH RTL instantiates, looked up
+by path, and `OBS_MUBI4_PINS` the Secure DMA `scanmode_i`, logged and not
+graded; `sep_cpu`
 instantiates none, so every build has every entry. Pins inside vendor IP or a third-party library,
 including the clock headers of the VeeR core inside `sep_cpu`, are not graded.
 The expected value of each pin comes from the `port_table.adoc` sentence; the
@@ -2174,11 +2203,11 @@ in the log. The inventory changes only by a reviewed edit.
 |Scope
 |`GRADED_PINS` (2 pins: the `test_en_i` input of the entropy-source
 health-test gate `u_health_test_clk_gate` and of the Secure DMA clock gate
-`u_sep_dma_wrap.u_secure_dma.dma_clk_gate`) and `GRADED_MUBI4_PINS` (1 pin:
-`u_sep_dma_wrap.u_secure_dma.scanmode_i`, read only through the hierarchy
-handle, graded 0x6/0x9) as the graded set of
+`u_sep_dma_wrap.u_secure_dma.dma_clk_gate`) as the graded set of
 CHK-TEST-EN-PINS and CTRL-PIN-WALK in `sep_test_en_pin_reach_test`
-(`testlists/system.toml`). No other test grades this pin. The walk also finds
+(`testlists/system.toml`), and `OBS_MUBI4_PINS` (1 pin, logged only:
+`u_sep_dma_wrap.u_secure_dma.scanmode_i`, read only through the hierarchy
+handle, on OBS-TEST-EN-DMA-SCANMODE, an open question). The walk also finds
 every clock-header gater of the VeeR core, whose
 test enables the core ties to 0; the leaf logs them with their group and
 grades none. The leaf grades the VeeR core
@@ -2271,7 +2300,7 @@ real sense where it needs fuse content), and
 |`test_en_i` pin inventory
 |`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G; print(len(G), sum(c == "clock_gater" for _, c in G))'`,
 then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_en_pin_reach_test`
-|`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=1 inventory=1 missing=0 class_mismatch=0`.
+|`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=2 inventory=2 missing=0 class_mismatch=0 clock_gater=2 ...`; the CHK-TEST-EN-PINS line carries no `mubi4=`, `fail_mubi4=` or `mubi4_expect=` field.
 
 |Source ID carrier
 |`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,

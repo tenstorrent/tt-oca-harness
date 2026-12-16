@@ -239,6 +239,20 @@ GROUP_INEXTENT = "in_extent_hole"
 # hw/sys/sep/doc/memory_map.adoc:109-111).
 LITE_WATCHED = (GROUP_SYSCSR, GROUP_RESERVED)
 
+
+def loopback_refused(group: str, addr: int) -> bool:
+    """Whether a watched probe at ``addr`` must not reach the ext initiator.
+
+    The peripheral crossbar answers 0x10A0_8000-0x10A4_FFFF itself
+    (hw/sys/sep/doc/fabric.adoc:146-150), so a system-CSR hole or a reserved
+    address in that span never returns to the ext initiator. No text states
+    which local-crossbar target takes a reserved address above that span, so
+    its arrival at the ext initiator is logged only.
+    """
+    lo, hi = PERIPH_DECERR_SPAN
+    return group == GROUP_SYSCSR or lo <= addr <= hi
+
+
 # The pages the peripheral crossbar sends whole to the system CSR block, as the
 # unit rows of the generated map (sep-components view keys).
 SYSCSR_PAGE_KEYS = (

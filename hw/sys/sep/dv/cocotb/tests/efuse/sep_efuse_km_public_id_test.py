@@ -12,11 +12,13 @@ field equal to ``0xBADCAB1E`` fails the leaf as a test bug. The four secret
 fields carry their fixed named vectors. Every expected value comes from the staged image.
 
 Before its copies the image stores a sentinel to the KM SRAM words that hold the
-public-ID dump, the locked OR, the lock readback and the four secret rail words.
+public-ID dump, the locked OR, the lock readback, the four secret rail words,
+``OTP_LIFE_CYCLE`` and ``OTP_DEMOTION_STATE``.
 KM SRAM keeps its content over ``rst_ni``, so without it a strap-1 copy that does not
 land would leave the strap-0 values, which equal the strap-1 goldens.
 ``CTRL-KM-SENTINEL`` requires the sentinel to differ from every golden of those
-words (the seeded IDs and their complements, 0, the lock mask and all ones), and
+words (the seeded IDs and their complements, 0, the lock mask, all ones and the
+``OTP_LIFE_CYCLE`` encode of the staged LC_STATE), and
 in each leg requires the lock-readback word of KM SRAM to hold the sentinel at some
 clock between the clear of word 0 and the done marker, so the executed image has
 the pre-fill.
@@ -139,7 +141,7 @@ _MAX_SENSE_CYCLES = 20_000
 _MAX_KM_CYCLES = 50_000
 _STM_BOUND = 16
 # SENTINEL of km_rom_otp_id.S: the image stores it to KM SRAM words 1..50 and
-# 83..86 before it copies, so a copy store that does not land leaves it there.
+# 83..88 before it copies, so a copy store that does not land leaves it there.
 _SENTINEL = 0xC0DE5E17
 
 TEST = "sep_efuse_km_public_id_test"
@@ -281,7 +283,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         await self._wait_km_done(leg)
         return self._km_sram_words()
 
-    def _secret_check(self, sram: list[int], strap: int) -> tuple[bool, str]:
+    def _secret_check(self, sram: list[int], strap: int, stm: int) -> tuple[bool, str]:
         vals = sram[SECRET_VAL_WORD : SECRET_VAL_WORD + SECRET_WORDS]
         rails = sram[SECRET_RAIL_WORD : SECRET_RAIL_WORD + len(KM_SECRET_FIELDS)]
         want = secret_val_words(SECRETS) if strap == 0 else [0] * SECRET_WORDS
@@ -292,7 +294,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
             if r != RAIL_ALL_ONES
         ]
         line = (
-            f"strap={strap} secure_tm_o={strap} val_words={SECRET_WORDS} "
+            f"strap={strap} secure_tm_o={stm} val_words={SECRET_WORDS} "
             f"val_match={SECRET_WORDS - len(diff_words(vals, want))}/{SECRET_WORDS} "
             f"val_sha={word_digest(vals)} expected_sha={word_digest(want)} rails="
             + ",".join(f"0x{r:08x}" for r in rails)
@@ -306,6 +308,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
             "locked_or": [0],
             "lock_readback": [km_id_lock_mask()],
             "rail": [RAIL_ALL_ONES],
+            "life_cycle": [lc_encode(LC_PROD)],
         }
         hits = [name for name, words in goldens.items() if _SENTINEL in words]
         line = f"sentinel=0x{_SENTINEL:08x} goldens={','.join(goldens)} equal={','.join(hits)}"
@@ -333,7 +336,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         finally:
             close_graded_window(self.logger)
 
-        ok0, line0 = self._secret_check(sram, 0)
+        ok0, line0 = self._secret_check(sram, 0, self.rd_known(cocotb.top.secure_tm_o))
         assert ok0, f"CHK-KM-SECRET-TM0 FAIL: {line0}"
         self.logger.info("CHK-KM-SECRET-TM0 PASS: %s", line0)
         other0 = (sram[LIFE_CYCLE_WORD], sram[DEMOTION_WORD])
@@ -391,10 +394,10 @@ class sep_efuse_km_public_id_test(sep_base_test):
             f"{_STM_BOUND} cycles after sensing with the strap at 1"
         )
         self.logger.info("STEP strap=1 secure_tm_o=1 after the second sense")
-        port = {f: self.rd(getattr(dut, _PROBES[f]), allow_unknown=True) for f in ID_FIELDS}
+        port = {f: self.rd_known(getattr(dut, _PROBES[f])) for f in ID_FIELDS}
         sram1 = await self._km_run("strap1")
 
-        ok1, line1 = self._secret_check(sram1, 1)
+        ok1, line1 = self._secret_check(sram1, 1, self.rd_known(dut.secure_tm_o))
         assert ok1, f"CHK-KM-SECRET-TM1 FAIL: {line1}"
         self.logger.info("CHK-KM-SECRET-TM1 PASS: %s control_tm0=1", line1)
 

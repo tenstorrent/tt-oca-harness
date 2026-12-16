@@ -241,7 +241,7 @@ Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg
 and grades every check. ``+sep_shard=2`` (testlist entry
 ``sep_km_key_bank_register_rand_test``) runs every leg too; its step 6 grades
 CHK-BANK-SK-CONSUME and logs the KEY words after the consume and after the
-refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
+refused set (``INFO-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
 (entry ``sep_km_key_bank_register_rand_test_sk_sw``) runs steps 2 to 7, the
 same steps in the same order as the full leaf, and is the entry that grades
 CHK-BANK-SK-SW. Both the run without a shard and shard 2 grade the key-CSR
@@ -249,7 +249,7 @@ no-op leg, CHK-BANK-RST, CHK-BANK-RST-OTHERS, CHK-KM-PARK, CHK-KM-UNMAP-DECERR
 and CHK-KM-ISO-RD.
 
 Logged only: the share-read responses; the reserved KEY_CTRL bits of the eight
-banks at reset; the shared-key words before the consume (``OBS-SK-WORDS``,
+banks at reset; the shared-key words before the consume (``INFO-SK-WORDS``,
 ``phase=before_consume``); the shared-key KEY_CTRL and IRQ_STATUS after an
 engine reset (``INFO-BANK-RST``) and after a KM PARK (``INFO-KM-PARK``).
 """
@@ -914,7 +914,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         ]
         r = await self._run(ops)
         pre = tuple(r[1].data)
-        self.chk.obs("SK-WORDS", phase="before_consume", words_sha=word_digest(pre))
+        self.chk.info(
+            "SK-WORDS", chk="CHK-SK-WORDS", phase="before_consume", words_sha=word_digest(pre)
+        )
         self._control(
             "SK-PRE-CONSUME",
             bool(r[0].value & pl.SK_VALID) and any(pre) and _ok(r[0]) and _ok(r[1]),
@@ -942,8 +944,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_km_sk_pass(label, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
         if not grade_words:
-            self.chk.obs("SK-WORDS", phase="after_consume", nonzero_at=_nonzero_at(r[4].data))
-            self.chk.obs("SK-WORDS", phase="after_set", nonzero_at=_nonzero_at(r[7].data))
+            sk_sw = "CHK-BANK-SK-SW (_sk_sw entry)"
+            self.chk.info(
+                "SK-WORDS", chk=sk_sw, phase="after_consume", nonzero_at=_nonzero_at(r[4].data)
+            )
+            self.chk.info(
+                "SK-WORDS", chk=sk_sw, phase="after_set", nonzero_at=_nonzero_at(r[7].data)
+            )
             return
         # Zeroize: the words read 0 after the consume and stay 0 after the
         # refused set.

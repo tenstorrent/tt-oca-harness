@@ -897,7 +897,6 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "pool_delta": pool_delta,
             "settle_reads": settle,
             "ctrl_f_delta": ctrl_delta,
-            "source_reset": 1,
             "post_reset_f_beat": int(post_ok),
         }
         if reason:

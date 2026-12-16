@@ -13,7 +13,9 @@ Modifications; ``hw/sys/sep/doc/crypto.adoc``, Key Manager Key Delivery;
     digest is "wrong but repeatable" (hmac.adoc:54-56); whether it differs from
     the digest of the matching key_length is logged only (INFO-KEYSEL-MISMATCH).
   * key_length = Key_None with hmac_en = 1 raises a configuration error at
-    start and leaves DIGEST unchanged.
+    start and leaves DIGEST unchanged. The leg writes an all-zero key_length
+    field, which maps to Key_None (hmac.hjson:329, "Unsupported/invalid values
+    and all-zero values are mapped to Key_None").
   * AES ignores the delivered key while CTRL_SHADOWED.sideload = 0 and reports
     no error; it uses the delivered key while sideload = 1.
   * Two engines that hold two different delivered keys each use their own key.
@@ -615,7 +617,9 @@ class sep_crypto_delivered_key_select_rand_test(sep_base_test):
         """Key_None with hmac_en = 1; returns the hmac_err value seen (or -1)."""
         sha = self.plan.none_sha
         cfg = build_cfg(hmac_en=False, sha_bits=sha) | HMAC.field_mask("CFG", "hmac_en")
-        assert cfg & HMAC.field_mask("CFG", "key_length") == 0, "Key_None field not 0"
+        assert cfg & HMAC.field_mask("CFG", "key_length") == 0, (
+            "key_length field not all-zero (all-zero maps to Key_None, hmac.hjson:329)"
+        )
         err = -1
         pre_err = -1
         err_code = -1

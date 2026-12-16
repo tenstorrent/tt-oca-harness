@@ -119,9 +119,9 @@ EDN_CTRL_BOOT = EDN.value(
 def csrng_cmd(*, acmd: int, flag0: int = 0x9, clen: int = 0, glen: int = 0) -> int:
     """CSRNG command word: {8'h0, glen[11:0], flag0[3:0], clen[3:0], acmd[3:0]}.
 
-    ``flag0=0x9`` is the OpenTitan ``kMultiBitBool4True`` encoding (use real
-    entropy). Field layout is the CSRNG application-command word, not an RDL
-    register; ``csrng_generate_cmd`` uses the same packing.
+    ``flag0=0x9`` is MuBi4 False: use the entropy source. Field layout is the
+    CSRNG application-command word, not an RDL register; ``csrng_generate_cmd``
+    uses the same packing.
     """
     return ((glen & 0xFFF) << 12) | ((flag0 & 0xF) << 8) | ((clen & 0xF) << 4) | (acmd & 0xF)
 

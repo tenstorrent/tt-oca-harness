@@ -128,8 +128,8 @@ from seq_lib.sep_kmac_seq import (
     KMAC_INTR_STATE,
     KMAC_KEY_LEN,
     KMAC_KEY_LEN_256,
-    KMAC_KEY_SHARE0_0,
-    KMAC_KEY_SHARE1_0,
+    KMAC_KEY_SHARE0,
+    KMAC_KEY_SHARE1,
     KMAC_KEYED_OUT_BITS,
     KMAC_KEYED_PREFIX,
     KMAC_MODE,
@@ -304,8 +304,8 @@ class _KmacEntropy(SepKmac):
         await self._wr(KMAC_KEY_LEN, KMAC_KEY_LEN_256)
         await self._write_prefix(KMAC_KEYED_PREFIX)
         for i, word in enumerate(_le_words(key)):
-            await self._wr(KMAC_KEY_SHARE0_0 + 4 * i, word)
-            await self._wr(KMAC_KEY_SHARE1_0 + 4 * i, 0)
+            await self._wr(KMAC_KEY_SHARE0[i], word)
+            await self._wr(KMAC_KEY_SHARE1[i], 0)
 
     async def seed(self, word: int) -> None:
         await self._wr(KMAC_ENTROPY_SEED, word)

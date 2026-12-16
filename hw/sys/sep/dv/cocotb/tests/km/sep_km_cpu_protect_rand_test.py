@@ -20,7 +20,8 @@ error", and the whole vector for CHK-SRC31-EXCL), the SEP output field
 ``sep_ras_o.km_uncorrectable``, ``KM-COUNT`` (``km_rom_req_count_o``,
 ``km_cpu_fetch_count_o``), ``dbg_sep_reset_n_o``, and the read-only taps ``KM-VALID``
 (``km_engine_key_valid_o``), ``KM-KPV`` (``km_kpv_words_o``, the plain-reset
-control of CHK-TRAP-WIPE) and ``KM-CSR`` (``km_csr_irq_status_o``). No inject.
+control of CHK-TRAP-WIPE), ``KM-CSR`` (``km_csr_irq_status_o``) and ``KM-INFIFO``
+(``km_infifo_head_o``, the inbound head word of CHK-TRAP-SCOPE). No inject.
 
 Port golden: ``hw/sys/sep/doc/interrupts.adoc:177-179`` (source 31, "KM
 unrecoverable error", "also exported as a SEP output port") and

@@ -89,6 +89,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     cleared, the override released (tap stays 0) and the
                     software bit set (tap rises). The software bit is set only
                     with the host-path isolate-complete bits of the domain high.
+                    From the first release to the tap rise the tap rises once,
+                    after the second release completes.
   CHK-OVR-AND       during the ``sep_reset_n`` override ``ip_rst_n[6:1]``,
                     ``pr_sram_memif_rst_n_o`` and ``pr_rom_memif_rst_n_o`` are
                     low on every cycle after the settle and ``aon_rst_n`` stays
@@ -780,23 +782,29 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             await RisingEdge(cocotb.top.clk_i)
             if order == "sw_first":
                 await self._shift(IC_RESET_IDLE, f"priority {d} release override")
+                m2 = self.taps.mark()
             else:
                 # The software bit is written to 1 only with every host-path
                 # isolate-complete bit of the domain high.
                 iso_before = min(iso_before, iso_at_second)
+                m2 = self.taps.mark()
                 await self._sw_write(self.sw | (1 << IPRST[d]))
             await self._wait_tap(d, 1, f"priority {d} second release")
+            rises_all = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m[key]))
+            rises_second = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m2[key]))
+            gap_ok = rises_all == 1 and rises_second == 1
             p = PROBE[d]
             got = await self._read_probe(p)
             fc = field_compare(got, p.reset, p.mask)
             first = "sw_bit" if order == "sw_first" else "override"
             self._chk(
                 "CHK-OVR-PRIO",
-                iso_before == 1 and first_ok and fc.ok,
+                iso_before == 1 and first_ok and gap_ok and fc.ok,
                 f"dom={d} order={order} first_release={first} "
                 f"iso_ack_high_before_sw_release={iso_before} "
                 f"tap_after_first_release={0 if first_ok else 1} (rises={rose} "
                 f"high_cycles={high} over {SETTLE + hold}) tap_after_second=1 "
+                f"rises_from_first_release={rises_all} rises_after_second_release={rises_second} "
                 f"probe_default: {fc.fields()}",
             )
             await self._arm(d)

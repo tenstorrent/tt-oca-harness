@@ -148,8 +148,9 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     reads SET back, so the KM_WRITE_DATA step starts from SET
                     whatever the store outcome. The IRQ_ENABLE and CTRL writes before each store
                     are read back and graded. Control CTRL-KMCSR-STORE-WDATA
-  CTRL-KMCSR-STORE-WDATA  for each store of CHK-KMCSR-SUBWORD-STICKY and
-                    CHK-KMCSR-MBOX-REG the tb write capture
+  CTRL-KMCSR-STORE-WDATA  for each store of CHK-KMCSR-SUBWORD-STICKY,
+                    CHK-KMCSR-MBOX-REG, CHK-CSR-W1S-LANE and
+                    CHK-KMCSR-MBOX-LANE the tb write capture
                     (``km_axi_wr_data_o``) shows the stored unit on every
                     strobed lane (AXI write strobes, RISC-V SB/SH); other or
                     unobserved strobed-lane data fails the control. The
@@ -784,9 +785,10 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
     async def _real_cause(self) -> None:
         to1 = pl.KM_SMP.value("CFG_REG", TIMEOUT=1, PREFETCH=0)
         bit = {n: 1 << pl.IRQ_NAMES.index(n) for n in pl.IRQ_NAMES}
-        # Goldens: hw/ip/key_manager/regs/key_manager.rdl (:192 past the KPV extent
-        # SLVERR, :176 the reserved span DECERR, :237-238 a ROM write completes without
-        # an error response and sets ROM_WRITE_ERR); architecture.adoc "Errors and reset"
+        # Goldens: the generated key_manager_memory_map.py main:kpv past-extent
+        # response (SLVERR); hw/ip/key_manager/regs/key_manager.rdl (:176 the reserved
+        # span DECERR, :220-221 a ROM write completes without an error response and
+        # sets ROM_WRITE_ERR); architecture.adoc "Errors and reset"
         # (a DRBG timeout completes with SLVERR and pulses the DRBG error source).
         causes = [
             ("kpv_past_extent", [kp.rd(pl.KPV_END, raw=True)], bit["AXI_SLVERR"]),
@@ -1177,29 +1179,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         if store:
             addr, data = acc.op.words[1], acc.op.words[2]
             size = (acc.op.words[0] >> 16) & 0xFFFF
-            unit = data & ((1 << (8 * size)) - 1)
-            shift = 8 * (addr & 3)
-            lanes = ((1 << (8 * size)) - 1) << shift
-            bus = self.poke.bus_word(acc)
-            self.chk.ctrl(
-                "KMCSR-STORE-WDATA",
-                bus is not None and bus & lanes == unit << shift,
-                reg=reg,
-                step=step,
-                offset=addr & 3,
-                size=size,
-                w_strobed=_h(None if bus is None else bus & lanes),
-                unit=_h(unit << shift),
-            )
-            self.chk.obs(
-                "KMCSR-STORE-WDATA-LANES",
-                reg=reg,
-                step=step,
-                offset=addr & 3,
-                size=size,
-                w_data=_h(bus),
-                other_lanes=_h(None if bus is None else bus & ~lanes & pl.WORD_MASK),
-            )
+            bus = self._store_wdata(acc, reg, step)
         known = after.known and acc.flags_known and (before is None or before.known)
         slv, dec = (acc.slv, acc.dec) if acc.flags_known else (None, None)
         resp_ok = not resp or (dec == 0 and (store or slv == 0))
@@ -1227,6 +1207,38 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             rdata=_h(got),
             golden=_h(expect),
         )
+
+    def _store_wdata(self, acc, reg: str, step: str) -> int | None:
+        """CTRL-KMCSR-STORE-WDATA and OBS-KMCSR-STORE-WDATA-LANES for one store.
+
+        Returns the observed W data, or None when the tb write capture saw none.
+        """
+        addr, data = acc.op.words[1], acc.op.words[2]
+        size = (acc.op.words[0] >> 16) & 0xFFFF
+        unit = data & ((1 << (8 * size)) - 1)
+        shift = 8 * (addr & 3)
+        lanes = ((1 << (8 * size)) - 1) << shift
+        bus = self.poke.bus_word(acc)
+        self.chk.ctrl(
+            "KMCSR-STORE-WDATA",
+            bus is not None and bus & lanes == unit << shift,
+            reg=reg,
+            step=step,
+            offset=addr & 3,
+            size=size,
+            w_strobed=_h(None if bus is None else bus & lanes),
+            unit=_h(unit << shift),
+        )
+        self.chk.obs(
+            "KMCSR-STORE-WDATA-LANES",
+            reg=reg,
+            step=step,
+            offset=addr & 3,
+            size=size,
+            w_data=_h(bus),
+            other_lanes=_h(None if bus is None else bus & ~lanes & pl.WORD_MASK),
+        )
+        return bus
 
     def _grade_store(self, reg, off, size, val, fields, before, st, after) -> int:
         """CHK-KMCSR-SUBWORD on one store: an AXI-allowed outcome; OBS the exact value.
@@ -1621,7 +1633,8 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         Every outcome AXI allows (lanes merged, whole word written, or SLVERR with
         the register unchanged) keeps the bit at 1: a write of 0 to a write-one-to-set
-        bit has no effect. The observed W data of the store is logged.
+        bit has no effect. CTRL-KMCSR-STORE-WDATA grades the strobed lane of the
+        observed W data.
         """
         r = await self._run(
             [
@@ -1641,12 +1654,13 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             self.chk.ctrl(
                 "CSR-W1S-LANE-SET", pre.known and bool(pre.value & bit), reg=name, pre=_h(pre.value)
             )
+            bus = self._store_wdata(st, name, "w1s-lane")
             self.chk.ok(
                 "CSR-W1S-LANE",
                 st.flags_known and st.dec == 0 and post.known and bool(post.value & bit),
                 reg=name,
                 lane_mask=_h(kp.stb_lane_mask(1, 1)),
-                w_data=_h(self.poke.bus_word(st)),
+                w_data=_h(bus),
                 after=_h(post.value & bit),
                 st_slv=st.slv if st.flags_known else "X",
                 st_dec=st.dec if st.flags_known else "X",
@@ -1683,12 +1697,14 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         Each bit is set by its real cause, kept by a write of 0 and cleared by a
         write of 1 (``km_mailbox_km.rdl`` STATUS: sticky, write 1 to clear). A
         byte store to lane 3 with every sticky bit clear keeps them 0 in every
-        outcome AXI allows, whatever W data the unstrobed lanes carry; the
-        observed W data is logged. The host side
+        outcome AXI allows, whatever W data the unstrobed lanes carry;
+        CTRL-KMCSR-STORE-WDATA grades the strobed lane of the observed W data.
+        The host side
         uses ``s_axi`` only.
         """
         a = pl.A_MBOX_KM_STATUS
         r = await self._run([kp.rd(a), kp.stb(a + 3, 0xF0, 1), kp.rd(a)])
+        bus = self._store_wdata(r[1], "KM_STATUS", "mbox-lane")
         self.chk.ok(
             "KMCSR-MBOX-LANE",
             r[0].known
@@ -1698,7 +1714,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             and not (r[0].value | r[2].value) & pl.MBOX_KM_STICKY,
             before=_h(r[0].value & pl.MBOX_KM_STICKY),
             after=_h(r[2].value & pl.MBOX_KM_STICKY),
-            w_data=_h(self.poke.bus_word(r[1])),
+            w_data=_h(bus),
             st_slv=r[1].slv if r[1].flags_known else "X",
         )
 

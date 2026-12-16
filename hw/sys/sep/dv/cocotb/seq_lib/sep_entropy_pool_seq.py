@@ -68,7 +68,7 @@ IRQ_FILL_STALL = agg_from_pic("Entropy pool fill stall")
 # Every high-bit mirror of the three live registers: register offset with one
 # of address bits [11:5] set. Each aliases a live register under a decode that
 # drops that bit, and each lies inside the 4 KiB EPOOL window.
-_LIVE_OFFS = (0x00, 0x08, 0x10)
+_LIVE_OFFS = tuple(a - POOL_BASE for a in (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP))
 _MIRROR_BITS = range(5, 12)
 _ALIAS_UNMAPPED = tuple(reg | (1 << k) for reg in _LIVE_OFFS for k in _MIRROR_BITS)
 # Upper 32-bit word of each live register.

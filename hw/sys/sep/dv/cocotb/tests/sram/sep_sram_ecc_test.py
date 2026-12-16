@@ -47,6 +47,13 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         write (``hw/ip/memory_interface/README.adoc``, ECC: the
                         write-back is skipped when a write to the same word was issued
                         after the read).
+  CHK-SRAM-ECC-LATE     after the last race attempt, the macro word of each UE leg
+                        still holds its word with the two flipped bits, and the rises
+                        of each RAS field from the first leg to then equal the sum the
+                        legs and race attempts expect, so a write-back or a pulse that
+                        comes after a leg's ``SETTLE_CLOCKS`` window fails
+                        (``hw/ip/memory_interface/README.adoc``, ECC, does not bound
+                        the read-path write-back).
 Controls: CTRL-SRAM-ECC-INJECT, per leg and race attempt: the macro word holds
 ``sram_ecc_word(value)`` after the 8-byte write and that word with the drawn bits
 flipped after the backdoor write. CTRL-SRAM-ECC-RACE-WINDOW: at least one race attempt
@@ -100,7 +107,7 @@ from cocotb.handle import Immediate
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer, with_timeout
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
-from env.sep_bit_watch import SepBitWatch
+from env.sep_bit_watch import BitMark, SepBitWatch
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mem_backdoor import (
@@ -335,7 +342,7 @@ class _InitWatch:
 class sep_sram_ecc_test(sep_base_test):
     """Stored SRAM errors: correction with write-back, SLVERR refusal and RAS pulses."""
 
-    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE")) + tuple(
+    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE", "LATE")) + tuple(
         f"CHK-SRAM-INIT-{chk}" for chk in INIT_CHECKS
     )
 
@@ -426,6 +433,10 @@ class sep_sram_ecc_test(sep_base_test):
             want_word, want_rdata = sram_ecc_word(value), value
         else:
             want_word, want_rdata = sram_ecc_word(merged), merged
+        self.want_rises["sram_ecc_ce"] += want_ce
+        self.want_rises["sram_ecc_ue"] += want_ue
+        if leg.startswith("UE-"):
+            self.ue_words[leg] = (widx, stored)
         ok = (
             code == want_resp
             and (want_rdata is None or rdata == want_rdata)
@@ -771,6 +782,7 @@ class sep_sram_ecc_test(sep_base_test):
         highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
         want_rdata = value if read_first else new
         want_word = sram_ecc_word(new)
+        self.want_rises["sram_ecc_ce"] += int(read_first)
         ok = (
             rresp == OKAY
             and wresp == OKAY
@@ -799,6 +811,21 @@ class sep_sram_ecc_test(sep_base_test):
             self.logger.error(msg)
             self.fails.append(msg)
         return in_window
+
+    async def _late(self, mark: BitMark) -> None:
+        """CHK-SRAM-ECC-LATE: no write-back or RAS pulse arrives after a leg's window."""
+        words = {leg: (await self._stored(w), stored) for leg, (w, stored) in self.ue_words.items()}
+        rises = {f: self.ras.rises_since(mark, f) for f in RAS_FIELDS}
+        self._grade(
+            "CHK-SRAM-ECC-LATE",
+            all(now == stored for now, stored in words.values()) and rises == self.want_rises,
+            " ".join(
+                f"{leg}_final=0x{now:018x} {leg}_stored=0x{stored:018x}"
+                for leg, (now, stored) in words.items()
+            )
+            + f" ce_rises={rises['sram_ecc_ce']} ue_rises={rises['sram_ecc_ue']}"
+            f" want_ce={self.want_rises['sram_ecc_ce']} want_ue={self.want_rises['sram_ecc_ue']}",
+        )
 
     async def run_scenario(self) -> None:
         self.seed = self.random_seed()
@@ -836,10 +863,14 @@ class sep_sram_ecc_test(sep_base_test):
         self.clk_ps = int(round(self.cfg.sys_clk_period_ns * 1000))
         await RisingEdge(cocotb.top.clk_i)
         open_graded_window(TEST, self.logger)
+        self.want_rises = {f: 0 for f in RAS_FIELDS}
+        self.ue_words: dict[str, tuple[int, int]] = {}
+        legs_mark = self.ras.mark()
         try:
             for leg, p in plan.legs.items():
                 await self._leg(leg, p)
             hits = [p["offset"] for p in plan.race if await self._race(p)]
+            await self._late(legs_mark)
         finally:
             close_graded_window(self.logger)
         await self.macro_tap.stop()

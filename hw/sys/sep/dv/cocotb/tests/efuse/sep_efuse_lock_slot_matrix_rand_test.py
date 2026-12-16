@@ -186,11 +186,11 @@ Checkers:
                     (``otp_fuse_controller.adoc:117-120``). On ``REQUIRED_ALGS`` the
                     write-lock blocks fuse programming only and the shadow stays
                     writable (``otp_fuse_controller.adoc:132-138``): every write lands,
-                    the third bit included, and CHK-LOCK-ORDER-RESP grades each field
-                    write after the lock as OKAY. No TT text states the
-                    response code of the legal writes (the field writes before the
-                    lock, the lock write and the zero writes to ``LOCKS``), so
-                    ``OBS-LOCK-ORDER-RESP`` logs them.
+                    the third bit included. No TT text states the response code of
+                    a legal write (the field writes before the lock, the lock write,
+                    the zero writes to ``LOCKS`` and, on ``REQUIRED_ALGS``, the field
+                    writes after the lock), so ``OBS-LOCK-ORDER-RESP`` logs them and
+                    the ``REQUIRED_ALGS`` cell logs ``CHK-LOCK-ORDER-RESP N/A``.
   CHK-LOCK-SLOT0-STORE order cell, after CHK-LOCK-ORDER: a write of ``LOCKS`` bits [1:0]
                     (slot 0, ``LC_STATE``) reads both bits 1, and a later write of 0
                     leaves both 1 (``sep_efuse_map.rdl`` ``LOCKS``, woset);
@@ -501,6 +501,10 @@ def _hexf(name: str, words: list[int], prefix: str = "") -> str:
 @pyuvm.test()
 class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     """Lock slots, exemptions, lock order, program rounds and version flags per leaf kind."""
+
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
 
     # The leaf kind sets the checks; run_scenario names them before the first DUT read.
     required_evidence: tuple[str, ...] = ()
@@ -897,6 +901,10 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             self.required_evidence += ("CHK-LOCK-READ-DONE",)
         if kind == "single_bit" and p.leg["lock_kind"] == "read":
             self.required_evidence += ("CHK-LOCK-READ",)
+        if kind == "order" and LOCK_SLOT_FIELD[p.leg["slot"]] in _POLICY_SHADOW_WRITABLE:
+            self.required_evidence = tuple(
+                c for c in self.required_evidence if c != "CHK-LOCK-ORDER-RESP"
+            )
         free_uid = _free_uid_slots(p.leg["layout"]) if kind == "lock_leg" else []
         if free_uid:
             self.required_evidence += ("CHK-UID-RDLOCK-PROG",)
@@ -1904,22 +1912,31 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         final = self._probe(name)
         third = (final[wc] >> bc) & 1
         ok &= lock_after_zero == 1 and locks_after == (1 << lock_bit) and final == gold
+        locked_list = "/".join(resp_name(r) for r in locked_resps) or "none"
+        post_lock = {} if shadow_locks else {"post_lock_wr_resp": locked_list}
         self.chk.obs(
             "LOCK-ORDER-RESP",
             field=name,
             legal_wr_resp="/".join(resp_name(r) for r in legal_resps),
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),
+            **post_lock,
         )
-        exp_resp = RESP_SLVERR if shadow_locks else 0
-        self._grade(
-            "LOCK-ORDER-RESP",
-            bool(locked_resps) and all(r == exp_resp for r in locked_resps),
-            field=name,
-            locked_wr_resp="/".join(resp_name(r) for r in locked_resps) or "none",
-            exp_resp=resp_name(exp_resp),
-            n_locked=len(locked_resps),
-        )
+        if shadow_locks:
+            self._grade(
+                "LOCK-ORDER-RESP",
+                bool(locked_resps) and all(r == RESP_SLVERR for r in locked_resps),
+                field=name,
+                locked_wr_resp=locked_list,
+                exp_resp=resp_name(RESP_SLVERR),
+                n_locked=len(locked_resps),
+            )
+        else:
+            self.logger.info(
+                "CHK-LOCK-ORDER-RESP N/A seed=%d field=%s reason=shadow_writable",
+                self.random_seed(),
+                name,
+            )
         ok = self._grade(
             "LOCK-ORDER",
             ok,

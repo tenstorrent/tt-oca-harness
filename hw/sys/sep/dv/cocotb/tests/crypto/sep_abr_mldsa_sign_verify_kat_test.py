@@ -21,10 +21,13 @@ abr_reg.rdl), as the driver does after VALID
 (``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83``), and requires the
 vector (``CTRL-VERIFY-INPUT-LOADED``), so a reject is not caused by a lost
 ``MLDSA_PUBKEY`` or ``MLDSA_SIGNATURE`` write after the zeroize.
-``MLDSA_EXTERNAL_MU`` is write-only and not read back; the reject case does not
-depend on it (ACVP tcId 151, "modified signature - z",
-``fw/tests/common/abr_nist_vectors.h:1322-1324``), and the accept leg proves
-the mu write path.
+``MLDSA_EXTERNAL_MU`` is write-only (``abr_reg.rdl:190``) and cannot be read
+back, and a lost mu makes any engine reject, so the reject leg is graded only
+as far as mu delivery is shown. Delivery rests on the write gate, logged per
+leg as ``CTRL-VERIFY-MU-WRITTEN``: all 16 mu writes answer OKAY,
+READY is 1 before them, and VALID follows the ``MLDSA_CTRL`` write, which has
+the same ``swwe = abr_ready`` as ``MLDSA_EXTERNAL_MU`` (``abr_reg.rdl:77``,
+``:194``).
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
 is preceded by one. ML-KEM, the key-vault seed path and KEYGEN_SIGN (0x4) are
@@ -70,6 +73,7 @@ from seq_lib.sep_abr_keygen_seq import (
     CTRL_ZEROIZE,
     ERROR_INTERNAL_STS,
     IRQ_ABR_ERROR,
+    MU_WORDS,
     SIG_WORDS,
     ST_ERROR,
     ST_READY,
@@ -264,13 +268,31 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
             ("accept", NIST_SV_OK_PK, NIST_SV_OK_MU, NIST_SV_OK_SIG, NIST_SV_OK_VERDICT),
             ("reject", NIST_SV_BAD_PK, NIST_SV_BAD_MU, NIST_SV_BAD_SIG, NIST_SV_BAD_VERDICT),
         ):
-            await self._wait_status(abr, ST_READY, ST_READY, what=f"pre-verify-{tag} READY")
+            st_rdy = await self._wait_status(
+                abr, ST_READY, ST_READY, what=f"pre-verify-{tag} READY"
+            )
             await abr.write_words(ABR_PUBKEY, list(pk))
-            await abr.write_words(ABR_EXTERNAL_MU, list(mu))
+            mu_okay = 0
+            for i, w in enumerate(mu):
+                await abr.wr32(ABR_EXTERNAL_MU + 4 * i, w)
+                mu_okay += 1
             await abr.write_words(ABR_SIGNATURE, list(vsig))
             await abr.wr32(ABR_CTRL, CMD_VERIFY | CTRL_EXTERNAL_MU)
             st = await self._wait_status(abr, ST_VALID, ST_VALID, what=f"verify-{tag} VALID")
             assert (st & ST_ERROR) == 0, f"verify-{tag}: VALID with ERROR (0x{st:08x})"
+            assert mu_okay == MU_WORDS and len(mu) == MU_WORDS, (
+                f"CTRL-VERIFY-MU-WRITTEN FAIL: leg={tag} {mu_okay} of {len(mu)} mu "
+                f"word(s) written OKAY, MLDSA_EXTERNAL_MU is {MU_WORDS} words"
+            )
+            self.logger.info(
+                "CTRL-VERIFY-MU-WRITTEN: leg=%s words=%d okay=%d "
+                "gate=READY_before(0x%08x),CTRL_taken(VALID 0x%08x)",
+                tag,
+                MU_WORDS,
+                mu_okay,
+                st_rdy,
+                st,
+            )
             res = await abr.read_words(ABR_VERIFY_RES, VERIFY_RES_WORDS)
             # Length before value: zip() stops at the shorter list.
             assert len(res) == VERIFY_RES_WORDS, (

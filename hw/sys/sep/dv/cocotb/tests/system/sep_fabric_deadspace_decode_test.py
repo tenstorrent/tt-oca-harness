@@ -182,13 +182,18 @@ snapshot value then goes back.
 
 CHK-CI-NARROW-DEAD: byte (offsets 1 and 3) and halfword (offset 2) reads and
 writes past the extent of AES, ABR, CSRNG, EDN, ESRC, the KM mailbox and the
-lifecycle block (in CSRNG and EDN, in the miss page) answer the memory-map code
-of the word, a read the bytes of the stated read word at its offset, and no
-live register moves. CHK-CI-NARROW-TRNG: the same shapes in the TRNG window
-answer DECERR and the bytes of ``0xBADCAB1E`` (``memory_map.adoc:89-91``: a
-single-beat access with no TRNG fitted). CTRL-CI-NARROW-ISSUE: each of these
-requests shows its byte or halfword AxSIZE on the AW or AR handshake of the
-m_axi pins.
+lifecycle block (in CSRNG and EDN, in the miss page) are refused (a code other
+than OKAY) and no live register moves. Where the memory map gives the word
+SLVERR, the access answers SLVERR: a generated register block answers SLVERR
+to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:81-82``).
+CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
+(``memory_map.adoc:89-91``: single-beat reads and writes with no TRNG fitted).
+The map cells state the answer to a 32-bit access only
+(``doc/trm/src/memory_map.adoc:71-72``), so the code of a narrow access to a
+DECERR word and the read lanes of every narrow access are logged on
+OBS-CI-NARROW-DEAD / OBS-CI-NARROW-TRNG with that open spec question.
+CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
+on the AW or AR handshake of the m_axi pins.
 
 OBS-CI-NARROW-LIVE: byte and halfword reads of a live register of every crypto
 leg (OTBN, AES, HMAC, KMAC, CSRNG, EDN, ESRC, KM mailbox, lifecycle, ABR) and a
@@ -1366,26 +1371,50 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         for name in _CI_NARROW_DEAD + ("trng",):
             win = cfg.windows[name]
             chk = "CHK-CI-NARROW-TRNG" if win.adopter else "CHK-CI-NARROW-DEAD"
+            obs = "OBS-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
             results = []
+            cells = []
             for size, off in _CI_NARROW_SHAPES:
                 word = 4 * rng.randrange(miss_lo(win) // 4, win.dead_hi // 4)
                 for op in ("r", "w"):
-                    want, data = self._ci_window_expect(win, word + off, op, size)
+                    cell, cell_data = self._ci_window_expect(win, word + off, op, size)
+                    # The code is graded where a size-free sentence states it:
+                    # the TRNG DECERR slave and SLVERR past a register block.
+                    want = cell if win.adopter or cell == RESP_SLVERR else None
                     wdata = rng.getrandbits(8 << size)
                     req = CiReq(
-                        op, word + off, size, wdata, rng.randrange(CI_ID_SPACE), want, data, name
+                        op, word + off, size, wdata, rng.randrange(CI_ID_SPACE), want, None, name
                     )
                     results.append(await bus.issue(req))
+                    cells.append((cell, cell_data))
             self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", name, results)
+            for r, (cell, cell_data) in zip(results, cells, strict=True):
+                lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
+                self.logger.info(
+                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; open spec question: "
+                    "the code and read data of a byte or halfword access past the extent "
+                    "(doc/trm/src/memory_map.adoc:71-72 states a 32-bit access only)",
+                    obs,
+                    r.fmt(),
+                    _rname(cell),
+                    lanes,
+                )
             fails = [f for r in results if (f := r.fail())]
+            fails += [
+                f"{r.req.fmt()} answered OKAY; a narrow access past the extent must be refused"
+                for r in results
+                if not r.timed_out and r.resp == RESP_OKAY
+            ]
             fails += await dead.changed_registers(win, snaps[name], f"m_axi narrow {name}")
             self._ci_raise(chk, fails, f"{name} narrow finding(s)")
+            n_code = sum(1 for r in results if r.req.want_resp is not None)
             self.logger.info(
-                "%s PASS: %s %d narrow accesses past the extent answered the memory-map code "
-                "and read-word lanes, no live register moved: %s",
+                "%s PASS: %s %d narrow accesses past the extent were refused (%d answered the "
+                "stated code), no live register moved: %s",
                 chk,
                 name,
                 len(results),
+                n_code,
                 "; ".join(r.fmt() for r in results),
             )
         # Narrow reads of live registers and of the HMAC message FIFO window.

@@ -59,9 +59,6 @@ the required evidence.
 Checkers: CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT,
 CHK-SDIS-FIRST-CYCLE. Control:
 CTRL-BIND. A failing hook control logs ``CHK-HOOK FAIL`` and ends the leaf.
-The VPLAN evidence line of CHK-SDIS-HOLD names ``ctl_map_resp`` twice; the leaf
-logs the control-sense map read as ``ctl_map_resp`` and the read in the hold window
-as ``hold_map_resp``.
 """
 
 from __future__ import annotations

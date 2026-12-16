@@ -355,7 +355,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         """A read of the control word that outlives its timeout budget sets the error.
 
         It retires with done and the error set (efuse_interface_ctrl.rdl:133;
-        smc-programming.adoc:1787-1788, 1809-1811). The budget is short enough that the
+        smc-programming.adoc:1789, 1809-1811). The budget is short enough that the
         SHIM cannot answer inside it, and the read must present its bank
         command, so the timeout decides the outcome.
         """
@@ -892,7 +892,8 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         # Last, because it latches secure_tm and a resense does not undo that
         # for the legs above.
         await self._read_blocked_by_secure_tm()
-        self.logger.info(
-            "illegal-state ALL CHECKS PASS: both FSMs, both injected codes, both "
-            "interfaces live before and after the injections"
+        self.result_pass(
+            "sep_efuse_illegal_state_fail_closed_test",
+            self.random_seed(),
+            len(self.required_evidence),
         )

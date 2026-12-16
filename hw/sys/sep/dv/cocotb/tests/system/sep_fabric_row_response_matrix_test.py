@@ -325,7 +325,9 @@ CHK-ROW-TGT-EXT: SI single beats and INCR (AxLEN n and its complement), WRAP and
 FIXED bursts to the extension port window leave on PR-EXT once with the issued
 address, AxLEN, AxSIZE and AxBURST (``hw/sys/sep/doc/fabric.adoc:149-152,
 168-171``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:124-125``), and the
-initiator receives the port's response codes beat for beat.
+initiator receives the port's response codes beat for beat. The bench responder
+answers each request with a seeded code: each burst shape answers SLVERR in one
+direction and OKAY in the other, and each single beat draws OKAY or SLVERR.
 OBS-ROW-TGT-EXT-ATTR: the port AxUSER and AxPROT against the issued values; no
 text states them.
 
@@ -348,14 +350,16 @@ unchanged, and every read beat answers SLVERR
 CHK-ROW-WDT-PIPE: an LSU write of the bark bit to the watchdog ``INTR_TEST``
 sets that bit in ``INTR_STATE``
 (``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:104-129``),
-and the LSU writes a seeded ``WKUP_THOLD_LO`` value (``sw = rw``,
-``aon_timer.rdl:40-46``) that differs from the ``INTR_STATE`` golden, so a
-swapped response fails. The ``INTR_STATE`` golden is the bark bit with every
-other bit at its RDL reset 0 (``aon_timer.rdl:102-115``; ``WKUP_CTRL.enable``
-keeps its reset 0); the ``WKUP_THOLD_LO`` golden is the seeded value. The LSU
-read of ``INTR_STATE`` equals its golden; four SI writes of 0 to
-``INTR_STATE`` with one AxID, issued together while BREADY is held, each answer
-OKAY and leave the word at its golden (``onwrite = woclr``); then four SI reads
+and the ``INTR_STATE`` golden is the bark bit with every other bit at its RDL
+reset 0 (``aon_timer.rdl:102-115``; ``WKUP_CTRL.enable`` keeps its reset 0). The
+LSU read of ``INTR_STATE`` equals its golden. Four SI writes with one AxID,
+issued together while BREADY is held, put distinct seeded values into
+``WKUP_THOLD_HI``, ``WKUP_THOLD_LO``, ``WDOG_BARK_THOLD`` and
+``WDOG_BITE_THOLD`` (whole-word ``sw = rw`` fields, ``aon_timer.rdl:33-46``,
+``:81-94``); each value differs from the word it overwrites, from the other
+three and from the ``INTR_STATE`` golden. Each write answers OKAY and the LSU
+reads each register back as its written value, so a dropped, duplicated or
+misrouted write fails; ``INTR_STATE`` keeps its golden. Then four SI reads
 with one AxID of ``INTR_STATE``, ``WKUP_THOLD_LO``, ``INTR_STATE``,
 ``WKUP_THOLD_LO``, issued together while RREADY is held, answer OKAY with the
 two goldens in issue order (one AxID keeps the responses in order, IHI 0022
@@ -663,6 +667,17 @@ REGPAGE_W_HOLD = 200
 WDT_PIPE_MIN_OUTSTANDING = 3
 WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
 WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
+# Targets of the held SI writes: four whole-word sw = rw thresholds
+# (aon_timer.rdl:33-46, :81-94), so each write leaves its own trace.
+# WDOG_CTRL.enable and WKUP_CTRL.enable keep their reset 0, so no threshold
+# starts a timer.
+WDT_PIPE_WR_REGS = (
+    sep_reg.WDT_TIMER_WKUP_THOLD_HI_REG_ADDR,
+    WDT_THOLD_LO,
+    sep_reg.WDT_TIMER_WDOG_BARK_THOLD_REG_ADDR,
+    sep_reg.WDT_TIMER_WDOG_BITE_THOLD_REG_ADDR,
+)
+assert len(WDT_PIPE_WR_REGS) == WDT_PIPE_DEPTH
 WDT_INTR_TEST = sep_reg.WDT_TIMER_INTR_TEST_REG_ADDR
 # INTR_STATE and INTR_TEST field wdog_timer_bark
 # (vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/aon_timer.rdl:109-129).
@@ -4098,7 +4113,20 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         (hw/sys/sep/doc/cpu.adoc:124-125). No text states AxUSER or AxPROT at the
         port: OBS-ROW-TGT-EXT-ATTR logs them against the issued values. The
         initiator receives the response codes the port returns, beat for beat (the
-        SEP External row is adopter-defined, hw/sys/sep/doc/memory_map.adoc)."""
+        SEP External row is adopter-defined, hw/sys/sep/doc/memory_map.adoc). The
+        bench responder answers each request with a seeded code: each burst
+        shape answers SLVERR in one direction and OKAY in the other, and each
+        single beat draws OKAY or SLVERR, so a fabric that does not pass the
+        port code through fails."""
+        try:
+            on = int(cocotb.top.ext_port_rsp_on_o.value)
+        except ValueError:
+            on = None
+        if on != 1:
+            raise AssertionError(
+                f"CTRL-MISSING EXT-RSP: ext_port_rsp_on_o={on}; "
+                "the entry needs +sep_ext_port_responder"
+            )
         r = self.tgt_rng
         mon = self.env.ext_axi_monitor
         n, ncomp = self._tgt_lens()
@@ -4115,19 +4143,37 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         try:
             for j, (burst, axlen) in enumerate(shapes):
                 v = vecs[j % 2]
+                if axlen > 0:
+                    w_code = (RESP_OKAY, RESP_SLVERR)[r.randrange(2)]
+                    codes = {
+                        SepAxiOp.WRITE: w_code,
+                        SepAxiOp.READ: RESP_SLVERR if w_code == RESP_OKAY else RESP_OKAY,
+                    }
+                else:
+                    codes = {
+                        op: (RESP_OKAY, RESP_SLVERR)[r.randrange(2)]
+                        for op in (SepAxiOp.WRITE, SepAxiOp.READ)
+                    }
                 for op in (SepAxiOp.WRITE, SepAxiOp.READ):
                     rd = op is SepAxiOp.READ
+                    code = codes[op]
                     m_req, m_rsp = req.mark(), rsp.mark()
                     if rd:
                         mon.start_beat_capture()
-                    s = await self._si_v(
-                        op,
-                        EXT_PORT_ADDR,
-                        v,
-                        wdata=r.getrandbits(32 * (axlen + 1)),
-                        axlen=axlen,
-                        burst=burst,
-                    )
+                    feed = cocotb.start_soon(_feed_ext_reply("ar" if rd else "aw", [code]))
+                    try:
+                        s = await self._si_v(
+                            op,
+                            EXT_PORT_ADDR,
+                            v,
+                            wdata=r.getrandbits(32 * (axlen + 1)),
+                            axlen=axlen,
+                            burst=burst,
+                        )
+                    finally:
+                        feed.kill()
+                        reply = "rresp" if rd else "bresp"
+                        getattr(cocotb.top, f"ext_port_rsp_{reply}_i").value = RESP_OKAY
                     beats = mon.take_beat_capture() if rd else [s.resp_code]
                     ax = req.since(m_req, "ar" if rd else "aw")
                     port = [b.resp for b in rsp.since(m_rsp, "r" if rd else "b")]
@@ -4150,10 +4196,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                         v["prot"],
                         [_hex(b.fields.get("prot")) for b in ax],
                     )
-                    ok = fwd and len(port) == (axlen + 1 if rd else 1) and list(beats) == port
+                    n_rsp = axlen + 1 if rd else 1
+                    ok = fwd and port == [code] * n_rsp and list(beats) == port
                     line = (
                         f"init=SI dir={'R' if rd else 'W'} burst={burst} len={axlen} "
                         f"attrs=[{_attr_txt(v)}] port_req={[b.fmt() for b in ax]} "
+                        f"fed={_RN.get(code, 'X')} "
                         f"resp={','.join(_RN.get(b, 'X') for b in beats)} "
                         f"port_resp={','.join(_RN.get(b, 'X') for b in port)}"
                     )
@@ -4274,15 +4322,22 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         # INTR_TEST sets wdog_timer_bark; wkup_timer_expired keeps its RDL reset 0,
         # because WKUP_CTRL.enable stays at its reset 0 (aon_timer.rdl:20-32, 102-129).
         state = rr.word_reset(WDT_INTR_STATE) | WDT_BARK
-        # WKUP_THOLD_LO is one sw = rw field (aon_timer.rdl:40-46), so the seeded
-        # write is the golden; it differs from INTR_STATE so a swapped response fails.
+        # Each held write puts a distinct seeded value into a whole-word sw = rw
+        # threshold, different from the word it overwrites and from the
+        # INTR_STATE golden, so a dropped, duplicated or misrouted write and a
+        # swapped read response each fail.
+        wr_before = []
+        for a in WDT_PIPE_WR_REGS:
+            _r, v = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+            wr_before.append(v)
         rng = SepSeededRng(self.random_seed() ^ _WDT_THOLD_SALT)
-        seeded = state
-        while seeded == state:
-            seeded = rng.getrandbits(32)
-        _got, thold, _mask = await self._lsu_write_reg(
-            WDT_THOLD_LO, seeded, "wdt pipe threshold", lsu_shape=True
-        )
+        wr_vals: list[int] = []
+        for v_before in wr_before:
+            v = state
+            while v in (state, v_before, *wr_vals):
+                v = rng.getrandbits(32)
+            wr_vals.append(v)
+        thold = wr_vals[WDT_PIPE_WR_REGS.index(WDT_THOLD_LO)]
         _r, before = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         aid = self.tgt_rng.randrange(1, 64)
         common = {
@@ -4305,10 +4360,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             drv.set_timing(profile)
             try:
                 if name == "W":
-                    zero = bytes(4)
                     coros = [
-                        master.write_bytes_result(WDT_INTR_STATE, zero, **common)
-                        for _ in range(WDT_PIPE_DEPTH)
+                        master.write_bytes_result(a, v.to_bytes(4, "little"), **common)
+                        for a, v in zip(WDT_PIPE_WR_REGS, wr_vals, strict=True)
                     ]
                 else:
                     coros = [master.read_bytes_result(a, 4, **common) for a in rd_addrs]
@@ -4320,6 +4374,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             op = SepAxiOp.WRITE if name == "W" else SepAxiOp.READ
             await self._batch_ids("wdt_pipe", op, [aid] * WDT_PIPE_DEPTH, id_log, id_watch)
             batches[name] = (res, obs)
+            if name == "W":
+                wr_after = []
+                for a, v in zip(WDT_PIPE_WR_REGS, wr_vals, strict=True):
+                    _r, got = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+                    wr_after.append(got)
+                    self.regval[a] = v
         _r, after = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
         await self._lsu(SepAxiOp.WRITE, WDT_INTR_STATE, wdata=WDT_BARK, lsu_shape=True)
         _r, cleared = await self._lsu(SepAxiOp.READ, WDT_INTR_STATE, lsu_shape=True)
@@ -4339,6 +4399,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ok = (
             before == state
             and all(x.resp == OKAY for x in wres)
+            and wr_after == wr_vals
             and after == state
             and not cleared & WDT_BARK
             and all(x.resp == OKAY for x in rres)
@@ -4346,6 +4407,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         )
         line = (
             f"axid={aid} write_resp={[_RN.get(x.resp) for x in wres]} "
+            f"write_addrs={[hex(a) for a in WDT_PIPE_WR_REGS]} "
+            f"write_before={[hex(v) for v in wr_before]} "
+            f"write_readback={[hex(v) for v in wr_after]} write_expect={[hex(v) for v in wr_vals]} "
             f"intr_state_before=0x{before:08x} intr_state_after=0x{after:08x} "
             f"intr_state_expect=0x{state:08x} bark_mask=0x{WDT_BARK:08x} "
             f"intr_state_w1c=0x{cleared:08x} "

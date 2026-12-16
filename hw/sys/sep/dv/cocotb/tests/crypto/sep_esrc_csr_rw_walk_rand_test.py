@@ -3,16 +3,16 @@
 """ESRC read-only registers, the TRNG-reset restore, the MODULE_ENABLE lock and INTR_STATUS.
 
 Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, golden lines cited
-per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
+per check; ``hw/ip/entropy_source/doc/architecture.adoc:217-228``, Reset):
   * A write of the complement of the value read to a read-only ESRC register leaves its
     field bits unchanged (access R, for example ``COMPONENT_ID``, :91-95) and answers
     OKAY or SLVERR; a DECERR means the write reached no block
     (``hw/sys/sep/doc/crypto.adoc:177-179``).
   * A TRNG reset is a full-IP reset: every unlocked read-write field outside ``CTRL``
-    reads its RDL reset value after it (architecture.adoc:220-223).
+    reads its RDL reset value after it (architecture.adoc:221-224).
   * The same reset returns the read-write status and alert latches to their RDL reset
     values: "all entropy-source CSRs and ``FIPS_LOCK`` return to reset values"
-    (architecture.adoc:227).
+    (architecture.adoc:224).
   * Once ``FIPS_LOCK.LOCK`` is set (:752), a write of ``CTRL.MODULE_ENABLE`` = 0 is
     ignored (:112): ``MAIN_SM_STATUS.IDLE`` (:412) reads 0 and ``FIFO_STATUS.LEVEL``
     (:235) rises after a drain. Without the lock the same write stops the module.
@@ -31,7 +31,7 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
   * An ``INTR_STATUS`` bit set by ``INTR_TEST`` latches whatever its ``INTR_ENABLE`` bit:
     the status fields are ``level intr; woclr`` with no enable or mask property
     (entropy_source.rdl:110-165).
-  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:220-222):
+  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:217-219):
     the first reads after it give the RDL reset values of ``FIFO_STATUS.LEVEL`` (:286),
     ``INTR_STATUS`` (:108-166), every ``GENERATOR_k_HEALTH_STATUS`` (:426-556) and ``CTRL``
     (:34-76).
@@ -74,7 +74,7 @@ Checkers:
   CHK-ESRC-VOLATILE every read-write status and alert latch (``INTR_STATUS``, the
                     thirteen ``*_HEALTH_STATUS`` fields, ``MAIN_SM_STATUS.ALERT`` and
                     ``ERR``) reads its RDL reset value at its first read after the TRNG
-                    reset (architecture.adoc:227). Control: an ``INTR_TEST`` write of
+                    reset (architecture.adoc:224). Control: an ``INTR_TEST`` write of
                     the eight defined bits before the reset, and every ``INTR_STATUS``
                     bit reads 1 before the reset. The health and alert latches read 0
                     before the reset too, so only the eight ``INTR_STATUS`` bits are

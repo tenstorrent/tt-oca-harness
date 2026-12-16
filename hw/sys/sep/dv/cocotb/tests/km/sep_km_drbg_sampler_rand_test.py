@@ -985,7 +985,9 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         for off, size, data in _CFG_SUBWORD:
             st, r = await self._run([kp.stb(pl.A_CFG + off, data, size), kp.rd(pl.A_CFG)])
             bus = self.poke.bus_word(st)
-            merged, full = kp.stb_outcomes(cur, pl.A_CFG + off, size, data, 0xFFFF_FFFF, bus)
+            merged, full = kp.stb_outcomes(
+                cur, pl.A_CFG + off, size, data, pl.CFG_PREFETCH | pl.CFG_RSVD | pl.CFG_TIMEOUT, bus
+            )
             known = r.known and st.flags_known
             slv, dec = (st.slv, st.dec) if known else (None, None)
             allowed = tuple(

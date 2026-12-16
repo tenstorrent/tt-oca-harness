@@ -144,7 +144,7 @@ Checkers:
                     ``program_done`` 1 and ``program_status`` 1. A program that times out
                     fails, and a failed program completes with its done and status bits
                     set (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96``;
-                    ``doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811``).
+                    ``doc/programmer/src/smc-programming.adoc:1789,1809-1811``).
                     Control (``CTRL-PROG-TIMEOUT-PRE``): ``EFUSE_PROGRAM_CTRL`` shows
                     ``program_done`` and ``program_status`` 0 before the go, so a done or
                     status bit left from before the go cannot pass. A refused go also
@@ -160,7 +160,7 @@ Checkers:
   CHK-READ-BANK-ERR-STATUS  the same ``EFUSE_READ_CTRL`` read shows ``read_status`` 1.
                     A read that fails completes with its done and status bits set, and
                     an error from the eFuse macro is a failure that reaches the bank
-                    (``doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811``).
+                    (``doc/programmer/src/smc-programming.adoc:1789,1809-1811``).
                     No done fails. Control (``CTRL-READ-BANK-ERR-PRE``):
                     ``EFUSE_READ_CTRL`` shows ``read_done``, ``read_busy`` and
                     ``read_status`` 0 before the go, so a status bit left from before

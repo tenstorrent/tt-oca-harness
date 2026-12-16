@@ -782,7 +782,8 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
         """Step 7: each unsupported cell with en bit 1 reaches absorb."""
         bound = _ERR_BOUND_MULT * t_clean
         for mode, strength in plan.enabled:
-            pre_intr, pre_code, _ = await self._arm_cell(mode, strength, 1)
+            pre_intr, pre_code, cfg_rb = await self._arm_cell(mode, strength, 1)
+            cfg_exp = _cfg_word(mode, strength, 1) & _CFG_CELL_MASK
             t0 = self._now_clk()
             await self._wr(KMAC_CMD, KMAC_CMD_START)
             seen, status, clk = await self._poll(KMAC_STATUS, _ABSORB, t0, bound)
@@ -792,6 +793,7 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
             en_ok = self._grade(
                 "KMAC-UNSUP-EN",
                 seen
+                and (cfg_rb & _CFG_CELL_MASK) == cfg_exp
                 and (pre_intr & _ERR) == 0
                 and (pre_code & _ERR_CODE_MASK) == 0
                 and _bits(intr, _ERR) == 1
@@ -799,6 +801,8 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
                 mode=mode,
                 kstrength=strength,
                 en_unsup=1,
+                cfg=f"0x{cfg_rb & _CFG_CELL_MASK:08x}",
+                cfg_exp=f"0x{cfg_exp:08x}",
                 absorb=_bits(status, _ABSORB),
                 absorb_clk=clk,
                 bound=bound,

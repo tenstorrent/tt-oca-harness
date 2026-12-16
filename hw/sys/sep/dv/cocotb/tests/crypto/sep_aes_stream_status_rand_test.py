@@ -102,10 +102,14 @@ Checkers:
                       same key written at IDLE then gives the new-key golden for
                       block 3 (CTRL-AES-BUSY-KEY, in the same line). Every block
                       pair is drawn so the old-key and new-key goldens differ.
-  CHK-AES-BUSY-IV     the same in CBC with all four IV words written while
-                      stalled; outputs 0 to 2 equal the CBC golden of the
-                      unaltered chain, and the same IV written at IDLE gives the
-                      golden of block 3 chained on the new IV (CTRL-AES-BUSY-IV).
+  CHK-AES-BUSY-IV     the same in CTR with all four IV words written while
+                      stalled; outputs 0 to 2 equal the CTR golden of the
+                      unaltered counter, and the same IV written at IDLE gives the
+                      CTR golden of block 3 from the new IV (CTRL-AES-BUSY-IV).
+                      In CTR the IV register is the counter and changes only on a
+                      counter increment, so a taken busy write changes the
+                      counter of block 2. The new IV is drawn so that its first
+                      eight counter values and those of the old IV are disjoint.
   CHK-AES-PARTIAL-IV  CBC at IDLE, three of four IV words and the four DATA_IN
                       words written: every STATUS read of a PIV_WINDOW_FACTOR x
                       t_blk window shows IDLE 1, STALL 0, OUTPUT_VALID 0,
@@ -332,6 +336,12 @@ def _cbc_chain(key: list[int], iv: list[int], blocks) -> list[list[int]]:
     return [out[4 * i : 4 * i + 4] for i in range(len(blocks))]
 
 
+def _ctr_keystream(key: list[int], iv: list[int], n: int = 8) -> set[tuple[int, ...]]:
+    """The CTR keystream blocks of the first ``n`` counter values from ``iv``."""
+    ks = aes_encrypt_words("ctr", key, [0] * (4 * n), iv)
+    return {tuple(ks[4 * i : 4 * i + 4]) for i in range(n)}
+
+
 def _draw_busy(rng: SepSeededRng, used: set[int]) -> BusyPlan:
     """Busy-write leg draws. A key change or IV that gives the same output for a graded
     block is drawn again, so the old and new goldens differ by construction."""
@@ -350,10 +360,10 @@ def _draw_busy(rng: SepSeededRng, used: set[int]) -> BusyPlan:
         ):
             break
     iv_blocks = tuple(tuple(_unique_words(rng, 4, used)) for _ in range(4))
-    chain = _cbc_chain(key0, BusyPlan.iv0(), iv_blocks[:3])
+    old_ks = _ctr_keystream(key0, BusyPlan.iv0())
     while True:
         iv_new = tuple(_unique_words(rng, 4, used))
-        if list(iv_new) not in chain:
+        if old_ks.isdisjoint(_ctr_keystream(key0, list(iv_new))):
             break
     piv_missing = rng.randrange(4)
     piv_block = tuple(_unique_words(rng, 4, used))
@@ -1254,9 +1264,11 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         iv0 = bp.iv0()
         iv_new = list(bp.iv_new)
         blocks = [list(b) for b in bp.iv_blocks]
-        gold = _cbc_chain(key0, iv0, blocks[:3])
-        gold_twin = _cbc_chain(key0, iv_new, blocks[3:])[0]
-        ctrl = build_aes_ctrl(sideload=False, mode=AES_MODE_CTRL["cbc"], key_len=AES_KEY_LEN_256)
+        flat = [w for b in blocks[:3] for w in b]
+        ct = aes_encrypt_words("ctr", key0, flat, iv0)
+        gold = [ct[4 * i : 4 * i + 4] for i in range(3)]
+        gold_twin = aes_encrypt_words("ctr", key0, blocks[3], iv_new)
+        ctrl = build_aes_ctrl(sideload=False, mode=AES_MODE_CTRL["ctr"], key_len=AES_KEY_LEN_256)
         before = after = st_twin = -1
         outs: list[list[int] | None] = [None, None, None]
         out_twin: list[int] | None = None
@@ -1288,7 +1300,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         fields = {
             **self._bw_fields(before, after),
             "iv_new": [f"0x{w:08x}" for w in iv_new],
-            "ct==chain_golden": ct_ok,
+            "ct==ctr_golden": ct_ok,
             "twin_new_iv": int(twin_ok),
         }
         if reason:

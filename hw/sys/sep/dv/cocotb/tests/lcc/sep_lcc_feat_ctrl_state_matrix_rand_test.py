@@ -306,6 +306,10 @@ def gate_bound_graded(p) -> bool:
 class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     """FEAT_CTRL, demotion, disable-vector owners and DFT fuse ports follow the profile."""
 
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
+
     required_evidence = (
         "CHK-FEAT-CELL",
         "CHK-LC-STATE-PORT",

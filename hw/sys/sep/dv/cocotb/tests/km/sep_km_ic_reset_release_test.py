@@ -210,9 +210,9 @@ class sep_km_ic_reset_release_test(sep_base_test):
             f"CHK-TDR-RELEASE FAIL: no ROM request within {_SETTLE_CYCLES} cycles of the "
             "Update-DR that released reset_control"
         )
-        before_disable = self._count()
         self._stamp("disable km_jtag_rst_n override")
         self._check_captured(await tdr.capture_shift_update(IC_RESET_IDLE), released, "RELEASED")
+        before_disable = self._count()
         await self._cycles(_SETTLE_CYCLES)
         after_disable = self._count()
         assert after_disable > before_disable, (
@@ -222,10 +222,12 @@ class sep_km_ic_reset_release_test(sep_base_test):
         self.logger.info(
             "CHK-TDR-RELEASE PASS: reset_control released first; the first ROM request "
             "came %d cycles after Update-DR, then reset_enable returned to 1 in a "
-            "separate Update-DR and ROM requests advanced %d->%d",
+            "separate Update-DR and ROM requests advanced %d->%d over the %d cycles "
+            "after it",
             first,
             before_disable,
             after_disable,
+            _SETTLE_CYCLES,
         )
 
         # One more scan, shifting the same idle word: its capture shows the disable

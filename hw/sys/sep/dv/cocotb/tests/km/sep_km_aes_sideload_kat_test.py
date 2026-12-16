@@ -304,8 +304,9 @@ class sep_km_aes_sideload_kat_test(sep_base_test):
         # Strict entropy bring-up: CHK1..CHK4 stage checks; CHK5_km observed
         # (rom_main pull order is firmware-driven); CHK5_aes observed proves the
         # crypto EDN leg delivers real beats to the released AES masking PRNG, not
-        # only the KM leg. The FIFO drain is forked where CHK2 is scored on
-        # FIFO_RDATA, so the ESRC FIFO does not overflow.
+        # only the KM leg. The PROD image leaves ENTROPY_DBG disabled, so
+        # CHK2_compress does not run (INFO-CHK2-FIFO-TRANSPORT) and
+        # start_fifo_drain forks no drain.
         await self.bring_up_entropy(strict=True, score_km="observe", score_sinks={"aes": "observe"})
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"
         self.start_fifo_drain()

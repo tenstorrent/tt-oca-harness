@@ -585,6 +585,10 @@ class sep_trng_reset_recovery_test(sep_base_test):
             elif code != RESP_SLVERR or data != ISO_DATA:
                 new_bad.append(f"{name}:resp={code} data=0x{data:08x}")
         cid_golden = ENTROPY_SOURCE.reset("COMPONENT_ID")
+        # The forwarding term rests on the ESRC COMPONENT_ID read, so the ESRC
+        # stage must be the drained one; a run where it answered before its
+        # isolate request rose grades no forwarded read.
+        esrc_drained = stage_states[0] == "drained"
         cid_bad = [
             data
             for addr, code, data in zip(drain_addrs, drain_codes, drain_data, strict=True)
@@ -595,6 +599,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             len(drain_codes) == 3
             and all(code in (RESP_OKAY, RESP_SLVERR) for code in drain_codes)
             and len(drained_codes) > 0
+            and esrc_drained
             and all(code == RESP_OKAY for code in drained_codes)
             and all(data == ISO_DATA for data in refused_data)
             and not new_bad
@@ -603,9 +608,11 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"data=[{','.join(f'0x{data:08x}' for data in drain_data)}] "
             f"okay={drain_codes.count(RESP_OKAY)} slverr={len(refused_data)} "
             f"stages=[{', '.join(stage_text)}] "
-            f"drained={len(drained_codes)} new_bad=[{', '.join(new_bad)}] "
+            f"drained={len(drained_codes)} esrc_drained={int(esrc_drained)}/1 "
+            f"new_bad=[{', '.join(new_bad)}] "
             f"expected: 3 reads, each OKAY or SLVERR, at least one read drained "
-            f"(stage AR before its isolate request rose, R after it), each drained read OKAY, "
+            f"(stage AR before its isolate request rose, R after it), the ESRC read drained, "
+            f"each drained read OKAY, "
             f"each new read (stage AR after its isolate request rose) SLVERR with data "
             f"0x{ISO_DATA:08x}, "
             f"each SLVERR with data 0x{ISO_DATA:08x}, "

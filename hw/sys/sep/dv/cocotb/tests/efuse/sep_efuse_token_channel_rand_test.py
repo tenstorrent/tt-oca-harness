@@ -93,9 +93,9 @@ control ``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, whi
 need that held Match.
 
 Independence cell: before the go of the changed channel, each other channel takes
-the token of the opposite verdict with no go and still reads its held code
-(CTRL-TOKEN-INDEP-ARMED), so a go that also restarts another channel changes that
-channel's code and fails CHK-TOKEN-INDEP.
+the token of the opposite verdict with no go, reads back all eight words of it, and
+still reads its held code (CTRL-TOKEN-INDEP-ARMED), so a go that also restarts
+another channel changes that channel's code and fails CHK-TOKEN-INDEP.
 
 Checkers: CHK-TOKEN, CHK-TOKEN-CODES, CHK-TOKEN-HOLD, CHK-TOKEN-INDEP,
 CHK-NORESET, CHK-TOKEN-RETAIN, CHK-TOKEN-PRESENSE, CHK-TOKEN-GWB, CHK-TOKEN-HMAC,
@@ -977,16 +977,23 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
             others = [ch for ch in CHANNELS if ch != c]
             # Each other channel takes the token of the opposite verdict with no go, so a
             # go of ``c`` that also restarts it changes its held code.
+            opp_words = {}
             for ch in others:
                 opp = TOKEN_OTHER if held[ch] == CODE_MATCH else RIGHT_TOKEN[ch]
                 await write_token(self._wr, ch, opp, list(range(8)))
+                opp_words[ch] = token_words(opp)
+            landed = dict.fromkeys(others, 0)
+            for ch in others:
+                for k, addr in enumerate(TOKEN_ARRAY_ADDR[ch]):
+                    landed[ch] += int(await self._rd(addr) == opp_words[ch][k])
             armed = {ch: await self._code(ch) for ch in others}
             ind_tok_ok &= self._ctrl(
                 "TOKEN-INDEP-ARMED",
-                all(armed[ch] == held[ch] for ch in others),
+                all(armed[ch] == held[ch] and landed[ch] == 8 for ch in others),
                 go=_CH_NAME[c],
                 held=",".join(f"0x{held[ch]:02x}" for ch in others),
                 armed=",".join(f"0x{armed[ch]:02x}" for ch in others),
+                words_landed=",".join(f"{_CH_NAME[ch]}:{landed[ch]}/8" for ch in others),
             )
             tok, exp, shape = _IND_CHANGE[c]
             self._resume(tag_ind)

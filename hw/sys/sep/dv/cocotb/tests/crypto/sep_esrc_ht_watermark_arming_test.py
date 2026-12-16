@@ -49,7 +49,7 @@ statistic of the selected test moves away from the arm value:
   MARKOV_LO  square32: one transition per 32 words (lowest alternation count).
   unsupported: the REPCNT_HI pattern and word count, so its line compares with
   the REPCNT_HI line (rdl:805).
-The decorrelator (architecture.adoc:107) and the BIW mix (:115) sit between the
+The decorrelator (architecture.adoc:108) and the BIW mix (:116) sit between the
 forced bit and the 32-bit health test, so the pattern sets the input statistic,
 not the counted value. The APT and Markov tests compare at window boundaries
 (architecture.adoc:125; rdl:330, HEALTH_TEST_WINDOW_SIZE counts valid entropy

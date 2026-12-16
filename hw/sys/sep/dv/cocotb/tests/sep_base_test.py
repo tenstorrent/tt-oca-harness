@@ -238,6 +238,14 @@ class sep_base_test(uvm_test):
     required_evidence: tuple[str, ...] = ()
     min_evidence = 0
 
+    # Set by a test whose testlist entry states that its ``+sep_efuse_preload``
+    # file is the image the test builds and writes. The first write_efuse_image
+    # in the run then fails unless the image equals the staged file word for
+    # word. An image that select_efuse_image loaded from the plusarg
+    # and that is still unchanged is graded the same way without this flag;
+    # other preload users write an image they build themselves.
+    efuse_preload_is_image = False
+
     @staticmethod
     def random_seed() -> int:
         """Runner-provided seed (run_dv.py --seed -> RANDOM_SEED); default 1."""
@@ -352,6 +360,7 @@ class sep_base_test(uvm_test):
         # compare, a new image cannot reach the OTP (write_efuse_image raises).
         self._efuse_otp_loaded = False
         self._efuse_sense_checked = False
+        self._efuse_preload_compared = False
         self.logger.info(
             "SEP timing: sys_clk_period=%s ns ref_clk_period=%s ns",
             self.cfg.sys_clk_period_ns,
@@ -1248,6 +1257,7 @@ class sep_base_test(uvm_test):
             preload = cocotb.plusargs.get("sep_efuse_preload")
             path = str(default_preload if preload in (None, "", True) else preload)
             image = SepEfuseImage().load(path)
+            image.preload_words = list(image.words)
             self.logger.info("[efuse] selected preload image: %s", path)
             return image
 
@@ -1264,6 +1274,46 @@ class sep_base_test(uvm_test):
             image.lc_raw(),
         )
         return image
+
+    def _compare_staged_preload(self, path: str, image) -> None:
+        """Compare the first image written in a preload run with the file staged at ``path``.
+
+        Graded (``CTRL-EFUSE-PRELOAD-IMAGE``) when ``efuse_preload_is_image``
+        is set or when ``image`` is the unchanged image select_efuse_image
+        loaded from the plusarg: a missing staged file or any differing word
+        fails. Any other image logs ``INFO-EFUSE-PRELOAD`` with the count of
+        differing words.
+        """
+        self._efuse_preload_compared = True
+        graded = self.efuse_preload_is_image or (
+            getattr(image, "preload_words", None) == image.words
+        )
+        staged = cocotb.plusargs.get("sep_efuse_preload") or "default"
+        try:
+            words = SepEfuseImage().load_hex(path).words
+        except (OSError, ValueError) as exc:
+            if graded:
+                msg = f"CTRL-MISSING CTRL-EFUSE-PRELOAD-IMAGE: no staged image at {path} ({exc})"
+                self.logger.error(msg)
+                raise AssertionError(msg) from exc
+            self.logger.info("INFO-EFUSE-PRELOAD staged=%s no staged image at %s", staged, path)
+            return
+        diff = [i for i, (a, b) in enumerate(zip(words, image.words)) if a != b]
+        fields = (
+            f"staged={staged} words_differ={len(diff)}/{len(words)} "
+            f"first={','.join(str(i) for i in diff[:8]) or '-'}"
+        )
+        if not graded:
+            self.logger.info("INFO-EFUSE-PRELOAD %s (not graded)", fields)
+            return
+        if diff:
+            msg = (
+                f"CTRL-EFUSE-PRELOAD-IMAGE FAIL: the first image the test wrote "
+                f"differs from the +sep_efuse_preload file the testlist names: {fields}"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-EFUSE-PRELOAD-IMAGE PASS: %s", fields)
 
     def write_efuse_image(self, image) -> str:
         """Write an eFuse OTP image to ``<run_cwd>/out/sep_efuse.hex``.
@@ -1283,6 +1333,9 @@ class sep_base_test(uvm_test):
         path = os.path.join(out_dir, "sep_efuse.hex")
         loaded = self._efuse_otp_loaded or str(cocotb.top.rst_ni.value) == "1"
         if loaded:
+            if "sep_efuse_preload" in cocotb.plusargs and not self._efuse_preload_compared:
+                # No write preceded the load, so the file on disk is the staged one.
+                self._compare_staged_preload(path, image)
             tmp = f"{path}.after_load.{os.getpid()}"
             image.write_hex(tmp)
             try:
@@ -1308,6 +1361,8 @@ class sep_base_test(uvm_test):
                 "this image is the post-sense golden only (same_as_loaded_file=%d)",
                 int(same),
             )
+        elif "sep_efuse_preload" in cocotb.plusargs and not self._efuse_preload_compared:
+            self._compare_staged_preload(path, image)
         image.write_hex(path)
         # The CWD copy above (loaded by the responder) lives in the test dir and
         # is overwritten every run. Archive a per-run copy under the run output
