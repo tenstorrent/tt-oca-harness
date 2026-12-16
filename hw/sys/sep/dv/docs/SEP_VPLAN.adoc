@@ -4999,9 +4999,9 @@ use it" names the entries whose checks need the hook.
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`rst_vec_i`
 |Existing bench hook
-|Drives the direct reset-vector input of the wrapper; at a non-zero value `tb_top` also programs the reset-vector TDR while `rst_ni` is low.
+|Drives the reset-vector input of the wrapper, which `sep_wrapper` does not connect further; at a non-zero value under `+cpu_boot`, `tb_top` shifts the vector into the reset-vector TDR on the first `clk_i` edge where `dbg_disable_o.stap_sep` reads 0 and the CPU reset is still held, so the redirect needs a life-cycle state that permits SEP core debug.
 |`rst_vec` of `sep_wrapper`
-|`sep_cpu_reset_entry_test`
+|`sep_cpu_reset_entry_test` and every CPU firmware boot test that passes a non-zero `rst_vec`
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`+sep_edn_jtag_reset_waive`
 |Existing bench hook

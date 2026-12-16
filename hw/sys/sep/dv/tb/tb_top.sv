@@ -469,22 +469,28 @@ module sep_uvm_top
         $display("[SEP OSS DV] Reset-vector TDR programmed to 0x%08x", vector);
     endtask
 
-    // The vendored VeeR tap has no reset-vector TDR, so this JTAG sequence
-    // shifts into a nonexistent register and is inert. The reset vector reaches
-    // the CPU through the wrapper's direct `rst_vec` input (connected from
-    // rst_vec_i in the DUT instantiation below).
-    // The one-shot runs while the primary reset is asserted, before the cocotb
-    // CPU-boot flow releases reset. It polls on the clock edge rather than a
-    // bare level `wait`: a cocotb (VPI)-driven rst_vec_i update does not
-    // reliably re-trigger a `wait` under Verilator, so the one-shot could fire
-    // late (after reset release). It fires exactly once on the first clock where
-    // reset is asserted and rst_vec_i is a known non-zero entry (clocks start
-    // while rst_ni is still low, so the window is always seen).
+    // The core takes its reset vector from the reset-vector TDR (IR 0x18), and only
+    // while SEP core debug is permitted. While dbg_disable_o.stap_sep is 1 the TAP is
+    // held in reset and the core starts at the Boot ROM base (hw/sys/sep/doc/cpu.adoc,
+    // Reset Vector). The one-shot shifts rst_vec_i into the TDR on the first clock
+    // where stap_sep reads 0 and sep_cpu_reset_n still reads 0: SEP core debug opens
+    // one clk_i edge after fuse sensing completes, the CPU reset releases at least
+    // four edges after it, and the shift takes no clk_i time. A life-cycle state that
+    // keeps SEP core debug disabled leaves the TDR at its reset value; the one-shot
+    // then logs that it did not shift. It polls on the clock edge rather than a bare
+    // level `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably
+    // re-trigger a `wait` under Verilator.
     initial begin : init_reset_vector_tdr
         if ($test$plusargs("cpu_boot")) begin
             forever begin
                 @(posedge clk_i);
-                if ((rst_ni === 1'b0) && !$isunknown(rst_vec_i) && (rst_vec_i !== '0)) begin
+                if ($isunknown(rst_vec_i) || (rst_vec_i === '0)) continue;
+                if (sep_cpu_reset_n_o === 1'b1) begin
+                    $display("[SEP OSS DV] Reset-vector TDR not programmed: stap_sep=%b %s",
+                             dbg_disable_stap_sep_o, "at the CPU reset release");
+                    break;
+                end
+                if ((rst_ni === 1'b1) && (dbg_disable_stap_sep_o === 1'b0)) begin
                     program_reset_vector_tdr({rst_vec_i, 1'b0});
                     break;
                 end
@@ -497,8 +503,7 @@ module sep_uvm_top
     // master). Real memory macros + generic efuse model are internal (no
     // mem/efuse responder buses). SPI leaves the wrapper as the sep_io_pkg
     // struct pair (sep_io_spi_req_o / sep_io_spi_rsp_i); the TB bridges it to
-    // the scalar pad ports below. The reset vector is a direct rst_vec input
-    // (the vendored VeeR tap has no reset-vector TDR).
+    // the scalar pad ports below.
     // ------------------------------------------------------------------
     sep_io_pkg::sep_io_spi_req_t sep_io_spi_req_w;
     bit         spi_four_lane_q;

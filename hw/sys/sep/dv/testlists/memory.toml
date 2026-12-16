@@ -3,6 +3,12 @@
 
 schema_version = 1
 
+# A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
+# TDR also preloads the eFuse shadow with tb/efuse_preloads/sep_efuse_lc_test_dev.hex
+# (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
+# permits SEP core debug; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
+# not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
+
 # Non-firmware tests for memory-style boundary responders. Firmware-owned DMA
 # tests stay in cpu.toml even when they exercise memory.
 
@@ -85,7 +91,11 @@ seed = 1
 timeout_sec = 900
 tags = ["boot", "cpu", "rom", "memory", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_boot_rom_image=rom_sanity_rom.hex"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+sep_boot_rom_image=rom_sanity_rom.hex",
+]
 
 [[tests]]
 # LSU reads of the boot ROM match the preloaded image; a store is ignored, NOT DECERR.
@@ -97,7 +107,11 @@ seed = 1
 timeout_sec = 900
 tags = ["boot", "cpu", "rom", "memory", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_boot_rom_image=mem_rom_test_rom.hex"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+sep_boot_rom_image=mem_rom_test_rom.hex",
+]
 
 [[tests]]
 # sep_reset_n and sep_cpu_reset_n release only after rst_ni is high, fuse sensing is done
@@ -360,4 +374,8 @@ reseed = 4
 timeout_sec = 3300
 tags = ["tcm", "ecc", "cpu", "trap", "memory", "subsystem", "sep_ras", "sep_spec_value"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_tcm_flip_list=sep_tcm_ecc_flips.txt"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+sep_tcm_flip_list=sep_tcm_ecc_flips.txt",
+]

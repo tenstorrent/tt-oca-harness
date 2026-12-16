@@ -148,7 +148,7 @@ shape by the `SEP_TB_*` macros; see <<sep-uvm-realization>>.
 |CPU halt and MPC debug requests |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` inputs `mpc_debug_halt_req_i`, `mpc_debug_run_req_i` and `cpu_halt_req_i` from the TB inputs `tb_mpc_debug_halt_req`, `tb_mpc_debug_run_req` and `tb_cpu_halt_req`. A value other than 1 drives 0, and `sep_base_test` drives each to 0. Owner: `sep_cpu_isa_pmp_csr_test`.
 |Core JTAG TAP pins |Added hook (top-port drive). With `jtag_bench_own_i` = 1 the TB inputs `jtag_tck_i`, `jtag_tms_i`, `jtag_tdi_i` and `jtag_trst_n_i` drive the core TAP, and cocotb shifts it (`env/sep_jtag_dmi.py` on `OcahJtagMasterDriver`). Any other value keeps the pins on the `tb_top` registers that the `+cpu_boot` reset-vector TDR task drives. TRST of those registers starts high and falls at 1 ps, so the TAP and its reset-vector TDR take their reset values on a four-state simulator, and stays low outside that task. Owners: `sep_cpu_reset_entry_test`, `sep_debug_master_target_matrix_test`.
 |JTAG reset overrides and IC_RESET TDR |Existing bench hook. The TB inputs `jtag_<ip>_rst_hold_i` (OTBN, AES, HMAC, KMAC, TRNG, Adams Bridge), `jtag_sep_reset_n_ovrd_i` and `jtag_sep_reset_n_val_i` drive the override and value fields of `jtag_sep_reset_ctrl_i` while `jtag_ic_reset_tdr_en_i` is 0. With `jtag_ic_reset_tdr_en_i` = 1 the IC_RESET TDR `jtag_ic_reset_reg` of `tb_top` drives every field, shifted through the `jtag_ic_reset_*` inputs by `env/sep_ic_reset_tdr.py`. Users: `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_crypto_per_ip_reset_isolation_test`, `sep_efuse_transient_rma_rand_test`.
-|Reset vector |Existing bench hook. `rst_vec_i` drives the wrapper input `rst_vec`, which `sep_wrapper` does not connect further. At a non-zero value under `+cpu_boot`, `tb_top` also shifts the value into the reset-vector TDR (IR 0x18) while `rst_ni` is low. User: `sep_cpu_reset_entry_test`.
+|Reset vector |Existing bench hook. `rst_vec_i` drives the wrapper input `rst_vec`, which `sep_wrapper` does not connect further. At a non-zero value under `+cpu_boot`, `tb_top` shifts the value into the reset-vector TDR (IR 0x18) on the first `clk_i` edge where `dbg_disable_o.stap_sep` reads 0 and `sep_cpu_reset_n` still reads 0, before the CPU reset releases. While SEP core debug is disabled the TAP is held in reset and the CPU starts at the Boot ROM base (`hw/sys/sep/doc/cpu.adoc`, Reset Vector); if `sep_cpu_reset_n` rises first, `tb_top` logs `Reset-vector TDR not programmed` and shifts nothing. Users: every CPU firmware boot test that passes a non-zero `rst_vec` to `boot_firmware`, and `sep_cpu_reset_entry_test`.
 |JTAG ID |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` input `jtag_id` (`jtag_id_i[31:1]` of `sep`) from the TB input `jtag_id_i`; an undriven or unknown value drives 0. Readback: `jtag_id_probe_o`. Owner: `sep_efuse_field_layout_rand_test` (CHK-JTAGID).
 |Bench plusargs |Existing bench hooks. `+sep_smc_fuse_sense_hold` holds the bench SMC fuse-sense model at "not done" from time 0 for the whole leaf; user `sep_boot_release_terms_test` (entry `sep_boot_release_terms_test_smc_hold`). `+sep_edn_jtag_reset_waive` turns off the crypto EDN arbiter and adapter request-hold assertions for a leaf that drives a JTAG reset override; users `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_sec_dis_override_test`, `sep_sec_dis_reset_reach_test`, `sep_scan_reset_override_test`, `sep_scan_mode_state_hold_test`. `+sep_lsu_demux_underflow_waive` turns off the CPU LSU demux assertions from each `wdt_rst_ni_i` fall to the next `rst_ni` fall: the watchdog reset does not drain transactions, and the cold reset that follows every watchdog timeout clears that state (`doc/trm/src/reset.adoc:44-53`). Full-CPU build only; user `sep_cpu_reset_retention_test` (both entries; the stub entry runs the full-CPU build on VCS). `+sep_trng_errslv_assert_waive` turns off every assertion of the wrapper TRNG error slave `u_ext_trng_axil_err_slv`, among them the AXI-Lite valid-stable assertions `AwValidStable_A`, `WValidStable_A` and `ArValidStable_A`, from the clock where the TRNG AXI-Lite passthrough responder turns on (first clock with `ext_trng_axil_rsp_en_i` at 1 under `+sep_ext_trng_axil_responder`) to the end of the run; before that clock they stay on. The responder replaces the error slave on the port, so the error slave sees requests whose handshake it does not complete, and its assertions grade a handshake that does not occur. VCS only: Verilator compiles these assertions out. User: `sep_fabric_deadspace_decode_test`. `+sep_dma_alias_strb_waive` turns off `OCAH_AXI_W_STRB_IN_LANES` of the secure DMA master monitor `u_dma_axi_sva` while `SEP_LOCAL_BASE_ADDR[2:0]` is not 0, and turns it back on while it is 0. The DMA alias remap moves the write address by the base offset and passes the write data and strobes unchanged, so at a base that is not a multiple of 8 a remapped write carries strobes outside the lanes of its address. The other rules of `u_dma_axi_sva` stay on. VCS only: Verilator compiles these assertions out. No leaf passes it: `SEP_LOCAL_BASE_ADDR` is a multiple of 4 KiB (`sep_cpu_ctrl.rdl`), so bits [2:0] are always 0. `+sep_edn_ack_sm_inject` arms the EDN adapter ack state machine inject (inject exceptions below). `+sep_edn_ack_sm_assert_waive` turns off the two assertions that an injected illegal `edn_ack_sm` state violates by design: `AxisEdnAllAckSmHealthy_A` of both EDN adapters and `FpvSecCmErrorStEscalate_A` of each of their `edn_ack_sm` instances (the state reaches Error while `local_escalate_i` is tied 0). They go off only for the injected adapter, in the time step in which `edn_ack_sm_inj_sel` selects one of its endpoints (1 to 4 crypto, 5 pool), before the force starts on the next falling edge of `clk_i`, and come back on at the next rise of `rst_ni`, because Error holds until `rst_ni`. The other adapter keeps them on the whole time. `AckSmErrTriggersErr_A`, which checks that the fault reaches the adapter `err_o`, stays on. VCS only: Verilator compiles these assertions out. User of both: `sep_pic_pending_map_walk_rand_test`. `+sep_esrc_cc_assert_waive` turns off `IncrDnCnt_A` of the one `prim_count` that the ESRC health-test counter-copy inject forces: it takes the held copy as a counter step whenever the held value and the primary still sum to the maximum, which the copy-mismatch error does not disable. It is killed, attempts in flight included, on the falling edge of `clk_i` where the force starts, and comes back on where it is released, after which the disagreeing copies disable it. The other assertions of that `prim_count`, `CntErrReported_A` among them, and the error-to-alert assertion of `entropy_source.sv` stay on. VCS only: Verilator compiles these assertions out. User: `sep_esrc_persistent_alert_rand_test` (shard 2 and the entry without a shard).
 |Clocks |cocotb drives `clk_i`, `clk_wdt_i`, `entropy_rosc_sample_clk_i`, `clk_ref_i`. `sep_base_test.start_clocks` takes an optional start delay per clock (`phases_ns`, or `clock_phases_ns` set by the leaf before bring-up), and `restart_clock` restarts one clock at a new period and start delay
@@ -1965,8 +1965,9 @@ loads by backdoor. `--stage c_compile` builds the gitignored
 
 `sep_hello_world_test` is the smallest firmware test. It loads the
 `fw/tests/hello_world` image into ICCM and DCCM and passes
-`rst_vec=0xC0000000` to `tb_top.sv`, which drives the wrapper's reset-vector
-input before reset releases and sets `mpc_reset_run_req=1`. The test checks PC
+`rst_vec=0xC0000000` to `tb_top.sv`, which shifts the vector into the
+reset-vector TDR once SEP core debug is permitted and before the CPU reset
+releases, and sets `mpc_reset_run_req=1`. The test checks PC
 advance (`sep_cpu_trace`) and the firmware banner and PASS magic on the
 outbound mailbox (`tb/sep_outbound_mbx.sv`).
 
@@ -1980,7 +1981,11 @@ tests declare `firmware = { name = "rom_main", mode = "km_rom_main" }`
 `ext_boot_seq_done_i` is held at 1. Fuse-sense policy is test metadata, not a
 run mode. A test that does not need fuse content may add `+skip_fuse_sense`
 to the `args` of its testlist entry to bypass the slow sense path; it must then
-grade no fuse- or LC-derived value. <<sep-standin-skip-fuse-sense>> records the
+grade no fuse- or LC-derived value. The CPU takes the TDR vector only while
+SEP core debug is permitted, so a CPU firmware boot test that skips the sense
+also passes `+sep_shadow_reg_preload` with the TEST_DEV image
+`tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
+<<sep-standin-skip-fuse-sense>> records the
 claim and scope of this bypass for every leaf that uses it. Real eFuse
 tests omit that bypass and let the RTL fuse-sense FSM finish against the
 generic eFuse model.
@@ -2016,6 +2021,21 @@ direct register reads or SEP top inputs that the testbench drives
 `inbound_filter_skip_i`), relies on the reset decode that `+skip_fuse_sense`
 leaves in place.
 
+A CPU firmware boot leaf (`run_modes = ["cpu"]`) that starts the CPU through
+the reset-vector TDR also carries
+`+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
+The CPU uses the TDR value only while SEP core debug is permitted
+(`hw/sys/sep/doc/cpu.adoc`, Reset Vector), and the reset decode (INVALID)
+does not permit it. The file is the `--emit` output of
+`cocotb/env/sep_generate_efuse_preload.py` for
+`efuse_configurations/sep_efuse_lc_test_dev.toml`: every shadow word is 0
+except `LC_STATE` 0xF0, so the LC decode is TEST_DEV with no disable bit set,
+and every debug level and `FEAT_CTRL` feature, `sep_debug` and `entropy_dbg`
+included, is enabled. The inbound filter is therefore skipped in these leaves.
+Each claim of such a leaf holds at that decode: no graded value comes from fuse
+or LC state, and no leaf grades a refusal of the inbound filter or of the ESRC
+FIFO.
+
 |Why the real path is not needed
 |A test that does not need fuse content may use `+skip_fuse_sense`. The real
 sense path and the shadow are graded by the eFuse and LCC tests, which run
@@ -2026,6 +2046,8 @@ without the plusarg.
 `+skip_fuse_sense` in its `args` and grades no fuse- or LC-derived value. A
 test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
+A CPU firmware boot leaf in the scope also carries the TEST_DEV shadow
+preload above.
 `sep_efuse_shadow_preload_test` is outside this scope. It also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
 (`hw/ip/efuse/rtl/efuse_shadow_regs.sv:56-57`, `:241-245`) that the path
@@ -2148,11 +2170,13 @@ ID.
 |Stand-in |Command |Expected
 
 |`+skip_fuse_sense` on leaves that grade no fuse- or LC-derived state
-|`++awk '/^name = /{n=$3} /^args = .*\+skip_fuse_sense/{print FILENAME ": " n}' hw/sys/sep/dv/testlists/*.toml++`,
+|`++awk '/^name = /{n=$3} /"\+skip_fuse_sense"/{print FILENAME ": " n}' hw/sys/sep/dv/testlists/*.toml++`,
 then `grep -n 'BRINGUP LOG: feat_ctrl'` in any log of
 `sep_fabric_smc_route_test`
 |Each listed test grades no fuse- or LC-derived value (its contract states
-real sense where it needs fuse content), and
+real sense where it needs fuse content), each listed `cpu` run-mode test that
+boots through the reset-vector TDR also carries the TEST_DEV
+`+sep_shadow_reg_preload`, and
 `feat_ctrl=0x0000000000000000`, the reset decode.
 
 |`test_en_i` pin inventory
