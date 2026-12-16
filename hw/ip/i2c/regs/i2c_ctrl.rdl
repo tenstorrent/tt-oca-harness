@@ -26,7 +26,7 @@ addrmap i2c_ctrl #(
         field {
             sw = rw;
             hw = r;
-            desc = "SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. The SMBus input of the pad that this setting makes an output reaches this instance deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.";
+            desc = "SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. For the pad that this setting makes an output, the integration holds this instance's SMBus input deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.";
         } I2C_CONTROLLER_MODE_EN[4:4] = 0x0;
 
         field {

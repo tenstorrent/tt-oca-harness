@@ -20,7 +20,7 @@ extern "C" {
 #define I2C_CTRL__I2C_CTRL__I2C_EN_bp 0
 #define I2C_CTRL__I2C_CTRL__I2C_EN_bw 1
 #define I2C_CTRL__I2C_CTRL__I2C_EN_reset 0x0
-// SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. The SMBus input of the pad that this setting makes an output reaches this instance deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.
+// SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. For the pad that this setting makes an output, the integration holds this instance's SMBus input deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.
 #define I2C_CTRL__I2C_CTRL__I2C_CONTROLLER_MODE_EN_bm 0x10
 #define I2C_CTRL__I2C_CTRL__I2C_CONTROLLER_MODE_EN_bp 4
 #define I2C_CTRL__I2C_CTRL__I2C_CONTROLLER_MODE_EN_bw 1
@@ -35,7 +35,7 @@ typedef union {
         // I2C Pad Function Select. When set, the integration routes this instance's SCL, SDA, SMBus alert and SMBus suspend signals to their pads. Does not enable the I2C core; CTRL.ENABLEHOST and CTRL.ENABLETARGET select the core's operating mode.
         uint32_t I2C_EN :1;
         uint32_t :3;
-        // SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. The SMBus input of the pad that this setting makes an output reaches this instance deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.
+        // SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. For the pad that this setting makes an output, the integration holds this instance's SMBus input deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.
         uint32_t I2C_CONTROLLER_MODE_EN :1;
         uint32_t :3;
         // SMBus Enable. Gates the SMBus Alert signal.
