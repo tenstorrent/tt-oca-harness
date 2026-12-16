@@ -224,6 +224,11 @@ follows:
   whatever the byte strobes. The exception is `smc_cpu_ctrl` `RESET_CTRL`,
   which stores bits `[23:9]` and `[63:25]` as written and returns them on
   read.
+* A write may strobe any subset of a register's byte lanes, including fewer
+  lanes than the register's access width. It acts only on the field bits in
+  the strobed lanes, each with its field's write behaviour, and leaves the
+  bits in the other lanes unchanged. A 32-bit write to one half of a 64-bit
+  register therefore changes only that half.
 * A write to a read-only register, or to the read-only fields of a register,
   answers `OKAY` and has no effect on those bits. It sets no error flag and
   raises no interrupt.
@@ -237,7 +242,13 @@ follows:
   of each block discards `AxLOCK`, so an exclusive read or write is performed
   as a normal access and answers `OKAY`, never `EXOKAY`.
 
-Other units, such as the mailbox, state their own responses.
+The alias, M-mode and Xvisor remap tables use each write to a region as soon
+as it lands, a narrow write included. Program a region while its `valid` bit
+is clear and set `valid` with the last write, or change an enabled region only
+with one 64-bit write to one register.
+
+Other units, such as the mailbox and the watchdog, state their own responses
+and write rules.
 
 === Access Control and Security
 
