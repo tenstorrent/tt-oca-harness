@@ -23,8 +23,8 @@
       << CPU_CTRL__CORE_RESET_PULSE_COUNT__PRE_RESET_COUNT_bp) | \
      (CPU_CTRL__CORE_RESET_PULSE_COUNT__POST_RESET_COUNT_reset \
       << CPU_CTRL__CORE_RESET_PULSE_COUNT__POST_RESET_COUNT_bp))
-// core_resets_done[0], bit 32 of the register: bit 0 of its upper word.
-#define CORE0_RESET_DONE 1u
+// core_resets_done[0], in the register's upper word.
+#define CORE0_RESET_DONE (1u << (CPU_CTRL__CORE_RESET_PULSE_COUNT__CORE_RESETS_DONE_bp - 32u))
 
 #define SMC_DMA_CHANNELS 16u
 #define SMC_DMA_STATUS(n) SMU_BL1_SEP_VIEW(SMC_TOP_DMA_CTRL_STATUS_0_BASE_ADDR + 4u * (n))

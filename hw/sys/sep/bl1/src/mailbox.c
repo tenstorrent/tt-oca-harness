@@ -25,8 +25,8 @@
 #define ENTRY_END SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR(15)
 _Static_assert(SMU_BL1_FILTER_ENTRY == 15u, "the entry registers above are entry 15's");
 
-// FILTER_CONFIG bit 63, in the upper word.
-#define CONFIG_HI_LOCKED (1u << 31)
+// FILTER_CONFIG.locked, in the upper word.
+#define CONFIG_HI_LOCKED ((uint32_t)(FILTER_CTRL__FILTER_CONFIG__LOCKED_bm >> 32))
 // Read and write, single beats, from the SMC's source ID. The SMC's direct path marks an access
 // non-secure unless its address has bit 55 set, and the aperture's does not, so the entry
 // admits non-secure beats; it matches one security state only. data_bus_width is read-only and

@@ -29,5 +29,7 @@ _Static_assert(SMU_BL1_STATUS_SRAM_INIT == SMC_SEP_STATUS_SRAM_INIT &&
                    SMU_BL1_STATUS_BUFFER_READY == (1u << SMC_SEP_STATUS_BUFFER_READY_BIT) &&
                    SMU_BL1_STATUS_HART0_PARKED == SMC_SEP_STATUS_HART0_PARKED,
                "coordination status bits differ from the SMC Boot ROM");
+_Static_assert(SMU_BL1_RESET_CTRL_CORE0_BIT == CPU_CTRL__RESET_CTRL__CORE0_RESET_N_N0_SCAN_bm,
+               "core 0's reset bit differs from RESET_CTRL");
 _Static_assert(SMU_BL1_PARK_REQ_VALUE == SMC_PARK_REQ_VALUE,
                "park request value differs from the SMC Boot ROM");
