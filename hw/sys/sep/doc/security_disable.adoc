@@ -83,7 +83,23 @@ implemented in a metal-programmable revision cell, strapped to 1 (comparator
 enabled) in A0 silicon and re-strapped to 0 at top metal in later revisions,
 so the feature is killed without a re-spin.
 
+[[sec-dis-implementation-requirements]]
 == Implementation Requirements
+
+* The adopter must replace the default SEP_SEC_DISABLE_TOKEN_DIGEST, all
+zeros, and the digest must not be all zeros or all ones: the computed digest
+and its valid bit have no reset, so they can power up in a uniform state that
+matches such a digest with no token presented. The SEP rejects such a digest
+at elaboration unless SEP_SEC_DISABLE_TOKEN_INSECURE_OK is set, which only
+reference and verification builds may do. A digest whose SEC_DIS_TOKEN is
+known outside the HSM gives SEC_DIS to whoever holds that token. The
+ifdef::backend-html5[]
+xref:ocah-integrator-guide::smu-sep.adoc#sep-sec-dis-token-digest[Integrator Guide]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-integrator-guide/latest/smu-sep.html#sep-sec-dis-token-digest[Integrator Guide]
+endif::backend-pdf[]
+names the parameter that carries it.
 
 * The token secret itself is never stored in RTL; the RTL stores only the
 token hash value, and the hardware forces every presented token through the
@@ -115,4 +131,5 @@ SEP_SEC_DISABLE_TOKEN_DIGEST may be bound at any convenient point in the
 implementation flow -- for example as an RTL parameter passed down the
 instance hierarchy (chiplet top to SMU to SEP to fuse controller). One member of the DV team
 shall perform final verification of the SEC_DIS_TOKEN functionality on the
-post-layout extracted netlist with *_gate-level simulation_*.
+post-layout extracted netlist with *_gate-level simulation_*: a match with the
+product token shows that the netlist carries its digest, not the default.

@@ -5,7 +5,8 @@
 //
 // Contains the RV32 core, PIC, and debug module with the ICCM and DCCM controllers; the TCM
 // RAM macros sit outside, in sep_tcm_wrapper. The core boots from the boot ROM base and
-// core_id is 0. The external
+// core_id is 0. The reset-vector TDR of the core debug TAP replaces the boot ROM base only
+// while dbg_disable_i is low. The external
 // interface is mostly not EL2-specific so another core can replace EL2 with limited churn
 // above.
 //
@@ -36,6 +37,9 @@ module sep_cpu (
   output logic jtag_tdo_o,                    // JTAG test data output; valid while jtag_tdoEn_o is
                                               // high.
   output logic jtag_tdoEn_o,                  // JTAG Test Data Output enable.
+  input  logic dbg_disable_i,                 // SEP core debug disable on clk_i, active-high; while
+                                              // high the core resets to the boot ROM base and
+                                              // ignores the reset-vector TDR.
 
   input  logic mpc_debug_halt_req_i,          // Asynchronous multi-processor-controller debug halt
                                               // request.
@@ -209,6 +213,8 @@ module sep_cpu (
     .jtag_trst_n (jtag_trst_ni), // JTAG Reset
     .jtag_tdo    (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn  (jtag_tdoEn_o), // JTAG Test Data Output enable
+
+    .rst_vec_tdr_disable (dbg_disable_i),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req (mpc_debug_halt_req_i),   // Async halt request

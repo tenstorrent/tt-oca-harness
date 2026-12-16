@@ -49,6 +49,16 @@ WDOG_COUNT = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_COUNT_BASE_ADDR")
 WDOG_ENABLE = c_header_u32(_AON_H, "AON_TIMER__WDOG_CTRL__ENABLE_bm")
 # Small bark and bite thresholds, in watchdog clock ticks, so the bite arrives early.
 WDOG_THRESHOLD = 0x20
+# aon_timer.h gives the reset value of both thresholds, 0. hw/sys/sep/doc/watchdog.adoc says
+# each threshold fires once the watchdog count reaches it, so a bite threshold of 0 is met as
+# soon as the watchdog is enabled. A threshold write that did not land would therefore still
+# raise the request, so each threshold is read back before the enable and must differ from its
+# reset value.
+WDOG_THRESHOLD_RESETS = (
+    c_header_u32(_AON_H, "AON_TIMER__WDOG_BARK_THOLD__THRESHOLD_reset"),
+    c_header_u32(_AON_H, "AON_TIMER__WDOG_BITE_THOLD__THRESHOLD_reset"),
+)
+assert WDOG_THRESHOLD not in WDOG_THRESHOLD_RESETS
 # System-bus access size 2 is a 32-bit access (RISC-V Debug Specification 0.13, sbcs.sbaccess).
 SB_ACCESS_32 = 2
 
@@ -269,6 +279,21 @@ class smu_sep_wdt_bite_to_smc_reset_test_seq(smu_sep_sba_fabric_sweep_test_seq):
 
         await self._sb_ok(jtag, WDOG_BARK, SB_ACCESS_32, WDOG_THRESHOLD)
         await self._sb_ok(jtag, WDOG_BITE, SB_ACCESS_32, WDOG_THRESHOLD)
+        thresholds = {}
+        for name, addr in (("WDOG_BARK_THOLD", WDOG_BARK), ("WDOG_BITE_THOLD", WDOG_BITE)):
+            err, thresholds[name] = await self._sb(jtag, addr, SB_ACCESS_32)
+            if err:
+                raise AssertionError(f"system-bus read of {name} 0x{addr:08x}: sberror={err}")
+        self._log(
+            "CELL thresholds_read_back "
+            + " ".join(f"{name}=0x{value:08x}" for name, value in thresholds.items())
+        )
+        if any(value != WDOG_THRESHOLD for value in thresholds.values()):
+            raise AssertionError(
+                f"bench guard: watchdog thresholds read {thresholds} before the enable, "
+                f"0x{WDOG_THRESHOLD:x} was written to both; the bite that follows would not "
+                "be the bite this leaf programs"
+            )
         await self._sb_ok(jtag, WDOG_COUNT, SB_ACCESS_32, 0)
         enable_idx = len(self.trace)
         await self._sb_ok(jtag, WDOG_CTRL, SB_ACCESS_32, WDOG_ENABLE)

@@ -17,6 +17,10 @@ The seed draws the strobe count at which the strap rises and the later one at wh
 both below 255, so the pulse ends before the completion rise that follows the 256th strobe and
 the strap is 0 at the rise. A run whose strap is still 1 at the rise logs a missed window and
 does not claim the pulse leg.
+
+The pulse leg also reads ``secure_tm_req_i`` at the wrapper input on each of its samples and
+requires 1 on every one: a pulse that never reached the SMU would otherwise read as
+"secure_tm_o stays 0 while the strap is 1".
 """
 
 from __future__ import annotations
@@ -88,6 +92,13 @@ class smu_secure_tm_real_sense_window_test_seq:
         val = pin.value
         if not val.is_resolvable:
             raise AssertionError(f"X/Z on {name}: {val}")
+        return int(val) & 1
+
+    def _wrapper_strap(self) -> int:
+        """``secure_tm_req_i`` as the SMU wrapper sees it, not the bench driver's own net."""
+        val = self.dut.u_dut.secure_tm_req_i.value
+        if not val.is_resolvable:
+            raise AssertionError(f"X/Z on u_dut.secure_tm_req_i: {val}")
         return int(val) & 1
 
     def _step(self, step: str, text: str) -> None:
@@ -163,7 +174,7 @@ class smu_secure_tm_real_sense_window_test_seq:
         done_rec = self.sites["done_rise_2"]
         raise_rec = self.sites["strobe_raise"]
         lower_rec = self.sites["strobe_lower"]
-        samples = highs = pulse_samples = pulse_highs = 0
+        samples = highs = pulse_samples = pulse_highs = pulse_strap_highs = 0
         strap_high = False
         raised = lowered = False
         for cycle in range(DONE_BOUND):
@@ -193,6 +204,7 @@ class smu_secure_tm_real_sense_window_test_seq:
             if strap_high:
                 pulse_samples += 1
                 pulse_highs += sample
+                pulse_strap_highs += self._wrapper_strap()
             if not raised and strobes >= self.strobe_raise:
                 dut.tb_secure_tm_req.value = 1
                 strap_high = raised = True
@@ -215,6 +227,7 @@ class smu_secure_tm_real_sense_window_test_seq:
             "highs": highs,
             "pulse_samples": pulse_samples,
             "pulse_highs": pulse_highs,
+            "pulse_strap_highs": pulse_strap_highs,
             "strobes": self._strobes() - base,
         }
 
@@ -310,9 +323,10 @@ class smu_secure_tm_real_sense_window_test_seq:
                 evidence=CLEAR,
             )
             self.log.info(
-                "CELL strap_1_before_sample pulse_samples=%d highs=%d %s",
+                "CELL strap_1_before_sample pulse_samples=%d highs=%d secure_tm_req_i_highs=%d %s",
                 window["pulse_samples"],
                 window["pulse_highs"],
+                window["pulse_strap_highs"],
                 self._drawn(),
             )
             if self.missed_window:
@@ -323,9 +337,14 @@ class smu_secure_tm_real_sense_window_test_seq:
                 )
             else:
                 sb.expect_eq(
-                    f"secure_tm_o samples while the strap pulses at 1 before done {self._drawn()}",
-                    (window["pulse_samples"] > 0, window["pulse_highs"]),
-                    (True, 0),
+                    "pulse samples before done: some taken, secure_tm_req_i reads 1 at the "
+                    f"wrapper on each, secure_tm_o high on none {self._drawn()}",
+                    (
+                        window["pulse_samples"] > 0,
+                        window["pulse_strap_highs"] == window["pulse_samples"],
+                        window["pulse_highs"],
+                    ),
+                    (True, True, 0),
                     evidence=NO_FOLLOW,
                 )
 

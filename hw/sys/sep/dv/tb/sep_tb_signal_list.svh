@@ -579,9 +579,10 @@
 // j_axi). This is the DUT's real `axil_sep_otp_jtag_*` port (efuse_axil:
 // addr32/data32) -- the debug/JTAG path into the eFuse interface controller,
 // which arbitrates with the CPU's eFuse-MMR path at the eFuse AXI-Lite mux and
-// is LC-state-gated (in PROD/RMA_SIP the JTAG path may read/write only the MMR
-// token region; a shadow/CSR access is routed to an error slave -> 0xbadcab1e).
-// Used by `sep_efuse_jtag_axil_el2_cpu_mux_test`. Idle for every other test.
+// is LC-state-gated (outside TEST_DEV and RMA_CHIPLET, and on an LC_STATE
+// integrity error, the JTAG path may read/write only the MMR token region; a
+// shadow/CSR access is routed to an error slave -> SLVERR, 0xbadcab1e).
+// Idle unless a test drives it.
 // ------------------------------------------------------------------
 `SEP_TB_IN(logic [31:0], j_axi_awaddr)
 `SEP_TB_IN(logic [2:0], j_axi_awprot)

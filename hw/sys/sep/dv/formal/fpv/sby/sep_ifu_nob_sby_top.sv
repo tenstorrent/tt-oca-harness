@@ -8,21 +8,21 @@
 //                        "assign ifu_axi_wvalid = '0;", passed through el2_ifu.sv:55,67
 //                        (mem_ctl .* at :314), el2_veer.sv:215,228 (ifu .* at :1085),
 //                        el2_veer_wrapper.sv:131,144 (veer .* at :905) to
-//                        hw/sys/sep/rtl/sep_cpu.sv:330,342 (ifu_axi_req_raw). aw.user, w.user,
-//                        ar.user and aw.atop are the sep_cpu.sv:515-517,528 literals. Every other
+//                        hw/sys/sep/rtl/sep_cpu.sv:336,348 (ifu_axi_req_raw). aw.user, w.user,
+//                        ar.user and aw.atop are the sep_cpu.sv:521-523,534 literals. Every other
 //                        IFU request field (AW/W payload, b_ready, the whole AR channel, r_ready)
 //                        is free, a superset of what the IFU drives.
-//   u_ifu_local_alias_remap  sep_cpu.sv:556-568 (local_alias_base_i free: SEP_LOCAL_BASE_ADDR).
-//   ifu_aw/ar_select         sep_cpu.sv:593-610, the same expressions.
-//   u_ifu_axi_demux          sep_cpu.sv:611-641.   u_ifu_axi_err_slv  sep_cpu.sv:651-663.
-//   ROM port (0)             sep_cpu.sv:644-645 -> hw/sys/sep/rtl/sep.sv:773-774,
-//                            u_boot_rom_axi_mux sep.sv:778-808 (input 1, the LSU ROM request,
-//                            free), u_boot_rom_memory_interface sep.sv:810-844 (macro rsp free).
-//   SRAM port (1)            sep_cpu.sv:647-648 -> sep.sv:436-437, u_sep_local_axi_xbar_wrapper
+//   u_ifu_local_alias_remap  sep_cpu.sv:562-574 (local_alias_base_i free: SEP_LOCAL_BASE_ADDR).
+//   ifu_aw/ar_select         sep_cpu.sv:599-616, the same expressions.
+//   u_ifu_axi_demux          sep_cpu.sv:617-647.   u_ifu_axi_err_slv  sep_cpu.sv:657-669.
+//   ROM port (0)             sep_cpu.sv:650-651 -> hw/sys/sep/rtl/sep.sv:774-775,
+//                            u_boot_rom_axi_mux sep.sv:779-809 (input 1, the LSU ROM request,
+//                            free), u_boot_rom_memory_interface sep.sv:811-845 (macro rsp free).
+//   SRAM port (1)            sep_cpu.sv:653-654 -> sep.sv:436-437, u_sep_local_axi_xbar_wrapper
 //                            sep.sv:429-477 (lsu, dbg, dma, ext requests free; every master
 //                            response except sram free), sram_req/sram_rsp -> u_sram_burst_demux
-//                            sep.sv:676-719, u_sram_burst_err_slv :721-732,
-//                            u_sram_memory_interface :735-767 (macro rsp free).
+//                            sep.sv:677-720, u_sram_burst_err_slv :722-733,
+//                            u_sram_memory_interface :736-768 (macro rsp free).
 // Resets: rst_ni drives the CPU-side and crossbar logic, sep_rst_ni (sep.sv sep_reset_n) the ROM
 // mux and both memory interfaces, as in sep.sv. Both are low in the first cycle and free after.
 // IFU_AW_FREE replaces the aw_valid and w_valid literals by free inputs (twin build only).
@@ -82,10 +82,10 @@ module sep_ifu_nob_sby_top (
     ifu_axi_req_raw.aw_valid = '0;  // el2_ifu_mem_ctl.sv:1215
     ifu_axi_req_raw.w_valid  = '0;  // el2_ifu_mem_ctl.sv:1227
 `endif
-    ifu_axi_req_raw.aw.user  = sep_pkg::SepSourceId;  // sep_cpu.sv:515
-    ifu_axi_req_raw.w.user   = sep_pkg::SepSourceId;  // sep_cpu.sv:516
-    ifu_axi_req_raw.ar.user  = sep_pkg::SepSourceId;  // sep_cpu.sv:517
-    ifu_axi_req_raw.aw.atop  = '0;                    // sep_cpu.sv:528
+    ifu_axi_req_raw.aw.user  = sep_pkg::SepSourceId;  // sep_cpu.sv:521
+    ifu_axi_req_raw.w.user   = sep_pkg::SepSourceId;  // sep_cpu.sv:522
+    ifu_axi_req_raw.ar.user  = sep_pkg::SepSourceId;  // sep_cpu.sv:523
+    ifu_axi_req_raw.aw.atop  = '0;                    // sep_cpu.sv:534
   end
 
   axi_window_remap #(
