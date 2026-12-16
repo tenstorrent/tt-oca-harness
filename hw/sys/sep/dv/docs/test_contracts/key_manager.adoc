@@ -3765,7 +3765,7 @@ The image reports every value through the KM mailbox write register. It performs
 
 *Area*: Key Manager vault
 
-*Run mode*: `cpu` (EL2 firmware `fw/tests/km_aes_sram_cpu_rand_test`, built in mode `el2_km_rom_main`), real fuse sense of a PROD eFuse image, the production Key Manager image (`+km_rom_hex=rom_main.rom.parhex`), `+esrc_noise_force`, 1 seed, `reseed` 1, Verilator and VCS. Testlist: entry in `hw/sys/sep/dv/testlists/km.toml`; groups `all` and `cpu` in `hw/sys/sep/dv/testlists/all.toml`.
+*Run mode*: `cpu` (EL2 firmware `fw/tests/km_aes_sram_cpu_rand_test`, built in mode `el2_km_rom_main`), real fuse sense of a PROD eFuse image, the production Key Manager image (`+km_rom_hex=rom_main.rom.parhex`), `+esrc_noise_force`, the Boot ROM image that jumps to the ICCM base (`+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex`: the sensed state disables SEP core debug, so the CPU starts at the Boot ROM base), 1 seed, `reseed` 1, Verilator and VCS. Testlist: entry in `hw/sys/sep/dv/testlists/km.toml`; groups `all` and `cpu` in `hw/sys/sep/dv/testlists/all.toml`.
 
 *Source Module*: `sep_km_aes_sram_cpu_rand_test`
 

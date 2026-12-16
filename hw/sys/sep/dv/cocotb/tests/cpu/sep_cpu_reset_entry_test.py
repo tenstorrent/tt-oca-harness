@@ -170,9 +170,11 @@ Checks:
                        narrowed to the 32-bit ``aon_timer`` register block).
                        The (a) read-back is graded on the bus: an AR of size 8
                        to the pair after the write's B, and an R beat that
-                       carries the written value. No TT text states the BRESP
-                       or RRESP code of these accesses, so the codes are logged
-                       (INFO-WDT-STORE-RESP) and not graded.
+                       carries the written value. The BRESP and RRESP codes
+                       are logged (INFO-WDT-STORE-RESP), not graded; for (a)
+                       ``sberror`` must read 0 after the write and the read,
+                       since only addresses outside the 64-byte register window
+                       answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``).
                        Graded only in the ``_wdt_store`` entries.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
@@ -2472,7 +2474,10 @@ class sep_cpu_reset_entry_test(sep_base_test):
         write's B, size 8, and an R beat whose data is the written value and is
         what ``sbdata1``/``sbdata0`` return. ``sbdata`` must hold another value
         before the read, so the read is what put the written value there. The
-        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP), not graded.
+        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP), not graded; an (a)
+        access also needs ``sberror`` 0 after the write and the read, because only
+        addresses outside the register window answer SLVERR
+        (``hw/sys/sep/doc/watchdog.adoc:19``).
         """
 
         def h(v, width=8):

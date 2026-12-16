@@ -373,7 +373,7 @@ class sep_km_aes_sram_cpu_rand_test(sep_base_test):
         self._grade(chk, plan)
         if boot_err is not None:
             raise boot_err
-        chk.finish(f"n={plan.n}")
+        chk.finish(f" n={plan.n}")
 
     def _grade(self, chk: SepChkLog, plan: _Plan) -> None:
         # Parameter block echo and key CRCs.
