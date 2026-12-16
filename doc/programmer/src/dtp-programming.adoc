@@ -525,6 +525,9 @@ failure analysis, in a lifecycle state that permits SEP core debug:
   redirect the first start after a SEP cold reset, set the override before the
   cold reset.
 . Wait until fuse sensing completes.
+. Drive five TCK cycles with TMS high. The TAP leaves reset on the second TCK
+  rising edge after SEP core debug becomes permitted, so the first two TCK edges
+  after that do not move the TAP state machine.
 . Select the reset-vector TDR with JTAG instruction opcode `0x18` and shift in
   the alternate address. The TDR stores address bits [31:1]; bit 0 is zero.
 . Release the override.

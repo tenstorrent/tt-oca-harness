@@ -255,8 +255,9 @@ analysis flows that execute from a memory other than the Boot ROM. The CPU
 uses the TDR value only while SEP core debug is permitted
 (`dbg_disable_o.stap_sep` is 0). While it is 1, the CPU starts at the Boot ROM
 base whatever the TDR holds. The TDR stores address bits [31:1]; bit 0 is zero.
-A CPU reset or a SEP reset does not change the TDR; a TAP reset restores the
-default. The Programmer's Guide gives the
+A CPU reset or a SEP reset does not change the TDR. TRST, Test-Logic-Reset, a
+SEP cold reset and a disabled SEP core debug level reset the TAP and the TDR.
+The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-sep-reset-vector[redirect procedure].
 endif::backend-html5[]
