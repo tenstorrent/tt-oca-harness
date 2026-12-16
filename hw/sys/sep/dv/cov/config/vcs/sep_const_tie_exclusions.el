@@ -32,7 +32,7 @@
 // ---- SEP-REFCNT-EN-ARM: Reference counter !ref_cnt_en arms ----
 CHECKSUM: "730841719 759491113"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter
-ANNOTATION: "SEP-REFCNT-EN-ARM: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:744 ties cnt_en_i to 1'b1; hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv:55-62 carry it through prim_sync3 (hw/common/ocah_prim/rtl/prim_sync3.sv:29-48, reset-less hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv:18-22) to ref_cnt_en, so the !ref_cnt_en arm (prim_refclk_count_w_cdc.sv:160, :176, :194) never runs after the synchronizer fills, and before that bin_count is held by prstb_synced_rd (:133-135). Stays graded: the update arm (:158, :174, :192) and the count arm, including the last-chunk carry arm (:199). NOT waived: any arm a CSR write to REFERENCE_COUNTER or the count value selects."
+ANNOTATION: "SEP-REFCNT-EN-ARM: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:800 ties cnt_en_i to 1'b1; hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv:55-62 carry it through prim_sync3 (hw/common/ocah_prim/rtl/prim_sync3.sv:29-48, reset-less hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv:18-22) to ref_cnt_en, so the !ref_cnt_en arm (prim_refclk_count_w_cdc.sv:160, :176, :194) never runs after the synchronizer fills, and before that bin_count is held by prstb_synced_rd (:133-135). Stays graded: the update arm (:158, :174, :192) and the count arm, including the last-chunk carry arm (:199). NOT waived: any arm a CSR write to REFERENCE_COUNTER or the count value selects."
 Block 9 "2464525810" "bin_count_next[(ChunkSize - 1):0] = bin_count[(ChunkSize - 1):0];"
 Block 14 "2599873816" "bin_count_next[(((1 + 1) * ChunkSize) - 1):(1 * ChunkSize)] = bin_count[(((1 + 1) * ChunkSize) - 1):(1 * ChunkSize)];"
 Block 19 "1133908689" "bin_count_next[(((2 + 1) * ChunkSize) - 1):(2 * ChunkSize)] = bin_count[(((2 + 1) * ChunkSize) - 1):(2 * ChunkSize)];"
@@ -40,7 +40,7 @@ Block 24 "886387174" "bin_count_next[(REF_COUNT_WIDTH - 1):(3 * ChunkSize)] = bi
 
 CHECKSUM: "730841719 3941566749"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter
-ANNOTATION: "SEP-REFCNT-EN-ARM: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:744 ties cnt_en_i to 1'b1; hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv:55-62 carry it through prim_sync3 (hw/common/ocah_prim/rtl/prim_sync3.sv:29-48, reset-less hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv:18-22) to ref_cnt_en, so the !ref_cnt_en arm (prim_refclk_count_w_cdc.sv:160, :176, :194) never runs after the synchronizer fills, and before that bin_count is held by prstb_synced_rd (:133-135). Stays graded: the update arm (:158, :174, :192) and the count arm, including the last-chunk carry arm (:199). NOT waived: any arm a CSR write to REFERENCE_COUNTER or the count value selects."
+ANNOTATION: "SEP-REFCNT-EN-ARM: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:800 ties cnt_en_i to 1'b1; hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv:55-62 carry it through prim_sync3 (hw/common/ocah_prim/rtl/prim_sync3.sv:29-48, reset-less hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv:18-22) to ref_cnt_en, so the !ref_cnt_en arm (prim_refclk_count_w_cdc.sv:160, :176, :194) never runs after the synchronizer fills, and before that bin_count is held by prstb_synced_rd (:133-135). Stays graded: the update arm (:158, :174, :192) and the count arm, including the last-chunk carry arm (:199). NOT waived: any arm a CSR write to REFERENCE_COUNTER or the count value selects."
 Branch 2 "1385964609" "cnt_update_value_valid" (1) "cnt_update_value_valid 0,1"
 Branch 3 "2844154232" "cnt_update_value_valid" (1) "cnt_update_value_valid 0,1,-"
 Branch 4 "2491793344" "cnt_update_value_valid" (1) "cnt_update_value_valid 0,1,-"
@@ -50,7 +50,7 @@ Branch 5 "3117349052" "cnt_update_value_valid" (1) "cnt_update_value_valid 0,1,-
 // ---- SEP-FILTER-LOCK-RD: Filter lock demux read select literal 0 ----
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -59,7 +59,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -68,7 +68,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -77,7 +77,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -86,7 +86,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -95,7 +95,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[16].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -104,7 +104,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -113,7 +113,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -122,7 +122,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -131,7 +131,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -140,7 +140,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -149,7 +149,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -158,7 +158,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[17].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -167,7 +167,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[18].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -176,7 +176,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[20].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -185,7 +185,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[24].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -194,7 +194,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -203,7 +203,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -212,7 +212,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -221,7 +221,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -230,7 +230,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[19].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -239,7 +239,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[21].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -248,7 +248,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[22].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -257,7 +257,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[25].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -266,7 +266,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[26].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -275,7 +275,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[28].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -284,7 +284,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -293,7 +293,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[23].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -302,7 +302,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[27].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -311,7 +311,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[29].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -320,7 +320,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[30].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -329,7 +329,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[31].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -338,7 +338,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -347,7 +347,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -356,7 +356,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -365,7 +365,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -374,7 +374,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -383,7 +383,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -392,7 +392,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -401,7 +401,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -410,7 +410,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -419,7 +419,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -428,7 +428,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -437,7 +437,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -446,7 +446,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -455,7 +455,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -464,7 +464,7 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
@@ -473,16 +473,16 @@ Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
 CHECKSUM: "3444056017 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle axil_resp_o.r_valid "logic axil_resp_o.r_valid"
 Toggle axil_resp_o.ar_ready "logic axil_resp_o.ar_ready"
 Toggle axi_resp.r.last "logic axi_resp.r.last"
 Toggle axi_resp.r_valid "logic axi_resp.r_valid"
 Toggle axi_resp.ar_ready "logic axi_resp.ar_ready"
 
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:492 (outbound) / :608 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
+ANNOTATION: "SEP-FILTER-LOCK-RD: sep_system_csr.sv:520 (outbound) / :664 (inbound) tie the lock demux slv_ar_select_i to 1'b0; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-389 store it in the AR spill register (reset '0, cc_spill_register_flushable.sv:47,55,60), :394-396 gate port 1 ar_valid and :401-417,447-448 gate port 1 r_ready with select==1, so the lock error slave never takes a read: axi_err_slv.sv:157-158 (ar_ready = ~r_fifo_full, 1 from reset), :193,197,200-201 (r_valid, r.last 0), axi_lite_to_axi.sv:78,84. Stays graded: the locked write path (aw/w/b of the error slave) and filter_reg_aw_select from FILTER_CONFIG.locked. NOT waived: any write-side field."
 Toggle gen_outbound_filter_reg[0].locked_reg_req.r_ready "logic gen_outbound_filter_reg[0].locked_reg_req.r_ready"
 Toggle gen_outbound_filter_reg[1].locked_reg_req.r_ready "logic gen_outbound_filter_reg[1].locked_reg_req.r_ready"
 Toggle gen_outbound_filter_reg[2].locked_reg_req.r_ready "logic gen_outbound_filter_reg[2].locked_reg_req.r_ready"
@@ -698,7 +698,7 @@ Toggle demux_resps[0].b.resp [1:0] "logic demux_resps[0].b.resp[1:0]"
 Toggle demux_resps[1].b.resp [1:0] "logic demux_resps[1].b.resp[1:0]"
 Toggle demux_resps[2].b.resp [1:0] "logic demux_resps[2].b.resp[1:0]"
 
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-RESP-ERR0: the PeakRDL response buffer error flag resets to 0 and loads only cpuif_rd_err/cpuif_wr_err, and rresp/bresp = err ? 2'b10 : 2'b00: alias_remap_reg.sv:445,473,478 (errors literal '0), :166,176,181,208-213; filter_ctrl_reg.sv:596,630,635, :167,177,182,209-214; output_remap_reg.sv:345,366 err = decoded_err, :249-250 with cpuif_addr bit 3 from axil addr bit 3, which sep_system_csr.sv:336,347,404,415 tie to 1'b0, so decoded_err is 0; the lock error slave never returns a read beat (SEP-FILTER-LOCK-RD) and its write SLVERR has bit 0 = 0; axi_lite_demux.sv:357,438-446 forward these or '0 (SpillB/SpillR bypass). Stays graded: resp bit 1 of the CPU-control and scratch blocks and the lock write SLVERR. The address-decode miss port [8] response is a different source and is in SEP-CSR-MISS-ERRSLV."
 Toggle sep_system_csr_axil_resps[0].r.resp [1:0] "logic sep_system_csr_axil_resps[0].r.resp[1:0]"
@@ -762,7 +762,7 @@ Toggle gen_inbound_filter_reg[15].filter_reg_resp.b.resp [1:0] "logic gen_inboun
 // ---- SEP-CSR-READBACK-ZERO: Regblock readback zero fill ----
 CHECKSUM: "1782394001 3832173089"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_system_csr_addr_demux
-ANNOTATION: "SEP-CSR-READBACK-ZERO: these data bits are literal 0 in every readback arm of every register of the block, so the address does not matter; the rdata buffer resets to '0 and loads only readback_data: alias_remap_reg.sv:459-469 ([11:0], [62:60]), output_remap_reg.sv:359-364 ([62:56]), filter_ctrl_reg.sv:610-627 ([62:56]), hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:327-333 ([63:32]); the lock error slave read data is '0 (sep_system_csr.sv:532,648) and never returns a beat (SEP-FILTER-LOCK-RD); axi_lite_demux.sv:438-446 forward the selected port or '0. Stays graded: every field bit and the alias REGION_ATTRS cacheable bits [59:56] and bit 63. The miss port [8] read data is a different source and is in SEP-CSR-MISS-ERRSLV. NOT waived: any bit a register field drives.; the warm-reset SLVERR slave read data is '0 (sep_system_csr.sv:896) and u_scratch_warm_axil_demux forwards the selected port (sep_system_csr.sv:883-886)"
+ANNOTATION: "SEP-CSR-READBACK-ZERO: these data bits are literal 0 in every readback arm of every register of the block, so the address does not matter; the rdata buffer resets to '0 and loads only readback_data: alias_remap_reg.sv:459-469 ([11:0], [62:60]), output_remap_reg.sv:359-364 ([62:56]), filter_ctrl_reg.sv:610-627 ([62:56]), hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:327-333 ([63:32]); the lock error slave read data is '0 (sep_system_csr.sv:560,704) and never returns a beat (SEP-FILTER-LOCK-RD); axi_lite_demux.sv:438-446 forward the selected port or '0. Stays graded: every field bit and the alias REGION_ATTRS cacheable bits [59:56] and bit 63. The miss port [8] read data is a different source and is in SEP-CSR-MISS-ERRSLV. NOT waived: any bit a register field drives.; the warm-reset SLVERR slave read data is '0 (sep_system_csr.sv:952) and u_scratch_warm_axil_demux forwards the selected port (sep_system_csr.sv:939-942)"
 Toggle mst_resps_i[0].r.data [11:0] "logic mst_resps_i[0].r.data[63:0]"
 Toggle mst_resps_i[0].r.data [62:60] "logic mst_resps_i[0].r.data[63:0]"
 Toggle mst_resps_i[1].r.data [62:56] "logic mst_resps_i[1].r.data[63:0]"
@@ -780,9 +780,9 @@ Toggle demux_resps[4].r.data [62:56] "logic demux_resps[4].r.data[63:0]"
 Toggle demux_resps[6].r.data [63:32] "logic demux_resps[6].r.data[63:0]"
 Toggle demux_resps[7].r.data [63:32] "logic demux_resps[7].r.data[63:0]"
 
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-READBACK-ZERO: these data bits are literal 0 in every readback arm of every register of the block, so the address does not matter; the rdata buffer resets to '0 and loads only readback_data: alias_remap_reg.sv:459-469 ([11:0], [62:60]), output_remap_reg.sv:359-364 ([62:56]), filter_ctrl_reg.sv:610-627 ([62:56]), hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:327-333 ([63:32]); the lock error slave read data is '0 (sep_system_csr.sv:532,648) and never returns a beat (SEP-FILTER-LOCK-RD); axi_lite_demux.sv:438-446 forward the selected port or '0. Stays graded: every field bit and the alias REGION_ATTRS cacheable bits [59:56] and bit 63. The miss port [8] read data is a different source and is in SEP-CSR-MISS-ERRSLV. NOT waived: any bit a register field drives.; the warm-reset SLVERR slave read data is '0 (sep_system_csr.sv:896) and u_scratch_warm_axil_demux forwards the selected port (sep_system_csr.sv:883-886)"
+ANNOTATION: "SEP-CSR-READBACK-ZERO: these data bits are literal 0 in every readback arm of every register of the block, so the address does not matter; the rdata buffer resets to '0 and loads only readback_data: alias_remap_reg.sv:459-469 ([11:0], [62:60]), output_remap_reg.sv:359-364 ([62:56]), filter_ctrl_reg.sv:610-627 ([62:56]), hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:327-333 ([63:32]); the lock error slave read data is '0 (sep_system_csr.sv:560,704) and never returns a beat (SEP-FILTER-LOCK-RD); axi_lite_demux.sv:438-446 forward the selected port or '0. Stays graded: every field bit and the alias REGION_ATTRS cacheable bits [59:56] and bit 63. The miss port [8] read data is a different source and is in SEP-CSR-MISS-ERRSLV. NOT waived: any bit a register field drives.; the warm-reset SLVERR slave read data is '0 (sep_system_csr.sv:952) and u_scratch_warm_axil_demux forwards the selected port (sep_system_csr.sv:939-942)"
 Toggle sep_system_csr_axil_resps[0].r.data [11:0] "logic sep_system_csr_axil_resps[0].r.data[63:0]"
 Toggle sep_system_csr_axil_resps[0].r.data [62:60] "logic sep_system_csr_axil_resps[0].r.data[63:0]"
 Toggle sep_system_csr_axil_resps[1].r.data [62:56] "logic sep_system_csr_axil_resps[1].r.data[63:0]"
@@ -1302,9 +1302,9 @@ Toggle range_addr_map[7].idx "logic range_addr_map[7].idx[3:0]"
 Toggle range_addr_map[7].start_addr "logic range_addr_map[7].start_addr[55:0]"
 
 // ---- SEP-CSR-LOCK-ERRSLV-RESP: Filter lock error slave response at the CSR scope ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-LOCK-ERRSLV-RESP: sep_system_csr.sv:530-532 (outbound) and :646-648 (inbound) set the lock error slave to RESP = RESP_SLVERR and RESP_DATA = '0; prim_axi_lite_err_slv.sv passes them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:144) and r.data = RespData, r.resp = Resp (:195-196) with no valid or address condition; axi_lite_to_axi.sv:73-83 carry b.resp, r.resp and r.data through unchanged to locked_reg_resp. NOT waived: the lock error slave ready and valid bits."
+ANNOTATION: "SEP-CSR-LOCK-ERRSLV-RESP: sep_system_csr.sv:558-560 (outbound) and :702-704 (inbound) set the lock error slave to RESP = RESP_SLVERR and RESP_DATA = '0; prim_axi_lite_err_slv.sv passes them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:144) and r.data = RespData, r.resp = Resp (:195-196) with no valid or address condition; axi_lite_to_axi.sv:73-83 carry b.resp, r.resp and r.data through unchanged to locked_reg_resp. NOT waived: the lock error slave ready and valid bits."
 Toggle gen_inbound_filter_reg[0].locked_reg_resp.b.resp "logic gen_inbound_filter_reg[0].locked_reg_resp.b.resp[1:0]"
 Toggle gen_inbound_filter_reg[0].locked_reg_resp.r.data "logic gen_inbound_filter_reg[0].locked_reg_resp.r.data[63:0]"
 Toggle gen_inbound_filter_reg[0].locked_reg_resp.r.resp "logic gen_inbound_filter_reg[0].locked_reg_resp.r.resp[1:0]"
@@ -1489,9 +1489,9 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 
 // ---- SEP-CSR-PORT-RESP0: System CSR demux ports 3-7 response bit 0 ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-PORT-RESP0: every source behind address-demux ports 3-7 answers only 2'b00 or 2'b10: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:209-214 (ports 3, 4), hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:209-215 and sep_scratch_reg.sv:208-214 (ports 5-7), and the lock error slave SLVERR (SEP-CSR-LOCK-ERRSLV-RESP); vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,438-446 forward the selected answer or '0. Bit 0 is therefore 0 on mst_resps_i, demux_resps and sep_system_csr_axil_resps for these ports. NOT waived: bit 1, and the CSR output port sep_system_csr_axil_resp_o, where the miss port answers DECERR (2'b11).; port 7 reaches the warm scratch bank through u_scratch_warm_axil_demux, whose other port is the warm-reset SLVERR slave u_scratch_warm_err_slv (sep_system_csr.sv:883-886,894-897)"
+ANNOTATION: "SEP-CSR-PORT-RESP0: every source behind address-demux ports 3-7 answers only 2'b00 or 2'b10: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:209-214 (ports 3, 4), hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:209-215 and sep_scratch_reg.sv:208-214 (ports 5-7), and the lock error slave SLVERR (SEP-CSR-LOCK-ERRSLV-RESP); vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,438-446 forward the selected answer or '0. Bit 0 is therefore 0 on mst_resps_i, demux_resps and sep_system_csr_axil_resps for these ports. NOT waived: bit 1, and the CSR output port sep_system_csr_axil_resp_o, where the miss port answers DECERR (2'b11).; port 7 reaches the warm scratch bank through u_scratch_warm_axil_demux, whose other port is the warm-reset SLVERR slave u_scratch_warm_err_slv (sep_system_csr.sv:939-942,950-953)"
 Toggle sep_system_csr_axil_resps[3].b.resp [0] "logic sep_system_csr_axil_resps[3].b.resp[1:0]"
 Toggle sep_system_csr_axil_resps[4].b.resp [0] "logic sep_system_csr_axil_resps[4].b.resp[1:0]"
 Toggle sep_system_csr_axil_resps[5].b.resp [0] "logic sep_system_csr_axil_resps[5].b.resp[1:0]"
@@ -1502,7 +1502,7 @@ Toggle sep_system_csr_axil_resps[7].b.resp [0] "logic sep_system_csr_axil_resps[
 Toggle sep_system_csr_axil_resps[7].r.resp [0] "logic sep_system_csr_axil_resps[7].r.resp[1:0]"
 CHECKSUM: "1782394001 3832173089"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_system_csr_addr_demux
-ANNOTATION: "SEP-CSR-PORT-RESP0: every source behind address-demux ports 3-7 answers only 2'b00 or 2'b10: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:209-214 (ports 3, 4), hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:209-215 and sep_scratch_reg.sv:208-214 (ports 5-7), and the lock error slave SLVERR (SEP-CSR-LOCK-ERRSLV-RESP); vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,438-446 forward the selected answer or '0. Bit 0 is therefore 0 on mst_resps_i, demux_resps and sep_system_csr_axil_resps for these ports. NOT waived: bit 1, and the CSR output port sep_system_csr_axil_resp_o, where the miss port answers DECERR (2'b11).; port 7 reaches the warm scratch bank through u_scratch_warm_axil_demux, whose other port is the warm-reset SLVERR slave u_scratch_warm_err_slv (sep_system_csr.sv:883-886,894-897)"
+ANNOTATION: "SEP-CSR-PORT-RESP0: every source behind address-demux ports 3-7 answers only 2'b00 or 2'b10: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:209-214 (ports 3, 4), hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:209-215 and sep_scratch_reg.sv:208-214 (ports 5-7), and the lock error slave SLVERR (SEP-CSR-LOCK-ERRSLV-RESP); vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,438-446 forward the selected answer or '0. Bit 0 is therefore 0 on mst_resps_i, demux_resps and sep_system_csr_axil_resps for these ports. NOT waived: bit 1, and the CSR output port sep_system_csr_axil_resp_o, where the miss port answers DECERR (2'b11).; port 7 reaches the warm scratch bank through u_scratch_warm_axil_demux, whose other port is the warm-reset SLVERR slave u_scratch_warm_err_slv (sep_system_csr.sv:939-942,950-953)"
 Toggle demux_resps[3].b.resp [0] "logic demux_resps[3].b.resp[1:0]"
 Toggle demux_resps[4].b.resp [0] "logic demux_resps[4].b.resp[1:0]"
 Toggle demux_resps[5].b.resp [0] "logic demux_resps[5].b.resp[1:0]"
@@ -1521,9 +1521,9 @@ Toggle mst_resps_i[7].b.resp [0] "logic mst_resps_i[7].b.resp[1:0]"
 Toggle mst_resps_i[7].r.resp [0] "logic mst_resps_i[7].r.resp[1:0]"
 
 // ---- SEP-CSR-FILTER-BRESP0: Filter CSR bank write response bit 0 ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-FILTER-BRESP0: only the filter register block and the SLVERR lock error slave answer writes on each filter CSR bank port: sep_system_csr.sv:490-494 (demux masters {locked_reg, filter_reg}); filter_ctrl_reg.sv:209-214 bresp = err ? 2'b10 : 2'b00; axi_err_slv.sv:144 b.resp = SLVERR; axi_lite_demux.sv:357 forwards the selected answer or '0. Bit 0 is 0. NOT waived: bit 1."
+ANNOTATION: "SEP-CSR-FILTER-BRESP0: only the filter register block and the SLVERR lock error slave answer writes on each filter CSR bank port: sep_system_csr.sv:518-522 (demux masters {locked_reg, filter_reg}); filter_ctrl_reg.sv:209-214 bresp = err ? 2'b10 : 2'b00; axi_err_slv.sv:144 b.resp = SLVERR; axi_lite_demux.sv:357 forwards the selected answer or '0. Bit 0 is 0. NOT waived: bit 1."
 Toggle inbound_filter_axil_resps[0].b.resp [0] "logic inbound_filter_axil_resps[0].b.resp[1:0]"
 Toggle inbound_filter_axil_resps[10].b.resp [0] "logic inbound_filter_axil_resps[10].b.resp[1:0]"
 Toggle inbound_filter_axil_resps[11].b.resp [0] "logic inbound_filter_axil_resps[11].b.resp[1:0]"
@@ -1591,24 +1591,24 @@ Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
 // ---- SEP-CSR-REGION-SIZE: SEP_REGION_SIZE read-only literal ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139 assigns hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000 (field sw=r, hw=r); sep_system_csr.sv:713 zero-extends it to sep_region_size_o. Every bit holds its value from time 0."
+ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139 assigns hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000 (field sw=r, hw=r); sep_system_csr.sv:769 zero-extends it to sep_region_size_o. Every bit holds its value from time 0."
 Toggle sep_cpu_ctrl_hwif_out.SEP_REGION_SIZE.size.value "logic sep_cpu_ctrl_hwif_out.SEP_REGION_SIZE.size.value[31:0]"
 Toggle sep_region_size_o "logic sep_region_size_o[55:0]"
 CHECKSUM: "1043053348 505591455"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
-ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139 assigns hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000 (field sw=r, hw=r); sep_system_csr.sv:713 zero-extends it to sep_region_size_o. Every bit holds its value from time 0."
+ANNOTATION: "SEP-CSR-REGION-SIZE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1139 assigns hwif_out.SEP_REGION_SIZE.size.value = 32'h1000000 (field sw=r, hw=r); sep_system_csr.sv:769 zero-extends it to sep_region_size_o. Every bit holds its value from time 0."
 Toggle hwif_out.SEP_REGION_SIZE.size.value "logic hwif_out.SEP_REGION_SIZE.size.value[31:0]"
 
 // ---- SEP-CSR-SMU-SIZE-ZEXT: SMU_REGION_SIZE zero-extension bits ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: sep_system_csr.sv:715 assigns smu_region_size_o = 56'(SMU_REGION_SIZE.size.value), a 32-bit field, so bits [55:32] are literal 0. NOT waived: bits [31:0], which software writes."
+ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: sep_system_csr.sv:771 assigns smu_region_size_o = 56'(SMU_REGION_SIZE.size.value), a 32-bit field, so bits [55:32] are literal 0. NOT waived: bits [31:0], which software writes."
 Toggle smu_region_size_o [55:32] "logic smu_region_size_o[55:0]"
 
 // ---- SEP-CSR-ALIAS-RDATA-ZERO: Alias remap readback bits [62:60] on elements 5, 9, 11, 12 ----
-CHECKSUM: "2559872722 3060625185"
+CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
 ANNOTATION: "SEP-CSR-ALIAS-RDATA-ZERO: hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:458-471 drive readback bits [62:60] with literal 0 in every register arm, and the rdata buffer resets to 0 and loads only readback_data, so local_master_aR_resps[e].r.data[62:60] is 0 for every element; the same bits of the other 12 elements are in SEP-CSR-READBACK-ZERO. NOT waived: any bit a register field drives."
 Toggle local_master_aR_resps[11].r.data [62:60] "logic local_master_aR_resps[11].r.data[63:0]"
@@ -1845,7 +1845,7 @@ Toggle mst_resps[9].r.resp [0] "logic mst_resps[9].r.resp[1:0]"
 // ---- SEP-CSR-SMU-SIZE-ZEXT: SMU_REGION_SIZE zero-extension bits at the sep_system_peripherals net ----
 CHECKSUM: "1678643233 2570799614"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals
-ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: smu_region_size is driven only by u_sep_system_csr.smu_region_size_o (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:163,638). hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:715 assigns smu_region_size_o = 56'(sep_cpu_ctrl_hwif_out.SMU_REGION_SIZE.size.value), and that field is logic [31:0] (hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg_pkg.sv:243-245), so bits [55:32] are literal 0 from time 0. NOT waived: bits [31:0], the RW SMU_REGION_SIZE field that software writes."
+ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: smu_region_size is driven only by u_sep_system_csr.smu_region_size_o (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:163,638). hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:771 assigns smu_region_size_o = 56'(sep_cpu_ctrl_hwif_out.SMU_REGION_SIZE.size.value), and that field is logic [31:0] (hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg_pkg.sv:243-245), so bits [55:32] are literal 0 from time 0. NOT waived: bits [31:0], the RW SMU_REGION_SIZE field that software writes."
 Toggle smu_region_size [55:32] "logic smu_region_size[55:0]"
 
 // ---- SEP-DMA-CTN-TIED: secure DMA CTN response port tie-off ----
