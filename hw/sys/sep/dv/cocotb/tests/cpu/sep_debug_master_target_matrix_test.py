@@ -25,19 +25,24 @@ EL2 debug module exists only in the full ``sep_cpu``:
   a leg of six targets: an HMAC register in reset and two system registers
   (graded), and three targets logged on ``INFO-DBG-SBA``: not graded; no open
   specification question.
-* Entry S, SEP_DBG observation (``no_cpu`` run mode on the ``default`` target,
+* Entry S_SEPDBG, SEP_DBG debug-master access (``no_cpu`` run mode on the ``default`` target,
   ``sep_debug_master_target_matrix_test_sba_sepdbg_open`` and ``_sepdbg_closed``,
   ``+sep_dbg_gate_obs``): the core is held as in entry S, the fuse sense is real
   on a TEST_DEV image with SIP_DBG and CHIPLET_DBG open and ``SYS_DIS.sep_debug``
   = 0 (open) or 1 (closed), named by ``+sep_dbg_gate_expect``. Steps 1 to 4, then
   with ``dmi_core_enable_i`` = 1 and ``dmi_uncore_enable_i`` = 0 one debug-master
-  write and one read of SRAM word 0 at 32 bits. CTRL-DBG-SEPDBG-SENSE: sense is
+  write and one read of SRAM word 0 at 32 bits, with a debug-master sentinel
+  write of ``~wval`` and a bench LSU write of ``wval`` between them, so the read
+  must reload ``sbdata0``. CTRL-DBG-SEPDBG-SENSE: sense is
   done, the ``SYS_DIS.sep_debug`` shadow read by the bench LSU master equals the
   plusarg, and SIP_DBG, CHIPLET_DBG and ``SIP_DIS`` read 0. CTRL-DBG-SEPDBG-SBA:
-  both accesses completed and ``sbcs.sbbusy`` reads 0. ``INFO-DBG-SEPDBG-GATE``
-  logs, per access, ``sberror``, the data, ``dbg_disable_stap_sep_o`` and the raw
-  ``FEAT_CTRL``; no check grades the gate result. The SBA matrix and the later
-  legs do not run.
+  both accesses completed and ``sbcs.sbbusy`` reads 0. CHK-DBG-SEPDBG-SBA: in
+  both images the write and the read end with ``sberror`` 0, SRAM word 0 reads
+  the written value by its probe and the read returns it, because the DMI core
+  aperture takes no lifecycle check of its own (``hw/sys/sep/doc/cpu.adoc``,
+  Debug; ``hw/sys/sep/doc/port_table.adoc``, ``dmi_core_enable_i``). The line
+  also logs ``dbg_disable_stap_sep_o`` and the raw ``FEAT_CTRL``. The SBA matrix
+  and the later legs do not run.
 
 Checks:
   CHK-DTMCS     : the first ``dtmcs`` read after the TAP reset is 0x0000_0071:
@@ -432,6 +437,16 @@ Checks:
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
                   An instance whose debug master only writes carries no AR.
+  CHK-DBG-SEPDBG-SBA: (entry S_SEPDBG, both images) the debug-master write of
+                  ``wval`` to SRAM word 0 ends with ``sberror`` 0 and the probe
+                  reads ``wval``; the sentinel write ends with ``sberror`` 0 and
+                  the probe reads the sentinel; after the bench LSU master
+                  writes ``wval`` back, the debug-master read ends with
+                  ``sberror`` 0 and returns ``wval``, and the probe still reads
+                  it. The DMI core aperture takes no lifecycle check of its own
+                  (``hw/sys/sep/doc/cpu.adoc:288-291``,
+                  ``hw/sys/sep/doc/port_table.adoc:48``), so ``SYS_DIS.sep_debug``
+                  changes nothing.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
@@ -466,7 +481,7 @@ the hole word, the disabled inbound filter entry, the DEMOTE_2 rsvd bit,
 the write word of each target, the preload ``start_addr`` (4 KiB aligned,
 non-zero) and the preload DEMOTE_2 bit (redrawn while it equals the rsvd
 bit). Every leg runs on every seed. Entry C uses
-only the uncore DMI write data, which no check grades. The SEP_DBG observation
+only the uncore DMI write data, which no check grades. The SEP_DBG access
 entries use one more draw, their write word (redrawn while it equals SRAM word 0
 before the write). Every entry also draws, from a separate stream of the seed,
 the TCK period (whole ps, a multiple of 4, above 3 and below 8 clk_i periods,
@@ -484,7 +499,7 @@ read on its fields). Every entry runs one seed per
 regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
-observation entries, which sense their preload image and compare the sensed
+access entries, which sense their preload image and compare the sensed
 shadow to it (CHK-SENSE-BACKDOOR). The leaf fails on a build without the full
 ``sep_cpu``.
 """
@@ -3088,11 +3103,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self.din_tap.stop()
         await self.dout_tap.stop()
 
-    # ------------------------------------------------ entry S, SEP_DBG observation
+    # ------------------------------------------------ entry S_SEPDBG, SEP_DBG access
     async def _sepdbg_gate(self) -> None:
         """One debug-master write and read of SRAM word 0 with the sensed SEP_DBG image.
 
-        The sense of the image is a control; the access result is logged only.
+        The sense of the image is a control. The DMI core aperture takes no
+        lifecycle check of its own, so CHK-DBG-SEPDBG-SBA grades the same result
+        in both images: ``sberror`` 0, and the written value in SRAM word 0 and
+        in the read data. Between the write and the read a debug-master sentinel
+        write leaves ``sbdata0`` and SRAM word 0 at ``~wval`` and the bench LSU
+        master writes ``wval`` back, so a read that does not reload ``sbdata0``
+        returns the sentinel.
         """
         dut = cocotb.top
         dut.dmi_core_enable_i.value = 1
@@ -3125,44 +3146,33 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             wval = self.rng.getrandbits(32)
         image = "closed" if self.gate_expect else "open"
 
-        def info(direction: str, sberror: int | None, data: int | None) -> None:
-            self.logger.info(
-                "INFO-DBG-SEPDBG-GATE seed=%d image=%s sys_dis_sep_debug=%d stap_sep_dis=%d "
-                "feat_ctrl=0x%016x feat_ctrl_sep_debug=%d target=SRAM_WORD addr=0x%08x dir=%s "
-                "sberror=%s data=%s wval=0x%08x sram_before=0x%08x sram_after=0x%08x",
-                self.random_seed(),
-                image,
-                sep_dbg,
-                self.rd_known(dut.dbg_disable_stap_sep_o),
-                feat,
-                feat_sep_dbg,
-                SRAM_WORD,
-                direction,
-                "X" if sberror is None else str(sberror),
-                _h(data, 8),
-                wval,
-                before,
-                self._probe(4),
-            )
-
         # A DmiError leaves the done flag of its access at 0 and its record at X.
         errors = []
         wr_done = rd_done = 0
         werr = rerr = rdata = sbcs = None
         sbaddr_wr = None
+        sram_wr = None
+        sentinel = serr = sram_sent = sram_rd = None
         try:
             werr = await self.dmi.sba_write(SRAM_WORD, wval, size=4)
             wr_done = 1
+            sram_wr = self._probe(4)
             sbaddr_wr = await self.dmi.dmi_read(DM_SBADDRESS0)
+            # The read must reload sbdata0: the sentinel write leaves it at
+            # ~wval, and the bench LSU master then puts wval back in SRAM word 0.
+            sentinel, serr = await self._sbdata_sentinel(wval, WORD32)
+            sram_sent = self._probe(4)
+            await self._lsu(SepAxiOp.WRITE, SRAM_WORD, wval)
+            await ClockCycles(dut.clk_i, SETTLE)
+            sram_rd = self._probe(4)
         except DmiError as exc:
             errors.append(f"wr:{exc}")
-        info("wr", werr, wval if wr_done else None)
         try:
             rdata, rerr = await self.dmi.sba_read(SRAM_WORD, size=4)
             rd_done = 1
         except DmiError as exc:
             errors.append(f"rd:{exc}")
-        info("rd", rerr, rdata)
+        sram_end = self._probe(4)
         sbaddr = None
         try:
             sbcs = await self.dmi.dmi_read(DM_SBCS)
@@ -3185,6 +3195,26 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"rd_done={rd_done} wr_done={wr_done} sbcs={_h(sbcs, 8)} "
             f"sbaddress0_wr={_h(sbaddr_wr, 8)} sbaddress0={_h(sbaddr, 8)}"
             + "".join(f" dmi_error={e!r}" for e in errors),
+        )
+        self._grade(
+            "CHK-DBG-SEPDBG-SBA",
+            werr == 0
+            and sram_wr == wval
+            and serr == 0
+            and sram_sent == sentinel
+            and sram_rd == wval
+            and rerr == 0
+            and rdata == wval
+            and sram_end == wval,
+            f"seed={self.random_seed()} image={image} sys_dis_sep_debug={sep_dbg} "
+            f"stap_sep_dis={self.rd_known(dut.dbg_disable_stap_sep_o)} "
+            f"feat_ctrl=0x{feat:016x} feat_ctrl_sep_debug={feat_sep_dbg} "
+            f"target=SRAM_WORD addr=0x{SRAM_WORD:08x} wval=0x{wval:08x} "
+            f"sram_before=0x{before:08x} sberror_wr={_h(werr, 1)} "
+            f"sram_after_wr={_h(sram_wr, 8)} sentinel={_h(sentinel, 8)} "
+            f"sberror_sentinel={_h(serr, 1)} sram_after_sentinel={_h(sram_sent, 8)} "
+            f"sram_before_rd={_h(sram_rd, 8)} sberror_rd={_h(rerr, 1)} "
+            f"rdata={_h(rdata, 8)} sram_end={_h(sram_end, 8)}",
         )
 
     # ---------------------------------------------------------------- entry C
@@ -3584,6 +3614,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DMI-ACTIVE",
                 "CHK-DMI-ACTIVE-IDLE",
                 "CHK-SENSE-BACKDOOR",
+                "CHK-DBG-SEPDBG-SBA",
             )
             entry = "S_SEPDBG"
         else:

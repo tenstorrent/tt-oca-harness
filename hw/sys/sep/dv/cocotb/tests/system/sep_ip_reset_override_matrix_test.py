@@ -816,8 +816,11 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         # reads 1 only some 16 watchdog periods after the rst_ni release. The leg
         # starts once it reads 1, so a fall during the override can show.
         aon = self.taps.resets["aon_rst_n"]
+        start = aon.clk
         at = await aon.wait_level(1, AON_BOUND)
-        self.logger.info("CTRL-AON-UP: aon_rst_n=1 at tap clock %d (bound %d)", at, AON_BOUND)
+        self.logger.info(
+            "CTRL-AON-UP: aon_rst_n=1 after %d tap clocks (bound %d)", at - start, AON_BOUND
+        )
         for ev in range(self.plan.events):
             for p in SEPRST_REGS:
                 await self._arm(p, ev + 1)
