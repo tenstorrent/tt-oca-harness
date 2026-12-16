@@ -35,7 +35,7 @@ priming program of bit a, then the reset value; a program of bit b with
 timeout disabled follows. Only the timeout status of the timed program is graded.
 
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse Sensing and Boot
-Sequencing, the sensing sequence, lines 96-103: ST_READ issues a single READ command for
+Sequencing, the sensing sequence, lines 102-109: ST_READ issues a single READ command for
 all 256 shadow words, the shim returns one strobe per word, a strobe with its status bit
 set advances the counter and leaves that word unwritten, and sense done rises after the
 strobe of the last word); ``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``
@@ -475,6 +475,7 @@ _HOLD_READS = 4  # frontdoor reads of EFUSE_PROGRAM_CTRL inside the held window
 _POLL_BOUND_MULT = 4  # bound of a program_done or busy poll, in sense times
 _REL_SETTLE = 128  # clocks after the release done (over the 64-clock sampler window)
 _RST_HOLD = 20
+_FEAT_WIN = 20  # clocks after sense done over which FEAT_CTRL must settle and hold
 # Shadow words of the secret and token-digest fields: a log prints them only as a digest.
 _HIDDEN_WORDS = frozenset(
     field_word(f) + k for f in SECRET_FIELDS + DIGEST_FIELDS for k in range(field_n_words(f))
@@ -1906,7 +1907,16 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         cw_task = cocotb.start_soon(self._sense_mon(cw_rec))
         await rst_pulse(self, hold=_RST_HOLD)
         n = await clocks_to_sense(self, sense_bound, started=True)
-        await ClockCycles(dut.clk_i, 20)
+        feat_seq: list[int] = []
+
+        async def _feat_window() -> None:
+            for _ in range(_FEAT_WIN - 1):
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                feat_seq.append(self.rd_known(dut.lcc_feat_ctrl_probe_o))
+
+        feat_task = cocotb.start_soon(_feat_window())
+        await ClockCycles(dut.clk_i, _FEAT_WIN)
         cw_done = cw_task.done()
         if not cw_done:
             cw_task.cancel()
@@ -1934,18 +1944,29 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         shadow = self._probe_words()[cw]
         done_o = self.rd(dut.sep_fuse_sense_done_o, allow_unknown=True)
         feat = self.rd_known(dut.lcc_feat_ctrl_probe_o)
+        feat_seq.append(feat)
         await RisingEdge(dut.clk_i)
         want = word_reset(SHADOW_BASE + 4 * cw)
         sensed = list(staged)
         sensed[cw] = want
         row = _profile_row(sensed)
+        first_eq = next((k for k, v in enumerate(feat_seq) if v == row.value), None)
+        settled = (
+            feat_task.done()
+            and len(feat_seq) == _FEAT_WIN
+            and first_eq is not None
+            and all(v == row.value for v in feat_seq[first_eq:])
+        )
         self._grade(
             "SENSE-STATUS-CTRLWORD-FEAT",
-            done_o == 1 and feat == row.value,
+            done_o == 1 and feat == row.value and settled,
             case=case,
             word=cw,
             feat=f"0x{feat:016x}",
             exp=f"0x{row.value:016x}",
+            first_eq_clk="none" if first_eq is None else first_eq + 1,
+            n_samples=len(feat_seq),
+            settled=int(settled),
             state=row.state,
             row=row.row,
             sense_done=done_o,

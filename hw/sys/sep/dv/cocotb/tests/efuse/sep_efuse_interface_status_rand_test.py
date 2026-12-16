@@ -136,7 +136,7 @@ Checkers:
                    ``:46-51`` (the JTAG port merges into the same AXI-Lite to APB
                    bridge; any other or blocked access answers SLVERR),
                    ``:171-172`` (programming only after LOCKS is sensed);
-                   ``hw/sys/sep/doc/lifecycle_controller.adoc:806-813`` (TEST_DEV
+                   ``hw/sys/sep/doc/lifecycle_controller.adoc:809-816`` (TEST_DEV
                    JTAG reaches the shadow map and the program controls, so the
                    filter blocks neither access; nothing on the path executes
                    before sensing completes). The response of the JTAG program
