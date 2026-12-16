@@ -399,13 +399,14 @@ width, and route `jtag_ic_reset_ext_o` to that logic. The parameter default
 
 `CFG.JTAG_IC_RESET_EXT_GATE` selects the levels that gate each `.ovrd` bit of
 the external slice. While one selected level is 1, the SMU holds the bit at 0.
-Each preset selects `stap_smc`, the level of the SMC subsystem overrides. Select
-the level that the security policy of the adopter gives to these resets. The
-field applies to all ports of the slice. Set it to `'0` only when each port must
-act in each lifecycle state, for example a reset of the adopter that asserts
-the primary reset; the adopter then has the security duty for these overrides.
-The gate does not change the duty of the consumer to synchronize the override
-and to bypass it in test mode.
+Each preset selects `stap_smc`, the level of the SMC subsystem overrides. The
+field applies to all ports of the slice. The two OTP bridge levels are always
+0, so they do not close the gate. An all-zero field turns the gate off. The integrator then gates these
+overrides. When
+the field selects no level other than these two, `smu` gives a build warning in
+Verilator and in each tool that does not define `SYNTHESIS`. A field that selects only a Case 1 level gives a weaker gate than
+`stap_smc`. The gate does not change the duty of the consumer to synchronize
+the override and to bypass it in test mode.
 
 Declare a new external override at each half's MSB so already-assigned TDR
 positions do not shift. Extra subsystem reset controls beyond the SMC slice
@@ -433,7 +434,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_TMP_ENABLE` |1 |Yes |
 |`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
-|`JTAG_IC_RESET_EXT_GATE` |`stap_smc` |No |Lifecycle levels (`sep_lifecycle_ctrl_pkg::dbg_disable_t`) that gate the `.ovrd` bits of `jtag_ic_reset_ext_o` in the SMU; `'0` removes the gate (see <<smu-ic-reset-gate>>)
+|`JTAG_IC_RESET_EXT_GATE` |`stap_smc` |No |Lifecycle levels (`sep_lifecycle_ctrl_pkg::dbg_disable_t`) that gate the `.ovrd` bits of `jtag_ic_reset_ext_o` in the SMU; `stap_smc` in each preset (see <<smu-ic-reset-gate>>)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
 |`JTAG_STAP_IO_ENABLE` |1 |Yes |

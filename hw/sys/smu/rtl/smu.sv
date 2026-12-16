@@ -892,8 +892,10 @@ module smu #(
   // external JTAG block.
   assign sep_dmi_core_enable = CFG.JTAG_ENABLE || !sep_dbg_disable.stap_sep;
 
-  // Build warning for that configuration, from Verilator and from tools that do not define
-  // SYNTHESIS. yosys-slang defines SYNTHESIS and cannot elaborate $warning.
+  // Build warnings for that configuration and for an external IC_RESET slice gate that selects
+  // no level that can close (the two OTP bridge levels are always 0), from Verilator and from
+  // tools that do not define SYNTHESIS. yosys-slang defines SYNTHESIS and cannot elaborate
+  // $warning.
 `ifndef SYNTHESIS
   `define SMU_EXT_JTAG_NO_SEP_WARN
 `elsif VERILATOR
@@ -903,6 +905,18 @@ module smu #(
   if (!CFG.SEP && !CFG.JTAG_ENABLE) begin : gen_ext_jtag_no_sep_warn
     $warning(
         "smu: CFG.SEP and CFG.JTAG_ENABLE are 0; no lifecycle level gates the external JTAG block"
+    );
+  end
+  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t IcResetExtClosableLevels = '{
+      smc_otp_jtag2axi: 1'b0,
+      sep_otp_jtag2axi: 1'b0,
+      default: 1'b1
+  };
+  if (CFG.JTAG_ENABLE && CFG.JTAG_IC_RESET_ENABLE &&
+      ((CFG.JTAG_IC_RESET_EXT_GATE & IcResetExtClosableLevels) == '0))
+  begin : gen_ic_reset_ext_no_gate_warn
+    $warning(
+        "smu: CFG.JTAG_IC_RESET_EXT_GATE selects no level that closes jtag_ic_reset_ext_o.ovrd"
     );
   end
   `undef SMU_EXT_JTAG_NO_SEP_WARN

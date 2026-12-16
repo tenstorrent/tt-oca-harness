@@ -48,7 +48,7 @@ minor release it updates.
   both builds. `stap_smc` gates the SMC fuse, warm and subsystem cold and warm
   overrides, and `stap_sep` gates each SEP override. The new field
   `smu_cfg_t.JTAG_IC_RESET_EXT_GATE` selects the levels that gate the external
-  slice: `stap_smc` in each preset, `'0` for no gate. The SMC cold and cool
+  slice: `stap_smc` in each preset. The SMC cold and cool
   overrides stay open in each lifecycle state. While a level is closed, the
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
