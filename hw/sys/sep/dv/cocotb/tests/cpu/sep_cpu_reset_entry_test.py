@@ -2401,9 +2401,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
     async def _sba_store_leg(self) -> None:
         """(a): one full-strobe 64-bit system-bus write per pair, read back the same way.
 
-        All writes go first, then the reads in the same order, so before each
-        read ``sbdata1``/``sbdata0`` hold another pair's value and not the one
-        the read must capture.
+        All writes go first, then the reads in the same order. Before each read
+        the leg writes the complement of the expected high word to ``sbdata1``
+        (a write to ``sbdata1`` starts no bus access; only ``sbdata0`` does), so
+        ``sbdata`` holds another value than the one the read must capture,
+        whatever the earlier reads returned.
         """
         from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DM_SBDATA1, DMCONTROL_DMACTIVE
 
@@ -2419,6 +2421,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         res = []
         for (reg, val), werr in zip(SBA_ACCESSES, werrs, strict=True):
             addr = _WDT.addr(reg)
+            await self.dmi.dmi_write(DM_SBDATA1, ~(val >> 32) & 0xFFFF_FFFF)
             pre = (await self.dmi.dmi_read(DM_SBDATA1)) << 32 | await self.dmi.dmi_read(DM_SBDATA0)
             self.logger.info(
                 "INFO-WDT-SBDATA-PRE reg=%s sbdata=0x%016x expect=0x%016x", reg, pre, val
