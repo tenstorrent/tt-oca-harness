@@ -1301,7 +1301,7 @@ transport. `STATUS` depth and full/empty, the two SEP-reachable sticky error
 bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 `SEP_CTRL` response modes, and flush.
 
-*Test Coverage*: SEP-side KM mailbox registers: depth, stickies, IRQ, response modes, flush, write separator, and the unstrobed bytes of a 1-byte register write.
+*Test Coverage*: SEP-side KM mailbox registers: depth, stickies, IRQ, response modes, flush, write separator, the refusal of a `SEP_WRITE_DATA` write with some byte strobes, and the unstrobed bytes of a 1-byte register write.
 
 *Test Procedure*:
 
@@ -1366,6 +1366,8 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   (CHK-MBX-BP-REG). Restore both registers to 0.
 . Write a drawn word to `SEP_READ_DATA` (CTRL-MBX-RDATA-WR-REACH,
   CHK-MBX-RDATA-WR, OBS-MBX-RDATA-WR).
+. Write 1 byte, then 2 bytes, at `SEP_WRITE_DATA` + 0, each followed by a read
+  of `SEP_STATUS` and `SEP_IRQ_STATUS` (CHK-MBX-WSTRB).
 . Sub-word accesses: a byte or halfword write to `SEP_WRITE_DATA` + 1, + 2
   and + 3 and a read of `SEP_READ_DATA` + 1, + 2 and + 3, each followed by a
   read of `SEP_STATUS` (OBS-MBX-SUBWORD); then flush and write-1-to-clear the
@@ -1445,6 +1447,8 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |Control of CHK-MBX-RDATA-WR. The `SEP_READ_DATA` write answers OKAY or SLVERR, never DECERR. DECERR is the interconnect's answer for an address with no target (AMBA AXI, IHI 0022, "Read and write response structure"), and the mailbox page is a mapped target (`km_mailbox_sep` in `hw/sys/sep/regs/sep.rdl`, inside the crypto region of `hw/sys/sep/doc/fabric.adoc`), so a non-DECERR answer shows the write reached the mailbox register block. A write the fabric refuses fails. Evidence: `CTRL-MBX-RDATA-WR-REACH PASS: ... answered resp=<n>`.
 |OBS-MBX-RDATA-WR
 |Which of OKAY and SLVERR the `SEP_READ_DATA` write answers. Logged: no register text states the response to a write of a read-only mailbox register. A DECERR fails CTRL-MBX-RDATA-WR-REACH; the monitor holds one DECERR credit for the write so that failure is counted once.
+|CHK-MBX-WSTRB
+|With both FIFOs empty, a 1-byte and a 2-byte write at `SEP_WRITE_DATA`, each with only some of the four byte strobes set, answer SLVERR and push no word: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after each (`km_mailbox_sep.rdl` SEP_WRITE_DATA and `architecture.adoc`, "Mailbox Transport": a write with some strobes set pushes nothing and returns SLVERR). A DUT that pushes the word, or answers OKAY, fails. A write with no strobe set has no stimulus here: the AXI master writes the strobes of its address and length only. Evidence: `CHK-MBX-WSTRB PASS`.
 |OBS-MBX-SUBWORD
 |Per sub-word or unaligned access to `SEP_WRITE_DATA` + 1 to + 3 and `SEP_READ_DATA` + 1 to + 3: the response, the read data and the `SEP_STATUS` it leaves. Logged: no register text states the result of a sub-word mailbox access (open spec question).
 |CHK-MBX-SUBWORD-FILL

@@ -190,6 +190,13 @@ module km_mailbox #(
                                   (sep_fifo_aw_pending_q || sep_fifo_aw_handshake) &&
                                   !sep_fifo_b_valid_q;
 
+  // Only a W with all four byte strobes pushes. A W with none writes nothing and
+  // answers OKAY; a W with some is refused with SLVERR.
+  logic sep_w_strb_all, sep_w_strb_part, sep_fifo_w_push;
+  assign sep_w_strb_all  = &sep_axil_req_i.w.strb;
+  assign sep_w_strb_part = |sep_axil_req_i.w.strb && !sep_w_strb_all;
+  assign sep_fifo_w_push = sep_fifo_w_handshake && sep_w_strb_all;
+
   always_ff @(posedge clk_i or negedge cold_rst_ni) begin
     if (!cold_rst_ni) begin
       sep_fifo_aw_pending_q <= 1'b0;
@@ -205,8 +212,9 @@ module km_mailbox #(
       if (sep_fifo_w_handshake) begin
         sep_fifo_aw_pending_q <= 1'b0;
         sep_fifo_b_valid_q <= 1'b1;
-        // Use config-controlled response: OKAY if configured, SLVERR if full (default)
-        sep_fifo_b_resp_q <= inbound_full && !inbound_overflow_resp_okay;
+        // SLVERR for some strobes; on a full FIFO, OKAY if configured, else SLVERR
+        sep_fifo_b_resp_q <= sep_w_strb_part ||
+                             (sep_fifo_w_push && inbound_full && !inbound_overflow_resp_okay);
       end
 
       // B handshake - clear response
@@ -216,8 +224,8 @@ module km_mailbox #(
     end
   end
 
-  // FIFO write happens on W handshake when not full; [32]=separator, [31:0]=data
-  assign inbound_wvalid = sep_fifo_w_handshake && !inbound_full;
+  // A full-strobe W handshake pushes when not full; [32]=separator, [31:0]=data
+  assign inbound_wvalid = sep_fifo_w_push && !inbound_full;
   assign inbound_wdata = { sep_hwif_out.SEP_WRITE_SEPARATOR.set.value, sep_axil_req_i.w.data };
 
   //-------------------------------------------------------------------------
@@ -261,7 +269,7 @@ module km_mailbox #(
   // SEP-side overflow/underflow detection signals (defined after handshake signals)
   logic sep_inbound_overflow_detected;   // SEP writes to full inbound FIFO
   logic sep_outbound_underflow_detected; // SEP reads from empty outbound FIFO
-  assign sep_inbound_overflow_detected = sep_fifo_w_handshake && inbound_full;
+  assign sep_inbound_overflow_detected = sep_fifo_w_push && inbound_full;
   assign sep_outbound_underflow_detected = sep_fifo_ar_handshake && outbound_empty;
 
   //-------------------------------------------------------------------------
@@ -454,6 +462,13 @@ module km_mailbox #(
                                  (km_fifo_aw_pending_q || km_fifo_aw_handshake) &&
                                  !km_fifo_w_pending_q && !km_fifo_b_valid_q;
 
+  // Only a W with all four byte strobes pushes. A W with none writes nothing and
+  // answers OKAY; a W with some is refused with SLVERR.
+  logic km_w_strb_all, km_w_strb_part, km_fifo_w_push;
+  assign km_w_strb_all  = &km_axil_req_i.w.strb;
+  assign km_w_strb_part = |km_axil_req_i.w.strb && !km_w_strb_all;
+  assign km_fifo_w_push = km_fifo_w_handshake && km_w_strb_all;
+
   always_ff @(posedge clk_i or negedge cold_rst_ni) begin
     if (!cold_rst_ni) begin
       km_fifo_aw_pending_q <= 1'b0;
@@ -475,8 +490,9 @@ module km_mailbox #(
       if (km_fifo_w_handshake) begin
         km_fifo_aw_pending_q <= 1'b0;
         km_fifo_b_valid_q <= 1'b1;
-        // Use config-controlled response: OKAY if configured, SLVERR if full (default)
-        km_fifo_b_resp_q <= outbound_full && !outbound_overflow_resp_okay;
+        // SLVERR for some strobes; on a full FIFO, OKAY if configured, else SLVERR
+        km_fifo_b_resp_q <= km_w_strb_part ||
+                            (km_fifo_w_push && outbound_full && !outbound_overflow_resp_okay);
       end
 
       // B handshake - clear response
@@ -486,13 +502,13 @@ module km_mailbox #(
     end
   end
 
-  // FIFO write happens on W handshake when not full; [32]=separator, [31:0]=data
-  assign outbound_wvalid = km_fifo_w_handshake && !outbound_full;
+  // A full-strobe W handshake pushes when not full; [32]=separator, [31:0]=data
+  assign outbound_wvalid = km_fifo_w_push && !outbound_full;
   assign outbound_wdata = { km_hwif_out.KM_WRITE_SEPARATOR.set.value, km_axil_req_i.w.data };
 
   // KM-side overflow detection signal
   logic km_outbound_overflow_detected;  // KM writes to full outbound FIFO
-  assign km_outbound_overflow_detected = km_fifo_w_handshake && outbound_full;
+  assign km_outbound_overflow_detected = km_fifo_w_push && outbound_full;
 
   //-------------------------------------------------------------------------
   // KM Read Channel (for FIFO reads)
