@@ -246,9 +246,8 @@ compares, not the bus response, decide whether a register holds its value.
 The ``ndmreset`` leg runs after the last scope leg. The restarted core runs the
 ROM entry and the routine again, so the later legs start from a routine pass
 as the earlier legs do. In the main entry the WDT store leg runs after the
-``ndmreset`` leg. The
-bench sets a flag word in
-the SRAM; the routine reads it after each spin and jumps to the store routine,
+``ndmreset`` leg. The bench sets a flag word in the SRAM with a 64-bit
+debug-module system-bus write; the routine reads it after each spin and jumps to the store routine,
 which issues the (b) and (c) stores, reads each register back and stores the
 read value to the mailbox, then stores an end record and idles in a self-loop.
 In the main entries the staged store routine holds no store: it stores the end
@@ -332,7 +331,8 @@ VEC_LO = 0x1000_1000
 VEC_HI = 0x1003_F000
 ROUTINE = SRAM_BASE + 0x400
 NMI_HANDLER = SRAM_BASE + 0x300
-# Store-leg flag (one 64-bit SRAM word, written by backdoor) and store routine.
+# Store-leg flag (one 64-bit SRAM word, written by a debug-module system-bus write) and
+# store routine.
 ST_FLAG = SRAM_BASE + 0x100
 STORE_RT = SRAM_BASE + 0xC00
 
@@ -2081,6 +2081,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # Step 12: park the routine, then the system-bus accesses for the CHK-DBG-AX* checks.
         await self._store_legs((self._park_leg, self._sba_store_leg))
         self.failures += [e for e in self.st_errors if e.startswith("_park_leg:")]
+        for e in self.st_errors:
+            if not e.startswith("_park_leg:"):
+                self.logger.info(
+                    "INFO-STORE-LEG-ERROR %s (CHK-DBG-AX* grade the beats that reached the tap)", e
+                )
 
     async def _wdt_store_steps(self) -> None:
         """The ``_wdt_store`` entry: first cold reset, TRST release, then the WDT store leg."""
@@ -2090,6 +2095,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         dut.jtag_trst_n_i.value = 1
         await ClockCycles(dut.clk_i, 2)
         self._make_dmi()
+        # The TAP leaves the reset it is held in while SEP core debug is disabled
+        # on the second TCK rise after debug opens, so the first clocks are five
+        # TMS-high cycles (doc/programmer/src/dtp-programming.adoc, SEP Reset
+        # Vector Redirect).
+        await self.dmi.tlr()
         await self._store_legs((self._cpu_store_leg, self._sba_store_leg))
 
     async def _store_legs(self, legs: tuple) -> None:
@@ -2312,12 +2322,23 @@ class sep_cpu_reset_entry_test(sep_base_test):
         return out
 
     async def _start_store_routine(self) -> int:
-        """Set the SRAM flag, wait for the store routine end record; return the mailbox mark."""
-        await RisingEdge(cocotb.top.clk_i)
+        """Set the SRAM flag, wait for the store routine end record; return the mailbox mark.
+
+        The flag is a 64-bit system-bus write of the debug module (frontdoor), with
+        ``dmi_core_enable_i`` at 1 for the write only.
+        """
+        from env.sep_jtag_dmi import DM_DMCONTROL, DMCONTROL_DMACTIVE
+
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
         mark = len(self._mbx())
-        mem = self._mem("sram")
-        mem[(ST_FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
-        self.logger.info("INFO-STORE-LEG: flag set at 0x%08x", ST_FLAG)
+        dut.dmi_core_enable_i.value = 1
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        err = await self.dmi.sba_write(ST_FLAG, 1, size=8)
+        dut.dmi_core_enable_i.value = 0
+        self.logger.info("INFO-STORE-LEG: flag set at 0x%08x sberror=%d", ST_FLAG, err)
+        if err:
+            raise AssertionError(f"store-leg flag write at 0x{ST_FLAG:08x}: sberror={err}")
         await self._wait_rec(mark, OFF_ST_DONE, PASS_BOUND, "store routine end")
         await self._wait_b_drain()
         return mark
