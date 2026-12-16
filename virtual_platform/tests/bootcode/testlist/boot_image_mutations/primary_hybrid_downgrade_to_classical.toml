@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Strips the ML-DSA-87 class from the primary hybrid manifest without re-signing it.
+base = "hybrid"
+ops = [
+  { op = "strip_signature_class", slot = "primary", args = { cls = "pqc" } },
+]

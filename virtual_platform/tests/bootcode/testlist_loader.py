@@ -27,6 +27,7 @@ FAMILY_ORDER = (
     "pubkey_revocation",
     "signature",
     "pqc_signature",
+    "hybrid_signature",
     "chiplet_pubkey",
     "security_version",
     "bl1_image",

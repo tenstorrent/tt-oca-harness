@@ -1,0 +1,414 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Hybrid manifests (RSA-3072 and ML-DSA-87 both enforced): the accepted boot, and the
+# refusals of either signature, either key and a downgrade to either single class.
+
+[[testcase]]
+name = "sep_hybrid_boot_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "hybrid"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_BOOT_MANIFEST_MAGIC", slot = "primary", size = 4, value = 0x5041434f } },
+  { field = { name = "OFF_BOOT_MANIFEST_MAGIC", slot = "backup", size = 4, value = 0x5041434f } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_CLASSIC", slot = "primary", size = 1, value = 0x1 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x33 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 2, value = 0x1 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ERR=",
+  "MANIFEST_BACKUP",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "PUBK_AUTHORIZED" = 2, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1, "PAYLOAD_OK" = 1 }
+expect_status = ["INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["WARN 0x000e", "ERROR 0x0213"]
+markers = [
+  "Both classes are authorized (ROM classical slot 0, then ROM PQC slot 8) before either signature is verified, RSA-3072 first.",
+  "INFO 0x0091 is SEP_MSG_SIGNATURE_VALIDATED and its INFO_EXT 0x0003 is sig_classes for both classes.",
+]
+
+[[testcase]]
+name = "sep_hybrid_primary_classical_bad_signature_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "primary_hybrid_classical_bad_signature"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x270f, 0x2710], differs_from = "hybrid" },
+  { range = [0x0, 0x270f], same_as = "hybrid" },
+  { range = [0x2710, "end"], same_as = "hybrid" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_AUTHORIZED",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 4, "RSA_EXEC" = 2, "RSA_PKCS1_FAIL" = 1, "RSA_VERIFY_OK" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The RSA-3072 signature fails first, so no ML-DSA-87 verify runs for the primary; a valid ML-DSA-87 half does not carry the slot.",
+]
+
+[[testcase]]
+name = "sep_hybrid_primary_pqc_bad_signature_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "primary_hybrid_pqc_bad_signature"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x295f, 0x2960], differs_from = "hybrid" },
+  { range = [0x0, 0x295f], same_as = "hybrid" },
+  { range = [0x2960, "end"], same_as = "hybrid" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_AUTHORIZED",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 4, "RSA_EXEC" = 2, "RSA_VERIFY_OK" = 2, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The RSA-3072 half verifies and the ML-DSA-87 half does not, so the slot is refused: a valid classical half does not carry it.",
+]
+
+[[testcase]]
+name = "sep_hybrid_classical_key_untrusted_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "hybrid_classical_key_untrusted"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+efuse = { lc_state = "PROD", sboot_dis = 0 }
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "primary", size = 2, value = 0x2 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_CLASSIC", slot = "backup", size = 2, value = 0x2 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000001",
+  "PUBK_UNAUTHORIZED",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000001",
+  "PUBK_UNAUTHORIZED",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x00030023",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "SBOOT_OFF",
+  "BL1_COPIED",
+  "GO!",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 2, "PUBK_UNAUTHORIZED" = 2, "MANIFEST_ALL_FAILED" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x00030023"
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "WARN 0x000d", "ERROR 0x000d", "ERROR 0x0213"]
+forbid_status = ["INFO 0x0091"]
+markers = [
+  "Both slots select ROM classical slot 1, which anchors ROM key 1, but carry ROM key 0, so the classical key is refused before the PQC key is looked at.",
+  "No signature of either class is verified, and the trusted ML-DSA-87 half does not carry either slot.",
+]
+
+[[testcase]]
+name = "sep_hybrid_pqc_key_untrusted_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "hybrid_pqc_untrusted"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+efuse = { lc_state = "PROD", sboot_dis = 0 }
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x7 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_UNAUTHORIZED",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_UNAUTHORIZED",
+  "MANIFEST_ERR=0x00030023",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x00030023",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "SBOOT_OFF",
+  "BL1_COPIED",
+  "GO!",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030023" = 2, "PUBK_AUTHORIZED" = 2, "PUBK_UNAUTHORIZED" = 2, "MANIFEST_ALL_FAILED" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x00030023"
+expect_status = ["INFO 0x004c", "WARN 0x000d", "INFO 0x004c", "WARN 0x000d", "ERROR 0x000d", "ERROR 0x0213"]
+forbid_status = ["INFO 0x0091"]
+markers = [
+  "Both slots carry a trusted ROM key 0 and an ML-DSA-87 key signed with mldsa87_untrusted_private_key.pem selecting ROM PQC slot 8; the classical key is authorized, the PQC key is refused, and neither signature is verified.",
+  "The trusted RSA-3072 half does not carry either slot.",
+]
+
+[[testcase]]
+name = "sep_hybrid_primary_downgrade_to_classical_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "primary_hybrid_downgrade_to_classical"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x3 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_CLASSIC", slot = "primary", size = 1, value = 0x1 } },
+  { range = [0x41000, "end"], same_as = "hybrid" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 3, "RSA_EXEC" = 2, "RSA_PKCS1_FAIL" = 1, "RSA_VERIFY_OK" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The PQC class bit is cleared and its fields zeroed inside the signed region without re-signing, as an attacker without either key would; the RSA-3072 signature no longer covers the region and is refused.",
+]
+
+[[testcase]]
+name = "sep_hybrid_primary_downgrade_to_pqc_test"
+family = "hybrid_signature"
+classification = "vp-equivalent"
+image = "primary_hybrid_downgrade_to_pqc"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 300
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "primary", size = 1, value = 0x5 } },
+  { field = { name = "OFF_SECURE_BOOT_CONTROL", slot = "backup", size = 1, value = 0x7 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_CLASSIC", slot = "primary", size = 1, value = 0x0 } },
+  { field = { name = "OFF_SIGNATURE_TYPE_PQC", slot = "primary", size = 1, value = 0x33 } },
+  { range = [0x41000, "end"], same_as = "hybrid" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00009000",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_PKCS1_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x0003000e" = 1, "PUBK_AUTHORIZED" = 3, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0003"]
+forbid_status = ["ERROR 0x000e", "ERROR 0x0213"]
+spi_reads = [
+  { name = "primary_manifest", range = [0x1000, "primary.payload_start"], min = 1 },
+  { name = "primary_payload", range = ["primary.payload_start", 0x40000], exact = 0 },
+  { name = "backup_manifest", range = [0x41000, "backup.payload_start"], min = 1 },
+  { name = "backup_payload", range = ["backup.payload_start", "backup.payload_end"], min = 1 },
+]
+spi_read_order = ["primary_manifest", "backup_manifest", "backup_payload"]
+markers = [
+  "The classical class bit is cleared and its fields zeroed inside the signed region without re-signing; no RSA-3072 verify runs for the primary, and the ML-DSA-87 signature no longer covers the region and is refused.",
+]

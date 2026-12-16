@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Points both slots' classical key select at ROM slot 1, which anchors ROM key 1 rather
+# than the ROM key 0 the manifests carry, so no anchor names their classical key.
+base = "hybrid"
+ops = [
+  { op = "set_field", slot = "primary", args = { name = "public_key_select_classic", value = 0x02 } },
+  { op = "set_field", slot = "backup", args = { name = "public_key_select_classic", value = 0x02 } },
+]

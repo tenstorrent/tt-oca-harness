@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Flips one bit of the primary hybrid manifest's RSA-3072 signature.
+base = "hybrid"
+patch = [
+  { field = "OFF_PQC_SIGNATURE_CLASSIC", slot = "primary", xor = 0x01 },
+]
