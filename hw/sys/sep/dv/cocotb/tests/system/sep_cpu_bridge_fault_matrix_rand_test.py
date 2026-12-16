@@ -29,7 +29,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-414``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * an 8-byte write (AxSIZE 3) that strobes only the low word of a register
   pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
@@ -79,8 +79,13 @@ fixed outbound window and the copy size; then the order of the AES and
 watchdog partial writes and, for each, the byte range of the strobe (1 to 3
 contiguous lanes of the register word that miss a byte the register owns) and
 the non-zero data of each strobed byte. Both partial-write legs run in every
-seed. The zero-strobe legs then draw the bridge order, the non-zero value held
-in each high word and the non-zero value written to each low word.
+seed. Then the unbacked word of each of the five other blocks and the HMAC
+hole word of the external read; then the zero-strobe legs draw the bridge
+order, the non-zero value held in each high word and the non-zero value
+written to each low word. The watchdog leg draws from its own stream of the
+run seed: the exclusive-access ID and the value it writes, one ID per held
+register and the held write values, and the word past the watchdog register
+window.
 
 The watchdog clock runs at ``WDT_CLK_RATIO`` core periods so that the
 full-strobe write of the watchdog register, which crosses the register clock
@@ -99,7 +104,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.rdl:403-407`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
@@ -164,7 +169,7 @@ Checkers:
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
                   reads ERROR = 0 and leaves host_path_err = 1 and source 42
                   (vector bit 41) high. Sources:
-                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:357-359``
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:364-366``
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
@@ -174,7 +179,7 @@ Checkers:
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42
-                  low (``sep_cpu_ctrl.rdl:388-389`` "Writing 1 emits a single-cycle
+                  low (``sep_cpu_ctrl.rdl:395-396`` "Writing 1 emits a single-cycle
                   clear pulse to both latches").
   CHK-RACE        a same-cycle fault and clear leaves the latch set. The
                   whole status register is graded: for a peripheral latch,
@@ -266,7 +271,7 @@ the DMA register-bridge fault, a level sticky until DMA_BUS_ERR_CLEAR;
 ``periph_bus_err[i]`` is the register-bridge fault of block ``i`` of
 ``periph_bus_err_e`` (aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6), a
 level sticky until its PERIPH_BUS_ERR_CLEAR bit. A write of 1 is the clear
-(``sep_cpu_ctrl.rdl:388-389``, ``:406-407``, ``:473-474``). The leaf compares the bench tap
+(``sep_cpu_ctrl.rdl:395-396``, ``:413-414``, ``:480-481``). The leaf compares the bench tap
 ``sep_ras_probe_o`` (``env/sep_ras_map``) on every clock with its latch model
 (the faults it drove minus the bits it cleared), per field and per block bit
 of ``periph_bus_err_e``, never through the PERIPH_BUS_ERR_STATUS field mask.
@@ -663,7 +668,7 @@ class _Cfg:
         lo, hi = HOLE_RANGE["hmac"]
         self.si_hole = lo + 4 * rng.randrange((hi - lo) // 4)
         # Zero-strobe legs (drawn after every earlier draw): the block order,
-        # then per block the non-zero value its high word holds.
+        # then per block the non-zero values of its high and low words.
         self.zero_order = list(ZERO_STROBE_REG)
         rng.shuffle(self.zero_order)
         self.zero_hold: dict[str, int] = {}
