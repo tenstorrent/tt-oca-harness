@@ -42,11 +42,22 @@ endif::backend-pdf[]
 [[smu-primary-reset-release]]
 These three subsystems share a single primary clock domain (`clk_smu_i`) and
 one primary reset, `rst_primary_smc_clk_no`, which the SMC's reset unit
-generates. The SMC primary domain, the DTP, the SEP and the SMU AXI crossbar
-leave that reset together, on the same `clk_smu_i` edge. The SEP processor and
-the SMC cores then each stay in reset until their own release conditions hold,
-so the two processors start at independent times. <<smu-clocks-and-resets>>
-shows the reset distribution, and the
+generates. The SMC primary domain, the DTP, the SEP's early infrastructure and
+the SMU AXI crossbar leave that reset together, on the same `clk_smu_i` edge.
+The SEP's early infrastructure includes its local AXI crossbar, its OTP
+controller and its watchdog register path, and senses the SEP fuses. The rest
+of the SEP, its processor included, stays in reset until that sensing completes
+and the boot-sequence-done signal, as the SMC qualifies it, is set. The SMC
+cores stay in reset until their own release conditions hold, so the two
+processors start at independent times. <<smu-clocks-and-resets>> shows the
+reset distribution,
+ifdef::backend-html5[]
+xref:sep:clk_rst.adoc#sep-clocks-and-resets[SEP Clocks and Resets]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-clocks-and-resets,SEP Clocks and Resets>>
+endif::backend-pdf[]
+gives the SEP's reset boundaries, and the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#smu-boot-hardware[SMU Boot Specification]
 endif::backend-html5[]

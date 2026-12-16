@@ -8,8 +8,10 @@
 
 Reset is handled hierarchically so that the management infrastructure comes
 out of reset before the domains that depend on it. Within the SMU, the SMC, the
-DTP and the SEP leave one primary reset together, and the SEP processor and the
-SMC cores then start at independent times, as the steps below describe.
+DTP and the SEP's early infrastructure leave one primary reset together. The
+rest of the SEP, the processor included, then waits for SEP fuse sensing and
+the boot-sequence-done signal, so the SEP processor and the SMC cores start at
+independent times, as the steps below describe.
 A global power-on reset (`rst_cold_ni`) establishes a known state for the
 entire chiplet, but the always-on domain is intended to be released first so
 that early control logic is live immediately. From there, the SMC sequences
@@ -35,9 +37,11 @@ The reset hierarchy within the SMU proceeds as follows:
   ** `rst_cold_stable_ref_clk_no` -- stable cold reset in the reference domain
 
 . *SMC, DTP and SEP primary reset.* The SMC's primary synchronised reset
-  (`rst_primary_smc_clk_no`) holds the SMC primary domain, the DTP, the SEP
-  and the SMU AXI crossbar, and releases them together. The SEP processor and
-  the SMC cores then each start on their own release conditions, as
+  (`rst_primary_smc_clk_no`) holds the SMC primary domain, the DTP, the SEP's
+  early infrastructure and the SMU AXI crossbar, and releases them together.
+  The rest of the SEP, the processor included, stays in reset until SEP fuse
+  sensing completes and the boot-sequence-done signal is set, and the SMC
+  cores start on their own release conditions, as
 ifdef::backend-html5[]
   xref:smu:index.adoc#smu-primary-reset-release[SMU Composition] describes.
 endif::backend-html5[]
