@@ -59,14 +59,16 @@ CHK-ALIAS-LOCAL-BASE (``hw/sys/sep/doc/cpu.adoc``, "Firmware can move the
 alias window"; ``hw/sys/sep/doc/fabric.adoc``, the secure DMA master passes a
 local alias remap that rewrites the window at ``SEP_LOCAL_BASE_ADDR`` to
 ``0x1000_0000``; ``sep_cpu_ctrl.rdl`` SEP_LOCAL_BASE_ADDR, legal values
-0xD000_0000 to 0xFFFF_FFFF): ``SEP_LOCAL_BASE_ADDR`` takes two seeded legal bases that are not 16 MiB
-aligned. Bits [31:24] are drawn from 0xD0 to 0xFE, bits [23:0] of the first base
-are a seeded value r and of the second base r XOR 0xFF_FFFF, so every bit of
-[23:0] moves both ways across the two bases and the restore. For each base the
-LSU reads the register back on its field bits, stages 16 seeded SRAM bytes,
+0xD000_0000 to 0xFFFF_FFFF, a multiple of 4 KiB with bits [11:0] read as zero
+and ignoring writes): ``SEP_LOCAL_BASE_ADDR`` takes two seeded legal bases that
+are not 16 MiB aligned. Bits [31:24] are drawn from 0xD0 to 0xFE, bits [23:0]
+of the first written base are a seeded value r and of the second r XOR
+0xFF_FFFF, so every bit of [23:12] moves both ways across the two bases and the
+restore. The held base is the written base with bits [11:0] cleared. For each
+base the LSU reads the register back on its field bits, stages 16 seeded SRAM bytes,
 and fills an 8-byte SRAM destination with the complement of the expected
 bytes. A secure DMA copy of 8 one-byte beats (TRANSFER_WIDTH 1 byte, one GO)
-from ``base + o + s`` (``o`` a seeded 8-byte-aligned SRAM offset, ``s`` a seeded
+from ``held + o + s`` (``o`` a seeded 8-byte-aligned SRAM offset, ``s`` a seeded
 byte skew) to the plain destination reaches DONE with ERROR 0, and the LSU
 read of the destination equals staged bytes ``s`` to ``s + 7``: the remap sent
 the source to SEP-local ``0x1000_0000 + o + s``. DONE is then W1C-cleared and
@@ -188,6 +190,9 @@ LOCAL_TARGET = 0x1000_0000
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 LOW24 = 0xFF_FFFF
+# SEP_LOCAL_BASE_ADDR is a multiple of 4 KiB (sep_cpu_ctrl.rdl description), taken
+# from the text and not the generated field mask.
+LOCAL_BASE_GRANULE = 0x1000
 # Bits [31:24] of a drawn base: 0xD0 is the legal floor, 0xFE keeps base + o + s + 8
 # below 2^32 for every SRAM offset, so the copy stays inside the window.
 BASE_TOP_LO, BASE_TOP_HI = 0xD0, 0xFE
@@ -562,7 +567,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         return await self._lsu_reg(SepAxiOp.READ, LOCAL_BASE_REG, size=3)
 
     async def _local_base_leg(self) -> None:
-        """CHK-ALIAS-LOCAL-BASE: secure DMA copies through two unaligned local bases."""
+        """CHK-ALIAS-LOCAL-BASE: secure DMA copies through two moved local bases."""
         rng = SepSeededRng(self.random_seed() ^ _LOCAL_BASE_SALT)
         r = rng.getrandbits(24)
         ops = SepDmaOps(self)
@@ -587,7 +592,8 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
                 SepAxiOp.WRITE, SRAM_BASE + src_off + 8, int.from_bytes(staged[8:], "little")
             )
             await self._mem64(SepAxiOp.WRITE, SRAM_BASE + dst_off, want ^ ((1 << 64) - 1))
-            src = base + (SRAM_BASE - LOCAL_TARGET) + src_off + skew
+            held = base & ~(LOCAL_BASE_GRANULE - 1)
+            src = held + (SRAM_BASE - LOCAL_TARGET) + src_off + skew
             assert src + COPY_BYTES <= 1 << 32
             await ops.program_transfer(
                 src=src,
@@ -603,7 +609,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
             await self._lsu32(SepAxiOp.WRITE, STATUS, ST_DONE)
             cleared = DmaStatus(await self._lsu32(SepAxiOp.READ, STATUS))
             line = (
-                f"base=0x{base:08x} src=0x{src:08x} local=0x{SRAM_BASE + src_off + skew:08x} "
+                f"base=0x{base:08x} held=0x{held:08x} src=0x{src:08x} local=0x{SRAM_BASE + src_off + skew:08x} "
                 f"dst=0x{SRAM_BASE + dst_off:08x} {done.fmt()} dst_data=0x{got:016x} "
                 f"expected=0x{want:016x} done_after_w1c={cleared.done}"
             )
@@ -616,7 +622,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         assert fc.ok, f"CHK-ALIAS-LOCAL-BASE FAIL: restore read-back {fc.fields()}"
         assert len(lines) == 2, f"CHK-ALIAS-LOCAL-BASE FAIL: {len(lines)} copies, expected 2"
         self.logger.info(
-            "CHK-ALIAS-LOCAL-BASE PASS: 2 copies through unaligned SEP_LOCAL_BASE_ADDR values "
+            "CHK-ALIAS-LOCAL-BASE PASS: 2 copies through moved SEP_LOCAL_BASE_ADDR values "
             "reached SEP-local 0x1000_0000 + offset, restore 0x%x read back; [%s]",
             LOCAL_BASE_RESET,
             "] [".join(lines),

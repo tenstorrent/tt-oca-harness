@@ -141,7 +141,7 @@ class smu_dtp_otp_smc_complete_rw_test_seq:
         if lc != LC_STATE_NO_LCC:
             raise AssertionError(
                 f"lc_state_o=0x{lc:02x} want 0x{LC_STATE_NO_LCC:02x} "
-                "(PROD would steer eFuse JTAG demux to err_slv)"
+                "(a restricted state would steer eFuse JTAG demux to err_slv)"
             )
         if sigint != 0:
             raise AssertionError(f"lc_sigint_err_o={sigint} want 0 (demux err_slv)")

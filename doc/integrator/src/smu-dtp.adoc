@@ -161,6 +161,11 @@ and applies the security gates of the duty list. `hw/top/smu_wrapper.sv` ties
 each of these SMU inputs to its tie-off value in each build, so with
 `CFG_IDX = 2` or `3` it has no JTAG access.
 
+`ExtJtagCfg` and `ExtJtagNoSepCfg` are reference configurations. A product
+sets its own SEC_DIS token digest and `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0,
+as the xref:checklist.adoc#soc-integration-checklist[SoC Integration Checklist]
+requires.
+
 === Ports
 
 The SMU port table lists the ports. They are in these groups:
@@ -187,9 +192,10 @@ on `jtag_ic_reset_ext_o`. Connect the pins to the external JTAG block.
 
 === Tie-off values
 
-All zeros is the closed value of each new input. The inputs have declared
-defaults of 0, but a production wrapper connects each input that the external
-JTAG block drives and ties each other input to its value below.
+All zeros is the closed value of each new input, except the `.val` half of the
+two IC_RESET slices, which is all ones. The inputs have no declared default. A
+wrapper connects each input that the external JTAG block drives and ties each
+other input to its value below.
 
 [cols="<35%,<15%,<50%",options="header"]
 |===
@@ -197,7 +203,7 @@ JTAG block drives and ties each other input to its value below.
 |`jtag_clock_stop_i` |`1'b0` |No clock-stop request.
 |`jtag_cla_clock_stop_en_i` |`1'b0` |The CLA clock stop is not armed.
 |`jtag_boot_stall_ovrd_i`, `jtag_boot_stall_i` |`1'b0` |The boot-stall pad stays the source.
-|`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i` |`'0` |`.ovrd = 0` selects the functional resets.
+|`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i` |`.ovrd = '0`, `.val = '1` |`.ovrd = 0` selects the functional resets. `.val` all ones (reset not asserted) is the reset value of the IC_RESET TDR.
 |`jtag_*_dmi_tdr_i` |`'0` |No TCK edge and no strobe: no DMI operation.
 |`jtag_*_cpu_client_tap_ctrl_i` |`'0` |`trst_n = 0` holds the CPU debug TAP in reset.
 |`jtag_*_cpu_client_tdi_i` |`1'b0` |No data.
@@ -228,6 +234,9 @@ own paths. The external JTAG block must:
   operative in each lifecycle state.
 . Drive each new input from a flop whose reset value is its tie-off value, with
   a TCK and strobes that have no glitch on the TDR ports.
+. Change the `.val` bit of a reset override first, and its `.ovrd` bit in a
+  later update. Never change both in the same update: the override mux
+  (`prim_rst_mux2_hf_n`) has no glitch only while its select changes alone.
 . Implement the DTMCS TDR, and give the `dmireset` update (op 3) with the held
   address and data (`{dmi_tdr_o[40:2], 2'b11}`), as `jtag_dmi_tdr` does.
 . Synchronize `dtp_cla_clock_stop_o` to TCK before its DEBUG_CONTROL capture.
@@ -238,38 +247,50 @@ own paths. The external JTAG block must:
 . Connect no reset override, clock stop or debug TAP port of one die to a
   different die.
 
-The harness does not gate the IC_RESET overrides, the DEBUG_CONTROL clock stop
-or the boot stall in this build. The adopter must gate these functions, in the
-external JTAG block or in the module that instantiates `smu` (or `smc` and
-`sep_dtp_wrap`):
+The SMU gates the overrides of `jtag_ic_reset_smc_i` and `jtag_ic_reset_sep_i`
+with the gate of the build with `CFG.JTAG_ENABLE = 1`
+(xref:smu-composition.adoc#smu-ic-reset-gate[Lifecycle gate of the overrides]):
 
-* The fuse and subsystem reset overrides: the `fuse_reset_n_ovrd`,
-  `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` bits of
-  `jtag_ic_reset_smc_i`, and the external IC_RESET slice of the external JTAG
-  block.
-* The SEP reset overrides: each `.ovrd` bit of `jtag_ic_reset_sep_i`.
+[cols="<60%,<40%",options="header"]
+|===
+|`.ovrd` bits |Level
+|`fuse_reset_n_ovrd`, `warm_reset_n_ovrd`, `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` of `jtag_ic_reset_smc_i` |`stap_smc`
+|Each `.ovrd` bit of `jtag_ic_reset_sep_i` |`stap_sep`
+|`cold_reset_n_ovrd` and `cool_reset_n_ovrd` of `jtag_ic_reset_smc_i` |None: open in each lifecycle state
+|===
+
+While a level is 1 (closed), the SMU holds each `.ovrd` bit that the level
+gates at 0, and the reset follows its functional source. Thus a level that
+closes also releases an override that is held. The gate does not change `.val`.
+A pair that the external JTAG block holds acts again when its level opens. The
+cold and cool overrides assert the primary reset, which closes each level, so
+they have no gate.
+
+The IC_RESET slice of the external JTAG block does not enter the harness; the
+integrator gates it.
+
+The adopter must gate these functions, in the external JTAG block or in the
+module that instantiates `smu` (or `smc` and `sep_dtp_wrap`):
+
 * The DEBUG_CONTROL clock stop: `jtag_clock_stop_i` and
   `jtag_cla_clock_stop_en_i`.
 * The boot stall: `jtag_boot_stall_ovrd_i`, with `jtag_boot_stall_i`.
 
-Each gate takes a lifecycle level from `sep_dbg_disable_o`. Each level is
-closed out of reset, except the two OTP bridge levels, which are always 0. The
-security policy of the adopter chooses the level of each gate and any lifecycle
-state condition of the gate. While the chosen level is 1 (closed), hold each
+Each of these gates takes a lifecycle level from `sep_dbg_disable_o`. Each
+level is closed out of reset, except the two OTP bridge levels, which are
+always 0. The security policy of the adopter chooses the level of each gate and
+any lifecycle state condition of the gate. While the chosen level is 1 (closed), hold each
 gated bit at 0. Thus a level that closes also releases an override that is
 held. Each gate acts from the level, also when TCK does not run: a
 synchronizer on TCK only is not sufficient for these gates. The synchronizer,
 reset and scan rules above also apply to these gates. The SMC loads the boot
 stall only while the primary reset is asserted, and each of these levels is
 closed in that time.
-Thus a level gate on the boot stall prevents a boot stall from JTAG. Do not
-gate the `cold_reset_n_ovrd` and `cool_reset_n_ovrd` bits with a level: they
-assert the primary reset, which closes each level, so a level gate releases and
-applies them again in a loop. These two bits and `warm_reset_n_ovrd` stay open
-in each lifecycle state.
+Thus a level gate on the boot stall prevents a boot stall from JTAG.
 
-With `CFG.SEP = 0`, each level is 0 (open), and no lifecycle level gates a
-debug or test path of the external JTAG block. This is also true for
+With `CFG.SEP = 0`, each level is 0 (open): no lifecycle level gates a debug or
+test path of the external JTAG block, and the SMU gate of the IC_RESET
+overrides is open. This is also true for
 `ExtJtagNoSepCfg`. For this configuration, `smu` gives an elaboration warning in
 Verilator and in each tool that does not define `SYNTHESIS`.
 
@@ -284,6 +305,8 @@ The SMU keeps these protections in both builds:
   is 0, and this gate is open.
 * The lifecycle filters of the SMC and SEP eFuse wrappers on the two OTP
   bridges, and the eFuse field locks.
+* The lifecycle gate of the SMC and SEP IC_RESET overrides by `stap_smc` and
+  `stap_sep`.
 * The synchronizers and the hazard-free multiplexers of the reset overrides and
   the boot stall, and the reset roots that have no override.
 * The scan exclusion of the `_n0_scan` flops.
@@ -322,12 +345,11 @@ bridge port `jtag_sep_otp_dmi_tdr_i` and the SEP IC_RESET slice
 `hw/top/smu_wrapper.sv` does with `CFG_IDX = 2` or `3`, has token input by SEP
 software only and no Security Disable Recovery.
 
-The token match and the cold reset open `stap_sep`. If the adopter gates the
-SEP reset overrides with a level that the token match opens, for example
-`stap_sep`, the order of the Security Disable Recovery procedure is mandatory.
-Write the `sep_reset_n` override after the cold reset is released and that
-level is open. In the reverse order, the override has no effect while the
-level is closed, and the SEP reset stays asserted.
+The token match and the cold reset open `stap_sep`. The SMU gates the SEP reset
+overrides with `stap_sep`, so the order of the Security Disable Recovery
+procedure is mandatory. Write the `sep_reset_n` override after the cold reset
+is released and `stap_sep` is open. While `stap_sep` is closed, the override
+has no effect, and the SEP reset stays asserted.
 
 === Constraints
 
@@ -335,9 +357,10 @@ Set the Tcl variables `smu_jtag_enable` (for the SMU constraints) or
 `dtp_jtag_enable` (for the DTP constraints) to 0 for this build. One clock,
 `JTAG_TCK`, then goes on the TCK of the three `jtag_*_dmi_tdr_i` ports and of
 the two `jtag_*_cpu_client_tap_ctrl_i` ports, and the TCK passthroughs to the
-JTAG pin outputs do not exist. `sep_dbg_disable_o`, `powergood_stable_o` and
-`dtp_cla_clock_stop_o` are false paths at the SMU boundary; the external JTAG
-block synchronizes them.
+JTAG pin outputs do not exist. `sep_dbg_disable_o` (SMU clock),
+`powergood_stable_o` (reference clock) and `dtp_cla_clock_stop_o`
+(feedthrough) have output delays in both builds, and the external JTAG block
+synchronizes them.
 
 == DTP Port Interface
 

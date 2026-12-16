@@ -93,6 +93,7 @@ FW_TEST_MODE_occp_master := rom
 FW_TEST_MODE_occp_boot_sequence_status_test := rom
 FW_TEST_MODE_occp_comprehensive_error_verification_test := rom
 FW_TEST_MODE_occp_crc_err_injection_test := rom
+FW_TEST_MODE_occp_i2c_addr_probe := rom
 FW_TEST_MODE_occp_interface_latch_test := rom
 FW_TEST_MODE_occp_interface_unlatch_test := rom
 FW_TEST_MODE_occp_invalid_cmd_test := rom

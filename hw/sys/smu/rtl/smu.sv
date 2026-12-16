@@ -132,68 +132,73 @@ module smu #(
 
   output ic_reset_ext_t  jtag_ic_reset_ext_o,   // External IC_RESET TDR slice toward the
                                                 // integrator, a typed packed struct with .ovrd and
-                                                // .val halves.
+                                                // .val halves. Each .ovrd bit is 0 while a level
+                                                // of CFG.JTAG_IC_RESET_EXT_GATE is closed.
 
-  input  logic  jtag_clock_stop_i = 1'b0,       // DEBUG_CONTROL clock stop from an external
-                                                // external JTAG block, TCK domain. Each jtag_*
-                                                // input of the external JTAG block is read only
-                                                // when CFG.JTAG_ENABLE is 0, and 0 is its closed
-                                                // value.
-  input  logic  jtag_cla_clock_stop_en_i = 1'b0,  // DEBUG_CONTROL CLA clock-stop enable, TCK
+  input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop from an external
+                                                // JTAG block, TCK domain. Each jtag_* input of
+                                                // the external JTAG block is read only when
+                                                // CFG.JTAG_ENABLE is 0. Its closed value is 0,
+                                                // except the .val half of the two IC_RESET
+                                                // slices, which is all ones.
+  input  logic  jtag_cla_clock_stop_en_i,         // DEBUG_CONTROL CLA clock-stop enable, TCK
                                                   // domain.
-  input  logic  jtag_boot_stall_ovrd_i = 1'b0,  // DEBUG_CONTROL boot-stall override, TCK
+  input  logic  jtag_boot_stall_ovrd_i,         // DEBUG_CONTROL boot-stall override, TCK
                                                 // domain.
-  input  logic  jtag_boot_stall_i = 1'b0,       // DEBUG_CONTROL boot stall, applied while
+  input  logic  jtag_boot_stall_i,              // DEBUG_CONTROL boot stall, applied while
                                                 // jtag_boot_stall_ovrd_i is high; TCK domain.
   output logic  dtp_cla_clock_stop_o,           // OR of the DTP clock-stop request lanes,
                                                 // combinational; synchronize it to TCK. Driven
                                                 // for each CFG.JTAG_ENABLE.
-  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i = '0,  // SMC IC_RESET slice
+  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i,       // SMC IC_RESET slice
                                                                     // (.ovrd/.val), TCK
-                                                                    // domain.
-  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i = '0,  // SEP IC_RESET slice
+                                                                    // domain. smu gates it as
+                                                                    // the DTP SMC slice.
+  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i,       // SEP IC_RESET slice
                                                                     // (.ovrd/.val), TCK
                                                                     // domain; ignored when
-                                                                    // CFG.SEP is 0.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i = '0,  // SMC fabric JTAG2AXI DMI TDR;
+                                                                    // CFG.SEP is 0. smu gates
+                                                                    // it as the DTP SEP slice.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR;
                                                                 // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
                                                            // value; 0 when CFG.JTAG_ENABLE
                                                            // is 1.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i = '0,  // SMC OTP JTAG2AXI DMI TDR;
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i,       // SMC OTP JTAG2AXI DMI TDR;
                                                                     // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,  // SMC OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i = '0,  // SEP OTP JTAG2AXI DMI TDR;
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i,       // SEP OTP JTAG2AXI DMI TDR;
                                                                     // its tck is a clock root.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,  // SEP OTP JTAG2AXI DMI capture
                                                                // value, as jtag_smc_dmi_tdr_o.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i = '0,  // SMC CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i,       // SMC CPU debug
                                                                                // TAP control;
                                                                                // its tck is a
                                                                                // clock root.
-  input  logic  jtag_smc_cpu_client_tdi_i = 1'b0,  // SMC CPU debug TAP TDI.
+  input  logic  jtag_smc_cpu_client_tdi_i,         // SMC CPU debug TAP TDI.
   output logic  jtag_smc_cpu_client_tdo_o,         // SMC CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i = '0,  // SEP CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i,       // SEP CPU debug
                                                                                // TAP control;
                                                                                // its tck is a
                                                                                // clock root.
                                                                                // Ignored when
                                                                                // CFG.SEP is 0.
-  input  logic  jtag_sep_cpu_client_tdi_i = 1'b0,  // SEP CPU debug TAP TDI.
+  input  logic  jtag_sep_cpu_client_tdi_i,         // SEP CPU debug TAP TDI.
   output logic  jtag_sep_cpu_client_tdo_o,         // SEP CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1 or CFG.SEP is 0.
   output sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_o,  // Per-path debug/test
                                                                     // disables from the SEP
                                                                     // lifecycle controller,
-                                                                    // active-high, from flops
-                                                                    // in clk_smu_i that reset
-                                                                    // to disabled; with CFG.SEP
-                                                                    // at 0, all 0 from the
-                                                                    // first clk_smu_i edge
-                                                                    // after the reset. Driven
-                                                                    // for each CFG.JTAG_ENABLE.
+                                                                    // active-high, from its
+                                                                    // off-scan flops in
+                                                                    // clk_smu_i that reset to
+                                                                    // disabled (the two OTP
+                                                                    // bridge fields are 0);
+                                                                    // all 0 with CFG.SEP at 0.
+                                                                    // Driven for each
+                                                                    // CFG.JTAG_ENABLE.
   output logic  powergood_stable_o,             // Stretched power good, the power-on reset of
                                                 // the JTAG logic. Driven for each
                                                 // CFG.JTAG_ENABLE.
@@ -487,12 +492,12 @@ module smu #(
   logic powergood_stable;
   logic rst_wdt_n;
 
-  smc_pkg::smc_jtag_56_64_2_12_axi_req_t     smc_jtag_axi_req;
-  smc_pkg::smc_jtag_56_64_2_12_axi_resp_t    smc_jtag_axi_resp;
-  smc_pkg::smc_axil_32_32_req_t              smc_otp_jtag_axil_req;
-  smc_pkg::smc_axil_32_32_resp_t             smc_otp_jtag_axil_resp;
-  smc_pkg::smc_axil_32_32_req_t              smc_dtp_csr_axil_req;
-  smc_pkg::smc_axil_32_32_resp_t             smc_dtp_csr_axil_resp;
+  smc_pkg::smc_jtag_56_64_2_12_axi_req_t     dtp_axi_smc_dbg_req;
+  smc_pkg::smc_jtag_56_64_2_12_axi_resp_t    dtp_axi_smc_dbg_resp;
+  smc_pkg::smc_axil_32_32_req_t              dtp_axil_smc_otp_jtag_req;
+  smc_pkg::smc_axil_32_32_resp_t             dtp_axil_smc_otp_jtag_resp;
+  smc_pkg::smc_axil_32_32_req_t              smc_axil_dtp_csr_req;
+  smc_pkg::smc_axil_32_32_resp_t             smc_axil_dtp_csr_resp;
   smc_pkg::smc_sys_out_56_64_8_12_axi_req_t  smc_output_axi_req;
   smc_pkg::smc_sys_out_56_64_8_12_axi_resp_t smc_output_axi_resp;
   smc_pkg::smc_sys_in_56_64_6_12_axi_req_t   smc_sys_axi_in_req;
@@ -506,13 +511,13 @@ module smu #(
   logic  smc_cpu_jtag_reset;
   logic  smc_cpu_jtag_tdo;
 
-  smc_pkg::jtag_smc_reset_ctrl_t  smc_jtag_reset_ctrl;
-  logic  smc_boot_stall_jtag_ovrd;
-  logic  smc_boot_stall_jtag_val;
+  smc_pkg::jtag_smc_reset_ctrl_t  jtag_smc_reset_ctrl;
+  logic  boot_stall_jtag_ovrd;
+  logic  boot_stall_jtag_val;
   /* verilator lint_off UNUSEDSIGNAL */
   logic  boot_stall_combined;
   /* verilator lint_on UNUSEDSIGNAL */
-  logic  smc_cla_clock_stop_en;
+  logic  dtp_cla_clock_stop_en;
   logic  smc_clocks_stopped_by_cla;
   smc_pkg::xtrigger_t  smc_xtrigger_out;
   smc_pkg::xtrigger_t  smc_xtrigger_in;
@@ -583,16 +588,16 @@ module smu #(
     .rst_wdt_smc_clk_no                  (rst_wdt_n),
     .sys_axi_in_req_i                    (smc_sys_axi_in_req),
     .sys_axi_in_resp_o                   (smc_sys_axi_in_resp),
-    .jtag_axi_in_req_i                   (smc_jtag_axi_req),
-    .jtag_axi_in_resp_o                  (smc_jtag_axi_resp),
-    .axil_smc_otp_jtag_req_i             (smc_otp_jtag_axil_req),
-    .axil_smc_otp_jtag_resp_o            (smc_otp_jtag_axil_resp),
+    .jtag_axi_in_req_i                   (dtp_axi_smc_dbg_req),
+    .jtag_axi_in_resp_o                  (dtp_axi_smc_dbg_resp),
+    .axil_smc_otp_jtag_req_i             (dtp_axil_smc_otp_jtag_req),
+    .axil_smc_otp_jtag_resp_o            (dtp_axil_smc_otp_jtag_resp),
     .sep_axi_in_req_i                    (smc_sep_axi_in_req),
     .sep_axi_in_resp_o                   (smc_sep_axi_in_resp),
     .output_axi_req_o                    (smc_output_axi_req),
     .output_axi_resp_i                   (smc_output_axi_resp),
-    .axil_dtp_csr_req_o                  (smc_dtp_csr_axil_req),
-    .axil_dtp_csr_resp_i                 (smc_dtp_csr_axil_resp),
+    .axil_dtp_csr_req_o                  (smc_axil_dtp_csr_req),
+    .axil_dtp_csr_resp_i                 (smc_axil_dtp_csr_resp),
     .smc_external_req_o                  (smc_external_req_o),
     .smc_external_resp_i                 (smc_external_resp_i),
     .efuse_bank_ctrl_req_o               (smc_efuse_bank_ctrl_req_o),
@@ -641,8 +646,8 @@ module smu #(
     .sep_wdt_reset_n_i                   (sep_wdt_reset_n),
     .smc_fuse_sense_done_o               (smc_fuse_sense_done_o),
     .smc_fuse_reset_n_delayed_o          (smc_fuse_reset_n_delayed_o),
-    .boot_stall_jtag_ovrd_i              (smc_boot_stall_jtag_ovrd),
-    .boot_stall_jtag_val_i               (smc_boot_stall_jtag_val),
+    .boot_stall_jtag_ovrd_i              (boot_stall_jtag_ovrd),
+    .boot_stall_jtag_val_i               (boot_stall_jtag_val),
     .boot_stall_combined_o               (boot_stall_combined),
     .skip_mem_repair_o                   (skip_mem_repair_o),
     .ext_boot_seq_done_i                 (ext_boot_seq_done_i),
@@ -676,12 +681,12 @@ module smu #(
     .chiplet_is_primary_i                (chiplet_is_primary_i),
     .timer_count_o                       (timer_count_o),
 
-    .jtag_reset_ctrl_i                   (smc_jtag_reset_ctrl),
+    .jtag_reset_ctrl_i                   (jtag_smc_reset_ctrl),
 
     .cla_ext_action_custom_o             (cla_ext_action_custom),
     .xtrigger_ss_o                       (smc_xtrigger_out),
     .xtrigger_ss_i                       (smc_xtrigger_in),
-    .tdr_dbg_ctrl_clock_stop_en_i        (smc_cla_clock_stop_en),
+    .tdr_dbg_ctrl_clock_stop_en_i        (dtp_cla_clock_stop_en),
     .tdr_dbg_ctrl_clocks_stopped_by_cla_o (smc_clocks_stopped_by_cla),
     .trace_mem_req_o                     (trace_mem_req_o),
     .trace_mem_resp_i                    (trace_mem_resp_i),
@@ -812,12 +817,12 @@ module smu #(
     .smu_axi_in_resp_o                (smu_axi_in_resp_o),
     .smu_axi_out_req_o                (smu_axi_out_req_o),
     .smu_axi_out_resp_i               (smu_axi_out_resp_i),
-    .smc_jtag_axi_req_o               (smc_jtag_axi_req),
-    .smc_jtag_axi_resp_i              (smc_jtag_axi_resp),
-    .smc_otp_jtag_axil_req_o          (smc_otp_jtag_axil_req),
-    .smc_otp_jtag_axil_resp_i         (smc_otp_jtag_axil_resp),
-    .smc_dtp_csr_axil_req_i           (smc_dtp_csr_axil_req),
-    .smc_dtp_csr_axil_resp_o          (smc_dtp_csr_axil_resp),
+    .smc_jtag_axi_req_o               (dtp_axi_smc_dbg_req),
+    .smc_jtag_axi_resp_i              (dtp_axi_smc_dbg_resp),
+    .smc_otp_jtag_axil_req_o          (dtp_axil_smc_otp_jtag_req),
+    .smc_otp_jtag_axil_resp_i         (dtp_axil_smc_otp_jtag_resp),
+    .smc_dtp_csr_axil_req_i           (smc_axil_dtp_csr_req),
+    .smc_dtp_csr_axil_resp_o          (smc_axil_dtp_csr_resp),
     .smc_output_axi_req_i             (smc_output_axi_req),
     .smc_output_axi_resp_o            (smc_output_axi_resp),
     .smc_sys_axi_in_req_o             (smc_sys_axi_in_req),
@@ -829,10 +834,10 @@ module smu #(
     .smc_cpu_jtag_tdi_o               (smc_cpu_jtag_tdi),
     .smc_cpu_jtag_reset_o             (smc_cpu_jtag_reset),
     .smc_cpu_jtag_tdo_i               (smc_cpu_jtag_tdo),
-    .smc_jtag_reset_ctrl_o            (smc_jtag_reset_ctrl),
-    .smc_boot_stall_jtag_ovrd_o       (smc_boot_stall_jtag_ovrd),
-    .smc_boot_stall_jtag_val_o        (smc_boot_stall_jtag_val),
-    .smc_cla_clock_stop_en_o          (smc_cla_clock_stop_en),
+    .smc_jtag_reset_ctrl_o            (jtag_smc_reset_ctrl),
+    .smc_boot_stall_jtag_ovrd_o       (boot_stall_jtag_ovrd),
+    .smc_boot_stall_jtag_val_o        (boot_stall_jtag_val),
+    .smc_cla_clock_stop_en_o          (dtp_cla_clock_stop_en),
     .smc_clocks_stopped_by_cla_i      (smc_clocks_stopped_by_cla),
     .smc_xtrigger_i                   (smc_xtrigger_out),
     .smc_xtrigger_o                   (smc_xtrigger_in),

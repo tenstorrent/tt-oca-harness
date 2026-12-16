@@ -284,7 +284,10 @@ set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [filter_collection [ge
 set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] -clock_fall [get_ports {jtag_*_cpu_client_tdi_i}] -add_delay
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_*_dmi_tdr_o* jtag_*_cpu_client_tdo_o}] -add_delay
 # Levels and resets toward the external JTAG block: its synchronizers and reset inputs take them.
-set_false_path -to [get_ports {dtp_cla_clock_stop_o sep_dbg_disable_o* powergood_stable_o}]
+# Each is bounded from its launch clock, like lc_state_o and rst_cold_stable_ref_clk_no.
+set_output_delay [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports dtp_cla_clock_stop_o] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {sep_dbg_disable_o*}] -add_delay
+set_output_delay [expr $clock_periods(REFCLK_PERIOD)*$io_budget(default)]       -clock [get_clock REFCLK] [get_ports powergood_stable_o] -add_delay
 
 # DTP Clock Stop Output
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports dtp_stop_clks_o] -add_delay

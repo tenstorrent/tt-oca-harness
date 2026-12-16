@@ -170,9 +170,7 @@ TOKEN_MATCH_CODE = 0b010101
 TOKEN_MISMATCH_CODE = 0b101010
 SECURITY_DISABLE_PATH = "sep_security_disable"
 SECURITY_DISABLE_SMC_PATH = "u_smc.sep_security_disable_i"
-SECURITY_DISABLE_SEP_PATH = (
-    "gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.security_disable_o"
-)
+SECURITY_DISABLE_SEP_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.security_disable_o"
 
 WDOG_CTRL = _sep("WDT_TIMER_WDOG_CTRL_BASE_ADDR")
 WDOG_BARK = _sep("WDT_TIMER_WDOG_BARK_THOLD_BASE_ADDR")

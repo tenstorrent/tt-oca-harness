@@ -153,10 +153,14 @@ ILL_RESP = {
 }
 # Links an illegal request crosses after the crossbar, in order.
 TARGET_LINKS = {"sep": ("xbar_sep_in", "iwc_sep"), "smc": ("xbar_smc_in", "iwc_smc")}
-XBAR = "u_dut.u_smu.gen_sep.u_smu_axi_xbar"
+XBAR = "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar"
 DOWN_LINKS = (
     ("xbar_sep_in", f"{XBAR}.sep_in_req_o", f"{XBAR}.sep_in_resp_i"),
-    ("iwc_sep", "u_dut.u_smu.sep_smn_inbound_axi_req", "u_dut.u_smu.sep_smn_inbound_axi_resp"),
+    (
+        "iwc_sep",
+        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp",
+    ),
     ("xbar_smc_in", f"{XBAR}.smc_in_req_o", f"{XBAR}.smc_in_resp_i"),
     ("iwc_smc", "u_dut.u_smu.smc_sys_axi_in_req", "u_dut.u_smu.smc_sys_axi_in_resp"),
 )

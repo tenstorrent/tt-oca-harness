@@ -247,7 +247,7 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
     def _halt_state(self) -> tuple[int, int]:
         return (
             self._smu("tdr_dbg_ctrl_clocks_stopped_by_cla"),
-            self._smu("dtp_xtrig_clk_stop_req") & 0x1,
+            self._smu("u_sep_dtp_wrap.dtp_xtrig_clk_stop_req") & 0x1,
         )
 
     async def _clock_halt(self, jtag, sb, debug_ctrl: int) -> None:

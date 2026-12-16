@@ -355,7 +355,7 @@ FENCE_GAP = 2
 # pair. Field order of sep_pkg::sep_crypto_isolate_t (sep_pkg.sv, MSB first); sep_reset_ctrl.sv
 # drives host_<engine> from that engine's isolate request alone, the three trng_* bits from the
 # TRNG request, and km_* from the engine's or the Key Manager's request.
-ISO_REQ_PATH = "gen_sep.u_sep.u_sep_reset_ctrl.sep_crypto_isolate_req_o"
+ISO_REQ_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_reset_ctrl.sep_crypto_isolate_req_o"
 ISO_REQ_FIELDS = (
     "trng_entropy_source",
     "trng_csrng",
@@ -391,7 +391,7 @@ DRAIN_IDS = (0x10, 0x11, 0x12, 0x13)
 # axi_isolate.sv, pending_ar_q; instances of sep_crypto_axi_interconnect.sv). It is sampled
 # passively to tell whether the held reads are still inside the unit when the rready_after
 # cell issues its new accesses.
-_ISO_UNITS = "gen_sep.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect"
+_ISO_UNITS = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect"
 ISO_PENDING_PATH = {
     "otbn": f"{_ISO_UNITS}.u_otbn_host_isolate.pending_ar_q",
     "aes": f"{_ISO_UNITS}.u_aes_host_isolate.pending_ar_q",

@@ -95,42 +95,48 @@ module sep_dtp_wrap #(
   output jtag_tap_pkg::tap_state_e                      jtag_ptap_state_o,  // Primary TAP FSM state.
   output jtag_inst_reg_pkg::jtag_instruction_decoded_e  jtag_ptap_inst_decoded_o,  // Decoded primary TAP instruction.
 
-  output ic_reset_ext_t  jtag_ic_reset_ext_o,   // External IC_RESET TDR slice.
+  output ic_reset_ext_t  jtag_ic_reset_ext_o,   // External IC_RESET TDR slice. Each .ovrd bit
+                                                // is 0 while a level of
+                                                // CFG.JTAG_IC_RESET_EXT_GATE is closed.
 
-  input  logic  jtag_clock_stop_i = 1'b0,       // DEBUG_CONTROL clock stop, TCK domain.
-  input  logic  jtag_cla_clock_stop_en_i = 1'b0,  // DEBUG_CONTROL CLA clock-stop enable, TCK
+  input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop, TCK domain.
+  input  logic  jtag_cla_clock_stop_en_i,         // DEBUG_CONTROL CLA clock-stop enable, TCK
                                                   // domain.
-  input  logic  jtag_boot_stall_ovrd_i = 1'b0,  // DEBUG_CONTROL boot-stall override, TCK domain.
-  input  logic  jtag_boot_stall_i = 1'b0,       // DEBUG_CONTROL boot stall, TCK domain.
+  input  logic  jtag_boot_stall_ovrd_i,         // DEBUG_CONTROL boot-stall override, TCK domain.
+  input  logic  jtag_boot_stall_i,              // DEBUG_CONTROL boot stall, TCK domain.
   output logic  dtp_cla_clock_stop_o,           // OR of the DTP clock-stop request lanes,
                                                 // combinational.
-  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i = '0,  // SMC IC_RESET slice, TCK
-                                                                    // domain.
-  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i = '0,  // SEP IC_RESET slice, TCK
-                                                                    // domain.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i = '0,  // SMC fabric JTAG2AXI DMI TDR.
+  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i,       // SMC IC_RESET slice, TCK
+                                                                    // domain, gated as the DTP
+                                                                    // SMC slice.
+  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i,       // SEP IC_RESET slice, TCK
+                                                                    // domain, gated as the DTP
+                                                                    // SEP slice.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,       // SMC fabric JTAG2AXI DMI
                                                                 // capture value.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i = '0,  // SMC OTP JTAG2AXI DMI TDR.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i,       // SMC OTP JTAG2AXI DMI TDR.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,       // SMC OTP JTAG2AXI DMI
                                                                     // capture value.
-  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i = '0,  // SEP OTP JTAG2AXI DMI TDR.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i,       // SEP OTP JTAG2AXI DMI TDR.
   output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,       // SEP OTP JTAG2AXI DMI
                                                                     // capture value.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i = '0,  // SMC CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i,       // SMC CPU debug
                                                                                // TAP control.
-  input  logic  jtag_smc_cpu_client_tdi_i = 1'b0,  // SMC CPU debug TAP TDI.
+  input  logic  jtag_smc_cpu_client_tdi_i,         // SMC CPU debug TAP TDI.
   output logic  jtag_smc_cpu_client_tdo_o,         // SMC CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1.
-  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i = '0,  // SEP CPU debug
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i,       // SEP CPU debug
                                                                                // TAP control.
-  input  logic  jtag_sep_cpu_client_tdi_i = 1'b0,  // SEP CPU debug TAP TDI.
+  input  logic  jtag_sep_cpu_client_tdi_i,         // SEP CPU debug TAP TDI.
   output logic  jtag_sep_cpu_client_tdo_o,         // SEP CPU debug TAP TDO; 0 when
                                                    // CFG.JTAG_ENABLE is 1 or CFG.SEP is 0.
   output sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_o,  // Per-path debug/test
-                                                                    // disables, from flops in
-                                                                    // clk_smu_i that reset to
-                                                                    // disabled.
+                                                                    // disables, from the
+                                                                    // off-scan flops of the SEP
+                                                                    // lifecycle controller in
+                                                                    // clk_smu_i; all 0 with
+                                                                    // CFG.SEP at 0.
 
   output logic [XtrigNumIntCt-1:0]  xtrig_ctm_src_req_o,  // CTM source requests toward sinks.
   input  logic [XtrigNumIntCt-1:0]  xtrig_ctm_src_ack_i,  // CTM source acknowledges from sinks.
@@ -340,6 +346,7 @@ module sep_dtp_wrap #(
   logic                           jiu_sep_stap_tdo;
   smc_pkg::jtag_smc_reset_ctrl_t  jiu_ic_reset_smc;
   sep_pkg::jtag_sep_reset_ctrl_t  jiu_ic_reset_sep;
+  ic_reset_ext_t                  jiu_ic_reset_ext;
   logic                           jiu_boot_stall_ovrd;
   logic                           jiu_boot_stall;
   logic                           jiu_cla_clock_stop_en;
@@ -355,6 +362,10 @@ module sep_dtp_wrap #(
   logic                           sep_stap_tdo;
   sep_pkg::jtag_sep_reset_ctrl_t  sep_jtag_reset_ctrl;
 
+  // IC_RESET slices before the IC_RESET override gate
+  smc_pkg::jtag_smc_reset_ctrl_t  smc_jtag_reset_ctrl_ungated;
+  sep_pkg::jtag_sep_reset_ctrl_t  sep_jtag_reset_ctrl_ungated;
+
   // DTP cross-trigger lanes, the low lanes reserved for the SMC
   logic [DtpXtrigNumIntCt-1:0]       dtp_xtrig_ctm_src_req;
   logic [DtpXtrigNumIntCt-1:0]       dtp_xtrig_ctm_src_ack;
@@ -363,7 +374,6 @@ module sep_dtp_wrap #(
   logic [DtpXtrigNumClkStopReq-1:0]  dtp_xtrig_clk_stop_req;
 
   sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable;
-  sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_q_n0_scan;
   logic                                  sep_dmi_core_enable;
 
   logic  sep_wdt_timer_rst_req;
@@ -473,7 +483,7 @@ module sep_dtp_wrap #(
     // IC_RESET TDR typed struct slices
     .jtag_ic_reset_smc_o            (jiu_ic_reset_smc),
     .jtag_ic_reset_sep_o            (jiu_ic_reset_sep),
-    .jtag_ic_reset_ext_o            (jtag_ic_reset_ext_o),
+    .jtag_ic_reset_ext_o            (jiu_ic_reset_ext),
 
     .jtag_ptap_state_o              (jtag_ptap_state_o),
     .jtag_ptap_inst_decoded_o       (jtag_ptap_inst_decoded_o),
@@ -522,8 +532,8 @@ module sep_dtp_wrap #(
     assign smc_cpu_jtag_tdi_o         = jiu_smc_stap_tdo;
     assign sep_stap_tap_ctrl          = jiu_sep_stap_tap_ctrl;
     assign sep_stap_tdi               = jiu_sep_stap_tdo;
-    assign smc_jtag_reset_ctrl_o      = jiu_ic_reset_smc;
-    assign sep_jtag_reset_ctrl        = jiu_ic_reset_sep;
+    assign smc_jtag_reset_ctrl_ungated = jiu_ic_reset_smc;
+    assign sep_jtag_reset_ctrl_ungated = jiu_ic_reset_sep;
     assign smc_boot_stall_jtag_ovrd_o = jiu_boot_stall_ovrd;
     assign smc_boot_stall_jtag_val_o  = jiu_boot_stall;
     assign smc_cla_clock_stop_en_o    = jiu_cla_clock_stop_en;
@@ -540,8 +550,8 @@ module sep_dtp_wrap #(
     assign smc_cpu_jtag_tdi_o         = jtag_smc_cpu_client_tdi_i;
     assign sep_stap_tap_ctrl          = jtag_sep_cpu_client_tap_ctrl_i;
     assign sep_stap_tdi               = jtag_sep_cpu_client_tdi_i;
-    assign smc_jtag_reset_ctrl_o      = jtag_ic_reset_smc_i;
-    assign sep_jtag_reset_ctrl        = jtag_ic_reset_sep_i;
+    assign smc_jtag_reset_ctrl_ungated = jtag_ic_reset_smc_i;
+    assign sep_jtag_reset_ctrl_ungated = jtag_ic_reset_sep_i;
     assign smc_boot_stall_jtag_ovrd_o = jtag_boot_stall_ovrd_i;
     assign smc_boot_stall_jtag_val_o  = jtag_boot_stall_i;
     assign smc_cla_clock_stop_en_o    = jtag_cla_clock_stop_en_i;
@@ -558,35 +568,67 @@ module sep_dtp_wrap #(
   assign smc_cpu_jtag_tms_o   = smc_stap_tap_ctrl.tms;
   assign smc_cpu_jtag_reset_o = ~smc_stap_tap_ctrl.trst_n;
 
-  // These flops are downstream of the lifecycle state and gate debug access in an external
-  // external JTAG block, so they stay outside scan. They reset to disabled, except the two OTP
-  // bridge fields, which the lifecycle controller holds at 0.
-  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t SepDbgDisableReset = '{
-      smc_otp_jtag2axi: 1'b0,
-      sep_otp_jtag2axi: 1'b0,
-      default: 1'b1
+  // sep_lifecycle_ctrl drives each level from an off-scan flop in clk_smu_i that
+  // rst_primary_smc_clk_ni resets to disabled, so the levels need no second register here.
+  assign sep_dbg_disable_o = sep_dbg_disable;
+
+  // IC_RESET override gate, the same in both builds. While its level is 1 (closed), the gate
+  // holds a gated .ovrd bit at 0, so the reset multiplexer selects the functional reset. It
+  // does not change .val, the TDR or its capture: a pair in the TDR acts again when the level
+  // opens. The SMC fuse, warm and subsystem overrides take stap_smc, each SEP override takes
+  // stap_sep, and the external slice takes the levels of CFG.JTAG_IC_RESET_EXT_GATE. The cold
+  // and cool overrides have no gate: they assert the primary reset, which closes each level, so
+  // a gate would release and apply them again in a loop.
+  //
+  // Each level comes from an off-scan flop of sep_lifecycle_ctrl on clk_smu_i, which
+  // rst_primary_smc_clk_ni sets to closed with no clock edge. The gate adds no flop and no
+  // synchronizer: the SMC overrides must act while a debug clock stop holds the PLL clocks.
+  // Each gated bit is the AND of one TCK bit and one inverted level, so a change of one input
+  // changes it once. A level change at the time of a TDR update, or a primary reset while .val
+  // moves, can change the select while .val moves: a runt pulse is then possible on that reset,
+  // only while its override is in effect. With CFG.SEP at 0, each level is 0 and the gate is
+  // open.
+  localparam smc_pkg::jtag_smc_reset_ctrl_ovrd_t IcResetSmcGateMask = '{
+      ss_warm_reset_n_ovrd: '1,
+      ss_cold_reset_n_ovrd: '1,
+      cold_reset_n_ovrd: 1'b0,
+      cool_reset_n_ovrd: 1'b0,
+      warm_reset_n_ovrd: 1'b1,
+      fuse_reset_n_ovrd: 1'b1
   };
 
-  prim_flop #(
-    .Width      ($bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)),
-    .ResetValue (SepDbgDisableReset)
-  ) u_sep_dbg_disable_q_n0_scan (
-    .clk_i  (clk_smu_i),
-    .rst_ni (rst_primary_smc_clk_ni),
-    .d_i    (sep_dbg_disable),
-    .q_o    (sep_dbg_disable_q_n0_scan)
-  );
+  logic                                ic_reset_smc_closed;
+  logic                                ic_reset_sep_closed;
+  logic                                ic_reset_ext_closed;
+  smc_pkg::jtag_smc_reset_ctrl_ovrd_t  ic_reset_smc_off;
 
-  assign sep_dbg_disable_o = sep_dbg_disable_q_n0_scan;
+  assign ic_reset_smc_closed = sep_dbg_disable.stap_smc;
+  assign ic_reset_sep_closed = sep_dbg_disable.stap_sep;
+  assign ic_reset_ext_closed = |(sep_dbg_disable & CFG.JTAG_IC_RESET_EXT_GATE);
+  assign ic_reset_smc_off    = IcResetSmcGateMask &
+                               {$bits(IcResetSmcGateMask){ic_reset_smc_closed}};
+
+  always_comb begin
+    smc_jtag_reset_ctrl_o      = smc_jtag_reset_ctrl_ungated;
+    smc_jtag_reset_ctrl_o.ovrd = smc_jtag_reset_ctrl_ungated.ovrd & ~ic_reset_smc_off;
+    sep_jtag_reset_ctrl        = sep_jtag_reset_ctrl_ungated;
+    sep_jtag_reset_ctrl.ovrd   = sep_jtag_reset_ctrl_ungated.ovrd &
+                                 ~{$bits(sep_jtag_reset_ctrl.ovrd){ic_reset_sep_closed}};
+    jtag_ic_reset_ext_o        = jiu_ic_reset_ext;
+    jtag_ic_reset_ext_o.ovrd   = jiu_ic_reset_ext.ovrd &
+                                 ~{$bits(jtag_ic_reset_ext_o.ovrd){ic_reset_ext_closed}};
+  end
 
   // Without the DTP TAP, the SEP DMI reaches the SEP core only while stap_sep is open. This
   // adds to the stap_sep gate of the external JTAG block and does not replace it.
   // With CFG.SEP and CFG.JTAG_ENABLE both 0, each level is 0: no lifecycle level gates the
   // external JTAG block.
-  assign sep_dmi_core_enable = CFG.JTAG_ENABLE || !sep_dbg_disable_q_n0_scan.stap_sep;
+  assign sep_dmi_core_enable = CFG.JTAG_ENABLE || !sep_dbg_disable.stap_sep;
 
-  // Build warning for that configuration, from Verilator and from tools that do not define
-  // SYNTHESIS. yosys-slang defines SYNTHESIS and cannot elaborate $warning.
+  // Build warnings for that configuration and for an external IC_RESET slice gate that selects
+  // no level that can close (the two OTP bridge levels are always 0), from Verilator and from
+  // tools that do not define SYNTHESIS. yosys-slang defines SYNTHESIS and cannot elaborate
+  // $warning.
 `ifndef SYNTHESIS
   `define SEP_DTP_WRAP_EXT_JTAG_NO_SEP_WARN
 `elsif VERILATOR
@@ -596,6 +638,18 @@ module sep_dtp_wrap #(
   if (!CFG.SEP && !CFG.JTAG_ENABLE) begin : gen_ext_jtag_no_sep_warn
     $warning(
         "smu: CFG.SEP and CFG.JTAG_ENABLE are 0; no lifecycle level gates the external JTAG block"
+    );
+  end
+  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t IcResetExtClosableLevels = '{
+      smc_otp_jtag2axi: 1'b0,
+      sep_otp_jtag2axi: 1'b0,
+      default: 1'b1
+  };
+  if (CFG.JTAG_ENABLE && CFG.JTAG_IC_RESET_ENABLE &&
+      ((CFG.JTAG_IC_RESET_EXT_GATE & IcResetExtClosableLevels) == '0))
+  begin : gen_ic_reset_ext_no_gate_warn
+    $warning(
+        "smu: CFG.JTAG_IC_RESET_EXT_GATE selects no level that closes jtag_ic_reset_ext_o.ovrd"
     );
   end
   `undef SEP_DTP_WRAP_EXT_JTAG_NO_SEP_WARN
@@ -658,6 +712,7 @@ module sep_dtp_wrap #(
       .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
       .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
+      .SEP_SEC_DISABLE_TOKEN_INSECURE_OK (CFG.SEP_SEC_DISABLE_TOKEN_INSECURE_OK),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
     ) u_sep (

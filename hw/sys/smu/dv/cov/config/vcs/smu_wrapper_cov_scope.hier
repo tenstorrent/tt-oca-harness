@@ -14,8 +14,8 @@
 
 // subsystems graded on their own benches (hw/sys/smc/dv, hw/sys/dtp/dv, hw/sys/sep/dv)
 -tree smu_wrapper_uvm_top.u_dut.u_smu.u_smc
--tree smu_wrapper_uvm_top.u_dut.u_smu.u_dtp
--tree smu_wrapper_uvm_top.u_dut.u_smu.gen_sep.u_sep
+-tree smu_wrapper_uvm_top.u_dut.u_smu.u_sep_dtp_wrap.u_dtp
+-tree smu_wrapper_uvm_top.u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep
 
 // integration shells: the SMC and SEP adopter-side collateral, owned by those packages
 -tree smu_wrapper_uvm_top.u_dut.u_smc_ip_integration
