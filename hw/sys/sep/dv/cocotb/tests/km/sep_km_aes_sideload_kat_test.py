@@ -23,7 +23,7 @@ Checkers:
   CHK0     boot KM on real DRBG -> RESP_KM_READY
   CHK-A    CMD_KEY_LOAD known key
   CHK-NEG  ct_dummy == AES(dummy, PT): negative reference is a real encryption
-  CHK-B    CMD_KEY_TRANSFER rc=0 to AES
+  CHK-B    CMD_KEY_TRANSFER rc=0 to AES, handle and destination echoed
   CHK-ISO  SW_RESET_N read-back: only the AES bit released; OTBN/KMAC/HMAC
            parked (register state only, as in km/sep_km_otbn_sideload_kat_test)
   PUB-OBSERVATION  AES public KEY_SHARE0/1 read zero after sideload while STATUS
@@ -336,9 +336,19 @@ class sep_km_aes_sideload_kat_test(sep_base_test):
         self.logger.info("CHK-NEG PASS: dummy-key ECB ct_dummy == AES(dummy, PT) golden")
 
         # CHK-B: sideload the handle's key to the AES wrapper KEY CSRs.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_AES)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B PASS: CMD_KEY_TRANSFER rc=0 (key sideloaded to AES)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_AES)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_AES), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_AES:02x})"
+        )
+        self.logger.info(
+            "CHK-B PASS: CMD_KEY_TRANSFER rc=0 handle=0x%02x dest=0x%02x (key sideloaded to AES)",
+            echo[0],
+            echo[1],
+        )
 
         # CHK-ISO: SW_RESET_N holds AES released and OTBN/KMAC/HMAC parked. This
         # grades the register; CHK-F grades the key in AES.

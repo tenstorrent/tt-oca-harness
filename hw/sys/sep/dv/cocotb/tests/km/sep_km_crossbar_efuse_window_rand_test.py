@@ -1839,9 +1839,10 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
     async def _host_otp_read(self, tgt: FuseTarget, *, need_done: bool = True) -> dict:
         """Host OTP read of the word that holds ``tgt``.
 
-        read_done is set when a read has completed (efuse_interface_ctrl.adoc,
-        EFUSE_READ_CTRL), and no text says that a go write clears it, so
-        read_done can be the value of an earlier read. ``rd_cmds`` counts the
+        read_done is set when a read has completed and is cleared when the next
+        efuse_read_go is accepted; a refused request leaves it set
+        (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:127``), so read_done can be
+        the value of an earlier read. ``rd_cmds`` counts the
         READ commands at the word's bit address on the fuse command tap
         ``efuse_shim_command_req_o`` from the go write on. With ``need_done``
         the bounded wait ends at read_busy = 0 and read_done = 1 with at least
@@ -1943,13 +1944,16 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 r["otp"] = await self._host_otp_read(tgt)
                 r["land_reads"] = 1
                 if path == order[1]:
-                    # The second program starts with program_done already 1, so
-                    # done cannot show its end. The target bit set in OTP shows
-                    # that it completed; the path status is then read again.
-                    # efuse_req_error is cleared before each program, so it
-                    # belongs to this program; program_done and program_status
-                    # can still hold the values of the first program, so they
-                    # are logged.
+                    # The second program starts with program_done 1 from the
+                    # first. An accepted go clears it, and a refused request
+                    # leaves it set and updates program_status
+                    # (hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90), so done
+                    # alone does not show that this program ran. The target bit
+                    # set in OTP shows that it completed; the path status is
+                    # then read again. efuse_req_error is cleared before each
+                    # program, so it belongs to this program. The OTP landing
+                    # and efuse_req_error grade this program, so its
+                    # program_done and program_status are logged.
                     while (
                         not (r["otp"]["word"] >> tgt.bit) & 1 and r["land_reads"] < OTP_LAND_READS
                     ):
@@ -2016,9 +2020,11 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             # chiplet_cold_reset), and no program runs between that reset and
             # this pair. The first program of the pair therefore starts from the
             # reset values, and its done and status belong to it. The second
-            # program follows a program that set them, so its done and status
-            # are logged, not graded; its efuse_req_error is cleared before its
-            # go, read after its bit landed in OTP, and graded.
+            # program follows a program that set them, and a refused go leaves
+            # program_done set (hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90).
+            # Its OTP landing and its efuse_req_error, cleared before its go and
+            # read after its bit landed in OTP, grade it, so its done and status
+            # are logged, not graded.
             r["fresh"] = int(path == order[0])
             line = (
                 f"path={path} spare={tgt.field} word={tgt.word} bit={tgt.bit} "

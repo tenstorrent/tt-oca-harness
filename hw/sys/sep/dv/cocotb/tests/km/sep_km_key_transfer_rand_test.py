@@ -46,7 +46,10 @@ Checks:
   CHK-POLICY        a transfer returns success with the handle and the mask
                     echoed (every delivery round, every engine), and the
                     permitted multi-engine transfer of K1 to M gives each
-                    witness in M the key of K1 and sets key_valid = M.
+                    witness in M the key of K1 and sets key_valid = M. Where
+                    the leaf runs the rounds of KMAC, OTBN and the ML-DSA
+                    seed, each of the three has at least one delivery row
+                    (``leg=delivery_engines``, the count of each engine).
   CHK-REFUSE        the mixed mask X returns -1 with no argument, and the HMAC
                     witness (in the permitted part of X) reads ``nokey``.
   CHK-SHRED-SUBSET  CMD_ENGINE_SHRED of a proper subset S of V echoes S; the
@@ -98,9 +101,10 @@ the revoke leg serve only non-claimed checks and do not run.
 The regression runs the leaf as four shards (``+sep_shard``, ``env/sep_shard.py``),
 each from its own seed and its own boot: shard 1 the AES rounds and shard 2 the
 HMAC rounds of the delivery leg; shard 3 the rounds of KMAC, OTBN and the ML-DSA
-seed and the AES round at the share width; shard 4 the AES round at the share
-width (the first AES output of the shard, which sets W), the warm reset and the
-policy leg. Each shard grades CHK-BANKS over its own transfers and shreds.
+seed (each engine draws a size equal to or above its width, so each runs one
+round on every seed) and the AES round at the share width; shard 4 the AES round
+at the share width (the first AES output of the shard, which sets W), the warm
+reset and the policy leg. Each shard grades CHK-BANKS over its own transfers and shreds.
 Without the plusarg the leaf runs every round and both legs, as one boot.
 """
 
@@ -552,6 +556,7 @@ class sep_km_key_transfer_rand_test(sep_base_test):
     # ------------------------------------------------------------ delivery leg
 
     async def _delivery_leg(self) -> None:
+        rows = dict.fromkeys(pl.NO_WITNESS, 0)
         for i, r in enumerate(self.plan.rounds):
             name = pl.BANK_NAME[r.eng]
             if not r.runs:
@@ -577,6 +582,8 @@ class sep_km_key_transfer_rand_test(sep_base_test):
                 code=code,
                 echo=self._echo_mask(arg),
             )
+            if r.eng in rows:
+                rows[r.eng] += 1
             # Step 8: only the bank of E rises.
             self._bank(f"round{i}_{name}_s{r.size}", r.mask)
             if r.eng in pl.WITNESS:
@@ -586,6 +593,13 @@ class sep_km_key_transfer_rand_test(sep_base_test):
             await self._shred_pre(r.mask, f"round{i} shred")
             self._bank(f"round{i}_shred", 0)
             await self._revoke_pre(handle)
+        if self.shard in (None, pl.NO_WITNESS_SHARD):
+            self.chk.ok(
+                "POLICY",
+                all(rows.values()),
+                leg="delivery_engines",
+                **{pl.BANK_NAME[e]: n for e, n in rows.items()},
+            )
 
     async def _witness_round(self, r: pl.Round) -> None:
         name = pl.BANK_NAME[r.eng]

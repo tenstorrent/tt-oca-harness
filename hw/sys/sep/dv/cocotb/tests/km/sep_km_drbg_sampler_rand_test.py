@@ -638,11 +638,11 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         fired = 0
         for _ in range(_FIRE_BOUND):
             await RisingEdge(dut.clk_i)
-            if self.rd(dut.km_strm_wd_fired_o, allow_unknown=True):
+            if self.rd(dut.km_strm_wd_fired_o):
                 fired = 1
                 break
         await ClockCycles(dut.clk_i, 4)
-        tready = self.rd(dut.km_strm_wd_tready_o, allow_unknown=True)
+        tready = self.rd(dut.km_strm_wd_tready_o)
         self._strm(0)
         await ClockCycles(dut.clk_i, 2)
         self.logger.info(
@@ -669,7 +669,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         for _ in range(_FIRE_BOUND):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if self.rd(dut.km_strm_pat_beat_o, allow_unknown=True):
+            if self.rd(dut.km_strm_pat_beat_o):
                 await RisingEdge(dut.clk_i)
                 return 1
         await RisingEdge(dut.clk_i)
@@ -685,8 +685,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         await ClockCycles(dut.clk_i, _PAT_SETTLE_CLKS)
         await ReadOnly()
         out = {
-            "beat_after_drop": self.rd(dut.km_strm_pat_beat_o, allow_unknown=True),
-            "fired_after_drop": self.rd(dut.km_strm_pat_fired_o, allow_unknown=True),
+            "beat_after_drop": self.rd(dut.km_strm_pat_beat_o),
+            "fired_after_drop": self.rd(dut.km_strm_pat_fired_o),
             "sink_eq_live": int(
                 self.rd(dut.km_strm_sink_tvalid_o, allow_unknown=True)
                 == self.rd(dut.km_entropy_tvalid_o, allow_unknown=True)
@@ -2043,13 +2043,13 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             if k == 0:
                 self._pat(1, self.pat_word)
                 hook["twin_beat"] = await self._pat_wait_beat()
-                hook["twin_fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
+                hook["twin_fired"] = self.rd(cocotb.top.km_strm_pat_fired_o)
                 hook["twin_drop"] = await self._pat_drop()
             elif k == 1:
                 self._pat(1, self.pat_word)
                 hook["beat"] = await self._pat_wait_beat()
             elif k == 2:
-                hook["fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
+                hook["fired"] = self.rd(cocotb.top.km_strm_pat_fired_o)
                 hook["drop"] = await self._pat_drop()
             else:
                 tasks.append(cocotb.start_soon(self._active_release(rel)))
@@ -2643,8 +2643,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                     self._strm(1, 1)
                 else:
                     dut = cocotb.top
-                    hook["fired"] = self.rd(dut.km_strm_wd_fired_o, allow_unknown=True)
-                    hook["tready"] = self.rd(dut.km_strm_wd_tready_o, allow_unknown=True)
+                    hook["fired"] = self.rd(dut.km_strm_wd_fired_o)
+                    hook["tready"] = self.rd(dut.km_strm_wd_tready_o)
                     self._strm(0)
                     await ClockCycles(dut.clk_i, 2)
                 return None

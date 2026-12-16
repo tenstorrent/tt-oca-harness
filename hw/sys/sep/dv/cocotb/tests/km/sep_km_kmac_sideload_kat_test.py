@@ -22,7 +22,7 @@ Checkers:
             equals the value the leg wrote (reset value is 1)
   CHK-ISO   key-bus isolation by SW_RESET_N read-back: only KMAC of the four
             non-ABR sideload engines released; AES/HMAC/OTBN parked
-  CHK-B     CMD_KEY_TRANSFER rc=0 to KMAC
+  CHK-B     CMD_KEY_TRANSFER rc=0 to KMAC, handle and destination echoed
   PUB-OBSERVATION  public KMAC KEY_SHARE0/1 read back zero after sideload. NOT a
             checker: kmac.hjson declares them swaccess=wo, so the read cannot fail
   CHK-SIDE  sideload digest != dummy digest (the sideloaded key drives the output)
@@ -205,9 +205,19 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the KMAC wrapper KEY CSRs.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_KMAC)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B CMD_KEY_TRANSFER PASS: rc=0 (key sideloaded to KMAC)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_KMAC)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_KMAC), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_KMAC:02x})"
+        )
+        self.logger.info(
+            "CHK-B CMD_KEY_TRANSFER PASS: rc=0 handle=0x%02x dest=0x%02x (key sideloaded to KMAC)",
+            echo[0],
+            echo[1],
+        )
 
         # PUB-OBSERVATION: the public KEY_SHARE CSRs read zero. Asserted, but
         # kmac.hjson declares them swaccess=wo, so "reads zero" holds on any RTL

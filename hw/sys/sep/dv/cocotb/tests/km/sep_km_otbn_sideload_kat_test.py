@@ -16,7 +16,7 @@ catch any truncation, word-swap, or share-defeat bug.
 Checkers:
   CHK0       boot KM on real DRBG -> RESP_KM_READY
   CHK-A      CMD_KEY_LOAD known key (frontdoor; wrapper shares are write-only)
-  CHK-B      CMD_KEY_TRANSFER rc=0 to OTBN
+  CHK-B      CMD_KEY_TRANSFER rc=0 to OTBN, handle and destination echoed
   CHK-ISO    SW_RESET_N read-back before the transfer: of the four non-ABR
              sideload engines only the OTBN bit is released (register state only)
   CHK-C      OTBN EXECUTE -> IDLE, ERR_BITS == 0
@@ -159,9 +159,19 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the OTBN wrapper.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_OTBN)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B PASS: CMD_KEY_TRANSFER rc=0 (key sideloaded to OTBN)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_OTBN)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_OTBN), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_OTBN:02x})"
+        )
+        self.logger.info(
+            "CHK-B PASS: CMD_KEY_TRANSFER rc=0 handle=0x%02x dest=0x%02x (key sideloaded to OTBN)",
+            echo[0],
+            echo[1],
+        )
 
         # CHK-C: OTBN runs the key-dump program cleanly (IDLE, no error bits).
         await self.otbn.load_program()
@@ -188,9 +198,11 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         self.logger.info("CHK-E PASS: KM->OTBN sideload KAT, high-WDR padding == 0")
 
         # CHK-F: 2-share masking non-degeneracy (frontdoor). The keydump
-        # also wrote OTBN's raw KEY_S0/S1 WSRs (the shares) to DMEM. Prove the
-        # masking is real and not defeated: shares non-trivial, distinct, neither
-        # equals the key, and share0 ^ share1 reconstructs the known key.
+        # also wrote OTBN's raw KEY_S0/S1 WSRs (the shares) to DMEM. Each engine
+        # receives two key shares whose XOR is the key, the first a DRBG mask
+        # (hw/ip/key_manager/doc/architecture.adoc:403-404): shares non-trivial,
+        # distinct, neither equals the key, and share0 ^ share1 reconstructs the
+        # known key.
         assert [a ^ b for a, b in zip(s0, s1)] == kat, (
             "share0 ^ share1 != known key at words "
             f"{diff_words([a ^ b for a, b in zip(s0, s1)], kat)}"

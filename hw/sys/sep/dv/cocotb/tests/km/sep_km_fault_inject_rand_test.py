@@ -1750,7 +1750,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         top.km_irqset_mask_i.value = mask
         top.km_irqset_arm_i.value = 1
         rose = await self._wait_rise(watch, f"HK-IRQSET {names}")
-        fired = self.rd(top.km_irqset_fired_o, allow_unknown=True)
+        fired = self.rd(top.km_irqset_fired_o)
         frames = await self._drain()
         high, answered, _wf = await self._trap_window(pre.w_clk, point)
         status = self._csr_status()
@@ -1821,7 +1821,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             sent = await self._send(KM_CMD_STAT, [])
             for _ in range(STAT_POLLS):
                 await ClockCycles(top.clk_i, POLL)
-                if self.rd(top.km_par_fired_o, allow_unknown=True):
+                if self.rd(top.km_par_fired_o):
                     rstrb = self.rd(top.km_par_rstrb_o, allow_unknown=True)
                     if (rstrb >> lane) & 1:
                         return True, True
@@ -2173,8 +2173,8 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         # and its enable set, so the shared-clock point needs both.
         csr_en = self.rd_known(top.km_csr_irq_enable_o) & csr_bit
         rose = await self._wait_rise(watch, f"HK-CPUIRQ line {line}")
-        fired = self.rd(top.km_cpuirq_fired_o, allow_unknown=True)
-        csr_fired = self.rd(top.km_irqset_fired_o, allow_unknown=True) if csr_src else 1
+        fired = self.rd(top.km_cpuirq_fired_o)
+        csr_fired = self.rd(top.km_irqset_fired_o) if csr_src else 1
         csr_st = self._csr_status() & csr_bit
         frames = await self._drain()
         await ClockCycles(top.clk_i, 16)

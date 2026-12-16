@@ -39,7 +39,7 @@ Checkers:
   CTRL-DECOY-LIVE  before the transfer, the keyed digest with the decoy in the
             KEY CSRs == HMAC-SHA256(decoy_key, msg) golden under the SW-key
             convention (KEY_0 first, big-endian per word)
-  CHK-B     CMD_KEY_TRANSFER rc=0 to HMAC
+  CHK-B     CMD_KEY_TRANSFER rc=0 to HMAC, handle and destination echoed
   CTRL-DECOY-REWRITE  after the transfer, every write of the decoy to the
             KEY CSRs answers OKAY
   PUB-OBSERVATION  HMAC public KEY CSRs read back zero after the sideload. NOT a
@@ -216,9 +216,19 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the HMAC wrapper KEY CSRs.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B CMD_KEY_TRANSFER PASS: rc=0 (key sideloaded to HMAC)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_HMAC), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_HMAC:02x})"
+        )
+        self.logger.info(
+            "CHK-B CMD_KEY_TRANSFER PASS: rc=0 handle=0x%02x dest=0x%02x (key sideloaded to HMAC)",
+            echo[0],
+            echo[1],
+        )
 
         km_beats_at_xfer = self.drbg_sb.km_beats()
         staged_beats = km_beats_at_xfer - km_beats_at_load
