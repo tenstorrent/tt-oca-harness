@@ -315,6 +315,16 @@ does not halt within 65536 clock cycles of the last halt request, the debug
 module asserts the reset anyway, and an AXI access in progress at that time does
 not complete.
 
+The core DMA slave port is reset with the core, and the halt does not wait for
+it to be idle, so the core reset also stops an inbound access in progress on
+that port. A write of `dmcontrol.dmactive` = 0, or a pulse of the
+debug-module reset `dbg_rstb_i`, while the request is pending clears the
+request, and the debug module does not reset the core. The core keeps the halt
+request: it enters Debug Mode when its LSU and IFU accesses complete and stays
+halted, although `dmcontrol.haltreq` is 0. The request is pending only until the
+core halts or the wait ends, so this occurs only while the core cannot halt, for
+example while an AXI access of the core waits for its response.
+
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)
 

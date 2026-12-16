@@ -290,6 +290,10 @@ import el2_pkg::*;
    logic [NDMRESET_CNT_W-1:0] ndmreset_halt_cnt;
    logic                      ndmreset_halt_timeout;
 
+   if (NDMRESET_HALT_CYCLES < 2) begin : gen_ndmreset_halt_cycles_check
+      $error("%m: NDMRESET_HALT_CYCLES must be >= 2, got %0d", NDMRESET_HALT_CYCLES);
+   end
+
    //clken
    logic              dbg_free_clken;
    logic              dbg_free_clk;
