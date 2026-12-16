@@ -112,12 +112,15 @@ same program with RMA_SIP matched lands. A program of bit 2 with only RMA_SIP
 matched is refused (a control of the open refusal, ``role=control``); with
 RMA_CHIPLET matched it lands. The bus response of the go write of each refused
 program is not graded: no specification text states the response of a go write
-that the token gate refuses. OBS-IF-RMA-REQ-ERR logs, after each refused program,
-the response code (``go_resp``), the interface status word
-with ``efuse_req_error``, ``efuse_program_addr_error`` and
-``efuse_read_addr_error``, and ``EFUSE_PROGRAM_CTRL`` with its busy, done and
-status bits, as the refused program leaves them W clocks after the go and
-before ``efuse_req_error_clear``. No check reads the record.
+that the token gate refuses. CHK-IF-RMA-REQ-ERR grades, after each refused
+program, ``EFUSE_PROGRAM_CTRL`` as the refused program leaves it W clocks after
+the go: ``program_busy`` 0, ``program_done`` 1 and ``program_status`` 1
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``: a refused request issues no
+command and completes at once with ``program_done`` 1 and ``program_status`` 1;
+``:90``: it leaves ``program_done`` set). OBS-IF-RMA-REQ-ERR logs the response
+code (``go_resp``) and the interface status word with ``efuse_req_error``,
+``efuse_program_addr_error`` and ``efuse_read_addr_error``, read before
+``efuse_req_error_clear``.
 
 Leg B, before the resense of bit 1: a program of bit 2 with RMA_CHIPLET matched
 while bit 1 is in the OTP but not yet sensed is refused (CHK-PROG-LC-RESENSE: no
@@ -140,7 +143,10 @@ SEC_DIS and the CHIPLET Match after the resense with no new go, from the digest 
 under SEC_DIS left. CTRL-PROG-LC-SECDIS-HOLD shows the SEC_DIS match, the release, and
 SEC_DIS 1 with sense not done before the token and after the program;
 CTRL-PROG-LC-SECDIS-GO shows the go reached ``EFUSE_PROGRAM_CTRL``.
-OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status. A SEC_DIS
+CHK-PROG-LC-SECDIS-IDLE requires sense not done before the token write and grades
+the CHIPLET code W clocks after its go under SEC_DIS as Idle ``0x00``: RMA results
+remain idle until fuse sensing completes (``hw/sys/sep/doc/token_processing.adoc:97-98``).
+OBS-PROG-LC-SECDIS-STATUS logs the interface status of the refused program. A SEC_DIS
 mismatch go, a cold reset and a CHIPLET mismatch go end the step (CTRL-PROG-LC-SECDIS-END: SEC_DIS 0, the
 resensed ``LC_STATE`` shadow word equal to the one before the step, CHIPLET at
 Mismatch after its mismatch go). The step runs with the graded coverage window closed.
@@ -173,7 +179,8 @@ a later SIP step; leg S and the held-SIP step hold it on purpose.
 Checkers: CHK-TRANSIENT, CHK-TRANSIENT-NOBURN, CHK-TRANSIENT-RESET (every
 leaf); CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-AFTER-BLOCK and
 CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC and CHK-PROG-LC-RESENSE (leg B);
-CHK-PROG-LC-SECDIS (leg B); CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
+CHK-PROG-LC-SECDIS, CHK-PROG-LC-SECDIS-IDLE and CHK-IF-RMA-REQ-ERR (leg B);
+CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
 CTRL-TRMA-SIP-HELD, CTRL-TRMA-SIP-HELD-END, CTRL-TRMA-EN-ZERO, CTRL-TRMA-EN-RISE,
 CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
@@ -216,6 +223,7 @@ from env.sep_efuse_image import LC_FIELD_MASK, LC_RAW_WIDTH, lc_encode
 from env.sep_efuse_plan import (
     CH_CHIPLET,
     CH_SIP,
+    CODE_IDLE,
     CODE_MATCH,
     CODE_MISMATCH,
     NARROW_USED,
@@ -691,9 +699,22 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             exp_addr=f"0x{program_addr_word(bit_addr):08x}",
         )
 
-    def _obs_refused(self, bit: int, res: dict) -> None:
-        """OBS-IF-RMA-REQ-ERR: status, program control and go response of a refused program."""
+    def _grade_refused(self, bit: int, res: dict) -> None:
+        """CHK-IF-RMA-REQ-ERR: a program the token gate refuses ends with busy 0, done 1
+        and status 1 (``efuse_interface_ctrl.rdl:76``, ``:90``). OBS-IF-RMA-REQ-ERR logs
+        the interface status word and the go response, which no text states."""
         st = res["status"]
+        self._grade(
+            "IF-RMA-REQ-ERR",
+            (res["busy"], res["done"], res["pstatus"]) == (0, 1, 1),
+            plan_seed=self.plan_seed,
+            bit=bit,
+            pctl=f"0x{res['pctl']:08x}",
+            busy=res["busy"],
+            done=res["done"],
+            program_status=res["pstatus"],
+            exp="busy0/done1/status1",
+        )
         self.chk.obs(
             "IF-RMA-REQ-ERR",
             plan_seed=self.plan_seed,
@@ -703,10 +724,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             req_error=int(bool(st & _REQ_ERR)),
             prog_addr_err=int(bool(st & _PROG_ADDR_ERR)),
             rd_addr_err=int(bool(st & _RD_ADDR_ERR)),
-            pctl=f"0x{res['pctl']:08x}",
-            busy=res["busy"],
-            done=res["done"],
-            program_status=res["pstatus"],
             go_resp=res["go_resp"],
         )
 
@@ -1414,9 +1431,12 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         Match before the reset, the override released both reset probes, and SEC_DIS
         reads 1 with sense not done before the token and after the program.
         CTRL-PROG-LC-SECDIS-GO: the go reached ``EFUSE_PROGRAM_CTRL``.
-        OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status: no
-        text states the code of an RMA channel before sense done or the status of a
-        refused program. The SEC_DIS channel then gets ``TOKEN_OTHER``, the override
+        CHK-PROG-LC-SECDIS-IDLE: sense done reads 0 before the token write, and the
+        CHIPLET code read W clocks after its go is Idle ``0x00``
+        (``token_processing.adoc:97-98``: RMA results remain idle until fuse sensing
+        completes). OBS-PROG-LC-SECDIS-STATUS logs the
+        interface status: no text states the status of a refused program under
+        SEC_DIS. The SEC_DIS channel then gets ``TOKEN_OTHER``, the override
         is cleared and a cold reset senses the fuses again. The digest and its valid
         bit survive reset, and a retained digest gives a result again once sense is
         done (``token_processing.adoc``, Token Submission and Reset Persistence); the
@@ -1442,6 +1462,15 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         await token_go(self.fd.wr, CH_CHIPLET)
         await ClockCycles(dut.clk_i, self.w)
         chp = await self.fd.match(CH_CHIPLET)
+        self._grade(
+            "PROG-LC-SECDIS-IDLE",
+            chp == CODE_IDLE and done_pre == 0,
+            chp_code=_hex2(chp),
+            exp=_hex2(CODE_IDLE),
+            sense_done=done_pre,
+            exp_sense_done=0,
+            w_cycles=self.w,
+        )
         res = await self._program(_LC_BIT2, go_by_readback=True, read_word=False)
         sd_post, done_post = await self._sd_sense()
         go = self._go_issued(2, _LC_BIT2, res, name="PROG-LC-SECDIS-GO")
@@ -1475,7 +1504,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         self.chk.obs(
             "PROG-LC-SECDIS-STATUS",
             plan_seed=self.plan_seed,
-            chp_code=_hex2(chp),
             status=f"0x{st:08x}",
             req_error=int(bool(st & _REQ_ERR)),
             prog_addr_err=int(bool(st & _PROG_ADDR_ERR)),
@@ -1565,7 +1593,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         self._leg_b_code("b1.chp", await self._match(CH_CHIPLET, "b1.chp"), CODE_MATCH)
         ref1 = await self._program(_LC_BIT1, go_by_readback=True)
         go1 = self._go_issued(1, _LC_BIT1, ref1)
-        self._obs_refused(1, ref1)
+        self._grade_refused(1, ref1)
         self.refused_programs += 1
         shadow_ref1 = await self.fd.rd(shadow_addr("LC_STATE"))
         self._leg_b_code(
@@ -1684,7 +1712,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         ref2 = await self._program(_LC_BIT2, go_by_readback=True)
         self._reopen_window()
         go2 = self._go_issued(2, _LC_BIT2, ref2)
-        self._obs_refused(2, ref2)
+        self._grade_refused(2, ref2)
         self.refused_programs += 1
         shadow_ref2 = await self.fd.rd(shadow_addr("LC_STATE"))
 

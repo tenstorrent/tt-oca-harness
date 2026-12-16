@@ -56,6 +56,14 @@ Match (CTRL-HASH-CUT-RUNS), so the go starts a hash that runs. A full legal
 hash afterwards matches the FIPS 180-4 digest and a wrong-token hash drops
 SEC_DIS again (CHK-HASH-CUT-RECOVER).
 
+The valid SIP retry after the collapse and each presentation of the hash-cut
+recovery read the match status once right after the go write's response, with
+no clock wait, and that read must be Idle ``0x00`` (CTRL-TOKEN-GO-IDLE): a start
+clears the retained digest validity, so the comparison returns Idle while the
+new digest is unavailable (``hw/sys/sep/doc/token_processing.adoc:108-110``). The
+code each of these graded presentations returns is therefore the result of its
+own go.
+
 The end-to-end LC stitch is graded by lcc/sep_efuse_lcc_lc_state_stitch_test.
 Real fuse sense. Starts in PROD so the SIP then CHIPLET walk is W1S-legal.
 """
@@ -396,6 +404,27 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         return seq.match_code
 
+    def _check_go_idle(self, seq: SepRmaTokenMatchSeq, where: str) -> None:
+        """CTRL-TOKEN-GO-IDLE: the status read right after the go reads Idle.
+
+        ``hw/sys/sep/doc/token_processing.adoc:108-110``: starting a hash clears the
+        retained digest validity, so the comparison returns Idle while the new digest
+        is unavailable. An Idle first read shows that the code the poll then returns
+        comes from this go and not from an earlier result.
+        """
+        if seq.first_code != CODE_IDLE:
+            raise AssertionError(
+                f"CTRL-TOKEN-GO-IDLE FAIL: {where} first status read after the go "
+                f"returned 0x{seq.first_code:02x}, want Idle 0x{CODE_IDLE:02x}"
+            )
+        self.logger.info(
+            "CTRL-TOKEN-GO-IDLE seen: %s first status read after the go = 0x%02x (Idle), "
+            "final code=0x%02x",
+            where,
+            seq.first_code,
+            seq.match_code,
+        )
+
     async def _set_inject(self, mode: int, sel: int = TOKEN_CMP_SEL_SIP) -> None:
         cocotb.top.token_cmp_fault_sel_i.value = sel
         cocotb.top.token_cmp_fault_inject_i.value = mode
@@ -474,7 +503,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         self.logger.info("CHK-IRQ-39 PASS: sep_internal_interrupts[39] (PIC source 40) asserted")
         await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
-        code = await self._present_sip(sip_token)
+        retry = SepRmaTokenMatchSeq(TOKEN_RMA_SIP, sip_token, read_first=True)
+        await self.start_seq(retry)
+        self._check_go_idle(retry, "RMA_SIP valid retry after the collapse")
+        code = retry.match_code
         fault = await self._rd_fault()
         irq = self._irq39()
         assert code == TOKEN_MATCH, f"valid retry after release must match, got 0x{code:02x}"
@@ -875,8 +907,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
             # Golden: SHA-256 (FIPS 180-4) of the legal token, staged in the OTP
             # image for the RMA channels and bound by the bench for SEC_DIS.
-            good = SepRmaTokenMatchSeq(kind, legal)
+            good = SepRmaTokenMatchSeq(kind, legal, read_first=True)
             await self.start_seq(good)
+            self._check_go_idle(good, f"{name} legal hash after the cuts")
             sec_on = self._sec_dis()
             want_on = 1 if kind == TOKEN_SEC_DISABLE else 0
             assert good.match_code == TOKEN_MATCH and sec_on == want_on, (
@@ -886,8 +919,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             )
             sec_off = 0
             if kind == TOKEN_SEC_DISABLE:
-                drop = SepRmaTokenMatchSeq(kind, legal ^ 1)
+                drop = SepRmaTokenMatchSeq(kind, legal ^ 1, read_first=True)
                 await self.start_seq(drop)
+                self._check_go_idle(drop, f"{name} wrong-token hash after the match")
                 sec_off = self._sec_dis()
                 assert drop.match_code == TOKEN_MISMATCH and sec_off == 0, (
                     f"CHK-HASH-CUT-RECOVER FAIL: {name} wrong-token hash after the match "

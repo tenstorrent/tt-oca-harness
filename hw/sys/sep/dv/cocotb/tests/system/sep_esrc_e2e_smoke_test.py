@@ -358,7 +358,6 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
                 "CHK-E2E-SCOREBOARD",
                 "CHK-KM-SRAM",
                 "CHK-SEED-SW-STS",
-                "CTRL-E2E-BIW-OBS-FULL",
             )
         self.logger.info(
             "entropy cfg: fifo_enable=%d fifo_ctrl=0x%08x chk2_source=%s",

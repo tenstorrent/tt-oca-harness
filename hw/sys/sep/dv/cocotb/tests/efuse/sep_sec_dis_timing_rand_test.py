@@ -44,13 +44,20 @@ a cold reset and a full sense recover the staged image; that recovery, the sense
 stop, the OKAY map read and the feature override are logged controls here.
 ``secure_tm_req_i`` stays 0 for the whole leaf.
 
-Class C also logs ``OBS-SDIS-FIRST-CYCLE``: on the first ``clk_i`` edge after the
-release of the cold reset under the match, and on the first edge with
-``security_disable_o`` = 1, the feature-control probe ``lcc_feat_ctrl_probe_o``,
-``security_disable_o``, sense done and ``lc_state_o``. No text states the
-feature-control value on those first cycles.
+Class C also grades ``CHK-SDIS-FIRST-CYCLE`` on the first ``clk_i`` edge after
+the release of the cold reset under the match: ``security_disable_o`` = 1
+(``hw/sys/sep/doc/security_disable.adoc:62-64``, a match established before a
+cold reset holds from cold-reset release), sense done 0 (``:63-64``, sensing does
+not start), and ``lc_state_o`` the ``4'b1111`` encoding
+(``hw/sys/sep/doc/otp_fuse_controller.adoc:81-82``, the logical ``LC_STATE``
+output stays ``4'b1111`` until sensing completes). The line also logs
+``lcc_feat_ctrl_probe_o`` on that edge and on the first edge with
+``security_disable_o`` = 1; no text states the feature-control value on those
+first cycles, so it is not graded. A class C seed adds ``CHK-SDIS-FIRST-CYCLE`` to
+the required evidence.
 
-Checkers: CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT. Control:
+Checkers: CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT,
+CHK-SDIS-FIRST-CYCLE. Control:
 CTRL-BIND. A failing hook control logs ``CHK-HOOK FAIL`` and ends the leaf.
 The VPLAN evidence line of CHK-SDIS-HOLD names ``ctl_map_resp`` twice; the leaf
 logs the control-sense map read as ``ctl_map_resp`` and the read in the hold window
@@ -304,7 +311,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             "rel_sdis": sig_bits(dut.lcc_security_disable_probe_o),
             "rel_feat": _hex(sig_bits(dut.lcc_feat_ctrl_probe_o)),
             "rel_sense_done": sig_bits(dut.sep_fuse_sense_done_o),
-            "rel_lc_port": _hex(sig_bits(dut.lc_state_probe_o)),
+            "rel_lc_port": sig_bits(dut.lc_state_probe_o),
             "sdis_at": -1,
             "sdis_feat": "na",
         }
@@ -408,6 +415,8 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         self.logger.info("STAGED seed=%d staged_nonzero_fields=%d", seed, m)
+        if cls == "C":
+            self.required_evidence = (*type(self).required_evidence, "CHK-SDIS-FIRST-CYCLE")
         self.logger.info("EVIDENCE-REQUIRED seed=%d ids=%s", seed, ",".join(self.required_evidence))
         staged = [w for w in range(256) if w != _LC_WORD and p.image.words[w] != 0]
         staged_val = {w: p.image.words[w] & 0xFFFF_FFFF for w in staged}
@@ -773,12 +782,17 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         set_efuse_sdis_hold_bound(0, self.logger)
         await RisingEdge(dut.clk_i)
         fc = await first
-        self.chk.obs(
+        want_lc = lc_encode(0xF)
+        lc_port = fc["rel_lc_port"]
+        lc_val = int(lc_port, 2) if set(lc_port) <= {"0", "1"} else None
+        self.chk.ok(
             "SDIS-FIRST-CYCLE",
+            fc["rel_sdis"] == "1" and fc["rel_sense_done"] == "0" and lc_val == want_lc,
             rel_secdis=fc["rel_sdis"],
-            rel_feat=fc["rel_feat"],
             rel_sense_done=fc["rel_sense_done"],
-            rel_lc_port=fc["rel_lc_port"],
+            rel_lc_port=_hex(lc_port),
+            exp_lc_port=f"0x{want_lc:02x}",
+            rel_feat=fc["rel_feat"],
             secdis_first_at=fc["sdis_at"],
             secdis_first_feat=fc["sdis_feat"],
         )

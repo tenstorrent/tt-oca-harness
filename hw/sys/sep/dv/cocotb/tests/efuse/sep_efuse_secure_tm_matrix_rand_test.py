@@ -33,7 +33,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``security_disable_o`` = 1 and an all-ones ``FEAT_CTRL``.
   CHK-STM-BLOCK-RESP  each strap-1 frontdoor target write completes with SLVERR:
                     secure test mode adds a shadow write lock on the four targets
-                    (``hw/ip/efuse/doc/architecture.adoc:411-412``;
+                    (``hw/ip/efuse/doc/architecture.adoc:417-418``;
                     ``otp_fuse_controller.adoc``, section Shadow Register Updates and
                     Test-Mode Protection), and a shadow write that a
                     lock blocks completes with SLVERR
@@ -63,7 +63,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``program_status`` 1 (Error) in ``EFUSE_PROGRAM_CTRL`` after
                     ``W_prog``: a program start in secure test mode completes with an
                     error without issuing a command
-                    (``hw/ip/efuse/doc/architecture.adoc:405``;
+                    (``hw/ip/efuse/doc/architecture.adoc:410-412``;
                     ``efuse_interface_ctrl.rdl:90-91`` ``program_done``,
                     ``:96-97`` ``program_status``). Control
                     (``CTRL-STM-PROG-FRESH``): before that go both bits read their RDL
@@ -80,6 +80,11 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``efuse_shadow_probe_o`` while the frontdoor read (OKAY) and the OTP
                     word keep the staged value. Control: the strap-0 probe shows the staged
                     words.
+  CHK-STM-RMA-DIGEST-PROBE  the two RMA token digest fields read the staged words at
+                    ``efuse_shadow_probe_o`` at strap 1 and at strap 0: the secret
+                    outputs that secure test mode disconnects are ``CHIPLET_UID``,
+                    ``SIP_UID``, ``SYS_UID`` and ``CLASS_KEY`` only
+                    (``hw/sys/sep/doc/test_mode.adoc:58-59``).
   CHK-STM-JTAG      TEST_DEV, PROD_END and RMA_CHIPLET: a strap-1 JTAG write of a new
                     bit leaves each target unchanged.
   CHK-STM-JTAG-BLOCK-RESP  TEST_DEV, PROD_END and RMA_CHIPLET: each strap-1 JTAG
@@ -115,6 +120,14 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     strap-0 cells of the same words are the positive probe. The leg
                     runs with the graded window closed and credits no coverage cell;
                     the write response is logged in the line, not graded.
+  CHK-STM-SECDIS-STRAP1-GO  after a matched go of that leg ``security_disable_o`` reads 1
+                    and the 64-bit ``FEAT_CTRL`` reads all ones: the SEC_DIS override
+                    forces ``feat_ctrl`` to all ones whatever the LC state
+                    (``hw/sys/sep/doc/lifecycle_controller.adoc:336``), and
+                    ``SECURE_TM`` is not a term of that computation
+                    (``hw/sys/sep/doc/security_disable.adoc:25-26``). The line also
+                    logs the match code and read count, which no text states for a go
+                    in secure test mode.
   CTRL-STM-SECDIS-MATCH  the go of that leg returns the match code within
                     ``MATCH_READS`` reads, ``security_disable_o`` reads 1 and
                     ``secure_tm_o`` reads 1. On a failed match the leg skips its
@@ -151,16 +164,10 @@ programs after CHK-STM-PROG-STATUS and CHK-STM-PROG, the strap-0 programs after
 CHK-STM-PROG-CTL, the secret reads after CHK-STM-SECRET and its strap-0 control, the JTAG writes of
 both straps after every CHK-STM-JTAG and CHK-STM-JTAG-CTL line.
 
-The response code of a strap-0 target write is logged and not graded. Log-only: ``OBS-STM-RMA-DIGEST-PROBE`` (the two RMA token digest
-fields at ``efuse_shadow_probe_o`` at strap 1 and strap 0, against the staged words;
-the specification does not state whether secure test mode masks them) and
+The response code of a strap-0 target write is logged and not graded. Log-only:
 ``OBS-DIGEST-PROG-STATE`` (a strap-0 program of a 0 bit of a drawn digest field: the
 OTP bit, the program commands at the tap and ``efuse_req_error``; the specification
-does not state in which states it lands). ``OBS-STM-SECDIS-STRAP1-GO`` logs, on every
-seed, the match code, read count, ``security_disable_o``, ``secure_tm_o`` and
-``FEAT_CTRL`` of the strap-1 SEC_DIS go: the specification does not state what a
-token go does in secure test mode, so the match code and read count are open;
-``FEAT_CTRL`` reads all ones once a match holds and is logged. The demotion
+does not state in which states it lands). The demotion
 leg's resenses restore ``LC_STATE`` from OTP after the strap-0 ``LC_STATE`` write,
 and compare the shadow with the OTP array as the strap-0 programs left it.
 In RMA_CHIPLET the profile row is all ones with or without SEC_DIS, so there the
@@ -234,6 +241,9 @@ DEMOTE_BIT = {g: SEP_LIFECYCLE_CTRL.field_mask(f"DEMOTE_{g}", "demote") for g in
 _DEMOTIONS = ((1, 0), (0, 1), (1, 1))
 M32 = 0xFFFF_FFFF
 ALL_ONES = (1 << 64) - 1
+# FEAT_CTRL under a matched SEC_DIS go: the override forces every feature bit to 1
+# (hw/sys/sep/doc/lifecycle_controller.adoc:336).
+SECDIS_FEAT = ALL_ONES
 # W_prog = W_PROG_MULT x the measured sense time (test parameter).
 W_PROG_MULT = 2
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
@@ -275,6 +285,7 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         "CHK-STM-PROG-STATUS",
         "CHK-STM-PROG-CTL",
         "CHK-STM-SECRET",
+        "CHK-STM-RMA-DIGEST-PROBE",
         "CHK-STM-FEAT-DEMOTED",
         "CHK-STM-LC-WR-BLOCK",
     )
@@ -660,7 +671,11 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         reset may follow it. The writes reuse the plan's strap-1 bits, which the
         demotion leg's resenses left clear. The graded window stays closed.
         """
-        self.required_evidence = (*self.required_evidence, "CHK-STM-SECDIS-BLOCK")
+        self.required_evidence = (
+            *self.required_evidence,
+            "CHK-STM-SECDIS-BLOCK",
+            "CHK-STM-SECDIS-STRAP1-GO",
+        )
         code, reads = await sec_dis_go(self.fd, TOKEN_ZERO, CODE_MATCH, max_reads=MATCH_READS)
         rose = await wait_bit(self, "lcc_security_disable_probe_o", 1, SDIS_BOUND)
         sdis = bit(self, "lcc_security_disable_probe_o")
@@ -679,8 +694,11 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             security_disable_o=sdis,
             secure_tm_o=stm,
         )
-        self.chk.obs(
+        if not matched:
+            return
+        self.chk.ok(
             "STM-SECDIS-STRAP1-GO",
+            sdis == 1 and feat == SECDIS_FEAT,
             state=state,
             code=code_s,
             reads=reads,
@@ -688,9 +706,8 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             sdis_rose="none" if rose is None else rose,
             secure_tm_o=stm,
             feat=f"0x{feat:016x}",
+            feat_exp=f"0x{SECDIS_FEAT:016x}",
         )
-        if not matched:
-            return
         targets = self.p.leg["targets"]
         cells = {"fd": 0, "jtag": 0}
         for src, idx, twin_idx in (("fd", 0, 2), ("jtag", 1, 3)):
@@ -995,8 +1012,9 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         for f in DIGEST_FIELDS:
             staged = [p.image.words[field_word(f) + k] & M32 for k in range(field_n_words(f))]
             s0 = self._field_probe(f)
-            self.chk.obs(
+            self._grade(
                 "STM-RMA-DIGEST-PROBE",
+                digest1[f] == staged and s0 == staged,
                 state=state,
                 field=f,
                 strap1_sha=word_digest(digest1[f]),

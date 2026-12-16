@@ -52,8 +52,9 @@ than each window waited.
 In that retained window (SEC_DIS=1, sense stopped, every shadow at its reset
 value) the JTAG AXI-Lite port writes the shadow map. The lifecycle filter
 restricts JTAG only in PROD and RMA_SIP, and the held ``LC_STATE`` is
-neither, so the port reaches the map. Whether a writable shadow takes the
-write is logged (OBS-SECDIS-SHADOW-WR). The
+neither, so the port reaches the map. A writable shadow takes the write and
+the write answers OKAY (CHK-SECDIS-SHADOW-WR,
+hw/ip/efuse/doc/architecture.adoc:321-322). The
 ``LC_STATE`` write leaves the word at its reset value 0x0000000f
 (CHK-SECDIS-LC-WR): the held word is the INVALID encoding, which is terminal.
 Its JTAG write response has no golden and is logged (OBS-SECDIS-LC-WR). The
@@ -90,13 +91,11 @@ feature-control probe are all ones and ``secure_tm_o`` is 0.
 The staged image read-locks ``SIP_UID`` and write-locks ``SYS_UID`` (``LOCKS``
 bits from the generated map). After the full sense and with SEC_DIS 0, both
 locks are in force (CTRL-SECDIS-LOCK-LIVE, otp_fuse_controller.adoc). The same
-two accesses then run with the SEC_DIS match held. No text orders the SEC_DIS
-opening of the shadow map against a field lock, so their outcome is logged
-(OBS-SECDIS-LOCK-ACCESS).
+two accesses then run with the SEC_DIS match held, and the locks still refuse
+them (CHK-SECDIS-LOCK-ACCESS, hw/sys/sep/doc/otp_fuse_controller.adoc:117-120).
 
 Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises;
-OBS-SECDIS-LC-WR, OBS-SECDIS-SHADOW-WR, OBS-SECDIS-LOCK-ACCESS, INFO-SECDIS-DBG-BUS
-and OBS-DTP-PORT-LEVEL are log lines):
+OBS-SECDIS-LC-WR, INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
@@ -108,7 +107,9 @@ and OBS-DTP-PORT-LEVEL are log lines):
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
-  CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset
+  CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset: both
+                         reset probes read 0 on every clk_i edge of a 32-cycle
+                         window with sense open (the cycle count is logged)
   CHK-FEAT-PRESENSE      at one clock after the match, with no override, sense not
                          done: lcc_feat_ctrl_probe_o all ones and
                          sep_cpu_reset_n_o = dbg_sep_reset_n_o = 0. Control window:
@@ -126,6 +127,8 @@ and OBS-DTP-PORT-LEVEL are log lines):
                          0x0F (control: the word read a sensed value before it)
   CHK-SECDIS-LC-WR       a JTAG write of PROD to that INVALID word under SEC_DIS
                          leaves it at 0x0000000f (JTAG readback)
+  CHK-SECDIS-SHADOW-WR   the JTAG write of one more REQUIRED_SIGNERS bit in that
+                         window answers OKAY and the readback equals the written word
   CTRL-SECDIS-JTAG-REACH every JTAG read of that window answers AXI OKAY
   OBS-SECDIS-JTAG-TOKEN-RESP  the JTAG token presentations: accesses not answered
                          OKAY (no TT text states their response code)
@@ -143,8 +146,9 @@ and OBS-DTP-PORT-LEVEL are log lines):
   CTRL-SECDIS-LOCK-RD-REACH, CTRL-SECDIS-LOCK-WR-REACH  with the match held:
                          SEC_DIS 1 and the lock bit set right before and after the
                          SIP_UID read and the SYS_UID write
-  OBS-SECDIS-LOCK-ACCESS acc=rd: response, data, staged word; acc=wr: write data,
-                         response, probe word before and after, read-back, landed
+  CHK-SECDIS-LOCK-ACCESS with the match held, both locks still refuse: acc=rd
+                         SLVERR with 0xBADCAB1E; acc=wr SLVERR, probe word and
+                         read-back keep the staged word; source 34 rises once each
   CTRL-SECDIS-LOCK-WR-RB the read-back of the written SYS_UID word answers OKAY
   CHK-FUSE-DFT-CLASS     each fuse DFT port: pre-sense read == closed control,
                          stopped-sense SEC_DIS read == open control, controls differ
@@ -431,7 +435,7 @@ class sep_sec_dis_override_test(sep_base_test):
         )
         return ctl.feat_ctrl
 
-    def _check_reset_stays_sense_gated(
+    async def _check_reset_stays_sense_gated(
         self, label: str = "CHK-SENSE-GATED-RESET", *, feat_label: str | None = None
     ) -> None:
         """A SEC_DIS match alone must NOT release the sense-gated reset.
@@ -440,9 +444,13 @@ class sep_sec_dis_override_test(sep_base_test):
         IP in reset until eFuse sensing completes during boot.
         ``ext_boot_seq_done_i`` is already 1, so sense is the only term
         still holding the reset -- this checker fails if a match releases
-        it.
+        it. Both reset probes are sampled on the first clock and then on
+        every ``clk_i`` edge for ``_RESET_SYNC_CYCLES`` cycles, the bound
+        the override release is given (``_wait_resets``), and must read 0/0
+        on every sample. Sense must still be open on every sample; a sense
+        that finishes inside the window closes it (WINDOW-CLOSED).
 
-        With ``feat_label``, the same clock also grades the open feature
+        With ``feat_label``, the first sample also grades the open feature
         control: security_disable.adoc, "A match does not release the SEP
         reset, which stays held until fuse sensing completes", and
         lifecycle_controller.adoc (Overrides and Final Gates): SEC_DIS = 1
@@ -451,30 +459,37 @@ class sep_sec_dis_override_test(sep_base_test):
         pins at 0.
         """
         dut = cocotb.top
-        assert not self.rd_known(dut.sep_fuse_sense_done_o), (
-            f"{label} WINDOW-CLOSED: sense finished during the token "
-            "write, so the pre-sense window was never observed. This is not the reset "
-            "contract failing -- rerun; if it repeats, present the token earlier"
-        )
         assert self.rd(dut.ext_boot_seq_done_i), (
             f"{label} WINDOW-CLOSED: ext_boot_seq_done_i is 0, so sense "
             "is not the only held term and this window does not grade the contract"
         )
         sec_dis = int(dut.lcc_security_disable_probe_o.value) & 0x1
         assert sec_dis == 1, f"{label} FAIL: sec_dis={sec_dis} want 1 before the reset check"
-        cpu_rst = self.rd_known(dut.sep_cpu_reset_n_o)
-        fabric_rst = self.rd_known(dut.dbg_sep_reset_n_o)
         probe = self.rd_known(dut.lcc_feat_ctrl_probe_o) if feat_label else 0
         ovrd = self.rd_known(dut.jtag_sep_reset_n_ovrd_i)
-        assert cpu_rst == 0 and fabric_rst == 0, (
-            f"{label} FAIL: sec_dis=1 sense_done=0 ext_boot_seq_done=1 "
-            f"but sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}, want 0/0 "
-            f"-- a SEC_DIS match bypassed the sense gate on the reset"
-        )
+        for cycle in range(_RESET_SYNC_CYCLES + 1):
+            if cycle:
+                await RisingEdge(dut.clk_i)
+            assert not self.rd_known(dut.sep_fuse_sense_done_o), (
+                f"{label} WINDOW-CLOSED: sense finished {cycle} cycles into the "
+                f"{_RESET_SYNC_CYCLES}-cycle reset window, so the pre-sense window was "
+                "not observed. This is not the reset contract failing -- rerun; if it "
+                "repeats, present the token earlier"
+            )
+            cpu_rst = self.rd_known(dut.sep_cpu_reset_n_o)
+            fabric_rst = self.rd_known(dut.dbg_sep_reset_n_o)
+            assert cpu_rst == 0 and fabric_rst == 0, (
+                f"{label} FAIL: sec_dis=1 sense_done=0 ext_boot_seq_done=1 "
+                f"but sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} at cycle "
+                f"{cycle} of {_RESET_SYNC_CYCLES}, want 0/0 "
+                f"-- a SEC_DIS match bypassed the sense gate on the reset"
+            )
         self.logger.info(
             "%s PASS: sec_dis=1 sense_done=0 ext_boot_seq_done=1 "
-            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 (match alone leaves the reset held)",
+            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 on every clk_i edge of %d cycles "
+            "(match alone leaves the reset held)",
             label,
+            _RESET_SYNC_CYCLES,
         )
         if feat_label is None:
             return
@@ -1104,9 +1119,12 @@ class sep_sec_dis_override_test(sep_base_test):
         LC_STATE word of CHK-SECDIS-LC-WR comes from a port that reaches the map.
 
         CTRL-SECDIS-SHADOW-WR: before the write the REQUIRED_SIGNERS shadow reads
-        its RDL reset value and sense stays stopped. OBS-SECDIS-SHADOW-WR logs the
-        readback after the JTAG write and the JTAG write response, without a
-        verdict.
+        its RDL reset value and sense stays stopped. CHK-SECDIS-SHADOW-WR: the JTAG
+        write answers AXI OKAY and the readback after it equals the written word.
+        hw/ip/efuse/doc/architecture.adoc:321-322 permits shadow-register access
+        under ``security_disable_i`` without waiting for sense done, and the
+        ``LOCKS`` shadow holds its RDL reset value 0 while sense stays stopped, so
+        no lock blocks the write.
 
         CTRL-SECDIS-JTAG-WR-REACH: the REQUIRED_SIGNERS write, sent on the same
         JTAG port in the same window just before the LC_STATE write, writes the
@@ -1115,7 +1133,7 @@ class sep_sec_dis_override_test(sep_base_test):
         completes. So a JTAG shadow write reaches the
         shadow map in this state, and the unchanged LC_STATE word of
         CHK-SECDIS-LC-WR is a write that arrived and did not change the word. The
-        two write responses stay logged only.
+        LC_STATE write response stays logged only.
 
         No specification puts eFuse state on ``ext_debug_bus_o``
         (port_table.adoc names the port only), so INFO-SECDIS-DBG-BUS logs the
@@ -1181,27 +1199,21 @@ class sep_sec_dis_override_test(sep_base_test):
         post_quiet = await self._watch_quiet(max(_DBG_QUIET_CYCLES, 2 * event.edges))
 
         rs_post = await self._jtag_read_word(rs_addr, "required_signers")
-        # No SEP specification line states whether a JTAG shadow write lands before
-        # sense under SEC_DIS, so the readback is logged without a verdict.
+        rs_landed = rs_post == rs_wdata
+        assert rs_resp == _AXI_OKAY and rs_landed, (
+            f"CHK-SECDIS-SHADOW-WR FAIL: sec_dis=1 sense_done=0 JTAG wr REQUIRED_SIGNERS "
+            f"@0x{rs_addr:08x} bit={rs_bit} resp={rs_resp} want OKAY, pre=0x{rs_pre:08x} "
+            f"wdata=0x{rs_wdata:08x} post=0x{rs_post:08x} landed={int(rs_landed)} want 1"
+        )
         self.logger.info(
-            "OBS-SECDIS-SHADOW-WR: sec_dis=1 sense_done=0 JTAG wr REQUIRED_SIGNERS "
-            "@0x%08x bit=%d resp=%d pre=0x%08x post=0x%08x landed=%d",
+            "CHK-SECDIS-SHADOW-WR PASS: sec_dis=1 sense_done=0 JTAG wr REQUIRED_SIGNERS "
+            "@0x%08x bit=%d resp=OKAY pre=0x%08x wdata=0x%08x post=0x%08x landed=1",
             rs_addr,
             rs_bit,
-            rs_resp,
             rs_pre,
+            rs_wdata,
             rs_post,
-            int(rs_post == rs_wdata),
         )
-
-        rs_landed = rs_post == rs_wdata
-        if not rs_landed:
-            raise AssertionError(
-                f"CTRL-SECDIS-JTAG-WR-REACH FAIL: the JTAG write of REQUIRED_SIGNERS bit {rs_bit} "
-                f"did not land (pre=0x{rs_pre:08x} post=0x{rs_post:08x} resp={rs_resp}), so no "
-                "JTAG shadow write is shown to reach the shadow map and CHK-SECDIS-LC-WR "
-                "cannot tell a refused LC_STATE write from a write that never arrived"
-            )
         self.logger.info(
             "CTRL-SECDIS-JTAG-WR-REACH PASS: sec_dis=1 sense_done=0 JTAG wr REQUIRED_SIGNERS "
             "@0x%08x bit=%d landed=1 resp=%d; LC_STATE wr @0x%08x completed resp=%d",
@@ -1310,7 +1322,7 @@ class sep_sec_dis_override_test(sep_base_test):
             f"CHK-SENSE-GATED-RESET FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
         )
-        self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
+        await self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
         await trace.stop()
         self._check_dbg_disable_latency(trace.rows)
         await ClockCycles(cocotb.top.clk_i, _GATE_SETTLE_CYCLES)
@@ -1327,7 +1339,7 @@ class sep_sec_dis_override_test(sep_base_test):
         # Recovery flow: reset with the token kept.
         await self._pulse_rst_dbg_disable()
         await ClockCycles(cocotb.top.clk_i, 2)
-        self._check_reset_stays_sense_gated("CHK-RETAIN-RESET")
+        await self._check_reset_stays_sense_gated("CHK-RETAIN-RESET")
         await self._released("CHK-RETAIN-FEAT", self._check_window_feat(1, "CHK-RETAIN-FEAT"))
         lc_post_reset = await self._released(
             "CHK-RETAIN-MAP-OPEN", self._read_shadow_map("CHK-RETAIN-MAP-OPEN")
@@ -1556,10 +1568,14 @@ class sep_sec_dis_override_test(sep_base_test):
     async def _locked_access_under_sec_dis(self) -> None:
         """The two locked accesses of CTRL-SECDIS-LOCK-LIVE with the SEC_DIS match held.
 
-        No text orders the SEC_DIS opening of the shadow map
-        (security_disable.adoc, otp_fuse_controller.adoc) against a field lock, so
-        the read response and data and whether the write lands are logged
-        (OBS-SECDIS-LOCK-ACCESS). CTRL-SECDIS-LOCK-RD-REACH and
+        CHK-SECDIS-LOCK-ACCESS: the field lock stays in force under SEC_DIS
+        (hw/sys/sep/doc/otp_fuse_controller.adoc:117-120: a shadow write or read
+        that a lock blocks completes with SLVERR and read data ``0xBADCAB1E``,
+        leaves the shadow unchanged, and pulses PIC source 34). The ``SIP_UID``
+        read answers SLVERR with ``0xBADCAB1E`` and one source 34 rise (acc=rd);
+        the ``SYS_UID`` write answers SLVERR, the probe word and the read-back
+        keep the staged word, and source 34 rises once (acc=wr). Both legs are
+        graded and one FAIL line lists every failing leg. CTRL-SECDIS-LOCK-RD-REACH and
         CTRL-SECDIS-LOCK-WR-REACH sample SEC_DIS 1 and the lock bit set right
         before and right after each access. CTRL-SECDIS-LOCK-WR-RB: the read-back
         of the written ``SYS_UID`` word answers OKAY (security_disable.adoc: a
@@ -1575,17 +1591,14 @@ class sep_sec_dis_override_test(sep_base_test):
         msg = f"(sec_dis, lock) pre={pre} post={post}"
         assert pre == (1, 1) and post == (1, 1), f"{label} FAIL: {msg}; want (1, 1) at both"
         self.logger.info("%s PASS: %s", label, msg)
-        self.logger.info(
-            "OBS-SECDIS-LOCK-ACCESS acc=rd addr=0x%08x resp=%s rdata=0x%08x staged=0x%08x "
-            "eq_marker=%d eq_staged=%d src34_rises=%d",
-            addr,
-            resp,
-            rdata,
-            staged,
-            int(rdata == DENY_DATA_MARKER),
-            int(rdata == staged),
-            rises,
-        )
+        want_resp = resp_name(RESP_SLVERR)
+        legs = {
+            "rd": (
+                f"addr=0x{addr:08x} resp={resp} rdata=0x{rdata:08x} staged=0x{staged:08x} "
+                f"src34_rises={rises}",
+                resp == want_resp and rdata == DENY_DATA_MARKER and rises == 1,
+            )
+        }
 
         label = "CTRL-SECDIS-LOCK-WR-REACH"
         pre = self._lock_state(_SYS_UID_WRITE_LOCK)
@@ -1605,15 +1618,17 @@ class sep_sec_dis_override_test(sep_base_test):
             f"{label} FAIL: {msg}; want OKAY, rb=probe_after, rb in (staged, wdata)"
         )
         self.logger.info("%s PASS: %s", label, msg)
-        self.logger.info(
-            "OBS-SECDIS-LOCK-ACCESS acc=wr addr=0x%08x wdata=0x%08x resp=%s staged=0x%08x "
-            "probe_after=0x%08x rb=0x%08x landed=%d src34_rises=%d",
-            addr,
-            wdata,
-            resp,
-            before,
-            after,
-            rb,
-            int(rb == wdata),
-            rises,
+        legs["wr"] = (
+            f"addr=0x{addr:08x} wdata=0x{wdata:08x} resp={resp} staged=0x{before:08x} "
+            f"probe_after=0x{after:08x} rb=0x{rb:08x} landed={int(rb == wdata)} "
+            f"src34_rises={rises}",
+            resp == want_resp and after == before and rb == before and rises == 1,
         )
+        bad = [f"acc={acc} {msg}" for acc, (msg, ok) in legs.items() if not ok]
+        assert not bad, (
+            f"CHK-SECDIS-LOCK-ACCESS FAIL: sec_dis=1 lock=1: {'; '.join(bad)}; want "
+            f"resp={want_resp} rdata=0x{DENY_DATA_MARKER:08x} (rd), probe_after=rb=staged "
+            "(wr), src34_rises=1 (both)"
+        )
+        for acc, (msg, _) in legs.items():
+            self.logger.info("CHK-SECDIS-LOCK-ACCESS PASS: sec_dis=1 lock=1 acc=%s %s", acc, msg)

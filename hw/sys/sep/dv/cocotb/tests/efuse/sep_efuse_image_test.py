@@ -17,9 +17,12 @@ Checkers:
   CHK-PRE-SENSE-FAIL-CLOSED  FEAT_CTRL reads the whole 64-bit zero (INVALID
                       profile) while sep_fuse_sense_done_o is 0 (base test).
   CHK-SENSE-SHADOW    after sense-done every shadow word matches the image
-                      golden. The sep_fuse_sense_done field of
-                      SEP_FUSE_SENSE_STATUS (OBS-SENSE-STATUS-DONE) has no stated
-                      value and is logged. The reserved bits are not graded.
+                      golden. The reserved bits of SEP_FUSE_SENSE_STATUS are
+                      not graded.
+  CHK-SENSE-STATUS-DONE  at CHK-SENSE-SHADOW and at CHK-W1S-PERSIST, the
+                      sep_fuse_sense_done field of SEP_FUSE_SENSE_STATUS reads 1
+                      after sense-done (sep_cpu_ctrl.rdl:250-254: the field
+                      indicates the SEP fuse sense status).
   CHK-PRE-SENSE-OPEN  FEAT_CTRL reads the fail-closed zero before sense-done and
                       the image golden after it.
   CHK-OTP-DIRECT      the burned bits read 1 in a direct OTP read before the resense.
@@ -32,8 +35,7 @@ Checkers:
                       rst_ni hold and rises again after the release, so the
                       resense ran.
   CHK-W1S-PERSIST     after the resense the shadow equals the image plus every
-                      W1S bit; the done field and the reserved bits are logged
-                      OBS.
+                      W1S bit; the reserved bits are not graded.
 
 Bench record: INFO-EFUSE-OTP-PLAIN, after the first sense, the AXI read of every
 shadow word of CLASS_KEY, CHIPLET_UID, SIP_UID and SYS_UID with its response,
@@ -79,8 +81,10 @@ from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
 TEST = "sep_efuse_image_test"
 _MAX_SENSE_CYCLES = 20_000
 
-# SEP_FUSE_SENSE_STATUS (regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:335-336) states no
-# value after sense-done, so the register is logged, not graded.
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254: the field indicates
+# the SEP fuse sense status. The polarity comes from the field name
+# sep_fuse_sense_done and its reset value 0, so it reads 1 after sense-done
+# (CHK-SENSE-STATUS-DONE).
 _SENSE_DONE_MASK = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
 
 # CHIPLET_UID is a benign, shadow-visible data field pinned to zero in the initial
@@ -141,20 +145,27 @@ class sep_efuse_image_test(sep_base_test):
     async def _check_sense_shadow(self, img: SepEfuseImage, chk: str = "CHK-SENSE-SHADOW") -> None:
         """``chk``: every shadow word after sense-done.
 
-        No specification line states the value of the ``sep_fuse_sense_done`` field
-        of ``SEP_FUSE_SENSE_STATUS`` after sense-done, so it is logged
-        (OBS-SENSE-STATUS-DONE). The reserved bits have no stated reset. Neither is
-        graded.
+        CHK-SENSE-STATUS-DONE: the ``sep_fuse_sense_done`` field of
+        ``SEP_FUSE_SENSE_STATUS`` reads 1 after sense-done
+        (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254). The
+        reserved bits have no stated reset and are not graded.
         """
         seq = _ShadowStatusSeq(img)
         mark = self.sb_mark()
         await self.start_seq(seq)
         assert seq.status is not None, f"{chk} FAIL: no SEP_FUSE_SENSE_STATUS read"
         done_field = seq.status & _SENSE_DONE_MASK
+        assert done_field == _SENSE_DONE_MASK, (
+            f"CHK-SENSE-STATUS-DONE FAIL: at {chk} sep_fuse_sense_done field="
+            f"0x{done_field:x} want 0x{_SENSE_DONE_MASK:x} (SEP_FUSE_SENSE_STATUS="
+            f"0x{seq.status:08x})"
+        )
         self.logger.info(
-            "OBS-SENSE-STATUS-DONE: %s sep_fuse_sense_done field=0x%x SEP_FUSE_SENSE_STATUS=0x%08x",
+            "CHK-SENSE-STATUS-DONE PASS: at %s sep_fuse_sense_done field=0x%x want=0x%x "
+            "SEP_FUSE_SENSE_STATUS=0x%08x",
             chk,
             done_field,
+            _SENSE_DONE_MASK,
             seq.status,
         )
         self.assert_sb_judged(mark, chk)

@@ -206,9 +206,12 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       destination lie inside the enabled memory range (all of
                       SRAM), so the restriction "based on OT DMA enabled
                       memory space allocation" (``secure_dma.rdl:176``) does
-                      not apply. No text states another maximum
-                      TOTAL_DATA_SIZE: the size, the chunking and the GO
-                      count are logged on OBS-DMA-SIZE-LARGE.
+                      not apply. The copy of n equal chunks takes exactly n
+                      GO writes: software waits for CHUNK_DONE after each
+                      chunk and starts the next one with GO=1
+                      (``sep-programming.adoc:777-779``). No text states
+                      another maximum TOTAL_DATA_SIZE: the size and the
+                      chunking are logged on OBS-DMA-SIZE-LARGE.
   CHK-DMA-SIZE-ONECHUNK the copy at width encoding 2 of 32768 to 36864
                       bytes with CHUNK_DATA_SIZE equal to TOTAL_DATA_SIZE, the
                       memory copy setting (``doc/programmer/src/
@@ -563,7 +566,7 @@ REBASE_MID = 0x0FFF_FFF8
 # Copy sizes of the narrow-width and large copies. The narrow-width totals
 # stay at or below NARROW_TOTAL_MAX. CHK-DMA-SIZE-LARGE grades the large copy
 # (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX); no text states a maximum
-# TOTAL_DATA_SIZE, so only its size, chunking and GO writes are logged
+# TOTAL_DATA_SIZE, so only its size and chunking are logged
 # (OBS-DMA-SIZE-LARGE).
 NARROW_TOTAL_MIN = 1028
 NARROW_TOTAL_MAX = 16384
@@ -3511,7 +3514,12 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._grade_geom(c, st, err, ctl, go_writes, "-", lead, self.tap.since(m_tap))
 
     async def _size_large(self, plan: Plan) -> None:
-        """CHK-DMA-SIZE-LARGE: a COPY above 16 KB at width encoding 2 (4 bytes) that ends DONE."""
+        """CHK-DMA-SIZE-LARGE: a COPY above 16 KB at width encoding 2 (4 bytes) that ends DONE.
+
+        The copy runs in n equal chunks, so it takes exactly n GO writes
+        (``doc/programmer/src/sep-programming.adoc:777-779``); the GO cap of
+        n + 1 lets an extra GO show.
+        """
         ops = self.ops
         c, x = plan.large, plan.large.x
         # The narrow-width copies leave DONE=1; _logged_run ends on the first DONE=1 read.
@@ -3528,23 +3536,28 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         sw = sentinel_word(c.sentinel)
         guard_ok = got[0] == sw and got[-1] == sw
         self.logger.info(
-            "OBS-DMA-SIZE-LARGE seed=%d total=%d chunk=%d n=%d width_enc=%d go_writes=%d",
+            "OBS-DMA-SIZE-LARGE seed=%d total=%d chunk=%d n=%d width_enc=%d",
             self.seed,
             x.total,
             x.chunk,
             x.n_chunks,
             x.width_enc,
-            len(go_clks),
         )
         n_txn = x.total // 4
         end_ok = ended == "done" and st.done and not st.error and err == 0
         self._pass(
             "CHK-DMA-SIZE-LARGE",
-            end_ok and mism == 0 and guard_ok and len(ev.aw) == n_txn and len(ev.w) == n_txn,
+            end_ok
+            and mism == 0
+            and guard_ok
+            and len(ev.aw) == n_txn
+            and len(ev.w) == n_txn
+            and len(go_clks) == x.n_chunks,
             f"total={x.total} ended={ended}/done done={int(st.done)}/1 "
             f"error={int(st.error)}/0 error_code=0x{err:x}/0x0 "
             f"dst_mismatch_words={mism}/0 guard_ok={int(guard_ok)}/1 "
-            f"aw={len(ev.aw)}/{n_txn} w={len(ev.w)}/{n_txn}",
+            f"aw={len(ev.aw)}/{n_txn} w={len(ev.w)}/{n_txn} "
+            f"go_writes={len(go_clks)}/{x.n_chunks}",
         )
         await ops.clean_state()
 

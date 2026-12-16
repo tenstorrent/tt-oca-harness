@@ -82,7 +82,7 @@ Checkers:
   CHK-LOCK-READ-DONE lock leg and the single-bit image with a read-lock, one line per
                     read-interface request on a read-locked field: after the full W
                     the request reads ``read_done`` 1 and ``read_status`` 1 (Error)
-                    (``hw/ip/efuse/doc/architecture.adoc:255-257``: a locked target
+                    (``hw/ip/efuse/doc/architecture.adoc:261-264``: a locked target
                     completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:127`` ``read_done``, ``:133``
                     ``read_status``). The line prints both values, the expected 1,
@@ -128,14 +128,14 @@ Checkers:
                     returns it to 0, with no bank bit change, no program command at
                     the post-guard tap and no valid or ``psel`` pulse from the go to the
                     disable write (``efuse_interface_ctrl.rdl:24, 43, 76``;
-                    ``hw/ip/efuse/doc/architecture.adoc:255-257``). The status reads,
+                    ``hw/ip/efuse/doc/architecture.adoc:261-264``). The status reads,
                     the clears and the disable write are frontdoor. When no write-locked
                     shadow-write word has a used 0 bit (``no_wlocked_field``) or no twin
                     word has one (``no_twin_bit``), the leaf logs ``INFO-BLOCKED
                     CHK-LOCK-JTAG-WR part=shadow_write`` and grades the program part.
                     The twin program runs first and ends with ``program_done`` 1 and
                     ``program_status`` 0; the refused program then moves ``program_status`` from 0
-                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:255-257``:
+                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:261-264``:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go). Logged, not
@@ -224,7 +224,7 @@ Checkers:
                     ``program_done`` 1 and ``program_status`` 0 (No Error). A
                     read-lock blocks reads and a write-lock blocks programming; the
                     two locks act independently (``otp_fuse_controller.adoc:115-116``
-                    and the fuse fields table rows ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID``; ``hw/ip/efuse/doc/architecture.adoc:245-247``;
+                    and the fuse fields table rows ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID``; ``hw/ip/efuse/doc/architecture.adoc:252-253``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -291,9 +291,16 @@ the shadow-write part runs), ``jtag_wlock_prog_locked``, ``jtag_wlock_prog_locke
 Observations: ``OBS-LOCK-CELL-WR-RESP`` and ``OBS-LOCK-ORDER-RESP`` log the response
 of a legal shadow write, which the specification does not state.
 
-Time: W is ``_W_MULT`` times the sense time measured at the first sense. A program
-or read-interface request waits the full W with no early exit, then reads its
-status. Every sense wait is bounded by ``_SENSE_BOUND`` clocks; a timeout fails the
+Time: W is ``_W_MULT`` times the sense time measured at the first sense. After the
+go of a program or read-interface request the leaf reads the control register by
+frontdoor, back to back, until the done flag is 1 and the busy flag is 0
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``, ``:90`` for a program and
+``:115``, ``:127`` for a read: an accepted request ends with done set, and a refused
+one completes at once with done 1). ``CTRL-IF-DONE seen`` logs
+the poll count and the clocks from the go; a request still busy or not done after W
+clocks logs ``CTRL-MISSING IF-DONE`` and fails the leaf. The request then waits out
+the rest of W, so every count and bank compare of a request covers the full W,
+and reads its status. Every sense wait is bounded by ``_SENSE_BOUND`` clocks; a timeout fails the
 check that the step feeds.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense. RAND-REP (lock leg,
@@ -398,7 +405,7 @@ _RD_DATA_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_INTERFACE_READ_DATA")
 # A locked target completes the operation with an error: ``read_done`` 1 and
 # ``read_status`` 1 (Error).
 _READ_DONE_CONTRACT = (
-    "efuse/doc/architecture.adoc:255-257(Hardware_vs_Software_Locks),"
+    "efuse/doc/architecture.adoc:261-264(Hardware_vs_Software_Locks),"
     "efuse_interface_ctrl.rdl:127,133(EFUSE_READ_CTRL.read_done,read_status)"
 )
 
@@ -674,6 +681,51 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await self._wr(STATUS_ADDR, _CLEAR3)
         return await self._req_err_now()
 
+    async def _wait_done(self, ctrl_addr: int, busy: int, done: int, what: str) -> int:
+        """Poll ``ctrl_addr`` by frontdoor back to back from the go until done is 1 and
+        busy is 0, then let the rest of the W window elapse; returns the poll count.
+
+        A request that is still busy, or not done, when W clocks have passed is a
+        liveness failure (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``, ``:90``
+        for a program, ``:115``, ``:127`` for a read: every request, refused or not,
+        ends with the done flag set). The window always lasts the full W, so
+        every count over it covers the same clocks.
+        """
+        clocks = 0
+
+        async def _count() -> None:
+            nonlocal clocks
+            while True:
+                await RisingEdge(cocotb.top.clk_i)
+                clocks += 1
+
+        counter = cocotb.start_soon(_count())
+        polls = 0
+        try:
+            while True:
+                ctrl = await self._rd32(ctrl_addr)
+                polls += 1
+                if _bit(ctrl, done) and not _bit(ctrl, busy):
+                    break
+                if clocks >= self.w:
+                    raise AssertionError(
+                        f"CTRL-MISSING IF-DONE: {what}: busy={_bit(ctrl, busy)} "
+                        f"done={_bit(ctrl, done)} after {polls} polls in w={self.w} clocks"
+                    )
+            seen = clocks
+        finally:
+            counter.cancel()
+        self.logger.info(
+            "CTRL-IF-DONE seen: %s done=1 busy=0 at poll %d, %d clocks after the go (w=%d)",
+            what,
+            polls,
+            seen,
+            self.w,
+        )
+        if seen < self.w:
+            await ClockCycles(cocotb.top.clk_i, self.w - seen)
+        return polls
+
     async def _read_if(self, bit_addr: int, *, data: bool = False) -> dict[str, Any]:
         """Read bit ``bit_addr`` through the read interface: go, full W, status, disable.
 
@@ -693,7 +745,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await require_addr_readback(self._rd32, READ_ADDR_ADDR, addr)
         start = self._pulse_mark()
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
-        await ClockCycles(cocotb.top.clk_i, self.w)
+        polls = await self._wait_done(
+            READ_CTRL_ADDR, _RD_BUSY, _RD_DONE, f"read bit_addr={bit_addr}"
+        )
         ctrl = await self._rd32(READ_CTRL_ADDR)
         st = await self._rd32(STATUS_ADDR)
         rdata = await self._rd32(_RD_DATA_ADDR) if data else None
@@ -708,6 +762,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             "pre_done": _bit(pre_ctrl, _RD_DONE),
             "pre_status": _bit(pre_ctrl, _RD_STATUS),
             "clr_req_err": "na",
+            "polls": polls,
         }
         if data:
             r["pre_data"] = pre_data
@@ -733,7 +788,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await write(PROGRAM_ADDR_ADDR, addr)
         await require_addr_readback(self._rd32, PROGRAM_ADDR_ADDR, addr)
         go_resp = await write(PROGRAM_CTRL_ADDR, program_ctrl_word())
-        await ClockCycles(cocotb.top.clk_i, self.w)
+        polls = await self._wait_done(
+            PROGRAM_CTRL_ADDR, _PG_BUSY, _PG_DONE, f"program bit_addr={bit_addr}"
+        )
         progs = self.shim.programs_since(mark) if mark is not None else None
         diff = self.bank.diff_since(snap)
         ctrl = await self._rd32(PROGRAM_CTRL_ADDR)
@@ -750,6 +807,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             "progs": progs,
             "clr_req_err": "na",
             "go_resp": go_resp,
+            "polls": polls,
         }
         if r["req_err"]:
             r["clr_req_err"] = await self._clear_status()

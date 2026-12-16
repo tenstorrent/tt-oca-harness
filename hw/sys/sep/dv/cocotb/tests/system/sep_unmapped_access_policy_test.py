@@ -96,7 +96,7 @@ the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
 hw/sys/sep/doc/fabric.adoc:148-150 states DECERR for the
 addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
-(hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29). The first two
+(hw/sys/sep/doc/otp_fuse_controller.adoc:51-52). The first two
 words past the SPI host extent answer SLVERR with read data 0xFFFFFFFF and the
 rest of its page SLVERR, 0xBADCAB1E (sep_memory_map.rdl:47-48, the past-extent
 response and its note). Those two words also

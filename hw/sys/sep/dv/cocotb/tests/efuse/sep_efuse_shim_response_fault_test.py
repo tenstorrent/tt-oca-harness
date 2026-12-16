@@ -110,10 +110,14 @@ Checkers:
                     ``efuse_data`` 1, so a register that the reset does not clear fails.
 
   CHK-SENSE-STATUS-CTRLWORD  the drawn control-word sense (step 16), with the status bit on the response of a
-                    control word, drawn from shadow words 0 to 9 whose staged value
-                    differs from the RDL reset value: that word reads its RDL reset value
-                    at ``efuse_shadow_probe_o`` and ``sep_fuse_sense_done_o`` reads 1
-                    (same sensing-sequence source as CHK-SENSE-STATUS).
+                    control word, drawn from shadow words 0 to 9 and 255 whose staged
+                    value differs from the RDL reset value: that word reads its RDL reset
+                    value at ``efuse_shadow_probe_o`` and ``sep_fuse_sense_done_o`` reads 1
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:105-107``: a strobe with
+                    its status bit set advances the counter and leaves its word
+                    unwritten; word 255 is graded the same way).
+                    ``CTRL-SENSE-STATUS-CTRLWORD-DRAW`` logs, on every seed, the drawn
+                    word and ``drawn_255`` (1 when the drawn word is 255).
   CHK-SENSE-STATUS-CTRLWORD-FEAT  the same sense, every drawn word (255 included):
                     ``lcc_feat_ctrl_probe_o`` equals the profile row of the sensed
                     ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` shadows, with the drawn word
@@ -190,7 +194,7 @@ Checkers:
   CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
                     and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
                     value before the pair, and the CPU-LSU read after it returns the
-                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:206-207``:
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:212-213``:
                     the register sits on an AXI4-Lite interface, which has no exclusive
                     access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
                     support answers OKAY and performs the access, IHI 0022 A7.2.5).
@@ -267,14 +271,12 @@ Checkers:
                     its reset value); ``CTRL-SENSE-STATUS-CTRLWORD-INJ`` shows that the
                     inject reached that word.
 
-Log-only: ``OBS-PROG-TIMEOUT`` (``program_busy`` at the same read after m x T clocks of
-the held program with the timeout enabled, with the done and status that
-CHK-PROG-TIMEOUT-STATUS grades; no text states when busy clears after a timeout).
-``OBS-SENSE-STATUS-CTRLWORD`` (the drawn control-word sense when the drawn word is 255: that
-shadow word, ``sep_fuse_sense_done_o`` and ``lcc_feat_ctrl_probe_o``; the sensing
-sequence says both that a strobe with its status bit set leaves its word unwritten and
-that the strobe at counter 255 stores the last word).
-``OBS-PROG-AFTER-TIMEOUT`` (after that timed-out program and the hold release, with no
+  CHK-PROG-TIMEOUT-BUSY  the same ``EFUSE_PROGRAM_CTRL`` read as CHK-PROG-TIMEOUT-STATUS
+                    shows ``program_busy`` 0 and ``program_status`` 1: a program that
+                    times out has failed and completed, so it is no longer in progress
+                    (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84``, ``:90``, ``:96``).
+
+Log-only: ``OBS-PROG-AFTER-TIMEOUT`` (after that timed-out program and the hold release, with no
 reset between, a new unheld program of a fourth spare bit d with the timeout disabled
 and its cycle count at the reset value: ``program_done``, ``program_status`` and ``program_busy`` of the new
 request, and bits d and c at the direct OTP read). At the timeout the SHIM abandons the
@@ -576,6 +578,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-SENSE-STATUS-CTRLWORD-FEAT",
         "CHK-PROG-TIMEOUT-WAIT",
         "CHK-PROG-TIMEOUT-STATUS",
+        "CHK-PROG-TIMEOUT-BUSY",
         "CHK-READ-BANK-ERR",
         "CHK-READ-BANK-ERR-STATUS",
         "CHK-PROG-BANK-ERR",
@@ -1881,12 +1884,19 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
 
         ``case`` is ``drawn`` (the plan's control word) or ``lc_state`` (the
         ``LC_STATE`` word, on every seed). Grades ``CHK-SENSE-STATUS-CTRLWORD-FEAT``,
-        ``CHK-SENSE-STATUS-CTRLWORD`` (word 255: ``OBS-SENSE-STATUS-CTRLWORD``) and the
-        control ``CTRL-SENSE-STATUS-CTRLWORD-INJ``.
+        ``CHK-SENSE-STATUS-CTRLWORD`` (every word, 255 included) and the control
+        ``CTRL-SENSE-STATUS-CTRLWORD-INJ``; the drawn case also logs
+        ``CTRL-SENSE-STATUS-CTRLWORD-DRAW``.
         """
         dut = cocotb.top
-        seed = self.seed
         staged = self.p.image.words
+        if case == "drawn":
+            self._ctrl(
+                "SENSE-STATUS-CTRLWORD-DRAW",
+                True,
+                drawn_word=cw,
+                drawn_255=int(cw == _N_WORDS - 1),
+            )
         # The bank keeps the programs of the steps before (a spare bit can lie in word
         # 255), so the sense of word cw carries the bank word, not the staged one.
         bank_cw = bank_words(self.rd_known(dut.otp_bank_probe_o))[cw]
@@ -1940,30 +1950,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             row=row.row,
             sense_done=done_o,
         )
-        if cw == _N_WORDS - 1:
-            self.logger.info(
-                "OBS-SENSE-STATUS-CTRLWORD LOG seed=%d word=%d shadow=0x%08x staged=0x%08x "
-                "sense_done=%d t_sense=%s feat=0x%016x",
-                seed,
-                cw,
-                shadow,
-                staged[cw],
-                done_o,
-                "none" if n is None else n,
-                feat,
-            )
-        else:
-            self._grade(
-                "SENSE-STATUS-CTRLWORD",
-                n is not None and done_o == 1 and staged[cw] != want and shadow == want,
-                case=case,
-                word=cw,
-                shadow=f"0x{shadow:08x}",
-                want=f"0x{want:08x}",
-                staged=f"0x{staged[cw]:08x}",
-                sense_done=done_o,
-                t_sense="none" if n is None else n,
-            )
+        self._grade(
+            "SENSE-STATUS-CTRLWORD",
+            n is not None and done_o == 1 and staged[cw] != want and shadow == want,
+            case=case,
+            word=cw,
+            shadow=f"0x{shadow:08x}",
+            want=f"0x{want:08x}",
+            staged=f"0x{staged[cw]:08x}",
+            sense_done=done_o,
+            t_sense="none" if n is None else n,
+        )
         dut.efuse_sense_status_inject_i.value = 0
 
     async def _clk_counter(self) -> None:
@@ -2279,17 +2276,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             busy=_b(v, _M_PG_BUSY),
             bit_addr=c["addr"],
         )
-        dut.efuse_shim_resp_hold_i.value = 0
-        self.logger.info(
-            "OBS-PROG-TIMEOUT LOG seed=%d cycles=%d held=%dx busy=%d done=%d status=%d bit_addr=%d",
-            seed,
-            t_cyc,
-            m,
-            _b(v, _M_PG_BUSY),
-            _b(v, _M_PG_DONE),
-            _b(v, _M_PG_STATUS),
-            c["addr"],
+        self._grade(
+            "PROG-TIMEOUT-BUSY",
+            _b(v, _M_PG_BUSY) == 0 and _b(v, _M_PG_STATUS) == 1,
+            cycles=t_cyc,
+            held=f"{m}x",
+            pg=f"0x{v:08x}",
+            busy=_b(v, _M_PG_BUSY),
+            status=_b(v, _M_PG_STATUS),
+            bit_addr=c["addr"],
         )
+        dut.efuse_shim_resp_hold_i.value = 0
         self._grade(
             "PROG-TIMEOUT-WAIT",
             wait["at"] is not None and wait["busy"] == 1 and wait["done"] == 0,

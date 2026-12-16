@@ -20,7 +20,10 @@ A JTAG read and a JTAG write of ``EFUSE_BANK_INIT_TIME``, the shim window, answe
 (CHK-JTAG-SHIM-ALLOW), the positive control of the PROD and RMA_SIP deny in
 ``sep_efuse_jtag_access_rand_test``, and the JTAG read-back after the write returns the
 written value (CTRL-JTAG-SHIM-WRITE), so a JTAG write that reaches the shim register
-shows at the read-back. The leaf writes the RDL reset value back.
+shows at the read-back. The first JTAG read, before any write to the shim, returns the
+RDL reset value (CHK-JTAG-SHIM-ALLOW-DATA;
+``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl:18``, placed in the SEP map by
+``hw/sys/sep/doc/memory_map.adoc:160-166``). The leaf writes the RDL reset value back.
 
 Only the ``EFUSE_SHIM_SIZE`` bytes of the shim window reach the shim
 (``hw/sys/sep/doc/memory_map.adoc:160-164``; ``hw/ip/efuse/doc/interface.adoc:56-59``:
@@ -28,9 +31,11 @@ the wrapper merges JTAG accesses to the shim window). JTAG writes of the complem
 the shim register value to the page words above and to 8-byte-aligned addresses outside
 the page and the shim window leave the JTAG read-back of ``EFUSE_BANK_INIT_TIME``
 unchanged (CHK-JTAG-OUTSIDE-NO-SHIM). The shim decodes address bits [2:0], so a write
-that reached it at one of these addresses would land on that register. The response of
-each access outside the page and the shim window is logged (OBS-JTAG-OUTSIDE-RESP): no
-TT text states it.
+that reached it at one of these addresses would land on that register. Each JTAG read
+outside the page and the shim window answers SLVERR with read data ``0xBADCAB1E`` and
+each JTAG write there answers SLVERR (CHK-JTAG-OUTSIDE-RESP;
+``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``: the wrapper answers any other JTAG
+access with SLVERR and ``0xBADCAB1E``).
 
 Window-switch pairs: the leaf issues pipelined JTAG read pairs whose two reads sit in
 different windows: interface control then shadow map, shadow map then interface control,
@@ -66,6 +71,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_decode_resp import expected_unbacked, sep_map_row
+from env.sep_fabric_common import RESP_SLVERR
 from env.sep_lcc_golden import LC_TEST_DEV
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import RESP_OKAY, OcahAxiPipelineOp
@@ -105,7 +111,9 @@ _SHIM_HI = _SHIM_ADDR + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE")
 _OUTSIDE = (_PAGE_LO - 8, _PAGE_HI, (_SHIM_HI + 7) & ~7, (1 << 32) - 8)
 _M32 = 0xFFFF_FFFF
 _MAX_SENSE_CYCLES = 20_000
-_OKAY = 0
+# The wrapper answers a JTAG access outside the page and the shim window with
+# RESP_SLVERR and this read data (hw/sys/sep/doc/otp_fuse_controller.adoc:46-50).
+_DENY_RDATA = 0xBADCAB1E
 
 _IFACE = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
 _MMR = RegBlock("SEP_EFUSE_WRAP_EFUSE_MMR")
@@ -151,13 +159,15 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         "CHK-JTAG-WINDOW-ALLOW",
         "CHK-JTAG-PAGE-UNBACKED",
         "CHK-JTAG-SHIM-ALLOW",
+        "CHK-JTAG-SHIM-ALLOW-DATA",
         "CHK-JTAG-OUTSIDE-NO-SHIM",
+        "CHK-JTAG-OUTSIDE-RESP",
         "CHK-REGSEL-READ",
     )
 
     async def _allow(self, label: str, addr: int) -> None:
         code, rdata = await self.jtag_axil_op(write=False, addr=addr)
-        assert code == _OKAY, (
+        assert code == RESP_OKAY, (
             f"CHK-JTAG-WINDOW-ALLOW FAIL: JTAG {label} @0x{addr:08x} in "
             f"TEST_DEV must be OKAY; got resp={code} rdata=0x{rdata:08x}"
         )
@@ -170,16 +180,18 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
 
     async def _shim_allow(self) -> None:
         """CHK-JTAG-SHIM-ALLOW: the JTAG read and the JTAG write of ``_SHIM_ADDR`` answer
-        OKAY; CTRL-JTAG-SHIM-WRITE requires the JTAG read-back after the write to return
-        the written value. OBS-JTAG-SHIM-ALLOW-DATA logs the read data, the read-back and
+        OKAY; CHK-JTAG-SHIM-ALLOW-DATA requires the first read to return the RDL reset
+        value; CTRL-JTAG-SHIM-WRITE requires the JTAG read-back after the write to return
+        the written value. INFO-JTAG-SHIM-ALLOW-DATA logs the read data, the read-back and
         the response codes of the read-back and of the restore write."""
         rd_code, rdata = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
         wr_code, _ = await self.jtag_axil_op(write=True, addr=_SHIM_ADDR, wdata=_SHIM_WDATA)
         back_code, back = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
         restore_code, _ = await self.jtag_axil_op(write=True, addr=_SHIM_ADDR, wdata=_SHIM_RESET)
         self.logger.info(
-            "OBS-JTAG-SHIM-ALLOW-DATA addr=0x%08x rdata=0x%08x wdata=0x%08x readback=0x%08x "
-            "readback_resp=%d restore=0x%08x restore_resp=%d",
+            "INFO-JTAG-SHIM-ALLOW-DATA addr=0x%08x rdata=0x%08x (chk=CHK-JTAG-SHIM-ALLOW-DATA) "
+            "wdata=0x%08x readback=0x%08x (chk=CTRL-JTAG-SHIM-WRITE) readback_resp=%d "
+            "restore=0x%08x restore_resp=%d",
             _SHIM_ADDR,
             rdata,
             _SHIM_WDATA,
@@ -188,7 +200,7 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
             _SHIM_RESET,
             restore_code,
         )
-        assert rd_code == _OKAY and wr_code == _OKAY, (
+        assert rd_code == RESP_OKAY and wr_code == RESP_OKAY, (
             f"CHK-JTAG-SHIM-ALLOW FAIL: JTAG read and write of the shim window "
             f"@0x{_SHIM_ADDR:08x} in TEST_DEV must be OKAY; got rd_resp={rd_code} "
             f"wr_resp={wr_code}"
@@ -200,7 +212,16 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
             rd_code,
             wr_code,
         )
-        assert back_code == _OKAY and back == _SHIM_WDATA, (
+        assert rdata == _SHIM_RESET, (
+            f"CHK-JTAG-SHIM-ALLOW-DATA FAIL: first JTAG read @0x{_SHIM_ADDR:08x} must return "
+            f"the RDL reset 0x{_SHIM_RESET:08x}; got 0x{rdata:08x}"
+        )
+        self.logger.info(
+            "CHK-JTAG-SHIM-ALLOW-DATA PASS: first JTAG read @0x%08x returns the RDL reset 0x%08x",
+            _SHIM_ADDR,
+            rdata,
+        )
+        assert back_code == RESP_OKAY and back == _SHIM_WDATA, (
             f"CTRL-JTAG-SHIM-WRITE FAIL: JTAG read-back @0x{_SHIM_ADDR:08x} must return the "
             f"written 0x{_SHIM_WDATA:08x}; got resp={back_code} data=0x{back:08x}"
         )
@@ -230,30 +251,34 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
     async def _outside_no_shim(self) -> None:
         """CHK-JTAG-OUTSIDE-NO-SHIM: JTAG writes of the complement of the shim register
         value to the unbacked page words and to ``_OUTSIDE`` leave the JTAG read-back of
-        the shim register unchanged. OBS-JTAG-OUTSIDE-RESP logs each outside response."""
+        the shim register unchanged. CHK-JTAG-OUTSIDE-RESP: each read of ``_OUTSIDE``
+        answers SLVERR with ``_DENY_RDATA`` and each write there answers SLVERR."""
         before_code, before = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
         wdata = ~before & _M32
         await self._page_unbacked(wdata)
+        bad = []
         for addr in _OUTSIDE:
             rd_code, rdata = await self.jtag_axil_op(write=False, addr=addr)
             wr_code, _ = await self.jtag_axil_op(write=True, addr=addr, wdata=wdata)
-            self.logger.info(
-                "OBS-JTAG-OUTSIDE-RESP addr=0x%08x rd_resp=%d rdata=0x%08x wr_resp=%d",
-                addr,
-                rd_code,
-                rdata,
-                wr_code,
+            resp = (
+                f"addr=0x{addr:08x} rd_resp={rd_code} rdata=0x{rdata:08x} wr_resp={wr_code} "
+                f"exp_resp={RESP_SLVERR} exp_rdata=0x{_DENY_RDATA:08x}"
             )
+            if (rd_code, rdata, wr_code) == (RESP_SLVERR, _DENY_RDATA, RESP_SLVERR):
+                self.logger.info("CHK-JTAG-OUTSIDE-RESP PASS: %s", resp)
+            else:
+                bad.append(resp)
         after_code, after = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
         line = (
             f"reg=0x{_SHIM_ADDR:08x} before=0x{before:08x} before_resp={before_code} "
             f"after=0x{after:08x} after_resp={after_code} wdata=0x{wdata:08x} "
             f"writes={len(_PAGE_UNBACKED) + len(_OUTSIDE)}"
         )
-        assert before_code == _OKAY and after_code == _OKAY and after == before, (
+        assert before_code == RESP_OKAY and after_code == RESP_OKAY and after == before, (
             f"CHK-JTAG-OUTSIDE-NO-SHIM FAIL: {line}"
         )
         self.logger.info("CHK-JTAG-OUTSIDE-NO-SHIM PASS: %s", line)
+        assert not bad, f"CHK-JTAG-OUTSIDE-RESP FAIL: {len(bad)} address(es): " + "; ".join(bad)
 
     async def _regsel_write(self, tag: str, name: str, addr: int, value: int) -> None:
         """One JTAG write that must answer OKAY; any other response fails ``tag``."""

@@ -45,15 +45,18 @@ Checkers (each logged):
     one-byte write (strobe on lane ``i % 4``) to the shadow map and a narrow read from shadow
     base + ``i % 4`` each get SLVERR, and the read returns the bytes of ``0xBADCAB1E`` on its
     lanes. A last aligned read with AxPROT 0 gets the same. Golden:
-    ``hw/ip/efuse/doc/architecture.adoc:355-357`` (in PROD, JTAG accesses outside the MMR space
+    ``hw/ip/efuse/doc/architecture.adoc:359-363`` (in PROD, JTAG accesses outside the MMR space
     are blocked with SLVERR) and ``hw/sys/sep/doc/otp_fuse_controller.adoc:160-167`` (read data
     ``0xBADCAB1E``).
 
 Controls:
   * CTRL-SENSE: the SEP output ``sep_fuse_sense_done_o`` reads 1 when CPU_READY is seen,
     so the CPU loop runs on the sensed PROD image.
-  * CTRL-JTAG-ATTR-SPAN: the attribute walk issued all eight AxPROT values, byte offsets 0 to 3
-    on both channels, the four one-byte strobes and the bit-27 write address.
+  * CTRL-JTAG-ATTR-SPAN: a passive sampler on the ``j_axi_*`` ports of ``tb_top``, which drive
+    the DUT's JTAG AXI-Lite port, records, on each AW, W and AR handshake of the attribute walk, the address and AxPROT
+    or the write strobe. The samples hold all eight AxPROT values on AW and on AR, the four
+    one-byte strobes on W and address bit 27 on the first AW, and each request carries the
+    AxPROT, word address and strobe the walk drew for it.
 """
 
 from __future__ import annotations
@@ -63,7 +66,7 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import RisingEdge, with_timeout
+from cocotb.triggers import ReadOnly, RisingEdge, with_timeout
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -94,7 +97,7 @@ _EFUSE_MMR_SEC_DIS_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH
 # Seeded into SEC_DISABLE_TOKEN_I[0] before the token-block sample reads it.
 _SEC_DIS_I0_SEED = 0x5A5A_4001
 # Interface control sits outside the token block and is blocked in PROD.
-# For SEP, architecture.adoc:355-357 (JTAG Access Control Based on LC_STATE) states
+# For SEP, architecture.adoc:359-363 (JTAG Access Control Based on LC_STATE) states
 # that accesses outside the MMR space "are blocked with an SLVERR response", and
 # otp_fuse_controller.adoc:160-167 gives every such access SLVERR and read data 0xBADCAB1E.
 _JTAG_DENY_RESP = RESP_SLVERR
@@ -177,23 +180,86 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
         await with_timeout(event.wait(), _ATTR_TIMEOUT_NS, "ns")
         return int(event.data.resp), int.from_bytes(event.data.data, "little")
 
+    async def _attr_sample(self, seen: dict[str, list]) -> None:
+        """Record (addr, prot) of each AW and AR handshake and the strobe of each W handshake
+        on the ``j_axi_*`` ports, in the read-only phase of every ``clk_i`` edge."""
+        dut = cocotb.top
+        chans = {
+            "aw": (dut.j_axi_awvalid, dut.j_axi_awready, dut.j_axi_awaddr, dut.j_axi_awprot),
+            "w": (dut.j_axi_wvalid, dut.j_axi_wready, dut.j_axi_wstrb, None),
+            "ar": (dut.j_axi_arvalid, dut.j_axi_arready, dut.j_axi_araddr, dut.j_axi_arprot),
+        }
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            for ch, (valid, ready, a, b) in chans.items():
+                if valid.value.is_resolvable and ready.value.is_resolvable:
+                    if int(valid.value) and int(ready.value):
+                        fields = (a,) if b is None else (a, b)
+                        seen[ch].append(
+                            tuple(int(f.value) if f.value.is_resolvable else None for f in fields)
+                        )
+
+    def _check_attr_span(self, seen: dict[str, list], expect: dict[str, list]) -> None:
+        """CTRL-JTAG-ATTR-SPAN from the port samples of the attribute walk."""
+
+        def word(reqs):
+            return [(None if r[0] is None else r[0] & ~0x3, *r[1:]) for r in reqs]
+
+        aw_prots = {r[1] for r in seen["aw"]}
+        ar_prots = {r[1] for r in seen["ar"]}
+        strobes = {r[0] for r in seen["w"]}
+        far = seen["aw"][0][0] if seen["aw"] else None
+        line = (
+            f"probe=j_axi DUT-port samples aw={len(seen['aw'])} w={len(seen['w'])} ar={len(seen['ar'])} "
+            f"aw_prots={sorted(p for p in aw_prots if p is not None)} "
+            f"ar_prots={sorted(p for p in ar_prots if p is not None)} "
+            f"strobes={sorted(s for s in strobes if s is not None)} "
+            f"far_awaddr={'X' if far is None else f'0x{far:08x}'}"
+        )
+        ok = (
+            aw_prots >= set(_ATTR_PROTS)
+            and ar_prots >= set(_ATTR_PROTS)
+            and strobes >= {1 << n for n in range(_ATTR_LANES)}
+            and far is not None
+            and bool(far & (1 << 27))
+            and word(seen["aw"]) == word(expect["aw"])
+            and seen["w"] == expect["w"]
+            and word(seen["ar"]) == word(expect["ar"])
+        )
+        if not ok:
+            msg = (
+                f"CTRL-MISSING JTAG-ATTR-SPAN: {line} seen={seen} expect={expect} "
+                "(addresses compared as word addresses)"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-JTAG-ATTR-SPAN seen: %s, each request as drawn", line)
+
     async def _attr_walk(self) -> None:
         """CHK-JTAG-ATTR-DENY: the PROD deny holds for every AxPROT, byte offset and strobe."""
         m = self.jtag_axil_master()
+        seen: dict[str, list] = {"aw": [], "w": [], "ar": []}
+        expect: dict[str, list] = {"aw": [], "w": [], "ar": []}
+        sampler = cocotb.start_soon(self._attr_sample(seen))
         rng = SepSeededRng(self.random_seed() ^ _ATTR_SALT)
         prots = list(_ATTR_PROTS)
         rng.shuffle(prots)
         wdata = rng.getrandbits(32)
         self.logger.info("INFO-JTAG-ATTR-DRAW prots=%s wdata=0x%08x", prots, wdata)
         kwargs = {"check_response": False, "timeout_ns": _ATTR_TIMEOUT_NS}
+        expect["aw"].append((_ATTR_FAR_ADDR, prots[0]))
+        expect["w"].append(((1 << _ATTR_LANES) - 1,))
         res = await m.write_result(_ATTR_FAR_ADDR, wdata, prot=prots[0], **kwargs)
         self._grade_attr(
             f"write addr=0x{_ATTR_FAR_ADDR:08x} prot={prots[0]}", res.resp, _JTAG_DENY_RESP
         )
-        lanes, strobes = set(), set()
         for i, prot in enumerate(prots):
             lane = i % _ATTR_LANES
             strb = 1 << lane
+            expect["aw"].append((_EFUSE_SHADOW_BASE, prot))
+            expect["w"].append((strb,))
+            expect["ar"].append((_EFUSE_SHADOW_BASE + lane, prot))
             res = await m.write_result(_EFUSE_SHADOW_BASE, wdata, strb=strb, prot=prot, **kwargs)
             self._grade_attr(
                 f"write addr=0x{_EFUSE_SHADOW_BASE + lane:08x} strb=0x{strb:x} prot={prot}",
@@ -209,8 +275,7 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
                 rdata,
                 _JTAG_DENY_RDATA >> (8 * lane),
             )
-            lanes.add(lane)
-            strobes.add(strb)
+        expect["ar"].append((_EFUSE_SHADOW_BASE, 0))
         code, rdata = await self._jtag_narrow_read(_EFUSE_SHADOW_BASE, _ATTR_LANES, 0)
         self._grade_attr(
             f"read addr=0x{_EFUSE_SHADOW_BASE:08x} bytes={_ATTR_LANES} prot=0",
@@ -219,20 +284,9 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
             rdata,
             _JTAG_DENY_RDATA,
         )
-        span = (
-            sorted(prots) == list(_ATTR_PROTS)
-            and lanes == set(range(_ATTR_LANES))
-            and strobes == {1 << n for n in range(_ATTR_LANES)}
-            and bool(_ATTR_FAR_ADDR & (1 << 27))
-        )
-        assert span, f"CTRL-MISSING JTAG-ATTR-SPAN: prots={prots} lanes={lanes} strobes={strobes}"
-        self.logger.info(
-            "CTRL-JTAG-ATTR-SPAN seen: prots=%s lanes=%s strobes=%s far_addr=0x%08x",
-            sorted(prots),
-            sorted(lanes),
-            sorted(strobes),
-            _ATTR_FAR_ADDR,
-        )
+        await RisingEdge(cocotb.top.clk_i)
+        sampler.kill()
+        self._check_attr_span(seen, expect)
 
     async def run_scenario(self) -> None:
         dut = cocotb.top

@@ -42,7 +42,8 @@ compressor bypass is set and cleared in ``INFO-COND-BYPASS-MIDGROUP``; after
 those, the feedback-on mask class (few = 1 to 3 bits, half = 4, all = 0xFF) and
 its mask, the lane L of ``OBS-COND-ONE-LANE``, the few (2 or 3) or half lane
 set of ``OBS-COND-LANE-POP-FIFO`` and the start bit of each lane's alternating
-fill before ``CHK-COND-LANES-OFF``. The per-lane bit tables of
+fill before ``CHK-COND-LANES-OFF``, and the sample-clock divide code c (1 to 5)
+of ``CHK-COND-PERIOD-ABS``. The per-lane bit tables of
 ``CHK-COND-BYPASS-ORDER`` come from their own stream (``SepSeededRng`` of the
 seed XOR ``ORDER_SALT``), so they move no draw above.
 
@@ -74,6 +75,13 @@ Checkers:
                        g_D x (D_ref + 1) == g_ref x (D + 1) for D = 0 and D_r against the
                        reset value D_ref (entropy_source.adoc:387; architecture.adoc:108).
                        A ratio of two DUT gaps: no time base.
+  CHK-COND-PERIOD-ABS  the same gap is SAMPLE_CLK_DIV + 1 ``clk_i`` cycles
+                       (architecture.adoc:108) for D_ref, 0 and D_r with
+                       ``SAMPLE_CLK_DIVIDE`` = 0 written on every lane, and for D_r with
+                       code c on every lane; a period counted in sample-clock cycles
+                       scales with 2**c and fails. Controls: ``CTRL-COND-PERIOD-ABS-CODE``
+                       reads the written codes back, ``CTRL-COND-PERIOD`` of the code-c
+                       walk, ``CTRL-COND-PERIOD-ABS-RESTORE`` reads the saved codes back.
   CHK-COND-FIRST-STROBE  the offset o_D = (distance from the clock where
                        ``esrc_ro_enable_o`` reads all ones to the first strobe) - g_D is
                        the same for D = 0 and D_r as for D_ref (architecture.adoc:114:
@@ -261,9 +269,7 @@ whitened window shows the field non-zero, so a read of 0 does not tell a correct
 field from one that is not connected; the status tap grades the count
 (CHK-COND-SHA-COUNT). Also logged only: ``INFO-COND-SHA-INTAKE`` (the BIW words, pushes and FIFO words of the
 whitened trial): not graded; no open specification question.
-``OBS-COND-PERIOD-ABS`` logs the gap of each divider value in ``clk_i`` cycles
-(the time base of the period is not stated: the register text names sample-clock
-cycles, the architecture text ``clk_i`` cycles). ``INFO-COND-DS-MIDRUN-UP``,
+``INFO-COND-DS-MIDRUN-UP``,
 ``INFO-COND-DS-MIDRUN-DOWN``, ``INFO-COND-DIV-MIDRUN-UP``,
 ``INFO-COND-DIV-MIDRUN-DOWN``, ``INFO-COND-DS-RESUME`` and ``INFO-COND-DS-BYPASS-ON``
 log the tapped counts and the distance to the next strobe or FIFO word after a
@@ -474,6 +480,15 @@ def _val(reg: str, **fields: int) -> int:
 
 # CHK-COND-DIVIDE-CSR: the divide codes written to each lane before its saved code.
 DIVIDE_WALK = (0, 1, 2, 3, 4, 5, 31)
+# Largest SAMPLE_CLK_DIVIDE code with a stated division (2**code: 1 to 32,
+# entropy_source.rdl:674); CHK-COND-PERIOD-ABS draws its code from 1 to this.
+DIVIDE_CODE_MAX = 5
+
+
+def _gen_reg(lane: int) -> str:
+    return f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG"
+
+
 GEN_SAMPLE_CLK = tuple(
     sym(f"ENTROPY_SOURCE_GENERATOR_{k}_SAMPLE_CLK_CONFIG_REG_ADDR") for k in range(NUM_LANES)
 )
@@ -633,6 +648,7 @@ class Plan:
     pop_class: str
     pop_lanes: int
     fill_starts: int
+    div_code: int
 
     @property
     def rates(self) -> tuple[int, ...]:
@@ -645,7 +661,8 @@ class Plan:
             f"div_walk={list(self.div_walk)} bypass_strobe={self.bypass_strobe} "
             f"decor_mask={self.decor_class}:0x{self.decor_mask:02x} one_lane={self.one_lane} "
             f"pop_lanes={self.pop_class}:0x{self.pop_lanes:03x} "
-            f"fill_starts=0x{self.fill_starts:03x} {describe(self.balanced)}"
+            f"fill_starts=0x{self.fill_starts:03x} div_code={self.div_code} "
+            f"{describe(self.balanced)}"
         )
 
 
@@ -675,6 +692,7 @@ def draw_plan(seed: int) -> Plan:
     k = HALF_LANES if pop_class == "half" else rng.choice(FEW_LANES)
     pop_lanes = sum(1 << j for j in rng.sample(range(NUM_LANES), k))
     fill_starts = rng.getrandbits(NUM_LANES)
+    div_code = rng.randrange(1, DIVIDE_CODE_MAX + 1)
     return Plan(
         seed,
         tuple(legs),
@@ -691,6 +709,7 @@ def draw_plan(seed: int) -> Plan:
         pop_class,
         pop_lanes,
         fill_starts,
+        div_code,
     )
 
 
@@ -712,6 +731,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         "CHK-COND-PASSTHRU",
         "CHK-COND-FIRST-PUSH",
         "CHK-COND-PERIOD-RATIO",
+        "CHK-COND-PERIOD-ABS",
         "CHK-COND-FIRST-STROBE",
         "CHK-COND-DS-INTERVAL",
         "CHK-COND-DS-WORDS",
@@ -2163,7 +2183,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             st["reason"] = f"timeout:strobes bound={bound} seen={len(st['strobes'])}"
         await NextTimeStep()
 
-    async def _walk_one(self, div: int) -> dict:
+    async def _walk_one(self, div: int, scale: int = 1) -> dict:
         """Lanes off, SAMPLE_CLK_DIV = ``div``, then the lane enable under the trace.
 
         ``held`` is the set of counts that a divider which keeps its count while
@@ -2171,7 +2191,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         disable write to the end of the ``div`` write: the count on the clock before
         the last run of zeros, and also 0 when that count is the stored value (the run
         can then start at a wrap); {0} when every count is 0; None when the trace does
-        not end in zeros.
+        not end in zeros. ``scale`` widens the strobe bound for a divided sample clock.
         """
         dut = cocotb.top
         st = {
@@ -2209,7 +2229,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             st["held"] = {counts[z - 1], 0} if counts[z - 1] == stored else {counts[z - 1]}
         if off is None:
             st["reason"] = f"timeout:enable_off bound={RO_OFF_CLKS}"
-        task = cocotb.start_soon(self._enable_trace(st, 8 * (div + 1) + 256))
+        task = cocotb.start_soon(self._enable_trace(st, scale * 8 * (div + 1) + 256))
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
         await task
         s = st["strobes"]
@@ -2227,7 +2247,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         return st
 
     async def _period_walk(self) -> None:
-        """CHK-COND-PERIOD-RATIO and CHK-COND-FIRST-STROBE over D_ref, then 0 and D_r.
+        """CHK-COND-PERIOD-RATIO, CHK-COND-PERIOD-ABS and CHK-COND-FIRST-STROBE over D_ref,
+        then 0 and D_r.
 
         entropy_source.adoc:387 and architecture.adoc:108: the byte period is
         SAMPLE_CLK_DIV + 1 cycles, so the steady gaps of two values D and D_ref meet
@@ -2252,6 +2273,11 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         """
         plan = self.plan
         await self._wr(ESRC_CTRL, _val("CTRL", BYPASS_ENTROPY_COMPRESSOR=1, DOWNSAMPLE_RATE=0))
+        saved = [
+            _get(await self._rd(a), _gen_reg(k), "SAMPLE_CLK_DIVIDE")
+            for k, a in enumerate(GEN_SAMPLE_CLK)
+        ]
+        await self._set_codes([0] * NUM_LANES)
         ref: dict | None = None
         ratio_pass = 0
         for div in plan.div_walk:
@@ -2271,8 +2297,13 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 pre_enable_strobes=st["pre"],
                 **({"reason": st["reason"]} if st["reason"] else {}),
             )
-            self.chk.obs(
-                "COND-PERIOD-ABS", div=div, period_clk="none" if st["gap"] is None else st["gap"]
+            self.chk.ok(
+                "COND-PERIOD-ABS",
+                st["gap"] == div + 1,
+                div=div,
+                divide_code=0,
+                gap_clk="none" if st["gap"] is None else st["gap"],
+                expect_clk=div + 1,
             )
             self.logger.info(
                 "INFO-COND-DIV-TAP seed=%d div=%d div_tap_at_enable=%s",
@@ -2333,10 +2364,63 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             ):
                 ratio_pass += 1
                 await self._cnt_pass(ESRC_CNT_PASS_PERIOD)
+        await self._period_divided(plan.div_r, plan.div_code)
+        back = await self._set_codes(saved, check=False)
+        self.chk.ctrl("COND-PERIOD-ABS-RESTORE", back == saved, codes=back, saved=saved)
         await self._set_div(RESET_DIV)
         if ratio_pass == len(plan.div_walk) - 1:
             # The reference value of both passing ratios, while it is stored.
             await self._cnt_pass(ESRC_CNT_PASS_PERIOD)
+
+    async def _set_codes(self, codes: list[int], check: bool = True) -> list[int]:
+        """Write SAMPLE_CLK_DIVIDE = ``codes[k]`` on lane k and return the codes read back.
+
+        Every lane and sample clock is disabled for the writes: software changes a
+        lane's division only while that generator is disabled (architecture.adoc:75;
+        sep-programming.adoc:417). With ``check``, ``CTRL-COND-PERIOD-ABS-CODE``
+        requires the written codes to read back.
+        """
+        if await self._lanes_off(SAMPLE_CLK_ENABLE=0) is None:
+            raise AssertionError(f"esrc_ro_enable_o not 0 bound={RO_OFF_CLKS}")
+        for k, (addr, code) in enumerate(zip(GEN_SAMPLE_CLK, codes)):
+            await self._wr(addr, _val(_gen_reg(k), SAMPLE_CLK_DIVIDE=code))
+        back = [
+            _get(await self._rd(a), _gen_reg(k), "SAMPLE_CLK_DIVIDE")
+            for k, a in enumerate(GEN_SAMPLE_CLK)
+        ]
+        if check:
+            self.chk.ctrl("COND-PERIOD-ABS-CODE", back == list(codes), codes=back)
+        return back
+
+    async def _period_divided(self, div: int, code: int) -> None:
+        """CHK-COND-PERIOD-ABS with SAMPLE_CLK_DIVIDE = ``code`` on every lane.
+
+        architecture.adoc:108 gives the byte period as SAMPLE_CLK_DIV + 1 ``clk_i``
+        cycles, so it does not change with the sample-clock division; a period
+        counted in sample-clock cycles scales with 2**code and fails.
+        """
+        await self._set_codes([code] * NUM_LANES)
+        st = await self._walk_one(div, scale=1 << code)
+        self.chk.ctrl(
+            "COND-PERIOD",
+            st["ok"],
+            div=div,
+            divide_code=code,
+            strobes=len(st["strobes"]),
+            gaps=sorted(set(st["gaps"])),
+            enable_rose=st["e0"] is not None,
+            pre_enable_strobes=st["pre"],
+            **({"reason": st["reason"]} if st["reason"] else {}),
+        )
+        self.chk.ok(
+            "COND-PERIOD-ABS",
+            st["gap"] == div + 1,
+            div=div,
+            divide_code=code,
+            gap_clk="none" if st["gap"] is None else st["gap"],
+            expect_clk=div + 1,
+            **({"reason": st["reason"]} if st["reason"] else {}),
+        )
 
     # --- mid-run writes (logged only) -------------------------------------------------
     async def _tap_trace(self, rows: list, run: list) -> None:

@@ -137,10 +137,19 @@ a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 ``INIT`` samples before and after the go retired and the ``INIT`` length the other
 cuts sampled.
 
-Log-only: the response and read data past the extent and in the reserved span
-(``OBS-WIN-RESP LOG``), the two read-data registers (``OBS-CSR-DATA LOG``),
-``TOKEN_MATCH_FAULT`` and the match registers
-(``OBS-TOKEN-FAULT LOG``), the response of the ``FEAT_CTRL`` write
+``CHK-CSR-DATA``: after the cold reset, before any program,
+``EFUSE_PROGRAM_INTERFACE_READ_DATA`` reads 0, its reset value
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``).
+``CHK-TOKEN-FAULT``: ``TOKEN_MATCH_FAULT`` reads 0 after the reset reads and again
+after the token-word writes and reads of step 10: no go starts a comparison, and
+writing the token words alone launches none
+(``hw/sys/sep/doc/token_processing.adoc:110-112``); its bits reset to 0 and set
+only on a comparator disagreement (``hw/ip/efuse/regs/efuse_mmr.rdl:63``, ``:68``).
+``INFO-WIN-RESP LOG`` gives the response and read data of each access past the
+extent and in the reserved span; CHK-WIN-DECODE grades the effect of each access.
+
+Log-only: ``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match
+registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
 (``OBS-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
 seeded AxPROT and AxCACHE (``OBS-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
 the bench default), and, after the last graded step, a byte write, a halfword write
@@ -233,7 +242,8 @@ _GRADED = (
     (_PA, PROGRAM_ADDR_ADDR),
     (_RA, READ_ADDR_ADDR),
 )
-_DATA_REGS = ("EFUSE_PROGRAM_INTERFACE_READ_DATA", "EFUSE_READ_INTERFACE_READ_DATA")
+_PG_IF_DATA = "EFUSE_PROGRAM_INTERFACE_READ_DATA"
+_DATA_REGS = (_PG_IF_DATA, "EFUSE_READ_INTERFACE_READ_DATA")
 # Step 8 draws the two timeout patterns from a stream of its own, so the plan
 # draws keep their values.
 _TMO_SALT = 0x544D_4F57
@@ -332,7 +342,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
     required_evidence = (
         "CHK-CSR-RESET",
         "CHK-CSR-RW",
+        "CHK-CSR-DATA",
         "CHK-TOKEN-RW",
+        "CHK-TOKEN-FAULT",
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
         "CHK-WIN-PRESENSE-RESET",
@@ -541,7 +553,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             if op == "rd":
                 rdata, _ok, code = await self._unmapped(lambda: self._rd(addr, ungraded=True))
                 self._log(
-                    "OBS-WIN-RESP",
+                    "INFO-WIN-RESP",
                     win=win,
                     addr=f"0x{addr:08x}",
                     op="rd",
@@ -551,7 +563,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             else:
                 _ok, code = await self._unmapped(lambda: self._wr(addr, wdata, ungraded=True))
                 self._log(
-                    "OBS-WIN-RESP",
+                    "INFO-WIN-RESP",
                     win=win,
                     addr=f"0x{addr:08x}",
                     op="wr",
@@ -673,11 +685,23 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         fault_before, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
 
-        # Step 5: the two read-data registers; response and data logged.
+        # Step 5: the two read-data registers; the program one is graded at reset.
         open_graded_window(TEST, self.logger)
         for name in _DATA_REGS:
             got, _ok, code = await self._rd(_IC.addr(name), ungraded=True)
-            self._log("OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}")
+            if name == _PG_IF_DATA:
+                self.chk.ok(
+                    "CSR-DATA",
+                    got == 0,
+                    reg=name,
+                    resp=_RESP.get(code, code),
+                    rdata=f"0x{got:08x}",
+                    exp="0x00000000",
+                )
+            else:
+                self._log(
+                    "OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}"
+                )
         close_graded_window(self.logger)
 
         # Step 6: match registers, logged (retained digest, no reset value; no go).
@@ -796,10 +820,12 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         close_graded_window(self.logger)
         fault_after, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
-        self._log(
-            "OBS-TOKEN-FAULT",
+        self.chk.ok(
+            "TOKEN-FAULT",
+            fault_before == 0 and fault_after == 0,
             fault_before=f"0x{fault_before:x}",
             fault_after=f"0x{fault_after:x}",
+            exp="0x0",
             match_logged=",".join(f"0x{v:x}" for v in match_vals),
         )
 

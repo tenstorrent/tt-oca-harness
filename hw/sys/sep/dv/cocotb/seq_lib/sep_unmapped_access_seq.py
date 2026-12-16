@@ -651,9 +651,8 @@ class SepUnmappedCfg:
             for op in ("r", "w"):
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token window past the efuse_mmr extent, 0x1093_0474 to 0x1093_07FF,
-        # answers SLVERR with read data 0x0:
-        # hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29 (efuse_mmr
-        # past-extent response).
+        # answers SLVERR with read data 0x0: hw/sys/sep/doc/otp_fuse_controller.adoc:51-52
+        # (the MMR block past its last register).
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),

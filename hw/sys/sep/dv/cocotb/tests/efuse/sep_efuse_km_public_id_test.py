@@ -70,9 +70,16 @@ OTP_READ_LOCK holds the field's bit.
                         CHIPLET_UID, SIP_UID, SYS_UID and CLASS_KEY. A public
                         ID masked to zero reads VAL = 0 against a staged word
                         that is never 0. Control: CHK-KM-ID-CSR at strap 0.
-
-Logged, not graded: OBS-KM-OTHER-TM1 (the KM port public-ID taps at strap 1,
-``OTP_LIFE_CYCLE`` and ``OTP_DEMOTION_STATE`` at both straps).
+  CHK-KM-OTHER-TM1      strap 1: each KM port public-ID tap equals the dual-rail
+                        encode of its staged ID, and the ``OTP_LIFE_CYCLE`` word KM
+                        firmware read equals the strap-0 read and, at both
+                        straps, the differential encode ``{~lc, lc}`` of the
+                        staged LC_STATE (``:948``).
+                        ``hw/ip/key_manager/doc/architecture.adoc:912-918``: the
+                        public identities remain on the KM port in secure test mode;
+                        ``:920-922``: the life-cycle state is non-secret and neither
+                        locked nor wiped. The line also logs ``OTP_DEMOTION_STATE``
+                        at both straps and ``OTP_READ_LOCK``, which it does not grade.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open in the strap-0 leg from the
 first CHK-KM-ID-PORT to its second run after the KM-side lock, so
@@ -89,7 +96,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import RisingEdge
 from env.sep_chk_log import diff_words, word_digest
-from env.sep_efuse_image import LC_PROD, SepEfuseImage
+from env.sep_efuse_image import LC_PROD, SepEfuseImage, lc_encode
 from env.sep_efuse_test_lib import rst_pulse, wait_bit
 from env.sep_fabric_common import RESP_SLVERR, resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
@@ -156,6 +163,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         "CHK-KM-SECRET-TM0",
         "CHK-KM-SECRET-TM1",
         "CHK-KM-PUBID-TM1",
+        "CHK-KM-OTHER-TM1",
     )
 
     def _check_port(self, cfg: SepKmOtpIdCfg, when: str) -> None:
@@ -370,7 +378,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         return sram
 
     async def _strap1_leg(self, cfg: SepKmOtpIdCfg, other0: tuple[int, int]) -> None:
-        """Strap 1: CHK-KM-SECRET-TM1, CHK-KM-PUBID-TM1 and OBS-KM-OTHER-TM1."""
+        """Strap 1: CHK-KM-SECRET-TM1, CHK-KM-PUBID-TM1 and CHK-KM-OTHER-TM1."""
         # Strap-1 leg: cold reset with the strap at 1, second real sense.
         dut: Any = cocotb.top
         await rst_pulse(self, strap=1)
@@ -406,18 +414,21 @@ class sep_efuse_km_public_id_test(sep_base_test):
             zero1,
             word_digest(opened1),
         )
-        self.logger.info(
-            "OBS-KM-OTHER-TM1: KM port public-ID taps equal to staged at strap 1: %s",
-            ",".join(f"{f}:{int(port[f] == dual_rail(cfg.ids[f]))}" for f in ID_FIELDS),
+        # The public IDs stay on the KM port in secure test mode, and the
+        # life-cycle state is neither locked nor wiped (key_manager architecture.adoc,
+        # Public identity delivery and Life-cycle state).
+        taps_eq = {f: int(port[f] == dual_rail(cfg.ids[f])) for f in ID_FIELDS}
+        fields = (
+            "taps_eq_staged="
+            + ",".join(f"{f}:{taps_eq[f]}" for f in ID_FIELDS)
+            + f" OTP_LIFE_CYCLE strap0=0x{other0[0]:08x} strap1=0x{sram1[LIFE_CYCLE_WORD]:08x}"
+            + f" OTP_DEMOTION_STATE strap0=0x{other0[1]:08x}"
+            + f" strap1=0x{sram1[DEMOTION_WORD]:08x}"
+            + f" OTP_READ_LOCK strap1=0x{sram1[LOCK_READBACK_WORD]:08x}"
+            + f" locked_or strap1=0x{sram1[LOCKED_OR_WORD]:08x}"
         )
-        self.logger.info(
-            "OBS-KM-OTHER-TM1: OTP_LIFE_CYCLE strap0=0x%08x strap1=0x%08x "
-            "OTP_DEMOTION_STATE strap0=0x%08x strap1=0x%08x OTP_READ_LOCK strap1=0x%08x "
-            "locked_or strap1=0x%08x",
-            other0[0],
-            sram1[LIFE_CYCLE_WORD],
-            other0[1],
-            sram1[DEMOTION_WORD],
-            sram1[LOCK_READBACK_WORD],
-            sram1[LOCKED_OR_WORD],
-        )
+        lc_exp = lc_encode(LC_PROD)
+        fields += f" OTP_LIFE_CYCLE exp=0x{lc_exp:08x}"
+        lc_ok = sram1[LIFE_CYCLE_WORD] == other0[0] == lc_exp
+        assert all(taps_eq.values()) and lc_ok, f"CHK-KM-OTHER-TM1 FAIL: strap=1 {fields}"
+        self.logger.info("CHK-KM-OTHER-TM1 PASS: strap=1 %s", fields)

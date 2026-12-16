@@ -13,12 +13,13 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller;
   order, and rise after the last of the three terms.
 * ``SMC_FUSE_SENSE_STATUS`` follows the level of ``smc_fuse_sense_done_i``.
 * ``SEP_FUSE_SENSE_STATUS`` (``sep_fuse_sense_done``, R, reset 0x0) indicates the
-  fuse sense status of SEP. No specification line states the field value after
-  sensing, so it is logged (``OBS-SENSE-STATUS-DONE``) and not graded. The register
+  fuse sense status of SEP; the field name and description at
+  ``sep_cpu_ctrl.rdl:250-254`` give 1 = done, so it reads 1 after sensing
+  (``CHK-SENSE-STATUS-DONE``). The register
   block is reset by ``sep_reset_n`` (``reset_controller.adoc``, ``sep_reset_no``
   resets the system peripherals), and no specification line states that it
-  answers a read while sensing runs, so the leaf issues no read of it before
-  the release and logs ``INFO-SENSE-STATUS-PRE`` instead.
+  answers a read while ``sep_reset_n`` holds the block in reset during
+  sensing, so the leaf issues no read of it before the release and logs ``INFO-SENSE-STATUS-PRE`` instead.
 * From the ``rst_ni`` release until ``sep_fuse_sense_done_o`` rises, a read of
   the shadow map answers SLVERR. After sensing the same word reads OKAY with the
   staged word.
@@ -77,10 +78,14 @@ Checkers:
                     ``_REL_BOUND`` ``clk_i`` cycles, one 64-bit read of
                     ``SEP_FUSE_SENSE_STATUS`` per epoch and the final polls
                     complete within the bound, and the port reads 1 around
-                    each read. The response code, the field
-                    ``sep_fuse_sense_done`` and the reserved bits 63:1 have no
-                    stated value after sensing: they are logged
-                    (``OBS-SENSE-STATUS-DONE``), not graded.
+                    each read. The field ``sep_fuse_sense_done``
+                    reads 1 on each read (``CHK-SENSE-STATUS-DONE``; field
+                    name and description at
+                    ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254``).
+                    The response code and the reserved bits 63:1 have no
+                    stated value after sensing and ride on the PASS line; the
+                    code is not graded by itself, but a refusing response
+                    that returns field 0 fails CHK-SENSE-STATUS-DONE.
 
 Controls: in BOOT_FIRST, BOOT_WITH_RST and BOOT_MID the sensing is the last
 term, so those cells are controls of CHK-REL-GATE. The post-sense reads of
@@ -226,6 +231,7 @@ class sep_boot_release_terms_test(sep_base_test):
         "CHK-PRESENSE",
         "CHK-PRESENSE-CTL",
         "CHK-SENSE-STATUS",
+        "CHK-SENSE-STATUS-DONE",
     )
 
     # -- draws -------------------------------------------------------------
@@ -713,8 +719,8 @@ class sep_boot_release_terms_test(sep_base_test):
         """INFO-SENSE-STATUS-PRE: the pre-sense value of SEP_FUSE_SENSE_STATUS is not read.
 
         The register block is reset by ``sep_reset_n``, and no specification
-        line states that it answers a read while sensing runs, so the leaf
-        issues no read of it before the release. The line logs the port and
+        line states that it answers a read while ``sep_reset_n`` holds the
+        block in reset during sensing, so the leaf issues no read of it before the release. The line logs the port and
         reset levels at the path control read; it grades nothing.
         """
         self.logger.info(
@@ -731,9 +737,12 @@ class sep_boot_release_terms_test(sep_base_test):
 
         The reads start after ``sep_fuse_sense_done_o`` held 1 on ``_REL_BOUND``
         consecutive ``clk_i`` edges; the port must read 1 before and after
-        every read, and every read must complete. No TT text states the
-        response code or the field value after sensing, so both are logged in
-        ``OBS-SENSE-STATUS-DONE``.
+        every read, and every read must complete. CHK-SENSE-STATUS-DONE: the
+        ``sep_fuse_sense_done`` field reads 1 on every read (field name and
+        description at hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254).
+        The response code and the reserved bits have no stated value and are
+        logged on the PASS line. The code is not graded by itself, but a
+        refusing response that returns field 0 fails CHK-SENSE-STATUS-DONE.
         """
         dut = cocotb.top
         for c in range(_REL_BOUND):
@@ -766,6 +775,12 @@ class sep_boot_release_terms_test(sep_base_test):
             )
             words.append(word)
             resps.append(_RESP_NAME.get(seq.resp_code, str(seq.resp_code)))
+            done_field = word & SEP_FIELD
+            assert done_field == SEP_FIELD, (
+                f"CHK-SENSE-STATUS-DONE FAIL: at {tag} poll {i} sep_fuse_sense_done "
+                f"field=0x{done_field:x} want 0x{SEP_FIELD:x} "
+                f"(SEP_FUSE_SENSE_STATUS=0x{word:016x})"
+            )
         self.logger.info(
             "CHK-SENSE-STATUS PASS: %s phase=post_sense polls=%d completed=%d port=1 settle=%d",
             tag,
@@ -774,12 +789,13 @@ class sep_boot_release_terms_test(sep_base_test):
             _REL_BOUND,
         )
         self.logger.info(
-            "OBS-SENSE-STATUS-DONE: %s resp=%s field_mask=0x%x field=%s word=%s (not scored)",
+            "CHK-SENSE-STATUS-DONE PASS: at %s sep_fuse_sense_done field=%s want=0x%x "
+            "SEP_FUSE_SENSE_STATUS=%s resp=%s",
             tag,
-            ",".join(resps),
-            SEP_FIELD,
             ",".join(f"0x{v:x}" for v in sorted({w & SEP_FIELD for w in words})),
+            SEP_FIELD,
             ",".join(f"0x{v:016x}" for v in sorted(set(words))),
+            ",".join(resps),
         )
 
     def _ensure_nonzero_word(self, rng: SepSeededRng, image) -> None:
@@ -877,11 +893,12 @@ class sep_boot_release_terms_test(sep_base_test):
             )
             values.append(seq.rdata & SMC_FIELD)
         self.logger.info(
-            "CHK-SMC-FOLLOW PASS: leaf=%s polls=%d smc_status=%d control_other_leaf=%d "
-            "field_mask=0x%x",
+            "CHK-SMC-FOLLOW PASS: leaf=%s polls=%d smc_status=%d read_fields=%s "
+            "control_other_leaf=%d field_mask=0x%x",
             "hold" if hold else "normal",
             len(values),
             expect,
+            [f"0x{v:x}" for v in sorted(set(values))],
             1 - expect,
             SMC_FIELD,
         )

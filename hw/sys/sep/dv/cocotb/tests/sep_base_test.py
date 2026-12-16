@@ -1484,8 +1484,8 @@ class sep_base_test(uvm_test):
         resp_code is the AXI response (OKAY=0, SLVERR=2, DECERR=3; -1 if
         unreadable). A non-completing access (wedge) fails the test rather than
         hanging silently. Uses the common VIP ``*_result`` API with
-        ``check_response=False`` so a denied access returns DECERR instead of
-        raising.
+        ``check_response=False`` so a denied access returns its response code instead
+        of raising.
         """
         m = self.jtag_axil_master()
         kwargs = {"check_response": False, "timeout_ns": timeout_ns}

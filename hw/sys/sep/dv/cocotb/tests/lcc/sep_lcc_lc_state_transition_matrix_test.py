@@ -110,8 +110,11 @@ required checks; it grades nothing). Each walk names its required checks
                              rules with no bus request, INVALID result included.
 
 Every graded cell grades LC_STATE[7:0] against ``{~raw, raw}`` of the golden
-state. No text states the response of an LC_STATE write, so no check grades it:
-``OBS-LC-WR-NIBBLE`` logs ``resp=`` for every write cell.
+state. Every write cell, graded or not, grades ``CHK-LC-WR-NIBBLE``: bits [7:4] of
+the readback word equal the complement of its bits [3:0], whatever nibble the write
+carried in bits [7:4] (``hw/sys/sep/doc/otp_fuse_controller.adoc:283-284``: the
+shadow encodes the state as ``{~raw[3:0], raw[3:0]}``). No text states the response
+of an LC_STATE write, so the line logs ``resp=`` and no check grades it.
 Every graded cell grades ``CHK-LC-STATE-PORT``: the ``lc_state_o`` port (tap
 ``lc_state_probe_o``) equals LC_STATE[7:0] at ``efuse_shadow_probe_o`` and
 ``{~raw, raw}`` of the cell's golden state. ``doc/integrator/src/smu-sep.adoc:278``
@@ -157,11 +160,7 @@ Log-only: every hold cell whose write a token gate or the terminal rule
 refuses (the CHK-GATE-* cells and CHK-INVALID-TERM): ``OBS-LC-UPPER``
 (LC_STATE[31:8] written, prior and read; no text states whether the refusal
 covers [31:8]) and ``OBS-LC-WR-REFUSED-RESP`` (the write response; no text
-states the response of a refused write, so the scoreboard does not grade it);
-every write cell: ``OBS-LC-WR-NIBBLE`` (the strobed write data and ``wstrb=``,
-bits [7:4] of the write data and of the readback word, the write response
-``resp=`` and the readback ``word=``: the specification does not state how a
-write of the complement nibble acts, nor the response of an LC_STATE write).
+states the response of a refused write, so the scoreboard does not grade it).
 
 RANDCFG: the tokens and the LC_STATE[23:8] patterns come from the run seed
 (``SepLcTransitionCfg``, masked with ``_MARK_POOL``). The two PROD_END leaves pin the exit with
@@ -550,17 +549,16 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         lanes = int.from_bytes(bytes(0xFF * (wstrb >> i & 1) for i in range(4)), "little")
         written = full_wdata & lanes
         if do_write and seq.observed_word is not None:
-            self.logger.info(
-                "OBS-LC-WR-NIBBLE tag=%s wdata=0x%08x wstrb=0x%x wdata_hi=0x%x "
-                "observed_hi=0x%x resp=%s word=0x%08x",
-                tag,
-                written,
-                wstrb,
-                (written >> 4) & 0xF,
-                (seq.observed_word >> 4) & 0xF,
-                seq.write_resp,
-                seq.observed_word,
+            observed_hi = (seq.observed_word >> 4) & 0xF
+            raw_lo = seq.observed_word & 0xF
+            fields = (
+                f"tag={tag} wdata=0x{written:08x} wstrb=0x{wstrb:x} "
+                f"wdata_hi=0x{(written >> 4) & 0xF:x} observed_hi=0x{observed_hi:x} "
+                f"raw_lo=0x{raw_lo:x} expect_hi=0x{~raw_lo & 0xF:x} "
+                f"resp={seq.write_resp} word=0x{seq.observed_word:08x}"
             )
+            assert observed_hi == ~raw_lo & 0xF, f"CHK-LC-WR-NIBBLE FAIL: {fields}"
+            self.logger.info("CHK-LC-WR-NIBBLE PASS: %s", fields)
         # lc_state_o is the differentially encoded LC_STATE shadow, {~raw, raw}.
         # It is graded against the shadow probe and against the encoding of the
         # cell's state, so a probe fault cannot mask a port fault.
