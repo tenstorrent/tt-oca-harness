@@ -195,7 +195,12 @@ that change, so it is asynchronous to `clk_reg_i`. The interrupt detection
 therefore reads `avs_sdata_i` through a `prim_sync3` synchronizer on
 `clk_reg_i` and takes the value of each fall strobe three `clk_reg_i` cycles
 later. Two consecutive low samples taken in those states raise
-`AVS_SLAVE_ISSUED_INTERRUPT` at the next rise strobe.
+`AVS_SLAVE_ISSUED_INTERRUPT` at the first rise strobe that comes four or more
+`clk_reg_i` cycles after the fall strobe of the second sample. When the time
+from a fall strobe to the next rise strobe, the AVS period minus the high time,
+is four or more `clk_reg_i` cycles, this is that next rise strobe. When it is
+shorter, it is the rise strobe one AVS period later, and with the minimum
+divider of 2 it is the rise strobe two periods later.
 
 === Protocol State Machine
 
