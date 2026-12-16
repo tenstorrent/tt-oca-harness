@@ -51,10 +51,13 @@ S2  DRAIN, per domain (OTBN, AES, HMAC, KMAC, Adams Bridge): eight reads kept ou
     of the second form is 0x00000000 and a zero lane looks the same. The Adams Bridge path
     has no width conversion ahead of its unit, so the second form fails there. The
     document does not state the response of such a read at ``ext_in``; the leaf logs the
-    count as OBS-ISODRAIN-SPLIT and does not compare it. Last term: twice the OKAY R
-    handshakes seen at ``ext_in`` from the request rise on, plus the split reads, is at least
-    the counter at the rise (necessary, not sufficient: reads that left the unit before the
-    rise are also handed over after it).
+    count as OBS-ISODRAIN-SPLIT and does not compare it. Last term: the answers with data
+    seen at ``ext_in`` from the request rise on are at least the counter at the rise, in the
+    unit of that counter. For OTBN, AES, HMAC and KMAC the counter counts word reads, so
+    the answers are twice the OKAY R handshakes plus the split reads. The Adams Bridge
+    counter counts whole reads, so the answers are the OKAY R handshakes. The term is
+    necessary, not sufficient: reads that left the unit before the rise are also handed
+    over after it.
     CHK-ISODRAIN-RELEASE: SW_RESET_N reads back with the bit 0 and then 1; after the 1 write
     the request and the host acknowledge are 0 and the reset is 1; the fresh read is OKAY.
     The Key Manager stays in its software reset (SW_RESET_N bit 0 at its reset value 0), and
@@ -389,7 +392,12 @@ class smu_sep_isolate_drain_test_seq(smu_sep_reset_inflight_test_seq):
         okay_after = sum(
             1 for cyc, _, resp in self.trace_r if cyc >= rise_cyc and resp == RESP_OKAY
         )
-        words_after = 2 * okay_after + split
+        # The unit's counter counts what reaches the unit: word reads behind the width
+        # conversion, whole reads on the 64-bit Adams Bridge path.
+        if dom in SPLIT_DOMAINS:
+            answered, unit = 2 * okay_after + split, "word reads"
+        else:
+            answered, unit = okay_after, "reads"
         self._log(
             f"OBSERVATION S2 {dom} reads={len(reads)} OKAY={len(okay)} SLVERR={len(iso)} "
             f"other={other} hung={state['hung']} OKAY R handshakes at ext_in from the request "
@@ -406,8 +414,8 @@ class smu_sep_isolate_drain_test_seq(smu_sep_reset_inflight_test_seq):
             f"CHK-ISODRAIN-{tag}-RESP: {len(reads)} reads in {len(outs)} streams all completed, "
             f"{len(okay)} OKAY with one data value, {len(iso)} SLVERR with 0x1501A7ED in the "
             f"high word and in the low word of all but {split} (low word the OKAY data, first "
-            f"SLVERR of its stream), no OKAY after an SLVERR in a stream; {words_after} word "
-            f"reads answered with data from the request rise on against a counter of "
+            f"SLVERR of its stream), no OKAY after an SLVERR in a stream; {answered} {unit} "
+            f"answered with data from the request rise on against a counter of "
             f"{pend_rise} at the rise",
             (
                 state["hung"],
@@ -417,7 +425,7 @@ class smu_sep_isolate_drain_test_seq(smu_sep_reset_inflight_test_seq):
                 bad_lanes,
                 late_split,
                 reordered,
-                words_after >= pend_rise,
+                answered >= pend_rise,
             ),
             (0, [], True, True, 0, 0, 0, True),
         )

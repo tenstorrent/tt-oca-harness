@@ -3015,8 +3015,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
             "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
             "0x1501A7ED in both words (no width conversion ahead of this unit, so the form "
-            "with the OKAY low word fails here); the data answers counted from the request "
-            "rise on are at least the counter at the rise (necessary, not sufficient)",
+            "with the OKAY low word fails here); the OKAY reads counted from the request rise "
+            "on, one per R handshake since this unit counts whole reads, are at least the "
+            "counter at the rise (necessary, not sufficient)",
         ),
         (
             "CHK-ISODRAIN-ABR-RELEASE",

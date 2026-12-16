@@ -12718,7 +12718,7 @@ grade.
 |`CHK-ISODRAIN-AES-HOLD`, `-ORDER`, `-RESP`, `-RELEASE` |the same four for SW_RESET_N bit 2 (read back 0x7A)
 |`CHK-ISODRAIN-HMAC-HOLD`, `-ORDER`, `-RESP`, `-RELEASE` |the same four for SW_RESET_N bit 3 (read back 0x76)
 |`CHK-ISODRAIN-KMAC-HOLD`, `-ORDER`, `-RESP`, `-RELEASE` |the same four for SW_RESET_N bit 4 (read back 0x6E)
-|`CHK-ISODRAIN-ABR-HOLD`, `-ORDER`, `-RESP`, `-RELEASE` |the same four for SW_RESET_N bit 6 (read back 0x3E), except that every SLVERR read must have 0x1501A7ED in both words
+|`CHK-ISODRAIN-ABR-HOLD`, `-ORDER`, `-RESP`, `-RELEASE` |the same four for SW_RESET_N bit 6 (read back 0x3E), except that every SLVERR read must have 0x1501A7ED in both words and that the last term of `RESP` counts each OKAY R handshake once, not twice: this unit sits on the 64-bit path and its counter counts whole reads
 |`CHK-ISODRAIN-TIMEOUT-PATHS` |every bounded wait logs its bound, the cycles used and its last state, none expires, and the sites per step and kind match the step list (per domain: four system-bus polls, one `ext_in` response, one stream completion and three level waits)
 |`CHK-ISODRAIN-NONVAC` |ordered simulation-time fence SETUP < DRAIN < PASS, each term with its own time and a non-zero access count, and the guard held in each of the five domains
 |===
