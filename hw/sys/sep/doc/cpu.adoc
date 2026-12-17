@@ -59,7 +59,9 @@ interrupt and the other halt and run requests itself.
 Firmware can move the alias window by writing `SEP_LOCAL_BASE_ADDR`; keeping
 its reset value, `0xD000_0000`, is recommended. The legal values are
 `0xD000_0000` to `0xFFFF_FFFF`; a value outside that range makes the window
-overlap a fixed SEP region and is not supported. The remaps use bits [31:0] of
+overlap a fixed SEP region and is not supported. `SEP_LOCAL_BASE_ADDR` is a
+multiple of 4 KiB, the same rule as `SEP_GLOBAL_BASE_ADDR`; bits [11:0] read as
+zero and a written value is rounded down. The remaps use bits [31:0] of
 the register and ignore bits [55:32]. The window starts at
 `SEP_LOCAL_BASE_ADDR` and ends at `0xFFFF_FFFF`; it does not wrap to
 `0x0000_0000`. A base above `0xD000_0000` therefore shortens the window, and
@@ -242,15 +244,20 @@ of the Programmer's Guide describes reading them.
 The SEP CPU reset vector is held in a test data register (TDR) in the EL2
 debug TAP, selected by JTAG instruction opcode 0x18. The TDR resets to the
 Boot ROM base address on JTAG reset (TRST assertion or the Test-Logic-Reset
-TAP state). With that default vector, the CPU starts in the BL0 Root-of-Trust
-code.
+TAP state). The SEP also holds the TAP in reset while SEP core debug is
+disabled (`dbg_disable_o.stap_sep` of the Life Cycle Controller is 1), which
+includes a SEP cold reset and the time before fuse sensing completes. With
+that default vector, the CPU starts in the BL0 Root-of-Trust code.
 
 An alternate address shifted into the TDR while the SEP CPU is held in reset
 redirects the first instruction fetch, which supports bring-up and failure
-analysis flows that execute from a memory other than the Boot ROM. The TDR
-stores address bits [31:1]; bit 0 is zero. The programmed value persists until
-it is rewritten or the TAP is reset; CPU reset alone does not restore the
-default. The Programmer's Guide gives the
+analysis flows that execute from a memory other than the Boot ROM. The CPU
+uses the TDR value only while SEP core debug is permitted
+(`dbg_disable_o.stap_sep` is 0). While it is 1, the CPU starts at the Boot ROM
+base whatever the TDR holds. The TDR stores address bits [31:1]; bit 0 is zero.
+A CPU reset or a SEP reset does not change the TDR. TRST, Test-Logic-Reset, a
+SEP cold reset and a disabled SEP core debug level reset the TAP and the TDR.
+The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-sep-reset-vector[redirect procedure].
 endif::backend-html5[]

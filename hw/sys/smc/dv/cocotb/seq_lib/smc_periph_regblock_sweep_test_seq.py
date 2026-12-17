@@ -75,7 +75,7 @@ from .smc_regblock_field_sweep_utils import (
     single_reg_instance,
 )
 
-# Single-instance registers, by IP-XACT path. Each is cross-checked against its
+# Single-instance registers, by RDL hierarchy path. Each is cross-checked against its
 # own `*_REG_ADDR` symbol in the generated smc_reg.py before it is driven.
 _SINGLE: tuple[tuple[str, frozenset[str]], ...] = (
     ("smc_avsbus_controller/AVS_INTERRUPT_MASK", frozenset()),

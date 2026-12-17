@@ -51,6 +51,7 @@ ocah-lint-slang: ocah-lint-slang-flist
 	$(call ocah_require_host_tool,slang,./scripts/docker-run.sh run-here make lint-slang)
 	slang --lint-only --top $(OCAH_LINT_SLANG_TOP) --timescale=$(OCAH_FLOW_TIMESCALE) \
 		--error-limit=0 --single-unit --compat vcs \
+		$(ocah_flow_top_param_flags) \
 		$(OCAH_LINT_SLANG_EXTRA_FLAGS) \
 		$(if $(SLANG_LINT_PATH),-f $(OCAH_LINT_SLANG_FILTER_PATHS)) \
 		-f $(OCAH_LINT_SLANG_FLIST)

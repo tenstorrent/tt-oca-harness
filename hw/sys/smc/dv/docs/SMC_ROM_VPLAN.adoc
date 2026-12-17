@@ -20,7 +20,7 @@
 |Register sources |`hw/sys/smc/regs/` (SystemRDL) and the generated export `hw/sys/smc/regs/gen/`
 |Testbench architecture |<<smc-dv-testbench-architecture,SMC_TB_ARCH>>
 |How to run |`README.md` in this DV tree (`tools/dv/run_dv.py --dut smc --items occp_rom`)
-|Tests |Every entry of `testlists/smc_rom.toml`: 56 tests
+|Tests |Every entry of `testlists/smc_rom.toml`: 59 tests
 |===
 
 This plan is the technical contract for the SMC Boot ROM firmware tests. It
@@ -96,11 +96,13 @@ cells.
 |Testlist entry |`name` is the test, `module` is the cocotb module under `cocotb/tests/`
 |===
 
-These 38 entries have a `module` that differs from the test name:
+These 40 entries have a `module` that differs from the test name:
 
 * `smc_occp_sanity_test` runs `smc_occp_rom_only_test` with the controller image `occp_sanity`.
 * `smc_occp_i3c_addr_sel_static_addr_e_test` runs `smc_occp_i3c_addr_sel_static_addr_test` with the controller image `occp_sanity`.
 * `smc_occp_i3c_addr_sel_static_addr_a_test` runs `smc_occp_i3c_addr_sel_static_addr_test` with the controller image `occp_sanity`.
+* `smc_occp_i2c_addr_sel_bus_e_test` runs `smc_occp_i2c_addr_sel_bus_test` with the controller image `occp_i2c_addr_probe`.
+* `smc_occp_i2c_addr_sel_bus_a_test` runs `smc_occp_i2c_addr_sel_bus_test` with the controller image `occp_i2c_addr_probe`.
 * `smc_occp_random_command_test` runs `smc_occp_rom_only_test` with the controller image `occp_random_test`.
 * `smc_occp_mem_boundary_access_test` runs `smc_occp_rom_only_test` with the controller image `occp_mem_boundary_access_test`.
 * `smc_occp_invalid_cmd_test` runs `smc_occp_rom_only_test` with the controller image `occp_invalid_cmd_test`.
@@ -150,6 +152,7 @@ These 38 entries have a `module` that differs from the test name:
 |DFT status |`env/smc_dft_status_driver.py` |Drives the memory-repair and MBIST status lines
 |Virtual console |`env/smc_virt_console.py` |Decodes the firmware trace on scratch 2 of both instances
 |Shared I3C bus |`cocotb/tests/smc_occp_i3c_bus_decoder.py` |Records each CCC on I3C channels 0, 1 and 3 and the acknowledge of a direct CCC's address
+|Shared I2C bus |`cocotb/tests/smc_occp_i2c_bus_decoder.py` |Records each address byte on I2C channels 0 and 1, the SDA level at the ninth SCL rise and which instance's SDA output enable pulls there
 |===
 
 A model generates stimulus or observes passively. A test judges the ROM through
@@ -167,7 +170,7 @@ target, plus one eFuse shadow override on the single-SMC target.
 |Behaviour |Disposition
 |OCCP command service and transfer sizes |Verified by <<smc-rom-vplan-occp-command>>
 |I3C static address from the eFuse slots |Verified by <<smc-rom-vplan-i3c-static-addr>>
-|Strap fallback address with unprogrammed identifier slots |Verified by <<smc-rom-vplan-addr-sel-fallback>>
+|Strap fallback address with unprogrammed identifier slots |Verified by <<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>
 |OCCP memory-access policy |Verified by <<smc-rom-vplan-memory-policy>>
 |Malformed and corrupted requests |Verified by <<smc-rom-vplan-malformed>>
 |Interface latching |Verified by <<smc-rom-vplan-latch>>
@@ -208,7 +211,7 @@ A green regression proves only the sections that the traceability matrix credits
 |===
 |Group |Role
 |`sanity` |Dual-SMC bring-up: `smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` (`expected_count = 3`)
-|`occp_rom` |The ROM regression: 53 tests (`expected_count = 53`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
+|`occp_rom` |The ROM regression: 56 tests (`expected_count = 56`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
 |`all` |Not a member. It belongs to <<smc-vplan>>
 |===
 
@@ -236,9 +239,9 @@ the procedure groups whose tests map to the section. *Tests* counts those tests.
 |`boot-flow.adoc`, Assembly early boot |Pre-C checks, including the DFT gate and its boot-hart restriction |<<smc-rom-vplan-dft-gate>> |11
 |`boot-flow.adoc`, Boot flow |Overall boot sequence and halt behaviour |<<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-cold-reset>> |11
 |`boot-flow.adoc`, C boot phases |Phase order and the POST phases |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-cold-reset>> |6
-|`hardware-initialization.adoc`, Straps and eFuses |Bypass, role, recovery and `ADDR_SEL` straps; `SMC_CONFIG.dft_ignore_error` |<<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>> |12
+|`hardware-initialization.adoc`, Straps and eFuses |Bypass, role, recovery and `ADDR_SEL` straps; `SMC_CONFIG.dft_ignore_error` |<<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>> |15
 |`hardware-initialization.adoc`, MBIST and memory repair |Failure and bypass codes, halt, and continuation under `dft_ignore_error` |<<smc-rom-vplan-dft-gate>> |11
-|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |10
+|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |13
 |`interfaces.adoc`, GPIO side effects |Ready GPIO that tells the controller the ROM can serve |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>> |4
 |`memory-security.adoc`, Image and SRAM layout |SRAM windows that OCCP can reach |<<smc-rom-vplan-memory-policy>> |1
 |`memory-security.adoc`, Lifecycle handling |Lifecycle validation and the secure-state limits |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |5
@@ -321,6 +324,18 @@ Procedure: <<smc-rom-vplan-addr-sel-fallback>>.
 |`smc_occp_i3c_addr_sel_static_addr_e_test` |The same with `ADDR_SEL` 0xE and the address 0x0E.
 |`smc_occp_i3c_addr_sel_static_addr_a_test` |The same with `ADDR_SEL` 0xA and the address 0x0A.
 |`smc_occp_i3c_addr_sel_other_die_nack_test` |Target `STRAPS_LO` gives `ADDR_SEL` 0xE, the identifier slots read 0 and `STATIC_ADDR` of the three I3C instances is 0x0E and valid; a CCC 0x87 to 0x09, the fallback address of `ADDR_SEL` 0x9, that no target acknowledges, and no acknowledged CCC 0x87; controller scratch 0 = 0xFFFFFFFF with the SETDASA failure line on its console; no CCC 0x07 on the bus.
+|===
+
+==== OCCP strap fallback address on the I2C bus
+
+Procedure: <<smc-rom-vplan-addr-sel-i2c-bus>>.
+
+[cols="3,4",options="header"]
+|===
+|Test |Expected outcome
+|`smc_occp_i2c_addr_sel_bus_test` |Target `STRAPS_LO` gives `ADDR_SEL` 0x9 and identifier slots 0, 1, 3, 6 and 7 read 0; `ADDRESS0` of target I2C instances 0 and 1 is 0x09 with `MASK0` 0x7F; on one I2C channel an address byte to 0x09 is acknowledged with the target pulling SDA before the first probe and after the last one; every address byte to 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F and 0x55 ends with SDA high; target scratch 0 = 0xACAFACA1.
+|`smc_occp_i2c_addr_sel_bus_e_test` |The same with `ADDR_SEL` 0xE: the address 0x0E is acknowledged, and 0x08 to 0x0D, 0x0F and 0x55 are not.
+|`smc_occp_i2c_addr_sel_bus_a_test` |The same with `ADDR_SEL` 0xA: the address 0x0A is acknowledged, and 0x08, 0x09, 0x0B to 0x0F and 0x55 are not.
 |===
 
 ==== OCCP memory-access policy
@@ -671,7 +686,7 @@ verdict and every checker in its member row pass.
 
 *Anti-vacuity:* The strap value, the slot words, the chiplet type and the addresses are read from the target and the resolved bus, never from the controller; the expected address is computed from the strap value the entry pins. Over the three answering entries 0x9, 0xE and 0xA, strap bit 0 reads 1, 0, 0, bit 1 reads 0, 1, 1 and bit 2 reads 0, 1, 0: three different columns, none constant. A ROM that held one fixed address, ignored one of those three bits, or took any two of the four `ADDR_SEL` bits from each other's strap pins gives a wrong address in at least one entry (0x9 and 0xE alone do not separate bit 1 from bit 2; 0xA does). `CHK-ADDRSEL-STRAPS` decodes `STRAPS_LO` with the bench's own copy of the bit map, so it shows the stimulus, not the ROM's reading of it; the ROM's reading is shown by the address on the bus. A target that acknowledged every static address, or the address of another strap value, fails the refusing entry, whose published address 0x09 is the address the 0x9 entry is answered at. The controller has no ENTDAA fallback, so the exchange reaches the target only through the SETDASA address. In the refusing entry the target is up when the SETDASA is sent: the bus decoder records a CCC only when the broadcast header 0x7E of the same frame was acknowledged, so the refused SETDASA to 0x09 follows a header that a live I3C target acknowledged; in addition the controller waits for the target ready GPIO first and prints a console line that `CHK-ADDRSEL-I3C-OTHER-DIE-NACK` requires, and `CHK-ADDRSEL-I3C-STATIC-REG` reads the target's own address, valid, on all three instances.
 
-*Scope limit:* I3C is compared on the bus; I2C is compared at `TARGET_ID.ADDRESS0` and `MASK0` only. `hw/ip/i2c/regs/i2c.rdl` states that the I2C target answers when the address matches `ADDRESS0 & MASK0`; no document states the mask value the ROM writes, and the 0x7F the leaf expects is derived from that sentence, read as a compare on the address bits that are set in `MASK0` (under that reading 0x7F is the only mask that matches one address), and from the one-die rule of `interfaces.adoc`. The target enable of the I2C instances is not read. `ADDRESS1` and `MASK1`, a second address the ROM gives each I2C target and `interfaces.adoc` does not mention, are not compared. The controller firmware has no I2C refusal path and the bench has no I2C bus decoder, so an I2C transfer to a fallback address the target does not hold is not driven; `smc_i2c_target_addr_gate_test` in <<smc-vplan>> grades the I2C target's address match on the single-SMC bench. `ADDR_SEL` is graded at 0x9, 0xE and 0xA: `ADDR_SEL[3]` is 1 in all three, because chiplet type 0 with `ADDR_SEL` 0 to 7 gives the reserved addresses 0x00 to 0x07, so a ROM that read `ADDR_SEL[3]` as a constant 1 is not detected. The refusal is driven for one pair only, a target strapped 0xE and the address of 0x9. This bench builds chiplet type 0 only, so the `CHIPLET_TYPE` bits of the address are compared at 0. The 0x55 replacement of an out-of-range I2C value is not driven.
+*Scope limit:* These four entries compare I3C on the bus and I2C at `TARGET_ID.ADDRESS0` and `MASK0` only; <<smc-rom-vplan-addr-sel-i2c-bus>> compares I2C on the bus. `hw/ip/i2c/regs/i2c.rdl` states that the I2C target answers when the address matches `ADDRESS0 & MASK0`; no document states the mask value the ROM writes, and the 0x7F the leaf expects is derived from that sentence, read as a compare on the address bits that are set in `MASK0` (under that reading 0x7F is the only mask that matches one address), and from the one-die rule of `interfaces.adoc`. The target enable of the I2C instances is not read. `ADDRESS1` and `MASK1`, a second address the ROM gives each I2C target and `interfaces.adoc` does not mention, are not compared. The `occp_sanity` image has no I2C refusal path, so these entries drive no I2C transfer to a fallback address the target does not hold; `smc_i2c_target_addr_gate_test` in <<smc-vplan>> grades the I2C target's address match on the single-SMC bench. `ADDR_SEL` is graded at 0x9, 0xE and 0xA: `ADDR_SEL[3]` is 1 in all three, because chiplet type 0 with `ADDR_SEL` 0 to 7 gives the reserved addresses 0x00 to 0x07, so a ROM that read `ADDR_SEL[3]` as a constant 1 is not detected. The I3C refusal is driven for one pair only, a target strapped 0xE and the address of 0x9. This bench builds chiplet type 0 only, so the `CHIPLET_TYPE` bits of the address are compared at 0. The 0x55 replacement of an out-of-range I2C value is not driven on the target.
 
 *Observation:* The bus decoder records, target `STRAPS_LO`, the eFuse map words, `CHIP_CONFIG.CHIPLET_TYPE`, `STBY_CR_DEVICE_ADDR` and `TARGET_ID` words, scratch 0 of both instances, and the controller console.
 
@@ -697,6 +712,52 @@ verdict and every checker in its member row pass.
 |`smc_occp_i3c_addr_sel_other_die_nack_test` |`CHK-ADDRSEL-OTHER-DIE-PUBLISHED` |The two strap values differ, and controller scratch 4 byte 2 as published equals the fallback address of the other strap value and differs from the fallback address of the pinned value. Both addresses are computed; the address the target holds is read by `CHK-ADDRSEL-I3C-STATIC-REG`.
 |`smc_occp_i3c_addr_sel_other_die_nack_test` |`CHK-ADDRSEL-I3C-OTHER-DIE-NACK` |The bus decoder records a CCC 0x87 to the published address that is not acknowledged, and no acknowledged CCC 0x87; the controller console carries the line the firmware prints after its wait for the target ready GPIO.
 |`smc_occp_i3c_addr_sel_other_die_nack_test` |`CHK-I3C-SETDASA-FAIL-VERDICT` |Controller scratch 0 = 0xFFFFFFFF, its console carries the SETDASA failure line, and target scratch 0 is not 0xACAFACA1.
+|===
+
+[[smc-rom-vplan-addr-sel-i2c-bus]]
+==== OCCP strap fallback address on the I2C bus
+
+*Tests:* 3.
+
+*Base:* `hw/sys/smc/dv/cocotb/tests/smc_occp_i2c_addr_sel_bus_test.py`, with the shared checks `hw/sys/smc/dv/cocotb/tests/smc_occp_addr_sel_checks.py`, the bus decoder `hw/sys/smc/dv/cocotb/tests/smc_occp_i2c_bus_decoder.py` and the controller image `hw/sys/smc/dv/fw/tests/occp_i2c_addr_probe/main.c`.
+
+*Objective:* With its eFuse identifier slots at zero, a target strapped n answers on the I2C bus at the fallback address of n and at no fallback address of another `ADDR_SEL` value (`interfaces.adoc`, Address selection: the straps "select the address of one die among identical dies"; an I2C value outside 0x08 through 0x77 is replaced with 0x55). For chiplet type 0 the sixteen strap values give nine addresses: 0x08 to 0x0F and 0x55.
+
+*Procedure:*
+
+. Bring up as in <<smc-rom-vplan-bringup>> with no identifier slot programmed. `{plus}occp_addr_sel=<n>` pins the `ADDR_SEL` straps of the target and `{plus}BOOT_I2C` sets the controller's `BOOT_I2C` strap. The harness publishes the fallback address of n in controller scratch 4 bytes 0 and 1.
+. The leaf writes the eight other fallback addresses into controller scratch 5 and 6, four slots per word, bit 7 of a slot the valid flag and bits 6:0 the address.
+. Start the I2C bus decoder on the two shared I2C channels before either CPU leaves reset. After every START and repeated START it records the address byte, the level of the resolved SDA at the ninth SCL rise, and whether the target's and the controller's SDA output enables, taken where they enter the pad ring, pulled low at that rise.
+. The controller image `occp_i2c_addr_probe` waits for the target ready GPIO and then, on the I2C channel its seeded generator picks, sends a GetVersion to the published address, one write transfer (address byte and one data byte of 0x00, both flagged `NAKOK`) to each address in scratch 5 and 6, a GetVersion to the published address again, and a 4-byte WriteData of its verdict over the two GetVersion exchanges to target scratch 0. The image does not read the acknowledge bit of a probe.
+. The driver polls scratch 0 of both instances as in <<smc-rom-vplan-occp-command>>; when the exchange fails, the bus checkers are still logged before the failure is raised.
+. Read target `STRAPS_LO`, the eFuse map words of slots 0, 1, 3, 6 and 7, `CHIP_CONFIG.CHIPLET_TYPE` and `TARGET_ID` of target I2C instances 0 and 1 over the target AXI port and controller scratch 5 and 6 over the controller AXI port, and, when the exchange completed, judge every checker before the test fails. When the exchange failed, only the two bus checkers are judged, as in the step before.
+
+*Checkers:* `CHK-ADDRSEL-STRAPS`, `CHK-ADDRSEL-SLOTS-UNPROGRAMMED`, `CHK-ADDRSEL-CHIPLET-TYPE` and `CHK-ADDRSEL-I2C-TARGET-ID` as in <<smc-rom-vplan-addr-sel-fallback>>, `CHK-OCCP-SANITY` as in <<smc-rom-vplan-occp-command>>, and the three contracts below. `CHK-ADDRSEL-STRAPS`, `CHK-ADDRSEL-SLOTS-UNPROGRAMMED`, `CHK-ADDRSEL-CHIPLET-TYPE` and `CHK-ADDRSEL-I2C-PROBES-PUBLISHED` are bench guards: they show that the stimulus and the premises of the run are the stated ones and grade no behaviour of the ROM. The ROM is graded by `CHK-ADDRSEL-I2C-TARGET-ID`, `CHK-ADDRSEL-I2C-BUS-ACK`, `CHK-ADDRSEL-I2C-BUS-NACK` and `CHK-OCCP-SANITY`.
+
+*Anti-vacuity:* The acknowledge and the refusals are read from the resolved bus, not from a register and not from the controller firmware. An acknowledge counts only when the target's SDA output enable pulls and the controller's does not, so the controller cannot acknowledge its own address byte. A probe that is not acknowledged because the target is off the bus, held in reset, or because the bus is stuck gives no acknowledged address byte to the target's own address after the last probe, and no WriteData to target scratch 0, so `CHK-ADDRSEL-I2C-BUS-ACK` and `CHK-OCCP-SANITY` fail in the same run. A target that ignored address bit 0, 1 or 2 answers a neighbouring fallback address: each enrolled value has its bit 0, bit 1 and bit 2 neighbours among the probes (0x09: 0x08, 0x0B, 0x0D; 0x0E: 0x0F, 0x0C, 0x0A; 0x0A: 0x0B, 0x08, 0x0E). Address bits 3 to 6 have no such neighbour among the probes (0x55 differs from every enrolled value in more than one bit); they are graded at `TARGET_ID.MASK0` only, by `CHK-ADDRSEL-I2C-TARGET-ID`. The probe list is the full set of other fallback addresses, computed from the document rule and checked against the words the controller holds.
+
+*Scope limit:* The dual top has no I2C VIP: the only controller on the bus is the second SMC, and "the target pulls" is the SDA output enable of the target's I2C instance at the `smc_peripherals` output that drives the pad ring, not the pad cell. One run covers the one I2C channel the controller firmware's generator picks; the other channel carries no address byte and is not compared. The three entries pin seed 1, and at seed 1 each of them used I2C channel 0; I2C channel 1 is not graded on the bus at the enrolled seed, and its target instance is graded at `TARGET_ID` only. The refusal is a write transfer; a read transfer to another die's address is not driven. Addresses outside the nine fallback addresses of chiplet type 0 are not driven, so a target that answered such an address is not detected here. One such address is known from the ROM source: the target initialisation in `hw/sys/smc/bootrom/prod/drivers/src/i2c_target_driver.c` writes `ADDRESS1` 0x10 with `MASK1` 0x7F to every I2C target, whatever the strap, so under the match sentence of `hw/ip/i2c/regs/i2c.rdl` every die answers 0x10 as well as its own address. No entry drives 0x10 or reads `ADDRESS1` and `MASK1`, and `interfaces.adoc` does not mention the second address; whether an address every die shares agrees with its one-die rule is a question for the ROM and specification owner and is not graded here. `ADDR_SEL[3]` is 1 in the three enrolled values and the 0x55 replacement is not driven on the target, as in <<smc-rom-vplan-addr-sel-fallback>>; 0x55 is driven as a probe address only. The data byte of a probe is not decoded. The acknowledged address bytes bracket the probes only: one before the first probe and one after the last are required, and a target that left the bus between two probes and returned before the last one is not detected. An unresolved (X or Z) value is not failed separately: when any bit of the SCL or SDA vector of the two channels is unresolved, the decoder takes both channels as idle high for that sample, so an unresolved bit on one channel also hides an edge on the other, and an unresolved SDA output enable is recorded as released. An unresolved bus or enable at a probe therefore reads as a refusal.
+
+*Observation:* The I2C bus decoder records, target `STRAPS_LO`, the eFuse map words, `CHIP_CONFIG.CHIPLET_TYPE`, the `TARGET_ID` words, controller scratch 5 and 6, scratch 0 of both instances, and the controller console.
+
+*Members:*
+
+[cols="3,4,4,3,3",options="header"]
+|===
+|Test |Stimulus |Expected |Checkers |Specification
+|`smc_occp_i2c_addr_sel_bus_test` |Controller image `occp_i2c_addr_probe` over I2C ({plus}BOOT_I2C) with {plus}occp_addr_sel=0x9 and {plus}fuse_transport_timeout=400; the harness publishes 0x09 in controller scratch 4 bytes 0 and 1 and the leaf publishes 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F and 0x55 in scratch 5 and 6. DV shortcut: none beyond the shared harness forces. |The shared driver ends its wait when scratch 0 of either instance reads the pass code and fails on the fail code or on the timeout; the leaf does not compare target scratch 0 on its own. `ADDRESS0` of I2C instances 0 and 1 is 0x09 with `MASK0` 0x7F; one I2C channel carries address bytes; an address byte to 0x09 is acknowledged with the target pulling SDA before the first probe and after the last probe; every address byte to a probe address is a write that ends with SDA high and the target's enable released; no address byte to any other address. |`CHK-OCCP-SANITY`, `CHK-ADDRSEL-STRAPS`, `CHK-ADDRSEL-SLOTS-UNPROGRAMMED`, `CHK-ADDRSEL-CHIPLET-TYPE`, `CHK-ADDRSEL-I2C-TARGET-ID`, `CHK-ADDRSEL-I2C-PROBES-PUBLISHED`, `CHK-ADDRSEL-I2C-BUS-ACK`, `CHK-ADDRSEL-I2C-BUS-NACK` |`interfaces.adoc`, Address selection; `hardware-initialization.adoc`, Straps and eFuses
+|`smc_occp_i2c_addr_sel_bus_e_test` |As `smc_occp_i2c_addr_sel_bus_test` with {plus}occp_addr_sel=0xE; 0x0E is published as the target address and 0x08 to 0x0D, 0x0F and 0x55 as probes. DV shortcut: none beyond the shared harness forces. |The same with the address 0x0E. |`CHK-OCCP-SANITY`, `CHK-ADDRSEL-STRAPS`, `CHK-ADDRSEL-SLOTS-UNPROGRAMMED`, `CHK-ADDRSEL-CHIPLET-TYPE`, `CHK-ADDRSEL-I2C-TARGET-ID`, `CHK-ADDRSEL-I2C-PROBES-PUBLISHED`, `CHK-ADDRSEL-I2C-BUS-ACK`, `CHK-ADDRSEL-I2C-BUS-NACK` |`interfaces.adoc`, Address selection; `hardware-initialization.adoc`, Straps and eFuses
+|`smc_occp_i2c_addr_sel_bus_a_test` |As `smc_occp_i2c_addr_sel_bus_test` with {plus}occp_addr_sel=0xA; 0x0A is published as the target address and 0x08, 0x09, 0x0B to 0x0F and 0x55 as probes. DV shortcut: none beyond the shared harness forces. |The same with the address 0x0A. |`CHK-OCCP-SANITY`, `CHK-ADDRSEL-STRAPS`, `CHK-ADDRSEL-SLOTS-UNPROGRAMMED`, `CHK-ADDRSEL-CHIPLET-TYPE`, `CHK-ADDRSEL-I2C-TARGET-ID`, `CHK-ADDRSEL-I2C-PROBES-PUBLISHED`, `CHK-ADDRSEL-I2C-BUS-ACK`, `CHK-ADDRSEL-I2C-BUS-NACK` |`interfaces.adoc`, Address selection; `hardware-initialization.adoc`, Straps and eFuses
+|===
+
+*Checker contracts:*
+
+[cols="3,2,5",options="header"]
+|===
+|Test |Checker |Contract
+|`smc_occp_i2c_addr_sel_bus_test`, `smc_occp_i2c_addr_sel_bus_e_test`, `smc_occp_i2c_addr_sel_bus_a_test` |`CHK-ADDRSEL-I2C-PROBES-PUBLISHED` |The controller's boot interface is I2C; the fallback address of the pinned straps equals the one computed from the target's `CHIP_CONFIG.CHIPLET_TYPE`; the probe list is every fallback address of chiplet type 0 except that one; controller scratch 5 and 6 read back the published probe words.
+|`smc_occp_i2c_addr_sel_bus_test`, `smc_occp_i2c_addr_sel_bus_e_test`, `smc_occp_i2c_addr_sel_bus_a_test` |`CHK-ADDRSEL-I2C-BUS-ACK` |Exactly one I2C channel carries address bytes; on it at least one address byte to the target's fallback address before the first probe address byte, and at least one after the last, has SDA low at the ninth SCL rise with the target's SDA output enable pulling and the controller's released.
+|`smc_occp_i2c_addr_sel_bus_test`, `smc_occp_i2c_addr_sel_bus_e_test`, `smc_occp_i2c_addr_sel_bus_a_test` |`CHK-ADDRSEL-I2C-BUS-NACK` |Each of the eight probe addresses appears in at least one address byte; every address byte to a probe address is a write with SDA high at the ninth SCL rise and the target's SDA output enable released; no address byte goes to an address outside the target's own and the probes.
 |===
 
 [[smc-rom-vplan-memory-policy]]
@@ -1379,7 +1440,7 @@ verdict and every checker in its member row pass.
 |===
 |Group |Members |Use
 |`sanity` |`smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` |Dual-SMC bring-up gate
-|`occp_rom` |53 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
+|`occp_rom` |56 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
 |By name |`smc_occp_ring_buffer_stress_test` |Long-running stress, run on demand
 |===
 

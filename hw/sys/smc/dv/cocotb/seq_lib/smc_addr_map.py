@@ -660,11 +660,13 @@ def smc_rdl_windows() -> tuple[tuple[int, int], ...]:
 
     Built from every ``SMC_TOP_*_BASE_ADDR`` / ``_SIZE`` pair and every indexed
     ``_BASE_ADDR(idx)`` block array with its ``_TOTAL_SIZE`` (or ``_NUM`` and
-    ``_SIZE``) in ``smc_addr.h``. These are the sizes the crossbars decode. An
-    indexed macro with neither ``_TOTAL_SIZE`` nor ``_SIZE`` names a register
-    inside an array, whose extent is not its stride, and is skipped: the
-    enclosing block's own span covers it. The root addrmap's own extent is
-    excluded: it spans the holes this function exists to expose.
+    ``_SIZE``) in ``smc_addr.h``, plus the whole aperture the generated memory
+    map gives a unit whose past-extent response is adopter-defined: the
+    adopter, not the map, answers past its registers. An indexed macro with
+    neither ``_TOTAL_SIZE`` nor ``_SIZE`` names a register inside an array,
+    whose extent is not its stride, and is skipped: the enclosing block's own
+    span covers it. The root addrmap's own extent is excluded: it spans the
+    holes this function exists to expose.
     """
     defs = _parse_simple_defines(_SMC_ADDR_H)
     spans: list[tuple[int, int]] = []
@@ -683,6 +685,11 @@ def smc_rdl_windows() -> tuple[tuple[int, int], ...]:
                 continue
             total = (defs[f"{prefix}_NUM"] - 1) * stride + size
         spans.append((base, base + total))
+    spans.extend(
+        (row["base"], row["end"] + 1)
+        for row in _COMPONENT_ROWS
+        if (row["past_response"] or {}).get("rresp") == "ADOPTER"
+    )
     if not spans:
         raise RuntimeError(f"no block windows parsed from {_SMC_ADDR_H}")
     merged: list[tuple[int, int]] = []

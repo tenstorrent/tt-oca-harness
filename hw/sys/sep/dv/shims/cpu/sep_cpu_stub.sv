@@ -47,6 +47,8 @@ module sep_cpu
   output logic jtag_tdo_o,   // JTAG TDO
   output logic jtag_tdoEn_o, // JTAG Test Data Output enable
 
+  input logic dbg_disable_i,  // SEP core debug disable (unused: no CPU in the stub)
+
   // external MPC halt/run interface
   input  logic mpc_debug_halt_req_i, // Async halt request
   input  logic mpc_debug_run_req_i,  // Async run request

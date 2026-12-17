@@ -20,7 +20,8 @@ endif::backend-pdf[]
 
 SEP uses 32-bit addressing. The following table outlines the SEP CPU's
 logical view of the SEP-local address space. External masters use the
-chiplet-global base programmed in `SEP_GLOBAL_BASE_ADDR`, where offset _n_
+chiplet-global base programmed in `SEP_GLOBAL_BASE_ADDR`, a multiple of
+4 KiB, where offset _n_
 reaches SEP-local `0x1000_0000` + _n_; SEP CPU
 software uses either direct internal addresses (`0x1000_0000`,
 `0x1080_0000`, and so on) or the local alias view described below.
@@ -51,7 +52,8 @@ The high local alias span covers up to 768 MiB and corresponds to
 the direct internal range `0x1000_0000` through `0x3FFF_FFFF`. Its reset
 location is `0xD000_0000` through `0xFFFF_FFFF`; `SEP_LOCAL_BASE_ADDR` can
 raise its base within that span, which shortens it, as the CPU chapter
-states. The
+states. `SEP_LOCAL_BASE_ADDR` is a multiple of 4 KiB too, so both bases follow
+one rule: bits [11:0] read as zero. The
 chiplet-global SEP aperture at `SEP_GLOBAL_BASE_ADDR`, sized by the
 read-only `SEP_REGION_SIZE`, controls the SMU xbar and inbound global-to-local
 remap.
@@ -98,7 +100,9 @@ Register regions support single-beat transactions only. Bursts are supported
 into ICCM, DCCM, SRAM, the extension port and the outbound SMN windows. The
 fabric routes a burst on its first address only, so the later beats of a burst
 to a register region may be answered with errors or reach other
-registers. The crypto region, which spans OTBN through ABR in the generated
+registers. Because the aperture base is a multiple of 4 KiB, an inbound burst
+that does not cross a 4 KiB boundary of the global map does not cross one in
+the SEP-local map. The crypto region, which spans OTBN through ABR in the generated
 memory map below, refuses bursts ({sep-crypto-access-ref}).
 
 == Units Unreachable from the Inbound Port

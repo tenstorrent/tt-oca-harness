@@ -37,7 +37,7 @@ carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:83-92),
 AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:120-122; crt0
 marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:122-123),
 ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER, which the LSU ties to
-the same value (hw/sys/sep/rtl/sep_cpu.sv:520). The AES host path converts AXI strobes
+the same value (hw/sys/sep/rtl/sep_cpu.sv:526). The AES host path converts AXI strobes
 into TL-UL byte masks, and the register definition decides which writes it
 permits (fabric.adoc:24-27, aes.adoc:29). A strobe that misses a byte the
 register owns is a partial write: the access receives SLVERR and the block's

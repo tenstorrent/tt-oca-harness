@@ -105,6 +105,10 @@ _ACCESSES_PER_GRANULE_CYCLE = 12
 _ACCESSES_PER_DL_LEG = 18
 _ACCESSES_PER_PULSE_LEG = 5
 _ACCESSES_PER_LOG_CTRL_ELEMENT = 2
+# LOG_CTRL elements of one log engine the generated map declares. The literal access floor of
+# the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
+# fails before the sweep is counted and names the number of registers. A larger map passes.
+_MIN_LOG_CTRL_ELEMENTS = 16
 
 
 def _field_mask(inst: RegInstance, name: str) -> int:
@@ -266,20 +270,26 @@ class smc_uart_log_engine_field_sweep_test_seq(SmcRegblockFieldSweepSeq):
             self.pulses,
         )
 
+        elements_per_wrap = len(
+            array_reg_instances(_LOG_CTRL_PATH, _LOG_CTRL_PY, _WRAP_STRIDE_SYMBOL, 0)
+        )
+        assert elements_per_wrap >= _MIN_LOG_CTRL_ELEMENTS, (
+            f"the generated map gives {_LOG_CTRL_PATH} {elements_per_wrap} elements, fewer "
+            f"than the {_MIN_LOG_CTRL_ELEMENTS} this sweep was written against"
+        )
         for index in range(count):
             await self._log_ctrl_pass(
                 array_reg_instances(_LOG_CTRL_PATH, _LOG_CTRL_PY, _WRAP_STRIDE_SYMBOL, index)
             )
         cocotb.log.info(
             "CHK-LOG-ENGINE-LOG-CTRL-SWEEP: %d LOG_CTRL elements each took an "
-            "index-unique log length and were read back while all 16 elements of their "
-            "wrapper held their own signature",
+            "index-unique log length and were read back while all %d elements (min=%d) of "
+            "their wrapper held their own signature",
             self.log_ctrl_elements,
+            elements_per_wrap,
+            _MIN_LOG_CTRL_ELEMENTS,
         )
 
-        elements_per_wrap = len(
-            array_reg_instances(_LOG_CTRL_PATH, _LOG_CTRL_PY, _WRAP_STRIDE_SYMBOL, 0)
-        )
         expected = count * (
             len(_UART_REGISTERS) * _ACCESSES_PER_GRANULE_CYCLE
             + _ACCESSES_PER_DL_LEG
