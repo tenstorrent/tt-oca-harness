@@ -35612,6 +35612,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_ext_interrupts</ipxact:name>
+            <ipxact:description>Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+lines of the num_cpu_interrupts CPU interrupt lines.</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35619,6 +35621,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cpu_interrupts</ipxact:name>
+            <ipxact:description>Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+external inputs followed by the SMC-internal sources.</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35634,6 +35638,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>no_output_remap</ipxact:name>
+            <ipxact:description>1 when the SMC is built without output address remapping.</ipxact:description>
             <ipxact:bitOffset>32</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35641,6 +35646,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cores</ipxact:name>
+            <ipxact:description>Number of CPU cores, as a count.</ipxact:description>
             <ipxact:bitOffset>33</ipxact:bitOffset>
             <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35648,6 +35654,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>mailbox_depth</ipxact:name>
+            <ipxact:description>Entries per mailbox, as a count.</ipxact:description>
             <ipxact:bitOffset>36</ipxact:bitOffset>
             <ipxact:bitWidth>4</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35655,6 +35662,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_mailboxes</ipxact:name>
+            <ipxact:description>Number of mailboxes, as a count.</ipxact:description>
             <ipxact:bitOffset>40</ipxact:bitOffset>
             <ipxact:bitWidth>6</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
