@@ -396,6 +396,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
             )
             self.logger.error(msg)
             raise AssertionError(msg)
+        # The wait returns in ReadOnly, where no value can be written.
+        await NextTimeStep()
         set_trng_drain_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
@@ -504,16 +506,6 @@ class sep_trng_reset_recovery_test(sep_base_test):
             await Timer(1, units="ps")
         else:
             raise AssertionError("coordinated TRNG reset did not assert")
-        pending = await seed_at_fall
-        if pending != 1:
-            msg = (
-                f"CTRL-MISSING TRNG-SEED-PENDING: seed_valid={pending} on the last clk_i edge "
-                "before the TRNG reset fall, expected 1"
-            )
-            self.logger.error(msg)
-            raise AssertionError(msg)
-        self.logger.info("CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall")
-
         # A 2-flop synchronizer samples the inverted TRNG reset and drives
         # trng_reset_active (hw/sys/sep/doc/crypto.adoc:110-111). Edge 0 is the
         # rising clk_i edge after which the gated reset first reads low; the
@@ -535,6 +527,19 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"{clear_edge or 'none'} after it (0 = still low after edge 3), expected edge "
             f"{clear_expected} (2-flop synchronizer)",
         )
+
+        # The watcher returns on the edge the gated reset first reads low, so it is
+        # done here and the await does not resume this coroutine in ReadOnly.
+        assert seed_at_fall.done(), "the reset-fall watcher did not see the TRNG reset fall"
+        pending = await seed_at_fall
+        if pending != 1:
+            msg = (
+                f"CTRL-MISSING TRNG-SEED-PENDING: seed_valid={pending} on the last clk_i edge "
+                "before the TRNG reset fall, expected 1"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall")
 
         await reset_task
         await late_task
@@ -884,6 +889,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
             )
         await self.start_seq(SepEsrcEnableGeneratorsSeq("esrc_restart_gens"))
         fresh_seed = await self.wait_seed_ready()
+        # The wait returns in ReadOnly; a FAIL below writes the FCOV gate.
+        await NextTimeStep()
         assert fresh_seed, "ESRC did not produce a fresh seed after reset"
         self._grade(
             "CHK-TRNG-NO-EARLY-SEED",
