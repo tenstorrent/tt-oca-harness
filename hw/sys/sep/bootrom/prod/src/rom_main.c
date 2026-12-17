@@ -71,8 +71,8 @@
 extern const char g_rom_version[];
 extern const char g_rom_sha256_str[];
 
-// mscratch value from the runtime-init check on. Every CPU reset clears mscratch and nothing else in
-// the ROM writes it, so the trap handler tells a trap before .data and .bss exist without DCCM.
+// mscratch value from the runtime-init check on. Every CPU reset clears mscratch and nothing else
+// in the ROM writes it, so the trap handler tells a trap before .data and .bss exist without DCCM.
 #define ROM_TRAP_RUNTIME_READY 0x52554E31u
 
 // Set when a trap starts its ring offer, so a trap inside the offer does not start another.
