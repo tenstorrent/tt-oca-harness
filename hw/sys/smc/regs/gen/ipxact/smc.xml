@@ -51269,12 +51269,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>dec_error</ipxact:name>
-                <ipxact:description>DCache ECC correctable error</ipxact:description>
+                <ipxact:description>DCache ECC correctable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h6</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>deu_error</ipxact:name>
-                <ipxact:description>DCache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>DCache ECC uncorrectable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h7</ipxact:value>
               </ipxact:enumeratedValue>
             </ipxact:enumeratedValues>
@@ -51762,12 +51762,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>dec_error</ipxact:name>
-                <ipxact:description>DCache ECC correctable error</ipxact:description>
+                <ipxact:description>DCache ECC correctable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h6</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>deu_error</ipxact:name>
-                <ipxact:description>DCache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>DCache ECC uncorrectable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h7</ipxact:value>
               </ipxact:enumeratedValue>
             </ipxact:enumeratedValues>
@@ -52255,12 +52255,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>dec_error</ipxact:name>
-                <ipxact:description>DCache ECC correctable error</ipxact:description>
+                <ipxact:description>DCache ECC correctable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h6</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>deu_error</ipxact:name>
-                <ipxact:description>DCache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>DCache ECC uncorrectable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h7</ipxact:value>
               </ipxact:enumeratedValue>
             </ipxact:enumeratedValues>
@@ -52748,12 +52748,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>dec_error</ipxact:name>
-                <ipxact:description>DCache ECC correctable error</ipxact:description>
+                <ipxact:description>DCache ECC correctable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h6</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>deu_error</ipxact:name>
-                <ipxact:description>DCache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>DCache ECC uncorrectable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported</ipxact:description>
                 <ipxact:value>'h7</ipxact:value>
               </ipxact:enumeratedValue>
             </ipxact:enumeratedValues>

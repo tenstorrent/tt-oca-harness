@@ -19,8 +19,8 @@ addrmap bus_error_unit {
         ieu_error = 3'd3 { desc = "ICache ECC uncorrectable error"; };
         rsvd      = 3'd4 { desc = "Reserved/Unused bit"; };
         dtl_error = 3'd5 { desc = "DCache tilelink bus error"; };
-        dec_error = 3'd6 { desc = "DCache ECC correctable error"; };
-        deu_error = 3'd7 { desc = "DCache ECC uncorrectable error"; };
+        dec_error = 3'd6 { desc = "DCache ECC correctable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported"; };
+        deu_error = 3'd7 { desc = "DCache ECC uncorrectable error: a tag error, on the access that reads the tag, or a data error in a dirty line, when the line is written back or returned to a probe. A data error in a clean line is repaired by fetching the line again and is not reported"; };
     };
 
     reg CAUSE {

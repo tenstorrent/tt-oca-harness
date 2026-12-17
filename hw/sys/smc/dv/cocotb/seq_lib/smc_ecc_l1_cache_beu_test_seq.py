@@ -6,9 +6,15 @@ cpu.adoc, "Memory System": "L1 I-Cache per core ... tag/data parity", "L1
 D-Cache per core ... tag/data SECDED ECC". cpu.adoc, "Bus Error Reporting":
 each core's BEU "reports errors seen by that core's L1 caches: instruction-cache
 correctable errors, ..., data-cache correctable errors, data-cache uncorrectable
-errors"; "`ENABLE` selects events that capture `CAUSE` and `PHYS_ADDR` while
-`CAUSE` is zero. Instruction-cache correctable errors capture a physical address
-of zero. The register named `ACCRUED_ENABLE` is instead sticky event status".
+errors"; "A data-cache tag error is reported on the access that reads the tag. A
+data-cache data error is reported only when the line that holds it leaves the
+cache dirty ... A data error in a clean line, correctable or uncorrectable, is
+repaired without a report: the cache invalidates the line and fetches it again,
+no BEU event accrues, `CAUSE` and `PHYS_ADDR` are not captured, and
+`cluster_ded` is not asserted"; "`ENABLE` selects events that capture `CAUSE`
+and `PHYS_ADDR` while `CAUSE` is zero. Instruction-cache correctable errors
+capture a physical address of zero. The register named `ACCRUED_ENABLE` is
+instead sticky event status".
 bus_error_unit.rdl gives the event numbers (read here from the generated
 header): 2 instruction-cache correctable, 6 data-cache correctable, 7 data-cache
 uncorrectable. port_table.adoc, `smc_ras_o`:
@@ -66,18 +72,15 @@ no event (parity) and fail. Which data bank belongs to which core is not
 documented either: the one-bank phase requires one BEU to report per bank and
 four different BEUs over the four banks, and logs the pairing as observed.
 
-SCOPE LIMIT, data-cache correctable error: cpu.adoc lists "data-cache
-correctable errors" among the BEU events with no condition. In simulation a
-one-bit flip in a line the core only loads (a clean line) gave no BEU event;
-the same flip in a line the core also stores to (a dirty line) gave event 6.
-`smc_ecc_dcache_secded_beu_test` grades dirty lines only. The clean-line case is
-`smc_ecc_dcache_clean_line_sec_beu_test` (`rtl_issue`, expected to fail), see
-issue #4212.
+Dirty and clean lines: `smc_ecc_dcache_secded_beu_test` grades the reported
+dirty-line case, `smc_ecc_dcache_clean_line_sec_beu_test` the unreported
+clean-line repair.
 
 DOES NOT DEFEND: the BEU interrupt outputs, `PHYS_ADDR` of a data-cache event
 (logged, no document states it), the BEU `ENABLE` reset value (the capture of
-`CAUSE` depends on it, but it is not read), or the data a core loads after an
-uncorrectable error.
+`CAUSE` depends on it, but it is not read), the data a core loads after an
+uncorrectable error, or an uncorrectable data error in a clean line (stated by
+cpu.adoc, not flipped here).
 """
 
 from __future__ import annotations
@@ -139,6 +142,8 @@ _LOOP_SETTLE_CYCLES = 4_000
 _EVENT_POLLS = 8
 _EVENT_POLL_GAP_CYCLES = 500
 _QUIET_CYCLES = 20_000
+# One 64-byte D-cache line (cpu.adoc: 4 KiB, 32 sets x 2 ways) in 8-byte scratchpad words.
+CLEAN_LINE_REFILL_READS = 64 // 8
 
 
 def _scratch(index: int) -> int:
@@ -564,59 +569,88 @@ class smc_ecc_dcache_secded_beu_test_seq(_SmcL1CacheBeuSeq):
 
 
 class smc_ecc_dcache_clean_line_sec_beu_test_seq(_SmcL1CacheBeuSeq):
-    """A correctable D-cache data error in a line the core only loads: BEU event 6.
-
-    cpu.adoc, "Bus Error Reporting", lists "data-cache correctable errors" with
-    no condition, so the event is expected here as well. Against current RTL
-    this fails (issue #4212): the leaf is held out in `rtl_issue`.
-    """
+    """A correctable D-cache data error in a line the core only loads: one refill, no write,
+    no BEU event, no cluster_ded."""
 
     def __init__(self, name: str = "smc_ecc_dcache_clean_line_sec_beu_test_seq") -> None:
         super().__init__(name)
 
     async def body(self) -> None:
         dut = cocotb.top
+        clk = dut.clk_smc_i
         core = 0
         line_bank = bank_of(_LOOP_WORD_OFFSET + core * 0x40)
-        await self._boot_and_baseline(load_only=True)
+        store_loop = ecc_control("STORE_DCACHE_CLEAN_SEC")
+        await self._boot_and_baseline(load_only=not store_loop)
         await self._arm("CLEAN_SEC")
         writes_before = int(dut.tb_cpu_scratch_write_count.value)
         reads_before = snapshot_scratch_bank_reads()[line_bank]
-        await self._poke_both_codewords(POKE_DCACHE_DATA, ONE_BIT, "DCACHE_CLEAN_SEC", bank=core)
-        await ClockCycles(dut.clk_smc_i, _QUIET_CYCLES)
-        reads = snapshot_scratch_bank_reads()[line_bank] - reads_before
-        writes = int(dut.tb_cpu_scratch_write_count.value) - writes_before
-        cause, accrued = await self._live_status(core, "CLEAN_SEC")
+        ded_before = self.ded_cycles
+        if not ecc_control("SKIP_DCACHE_CLEAN_SEC"):
+            await self._poke_both_codewords(
+                POKE_DCACHE_DATA, ONE_BIT, "DCACHE_CLEAN_SEC", bank=core
+            )
+        await ClockCycles(clk, _QUIET_CYCLES)
+        reads_at_window_end = snapshot_scratch_bank_reads()[line_bank]
+        refill_reads = reads_at_window_end - reads_before
+        write_beats_since_flip = int(dut.tb_cpu_scratch_write_count.value) - writes_before
+        await ClockCycles(clk, _QUIET_CYCLES)
+        reads_after_refill = snapshot_scratch_bank_reads()[line_bank] - reads_at_window_end
+        status = [await self._live_status(n, "CLEAN_SEC") for n in range(CORE_COUNT)]
+        phys = [await self._phys(n, "CLEAN_SEC") for n in range(CORE_COUNT)]
+        ded = self.ded_cycles - ded_before
+        ded_seen = int(dut.tb_cluster_ded_seen.value)
         cocotb.log.info(
             "core %d, clean line: one bit flipped in both codewords of every row of D-cache data "
-            "bank %d gave BEU%d ACCRUED_ENABLE 0x%x, CAUSE %d; %d reads of scratch bank %d (the "
-            "line's) and %d scratchpad write beats in %d cycles since the flip",
+            "bank %d; %d reads of scratch bank %d (the line's) and %d scratchpad write beats in "
+            "%d cycles since the flip, %d reads of that bank in the next %d cycles; (CAUSE, "
+            "ACCRUED_ENABLE) per BEU %s, PHYS_ADDR per BEU %s; cluster_ded read 1 on %d cycles "
+            "since the flip, sticky %d",
             core,
             core,
-            core,
-            accrued,
-            cause,
-            reads,
+            refill_reads,
             line_bank,
-            writes,
+            write_beats_since_flip,
             _QUIET_CYCLES,
+            reads_after_refill,
+            _QUIET_CYCLES,
+            status,
+            [hex(p) for p in phys],
+            ded,
+            ded_seen,
         )
-        assert writes == 0, (
-            f"{writes} scratchpad write beats in a load-only run: the line was not clean"
-        )
-        assert reads > 0, (
-            f"no read of scratch bank {line_bank} after the flip: the core did not fetch the "
-            "line again, so nothing shows its D-cache met the flipped word"
-        )
-        assert accrued & (1 << EVT_DCACHE_CORRECTABLE) and cause == EVT_DCACHE_CORRECTABLE, (
-            f"CHK-DCACHE-CLEAN-LINE-SEC-BEU FAIL: BEU{core} ACCRUED_ENABLE 0x{accrued:x} CAUSE "
-            f"{cause} after a one-bit flip in a clean D-cache line the core fetched again "
-            f"({reads} scratchpad reads), expected event {EVT_DCACHE_CORRECTABLE} "
-            f"(0x{1 << EVT_DCACHE_CORRECTABLE:x})"
+        reporting_beus = [
+            f"BEU{n} ACCRUED_ENABLE 0x{accrued:x} CAUSE {cause} PHYS_ADDR 0x{phys[n]:x}"
+            for n, (cause, accrued) in enumerate(status)
+            if accrued or cause or phys[n] != PHYS_SENTINEL
+        ]
+        assert not reporting_beus and ded == 0 and ded_seen == 0, (
+            f"CHK-DCACHE-CLEAN-LINE-SEC-NO-EVENT FAIL: {reporting_beus}; cluster_ded read 1 on "
+            f"{ded} cycles since the flip, sticky {ded_seen}; expected every BEU at "
+            f"ACCRUED_ENABLE 0, CAUSE 0, PHYS_ADDR 0x{PHYS_SENTINEL:x} and no cluster_ded after "
+            "a correctable error in a clean D-cache line"
         )
         self._chk(
-            "CHK-DCACHE-CLEAN-LINE-SEC-BEU",
-            f"one bit flipped in a clean D-cache line of core {core}: BEU{core} accrued event "
-            f"{EVT_DCACHE_CORRECTABLE} and captured CAUSE {EVT_DCACHE_CORRECTABLE}",
+            "CHK-DCACHE-CLEAN-LINE-SEC-NO-EVENT",
+            f"one bit flipped in a clean D-cache line of core {core}: each of {CORE_COUNT} BEUs "
+            f"read ACCRUED_ENABLE 0 and CAUSE 0 from a later loop pass and kept the PHYS_ADDR "
+            f"sentinel 0x{PHYS_SENTINEL:x}, and cluster_ded read 1 on no cycle since the flip",
+        )
+        assert (
+            write_beats_since_flip == 0
+            and refill_reads == CLEAN_LINE_REFILL_READS
+            and reads_after_refill == 0
+        ), (
+            f"CHK-DCACHE-CLEAN-LINE-REFILL FAIL: {write_beats_since_flip} scratchpad write beats "
+            f"and {refill_reads} reads of scratch bank {line_bank} in {_QUIET_CYCLES} cycles "
+            f"since the flip, then {reads_after_refill} reads in the next {_QUIET_CYCLES}; "
+            f"expected no write (the line is clean), one line refill of "
+            f"{CLEAN_LINE_REFILL_READS} reads, then none"
+        )
+        self._chk(
+            "CHK-DCACHE-CLEAN-LINE-REFILL",
+            f"no scratchpad write and {refill_reads} reads of scratch bank {line_bank} (one "
+            f"line) in {_QUIET_CYCLES} cycles after the flip, then no read of that bank in the "
+            f"next {_QUIET_CYCLES}: the core refetched the clean line once",
         )
         ecc_controls_must_have_failed()
