@@ -10,6 +10,17 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Added
+
+- SEP Boot ROM BL1 entry record (SEP-ROM-HOFF-050 and SEP-ROM-HOFF-060). Before
+  the ICCM ECC pad and the BL1 copy, the ROM records the BL1 entry the hand-off
+  locates, and the complement of the entry a second TOC parse derives, in
+  ROM-private DCCM. The pre-hand-off self-check checks the pair twice, so it
+  runs eight checks and its expected token changes. The jump loads the record
+  once, releases the PMP rule of the region that holds it, and folds a
+  disagreeing pair into the BL1 jump address with the token, so a record changed
+  after the self-check faults on the first BL1 fetch (#4136).
+
 ### Fixed
 
 - The UART reception timeout stayed pending after a receive FIFO reset or a

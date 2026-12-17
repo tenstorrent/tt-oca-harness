@@ -28,14 +28,18 @@ SRAM source when initializing DCCM.
 
 === Transfer of control
 
-The entry address is the ICCM load address plus the TOC entry offset. After the
-DMA succeeds and the pre-hand-off self-check passes, BL0 writes the entry to
-`mepc` with the self-check token folded in, executes `fence.i` and `fence`, and
-uses `mret` to transfer control. The expected token leaves the entry unchanged;
-any other token moves it outside every region executable after the release, so
+The entry address is the ICCM load address plus the TOC entry offset. Before the
+copy, BL0 derives it twice and records the first derivation and the complement
+of the second. After the DMA succeeds and the pre-hand-off self-check passes,
+BL0 loads the recorded entry once, writes it to `mepc` with the self-check token
+and the record pair folded in, executes `fence.i` and `fence`, and uses `mret`
+to transfer control. The expected token and an agreeing record pair leave the
+entry unchanged; any other token moves it outside every region executable after
+the release, and a disagreeing pair moves it 2 GiB from the recorded value, so
 in the default `PMP_ENABLE=1` build the first fetch faults (`rom.adoc`,
-SEP-ROM-HOFF-050). The fences make the newly written instructions visible to the
-fetch unit and complete prior memory activity before BL1 runs.
+SEP-ROM-HOFF-050, which also names the record values this does not cover). The
+fences make the newly written instructions visible to the fetch unit and
+complete prior memory activity before BL1 runs.
 
 The handoff is non-returning. Reaching its caller again is an error. BL0 does
 not publish a success verdict before the transfer; BL1 proves successful
