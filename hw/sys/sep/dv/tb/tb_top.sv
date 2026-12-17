@@ -476,11 +476,13 @@ module sep_uvm_top
     // assertion this block shifts rst_vec_i into the TDR on the first clock where
     // stap_sep reads 0 and sep_cpu_reset_n still reads 0: SEP core debug opens one
     // clk_i edge after fuse sensing completes, the CPU reset releases at least four
-    // edges after it, and the shift takes no clk_i time. A life-cycle state that
-    // keeps SEP core debug disabled leaves the TDR at its reset value; the block then
-    // logs that it did not shift. It polls on the clock edge rather than a bare level
-    // `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably re-trigger a
-    // `wait` under Verilator.
+    // edges after it, and the shift takes 163 ps (54 TCK cycles of 3 ps after a 1 ps
+    // TRST pulse), less than one clk_i period. A life-cycle state that keeps SEP core
+    // debug disabled leaves the TDR at its reset value; the block then logs that it
+    // did not shift. With jtag_bench_own_i = 1 the leaf owns the TAP pins, so the
+    // block shifts nothing and logs that. It polls on the clock edge rather than a
+    // bare level `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably
+    // re-trigger a `wait` under Verilator.
     initial begin : init_reset_vector_tdr
         if ($test$plusargs("cpu_boot")) begin
             forever begin
@@ -497,7 +499,11 @@ module sep_uvm_top
                     end
                     if ($isunknown(rst_vec_i) || (rst_vec_i === '0)) continue;
                     if ((rst_ni === 1'b1) && (dbg_disable_stap_sep_o === 1'b0)) begin
-                        program_reset_vector_tdr({rst_vec_i, 1'b0});
+                        if (jtag_bench_own_i === 1'b1)
+                            $display("[SEP OSS DV] Reset-vector TDR not programmed: %s",
+                                     "jtag_bench_own_i=1, the leaf owns the core TAP pins");
+                        else
+                            program_reset_vector_tdr({rst_vec_i, 1'b0});
                         break;
                     end
                 end
