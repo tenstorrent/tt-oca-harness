@@ -32,21 +32,6 @@ puts "INFO: Loading SMC-specific CDC/RDC constraints"
 #   defined.
 
 ################################################################################
-# GLITCH-FREE CELL CONFIGURATION
-################################################################################
-
-configure_glitch_free_cells -ignore_modules [cdc_mod {prim_ag_clk_mux}]
-
-# prim_ag_clk_mux: inner flops can sit under different clock roots.
-# define_glitch_free_mux + configure_glitch_free_cells declare the mux glitch-safe per
-# methodology; treat residual inner-cell flop crossings as structural/library-contained
-# analysis, not pad-boundary CDC.
-
-define_glitch_free_mux -module ${::MODPREFIX}prim_ag_clk_mux \
-    -clock {clk0_i clk1_i} \
-    -select {sel_i}
-
-################################################################################
 # ASYNC-RESET SYNCHRONIZERS (SMC CPU CLUSTER)
 ################################################################################
 # SMC-CPU-complex (Chipyard/Rocket) async-reset synchronizer modules.

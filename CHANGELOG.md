@@ -19,6 +19,13 @@ minor release it updates.
   set the block bit of `PERIPH_BUS_ERR_STATUS` or
   `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt.
 
+### Fixed
+
+- The UART reception timeout stayed pending after a receive FIFO reset or a
+  change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
+  it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
+  set (#4476).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

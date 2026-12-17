@@ -7,10 +7,10 @@ more through the receiver buffer register, then two back to back so the second
 overwrites the unread first without an overrun; select DMA mode 1 with the
 receive trigger at four characters and check the reception timeout below the
 trigger and the round trip with it reached; then time the reception timeout
-on the raw interrupt line with IER clear. On wrapper 0, whose receive pad the
-testbench drives: set MCR.LINE_LOOPBACK, check the four MSR level bits read 0
-and that nothing is received, and burst more characters than the transmit FIFO
-holds so it fills and drains.
+on the raw interrupt line with IER.ERBFI set and check that IER 0 masks it. On
+wrapper 0, whose receive pad the testbench drives: set MCR.LINE_LOOPBACK, check
+the four MSR level bits read 0 and that nothing is received, and burst more
+characters than the transmit FIFO holds so it fills and drains.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from smc_base_test import smc_base_test
 # sequence that silently stopped issuing accesses. Every leg polls, so the real
 # count is higher and depends on the baud rate.
 #
-# 4 wrappers, at least 76 SEP_IN AXI accesses each:
+# 4 wrappers, at least 80 SEP_IN AXI accesses each:
 #   UART setup and restore                                              10 + 8
 #   receiver-buffer leg: the parked character and its poll, FCR off, IIR,
 #     LSR, then per character a THR write, a poll and an RBR read, the
@@ -36,13 +36,14 @@ from smc_base_test import smc_base_test
 #     drain poll each, one IIR poll, four RBR reads, IER and FCR
 #                                                        7 + 2 x 4 + 1 + 4 + 2
 #   timed timeout leg: four divisor and format writes, FCR, IER, IIR, LSR,
-#     the character and its poll, IER, IIR, RBR, IIR                   8 + 2 + 4
+#     the character and its poll, IIR, IER, IIR, IER, IER, IIR, RBR, IIR,
+#     IER                                                            8 + 2 + 9
 #
 # plus 80 on wrapper 0 for the line-loopback leg: the divisor change, the two
 # MCR writes with the two MSR reads of the loopback control, FCR, two MSR
 # reads, the quiet character and its drain poll, the 64-character burst and
 # the two LSR reads around it, and the MCR restore.
-UART_CORE_MODE_SELECT_MIN_CSR_ACCESSES = 4 * 76 + 80
+UART_CORE_MODE_SELECT_MIN_CSR_ACCESSES = 4 * 80 + 80
 
 
 @pyuvm.test()
@@ -56,7 +57,7 @@ class smc_uart_core_mode_select_test(smc_base_test):
         "CHK-UART-RBR-PATH",
         "CHK-UART-RX-TIMEOUT",
         "CHK-UART-RX-TIMEOUT-4CHAR",
-        "CHK-UART-RX-TIMEOUT-IER-INDEPENDENT",
+        "CHK-UART-RX-TIMEOUT-ERBFI-MASK",
     )
     min_evidence = 7
 

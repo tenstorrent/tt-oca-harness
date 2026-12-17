@@ -642,6 +642,8 @@ module uart_core
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       reception_timeout_intr <= 1'b0;
+    end else if (uart_fifo_rxrst) begin
+      reception_timeout_intr <= 1'b0;
     end else if (event_rx_timeout) begin
       reception_timeout_intr <= 1'b1;
     end else if (rx_fifo_rready) begin
@@ -649,7 +651,9 @@ module uart_core
     end
   end
 
-  assign intr_reqs.reception_timeout = reception_timeout_intr || reception_timeout_intr_test;
+  // UART 16550: IER.ERBFI enables both receive interrupts.
+  assign intr_reqs.reception_timeout =
+        (reception_timeout_intr || reception_timeout_intr_test) && received_data_ready_intr_en;
 
   // Received Data Ready Interrupt
   always_ff @(posedge clk_i or negedge rst_ni) begin
