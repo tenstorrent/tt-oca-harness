@@ -129,15 +129,15 @@ Condition 15 "1855258538" "(edn_rsp_i.edn_ack & req_pending_q & ((~entropy_clear
 // SEP ESRC external-register read-only request (formal proof).
 
 // ---- SEP-ESRC-EXT-REQ-RD-ONLY (condition) ----
-CHECKSUM: "2840237520 2224700567"
+CHECKSUM: "1067995842 766620949"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
 ANNOTATION: "SEP-ESRC-EXT-REQ-RD-ONLY: formal proof, top sep_esrc_extreq_sby_top (entropy_source_reg with flat AXI-Lite ports and hwif_in free; entropy_source.sv:777 connects hwif_out to reg_out, which nothing else drives), every input free, no assumption (SymbiYosys, abc pdr, unbounded; immediate asserts ast_esrc_extreq_fifo_rd_only, ast_esrc_extreq_biw_rd_only and ast_esrc_extreq_noise_rd_only; twins tw_esrc_extreq_fifo_req, tw_esrc_extreq_biw_req, tw_esrc_extreq_noise_req and tw_esrc_extreq_is_wr fail). hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:2091,3209,3285 drive the req of the external registers FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA as !decoded_req_is_wr ? strobe : '0, and :2092,3210,3286 drive req_is_wr with decoded_req_is_wr, so req is 1 only with req_is_wr 0. Excluded: the vectors with fifo_access_en_i 1, req 1 and !req_is_wr 0 of the three pops at entropy_source.sv:449-450 (u_entropy_fifo), :489-490 (biw_obs_pop) and :609-610 (noise_obs_pop), and the vectors with rst_ni 1, req 1 and !req_is_wr 0 of the three rd_acks at :522-523, :652-653 and :745-746. NOT waived: the fifo_access_en_i 0 and rst_ni 0 vectors and every other vector. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_extreq_fifo_rd_only, ast_esrc_extreq_biw_rd_only, ast_esrc_extreq_noise_rd_only, tw_esrc_extreq_fifo_req, tw_esrc_extreq_biw_req, tw_esrc_extreq_noise_req, tw_esrc_extreq_is_wr."
-Condition 11 "3179262187" "(fifo_access_en_i && reg_out.FIFO_RDATA.req && ((!reg_out.FIFO_RDATA.req_is_wr))) 1 -1" (3 "110")
-Condition 15 "2688492953" "(fifo_access_en_i && reg_out.BIW_OBS_RDATA.req && ((!reg_out.BIW_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
-Condition 17 "709326026" "(rst_ni && reg_out.BIW_OBS_RDATA.req && ((!reg_out.BIW_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
-Condition 23 "2641483560" "(fifo_access_en_i && reg_out.NOISE_OBS_RDATA.req && ((!reg_out.NOISE_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
-Condition 27 "4160683763" "(rst_ni && reg_out.NOISE_OBS_RDATA.req && ((!reg_out.NOISE_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
-Condition 30 "551999651" "(rst_ni && reg_out.FIFO_RDATA.req && ((!reg_out.FIFO_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 12 "3179262187" "(fifo_access_en_i && reg_out.FIFO_RDATA.req && ((!reg_out.FIFO_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 16 "2688492953" "(fifo_access_en_i && reg_out.BIW_OBS_RDATA.req && ((!reg_out.BIW_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 18 "709326026" "(rst_ni && reg_out.BIW_OBS_RDATA.req && ((!reg_out.BIW_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 24 "2641483560" "(fifo_access_en_i && reg_out.NOISE_OBS_RDATA.req && ((!reg_out.NOISE_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 28 "4160683763" "(rst_ni && reg_out.NOISE_OBS_RDATA.req && ((!reg_out.NOISE_OBS_RDATA.req_is_wr))) 1 -1" (3 "110")
+Condition 31 "551999651" "(rst_ni && reg_out.FIFO_RDATA.req && ((!reg_out.FIFO_RDATA.req_is_wr))) 1 -1" (3 "110")
 
 // ---- SEP-ESRC-REG-EXT-PEND (condition) ----
 CHECKSUM: "5682980 2119978618"

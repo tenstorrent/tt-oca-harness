@@ -384,13 +384,13 @@ module entropy_source
     // exposed via GENERATOR_*_HEALTH_STATUS as monitor-only status.
     // ----------------------------------------------------------------------
 
-    // Clock gating for 32-bit health test: disabled when BIW compressor is bypassed.
+    // Clock gating for 32-bit health test: off in compressor bypass, except for health_test_clr.
     assign health_test_enable      = ~reg_out.CTRL.BYPASS_ENTROPY_COMPRESSOR.value;
     assign health_test_valid_gated = entropy_stream_valid & health_test_enable;
 
     prim_clock_gating u_health_test_clk_gate (
         .clk_i  (clk_i),
-        .en_i   (health_test_enable),
+        .en_i   (health_test_enable | health_test_clr),
         .test_en_i (test_en_i),
         .clk_o  (health_test_clk)
     );

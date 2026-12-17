@@ -45,7 +45,7 @@ output select takes the whitener output, or, when
 `CTRL.BYPASS_ENTROPY_COMPRESSOR` is set, the twelve uncompressed decorrelator
 bytes as three 32-bit words (<<entropy-source-bypass-packing,packing order>>), downsampled by
 `CTRL.DOWNSAMPLE_RATE`. The 32-bit
-health test is clock-gated off in that mode. The register block configures every
+health test is clock-gated off in that mode, except for the clock of a `CTRL.MODULE_ENABLE` 0-to-1 transition, which clears it. The register block configures every
 stage; its connections to individual stages are not drawn. The debug monitor
 routes one of 256 internal signals to `signal_monitor_o`.
 
