@@ -240,7 +240,8 @@ Outstanding requests::
 The SMU keeps the AXI order of each ID and accepts at least the outstanding
 requests that the TRM lists; beyond them `smu_axi_in` can stall for every ID. A
 request that waits holds back every later request on its channel, whatever its
-address.
+address. Read data beats with different IDs can interleave on `smu_axi_in`; the
+system fabric must accept interleaved read data.
 
 Requests to the SEP::
 Send no request to the SEP aperture while the SEP is in reset; see
@@ -250,11 +251,26 @@ endif::backend-html5[]
 ifdef::backend-pdf[]
 <<sep-integration,SEP Integration>>.
 endif::backend-pdf[]
-Recover a path that such a request has blocked only with a primary reset.
+After each primary reset until the SEP reset releases, and while the JTAG SEP
+reset override holds it, the SEP aperture is `[0x0000_0000, 0x0100_0000)`, so
+requests to that range on `smu_axi_in` and from `smc_out` go to `sep_in`. After
+the release they still go to `sep_in` until SEP firmware moves the base, and the
+SEP inbound filter answers them with `DECERR` until SEP firmware enables a
+matching entry or SEP-scope debug bypasses the filter.
+A read that the SEP reset cuts after part of its data never receives `RLAST`,
+so a system fabric that cannot interleave read data stalls every later read on
+`smu_axi_in`. Recover a path that such a request has blocked only with a
+primary reset.
 
 Error responses::
 Every beat of a crossbar `DECERR` response carries `DECERR`, and every read
-beat carries the data `0xBADCAB1E` in each 32-bit half.
+beat carries the data `0xBADCAB1E` in each 32-bit half; see
+ifdef::backend-html5[]
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-decerr[SMU AXI crossbar DECERR responses].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+the SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
 
 ifdef::backend-html5[]
 The limits, the ordering rules and the behaviour during a SEP reset are in

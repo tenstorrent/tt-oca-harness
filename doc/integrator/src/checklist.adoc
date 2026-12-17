@@ -65,8 +65,8 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
-|Send nothing to the SEP aperture while the SEP is in reset
-|Boot and debug flows reviewed for traffic to the SEP aperture before the SEP reset releases
+|Send nothing to the SEP aperture while the SEP is in reset, when the aperture is `[0x0000_0000, 0x0100_0000)`
+|Boot and debug flows reviewed for traffic to `[0x0000_0000, 0x0100_0000)` before the SEP reset releases and while the JTAG SEP reset override holds it
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
@@ -141,8 +141,8 @@ ifdef::backend-pdf[]
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]
-|Send nothing to the SEP aperture while the SEP is in reset
-|Boot and debug flows reviewed for traffic to the SEP aperture before the SEP reset releases
+|Send nothing to the SEP aperture while the SEP is in reset, when the aperture is `[0x0000_0000, 0x0100_0000)`
+|Boot and debug flows reviewed for traffic to `[0x0000_0000, 0x0100_0000)` before the SEP reset releases and while the JTAG SEP reset override holds it
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]
