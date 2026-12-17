@@ -83,8 +83,10 @@ Checkers:
                    unchanged and ends with ``program_busy`` 0
                    (``program_enable``: enables the program request).
   CHK-IF-OOB-CMD   each out-of-range read and program passes 0 commands to
-                   ``efuse_shim_command_req_o`` and changes no bit at
-                   ``otp_bank_probe_o`` from the case frame to the flag clear
+                   ``efuse_shim_command_req_o`` from the status read after the
+                   pre-go sense to the flag check before the clear, and changes
+                   no bit at ``otp_bank_probe_o`` from the case frame to that
+                   flag check
                    (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``,
                    ``EFUSE_PROGRAM_ADDR`` and ``EFUSE_READ_ADDR``: a start at or
                    beyond the implemented size is not issued). One address has an
