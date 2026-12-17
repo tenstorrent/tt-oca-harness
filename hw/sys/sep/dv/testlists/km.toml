@@ -230,7 +230,7 @@ args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
 # KM mailbox as a SEP-side register surface. KM stays in software reset, so no
 # +km_rom_hex: this leaf grades the registers, not a command stream.
 # Shard 1 of 2 of sep_km_mailbox_protocol_rand_test: every leg except the
-# register-write backpressure leg.
+# register-write and order backpressure legs.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_mailbox_protocol_rand_test_shard1"
 module = "km.sep_km_mailbox_protocol_rand_test"
@@ -247,7 +247,7 @@ args = ["+skip_fuse_sense", "+sep_shard=1"]
 
 [[tests]]
 # Shard 2 of 2 of sep_km_mailbox_protocol_rand_test: the idle check and the
-# register-write backpressure leg, from the reset state.
+# register-write and order backpressure legs, from the reset state.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_mailbox_protocol_rand_test_shard2"
 module = "km.sep_km_mailbox_protocol_rand_test"

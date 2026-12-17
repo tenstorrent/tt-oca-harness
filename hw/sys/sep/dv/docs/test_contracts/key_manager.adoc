@@ -1274,7 +1274,7 @@ delivered key in the round before.
 
 *Run mode*: `no_cpu`, `+skip_fuse_sense`, KM held in `SW_RESET_N` (reset default).
 No `+km_rom_hex`: this leaf grades the SEP-side registers, not a command stream.
-Testlist: two shards (`+sep_shard`, `env/sep_shard.py`, entries `sep_km_mailbox_protocol_rand_test_shard1` and `_shard2`), each from its own seed and its own boot. Shard 1 runs every leg except the register-write backpressure leg and grades every check except CHK-MBX-BP-REG, which includes the sub-word fill leg (CHK-MBX-SUBWORD-FILL, CTRL-MBX-SUBWORD-FILL). Shard 2 runs CHK-HELD, CHK-IDLE and the register-write backpressure leg from the reset state and grades CHK-MBX-BP-REG. The shards together grade every check of the leaf; without `+sep_shard` the module runs every leg in one boot.
+Testlist: two shards (`+sep_shard`, `env/sep_shard.py`, entries `sep_km_mailbox_protocol_rand_test_shard1` and `_shard2`), each from its own seed and its own boot. Shard 1 runs every leg except the register-write and order backpressure legs and grades every check except CHK-MBX-BP-REG and CHK-MBX-BP-ORDER, which includes the sub-word fill leg (CHK-MBX-SUBWORD-FILL, CTRL-MBX-SUBWORD-FILL). Shard 2 runs CHK-HELD, CHK-IDLE and the register-write and order backpressure legs from the reset state and grades CHK-MBX-BP-REG and CHK-MBX-BP-ORDER. The shards together grade every check of the leaf; without `+sep_shard` the module runs every leg in one boot.
 
 *Source Module*: `sep_km_mailbox_protocol_rand_test`
 
@@ -1292,9 +1292,11 @@ three writes cover all three orders), each AW/W gap (1 to 4 clocks) and BREADY
 hold (32 + 8 to 24 clocks), the hold of the outstanding pair (32 + 16 to 32
 clocks), the RREADY hold (32 + 8 to 24 clocks), the register-write order and
 gap, two different `SEP_CTRL` response-bit values and two different
-`SEP_IRQ_ENABLE` sticky-source values, and the data of the `SEP_READ_DATA`
-write and of the sub-word accesses. Each hold counts from the start of the
-access, so its first 32 clocks cover the arrival of the response.
+`SEP_IRQ_ENABLE` sticky-source values, the data of the `SEP_READ_DATA`
+write and of the sub-word accesses, and the data word of the order leg, which
+reuses the hold of the outstanding pair and the RREADY hold. Each hold counts
+from the start of the access, so its first 32 clocks cover the arrival of the
+response.
 
 *Objective*: the SEP-side KM mailbox as a REGISTER surface rather than a
 transport. `STATUS` depth and full/empty, the two SEP-reachable sticky error
@@ -1349,7 +1351,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   only what the core issues (AW with W, BREADY and RREADY held at 1), so the
   legs run on `m_axi` through the inbound filter, which stays on: from the
   CPU-LSU splice, disable every filter entry and program entry 0 to allow reads
-  and writes of the SEP-side mailbox registers; disable it after the three legs.
+  and writes of the SEP-side mailbox registers; disable it after the four legs.
 . Backpressure, inbound FIFO. Flush. Write `SEP_WRITE_DATA` with AW before W,
   W before AW and both together, each with a drawn AW/W gap and BREADY held,
   then with drawn extra orders; after each write read `SEP_STATUS`. Then issue
@@ -1364,6 +1366,13 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   outstanding writes, then read `SEP_CTRL`, `SEP_IRQ_ENABLE`, `SEP_STATUS` and
   `SEP_IRQ_STATUS` as four outstanding reads with RREADY held
   (CHK-MBX-BP-REG). Restore both registers to 0.
+. Backpressure, register and FIFO order. With both FIFOs empty and `SEP_CTRL`
+  = 0, write `SEP_WRITE_SEPARATOR.set` = 1 and then a drawn word to
+  `SEP_WRITE_DATA` as two outstanding writes with BREADY held; read
+  `SEP_STATUS`, the head word of the inbound FIFO (`KM-INFIFO`) and
+  `SEP_WRITE_SEPARATOR`. Then read `SEP_STATUS` and the empty `SEP_READ_DATA`
+  as two outstanding reads with RREADY held, and read `SEP_STATUS`
+  (CHK-MBX-BP-ORDER). Flush and write-1-to-clear `outbound_underflow`.
 . Write a drawn word to `SEP_READ_DATA` (CTRL-MBX-RDATA-WR-REACH,
   CHK-MBX-RDATA-WR, OBS-MBX-RDATA-WR).
 . Write 1 byte, then 2 bytes, at `SEP_WRITE_DATA` + 0, each followed by a read
@@ -1438,8 +1447,10 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |The read data of the held empty reads and of the outstanding `SEP_STATUS` read. Logged: no text states the data of an empty read in OKAY mode.
 |CHK-MBX-BP-REG
 |On `m_axi`, `SEP_CTRL` and `SEP_IRQ_ENABLE` written AW-first and W-first with BREADY held read back the written values; written again as two outstanding writes and read with `SEP_STATUS` and `SEP_IRQ_STATUS` as four outstanding reads with RREADY held, every response is OKAY with no timeout, the two registers read the second values, the status registers read the empty golden, and aggregator `[14]` reads 0, since no sticky error is set (`km_mailbox_sep.rdl`, `sw = rw`). Anchor: the read data and responses. Evidence: `CHK-MBX-BP-REG PASS`.
+|CHK-MBX-BP-ORDER
+|On `m_axi`, a register access and then a FIFO access outstanding together on one AXI ID, with the response held. `SEP_WRITE_SEPARATOR.set` = 1 and then a `SEP_WRITE_DATA` word with BREADY held give two B beats, each OKAY with no timeout; `SEP_STATUS` then reads `inbound_depth` 1, the head word of the inbound FIFO is the written word with the separator set, and `SEP_WRITE_SEPARATOR` reads 0 (`hw/ip/key_manager/regs/km_mailbox_sep.rdl:44-48`: the separator goes with the next inbound write and clears when that write completes). `SEP_STATUS` and then the empty `SEP_READ_DATA` with `SEP_CTRL` = 0 and RREADY held give two R beats with no timeout, OKAY with the `SEP_STATUS` golden and then SLVERR with data 0, and `outbound_underflow` is set after them (`km_mailbox_sep.rdl:351`: 0 = SLVERR). A subordinate answers every transaction with one response, in issue order for one AXI ID (AMBA AXI, IHI 0022, "Transaction ordering"). The register block answers later than the FIFO path, so a DUT that lets the FIFO write answer while the register B waits on the shared channel gives one B for two writes, or pushes the word before the separator is set, and fails. The read pair grades the count, order and codes of the R beats, not a popped word: the KM is held, so the outbound FIFO is empty. The SEP fabric takes the R of the register read at once and passes the FIFO read on later, so the two R beats do not meet at the mailbox here; the assertion `SepROnePath_A` in `km_mailbox.sv` checks the R channel of the mailbox in every test. Anchor: the B and R responses, `SEP_STATUS` and `KM-INFIFO`. Evidence: `CHK-MBX-BP-ORDER PASS: ... two OKAY B beats, inbound_depth 1, head word 0x1<w> (separator set); ... R beats OKAY 0x<s> then SLVERR 0x0`.
 |CTRL-MBX-BP-SHAPE
-|Control of CHK-MBX-BP-FIFO, CHK-MBX-BP-RD and CHK-MBX-BP-REG. For every profiled call, a monitor on the `sep_uvm_top` `m_axi` ports, sampled at each falling clock edge, shows the accesses of the call outstanding together (AW handshakes not yet answered by a B handshake, or AR not yet answered by R: at least 2 for a concurrent call, 1 for a single access), the B or R valid at 1 with its ready at 0 for at least one sample, and no unknown sample. The drawn hold is logged with the measured one; the measured hold is not compared with the drawn value, because the VIP counts its ready delay from the request phase and the response may arrive later. A VIP that ignores the timing profile or serialises the concurrent calls fails. Evidence: `CTRL-MBX-BP-SHAPE PASS: <leg> aw=<n> b=<n> ar=<n> r=<n> w_out=<n> r_out=<n> b_held=<n> r_held=<n> unknown=0 drawn_hold=<n>`.
+|Control of CHK-MBX-BP-FIFO, CHK-MBX-BP-RD, CHK-MBX-BP-REG and CHK-MBX-BP-ORDER. For every profiled call, a monitor on the `sep_uvm_top` `m_axi` ports, sampled at each falling clock edge, shows the accesses of the call outstanding together (AW handshakes not yet answered by a B handshake, or AR not yet answered by R: at least 2 for a concurrent call, 1 for a single access), the B or R valid at 1 with its ready at 0 for at least one sample, and no unknown sample. The drawn hold is logged with the measured one; the measured hold is not compared with the drawn value, because the VIP counts its ready delay from the request phase and the response may arrive later. A VIP that ignores the timing profile or serialises the concurrent calls fails. Evidence: `CTRL-MBX-BP-SHAPE PASS: <leg> aw=<n> b=<n> ar=<n> r=<n> w_out=<n> r_out=<n> b_held=<n> r_held=<n> unknown=0 drawn_hold=<n>`.
 
 |CHK-MBX-RDATA-WR
 |A 32-bit write to `SEP_READ_DATA` (`sw = r`) pushes no word into either FIFO and sets no sticky error: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after it. The outbound FIFO is empty because the KM is held, so a pop by the write leaves the same status and is not graded here. Anchor: the status golden. Evidence: `CHK-MBX-RDATA-WR PASS`.
