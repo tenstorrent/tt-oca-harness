@@ -2949,6 +2949,38 @@ args = [
 ]
 
 [[tests]]
+# The drain state of the SEP host isolate units: eight ext_in reads per crypto
+# domain are kept outstanding while SW_RESET_N is written over the SEP debug
+# module's system bus, so the isolation request rises with reads accepted by
+# the unit and not yet answered. Five domains, four system-bus accesses each,
+# so the span is set by the JTAG period.
+# +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
+# pll_wrap offers. The Key Manager stays in its software reset, so no Key
+# Manager ROM image is loaded.
+name = "smu_sep_isolate_drain_test"
+module = "smu_sep_isolate_drain_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
+tags = ["fabric", "sep", "sba", "reset", "axi"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  # TEST_DEV: every SEP debug path open, so the DTP forwards TMS to the SEP
+  # STAP and the debug module's system bus is reachable.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+  "+pll_sys_period_ns=10",
+]
+
+[[tests]]
 # SMC-side resets with crossbar traffic in flight: ext_in traffic into the SMC,
 # JTAG2AXI reads out of it and the SEP debug module's system bus around the
 # CORE0 watchdog and SEP bite warm resets, the cool-reset pin, the FLR-timed
@@ -4616,13 +4648,14 @@ tests = [
   "smu_axi_smc_cool_reset_in_flight_test",
   "smu_axi_ext_in_illegal_encoding_test",
   "smu_sep_reset_inflight_test",
+  "smu_sep_isolate_drain_test",
   "smu_smc_reset_inflight_test",
   "smu_dtp_jtag2axi_smc_reset_inflight_test",
   "smu_axi_concurrent_initiators_stall_test",
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 221
+expected_count = 222
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.

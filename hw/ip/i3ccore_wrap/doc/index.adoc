@@ -92,6 +92,8 @@ These misreport the core:
   ENTDAA is supported.
 * `I3C_EC.StdbyCtrlMode.STBY_CR_CONTROL.STBY_CR_ENABLE_INIT` mode `2'b11`
   behaves as `2'b01` (active controller), not Hot-Join-then-standby.
+* `I3CBase.DAT_SECTION_OFFSET.TABLE_SIZE` and `DCT_SECTION_OFFSET.TABLE_SIZE`
+  read 127, but each table has 16 entries; see <<i3ccore-wrap-memory-map>>.
 
 These behave as follows, which the descriptions leave unstated:
 

@@ -2984,8 +2984,10 @@ module sep_uvm_top
     // token_cmp_fault_copy_i picks the copy k of a collapse or disagree
     // pattern as a one-hot bit: copy 0 when the select is 0, undriven or
     // unknown, copy 1 for 2'b01, copy 2 for 2'b10. 2'b11 forces nothing. At
-    // copy 0 the two patterns force 110/000 and 110/001. The common-mode
-    // patterns ignore the select.
+    // copy 0 the two patterns force 110/000 and 110/001. The common-mode and
+    // all-copies collapse patterns ignore the select. An all-copies collapse
+    // (3'b101 both rails 0, 3'b110 both rails 1) leaves the three copies in
+    // agreement, so only the collapsed-pair detector can raise the fault.
     logic [2:0] token_cmp_copy_bit;
     logic       token_cmp_copy_ok;
     always_comb begin
@@ -3020,6 +3022,14 @@ module sep_uvm_top
         end else if (token_cmp_fault_inject_i === 3'b100) begin
             token_cmp_force_p = 3'b111;
             token_cmp_force_n = 3'b000;
+            token_cmp_do_force = 1'b1;
+        end else if (token_cmp_fault_inject_i === 3'b101) begin
+            token_cmp_force_p = 3'b000;
+            token_cmp_force_n = 3'b000;
+            token_cmp_do_force = 1'b1;
+        end else if (token_cmp_fault_inject_i === 3'b110) begin
+            token_cmp_force_p = 3'b111;
+            token_cmp_force_n = 3'b111;
             token_cmp_do_force = 1'b1;
         end
     end

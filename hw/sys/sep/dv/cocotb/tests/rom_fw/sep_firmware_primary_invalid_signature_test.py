@@ -106,7 +106,7 @@ class sep_firmware_primary_invalid_signature_test(sep_primary_fail_backup_boot_b
 
     def check_efuse(self, image) -> None:
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         # The anti-rollback and revocation checks both run BEFORE signature
         # verification, so either input being non-zero would terminate the primary
         # earlier with a different error and the signature would never be
@@ -116,7 +116,7 @@ class sep_firmware_primary_invalid_signature_test(sep_primary_fail_backup_boot_b
             f"precedes the signature check and would mask this defect"
         )
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
             f"rejection precedes the signature check on both slots"
         )
 
