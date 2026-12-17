@@ -81,7 +81,7 @@ class sep_rom_boot_state_enroll_fail_test(sep_rom_fatal_code_base):
         rises = [t for t, v in self.stall_log if v == 1]
         writes = self.fifo_writes(obs, entry_t) if entry_t is not None else []
         first = writes[0].t_ps if writes else None
-        drops = [t for t, v in self.stall_log if v == 0]
+        drops = self.stall_drops(rises[0]) if rises else []
         chk.ok(
             "STALL-HELD",
             bool(rises)

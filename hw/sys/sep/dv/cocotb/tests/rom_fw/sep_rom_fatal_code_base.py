@@ -57,7 +57,6 @@ from the image the run loads (+sep_boot_rom_image) and its symbol list.
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 
 import cocotb
@@ -82,6 +81,7 @@ from env.sep_rv32_trace_decode import (
     rd_of,
     rs1_of,
 )
+from env.sep_seeded_rng import SepSeededRng
 from rom_fw.sep_rom_gate_ledger_base import (
     OP_BRANCH,
     PMP_CSR_LAST,
@@ -137,6 +137,7 @@ HMAC_INTR_STATE = _HMAC.addr("INTR_STATE")
 HMAC_DONE = 1 << _HMAC.field_lsb("INTR_STATE", "hmac_done")
 HMAC_FIFO_LO = sym("HMAC_MSG_FIFO_MEM_BASE_ADDR")
 HMAC_FIFO_HI = HMAC_FIFO_LO + sym("HMAC_MSG_FIFO_MEM_SIZE")
+STALL_PORT = "hmac_fifo_drain_stall_i"
 
 
 def status_word(kind: int, name: str) -> int:
@@ -614,6 +615,7 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
     code: int = 0
     item5: str = ITEM5_ALWAYS
     max_run_cycles = 8_000_000
+    observer_kwargs = {**sep_rom_gate_ledger_base.observer_kwargs, "watch": (STALL_PORT,)}
 
     # -- hooks a leaf or a control overrides -----------------------------------------------
 
@@ -661,7 +663,6 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
         self.img = RomImage(rom_hex)
         self.log_image_identity("boot_rom", rom_hex)
         self.write_efuse_image(self.build_efuse_image())
-        self.stall_log: list[tuple[int, int]] = []
         self.obs = FatalObserver(
             self, self.watch_set(), sample=self.sample_regs(), **self.observer_kwargs
         ).start()
@@ -678,10 +679,10 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
     # -- stimulus helpers ------------------------------------------------------------------
 
     @property
-    def rng(self) -> random.Random:
+    def rng(self) -> SepSeededRng:
         """The leaf's seeded choices; each leaf logs what it drew."""
         if not hasattr(self, "_rng"):
-            self._rng = random.Random(f"{self.get_type_name()}-{self.random_seed()}")
+            self._rng = SepSeededRng(self.random_seed())
         return self._rng
 
     async def patch_word(self, addr: int, xor: int) -> tuple[int, int, int]:
@@ -699,9 +700,13 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
             await RisingEdge(cocotb.top.clk_i)
 
     async def set_stall(self, level: int) -> None:
-        cocotb.top.hmac_fifo_drain_stall_i.value = level
-        self.stall_log.append((int(get_sim_time("ps")), level))
-        self.chk.info("HMAC-DRAIN-STALL", level=level, at_ps=self.stall_log[-1][0])
+        getattr(cocotb.top, STALL_PORT).value = level
+        self.chk.info("HMAC-DRAIN-STALL", level=level, at_ps=int(get_sim_time("ps")))
+
+    @property
+    def stall_log(self) -> list[tuple[int, int]]:
+        """(time, level) of each change of the stall input as the observer samples it."""
+        return list(self.obs.watched.get(STALL_PORT, ()))
 
     def bound_edits(self, bound: int) -> dict[int, int]:
         """The completion wait's poll bound set to ``bound`` in the loaded image."""
@@ -745,8 +750,8 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
                 level = v
         return level
 
-    def stall_drops(self, lo: int, hi: int) -> list[int]:
-        return [at for at, v in self.stall_log if v == 0 and lo < at < hi]
+    def stall_drops(self, lo: int, hi: int | None = None) -> list[int]:
+        return [at for at, v in self.stall_log if v == 0 and lo < at and (hi is None or at < hi)]
 
     def fatal_record(self, obs: FatalObserver, fault_t: int | None) -> FatalRecord:
         return FatalRecord(

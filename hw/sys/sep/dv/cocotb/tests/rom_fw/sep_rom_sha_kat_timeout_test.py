@@ -172,7 +172,7 @@ class sep_rom_sha_kat_timeout_test(sep_rom_fatal_code_base):
         chk.ctrl(
             "COMPLETION-TAP-LIVE",
             rel_err == 0 and rel is not None and bool(rel & HMAC_DONE),
-            release_ps=ps(next((t for t, v in self.stall_log if v == 0), None)),
+            release_ps=ps(next(iter(self.stall_drops(rises[0])), None) if rises else None),
             sba_ps=ps(rel_t),
             sba_intr_state=hx(rel),
             sba_sberr=rel_err,
