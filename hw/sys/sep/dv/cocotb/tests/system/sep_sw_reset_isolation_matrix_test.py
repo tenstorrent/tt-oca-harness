@@ -21,7 +21,8 @@ and answer as in the memory map while a domain is isolated.
 Leg C (``+sep_swiso_km_key_beat`` only). For each of the five destinations of
 the Key Manager key path, a key-share write that the destination's key path
 accepted before its isolate request rose gets its response before the
-destination reset asserts; the response code is not stated. Before the
+destination reset asserts, and the response is OKAY (key_manager.rdl:212-213:
+only an unmapped offset inside a window answers SLVERR). Before the
 destinations, the Key Manager CPU loads from and stores to an address that no
 row of the Key Manager CPU memory map holds. Each access answers DECERR, which
 the CPU does not see: it sets ``IRQ_STATUS.AXI_DECERR`` and not
@@ -119,7 +120,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
-                    fields.
+                    fields. Control ``CTRL-SWRST-WORD-BUS``: the s_axi AR
+                    handshake of that read carries exactly that shape; any
+                    other shape stops the leaf.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -468,6 +471,7 @@ NEVER = {
 }
 
 # Environment choices, clk_i cycles.
+AR_SHAPE_FIELDS = ("addr", "len", "size", "prot", "cache")
 REL_SETTLE = 6  # clocks after the last release edge before a pass is graded
 
 
@@ -1062,6 +1066,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     )
                 )
 
+    async def _watch_ar(self, out: list) -> None:
+        """Record addr, len, size, prot and cache of every s_axi AR handshake."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
+                out.append({f: self.rd(getattr(dut, f"s_axi_ar{f}")) for f in AR_SHAPE_FIELDS})
+
     async def _hi32_store(self, acc, data: int, fields: int, leg: str) -> SepAxiAccessSeq:
         """A 4-byte store of ``data`` to bits 63:32 of SW_RESET_N with the complement
         of ``fields`` on the unstrobed bits 6:0, through ``acc``.
@@ -1138,13 +1150,32 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
-        rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
+        ar: list = []
+        watch = cocotb.start_soon(self._watch_ar(ar))
+        try:
+            rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
+        finally:
+            watch.kill()
+        want = {
+            "addr": SW,
+            "len": 0,
+            "size": 2,
+            "prot": AXPROT_LSU,
+            "cache": lsu_attrs(SW, 2)["cache"],
+        }
+        self._ctl(
+            "CTRL-SWRST-WORD-BUS",
+            ar == [want],
+            f"s_axi_ar={ar} expected=[{want}]",
+        )
+        bus = ar[0]
         expect = self.sw
         fields = int(rd.rdata) & SW_FIELDS
         self._chk(
             "CHK-SWRST-WORD",
             rd.resp_code == RESP_OKAY and fields == expect,
-            f"addr=0x{SW:08x} size=4 cache=0x{lsu_attrs(SW, 2)['cache']:x} "
+            f"addr=0x{bus['addr']:08x} arsize={bus['size']} arlen={bus['len']} "
+            f"arprot=0b{bus['prot']:03b} arcache=0x{bus['cache']:x} "
             f"resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
             f"readback_fields=0b{fields:07b} expect_fields=0b{expect:07b}",
         )
