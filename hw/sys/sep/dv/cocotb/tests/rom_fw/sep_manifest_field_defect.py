@@ -166,8 +166,8 @@ def assert_clean_key_fuses(image) -> None:
         f"BL1_VERSION is 0x{bl1_ver:x}, expected 0: the rollback check would "
         f"reject a slot for a reason this testcase does not plant"
     )
-    revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+    revoke = image.field_int("PUBK_REVOKE")
     assert revoke == 0, (
-        f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: the shipped manifests "
+        f"PUBK_REVOKE is 0x{revoke:x}, expected 0: the shipped manifests "
         f"select ROM key slot 0 and a revocation would refuse both slots"
     )

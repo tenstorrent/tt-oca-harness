@@ -190,7 +190,7 @@ Checkers:
   CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
                     and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
                     value before the pair, and the CPU-LSU read after it returns the
-                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:206-207``:
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:212-213``:
                     the register sits on an AXI4-Lite interface, which has no exclusive
                     access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
                     support answers OKAY and performs the access, IHI 0022 A7.2.5).

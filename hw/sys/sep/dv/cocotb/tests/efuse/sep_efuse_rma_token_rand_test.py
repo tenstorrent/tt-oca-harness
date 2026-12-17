@@ -5,7 +5,10 @@
 RANDCFG.
 
 A matching token authorizes the LC_STATE OTP bit and the resense shows the
-new lifecycle code plus the spec-derived FEAT_CTRL. After the match, a hash of a
+new lifecycle code plus the spec-derived FEAT_CTRL. Before each program the test
+expects refused, ``EFUSE_PROGRAM_CTRL`` reads ``program_done`` 0 or
+``program_status`` 0 (CTRL-PROG-FRESH), so the refusal read at done comes from that
+go and not from the done and status an earlier refusal left set. After the match, a hash of a
 wrong token on the same channel gives Mismatch and the program of the LC_STATE bit
 returns PROGRAM_ERR (CHK-TOKEN-REHASH-REVOKE, ``token_processing.adoc``: a new start
 clears validity); the legal token is then presented again before the program that
@@ -14,17 +17,21 @@ match, the program is rejected, and LC/FEAT_CTRL stay at the pre-attempt
 golden. Token values come from the run seed. Both SIP and CHIPLET kinds
 walk match and mismatch.
 
-After that walk, the same test covers the token-comparator redundancy
-fault path: common-mode invert of a match (legal mismatch, no sticky),
-common-mode invert of a mismatch (legal match, no sticky -- the fail-open
-hole), collapsed pair, 6'b111111 on the match status, sticky bit / IRQ
-survive a valid-token retry, and ``sep_internal_interrupts[39]`` (PIC source
-40). Collapse and disagreement have no frontdoor; the tb injects them on the
-RMA_SIP comparator rails. A cold reset clears the sticky fault bits and the
-interrupt, and the detector re-arms after it (CHK-FAULT-RESET). At RMA_CHIP_1
-a JTAG read of TOKEN_MATCH_FAULT equals the AXI read (CHK-JTAG-FAULT). Last,
-after a second cold-reset re-sense shows the SIP fault bit and the interrupt at
-0 (CTRL-DISAGREE-PRE), a two-instance disagreement sets both (CHK-DISAGREE).
+After that walk, the same test covers the token-comparator redundancy fault
+path: common-mode invert of a finished match (legal mismatch, no sticky),
+common-mode invert of a finished mismatch (legal match, no sticky -- the
+fail-open hole), each forced after the status reached its terminal code with no
+new go (CTRL-COMMON-MODE-VLD, CTRL-COMMON-MODE-MATCH-VLD), a collapsed pair in
+one comparator copy (that copy then also disagrees with the other two, and both
+faults give the same code and bit) raising 6'b111111 on the match status and the
+SIP fault bit, sticky bit / IRQ survive a valid-token retry, and
+``sep_internal_interrupts[39]`` (PIC source 40). Collapse and disagreement have
+no frontdoor; the tb injects them on the RMA_SIP comparator rails. A cold reset
+clears the sticky fault bits and the interrupt, and the detector re-arms after
+it (CHK-FAULT-RESET). At RMA_CHIP_1 a JTAG read of TOKEN_MATCH_FAULT equals the
+AXI read (CHK-JTAG-FAULT). Last, after a second cold-reset re-sense shows the
+SIP fault bit and the interrupt at 0 (CTRL-DISAGREE-PRE), a two-instance
+disagreement sets both (CHK-DISAGREE).
 
 Between the SIP and the CHIPLET walk, with LC_STATE at RMA_SIP, one zero bit of
 a spare field with no write lock in the image is programmed through
@@ -32,7 +39,9 @@ a spare field with no write lock in the image is programmed through
 accepts that program, so it is logged, not graded (``OBS-PROG-RMA LOG``: the bit
 at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
-the later senses compare every other shadow word against the image.
+the later senses compare every other shadow word against the image. When that
+program is refused, a cold-reset resense follows, so ``program_done`` is 0 before
+the CHIPLET walk.
 
 Last, a cold reset cuts a hash in progress on each of the three token
 channels (RMA_SIP, RMA_CHIPLET, SEC_DISABLE). Each cut starts from a completed
@@ -81,6 +90,7 @@ from env.sep_efuse_plan import (
     write_lock_bit,
     zero_bits,
 )
+from env.sep_fabric_common import RESP_DECERR, resp_name
 from env.sep_lcc_golden import LC_PROD, LC_RMA_CHIP_1, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -123,6 +133,9 @@ _MAX_SENSE_CYCLES = 20_000
 # their seed mapping.
 _SPARE_SALT = 0x524D_4153
 _IF_STATUS = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
+_PROGRAM_CTRL = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
+_PROGRAM_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
+_PROGRAM_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 _REQ_ERROR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error")
 _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
     "EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error_clear"
@@ -190,6 +203,29 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             seq.observed_feat,
         )
 
+    async def _check_fresh(self, bit: int, name: str, site: str) -> None:
+        """CTRL-PROG-FRESH: the state before a program expected refused cannot pass it.
+
+        ``program_done`` resets to 0, is cleared when a go is accepted, and a refused
+        request leaves it set and sets ``program_status``
+        (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, ``EFUSE_PROGRAM_CTRL``). With
+        ``program_done`` 0 or ``program_status`` 0 before the go, a poll that ends on
+        done with status 1 reads the refusal of this go, not one left from before.
+        """
+        rd = SepAxiAccessSeq(f"pre_{site}_pctl", op=SepAxiOp.READ, addr=_PROGRAM_CTRL)
+        await self.start_seq(rd)
+        done = int(bool(rd.rdata & _PROGRAM_DONE))
+        status = int(bool(rd.rdata & _PROGRAM_STATUS))
+        line = (
+            f"{name} site={site} LC_STATE bit {bit} program_done={done} "
+            f"program_status={status} pctl=0x{rd.rdata:08x} resp_ok={int(rd.resp_ok)}"
+        )
+        if not rd.resp_ok or (done and status):
+            msg = f"{line} (want program_done 0 or program_status 0 before the go)"
+            self.logger.error("CTRL-PROG-FRESH FAIL: %s", msg)
+            raise AssertionError(f"CTRL-PROG-FRESH FAIL: {msg}")
+        self.logger.info("CTRL-PROG-FRESH PASS: %s", line)
+
     async def _mismatch_then_match(
         self,
         image: SepEfuseImage,
@@ -203,6 +239,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         bad = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(bad)
+        await self._check_fresh(bit, name, "mismatch")
         locked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(locked)
         # The exact mismatch code, not "not a match": the redundancy-fault code
@@ -224,22 +261,28 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         good = SepRmaTokenMatchSeq(kind, token)
         await self.start_seq(good)
-        assert good.matched is True, f"{name} legal token did not match"
         # token_processing.adoc:52, :127: a new start clears validity, so a wrong-token
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(rehash)
+        await self._check_fresh(bit, name, "rehash")
         revoked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(revoked)
-        assert rehash.match_code == TOKEN_MISMATCH and revoked.saw_err, (
-            f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} match, then wrong-token hash code "
-            f"0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
+        assert (
+            good.match_code == TOKEN_MATCH
+            and rehash.match_code == TOKEN_MISMATCH
+            and revoked.saw_err
+        ), (
+            f"CHK-TOKEN-REHASH-REVOKE FAIL: {name} legal token code "
+            f"0x{good.match_code:02x} (want 0x{TOKEN_MATCH:02x}), then wrong-token hash "
+            f"code 0x{rehash.match_code:02x} (want 0x{TOKEN_MISMATCH:02x}), LC_STATE bit "
             f"{bit} program saw_err={int(revoked.saw_err)} (want 1)"
         )
         self.logger.info(
-            "CHK-TOKEN-REHASH-REVOKE PASS: %s match, wrong-token hash code=0x%02x, "
-            "program saw_err=1",
+            "CHK-TOKEN-REHASH-REVOKE PASS: %s legal token code=0x%02x, wrong-token hash "
+            "code=0x%02x, program saw_err=1",
             name,
+            good.match_code,
             rehash.match_code,
         )
         good = SepRmaTokenMatchSeq(kind, token)
@@ -318,6 +361,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             image.words[addr >> 5] |= 1 << (addr & 31)
             self._spare_landed = (addr >> 5, 1 << (addr & 31))
             self.write_efuse_image(image)
+        if prog.program_err:
+            # A refused program leaves program_done and program_status set; a cold
+            # reset returns program_done to 0 before the CHIPLET walk.
+            await self.resense(max_cycles=_MAX_SENSE_CYCLES)
 
     def _irq39(self) -> int:
         mask = 1 << IRQ_TOKEN_MATCH_FAULT
@@ -333,23 +380,45 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         assert seq.resp_ok, "TOKEN_MATCH_FAULT read not OKAY"
         return seq.rdata
 
-    async def _wr_fault(self, data: int) -> None:
+    async def _wr_fault(self, data: int) -> int:
+        """Write ``data`` to TOKEN_MATCH_FAULT; CHK-FAULT-WR-RESP grades that its owner answers.
+
+        The register is owned by the eFuse block (doc/trm/src/memory_map.adoc:124-125), so
+        DECERR, the no-owner response (:89-91), is wrong whichever response the owner
+        gives. Without this grade a write that never reached the block passes the
+        sticky check as a read-only field does. Every field is ``sw = r``
+        (hw/ip/efuse/regs/efuse_mmr.rdl:62-81), but no text states whether the owner
+        answers OKAY or SLVERR to that write, so OBS-FAULT-WR-RESP logs the code.
+        Returns the response code.
+        """
         seq = SepAxiAccessSeq(
             "token_fault_wr",
             op=SepAxiOp.WRITE,
             addr=TOKEN_MATCH_FAULT,
             wdata=data,
             size=2,
+            allow_unverified_write_resp=True,
         )
         await self.start_seq(seq)
-        # The point of the write is that a read-only field ignores it. A write
-        # the fabric DECERRed, or one an address decode dropped, leaves the
-        # register equally unchanged -- so without checking the response, a
-        # broken decode passes the same sticky check as a correct sw=r field.
-        assert seq.resp_ok, (
-            "TOKEN_MATCH_FAULT write did not complete on the bus, so the sticky "
-            "check below cannot tell a read-only field from a rejected write"
+        code = int(seq.resp_code)
+        self.logger.info(
+            "OBS-FAULT-WR-RESP: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s (OKAY or SLVERR not stated)",
+            data,
+            resp_name(code),
         )
+        if code == RESP_DECERR:
+            msg = (
+                f"TOKEN_MATCH_FAULT write 0x{data:08x} BRESP={resp_name(code)}: the owned "
+                "register answered as unowned, so the write never reached the eFuse block"
+            )
+            self.logger.error("CHK-FAULT-WR-RESP FAIL: %s", msg)
+            raise AssertionError(f"CHK-FAULT-WR-RESP FAIL: {msg}")
+        self.logger.info(
+            "CHK-FAULT-WR-RESP PASS: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s, not DECERR",
+            data,
+            resp_name(code),
+        )
+        return code
 
     async def _present_sip(self, token: int) -> int:
         return await self._present_kind(TOKEN_RMA_SIP, token)
@@ -370,6 +439,59 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         cocotb.top.token_cmp_fault_inject_i.value = mode
         await ClockCycles(cocotb.top.clk_i, 2)
 
+    async def _common_mode_leg(
+        self, token: int, pre_want: int, mode: int, forced: int, ctrl: str, chk: str
+    ) -> None:
+        """Force a unanimous legal pair on a finished RMA_SIP compare; grade no fault.
+
+        The pair rules hold when comparison is valid
+        (``token_processing.adoc:132-133``), so the fault check means something
+        only on a valid comparison. A terminal code proves one (Idle ``0x00`` is
+        no valid comparison, ``:118``), and it holds until the next go. The
+        token is presented with the inject off, then the inject forces the other
+        legal code with no new go. A status read equal
+        to the forced code proves the forced pair reached the gated rails of a
+        valid comparison (CTRL line); FAULT and irq39 are then read with the
+        inject held.
+        """
+        pre = await self._present_sip(token)
+        assert pre == pre_want, (
+            f"{ctrl} FAIL: RMA_SIP token gave code 0x{pre:02x} with the inject off, "
+            f"want 0x{pre_want:02x}"
+        )
+        await self._set_inject(mode)
+        status = SepRmaTokenStatusSeq(TOKEN_RMA_SIP)
+        await self.start_seq(status)
+        if status.match_code != forced:
+            msg = (
+                f"pre=0x{pre:02x} forced=0x{status.match_code:02x} want 0x{forced:02x}: "
+                "the inject did not reach the rails of the finished comparison"
+            )
+            self.logger.error("%s FAIL: %s", ctrl, msg)
+            raise AssertionError(f"{ctrl} FAIL: {msg}")
+        self.logger.info(
+            "%s PASS: compare finished at code=0x%02x, then the inject forced code=0x%02x "
+            "with no new go",
+            ctrl,
+            pre,
+            status.match_code,
+        )
+        fault = await self._rd_fault()
+        irq = self._irq39()
+        await self._set_inject(TOKEN_CMP_INJECT_OFF)
+        if fault != 0 or irq != 0:
+            msg = (
+                f"a unanimous legal pair on a valid comparison set a fault: "
+                f"code=0x{status.match_code:02x} FAULT=0x{fault:x} irq39={irq}"
+            )
+            self.logger.error("%s FAIL: %s", chk, msg)
+            raise AssertionError(f"{chk} FAIL: {msg}")
+        self.logger.info(
+            "%s PASS: unanimous legal pair code=0x%02x on a valid comparison -> FAULT=0x0 irq39=0",
+            chk,
+            status.match_code,
+        )
+
     async def _token_fault_path(self, cfg: SepRmaTokenCfg) -> None:
         fault = await self._rd_fault()
         irq = self._irq39()
@@ -378,57 +500,31 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
 
         sip_token = cfg.sip_token
-        await self._set_inject(TOKEN_CMP_INJECT_COMMON)
-        code = await self._present_sip(sip_token)
-        fault = await self._rd_fault()
-        irq = self._irq39()
-        # The inject overwrites the gated comparator outputs, so the presented
-        # token does not reach this code: it is the forced value read back
-        # through the CSR. The contract here is the FAULT half -- three
-        # instances that agree and each drive a legal pair must not raise a
-        # redundancy fault, whatever polarity they agree on. The code read is a
-        # CSR-path liveness check, not a comparison the DUT performed.
-        assert code == TOKEN_MISMATCH, (
-            f"unanimous legal mismatch pair should read back 6'b101010 through "
-            f"the status CSR, got 0x{code:02x}"
+        await self._common_mode_leg(
+            sip_token,
+            TOKEN_MATCH,
+            TOKEN_CMP_INJECT_COMMON,
+            TOKEN_MISMATCH,
+            "CTRL-COMMON-MODE-VLD",
+            "CHK-COMMON-MODE",
         )
-        assert fault == 0 and irq == 0, (
-            f"a unanimous legal pair must not set a sticky fault: FAULT=0x{fault:x} irq39={irq}"
+        await self._common_mode_leg(
+            sip_token ^ 1,
+            TOKEN_MISMATCH,
+            TOKEN_CMP_INJECT_COMMON_MATCH,
+            TOKEN_MATCH,
+            "CTRL-COMMON-MODE-MATCH-VLD",
+            "CHK-COMMON-MODE-MATCH",
         )
-        self.logger.info(
-            "CHK-COMMON-MODE PASS: unanimous legal mismatch pair -> code=0x%02x, "
-            "no sticky fault, irq39=0",
-            code,
-        )
-        await self._set_inject(TOKEN_CMP_INJECT_OFF)
-
-        await self._set_inject(TOKEN_CMP_INJECT_COMMON_MATCH)
-        code = await self._present_sip(sip_token ^ 1)
-        fault = await self._rd_fault()
-        irq = self._irq39()
-        # Same shape as above: the forced value, not a token comparison. What is
-        # under test is that agreement plus legal pairs means no fault -- the
-        # detector must not fire merely because the result is a match.
-        assert code == TOKEN_MATCH, (
-            f"unanimous legal match pair should read back 6'b010101 through the "
-            f"status CSR, got 0x{code:02x}"
-        )
-        assert fault == 0 and irq == 0, (
-            f"a unanimous legal pair must not set a sticky fault: FAULT=0x{fault:x} irq39={irq}"
-        )
-        self.logger.info(
-            "CHK-COMMON-MODE-MATCH PASS: all-three invert of mismatch -> "
-            "code=0x%02x, no sticky, irq39=0",
-            code,
-        )
-        await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
         await self._set_inject(TOKEN_CMP_INJECT_COLLAPSE)
         code = await self._present_sip(sip_token)
         fault = await self._rd_fault()
         irq = self._irq39()
-        assert code == TOKEN_ERROR, f"collapsed pair must force 6'b111111, got 0x{code:02x}"
-        assert fault & FAULT_RMA_SIP, f"collapse did not set SIP fault: 0x{fault:x}"
+        assert code == TOKEN_ERROR, (
+            f"one-copy collapsed pair must force 6'b111111, got 0x{code:02x}"
+        )
+        assert fault & FAULT_RMA_SIP, f"one-copy collapse did not set SIP fault: 0x{fault:x}"
         all_three = FAULT_RMA_SIP | FAULT_RMA_CHIPLET | FAULT_SEC_DISABLE
         fault_after_sip = fault & all_three
         assert fault_after_sip == FAULT_RMA_SIP, (
@@ -437,29 +533,43 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         assert irq == 1, "collapse did not raise sep_internal_interrupts[39]"
         self.logger.info(
-            "CHK-COLLAPSE PASS: pair collapse -> code=0x%02x FAULT=0x%08x irq39=1", code, fault
+            "CHK-COLLAPSE PASS: collapsed pair in one copy -> code=0x%02x FAULT=0x%08x irq39=1",
+            code,
+            fault,
         )
         self.logger.info("CHK-ERROR-CODE PASS: every match-status bit is 1 (0x%02x)", code)
         self.logger.info("CHK-IRQ-39 PASS: sep_internal_interrupts[39] (PIC source 40) asserted")
         await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
+        pre = await self._present_sip(sip_token ^ 1)
         code = await self._present_sip(sip_token)
+        assert pre == TOKEN_MISMATCH and code == TOKEN_MATCH, (
+            f"CTRL-STICKY-RETRY-FRESH FAIL: wrong-token hash code 0x{pre:02x} "
+            f"(want 0x{TOKEN_MISMATCH:02x}), then valid retry code 0x{code:02x} "
+            f"(want 0x{TOKEN_MATCH:02x})"
+        )
+        self.logger.info(
+            "CTRL-STICKY-RETRY-FRESH PASS: wrong-token hash code=0x%02x, then valid retry "
+            "code=0x%02x",
+            pre,
+            code,
+        )
         fault = await self._rd_fault()
         irq = self._irq39()
-        assert code == TOKEN_MATCH, f"valid retry after release must match, got 0x{code:02x}"
         assert fault & FAULT_RMA_SIP, f"sticky SIP fault cleared on retry: 0x{fault:x}"
         assert irq == 1, "irq39 dropped on a valid-token retry"
-        await self._wr_fault(0)
+        wr_code = await self._wr_fault(0)
         still = await self._rd_fault()
         assert still & FAULT_RMA_SIP, f"TOKEN_MATCH_FAULT is sw=r; write-0 left 0x{still:x}"
         irq_after = self._irq39()
         assert irq_after == 1, "irq39 dropped after the write-0 to TOKEN_MATCH_FAULT"
         self.logger.info(
             "CHK-STICKY PASS: valid retry code=0x%02x, FAULT=0x%08x irq39=%d after "
-            "the write-0, so the fault and the interrupt stayed set",
+            "the write-0 (BRESP=%s), so the fault and the interrupt stayed set",
             code,
             still,
             irq_after,
+            resp_name(wr_code),
         )
 
         await self._set_inject(TOKEN_CMP_INJECT_COLLAPSE, TOKEN_CMP_SEL_CHIPLET)
@@ -887,7 +997,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._mismatch_then_match(image, TOKEN_RMA_CHIPLET, cfg.chiplet_token)
 
         self.logger.info(
-            "CHK-RANDCFG PASS: SIP and CHIPLET match+mismatch walked; tokens from seed %d", cfg.seed
+            "INFO-RANDCFG: SIP and CHIPLET match+mismatch walked; tokens from seed %d", cfg.seed
         )
 
         await self._token_fault_path(cfg)
