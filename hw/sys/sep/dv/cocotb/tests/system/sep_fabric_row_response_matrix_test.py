@@ -4214,8 +4214,6 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                         "len": axlen,
                         "size": 2,
                         "burst": burst,
-                        "user": v["user"],
-                        "prot": v["prot"],
                     }
                     fwd = len(ax) == 1 and all(ax[0].fields.get(k) == w for k, w in want.items())
                     port_user = [_hex(b.fields.get("user")) for b in ax]
@@ -4226,7 +4224,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                         f"issued_prot=0x{v['prot']:x} port_prot={port_prot}"
                     )
                     attr_ok = len(ax) == 1 and all(
-                        ax[0].fields.get(k) == want[k] for k in ("user", "prot")
+                        ax[0].fields.get(k) == v[k] for k in ("user", "prot")
                     )
                     if attr_ok:
                         self.logger.info("CHK-ROW-TGT-EXT-ATTR PASS: %s", attr_line)
