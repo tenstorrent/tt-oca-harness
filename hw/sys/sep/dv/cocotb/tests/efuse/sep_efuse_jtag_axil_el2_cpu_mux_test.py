@@ -12,7 +12,7 @@ interface controller's AXI-Lite mux.
 
 The OTP image is real-sensed at LC_STATE=PROD, which restricts the JTAG path: MMR token accesses
 are allowed, and shadow-map and interface-CSR accesses get the SLVERR response and the read
-data ``0xBADCAB1E`` that ``hw/sys/sep/doc/otp_fuse_controller.adoc:160-167`` (Shadow Register
+data ``0xBADCAB1E`` that ``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168`` (Shadow Register
 and JTAG Access Control) states for SEP.
 One PROD image covers both the allowed coexistence and the LC-gated deny without forcing
 lc_state.
@@ -45,8 +45,9 @@ Checkers (each logged):
     one-byte write (strobe on lane ``i % 4``) to the shadow map and a narrow read from shadow
     base + ``i % 4`` each get SLVERR, and the read returns the bytes of ``0xBADCAB1E`` on its
     lanes. A last aligned read with AxPROT 0 gets the same. Golden:
-    ``hw/ip/efuse/doc/architecture.adoc:355-357`` (in PROD, JTAG accesses outside the MMR space
-    are blocked with SLVERR) and ``hw/sys/sep/doc/otp_fuse_controller.adoc:160-167`` (read data
+    ``hw/ip/efuse/doc/architecture.adoc:380-384`` (in a restricted state such as PROD, JTAG
+    accesses outside the MMR space are blocked with SLVERR) and
+    ``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168`` (read data
     ``0xBADCAB1E``).
 
 Controls:
@@ -94,9 +95,9 @@ _EFUSE_MMR_SEC_DIS_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH
 # Seeded into SEC_DISABLE_TOKEN_I[0] before the token-block sample reads it.
 _SEC_DIS_I0_SEED = 0x5A5A_4001
 # Interface control sits outside the token block and is blocked in PROD.
-# For SEP, architecture.adoc:355-357 (JTAG Access Control Based on LC_STATE) states
+# For SEP, architecture.adoc:376-380 (JTAG Access Control Based on LC_STATE) states
 # that accesses outside the MMR space "are blocked with an SLVERR response", and
-# otp_fuse_controller.adoc:160-167 gives every such access SLVERR and read data 0xBADCAB1E.
+# otp_fuse_controller.adoc:157-168 gives every such access SLVERR and read data 0xBADCAB1E.
 _JTAG_DENY_RESP = RESP_SLVERR
 _JTAG_DENY_RDATA = 0xBADCAB1E
 _EFUSE_IFACE_PROGRAM = sym("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR")
@@ -366,7 +367,7 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
         )
         assert code == 0, f"JTAG SEC_DISABLE_TOKEN_I[0] seed write not OKAY (resp={code})"
 
-        # Sample of the PROD/RMA_SIP MMR token-block allow class. Reads only
+        # Sample of the MMR token-block allow class of a restricted state. Reads only
         # beyond that seed -- a TOKEN_EOP write would start a compare.
         # CHK-JTAG-MMR already walks RMA TOKEN_I.
         for label, addr in (

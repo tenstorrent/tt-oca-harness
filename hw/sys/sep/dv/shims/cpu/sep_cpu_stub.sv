@@ -39,6 +39,7 @@ module sep_cpu
   input logic clk_i,
   input logic rst_ni,
   input logic dbg_rstb_i,  // EL2 debugger reset
+  input logic dm_rst_hold_i,  // Debug-module reset hold (unused: no CPU in the stub)
 
   input  logic jtag_tck_i,   // JTAG clk
   input  logic jtag_tms_i,   // JTAG TMS
@@ -46,6 +47,8 @@ module sep_cpu
   input  logic jtag_trst_ni, // JTAG Reset
   output logic jtag_tdo_o,   // JTAG TDO
   output logic jtag_tdoEn_o, // JTAG Test Data Output enable
+
+  input logic dbg_disable_i,  // SEP core debug disable (unused: no CPU in the stub)
 
   // external MPC halt/run interface
   input  logic mpc_debug_halt_req_i, // Async halt request

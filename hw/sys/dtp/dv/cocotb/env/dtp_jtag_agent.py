@@ -148,6 +148,8 @@ class DtpJtagDriver(uvm_driver):
 
         while True:
             item = await self.seq_item_port.get_next_item()
+            # A retimed system clock changes the idle cycles a register access needs.
+            self.tap_device.idle_delay = self.cfg.idle_tck
             await self._drive(item)
             self.seq_item_port.item_done()
 

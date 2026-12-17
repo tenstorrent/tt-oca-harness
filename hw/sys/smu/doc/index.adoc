@@ -39,8 +39,32 @@ ifdef::backend-pdf[]
 * *Debug and Test Ports (DTP)* — {smu-dtp-desc} See <<debug-test-ports>>.
 endif::backend-pdf[]
 
+[[smu-primary-reset-release]]
 These three subsystems share a single primary clock domain (`clk_smu_i`) and
-are released from reset by the SMC's reset unit in a controlled sequence.
+one primary reset, `rst_primary_smc_clk_no`, which the SMC's reset unit
+generates. The SMC primary domain, the DTP, the SEP's early infrastructure and
+the SMU AXI crossbar leave that reset together, on the same `clk_smu_i` edge.
+The SEP's early infrastructure includes its local AXI crossbar, its OTP
+controller and its watchdog register path, and senses the SEP fuses. The rest
+of the SEP, its processor included, stays in reset until that sensing completes
+and the boot-sequence-done signal, as the SMC qualifies it, is set. The SMC
+cores stay in reset until their own release conditions hold, so the two
+processors start at independent times. <<smu-clocks-and-resets>> shows the
+reset distribution,
+ifdef::backend-html5[]
+xref:sep:clk_rst.adoc#sep-clocks-and-resets[SEP Clocks and Resets]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-clocks-and-resets,SEP Clocks and Resets>>
+endif::backend-pdf[]
+gives the SEP's reset boundaries, and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smu-boot-hardware[SMU Boot Specification]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smu-boot-hardware[SMU Boot Specification]
+endif::backend-pdf[]
+gives each processor's release conditions.
 Platform-wide clock, power and reset behaviour is described in the
 ifdef::backend-html5[]
 xref:ROOT:clock_domains.adoc[Clock Domains] chapter.
@@ -145,6 +169,36 @@ goes, as <<smu-axi-crossbar-routing-table>> shows.
 
 The crossbar generates each `DECERR` response itself; the request reaches no
 subordinate.
+
+The SMC input fabric decodes a request after its alias remap. A request whose
+address is then in the SMC window, at the local or the global base, is served
+inside the SMC and does not leave on `smc_out`. The SMC output remaps translate
+a request after that decision. An M-mode or Xvisor remap region whose offset
+lies in the SMC aperture gives the request an address in the SMC aperture. If
+the SMC outbound filter passes the request, it leaves on `smc_out` and the
+crossbar answers it with `DECERR`. See
+ifdef::backend-html5[]
+xref:smc:fabric.adoc#smc-fabric-privilege-controlled-remapping[SMC Output Remapping].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-fabric-privilege-controlled-remapping,SMC Output Remapping>>.
+endif::backend-pdf[]
+
+After its alias remap, the SEP sends a request for the SMC aperture to the SMC
+over its dedicated SEP-to-SMC port, not `sep_out`. The SEP compares an address
+with the SMC aperture in 56 bits, so when the aperture ends at the top of the
+56-bit address space, as it does at a global base of `0xFF_FFFF_FF00_0000`, the
+SEP matches no request to it and the request leaves on `sep_out` instead. The
+crossbar then routes it to `smc_in`. An AP or STEE output remap
+region whose offset lies in the SMC aperture gives the request an address in the
+SMC aperture. If the SEP outbound filter passes the request, it leaves on
+`sep_out` and the crossbar routes it to `smc_in`. See
+ifdef::backend-html5[]
+xref:sep:fabric.adoc#sep-output-fabric-diagram[SEP output fabric].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-output-fabric-diagram,SEP output fabric>>.
+endif::backend-pdf[]
 
 The crossbar routes a burst by its start address and does not check its
 encoding. An illegal AXI4 burst on `ext_in` -- a WRAP burst with `AxLEN` 0, the

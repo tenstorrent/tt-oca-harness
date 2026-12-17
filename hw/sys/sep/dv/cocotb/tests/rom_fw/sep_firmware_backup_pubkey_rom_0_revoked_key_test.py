@@ -4,7 +4,7 @@
 
 The scenario and assertions are in ``sep_pubkey_rom_revoked_base``; this module picks the slot.
 ``sep_efuse_lc_prod_pubk_revoke0.toml`` is ``sep_efuse_lc_prod.toml`` plus only
-``CHIPLET_PUBK_REVOKE`` bit 0. The shipped image is signed for slot 0, so the backup is valid in
+``PUBK_REVOKE`` bit 0. The shipped image is signed for slot 0, so the backup is valid in
 every other respect and revocation is the only possible cause of the refusal; the run must not
 reach ``RSA_EXEC`` or ``RSA_VERIFY_OK``. ``sep_firmware_backup_rom_key_valid_test`` uses the same
 flash image with the fuse clear and must boot.
