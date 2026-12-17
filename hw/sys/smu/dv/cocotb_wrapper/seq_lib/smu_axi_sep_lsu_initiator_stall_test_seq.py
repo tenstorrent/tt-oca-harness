@@ -342,7 +342,7 @@ SMC_OUT_SMC_NOT_DRIVABLE = (
     'fabric: "The demux behind it sends addresses inside the SMC window, at either the local '
     'or the global base and REGION_SIZE long, to the local_in initiator of the local fabric", '
     "and the crossbar's SMC aperture is the same GLOBAL_BASE and REGION_SIZE, so no iDMA or "
-    "JTAG2AXI burst into the SMC aperture reaches the smc_out port"
+    "JTAG2AXI burst issued into the SMC window reaches the smc_out port"
 )
 ZERO_SIZE_NOT_DRIVABLE = (
     "INFO-CELL-NOT-DRIVABLE: APERTURE/zero-size SEP_REGION_SIZE.SIZE and REGION_SIZE.SIZE are "
