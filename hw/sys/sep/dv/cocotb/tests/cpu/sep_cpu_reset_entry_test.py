@@ -194,9 +194,13 @@ Checks:
                        count differs from the number of (a) accesses fails.
   CHK-TDOEN-SHIFT    : ``jtag_tdoEn_o`` reads 1 at every TDO sample that the
                        JTAG driver takes in Shift-DR and in Shift-IR, over every
-                       scan of the leaf (port_table.adoc:33: JTAG test data out
-                       enable). The sample is the driver's TDO read (TCK low
-                       phase, ReadOnly). Both sample counts must be non-zero.
+                       scan of the leaf. port_table.adoc:32-33 routes
+                       ``jtag_tdo_o`` and its enable to the JTAG pads through
+                       the DTP STAP, which conforms to IEEE 1149.1-2013
+                       (jtag_intf_unit/doc/index.adoc:26): TDO is active only
+                       in Shift-DR and Shift-IR. The sample is the driver's TDO
+                       read (TCK low phase, ReadOnly). Both sample counts must
+                       be non-zero.
   INFO-TDOEN-IDLE    : logged, not graded: per other TAP state, the number of
                        ``jtag_tdoEn_o`` samples at 0, at 1 and at X or Z.
   CHK-MEMIF-WDT-RST  : on every ``clk_i`` cycle of each ``wdt_rst_ni`` CPU
@@ -2001,7 +2005,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             f"shift_dr samples={sum(dr)} en1={dr[1]} en0={dr[0]} enx={dr[2]} "
             f"shift_ir samples={sum(ir)} en1={ir[1]} en0={ir[0]} enx={ir[2]} "
             f"first_bad={t.shift_bad} errors={t.errors} expect=1 at every shift sample, "
-            "both counts non-zero (port_table.adoc:33)",
+            "both counts non-zero (port_table.adoc:32-33, jtag_intf_unit/doc/index.adoc:26)",
         )
         shift = {s.name for s in _TdoEnTally.SHIFT}
         idle = {s: c for s, c in t.counts.items() if s not in shift}
