@@ -1922,6 +1922,8 @@ Exceptions (a closed set):
   The force targets those nets only. `STATUS`, `INTR_STATE` and the
   interrupt lines the checkers read stay frontdoor. Owners:
   `sep_rom_hmac_fifo_stall_terminal_test` (HMAC),
+  `sep_rom_sha_kat_timeout_test` and `sep_rom_boot_state_enroll_fail_test`
+  (HMAC, with the ROM bit-flip below),
   `sep_pic_pending_map_walk_rand_test` (HMAC and KMAC, CHK-FIFO-EMPTY),
   `sep_hmac_fifo_stream_rand_test` (HMAC, CHK-HMAC-BACKPRESSURE-HOLD and the
   FIFO-full cells), `sep_kmac_stream_cfg_rand_test` (KMAC, the control of
@@ -1943,7 +1945,8 @@ Exceptions (a closed set):
   `sep_rom_selfcheck_locus_addr_test`, `sep_rom_selfcheck_locus_len_test`,
   `sep_rom_selfcheck_locus_first_eval_test`, `sep_rom_bl1_entry_record_flip_test`,
   `sep_rom_bl1_entry_jump_fault_test`, `sep_rom_bl1_entry_second_eval_test`,
-  `sep_rom_bl1_entry_skew_or_test`.
+  `sep_rom_bl1_entry_skew_or_test`,
+  `sep_rom_runtime_init_bss_fail_test`, `sep_rom_stack_canary_corrupt_test`.
 * *Single-beat WRAP inject* — `+sep_axi_wrap_len1_inject` lets a master drive
   a WRAP burst with AxLEN = 0, which AXI4 does not allow. The `ocah_axi_sva`
   checker of `m_axi` and of `s_axi` sees AxBURST = INCR on such an AW or AR, so
@@ -2002,8 +2005,12 @@ Exceptions (a closed set):
   `sep_rom_bl1_entry_second_eval_test`, `sep_rom_bl1_entry_skew_or_test`,
   `sep_rom_bl1_release_region_fault_test` and, on a ROM without the entry record,
   `sep_rom_bl1_entry_jump_fault_test`, and the stack-top fault leaf
-  `sep_rom_stack_top_mismatch_test`
-  and the SPI bring-up failure leaf `sep_rom_spi_init_fail_skip_test` (parity-valid flips).
+  `sep_rom_stack_top_mismatch_test`, the SPI bring-up failure leaf
+  `sep_rom_spi_init_fail_skip_test`, and the fatal-code leaves
+  `sep_rom_runtime_init_data_fail_test`, `sep_rom_sha_kat_mismatch_test`,
+  `sep_rom_sha_kat_timeout_test`, `sep_rom_self_hash_mismatch_test`,
+  `sep_rom_boot_state_enroll_fail_test` and `sep_rom_fuse_lock_confirm_fail_test`
+  (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
